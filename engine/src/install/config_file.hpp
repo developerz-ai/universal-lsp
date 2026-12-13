@@ -13,6 +13,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 #if defined(_WIN32)
@@ -74,7 +75,45 @@ inline std::string file_identity([[maybe_unused]] int fd, const struct stat& inf
 }
 #endif
 
+#if defined(_WIN32)
+/// No creation time: NTFS may give a renamed file the one its new name had
+/// before, and its file index already carries a reuse count.
+inline std::string file_identity(const BY_HANDLE_FILE_INFORMATION& info) {
+    return std::to_string(info.dwVolumeSerialNumber) + ":" + std::to_string(info.nFileIndexHigh) +
+           ":" + std::to_string(info.nFileIndexLow);
+}
+#endif
+
 } // namespace detail
+
+/// Whether the recorded identity proves that the file now there is the one
+/// recorded. A bare inode number never does: a later file may have been given it.
+inline bool same_file(std::string_view recorded, std::string_view now) {
+    return recorded.find(':') != std::string_view::npos && recorded == now;
+}
+
+/// The identity of a directory, as `ConfigFile::identity`. Empty when there is
+/// none of that name, or a link.
+inline std::string directory_identity(const std::filesystem::path& path) {
+#if defined(_WIN32)
+    const core::WinHandle handle = core::own_handle(::CreateFileW(
+        path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+        nullptr));
+    BY_HANDLE_FILE_INFORMATION info{};
+    const bool found = handle && ::GetFileInformationByHandle(handle.get(), &info) != 0 &&
+                       (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
+                       (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
+    return found ? detail::file_identity(info) : std::string();
+#else
+    const core::UniqueFd fd(::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+
+    struct stat info {};
+
+    return fd.valid() && ::fstat(fd.get(), &info) == 0 ? detail::file_identity(fd.get(), info)
+                                                       : std::string();
+#endif
+}
 
 /// nullopt only when `path` does not exist. One that exists but is a link, is
 /// not a regular file or cannot be read fails: treating it as absent would
@@ -107,10 +146,7 @@ read_config(const std::filesystem::path& path, const std::function<void()>& open
         return core::fail(
             detail::unreadable(path, "exists but cannot be read (not a regular file)"));
     }
-    // No creation time: NTFS may give a renamed file the one its new name had
-    // before, and its file index already carries a reuse count.
-    file.identity = std::to_string(info.dwVolumeSerialNumber) + ":" +
-                    std::to_string(info.nFileIndexHigh) + ":" + std::to_string(info.nFileIndexLow);
+    file.identity = detail::file_identity(info);
     if (opened) {
         opened();
     }

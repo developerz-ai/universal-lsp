@@ -54,11 +54,16 @@ protected:
         return path;
     }
 
+    /// Nothing of the machine's own: no nsswitch.conf and no sssd.
+    AccountFiles accounts(const std::string& passwd, const std::string& group) const {
+        return {root_.write("passwd", passwd), root_.write("group", group),
+                root_.path() / "nsswitch.conf", root_.path() / "sss"};
+    }
+
     /// What refuses `path` given these account files, or "" when it is accepted.
     std::string refusal(const fs::path& path, const std::string& passwd,
                         const std::string& group) const {
-        const AccountFiles files{root_.write("passwd", passwd), root_.write("group", group)};
-        return refusal(path, files);
+        return refusal(path, accounts(passwd, group));
     }
 
     static std::string refusal(const fs::path& path, const AccountFiles& files) {
@@ -87,13 +92,13 @@ TEST_P(EnginePrivateDirParent, AcceptsWhatTheUmaskMakesInAnyHomeOfAPrivateGroup)
     }
 }
 
-TEST_P(EnginePrivateDirParent, RefusesWhatTheUmaskOpensToASharedGroupUnlessTheHomeIsClosed) {
+TEST_P(EnginePrivateDirParent, RefusesWhatTheUmaskOpensToASharedGroupEvenInAClosedHome) {
     for (const mode_t mode : home_modes) {
         const auto home = directory("home" + std::to_string(mode), mode);
         fs::create_directories(home / ".local");
         const bool writable = (mode_of(home / ".local") & S_IWGRP) != 0;
         const auto refused = refusal(home / ".local", me_, "mine:x:" + gid_ + ":friend\n");
-        EXPECT_EQ(refused.empty(), !writable || mode == 0700) << refused;
+        EXPECT_EQ(refused.empty(), !writable) << refused;
     }
 }
 
@@ -126,9 +131,42 @@ TEST_P(EnginePrivateDirParent, AGroupIsPrivateOnlyWhenTheAccountFilesShowIt) {
     for (const auto& [why, passwd, group] : shared) {
         EXPECT_NE(refusal(config, passwd, group), "") << why;
     }
-    const auto absent = root_.path() / "absent";
-    EXPECT_NE(refusal(config, {absent, root_.write("group", mine_)}), "");
-    EXPECT_NE(refusal(config, {root_.write("passwd", me_), absent}), "");
+    for (const auto missing : {&AccountFiles::passwd, &AccountFiles::group}) {
+        auto files = accounts(me_, mine_);
+        files.*missing = root_.path() / "absent";
+        EXPECT_NE(refusal(config, files), "");
+    }
+}
+
+TEST_P(EnginePrivateDirParent, AGroupIsNotPrivateWhenAccountsMayLiveElsewhere) {
+    const auto config = directory("config", 0775);
+    auto files = accounts(me_, mine_);
+
+    const struct {
+        const char* text;
+        bool local;
+        bool local_with_sssd;
+    } cases[] = {
+        {"passwd: files systemd\ngroup: files [SUCCESS=merge] systemd\n", true, true},
+        {"# passwd: ldap\n\n passwd:\tcompat # ldap\nhosts: files dns\n", true, true},
+        {"passwd: files sss\ngroup: files\n", true, false},
+        {"passwd: files\ngroup: files\ninitgroups: files [NOTFOUND=return] sss\n", true, false},
+        {"passwd: files ldap\n", false, false},
+        {"passwd: files\ngroup: winbind files\n", false, false},
+        {"passwd: files\ngroup: files\ninitgroups: ldap\n", false, false},
+        {"passwd: compat\npasswd_compat: ldap\n", false, false},
+        {"passwd:ldap\n", false, false},
+    };
+
+    for (const auto& [text, local, local_with_sssd] : cases) {
+        files.nsswitch = root_.write("nsswitch.conf", text);
+        fs::remove(files.sss_socket);
+        EXPECT_EQ(refusal(config, files).empty(), local) << text;
+        files.sss_socket = root_.write("sss", "");
+        EXPECT_EQ(refusal(config, files).empty(), local_with_sssd) << text;
+    }
+    files.nsswitch = root_.path(); // exists, and cannot be read
+    EXPECT_NE(refusal(config, files).find("chmod g-w "), std::string::npos);
 }
 
 TEST_P(EnginePrivateDirParent, TheRefusalNamesTheDirectoryItsModeAndTheCommand) {
@@ -151,11 +189,10 @@ TEST_P(EnginePrivateDirParent, OtherWritableNeedsTheStickyBit) {
     EXPECT_NE(refusal(directory("write-only", 0702), me_, mine_), "");
     EXPECT_EQ(refusal(directory("sticky", 01777), me_, mine_), "");
     EXPECT_EQ(refusal(directory("sticky", 01775), me_, ""), "");
-    // Nobody else resolves a path through a closed directory.
+    // Another account may be inside since before the directory above was closed.
     directory("closed", 0700);
-    EXPECT_EQ(refusal(directory("closed/open", 0777), me_, ""), "");
-    directory("closed", 0710);
-    EXPECT_NE(refusal(directory("closed/open", 0777), me_, ""), "");
+    EXPECT_NE(refusal(directory("closed/open", 0777), me_, mine_).find("chmod o-w "),
+              std::string::npos);
 }
 
 TEST_P(EnginePrivateDirParent, RootMayOwnADirectoryAndNoOtherAccountMay) {
@@ -205,6 +242,12 @@ TEST_P(EnginePrivateDirParent, UlspsOwnDirectoriesAreOwnerOnlyAndExistingOnesKee
     const auto loose = directory("state/loose", 0775);
     ASSERT_FALSE(ulsp::core::create_private_directories(loose));
     EXPECT_EQ(mode_of(loose), 0775U);
+    {
+        const ulsp::test::UmaskScope nothing(0777);
+        ASSERT_FALSE(ulsp::core::create_private_directories(state / "masked" / "below"));
+    }
+    EXPECT_EQ(mode_of(state / "masked"), 0700U);
+    EXPECT_EQ(mode_of(state / "masked" / "below"), 0700U);
     root_.write("state/file", "");
     EXPECT_TRUE(ulsp::core::create_private_directories(state / "file"));
     EXPECT_TRUE(ulsp::core::create_private_directories(state / "file" / "below"));

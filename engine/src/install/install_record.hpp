@@ -19,13 +19,20 @@
 
 namespace ulsp::install {
 
+struct CreatedDir {
+    std::filesystem::path path;
+    std::string identity;
+};
+
 struct RecordEntry {
     std::filesystem::path file;
     bool existed = false;
     std::string installed_sha256;
     /// The JSON container (e.g. `mcpServers`) did not exist before install.
     bool created_container = false;
-    std::vector<std::filesystem::path> created_dirs;
+    /// Deepest first, recorded once made. Records before this had the planned
+    /// paths here, as plain strings: they prove nothing, and are not read.
+    std::vector<CreatedDir> created_dirs;
     /// Digest of the ulsp entry as install wrote it: what a later plan would
     /// write may differ (another binary path, another model). Records before
     /// the journal have it for the hook only, hence its JSON name.
@@ -54,7 +61,9 @@ inline std::string record_json(const std::vector<RecordEntry>& entries) {
                ",\"created_container\":" + (e.created_container ? "true" : "false") +
                ",\"raw_sha256\":" + json_quote(e.entry_sha256) + ",\"created_dirs\":[";
         for (std::size_t j = 0; j < e.created_dirs.size(); ++j) {
-            out += (j == 0 ? "" : ",") + json_quote(e.created_dirs[j].string());
+            out += (j == 0 ? "" : ",") + std::string("{\"path\":") +
+                   json_quote(e.created_dirs[j].path.string()) +
+                   ",\"identity\":" + json_quote(e.created_dirs[j].identity) + "}";
         }
         out += "]}";
     }
@@ -104,8 +113,10 @@ inline core::Result<std::vector<RecordEntry>> load_record(const std::filesystem:
         std::size_t dn = 0;
         yyjson_val* dir_item = nullptr;
         yyjson_arr_foreach(yyjson_obj_get(item, "created_dirs"), d, dn, dir_item) {
-            if (const char* created = yyjson_get_str(dir_item)) {
-                entry.created_dirs.emplace_back(created);
+            const char* created = yyjson_get_str(yyjson_obj_get(dir_item, "path"));
+            const char* identity = yyjson_get_str(yyjson_obj_get(dir_item, "identity"));
+            if (created != nullptr && identity != nullptr) {
+                entry.created_dirs.push_back({created, identity});
             }
         }
         entries.push_back(std::move(entry));

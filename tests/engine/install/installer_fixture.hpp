@@ -46,9 +46,14 @@ inline std::map<std::string, std::string> snapshot(const fs::path& root) {
 
 /// Each file derives its own suite and instantiates it there: `bin/dev test`
 /// reads the test names per file.
-class InstallFixture : public ulsp::test::UmaskTest {
+class InstallFixture : public ulsp::test::StagingUmaskTest {
 protected:
     void SetUp() override {
+        StagingUmaskTest::SetUp();
+        prepare();
+    }
+
+    void prepare() {
         env_.platform = Platform::linux_like;
         env_.home = root_.path() / "home";
         env_.config = env_.home / ".config";

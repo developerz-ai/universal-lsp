@@ -25,7 +25,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
-class ConfigPublicationTest : public ulsp::test::UmaskTest {};
+class ConfigPublicationTest : public ulsp::test::StagingUmaskTest {};
 
 INSTANTIATE_TEST_SUITE_P(Umask, ConfigPublicationTest, ulsp::test::umasks());
 

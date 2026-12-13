@@ -28,7 +28,7 @@ using ulsp::core::IoError;
 using ulsp::core::PrivateDir;
 using ulsp::test::TempDir;
 
-class EnginePrivateDir : public ulsp::test::UmaskTest {};
+class EnginePrivateDir : public ulsp::test::StagingUmaskTest {};
 
 INSTANTIATE_TEST_SUITE_P(Umask, EnginePrivateDir, ulsp::test::umasks());
 

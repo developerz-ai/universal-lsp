@@ -24,6 +24,12 @@
 //   - else removes only the ulsp entry, if that still is the recorded one;
 //   - else changes nothing, and names the entry to remove by hand.
 //
+// A file is the very one recorded only by an identity no later file can have: on
+// a filesystem without creation times there is none, and the config loses its
+// entry only. A directory is removed when the record shows that install made it,
+// it still is that one, and it is empty. Install records it right after making
+// it, so an end in between leaves an empty directory.
+//
 // Staging directories carry the install's random id in their name, so uninstall
 // clears what an interruption left, and a captured config goes back to its name
 // or to `<state>/recoveries/`. Without a record nothing is changed. A v0.2

@@ -314,8 +314,7 @@ PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
             FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
         if (!directory_) {
-            ::RemoveDirectoryW(candidate.c_str()); // just created, and still empty
-            break;
+            break; // stays, empty: by name, this could remove another directory
         }
         if (!owned_directory(directory_.get(), sid)) {
             break;
@@ -391,6 +390,17 @@ std::error_code create_private_directories(const fs::path& dir) {
         if (ec == std::errc::file_exists && fs::is_directory(dir, ignored)) {
             return {}; // another process made it meanwhile
         }
+        return ec;
+    }
+
+    struct stat made {};
+
+    // A umask can take the owner's own bits. Not by descriptor: such a directory
+    // cannot be opened.
+    if (::lstat(dir.c_str(), &made) != 0 ||
+        ((made.st_mode & S_IRWXU) != S_IRWXU &&
+         ::fchmodat(AT_FDCWD, dir.c_str(), S_IRWXU, AT_SYMLINK_NOFOLLOW) != 0)) {
+        ec = {errno, std::generic_category()};
     }
 #endif
     return ec;

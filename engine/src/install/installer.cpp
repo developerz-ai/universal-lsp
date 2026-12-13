@@ -76,6 +76,19 @@ std::vector<fs::path> missing_dirs(const fs::path& file) {
     return missing; // deepest first
 }
 
+/// Makes the config's missing directories as its client would, and lists those
+/// made here: not one that another process made since the plan.
+std::error_code create_dirs(RecordEntry& entry) {
+    std::error_code error;
+    const auto missing = missing_dirs(entry.file);
+    for (auto dir = missing.rbegin(); dir != missing.rend() && !error; ++dir) {
+        if (fs::create_directory(*dir, error)) {
+            entry.created_dirs.insert(entry.created_dirs.begin(), {*dir, directory_identity(*dir)});
+        }
+    }
+    return error;
+}
+
 const FileEdit* edit_for(const ClientPlan& plan, const fs::path& file) {
     const auto it = std::ranges::find(plan.edits, file, &FileEdit::file);
     return it == plan.edits.end() ? nullptr : &*it;
@@ -166,14 +179,13 @@ struct Removal {
 core::Result<Removal> plan_removal(const RecordEntry& entry, const FileEdit* edit,
                                    const ConfigFile& live, const fs::path& original_path) {
     const std::string file = entry.file.string();
-    const bool published = entry.applied ||
-                           (!entry.identity.empty() && live.identity == entry.identity) ||
+    const bool published = entry.applied || same_file(entry.identity, live.identity) ||
                            was_published(entry.staging, entry.identity);
     const bool exact = update::sha256_hex(live.bytes) == entry.installed_sha256;
     Removal out;
     // A v0.2 record has no identity: its exact bytes are the evidence there is.
     if (published && exact && !entry.existed &&
-        (entry.identity.empty() || live.identity == entry.identity)) {
+        (entry.identity.empty() || same_file(entry.identity, live.identity))) {
         out.remove = true;
         return out;
     }
@@ -297,7 +309,6 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
         entry.existed = config.has_value();
         entry.installed_sha256 = update::sha256_hex(after.value());
         entry.created_container = !had_container.value();
-        entry.created_dirs = missing_dirs(edit.file);
         entry.entry_sha256 = entry_digest(edit, *written);
         entry.operation = operation;
         entries.push_back(std::move(entry));
@@ -329,7 +340,12 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const auto retry =
             "run `ulsp uninstall --client " + plan.client + "` to undo the files already written";
-        fs::create_directories(entries[i].file.parent_path(), error);
+        error = create_dirs(entries[i]);
+        if (!entries[i].created_dirs.empty()) {
+            if (auto ok = write_file(record, record_json(entries)); !ok) {
+                return core::fail(core::IoError("install", ok.error().problem(), retry));
+            }
+        }
         if (error) {
             return core::fail(core::IoError("install",
                                             entries[i].file.string() +
@@ -438,9 +454,10 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
         done += clear_staging(entry.file.parent_path(), entry.operation, recoveries);
     }
     for (const RecordEntry& entry : entries) {
-        for (const fs::path& created : entry.created_dirs) {
-            if (fs::is_directory(created, error) && fs::is_empty(created, error)) {
-                fs::remove(created, error);
+        for (const CreatedDir& created : entry.created_dirs) {
+            if (same_file(created.identity, directory_identity(created.path)) &&
+                fs::is_empty(created.path, error)) {
+                fs::remove(created.path, error);
             }
         }
     }

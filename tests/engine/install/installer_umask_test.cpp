@@ -30,8 +30,10 @@ std::map<std::string, std::string> configs(const fs::path& home) {
 
 class InstallHomeTest : public InstallFixture {
 protected:
-    /// Not below a directory only its owner can enter: that alone would accept
-    /// every home. Each test runs in a home of its own, like one in /home.
+    /// Nothing is skipped: without a private group the refusal is the test.
+    void SetUp() override { prepare(); }
+
+    /// Below a directory open to everybody, as a home in /home is.
     void use_home(std::string_view name, mode_t mode) {
         EXPECT_EQ(::chmod(open_.path().c_str(), 0755), 0);
         env_.home = open_.path() / name;
@@ -42,22 +44,13 @@ protected:
         EXPECT_EQ(::chmod(env_.home.c_str(), mode), 0);
     }
 
-    /// Whether this machine gives its user a private group. A CI runner may not:
-    /// the refusal is then what a config directory open to the group must get.
-    bool private_group() const {
-        struct stat info {};
-
-        EXPECT_EQ(::lstat(open_.path().c_str(), &info), 0);
-        return ulsp::core::detail::is_private_group({}, info.st_uid, info.st_gid);
-    }
-
     ulsp::test::TempDir open_{fs::canonical("/tmp")};
 };
 
 INSTANTIATE_TEST_SUITE_P(Umask, InstallHomeTest, ulsp::test::umasks());
 
 TEST_P(InstallHomeTest, EveryClientRoundTripsInAFreshHome) {
-    const bool shared = GetParam() == 0002 && !private_group();
+    const bool shared = GetParam() == 0002 && !ulsp::test::private_group();
     for (const std::string_view client : ulsp::install::client_names()) {
         for (const mode_t mode : home_modes) {
             const auto name = std::string(client) + std::to_string(mode);
@@ -65,7 +58,7 @@ TEST_P(InstallHomeTest, EveryClientRoundTripsInAFreshHome) {
             use_home(name, mode);
             const auto before = configs(env_.home);
             const auto done = ulsp::install::install_client(plan(client), records_, false);
-            if (shared && mode != 0700) {
+            if (shared) {
                 ASSERT_FALSE(done);
                 EXPECT_NE(std::string(done.error().what()).find("run `chmod g-w "),
                           std::string::npos)
@@ -100,7 +93,7 @@ TEST_P(InstallHomeTest, AnExisting775ConfigDirectoryKeepsItsModeAndBytes) {
         ASSERT_EQ(::chmod((env_.home / ".claude.json").c_str(), 0600), 0);
         const auto before = configs(env_.home);
         const auto done = ulsp::install::install_client(plan("claude"), records_, false);
-        EXPECT_EQ(bool(done), mode == 0700 || private_group());
+        EXPECT_EQ(bool(done), ulsp::test::private_group());
         if (!done) {
             EXPECT_NE(std::string(done.error().what()).find("run `chmod g-w " + directory.string()),
                       std::string::npos)

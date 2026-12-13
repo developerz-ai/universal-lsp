@@ -34,9 +34,21 @@ namespace ulsp::core::detail {
 
 /// Read directly, not through getpwent: that is not thread-safe, may ask a
 /// network directory, and in the static musl release sees only these files.
+/// The defaults of another system are empty, which proves nothing: macOS keeps
+/// its accounts in Open Directory.
 struct AccountFiles {
+#if defined(__linux__)
     std::filesystem::path passwd = "/etc/passwd";
     std::filesystem::path group = "/etc/group";
+    std::filesystem::path nsswitch = "/etc/nsswitch.conf";
+    /// Where the `sss` source asks; absent when sssd has never served accounts.
+    std::filesystem::path sss_socket = "/var/lib/sss/pipes/nss";
+#else
+    std::filesystem::path passwd;
+    std::filesystem::path group;
+    std::filesystem::path nsswitch;
+    std::filesystem::path sss_socket;
+#endif
 };
 
 inline std::optional<unsigned long> account_id(const std::string& field) {
@@ -73,11 +85,53 @@ read_accounts(const std::filesystem::path& file) {
     return in.bad() ? std::nullopt : std::optional(std::move(entries));
 }
 
+/// Whether passwd and group hold every account: no line of nsswitch.conf names a
+/// source kept elsewhere (ldap, winbind, …). `systemd` is let through: its
+/// accounts have id ranges of their own. Fedora lists `sss` by default, so it
+/// counts only when sssd serves. Without the file, the C library reads the files.
+inline bool accounts_are_local(const AccountFiles& files) {
+    std::error_code error;
+    if (std::filesystem::status(files.nsswitch, error).type() ==
+        std::filesystem::file_type::not_found) {
+        return true;
+    }
+    std::ifstream in(files.nsswitch);
+    if (!in.is_open()) {
+        return false;
+    }
+    for (std::string line; std::getline(in, line);) {
+        std::istringstream words(line.substr(0, line.find('#')));
+        std::string word;
+        words >> word;
+        if (word != "passwd:" && word != "group:" && word != "initgroups:") {
+            if (word.starts_with("passwd") || word.starts_with("group") ||
+                word.starts_with("initgroups")) {
+                return false; // `passwd :`, `passwd:files`: not read here
+            }
+            continue;
+        }
+        while (words >> word) {
+            const bool action = word.starts_with('['); // [NOTFOUND=return]
+            const bool unused_sss =
+                word == "sss" && std::filesystem::status(files.sss_socket, error).type() ==
+                                     std::filesystem::file_type::not_found;
+            if (!action && !unused_sss && word != "files" && word != "compat" &&
+                word != "systemd") {
+                return false;
+            }
+        }
+    }
+    return !in.bad();
+}
+
 /// Whether `group` is the user private group of `user`: the user's primary group,
 /// no other account's, and without another member. False whenever the local files
-/// do not show that, as for an account that only LDAP knows. They cannot show an
-/// LDAP account whose primary group has the number of a local private one.
+/// do not show that. They cannot show a process still running with a group its
+/// account has since lost.
 inline bool is_private_group(const AccountFiles& files, uid_t user, gid_t group) {
+    if (!accounts_are_local(files)) {
+        return false;
+    }
     const auto accounts = read_accounts(files.passwd);
     const auto groups = read_accounts(files.group);
     if (!accounts || !groups) {
@@ -125,17 +179,11 @@ inline bool group_bits_are_the_groups([[maybe_unused]] const std::filesystem::pa
 
 /// Throws unless every directory on the way to `path` (canonical) keeps its
 /// entries from other unprivileged accounts. Sticky shared directories like /tmp
-/// are safe when owned by root or this process's account.
-///
-/// Below a directory only its owner can traverse, write bits are not checked: a
-/// path through it resolves for nobody else, and on Linux its mode bounds its ACL
-/// too. That does not cover an account that gets in without the path: through a
-/// descriptor or working directory from when the directory was open to it, a bind
-/// mount (a container's volume), or a chmod after this check. So a directory
-/// another account owns is refused even there: it is the sign of such a way in.
+/// are safe when owned by root or this process's account. A closed directory
+/// above exempts nothing: another account may have a working directory, an open
+/// descriptor or a bind mount (a container's volume) below it.
 inline void require_stable_parent(const std::filesystem::path& path,
                                   const AccountFiles& accounts = {}) {
-    bool reachable = true;
     std::filesystem::path component;
     for (const auto& part : path) {
         component /= part;
@@ -167,13 +215,10 @@ inline void require_stable_parent(const std::filesystem::path& path,
                    "choose a directory that you or root own, under such directories only");
         }
 #if defined(__APPLE__)
-        const bool only_mode_grants = !require_stable_acl(component);
-#else
-        constexpr bool only_mode_grants = true;
+        (void)require_stable_acl(component);
 #endif
         const bool others = (info.st_mode & S_IWOTH) != 0;
-        if (reachable && (info.st_mode & S_ISVTX) == 0 &&
-            (others || (info.st_mode & S_IWGRP) != 0)) {
+        if ((info.st_mode & S_ISVTX) == 0 && (others || (info.st_mode & S_IWGRP) != 0)) {
             const bool group = (info.st_mode & S_IWGRP) != 0 &&
                                !(own && group_bits_are_the_groups(component) &&
                                  is_private_group(accounts, info.st_uid, info.st_gid));
@@ -187,9 +232,6 @@ inline void require_stable_parent(const std::filesystem::path& path,
                        own ? "run `" + command + "`"
                            : "run `sudo " + command + "`, or choose another directory");
             }
-        }
-        if (only_mode_grants && own && (info.st_mode & (S_IXGRP | S_IXOTH)) == 0) {
-            reachable = false;
         }
     }
 }

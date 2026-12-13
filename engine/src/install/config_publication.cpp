@@ -231,6 +231,10 @@ core::Result<std::monostate> ConfigPublication::publish() {
         } catch (const core::IoError& failure) {
             return rollback(failed(file_, failure.problem()));
         }
+        // The hard-link fallback leaves the staged name. Its absence is what
+        // tells uninstall of the publication (was_published).
+        std::error_code error;
+        fs::remove(replacement_, error);
     } else if (captured_) {
         std::error_code error;
         const auto state = fs::symlink_status(file_, error);
@@ -259,9 +263,6 @@ void ConfigPublication::retain_capture() {
     // captured inode. Keep it linked after publication and report its path.
     std::error_code error;
     fs::remove(staging_.path() / "expected.sha256", error);
-    if (!replacement_.empty()) {
-        fs::remove(replacement_, error); // no-clobber hard-link fallback
-    }
     if (retention_.empty()) {
         return;
     }
@@ -391,7 +392,7 @@ bool was_published(const fs::path& staging, std::string_view identity) {
     if (!staged) {
         return fs::exists(fs::symlink_status(staging / staged_marker, error));
     }
-    // The hard-link fallback leaves the staged name beside the published one.
+    // Ended between the two calls of the hard-link fallback: still a second name.
     return staged->identity == identity && fs::hard_link_count(replacement, error) > 1 && !error;
 }
 

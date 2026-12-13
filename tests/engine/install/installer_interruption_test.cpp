@@ -8,6 +8,15 @@
 #include <unistd.h>
 
 #include <vector>
+#if defined(__linux__)
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+
+#include <cerrno>
+#include <cstddef>
+#endif
 
 namespace {
 
@@ -16,6 +25,22 @@ using ulsp::install::InstallObserver;
 using ulsp::install::InstallStep;
 
 constexpr int killed = 42;
+
+#if defined(__linux__)
+/// This process from now on is on a filesystem without RENAME_NOREPLACE (NFS, an
+/// older kernel): a new name is published as a hard link.
+bool without_rename_noreplace() {
+    sock_filter code[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_renameat2, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EINVAL),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    const sock_fprog filter{std::size(code), code};
+    return ::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0 &&
+           ::prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &filter) == 0;
+}
+#endif
 
 /// Runs `command` in a child that ends at the first step `at` returns true for.
 /// False when it ran to its end.
@@ -117,6 +142,31 @@ TEST_P(InstallInterruptionTest, AClientSavingAfterAKilledInstallKeepsItsChange) 
         }
     }
 }
+
+#if defined(__linux__)
+TEST_P(InstallInterruptionTest, AnEditPublishedAsAHardLinkIsStillOursAfterTheClientSaves) {
+    for (const bool existing : {true, false}) {
+        start(existing);
+        ASSERT_TRUE(kill_at(
+            [&](const InstallObserver& at) {
+                if (!without_rename_noreplace()) {
+                    ::_exit(killed + 1);
+                }
+                return installing()(at);
+            },
+            [&](InstallStep step, const fs::path& file) {
+                return step == InstallStep::published && file == config();
+            }));
+        const auto text = slurp(config());
+        ASSERT_NE(text.find("ulsp"), std::string::npos);
+        spit(env_.home / "client.tmp", text + "\n");
+        fs::rename(env_.home / "client.tmp", config());
+        const auto undone = uninstalling()({});
+        ASSERT_TRUE(undone) << undone.error().what();
+        EXPECT_EQ(slurp(config()).find("ulsp"), std::string::npos) << undone.value();
+    }
+}
+#endif
 
 TEST_P(InstallInterruptionTest, AnEditPublishedButNotConfirmedIsStillOurs) {
     start(true);

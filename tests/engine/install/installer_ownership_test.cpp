@@ -1,6 +1,7 @@
 // What uninstall may touch: only what the record proves install wrote
 // (the state machine in engine/install/installer.hpp).
 #include "engine/update/verify.hpp"
+#include "install/config_file.hpp"
 #include "installer_fixture.hpp"
 
 namespace {
@@ -85,6 +86,36 @@ TEST_P(InstallOwnershipTest, AnotherFileWithTheInstalledBytesLosesOnlyTheEntry) 
     ASSERT_TRUE(fs::exists(file)) << "deleted a file install did not create: " << report;
     EXPECT_FALSE(contains(slurp(file), "ulsp"));
     EXPECT_TRUE(contains(report, "removed only the ulsp entry")) << report;
+}
+
+// Where the filesystem has no creation time, a new file may have the old one's number.
+TEST_P(InstallOwnershipTest, ABareInodeNumberProvesNoFile) {
+    EXPECT_TRUE(ulsp::install::same_file("42:1700000000.5", "42:1700000000.5"));
+    EXPECT_FALSE(ulsp::install::same_file("42:1700000000.5", "42:1700000001.5"));
+    EXPECT_FALSE(ulsp::install::same_file("42", "42"));
+    EXPECT_FALSE(ulsp::install::same_file("", ""));
+}
+
+TEST_P(InstallOwnershipTest, ADirectoryMadeByTheUserAfterThePlanIsNotRemoved) {
+    const auto directory = env_.home / ".cursor";
+    ASSERT_TRUE(
+        install_client(plan("cursor"), records_, false, [&](InstallStep step, const fs::path&) {
+            if (step == InstallStep::saved) {
+                fs::create_directory(directory);
+            }
+        }));
+    uninstall("cursor");
+    EXPECT_TRUE(fs::is_directory(directory));
+    EXPECT_TRUE(fs::is_empty(directory));
+}
+
+TEST_P(InstallOwnershipTest, ADirectoryMadeAgainByTheUserIsNotRemoved) {
+    const auto directory = env_.home / ".cursor";
+    install("cursor");
+    fs::rename(directory, env_.home / "old"); // keeps its inode number in use
+    fs::create_directory(directory);
+    uninstall("cursor");
+    EXPECT_TRUE(fs::is_directory(directory));
 }
 
 TEST_P(InstallOwnershipTest, AFileReplacedAfterUninstallReadItIsNotDeleted) {

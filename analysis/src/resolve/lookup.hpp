@@ -132,7 +132,8 @@ private:
                           const std::vector<SymRef>& found) const;
     std::string cpp_namespace_alias(std::string_view name, std::uint32_t at,
                                     unsigned depth = 0) const;
-    Outcome cpp_using(Sid name, std::string_view text, extract::RefContext context);
+    Outcome cpp_using(Sid name, std::string_view text, extract::RefContext context,
+                      std::uint32_t& scope_rank);
     Outcome cpp_included_directives(Sid name, extract::RefContext context);
     // lookup.cpp
     Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing,

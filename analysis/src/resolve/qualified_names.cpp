@@ -1,5 +1,7 @@
 #include "qualified_names.hpp"
 
+#include "lookup.hpp"
+
 #include <algorithm>
 
 namespace ulsp::analysis::resolve {
@@ -22,6 +24,43 @@ void erase_file(FlatMap<Sid, std::vector<NameEntry>>& map, Sid key, FileId file)
 }
 
 } // namespace
+
+bool Lookup::cpp_member_using(SymRef owner, std::string_view name,
+                              const std::vector<SymRef>& found) const {
+    const auto& facts = rec(owner.file).surface();
+    const auto span = facts.defs.range[owner.def].bytes;
+    for (std::size_t i = 0; i < facts.imports.size(); ++i) {
+        const auto spec = facts.str(facts.imports.spec[i]);
+        const auto statement = facts.imports.range[i].bytes;
+        if (statement.begin < span.begin || statement.end > span.end ||
+            !spec.ends_with(std::string("::") + std::string(name))) {
+            continue;
+        }
+        bool nested = false;
+        for (std::size_t d = 0; d < facts.defs.size(); ++d) {
+            const auto inner = facts.defs.range[d].bytes;
+            if (d != owner.def && inner.begin > span.begin && inner.end <= span.end &&
+                inner.begin <= statement.begin && inner.end >= statement.end) {
+                nested = true;
+                break;
+            }
+        }
+        if (nested) {
+            continue;
+        }
+        if (std::ranges::all_of(found, [&](SymRef target) {
+                const auto& target_facts = rec(target.file).surface();
+                const auto qualified =
+                    target_facts.str(target_facts.defs.qualified_name[target.def]);
+                return qualified == spec ||
+                       (qualified.size() > spec.size() && qualified.ends_with(spec) &&
+                        qualified.substr(qualified.size() - spec.size() - 2, 2) == "::");
+            })) {
+            return true;
+        }
+    }
+    return false;
+}
 
 bool nested_in_body(const extract::FileFacts& facts, std::uint32_t def) {
     for (auto p = facts.defs.parent[def]; p != extract::kNone; p = facts.defs.parent[p]) {

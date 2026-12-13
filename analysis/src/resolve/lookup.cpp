@@ -283,11 +283,22 @@ bool Lookup::reachable(const NameEntry& e) const {
 
 Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t enclosing) {
     const auto name = consult(text);
-    if (auto o = cpp_using(name, text, context); o.kind != Outcome::Kind::none) {
-        return o;
+    std::uint32_t using_scope = 0;
+    auto imported_using = cpp_using(name, text, context, using_scope);
+    auto ordinary = local(name, context, enclosing);
+    if (ordinary.kind != Outcome::Kind::none) {
+        if (imported_using.kind == Outcome::Kind::none) {
+            return ordinary;
+        }
+        for (const auto target : ordinary.targets) {
+            const auto parent = facts_.defs.parent[target.def];
+            if (parent != extract::kNone && facts_.defs.range[parent].bytes.begin >= using_scope) {
+                return ordinary;
+            }
+        }
     }
-    if (auto o = local(name, context, enclosing); o.kind != Outcome::Kind::none) {
-        return o;
+    if (imported_using.kind != Outcome::Kind::none) {
+        return imported_using;
     }
     if (auto o = cpp_included_directives(name, context); o.kind != Outcome::Kind::none) {
         return o;
@@ -311,45 +322,6 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
         return o;
     }
     return global(name, context, false);
-}
-
-Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing, std::uint32_t before) {
-    const auto rows = self_.by_name.find(name);
-    if (rows.empty()) {
-        return {};
-    }
-    const auto& defs = facts_.defs;
-    int best_depth = -1;
-    std::vector<SymRef> best;
-    for (const auto d : rows) {
-        const auto kind = defs.kind[d];
-        const auto parent = defs.parent[d];
-        if (!accepts(context, kind) || defs.name_range[d].bytes.end > before) {
-            continue;
-        }
-        if (member_kind(kind)) {
-            // A method is reached bare only from inside its class, and only
-            // where the language has an implicit receiver.
-            if (parent == extract::kNone || !self_.implicit_self) {
-                continue;
-            }
-        }
-        if (!visible_from(parent, enclosing)) {
-            continue;
-        }
-        int depth = 0;
-        for (auto p = parent; p != extract::kNone; p = defs.parent[p]) {
-            ++depth;
-        }
-        if (depth > best_depth) {
-            best.clear();
-            best_depth = depth;
-        }
-        if (depth == best_depth) {
-            best.push_back({file_, d});
-        }
-    }
-    return Outcome::of(std::move(best), Provenance::resolved);
 }
 
 Outcome Lookup::same_module(Sid name, RefContext context) {

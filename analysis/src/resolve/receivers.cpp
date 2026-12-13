@@ -30,6 +30,41 @@ void prefer_file(std::vector<SymRef>& refs, FileId file) {
 
 } // namespace
 
+Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing, std::uint32_t before) {
+    const auto rows = self_.by_name.find(name);
+    if (rows.empty()) {
+        return {};
+    }
+    const auto& defs = facts_.defs;
+    int best_depth = -1;
+    std::vector<SymRef> best;
+    for (const auto d : rows) {
+        const auto kind = defs.kind[d];
+        const auto parent = defs.parent[d];
+        if (!accepts(context, kind) || defs.name_range[d].bytes.end > before) {
+            continue;
+        }
+        if (member_kind(kind) && (parent == extract::kNone || !self_.implicit_self)) {
+            continue;
+        }
+        if (!visible_from(parent, enclosing)) {
+            continue;
+        }
+        int depth = 0;
+        for (auto p = parent; p != extract::kNone; p = defs.parent[p]) {
+            ++depth;
+        }
+        if (depth > best_depth) {
+            best.clear();
+            best_depth = depth;
+        }
+        if (depth == best_depth) {
+            best.push_back({file_, d});
+        }
+    }
+    return Outcome::of(std::move(best), Provenance::resolved);
+}
+
 Lookup::ValueBinding Lookup::binding(Sid name, std::uint32_t enclosing) const {
     const auto rows = self_.bindings.find(name);
     if (rows.empty()) {

@@ -32,6 +32,47 @@ TEST(Resolve, CppLocalNameShadowsIncludedUsingDirective) {
         << test::reference_edges(g);
 }
 
+TEST(Resolve, CppClassScopeUsingDirectiveDoesNotIntroduceNames) {
+    CodeGraph g;
+    test::load(g, {{"lib.hpp", "namespace lib { void f(); }\n"},
+                   {"other.hpp", "namespace other { void f(); }\n"},
+                   {"main.cpp", "#include \"lib.hpp\"\n"
+                                "class C { using namespace lib; void bad() { f(); } };\n"
+                                "void good() { using namespace lib; f(); }\n"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp:C::bad -calls[resolved]-> lib.hpp:lib::f"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "main.cpp:good -calls[resolved]-> lib.hpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppDirectiveFindsNamespaceCallFromLambda) {
+    CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace lib { void f(); }\n"
+                                "void run() { using namespace lib; auto task = [] { f(); }; }\n"},
+                   {"other.cpp", "namespace other { void f(); }\n"}});
+    const auto edges = g.dump_edges();
+    EXPECT_TRUE(std::ranges::any_of(edges, [](const auto& edge) {
+        return edge.find(" -calls[resolved]-> main.cpp:lib::f") != std::string::npos;
+    })) << test::reference_edges(g);
+}
+
+TEST(Resolve, CppClassMemberHidesOuterUsingDeclaration) {
+    CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace a { void f(); } void run() { using a::f; "
+                                "struct C { void f(int); void g() { f(1); } }; }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run::C::g -calls[resolved]-> main.cpp:run::C::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppTransitiveHeaderNamespaceUsingInReopenedNamespace) {
+    CodeGraph g;
+    test::load(g, {{"use.hpp", "namespace a { void f() {} } namespace b { using a::f; }\n"},
+                   {"wrap.hpp", "#include \"use.hpp\"\n"},
+                   {"main.cpp", "#include \"wrap.hpp\"\nnamespace b { void run() { f(); } }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:b::run -calls[resolved]-> use.hpp:a::f"))
+        << test::reference_edges(g);
+}
+
 TEST(Resolve, CppHeaderAliasEditInvalidatesQualifiedAndDirectiveLookups) {
     CodeGraph g;
     test::load(g, {{"aliases.hpp", "namespace one { void f(); } namespace two { void f(); }\n"

@@ -152,43 +152,6 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name,
     }
 }
 
-bool Lookup::cpp_member_using(SymRef owner, std::string_view name,
-                              const std::vector<SymRef>& found) const {
-    const auto& facts = rec(owner.file).surface();
-    const auto span = facts.defs.range[owner.def].bytes;
-    for (std::size_t i = 0; i < facts.imports.size(); ++i) {
-        const auto spec = facts.str(facts.imports.spec[i]);
-        const auto statement = facts.imports.range[i].bytes;
-        if (statement.begin < span.begin || statement.end > span.end ||
-            !spec.ends_with(std::string("::") + std::string(name))) {
-            continue;
-        }
-        bool nested = false;
-        for (std::size_t d = 0; d < facts.defs.size(); ++d) {
-            const auto inner = facts.defs.range[d].bytes;
-            if (d != owner.def && inner.begin > span.begin && inner.end <= span.end &&
-                inner.begin <= statement.begin && inner.end >= statement.end) {
-                nested = true;
-                break;
-            }
-        }
-        if (nested) {
-            continue;
-        }
-        if (std::ranges::all_of(found, [&](SymRef target) {
-                const auto& target_facts = rec(target.file).surface();
-                const auto qualified =
-                    target_facts.str(target_facts.defs.qualified_name[target.def]);
-                return qualified == spec ||
-                       (qualified.size() > spec.size() && qualified.ends_with(spec) &&
-                        qualified.substr(qualified.size() - spec.size() - 2, 2) == "::");
-            })) {
-            return true;
-        }
-    }
-    return false;
-}
-
 bool Lookup::cpp_namespace_function(SymRef ref) const {
     const auto& record = rec(ref.file);
     const auto& facts = record.surface();
@@ -361,7 +324,9 @@ std::string Lookup::cpp_namespace_alias(std::string_view name, std::uint32_t at,
     return {};
 }
 
-Outcome Lookup::cpp_using(Sid name, std::string_view text, extract::RefContext context) {
+Outcome Lookup::cpp_using(Sid name, std::string_view text, extract::RefContext context,
+                          std::uint32_t& scope_rank) {
+    scope_rank = 0;
     if (self_.language != "cpp" || !reference_offset_) {
         return {};
     }
@@ -416,18 +381,36 @@ Outcome Lookup::cpp_using(Sid name, std::string_view text, extract::RefContext c
                 (scope.begin > *reference_offset_ || scope.end <= *reference_offset_)) {
                 continue;
             }
-            bool nested = false;
-            for (const auto span : facts.defs.range) {
-                if (id != file_ && span.bytes.begin <= facts.imports.range[j].bytes.begin &&
-                    span.bytes.end >= facts.imports.range[j].bytes.end) {
-                    nested = true;
-                    break;
+            auto rank = id == file_ ? scope.begin + 1 : 0;
+            bool hidden = false;
+            for (std::size_t d = 0; id != file_ && d < facts.defs.size(); ++d) {
+                const auto span = facts.defs.range[d].bytes;
+                if (span.begin <= facts.imports.range[j].bytes.begin &&
+                    span.end >= facts.imports.range[j].bytes.end) {
+                    if (facts.defs.kind[d] != extract::DefKind::module) {
+                        hidden = true;
+                        break;
+                    }
+                    bool visible = false;
+                    for (std::size_t s = 0; s < facts_.defs.size(); ++s) {
+                        const auto local = facts_.defs.range[s].bytes;
+                        if (facts_.defs.kind[s] == extract::DefKind::module &&
+                            local.begin <= *reference_offset_ && local.end > *reference_offset_ &&
+                            facts_.str(facts_.defs.qualified_name[s]) ==
+                                facts.str(facts.defs.qualified_name[d])) {
+                            rank = std::max(rank, local.begin + 1);
+                            visible = true;
+                            break;
+                        }
+                    }
+                    hidden = !visible;
+                    if (hidden)
+                        break;
                 }
             }
-            if (nested) {
+            if (hidden) {
                 continue;
             }
-            const auto rank = id == file_ ? scope.begin + 1 : 0;
             if (have_scope && rank < best_scope) {
                 continue;
             }
@@ -476,6 +459,7 @@ Outcome Lookup::cpp_using(Sid name, std::string_view text, extract::RefContext c
         active.pop_back();
     };
     walk(walk, file_, *reference_offset_);
+    scope_rank = best_scope;
     return bound.empty() ? Outcome{} : Outcome::of(std::move(bound), graph::Provenance::resolved);
 }
 

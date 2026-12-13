@@ -37,6 +37,24 @@ Outcome Lookup::cpp_included_directives(Sid name, extract::RefContext context) {
                  scope.begin > *reference_offset_ || scope.end <= *reference_offset_)) {
                 continue;
             }
+            if (id == file_) {
+                bool in_class = false;
+                for (std::size_t def = 0; def < facts.defs.size(); ++def) {
+                    const auto span = facts.defs.range[def].bytes;
+                    if (facts.defs.kind[def] == extract::DefKind::class_ &&
+                        span.begin <= scope.begin && span.end >= scope.end &&
+                        std::ranges::none_of(facts.defs.range, [&](auto inner) {
+                            return inner.bytes.begin > span.begin &&
+                                   inner.bytes.begin <= scope.begin && inner.bytes.end >= scope.end;
+                        })) {
+                        in_class = true;
+                        break;
+                    }
+                }
+                if (in_class) {
+                    continue;
+                }
+            }
             if (id != file_) {
                 bool nested = false;
                 for (const auto span : facts.defs.range) {
@@ -149,8 +167,9 @@ Outcome Lookup::cpp_included_directives(Sid name, extract::RefContext context) {
                 !cpp_namespace_visible(ws_, file_, namespace_name, directives.statement[d].begin)) {
                 continue;
             }
-            auto result = cpp_namespace_lookup_in_closure(ws_, file_, name, namespace_name,
-                                                          *reference_offset_, context, id != file_);
+            auto result = cpp_namespace_lookup_in_closure(
+                ws_, file_, name, namespace_name, *reference_offset_, context,
+                id != file_ || context == extract::RefContext::call);
             found.insert(found.end(), result.targets.begin(), result.targets.end());
         }
     }

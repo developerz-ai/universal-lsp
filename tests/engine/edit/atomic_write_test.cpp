@@ -3,6 +3,7 @@
 // temporary file beside it.
 #include "../core/temp_dir.hpp"
 #include "../core/umask.hpp"
+#include "edit/staged_file_posix.hpp"
 #include "edit_files.hpp"
 #include "engine/core/error.hpp"
 #include "engine/edit/text_edit.hpp"
@@ -11,6 +12,7 @@
 
 #include <string>
 #include <utility>
+#include <vector>
 
 #if !defined(_WIN32)
 #include <sys/resource.h>
@@ -139,16 +141,29 @@ TEST(EngineAtomicWrite, AFullDiskLeavesTheOriginalAndTheStagedTextWasNeverMoreRe
 
 // A leftover of a crashed writer, or a link somebody planted under a name they
 // guessed: neither is written through, nor deleted, nor in the way.
-TEST(EngineAtomicWrite, NeverWritesThroughAPlantedTemporaryName) {
+TEST(EngineAtomicWrite, ATakenStagingNameIsLeftAloneAndAnotherTried) {
     const TempDir dir;
-    const auto file = dir.write("a.py", "old");
-    const auto victim = dir.write("victim", "precious");
-    const fs::path planted = file.string() + ".ulsp-tmp-" + std::to_string(::getpid());
-    fs::create_symlink(victim, planted);
-    ulsp::edit::atomic_write(file, "new");
-    EXPECT_EQ(slurp(victim), "precious");
-    EXPECT_EQ(slurp(file), "new");
-    EXPECT_TRUE(fs::is_symlink(planted));
+    const auto victim = dir.path() / "victim";
+    fs::create_directory(victim);
+    fs::create_directory(dir.path() / "leftover");
+    dir.write("leftover/a.py", "crashed");
+    fs::create_directory_symlink(victim, dir.path() / "planted");
+    std::vector<std::string> names{"leftover", "planted", "free"};
+    {
+        const ulsp::edit::detail::StagingDir staging(dir.path(), [&] {
+            const std::string name = names.front();
+            names.erase(names.begin());
+            return name;
+        });
+        EXPECT_EQ(staging.path(), dir.path() / "free");
+        EXPECT_EQ(fs::status(staging.path()).permissions(), fs::perms::owner_all);
+    }
+    EXPECT_FALSE(fs::exists(dir.path() / "free"));
+    EXPECT_EQ(slurp(dir.path() / "leftover/a.py"), "crashed");
+    EXPECT_TRUE(fs::is_symlink(dir.path() / "planted"));
+    EXPECT_TRUE(fs::is_empty(victim));
+    EXPECT_THROW(ulsp::edit::detail::StagingDir(dir.path(), [] { return "planted"; }),
+                 ulsp::core::IoError);
 }
 
 // A umask that takes every right makes a file nobody can open by its name:

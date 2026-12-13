@@ -74,8 +74,8 @@ struct ReplaceOutcome {
 };
 
 /// Test seam: called with each file's path after its last check, right before
-/// its replacement; an IoError it throws is that replacement failing. Empty in
-/// production.
+/// its replacement, and again before each time a newer save is put back; an
+/// IoError it throws is that step failing. Empty in production.
 using ReplaceFault = std::function<void(const std::filesystem::path&)>;
 
 /// Stages and checks every file (content, access rules, writability), then

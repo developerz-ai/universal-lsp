@@ -169,8 +169,9 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
 
     struct Planned {
         std::string path;
-        std::string diff;
         std::size_t replacements = 0;
+        std::string diff;                  // a dry run's
+        std::vector<edit::TextEdit> edits; // an apply's: rendered once written
     };
 
     std::vector<Planned> plan;
@@ -193,9 +194,13 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
                     return;
                 }
                 const std::size_t replacements = planned.size();
-                plan.push_back(
-                    {path, edit::unified_diff(path, text, std::move(planned)), replacements});
-                if (!dry_run) {
+                if (dry_run) {
+                    plan.push_back({path,
+                                    replacements,
+                                    edit::unified_diff(path, text, std::move(planned)),
+                                    {}});
+                } else {
+                    plan.push_back({path, replacements, {}, std::move(planned)});
                     files.push_back({s.root() / path, text, std::move(after)});
                 }
             });
@@ -225,7 +230,9 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
     for (std::size_t i = 0; i < done; ++i) {
         d.push(changed, d.string(plan[i].path));
         replaced += plan[i].replacements;
-        diff += plan[i].diff;
+        diff += dry_run
+                    ? plan[i].diff
+                    : edit::unified_diff(plan[i].path, files[i].before, std::move(plan[i].edits));
     }
     d.set(s.data(), "files", changed);
     d.set(s.data(), "replaced", d.integer(static_cast<std::int64_t>(replaced)));

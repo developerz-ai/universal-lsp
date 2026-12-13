@@ -55,6 +55,29 @@ TEST(EngineWorkspace, OpeningWalksHashesAndWatchesEveryNonIgnoredDirectory) {
     EXPECT_EQ(ws.status().full_rescans, 1U);
 }
 
+// An edit stages each file in a directory beside it, which comes and goes, or
+// stays after a crash. What it holds is never indexed, whichever way the
+// backend reports it, and is no change to anyone.
+TEST(EngineWorkspace, AStagingDirectoryIsNeitherWalkedNorWatched) {
+    Fixture fx;
+    fx.file("src/a.c", "a");
+    fx.file("src/.ulsp-tmp-1/a.c", "left by a crash");
+    Workspace ws = fx.open();
+    EXPECT_EQ(ws.files().live_count(), 1U);
+    fx.file("src/.ulsp-tmp-2/a.c", "staged");
+    fx.kernel.subtree("src/.ulsp-tmp-2/");
+    fx.kernel.path("src/.ulsp-tmp-2");
+    fx.kernel.path("src/.ulsp-tmp-2/a.c");
+    EXPECT_TRUE(ws.settle(ws.epoch()).changed.empty());
+    fs::remove_all(fx.dir.path() / "src/.ulsp-tmp-2");
+    fx.kernel.subtree("src/.ulsp-tmp-2/");
+    EXPECT_TRUE(ws.settle(ws.epoch()).changed.empty());
+    EXPECT_EQ(ws.files().live_count(), 1U);
+    EXPECT_EQ(ws.epoch(), Epoch(1)) << "nothing to index again";
+    EXPECT_EQ(ws.status().full_rescans, 1U);
+    EXPECT_EQ(fx.kernel.watched, (std::vector<std::string>{"", "src/"}));
+}
+
 TEST(EngineWorkspace, AWriteWithNoProtocolSignalLandsAfterDebounce) {
     Fixture fx;
     fx.file("a.c", "one");

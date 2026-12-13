@@ -118,8 +118,8 @@ directives in git config files.
 
 ## Built-in excludes
 
-`.git`, `.ulsp/`, `.codegraph/`, `node_modules/`, `vendor/`, `third_party/`,
-`external/`, `extern/`, `deps/`, `.yarn/`, `bower_components/`, `Pods/`,
+`.git`, `.ulsp/`, `.ulsp-tmp-*/`, `.codegraph/`, `node_modules/`, `vendor/`,
+`third_party/`, `external/`, `extern/`, `deps/`, `.yarn/`, `bower_components/`, `Pods/`,
 `Carthage/`, `generated/`, `__generated__/`, `dist/`, `build/`, `target/`,
 `.venv/`, `.next/`, `__pycache__/`, `.hg/`, `.svn/`, `.jj/` — at any depth
 (`engine/src/workspace/defaults.cpp`). Excluded directories are also not

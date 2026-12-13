@@ -1,0 +1,109 @@
+// The staged file on Windows (staged_write.hpp).
+#ifndef ULSP_ENGINE_SRC_EDIT_STAGED_FILE_WIN_HPP
+#define ULSP_ENGINE_SRC_EDIT_STAGED_FILE_WIN_HPP
+
+#if defined(_WIN32)
+#include "engine/core/mapped_file.hpp"
+#include "engine/core/private_dir.hpp"
+#include "staged_swap.hpp"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+
+namespace ulsp::edit::detail {
+
+/// In an owner-only directory beside the target, which has room for two names:
+/// the file held here, and the free one that a swap moves the target's file to.
+/// `original` is the file whose access rules it takes, none for a new one.
+class StagedFile {
+public:
+    StagedFile(const fs::path& target, std::string_view text,
+               const std::optional<fs::path>& original)
+        : target_(target), link_(fs::is_symlink(target)),
+          dir_(fs::absolute(target).parent_path(), ".ulsp-tmp-"), held_(dir_.path() / "new"),
+          free_(dir_.path() / "old") {
+        std::ofstream out(held_, std::ios::binary);
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        out.close();
+        if (!out) {
+            cannot("write", held_, static_cast<int>(::GetLastError()), space_fix);
+        }
+        if (original) {
+            core::copy_file_access(held_, *original);
+        }
+    }
+
+    const fs::path& path() const noexcept { return held_; }
+
+    /// Whether the target still is the kind of file it was. Not its access
+    /// rules: ReplaceFile gives the new file those the old one has by then.
+    bool target_unchanged() const { return fs::is_symlink(target_) == link_; }
+
+    Swap exchange() {
+        if (!target_unchanged()) {
+            return Swap::drifted;
+        }
+        if (link_) {
+            return Swap::unsupported; // ReplaceFile would write through it
+        }
+        if (::ReplaceFileW(target_.c_str(), held_.c_str(), free_.c_str(), 0, nullptr, nullptr) !=
+            0) {
+            std::swap(held_, free_);
+            return Swap::done;
+        }
+        const DWORD error = ::GetLastError();
+        if (error == ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 &&
+            ::MoveFileExW(free_.c_str(), target_.c_str(), 0) == 0) {
+            std::swap(held_, free_); // the target's own file: `keep` names it
+            keep();
+        }
+        if (error == ERROR_NOT_SUPPORTED || error == ERROR_INVALID_FUNCTION) {
+            return Swap::unsupported;
+        }
+        cannot("replace", target_, static_cast<int>(error),
+               kept_ ? "its text is in " + held_.string() + ": move it back" : replace_fix);
+    }
+
+    void rename_over() {
+        std::error_code ec;
+        fs::rename(held_, target_, ec);
+        if (ec) {
+            cannot("replace", target_, ec.value(), replace_fix);
+        }
+    }
+
+    std::optional<Displaced> displaced() const {
+        const auto file = core::MappedFile::open(held_);
+        return file ? std::optional(Displaced{std::string(file.value().view()), true})
+                    : std::nullopt;
+    }
+
+    void keep() noexcept {
+        kept_ = true;
+        dir_.keep_contents(true);
+    }
+
+private:
+    fs::path target_;
+    bool link_;
+    core::PrivateDir dir_;
+    fs::path held_;
+    fs::path free_;
+    bool kept_ = false;
+};
+
+} // namespace ulsp::edit::detail
+
+#endif // defined(_WIN32)
+
+#endif // ULSP_ENGINE_SRC_EDIT_STAGED_FILE_WIN_HPP

@@ -406,18 +406,6 @@ std::error_code create_private_directories(const fs::path& dir) {
     return ec;
 }
 
-void drop_inherited_access([[maybe_unused]] const fs::path& file) {
-#if defined(__linux__) || defined(__APPLE__)
-    if (!detail::clear_acl(file)) {
-        throw IoError("core::drop_inherited_access",
-                      "cannot remove the access control list " + file.string() +
-                          " took from its directory (" + std::system_category().message(errno) +
-                          ")",
-                      "check the directory's access rules");
-    }
-#endif
-}
-
 void copy_file_access(const fs::path& staged, const fs::path& source) {
     std::error_code ec;
     const auto status = fs::symlink_status(source, ec);

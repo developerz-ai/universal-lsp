@@ -79,10 +79,6 @@ std::error_code create_private_directories(const std::filesystem::path& dir);
 /// naming `source` when any of it cannot be kept.
 void copy_file_access(const std::filesystem::path& staged, const std::filesystem::path& source);
 
-/// Removes the access control list a new file took from its directory, which may
-/// grant what its mode does not. Nothing to do on Windows: stage in a PrivateDir.
-void drop_inherited_access(const std::filesystem::path& file);
-
 /// Publishes `staged` as `dest`, which must not exist: an atomic no-clobber
 /// operation (the staged name goes with its PrivateDir). Throws IoError when
 /// `dest` exists, or appears meanwhile.

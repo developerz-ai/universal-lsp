@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <set>
 #include <tuple>
 
 extern "C" const TSLanguage* tree_sitter_markdown_inline();
@@ -51,11 +52,110 @@ bool identifier_path(std::string_view s) {
            });
 }
 
-bool names(std::string_view span, std::string_view name, std::string_view qualified) {
-    const std::string s = normalized(span);
-    const std::string q = normalized(qualified);
-    return s == name || s == q || (s.size() > q.size() && s.ends_with("." + q));
+bool word_char(char c) {
+    const auto u = static_cast<unsigned char>(c);
+    return std::isalnum(u) != 0 || c == '_' || u >= 0x80;
 }
+
+/// The run of identifier characters `s` ends with, "" when it ends otherwise.
+std::string_view last_word(std::string_view s) {
+    const auto begin = std::find_if_not(s.rbegin(), s.rend(), word_char).base();
+    return {begin, s.end()};
+}
+
+/// The longest run of identifier characters in `s`, "" when it has none.
+std::string_view longest_word(std::string_view s) {
+    std::string_view best;
+    for (auto at = s.begin(); at != s.end();) {
+        const auto begin = std::find_if(at, s.end(), word_char);
+        at = std::find_if_not(begin, s.end(), word_char);
+        if (at - begin > static_cast<std::ptrdiff_t>(best.size())) {
+            best = {begin, at};
+        }
+    }
+    return best;
+}
+
+/// Whether a span whose reference ends where `rest` begins can close: at the
+/// next backtick, or at one after `)` when `rest` is an argument list. Between
+/// them only spaces, line ends and the `>` of a quoted line may stand.
+/// Looks `max_arguments` far: past that the answer is yes, and the parse decides.
+bool can_close(std::string_view rest) {
+    constexpr std::string_view skipped = " \t\r\n>";
+    constexpr std::size_t max_arguments = 4096;
+    if (!rest.starts_with('(')) {
+        const auto at = rest.find_first_not_of(skipped);
+        return at != std::string_view::npos && rest[at] == '`';
+    }
+    char last = '(';
+    bool blank = false; // only spaces since the last line end: a block ends there
+    for (const char c : rest.substr(0, max_arguments)) {
+        if (c == '\n') {
+            if (blank) {
+                return false;
+            }
+            blank = true;
+        } else if (c != ' ' && c != '\t' && c != '\r') {
+            blank = false;
+            if (c == '`' && last == ')') {
+                return true;
+            }
+            last = c == '>' ? last : c;
+        }
+    }
+    return rest.size() > max_arguments;
+}
+
+/// A word the raw text has wherever a span names the definition: joining lines
+/// and reading `::` and `#` as `.` never change a run of identifier characters.
+struct Needle {
+    std::string_view word; // "": no word tells, every text may name it
+    bool last = false;     // the reference ends with `word`
+
+    auto operator<=>(const Needle&) const = default;
+
+    static Needle of(std::string_view name, std::string_view qualified) {
+        const auto tail = last_word(name);
+        if (!tail.empty() && tail == last_word(qualified)) {
+            return {tail, true};
+        }
+        const auto word = longest_word(name);
+        return {qualified.find(word) == std::string_view::npos ? std::string_view() : word, false};
+    }
+
+    bool in(std::string_view text) const {
+        if (!last) {
+            return text.find(word) != std::string_view::npos;
+        }
+        for (auto at = text.find(word); at != std::string_view::npos; at = text.find(word, at)) {
+            const bool starts = at == 0 || !word_char(text[at - 1]);
+            at += word.size();
+            if (starts && can_close(text.substr(at))) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+/// A definition the docs may name, and the mentions found so far.
+struct Wanted {
+    Wanted(std::string_view symbol, std::string_view qualified_name)
+        : name(symbol), qualified(normalized(qualified_name)), needle(Needle::of(name, qualified)) {
+    }
+
+    /// `span` is normalized.
+    bool named_by(std::string_view span) const {
+        return span == name || span == qualified ||
+               (span.size() > qualified.size() && span.ends_with(qualified) &&
+                span[span.size() - qualified.size() - 1] == '.');
+    }
+
+    std::string_view name;
+    std::string qualified;
+    Needle needle;
+    std::vector<DocMention> found;
+};
 
 std::string_view text_of(std::string_view source, TSNode node) {
     const auto begin = ts_node_start_byte(node);
@@ -84,10 +184,17 @@ std::string heading_title(std::string_view source, TSNode node) {
     return std::string(text.substr(0, level)) + " " + std::string(trim(title));
 }
 
+/// Whether a text with a backtick can hold a span the caller wants.
+using Holds = std::function<bool(std::string_view text)>;
+
+bool worth_parsing(std::string_view text, const Holds& holds) {
+    return text.find('`') != std::string_view::npos && (!holds || holds(text));
+}
+
 /// Parse the inline grammar over the block's prose, omitting the blockquote
 /// and list continuation markers supplied by the block grammar.
 void inline_spans(std::string_view source, TSNode block, const std::string& section,
-                  std::vector<CodeSpan>& out) {
+                  const Holds& holds, DocScan& scan, std::vector<CodeSpan>& out) {
     std::string prose;
     auto at = ts_node_start_byte(block);
     for (std::uint32_t i = 0; i < ts_node_named_child_count(block); ++i) {
@@ -96,6 +203,10 @@ void inline_spans(std::string_view source, TSNode block, const std::string& sect
         at = ts_node_end_byte(marker);
     }
     prose += source.substr(at, ts_node_end_byte(block) - at);
+    if (!worth_parsing(prose, holds)) {
+        return;
+    }
+    ++scan.blocks;
     auto tree = analysis::parse::parse({tree_sitter_markdown_inline(), prose, nullptr, {}}, {});
     if (!tree) {
         throw core::InvariantError("indexer::code_spans",
@@ -141,9 +252,11 @@ void inline_spans(std::string_view source, TSNode block, const std::string& sect
     }
 }
 
-} // namespace
-
-std::vector<CodeSpan> code_spans(std::string_view markdown) {
+/// The code spans of every block `holds` accepts (no `holds`: every block).
+std::vector<CodeSpan> scan_spans(std::string_view markdown, const Holds& holds, DocScan& scan) {
+    if (!worth_parsing(markdown, holds)) {
+        return {};
+    }
     // Blocks come from the Markdown grammar (fences in lists and quotes, HTML
     // blocks, indented code); code spans come from the inline grammar.
     static const analysis::parse::Language* const lang =
@@ -152,6 +265,7 @@ std::vector<CodeSpan> code_spans(std::string_view markdown) {
         throw core::InvariantError("indexer::code_spans", "no markdown grammar is registered",
                                    "build with the official markdown plugin");
     }
+    ++scan.files;
     auto tree = analysis::parse::parse({lang->ts_language(), markdown, nullptr, {}}, {});
     if (!tree) {
         throw core::InvariantError("indexer::code_spans",
@@ -169,7 +283,7 @@ std::vector<CodeSpan> code_spans(std::string_view markdown) {
             section = heading_title(markdown, node);
         }
         if (type == "inline") {
-            inline_spans(markdown, node, section, out);
+            inline_spans(markdown, node, section, holds, scan, out);
         }
         const bool skip = type == "fenced_code_block" || type == "indented_code_block" ||
                           type == "html_block" || type == "inline";
@@ -184,39 +298,80 @@ std::vector<CodeSpan> code_spans(std::string_view markdown) {
     }
 }
 
-DocSpans load_doc_spans(const IndexSnapshot& snap, const std::filesystem::path& root,
-                        const std::function<bool()>& expired) {
-    DocSpans out;
+/// Gives `visit` each indexed Markdown file that is still on disk, in index order,
+/// until it returns false. False when `expired` stopped the walk before a file.
+bool each_doc(const IndexSnapshot& snap, const std::filesystem::path& root,
+              const std::function<bool()>& expired,
+              const std::function<bool(const std::string& path, std::string_view text)>& visit) {
     for (const auto& rec : snap.files()) {
         if (!rec->extracted || rec->extracted->facts().language != "markdown") {
             continue;
         }
         if (expired && expired()) {
-            out.complete = false;
-            break;
+            return false;
         }
-        if (const auto text = workspace::read_text_if_exists(root / rec->path)) {
-            out.files.emplace_back(rec->path, code_spans(*text));
+        const auto text = workspace::read_text_if_exists(root / rec->path);
+        if (text && !visit(rec->path, *text)) {
+            return true;
         }
     }
+    return true;
+}
+
+} // namespace
+
+std::vector<CodeSpan> code_spans(std::string_view markdown) {
+    DocScan scan;
+    return scan_spans(markdown, {}, scan);
+}
+
+DocSpans load_doc_spans(const IndexSnapshot& snap, const std::filesystem::path& root,
+                        const std::function<bool()>& expired) {
+    DocSpans out;
+    out.complete =
+        each_doc(snap, root, expired, [&](const std::string& path, std::string_view text) {
+            out.files.emplace_back(path, scan_spans(text, {}, out.scan));
+            return true;
+        });
     return out;
 }
 
-std::vector<DocMention> doc_mentions(const DocSpans& docs, const IndexSnapshot& snap,
-                                     analysis::index::Row row, std::size_t limit) {
-    std::vector<DocMention> out;
-    const auto& t = snap.symbols();
-    const std::string_view name = t.name(row);
-    const std::string_view qualified = t.qualified_name(row);
-    for (const auto& [path, spans] : docs.files) {
-        for (const auto& span : spans) {
-            if (out.size() >= limit) {
-                return out;
-            }
-            if (names(span.text, name, qualified)) {
-                out.push_back({path, span.line, span.section});
+DocMentions doc_mentions(const IndexSnapshot& snap, const std::filesystem::path& root,
+                         std::span<const analysis::index::Row> rows, std::size_t limit,
+                         const std::function<bool()>& expired) {
+    DocMentions out;
+    std::vector<Wanted> wanted;
+    for (const auto row : rows) {
+        wanted.emplace_back(snap.symbols().name(row), snap.symbols().qualified_name(row));
+    }
+    std::set<Needle> needles; // of the rows still short of `limit`
+    const auto more_wanted = [&] {
+        needles.clear();
+        for (const auto& w : wanted) {
+            if (w.found.size() < limit) {
+                needles.insert(w.needle);
             }
         }
+        return !needles.empty();
+    };
+    const auto holds = [&](std::string_view text) {
+        return std::any_of(needles.begin(), needles.end(),
+                           [&](const Needle& needle) { return needle.in(text); });
+    };
+    const auto visit = [&](const std::string& path, std::string_view text) {
+        for (const auto& span : scan_spans(text, holds, out.scan)) {
+            const std::string s = normalized(span.text);
+            for (auto& w : wanted) {
+                if (w.found.size() < limit && w.named_by(s)) {
+                    w.found.push_back({path, span.line, span.section});
+                }
+            }
+        }
+        return more_wanted();
+    };
+    out.complete = !more_wanted() || each_doc(snap, root, expired, visit);
+    for (auto& w : wanted) {
+        out.rows.push_back(std::move(w.found));
     }
     return out;
 }

@@ -307,8 +307,7 @@ TEST_F(AgentQueries, UnreferencedSkipsEntrypointsTestsExportsAndDunders) {
 TEST_F(AgentQueries, DocsMentionDefinitionsAndDriftShows) {
     const auto rows = indexer::resolve_symbol(*snap_, "parseConfig");
     ASSERT_EQ(rows.size(), 1U);
-    const auto mentions =
-        indexer::doc_mentions(indexer::load_doc_spans(*snap_, repo()), *snap_, rows.front(), 10);
+    const auto mentions = indexer::doc_mentions(*snap_, repo(), rows, 10).rows.at(0);
     ASSERT_EQ(mentions.size(), 1U);
     EXPECT_EQ(mentions[0].path, "docs/guide.md");
     EXPECT_EQ(mentions[0].line, 3U);

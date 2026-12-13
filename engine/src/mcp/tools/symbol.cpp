@@ -72,12 +72,13 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
     std::size_t remaining = f.cap > 1000 ? f.cap - 1000 : 0;
     // Once for every overload; the deadline stops it (docs lines are then partial).
     const auto docs =
-        indexer::load_doc_spans(snap, env.root, [&] { return env.deadline.passed(); });
+        indexer::doc_mentions(snap, env.root, rows, 5, [&] { return env.deadline.passed(); });
     if (!docs.complete) {
         f.status = "partial";
         f.retry_after_s = 1;
     }
-    for (const auto row : rows) {
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto row = rows[i];
         const auto node = snap.row_node(row);
         const auto v = indexer::view(snap, node);
         f.body += "## " + v.kind + " " + v.name + " (" + v.path + ":" + std::to_string(v.line) +
@@ -102,7 +103,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
             std::to_string(rel.incoming.size() + rel.outgoing.size() - n_callers - n_callees) +
             "\n";
         f.body += history.describe(indexer::symbol_handle(snap, row), v.path, "");
-        f.body += indexer::describe_mentions(indexer::doc_mentions(docs, snap, row, 5), "");
+        f.body += indexer::describe_mentions(docs.rows[i], "");
         const auto& src = sources.get(snap.row_file(row));
         if (p.include_code && src.state() == render::SourceFile::State::fresh) {
             const std::string key = v.path + ":" + std::to_string(v.line) + "-" +

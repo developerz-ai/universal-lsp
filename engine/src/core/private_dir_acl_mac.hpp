@@ -1,6 +1,7 @@
 #ifndef ULSP_ENGINE_CORE_PRIVATE_DIR_ACL_MAC_HPP
 #define ULSP_ENGINE_CORE_PRIVATE_DIR_ACL_MAC_HPP
 
+#if defined(__APPLE__)
 #include "engine/core/error.hpp"
 #include "engine/core/handles.hpp"
 
@@ -62,5 +63,7 @@ inline bool staging_acl_is_private(int directory) {
 }
 
 } // namespace ulsp::core::detail
+
+#endif // defined(__APPLE__)
 
 #endif // ULSP_ENGINE_CORE_PRIVATE_DIR_ACL_MAC_HPP

@@ -18,16 +18,23 @@ Every `bin/check` run writes its full output to its own file,
 not a redirect into a shared directory: several agents redirecting into one
 fixed-name file read each other's verdicts.
 
-When several agents build on one machine, divide the allocated cores among the
-active worktrees. For four worktrees sharing 16 cores, each can run its gate
-with the standard CMake and CTest limits:
+When several agents build on one machine, `bin/check` and `bin/dev` derive both
+`CTEST_PARALLEL_LEVEL` and `CMAKE_BUILD_PARALLEL_LEVEL` from the effective cgroup
+memory cap (`scripts/lib/mem-budget.ts`), clamped to the CPU count. The reserve
+for single-process phases is 4 GiB: clang-format alone was measured at ~3.44 GiB,
+so a core-count-only default can over-reserve the box. `bin/check` prints the
+budget and the chosen worker counts at startup, so an over-reserved run is visible
+before it starts.
+
+Set either variable explicitly to override the plan:
 
 ```bash
-CMAKE_BUILD_PARALLEL_LEVEL=4 CTEST_PARALLEL_LEVEL=4 bin/check
+CTEST_PARALLEL_LEVEL=4 CMAKE_BUILD_PARALLEL_LEVEL=4 bin/check
 ```
 
-Use the same limits with `bin/dev build` or `bin/dev test`. Each worktree keeps
-its own build tree and logs while reusing the compiler cache.
+The same overrides work with `bin/dev build` or `bin/dev test`. Each worktree
+keeps its own build tree and logs while reusing the compiler cache, so no agent
+reads another's verdict.
 
 ## First 5 minutes
 

@@ -29,6 +29,7 @@
 #include "engine/core/clock.hpp"
 #include "engine/core/log.hpp"
 #include "engine/index/workspace_index.hpp"
+#include "engine/session/change_log.hpp"
 #include "engine/session/demand.hpp"
 #include "engine/workspace/gitignore.hpp"
 
@@ -144,6 +145,9 @@ public:
     /// The newest published snapshot; null before the first load and after eviction.
     indexer::SnapshotPtr latest() const;
 
+    /// Per-definition changes between recent epochs (`changes_since`).
+    const ChangeLog& changes() const noexcept { return changes_; }
+
     /// "native", or "injected" (HostOptions::watcher); for `status`.
     std::string_view watch_kind() const noexcept {
         return options_.watcher ? "injected" : "native";
@@ -249,6 +253,7 @@ private:
     mutable std::mutex status_mutex_;
     HostStatus status_;
     indexer::SnapshotPtr latest_;
+    ChangeLog changes_;
 
     mutable std::mutex queue_mutex_;
     std::condition_variable_any queue_cv_;

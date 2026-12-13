@@ -1,7 +1,9 @@
 #include "base_segment.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <memory>
 #include <utility>
 
 namespace graph_lite::internal {
@@ -30,14 +32,82 @@ std::vector<uint32_t> scatter(std::span<const uint32_t> keys, std::span<const ui
     return members;
 }
 
+// Nodes whose cursors and slices fit a core's L2 cache together.
+constexpr uint32_t kBlockShift = 12;
+constexpr uint32_t kBlockedFrom = uint32_t{1} << 16;
+static_assert(kBlockShift <= 16); // an owner's place in its block fits 16 bits
+// The most edges of one block copied aside, 12 bytes each.
+constexpr size_t kBlockEdges = size_t{1} << 20;
+
+// One direction's CSR: edges grouped by owner, ascending within each, the
+// neighbour carried along. On a large segment the owner of the next edge is
+// anywhere, so writing each row home directly misses cache every time. There,
+// rows go to blocks of consecutive owners first, one sequential write stream
+// per block, and home from there. They wait in the cells their block's rows end
+// up in, so the scratch is 2 bytes an edge, the owner's place in its block (a
+// twentieth of the segment being built), and a copy of one block at a time. A
+// block too big to copy has few owners for its edges, and few blocks can be:
+// its rows go home at once. Both passes are stable, so the order inside a slice
+// is the same either way.
 void fill_direction(std::span<const uint32_t> owner, std::span<const uint32_t> other,
                     uint32_t node_count, std::vector<uint64_t>& off, std::vector<uint32_t>& nbr,
                     std::vector<uint32_t>& edge) {
+    const size_t edges = owner.size();
     off = bucket_offsets(owner, node_count);
-    edge = scatter(owner, off);
-    nbr.resize(edge.size());
-    for (size_t p = 0; p < edge.size(); ++p)
-        nbr[p] = other[edge[p]];
+    nbr.resize(edges);
+    edge.resize(edges);
+    std::vector<uint32_t> cursor(off.begin(), off.end() - 1);
+    const auto place = [&](uint32_t from, uint32_t to, uint32_t e) noexcept {
+        const uint32_t at = cursor[from]++;
+        nbr[at] = to;
+        edge[at] = e;
+    };
+    if (node_count < kBlockedFrom) {
+        for (size_t e = 0; e < edges; ++e)
+            place(owner[e], other[e], static_cast<uint32_t>(e));
+        return;
+    }
+
+    struct Row {
+        uint32_t owner, other, edge;
+    };
+
+    struct Block {
+        uint32_t next; // free cell
+        bool direct;
+    };
+
+    std::vector<Block> blocks(((node_count - 1) >> kBlockShift) + size_t{1});
+    const auto first_cell = [&](size_t block) {
+        return static_cast<size_t>(off[std::min(size_t{node_count}, block << kBlockShift)]);
+    };
+    const auto low = std::make_unique_for_overwrite<uint16_t[]>(edges);
+    size_t largest = 1; // of those copied; a buffer is never empty
+    for (size_t b = 0; b < blocks.size(); ++b) {
+        const size_t size = first_cell(b + 1) - first_cell(b);
+        blocks[b] = {static_cast<uint32_t>(first_cell(b)), size > kBlockEdges};
+        if (!blocks[b].direct)
+            largest = std::max(largest, size);
+    }
+    for (size_t e = 0; e < edges; ++e) {
+        Block& block = blocks[owner[e] >> kBlockShift];
+        const uint32_t at = block.direct ? cursor[owner[e]]++ : block.next++;
+        nbr[at] = other[e];
+        edge[at] = static_cast<uint32_t>(e);
+        low[at] = static_cast<uint16_t>(owner[e] % (uint32_t{1} << kBlockShift));
+    }
+    const auto rows = std::make_unique_for_overwrite<Row[]>(largest);
+    for (size_t b = 0; b < blocks.size(); ++b) {
+        if (blocks[b].direct)
+            continue;
+        const auto first_owner = static_cast<uint32_t>(b << kBlockShift);
+        const size_t begin = first_cell(b);
+        const size_t size = first_cell(b + 1) - begin;
+        for (size_t i = 0; i < size; ++i)
+            rows[i] = {first_owner + low[begin + i], nbr[begin + i], edge[begin + i]};
+        for (size_t i = 0; i < size; ++i)
+            place(rows[i].owner, rows[i].other, rows[i].edge);
+    }
 }
 
 // The heap arrays behind a segment built by compaction.

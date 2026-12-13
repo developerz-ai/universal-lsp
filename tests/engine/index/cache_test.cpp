@@ -385,17 +385,44 @@ TEST_F(CacheTest, KeywordTargetsSurviveWarmLoadAndRefreshWhenTheCalleeChanges) {
     const auto& refs = extracted.facts().refs;
     ASSERT_EQ(refs.keyword_labels.size(), 2U);
     const auto target = indexer::keyword_parameter(*old, *file, refs.keyword_labels[0]);
-    ASSERT_NE(target, indexer::kNoIndex);
-    EXPECT_EQ(old->symbols().qualified_name(target), "f.tags");
-    EXPECT_EQ(indexer::keyword_parameter(*old, *file, refs.keyword_labels[1]), indexer::kNoIndex);
+    ASSERT_TRUE(target.has_value());
+    EXPECT_EQ(old->files()[target->file]->path, "keyword_owner.py");
+    const auto& owner = old->files()[target->file]->extracted->facts();
+    EXPECT_EQ(owner.str(owner.params.name[target->parameter]), "tags");
+    EXPECT_FALSE(indexer::keyword_parameter(*old, *file, refs.keyword_labels[1]).has_value());
 
     spit(repo() / "keyword_owner.py", "def f(options): pass\n");
     const auto updated = warm->settle().snapshot;
     ASSERT_TRUE(updated->file_index("keyword_caller.py").has_value());
-    EXPECT_EQ(indexer::keyword_parameter(*updated, *updated->file_index("keyword_caller.py"),
-                                         refs.keyword_labels[0]),
-              indexer::kNoIndex);
-    EXPECT_EQ(indexer::keyword_parameter(*old, *file, refs.keyword_labels[0]), target);
+    EXPECT_FALSE(indexer::keyword_parameter(*updated, *updated->file_index("keyword_caller.py"),
+                                            refs.keyword_labels[0])
+                     .has_value());
+    const auto before = indexer::keyword_parameter(*old, *file, refs.keyword_labels[0]);
+    ASSERT_TRUE(before.has_value());
+    EXPECT_EQ(before->file, target->file);
+    EXPECT_EQ(before->parameter, target->parameter);
+}
+
+TEST_F(CacheTest, KeywordTargetsFollowAParameterThatMovesAfterWarmLoad) {
+    spit(repo() / "keyword_owner.py", "def send(mode, retries): pass\n");
+    spit(repo() / "keyword_caller.py", "from keyword_owner import send\nsend(mode=1)\n");
+    first_checkpoint();
+
+    auto warm = open();
+    warm->load_answers();
+    const auto bound = [](const indexer::IndexSnapshot& snap) -> std::string {
+        const auto file = *snap.file_index("keyword_caller.py");
+        const auto& refs = snap.files()[file]->extracted->facts().refs;
+        const auto target = indexer::keyword_parameter(snap, file, refs.keyword_labels.at(0));
+        if (!target) {
+            return "";
+        }
+        const auto& owner = snap.files()[target->file]->extracted->facts();
+        return std::string(owner.str(owner.params.name[target->parameter]));
+    };
+    EXPECT_EQ(bound(*warm->snapshot()), "mode");
+    spit(repo() / "keyword_owner.py", "def send(retries, mode): pass\n");
+    EXPECT_EQ(bound(*warm->settle().snapshot), "mode");
 }
 
 TEST(EngineCacheLocation, IsKeyedByRealpathUnderXdgCacheHome) {

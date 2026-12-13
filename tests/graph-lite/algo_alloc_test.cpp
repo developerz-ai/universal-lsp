@@ -230,6 +230,117 @@ TEST(GraphLiteAlgoAlloc, WalkWithLargeLimitStartsSmall) {
     EXPECT_LT(bytes, 32U * 1024);
 }
 
+// A bulk-built graph of `n` nodes and `n` edges: the first node points at
+// every node when `star`, else each node points at the next.
+GraphPtr linked(uint64_t n, bool star) {
+    GraphPtr g = make_graph();
+    graph_lite_id node = 0;
+    graph_lite_id edge = 0;
+    EXPECT_EQ(graph_lite_reserve_node_ids(g.get(), n, &node), GRAPH_LITE_OK);
+    EXPECT_EQ(graph_lite_reserve_edge_ids(g.get(), n, &edge), GRAPH_LITE_OK);
+    graph_lite_batch* raw = nullptr;
+    EXPECT_EQ(graph_lite_batch_create(&raw), GRAPH_LITE_OK);
+    const std::unique_ptr<graph_lite_batch, decltype(&graph_lite_batch_destroy)> batch(
+        raw, &graph_lite_batch_destroy);
+    for (uint64_t i = 0; i < n; ++i)
+        EXPECT_EQ(graph_lite_batch_add_node(raw, node + i, 1), GRAPH_LITE_OK);
+    for (uint64_t i = 0; i < n; ++i)
+        EXPECT_EQ(graph_lite_batch_add_edge(raw, edge + i, star ? node : node + i,
+                                            star ? node + i : node + (i + 1) % n, 1),
+                  GRAPH_LITE_OK);
+    EXPECT_EQ(graph_lite_batch_apply(g.get(), raw, nullptr), GRAPH_LITE_OK);
+    return g;
+}
+
+// An unlimited breadth-first walk queues a u32 per node and returns a u64 id.
+// Growing the queue requests at most 4.5 u32s a node in all when a vector grows
+// by half (MSVC), fewer when it doubles: 18 + 8 bytes, plus the visited bitmap.
+// A walk that writes a record per node it will read once takes over 60.
+TEST(GraphLiteAlgoAlloc, UnlimitedBreadthFirstWalkStaysCompact) {
+    constexpr uint64_t kNodes = 100000;
+    for (const bool star : {false, true}) {
+        const GraphPtr g = linked(kNodes, star);
+        graph_lite_traversal* walk = nullptr;
+        graph_lite_status status = GRAPH_LITE_ERR_IO;
+        const size_t bytes = bytes_of([&] {
+            status = graph_lite_traversal_open(g.get(), 1, GRAPH_LITE_WALK_BREADTH_FIRST,
+                                               GRAPH_LITE_WALK_FORWARD, 0, 0, 0, 0, UINT64_MAX,
+                                               UINT64_MAX, &walk);
+        });
+        ASSERT_EQ(status, GRAPH_LITE_OK);
+        graph_lite_traversal_destroy(walk);
+        EXPECT_LT(bytes, 28 * kNodes) << (star ? "star" : "chain");
+    }
+}
+
+// PageRank's working set on a compacted graph: the copied adjacency plus the
+// ranks and the two generations of shares — no second copy of the ranks.
+TEST(GraphLiteAlgoAlloc, PageRankWorkingSetIsBounded) {
+    constexpr uint64_t kNodes = 100000;
+    const GraphPtr g = linked(kNodes, false);
+    Ids ids(kNodes);
+    std::vector<float> scores(kNodes);
+    uint64_t count = 0;
+    graph_lite_status status = GRAPH_LITE_ERR_IO;
+    const size_t bytes = bytes_of([&] {
+        status = graph_lite_pagerank(g.get(), nullptr, 0.85, 3, 0.0, nullptr, 0, ids.data(),
+                                     scores.data(), kNodes, &count);
+    });
+    ASSERT_EQ(status, GRAPH_LITE_OK);
+    // ids 8, two maps 4 + 4, incoming lists 8, out-degrees 4, three double
+    // arrays 24. The outgoing lists themselves are never read, so never copied.
+    EXPECT_LT(bytes, 54 * kNodes);
+}
+
+// A filtered copy is sized before it is filled, by what the filter's tags hold,
+// whichever direction the algorithm reads first: a list grown as it fills would
+// hold two copies while it moves, and the slack after.
+TEST(GraphLiteAlgoAlloc, FilteredCopyIsSizedUpFront) {
+    constexpr uint64_t kNodes = 1000;
+    constexpr uint64_t kEdges = 100000; // every other one admitted
+    GraphPtr g = make_graph();
+    graph_lite_id node = 0;
+    graph_lite_id edge = 0;
+    ASSERT_EQ(graph_lite_reserve_node_ids(g.get(), kNodes, &node), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_reserve_edge_ids(g.get(), kEdges, &edge), GRAPH_LITE_OK);
+    {
+        graph_lite_batch* raw = nullptr;
+        ASSERT_EQ(graph_lite_batch_create(&raw), GRAPH_LITE_OK);
+        const std::unique_ptr<graph_lite_batch, decltype(&graph_lite_batch_destroy)> batch(
+            raw, &graph_lite_batch_destroy);
+        for (uint64_t i = 0; i < kNodes; ++i)
+            ASSERT_EQ(graph_lite_batch_add_node(raw, node + i, 1), GRAPH_LITE_OK);
+        for (uint64_t i = 0; i < kEdges; ++i)
+            ASSERT_EQ(graph_lite_batch_add_edge(raw, edge + i, node + i % kNodes,
+                                                node + i * 7 % kNodes, i / kNodes % 2),
+                      GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_batch_apply(g.get(), raw, nullptr), GRAPH_LITE_OK);
+    }
+    graph_lite_filter* raw = nullptr;
+    ASSERT_EQ(graph_lite_filter_create(&raw), GRAPH_LITE_OK);
+    const std::unique_ptr<graph_lite_filter, decltype(&graph_lite_filter_destroy)> half(
+        raw, &graph_lite_filter_destroy);
+    ASSERT_EQ(graph_lite_filter_add_edge_tag(half.get(), 1), GRAPH_LITE_OK);
+    Ids ids(kNodes);
+    Ids labels(kNodes);
+    std::vector<float> scores(kNodes);
+    uint64_t count = 0;
+    graph_lite_status status = GRAPH_LITE_ERR_IO;
+    const size_t both = bytes_of([&] {
+        status = graph_lite_label_propagation(g.get(), half.get(), 1, ids.data(), labels.data(),
+                                              kNodes, &count, nullptr);
+    });
+    ASSERT_EQ(status, GRAPH_LITE_OK);
+    // 4 bytes an admitted edge and direction, and per-node tables.
+    EXPECT_LT(both, 4 * kEdges + 200 * kNodes);
+    const size_t incoming = bytes_of([&] {
+        status = graph_lite_pagerank(g.get(), half.get(), 0.85, 1, 0.0, nullptr, 0, ids.data(),
+                                     scores.data(), kNodes, &count);
+    });
+    ASSERT_EQ(status, GRAPH_LITE_OK);
+    EXPECT_LT(incoming, 2 * kEdges + 100 * kNodes);
+}
+
 // A filter that admits nothing makes an empty subgraph: OK with count 0, and
 // nothing graph-sized built for it — refuse every allocation and it still is.
 TEST(GraphLiteAlgoAlloc, EmptySubgraphAnswersWithoutAllocating) {

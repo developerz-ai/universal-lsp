@@ -276,9 +276,9 @@ TEST(GraphLiteAlgo, Fixtures) {
         EXPECT_NEAR(pr[v], want[v], 1e-6);
 }
 
-// One logical graph — same ids, same edges — in three storage states: an
-// overlay over a base with no tombstones, late ids (a batch slotting node ids
-// reserved before the base's), and freshly compacted. Each state takes its own
+// One logical graph — same ids, same edges — in four storage states: an
+// overlay over a base with no tombstones, late ids (a batch slotting node or
+// edge ids reserved before the base's), and freshly compacted. Each state takes its own
 // copy path into the algorithms; none may change an answer by a single bit.
 TEST(GraphLiteAlgo, StorageStateNeverChangesAnAnswer) {
     constexpr uint64_t kHalf = 400; // ordinals below it are the late half
@@ -333,12 +333,34 @@ TEST(GraphLiteAlgo, StorageStateNeverChangesAnAnswer) {
     ASSERT_EQ(graph_lite_compaction_debt(late.get(), &debt), GRAPH_LITE_OK);
     ASSERT_GT(debt, 0.0) << "the late batch must land in the overlay, not a new base";
 
+    // Late edges: the second half of the edge ids applied before the first, so
+    // an incoming list holds its edges out of id order until the next compaction.
+    GraphPtr late_edges = make_graph();
+    ASSERT_EQ(graph_lite_reserve_node_ids(late_edges.get(), 2 * kHalf, &low), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_reserve_edge_ids(late_edges.get(), edges.size(), &first_edge),
+              GRAPH_LITE_OK);
+    const size_t early = edges.size() / 4;
+    for (const bool second : {false, true}) {
+        graph_lite_batch* raw = nullptr;
+        ASSERT_EQ(graph_lite_batch_create(&raw), GRAPH_LITE_OK);
+        for (uint64_t i = 0; !second && i < 2 * kHalf; ++i)
+            ASSERT_EQ(graph_lite_batch_add_node(raw, low + i, i % 3), GRAPH_LITE_OK);
+        for (size_t i = second ? 0 : early; i < (second ? early : edges.size()); ++i)
+            ASSERT_EQ(graph_lite_batch_add_edge(raw, first_edge + i, low + edges[i].first,
+                                                low + edges[i].second, 0),
+                      GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_batch_apply(late_edges.get(), raw, nullptr), GRAPH_LITE_OK);
+        graph_lite_batch_destroy(raw);
+    }
+    ASSERT_EQ(graph_lite_compaction_debt(late_edges.get(), &debt), GRAPH_LITE_OK);
+    ASSERT_GT(debt, 0.0) << "the late edges must land in the overlay";
+
     const ref::Model model(compacted.get());
     const std::vector<float> want_rank = pagerank(compacted.get(), 0.85, 30);
     const std::vector<double> reference = ref::pagerank(model, 0.85, 30);
     for (size_t v = 0; v < reference.size(); ++v)
         ASSERT_NEAR(want_rank[v], reference[v], 1e-6);
-    for (const graph_lite_graph* g : {overlay.get(), late.get()}) {
+    for (const graph_lite_graph* g : {overlay.get(), late.get(), late_edges.get()}) {
         Ids ids;
         const std::vector<float> rank = pagerank(g, 0.85, 30, {}, nullptr, &ids);
         EXPECT_EQ(ids, model.ids);

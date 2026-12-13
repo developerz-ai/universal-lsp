@@ -1,5 +1,6 @@
 // The allocator override behind the alloc-failure sweeps: a countdown scope,
-// plus a tally scope that sums the bytes requested inside it.
+// a tally scope that sums the bytes requested inside it, and a ceiling scope
+// that refuses any one request above a size.
 // The first threshold-1 allocations inside the scope go through; every
 // allocation after that throws bad_alloc until the scope ends. Defining the
 // global operator new/delete here keeps the override to the single test binary
@@ -11,6 +12,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <new>
@@ -57,7 +59,29 @@ public:
         [[nodiscard]] std::size_t total() const { return bytes().load(std::memory_order_relaxed); }
     };
 
+    // More than any supported standard allocator adds to the block it was asked
+    // for. Microsoft's adds the most: from 4096 bytes on it realigns a block
+    // itself, which costs a pointer, a debug sentinel and 31 bytes, 47 in all
+    // (_Non_user_size in <xmemory>). The others add nothing.
+    static constexpr std::size_t kBlockOverhead = 64;
+
+    // Refuses every single allocation for more than `limit` bytes of elements:
+    // one within kBlockOverhead above it may be the allocator's own, and passes.
+    class Ceiling {
+    public:
+        explicit Ceiling(std::size_t limit) {
+            largest().store(limit + kBlockOverhead, std::memory_order_relaxed);
+        }
+
+        ~Ceiling() { largest().store(SIZE_MAX, std::memory_order_relaxed); }
+
+        Ceiling(const Ceiling&) = delete;
+        Ceiling& operator=(const Ceiling&) = delete;
+    };
+
     static bool refuse_next(std::size_t size) {
+        if (size > largest().load(std::memory_order_relaxed))
+            return true;
         if (counting().load(std::memory_order_relaxed))
             bytes().fetch_add(size, std::memory_order_relaxed);
         if (!active().load(std::memory_order_relaxed))
@@ -80,6 +104,11 @@ private:
 
     static std::atomic<std::size_t>& bytes() {
         static std::atomic<std::size_t> value{0};
+        return value;
+    }
+
+    static std::atomic<std::size_t>& largest() {
+        static std::atomic<std::size_t> value{SIZE_MAX};
         return value;
     }
 

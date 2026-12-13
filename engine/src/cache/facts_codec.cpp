@@ -84,8 +84,13 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, d.parent);
     columns::put_column(out, d.ordinal);
     columns::put_column(out, d.type);
-    columns::put_column(out, d.keyword_parameters);
     columns::put_column(out, d.static_parameters);
+
+    const auto& p = f.params;
+    columns::put_column(out, p.owner);
+    columns::put_column(out, p.name);
+    columns::put_column(out, p.span);
+    columns::put_column(out, p.keyword);
 
     const auto& r = f.refs;
     columns::put_column(out, ref_flags(r));
@@ -169,17 +174,26 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, d.parent, defs, "defs.parent");
     read_column(in, d.ordinal, defs, "defs.ordinal");
     read_column(in, d.type, defs, "defs.type");
-    d.keyword_parameters = columns::get_column<std::uint32_t>(in);
-    for (std::size_t i = 0; i < d.keyword_parameters.size(); ++i) {
-        const auto row = d.keyword_parameters[i];
-        if (row >= defs || (i != 0 && row <= d.keyword_parameters[i - 1]) ||
-            d.kind[row] != analysis::extract::DefKind::variable || d.parent[row] >= defs) {
-            in.fail("invalid keyword parameter definition");
-        }
-    }
     d.static_parameters = columns::get_column<analysis::extract::StrRef>(in);
     if (!d.static_parameters.empty() && d.static_parameters.size() != defs) {
         in.fail("defs.static_parameters has the wrong number of rows");
+    }
+
+    auto& p = f.params;
+    p.owner = columns::get_column<std::uint32_t>(in);
+    const auto params = p.owner.size();
+    read_column(in, p.name, params, "params.name");
+    read_column(in, p.span, params, "params.span");
+    read_column(in, p.keyword, params, "params.keyword");
+    for (std::size_t k = 0; k < params; ++k) {
+        const auto owner = p.owner[k];
+        if (owner >= defs || (d.kind[owner] != analysis::extract::DefKind::function &&
+                              d.kind[owner] != analysis::extract::DefKind::method)) {
+            in.fail("a parameter's owner is not a function definition");
+        }
+        if (k != 0 && (owner < p.owner[k - 1] || p.span[k].begin <= p.span[k - 1].begin)) {
+            in.fail("parameters are not in document order");
+        }
     }
 
     auto& r = f.refs;
@@ -256,7 +270,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
         return std::uint64_t{s.offset} + s.length <= f.strings.size();
     };
     for (const auto* column :
-         {&d.name, &d.qualified_name, &d.type, &d.static_parameters, &r.name, &r.receiver,
+         {&d.name, &d.qualified_name, &d.type, &d.static_parameters, &p.name, &r.name, &r.receiver,
           &r.receiver_type, &i.spec, &i.bound_names, &aliases.name, &aliases.target,
           &using_decls.name, &f.literals.label, &f.literals.value, &f.tests.name, &f.bindings.name,
           &f.bindings.type}) {
@@ -280,7 +294,8 @@ void keep_rows(std::vector<T>& column, const std::vector<std::uint32_t>& rows) {
 
 /// resolve::FactsSource's surface: no literals, and of the references only
 /// the `inherit` ones — a class's bases, which another file's member lookup
-/// walks — in order, every column.
+/// walks — in order, every column. Parameters stay: another file's keyword
+/// label binds one.
 void to_surface(FileFacts& f) {
     auto& r = f.refs;
     std::vector<std::uint32_t> bases;
@@ -297,6 +312,9 @@ void to_surface(FileFacts& f) {
     keep_rows(r.receiver_is_path, bases);
     keep_rows(r.receiver_type, bases);
     keep_rows(r.receiver_via, bases);
+    // Their rows index the references just dropped.
+    r.keyword_labels = {};
+    r.keyword_calls = {};
     f.literals = {};
 }
 

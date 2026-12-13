@@ -5,9 +5,26 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 cmd="${1:-build}"; shift || true
 
-# One ctest worker per core. The presets leave `jobs` unset on purpose: CMake
-# >= 3.29 reads `jobs: 0` as "start every test at once" (scripts/lib/presets.test.ts).
-export CTEST_PARALLEL_LEVEL="${CTEST_PARALLEL_LEVEL:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}"
+# Size workers from the effective cgroup memory cap, with a bounded local
+# fallback. Caller-set values still win. The presets leave `jobs` unset on
+# purpose: CMake >= 3.29 reads `jobs: 0` as "start every test at once".
+if [ -z "${CTEST_PARALLEL_LEVEL:-}" ] || [ -z "${CMAKE_BUILD_PARALLEL_LEVEL:-}" ]; then
+  if command -v bun >/dev/null 2>&1; then
+    budget="$(bun run scripts/lib/mem-budget.ts --shell)"
+    # Keep whichever level the caller already set: --shell prints both.
+    while IFS='=' read -r key value; do
+      case "$key" in
+        CTEST_PARALLEL_LEVEL|CMAKE_BUILD_PARALLEL_LEVEL)
+          if [ -z "${!key:-}" ]; then printf -v "$key" '%s' "$value"; fi
+          ;;
+      esac
+    done <<< "$budget"
+  else
+    # Keep native builds usable without Bun, without guessing the memory cap.
+    : "${CTEST_PARALLEL_LEVEL:=1}" "${CMAKE_BUILD_PARALLEL_LEVEL:=1}"
+  fi
+fi
+export CTEST_PARALLEL_LEVEL CMAKE_BUILD_PARALLEL_LEVEL
 
 case "$cmd" in
   build)

@@ -24,6 +24,16 @@ namespace ulsp::workspace {
 
 using watch::DebounceConfig;
 
+/// One `[layers.<name>]` table: the files it holds and the layers they may
+/// depend on. A dependency from a file in one layer to a file in another
+/// layer not listed in `may_use` is a violation (`ulsp check-layers`).
+struct Layer {
+    std::string name;
+    /// Gitignore patterns anchored at the workspace root.
+    std::vector<PathPattern> paths;
+    std::vector<std::string> may_use;
+};
+
 class Config {
 public:
     /// Built-in defaults, then what `gitattributes` (`.gitattributes` text)
@@ -69,6 +79,13 @@ public:
 
     const DebounceConfig& debounce() const noexcept { return debounce_; }
 
+    /// `[layers.*]` in file order.
+    const std::vector<Layer>& layers() const noexcept { return layers_; }
+
+    /// The first declared layer covering `path` — WORKSPACE-relative, unlike
+    /// the other path arguments: layers classify indexed files. Null: none.
+    const Layer* layer_of(std::string_view path) const;
+
 private:
     IgnoreRules excludes_;
     std::vector<PathPattern> include_;
@@ -76,6 +93,7 @@ private:
     std::vector<PathPattern> deprioritize_;
     std::vector<std::pair<PathPattern, std::string>> languages_;
     DebounceConfig debounce_;
+    std::vector<Layer> layers_;
     std::string root_prefix_;
 };
 

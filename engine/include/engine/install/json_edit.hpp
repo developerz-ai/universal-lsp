@@ -7,6 +7,7 @@
 
 #include "engine/core/error.hpp"
 
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,6 +25,12 @@ struct Field {
 
 using FlatObject = std::vector<Field>;
 
+/// A value written verbatim, on one line: already valid JSON (the Claude Code
+/// hook entry is an array of objects, which a FlatObject cannot hold).
+struct RawJson {
+    std::string text;
+};
+
 /// A JSON string literal for `text` (quotes included).
 std::string json_quote(std::string_view text);
 
@@ -33,6 +40,14 @@ std::string json_quote(std::string_view text);
 /// an error, never overwritten.
 core::Result<std::string> insert_member(std::string_view text, std::span<const std::string> path,
                                         std::string_view name, const FlatObject& value);
+
+/// The same, for a verbatim value.
+core::Result<std::string> insert_member(std::string_view text, std::span<const std::string> path,
+                                        std::string_view name, const RawJson& value);
+
+/// The text of member `name`'s value at `path`, byte for byte; nullopt when absent.
+core::Result<std::optional<std::string>>
+member_value(std::string_view text, std::span<const std::string> path, std::string_view name);
 
 /// Removes member `name` (and its separating comma) from the object at `path`.
 /// Absent is not an error: the text comes back unchanged.

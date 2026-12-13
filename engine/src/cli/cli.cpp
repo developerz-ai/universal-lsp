@@ -25,6 +25,10 @@ const FlagSpec depth_flag{"--depth", true, "at most this many hops"};
 const FlagSpec diff_flag{"--diff", true, "a unified diff file (- for stdin) naming the change"};
 const FlagSpec heuristic_flag{"--allow-heuristic", false,
                               "also follow heuristic/candidate edges (default: certain only)"};
+// Declared so the refusal can say how instead of "unknown flag": reading git
+// history means running git, and the engine spawns nothing (ADR 0003).
+const FlagSpec git_range_flag{"--git-range", true,
+                              "refused: pipe it instead, `git diff A..B | ulsp affected --diff -`"};
 
 using Handler = Answer (*)(Session&);
 
@@ -35,8 +39,8 @@ struct Verb {
     std::optional<std::size_t> root_operand;
 };
 
-const std::array<Verb, 16>& verbs() {
-    static const std::array<Verb, 16> table{{
+const std::array<Verb, 26>& verbs() {
+    static const std::array<Verb, 26> table{{
         {{"init",
           "[path]",
           "build the index (repairs a broken one); writes .ulsp/index.json",
@@ -104,7 +108,7 @@ const std::array<Verb, 16>& verbs() {
         {{"impact",
           "[symbol...] [--diff <file>]",
           "what depends on this, transitively, over certain edges",
-          {json_flag, root_flag, diff_flag, depth_flag, limit_flag, heuristic_flag},
+          {json_flag, root_flag, diff_flag, depth_flag, limit_flag, heuristic_flag, git_range_flag},
           0},
          verb_impact,
          std::nullopt},
@@ -124,6 +128,7 @@ const std::array<Verb, 16>& verbs() {
            diff_flag,
            depth_flag,
            limit_flag,
+           git_range_flag,
            {"--stdin", false, "read file paths from stdin, one per line"}},
           0},
          verb_affected,
@@ -139,28 +144,121 @@ const std::array<Verb, 16>& verbs() {
          verb_explore,
          std::nullopt},
         {{"map",
-          "[focus...] [--mode repo_map|architecture|file_tree]",
-          "the MCP `map` answer: repo map, architecture or file tree",
+          "[focus...] [--mode repo_map|architecture|file_tree|unreferenced]",
+          "the MCP `map` answer: repo map, architecture, file tree or unreferenced code",
           {json_flag,
            root_flag,
-           {"--mode", true, "repo_map (default), architecture or file_tree"},
+           {"--mode", true, "repo_map (default), architecture, file_tree or unreferenced"},
            {"--budget", true, "answer size cap in characters"}},
           0},
          verb_map,
          std::nullopt},
         {{"sg",
-          "<pattern> --lang <id> [paths...]",
-          "the MCP `structural_search` answer: code-shaped search with $X / $$$",
-          {json_flag, root_flag, limit_flag, {"--lang", true, "language id: typescript, ..."}},
-          1},
+          "<pattern> --lang <id> [paths...] [--rewrite <template> [--dry-run]] | --rules <file>",
+          "the MCP `structural_search` answer: code-shaped search with $X / $$$; "
+          "--rewrite replaces each match ($X substituted), --rules runs a lint rule file",
+          {json_flag,
+           root_flag,
+           limit_flag,
+           {"--lang", true, "language id: typescript, ..."},
+           {"--rewrite", true, "replace each match with this template ($X: the binding)"},
+           {"--dry-run", false, "with --rewrite: print the diff, write nothing"},
+           {"--rules", true, "a TOML file of [rule.<id>] lang/pattern/message; exit 1 on a match"}},
+          0},
          verb_sg,
+         std::nullopt},
+        {{"trace",
+          "[file|-]",
+          "the MCP `trace_to_symbols` answer: a stack trace (default: stdin) to definitions",
+          {json_flag, root_flag},
+          0,
+          1},
+         verb_trace,
+         std::nullopt},
+        {{"changes",
+          "--since <snapshot dir>",
+          "definitions added, removed, or changed in signature or body since a snapshot",
+          {json_flag, root_flag, {"--since", true, "a directory from `ulsp index snapshot`"}},
+          0,
+          0},
+         verb_changes,
          std::nullopt},
         {{"cycles", "[path]", "import cycles; exit 1 when there are any", {json_flag}, 0, 1},
          verb_cycles,
          0},
+        {{"check-layers",
+          "[path]",
+          "dependencies that break ulsp.toml [layers.*] rules; exit 1 when there are any",
+          {json_flag},
+          0,
+          1},
+         verb_check_layers,
+         0},
+        {{"check-docs",
+          "[path]",
+          "Markdown code spans like `Store.fetch` that name no definition; exit 1 when any",
+          {json_flag},
+          0,
+          1},
+         verb_check_docs,
+         0},
         {{"doctor", "[path]", "one row per thing that can drift", {json_flag}, 0, 1},
          verb_doctor,
          0},
+        {{"bench",
+          "[path]",
+          "cold index, warm open, no-op sync and answer latency, in a throwaway cache",
+          {json_flag, {"--runs", true, "answer repetitions for the medians (default 5)"}},
+          0,
+          1},
+         verb_bench,
+         0},
+        {{"export",
+          "--jsonl|--graphml|--scip|--sqlite <file|->",
+          "the graph for other tools: JSON lines, GraphML, a SCIP index, or SQLite",
+          {json_flag,
+           root_flag,
+           {"--jsonl", false, "one JSON object per node and edge"},
+           {"--graphml", false, "GraphML 1.0 (yEd, Gephi, NetworkX)"},
+           {"--scip", false, "a SCIP index (Sourcegraph)"},
+           {"--sqlite", false, "a SQLite database for ad-hoc SQL (an export, never read back)"}},
+          1,
+          1},
+         verb_export,
+         std::nullopt},
+        {{"import",
+          "--scip <file|->",
+          "measure the graph against a precise SCIP index: proven, guessed, missing",
+          {json_flag, root_flag, {"--scip", true, "the SCIP index (- for stdin)"}},
+          0,
+          0},
+         verb_import,
+         std::nullopt},
+        {{"ingest-cochange",
+          "[file|-]",
+          "store which files change together, from "
+          "`git log --format=tformat:%x00%H --name-only` piped in",
+          {json_flag, root_flag},
+          0,
+          1},
+         verb_ingest_cochange,
+         std::nullopt},
+        {{"ingest-blame",
+          "<blamed file> [porcelain file|-]",
+          "store who last changed each definition of a file, from `git blame --line-porcelain`",
+          {json_flag, root_flag},
+          1,
+          2},
+         verb_ingest_blame,
+         std::nullopt},
+        {{"ingest-profile",
+          "[file|-]",
+          "store samples per definition from a folded-stack profile (`a;b;c 42`)",
+          {json_flag, root_flag},
+          0,
+          1},
+         verb_ingest_profile,
+         std::nullopt},
     }};
     return table;
 }
@@ -182,6 +280,11 @@ std::string usage() {
            "      every workspace the daemon serves; ask it to drain and exit\n"
            "  ulsp cache ls|prune [--older-than <dur>] [--dry-run] [--json]\n"
            "      every workspace cache / delete the unused ones (ULSP_CACHE_TTL, default 7d)\n"
+           "  ulsp install --client <name> [--hooks] [--dry-run]\n"
+           "      register ulsp's MCP server with an agent or editor (--hooks: Claude Code's\n"
+           "      fail-open Grep/Glob hook too)\n"
+           "  ulsp uninstall --client <name> [--dry-run]\n"
+           "      take it out again, each file restored byte for byte\n"
            "  ulsp hook pre-tool-use\n"
            "      Claude Code PreToolUse hook on Grep/Glob: names the indexed definitions;\n"
            "      never blocks (packaging/agents/claude-code)\n" +
@@ -245,6 +348,12 @@ Exit run(std::span<const std::string_view> args, const CliEnv& env) {
         return fail(args, env, Exit::usage, parsed.error().what());
     }
     const auto& verb = verbs()[static_cast<std::size_t>(parsed.value().verb - table.data())];
+    if (parsed.value().has("--git-range")) {
+        return fail(args, env, Exit::usage,
+                    "--git-range would run git, and ulsp spawns no process (ADR 0003) (pipe the "
+                    "diff instead: `git diff A..B | ulsp " +
+                        std::string(verb.spec.name) + " --diff -`, with your range for A..B)");
+    }
     try {
         auto root_operand = verb.root_operand;
         if (verb.spec.name == "index" &&

@@ -4,11 +4,13 @@
 #include "graph-lite.h"
 
 #include "filter.hpp"
+#include "prefetch.hpp"
 #include "store.hpp"
 #include "visited.hpp"
 
 #include <algorithm>
 #include <memory>
+#include <span>
 #include <vector>
 
 struct graph_lite_traversal {
@@ -21,6 +23,7 @@ namespace {
 
 using graph_lite::internal::CompiledFilter;
 using graph_lite::internal::kNoIndex;
+using graph_lite::internal::prefetch;
 using graph_lite::internal::Store;
 using graph_lite::internal::Visited;
 
@@ -41,87 +44,165 @@ graph_lite_status guarded(Fn&& fn) {
     }
 }
 
-// Visit the live edges of node in ascending edge-id order — the order every
-// walk below is defined by (docs/graph-lite/traversal.md).
-template <typename Fn>
-void for_each_step(const Store& store, uint32_t node, bool reverse, Fn&& fn) {
-    if (reverse)
-        store.for_each_adjacent<false>(node, fn);
-    else
-        store.for_each_adjacent<true>(node, fn);
+// What bounds a walk besides the graph itself.
+struct Limits {
+    uint64_t depth;
+    uint64_t results;
+
+    // The most nodes the walk may insert, with the edges it may scan to find
+    // them (UINT64_MAX: no bound worth presizing for).
+    [[nodiscard]] uint64_t expected(const Store& store) const noexcept {
+        return results >= store.node_slots()
+                   ? UINT64_MAX
+                   : (results + 1) * (1 + store.edge_count() / (store.node_count() + 1));
+    }
+};
+
+// Asks for the parts of the base a queued node's expansion reads, far enough
+// ahead that they arrive first. On a graph whose neighbours are scattered those
+// are the reads that miss cache: the node's offsets, then its slice.
+template <bool Out>
+class Lookahead {
+public:
+    explicit Lookahead(const Store& store)
+        : offsets_(Out ? store.base().out_off : store.base().in_off),
+          neighbors_(Out ? store.base().out_nbr : store.base().in_nbr),
+          base_nodes_(store.base().node_count()) {}
+
+    void operator()(const std::vector<uint32_t>& queue, size_t head) const noexcept {
+        if (head + kOffsets < queue.size() && queue[head + kOffsets] < base_nodes_)
+            prefetch(&offsets_[queue[head + kOffsets]]);
+        if (head + kSlice < queue.size() && queue[head + kSlice] < base_nodes_)
+            prefetch(neighbors_.data() + offsets_[queue[head + kSlice]]);
+    }
+
+private:
+    static constexpr size_t kOffsets = 16; // nodes ahead; the slice needs its offset first
+    static constexpr size_t kSlice = 8;
+
+    std::span<const uint64_t> offsets_;
+    std::span<const uint32_t> neighbors_;
+    uint32_t base_nodes_;
+};
+
+// Nodes leave the queue in the order they joined it, a level at a time, so the
+// queue is the answer. A node a limit keeps out can never join later — every
+// shallower node was expanded before it was met — so the first one decides
+// `partial` and ends the walk.
+template <bool Out>
+bool breadth_first(const Store& store, uint32_t origin, const CompiledFilter& filter,
+                   const Limits& limits, std::vector<uint32_t>& queue) {
+    const bool unfiltered = filter.admits_everything();
+    const Lookahead<Out> look_ahead(store);
+    Visited discovered(store.node_slots(), limits.expected(store));
+    discovered.insert(origin);
+    queue.push_back(origin);
+    bool partial = false;
+    uint64_t depth = 0;
+    size_t level_end = 1;
+    for (size_t head = 0; head < queue.size() && !partial; ++head) {
+        if (head == level_end) {
+            ++depth;
+            level_end = queue.size();
+        }
+        look_ahead(queue, head);
+        if (unfiltered && depth < limits.depth && limits.results >= store.node_count()) {
+            store.for_each_adjacent<Out>(queue[head], [&](uint32_t candidate, uint32_t) {
+                if (discovered.insert(candidate))
+                    queue.push_back(candidate);
+            });
+            continue;
+        }
+        store.for_each_adjacent<Out>(queue[head], [&](uint32_t candidate, uint32_t edge) {
+            if (!filter.admits_edge(store, edge) || discovered.contains(candidate) ||
+                !filter.admits_node(store, candidate))
+                return true;
+            if (depth >= limits.depth || queue.size() >= limits.results) {
+                partial = true;
+                return false;
+            }
+            discovered.insert(candidate);
+            queue.push_back(candidate);
+            return true;
+        });
+    }
+    return partial;
 }
 
-struct Work {
-    uint32_t node;
-    uint64_t depth;
-};
+// The latest admitted node is expanded first. A node met at the depth limit may
+// still join through a shorter route later, so those are settled at the end.
+template <bool Out>
+bool depth_first(const Store& store, uint32_t origin, const CompiledFilter& filter,
+                 const Limits& limits, std::vector<uint32_t>& visited) {
+    struct Work {
+        uint32_t node;
+        uint64_t depth;
+    };
+
+    Visited discovered(store.node_slots(), limits.expected(store));
+    Visited depth_blocked(store.node_slots(), limits.expected(store));
+    std::vector<uint32_t> blocked;
+    std::vector<Work> work{{origin, 0}};
+    discovered.insert(origin);
+    uint64_t admitted = 1;
+    bool partial = false;
+    while (!work.empty()) {
+        const Work current = work.back();
+        work.pop_back();
+        visited.push_back(current.node);
+        if (partial) // full, and known to be: the rest only empties the stack
+            continue;
+        store.for_each_adjacent<Out>(current.node, [&](uint32_t candidate, uint32_t edge) {
+            if (!filter.admits_edge(store, edge) || discovered.contains(candidate) ||
+                !filter.admits_node(store, candidate))
+                return true;
+            if (current.depth >= limits.depth) {
+                if (depth_blocked.insert(candidate))
+                    blocked.push_back(candidate);
+                return true;
+            }
+            if (admitted >= limits.results) {
+                partial = true;
+                return false;
+            }
+            discovered.insert(candidate);
+            ++admitted;
+            work.push_back({candidate, current.depth + 1});
+            return true;
+        });
+    }
+    return partial || std::any_of(blocked.begin(), blocked.end(), [&](uint32_t candidate) {
+               return !discovered.contains(candidate);
+           });
+}
 
 graph_lite_status build_walk(const graph_lite_graph& graph, graph_lite_id start,
                              graph_lite_walk_order order, graph_lite_walk_direction direction,
-                             const CompiledFilter& filter, uint64_t max_depth, uint64_t max_results,
+                             const CompiledFilter& filter, const Limits& limits,
                              graph_lite_traversal& traversal) {
     const Store& store = graph.store;
     const uint32_t origin = store.node_dense(start);
     if (origin == kNoIndex)
         return GRAPH_LITE_ERR_NOT_FOUND;
 
-    if (max_results == 0) { // nothing may be admitted: answer before allocating
+    if (limits.results == 0) { // nothing may be admitted: answer before allocating
         traversal.partial = true;
         return GRAPH_LITE_OK;
     }
-    const bool reverse = direction == GRAPH_LITE_WALK_REVERSE;
-    if ((reverse ? store.degree<false>(origin) : store.degree<true>(origin)) == 0) {
+    const bool out = direction == GRAPH_LITE_WALK_FORWARD;
+    if ((out ? store.degree<true>(origin) : store.degree<false>(origin)) == 0) {
         traversal.ids.push_back(start); // a dead end: the walk is the origin alone
         return GRAPH_LITE_OK;
     }
 
-    // A result limit bounds the reach, and with it the visited set's size.
-    const uint64_t expected =
-        max_results >= store.node_slots()
-            ? UINT64_MAX
-            : (max_results + 1) * (1 + store.edge_count() / (store.node_count() + 1));
-    Visited discovered(store.node_slots(), expected);
-    Visited depth_blocked(store.node_slots(), expected);
-    std::vector<uint32_t> blocked;
-    std::vector<Work> work;
-    discovered.insert(origin);
-    work.push_back({origin, 0});
-    uint64_t admitted = 1;
-
-    size_t next = 0;
-    while (order == GRAPH_LITE_WALK_BREADTH_FIRST ? next < work.size() : !work.empty()) {
-        Work current{};
-        if (order == GRAPH_LITE_WALK_BREADTH_FIRST) {
-            current = work[next++];
-        } else {
-            current = work.back();
-            work.pop_back();
-        }
-        traversal.ids.push_back(store.node_id_at(current.node));
-
-        for_each_step(store, current.node, reverse, [&](uint32_t candidate, uint32_t edge) {
-            if (!filter.admits_edge(store, edge) || discovered.contains(candidate) ||
-                !filter.admits_node(store, candidate))
-                return;
-            if (current.depth >= max_depth) {
-                if (!depth_blocked.contains(candidate)) {
-                    depth_blocked.insert(candidate);
-                    blocked.push_back(candidate);
-                }
-                return;
-            }
-            if (admitted >= max_results) {
-                traversal.partial = true;
-                return;
-            }
-            discovered.insert(candidate);
-            ++admitted;
-            work.push_back({candidate, current.depth + 1});
-        });
-    }
-    for (const uint32_t candidate : blocked)
-        if (!discovered.contains(candidate))
-            traversal.partial = true;
+    std::vector<uint32_t> visited;
+    const auto run = order == GRAPH_LITE_WALK_BREADTH_FIRST
+                         ? (out ? breadth_first<true> : breadth_first<false>)
+                         : (out ? depth_first<true> : depth_first<false>);
+    traversal.partial = run(store, origin, filter, limits, visited);
+    traversal.ids.reserve(visited.size());
+    for (const uint32_t node : visited)
+        traversal.ids.push_back(store.node_id_at(node));
     return GRAPH_LITE_OK;
 }
 
@@ -142,8 +223,8 @@ graph_lite_status graph_lite_traversal_open(const graph_lite_graph* graph, graph
         auto traversal = std::make_unique<graph_lite_traversal>();
         const CompiledFilter filter(graph->store, filter_node_tag, node_tag, filter_edge_tag,
                                     edge_tag);
-        const graph_lite_status status =
-            build_walk(*graph, start, order, direction, filter, max_depth, max_results, *traversal);
+        const graph_lite_status status = build_walk(*graph, start, order, direction, filter,
+                                                    {max_depth, max_results}, *traversal);
         if (status != GRAPH_LITE_OK)
             return status;
         *out = traversal.release();
@@ -162,7 +243,7 @@ graph_lite_traversal_open_filtered(const graph_lite_graph* graph, graph_lite_id 
         auto traversal = std::make_unique<graph_lite_traversal>();
         const CompiledFilter compiled(graph->store, filter);
         const graph_lite_status status = build_walk(*graph, start, order, direction, compiled,
-                                                    max_depth, max_results, *traversal);
+                                                    {max_depth, max_results}, *traversal);
         if (status != GRAPH_LITE_OK)
             return status;
         *out = traversal.release();

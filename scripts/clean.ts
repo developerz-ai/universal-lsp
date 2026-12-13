@@ -41,7 +41,9 @@ try {
     try {
       rmdirSync(build); // Only when empty: a tree configured since the listing stays.
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw error;
+      // Gone: another `clean --all` was faster.
+      if (!['ENOTEMPTY', 'ENOENT'].includes((error as NodeJS.ErrnoException).code ?? ''))
+        throw error;
     }
     ok(`removed ${names.map((name) => `build/${name}`).join(', ') || 'build/, which was empty'}`);
   } else if (removeBuildTree(REPO_ROOT, rel)) {

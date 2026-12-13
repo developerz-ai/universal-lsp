@@ -63,7 +63,9 @@ export async function buildHoldings(repoRoot: string): Promise<Holding[]> {
         : [];
     for (const name of trees) {
       const path = `${checkout}/build/${name}`;
-      const free = presets.includes(name) ? `${here}bin/dev clean ${shellWord(name)}` : BY_HAND;
+      // `clean` would read a name like `--all` as an option.
+      const known = presets.includes(name) && !name.startsWith('-');
+      const free = known ? `${here}bin/dev clean ${shellWord(name)}` : BY_HAND;
       found.push({ kind: 'build tree', path, used: treeUsed(path), free });
     }
   }

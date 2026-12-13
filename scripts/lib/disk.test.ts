@@ -53,9 +53,10 @@ describe('bin/dev disk', () => {
     await write(`${root}/build/asan/CMakeCache.txt`, cache);
     // Each checkout has presets of its own, and a name may need quotes.
     await write(`${other}/build/a b/CMakeCache.txt`, cache);
+    await write(`${other}/build/--all/CMakeCache.txt`, cache);
     for (const [checkout, names] of [
       [root, ['dev']],
-      [other, ['asan', 'a b']],
+      [other, ['asan', 'a b', '--all']],
     ] as const) {
       const configurePresets = names.map((name) => ({ name }));
       await write(`${checkout}/CMakePresets.json`, JSON.stringify({ configurePresets }));
@@ -65,10 +66,17 @@ describe('bin/dev disk', () => {
     expect(rows.map(({ path, free }) => ({ path, free }))).toEqual([
       { path: `${root}/build/asan`, free: 'look inside, then delete it yourself' },
       { path: `${root}/build/dev`, free: 'bin/dev clean dev' },
+      { path: `${other}/build/--all`, free: 'look inside, then delete it yourself' },
       { path: `${other}/build/a b`, free: `cd '${other}' && bin/dev clean 'a b'` },
       { path: `${other}/build/asan`, free: `cd '${other}' && bin/dev clean asan` },
       { path: `${other}/build/mine`, free: 'look inside, then delete it yourself' },
     ]);
+
+    await write(`${other}/CMakePresets.json`, JSON.stringify({ include: ['more.json'] }));
+    const unnamed = (await buildHoldings(root)).filter(({ path }) => path.startsWith(other));
+    expect(new Set(unnamed.map(({ free }) => free))).toEqual(
+      new Set(['look inside, then delete it yourself']),
+    );
     expect(rows[1]?.bytes).toBeGreaterThanOrEqual(300_000);
     expect(Math.round((Date.now() - (rows[1]?.used ?? 0)) / 86_400_000)).toBe(3);
   });

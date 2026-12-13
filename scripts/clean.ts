@@ -4,6 +4,8 @@
  * or all of build/. The name is checked against CMakePresets.json first, so a
  * typo deletes nothing.
  */
+import { lstatSync, rmdirSync } from 'node:fs';
+
 import { list } from './lib/build-trees.ts';
 import { CleanError, removeBuildTree } from './lib/clean.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -29,13 +31,19 @@ if (target !== '--all') {
 }
 
 try {
-  // Not while somebody builds in it: each lock is held until this process ends. A tree
-  // first configured after this listing stays, and keeps build/ with it.
-  const names = target === '--all' ? list(`${REPO_ROOT}/build`) : [target];
+  // Not while somebody builds in it: each lock is held until this process ends.
+  const build = `${REPO_ROOT}/build`;
+  const all = target === '--all' && lstatSync(build, { throwIfNoEntry: false })?.isDirectory();
+  const names = all ? list(build) : target === '--all' ? [] : [target];
   for (const name of names) await lockTree(name, 'bin/dev clean');
-  if (names.length > 0 && target === '--all') {
+  if (all) {
     for (const name of names) removeBuildTree(REPO_ROOT, `build/${name}`);
-    ok(`removed ${names.map((name) => `build/${name}`).join(', ')}`);
+    try {
+      rmdirSync(build); // Only when empty: a tree configured since the listing stays.
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw error;
+    }
+    ok(`removed ${names.map((name) => `build/${name}`).join(', ') || 'build/, which was empty'}`);
   } else if (removeBuildTree(REPO_ROOT, rel)) {
     ok(`removed ${rel}/ — ccache still holds the objects, so the rebuild is mostly hits`);
   } else {

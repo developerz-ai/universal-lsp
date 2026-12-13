@@ -400,7 +400,7 @@ std::uint32_t CompiledQuery::strip_front(std::uint32_t pattern, std::uint32_t ca
                                          std::string_view text) const {
     const auto whole = text.size();
     for (const auto& p : patterns_.at(pattern).predicates) {
-        std::cmatch match;
+        std::match_results<std::string_view::const_iterator> match;
         if (p.op == PredicateOp::strip && p.capture == capture && p.regex &&
             std::regex_search(text.begin(), text.end(), match, *p.regex,
                               std::regex_constants::match_continuous)) {

@@ -163,6 +163,20 @@ describe('a fresh checkout', () => {
     expect(existsSync(join(root, 'build/dev'))).toBe(false);
   });
 
+  it('clean --all leaves a tree that was configured while it waited', async () => {
+    write('build/asan/CMakeCache.txt', '# This is the CMakeCache file.\n');
+    const inherited = process.env[HELD_ENV];
+    const held = await lockTree('asan', 'bin/dev build', root);
+    const cleaned = command(['bin/dev', 'clean', '--all']);
+    expect(await Promise.race([cleaned, Bun.sleep(1500)])).toBeUndefined();
+    write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
+    held[Symbol.dispose]();
+    process.env[HELD_ENV] = inherited ?? '';
+    expect(await cleaned).toMatchObject({ code: 0 });
+    expect(existsSync(join(root, 'build/asan'))).toBe(false);
+    expect(existsSync(join(root, 'build/dev/CMakeCache.txt'))).toBe(true);
+  });
+
   it('nothing cleans a tree while a command still reads it, the last program included', async () => {
     const go = join(root, 'go');
     const slow =

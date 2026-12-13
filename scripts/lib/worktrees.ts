@@ -120,7 +120,7 @@ export function judge(wt: Worktree, facts: WorktreeFacts): Verdict {
       removable: false,
       blocker:
         'its commits are not in origin/main (a squash merge looks like this) — ' +
-        `check, then: git worktree remove ${wt.path}`,
+        `check, then: git worktree remove ${shellWord(wt.path)}`,
     };
   }
   return { stale: true, why, removable: true };

@@ -90,7 +90,7 @@ struct Compaction {
 struct BulkBuild {
     Compaction next;                  // remaps cover the current slots
     std::vector<uint32_t> fresh_node; // fresh node k -> new dense, kNoIndex if dead
-    std::vector<uint32_t> fresh_edge;
+    std::vector<uint32_t> fresh_edge; // likewise; empty when fresh edge k is new dense k
 };
 
 class Store {
@@ -98,8 +98,8 @@ public:
     // Fallible mutations keep the strong guarantee: on a throw, nothing a
     // reader can observe has changed.
     graph_lite_status node_add(uint64_t tag, graph_lite_id* out_id);
-    graph_lite_status edge_add(graph_lite_id from, graph_lite_id to, uint64_t tag,
-                               graph_lite_id* out_id);
+    // Endpoints are dense indices of live nodes.
+    graph_lite_status edge_add(uint32_t from, uint32_t to, uint64_t tag, graph_lite_id* out_id);
 
     // Removal of a LIVE entity by dense index, in two halves: prepare
     // allocates the degree records the removal adjusts (invisible on a throw),
@@ -315,8 +315,8 @@ public:
 
     // A new base holding the survivors of this store and of `rows`, in id
     // order — the batch path for large inputs (store_bulk.cpp). Read-only and
-    // fallible; adopt_bulk() commits without allocating.
-    [[nodiscard]] BulkBuild build_bulk(const BulkRows& rows) const;
+    // fallible; consumes `rows`. adopt_bulk() commits without allocating.
+    [[nodiscard]] BulkBuild build_bulk(BulkRows&& rows) const;
     void adopt_bulk(Compaction&& next) noexcept;
 
     // Introspection for tests and accounting.
@@ -481,8 +481,9 @@ struct graph_lite_graph {
     // compact() when the store asks for it, else rebuild the property layout
     // when its churn asks for it. Every mutating entry point calls this first,
     // so neither topology nor property history outgrows the live graph by more
-    // than a constant factor. Strong guarantee.
-    void maintain();
+    // than a constant factor. Strong guarantee. True when dense indices moved:
+    // one resolved before the call must be resolved again.
+    bool maintain();
 };
 
 #endif // GRAPH_LITE_STORE_HPP

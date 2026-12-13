@@ -122,6 +122,13 @@ ulsp_add_test(graph_lite_persistence_mapping_test
 target_compile_definitions(graph_lite_persistence_load_test PRIVATE
     GRAPH_LITE_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/graph-lite/fixtures")
 
+# Saves and loads under allocation refusal: nothing staged, opened or mapped
+# outlives a refused call.
+ulsp_add_test(graph_lite_persistence_alloc_test
+    SOURCES persistence_alloc_test.cpp
+    LINK    graph_lite_internal
+    GTEST_MAIN ${graph_lite_internal_gtest})
+
 if(NOT WIN32)
     # POSIX destination-directory policy under the distribution-default umask.
     ulsp_add_test(graph_lite_persistence_permissions_test

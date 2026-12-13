@@ -138,8 +138,7 @@ void release_snapshot(graph_lite_graph* snapshot) noexcept {
         delete snapshot;
 }
 
-WriteScope::WriteScope(graph_lite_graph& graph) noexcept
-    : graph_(graph), lock_(graph.coordination->mutex) {
+WriteScope::WriteScope(graph_lite_graph& graph) : graph_(graph), lock_(graph.coordination->mutex) {
     assert(!graph.read_only && "writes on a read-only handle are refused at the seam");
     install_pending(graph);
     Coordination& coord = *graph.coordination;
@@ -197,13 +196,15 @@ graph_lite_status graph_lite_reserve_edge_ids(graph_lite_graph* g, uint64_t coun
 graph_lite_status graph_lite_compaction_debt(const graph_lite_graph* g, double* out_ratio) {
     if (!g || !out_ratio)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    std::unique_lock<std::mutex> lock;
-    if (!g->read_only)
-        lock = std::unique_lock<std::mutex>(g->coordination->mutex);
-    const uint64_t base = g->store.base_size();
-    *out_ratio =
-        static_cast<double>(g->store.pending_work()) / static_cast<double>(base == 0 ? 1 : base);
-    return GRAPH_LITE_OK;
+    return guarded([&] {
+        std::unique_lock<std::mutex> lock;
+        if (!g->read_only)
+            lock = std::unique_lock<std::mutex>(g->coordination->mutex);
+        const uint64_t base = g->store.base_size();
+        *out_ratio = static_cast<double>(g->store.pending_work()) /
+                     static_cast<double>(base == 0 ? 1 : base);
+        return GRAPH_LITE_OK;
+    });
 }
 
 graph_lite_status graph_lite_compact(graph_lite_graph* g) {

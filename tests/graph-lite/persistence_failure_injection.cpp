@@ -22,10 +22,25 @@ bool fail(const char* name) {
 std::atomic<long> kill_at{0};
 std::atomic<long> calls{0};
 
-void step() {
-    const long target = kill_at.load();
-    if (target > 0 && calls.fetch_add(1) + 1 == target)
+// Fault sweep: once armed, the Nth filesystem call fails with EIO instead of
+// running, and its name is kept so a test can tell which one it was.
+std::atomic<long> fail_at{0};
+std::atomic<const char*> faulted{nullptr};
+
+// True when this call is the one to fail, errno set.
+[[nodiscard]] bool step(const char* name) {
+    const long kill_target = kill_at.load();
+    const long fail_target = fail_at.load();
+    if (kill_target <= 0 && fail_target <= 0)
+        return false;
+    const long call = calls.fetch_add(1) + 1;
+    if (call == kill_target)
         ::raise(SIGKILL);
+    if (call != fail_target)
+        return false;
+    faulted.store(name);
+    errno = EIO;
+    return true;
 }
 } // namespace
 
@@ -37,8 +52,21 @@ extern "C" void graph_lite_test_kill_at_step(long target) {
     kill_at.store(target);
 }
 
+// Arms the fault at the `target`th interposed call from now (1-based); 0 disarms.
+extern "C" void graph_lite_test_fail_at_step(long target) {
+    calls.store(0);
+    faulted.store(nullptr);
+    fail_at.store(target);
+}
+
+// The call the armed fault hit, or null when the sweep ran past the last one.
+extern "C" const char* graph_lite_test_faulted_call() {
+    return faulted.load();
+}
+
 extern "C" int mkdirat(int dir, const char* path, mode_t mode) {
-    step();
+    if (step("mkdirat"))
+        return -1;
     using Function = int (*)(int, const char*, mode_t);
     static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "mkdirat"));
     const int result = real(dir, path, mode);
@@ -54,7 +82,8 @@ extern "C" int mkdirat(int dir, const char* path, mode_t mode) {
 }
 
 extern "C" ssize_t write(int fd, const void* data, size_t size) {
-    step();
+    if (step("write"))
+        return -1;
     using Function = ssize_t (*)(int, const void*, size_t);
     static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "write"));
     if (fail("short_write")) {
@@ -74,7 +103,8 @@ extern "C" ssize_t write(int fd, const void* data, size_t size) {
 }
 
 extern "C" int fsync(int fd) {
-    step();
+    if (step("fsync"))
+        return -1;
 
     struct stat info {};
 
@@ -108,7 +138,8 @@ extern "C" int stat(const char* path, struct stat* info) {
 }
 
 extern "C" int renameat(int from_dir, const char* from, int to_dir, const char* to) {
-    step();
+    if (step("renameat"))
+        return -1;
     if (fail("rename")) {
         errno = EIO;
         return -1;
@@ -146,7 +177,8 @@ extern "C" int fstatat(int dir, const char* path, struct stat* info, int flags) 
 }
 
 extern "C" int open(const char* path, int flags, ...) {
-    step();
+    if (step("open"))
+        return -1;
     if (fail("directory_open") && (flags & O_DIRECTORY) != 0) {
         errno = EIO;
         return -1;
@@ -164,7 +196,8 @@ extern "C" int open(const char* path, int flags, ...) {
 }
 
 extern "C" int openat(int dir, const char* path, int flags, ...) {
-    step();
+    if (step("openat"))
+        return -1;
     mode_t mode = 0;
     if ((flags & O_CREAT) != 0) {
         va_list args;
@@ -178,29 +211,38 @@ extern "C" int openat(int dir, const char* path, int flags, ...) {
 }
 
 extern "C" int unlinkat(int dir, const char* path, int flags) {
-    step();
+    if (step("unlinkat"))
+        return -1;
     using Function = int (*)(int, const char*, int);
     static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "unlinkat"));
     return real(dir, path, flags);
 }
 
 extern "C" int linkat(int from_dir, const char* from, int to_dir, const char* to, int flags) {
-    step();
+    if (step("linkat"))
+        return -1;
     using Function = int (*)(int, const char*, int, const char*, int);
     static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "linkat"));
     return real(from_dir, from, to_dir, to, flags);
 }
 
 extern "C" int close(int fd) {
-    step();
+    struct stat info {};
+
+    const bool file = ::fstat(fd, &info) == 0 && S_ISREG(info.st_mode);
+    const bool failed = step(file ? "close_file" : "close");
     using Function = int (*)(int);
     static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "close"));
-    return real(fd);
+    const int result = real(fd); // a close that reports an error still closed
+    if (failed)
+        errno = EIO;
+    return failed ? -1 : result;
 }
 
 // renameat2 is reached through syscall(2); every argument is forwarded as is.
 extern "C" long syscall(long number, ...) {
-    step();
+    if (step("syscall"))
+        return -1;
     va_list args;
     va_start(args, number);
     long a[6];

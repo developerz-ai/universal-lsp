@@ -13,9 +13,15 @@ cmake --build --preset release --target graph_lite_bench
 ./build/release/graph-lite/graph_lite_bench
 ```
 
-To compare two storage implementations, build both with the same flags and run them
+To compare two implementations, build both with the same flags and run them
 alternately on the same box; a single run against an old table compares boxes, not
-code.
+code. [`compare.sh`](../../graph-lite/bench/compare.sh) does that for any of the
+benchmarks here, swapping the order every round, and prints each side's fastest
+time and the median of the per-round ratios:
+
+```
+taskset -c 2 graph-lite/bench/compare.sh 9 <baseline>/graph_lite_algo_bench <changed>/graph_lite_algo_bench
+```
 
 ## v2 finish: A/B against 0.2.0 (2026-12-08)
 
@@ -68,8 +74,7 @@ What moved them:
 Targets, honestly: scaling 0.2.0's quiet-box rows below by these ratios gives
 bulk build ≈ 11 M edges/s (target 20 M), BFS ≈ 37 M edges/s (target 150 M),
 PageRank ≈ 315 ms (target 300 ms) and warm load ≈ 70 ms (target 60 ms). None is
-called met until a quiet-box run says so; the 150 M BFS target assumes locality a
-uniformly random graph does not have (see "What the rows say" below). `store_bench` gained `bulk_batch`: the `bulk_insert` graph through one
+called met until a quiet-box run says so. `store_bench` gained `bulk_batch`: the `bulk_insert` graph through one
 batch, 4–5× faster than the per-call row on the same run.
 
 ## Recorded run: store, batches, walks, algorithms, load (0.2.0, 2026-12-07)
@@ -138,12 +143,16 @@ What the rows say:
   version spent its time in a 256 MB hash table of edge ids. Reaching 20 M/s
   needs the validation pass fused with row assembly — the next lever, not a
   tuning flag.
-- **BFS** on uniformly random ids is one cache miss per edge (the visited page
-  of a random neighbour; pages are allocated as the walk reaches them) on a box running a dozen other
-  jobs. The 150 M target assumes locality this input does not have; the
-  direction-optimizing reach count roughly doubles the rate on the same graph by
-  skipping most edges in the middle levels. Traversal keeps top-down order because
-  its output order is a contract ([traversal.md](traversal.md)).
+- **BFS** on uniformly random ids does not miss cache on every edge, as an earlier
+  version of this page said: a visited bitmap over a million nodes is 125 KB and
+  stays in L2, and a node's neighbours are one contiguous slice. What misses is per
+  _node_ — its offsets and the start of its slice — and both are known several queue
+  entries ahead, so they can be prefetched. The rows above paid for something else:
+  a 16-byte work item per node, visited pages reached through a pointer each, and no
+  prefetch. The 150 M target is therefore not ruled out by the input. The
+  direction-optimizing reach count skips most edges in the middle levels on the same
+  graph; traversal keeps top-down order because its output order is a contract
+  ([traversal.md](traversal.md)).
 - **PageRank** is 20 passes of 5M random reads: memory-bound at ~3.5–4 ns an edge
   here. The rows above were measured with f32 state; PageRank now iterates in
   double (scores rounded to f32 once, on output), twice the bytes per pass — a

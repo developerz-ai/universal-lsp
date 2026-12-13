@@ -8,16 +8,16 @@ algorithms: what a node, an edge or a score _means_ is the caller's business.
 
 ## Common contract
 
-| Aspect         | Rule                                                                                                                                                                                                                                                                                 |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Input          | The live nodes whose tag the filter admits, and the admitted-tag edges between two such nodes. `NULL` filter: everything. Parallel edges count once each; self-loops are edges.                                                                                                      |
-| Output         | Caller buffers indexed alike: `ids[i]` ascending, `values[i]` for that node. `*out_count` is the admitted node count, written on `OK` and on `BUFFER_TOO_SMALL` only.                                                                                                                |
-| Size query     | Capacity 0 with `NULL` buffers answers `BUFFER_TOO_SMALL` (or `OK` for an empty subgraph) with the count, computing nothing and building no node tables. A short capacity is `BUFFER_TOO_SMALL` before any work. `NULL` buffers with capacity > 0 are `INVALID_ARGUMENT`.            |
-| Labels         | Components are named by the smallest id in the group. Communities are named by a group identifier: some node's id, not necessarily a member's (a node can adopt a neighbour's label while that neighbour moves on). Labels never depend on visit order.                              |
-| Determinism    | Single-threaded, fixed visit order, fixed summation order: the same handle state gives bit-identical output on every run and on every thread.                                                                                                                                        |
-| Concurrency    | Reads only. Run them on a snapshot (`graph_lite_snapshot`) to compute beside a writer; any number may run at once.                                                                                                                                                                   |
-| Failures       | `OUT_OF_MEMORY` on allocation failure. Any status but `OK` and `BUFFER_TOO_SMALL` writes nothing: not the buffers, not `*out_count`, not the optional counts.                                                                                                                        |
-| Implementation | The admitted subgraph is copied once into compact CSR over local indices in id order (`src/subgraph.cpp`); a freshly compacted, unfiltered graph copies the base's forward CSR wholesale instead of rebuilding it. Iterative algorithms then run on tight arrays with no tombstones. |
+| Aspect         | Rule                                                                                                                                                                                                                                                                                                                                                  |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Input          | The live nodes whose tag the filter admits, and the admitted-tag edges between two such nodes. `NULL` filter: everything. Parallel edges count once each; self-loops are edges.                                                                                                                                                                       |
+| Output         | Caller buffers indexed alike: `ids[i]` ascending, `values[i]` for that node. `*out_count` is the admitted node count, written on `OK` and on `BUFFER_TOO_SMALL` only.                                                                                                                                                                                 |
+| Size query     | Capacity 0 with `NULL` buffers answers `BUFFER_TOO_SMALL` (or `OK` for an empty subgraph) with the count, computing nothing and building no node tables. A short capacity is `BUFFER_TOO_SMALL` before any work. `NULL` buffers with capacity > 0 are `INVALID_ARGUMENT`.                                                                             |
+| Labels         | Components are named by the smallest id in the group. Communities are named by a group identifier: some node's id, not necessarily a member's (a node can adopt a neighbour's label while that neighbour moves on). Labels never depend on visit order.                                                                                               |
+| Determinism    | Single-threaded, fixed visit order, fixed summation order (a node's incoming edges ascending by edge id, whatever state the store is in): the same handle state gives bit-identical output on every run and on every thread.                                                                                                                          |
+| Concurrency    | Reads only. Run them on a snapshot (`graph_lite_snapshot`) to compute beside a writer; any number may run at once.                                                                                                                                                                                                                                    |
+| Failures       | `OUT_OF_MEMORY` on allocation failure. Any status but `OK` and `BUFFER_TOO_SMALL` writes nothing: not the buffers, not `*out_count`, not the optional counts.                                                                                                                                                                                         |
+| Implementation | The admitted subgraph is copied once into compact CSR over local indices in id order (`src/subgraph.cpp`), each direction an algorithm reads, and only those, from the adjacency the store already holds; a freshly compacted, unfiltered graph copies the base's arrays wholesale. Iterative algorithms then run on tight arrays with no tombstones. |
 
 ## Entry points
 
@@ -35,9 +35,11 @@ paths (Yen).
 ## Kernels shared with the walks
 
 - **Visited sets** (`src/visited.hpp`): a small open-addressing map until the
-  walk has touched 1/64 of the node slots, then 4096-slot pages (presence bits,
-  plus `u32` values once a value is stored) allocated on first touch. Bytes
+  walk has touched 1/64 of the node slots, then one presence bit per slot, plus
+  4096-slot pages of `u32` values allocated when a value first lands in each. Bytes
   follow the walk, never the graph's size.
+- **Lookahead.** A breadth-first walk knows the nodes it will expand next, so it
+  prefetches their offsets and slices a few queue entries ahead (`src/prefetch.hpp`).
 - **Direction-optimizing BFS** (Beamer et al.): top-down while the frontier is
   small, bottom-up — each unvisited node scans its parents for one in the
   frontier — once the frontier's edges exceed 1/14 of the unexplored ones; back to

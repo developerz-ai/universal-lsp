@@ -56,7 +56,7 @@ admission rule. A set none of whose tags is stored admits nothing past the start
 
 A walk's visited set allocates as the walk reaches nodes, never by graph size: it
 starts as a small hash set, and once the walk has touched 1/64 of the node slots
-it moves to 4096-slot pages allocated on first touch. A walk that returns nothing,
+it moves to one bit per slot — at most 8 bytes per node already touched. A walk that returns nothing,
 starts at a dead end, or asks for a path into a node nothing enters answers before
 allocating any. Neither shape changes what a walk yields.
 

@@ -181,6 +181,41 @@ TEST(GraphLiteBatch, BulkBuildOnEmptyGraphEqualsOpByOp) {
     }
 }
 
+// Enough nodes that the base is built in blocks: every list still holds exactly
+// its edges, ascending, with the neighbour each edge names.
+TEST(GraphLiteBatch, LargeBulkBuildListsEveryEdgeInOrder) {
+    constexpr uint64_t kNodes = 70000;
+    constexpr uint64_t kEdges = 100000;
+    GraphPtr g = make_graph();
+    graph_lite_id node = 0;
+    graph_lite_id edge = 0;
+    ASSERT_EQ(graph_lite_reserve_node_ids(g.get(), kNodes, &node), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_reserve_edge_ids(g.get(), kEdges, &edge), GRAPH_LITE_OK);
+    BatchPtr batch = make_batch();
+    for (uint64_t k = 0; k < kNodes; ++k)
+        ASSERT_EQ(graph_lite_batch_add_node(batch.get(), node + k, k % 5), GRAPH_LITE_OK);
+    std::mt19937_64 rng(7);
+    std::vector<Ids> out(kNodes), in(kNodes), to(kNodes), from(kNodes);
+    for (uint64_t k = 0; k < kEdges; ++k) {
+        const uint64_t a = rng() % kNodes, b = rng() % kNodes;
+        ASSERT_EQ(graph_lite_batch_add_edge(batch.get(), edge + k, node + a, node + b, k % 3),
+                  GRAPH_LITE_OK);
+        out[a].push_back(edge + k);
+        to[a].push_back(node + b);
+        in[b].push_back(edge + k);
+        from[b].push_back(node + a);
+    }
+    ASSERT_EQ(graph_lite_batch_apply(g.get(), batch.get(), nullptr), GRAPH_LITE_OK);
+    for (uint64_t k = 0; k < kNodes; ++k) {
+        ASSERT_EQ(out_of(g.get(), node + k), out[k]) << "node " << k;
+        ASSERT_EQ(in_of(g.get(), node + k), in[k]) << "node " << k;
+        ASSERT_EQ(graph_lite_test::drain(g.get(), GRAPH_LITE_CURSOR_OUT_NEIGHBORS, node + k),
+                  to[k]);
+        ASSERT_EQ(graph_lite_test::drain(g.get(), GRAPH_LITE_CURSOR_IN_NEIGHBORS, node + k),
+                  from[k]);
+    }
+}
+
 TEST(GraphLiteBatch, SmallBatchOnLargeGraphEqualsOpByOp) {
     for (const uint64_t seed : {4u, 5u, 6u}) {
         GraphPtr direct = make_graph();

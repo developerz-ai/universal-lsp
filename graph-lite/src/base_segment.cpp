@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <cstddef>
+#include <memory>
 #include <utility>
 
 namespace graph_lite::internal {
@@ -30,14 +31,47 @@ std::vector<uint32_t> scatter(std::span<const uint32_t> keys, std::span<const ui
     return members;
 }
 
+// Nodes whose cursors and slices fit a core's L2 cache together.
+constexpr uint32_t kBlockShift = 12;
+constexpr uint32_t kBlockedFrom = uint32_t{1} << 16;
+
+// One direction's CSR: edges grouped by owner, ascending within each, the
+// neighbour carried along. On a large segment the owner of the next edge is
+// anywhere, so writing each row home directly misses cache every time; rows go
+// to blocks of consecutive owners first — one sequential write stream per
+// block — and home from there, within a block at a time. Both passes are
+// stable, so the order inside a slice is the same either way.
 void fill_direction(std::span<const uint32_t> owner, std::span<const uint32_t> other,
                     uint32_t node_count, std::vector<uint64_t>& off, std::vector<uint32_t>& nbr,
                     std::vector<uint32_t>& edge) {
+    const size_t edges = owner.size();
     off = bucket_offsets(owner, node_count);
-    edge = scatter(owner, off);
-    nbr.resize(edge.size());
-    for (size_t p = 0; p < edge.size(); ++p)
-        nbr[p] = other[edge[p]];
+    nbr.resize(edges);
+    edge.resize(edges);
+    std::vector<uint32_t> cursor(off.begin(), off.end() - 1);
+    const auto place = [&](uint32_t from, uint32_t to, uint32_t e) noexcept {
+        const uint32_t at = cursor[from]++;
+        nbr[at] = to;
+        edge[at] = e;
+    };
+    if (node_count < kBlockedFrom) {
+        for (size_t e = 0; e < edges; ++e)
+            place(owner[e], other[e], static_cast<uint32_t>(e));
+        return;
+    }
+
+    struct Row {
+        uint32_t owner, other, edge;
+    };
+
+    const auto rows = std::make_unique_for_overwrite<Row[]>(edges);
+    std::vector<uint32_t> block(((node_count - 1) >> kBlockShift) + size_t{1});
+    for (size_t b = 0; b < block.size(); ++b)
+        block[b] = static_cast<uint32_t>(off[b << kBlockShift]);
+    for (size_t e = 0; e < edges; ++e)
+        rows[block[owner[e] >> kBlockShift]++] = {owner[e], other[e], static_cast<uint32_t>(e)};
+    for (size_t i = 0; i < edges; ++i)
+        place(rows[i].owner, rows[i].other, rows[i].edge);
 }
 
 // The heap arrays behind a segment built by compaction.

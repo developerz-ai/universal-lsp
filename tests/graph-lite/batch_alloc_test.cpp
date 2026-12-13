@@ -200,6 +200,31 @@ BatchPtr new_batch() {
     return BatchPtr(raw);
 }
 
+// The usual bulk load — adds only, ids in order, onto an empty graph — records
+// each edge once and hands those rows to the new base: 25 bytes of rows, 24 of
+// derived arrays an edge. A second copy of the rows would show here.
+TEST(GraphLiteBatchAlloc, BulkLoadKeepsOneCopyOfItsRows) {
+    constexpr uint64_t kNodes = 1000;
+    constexpr uint64_t kEdges = 100000;
+    GraphPtr g = make_graph();
+    graph_lite_id node = 0;
+    graph_lite_id edge = 0;
+    ASSERT_EQ(graph_lite_reserve_node_ids(g.get(), kNodes, &node), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_reserve_edge_ids(g.get(), kEdges, &edge), GRAPH_LITE_OK);
+    BatchPtr b = new_batch();
+    for (uint64_t k = 0; k < kNodes; ++k)
+        ASSERT_EQ(graph_lite_batch_add_node(b.get(), node + k, 1), GRAPH_LITE_OK);
+    for (uint64_t k = 0; k < kEdges; ++k)
+        ASSERT_EQ(graph_lite_batch_add_edge(b.get(), edge + k, node + k % kNodes,
+                                            node + k * 7 % kNodes, k % 4),
+                  GRAPH_LITE_OK);
+    graph_lite_status status = GRAPH_LITE_ERR_IO;
+    const size_t bytes =
+        bytes_of([&] { status = graph_lite_batch_apply(g.get(), b.get(), nullptr); });
+    ASSERT_EQ(status, GRAPH_LITE_OK);
+    EXPECT_LT(bytes, 56 * kEdges);
+}
+
 // A batch that consumes no id leaves the reservations as they are: no copy of
 // ranges a fragmented reservation has split into thousands.
 TEST(GraphLiteBatchAlloc, PropertyOnlyBatchDoesNotCopyReservations) {

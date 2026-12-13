@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Two builds of one benchmark, compared fairly: run alternately, the order
+# swapped every round, so a change in the machine's load falls on both.
+#
+#   graph-lite/bench/compare.sh <rounds> <baseline binary> <changed binary> [args...]
+#
+# Prints, per row, each side's fastest time and the median over rounds of
+# changed / baseline. Pin both to one core with `taskset -c N` in front.
+# Reads the rows "name  <number> ms" every benchmark here prints.
+set -euo pipefail
+
+if [ $# -lt 3 ]; then
+  sed -n '2,10s/^# \{0,1\}//p' "$0" >&2
+  exit 64
+fi
+rounds=$1
+baseline=$2
+changed=$3
+shift 3
+
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+
+# One run, as lines "<side> <round> <row> <ms>".
+run() {
+  "$3" "${@:4}" | awk -v side="$1" -v round="$2" '
+    / ms/ && $2 + 0 > 0 { print side, round, $1, $2; next }
+    /^warm load:/ { sub(/,$/, "", $4); print side, round, "warm_load", $4 }
+    /^[a-z_]+ +[0-9]+ +[0-9.]+ +[0-9]+/ { print side, round, $1, $3 }' >>"$out/rows"
+}
+
+for ((round = 1; round <= rounds; ++round)); do
+  if ((round % 2)); then
+    run a "$round" "$baseline" "$@"
+    run b "$round" "$changed" "$@"
+  else
+    run b "$round" "$changed" "$@"
+    run a "$round" "$baseline" "$@"
+  fi
+done
+
+awk '
+  { row = $3; ms = $4 + 0; at[$1, $2, row] = ms
+    if (!(row in seen)) { seen[row] = 1; order[++rows] = row }
+    if (!(($1, row) in best) || ms < best[$1, row]) best[$1, row] = ms
+    if ($2 > rounds) rounds = $2 }
+  END {
+    printf "%-28s %12s %12s %16s\n", "row", "baseline ms", "changed ms", "median ratio"
+    for (i = 1; i <= rows; ++i) {
+      row = order[i]; n = 0
+      for (r = 1; r <= rounds; ++r)
+        if ((("a", r, row) in at) && (("b", r, row) in at)) ratio[++n] = at["b", r, row] / at["a", r, row]
+      for (j = 2; j <= n; ++j)
+        for (k = j; k > 1 && ratio[k] < ratio[k - 1]; --k) { t = ratio[k]; ratio[k] = ratio[k - 1]; ratio[k - 1] = t }
+      if (n) printf "%-28s %12.1f %12.1f %16.2f\n", row, best["a", row], best["b", row], n % 2 ? ratio[(n + 1) / 2] : (ratio[n / 2] + ratio[n / 2 + 1]) / 2
+    }
+  }' "$out/rows"

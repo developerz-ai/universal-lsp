@@ -8,6 +8,8 @@
 
 #ifdef _WIN32
 
+#include "owned.hpp"
+
 #include <aclapi.h>
 #include <windows.h>
 #include <winternl.h>
@@ -28,33 +30,34 @@ extern "C" NTSTATUS NTAPI NtSetInformationFile(HANDLE file, PIO_STATUS_BLOCK io_
 namespace graph_lite::internal {
 namespace {
 
-// A handle that closes itself. A failure path that forgets CloseHandle leaves the
-// snapshot locked, and the next save then fails for no visible reason.
-struct HandleOwner {
-    HANDLE handle = INVALID_HANDLE_VALUE;
+// The staged file until it is published: dying first marks it for deletion, so
+// no way out of a save — a refusal or an exception — leaves it in the
+// destination directory.
+class StagedFile {
+public:
+    StagedFile() = default;
 
-    HandleOwner() = default;
-    HandleOwner(const HandleOwner&) = delete;
-    HandleOwner& operator=(const HandleOwner&) = delete;
+    ~StagedFile() {
+        if (!handle_)
+            return;
+        FILE_DISPOSITION_INFO disposition{TRUE};
+        SetFileInformationByHandle(handle_.get(), FileDispositionInfo, &disposition,
+                                   sizeof(disposition));
+    } // then handle_ closes, which is what deletes it
 
-    ~HandleOwner() {
-        if (handle != INVALID_HANDLE_VALUE)
-            CloseHandle(handle);
-    }
-};
+    StagedFile(const StagedFile&) = delete;
+    StagedFile& operator=(const StagedFile&) = delete;
 
-// Owns the LocalAlloc block returned by SetEntriesInAcl.
-struct LocalBlock {
-    PSECURITY_DESCRIPTOR block = nullptr;
+    void adopt(HANDLE created) noexcept { handle_.reset(created); }
 
-    LocalBlock() = default;
-    LocalBlock(const LocalBlock&) = delete;
-    LocalBlock& operator=(const LocalBlock&) = delete;
+    void published() noexcept { handle_.reset(); }
 
-    ~LocalBlock() {
-        if (block)
-            LocalFree(block);
-    }
+    [[nodiscard]] bool created() const noexcept { return static_cast<bool>(handle_); }
+
+    [[nodiscard]] HANDLE get() const noexcept { return handle_.get(); }
+
+private:
+    FileHandle handle_;
 };
 
 // Creates or opens `name` as a child of an open directory handle. This is the only
@@ -77,18 +80,19 @@ inline NTSTATUS open_beneath(HANDLE directory, const std::wstring& name, ACCESS_
 // An owner-only, inheritance-proof DACL: what the POSIX path gets from a 0700
 // staging directory and a 0600 file.
 inline int owner_only_dacl(LocalBlock* owner, PACL* out) {
-    HandleOwner token;
-    if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &token.handle)) {
+    HANDLE raw = nullptr;
+    if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &raw)) {
         if (GetLastError() != ERROR_NO_TOKEN ||
-            !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token.handle))
+            !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw))
             return EPERM;
     }
+    const ObjectHandle token(raw);
     DWORD size = 0;
-    (void)GetTokenInformation(token.handle, TokenUser, nullptr, 0, &size);
+    (void)GetTokenInformation(token.get(), TokenUser, nullptr, 0, &size);
     if (size == 0)
         return EPERM;
     std::vector<unsigned char> buffer(size);
-    if (!GetTokenInformation(token.handle, TokenUser, buffer.data(), size, &size))
+    if (!GetTokenInformation(token.get(), TokenUser, buffer.data(), size, &size))
         return EPERM;
     const PSID user = reinterpret_cast<const TOKEN_USER*>(buffer.data())->User.Sid;
     EXPLICIT_ACCESSW entry{};
@@ -101,7 +105,7 @@ inline int owner_only_dacl(LocalBlock* owner, PACL* out) {
     PACL acl = nullptr;
     if (SetEntriesInAclW(1, &entry, nullptr, &acl) != ERROR_SUCCESS)
         return EPERM;
-    owner->block = reinterpret_cast<PSECURITY_DESCRIPTOR>(acl);
+    owner->reset(acl);
     *out = acl;
     return 0;
 }

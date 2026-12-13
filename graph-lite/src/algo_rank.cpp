@@ -60,7 +60,7 @@ graph_lite_status teleport(const Store& store, const Subgraph& graph, const grap
 // or nothing from a node with no out-edges — that rank is `dangling`,
 // redistributed by the teleport distribution instead.
 inline double share_of(const Subgraph& graph, uint32_t v, double rank, double& dangling) {
-    const uint32_t degree = graph.out_off[v + 1] - graph.out_off[v];
+    const uint32_t degree = graph.out_degree[v];
     if (degree == 0) {
         dangling += rank;
         return 0.0;
@@ -70,12 +70,12 @@ inline double share_of(const Subgraph& graph, uint32_t v, double rank, double& d
 
 // One pass per round: node v's new rank is pulled, and its share for the
 // next round computed while v is in cache. Shares are double-buffered, since
-// later nodes of this round still read v's current one. Every sum runs over
-// the same terms in the same order as a separate share pass would.
+// later nodes of this round still read v's current one; ranks are updated in
+// place, since only v reads its own. A sum runs in ascending edge-id order
+// (subgraph.cpp), the same in every storage state of one graph.
 void iterate(const Subgraph& graph, const Teleport& tele, double damping, uint32_t max_iterations,
              double tolerance, std::vector<double>& rank) {
     const uint32_t n = graph.size();
-    std::vector<double> next(n);
     std::vector<double> share(n);
     std::vector<double> next_share(n);
     rank.resize(n);
@@ -94,10 +94,9 @@ void iterate(const Subgraph& graph, const Teleport& tele, double damping, uint32
             const double t = tele.at(v);
             const double ranked = (1.0 - damping) * t + damping * (pulled + dangling * t);
             change += std::fabs(ranked - rank[v]);
-            next[v] = ranked;
+            rank[v] = ranked;
             next_share[v] = share_of(graph, v, ranked, next_dangling);
         }
-        rank.swap(next);
         share.swap(next_share);
         dangling = next_dangling;
         if (change <= tolerance)
@@ -135,7 +134,8 @@ graph_lite_status graph_lite_pagerank(const graph_lite_graph* graph,
         const graph_lite_status seeded = teleport(store, sub, seeds, seed_count, tele);
         if (seeded != GRAPH_LITE_OK)
             return seeded;
-        with_edges(store, compiled, sub);
+        with_in_edges(store, compiled, sub);
+        with_out_degrees(store, compiled, sub);
         std::vector<double> rank;
         iterate(sub, tele, damping, max_iterations, tolerance, rank);
         // Nothing below allocates: outputs are written all or not at all.

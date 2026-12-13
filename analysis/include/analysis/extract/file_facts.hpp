@@ -206,6 +206,12 @@ struct FileFacts {
     bool syntax_errors = false;
     /// Not parsed at all; `skip` says why.
     bool unparsed = false;
+    /// C/C++ file carries preprocessor constructs other than plain includes
+    /// (#define, #undef, conditionals, line splices, digraphs) that can change
+    /// a class or type signature depending on the includer's macro state. Its
+    /// facts must not certify a type across this file. Plain includes stay
+    /// certifiable through the include closure.
+    bool cpp_preproc_sensitive = false;
     SkipReason skip = SkipReason::none;
 
     std::string_view str(StrRef ref) const {

@@ -17,9 +17,12 @@ import { join } from 'node:path';
 import { run } from './cmd.ts';
 import { REPO_ROOT } from './git.ts';
 import { HELD_ENV, lockTree } from './tree-lock.ts';
-import { findWorktree, judgeRemoval, keepsakes, ownWorktrees } from './worktree-rm.ts';
+import { findWorktree, judgeRemoval, ownWorktrees, sortIgnored } from './worktree-rm.ts';
 
 setDefaultTimeout(60_000);
+
+/** How bin/check starts a log. */
+const LOG = 'full gate\nmemory budget 1536 MiB (cgroup cap)\n';
 
 /** A clone with an origin of its own, and one pushed worktree: `feat/a` in feat-a. */
 let base: string;
@@ -66,7 +69,7 @@ describe('reasonToKeep', () => {
     write(`${tree}/build/dev/CMakeCache.txt`, '# This is the CMakeCache file.\n');
     write(`${tree}/build/dev.lock`, '');
     write(`${tree}/tmp/locks/dev.lock`, '1 2 x');
-    write(`${tree}/tmp/check/2026-12-01T10-11-12-345Z-4711.log`, 'full gate\n');
+    write(`${tree}/tmp/check/2026-12-01T10-11-12-345Z-4711.log`, LOG);
     write(`${tree}/node_modules/x/index.js`);
     expect(await reason()).toBeNull();
   });
@@ -75,9 +78,9 @@ describe('reasonToKeep', () => {
     for (const [path, why] of [
       ['new.txt', 'uncommitted or untracked files: new.txt'],
       ['CMakePresets.json', 'uncommitted or untracked files: CMakePresets.json'],
-      ['.env', 'ignored files no build made: .env'],
-      ['build/notes.md', 'ignored files no build made: build/notes.md'],
-      ['.claude/settings.local.json', 'ignored files no build made: .claude/'],
+      ['.env', 'ignored files outside any build tree: .env'],
+      ['build/notes.md', 'ignored files outside any build tree: build/notes.md'],
+      ['.claude/settings.local.json', 'ignored files outside any build tree: .claude/'],
     ] as const) {
       const was = existsSync(`${tree}/${path}`) ? readFileSync(`${tree}/${path}`, 'utf8') : null;
       write(`${tree}/${path}`, 'only here');
@@ -97,14 +100,15 @@ describe('reasonToKeep', () => {
       'build/dev/CMakeCache.txt': '# This is the CMakeCache file.\n',
       'build/dev.lock': '',
       'tmp/locks/dev.lock': '1 2 bin/dev build\n',
-      [`tmp/check/${log}`]: 'full gate\n',
+      [`tmp/check/${log}`]: LOG,
       '.cache/clangd/index': 'x',
     };
     for (const [path, text] of Object.entries(generated)) write(`${tree}/${path}`, text);
     const ignored = ['.cache/', 'build/', 'tmp/'];
-    expect(keepsakes(tree, ignored)).toEqual([]);
+    const whole = ['.cache/clangd/', 'build/dev/'];
+    expect(sortIgnored(tree, ignored)).toEqual({ mine: [], whole });
     const mine = [
-      ...['.cache/mine', 'build/dev/plan.md', 'build/mine/CMakeCache.txt', 'tmp/plan.md'],
+      ...['.cache/mine', 'build/mine/CMakeCache.txt', 'tmp/plan.md'],
       ...['tmp/check/mine.log', `tmp/check/1${log}`, 'tmp/check/2026-12-02T10-11-12-345Z-1.log'],
       ...['tmp/fuzz/crashes/crash-1', 'tmp/locks/dir.lock/plan.md', 'tmp/locks/notes.lock'],
     ];
@@ -113,7 +117,12 @@ describe('reasonToKeep', () => {
     const named = mine.map((path) =>
       path.replace(/(build\/mine|tmp\/fuzz|tmp\/locks\/dir\.lock)\/.*/, '$1/'),
     );
-    expect(keepsakes(tree, ignored).sort()).toEqual(named.sort());
+    write(`${tree}/build/dev/plan.md`, 'goes with the tree');
+    const sorted = sortIgnored(tree, ignored);
+    expect({ mine: sorted.mine.sort(), whole: sorted.whole }).toEqual({
+      mine: named.sort(),
+      whole,
+    });
   });
 
   it('keeps an edit git status was told not to show', async () => {
@@ -122,6 +131,11 @@ describe('reasonToKeep', () => {
     expect(await reason()).toContain('git status ignores changes to CMakePresets.json');
     await git(tree, 'update-index', '--no-assume-unchanged', 'CMakePresets.json');
     await git(tree, 'update-index', '--skip-worktree', 'CMakePresets.json');
+    expect(await reason()).toContain('git status ignores changes to CMakePresets.json');
+    // A link that leads nowhere is a change too.
+    rmSync(`${tree}/CMakePresets.json`);
+    expect(await reason()).toBeNull();
+    symlinkSync('nowhere', `${tree}/CMakePresets.json`);
     expect(await reason()).toContain('git status ignores changes to CMakePresets.json');
   });
 
@@ -217,13 +231,15 @@ describe('bin/dev worktree', () => {
     expect(existsSync(dir)).toBe(true);
 
     write(`${dir}/build/dev/CMakeCache.txt`, '# This is the CMakeCache file.\n');
+    for (const path of ['node_modules/x.js', '.cache/clangd/x', 'build/dev/plan.md'])
+      write(`${dir}/${path}`);
     const dry = await worktree(root, ['rm', 'fix-b', '--dry-run']);
     expect(dry).toMatchObject({ code: 0 });
     for (const line of [
       `would delete ${dir}`,
-      'no modified, untracked',
+      'no modified or untracked file',
       'is on a branch or a tag',
-      'build/',
+      'deleted with everything in them, unread: .cache/clangd/ build/dev/ node_modules/',
       'branch fix/b stays',
     ])
       expect(dry.stdout).toContain(line);
@@ -280,5 +296,29 @@ describe('bin/dev worktree', () => {
     await git(tree, 'push', '-q', 'origin', 'HEAD:refs/heads/feat/remote');
     expect(await worktree(root, ['add', 'feat/remote'])).toMatchObject({ code: 0 });
     expect(existsSync(`${root}/.claude/worktrees/feat-remote/a.txt`)).toBe(true);
+
+    // A local branch that is called like it does not stand in for it.
+    await git(root, 'push', '-q', 'origin', 'feat/a:refs/heads/feat/twin');
+    await git(root, 'branch', 'origin/feat/twin', 'origin/main');
+    expect(await worktree(root, ['add', 'feat/twin'])).toMatchObject({ code: 0 });
+    expect(existsSync(`${root}/.claude/worktrees/feat-twin/a.txt`)).toBe(true);
+  });
+
+  it('list asks git once which commits are saved, and tells each worktree its own', async () => {
+    for (const name of ['b', 'c'])
+      await git(root, 'worktree', 'add', '-q', '-b', name, `${tree}-${name}`, 'origin/main');
+    await git(`${tree}-b`, 'checkout', '-q', '--detach');
+    await git(`${tree}-b`, 'commit', '-q', '--allow-empty', '-m', 'on no branch');
+    write(
+      `${base}/bin/git`,
+      `#!/bin/sh\ncase "$*" in *rev-list*) echo x >> "${base}/asked";; esac\nexec ${Bun.which('git')} "$@"\n`,
+    );
+    chmodSync(`${base}/bin/git`, 0o755);
+    const { code, stdout } = await worktree(root, ['list']);
+    expect(code).toBe(0);
+    const [a, b, c] = stdout.split(/^\.claude/m).slice(1);
+    expect([a, c]).toEqual([expect.stringContaining('can go'), expect.stringContaining('can go')]);
+    expect(b).toMatch(/1 commit.* on no branch or tag: \w+ on no branch/);
+    expect(readFileSync(`${base}/asked`, 'utf8')).toBe('x\n');
   });
 });

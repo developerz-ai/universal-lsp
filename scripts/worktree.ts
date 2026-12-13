@@ -2,7 +2,7 @@
 /**
  * bin/dev worktree: a second branch in flight, always under .claude/worktrees/ of the
  * main checkout (a copy beside the repository is one nobody finds again). `rm`
- * deletes one only when nothing in it would be lost (scripts/lib/worktree-rm.ts).
+ * deletes one only when no work in it would be lost (scripts/lib/worktree-rm.ts).
  */
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -13,12 +13,11 @@ import { REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, step, warn } from './lib/log.ts';
 import { lockCheckout } from './lib/tree-lock.ts';
 import {
-  branchHistory,
   findWorktree,
   HOME,
   judgeRemoval,
   ownWorktrees,
-  UNREAD,
+  unsavedCommits,
 } from './lib/worktree-rm.ts';
 import { MAIN_REF, mainCommit, moveWorktree, QUARANTINE } from './lib/worktrees.ts';
 
@@ -28,8 +27,10 @@ const { args, switches } = cli({
   about:
     `add   check <branch> out under ${HOME}/: the local one, origin's, or a new one from main\n` +
     'list  every worktree there, and what keeps it\n' +
-    'rm    say what would be deleted and why nothing is lost, then delete it; its branch stays.\n' +
-    '      Refused when a file or a commit would be lost, or somebody works in it. --dry-run deletes nothing',
+    'rm    say what would be deleted and why it can go, then delete it; its branch stays.\n' +
+    '      EVERYTHING in its build trees, node_modules/ and .cache/clangd/ goes, notes too. Refused\n' +
+    '      when any other file or a commit would be lost, or somebody works in it.\n' +
+    '      --dry-run deletes nothing',
   switches: ['--dry-run'],
   args: [1, 2],
 });
@@ -59,7 +60,7 @@ async function add(branch: string) {
   let from: string[];
   if (await exists(`refs/heads/${branch}`)) from = [dir, branch];
   else if (await exists(`refs/remotes/origin/${branch}`))
-    from = ['--track', '-b', branch, dir, `origin/${branch}`];
+    from = ['--track', '-b', branch, dir, `refs/remotes/origin/${branch}`];
   else if ((await mainCommit(REPO_ROOT)) === null)
     stop(`${MAIN_REF} does not exist to start ${branch} from. Run: git fetch origin main`);
   else from = ['--no-track', '-b', branch, dir, MAIN_REF];
@@ -68,12 +69,12 @@ async function add(branch: string) {
 }
 
 async function list() {
-  const history = await branchHistory(REPO_ROOT);
+  const unsaved = await unsavedCommits(REPO_ROOT, own);
   for (const wt of own) {
     console.log(
       `${wt.path.slice(main.length + 1)}  ${wt.branch ?? `detached ${wt.head.slice(0, 7)}`}`,
     );
-    const judged = await judgeRemoval(REPO_ROOT, wt, history);
+    const judged = await judgeRemoval(REPO_ROOT, wt, unsaved);
     console.log(dim(`   ${judged.keep ?? `can go: ${judged.proof[1]}`}`));
   }
   if (own.length === 0) ok(`no worktree under ${HOME}`);
@@ -84,12 +85,11 @@ async function rm(wanted: string, dry: boolean) {
   if (typeof wt === 'string') stop(wt);
   const first = await judgeRemoval(REPO_ROOT, wt);
   if (first.keep !== null) stop(`kept ${wt.path}: ${first.keep}. Nothing was deleted`);
-  const { proof, output } = first;
+  const { proof, whole } = first;
   step(`${dry ? 'would delete' : 'deleting'} ${wt.path}`);
   for (const line of proof) console.log(`   ${line}`);
-  if (output.length > 0) console.log(`   with it goes build output: ${output.join(' ')}`);
-  const unread = UNREAD.filter((dir) => existsSync(`${wt.path}/${dir}`));
-  if (unread.length > 0) console.log(`   deleted without a look inside: ${unread.join(', ')}`);
+  if (whole.length > 0)
+    console.log(`   deleted with everything in them, unread: ${whole.join(' ')}`);
   if (wt.branch) console.log(`   branch ${wt.branch} stays`);
   if (dry) return ok('dry run: nothing was deleted');
 

@@ -113,6 +113,7 @@ using log = createCheckLog(
   REPO_ROOT,
   `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}.log`,
 );
+// `bin/dev clean --stale` knows a gate log by these first two lines (lib/clean.ts).
 log.write(`${selection}\n${budget}\n${steps.map((s) => stepCommand(s)).join('\n')}`);
 console.log(dim(`full output: ${log.path}`));
 

@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import {
-  cpSync,
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -21,9 +20,8 @@ import {
   isGateLog,
   removeBuildTree,
   removeIfEmpty,
-  sweep,
 } from './clean.ts';
-import { REPO_ROOT } from './git.ts';
+import { budgetLine } from './mem-budget.ts';
 
 // A hang guard, not a speed check (scripts/deps.test.ts).
 setDefaultTimeout(60_000);
@@ -49,13 +47,30 @@ beforeEach(() => {
 afterEach(() => rmSync(base, { recursive: true, force: true }));
 
 describe('removeBuildTree', () => {
-  it('removes one tree and reports an absent one', () => {
-    expect(removeBuildTree(mine, 'dev', true)).toEqual([]);
+  it('removes a tree with everything in it, follows no link, and reports an absent one', () => {
+    write(`${mine}/build/dev/notes/plan.md`);
+    symlinkSync(`${other}/build`, `${mine}/build/dev/elsewhere`);
+    expect(removeBuildTree(mine, 'dev', true)).toBe(true);
     expect(existsSync(`${mine}/build/dev`)).toBe(true);
-    expect(removeBuildTree(mine, 'dev')).toEqual([]);
+    expect(removeBuildTree(mine, 'dev')).toBe(true);
     expect(existsSync(`${mine}/build/dev`)).toBe(false);
     expect(existsSync(`${mine}/build`)).toBe(true);
-    expect(removeBuildTree(mine, 'dev')).toBeNull();
+    expect(existsSync(`${other}/build/dev/CMakeCache.txt`)).toBe(true);
+    expect(removeBuildTree(mine, 'dev')).toBe(false);
+  });
+
+  it('still knows the tree after a delete that failed half way', () => {
+    if (process.getuid?.() === 0) return; // Nothing stops root.
+    const dev = `${mine}/build/dev`;
+    write(`${dev}/stuck/a.o`);
+    chmodSync(`${dev}/stuck`, 0o500);
+    try {
+      expect(() => removeBuildTree(mine, 'dev')).toThrow();
+    } finally {
+      chmodSync(`${dev}/stuck`, 0o700);
+    }
+    expect(isBuildTree(dev)).toBe(true);
+    expect(removeBuildTree(mine, 'dev')).toBe(true);
   });
 
   it("refuses a tree under a symlinked build/: it is another checkout's", () => {
@@ -104,92 +119,14 @@ describe('removeIfEmpty', () => {
   });
 });
 
-describe('sweep', () => {
-  it('deletes what ninja, CMake, CTest, CPM and this project write, and names the rest', () => {
-    const dev = `${mine}/build/dev`;
-    const outputs = ['a/one.o', 'a/one two.d', 'lib/libx.so.1', 'lib/libx.so', 'gone_test'];
-    write(
-      `${dev}/.ninja_log`,
-      `# ninja log v5\n${outputs.map((path) => `1\t2\t${(Date.now() + 60_000) * 1e6}\t${path}\tabc\n`).join('')}`,
-    );
-    const made = [
-      ...['a/one.o', 'a/one two.d', 'lib/libx.so.1', 'gone_test', 'build.ninja', '.ninja_deps'],
-      ...['compile_commands.json', 'DartConfiguration.tcl', 'cpm-package-lock.cmake'],
-      ...['cmake_install.cmake', 'a/cmake_install.cmake', 'tests/CTestTestfile.cmake'],
-      ...['tests/x_test[1]_tests.cmake', 'tests/x_test[1]_include.cmake'],
-      ...['tests/engine/x_test_labels.cmake', 'tests/engine/mcp/e2e/repo/pkg/store.py'],
-      ...['a/CMakeFiles/a.dir/x.txt', 'Testing/Temporary/LastTest.log', '_deps/lua-src/lua.c'],
-      ...['generated/scanner_prototypes/go.h', 'engine/generated/release_key.inc'],
-      ...[
-        'ulsp_relr_probe.cpp',
-        'tests/.mold-ZfjtDq',
-        'licenses/lua.txt',
-        'vendor/asio_src.cpp',
-        `tidy-cache/${'a1'.repeat(16)}.json`,
-      ],
-    ];
-    for (const path of made) write(`${dev}/${path}`);
-    symlinkSync('libx.so.1', `${dev}/lib/libx.so`);
-    const note = 'the only copy';
-    const kept = [
-      ...['a/one.cpp', 'plan.md', 'licenses/mine.md', 'tidy-cache/why.json'],
-      ...['Testing/plan.md', 'Testing/Temporary/why.txt', 'engine/generated/notes.md'],
-      ...['generated/plan.md', 'tests/engine/mcp/e2e/repo/pkg/repro.py'],
-      ...['notes/_deps/plan.md', 'notes/CMakeFiles/plan.md'],
-    ];
-    for (const path of kept) write(`${dev}/${path}`, note);
-    symlinkSync(`${other}/build`, `${dev}/elsewhere`);
-
-    expect(sweep(dev, true)).toEqual([...kept, 'elsewhere'].sort());
-    expect(existsSync(`${dev}/a/one.o`)).toBe(true);
-    expect(sweep(dev)).toEqual([...kept, 'elsewhere'].sort());
-    for (const path of made)
-      expect({ path, left: existsSync(`${dev}/${path}`) }).toEqual({ path, left: false });
-    for (const path of kept) expect(readFileSync(`${dev}/${path}`, 'utf8')).toBe(note);
-    expect(existsSync(`${other}/build/dev/CMakeCache.txt`)).toBe(true);
-    expect(existsSync(`${dev}/lib`)).toBe(false);
-  });
-
-  it('keeps a file saved where ninja once made one, target gone or not', () => {
-    const dev = `${mine}/build/dev`;
-    const made = Date.now() - 60_000;
-    write(
-      `${dev}/.ninja_log`,
-      `1\t2\t${made * 1e6}\told_test\tabc\n1\t2\t${made * 1e6}\tx.a\tabc\n`,
-    );
-    write(`${dev}/old_test`, 'my notes now');
-    write(`${dev}/x.a`);
-    utimesSync(`${dev}/x.a`, made / 1000, made / 1000);
-    expect(sweep(dev)).toEqual(['old_test']);
-    expect(readFileSync(`${dev}/old_test`, 'utf8')).toBe('my notes now');
-  });
-
-  it('knows every file of the fixture that the MCP end-to-end test copies', () => {
-    const fixture = `${REPO_ROOT}/tests/engine/fixtures/polyglot`;
-    cpSync(fixture, `${mine}/build/dev/tests/engine/mcp/e2e/repo`, { recursive: true });
-    expect(sweep(`${mine}/build/dev`, true)).toEqual([]);
-  });
-
-  it('leaves nothing of a tree that holds only what a build made', () => {
-    write(`${mine}/build/dev/a/cmake_install.cmake`);
-    write(`${mine}/build/dev/a/CMakeFiles/a.dir/x.txt`);
-    expect(sweep(`${mine}/build/dev`)).toEqual([]);
-    expect(existsSync(`${mine}/build/dev`)).toBe(false);
-  });
-});
-
 describe('what is stale', () => {
   const DAY = 24 * 3600;
   const age = (path: string, days: number) => {
     const at = Date.now() / 1000 - days * DAY - 60;
     utimesSync(path, at, at);
   };
-  const stale = () => [
-    ...buildTrees(mine).trees.filter((name) => daysSince(treeUsed(`${mine}/build/${name}`)) >= 7),
-    ...checkLogs(mine)
-      .filter(isGateLog)
-      .map((path) => path.split('/').at(-1)),
-  ];
+  const stale = () =>
+    buildTrees(mine).trees.filter((name) => daysSince(treeUsed(`${mine}/build/${name}`)) >= 7);
 
   it('finds a tree by its last build, not by its first configure', () => {
     age(`${mine}/build/dev/CMakeCache.txt`, 30);
@@ -201,21 +138,29 @@ describe('what is stale', () => {
     expect(stale()).toEqual([]);
   });
 
-  it('knows a gate log by what it holds, and follows no link to one', () => {
-    const log = '2026-12-01T10-11-12-345Z-4711.log';
-    for (const name of [log, 'my-run.log', '2026-12-01T10-11-12-345Z-4711.log.keep']) {
-      write(`${mine}/tmp/check/${name}`, 'full gate\n');
-      age(`${mine}/tmp/check/${name}`, 9);
-    }
-    write(`${mine}/tmp/check/2026-12-12T10-11-12-345Z-4711.log`, 'full gate\n');
-    // Its name, but not what bin/check writes.
-    write(`${mine}/tmp/check/2026-12-01T10-11-12-345Z-4712.log`, 'my notes\n');
-    age(`${mine}/tmp/check/2026-12-01T10-11-12-345Z-4712.log`, 9);
-    expect(stale()).toEqual([log, '2026-12-12T10-11-12-345Z-4711.log']);
+  it('knows a gate log by its name and first two lines, and follows no link to one', () => {
+    const plan = { memoryMiB: 1536, source: 'cgroup cap' } as Parameters<typeof budgetLine>[0];
+    const budget = `${budgetLine(plan, {})}\nbin/dev build\n`;
+    const log = (n: number) => `${mine}/tmp/check/2026-12-01T10-11-12-345Z-${n}.log`;
+    const real = [
+      'full gate',
+      'files: a.cpp b.cpp',
+      'changed: 0 file(s) → no build',
+      "full gate, from 'tests' on: 3 earlier step(s) NOT run",
+    ];
+    for (const [n, selection] of real.entries()) write(log(n), `${selection}\n${budget}`);
+    const notes = [
+      ...['', 'my notes\n', 'full gate\n', 'full gate failed again, see below\n'],
+      ...['files: to look at\nmemory budget 12 GiB\n', `\nfull gate\n${budget}`],
+      `files: ${'a'.repeat(1 << 17)}\n${budget}`, // It reads the start of a file, not all of it.
+    ];
+    for (const [n, text] of notes.entries()) write(log(10 + n), text);
+    for (const name of ['my-run.log', '2026-12-01T10-11-12-345Z-4711.log.keep'])
+      write(`${mine}/tmp/check/${name}`, `full gate\n${budget}`);
+    expect(checkLogs(mine).filter(isGateLog)).toEqual(real.map((_, n) => log(n)));
     rmSync(`${mine}/tmp/check`, { recursive: true });
-    write(`${other}/logs/${log}`, 'full gate\n');
-    age(`${other}/logs/${log}`, 9);
+    write(`${other}/logs/2026-12-01T10-11-12-345Z-1.log`, `full gate\n${budget}`);
     symlinkSync(`${other}/logs`, `${mine}/tmp/check`);
-    expect(stale()).toEqual([]);
+    expect(checkLogs(mine)).toEqual([]);
   });
 });

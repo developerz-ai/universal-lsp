@@ -15,21 +15,21 @@ std::unique_ptr<uint32_t[]> Visited::valueless_page() {
 
 bool Visited::add(uint32_t node, uint32_t value, bool valued) {
     assert(node < slots_ && "a visited node is a dense node");
-    if (paged_) {
-        const Page* page = page_of(node);
-        if (page != nullptr && page->has(node % kPageSlots))
+    if (flat_) {
+        if (present(node))
             return false;
-        add_paged(node, value, valued);
+        if (valued)
+            store_value(node, value); // the fallible half: presence follows it
+        bits_[node / 64] |= uint64_t{1} << (node % 64);
         return true;
     }
     if (find_small(node) != nullptr)
         return false;
-    // The walk has outgrown a table: 1/64 of the slots is where pages, at
-    // ~4 bytes a slot once full, stop costing more than the table's probes.
+    // The walk has outgrown a table: from 1/64 of the slots on, the bitmap
+    // costs at most 8 bytes per node touched.
     if (used_ + 1 > slots_ / 64 && slots_ >= kPageSlots) {
-        page_out();
-        add_paged(node, value, valued);
-        return true;
+        flatten();
+        return add(node, value, valued);
     }
     if ((used_ + 1) * 2 > table_.size())
         grow_small();
@@ -39,25 +39,17 @@ bool Visited::add(uint32_t node, uint32_t value, bool valued) {
         at = (at + 1) & mask;
     table_[at] = Entry{node, value};
     ++used_;
-    valued_ = valued_ || valued;
     return true;
 }
 
-void Visited::add_paged(uint32_t node, uint32_t value, bool valued) {
-    const size_t index = node / kPageSlots;
-    std::unique_ptr<Page>& slot = pages_[index];
-    std::unique_ptr<Page> fresh;
-    if (!slot)
-        fresh = std::make_unique<Page>();
-    Page& page = slot ? *slot : *fresh;
-    if (valued && !page.values)
-        page.values = valueless_page(); // the last fallible step
-    if (fresh)
-        slot = std::move(fresh);
-    const uint32_t at = node % kPageSlots;
-    page.bits[at / 64] |= uint64_t{1} << (at % 64);
-    if (page.values)
-        page.values[at] = value;
+// Stores the value alone; the node reads as absent until its bit is set.
+void Visited::store_value(uint32_t node, uint32_t value) {
+    if (pages_.empty())
+        pages_.resize((static_cast<size_t>(slots_) + kPageSlots - 1) / kPageSlots);
+    std::unique_ptr<uint32_t[]>& page = pages_[node / kPageSlots];
+    if (!page)
+        page = valueless_page();
+    page[node % kPageSlots] = value;
 }
 
 void Visited::grow_small() {
@@ -83,34 +75,28 @@ void Visited::grow_small() {
     table_.swap(grown);
 }
 
-void Visited::page_out() {
-    std::vector<std::unique_ptr<Page>> pages((static_cast<size_t>(slots_) + kPageSlots - 1) /
-                                             kPageSlots);
+void Visited::flatten() {
+    // A throw part-way leaves flat_ unset: the table still answers, and the
+    // values stored aside are written again by the next attempt.
+    bits_.assign((static_cast<size_t>(slots_) + 63) / 64, 0);
     for (const Entry& e : table_) {
         if (e.node == kNoIndex)
             continue;
-        std::unique_ptr<Page>& page = pages[e.node / kPageSlots];
-        if (!page)
-            page = std::make_unique<Page>();
-        if (valued_ && !page->values)
-            page->values = valueless_page();
-        const uint32_t at = e.node % kPageSlots;
-        page->bits[at / 64] |= uint64_t{1} << (at % 64);
-        if (page->values)
-            page->values[at] = e.value;
+        if (e.value != kNoIndex) // a valueless entry reads the same from no page
+            store_value(e.node, e.value);
+        bits_[e.node / 64] |= uint64_t{1} << (e.node % 64);
     }
-    // Every allocation is behind us.
-    pages_ = std::move(pages);
     std::vector<Entry>().swap(table_);
-    paged_ = true;
+    flat_ = true;
 }
 
 uint64_t Visited::memory_bytes() const noexcept {
     uint64_t bytes = static_cast<uint64_t>(table_.capacity()) * sizeof(Entry) +
+                     static_cast<uint64_t>(bits_.capacity()) * sizeof(uint64_t) +
                      static_cast<uint64_t>(pages_.capacity()) * sizeof(void*);
-    for (const std::unique_ptr<Page>& page : pages_)
+    for (const std::unique_ptr<uint32_t[]>& page : pages_)
         if (page)
-            bytes += sizeof(Page) + (page->values ? kPageSlots * sizeof(uint32_t) : 0);
+            bytes += kPageSlots * sizeof(uint32_t);
     return bytes;
 }
 

@@ -69,6 +69,15 @@ private:
     void split(std::span<const uint64_t> used, Fn&& emit) const {
         size_t at = 0;
         for (auto [first, end] : ranges_) {
+            // The usual bulk batch consumes one run of consecutive ids: two
+            // reads tell, and the run is cut out without visiting it.
+            if (at < used.size() && used.back() < end &&
+                used.back() - used[at] == used.size() - 1 - at) {
+                if (used[at] > first)
+                    emit(first, used[at]);
+                first = used.back() + 1;
+                at = used.size();
+            }
             for (; at < used.size() && used[at] < end; ++at) {
                 if (used[at] > first)
                     emit(first, used[at]);
@@ -123,7 +132,8 @@ bool offer_pending(graph_lite_graph& graph, std::unique_ptr<PendingCompaction> b
 // snapshot cache, which the write made stale.
 class WriteScope {
 public:
-    explicit WriteScope(graph_lite_graph& graph) noexcept;
+    // Throws, with nothing changed, when the lock cannot be taken.
+    explicit WriteScope(graph_lite_graph& graph);
     ~WriteScope();
     WriteScope(const WriteScope&) = delete;
     WriteScope& operator=(const WriteScope&) = delete;

@@ -19,6 +19,8 @@
 #ifndef GRAPH_LITE_MAPPED_FILE_HPP
 #define GRAPH_LITE_MAPPED_FILE_HPP
 
+#include "owned.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -74,8 +76,8 @@ private:
     const unsigned char* data_ = nullptr;
     uint64_t size_ = 0;
 #ifdef _WIN32
-    void* mapping_ = nullptr; // HANDLE of the file mapping object
-    void* file_ = nullptr;    // HANDLE held open, denying writers, while mapped
+    ObjectHandle mapping_;
+    FileHandle file_; // held open, denying writers, while mapped
 #endif
 };
 

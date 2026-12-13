@@ -44,13 +44,9 @@ graph_lite_status Store::node_add(uint64_t tag, graph_lite_id* out_id) {
     return GRAPH_LITE_OK;
 }
 
-graph_lite_status Store::edge_add(graph_lite_id from, graph_lite_id to, uint64_t tag,
-                                  graph_lite_id* out_id) {
+graph_lite_status Store::edge_add(uint32_t from, uint32_t to, uint64_t tag, graph_lite_id* out_id) {
     assert(out_id != nullptr && "null out_id is rejected at the C seam");
-    const uint32_t source = node_dense(from);
-    const uint32_t target = node_dense(to);
-    if (source == kNoIndex || target == kNoIndex)
-        return GRAPH_LITE_ERR_NOT_FOUND;
+    assert(node_live_.test(from) && node_live_.test(to) && "endpoints are live");
     if (next_edge_id_ == kSpentId)
         return GRAPH_LITE_ERR_OUT_OF_MEMORY; // checked before anything is reserved
     if (edge_slots() >= kMaxSlots)
@@ -59,11 +55,11 @@ graph_lite_status Store::edge_add(graph_lite_id from, graph_lite_id to, uint64_t
     const uint32_t code = edge_tags_.intern(tag);
     edge_rank_.prepare(id);
     edge_live_.prepare();
-    delta_.prepare_edge(source, target, node_slots());
+    delta_.prepare_edge(from, to, node_slots());
     edge_rank_.commit(id);
     edge_rank_top_ = id;
     edge_live_.push_prepared();
-    delta_.commit_edge(id, source, target, code);
+    delta_.commit_edge(id, from, to, code);
     ++edge_count_;
     next_edge_id_ = id + 1; // issued only once both directions list it
     *out_id = id;

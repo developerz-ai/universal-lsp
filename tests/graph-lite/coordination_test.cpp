@@ -14,6 +14,30 @@
 #include <string>
 #include <vector>
 
+// One lock the system refuses, which std::mutex reports by throwing. Linux only,
+// where this definition comes before the C library's; ThreadSanitizer needs
+// that place for its own.
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define GRAPH_LITE_TEST_TSAN 1
+#endif
+#endif
+#if defined(__linux__) && !defined(__SANITIZE_THREAD__) && !defined(GRAPH_LITE_TEST_TSAN)
+#define GRAPH_LITE_TEST_REFUSES_LOCKS 1
+#include <dlfcn.h>
+#include <pthread.h>
+
+#include <cerrno>
+
+static pthread_mutex_t* refused_lock = nullptr;
+
+extern "C" int pthread_mutex_lock(pthread_mutex_t* mutex) noexcept {
+    using Function = int (*)(pthread_mutex_t*);
+    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "pthread_mutex_lock"));
+    return mutex == refused_lock ? EAGAIN : real(mutex);
+}
+#endif
+
 namespace {
 
 using graph_lite::internal::build_pending;
@@ -131,5 +155,38 @@ TEST(GraphLiteCoordination, SnapshotReferencesRefuseToWrap) {
     EXPECT_EQ(snap->refs.load(), UINT32_MAX);
     snap->refs.store(refs);
 }
+
+#ifdef GRAPH_LITE_TEST_REFUSES_LOCKS
+// A lock that cannot be taken is a status like any other refusal: it must not
+// unwind through, or terminate inside, a C caller.
+TEST(GraphLiteCoordination, RefusedLockIsAStatus) {
+    GraphPtr g = sample(10);
+    const std::string before = dump(g.get(), kKeys);
+    graph_lite_batch* batch = nullptr;
+    ASSERT_EQ(graph_lite_batch_create(&batch), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_set_int(batch, GRAPH_LITE_NODE, 1, "name", 1), GRAPH_LITE_OK);
+    graph_lite_id id = 0;
+    graph_lite_graph* snap = nullptr;
+    double debt = 0;
+    refused_lock = coord(g).mutex.native_handle();
+    const std::vector<graph_lite_status> refused{
+        graph_lite_compaction_debt(g.get(), &debt),
+        graph_lite_add_node(g.get(), 1, &id),
+        graph_lite_add_edge(g.get(), 1, 2, 1, &id),
+        graph_lite_remove_node(g.get(), 1),
+        graph_lite_set_int(g.get(), GRAPH_LITE_NODE, 1, "name", 1),
+        graph_lite_remove_property(g.get(), GRAPH_LITE_NODE, 1, "name"),
+        graph_lite_batch_apply(g.get(), batch, nullptr),
+        graph_lite_snapshot(g.get(), &snap),
+        graph_lite_reserve_node_ids(g.get(), 1, &id),
+        graph_lite_compact(g.get()),
+    };
+    refused_lock = nullptr;
+    graph_lite_batch_destroy(batch);
+    for (size_t i = 0; i < refused.size(); ++i)
+        EXPECT_EQ(refused[i], GRAPH_LITE_ERR_OUT_OF_MEMORY) << "call " << i;
+    EXPECT_EQ(dump(g.get(), kKeys), before);
+}
+#endif
 
 } // namespace

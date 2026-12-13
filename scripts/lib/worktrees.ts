@@ -22,7 +22,7 @@
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { has, run, shellWord } from './cmd.ts';
+import { run } from './cmd.ts';
 
 /** The only ref merge proof may come from: a local branch or tag named `origin/main` is not it. */
 export const MAIN_REF = 'refs/remotes/origin/main';
@@ -177,19 +177,6 @@ export function githubRepoOf(url: string): string | null {
   return m ? `${m[1]}/${m[2]}` : null;
 }
 
-/** Merged PRs with their head commits; empty, with the reason, when gh cannot answer. */
-export async function mergedPrs(
-  repoRoot: string,
-): Promise<{ prs: MergedPr[]; problem: string | null }> {
-  if (!(await has('gh'))) return { prs: [], problem: 'gh is not installed' };
-  const origin = await run(['git', 'remote', 'get-url', 'origin'], repoRoot);
-  const repo = origin.code === 0 ? githubRepoOf(origin.stdout) : null;
-  if (!repo) return { prs: [], problem: 'origin is not a GitHub remote' };
-  const res = await run(mergedPrsArgv(repo), repoRoot);
-  if (res.code !== 0) return { prs: [], problem: `gh pr list failed: ${res.stderr.trim()}` };
-  return { prs: JSON.parse(res.stdout) as MergedPr[], problem: null };
-}
-
 /** Prove ancestry using the stored commit graph, regardless of local replace refs. */
 export async function reachesMain(
   repoRoot: string,
@@ -288,24 +275,6 @@ export interface Removal {
   failed: boolean;
 }
 
-/** Move a worktree to `quarantine`; what went wrong, or null. */
-export async function moveWorktree(
-  repoRoot: string,
-  path: string,
-  quarantine: string,
-): Promise<string | null> {
-  if (existsSync(quarantine))
-    return `${quarantine} already exists — remove it once nothing in it is needed`;
-  // A quarantine that is a symlink would carry the tree, ignored `.env`
-  // included, to wherever the link points.
-  const parent = dirname(quarantine);
-  mkdirSync(parent, { recursive: true });
-  if (realpathSync(parent) !== parent)
-    return `${parent} resolves to ${realpathSync(parent)}, outside this checkout`;
-  const res = await run(['git', 'worktree', 'move', path, quarantine], repoRoot);
-  return res.code === 0 ? null : `git worktree move exited ${res.code}: ${res.stderr.trim()}`;
-}
-
 /**
  * Quarantine the stale worktrees that are removable; report every stale one.
  *
@@ -318,6 +287,7 @@ export async function removeStale(
   judged: Judged[],
   mergedPrs: MergedPr[] = [],
 ): Promise<Removal[]> {
+  const git = (...args: string[]) => run(['git', ...args], repoRoot);
   const removals: Removal[] = [];
   for (const { worktree, verdict: reported, quarantine } of judged) {
     if (!reported.stale) continue;
@@ -334,9 +304,21 @@ export async function removeStale(
       kept(verdict.blocker, false);
       continue;
     }
-    const problem = await moveWorktree(repoRoot, worktree.path, quarantine);
-    if (problem !== null) {
-      kept(problem, true);
+    if (existsSync(quarantine)) {
+      kept(`${quarantine} already exists — remove it once nothing in it is needed`, true);
+      continue;
+    }
+    // A quarantine that is a symlink would carry the tree, ignored `.env`
+    // included, to wherever the link points.
+    const parent = dirname(quarantine);
+    mkdirSync(parent, { recursive: true });
+    if (realpathSync(parent) !== parent) {
+      kept(`${parent} resolves to ${realpathSync(parent)}, outside this checkout`, true);
+      continue;
+    }
+    const res = await git('worktree', 'move', worktree.path, quarantine);
+    if (res.code !== 0) {
+      kept(`git worktree move exited ${res.code}: ${res.stderr.trim()}`, true);
       continue;
     }
     removals.push({
@@ -344,7 +326,7 @@ export async function removeStale(
       removed: true,
       note:
         `${verdict.why}; moved to ${quarantine} — once nothing in it is needed: ` +
-        `git worktree remove ${shellWord(quarantine)}`,
+        `git worktree remove ${quarantine}`,
       failed: false,
     });
   }

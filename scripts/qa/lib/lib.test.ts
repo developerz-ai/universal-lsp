@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { scratchDir } from '../../lib/scratch.ts';
 import { intFlag, parseArgs } from './args.ts';
 import { corpusDir, resolveLocal } from './paths.ts';
-import { parseProcStatus, parseTimeFile, type Timed } from './proc.ts';
+import { parseProcStatus, parseTimeFile, type Timed, timed } from './proc.ts';
 import { candidatesFrom, type Picked, pickTop, seedWords } from './sample.ts';
 import { argvFor, at, classify, list, num, parseEnvelope } from './ulsp.ts';
 import {
@@ -31,6 +32,19 @@ const T = (o: Partial<Timed>): Timed => ({
   timedOut: false,
   ...o,
 });
+
+it('ends a hanging command at its deadline, not only the GNU time around it', async () => {
+  using scratch = scratchDir('ulsp-timed-');
+  const pid = join(scratch.dir, 'pid');
+  const hang = 'sleep 300 & echo $! > "$1"; wait'; // It keeps the output open.
+  const hung = await timed(['sh', '-c', hang, 'sh', pid], {
+    scratch: scratch.dir,
+    timeoutMs: 1000,
+  });
+  expect(hung).toMatchObject({ timedOut: true, signal: 'SIGKILL' });
+  const state = Bun.spawnSync(['ps', '-o', 'stat=', '-p', readFileSync(pid, 'utf8').trim()]);
+  expect(state.stdout.toString()).not.toMatch(/^[^Z]/);
+}, 20_000);
 
 describe('GNU time side file', () => {
   it('reads RSS and the exit, and a signal note', () => {

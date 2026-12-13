@@ -49,10 +49,15 @@ describe('bin/dev disk', () => {
     await write(`${other}/build/asan/CMakeCache.txt`, cache);
     await write(`${other}/build/notes/CMakeCache.txt`, 'mine');
 
+    await write(`${other}/build/mine/CMakeCache.txt`, cache);
+    const presets = [{ name: 'dev' }, { name: 'asan' }];
+    await write(`${root}/CMakePresets.json`, JSON.stringify({ configurePresets: presets }));
+
     const rows = await buildHoldings(root);
     expect(rows.map(({ path, free }) => ({ path, free }))).toEqual([
       { path: `${root}/build/dev`, free: 'bin/dev clean dev' },
       { path: `${other}/build/asan`, free: `cd '${other}' && bin/dev clean asan` },
+      { path: `${other}/build/mine`, free: 'look inside, then delete it yourself' },
     ]);
     expect(rows[0]?.bytes).toBeGreaterThanOrEqual(300_000);
     expect(Math.round((Date.now() - (rows[0]?.used ?? 0)) / 86_400_000)).toBe(3);

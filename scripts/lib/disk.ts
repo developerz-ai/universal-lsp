@@ -7,8 +7,9 @@ import { existsSync, lstatSync, readdirSync, statfsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import { buildTrees, DAY_MS, list, touched, treeUsed } from './clean.ts';
+import { buildTrees, list, touched, treeUsed } from './build-trees.ts';
 import { run, shellWord } from './cmd.ts';
+import { presetNames } from './presets.ts';
 import { listWorktrees } from './worktrees.ts';
 
 export interface Holding {
@@ -20,6 +21,8 @@ export interface Holding {
   /** What to type to free it, or why not to yet. */
   free: string;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export class DiskError extends Error {}
 
@@ -50,11 +53,12 @@ export async function sizes(paths: string[]): Promise<number[]> {
 /** The trees CMake configured in every worktree of this repo, with their size. */
 export async function buildHoldings(repoRoot: string): Promise<Holding[]> {
   const found: Array<Omit<Holding, 'bytes'>> = [];
+  const presets = await presetNames(repoRoot); // `bin/dev clean` knows no other name.
   for (const { path: checkout } of await listWorktrees(repoRoot)) {
     const here = checkout === repoRoot ? '' : `cd ${shellWord(checkout)} && `;
     for (const name of buildTrees(checkout).trees) {
       const path = `${checkout}/build/${name}`;
-      const free = `${here}bin/dev clean ${shellWord(name)}`;
+      const free = presets.includes(name) ? `${here}bin/dev clean ${name}` : BY_HAND;
       found.push({ kind: 'build tree', path, used: treeUsed(path), free });
     }
   }

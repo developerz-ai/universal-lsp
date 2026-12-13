@@ -132,14 +132,7 @@ bin/dev build-times 20          # the 20 slowest compiles in build/dev
 bin/dev build-times --trace     # clang -ftime-trace: which headers cost the most
 bin/dev clean [preset|--all]    # start over; ccache keeps the objects
 bin/dev disk                    # what holds the space, in every worktree, and what frees it
-bin/dev clean --stale           # trees and gate logs unused for 7 days
 ```
-
-`clean` deletes the files a build is known to make: what `.ninja_log` records, what CMake,
-CTest and this project's configure write (the list in `scripts/lib/clean.ts`), and
-`CMakeFiles/` and `_deps/` whole. Any other file stays, and is named; a new generated file
-that ninja does not make goes into that list. Nothing deletes directories in `/tmp` for you:
-`bin/dev disk` lists them.
 
 When `ulsp` itself is slow, `bin/dev profile status` (any `ulsp` command line) counts
 the instructions each function runs, under callgrind.
@@ -197,29 +190,16 @@ fires on correct code, which `-Werror` turns into a failed build.
 
 ## Worktrees
 
-A second branch in flight lives under `.claude/worktrees/` of the main checkout:
-
-```bash
-bin/dev worktree add fix/utf16-surrogate   # the branch here, on origin, or new from main
-bin/dev worktree list                      # each one, and what keeps it
-bin/dev worktree rm fix-utf16-surrogate --dry-run
-```
-
-`rm` first prints what it will delete and why nothing is lost, and `--dry-run` stops
-there. The branch stays, and with it every commit on it, pushed or not. `rm` refuses when
-the worktree is locked, holds a modified, untracked or ignored file no build made (an
-`.env`, a note in `tmp/` or in a build tree, a fuzz crash), has a build running or a process
-working in it (the last is checked on Linux only), has a git operation half done, or was the
-only place that records a commit: one made on no branch, or left behind by a rebase. It then
-moves the worktree into `.claude/worktrees-quarantine/` and looks again before it deletes; a
-file saved meanwhile stays there. There is no `--force`. Only `node_modules/` and
-`.cache/clangd/` go without a look inside, and it says so.
-
-`bin/dev doctor` lists the stale ones (merged into `origin/main`, or upstream deleted).
-`bin/dev doctor --fix` moves those that are clean **and** merged into
-`.claude/worktrees-quarantine/`, and prints why it kept the others; `worktree rm`
-deletes from there too. A locked worktree is in use and is never touched. Doctor lists
-stale local branches for manual review.
+A second branch in flight lives under `.claude/worktrees/`, and outlives its PR
+unless someone removes it — with its build tree. `bin/dev doctor` lists the stale
+ones (branch merged into `origin/main`, or its upstream deleted); `bin/dev doctor
+--fix` moves those that are clean **and** merged into
+`.claude/worktrees-quarantine/` and prints why it kept each of the others. Moved,
+not deleted: `git worktree remove` deletes ignored files without asking, and an
+ignored `.env` or note may be the only copy. Each stays a worktree at its new
+path; `git worktree remove` it once nothing in it is needed — that is what frees
+the disk. A locked worktree is in use and is never touched. Doctor lists stale
+local branches for manual review.
 
 ## Dependencies: fetched once, at configure
 

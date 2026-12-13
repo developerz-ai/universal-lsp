@@ -1,110 +1,45 @@
 #!/usr/bin/env bun
 /**
- * bin/dev clean: delete build trees, or whatever has gone stale. It deletes only what
- * it can tell the build made (scripts/lib/clean.ts) and names what it leaves.
+ * bin/dev clean [preset | --all] — delete one preset's build tree (default dev),
+ * or all of build/. The name is checked against CMakePresets.json first, so a
+ * typo deletes nothing.
  */
-import { existsSync, lstatSync, readlinkSync, unlinkSync } from 'node:fs';
-
-import {
-  buildTrees,
-  CleanError,
-  checkLogs,
-  daysSince,
-  isGateLog,
-  removeBuildTree,
-  STALE_DAYS,
-  some,
-  touched,
-  treePath,
-  treeUsed,
-  WHOLE,
-} from './lib/clean.ts';
-import { cli, usageExit } from './lib/cli.ts';
+import { list } from './lib/build-trees.ts';
+import { CleanError, removeBuildTree } from './lib/clean.ts';
 import { REPO_ROOT } from './lib/git.ts';
-import { dim, fail, ok, warn } from './lib/log.ts';
+import { fail, ok } from './lib/log.ts';
 import { presetNames } from './lib/presets.ts';
 import { lockTree } from './lib/tree-lock.ts';
 
-const USAGE = 'bin/dev clean [preset | --all | --stale] [--dry-run]';
-const whole = `${WHOLE.join('/ and ')}/ whole`;
-const { args, switches } = cli({
-  usage: USAGE,
-  about:
-    'Delete build/<preset> (default dev), or every build tree (--all). ccache keeps the objects.\n' +
-    `It deletes the files a build is known to make, and ${whole}. Others stay, and are named.\n` +
-    `--stale deletes the build trees and gate logs unused for ${STALE_DAYS} days.\n` +
-    '--dry-run says what would go, and deletes nothing.',
-  switches: ['--all', '--stale', '--dry-run'],
-  args: [0, 1],
-});
-const dry = switches.has('--dry-run');
-const modes = [args[0], ...['--all', '--stale'].filter((flag) => switches.has(flag))].filter(
-  Boolean,
-);
-if (modes.length > 1) usageExit(`${modes.join(' and ')} together`, USAGE);
-
-/** Clean one tree once nobody builds in it; with `onlyStale`, if it is still stale by then. */
-async function removeTree(name: string, onlyStale = false) {
-  const path = treePath(REPO_ROOT, name);
-  // Before the first look: during a first configure it is no build tree yet.
-  using _lock = dry ? undefined : await lockTree(name, 'bin/dev clean');
-  const days = daysSince(treeUsed(path));
-  if (onlyStale && days < STALE_DAYS)
-    return ok(`kept build/${name}: it was used while this waited for it`);
-  const left = removeBuildTree(REPO_ROOT, name, dry);
-  if (left === null) return ok(`build/${name} is already absent`);
-  const age = onlyStale ? `, unused for ${days} days` : '';
-  ok(`${dry ? 'would remove' : 'removed'} build/${name} ${dim(`(${whole}${age})`)}`);
-  if (left.length > 0)
-    warn(`${dry ? 'would leave' : 'left'} in build/${name}, as no build made it: ${some(left)}`);
+const argv = process.argv.slice(2);
+if (argv.length > 1) {
+  fail('usage: bin/dev clean [preset | --all]');
+  process.exit(2);
 }
+const target = argv[0] ?? 'dev';
 
-async function stale() {
-  const trees = existsSync(`${REPO_ROOT}/build`) ? buildTrees(REPO_ROOT).trees : [];
-  const old = trees.filter(
-    (name) => daysSince(treeUsed(`${REPO_ROOT}/build/${name}`)) >= STALE_DAYS,
-  );
-  for (const name of old) await removeTree(name, true);
-  let logs = 0;
-  for (const path of checkLogs(REPO_ROOT)) {
-    // Judged as it goes: another file may have its name since the run began.
-    if (!isGateLog(path) || daysSince(touched(path)) < STALE_DAYS) continue;
-    if (!dry) unlinkSync(path);
-    logs += 1;
-  }
-  if (logs > 0) ok(`${dry ? 'would remove' : 'removed'} ${logs} old gate log(s) in tmp/check`);
-  if (old.length + logs === 0) ok('nothing is stale. Where the space goes: bin/dev disk');
-}
-
-async function all() {
-  const build = `${REPO_ROOT}/build`;
-  if (lstatSync(build, { throwIfNoEntry: false })?.isSymbolicLink()) {
-    const target = readlinkSync(build);
-    if (!dry) unlinkSync(build);
-    return ok(`${dry ? 'would remove' : 'removed'} the link build; ${target} is untouched`);
-  }
-  const { trees, others } = buildTrees(REPO_ROOT);
-  for (const name of trees) await removeTree(name);
-  if (others.length > 0) warn(`left in build/, not CMake's: ${others.join(', ')}`);
-  if (trees.length === 0) ok('no build tree to remove');
-}
-
-async function preset(name: string) {
+let rel = 'build';
+if (target !== '--all') {
   const known = await presetNames();
-  if (!known.includes(name) && !existsSync(`${REPO_ROOT}/build/${name}`))
-    usageExit(
-      `no preset or build tree "${name}": CMakePresets.json has ${known.join(', ')}`,
-      USAGE,
-    );
-  await removeTree(name);
+  if (!known.includes(target)) {
+    fail(`unknown preset "${target}" — CMakePresets.json has: ${known.join(', ')}, or pass --all`);
+    process.exit(2);
+  }
+  rel = `build/${target}`;
 }
+
+// Not while somebody builds in it. Held until this process ends.
+for (const tree of target === '--all' ? list(`${REPO_ROOT}/build`) : [target])
+  await lockTree(tree, 'bin/dev clean');
 
 try {
-  if (switches.has('--stale')) await stale();
-  else if (switches.has('--all')) await all();
-  else await preset(args[0] ?? 'dev');
-} catch (error) {
-  if (!(error instanceof CleanError)) throw error;
-  fail(error.message);
+  if (removeBuildTree(REPO_ROOT, rel)) {
+    ok(`removed ${rel}/ — ccache still holds the objects, so the rebuild is mostly hits`);
+  } else {
+    ok(`${rel}/ is already absent`);
+  }
+} catch (err) {
+  if (!(err instanceof CleanError)) throw err;
+  fail(err.message);
   process.exit(1);
 }

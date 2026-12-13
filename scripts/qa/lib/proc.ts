@@ -5,7 +5,7 @@
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { OWN_GROUP, track } from '../../lib/cmd.ts';
+import { send, track } from '../../lib/cmd.ts';
 
 export interface Timed {
   argv: string[];
@@ -62,13 +62,14 @@ export async function timed(argv: string[], opts: RunOpts): Promise<Timed> {
     stdin: opts.stdin === undefined ? 'ignore' : new TextEncoder().encode(opts.stdin),
     stdout: 'pipe',
     stderr: 'pipe',
-    detached: OWN_GROUP,
+    // Its own group always: at the deadline GNU time must not die alone.
+    detached: process.platform !== 'win32',
   });
   let timedOut = false;
   const timer = opts.timeoutMs
     ? setTimeout(() => {
         timedOut = true;
-        proc.kill('SIGKILL');
+        send(proc, 'SIGKILL');
       }, opts.timeoutMs)
     : undefined;
   const output = [new Response(proc.stdout).text(), new Response(proc.stderr).text()] as const;

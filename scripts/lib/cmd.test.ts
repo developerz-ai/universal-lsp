@@ -77,7 +77,7 @@ it('ends a worker whose launcher is gone but that still holds the output open', 
   mkdirSync(dirname(file), { recursive: true });
   const modulePath = new URL('./cmd.ts', import.meta.url).href;
   const script = `import { run } from ${JSON.stringify(modulePath)};
-    await run(['sh', '-c', 'sleep 300 & echo $! > ${file}']);`;
+    await run(['sh', '-c', 'sleep 300 & echo $! > "$1"', 'sh', ${JSON.stringify(file)}]);`;
   const proc = Bun.spawn([process.execPath, '-e', script], {
     env: { ...process.env, ULSP_SCRIPT_GROUP: undefined },
   });

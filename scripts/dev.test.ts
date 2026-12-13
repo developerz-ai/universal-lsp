@@ -171,7 +171,7 @@ describe('a fresh checkout', () => {
     for (const argv of [['test'], ['run', 'tool', 'secret-token']]) {
       write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
       write('build/dev/build.ninja', '');
-      write('build/dev/.ninja_log', '1\t2\t3\ttool\tabc\n');
+      write('build/dev/.ninja_log', `1\t2\t${Date.now() * 1e6}\ttool\tabc\n`);
       write('build/dev/tool', `#!/bin/sh\n${slow}\n`);
       chmodSync(join(root, 'build/dev/tool'), 0o755);
       const reader = command(['bin/dev', ...argv]);
@@ -187,43 +187,6 @@ describe('a fresh checkout', () => {
       rmSync(go);
       rmSync(join(root, 'reading'));
     }
-  });
-
-  it('clean --stale keeps a tree that was built while it waited', async () => {
-    write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
-    write('build/dev/.ninja_log', 'x');
-    const old = new Date(Date.now() - 9 * 24 * 3600 * 1000);
-    for (const file of ['CMakeCache.txt', '.ninja_log'])
-      utimesSync(join(root, 'build/dev', file), old, old);
-    const inherited = process.env[HELD_ENV];
-    const held = await lockTree('dev', 'bin/dev build', root);
-    write('waiting', '');
-    const cleaned = command(['sh', '-c', `bin/dev clean --stale 2> "${root}/waiting"`]);
-    while (!readFileSync(join(root, 'waiting'), 'utf8').includes('is in use by'))
-      await Bun.sleep(20);
-    write('build/dev/.ninja_log', 'built again');
-    held[Symbol.dispose]();
-    process.env[HELD_ENV] = inherited ?? '';
-    const result = await cleaned;
-    expect(result).toMatchObject({ code: 0 });
-    expect(result.stdout).toContain('kept build/dev: it was used');
-    expect(existsSync(join(root, 'build/dev/.ninja_log'))).toBe(true);
-  });
-
-  it('clean waits for a first configure, which has no cache yet, and leaves what it did not make', async () => {
-    write('build/dev/plan.md', 'the only copy');
-    const inherited = process.env[HELD_ENV];
-    const held = await lockTree('dev', 'bin/dev build', root);
-    const cleaned = command(['bin/dev', 'clean']);
-    expect(await Promise.race([cleaned, Bun.sleep(1500)])).toBeUndefined();
-    write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
-    held[Symbol.dispose]();
-    process.env[HELD_ENV] = inherited ?? '';
-    const result = await cleaned;
-    expect(result).toMatchObject({ code: 0 });
-    expect(result.stderr).toContain('left in build/dev, as no build made it: plan.md');
-    expect(readFileSync(join(root, 'build/dev/plan.md'), 'utf8')).toBe('the only copy');
-    expect(existsSync(join(root, 'build/dev/CMakeCache.txt'))).toBe(false);
   });
 
   it('a program started by run keeps the tree when the wrapper is killed, and no argument is printed', async () => {
@@ -243,8 +206,12 @@ describe('a fresh checkout', () => {
     wrapper.kill('SIGKILL');
     await wrapper.exited;
     const built = command(['bin/dev', 'build']);
-    expect(await Promise.race([built, Bun.sleep(1500)])).toBeUndefined();
-    writeFileSync(done, '');
+    try {
+      expect(await Promise.race([built, Bun.sleep(1500)])).toBeUndefined();
+    } finally {
+      writeFileSync(done, ''); // Nobody else ends the program: its wrapper is gone.
+      await built;
+    }
     expect(await built).toMatchObject({ code: 0 });
 
     stub('valgrind', ':');

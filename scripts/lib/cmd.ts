@@ -29,7 +29,7 @@ process.env[IN_GROUP] = '1';
 const live = new Set<Child>();
 
 /** Signal the group of `child`, else `child`; whether there was anything left. 0 only asks. */
-function send(child: Child, name: NodeJS.Signals | 0): boolean {
+export function send(child: Child, name: NodeJS.Signals | 0): boolean {
   try {
     process.kill(-child.pid, name);
     return true;

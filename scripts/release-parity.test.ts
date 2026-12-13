@@ -83,6 +83,19 @@ describe('release + image workflows', () => {
     expect(unpinned).toEqual([]);
   });
 
+  // GitHub refuses to start such a run on a public repository: the check shows as
+  // failed on every PR and has tested nothing.
+  it('no workflow is triggered by pull_request_target', async () => {
+    const triggered: string[] = [];
+    for await (const file of new Bun.Glob('.github/workflows/*.yml').scan({
+      cwd: REPO_ROOT,
+      dot: true,
+    }))
+      if (/^\s*pull_request_target:/m.test(await Bun.file(`${REPO_ROOT}/${file}`).text()))
+        triggered.push(file);
+    expect(triggered).toEqual([]);
+  });
+
   it('every release and image job carries a timeout', () => {
     for (const file of ['release.yml', 'images.yml'] as const) {
       const missing = jobsOf(file)

@@ -1,4 +1,6 @@
 ; From tree-sitter-grammars/tree-sitter-lua (MIT, grammar-lua in third_party/manifest.json).
+; Copyright (c) 2021 Munif Tanjim
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Keywords

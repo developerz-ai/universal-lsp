@@ -4,7 +4,7 @@
  * process — `await using` kills it if a check throws.
  */
 import type { Subprocess } from 'bun';
-
+import { track } from '../../lib/cmd.ts';
 import { QaError } from '../lib/stats.ts';
 
 interface Message {
@@ -28,6 +28,7 @@ export class LspClient implements AsyncDisposable {
       stdout: 'pipe',
       stderr: 'pipe',
     });
+    track(this.proc);
     void this.pump();
     void new Response(this.proc.stderr).text().then((t) => {
       this.stderr = t;

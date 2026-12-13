@@ -1,5 +1,9 @@
 ; From tree-sitter/tree-sitter-haskell (MIT, grammar-haskell in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2014 Max Brunsfeld
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: only a type's variables are types, and a signature is a function on
+; its name (the last pattern and the inner node win).
 
 ; ----------------------------------------------------------------------------
 ; Parameters and variables
@@ -175,7 +179,8 @@
     match: (_)
   (#eq? @_name @function))
 
-((decl/signature) @function
+((decl/signature
+  name: (variable) @function)
   .
   (decl/function
     name: (variable) @function))
@@ -372,7 +377,7 @@
 
 (type/star) @type
 
-(variable) @type
+(type/variable) @type
 
 (constructor) @constructor
 

@@ -1,4 +1,6 @@
 ; From airbus-cert/tree-sitter-powershell (MIT, grammar-powershell in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2023 Airbus CERT
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 "param" @keyword

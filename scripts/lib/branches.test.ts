@@ -1,10 +1,14 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { inspectBranches, judgeBranch } from './branches.ts';
 import { run } from './cmd.ts';
+
+// A hang guard, not a speed check: these start real processes, and 5 s is not enough
+// for them on a machine with a build in every core.
+setDefaultTimeout(60_000);
 
 describe('judgeBranch', () => {
   const branch = { name: 'feat/x', head: 'abc1234def', upstreamGone: false, checkedOut: false };

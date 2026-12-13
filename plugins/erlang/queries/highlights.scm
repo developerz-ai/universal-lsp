@@ -1,4 +1,6 @@
 ; From WhatsApp/tree-sitter-erlang (Apache-2.0, grammar-erlang in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) Facebook, Inc. and its affiliates.
+; SPDX-License-Identifier: Apache-2.0
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ;; Copyright (c) Facebook, Inc. and its affiliates.

@@ -14,21 +14,29 @@
  */
 import { existsSync } from 'node:fs';
 
+import { cli, usageExit } from './lib/cli.ts';
 import { has, runOrThrow } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, step } from './lib/log.ts';
 import { parseNinjaLog, slowestCompiles } from './lib/ninja-log.ts';
 import { presetNames } from './lib/presets.ts';
 import { clearTraces, summariseTraces, traceFiles } from './lib/time-trace.ts';
+import { lockTree } from './lib/tree-lock.ts';
 
-const argv = process.argv.slice(2);
-const trace = argv.includes('--trace');
-const positional = argv.filter((a) => a !== '--trace');
+const USAGE = 'bin/dev build-times [N] [preset | --trace]';
+const { args: positional, switches } = cli({
+  usage: USAGE,
+  about:
+    'The N slowest compiles in build/<preset> (default 15, dev). --trace rebuilds the trace\n' +
+    'preset with clang -ftime-trace and ranks headers by what they cost across the build.',
+  switches: ['--trace'],
+  args: [0, 2],
+});
+const trace = switches.has('--trace');
 const counts = positional.filter((a) => /^\d+$/.test(a));
 const names = positional.filter((a) => !/^\d+$/.test(a));
 if (counts.length > 1 || names.length > 1 || (trace && names.length > 0)) {
-  fail('usage: bin/dev build-times [N] [preset]   |   bin/dev build-times [N] --trace');
-  process.exit(2);
+  usageExit('pass one N, and one preset or --trace', USAGE);
 }
 const n = Number(counts[0] ?? 15);
 const preset = trace ? 'trace' : (names[0] ?? 'dev');
@@ -49,11 +57,12 @@ if (trace) {
   // A cache hit compiles nothing and so traces nothing.
   process.env.CCACHE_DISABLE = '1';
   const dir = `${REPO_ROOT}/build/trace`;
+  using lock = await lockTree('trace', 'bin/dev build-times --trace');
   step('Rebuilding the trace preset with clang -ftime-trace');
-  await runOrThrow(['cmake', '--preset', 'trace'], REPO_ROOT);
+  await runOrThrow(['cmake', '--preset', 'trace'], REPO_ROOT, lock.fds);
   // After the configure, which is what creates the tree on a first run.
   await clearTraces(dir);
-  await runOrThrow(['cmake', '--build', '--preset', 'trace', '--clean-first'], REPO_ROOT);
+  await runOrThrow(['cmake', '--build', '--preset', 'trace', '--clean-first'], REPO_ROOT, lock.fds);
 
   async function* events() {
     for await (const trace of traceFiles(dir)) yield trace.events;

@@ -7,7 +7,7 @@
  * `docs/**` (not docs/plans — plans are dated snapshots — nor CHANGELOG).
  *
  * Checked, inside backticks and fenced blocks:
- *   `bin/dev <sub>`          <sub> is a case label in bin/dev
+ *   `bin/dev <sub>`          <sub> is in scripts/dev.ts's COMMANDS
  *   `bin/dev build <preset>` <preset> is a configure preset
  *   `bin/check --<flag>`     <flag> is read by scripts/check.ts
  *   `--preset X`             X is a preset in CMakePresets.json
@@ -48,20 +48,17 @@ interface Reality {
   topDirs: Set<string>;
 }
 
-async function readReality(root: string): Promise<Reality> {
-  const devSubs = new Set<string>();
-  for (const l of await lines(`${root}/bin/dev`)) {
-    // Exactly two spaces of indent = the outer `case "$cmd"`; nested cases sit deeper.
-    const m = /^ {2}([a-z|*-][^)]*)\)/.exec(l);
-    for (const label of m?.[1]?.split('|') ?? []) {
-      if (/^[a-z][a-z-]*$/.test(label)) devSubs.add(label);
-    }
-  }
+export async function readReality(root: string): Promise<Reality> {
+  // Each entry of COMMANDS spells its own usage (dev.test.ts holds this reading to the list).
+  const devSrc = await Bun.file(`${root}/scripts/dev.ts`).text();
+  const devSubs = new Set(
+    [...devSrc.matchAll(/^ {4}usage: 'bin\/dev ([a-z-]+)/gm)].map((m) => m[1] as string),
+  );
   const checkSrc = await Bun.file(`${root}/scripts/check.ts`).text();
   const checkFlags = new Set(
-    [...checkSrc.matchAll(/argv\.(?:includes|indexOf)\('(--[a-z-]+)'\)/g)].map(
-      (m) => m[1] as string,
-    ),
+    [...checkSrc.matchAll(/(?:switches|valued): \[([^\]]*)\]/g)]
+      .flatMap(([, flags = '']) => [...flags.matchAll(/'(--[a-z-]+)'/g)])
+      .map((m) => m[1] as string),
   );
   const presetJson = JSON.parse(await Bun.file(`${root}/CMakePresets.json`).text()) as {
     configurePresets?: { name: string }[];
@@ -90,7 +87,7 @@ function checkCommands(span: string, r: Reality, report: (msg: string) => void):
     const sub = m[1];
     if (sub && WORD.test(sub) && !r.devSubs.has(sub)) {
       report(
-        `\`bin/dev ${sub}\`: no such subcommand. Real: ${sorted(r.devSubs)} (case labels in bin/dev).`,
+        `\`bin/dev ${sub}\`: no such subcommand. Real: ${sorted(r.devSubs)} (COMMANDS in scripts/dev.ts).`,
       );
     }
     const arg = m[2];

@@ -19,18 +19,10 @@
 // numbers are a nightly trend, never a PR gate (runner noise); the JSON is
 // what `scripts/perf/gate.ts` compares with bench/baselines/<name>.json.
 import { spawnSync } from 'node:child_process';
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+
+import { scratchDir } from '../scripts/lib/scratch.ts';
 
 type Args = {
   corpus: string;
@@ -253,19 +245,15 @@ function measure(args: Args, corpus: string, env: Record<string, string>, xdg: s
 
 function main() {
   const args = parse(process.argv.slice(2));
-  const scratch = mkdtempSync(join(tmpdir(), 'ulsp-bench-'));
-  const corpus = join(scratch, 'corpus');
-  const xdg = join(scratch, 'xdg');
-  try {
-    copyCorpus(args.corpus, corpus);
-    const metrics = measure(args, corpus, { XDG_CACHE_HOME: xdg }, xdg);
-    const result = { corpus: args.name, query: args.query, edit: args.edit ?? null, metrics };
-    if (args.json) writeFileSync(args.json, `${JSON.stringify(result, null, 2)}\n`);
-    console.log(`corpus: ${args.name}\n\n| metric | value |\n| --- | --- |`);
-    for (const [k, v] of Object.entries(metrics)) console.log(`| ${k} | ${v} |`);
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+  using scratch = scratchDir('ulsp-bench-');
+  const corpus = join(scratch.dir, 'corpus');
+  const xdg = join(scratch.dir, 'xdg');
+  copyCorpus(args.corpus, corpus);
+  const metrics = measure(args, corpus, { XDG_CACHE_HOME: xdg }, xdg);
+  const result = { corpus: args.name, query: args.query, edit: args.edit ?? null, metrics };
+  if (args.json) writeFileSync(args.json, `${JSON.stringify(result, null, 2)}\n`);
+  console.log(`corpus: ${args.name}\n\n| metric | value |\n| --- | --- |`);
+  for (const [k, v] of Object.entries(metrics)) console.log(`| ${k} | ${v} |`);
 }
 
 if (import.meta.main) main();

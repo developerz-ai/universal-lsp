@@ -1,4 +1,6 @@
 ; From tree-sitter/tree-sitter-rust (MIT, grammar-rust in third_party/manifest.json): rust/queries/highlights.scm.
+; Copyright (c) 2017 Maxim Sokolov
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Identifiers

@@ -93,9 +93,17 @@ foreach(linker IN LISTS ulsp_linker_candidates)
 endforeach()
 
 # Links are the memory peak of a build. One per 4 GB of RAM keeps a small box out
-# of the OOM killer when ninja reaches twenty test binaries at once.
+# of the OOM killer when ninja reaches twenty test binaries at once. CMake sees the
+# machine's RAM, not a container's cap: bin/dev and bin/check pass the memory they
+# measured (scripts/lib/mem-budget.ts) in ULSP_MEMORY_BUDGET_MIB.
 if(NOT CMAKE_JOB_POOL_LINK)
-    cmake_host_system_information(RESULT ulsp_ram_mb QUERY TOTAL_PHYSICAL_MEMORY)
+    set(ulsp_ram_mb "$ENV{ULSP_MEMORY_BUDGET_MIB}")
+    if(ulsp_ram_mb STREQUAL "")
+        cmake_host_system_information(RESULT ulsp_ram_mb QUERY TOTAL_PHYSICAL_MEMORY)
+    elseif(NOT ulsp_ram_mb MATCHES "^[1-9][0-9]*$")
+        message(FATAL_ERROR
+            "ULSP_MEMORY_BUDGET_MIB is '${ulsp_ram_mb}'; it must be a whole number of MiB.")
+    endif()
     math(EXPR ulsp_link_jobs "${ulsp_ram_mb} / 4096")
     if(ulsp_link_jobs LESS 1)
         set(ulsp_link_jobs 1)

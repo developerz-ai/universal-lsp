@@ -1,4 +1,6 @@
 ; From alex-pinkus/tree-sitter-swift (MIT, grammar-swift in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2021 alex-pinkus
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 [
@@ -99,6 +101,8 @@
   "enum"
   "struct"
   "class"
+  "actor"
+  "associatedtype"
   "typealias"
 ] @keyword.type
 

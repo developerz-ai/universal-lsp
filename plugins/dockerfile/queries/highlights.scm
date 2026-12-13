@@ -1,4 +1,6 @@
 ; From camdencheek/tree-sitter-dockerfile (MIT, grammar-dockerfile in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2021 Camden Cheek
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 [

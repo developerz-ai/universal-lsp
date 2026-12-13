@@ -1,4 +1,6 @@
 ; From tree-sitter-perl/tree-sitter-perl (MIT, grammar-perl in third_party/manifest.json): queries/highlights.scm.
+; Copyright 2025 Avishai "Veesh" Goldman
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ((source_file . (comment) @preproc)

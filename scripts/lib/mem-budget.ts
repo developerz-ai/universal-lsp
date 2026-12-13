@@ -1,187 +1,174 @@
-#!/usr/bin/env bun
 /**
- * Worker counts for the gate and the dev builder, sized from the memory the
- * kernel actually lets us use. A container's CPU count says nothing about its
- * RAM: 16 cores behind a 10 GiB cgroup made the dev build reserve >10 GiB and
- * get OOM-killed. Reserve for single-process phases first, then split what is
- * left between ctest and compiler workers.
+ * How many workers the gate, `bin/dev` and the link pool may run, sized from the
+ * memory this process may actually use: the tightest cgroup cap on it, else the
+ * machine's RAM less some headroom. A container's core count says nothing about
+ * its RAM — 16 cores behind a 10 GiB cap got the dev build killed.
  *
- *   bun run scripts/lib/mem-budget.ts --shell        # export KEY=VALUE pairs
- *   bun run scripts/lib/mem-budget.ts --ctest-workers
- *   bun run scripts/lib/mem-budget.ts --cmake-workers
+ * The gate runs its steps one after another, so each pool gets the whole budget;
+ * ninja and ctest never overlap. ULSP_MEMORY_BUDGET_MIB overrides the detection,
+ * and the same variable hands the result to cmake/BuildSpeed.cmake's link pool.
  */
 import { readFileSync } from 'node:fs';
-import { totalmem } from 'node:os';
+import { availableParallelism, totalmem } from 'node:os';
 import { posix } from 'node:path';
 
-const GIB = 1024;
-export const MIB = 1024 * 1024;
-/** Upper bound on the fallback: a big uncapped host still gets a fixed plan. */
-export const FALLBACK_MIB = 8 * GIB;
-/** clang-format alone was measured at ~3.44 GiB; leave room for the toolchain. */
-export const SINGLE_PROCESS_RESERVE_MIB = 4 * GIB;
-export const MIB_PER_CTEST_WORKER = 1 * GIB;
+const MIB = 1024 * 1024;
+/** A heavy debug+sanitizer translation unit, with ccache's copy beside it. */
 export const MIB_PER_BUILD_WORKER = 1536;
+export const MIB_PER_CTEST_WORKER = 1024;
+/** Left to the shell, the editor and the gate's own processes on an uncapped box. */
+export const HEADROOM_MIB = 1024;
+export const BUDGET_ENV = 'ULSP_MEMORY_BUDGET_MIB';
 
-const V2_MEMORY_MAX = '/sys/fs/cgroup/memory.max';
-const V1_MEMORY_LIMIT = '/sys/fs/cgroup/memory/memory.limit_in_bytes';
-/** Linux reports v1's "no limit" as the signed 64-bit max rounded to a page. */
-const V1_UNLIMITED = 9223372036854771712n;
+/** A file's text, or null when it does not exist or cannot be read. */
+export type Reader = (path: string) => string | null;
 
-export type CgroupReader = (path: string) => string | undefined;
-export interface PhysicalMemoryReader {
-  totalmem(): number;
+export class MemBudgetError extends Error {
+  constructor(message: string) {
+    super(`${message}. Fix: set ${BUDGET_ENV}=<MiB this run may use>.`);
+    this.name = 'MemBudgetError';
+  }
 }
 
-export interface WorkerPlan {
-  /** Effective memory budget, MiB. */
-  memoryMib: number;
-  /** Where that budget came from, for the startup line. */
-  source: string;
-  ctestWorkers: number;
-  cmakeWorkers: number;
-}
-
-export interface PlanOptions {
-  cgroupLimitBytes?: number;
-  cpuCount?: number;
-  read?: CgroupReader;
-  physical?: PhysicalMemoryReader;
-}
-
-/** `navigator.hardwareConcurrency` is the CPU ceiling in Bun and is >= 1. */
-export const DEFAULT_CPU_COUNT = Math.max(1, navigator.hardwareConcurrency || 1);
-
-const readCgroup: CgroupReader = (path) => {
+const readFile: Reader = (path) => {
   try {
-    return readFileSync(path, 'utf8').trim();
+    return readFileSync(path, 'utf8');
   } catch {
-    return undefined;
+    return null; // Absent on this kernel or in this sandbox: the caller tries the next one.
   }
 };
 
-function parseLimit(text: string | undefined): number | undefined {
-  if (text === undefined) return undefined;
-  const value = text.trim();
-  if (!/^\d+$/.test(value)) return undefined;
-  const bytes = BigInt(value);
-  // v1 writes MAX_I64 (or a page-rounded form of it) when there is no limit.
-  if (bytes <= 0n || bytes >= V1_UNLIMITED || bytes > BigInt(Number.MAX_SAFE_INTEGER)) {
-    return undefined;
-  }
-  return Number(bytes);
+/** One limit file in bytes. `max`, v1's near-2^63 "unlimited" and absence are no limit. */
+function limitAt(read: Reader, path: string): number {
+  const text = read(path)?.trim() ?? '';
+  const bytes = /^\d+$/.test(text) ? Number(text) : 0;
+  return bytes > 0 && bytes <= Number.MAX_SAFE_INTEGER ? bytes : Number.POSITIVE_INFINITY;
 }
 
+const unescapeMount = (path: string) =>
+  path.replace(/\\([0-7]{3})/g, (_, octal) => String.fromCharCode(Number.parseInt(octal, 8)));
+
 /**
- * Effective cgroup memory limit in bytes, or undefined when uncapped.
- * Reading is best effort: a missing or unreadable control file is not a cap.
+ * The tightest memory cap over this process's cgroup and its ancestors, in bytes;
+ * Infinity when every one of them is unlimited, or there is no cgroup filesystem.
  */
-export function cgroupLimitBytes(
-  read: CgroupReader = readCgroup,
-  proc = { cgroup: '/proc/self/cgroup', mountinfo: '/proc/self/mountinfo' },
-): number | undefined {
-  const readLimit = (path: string): number | undefined => {
-    try {
-      return parseLimit(read(path));
-    } catch {
-      return undefined;
-    }
-  };
-  const safeRead = (path: string): string => {
-    try {
-      return read(path) ?? '';
-    } catch {
-      return '';
-    }
-  };
-  const groups = safeRead(proc.cgroup)
+export function cgroupLimitBytes(read: Reader = readFile): number {
+  const groups = (read('/proc/self/cgroup') ?? '')
     .split('\n')
-    .map((line) => {
-      const first = line.indexOf(':');
-      const second = first < 0 ? -1 : line.indexOf(':', first + 1);
-      return second < 0
-        ? []
-        : [line.slice(0, first), line.slice(first + 1, second), line.slice(second + 1)];
+    // A cgroup name may hold a colon: only the first two separate fields.
+    .flatMap((line) => {
+      const [, id, controllers = '', path = ''] = /^(\d+):([^:]*):(\/.*)$/.exec(line) ?? [];
+      return id === undefined ? [] : [{ id, controllers: controllers.split(','), path }];
     });
-  const limits: number[] = [];
-  let discovered = false;
-  for (const line of safeRead(proc.mountinfo).split('\n')) {
-    const [before, after] = line.split(' - ');
-    if (!before || !after) continue;
+  // On a hybrid host v1 owns the memory controller and the v2 mount has no limit
+  // files: reading that one would pass for "uncapped".
+  const v1 = groups.find((g) => g.controllers.includes('memory'));
+  const group = (v1 ?? groups.find((g) => g.id === '0'))?.path;
+  if (group === undefined) return Number.POSITIVE_INFINITY;
+  const file = v1 ? 'memory.limit_in_bytes' : 'memory.max';
+
+  let tightest = Number.POSITIVE_INFINITY;
+  let located = false;
+  let outside = '';
+  for (const line of (read('/proc/self/mountinfo') ?? '').split('\n')) {
+    const [before = '', after = ''] = line.split(' - ');
+    const [type, , options = ''] = after.split(' ');
+    if (type !== (v1 ? 'cgroup' : 'cgroup2')) continue;
+    if (v1 && !options.split(',').includes('memory')) continue;
     const fields = before.split(' ');
-    const fs = after.split(' ');
-    const v2 = fs[0] === 'cgroup2';
-    if (!v2 && !(fs[0] === 'cgroup' && fs[2]?.split(',').includes('memory'))) continue;
-    const group = groups.find((g) => (v2 ? g[1] === '' : g[1]?.split(',').includes('memory')));
-    const decode = (s: string) =>
-      s.replace(/\\([0-7]{3})/g, (_, oct: string) => String.fromCharCode(Number.parseInt(oct, 8)));
-    const root = fields[3] && decode(fields[3]);
-    const mount = fields[4] && decode(fields[4]);
-    const path = group?.[2];
-    if (!root || !mount || !path || (root !== '/' && path !== root && !path.startsWith(`${root}/`)))
+    const root = unescapeMount(fields[3] ?? '');
+    const mount = unescapeMount(fields[4] ?? '');
+    if (/^(?:\/\.\.)+$/.test(root)) {
+      // Mounted from above our cgroup namespace: the mount point is an ancestor,
+      // so its cap binds us, but which child below it is ours cannot be told.
+      tightest = Math.min(tightest, limitAt(read, posix.join(mount, file)));
+      outside = mount;
       continue;
-    discovered = true;
-    let current = posix.join(mount, root === '/' ? path : path.slice(root.length));
-    const file = v2 ? 'memory.max' : 'memory.limit_in_bytes';
-    while (current === mount || current.startsWith(`${mount}/`)) {
-      const limit = readLimit(posix.join(current, file));
-      if (limit !== undefined) limits.push(limit);
+    }
+    const below = posix.relative(root, group);
+    if (root.includes('/..') || below.startsWith('..')) continue;
+    located = true;
+    let current = posix.join(mount, below);
+    for (;;) {
+      tightest = Math.min(tightest, limitAt(read, posix.join(current, file)));
       if (current === mount) break;
       current = posix.dirname(current);
     }
   }
-  if (limits.length) return Math.min(...limits);
-  if (discovered) return undefined;
-  return readLimit(V2_MEMORY_MAX) ?? readLimit(V1_MEMORY_LIMIT);
+  if (outside && !located) {
+    throw new MemBudgetError(
+      `cannot read this process's memory cap: ${outside} is mounted from outside its cgroup namespace`,
+    );
+  }
+  return tightest;
 }
 
-/** Smallest plan that fits the budget, with at least one worker of each kind. */
-export function planGateWorkers(options: PlanOptions = {}): WorkerPlan {
-  const limit = options.cgroupLimitBytes ?? cgroupLimitBytes(options.read ?? readCgroup);
-  const cpus = Math.max(1, options.cpuCount ?? DEFAULT_CPU_COUNT);
-  let memoryMib: number;
+export interface Box {
+  read: Reader;
+  cpus: number;
+  ramBytes: number;
+  env: Record<string, string | undefined>;
+}
+
+export interface Plan {
+  memoryMiB: number;
+  source: string;
+  build: number;
+  ctest: number;
+}
+
+export function planWorkers(box: Partial<Box> = {}): Plan {
+  const { read, cpus, ramBytes, env } = {
+    read: readFile,
+    cpus: availableParallelism(),
+    ramBytes: totalmem(),
+    env: process.env,
+    ...box,
+  };
+  const given = env[BUDGET_ENV];
+  let memoryMiB: number;
   let source: string;
-  if (limit !== undefined) {
-    memoryMib = Math.floor(limit / MIB);
-    source = 'cgroup';
+  if (given) {
+    if (!/^[1-9]\d*$/.test(given))
+      throw new MemBudgetError(`${BUDGET_ENV}='${given}' is not a whole number of MiB`);
+    memoryMiB = Number(given);
+    source = BUDGET_ENV;
   } else {
-    const physicalBytes = options.physical ? options.physical.totalmem() : totalmem();
-    const physicalMib = Math.floor(physicalBytes / MIB);
-    const capped = physicalMib > 0 && physicalMib - GIB < FALLBACK_MIB;
-    memoryMib = capped ? Math.max(1, physicalMib - GIB) : FALLBACK_MIB;
-    source = capped ? 'physical fallback' : 'uncapped fallback';
+    const cap = cgroupLimitBytes(read);
+    const capped = cap < ramBytes;
+    memoryMiB = Math.max(
+      1,
+      Math.floor((capped ? cap : ramBytes) / MIB) - (capped ? 0 : HEADROOM_MIB),
+    );
+    source = capped ? 'cgroup cap' : `physical memory - ${HEADROOM_MIB} MiB`;
   }
-  const available = Math.max(0, memoryMib - SINGLE_PROCESS_RESERVE_MIB);
+  const workers = (each: number) => Math.max(1, Math.min(cpus, Math.floor(memoryMiB / each)));
   return {
-    memoryMib,
+    memoryMiB,
     source,
-    ctestWorkers: Math.min(cpus, Math.max(1, Math.floor(available / MIB_PER_CTEST_WORKER))),
-    cmakeWorkers: Math.min(cpus, Math.max(1, Math.floor(available / MIB_PER_BUILD_WORKER))),
+    build: workers(MIB_PER_BUILD_WORKER),
+    ctest: workers(MIB_PER_CTEST_WORKER),
   };
 }
 
-/** The memory-budget line logged by the gate at startup. */
-export function budgetLine(plan: WorkerPlan): string {
-  return `memory budget ${plan.memoryMib} MiB (${plan.source}), workers ctest=${plan.ctestWorkers} cmake=${plan.cmakeWorkers}`;
-}
-
-function main(argv: string[]): number {
-  const plan = planGateWorkers();
-  const pairs = {
-    CTEST_PARALLEL_LEVEL: String(plan.ctestWorkers),
-    CMAKE_BUILD_PARALLEL_LEVEL: String(plan.cmakeWorkers),
+/** The variables the plan sets, less those the caller already chose: an override always wins. */
+export function planEnv(
+  plan: Plan,
+  env: Record<string, string | undefined> = process.env,
+): Record<string, string> {
+  const planned = {
+    [BUDGET_ENV]: plan.memoryMiB,
+    CMAKE_BUILD_PARALLEL_LEVEL: plan.build,
+    CTEST_PARALLEL_LEVEL: plan.ctest,
   };
-  if (argv.includes('--shell')) {
-    for (const [key, value] of Object.entries(pairs)) console.log(`export ${key}=${value}`);
-  } else if (argv.includes('--ctest-workers')) {
-    console.log(pairs.CTEST_PARALLEL_LEVEL);
-  } else if (argv.includes('--cmake-workers')) {
-    console.log(pairs.CMAKE_BUILD_PARALLEL_LEVEL);
-  } else {
-    console.error('usage: mem-budget.ts --shell | --ctest-workers | --cmake-workers');
-    return 2;
-  }
-  return 0;
+  return Object.fromEntries(
+    Object.entries(planned)
+      .filter(([key]) => !env[key])
+      .map(([key, value]) => [key, String(value)]),
+  );
 }
 
-if (import.meta.main) process.exit(main(process.argv.slice(2)));
+/** What will run, overrides included: `env` is the environment after planEnv. */
+export const budgetLine = (plan: Plan, env: Record<string, string | undefined>): string =>
+  `memory budget ${plan.memoryMiB} MiB (${plan.source}), workers ` +
+  `build=${env.CMAKE_BUILD_PARALLEL_LEVEL} ctest=${env.CTEST_PARALLEL_LEVEL}`;

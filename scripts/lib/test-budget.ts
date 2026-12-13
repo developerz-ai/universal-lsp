@@ -1,6 +1,8 @@
-import { mkdtemp, open, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { open } from 'node:fs/promises';
+import { availableParallelism, loadavg } from 'node:os';
 import { join } from 'node:path';
+import { track } from './cmd.ts';
+import { scratchDir } from './scratch.ts';
 
 /**
  * The per-test wall-time budget: no test in the dev suite may take longer than
@@ -116,7 +118,36 @@ export interface Measurement {
   cpu: number;
 }
 
-export interface AloneOverrun extends Overrun, Measurement {}
+export interface AloneOverrun extends Overrun, Measurement {
+  /** Stopped by the wall hang guard: its CPU time is what it used until then. */
+  stopped: boolean;
+  /** The 1-minute load average as it ran. */
+  load: number;
+}
+
+/** The hang guard stopped a command: what it had used by then. */
+export class WallGuardError extends Error {
+  constructor(
+    command: string,
+    deadlineSeconds: number,
+    readonly measured: Measurement,
+  ) {
+    super(`${command} exceeded the ${deadlineSeconds}s wall deadline`);
+    this.name = 'WallGuardError';
+  }
+}
+
+/** One line for a test over its budget: what it cost, and what the machine was doing. */
+export function describeOverrun(over: AloneOverrun, cores: number = availableParallelism()) {
+  const { name, seconds, wall, cpu, stopped, load } = over;
+  const busy = load > cores * 1.5 && cpu <= BUDGET_SECONDS;
+  return (
+    `${name}: ${cpu.toFixed(1)}s CPU, ${wall.toFixed(1)}s wall alone` +
+    `${stopped ? ` (stopped by the ${WALL_GUARD_SECONDS}s hang guard)` : ''}, ` +
+    `${seconds.toFixed(1)}s in the suite, machine load ${load.toFixed(0)} on ${cores} cores` +
+    `${busy ? ': within its CPU budget, so the load is the likely cause' : ''}`
+  );
+}
 
 /**
  * Every unexempt test over the budget in the suite run AND, run alone by
@@ -133,8 +164,14 @@ export async function overBudgetAlone(
   const over: AloneOverrun[] = [];
   // One at a time: two re-runs side by side would be the load again.
   for (const { name, seconds } of overBudget(times, exempt)) {
-    const { wall, cpu } = await measure(name);
-    if (cpu > BUDGET_SECONDS || wall > WALL_GUARD_SECONDS) over.push({ name, seconds, wall, cpu });
+    let stopped = false;
+    const { wall, cpu } = await measure(name).catch((error: unknown) => {
+      if (!(error instanceof WallGuardError)) throw error;
+      stopped = true;
+      return error.measured;
+    });
+    if (stopped || cpu > BUDGET_SECONDS || wall > WALL_GUARD_SECONDS)
+      over.push({ name, seconds, wall, cpu, stopped, load: loadavg()[0] ?? 0 });
   }
   return over;
 }
@@ -148,53 +185,49 @@ export async function measureCommand(
   cwd: string,
   deadlineSeconds = WALL_GUARD_SECONDS,
 ): Promise<Measurement & { code: number; stdout: string }> {
-  const scratch = await mkdtemp(join(tmpdir(), 'ulsp-test-measure-'));
-  const outputPath = join(scratch, 'output');
+  using scratch = scratchDir('ulsp-test-measure-');
+  const outputPath = join(scratch.dir, 'output');
+  // A descendant can inherit the output descriptor. Wait only for the test
+  // process to exit, so an inherited descriptor cannot extend the deadline.
+  const output = await open(outputPath, 'w');
   try {
-    // A descendant can inherit the output descriptor. Wait only for the test
-    // process to exit, so an inherited descriptor cannot extend the deadline.
-    const output = await open(outputPath, 'w');
-    try {
-      const started = performance.now();
-      const windows = process.platform === 'win32';
-      const proc = Bun.spawn(argv, {
-        cwd,
-        env: process.env,
-        detached: !windows,
-        stdout: output.fd,
-        stderr: output.fd,
-      });
-      let timedOut = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        if (windows) {
-          const kill = Bun.spawnSync(['taskkill', '/PID', String(proc.pid), '/T', '/F'], {
-            stdout: 'ignore',
-            stderr: 'ignore',
-          });
-          if (kill.exitCode !== 0) proc.kill('SIGKILL');
-        } else {
-          try {
-            process.kill(-proc.pid, 'SIGKILL');
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ESRCH') proc.kill('SIGKILL');
-          }
+    const started = performance.now();
+    const windows = process.platform === 'win32';
+    const proc = Bun.spawn(argv, {
+      cwd,
+      env: process.env,
+      detached: !windows,
+      stdout: output.fd,
+      stderr: output.fd,
+    });
+    track(proc);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (windows) {
+        const kill = Bun.spawnSync(['taskkill', '/PID', String(proc.pid), '/T', '/F'], {
+          stdout: 'ignore',
+          stderr: 'ignore',
+        });
+        if (kill.exitCode !== 0) proc.kill('SIGKILL');
+      } else {
+        try {
+          process.kill(-proc.pid, 'SIGKILL');
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') proc.kill('SIGKILL');
         }
-      }, deadlineSeconds * 1000);
-      const code = await proc.exited.finally(() => clearTimeout(timer));
-      const wall = (performance.now() - started) / 1000;
-      if (timedOut)
-        throw new Error(`${argv.join(' ')} exceeded the ${deadlineSeconds}s wall deadline`);
-      const usage = proc.resourceUsage();
-      if (usage === undefined)
-        throw new Error(`no rusage for ${argv[0]}: cannot judge its CPU time`);
-      const stdout = code === 0 ? '' : await Bun.file(outputPath).text();
-      return { wall, cpu: Number(usage.cpuTime.total) / 1e6, code, stdout };
-    } finally {
-      await output.close();
-    }
+      }
+    }, deadlineSeconds * 1000);
+    const code = await proc.exited.finally(() => clearTimeout(timer));
+    const wall = (performance.now() - started) / 1000;
+    const usage = proc.resourceUsage();
+    if (usage === undefined) throw new Error(`no rusage for ${argv[0]}: cannot judge its CPU time`);
+    const cpu = Number(usage.cpuTime.total) / 1e6;
+    if (timedOut) throw new WallGuardError(argv.join(' '), deadlineSeconds, { wall, cpu });
+    const stdout = code === 0 ? '' : await Bun.file(outputPath).text();
+    return { wall, cpu, code, stdout };
   } finally {
-    await rm(scratch, { recursive: true, force: true });
+    await output.close();
   }
 }
 

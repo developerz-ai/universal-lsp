@@ -1,4 +1,7 @@
 ; From tree-sitter-grammars/tree-sitter-yaml (MIT, grammar-yaml in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2024 tree-sitter-grammars contributors
+; Copyright (c) 2019-2021 Ika
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (boolean_scalar) @boolean

@@ -3,8 +3,14 @@ import { REPO_ROOT } from './lib/git.ts';
 
 interface Job {
   'runs-on'?: string;
-  steps: Array<{ run?: string }>;
-  strategy?: { matrix?: { include?: Array<{ target?: string }> } };
+  needs?: string;
+  steps: Array<{
+    uses?: string;
+    run?: string;
+    env?: Record<string, string>;
+    with?: Record<string, unknown>;
+  }>;
+  strategy?: { matrix?: { include?: Array<{ target?: string; repo?: string }> } };
 }
 
 const jobsOf = (yaml: string) => (Bun.YAML.parse(yaml) as { jobs: Record<string, Job> }).jobs;
@@ -18,7 +24,7 @@ const jobsOf = (yaml: string) => (Bun.YAML.parse(yaml) as { jobs: Record<string,
 const nightly = await Bun.file(`${REPO_ROOT}/.github/workflows/nightly.yml`).text();
 const nightlyJobs = nightly.slice(nightly.indexOf('\njobs:\n'));
 const corpus = (await Bun.file(`${REPO_ROOT}/tests/corpus/manifest.json`).json()) as {
-  repos: Array<{ name: string; nightly?: boolean }>;
+  repos: Array<{ name: string; nightly?: boolean; scip?: unknown }>;
 };
 
 function commands(job: Job | undefined): string[] {
@@ -48,13 +54,85 @@ function fuzzTargets(job: Job | undefined): Array<string | undefined> {
   return (job?.strategy?.matrix?.include ?? []).map(({ target }) => target).sort();
 }
 
-function scipRepos(steps: Job['steps']): string[] {
-  return steps.flatMap(({ run }) =>
-    [...(run ?? '').matchAll(/^ *bin\/qa scip ([\w-]+) *$/gm)].map((m) => m[1] ?? ''),
+/**
+ * The corpus rows a job scores: its matrix, when every cell takes the release binary,
+ * then fetches and scores its own `matrix.repo`. Anything else scores none.
+ */
+function scipRepos(job: Job | undefined): Array<string | undefined> {
+  const steps = (job?.steps ?? []).filter(({ env }) => env?.REPO === '$' + '{{ matrix.repo }}');
+  const build = commands(job).some((line) =>
+    line.startsWith('tar --zstd -xf ulsp-release.tar.zst'),
   );
+  const runs = steps.map(({ run }) => run?.trim());
+  const scored =
+    runs.length === 2 &&
+    runs[0] === 'bin/qa corpus fetch "$REPO"' &&
+    runs[1] === 'bin/qa scip "$REPO" --allow-project-build' &&
+    steps[1]?.env?.ULSP_BIN === 'build/release/ulsp';
+  return build && scored ? (job?.strategy?.matrix?.include ?? []).map(({ repo }) => repo) : [];
 }
 
 describe('nightly QA parity', () => {
+  it('installs Ninja only when the runner image has none, in every Linux job that builds', () => {
+    // The image ships it; an unconditional apt step fails a night for a package
+    // that was already there (#197). `binary` needs two packages the image lacks.
+    const jobs = Object.entries(jobsOf(nightly)).filter(
+      ([id, job]) =>
+        !['native', 'binary'].includes(id) && commands(job).some((line) => line.includes('cmake ')),
+    );
+    expect(jobs.map(([id]) => id)).toEqual(['fuzz', 'tsan']);
+    for (const [id, job] of jobs) {
+      const steps = job.steps.filter(({ run }) => run?.includes('ninja-build'));
+      expect({ id, steps: steps.length }).toEqual({ id, steps: 1 });
+      for (const present of [true, false]) {
+        const stubs = `command() { return ${present ? 0 : 1}; }; sudo() { echo "$*"; }`;
+        const result = Bun.spawnSync(['bash', '-ec', `${stubs}\n${steps[0]?.run}`]);
+        expect({ id, code: result.exitCode }).toEqual({ id, code: 0 });
+        expect(result.stdout.toString()).toBe(
+          present ? '' : 'apt-get update\napt-get install -y ninja-build\n',
+        );
+      }
+    }
+  });
+
+  it('builds the release binary once, and hands that one to every job that runs it', () => {
+    const jobs = jobsOf(nightly);
+    const users = Object.entries(jobs).filter(([, job]) =>
+      job.steps.some(({ env }) => env?.ULSP_BIN !== undefined),
+    );
+    expect(users.map(([id]) => id)).toEqual(['smoke', 'soak', 'scip']);
+    const builds = (job: Job) => commands(job).filter((line) => line.includes('--preset release'));
+    expect(Object.keys(jobs).filter((id) => builds(jobs[id] as Job).length > 0)).toEqual([
+      'binary',
+    ]);
+    expect(Object.values(jobs).flatMap(builds)).toEqual([
+      'cmake --preset release && cmake --build --preset release --target ulsp',
+    ]);
+
+    // Named by commit, packed as a tar: an artifact drops the execute bit.
+    const name = 'ulsp-release-$' + '{{ github.sha }}';
+    const upload = jobs.binary?.steps.find(({ uses }) => uses?.includes('upload-artifact@'));
+    expect(upload?.with).toMatchObject({ name, 'if-no-files-found': 'error' });
+    const packed = commands(jobs.binary).find((line) => line.startsWith('tar '));
+    expect(packed).toContain(` -cf ${upload?.with?.path} build/release/ulsp `);
+    expect(packed).toEndWith('build/release/graph-lite/libgraph-lite.so*');
+    for (const [id, job] of users) {
+      const at = job.steps.findIndex(({ uses }) => uses?.includes('download-artifact@'));
+      const first = job.steps.findIndex(({ env }) => env?.ULSP_BIN !== undefined);
+      expect({ id, needs: job.needs, from: job.steps[at]?.with?.name }).toEqual({
+        id,
+        needs: 'binary',
+        from: name,
+      });
+      expect(job.steps[at + 1]?.run).toBe(
+        `tar --zstd -xf ${upload?.with?.path} && build/release/ulsp --version`,
+      );
+      expect(at + 1).toBeLessThan(first);
+      for (const { env } of job.steps)
+        expect([undefined, 'build/release/ulsp']).toContain(env?.ULSP_BIN);
+    }
+  });
+
   it('runs on the pinned runner, with a timeout on every job', () => {
     const runners = [...nightly.matchAll(/runs-on:\s*(\S+)/g)].map((m) => m[1]);
     expect([...new Set(runners)]).toEqual(['ubuntu-latest', '$' + '{{']);
@@ -148,22 +226,27 @@ describe('nightly QA parity', () => {
   });
 
   it('scores exactly the manifest rows that pin a SCIP indexer, against the release build', () => {
-    const pinned = (corpus.repos as Array<{ name: string; scip?: unknown }>)
-      .filter((r) => r.scip)
-      .map((r) => r.name);
+    const pinned = corpus.repos.filter((r) => r.scip).map((r) => r.name);
     expect(pinned.length).toBeGreaterThan(0);
-    const run = (jobsOf(nightly).scip?.steps ?? []).map((s) => s.run ?? '').join('\n');
-    expect(run).toContain(`bin/qa corpus fetch ${pinned.join(' ')}`);
-    expect(scipRepos(jobsOf(nightly).scip?.steps ?? [])).toEqual(pinned);
-    expect(run).toContain('--preset release');
+    expect(scipRepos(jobsOf(nightly).scip).sort()).toEqual(pinned.sort());
   });
 
-  it('requires one SCIP command per corpus', () => {
-    expect(scipRepos([{ run: 'bin/qa scip fastapi django' }])).toEqual([]);
-    expect(scipRepos([{ run: 'bin/qa scip fastapi\nbin/qa scip django' }])).toEqual([
-      'fastapi',
-      'django',
-    ]);
+  it('counts no SCIP row whose cell does not build, fetch and score it', () => {
+    const job = jobsOf(nightly).scip as Job;
+    const without = (text: string) => ({
+      ...job,
+      steps: job.steps.filter(({ run }) => !run?.includes(text)),
+    });
+    for (const step of ['tar --zstd', 'corpus fetch', 'bin/qa scip'])
+      expect({ step, repos: scipRepos(without(step)) }).toEqual({ step, repos: [] });
+    const other = { run: 'bin/qa scip fastapi --allow-project-build', env: job.steps.at(-2)?.env };
+    expect(scipRepos({ ...job, steps: [...without('bin/qa scip').steps, other] })).toEqual([]);
+    expect(scipRepos({ ...job, steps: job.steps.toReversed() })).toEqual([]);
+  });
+
+  it('fuzzes each target for 30 minutes, inside the job timeout', () => {
+    expect(nightly.match(/-max_total_time=\d+/g)).toEqual(['-max_total_time=1800']);
+    expect(/^ {2}fuzz:[\s\S]*?timeout-minutes: (\d+)/m.exec(nightlyJobs)?.[1]).toBe('60');
   });
 
   // ThreadSanitizer cannot share a build with ASan, so it has no PR lane: the

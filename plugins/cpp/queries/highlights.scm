@@ -1,4 +1,6 @@
 ; From tree-sitter/tree-sitter-cpp (MIT, grammar-cpp in third_party/manifest.json): c/queries/highlights.scm, cpp/queries/highlights.scm.
+; Copyright (c) 2014 Max Brunsfeld
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (identifier) @variable

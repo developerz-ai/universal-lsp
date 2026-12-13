@@ -22,7 +22,7 @@
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { run } from './cmd.ts';
+import { has, run } from './cmd.ts';
 
 /** The only ref merge proof may come from: a local branch or tag named `origin/main` is not it. */
 export const MAIN_REF = 'refs/remotes/origin/main';
@@ -175,6 +175,19 @@ export function githubRepoOf(url: string): string | null {
       url.trim(),
     );
   return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/** Merged PRs with their head commits; empty, with the reason, when gh cannot answer. */
+export async function mergedPrs(
+  repoRoot: string,
+): Promise<{ prs: MergedPr[]; problem: string | null }> {
+  if (!(await has('gh'))) return { prs: [], problem: 'gh is not installed' };
+  const origin = await run(['git', 'remote', 'get-url', 'origin'], repoRoot);
+  const repo = origin.code === 0 ? githubRepoOf(origin.stdout) : null;
+  if (!repo) return { prs: [], problem: 'origin is not a GitHub remote' };
+  const res = await run(mergedPrsArgv(repo), repoRoot);
+  if (res.code !== 0) return { prs: [], problem: `gh pr list failed: ${res.stderr.trim()}` };
+  return { prs: JSON.parse(res.stdout) as MergedPr[], problem: null };
 }
 
 /** Prove ancestry using the stored commit graph, regardless of local replace refs. */

@@ -33,6 +33,7 @@
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 
+import { usageExit, wantsHelp } from './lib/cli.ts';
 import { run } from './lib/cmd.ts';
 import { changedFiles, REPO_ROOT, workingTreeFiles } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
@@ -51,6 +52,7 @@ import {
   TidyCache,
   treeLinks,
 } from './lib/tidy-cache.ts';
+import { gccArgs, TidyGccError } from './lib/tidy-gcc.ts';
 import {
   lintSources,
   parseTidyArgs,
@@ -64,13 +66,18 @@ import {
   tidyScope,
 } from './lib/tidy-scope.ts';
 
+const USAGE =
+  'bin/dev tidy [--changed | --all] [-j N] [--plan | --shard I/N] [-- <clang-tidy args>]';
+if (wantsHelp(process.argv.slice(2))) {
+  console.log(`usage: ${USAGE}\n\nclang-tidy over what the change reaches (default), or --all.`);
+  process.exit(0);
+}
 let args: TidyArgs;
 try {
   args = parseTidyArgs(process.argv.slice(2), availableParallelism());
 } catch (error) {
   if (!(error instanceof TidyUsageError)) throw error;
-  fail(error.message);
-  process.exit(2);
+  usageExit(error.message, USAGE);
 }
 const { mode, jobs, shard, plan, extra } = args;
 
@@ -140,6 +147,16 @@ if (files.length === 0) {
   process.exit(0);
 }
 
+let gcc: string[];
+try {
+  gcc = await gccArgs();
+} catch (error) {
+  if (!(error instanceof TidyGccError)) throw error;
+  fail(error.message);
+  process.exit(1);
+}
+if (gcc.length > 0) console.log(dim(`reading the C++ library with ${gcc.join(' ')}`));
+
 // Clean results of files whose every input is unchanged (scripts/lib/tidy-cache.ts).
 // Extra arguments can name files the key cannot see (a --config-file, a plugin):
 // such a run neither reads nor writes the cache.
@@ -160,7 +177,7 @@ if (extra.length === 0) {
   cache = new TidyCache({
     dir: `${REPO_ROOT}/${TIDY_CACHE_DIR}`,
     root: REPO_ROOT,
-    config: cacheConfig(version.stdout, configFiles, linksAtStart),
+    config: cacheConfig([version.stdout, ...gcc].join('\n'), configFiles, linksAtStart),
     flags: compileFlags(commands, database),
     directory: compileDirectory(commands),
     hash: fileHasher(),
@@ -192,7 +209,7 @@ async function lint(file: string, useCache: boolean): Promise<Linted> {
   }
   const at = Date.now();
   // The include trace goes before `extra`: after a `--` there, it would be a compiler flag.
-  const result = await run(tidyArgv(file, [...INCLUDE_TRACE_ARGS, ...extra]), REPO_ROOT);
+  const result = await run(tidyArgv(file, [...INCLUDE_TRACE_ARGS, ...gcc, ...extra]), REPO_ROOT);
   const { headers, rest: stderr } = splitIncludeTrace(result.stderr);
   const secs = dim(`${((Date.now() - at) / 1000).toFixed(1)}s`);
   // Printed whole, as each file finishes: interleaved output from N processes
@@ -242,7 +259,7 @@ const failed = results.filter((r) => r.code !== 0).map((r) => r.file);
 const total = dim(`${((Date.now() - started) / 1000).toFixed(1)}s`);
 if (failed.length > 0) {
   fail(`clang-tidy failed on ${failed.length} of ${files.length} file(s) ${total}`);
-  console.error(failed.map((f) => `  ${tidyArgv(f, extra).join(' ')}`).join('\n'));
+  console.error(failed.map((f) => `  ${tidyArgv(f, [...gcc, ...extra]).join(' ')}`).join('\n'));
   process.exit(1);
 }
 const hits = results.filter((r) => r.cached).length;

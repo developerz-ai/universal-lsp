@@ -1,168 +1,136 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
-import {
-  budgetLine,
-  type CgroupReader,
-  cgroupLimitBytes,
-  DEFAULT_CPU_COUNT,
-  FALLBACK_MIB,
-  MIB,
-  type PhysicalMemoryReader,
-  planGateWorkers,
-} from './mem-budget.ts';
+import { budgetLine, cgroupLimitBytes, planEnv, planWorkers, type Reader } from './mem-budget.ts';
 
-/** A reader over file contents, with the same seam as the real filesystem. */
-function reader(files: Record<string, string | undefined>): CgroupReader {
-  return (path) => files[path];
-}
+const GIB = 1024 ** 3;
+const UNLIMITED = Number.POSITIVE_INFINITY;
+const reader =
+  (files: Record<string, string>): Reader =>
+  (path) =>
+    files[path] ?? null;
+const v2 = (mounts: string[], files: Record<string, string>, group = '/') =>
+  cgroupLimitBytes(
+    reader({
+      '/proc/self/cgroup': `0::${group}\n`,
+      '/proc/self/mountinfo': mounts.join('\n'),
+      ...files,
+    }),
+  );
+const LOCAL = '30 23 0:26 / /local rw - cgroup2 cgroup rw';
+const OUTSIDE = '29 23 0:26 /.. /outside rw - cgroup2 cgroup rw';
 
-/** No cgroup files: every uncapped case then has no fallback cap to consult. */
-const empty: CgroupReader = () => undefined;
+describe('cgroupLimitBytes', () => {
+  it('takes the tightest cap of the process cgroup and its ancestors', () => {
+    const files: Record<string, string> = {
+      '/local/memory.max': 'max',
+      '/local/parent/memory.max': String(4 * GIB),
+      '/local/parent/leaf/memory.max': 'max\n',
+    };
+    expect(v2([LOCAL], files, '/parent/leaf')).toBe(4 * GIB);
+    files['/local/parent/leaf/memory.max'] = String(2 * GIB);
+    expect(v2([LOCAL], files, '/parent/leaf')).toBe(2 * GIB);
+  });
 
-const V2 = '/sys/fs/cgroup/memory.max';
-const V1 = '/sys/fs/cgroup/memory/memory.limit_in_bytes';
-const MAX_I64 = '9223372036854775807';
-const gib = (n: number) => String(n * 1024 * MIB);
+  it('reads a cgroup whose name holds a colon, and a bind-mounted subtree', () => {
+    expect(v2([LOCAL], { '/local/a/job:1/memory.max': String(GIB) }, '/a/job:1')).toBe(GIB);
+    const bind = '30 23 0:26 /a /bind rw - cgroup2 cgroup rw';
+    expect(v2([bind], { '/bind/leaf/memory.max': String(GIB) }, '/a/leaf')).toBe(GIB);
+  });
 
-describe('cgroup memory limit', () => {
-  it('reads the process hierarchy from real files and applies its tightest cap', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'mem-budget-'));
-    try {
-      const mount = join(dir, 'cgroup');
-      mkdirSync(join(mount, 'parent', 'child'), { recursive: true });
-      writeFileSync(join(dir, 'cgroup.txt'), '0::/parent/child\n');
-      writeFileSync(join(dir, 'mountinfo.txt'), `1 0 0:1 / ${mount} rw - cgroup2 cgroup rw\n`);
-      writeFileSync(join(mount, 'memory.max'), gib(16));
-      writeFileSync(join(mount, 'parent', 'memory.max'), gib(6));
-      writeFileSync(join(mount, 'parent', 'child', 'memory.max'), 'max');
-      const limit = cgroupLimitBytes(undefined, {
-        cgroup: join(dir, 'cgroup.txt'),
-        mountinfo: join(dir, 'mountinfo.txt'),
-      });
-      expect(limit).toBe(6 * 1024 * MIB);
-      expect(planGateWorkers({ cgroupLimitBytes: limit, cpuCount: 8 })).toMatchObject({
-        ctestWorkers: 2,
-        cmakeWorkers: 1,
-      });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
+  it('applies the cap of a mount rooted above the namespace, whatever the mount order', () => {
+    for (const mounts of [
+      [OUTSIDE, LOCAL],
+      [LOCAL, OUTSIDE],
+    ]) {
+      const files = { '/outside/memory.max': String(2 * GIB), '/local/memory.max': 'max' };
+      expect(v2(mounts, files)).toBe(2 * GIB);
+      expect(v2(mounts, { '/local/memory.max': String(GIB) })).toBe(GIB);
+      expect(v2(mounts, { '/local/memory.max': 'max' })).toBe(UNLIMITED);
     }
   });
-  it('uses the leaf cap when a cgroup path contains colons', () => {
-    const limit = cgroupLimitBytes(
-      reader({
-        '/proc/self/cgroup': '0::/parent/job:build:worker\n',
-        '/proc/self/mountinfo': '1 0 0:1 / /cgroup rw - cgroup2 cgroup rw\n',
-        '/cgroup/memory.max': gib(16),
-        '/cgroup/parent/job:build:worker/memory.max': gib(6),
-      }),
+
+  it('refuses to guess when only a mount from outside the namespace is visible', () => {
+    expect(() => v2([OUTSIDE], { '/outside/memory.max': 'max' })).toThrow(
+      /\/outside is mounted from outside.*Fix: set ULSP_MEMORY_BUDGET_MIB=/,
     );
-    expect(limit).toBe(6 * 1024 * MIB);
-    expect(planGateWorkers({ cgroupLimitBytes: limit, cpuCount: 8 })).toMatchObject({
-      ctestWorkers: 2,
-      cmakeWorkers: 1,
-    });
-  });
-  it('prefers v2 memory.max, falling back to v1 when v2 is absent', () => {
-    expect(cgroupLimitBytes(reader({ [V2]: gib(8) }))).toBe(8 * 1024 * MIB);
-    expect(cgroupLimitBytes(reader({ [V1]: gib(4) }))).toBe(4 * 1024 * MIB);
-    expect(cgroupLimitBytes(reader({ [V2]: gib(8), [V1]: gib(16) }))).toBe(8 * 1024 * MIB);
   });
 
-  it.each([
-    ['v2 max', { [V2]: 'max' }],
-    ['v2 empty', { [V2]: '' }],
-    ['v2 non-numeric', { [V2]: 'lots' }],
-    ['v2 negative', { [V2]: '-1' }],
-    ['v2 zero', { [V2]: '0' }],
-    ['v2 fractional', { [V2]: '1024.5' }],
-    ['v1 max', { [V1]: 'max' }],
-    ['v1 sentinel', { [V1]: '9223372036854771712' }],
-    ['v1 i64 max', { [V1]: MAX_I64 }],
-    ['v1 negative', { [V1]: '-1' }],
-    ['v1 empty', { [V1]: '' }],
-  ])('treats %s as uncapped', (_label, files) => {
-    expect(cgroupLimitBytes(reader(files))).toBeUndefined();
-  });
-
-  it('stays uncapped when neither cgroup file is present or readable', () => {
-    expect(cgroupLimitBytes(empty)).toBeUndefined();
+  it('on a hybrid host reads the v1 hierarchy that owns memory, never the empty v2 one', () => {
+    const hybrid = (v1Mount: string, files: Record<string, string>) =>
+      cgroupLimitBytes(
+        reader({
+          '/proc/self/cgroup': '4:cpu:/other\n5:memory:/slice/leaf\n0::/slice/leaf\n',
+          '/proc/self/mountinfo': `${LOCAL}\n${v1Mount}\n`,
+          ...files,
+        }),
+      );
+    const v1 = '31 23 0:27 / /sys/cgroup\\040mem rw - cgroup cgroup rw,memory';
     expect(
-      cgroupLimitBytes(() => {
-        throw new Error('EIO');
+      hybrid(v1, {
+        '/sys/cgroup mem/memory.limit_in_bytes': '9223372036854771712',
+        '/sys/cgroup mem/slice/memory.limit_in_bytes': String(4 * GIB),
       }),
-    ).toBeUndefined();
+    ).toBe(4 * GIB);
+    expect(() => hybrid('31 23 0:27 /.. /up rw - cgroup cgroup rw,memory', {})).toThrow('/up');
+  });
+
+  it('reads no cap where there is no cgroup filesystem', () => {
+    expect(cgroupLimitBytes(() => null)).toBe(UNLIMITED);
+  });
+
+  it('treats every spelling of "no limit" as none', () => {
+    for (const text of ['max', '', '-1', '0', 'lots', '1.5', '9223372036854771712'])
+      expect({ text, limit: v2([LOCAL], { '/local/memory.max': text }) }).toEqual({
+        text,
+        limit: UNLIMITED,
+      });
   });
 });
 
-describe('gate worker plan', () => {
-  it('reserves 4 GiB, then budgets 1 GiB per ctest and 1.5 GiB per build worker', () => {
-    // The fleet box: 16 GiB cap, 16 CPUs. Old default reserved 10367 MiB of a
-    // 10240 MiB target; the plan must fit under the cap.
-    const plan = planGateWorkers({ cgroupLimitBytes: gib(16), cpuCount: 16 });
-    expect(plan).toEqual({
-      memoryMib: 16384,
-      source: 'cgroup',
-      ctestWorkers: 12,
-      cmakeWorkers: 8,
-    });
-    expect(budgetLine(plan)).toBe('memory budget 16384 MiB (cgroup), workers ctest=12 cmake=8');
+const capped = (gib: number): Reader =>
+  reader({
+    '/proc/self/cgroup': '0::/\n',
+    '/proc/self/mountinfo': LOCAL,
+    '/local/memory.max': String(gib * GIB),
   });
+const box = { read: () => null, cpus: 16, ramBytes: 33 * GIB, env: {} };
 
-  it('uses a bounded fallback when the cgroup is uncapped and reports its source', () => {
-    const plan = planGateWorkers({
-      read: empty,
-      physical: { totalmem: () => 16 * 1024 * MIB },
-      cpuCount: 16,
-    });
-    expect(plan).toEqual({
-      memoryMib: FALLBACK_MIB,
-      source: 'uncapped fallback',
-      ctestWorkers: 4,
-      cmakeWorkers: 2,
+describe('planWorkers', () => {
+  it('sizes each pool from the cap', () => {
+    expect(planWorkers({ ...box, read: capped(10) })).toEqual({
+      memoryMiB: 10240,
+      source: 'cgroup cap',
+      build: 6,
+      ctest: 10,
     });
   });
 
-  it('never exceeds the CPU count', () => {
-    expect(planGateWorkers({ cgroupLimitBytes: gib(64), cpuCount: 2 })).toMatchObject({
-      ctestWorkers: 2,
-      cmakeWorkers: 2,
-    });
+  it('uses physical memory less headroom when nothing caps it', () => {
+    expect(planWorkers(box)).toMatchObject({ memoryMiB: 32 * 1024, build: 16, ctest: 16 });
+    expect(planWorkers({ ...box, ramBytes: 8 * GIB })).toMatchObject({ build: 4, ctest: 7 });
+    // A cap above the machine's RAM is no cap.
+    expect(planWorkers({ ...box, read: capped(64) }).source).toStartWith('physical memory');
   });
 
-  it('keeps one worker on a tiny cap rather than planning zero', () => {
-    expect(planGateWorkers({ cgroupLimitBytes: gib(1), cpuCount: 8 })).toMatchObject({
-      ctestWorkers: 1,
-      cmakeWorkers: 1,
-    });
-    expect(planGateWorkers({ cgroupLimitBytes: '1', cpuCount: 8 })).toMatchObject({
-      ctestWorkers: 1,
-      cmakeWorkers: 1,
-    });
+  it('never exceeds the cores, and never plans zero workers', () => {
+    expect(planWorkers({ ...box, cpus: 2 })).toMatchObject({ build: 2, ctest: 2 });
+    for (const ramBytes of [1, GIB / 2, GIB])
+      expect(planWorkers({ ...box, ramBytes })).toMatchObject({ build: 1, ctest: 1 });
   });
 
-  it('reduces the uncapped fallback to physical memory minus 1 GiB on small boxes', () => {
-    const physical = { totalmem: () => 6 * 1024 * MIB } as PhysicalMemoryReader;
-    expect(planGateWorkers({ read: empty, cpuCount: 16, physical })).toMatchObject({
-      memoryMib: 5 * 1024,
-      source: 'physical fallback',
-      ctestWorkers: 1,
-      cmakeWorkers: 1,
-    });
-    expect(
-      planGateWorkers({ read: empty, physical: { totalmem: () => 16 * 1024 * MIB }, cpuCount: 16 }),
-    ).toMatchObject({
-      memoryMib: FALLBACK_MIB,
-    });
+  it('takes ULSP_MEMORY_BUDGET_MIB over detection, and refuses nonsense in it', () => {
+    const env = (value: string) => ({ ...box, env: { ULSP_MEMORY_BUDGET_MIB: value } });
+    expect(planWorkers(env('3072'))).toMatchObject({ memoryMiB: 3072, build: 2, ctest: 3 });
+    for (const bad of ['0', '-4', '8G', '1.5']) expect(() => planWorkers(env(bad))).toThrow(bad);
   });
 
-  it('defaults to the available CPU count', () => {
-    expect(DEFAULT_CPU_COUNT).toBeGreaterThanOrEqual(1);
-    expect(planGateWorkers({ cgroupLimitBytes: gib(64) }).ctestWorkers).toBeLessThanOrEqual(
-      DEFAULT_CPU_COUNT,
+  it("keeps each of the caller's levels, independently, and reports the one that will run", () => {
+    const plan = planWorkers({ ...box, read: capped(10) });
+    const caller = { CTEST_PARALLEL_LEVEL: '1' };
+    const chosen = planEnv(plan, caller);
+    expect(chosen).toEqual({ ULSP_MEMORY_BUDGET_MIB: '10240', CMAKE_BUILD_PARALLEL_LEVEL: '6' });
+    expect(budgetLine(plan, { ...caller, ...chosen })).toBe(
+      'memory budget 10240 MiB (cgroup cap), workers build=6 ctest=1',
     );
   });
 });

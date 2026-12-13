@@ -33,6 +33,31 @@ const DEPENDENTS: Record<Subsystem, Subsystem[]> = {
 };
 
 /**
+ * The scripts CI's build lanes run, with everything they import: the detector that
+ * plans the lanes, the checks over a finished build, the native builds. Every
+ * other script is checked whole by the guards lane, so rebuilding the C++ for it
+ * proves nothing. Guard: affected.test.ts walks ci.yml and the imports.
+ */
+export const BUILD_LANE_SCRIPTS = [
+  'scripts/ci/apt-install.sh',
+  'scripts/changed.ts',
+  'scripts/dz-cutover-inventory.ts',
+  'scripts/grammar-smoke.ts',
+  'scripts/lib/affected.ts',
+  'scripts/lib/cli.ts',
+  'scripts/lib/cmd.ts',
+  'scripts/lib/dz-cutover.ts',
+  'scripts/lib/git.ts',
+  'scripts/lib/log.ts',
+  'scripts/lib/sanitizer-commands.ts',
+  'scripts/lib/scratch.ts',
+  'scripts/lib/test-budget.ts',
+  'scripts/release/native-build.ts',
+  'scripts/sanitizer-commands.ts',
+  'scripts/test-budget.ts',
+];
+
+/**
  * A change to any of these re-verifies everything — the build itself moved. The
  * sentinel from `changedFiles()` when the base ref does not resolve is in the
  * list on purpose: an unknown diff must widen to the full gate, never narrow to
@@ -43,14 +68,14 @@ const FULL_GATE_PATHS = [
   'CMakeLists.txt',
   'CMakePresets.json',
   'cmake/',
-  'bin/',
-  'scripts/',
-  '.clang-format',
-  '.clang-tidy',
-  '.github/workflows/',
+  'tests/CMakeLists.txt',
+  '.github/workflows/ci.yml',
   // Third-party code is compiled into several subsystems (cmake/ThirdParty.cmake); a pin
   // bump is a build change of unknown reach.
   'third_party/',
+  // A preload here is code Bun runs inside every script of every lane.
+  'bunfig.toml',
+  ...BUILD_LANE_SCRIPTS,
 ];
 
 const OWNERS: Array<[string, Subsystem]> = [
@@ -64,6 +89,15 @@ const OWNERS: Array<[string, Subsystem]> = [
   ['cli/', 'cli'],
   ['plugins/', 'plugins'],
   ['tests/plugins/', 'plugins'],
+  // Outside every subsystem, but embedded in the binary or read by a suite. Guard:
+  // affected.test.ts holds every path the CMake files name against this table.
+  ['docs/engine/cli.md', 'engine'],
+  ['docs/plugins/schema.md', 'engine'],
+  ['docs/plugins/languages.md', 'plugins'],
+  ['packaging/agents/', 'engine'],
+  ['packaging/launchd/', 'engine'],
+  ['packaging/systemd/', 'engine'],
+  ['packaging/minisign.pub', 'engine'],
 ];
 
 export interface Affected {
@@ -73,46 +107,14 @@ export interface Affected {
   fullGate: boolean;
   /** False for a docs-only or prose-only change. Guards still run regardless. */
   buildNeeded: boolean;
-  /** CTest `-R` regex selecting the affected suites, or '' when nothing is selected. */
-  ctestFilter: string;
 }
-
-const CTEST_PREFIX: Record<Subsystem, string> = {
-  'graph-lite': 'graph_lite_',
-  engine: 'engine_',
-  analysis: 'analysis_',
-  daemon: 'daemon_',
-  cli: 'cli_',
-  plugins: 'plugins_',
-};
 
 const ALL = Object.keys(DEPENDENTS) as Subsystem[];
 
-/**
- * Under `scripts/`, what the build never runs: guards, dev-time QA, release and
- * perf tooling, and every script test. A change there is checked by the
- * always-steps (guards + `bun test scripts/`), so rebuilding C++ for it buys
- * nothing. The gate machinery (check.ts, lib/, format.ts, tidy.ts, ...) stays
- * full-gate: it decides what everything else runs.
- */
-const SCRIPTS_OUTSIDE_THE_BUILD = [
-  'scripts/lint/',
-  'scripts/qa/',
-  'scripts/release/',
-  'scripts/perf/',
-];
-
-function widens(file: string): boolean {
-  if (
-    file.startsWith('scripts/') &&
-    (file.endsWith('.test.ts') || SCRIPTS_OUTSIDE_THE_BUILD.some((p) => file.startsWith(p)))
-  )
-    return false;
-  return FULL_GATE_PATHS.some((p) => file.startsWith(p));
-}
-
 export function computeAffected(changedFiles: string[]): Affected {
-  const fullGate = changedFiles.some(widens);
+  const fullGate = changedFiles.some((file) =>
+    FULL_GATE_PATHS.some((path) => file.startsWith(path)),
+  );
 
   const direct = new Set<Subsystem>();
   for (const file of changedFiles) {
@@ -124,10 +126,5 @@ export function computeAffected(changedFiles: string[]): Affected {
   if (!fullGate) for (const s of direct) for (const dep of DEPENDENTS[s]) selected.add(dep);
 
   const subsystems = ALL.filter((s) => selected.has(s));
-  return {
-    subsystems,
-    fullGate,
-    buildNeeded: subsystems.length > 0,
-    ctestFilter: subsystems.length ? `^(${subsystems.map((s) => CTEST_PREFIX[s]).join('|')})` : '',
-  };
+  return { subsystems, fullGate, buildNeeded: subsystems.length > 0 };
 }

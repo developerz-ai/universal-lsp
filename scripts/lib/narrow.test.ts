@@ -70,7 +70,7 @@ describe('narrowToFiles', () => {
     expect(ids(['engine/src/core/error.cpp', 'scripts/lib/pool.ts', 'README.md'])).toEqual([
       'bun install --frozen-lockfile',
       'bun run scripts/format.ts --check engine/src/core/error.cpp',
-      'bunx --no-install biome check .',
+      'bunx --no-install biome check --no-errors-on-unmatched scripts/lib/pool.ts',
       'bun run scripts/lint/index.ts',
       'bun test scripts/lib/pool.test.ts',
     ]);
@@ -88,10 +88,13 @@ describe('narrowToFiles', () => {
     );
   });
 
-  it('drops the format and script-test steps when nothing given is theirs', () => {
+  it('lints every script when the linter configuration changes', () => {
+    expect(ids(['biome.json'])).toContain('bunx --no-install biome check .');
+  });
+
+  it('drops the format, lint and script-test steps when nothing given is theirs', () => {
     expect(ids(['README.md'])).toEqual([
       'bun install --frozen-lockfile',
-      'bunx --no-install biome check .',
       'bun run scripts/lint/index.ts',
     ]);
   });

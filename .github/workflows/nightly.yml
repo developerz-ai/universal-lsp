@@ -17,11 +17,53 @@ concurrency:
   group: nightly-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  CPM_SOURCE_CACHE: ~/.cache/CPM
+
 jobs:
+  # The release build the smoke, soak and SCIP jobs run: built once, handed over as an
+  # artifact of this run, so all of them judge the same binary of the same commit. The
+  # caches are ci.yml's entries from main, restored and never saved here.
+  binary:
+    name: Build ulsp (release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache mold
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ccache-${{ runner.os }}-release-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-release-
+      - name: Build
+        run: cmake --preset release && cmake --build --preset release --target ulsp
+      # A tar, not the files: an artifact drops the execute bit and the library's links.
+      - name: Pack
+        run: tar --zstd -cf ulsp-release.tar.zst build/release/ulsp build/release/graph-lite/libgraph-lite.so*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ulsp-release-${{ github.sha }}
+          path: ulsp-release.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
   # Corpus smoke on the manifest rows flagged `nightly` (tests/corpus/manifest.json),
   # against the release build — the numbers that matter are the shipped binary's.
   smoke:
     name: Corpus smoke (release build)
+    needs: binary
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -31,10 +73,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
-      - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Build ulsp (release)
-        run: cmake --preset release && cmake --build --preset release --target ulsp
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ulsp-release-${{ github.sha }}
+      - name: Unpack ulsp (release)
+        run: tar --zstd -xf ulsp-release.tar.zst && build/release/ulsp --version
       - name: Fetch the pinned corpus (sha256-checked)
         run: bin/qa corpus fetch fastapi ripgrep
       - name: Smoke
@@ -48,12 +91,13 @@ jobs:
           path: tmp/qa/
           if-no-files-found: warn
 
-  # libFuzzer, 10 minutes per target, under ASan + UBSan. A crash is uploaded and
+  # libFuzzer, 30 minutes per target (plan 101 slice 22), under ASan + UBSan. A crash is uploaded and
   # becomes a checked-in regression seed in the fixing PR.
   fuzz:
     name: Fuzz ${{ matrix.target }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The targets run in parallel jobs: 30 minutes of fuzzing plus the build.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -62,6 +106,10 @@ jobs:
             binary: build/fuzz/tests/engine/fuzz/fuzz_jsonrpc
           - target: fuzz_hook_pattern
             binary: build/fuzz/tests/engine/fuzz/fuzz_hook_pattern
+          - target: fuzz_gitignore
+            binary: build/fuzz/tests/engine/fuzz/fuzz_gitignore
+          - target: fuzz_position
+            binary: build/fuzz/tests/engine/fuzz/fuzz_position
           - target: fuzz_extract
             binary: build/fuzz/tests/analysis/fuzz_extract
           - target: fuzz_types
@@ -78,14 +126,14 @@ jobs:
         with:
           persist-credentials: false
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+        run: command -v ninja >/dev/null || { sudo apt-get update && sudo apt-get install -y ninja-build; }
       - name: Configure (the fuzz preset — what bin/dev fuzz uses)
         run: cmake --preset fuzz
       - name: Build
         env:
           TARGET: ${{ matrix.target }}
         run: cmake --build --preset fuzz --target "$TARGET"
-      - name: Fuzz for 10 minutes
+      - name: Fuzz for 30 minutes
         env:
           BINARY: ${{ matrix.binary }}
           TARGET: ${{ matrix.target }}
@@ -94,7 +142,7 @@ jobs:
           # A checked-in seed corpus (tests/**/fuzz/corpus/<target>) starts the run
           # from every input that ever mattered; new finds go to tmp/fuzz/corpus.
           seeds="$(find tests -type d -path "*/fuzz/corpus/$TARGET" | head -n1)"
-          "$BINARY" -max_total_time=600 -close_fd_mask=2 -artifact_prefix=tmp/fuzz/crashes/ tmp/fuzz/corpus ${seeds:+"$seeds"}
+          "$BINARY" -max_total_time=1800 -close_fd_mask=2 -artifact_prefix=tmp/fuzz/crashes/ tmp/fuzz/corpus ${seeds:+"$seeds"}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -106,6 +154,7 @@ jobs:
   # zero protocol errors, p99 within budget.
   soak:
     name: Soak (10 min)
+    needs: binary
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -115,10 +164,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
-      - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Build ulsp (release)
-        run: cmake --preset release && cmake --build --preset release --target ulsp
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ulsp-release-${{ github.sha }}
+      - name: Unpack ulsp (release)
+        run: tar --zstd -xf ulsp-release.tar.zst && build/release/ulsp --version
       - name: Soak
         env:
           ULSP_BIN: build/release/ulsp
@@ -131,12 +181,34 @@ jobs:
           if-no-files-found: warn
 
   # Ground truth: ulsp's definitions and go-to-definition answers scored against a
-  # SCIP index from the pinned indexer (the manifest row's `scip`, run with npx),
-  # gated one point under tests/corpus/scip/baseline.json.
+  # SCIP index from the indexer pinned on the manifest row (npm ones by the lockfile in
+  # tests/corpus/scip/npm, the rest by sha256), gated one point under
+  # tests/corpus/scip/baseline.json. A row with no baseline fails as "no baseline" and
+  # prints the entry to record. `--allow-project-build` is passed only here:
+  # rust-analyzer runs ripgrep's build script, which belongs on a throwaway machine.
   scip:
-    name: SCIP ground truth (release build)
+    name: SCIP ground truth (${{ matrix.language }})
+    needs: binary
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: python
+            repo: fastapi
+          - language: rust
+            repo: ripgrep
+          - language: typescript
+            repo: hono
+          - language: ruby
+            repo: rack
+          - language: go
+            repo: chi
+          - language: java
+            repo: javapoet
+          - language: cpp
+            repo: fmt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -144,20 +216,37 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
-      - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Build ulsp (release)
-        run: cmake --preset release && cmake --build --preset release --target ulsp
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.language == 'go'
+        with:
+          go-version: 1.27.5
+          cache: false
+      - name: Select the JDK
+        if: matrix.language == 'java'
+        run: echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Install the Rust toolchain rust-analyzer reads
+        if: matrix.language == 'rust'
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rust-src
+          echo 'RUSTUP_TOOLCHAIN=1.100.1' >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ulsp-release-${{ github.sha }}
+      - name: Unpack ulsp (release)
+        run: tar --zstd -xf ulsp-release.tar.zst && build/release/ulsp --version
       - name: Fetch the pinned corpus (sha256-checked)
-        run: bin/qa corpus fetch fastapi
+        env:
+          REPO: ${{ matrix.repo }}
+        run: bin/qa corpus fetch "$REPO"
       - name: Score
         env:
           ULSP_BIN: build/release/ulsp
-        run: bin/qa scip fastapi
+          REPO: ${{ matrix.repo }}
+        run: bin/qa scip "$REPO" --allow-project-build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: qa-scip
+          name: qa-scip-${{ matrix.repo }}
           path: tmp/qa/
           if-no-files-found: warn
 
@@ -174,7 +263,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+        run: command -v ninja >/dev/null || { sudo apt-get update && sudo apt-get install -y ninja-build; }
       - name: Build (tsan)
         run: cmake --preset tsan && cmake --build --preset tsan
       - name: Test the concurrency suites

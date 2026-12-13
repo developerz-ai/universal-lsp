@@ -1,5 +1,8 @@
 ; From tree-sitter/tree-sitter-java (MIT, grammar-java in third_party/manifest.json): java/queries/highlights.scm.
+; Copyright (c) 2017 Ayman Nadeem
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: records and annotation types are types.
 
 ; Variables
 
@@ -31,6 +34,12 @@
 (class_declaration
   name: (identifier) @type)
 (enum_declaration
+  name: (identifier) @type)
+(record_declaration
+  name: (identifier) @type)
+(annotation_type_declaration
+  name: (identifier) @type)
+(compact_constructor_declaration
   name: (identifier) @type)
 
 ((field_access

@@ -1,4 +1,6 @@
 ; From tree-sitter/tree-sitter-javascript (MIT, grammar-javascript in third_party/manifest.json): javascript/queries/highlights.scm, javascript/queries/highlights-jsx.scm, javascript/queries/highlights-params.scm.
+; Copyright (c) 2014 Max Brunsfeld
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Variables

@@ -3,25 +3,18 @@ import { describe, expect, it } from 'bun:test';
 import { fixture } from '../lib/fixture.ts';
 import { run } from './agent-docs.ts';
 
-const BIN_DEV = [
-  'case "$cmd" in',
-  '  build)',
-  '    x',
-  '    ;;',
-  '  asan|tsan)',
-  '    case "$1" in',
-  '      nested) ;;',
-  '    esac',
-  '    ;;',
-  '  *)',
-  '    ;;',
-  'esac',
+const DEV = [
+  'export const COMMANDS: Command[] = [',
+  ...['build [preset]', 'asan', 'tsan [regex]'].map((u) => `  {\n    usage: 'bin/dev ${u}',\n  },`),
+  "      usage: 'bin/dev nested',",
+  '];',
   '',
 ].join('\n');
 
 const REALITY = {
-  'bin/dev': BIN_DEV,
-  'scripts/check.ts': "const fast = argv.includes('--fast') || argv.indexOf('--files') !== -1;\n",
+  'scripts/dev.ts': DEV,
+  'scripts/check.ts':
+    "const { args } = cli({\n  switches: ['--files', '--fast'],\n  valued: ['--from'],\n});\n",
   'CMakePresets.json': JSON.stringify({ configurePresets: [{ name: 'dev' }, { name: 'asan' }] }),
   'engine/src/real.cpp': '',
   'engine/include/engine/real.hpp': '',
@@ -37,7 +30,7 @@ async function findings(docs: Record<string, string>) {
 }
 
 describe('agent-docs', () => {
-  it('flags a bin/dev subcommand that is not a case label, naming the real ones', async () => {
+  it('flags a bin/dev subcommand that does not exist, naming the real ones', async () => {
     const [f, ...rest] = await findings({ 'AGENTS.md': 'Run `bin/dev fuzz` now.\n' });
     expect(rest).toEqual([]);
     expect(f?.file).toBe('AGENTS.md');
@@ -46,7 +39,7 @@ describe('agent-docs', () => {
     expect(f?.message).toContain('asan, build, tsan');
   });
 
-  it('accepts real subcommands and placeholders; a nested case label is not a subcommand', async () => {
+  it('accepts real subcommands and placeholders; a usage elsewhere is not a subcommand', async () => {
     expect(
       await findings({
         'AGENTS.md': '`bin/dev build dev` `bin/dev tsan [regex]` `bin/dev <sub>` `bin/dev`\n',

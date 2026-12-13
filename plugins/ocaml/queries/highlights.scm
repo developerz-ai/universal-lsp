@@ -1,4 +1,6 @@
 ; From tree-sitter/tree-sitter-ocaml (MIT, grammar-ocaml in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2020 Max Brunsfeld and Pieter Goetschalckx
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Punctuation

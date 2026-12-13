@@ -4,7 +4,13 @@
 import { appendFileSync } from 'node:fs';
 
 import { computeAffected, portabilityRunners } from './lib/affected.ts';
+import { cli } from './lib/cli.ts';
 import { changedFiles } from './lib/git.ts';
+
+cli({
+  usage: 'bun run scripts/changed.ts',
+  about: 'Print the subsystems the change affects, against $BASE_REF (default origin/main).',
+});
 
 const baseRef = process.env.BASE_REF || 'origin/main';
 const files = await changedFiles(baseRef);
@@ -17,6 +23,6 @@ console.log(JSON.stringify({ ...affected, changedFiles: files.length }, null, 2)
 if (process.env.GITHUB_OUTPUT) {
   appendFileSync(
     process.env.GITHUB_OUTPUT,
-    `build_needed=${affected.buildNeeded}\nctest_filter=${affected.ctestFilter}\nsubsystems=${affected.subsystems.join(',')}\nportability_runners=${JSON.stringify(portabilityRunners(affected.subsystems))}\n`,
+    `build_needed=${affected.buildNeeded}\nsubsystems=${affected.subsystems.join(',')}\nportability_runners=${JSON.stringify(portabilityRunners(affected.subsystems))}\n`,
   );
 }

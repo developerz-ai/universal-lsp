@@ -1,0 +1,314 @@
+/**
+ * Certain-edge precision for `bin/qa scip`: of the graph edges ulsp calls certain
+ * (`ulsp export --jsonl`, `"certain":true`), the share SCIP confirms. This is the
+ * plan's >= 0.95 target (101 slices 10 and 18). Go-to-definition scores cannot stand in
+ * for it: that request falls back to same-name guesses when the graph has no edge.
+ *
+ * An edge A -> B is right when the source of A (its lines; the whole file for a file
+ * node) holds a reference to the symbol SCIP defines at B's name. An edge is one fact
+ * per definition, not per call, so this is slightly generous. SCIP's locals count as
+ * symbols here. Edges whose target SCIP defines nothing at are `unjudged`, not scored.
+ *
+ * `raw` applies that rule alone. `adjusted` also accepts the edges in ADJUSTMENTS: only
+ * places where SCIP and ulsp give one declaration two names, recognised from the SCIP
+ * symbol or the declaring line, never from the edge looking plausible. An edge whose name
+ * SCIP never mentions in the source (`silent`) stays wrong in both numbers: of rack's
+ * 30, 18 were calls in a mixin tied for certain to one of its two includers.
+ * `noAnswer` is the part of `silent` where the name is in the source, on a line SCIP
+ * recorded something else on: it read the line and left that name out, which proves
+ * nothing either way. Listed for a reader, and still counted wrong. Pure.
+ */
+import type { Encoding, ScipIndex } from './scip-decode.ts';
+import { symbolKind } from './scip-score.ts';
+
+const DEFINITION = 0x1;
+/** Structure, history and test synthesis: not references SCIP could confirm. */
+const NOT_REFERENCES = new Set(['contains', 'co_changes', 'imports', 'tests']);
+
+export interface GraphNode {
+  id: number;
+  kind: string;
+  name: string;
+  path: string;
+  /** 1-based; 0 for a file node. */
+  line: number;
+  end_line: number;
+}
+export interface GraphEdge {
+  from: number;
+  to: number;
+  kind: string;
+  provenance: string;
+  certain: boolean;
+}
+export interface Graph {
+  nodes: Map<number, GraphNode>;
+  edges: GraphEdge[];
+}
+
+export function parseGraph(jsonl: string): Graph {
+  const graph: Graph = { nodes: new Map(), edges: [] };
+  for (const line of jsonl.split('\n')) {
+    if (!line) continue;
+    const row = JSON.parse(line) as { type: string };
+    if (row.type === 'node') {
+      const node = row as unknown as GraphNode;
+      graph.nodes.set(node.id, node);
+    } else if (row.type === 'edge') graph.edges.push(row as unknown as GraphEdge);
+  }
+  return graph;
+}
+
+interface Occ {
+  path: string;
+  line: number;
+  symbol: string;
+  def: boolean;
+  /** The source from the occurrence's start to the end of its line. */
+  rest: string;
+}
+
+/** The SCIP index as occurrences with their text. Locals are scoped to their file. */
+export class ScipText {
+  readonly byPath = new Map<string, Occ[]>();
+  readonly defs = new Map<string, Occ[]>();
+  private readonly defsAt = new Map<string, Occ[]>();
+
+  constructor(
+    idx: ScipIndex,
+    encoding: Encoding,
+    private readonly source: ReadonlyMap<string, string>,
+  ) {
+    for (const d of idx.documents) {
+      const lines = this.lines(d.path);
+      const occs = d.occurrences.map((o) => ({
+        path: d.path,
+        line: o.line,
+        symbol: o.symbol.startsWith('local ') ? `${d.path} ${o.symbol}` : o.symbol,
+        def: (o.roles & DEFINITION) !== 0,
+        rest: after(lines[o.line] ?? '', o.character, encoding),
+      }));
+      this.byPath.set(d.path, occs);
+      for (const o of occs) {
+        if (!o.def) continue;
+        push(this.defs, o.symbol, o);
+        push(this.defsAt, `${o.path}:${o.line}`, o);
+      }
+    }
+  }
+
+  lines(path: string): string[] {
+    return (this.source.get(path) ?? '').split('\n');
+  }
+
+  /** The symbols SCIP defines at `node`'s name. */
+  symbolsOf(node: GraphNode): Set<string> {
+    const here = this.defsAt.get(`${node.path}:${node.line - 1}`) ?? [];
+    return new Set(here.filter((o) => names(o, shortName(node.name))).map((o) => o.symbol));
+  }
+
+  /** Every occurrence inside `node`'s lines; the whole file for a file node. */
+  inside(node: GraphNode): Occ[] {
+    const all = this.byPath.get(node.path) ?? [];
+    if (node.kind === 'file') return all;
+    return all.filter((o) => node.line - 1 <= o.line && o.line < node.end_line);
+  }
+}
+
+/** Where `name` is written in `node` on a line SCIP recorded something else on. */
+function noAnswerAt(scip: ScipText, node: GraphNode, name: string): string | null {
+  const word = new RegExp(
+    `(?<![\\p{L}\\p{N}_@$])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_$])`,
+    'u',
+  );
+  const lines = scip.lines(node.path);
+  const line = scip
+    .inside(node)
+    .map((o) => o.line)
+    .find((l) => word.test(lines[l] ?? ''));
+  return line === undefined ? null : `${node.path}:${line + 1}`;
+}
+
+function push<V>(map: Map<string, V[]>, key: string, value: V): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
+function after(line: string, character: number, encoding: Encoding): string {
+  if (encoding === 'utf-8') return Buffer.from(line).subarray(character).toString();
+  return encoding === 'utf-16' ? line.slice(character) : [...line].slice(character).join('');
+}
+
+/** `A::b`, `A.b` and `A#b` are all `b`. */
+export const shortName = (name: string) => name.split(/::|[.#]/).findLast((p) => p) ?? name;
+
+/** Whether the occurrence spells `name`, sigils (`@x`, `:x`, `#x`, quotes) aside. */
+function names(o: Occ, name: string): boolean {
+  const text = o.rest.replace(/^[@:#$'"`]+/, '');
+  const want = name.replace(/^[@:#$]+/, '');
+  return text.startsWith(want) && !/^[\p{L}\p{N}_$]/u.test(text.slice(want.length));
+}
+
+/** The symbol a constructor belongs to (`…/C#`), or null. */
+const constructed = (symbol: string) => /^(.*#)`<constructor>`\(\+?\d*\)\.$/.exec(symbol)?.[1];
+
+/**
+ * The differences in naming that `adjusted` accepts. Each takes the target's SCIP
+ * symbols and the references in the source. Add one only for a declaration SCIP and ulsp
+ * name differently, with the count it covers in the PR; never for an engine error.
+ */
+export const ADJUSTMENTS = {
+  constructor: {
+    rule: '`new C()` names the constructor in SCIP and the class in ulsp',
+    accepts: (target: ReadonlySet<string>, refs: Occ[]) =>
+      refs.some((r) => target.has(constructed(r.symbol) ?? '')),
+  },
+  module_function: {
+    rule: 'Ruby `module_function :f` is a second definition in SCIP, the `def f` in ulsp',
+    accepts: (_: ReadonlySet<string>, refs: Occ[], scip: ScipText, node: GraphNode) =>
+      refs.some(
+        (r) =>
+          names(r, shortName(node.name)) &&
+          scip.defs
+            .get(r.symbol)
+            ?.some(
+              (d) =>
+                d.path === node.path &&
+                /^\s*module_function\s+:/.test(scip.lines(d.path)[d.line] ?? ''),
+            ),
+      ),
+  },
+} as const;
+export type Adjustment = keyof typeof ADJUSTMENTS;
+
+export interface EdgeScore {
+  judged: number;
+  right: number;
+  precision: number;
+}
+export interface EdgeScores {
+  certain: {
+    raw: EdgeScore;
+    adjusted: EdgeScore;
+    /** Edges each rule moved from wrong to right. */
+    adjustments: Record<Adjustment, number>;
+    /** Wrong in both: SCIP mentions the target's name nowhere in the source. */
+    silent: number;
+    /** Of `silent`: the name is in the source, and SCIP recorded something else on its line. */
+    noAnswer: number;
+    /** Not scored: SCIP defines nothing at the target. */
+    unjudged: number;
+  };
+  /** Candidate edges, raw: guesses, held to no target. */
+  candidate: EdgeScore;
+}
+
+export interface WrongEdge {
+  cause: string;
+  example: string;
+}
+
+const scoreOf = (right: number, judged: number): EdgeScore => ({
+  judged,
+  right,
+  precision: judged === 0 ? 0 : right / judged,
+});
+
+/** What SCIP says the target's name means in the source, for a wrong edge. */
+function wrongEdge(scip: ScipText, e: GraphEdge, from: GraphNode, to: GraphNode): WrongEdge {
+  const same = scip.inside(from).filter((o) => names(o, shortName(to.name)));
+  const seen = same.find((o) => !o.def) ?? same[0];
+  const def = seen && scip.defs.get(seen.symbol)?.[0];
+  const means = !seen
+    ? 'SCIP never mentions the name there (silent)'
+    : !def
+      ? 'SCIP: an external symbol'
+      : / local \S+$/.test(seen.symbol)
+        ? 'SCIP: a local or parameter'
+        : `SCIP: another ${symbolKind(seen.symbol)}`;
+  const at = `${from.path}:${seen ? seen.line + 1 : Math.max(from.line, 1)}`;
+  const text = seen ? (scip.lines(seen.path)[seen.line] ?? '').trim().slice(0, 80) : '';
+  return {
+    cause: `${e.kind}/${e.provenance} to a ${to.kind}; ${means}`,
+    example:
+      `${at} ${from.name || '(file)'} -> ${to.name} ${to.path}:${to.line}` +
+      `${def ? `, SCIP ${def.path}:${def.line + 1}` : ''}${text ? ` | ${text}` : ''}`,
+  };
+}
+
+/** Score every reference edge between two indexed documents, and describe the wrong ones. */
+export function scoreEdges(
+  graph: Graph,
+  scip: ScipText,
+): { scores: EdgeScores; wrong: WrongEdge[]; noAnswer: WrongEdge[] } {
+  const adjustments: Record<Adjustment, number> = { constructor: 0, module_function: 0 };
+  const wrong: WrongEdge[] = [];
+  const noAnswer: WrongEdge[] = [];
+  let [judged, right, silent, unjudged, guesses, guessed] = [0, 0, 0, 0, 0, 0];
+  for (const e of graph.edges) {
+    const from = graph.nodes.get(e.from);
+    const to = graph.nodes.get(e.to);
+    if (!from || !to || to.kind === 'file' || NOT_REFERENCES.has(e.kind)) continue;
+    if (!scip.byPath.has(from.path) || !scip.byPath.has(to.path)) continue;
+    const target = scip.symbolsOf(to);
+    if (target.size === 0) {
+      if (e.certain) unjudged++;
+      continue;
+    }
+    const refs = scip.inside(from).filter((o) => !o.def);
+    const hit = refs.some((o) => target.has(o.symbol));
+    if (!e.certain) {
+      guesses++;
+      if (hit) guessed++;
+      continue;
+    }
+    judged++;
+    if (hit) {
+      right++;
+      continue;
+    }
+    const rule = (Object.keys(ADJUSTMENTS) as Adjustment[]).find((k) =>
+      ADJUSTMENTS[k].accepts(target, refs, scip, to),
+    );
+    if (rule) {
+      adjustments[rule]++;
+      continue;
+    }
+    const w = wrongEdge(scip, e, from, to);
+    if (w.cause.endsWith('(silent)')) {
+      silent++;
+      const at = noAnswerAt(scip, from, shortName(to.name));
+      if (at) noAnswer.push({ cause: `${to.name} ${to.path}:${to.line}`, example: at });
+    }
+    wrong.push(w);
+  }
+  const moved = Object.values(adjustments).reduce((a, b) => a + b, 0);
+  return {
+    scores: {
+      certain: {
+        raw: scoreOf(right, judged),
+        adjusted: scoreOf(right + moved, judged),
+        adjustments,
+        silent,
+        noAnswer: noAnswer.length,
+        unjudged,
+      },
+      candidate: scoreOf(guessed, guesses),
+    },
+    wrong,
+    noAnswer,
+  };
+}
+
+/** Causes by count, most first, each with its first `n` examples. */
+export function ranked(
+  rows: readonly WrongEdge[],
+  n = 3,
+): Array<{ cause: string; count: number; examples: string[] }> {
+  const causes = new Map<string, string[]>();
+  for (const r of rows) push(causes, r.cause, r.example);
+  return [...causes]
+    .map(([cause, all]) => ({ cause, count: all.length, examples: all.slice(0, n) }))
+    .sort((a, b) => b.count - a.count);
+}

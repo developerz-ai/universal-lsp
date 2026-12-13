@@ -1,10 +1,11 @@
 /**
- * Timed subprocess runs with peak RSS. Wall time is measured here; peak RSS comes
- * from GNU time (`/usr/bin/time -f`), written to a side file so it never mixes
+ * Timed subprocess runs with peak RSS. Wall time is measured here; peak RSS and CPU
+ * time come from GNU time (`/usr/bin/time -f`), written to a side file so it never mixes
  * with the measured program's stderr.
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { track } from '../../lib/cmd.ts';
 
 export interface Timed {
   argv: string[];
@@ -16,17 +17,27 @@ export interface Timed {
   ms: number;
   /** Peak resident set, KiB; null when GNU time is not installed. */
   rssKib: number | null;
+  /** User + system CPU time, 10 ms resolution; null when GNU time is not installed. */
+  cpuMs: number | null;
   timedOut: boolean;
 }
 
 const GNU_TIME = '/usr/bin/time';
 
-/** Parses the side file written by `/usr/bin/time -f '%M %x'` (plus its signal note). */
-export function parseTimeFile(text: string): { rssKib: number | null; signal: string | null } {
+/** Parses the side file written by `/usr/bin/time -f '%M %x %U %S'` (plus its signal note). */
+export function parseTimeFile(text: string): {
+  rssKib: number | null;
+  cpuMs: number | null;
+  signal: string | null;
+} {
   const sig = /Command terminated by signal (\d+)/.exec(text);
   const last = text.trim().split('\n').at(-1) ?? '';
-  const m = /^(\d+) (-?\d+)$/.exec(last.trim());
-  return { rssKib: m ? Number(m[1]) : null, signal: sig ? `SIG${sig[1]}` : null };
+  const m = /^(\d+) -?\d+ (\d+\.\d+) (\d+\.\d+)$/.exec(last.trim());
+  return {
+    rssKib: m ? Number(m[1]) : null,
+    cpuMs: m ? Math.round((Number(m[2]) + Number(m[3])) * 1000) : null,
+    signal: sig ? `SIG${sig[1]}` : null,
+  };
 }
 
 export interface RunOpts {
@@ -43,7 +54,7 @@ let seq = 0;
 export async function timed(argv: string[], opts: RunOpts): Promise<Timed> {
   const side = join(opts.scratch, `time-${process.pid}-${seq++}.txt`);
   const useTime = existsSync(GNU_TIME);
-  const full = useTime ? [GNU_TIME, '-o', side, '-f', '%M %x', ...argv] : argv;
+  const full = useTime ? [GNU_TIME, '-o', side, '-f', '%M %x %U %S', ...argv] : argv;
   const started = performance.now();
   const proc = Bun.spawn(full, {
     cwd: opts.cwd,
@@ -52,6 +63,7 @@ export async function timed(argv: string[], opts: RunOpts): Promise<Timed> {
     stdout: 'pipe',
     stderr: 'pipe',
   });
+  track(proc);
   let timedOut = false;
   const timer = opts.timeoutMs
     ? setTimeout(() => {
@@ -67,14 +79,16 @@ export async function timed(argv: string[], opts: RunOpts): Promise<Timed> {
   const ms = performance.now() - started;
   if (timer) clearTimeout(timer);
   let rssKib: number | null = null;
+  let cpuMs: number | null = null;
   let signal: string | null = proc.signalCode ?? null;
   if (useTime && existsSync(side)) {
     const parsed = parseTimeFile(readFileSync(side, 'utf8'));
     rssKib = parsed.rssKib;
+    cpuMs = parsed.cpuMs;
     signal = signal ?? parsed.signal;
     rmSync(side, { force: true });
   }
-  return { argv, code, signal, stdout, stderr, ms, rssKib, timedOut };
+  return { argv, code, signal, stdout, stderr, ms, rssKib, cpuMs, timedOut };
 }
 
 export interface Memory {

@@ -54,7 +54,8 @@ What runs today:
 - **Micro (PR gate)**: `.github/workflows/micro.yml` runs `scripts/perf/micro.ts`: each
   kernel of `tests/engine/perf/micro_kernels.cpp` (`position`: UTF-16 ↔ byte offsets;
   `interner`: the read model's string store; `search_build` / `search_query`: symbol
-  search over 20k symbols) in its own `engine_micro_bench` process under
+  search over 20k symbols; `types_python`: type inference over a 2k-line module) in its own
+  `engine_micro_bench` process under
   `valgrind --tool=callgrind --toggle-collect='*micro_kernel_measured*'`, so only the
   measured frame counts. Instructions are pinned at ±3%, heap allocations (calls and bytes,
   counted by a replaced global allocator) at ±2%, in `bench/baselines/micro.json`. The
@@ -65,6 +66,7 @@ What runs today:
   compared — run it where CI does, or `--record` for a local before/after. On a PR it runs
   when the diff reaches a kernel's sources, and then only the kernels it reaches
   (`KERNEL_SOURCES`); on main and nightly, all of them.
+  A kernel without a pin reads `no baseline` and fails, with the JSON block to commit.
 - **Trend (nightly dashboard)**: after the macro bench, `scripts/perf/trend.ts` lays the
   run beside the last 14 successful runs on main (their `perf-<corpus>` artifacts, kept 30
   days): a table in the run summary, `⚠` and a workflow warning for a metric more than 10%

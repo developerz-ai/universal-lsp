@@ -25,8 +25,33 @@ export interface CorpusRepo {
   languages: string[];
   /** Run by the nightly workflow. */
   nightly?: boolean;
-  /** The SCIP indexer `bin/qa scip` grounds accuracy on: an npm package@version and its args. */
-  scip?: { indexer: string; args: string[] };
+  /** The SCIP indexer `bin/qa scip` grounds accuracy on. */
+  scip?: ScipSpec;
+}
+
+/** One pinned file of an indexer, installed under the name `as`. */
+export interface ScipDownload {
+  as: string;
+  url: string;
+  sha256: string;
+  /** How the download wraps the file; plain when absent. */
+  unpack?: 'gz' | 'tar.gz';
+}
+
+/** How to run an indexer; scip-indexer.ts documents the tokens `commands` may use. */
+export interface ScipSpec {
+  /** name@version. Without `downloads`, an npm package of tests/corpus/scip/npm. */
+  indexer: string;
+  downloads?: ScipDownload[];
+  commands: string[][];
+  /** The only part of the tree indexed and scored; the whole tree when absent. */
+  scope?: string;
+  /** What the indexer counts when its documents do not say. */
+  encoding?: 'utf-8' | 'utf-16' | 'utf-32';
+  /** C/C++: the flags `{compdb}` compiles every source in scope with. */
+  compileFlags?: string[];
+  /** The indexer executes the project's own build scripts: nightly only. */
+  runsProjectBuild?: boolean;
 }
 
 export interface Manifest {
@@ -36,6 +61,35 @@ export interface Manifest {
 
 const NAME = /^[a-z0-9][a-z0-9._-]*$/;
 const GITHUB = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/;
+
+const DOWNLOAD =
+  /^https:\/\/(?:github\.com\/[\w.-]+\/[\w.-]+\/releases\/download|repo1\.maven\.org\/maven2)\//;
+
+/** Every problem in one row's `scip`, each starting with the field's name. */
+function scipErrors(s: ScipSpec): string[] {
+  const errors: string[] = [];
+  if (!/^@?[\w./-]+@\d+[.-]\d+[.-]\d+$/.test(s.indexer ?? ''))
+    errors.push('indexer must pin an exact version (name@X.Y.Z)');
+  if (
+    !Array.isArray(s.commands) ||
+    s.commands.length === 0 ||
+    !s.commands.every((c) => Array.isArray(c) && c.length > 0)
+  )
+    errors.push('commands must list the argv of each command');
+  if (s.scope !== undefined && !s.scope.split('/').every((p) => p && p !== '.' && p !== '..'))
+    errors.push('scope must be a relative path inside the repo');
+  if (s.encoding !== undefined && !['utf-8', 'utf-16', 'utf-32'].includes(s.encoding))
+    errors.push('encoding must be utf-8, utf-16 or utf-32');
+  for (const d of s.downloads ?? []) {
+    if (!/^[\w][\w.-]*$/.test(d.as ?? '')) errors.push('downloads[].as must be a plain file name');
+    if (!DOWNLOAD.test(d.url ?? ''))
+      errors.push('downloads[].url must be a GitHub release asset or a Maven Central file');
+    if (!/^[0-9a-f]{64}$/.test(d.sha256 ?? '')) errors.push('downloads[].sha256 is not 64-hex');
+    if (d.unpack !== undefined && !['gz', 'tar.gz'].includes(d.unpack))
+      errors.push('downloads[].unpack must be gz or tar.gz');
+  }
+  return errors;
+}
 
 /** Every problem in the manifest; empty means valid. `pinning` tolerates empty pins. */
 export function validateManifest(m: Manifest, pinning = false): string[] {
@@ -73,10 +127,7 @@ export function validateManifest(m: Manifest, pinning = false): string[] {
       if (r.scip === null || typeof r.scip !== 'object' || Array.isArray(r.scip)) {
         errors.push(`${at}: scip must be an object`);
       } else {
-        if (!/^@?[\w./-]+@\d+\.\d+\.\d+$/.test(r.scip.indexer ?? '')) {
-          errors.push(`${at}: scip.indexer must pin an exact version (package@X.Y.Z)`);
-        }
-        if (!Array.isArray(r.scip.args)) errors.push(`${at}: scip.args must be an array`);
+        errors.push(...scipErrors(r.scip).map((e) => `${at}: scip.${e}`));
       }
     }
   }

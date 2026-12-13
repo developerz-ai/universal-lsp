@@ -27,22 +27,29 @@ const T = (o: Partial<Timed>): Timed => ({
   stderr: '',
   ms: 5,
   rssKib: null,
+  cpuMs: null,
   timedOut: false,
   ...o,
 });
 
 describe('GNU time side file', () => {
   it('reads RSS and the exit, and a signal note', () => {
-    expect(parseTimeFile('4096 0\n')).toEqual({ rssKib: 4096, signal: null });
-    expect(parseTimeFile('Command exited with non-zero status 3\n1808 3\n')).toEqual({
-      rssKib: 1808,
+    expect(parseTimeFile('4096 0 1.25 0.50\n')).toEqual({
+      rssKib: 4096,
+      cpuMs: 1750,
       signal: null,
     });
-    expect(parseTimeFile('Command terminated by signal 11\n1672 0\n')).toEqual({
+    expect(parseTimeFile('Command exited with non-zero status 3\n1808 3 0.00 0.01\n')).toEqual({
+      rssKib: 1808,
+      cpuMs: 10,
+      signal: null,
+    });
+    expect(parseTimeFile('Command terminated by signal 11\n1672 0 0.00 0.00\n')).toEqual({
       rssKib: 1672,
+      cpuMs: 0,
       signal: 'SIG11',
     });
-    expect(parseTimeFile('')).toEqual({ rssKib: null, signal: null });
+    expect(parseTimeFile('')).toEqual({ rssKib: null, cpuMs: null, signal: null });
   });
 });
 

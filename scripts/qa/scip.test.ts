@@ -5,142 +5,26 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { run } from '../lib/cmd.ts';
 import { loadManifest } from './corpus-manifest.ts';
 import { REPO_ROOT } from './lib/paths.ts';
 import { answerLocations } from './lsp/ask.ts';
-import {
-  assertDocumentCoverage,
-  decodeScip,
-  lspEncoding,
-  prepareScipRepository,
-  rebase,
-  type ScipDocument,
-  type ScipIndex,
-  scipGitOverrides,
-} from './scip.ts';
+import { documentCoverage } from './scip.ts';
+import type { ScipDocument, ScipIndex } from './scip-decode.ts';
+import type { EdgeScores } from './scip-edges.ts';
+import { missedAnswers, missedDefinitions } from './scip-explain.ts';
 import {
   BASELINE,
   type Baseline,
+  baselineEntry,
   gate,
   groundTruth,
+  improvements,
   kindRows,
   missedRefs,
   score,
   symbolKind,
   type TruthRef,
 } from './scip-score.ts';
-
-it('initializes and commits a SCIP scratch repo with local Git settings isolated', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'ulsp-scip-git-'));
-  try {
-    const repo = join(root, 'repo');
-    mkdirSync(repo);
-    const config = join(root, 'gitconfig');
-    const globalIgnore = join(root, 'ignore');
-    await Bun.write(globalIgnore, '*\n');
-    await Bun.write(
-      config,
-      `[commit]\n  gpgSign = true\n[gpg]\n  program = missing-gpg\n[core]\n  excludesFile = ${globalIgnore}\n`,
-    );
-    await Bun.write(join(repo, '.gitignore'), 'ignored.py\n');
-    await Bun.write(join(repo, 'ignored.py'), 'ignored');
-    await Bun.write(join(repo, 'target.py'), 'def f(): pass\n');
-    const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: root, GIT_DIR: 'absent.git' };
-    await Bun.write(join(root, '.gitconfig'), await Bun.file(config).text());
-    expect(scipGitOverrides(env).GIT_DIR).toBeUndefined();
-    await prepareScipRepository(repo, env);
-    expect(
-      (await run(['git', 'show', 'HEAD:target.py'], repo, { ...env, ...scipGitOverrides(env) }))
-        .stdout,
-    ).toBe('def f(): pass\n');
-    expect(
-      (await run(['git', 'ls-files'], repo, { ...env, ...scipGitOverrides(env) })).stdout,
-    ).not.toContain('ignored.py');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-/** A tiny protobuf writer: just the wire types the SCIP subset uses. */
-const varint = (n: number): number[] => {
-  const out: number[] = [];
-  let v = n >>> 0;
-  while (v >= 0x80) {
-    out.push((v & 0x7f) | 0x80);
-    v >>>= 7;
-  }
-  out.push(v);
-  return out;
-};
-const tag = (field: number, wire: number) => varint((field << 3) | wire);
-const bytes = (field: number, body: number[]) => [
-  ...tag(field, 2),
-  ...varint(body.length),
-  ...body,
-];
-const str = (field: number, s: string) => bytes(field, [...new TextEncoder().encode(s)]);
-const int = (field: number, n: number) => [...tag(field, 0), ...varint(n)];
-const packed = (field: number, ns: number[]) => bytes(field, ns.flatMap(varint));
-
-const occ = (range: number[], symbol: string, roles?: number) => [
-  ...packed(1, range),
-  ...str(2, symbol),
-  ...(roles === undefined ? [] : int(3, roles)),
-];
-const doc = (path: string, occs: number[][], extra: number[] = []) => [
-  ...str(1, path),
-  ...occs.flatMap((o) => bytes(2, o)),
-  ...extra,
-];
-const index = (docs: number[][], extra: number[] = []) =>
-  new Uint8Array([...extra, ...docs.flatMap((d) => bytes(2, d))]);
-
-const DEF = 'scip-python python fastapi 0.1 `fastapi.app`/App#';
-
-describe('decodeScip', () => {
-  it('reads documents, occurrences, 3- and 4-element ranges and roles', () => {
-    const idx = decodeScip(
-      index([doc('fastapi/app.py', [occ([4, 6, 9], DEF, 1), occ([10, 2, 12, 3], DEF)], int(6, 2))]),
-    );
-    expect(idx.documents).toHaveLength(1);
-    const d = idx.documents[0];
-    expect(d?.path).toBe('fastapi/app.py');
-    expect(d?.encoding).toBe('utf-16');
-    expect(d?.occurrences).toEqual([
-      { line: 4, character: 6, symbol: DEF, roles: 1 },
-      { line: 10, character: 2, symbol: DEF, roles: 0 },
-    ]);
-  });
-
-  it('reads the project root the document paths are relative to', () => {
-    const meta = bytes(1, [...int(1, 0), ...str(3, 'file:///tmp/x/fastapi')]);
-    expect(decodeScip(index([], meta)).projectRoot).toBe('file:///tmp/x/fastapi');
-  });
-
-  it('skips fields it does not know, of every wire type', () => {
-    const unknown = [
-      ...int(15, 7), // varint
-      ...tag(14, 1),
-      ...[1, 2, 3, 4, 5, 6, 7, 8], // fixed64
-      ...str(13, 'metadata'), // length-delimited
-      ...tag(12, 5),
-      ...[1, 2, 3, 4], // fixed32
-    ];
-    const idx = decodeScip(index([doc('a.py', [occ([0, 0, 1], DEF, 1)], unknown)], unknown));
-    expect(idx.documents[0]?.occurrences).toHaveLength(1);
-    expect(idx.documents[0]?.encoding).toBe('unspecified'); // field 6 absent
-  });
-
-  it('throws naming the offset on truncated input', () => {
-    const whole = index([doc('a.py', [occ([0, 0, 1], DEF, 1)])]);
-    expect(() => decodeScip(whole.slice(0, whole.length - 3))).toThrow(/offset \d+/);
-  });
-
-  it('refuses a malformed range', () => {
-    expect(() => decodeScip(index([doc('a.py', [occ([0, 1], DEF, 1)])]))).toThrow(/range/);
-  });
-});
 
 const sample: ScipIndex = {
   documents: [
@@ -163,66 +47,27 @@ const sample: ScipIndex = {
   ],
 };
 
-describe('lspEncoding', () => {
-  const d = (encoding: ScipDocument['encoding']): ScipDocument => ({
-    path: 'a.py',
-    encoding,
-    occurrences: [],
-  });
-  it('reads unspecified as UTF-16 and refuses a mix', () => {
-    expect(lspEncoding([d('unspecified'), d('utf-16')])).toBe('utf-16');
-    expect(lspEncoding([d('utf-8')])).toBe('utf-8');
-    expect(() => lspEncoding([d('utf-8'), d('unspecified')])).toThrow(/utf-8 \+ utf-16/);
-  });
-});
-
-describe('rebase', () => {
-  it('requires corpus-relative document names with or without project metadata', () => {
-    const documents = [
-      { ...(sample.documents[0] as ScipDocument), path: join(tmpdir(), 'absolute.py') },
-    ];
-    expect(() => rebase({ documents }, tmpdir())).toThrow(/Invalid SCIP document path/);
-    expect(() =>
-      rebase({ documents, projectRoot: pathToFileURL(tmpdir()).href }, tmpdir()),
-    ).toThrow(/Invalid SCIP document path/);
-  });
-
-  it('prefixes paths with the project root below the tree, and refuses one outside it', () => {
-    const root = mkdtempSync(join(tmpdir(), 'scip-rebase-'));
+describe('documentCoverage', () => {
+  it('reports sources never indexed, drops documents outside the scope, refuses duplicates', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ulsp-scip-coverage-'));
     try {
       mkdirSync(join(root, 'pkg'));
-      const idx = { ...sample, projectRoot: pathToFileURL(join(root, 'pkg')).href };
-      expect(rebase(idx, root).documents.map((d) => d.path)).toEqual([
-        'pkg/pkg/a.py',
-        'pkg/pkg/b.py',
-      ]);
-      expect(rebase(sample, root)).toBe(sample);
-      expect(() => rebase({ ...sample, projectRoot: pathToFileURL(tmpdir()).href }, root)).toThrow(
-        /outside/,
-      );
+      await Bun.write(join(root, 'pkg/a.py'), 'def a(): pass\n');
+      await Bun.write(join(root, 'pkg/b.py'), 'def b(): pass\n');
+      const cover = (documents: ScipDocument[], sources: string[]) =>
+        documentCoverage({ documents }, root, sources);
+      const [a, b] = sample.documents as [ScipDocument, ScipDocument];
+      expect(cover([a, b], ['pkg/a.py', 'pkg/b.py']).coverage).toEqual({ omitted: [], extra: [] });
+      expect(cover([a], ['pkg/a.py', 'pkg/b.py']).coverage.omitted).toEqual(['pkg/b.py']);
+      const narrowed = cover([a, b], ['pkg/a.py']);
+      expect(narrowed.coverage.extra).toEqual(['pkg/b.py']);
+      expect(narrowed.index.documents.map((d) => d.path)).toEqual(['pkg/a.py']);
+      expect(() => cover([a, b, a], ['pkg/a.py', 'pkg/b.py'])).toThrow(/Duplicate/);
+      expect(() => cover([a], [])).toThrow(/No source documents/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
-});
-
-it('requires one indexed document for every pinned source before scoring', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'ulsp-scip-coverage-'));
-  try {
-    mkdirSync(join(root, 'pkg'));
-    await Bun.write(join(root, 'pkg/a.py'), 'def a(): pass\n');
-    await Bun.write(join(root, 'pkg/b.py'), 'def b(): pass\n');
-    const files = ['pkg/a.py', 'pkg/b.py', 'other.py'];
-    const validate = (documents: ScipDocument[]) =>
-      assertDocumentCoverage({ documents }, root, files, ['--target-only', 'pkg'], ['python']);
-    expect(() => validate(sample.documents.slice(0, 1))).toThrow(/omitted 1.*pkg\/b.py/);
-    expect(() => validate(sample.documents)).not.toThrow();
-    expect(() => validate([...sample.documents, sample.documents[0] as ScipDocument])).toThrow(
-      /duplicate/,
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
 });
 
 describe('groundTruth', () => {
@@ -363,6 +208,27 @@ describe('score', () => {
   });
 });
 
+it('explains misses by kind, and whether ulsp indexes the target', () => {
+  const truth = groundTruth(sample);
+  const [atA, atB] = truth.references as [TruthRef, TruthRef];
+  const answers = {
+    definitions: ['pkg/a.py:0:6'],
+    references: [
+      { ref: atA, answers: [] },
+      { ref: atB, answers: ['pkg/b.py:1:0'] },
+    ],
+  };
+  const a = { id: 0, kind: 'class', name: 'A', path: 'pkg/a.py', line: 1, end_line: 2 };
+  const graph = { nodes: new Map([[0, a]]), edges: [] };
+  expect(missedAnswers(answers, graph).map((m) => m.cause)).toEqual([
+    'no answer for a type; target indexed',
+    'wrong answer for a function; target not in our index',
+  ]);
+  expect(missedDefinitions(truth, answers)).toEqual([
+    { cause: 'function not listed', example: 'pkg/a.py:4' },
+  ]);
+});
+
 describe('score by kind', () => {
   // A function and its parameter on one line are two definitions at two
   // columns: each is credited only when ulsp names its own site, and every kind
@@ -397,6 +263,22 @@ describe('score by kind', () => {
 });
 
 describe('gate', () => {
+  const whole = { omitted: [], extra: [] };
+  const edges = (raw: number, adjusted = raw): EdgeScores => {
+    const of = (precision: number) => ({ judged: 1000, right: precision * 1000, precision });
+    return {
+      certain: {
+        raw: of(raw),
+        adjusted: of(adjusted),
+        adjustments: { constructor: 0, module_function: 0 },
+        silent: 0,
+        noAnswer: 0,
+        unjudged: 0,
+      },
+      candidate: of(0.1),
+    };
+  };
+  const certain = { raw: 0.9, adjusted: 0.9 };
   const at = (r: number, p: number, sampled = 5) => ({
     byKind: {},
     definitionsByKind: {},
@@ -406,11 +288,65 @@ describe('gate', () => {
 
   it('passes within one point of the baseline and fails past it, naming the metric', () => {
     const base = { recall: 0.8, precision: 0.9 };
-    const baseline = { definitions: base, references: base };
-    expect(gate(at(0.795, 0.895), { refs: 5, ...baseline })).toEqual([]);
-    const bad = gate(at(0.78, 0.9), { refs: 5, ...baseline });
+    const baseline = { definitions: base, references: base, certain };
+    expect(gate(at(0.795, 0.895), edges(0.9), whole, { refs: 5, ...baseline })).toEqual([]);
+    const bad = gate(at(0.78, 0.9), edges(0.9), whole, { refs: 5, ...baseline });
     expect(bad).toHaveLength(2);
     expect(bad[0]).toContain('definitions.recall');
+  });
+
+  it('fails a repo with no baseline, whatever it scored', () => {
+    expect(gate(at(1, 1), edges(0.9), whole, null)).toEqual([
+      expect.stringContaining('no baseline'),
+    ]);
+  });
+
+  it('fails when the truth set is not the one the baseline was measured on', () => {
+    const base = { recall: 0.8, precision: 0.9 };
+    const baseline = { refs: 5, definitions: base, references: base, certain };
+    const short = gate(at(0.8, 0.9), edges(0.9), { omitted: ['a.go'], extra: [] }, baseline);
+    expect(short).toEqual([expect.stringContaining('omitted documents changed')]);
+    expect(short[0]).toContain('+a.go');
+    const known = { ...baseline, coverage: { omitted: ['a.go'], extra: ['gen.go'] } };
+    expect(gate(at(0.8, 0.9), edges(0.9), { omitted: ['a.go'], extra: ['gen.go'] }, known)).toEqual(
+      [],
+    );
+    expect(gate(at(0.8, 0.9), edges(0.9), whole, known)).toHaveLength(2);
+  });
+
+  it('names a baseline left behind by an improvement, without failing', () => {
+    const base = { recall: 0.2, precision: 0.9 };
+    const baseline = { refs: 5, definitions: base, references: base, certain };
+    expect(gate(at(0.8, 0.9), edges(0.9), whole, baseline)).toEqual([]);
+    expect(improvements(at(0.8, 0.9), edges(0.9), baseline)).toHaveLength(2);
+    expect(improvements(at(0.205, 0.9), edges(0.9), baseline)).toEqual([]);
+  });
+
+  it('gates certain-edge precision, raw and adjusted, and holds a target once met', () => {
+    const base = { recall: 0.8, precision: 0.9 };
+    const row = (raw: number, adjusted: number) => ({
+      refs: 5,
+      definitions: base,
+      references: base,
+      certain: { raw, adjusted },
+    });
+    const run = (now: [number, number], was: [number, number]) =>
+      gate(at(0.8, 0.9), edges(...now), whole, row(...was));
+    expect(run([0.88, 0.893], [0.88, 0.893])).toEqual([]); // under the target, not yet met
+    expect(run([0.86, 0.893], [0.88, 0.893])).toEqual([expect.stringContaining('certain.raw')]);
+    // Half a point of drift is inside the tolerance, but not below a target already met.
+    expect(run([0.94, 0.949], [0.94, 0.953])).toEqual([expect.stringContaining('0.95 target')]);
+  });
+
+  it('prints the entry to record, rounded down, with the coverage only when it is partial', () => {
+    expect(baselineEntry(at(0.8159, 0.9), edges(0.9), whole)).toEqual({
+      refs: 5,
+      definitions: { recall: 0.815, precision: 0.9 },
+      references: { recall: 0.815, precision: 0.9 },
+      certain,
+    });
+    const coverage = { omitted: ['a.go'], extra: [] };
+    expect(baselineEntry(at(1, 1), edges(0.9), coverage).coverage).toEqual(coverage);
   });
 
   // A smaller sample is a different measurement: one right answer out of one
@@ -419,27 +355,32 @@ describe('gate', () => {
   // references asked for 2,000 still yields 1,999.
   it("refuses to compare a sample size other than the baseline's, counting what was scored", () => {
     const base = { recall: 0.8, precision: 0.9 };
-    const baseline = { refs: 2000, definitions: base, references: base };
-    expect(gate(at(1, 1, 2000), baseline)).toEqual([]);
-    const refused = gate(at(1, 1, 1), baseline);
+    const baseline = { refs: 2000, definitions: base, references: base, certain };
+    expect(gate(at(1, 1, 2000), edges(0.9), whole, baseline)).toEqual([]);
+    const refused = gate(at(1, 1, 1), edges(0.9), whole, baseline);
     expect(refused).toHaveLength(1);
     expect(refused[0]).toContain('--refs 2000');
-    const short = gate(at(1, 1, 1999), baseline);
+    const short = gate(at(1, 1, 1999), edges(0.9), whole, baseline);
     expect(short).toHaveLength(1);
     expect(short[0]).toContain('scored 1999');
   });
 });
 
 describe('the checked-in baseline', () => {
-  it('has a complete row for exactly the manifest rows that pin a SCIP indexer', async () => {
+  // `null` is a row whose first run is not recorded yet: `bin/qa scip` fails it as
+  // "no baseline", so it is visible here and can never pass.
+  it('has a complete or null row for exactly the manifest rows that pin a SCIP indexer', async () => {
     const pinned = (await loadManifest()).repos.filter((r) => r.scip).map((r) => r.name);
     const base = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<string, unknown>;
     expect(Object.keys(base).filter((k) => k !== 'comment')).toEqual(pinned);
     for (const name of pinned) {
-      const b = base[name] as Baseline;
+      const b = base[name] as Baseline | null;
+      if (b === null) continue;
       expect(Number.isInteger(b.refs) && b.refs > 0).toBe(true);
       for (const part of ['definitions', 'references'] as const)
         for (const m of ['recall', 'precision'] as const) expect(b[part][m]).toBeWithin(0, 1.0001);
+      for (const m of ['raw', 'adjusted'] as const) expect(b.certain[m]).toBeWithin(0, 1.0001);
+      expect(b.certain.adjusted).toBeGreaterThanOrEqual(b.certain.raw);
     }
   });
 });

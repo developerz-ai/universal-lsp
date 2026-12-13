@@ -14,6 +14,8 @@ export interface GateStep {
   id: string;
   label: string;
   argv: string[];
+  /** The build tree it writes or reads, held for as long as consecutive steps name it. */
+  tree?: string;
   /**
    * always — whole-tree, runs even on a docs-only change. A guard whose subject
    *          is the repo must not be gated on a subset of the repo.
@@ -51,30 +53,36 @@ export const GATE_STEPS: GateStep[] = [
   {
     id: 'script-tests',
     label: 'script + guard unit tests',
-    argv: ['bun', 'test', 'scripts/'],
+    // A hang limit, not a speed check: many of these start real processes, and bun's
+    // default of 5 s is not enough for them with a build on every core.
+    argv: ['bun', 'test', 'scripts/', '--timeout', '60000'],
     scope: 'always',
   },
   {
     id: 'configure',
     label: 'cmake configure (dev)',
+    tree: 'dev',
     argv: ['cmake', '--preset', 'dev'],
     scope: 'build',
   },
   {
     id: 'build',
     label: 'cmake build (dev)',
+    tree: 'dev',
     argv: ['cmake', '--build', '--preset', 'dev'],
     scope: 'build',
   },
   {
     id: 'cutover-inventory',
     label: 'cutover CTest inventory (dev)',
+    tree: 'dev',
     argv: ['bun', 'run', 'scripts/dz-cutover-inventory.ts'],
     scope: 'build',
   },
   {
     id: 'test',
     label: 'ctest (dev)',
+    tree: 'dev',
     argv: ['ctest', '--preset', 'dev'],
     scope: 'build',
   },
@@ -82,12 +90,14 @@ export const GATE_STEPS: GateStep[] = [
     // One slow test bounds the whole parallel suite (scripts/lib/test-budget.ts).
     id: 'test-budget',
     label: 'per-test time budget (dev)',
+    tree: 'dev',
     argv: ['bun', 'run', 'scripts/test-budget.ts'],
     scope: 'build',
   },
   {
     id: 'standalone',
     label: 'graph-lite builds standalone',
+    tree: 'graph-lite-standalone',
     argv: [
       'cmake',
       '-S',
@@ -103,31 +113,51 @@ export const GATE_STEPS: GateStep[] = [
   {
     id: 'standalone-build',
     label: 'graph-lite standalone build',
+    tree: 'graph-lite-standalone',
     argv: ['cmake', '--build', 'build/graph-lite-standalone'],
     scope: 'build',
+  },
+  {
+    // -Og inlines by its own rules: GCC 16 refused xxhash there and nothing built it.
+    id: 'dev-lite',
+    label: 'cmake configure (dev-lite)',
+    tree: 'dev-lite',
+    argv: ['cmake', '--preset', 'dev-lite'],
+    scope: 'full',
+  },
+  {
+    id: 'dev-lite-build',
+    label: 'graph-lite builds with dev-lite',
+    tree: 'dev-lite',
+    argv: ['cmake', '--build', '--preset', 'dev-lite', '--target', 'graph-lite'],
+    scope: 'full',
   },
   {
     // -O2-only miscompiles in vendored grammar scanners pass every -O0 suite (#95).
     id: 'release-configure',
     label: 'cmake configure (release)',
+    tree: 'release',
     argv: ['cmake', '--preset', 'release'],
     scope: 'full',
   },
   {
     id: 'release-build',
     label: 'cmake build (release)',
+    tree: 'release',
     argv: ['cmake', '--build', '--preset', 'release'],
     scope: 'full',
   },
   {
     id: 'release-smoke',
     label: 'release build indexes every plugin sample',
+    tree: 'release',
     argv: ['bun', 'run', 'scripts/grammar-smoke.ts'],
     scope: 'full',
   },
   {
     id: 'asan-configure',
     label: 'cmake configure (asan)',
+    tree: 'asan',
     argv: ['cmake', '--preset', 'asan'],
     scope: 'full',
   },
@@ -136,18 +166,21 @@ export const GATE_STEPS: GateStep[] = [
     // holding `function`, every grammar scanner force-including its prototype (#121).
     id: 'asan-commands',
     label: 'asan compile commands keep -fsanitize=function',
+    tree: 'asan',
     argv: ['bun', 'run', 'scripts/sanitizer-commands.ts'],
     scope: 'full',
   },
   {
     id: 'asan-build',
     label: 'cmake build (asan)',
+    tree: 'asan',
     argv: ['cmake', '--build', '--preset', 'asan'],
     scope: 'full',
   },
   {
     id: 'asan-test',
     label: 'ctest under ASan + UBSan',
+    tree: 'asan',
     argv: ['ctest', '--preset', 'asan'],
     scope: 'full',
   },

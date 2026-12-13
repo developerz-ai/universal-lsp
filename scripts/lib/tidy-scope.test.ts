@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { dirname, join } from 'node:path';
 
 import { UNKNOWN_BASE } from './affected.ts';
 import { REPO_ROOT } from './git.ts';
 import { PINNED_CLANG_TIDY } from './prereqs.ts';
+import { importClosure, relativeImports } from './script-imports.ts';
 import {
   lintSources,
   parseTidyArgs,
@@ -16,13 +16,6 @@ import {
   tidyArgv,
   tidyScope,
 } from './tidy-scope.ts';
-
-/** The repo-relative modules a TypeScript source loads, as the parser sees them. */
-const relativeImports = (source: string) =>
-  new Bun.Transpiler({ loader: 'ts' })
-    .scanImports(source.replace(/^#!.*/, ''))
-    .map((entry) => entry.path)
-    .filter((specifier) => specifier.startsWith('.'));
 
 /** A small tree shaped like the real one. Paths only: the scope never reads a file. */
 const TREE = [
@@ -172,6 +165,10 @@ describe('tidyScope', () => {
     },
   );
 
+  it('lints nothing for a doc a suite reads: the build needs it, no compiler does', () => {
+    expect(scope(['docs/engine/cli.md', 'docs/plugins/schema.md']).files).toEqual([]);
+  });
+
   it('widens a non-C++ file inside a subsystem the same way', () => {
     // A subsystem CMakeLists.txt moves flags; an embedded query becomes a
     // generated header.
@@ -243,16 +240,7 @@ describe('tidyScope', () => {
 
   it('lists the driver as exactly scripts/tidy.ts and its imports', async () => {
     // An import added to the driver is code that decides what gets linted.
-    const seen = new Set<string>();
-    const walk = async (path: string) => {
-      if (seen.has(path)) return;
-      seen.add(path);
-      for (const specifier of relativeImports(await Bun.file(`${REPO_ROOT}/${path}`).text())) {
-        await walk(join(dirname(path), specifier));
-      }
-    };
-    await walk('scripts/tidy.ts');
-    expect([...seen].sort()).toEqual([...TIDY_DRIVER].sort());
+    expect(await importClosure(REPO_ROOT, ['scripts/tidy.ts'])).toEqual([...TIDY_DRIVER].sort());
   });
 
   it('finds every form of import when it walks the driver', () => {

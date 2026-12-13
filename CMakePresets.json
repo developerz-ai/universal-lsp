@@ -30,8 +30,8 @@
       "inherits": "dev",
       "displayName": "dev-lite \u2014 dev for a low-RAM box: -Og, line-tables-only debug info",
       "cacheVariables": {
-        "CMAKE_C_FLAGS_DEBUG": "-Og -g1",
-        "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1"
+        "CMAKE_C_FLAGS_DEBUG": "-Og -g1 -DXXH_NO_INLINE_HINTS=1",
+        "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1 -DXXH_NO_INLINE_HINTS=1"
       }
     },
     {

@@ -8,8 +8,11 @@
  * Guards are DISCOVERED from this directory, not listed (loadGuards in
  * scripts/lib/guard.ts): a registry is a file somebody has to remember to update.
  */
+import { cli } from '../lib/cli.ts';
 import { formatFinding, loadGuards } from '../lib/guard.ts';
 import { fail, ok, step } from '../lib/log.ts';
+
+cli({ usage: 'bun run scripts/lint/index.ts', about: 'Run every repo guard over the whole tree.' });
 
 const guards = await loadGuards();
 step(`Guards (${guards.length})`);

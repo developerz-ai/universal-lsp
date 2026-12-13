@@ -1,5 +1,11 @@
 ; From tree-sitter/tree-sitter-php (MIT, grammar-php in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2017 Josh Vera, GitHub
+; Copyright (c) 2019 Max Brunsfeld, Amaan Qureshi, Christian Frøystad, Caleb White
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: declared and referenced class names, enum cases and attributes are
+; added, and imports and the constructor come after the patterns they refine (the
+; last pattern wins). `$` is part of its variable, not an operator inside it.
 
 [
   (php_tag)
@@ -82,6 +88,26 @@
 (namespace_name
   (name) @module)
 
+(relative_name "namespace" @module.builtin)
+
+; Variables
+
+(relative_scope) @variable.builtin
+
+(variable_name) @variable
+
+(object_creation_expression [
+  (name) @constructor
+  (qualified_name (name) @constructor)
+  (relative_name (name) @constructor)
+])
+
+((name) @constant
+ (#match? @constant "^_?[A-Z][A-Z\\d_]+$"))
+((name) @constant.builtin
+ (#match? @constant.builtin "^__[A-Z][A-Z\d_]+__$"))
+(const_declaration (const_element (name) @constant))
+
 (namespace_use_clause
   [
     (name) @type
@@ -108,30 +134,22 @@
     alias: (name) @constant
   ])
 
-(relative_name "namespace" @module.builtin)
-
-; Variables
-
-(relative_scope) @variable.builtin
-
-(variable_name) @variable
-
-(method_declaration name: (name) @constructor
-  (#eq? @constructor "__construct"))
-
-(object_creation_expression [
-  (name) @constructor
-  (qualified_name (name) @constructor)
-  (relative_name (name) @constructor)
-])
-
-((name) @constant
- (#match? @constant "^_?[A-Z][A-Z\\d_]+$"))
-((name) @constant.builtin
- (#match? @constant.builtin "^__[A-Z][A-Z\d_]+__$"))
-(const_declaration (const_element (name) @constant))
-
 ; Types
+
+(class_declaration name: (name) @type)
+(interface_declaration name: (name) @type)
+(trait_declaration name: (name) @type)
+(enum_declaration name: (name) @type)
+(enum_case name: (name) @constant)
+(base_clause [(name) @type (qualified_name (name) @type)])
+(class_interface_clause [(name) @type (qualified_name (name) @type)])
+(use_declaration [(name) @type (qualified_name (name) @type)])
+(class_constant_access_expression . [(name) @type (qualified_name (name) @type)])
+(class_constant_access_expression (_) . (name) @constant (#not-eq? @constant "class"))
+(binary_expression
+  operator: "instanceof"
+  right: [(name) @type (qualified_name (name) @type)])
+(attribute [(name) @attribute (qualified_name (name) @attribute)])
 
 (primitive_type) @type.builtin
 (cast_type) @type.builtin
@@ -158,6 +176,9 @@
 
 (method_declaration
   name: (name) @function.method)
+
+(method_declaration name: (name) @constructor
+  (#eq? @constructor "__construct"))
 
 (function_call_expression
   function: [
@@ -200,7 +221,5 @@
 (float) @number
 (comment) @comment
 
-((name) @variable.builtin
- (#eq? @variable.builtin "this"))
-
-"$" @operator
+((variable_name) @variable.builtin
+ (#eq? @variable.builtin "$this"))

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +15,10 @@ import {
   type Worktree,
   type WorktreeFacts,
 } from './worktrees.ts';
+
+// A hang guard, not a speed check: these start real processes, and 5 s is not enough
+// for them on a machine with a build in every core.
+setDefaultTimeout(60_000);
 
 const PORCELAIN = [
   'worktree /repo',

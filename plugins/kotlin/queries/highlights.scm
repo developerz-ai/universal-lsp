@@ -1,5 +1,9 @@
 ; From fwcd/tree-sitter-kotlin (MIT, grammar-kotlin in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2019 fwcd
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: no capture on a whole primary constructor or package header; their
+; parts have their own. `$name` in a string is a variable.
 
 ;; Based on the nvim-treesitter highlighting, which is under the Apache license.
 ;; See https://github.com/nvim-treesitter/nvim-treesitter/blob/f8ab59861eed4a1c168505e3433462ed800f2bae/queries/kotlin/highlights.scm
@@ -87,7 +91,7 @@
 ))
 
 (package_header
-	. (identifier)) @namespace
+	. (identifier) @namespace)
 
 (import_header
 	"import" @include)
@@ -107,7 +111,6 @@
 (setter
 	("set") @function.builtin)
 
-(primary_constructor) @constructor
 (secondary_constructor
 	("constructor") @constructor)
 
@@ -374,7 +377,7 @@
 ; NOTE: `interpolated_identifier`s can be highlighted in any way
 (string_literal
 	(interpolation_identifier_start) @punctuation.special
-	(interpolated_identifier) @none)
+	(interpolated_identifier) @variable)
 (string_literal
 	(interpolation_expression_start) @punctuation.special
 	(interpolated_expression) @none

@@ -19,12 +19,11 @@
  * `--record` prints a baseline for what it measured: how a re-pin is made (on
  * the runner the gate runs on — its log carries the same block on failure).
  */
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-
+import { run } from '../lib/cmd.ts';
 import { changedFiles, UNKNOWN_BASE } from '../lib/git.ts';
+import { scratchDir } from '../lib/scratch.ts';
 import {
   type Baseline,
   compare,
@@ -51,6 +50,13 @@ export const KERNEL_SOURCES: Record<string, string[]> = {
     'analysis/src/index/',
     'analysis/include/analysis/index/',
     'analysis/include/analysis/extract/',
+  ],
+  // Inference runs the rules Python's plugin declares; parsing is not in the measured part.
+  types_python: [
+    'analysis/src/types/',
+    'analysis/include/analysis/types/',
+    'analysis/include/analysis/parse/ts_handles.hpp',
+    'plugins/python/',
   ],
 };
 
@@ -147,7 +153,7 @@ export function verdicts(measured: Measured, baseline: Baseline & { toolchain?: 
       measured: measured.metrics[metric] ?? null,
       delta: null,
       tolerance: 0,
-      verdict: 'missing',
+      verdict: 'no baseline',
       better: 'lower',
     }));
   return [...compare({ corpus: baseline.corpus, metrics: measured.metrics }, scoped), ...unpinned];
@@ -191,23 +197,19 @@ export function record(
   };
 }
 
-function runKernel(bench: string, kernel: string, scratch: string) {
+async function runKernel(bench: string, kernel: string, scratch: string) {
+  if (Bun.which('valgrind') === null)
+    throw new PerfGateError('valgrind is not installed. Fix: sudo apt install valgrind');
   const out = join(scratch, `${kernel}.callgrind`);
-  const r = spawnSync(
+  const r = await run([
     'valgrind',
-    [
-      '--tool=callgrind',
-      `--callgrind-out-file=${out}`,
-      '--toggle-collect=*micro_kernel_measured*',
-      bench,
-      kernel,
-    ],
-    { encoding: 'utf8', maxBuffer: 1 << 26 },
-  );
-  if (r.error)
-    throw new PerfGateError(`cannot run valgrind (${r.error.message}): install valgrind`);
-  if (r.status !== 0)
-    throw new PerfGateError(`${bench} ${kernel} exited ${r.status}:\n${r.stderr}`);
+    '--tool=callgrind',
+    `--callgrind-out-file=${out}`,
+    '--toggle-collect=*micro_kernel_measured*',
+    bench,
+    kernel,
+  ]);
+  if (r.code !== 0) throw new PerfGateError(`${bench} ${kernel} exited ${r.code}:\n${r.stderr}`);
   const line = benchLine(r.stdout);
   return { line, instructions: callgrindTotal(readFileSync(out, 'utf8')) };
 }
@@ -226,8 +228,8 @@ async function main(argv: string[]): Promise<number> {
     );
     return 2;
   }
-  const listed = spawnSync(bench, ['--list'], { encoding: 'utf8' });
-  if (listed.status !== 0) throw new PerfGateError(`${bench} --list failed: ${listed.stderr}`);
+  const listed = await run([bench, '--list']);
+  if (listed.code !== 0) throw new PerfGateError(`${bench} --list failed: ${listed.stderr}`);
   const all = listed.stdout
     .split('\n')
     .filter(Boolean)
@@ -250,18 +252,14 @@ async function main(argv: string[]): Promise<number> {
     console.log('micro gate: the change reaches no kernel; nothing to measure');
     return 0;
   }
-  const scratch = mkdtempSync(join(tmpdir(), 'ulsp-micro-'));
+  using scratch = scratchDir('ulsp-micro-');
   const measured: Measured = { toolchain: '', metrics: {} };
-  try {
-    for (const kernel of kernels) {
-      const { line, instructions } = runKernel(bench, kernel, scratch);
-      measured.toolchain = line.toolchain;
-      measured.metrics[`${kernel}.instructions`] = instructions;
-      measured.metrics[`${kernel}.allocs`] = line.allocs;
-      measured.metrics[`${kernel}.alloc_bytes`] = line.alloc_bytes;
-    }
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
+  for (const kernel of kernels) {
+    const { line, instructions } = await runKernel(bench, kernel, scratch.dir);
+    measured.toolchain = line.toolchain;
+    measured.metrics[`${kernel}.instructions`] = instructions;
+    measured.metrics[`${kernel}.allocs`] = line.allocs;
+    measured.metrics[`${kernel}.alloc_bytes`] = line.alloc_bytes;
   }
   // --record may start a baseline from nothing; a comparison needs one.
   const recording = argv.includes('--record');
@@ -292,6 +290,16 @@ async function main(argv: string[]): Promise<number> {
       .text()
       .catch(() => '');
     await Bun.write(process.env.GITHUB_STEP_SUMMARY, `${before}${table}\n\n`);
+  }
+  if (rows.some((row) => row.verdict === 'no baseline')) {
+    const names = new Set(
+      rows.filter((r) => r.verdict === 'no baseline').map((r) => r.metric.split('.')[0]),
+    );
+    console.error(
+      `micro gate: no baseline for ${[...names].join(', ')}, so nothing was compared and this is ` +
+        `not a pass. Pin what was measured here: make this block ${baselineFile}.\n${pinned}`,
+    );
+    return 1;
   }
   if (microFailed(rows)) {
     console.error(

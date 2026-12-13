@@ -1,4 +1,5 @@
 ; From sogaiu/tree-sitter-clojure (CC0-1.0, grammar-clojure in third_party/manifest.json): queries/highlights.scm.
+; SPDX-License-Identifier: CC0-1.0
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ;; Literals

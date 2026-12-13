@@ -28,14 +28,20 @@
       "nightly": true,
       "scip": {
         "indexer": "@sourcegraph/scip-python@0.6.8",
-        "args": [
-          "index",
-          "--project-name",
-          "fastapi",
-          "--project-version",
-          "0.115.6",
-          "--target-only",
-          "fastapi"
+        "scope": "fastapi",
+        "commands": [
+          [
+            "{tools}/scip-python",
+            "index",
+            "--project-name",
+            "fastapi",
+            "--project-version",
+            "0.115.6",
+            "--target-only",
+            "fastapi",
+            "--output",
+            "{out}"
+          ]
         ]
       }
     },
@@ -54,7 +60,32 @@
       "commit": "4649aa9700619f94cf9c66876e9549d83420e16c",
       "sha256": "0e815611527b663310e024ea73e0672c8f6a4fa277207037affad1d8905f515c",
       "languages": ["rust"],
-      "nightly": true
+      "nightly": true,
+      "scip": {
+        "indexer": "rust-analyzer@2026-12-07",
+        "runsProjectBuild": true,
+        "downloads": [
+          {
+            "as": "rust-analyzer",
+            "url": "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-07/rust-analyzer-x86_64-unknown-linux-gnu.gz",
+            "sha256": "d31e5f520870877b137d24ea24bc6764d4bc901758b95d84bbd2c5292da8bb9f",
+            "unpack": "gz"
+          }
+        ],
+        "commands": [
+          ["cargo", "fetch", "--locked"],
+          [
+            "env",
+            "CARGO_TARGET_DIR={scratch}/target",
+            "{tools}/rust-analyzer",
+            "scip",
+            ".",
+            "--output",
+            "{out}",
+            "--exclude-vendored-libraries"
+          ]
+        ]
+      }
     },
     {
       "name": "rails",
@@ -80,6 +111,141 @@
       "commit": "513364f870f6bfc468f9d2ff0a95caccc10044c5",
       "sha256": "2dd4bf8cd5a99b3f91d79ce78b1c4368bb9e2c45854e541bf1bb56d328f730f6",
       "languages": ["swift"]
+    },
+    {
+      "name": "hono",
+      "url": "https://github.com/honojs/hono",
+      "tag": "v4.6.14",
+      "commit": "4eb101dd03e66e20dfda86e6e5ebce8045d61d05",
+      "sha256": "da6b3e3196cfe5f33d363f840e2692bc4f5f95aa36b0777f1d4e6131e82e0338",
+      "languages": ["typescript", "tsx"],
+      "scip": {
+        "indexer": "@sourcegraph/scip-typescript@0.6.2",
+        "scope": "src",
+        "commands": [
+          ["{tools}/scip-typescript", "index", "--no-global-caches", "--output", "{out}"]
+        ]
+      }
+    },
+    {
+      "name": "rack",
+      "url": "https://github.com/rack/rack",
+      "tag": "v3.1.8",
+      "commit": "0eabeb73b3fb590e187dacfd9a890fbb7ffb9477",
+      "sha256": "5bb010ce14c7bffef7fbd4113022f28462910c282d4a699e61950f4ab833f510",
+      "languages": ["ruby"],
+      "scip": {
+        "indexer": "scip-ruby@0.5.1",
+        "scope": "lib",
+        "encoding": "utf-8",
+        "downloads": [
+          {
+            "as": "scip-ruby",
+            "url": "https://github.com/sourcegraph/scip-ruby/releases/download/scip-ruby-v0.5.1/scip-ruby-x86_64-linux",
+            "sha256": "3b0eec58c00d2c742e182fc9070a048d933ff6485098bcc3e3c8b28fbcf32c8e"
+          }
+        ],
+        "commands": [
+          ["{tools}/scip-ruby", "lib", "--index-file", "{out}", "--gem-metadata", "rack@3.1.8"]
+        ]
+      }
+    },
+    {
+      "name": "chi",
+      "url": "https://github.com/go-chi/chi",
+      "tag": "v5.2.0",
+      "commit": "0a20a0e3400e551803f463d17a0ab84ee8afef3c",
+      "sha256": "4d3242486e6e1dfe7dc189eafa78fa379d4338448bac071aec1093c1feb1c00b",
+      "languages": ["go"],
+      "scip": {
+        "indexer": "scip-go@0.2.10",
+        "downloads": [
+          {
+            "as": "scip-go",
+            "url": "https://github.com/scip-code/scip-go/releases/download/v0.2.10/scip-go-linux-amd64.tar.gz",
+            "sha256": "880cc963e16bdf0e38fe624b8ed278eeddce32efd81056375a00dc1b6a0cfc93",
+            "unpack": "tar.gz"
+          }
+        ],
+        "commands": [
+          [
+            "env",
+            "GOTOOLCHAIN=local",
+            "GOPROXY=off",
+            "GOFLAGS=-mod=mod",
+            "CGO_ENABLED=0",
+            "{tools}/scip-go",
+            "--module-version",
+            "v5.2.0",
+            "--output",
+            "{out}"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "javapoet",
+      "url": "https://github.com/square/javapoet",
+      "tag": "javapoet-1.13.0",
+      "commit": "714e05ca60179285746604452324262b126dcb2d",
+      "sha256": "7575e7fde3924b63fdac03993a8a1c4f9c6ca30ba1f7f8ed4b2aee9399a76c67",
+      "languages": ["java"],
+      "scip": {
+        "indexer": "scip-java@0.14.2",
+        "scope": "src/main/java",
+        "downloads": [
+          {
+            "as": "scip-java",
+            "url": "https://github.com/scip-code/scip-java/releases/download/v0.14.2/scip-java-v0.14.2",
+            "sha256": "6620a8f2af822ccfa23fbf8a852560edd05c3834dc8cf779ca507abce71586dc"
+          }
+        ],
+        "commands": [
+          ["sh", "-c", "unzip -q {tools}/scip-java scip-plugin.jar -d {scratch} || [ $? -eq 1 ]"],
+          [
+            "javac",
+            "-J--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",
+            "-proc:none",
+            "-nowarn",
+            "-d",
+            "{scratch}/classes",
+            "-classpath",
+            "{scratch}/scip-plugin.jar",
+            "-Xplugin:scip -sourceroot:{root} -targetroot:{scratch}/targetroot",
+            "@{sources}"
+          ],
+          [
+            "java",
+            "-jar",
+            "{tools}/scip-java",
+            "aggregate",
+            "--output",
+            "{out}",
+            "{scratch}/targetroot"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "fmt",
+      "url": "https://github.com/fmtlib/fmt",
+      "tag": "11.1.1",
+      "commit": "e3ddede6c4ee818825c4e5a6dfa1d384860c27d9",
+      "sha256": "ae49fbb0f538242cebbc7241d1a466ae386f326ed2b76575ae91a559a9319121",
+      "languages": ["cpp", "c"],
+      "scip": {
+        "indexer": "scip-clang@0.4.3",
+        "encoding": "utf-8",
+        "compileFlags": ["-std=c++20", "-Iinclude", "-Itest/gtest", "-Itest"],
+        "downloads": [
+          {
+            "as": "scip-clang",
+            "url": "https://github.com/sourcegraph/scip-clang/releases/download/v0.4.3/scip-clang-x86_64-linux",
+            "sha256": "53921e32f4ac7f9aa2f333769fb8b3f694a1a4f7228a4ff0f92c4ce9019b55a2"
+          }
+        ],
+        "commands": [["{tools}/scip-clang", "--compdb-path={compdb}", "--index-output-path={out}"]]
+      }
     },
     {
       "name": "universal-lsp",

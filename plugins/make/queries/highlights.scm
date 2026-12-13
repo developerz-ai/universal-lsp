@@ -1,4 +1,6 @@
 ; From tree-sitter-grammars/tree-sitter-make (MIT, grammar-make in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2021 Alexandre A. Muller
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 [

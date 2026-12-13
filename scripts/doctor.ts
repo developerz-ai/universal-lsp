@@ -13,20 +13,24 @@
  */
 import { existsSync, statSync } from 'node:fs';
 import { inspectBranches } from './lib/branches.ts';
+import { cli } from './lib/cli.ts';
 import { has, run } from './lib/cmd.ts';
+import { buildHoldings, freeSpace, gib, pressure, total } from './lib/disk.ts';
 import { ccacheSummary, cmakeCacheValue, newerThanDb } from './lib/doctor-probes.ts';
 import { REPO_ROOT, trackedFiles } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
 import { PINNED_CLANG_TIDY, resolveClangFormat } from './lib/prereqs.ts';
 import { budgetFor, budgetsFromDoc, DEV_LOOP_DOC, judge, LOOPS } from './lib/timings.ts';
-import {
-  githubRepoOf,
-  inspectWorktrees,
-  MERGED_PRS_LIMIT,
-  type MergedPr,
-  mergedPrsArgv,
-  removeStale,
-} from './lib/worktrees.ts';
+import { lockTree } from './lib/tree-lock.ts';
+import { inspectWorktrees, MERGED_PRS_LIMIT, mergedPrs, removeStale } from './lib/worktrees.ts';
+
+const { switches } = cli({
+  usage: 'bin/dev doctor [--fix] [--timings]',
+  about:
+    'One row per thing that can drift. --fix quarantines the worktrees that are clean and merged;\n' +
+    '--timings also times the inner loops against docs/standards/dev-loop.md.',
+  switches: ['--fix', '--timings'],
+});
 
 interface Row {
   name: string;
@@ -36,17 +40,7 @@ interface Row {
 const version = async (bin: string) => (await run([bin, '--version'])).stdout.split('\n')[0] ?? '';
 
 const COMPILE_DB = 'build/dev/compile_commands.json';
-/** Merged PRs with their head commits; empty, with the reason, when gh cannot answer. */
-async function mergedPrs(): Promise<{ prs: MergedPr[]; problem: string | null }> {
-  if (!(await has('gh'))) return { prs: [], problem: 'gh is not installed' };
-  const origin = await run(['git', 'remote', 'get-url', 'origin'], REPO_ROOT);
-  const repo = origin.code === 0 ? githubRepoOf(origin.stdout) : null;
-  if (!repo) return { prs: [], problem: 'origin is not a GitHub remote' };
-  const res = await run(mergedPrsArgv(repo), REPO_ROOT);
-  if (res.code !== 0) return { prs: [], problem: `gh pr list failed: ${res.stderr.trim()}` };
-  return { prs: JSON.parse(res.stdout) as MergedPr[], problem: null };
-}
-const merged = await mergedPrs();
+const merged = await mergedPrs(REPO_ROOT);
 const worktrees = await inspectWorktrees(REPO_ROOT, merged.prs);
 const { branches, problem: proofProblem } = await inspectBranches(REPO_ROOT, merged.prs);
 const staleBranches = branches.filter((b) => b.verdict.stale);
@@ -191,6 +185,19 @@ const ROWS: Row[] = [
     },
   },
   {
+    name: 'disk',
+    probe: async () => {
+      const trees = total(await buildHoldings(REPO_ROOT));
+      const free = freeSpace(REPO_ROOT);
+      const problem = pressure(trees, free);
+      return {
+        good: problem === null,
+        optional: true,
+        detail: problem ?? `${gib(free)} free, build trees hold ${gib(trees)}`,
+      };
+    },
+  },
+  {
     name: 'worktrees',
     probe: async () => {
       const count = `${worktrees.length} under .claude/worktrees`;
@@ -237,7 +244,7 @@ for (const row of ROWS) {
   }
 }
 
-if (process.argv.includes('--fix')) {
+if (switches.has('--fix')) {
   step(`Quarantining stale worktrees (${staleWorktrees.length})`);
   for (const r of await removeStale(REPO_ROOT, staleWorktrees, merged.prs)) {
     if (r.removed) ok(`moved   ${r.path} — ${r.note}`);
@@ -248,8 +255,10 @@ if (process.argv.includes('--fix')) {
   }
 }
 
-if (process.argv.includes('--timings')) {
+if (switches.has('--timings')) {
   step('Timing the inner loops against docs/standards/dev-loop.md §Speed budgets');
+  // The loops build in build/dev: wait for it here, not inside a timed loop.
+  using _dev = await lockTree('dev', 'bin/dev doctor --timings');
   const table = budgetsFromDoc(await Bun.file(`${REPO_ROOT}/${DEV_LOOP_DOC}`).text());
   for (const b of LOOPS) {
     const budgetS = budgetFor(table, b.loop);

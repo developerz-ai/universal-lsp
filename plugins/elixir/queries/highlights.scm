@@ -1,5 +1,8 @@
 ; From elixir-lang/tree-sitter-elixir (Apache-2.0, grammar-elixir in third_party/manifest.json): queries/highlights.scm.
+; Copyright 2021 The Elixir Team
+; SPDX-License-Identifier: Apache-2.0
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: `&load/1` names a function.
 
 ; Punctuation
 
@@ -166,6 +169,14 @@
       right: (identifier) @function)))
 
 ; Operators
+
+; * captured local function: &load/1
+(unary_operator
+  operator: "&"
+  operand: (binary_operator
+    left: (identifier) @function
+    operator: "/"
+    right: (integer)))
 
 ; * capture operand
 (unary_operator

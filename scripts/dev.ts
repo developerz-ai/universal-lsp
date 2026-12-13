@@ -1,0 +1,371 @@
+#!/usr/bin/env bun
+/**
+ * bin/dev: build, run and inspect. Every command that writes a build tree holds
+ * that tree's lock (scripts/lib/tree-lock.ts) and sizes its workers from the
+ * memory this box may use (scripts/lib/mem-budget.ts).
+ */
+import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { Glob } from 'bun';
+
+import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
+import { attach, run, runOrThrow } from './lib/cmd.ts';
+import { REPO_ROOT, workingTreeFiles } from './lib/git.ts';
+import { fail, ok, step } from './lib/log.ts';
+import { planEnv, planWorkers } from './lib/mem-budget.ts';
+import { presetNames } from './lib/presets.ts';
+import { languageParams, plainTests, suitesOf } from './lib/suites.ts';
+import { selectTargets } from './lib/test-targets.ts';
+import { lockTree, type TreeLock } from './lib/tree-lock.ts';
+
+interface Command extends Usage {
+  /** Its arguments are read by the program it starts; only a leading --help is ours. */
+  raw?: true;
+  /** It compiles or runs tests: size the workers first. */
+  builds?: true;
+  run(parsed: Parsed, argv: string[]): Promise<unknown>;
+}
+
+const typed = () => ['bin/dev', ...process.argv.slice(2)].join(' ');
+const lock = (tree: string) => lockTree(tree, typed());
+
+/** A script of its own, on this terminal, its exit code ours. */
+async function script(name: string, argv: string[]) {
+  process.exit(await attach(['bun', 'run', `scripts/${name}.ts`, ...argv], REPO_ROOT));
+}
+
+/** A step whose output matters only when it fails. */
+async function quietly(argv: string[], held: TreeLock) {
+  const result = await run(argv, REPO_ROOT, undefined, undefined, held.fds);
+  if (result.code === 0) return;
+  console.error(`${result.stdout}${result.stderr}`.trimEnd());
+  fail(`${argv.join(' ')} exited ${result.code}`);
+  process.exit(result.code);
+}
+
+async function configure(preset: string, held: TreeLock) {
+  if (!existsSync(`${REPO_ROOT}/build/${preset}/build.ninja`))
+    step(`configuring build/${preset} for the first time`);
+  await quietly(['cmake', '--preset', preset], held);
+}
+
+/**
+ * A new checkout has no tree, and ninja re-runs cmake by itself for every file
+ * cmake read except the presets.
+ */
+async function ensureConfigured(preset: string, held: TreeLock) {
+  const changed = (path: string) =>
+    statSync(`${REPO_ROOT}/${path}`, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  if (changed(`build/${preset}/build.ninja`) <= changed('CMakePresets.json'))
+    await configure(preset, held);
+}
+
+const compile = (preset: string, held: TreeLock, ...args: string[]) =>
+  runOrThrow(['cmake', '--build', '--preset', preset, ...args], REPO_ROOT, held.fds);
+
+/**
+ * Build what `regex` selects (scripts/lib/test-targets.ts), then run it; returns
+ * ctest's exit code. `golden` selects every suite that can rewrite its expectations.
+ */
+async function test(preset: string, regex: string | undefined, golden = false): Promise<number> {
+  using held = await lock(preset);
+  await ensureConfigured(preset, held);
+  const tree = `${REPO_ROOT}/build/${preset}`;
+  let pattern = regex;
+  let targets: string[] = [];
+  if (regex !== undefined || golden) {
+    // The database and the test files are only as new as the last configure.
+    const refresh = ['cmake', '--build', '--preset', preset, '--target', 'build.ninja'];
+    await quietly(refresh, held);
+    const suites = suitesOf(`${tree}/compile_commands.json`);
+    const writers = suites.filter((suite) => suite.golden).map((suite) => suite.target);
+    pattern ??= `^(${writers.sort().join('|')})\\.`;
+    const selected = selectTargets(pattern, suites, plainTests(tree), languageParams());
+    if (selected.kind === 'none') {
+      fail(
+        `no test name matches '${pattern}'. A ctest name is <target>.<Suite>.<Test>; list them all ` +
+          `with: bin/dev build ${preset} && ctest --preset ${preset} -N`,
+      );
+      process.exit(1);
+    }
+    if (selected.kind === 'targets') {
+      step(`building ${selected.targets.length} suite(s): ${selected.targets.join(' ')}`);
+      targets = ['--target', ...selected.targets];
+    } else step(`building every target: ${selected.reason}`);
+  }
+  await compile(preset, held, ...targets);
+  return attach(
+    ['ctest', '--preset', preset, ...(pattern === undefined ? [] : ['-R', pattern])],
+    REPO_ROOT,
+  );
+}
+
+/** Every file a golden suite may write, by content. */
+async function testFiles(): Promise<Map<string, string>> {
+  const files = (await workingTreeFiles()).filter((f) => f.startsWith('tests/'));
+  const hash = async (file: string) => {
+    const at = Bun.file(`${REPO_ROOT}/${file}`);
+    return (await at.exists()) ? Bun.hash(await at.bytes()).toString() : 'deleted';
+  };
+  return new Map(await Promise.all(files.map(async (f) => [f, await hash(f)] as const)));
+}
+
+async function golden(regex: string | undefined) {
+  const before = await testFiles();
+  process.env.ULSP_UPDATE_GOLDEN = '1';
+  const code = await test('dev', regex, true);
+  const after = await testFiles();
+  const changed = [...after].filter(([file, hash]) => before.get(file) !== hash).map(([f]) => f);
+  if (changed.length === 0) ok('every golden file already matched: nothing changed under tests/');
+  else {
+    step(`${changed.length} file(s) changed under tests/ while the goldens ran:`);
+    for (const file of changed) console.log(`   ${file}`);
+    console.log('\nReview every line before you commit it: git diff -- tests/');
+  }
+  process.exit(code);
+}
+
+async function fuzz([target = '', secs = '60']: string[]) {
+  if (!/^[1-9]\d*$/.test(secs))
+    usageExit(`'${secs}' is not a number of seconds`, 'bin/dev fuzz <target> [seconds]');
+  let binary: string | undefined;
+  {
+    using held = await lock('fuzz');
+    await configure('fuzz', held);
+    await compile('fuzz', held, '--target', target);
+    const built = new Glob(`build/fuzz/tests/**/${target}`).scanSync({ cwd: REPO_ROOT });
+    binary = [...built].find((path) => (statSync(`${REPO_ROOT}/${path}`).mode & 0o100) !== 0);
+  }
+  if (binary === undefined) {
+    fail(`built no executable named ${target} under build/fuzz/tests`);
+    process.exit(1);
+  }
+  for (const dir of [`tmp/fuzz/${target}`, 'tmp/fuzz/crashes'])
+    mkdirSync(`${REPO_ROOT}/${dir}`, { recursive: true });
+  const seeds = ['engine', 'graph-lite', 'analysis']
+    .map((part) => `tests/${part}/fuzz/corpus/${target}`)
+    .filter((dir) => existsSync(`${REPO_ROOT}/${dir}`));
+  const limits = [`-max_total_time=${secs}`, '-close_fd_mask=2'];
+  process.exit(
+    await attach(
+      [binary, ...limits, '-artifact_prefix=tmp/fuzz/crashes/', `tmp/fuzz/${target}`, ...seeds],
+      REPO_ROOT,
+    ),
+  );
+}
+
+/**
+ * Where one `ulsp` command spends its instructions. callgrind, not perf: it needs no
+ * kernel permission (Ubuntu denies perf to a user by default) and two runs agree.
+ */
+async function profile(argv: string[]) {
+  {
+    using held = await lock('bench');
+    await configure('bench', held);
+    await compile('bench', held, '--target', 'ulsp');
+  }
+  if (Bun.which('valgrind') === null) {
+    fail('bin/dev profile runs valgrind, which is not installed. Fix: sudo apt install valgrind');
+    process.exit(1);
+  }
+  const dir = `tmp/profile/${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}`;
+  mkdirSync(`${REPO_ROOT}/${dir}`, { recursive: true });
+  step(`ulsp ${argv.join(' ')} under callgrind, about 50 times slower than without`);
+  const valgrind = ['valgrind', '--quiet', '--tool=callgrind', '--trace-children=yes'];
+  const code = await attach(
+    [...valgrind, `--callgrind-out-file=${dir}/%p.callgrind`, 'build/bench/ulsp', ...argv],
+    REPO_ROOT,
+  );
+  for (const file of readdirSync(`${REPO_ROOT}/${dir}`)) {
+    const report = await run(['callgrind_annotate', `${dir}/${file}`], REPO_ROOT);
+    if (report.code !== 0) throw new Error(`callgrind_annotate ${dir}/${file}: ${report.stderr}`);
+    const rows = report.stdout.replaceAll(`${REPO_ROOT}/`, '').split('\n');
+    const top = rows.findIndex((row) => row.includes('file:function'));
+    console.log(`\n${rows.slice(top, top + 22).join('\n')}`);
+    console.log(`\nCallers and callees: callgrind_annotate --tree=both ${dir}/${file}`);
+  }
+  process.exit(code);
+}
+
+/**
+ * Always a fresh throwaway tree, never build/dev: a build tree remembers
+ * ULSP_DEPS_OFFLINE and CPM_SOURCE_CACHE from its last configure, so a failed offline
+ * configure would make the prefetch offline too. The system GoogleTest is hidden so the
+ * pinned one is fetched and checked like every other pin.
+ */
+async function deps(offline: boolean) {
+  using held = await lock('deps');
+  await runOrThrow(
+    [
+      ...['cmake', '--preset', 'dev', '--fresh', '-B', 'build/deps'],
+      `-DULSP_DEPS_OFFLINE=${offline ? 'ON' : 'OFF'}`,
+      '-DCMAKE_DISABLE_FIND_PACKAGE_GTest=ON',
+    ],
+    REPO_ROOT,
+    held.fds,
+  );
+  if (offline) ok('offline-check: every dependency is cached');
+  const cache = await run(['cmake', '-N', '-L', 'build/deps'], REPO_ROOT);
+  ok(`dependency cache: ${/^CPM_SOURCE_CACHE:PATH=(.*)$/m.exec(cache.stdout)?.[1]}`);
+}
+
+/** In the order `bin/dev help` prints them. The first word after bin/dev is the name. */
+export const COMMANDS: Command[] = [
+  {
+    usage: 'bin/dev build [preset]',
+    about: 'configure + build (dev | dev-lite | asan | tsan | fuzz | trace | bench | release)',
+    args: [0, 1],
+    builds: true,
+    async run({ args: [preset = 'dev'] }) {
+      const known = await presetNames();
+      if (!known.includes(preset))
+        usageExit(`no preset '${preset}': CMakePresets.json has ${known.join(', ')}`, this.usage);
+      using held = await lock(preset);
+      await configure(preset, held);
+      await compile(preset, held);
+    },
+  },
+  {
+    usage: 'bin/dev test [regex]',
+    about: 'the whole suite, or build and run only the suites a ctest regex selects',
+    args: [0, 1],
+    builds: true,
+    run: async ({ args: [regex] }) => process.exit(await test('dev', regex)),
+  },
+  {
+    usage: 'bin/dev asan [regex]',
+    about: 'the same under ASan + UBSan (clang)',
+    args: [0, 1],
+    builds: true,
+    run: async ({ args: [regex] }) => process.exit(await test('asan', regex)),
+  },
+  {
+    usage: 'bin/dev tsan [regex]',
+    about: 'the same under ThreadSanitizer',
+    args: [0, 1],
+    builds: true,
+    run: async ({ args: [regex] }) => process.exit(await test('tsan', regex)),
+  },
+  {
+    usage: 'bin/dev golden [regex]',
+    about: 'rewrite the golden files (all, or those of the tests a regex selects) and list them',
+    args: [0, 1],
+    builds: true,
+    run: ({ args: [regex] }) => golden(regex),
+  },
+  {
+    usage: 'bin/dev fuzz <target> [seconds]',
+    about: 'one libFuzzer target under ASan + UBSan for 60 s; crashes land in tmp/fuzz/crashes',
+    args: [1, 2],
+    builds: true,
+    run: ({ args }) => fuzz(args),
+  },
+  {
+    usage: 'bin/dev run <target> [args...]',
+    about: 'build one binary of the dev preset and run it with args',
+    raw: true,
+    builds: true,
+    async run(_, [target, ...argv]) {
+      if (target === undefined) usageExit('a target is missing', this.usage);
+      {
+        using held = await lock('dev');
+        await ensureConfigured('dev', held);
+        await compile('dev', held, '--target', target);
+      }
+      process.exit(await attach([`build/dev/${target}`, ...argv], REPO_ROOT));
+    },
+  },
+  {
+    usage: 'bin/dev bench [args...]',
+    about: 'build the bench preset and run graph_lite_bench with args',
+    raw: true,
+    builds: true,
+    async run(_, argv) {
+      using held = await lock('bench');
+      await configure('bench', held);
+      await compile('bench', held);
+      const bench = 'build/bench/graph-lite/graph_lite_bench';
+      process.exit(await attach([bench, ...argv], REPO_ROOT));
+    },
+  },
+  {
+    usage: 'bin/dev profile <ulsp args...>',
+    about: 'where one ulsp command spends its instructions, function by function (callgrind)',
+    raw: true,
+    builds: true,
+    async run(_, argv) {
+      if (argv.length === 0) usageExit('the ulsp command to profile is missing', this.usage);
+      await profile(argv);
+    },
+  },
+  {
+    usage: 'bin/dev tidy [--changed|--all]',
+    about: 'clang-tidy in parallel: what the change reaches (default), or everything',
+    raw: true,
+    builds: true,
+    async run(_, argv) {
+      {
+        using held = await lock('dev');
+        await configure('dev', held);
+        await compile('dev', held, '--target', 'ulsp_generated', '--', '--quiet');
+      }
+      await script('tidy', argv);
+    },
+  },
+  {
+    usage: 'bin/dev build-times [N] [preset | --trace]',
+    about: 'the N slowest compiles of a build tree; --trace: which headers cost the most (clang)',
+    raw: true,
+    run: (_, argv) => script('build-times', argv),
+  },
+  {
+    usage: 'bin/dev clean [preset | --all | --stale] [--dry-run]',
+    about: 'delete a build tree (default dev), all of them, or whatever has gone stale',
+    raw: true,
+    run: (_, argv) => script('clean', argv),
+  },
+  {
+    usage: 'bin/dev disk',
+    about: 'what holds the disk space, across every worktree, and the command that frees each',
+    raw: true,
+    run: (_, argv) => script('disk', argv),
+  },
+  {
+    usage: 'bin/dev deps [--offline-check]',
+    about: 'fetch every pinned dependency into the CPM cache, or prove the cache is enough',
+    switches: ['--offline-check'],
+    run: ({ switches }) => deps(switches.has('--offline-check')),
+  },
+  {
+    usage: 'bin/dev doctor [--fix] [--timings]',
+    about:
+      'one row per thing that can drift; --fix quarantines merged worktrees, --timings times the loops',
+    raw: true,
+    run: (_, argv) => script('doctor', argv),
+  },
+  {
+    usage: 'bin/dev worktree add <branch> | list | rm <name> [--dry-run]',
+    about: 'a second branch in flight, under .claude/worktrees; rm refuses to lose any work',
+    raw: true,
+    run: (_, argv) => script('worktree', argv),
+  },
+  {
+    usage: 'bin/dev help',
+    about: 'this list, and every other command of the repo',
+    run: () => script('help', []),
+  },
+];
+
+export const commandName = ({ usage }: Command) => usage.split(' ')[1] ?? '';
+
+if (import.meta.main) {
+  const [name = 'build', ...argv] = process.argv.slice(2);
+  if (wantsHelp([name])) await script('help', []);
+  const command = COMMANDS.find((c) => commandName(c) === name);
+  if (command === undefined)
+    usageExit(`no command '${name}'`, `bin/dev ${COMMANDS.map(commandName).join(' | ')}`);
+  // `bin/dev run ulsp --help` asks ulsp: of a raw command's arguments only the first can be ours.
+  const own = command.raw ? argv.slice(0, 1).filter((arg) => wantsHelp([arg])) : argv;
+  const parsed = cli(command, own);
+  if (command.builds) Object.assign(process.env, planEnv(planWorkers()));
+  await command.run(parsed, argv);
+}

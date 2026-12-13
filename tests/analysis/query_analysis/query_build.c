@@ -9,7 +9,7 @@
 
 typedef Array(char) Text;
 
-#if defined(__GNUC__)
+#if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 3)))
 #endif
 static void

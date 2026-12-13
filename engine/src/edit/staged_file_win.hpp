@@ -104,7 +104,9 @@ public:
             cannot("inspect", held_, static_cast<int>(::GetLastError()), replace_fix);
         }
         return {info.dwVolumeSerialNumber,
-                std::uint64_t{info.nFileIndexHigh} << 32U | info.nFileIndexLow};
+                std::uint64_t{info.nFileIndexHigh} << 32U | info.nFileIndexLow,
+                std::uint64_t{info.nFileSizeHigh} << 32U | info.nFileSizeLow,
+                info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime};
     }
 
     void keep() noexcept {

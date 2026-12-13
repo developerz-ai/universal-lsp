@@ -6,25 +6,31 @@ export const stat = (path: string): Stats | undefined => lstatSync(path, { throw
 export const list = (dir: string): string[] =>
   stat(dir)?.isDirectory() ? readdirSync(dir).sort() : [];
 
-/** CMake starts every cache with this line: the directory is a tree it configured. */
-const CACHE_HEADER = '# This is the CMakeCache file.';
-export function isBuildTree(path: string): boolean {
-  const cache = `${path}/CMakeCache.txt`;
-  if (!stat(path)?.isDirectory() || !stat(cache)?.isFile()) return false;
-  const head = Buffer.alloc(CACHE_HEADER.length);
+/** The first `bytes` of a file; empty when it is missing, a link or no file. */
+export function head(path: string, bytes: number): string {
+  if (!stat(path)?.isFile()) return '';
   let fd: number;
   try {
-    fd = openSync(cache, 'r');
+    fd = openSync(path, 'r');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; // Cleaned meanwhile.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return ''; // Cleaned meanwhile.
     throw error;
   }
   try {
-    readSync(fd, head);
+    const buffer = Buffer.alloc(bytes);
+    return buffer.toString('utf8', 0, readSync(fd, buffer));
   } finally {
     closeSync(fd);
   }
-  return head.toString() === CACHE_HEADER;
+}
+
+/** CMake starts every cache with this line: the directory is a tree it configured. */
+const CACHE_HEADER = '# This is the CMakeCache file.';
+export function isBuildTree(path: string): boolean {
+  return (
+    stat(path)?.isDirectory() === true &&
+    head(`${path}/CMakeCache.txt`, CACHE_HEADER.length) === CACHE_HEADER
+  );
 }
 
 /** The entries of build/: the trees CMake configured, and the rest. */

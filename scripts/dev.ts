@@ -316,7 +316,9 @@ export const COMMANDS: Command[] = [
   },
   {
     usage: 'bin/dev clean [preset | --all | --stale] [--dry-run]',
-    about: 'delete a build tree (default dev), all of them, or whatever has gone stale',
+    about:
+      'delete a build tree (default dev), all of them, or whatever has gone stale. ' +
+      'EVERYTHING inside a build tree goes, your own notes and files too',
     raw: true,
     run: (_, argv) => script('clean', argv),
   },
@@ -341,7 +343,9 @@ export const COMMANDS: Command[] = [
   },
   {
     usage: 'bin/dev worktree add <branch> | list | rm <name> [--dry-run]',
-    about: 'a second branch in flight, under .claude/worktrees; rm refuses to lose any work',
+    about:
+      'a second branch in flight, under .claude/worktrees. rm refuses to lose work, but ' +
+      'EVERYTHING in its build trees, node_modules/ and .cache/clangd/ goes',
     raw: true,
     run: (_, argv) => script('worktree', argv),
   },

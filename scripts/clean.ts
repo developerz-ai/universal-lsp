@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
- * bin/dev clean: delete build trees, or whatever has gone stale. It deletes only what
- * it can tell the build made (scripts/lib/clean.ts) and names what it leaves.
+ * bin/dev clean: delete build trees, or whatever has gone stale. A tree goes whole, with
+ * everything in it; what is no build tree stays, and is named (scripts/lib/clean.ts).
  */
 import { existsSync, lstatSync, readlinkSync, unlinkSync } from 'node:fs';
 
@@ -14,9 +14,7 @@ import {
   removeBuildTree,
   removeIfEmpty,
   STALE_DAYS,
-  some,
   treePath,
-  WHOLE,
 } from './lib/clean.ts';
 import { cli, usageExit } from './lib/cli.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -25,12 +23,12 @@ import { presetNames } from './lib/presets.ts';
 import { lockTree } from './lib/tree-lock.ts';
 
 const USAGE = 'bin/dev clean [preset | --all | --stale] [--dry-run]';
-const whole = `${WHOLE.join('/ and ')}/ whole`;
 const { args, switches } = cli({
   usage: USAGE,
   about:
     'Delete build/<preset> (default dev), or every build tree (--all). ccache keeps the objects.\n' +
-    `It deletes the files a build is known to make, and ${whole}. Others stay, and are named.\n` +
+    'EVERYTHING inside a build tree goes, your own notes and files too. What is in build/ but is\n' +
+    'no build tree stays, and is named.\n' +
     `--stale deletes the build trees and gate logs unused for ${STALE_DAYS} days.\n` +
     '--dry-run says what would go, and deletes nothing.',
   switches: ['--all', '--stale', '--dry-run'],
@@ -50,12 +48,9 @@ async function removeTree(name: string, onlyStale = false) {
   const days = daysSince(treeUsed(path));
   if (onlyStale && days < STALE_DAYS)
     return ok(`kept build/${name}: it was used while this waited for it`);
-  const left = removeBuildTree(REPO_ROOT, name, dry);
-  if (left === null) return ok(`build/${name} is already absent`);
+  if (!removeBuildTree(REPO_ROOT, name, dry)) return ok(`build/${name} is already absent`);
   const age = onlyStale ? `, unused for ${days} days` : '';
-  ok(`${dry ? 'would remove' : 'removed'} build/${name} ${dim(`(${whole}${age})`)}`);
-  if (left.length > 0)
-    warn(`${dry ? 'would leave' : 'left'} in build/${name}, as no build made it: ${some(left)}`);
+  ok(`${dry ? 'would remove' : 'removed'} build/${name} ${dim(`(everything in it${age})`)}`);
 }
 
 async function stale() {
@@ -67,7 +62,7 @@ async function stale() {
   let logs = 0;
   for (const path of checkLogs(REPO_ROOT)) {
     // Judged as it goes: another file may have its name since the run began.
-    if (!isGateLog(path) || daysSince(touched(path)) < STALE_DAYS) continue;
+    if (daysSince(touched(path)) < STALE_DAYS || !isGateLog(path)) continue;
     if (!dry) unlinkSync(path);
     logs += 1;
   }

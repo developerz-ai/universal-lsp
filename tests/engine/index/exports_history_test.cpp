@@ -335,6 +335,25 @@ TEST_F(ExportsHistory, ScipReadsTypedRanges) {
     EXPECT_EQ(c.confirmed, 3U);
     // An absent end column is 0, which lies before the start: no match, no crash.
     EXPECT_EQ(compare({typed_occurrence(8, {0, 9}, "s f.", 1)}).definitions_matched, 0U);
+
+    // Protobuf merges a repeated message field by field; another variant of the
+    // `oneof` replaces it, and what it then omits is 0 again.
+    const auto call = [&](const std::vector<std::string>& ranges) {
+        std::string occurrence;
+        for (const auto& range : ranges) {
+            occurrence += range;
+        }
+        return compare({typed_occurrence(8, {0, 9, 10}, "s f.", 1), occurrence}).confirmed;
+    };
+    EXPECT_EQ(
+        call({typed_occurrence(8, {1, 24}, "s f.", 8), typed_occurrence(8, {0, 0, 25}, "s f.", 8)}),
+        1U);
+    EXPECT_EQ(call({typed_occurrence(9, {1, 29}, "s f.", 8),
+                    typed_occurrence(9, {0, 0, 1, 30}, "s f.", 8)}),
+              1U);
+    EXPECT_EQ(call({typed_occurrence(8, {1, 24}, "s f.", 8),
+                    typed_occurrence(9, {0, 0, 1, 25}, "s f.", 8)}),
+              0U);
 }
 
 TEST_F(ExportsHistory, TextlessScipCannotProveReferencesAfterSameWidthRename) {

@@ -2,21 +2,11 @@
 
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/ts_handles.hpp"
-#include "engine/core/handles.hpp"
-#include "engine/core/private_dir.hpp"
+#include "staged_write.hpp"
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
-#include <fstream>
 #include <memory>
-#include <system_error>
-
-#if !defined(_WIN32)
-#include <fcntl.h>
-#include <unistd.h>
-
-#include <cerrno>
-#endif
 
 namespace ulsp::edit {
 namespace {
@@ -53,102 +43,6 @@ struct Cluster {
     std::size_t first = 0; // 0-based old lines, inclusive
     std::size_t last = 0;
     std::string replacement;
-};
-
-/// The temporary file of one replacement, removed on destruction (RAII).
-#if defined(_WIN32)
-/// A name in an owner-only directory beside the file.
-class TempFile {
-public:
-    TempFile(const fs::path& path, bool /*replaces*/)
-        : dir_(fs::absolute(path).parent_path(), ".ulsp-tmp-"), path_(dir_.path() / "new") {}
-
-    const fs::path& path() const noexcept { return path_; }
-
-private:
-    core::PrivateDir dir_;
-    fs::path path_;
-};
-#else
-/// Created here, never adopted, and owner-only when it replaces a file: that
-/// file's access rules are copied once the text is complete. Not a PrivateDir,
-/// which refuses a directory that a shared group may write: one a team edits.
-class TempFile {
-public:
-    TempFile(const fs::path& path, bool replaces)
-        : path_(path.string() + ".ulsp-tmp-" + std::to_string(::getpid())) {
-        const core::UniqueFd created(
-            ::open(path_.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, replaces ? 0600 : 0666));
-        if (!created.valid()) {
-            const int error = errno;
-            throw core::IoError(
-                "edit::atomic_write",
-                "cannot create " + path_.string() + ": " + std::system_category().message(error),
-                error == EEXIST ? "remove it if no other edit of this file is running"
-                                : "check the directory is writable and the disk has space");
-        }
-    }
-
-    ~TempFile() {
-        std::error_code ignored; // absent once renamed
-        fs::remove(path_, ignored);
-    }
-
-    TempFile(const TempFile&) = delete;
-    TempFile& operator=(const TempFile&) = delete;
-    TempFile(TempFile&&) = delete;
-    TempFile& operator=(TempFile&&) = delete;
-
-    const fs::path& path() const noexcept { return path_; }
-
-private:
-    fs::path path_;
-};
-#endif
-
-/// A replacement complete beside its file, access rules included: everything
-/// that can be refused has been, and `publish` is one rename.
-class StagedWrite {
-public:
-    StagedWrite(const fs::path& path, std::string_view text) : path_(path) {
-        std::error_code ec;
-        // The file whose access rules the new one takes: a symlink's target.
-        const fs::path original = fs::canonical(path, ec);
-        const bool replaces = !ec;
-        if (ec && ec != std::errc::no_such_file_or_directory) {
-            throw core::IoError("edit::atomic_write",
-                                "cannot inspect " + path.string() + ": " + ec.message(),
-                                "check the file and its directory are accessible");
-        }
-        temp_ = std::make_unique<TempFile>(path, replaces);
-        if (replaces) {
-            core::drop_inherited_access(temp_->path());
-        }
-        std::ofstream out(temp_->path(), std::ios::binary | std::ios::trunc);
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
-        out.close();
-        if (!out) {
-            throw core::IoError("edit::atomic_write", "cannot write " + temp_->path().string(),
-                                "check the directory is writable and the disk has space");
-        }
-        if (replaces) {
-            core::copy_file_access(temp_->path(), original);
-        }
-    }
-
-    void publish() const {
-        std::error_code ec;
-        fs::rename(temp_->path(), path_, ec);
-        if (ec) {
-            throw core::IoError("edit::atomic_write",
-                                "cannot replace " + path_.string() + ": " + ec.message(),
-                                "check the file is writable");
-        }
-    }
-
-private:
-    fs::path path_;
-    std::unique_ptr<TempFile> temp_;
 };
 
 } // namespace
@@ -287,33 +181,34 @@ std::size_t syntax_error_count(const analysis::parse::Language& language, std::s
 }
 
 void atomic_write(const fs::path& path, std::string_view text) {
-    StagedWrite(path, text).publish();
+    detail::StagedWrite(path, text).publish();
 }
 
 ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault) {
     ReplaceOutcome out;
-    std::vector<StagedWrite> staged;
-    staged.reserve(files.size());
+    const auto drift = [&](std::size_t i) -> ReplaceOutcome::Problem {
+        return {i, files[i].path.string() + " changed on disk since it was read",
+                "run the same edit again", true};
+    };
+    std::vector<std::unique_ptr<detail::StagedWrite>> staged(files.size()); // null: blocked
+    // core::Error below, not IoError: a read that fails throws its base (Result).
     for (std::size_t i = 0; i < files.size(); ++i) {
         try {
-            staged.emplace_back(files[i].path, files[i].after);
-        } catch (const core::IoError& e) {
+            staged[i] = std::make_unique<detail::StagedWrite>(files[i].path, files[i].after);
+        } catch (const core::Error& e) {
             out.blocked.push_back({i, e.problem(), e.fix()});
         }
     }
     // Last, so that a save made while the others were staged is seen.
     for (std::size_t i = 0; i < files.size(); ++i) {
-        if (std::any_of(out.blocked.begin(), out.blocked.end(),
-                        [i](const auto& b) { return b.file == i; })) {
-            continue; // already named
+        if (!staged[i]) {
+            continue;
         }
-        const auto& path = files[i].path;
         try {
-            if (workspace::read_text_if_exists(path) != files[i].before) {
-                out.blocked.push_back({i, path.string() + " changed on disk since it was read",
-                                       "run the same edit again", true});
+            if (workspace::read_text_if_exists(files[i].path) != files[i].before) {
+                out.blocked.push_back(drift(i));
             }
-        } catch (const core::IoError& e) {
+        } catch (const core::Error& e) {
             out.blocked.push_back({i, e.problem(), e.fix()});
         }
     }
@@ -321,12 +216,17 @@ ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFa
         return out;
     }
     for (; out.written < files.size(); ++out.written) {
+        const auto& file = files[out.written];
         try {
-            if (fault) {
-                fault(files[out.written].path);
+            if (!staged[out.written]->publish_over(file.before, file.after, fault)) {
+                if (out.written == 0) {
+                    out.blocked.push_back(drift(0)); // nothing was written: refused whole
+                } else {
+                    out.failed = drift(out.written);
+                }
+                break;
             }
-            staged[out.written].publish();
-        } catch (const core::IoError& e) {
+        } catch (const core::Error& e) {
             out.failed = {out.written, e.problem(), e.fix()};
             break;
         }

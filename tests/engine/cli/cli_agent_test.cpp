@@ -1,6 +1,7 @@
 // The agent power verbs (plan 101 slices 14 and 21), in-process: check-layers
 // (exit 1 on a violation), trace, changes --since a snapshot, sg --rules,
 // map --mode unreferenced, and the --git-range refusal.
+#include "../core/umask.hpp"
 #include "cli_fixture.hpp"
 #include "index/protobuf.hpp"
 
@@ -148,6 +149,9 @@ TEST_F(CliAgent, MapUnreferencedAndGitRangeRefusal) {
 }
 
 TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
+    // An export refuses a directory that a shared group may write, which the
+    // umask of the machine would make of `out`.
+    const UmaskScope not_shared(0022);
     const auto out = scratch_.path() / "out";
     // Files beside the output that look like staging names are the user's: never touched.
     spit(out / "sqlite.out.ulsp-new", "sentinel");

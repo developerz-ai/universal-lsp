@@ -62,6 +62,9 @@ WorkspaceHost::WorkspaceHost(fs::path root, HostOptions options)
 
 WorkspaceHost::~WorkspaceHost() {
     thread_.request_stop();
+    if (options_.stop_requested) {
+        options_.stop_requested();
+    }
     queue_cv_.notify_all();
     if (thread_.joinable()) {
         thread_.join();

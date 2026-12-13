@@ -75,6 +75,11 @@ public:
 
     bool valid() const noexcept { return fd_ >= 0; }
 
+    /// Closes it now; false, with errno set, when that fails. For a file that was
+    /// written: a network filesystem reports a lost write (a full quota) only
+    /// here, and the destructor has nobody to tell. Empty afterwards either way.
+    [[nodiscard]] bool close() noexcept;
+
     /// Gives the descriptor to an owner that closes it itself (fdopendir).
     [[nodiscard]] int release() noexcept { return std::exchange(fd_, -1); }
 

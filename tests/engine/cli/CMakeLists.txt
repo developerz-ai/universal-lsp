@@ -19,6 +19,7 @@ endif()
 ulsp_add_test(engine_cli_verbs_test
     SOURCES cli_verbs_test.cpp
     LINK    ulsp::index)
+target_include_directories(engine_cli_verbs_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_cli_verbs_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
     ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")

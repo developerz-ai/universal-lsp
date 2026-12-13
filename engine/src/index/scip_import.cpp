@@ -37,11 +37,15 @@ struct Doc {
     Encoding encoding = Encoding::utf8; // unspecified (0) reads as UTF-8
 };
 
-/// A `typed_range` message: SingleLineRange {line, start, end} (3 fields) or
-/// MultiLineRange {line, start, end line, end} (4), in `range`'s order. An absent
-/// field is 0, as proto3 writes it.
-std::vector<std::int32_t> typed_range(std::string_view bytes, std::size_t fields) {
-    std::vector<std::int32_t> range(fields, 0);
+/// Merges a `typed_range` message into `range`: SingleLineRange {line, start, end}
+/// (3 fields) or MultiLineRange {line, start, end line, end} (4), in `range`'s
+/// order. A field no message carries is 0, as proto3 writes it. The two are one
+/// `oneof`: a repeated variant merges field by field, the other one starts over.
+void merge_typed_range(std::string_view bytes, std::size_t fields,
+                       std::vector<std::int32_t>& range) {
+    if (range.size() != fields) {
+        range.assign(fields, 0);
+    }
     proto::Reader r(bytes);
     proto::Field f;
     while (r.next(f)) {
@@ -49,7 +53,6 @@ std::vector<std::int32_t> typed_range(std::string_view bytes, std::size_t fields
             range[f.number - 1] = static_cast<std::int32_t>(f.value);
         }
     }
-    return range;
 }
 
 Occ read_occurrence(std::string_view bytes) {
@@ -62,7 +65,7 @@ Occ read_occurrence(std::string_view bytes) {
     proto::Field f;
     while (r.next(f)) {
         if ((f.number == 8 || f.number == 9) && f.wire == proto::Wire::bytes) {
-            typed = typed_range(f.bytes, f.number == 8 ? 3 : 4);
+            merge_typed_range(f.bytes, f.number == 8 ? 3 : 4, typed);
         } else if (f.number == 1) {
             const auto part = proto::Reader::int32s(f);
             range.insert(range.end(), part.begin(), part.end());

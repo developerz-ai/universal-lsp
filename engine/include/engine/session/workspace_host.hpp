@@ -69,6 +69,9 @@ struct HostOptions {
     std::size_t threads = 0;
     /// Null: the platform's native watcher. Tests inject a scripted or a null one.
     std::function<std::unique_ptr<watch::Watcher>(const std::filesystem::path&)> watcher;
+    /// Test seam: called by the destructor once it asked the host thread to
+    /// stop, before it waits for it. Empty in production.
+    std::function<void()> stop_requested;
     DemandLimits demand;
     /// The host's idle wake-up: watcher pump, reader checks.
     std::chrono::milliseconds tick{100};

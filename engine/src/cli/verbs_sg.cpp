@@ -166,9 +166,15 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
     s.attach_index(*snap);
     Session::require_fresh(*snap);
     const bool dry_run = s.args().has("--dry-run");
-    std::vector<std::string> paths; // of `files`, `edits`: what would be written
-    std::vector<edit::Replacement> files;
-    std::vector<std::vector<edit::TextEdit>> edits;
+
+    struct Planned {
+        std::string path;
+        std::string diff;
+        std::size_t replacements = 0;
+    };
+
+    std::vector<Planned> plan;
+    std::vector<edit::Replacement> files; // of `plan`; a dry run holds no file's text
     std::vector<std::string> refused;
     std::string refused_text;
     try {
@@ -186,9 +192,12 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
                         "refused: " + path + " (the rewrite adds parse errors; left unchanged)\n";
                     return;
                 }
-                paths.push_back(path);
-                files.push_back({s.root() / path, text, std::move(after)});
-                edits.push_back(std::move(planned));
+                const std::size_t replacements = planned.size();
+                plan.push_back(
+                    {path, edit::unified_diff(path, text, std::move(planned)), replacements});
+                if (!dry_run) {
+                    files.push_back({s.root() / path, text, std::move(after)});
+                }
             });
     } catch (const indexer::PatternError& e) {
         throw UsageError(e.problem(), e.fix());
@@ -198,24 +207,25 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
     a.exit = refused.empty() ? Exit::ok : Exit::verdict_false;
     const auto outcome = dry_run ? edit::ReplaceOutcome{} : edit::replace_files(files, fault);
     for (const auto& b : outcome.blocked) {
-        refused.push_back(paths[b.file]);
-        refused_text += "refused: " + paths[b.file] + " (" + b.problem + "; fix: " + b.fix + ")\n";
+        refused.push_back(plan[b.file].path);
+        refused_text +=
+            "refused: " + plan[b.file].path + " (" + b.problem + "; fix: " + b.fix + ")\n";
         if (!b.drifted) {
             a.exit = Exit::internal;
         } else if (a.exit == Exit::ok) {
             a.exit = Exit::verdict_false;
         }
     }
-    const std::size_t done = dry_run ? files.size() : outcome.written;
+    const std::size_t done = dry_run ? plan.size() : outcome.written;
 
     auto& d = s.doc();
     const auto changed = d.array();
     std::size_t replaced = 0;
     std::string diff;
     for (std::size_t i = 0; i < done; ++i) {
-        d.push(changed, d.string(paths[i]));
-        replaced += edits[i].size();
-        diff += edit::unified_diff(paths[i], files[i].before, edits[i]);
+        d.push(changed, d.string(plan[i].path));
+        replaced += plan[i].replacements;
+        diff += plan[i].diff;
     }
     d.set(s.data(), "files", changed);
     d.set(s.data(), "replaced", d.integer(static_cast<std::int64_t>(replaced)));
@@ -234,14 +244,14 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
                     " (fix: " + outcome.blocked.front().fix + ")";
     } else if (outcome.failed) {
         a.exit = Exit::internal;
-        a.summary = "wrote " + std::to_string(done) + " of " + std::to_string(files.size()) +
+        a.summary = "wrote " + std::to_string(done) + " of " + std::to_string(plan.size()) +
                     " files, then " + outcome.failed->problem + " (fix: " + outcome.failed->fix +
                     ")";
         const auto not_written = d.array();
-        for (std::size_t i = 0; i < files.size(); ++i) {
-            split += (i < done ? "written: " : "not written: ") + paths[i] + "\n";
+        for (std::size_t i = 0; i < plan.size(); ++i) {
+            split += (i < done ? "written: " : "not written: ") + plan[i].path + "\n";
             if (i >= done) {
-                d.push(not_written, d.string(paths[i]));
+                d.push(not_written, d.string(plan[i].path));
             }
         }
         d.set(s.data(), "not_written", not_written);

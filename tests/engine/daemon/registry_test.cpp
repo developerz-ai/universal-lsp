@@ -220,23 +220,23 @@ TEST_F(RegistryTest, OneWriterPerCacheDirectoryReadersReloadAndTakeOver) {
 
 // `ulsp serve --no-daemon` destroys its registry when the session ends. The
 // watcher factory runs on the host thread just before the first walk: held
-// there until the host's destructor has begun, the whole first index is still
-// ahead of it, and none of it may run.
+// there until the host's destructor has asked that thread to stop, the whole
+// first index is still ahead of it, and none of it may run.
 TEST_F(RegistryTest, ClosingDuringTheFirstIndexDoesNotFinishIt) {
     test::make_chain_repo(repo("a"), "alpha", 400);
     std::promise<void> opening;
-    std::weak_ptr<session::WorkspaceHost> closing;
+    std::promise<void> stopping;
     auto o = options();
     o.host.watcher = [&](const fs::path&) {
         opening.set_value();
-        EXPECT_TRUE(test::wait_until([&] { return closing.expired(); }));
+        EXPECT_EQ(stopping.get_future().wait_for(deadline), std::future_status::ready);
         return std::make_unique<watch::NullWatcher>();
     };
+    o.host.stop_requested = [&] { stopping.set_value(); };
     fs::path cache_dir;
     {
         session::WorkspaceRegistry registry(o);
         const session::Lease lease = registry.acquire(repo("a"));
-        closing = registry.find(repo("a"));
         cache_dir = lease.host().status().cache_dir;
         EXPECT_TRUE(lease.host().settle({}, 0ms).timed_out); // queued, answered without it
         ASSERT_EQ(opening.get_future().wait_for(deadline), std::future_status::ready);

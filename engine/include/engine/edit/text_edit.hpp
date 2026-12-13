@@ -66,17 +66,21 @@ struct ReplaceOutcome {
     std::vector<Problem> blocked;
     /// The first `written` files hold their new text.
     std::size_t written = 0;
-    /// The replacement that failed all the same; nothing after it was tried,
-    /// and nothing before it is rolled back.
+    /// The replacement that failed all the same, or whose file was saved by
+    /// someone else since (`drifted`: that save is in place, and when it is the
+    /// first file's it is `blocked` instead). Nothing after it was tried, and
+    /// nothing before it is rolled back.
     std::optional<Problem> failed;
 };
 
-/// Test seam: called before each replacement with its path; an IoError it
-/// throws is that replacement failing. Empty in production.
+/// Test seam: called with each file's path after its last check, right before
+/// its replacement; an IoError it throws is that replacement failing. Empty in
+/// production.
 using ReplaceFault = std::function<void(const std::filesystem::path&)>;
 
 /// Stages and checks every file (content, access rules, writability), then
-/// replaces them in order, each atomically.
+/// replaces them in order, each atomically and only over the text `before`: a
+/// save made meanwhile stays (staged_write.hpp says what cannot be seen).
 ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault = {});
 
 } // namespace ulsp::edit

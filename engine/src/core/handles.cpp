@@ -46,5 +46,9 @@ UniqueFd::~UniqueFd() {
     }
 }
 
+bool UniqueFd::close() noexcept {
+    return ::close(release()) == 0;
+}
+
 } // namespace ulsp::core
 #endif

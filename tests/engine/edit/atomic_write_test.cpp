@@ -2,16 +2,15 @@
 // rules, or not at all. Each failure leaves the original as it was and no
 // temporary file beside it.
 #include "../core/temp_dir.hpp"
+#include "../core/umask.hpp"
+#include "edit_files.hpp"
 #include "engine/core/error.hpp"
 #include "engine/edit/text_edit.hpp"
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
-#include <fstream>
-#include <iterator>
 #include <string>
-#include <vector>
+#include <utility>
 
 #if !defined(_WIN32)
 #include <sys/resource.h>
@@ -26,22 +25,14 @@
 
 #include <cerrno>
 #include <cstdint>
-#include <utility>
 #endif
 
 namespace {
 
 namespace fs = std::filesystem;
+using ulsp::test::entries;
+using ulsp::test::slurp;
 using ulsp::test::TempDir;
-
-std::string slurp(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), {}};
-}
-
-std::ptrdiff_t entries(const TempDir& dir) {
-    return std::distance(fs::directory_iterator(dir.path()), fs::directory_iterator());
-}
 
 TEST(EngineAtomicWrite, CreatesAndReplacesLeavingNoTemporaryFile) {
     const TempDir dir;
@@ -60,65 +51,6 @@ TEST(EngineAtomicWrite, AFailedReplaceRemovesTheTemporaryFile) {
     EXPECT_THROW(ulsp::edit::atomic_write(target, "text"), ulsp::core::IoError);
     EXPECT_TRUE(fs::is_directory(target));
     EXPECT_EQ(entries(dir), 1);
-}
-
-/// Three files holding "old" to be given "new".
-std::vector<ulsp::edit::Replacement> three_files(const TempDir& dir) {
-    std::vector<ulsp::edit::Replacement> files;
-    for (const char* name : {"a.ts", "b.ts", "c.ts"}) {
-        files.push_back({dir.write(name, "old"), "old", "new"});
-    }
-    return files;
-}
-
-TEST(EngineReplaceFiles, WritesThemAll) {
-    const TempDir dir;
-    const auto files = three_files(dir);
-    const auto out = ulsp::edit::replace_files(files);
-    EXPECT_TRUE(out.blocked.empty());
-    EXPECT_FALSE(out.failed);
-    EXPECT_EQ(out.written, 3U);
-    for (const auto& f : files) {
-        EXPECT_EQ(slurp(f.path), "new");
-    }
-    EXPECT_EQ(entries(dir), 3);
-}
-
-TEST(EngineReplaceFiles, EveryFileThatCannotBeReplacedIsNamedAndNoneIsWritten) {
-    const TempDir dir;
-    const auto files = three_files(dir);
-    std::ofstream(files[0].path) << "saved by an editor";
-    fs::remove(files[2].path);
-    fs::create_directory(files[2].path);
-    const auto out = ulsp::edit::replace_files(files);
-    ASSERT_EQ(out.blocked.size(), 2U);
-    EXPECT_EQ(out.blocked[0].file, 2U);
-    EXPECT_FALSE(out.blocked[0].drifted);
-    EXPECT_EQ(out.blocked[1].file, 0U);
-    EXPECT_TRUE(out.blocked[1].drifted);
-    EXPECT_EQ(out.written, 0U);
-    EXPECT_FALSE(out.failed);
-    EXPECT_EQ(slurp(files[0].path), "saved by an editor");
-    EXPECT_EQ(slurp(files[1].path), "old");
-    EXPECT_EQ(entries(dir), 3);
-}
-
-TEST(EngineReplaceFiles, ALateFailureSaysWhichFilesWereWritten) {
-    const TempDir dir;
-    const auto files = three_files(dir);
-    const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
-        if (path == files[1].path) {
-            throw ulsp::core::IoError("test", "cannot replace " + path.string(), "injected");
-        }
-    });
-    EXPECT_TRUE(out.blocked.empty());
-    EXPECT_EQ(out.written, 1U);
-    ASSERT_TRUE(out.failed);
-    EXPECT_EQ(out.failed->file, 1U);
-    EXPECT_EQ(slurp(files[0].path), "new");
-    EXPECT_EQ(slurp(files[1].path), "old");
-    EXPECT_EQ(slurp(files[2].path), "old");
-    EXPECT_EQ(entries(dir), 3);
 }
 
 #if !defined(_WIN32)
@@ -155,14 +87,19 @@ TEST(EngineAtomicWrite, ReplacesASymlinkAndNotItsTarget) {
 
 // What a write that outgrows RLIMIT_FSIZE sees: the kernel raises SIGXFSZ in
 // the writing thread, while the temporary file is open and half written.
-std::array<char, 4096> staged_name{};
+// That file is the first regular one among the descriptors opened since.
+volatile std::sig_atomic_t first_free_descriptor = -1;
 volatile std::sig_atomic_t staged_mode = -1;
 
 void record_staged_mode(int) {
-    struct stat seen {};
+    const int first = first_free_descriptor;
+    for (int fd = first; fd < first + 16; ++fd) {
+        struct stat seen {};
 
-    if (::stat(staged_name.data(), &seen) == 0) {
-        staged_mode = static_cast<std::sig_atomic_t>(seen.st_mode & 07777U);
+        if (::fstat(fd, &seen) == 0 && S_ISREG(seen.st_mode)) {
+            staged_mode = static_cast<std::sig_atomic_t>(seen.st_mode & 07777U);
+            return;
+        }
     }
 }
 
@@ -170,15 +107,16 @@ TEST(EngineAtomicWrite, AFullDiskLeavesTheOriginalAndTheStagedTextWasNeverMoreRe
     const TempDir dir;
     const auto file = dir.write("secret.py", "old");
     ASSERT_EQ(::chmod(file.c_str(), 0600), 0);
-    const std::string staged = file.string() + ".ulsp-tmp-" + std::to_string(::getpid());
-    ASSERT_LT(staged.size(), staged_name.size());
-    std::copy(staged.begin(), staged.end(), staged_name.begin());
 
     struct sigaction action {};
 
     struct sigaction previous {};
 
     action.sa_handler = record_staged_mode;
+    const int free = ::dup(0);
+    ASSERT_GE(free, 0);
+    first_free_descriptor = free;
+    ::close(free);
     rlimit before{};
     ASSERT_EQ(::getrlimit(RLIMIT_FSIZE, &before), 0);
     ASSERT_EQ(::sigaction(SIGXFSZ, &action, &previous), 0);
@@ -199,18 +137,35 @@ TEST(EngineAtomicWrite, AFullDiskLeavesTheOriginalAndTheStagedTextWasNeverMoreRe
     EXPECT_EQ(entries(dir), 1);
 }
 
-// A leftover of a crashed writer, or a link somebody planted under the
-// predictable name: neither is written through, nor deleted.
-TEST(EngineAtomicWrite, NeverWritesThroughAnExistingTemporaryName) {
+// A leftover of a crashed writer, or a link somebody planted under a name they
+// guessed: neither is written through, nor deleted, nor in the way.
+TEST(EngineAtomicWrite, NeverWritesThroughAPlantedTemporaryName) {
     const TempDir dir;
     const auto file = dir.write("a.py", "old");
     const auto victim = dir.write("victim", "precious");
-    const fs::path staged = file.string() + ".ulsp-tmp-" + std::to_string(::getpid());
-    fs::create_symlink(victim, staged);
-    EXPECT_THROW(ulsp::edit::atomic_write(file, "new"), ulsp::core::IoError);
+    const fs::path planted = file.string() + ".ulsp-tmp-" + std::to_string(::getpid());
+    fs::create_symlink(victim, planted);
+    ulsp::edit::atomic_write(file, "new");
     EXPECT_EQ(slurp(victim), "precious");
-    EXPECT_EQ(slurp(file), "old");
-    EXPECT_TRUE(fs::is_symlink(staged));
+    EXPECT_EQ(slurp(file), "new");
+    EXPECT_TRUE(fs::is_symlink(planted));
+}
+
+// A umask that takes every right makes a file nobody can open by its name:
+// the text goes through the descriptor that created it.
+TEST(EngineAtomicWrite, WritesThroughTheDescriptorThatCreatedTheFile) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root opens any file";
+    }
+    const TempDir dir;
+    const auto file = dir.write("a.py", "old");
+    ASSERT_EQ(::chmod(file.c_str(), 0640), 0);
+    {
+        const ulsp::test::UmaskScope nothing(0777);
+        ulsp::edit::atomic_write(file, "new");
+    }
+    EXPECT_EQ(slurp(file), "new");
+    EXPECT_EQ(fs::status(file).permissions(), fs::perms{0640});
 }
 #endif
 

@@ -9,6 +9,8 @@
 #if !defined(_WIN32)
 #include <fcntl.h>
 #include <unistd.h>
+
+#include <cerrno>
 #endif
 
 namespace {
@@ -70,6 +72,19 @@ TEST_F(EngineHandles, UniqueFdClosesOnceAndMovesOwnership) {
         EXPECT_NE(::fcntl(raw, F_GETFD), -1);
     }
     EXPECT_EQ(::fcntl(raw, F_GETFD), -1); // closed by `moved`, and only by it
+}
+
+TEST_F(EngineHandles, UniqueFdSaysWhetherTheCloseFailed) {
+    ulsp::core::UniqueFd fd(::open("/dev/null", O_RDONLY | O_CLOEXEC));
+    ASSERT_TRUE(fd.valid());
+    const int raw = fd.get();
+    ulsp::core::UniqueFd twin(raw);
+    EXPECT_TRUE(fd.close());
+    EXPECT_FALSE(fd.valid());
+    EXPECT_EQ(::fcntl(raw, F_GETFD), -1);
+    EXPECT_FALSE(twin.close()); // already closed: the kernel refuses
+    EXPECT_EQ(errno, EBADF);
+    EXPECT_FALSE(twin.valid());
 }
 
 TEST_F(EngineHandles, AReleasedUniqueFdLeavesTheDescriptorOpen) {

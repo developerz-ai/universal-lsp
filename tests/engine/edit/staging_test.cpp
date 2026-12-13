@@ -16,7 +16,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <set>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -125,35 +124,38 @@ TEST(EngineStaging, AFileAnotherProgramMadeInAStagingDirectoryIsNotRemoved) {
     RecordProperty("theirs", std::to_string(theirs.size()));
 }
 
-// The save written last stays, also when it was written into the one before it
-// while that was in place. The other is kept. Its write time is all that tells
-// them apart: with that set back, both are still there.
+// Of two saves the one that came last stays, however old its write time says it
+// is, and the other is kept: also when the last one was written into the first,
+// put back meanwhile. With the write time set back nothing tells that the first
+// was written to again, and both are still there.
 TEST(EngineStaging, OfTwoSavesTheNewerStaysAndTheOlderIsKept) {
-    for (const bool set_back : {false, true}) {
+    enum class First { untouched, written, written_and_set_back };
+    for (const auto first : {First::untouched, First::written, First::written_and_set_back}) {
         const TempDir dir;
         const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "new"}};
         int calls = 0;
         const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
-            if (++calls == 1) {
+            ++calls;
+            if (calls == 1) {
                 save_by_rename(path, "first save");
             } else if (calls == 2) {
                 save_by_rename(path, "new");
-            } else {
-                const auto written = fs::last_write_time(path);
+                fs::last_write_time(path, fs::last_write_time(path) - std::chrono::minutes(1));
+            } else if (calls == 3 && first != First::untouched) {
+                const auto before = fs::last_write_time(path);
                 std::ofstream(path) << "FIRST SAVE";
-                fs::last_write_time(path, written + std::chrono::seconds(set_back ? 0 : 60));
+                fs::last_write_time(path,
+                                    before + std::chrono::minutes(first == First::written ? 1 : 0));
             }
         });
-        EXPECT_EQ(calls, 3);
+        EXPECT_EQ(calls, first == First::written ? 4 : 3);
         ASSERT_TRUE(out.failed);
         const auto kept = staged_beside(files[0].path) / "a.ts";
         EXPECT_NE(out.failed->problem.find(kept.string()), std::string::npos)
             << out.failed->problem;
-        const std::set<std::string> texts{slurp(files[0].path), slurp(kept)};
-        EXPECT_EQ(texts, (std::set<std::string>{"FIRST SAVE", "new"}));
-        if (!set_back) {
-            EXPECT_EQ(slurp(files[0].path), "FIRST SAVE");
-        }
+        const std::string other = first == First::untouched ? "first save" : "FIRST SAVE";
+        EXPECT_EQ(slurp(files[0].path), first == First::written ? other : "new");
+        EXPECT_EQ(slurp(kept), first == First::written ? "new" : other);
     }
 }
 
@@ -189,12 +191,10 @@ TEST(EngineStaging, TheEditsFileChangedWhileASaveIsPutBackIsNotRemoved) {
 TEST(EngineStaging, AProgramThatNeverStopsSavingLosesNothing) {
     const TempDir dir;
     const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "new"}};
-    const auto start = fs::last_write_time(files[0].path);
     int saves = 0;
     const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
         ASSERT_LT(saves, 100) << "it must give up";
         save_by_rename(path, std::to_string(++saves));
-        fs::last_write_time(path, start + std::chrono::seconds(saves));
     });
     EXPECT_EQ(saves, 4) << "the edit, and three times putting back";
     EXPECT_EQ(out.written, 0U);
@@ -204,8 +204,10 @@ TEST(EngineStaging, AProgramThatNeverStopsSavingLosesNothing) {
     ASSERT_FALSE(kept.empty());
     EXPECT_NE(out.failed->problem.find((kept / "a.ts").string()), std::string::npos)
         << out.failed->problem;
-    EXPECT_EQ(slurp(files[0].path), "4") << "the newest";
-    EXPECT_EQ(slurp(kept / "a.ts"), "3");
+    // The last swap put back the third save and took out the fourth: putting that
+    // one back would be a fourth round, with a fifth save to come.
+    EXPECT_EQ(slurp(files[0].path), "3");
+    EXPECT_EQ(slurp(kept / "a.ts"), "4");
 }
 
 // An edit may touch more files than a process may have open.

@@ -30,8 +30,9 @@ enum class Swap : std::uint8_t {
     drifted,     // the target is no longer the kind of file it was
 };
 
-/// Which file it is: its volume and its number there. Not what it holds.
-using Held = std::array<std::uint64_t, 2>;
+/// Which file it is, its size and when it was last written. Not what it holds:
+/// a write time can be set back.
+using Held = std::array<std::uint64_t, 5>;
 
 } // namespace ulsp::edit::detail
 

@@ -87,13 +87,14 @@ private:
         return staged_->exchange();
     }
 
-    /// The file held now was saved since the check, so it goes back. What comes
-    /// out is the staged file, the only one ever removed, and only as it was
-    /// made: under new access rules it is kept, with the save in place. With a
-    /// new text it is a newer save, as any other file is, and goes back in turn,
-    /// at most twice. Whichever file is held at the end is kept.
+    /// The file held now was saved since the check, so it goes back. When what
+    /// comes out is the file put there last, not written to since, what is in
+    /// place is the newest. Anything else is a newer save and goes back in turn,
+    /// at most twice, for a program that never stops saving.
+    /// `Held` only decides whether to go on, and never to remove a file: that is
+    /// done to the staged one alone, its text and access rules read again.
+    /// Whichever other file is held at the end is kept.
     void put_back(Held placed, std::string_view after, const ReplaceFault& fault) {
-        bool two_saves = false;
         for (int round = 0; round < 3; ++round) {
             const auto saved = staged_->held();
             if (exchange(fault) != Swap::done) {
@@ -106,13 +107,6 @@ private:
                 break;
             }
             placed = saved;
-            two_saves = true;
-        }
-        // The one written last stays: the other may have been written to in place.
-        std::error_code ignored;
-        if (two_saves &&
-            fs::last_write_time(staged_->path(), ignored) > fs::last_write_time(path_, ignored)) {
-            staged_->exchange();
         }
         throw core::IoError("edit::atomic_write",
                             path_.string() + " kept changing while its text was put back",

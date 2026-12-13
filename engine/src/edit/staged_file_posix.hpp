@@ -298,7 +298,15 @@ public:
         if (::fstatat(open().dir.get(), name_.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
             cannot("inspect", path(), errno, replace_fix);
         }
-        return {static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino)};
+#if defined(__APPLE__)
+        const timespec written = info.st_mtimespec;
+#else
+        const timespec written = info.st_mtim;
+#endif
+        return {static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino),
+                static_cast<std::uint64_t>(info.st_size),
+                static_cast<std::uint64_t>(written.tv_sec),
+                static_cast<std::uint64_t>(written.tv_nsec)};
     }
 
     void keep() noexcept { dir_.keep(); }

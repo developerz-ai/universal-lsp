@@ -109,7 +109,8 @@ public:
     /// `root` must be canonical (the registry's key). Starts nothing and
     /// reads nothing yet.
     WorkspaceHost(std::filesystem::path root, HostOptions options);
-    /// Stops the thread; the index checkpoints (if this host writes) and is dropped.
+    /// Stops the thread: a load or an integration in flight is abandoned, its
+    /// files left pending; the index checkpoints (if this host writes) and is dropped.
     ~WorkspaceHost();
     WorkspaceHost(const WorkspaceHost&) = delete;
     WorkspaceHost& operator=(const WorkspaceHost&) = delete;
@@ -262,6 +263,7 @@ private:
     bool running_ = false;
 
     // Host-thread state.
+    std::stop_token stop_; // the host thread's own: this host is being destroyed
     std::unique_ptr<Loaded> loaded_;
     PathSet focus_;
     std::size_t chunk_ = 0;

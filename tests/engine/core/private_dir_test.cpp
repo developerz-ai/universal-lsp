@@ -1,6 +1,7 @@
 #include "engine/core/error.hpp"
 #include "engine/core/private_dir.hpp"
 #include "temp_dir.hpp"
+#include "umask.hpp"
 
 #include <gtest/gtest.h>
 
@@ -27,12 +28,16 @@ using ulsp::core::IoError;
 using ulsp::core::PrivateDir;
 using ulsp::test::TempDir;
 
+class EnginePrivateDir : public ulsp::test::UmaskTest {};
+
+INSTANTIATE_TEST_SUITE_P(Umask, EnginePrivateDir, ulsp::test::umasks());
+
 std::string read(const fs::path& path) {
     std::ifstream file(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
-TEST(EnginePrivateDir, PublishesInTheStagingParentWithoutReplacingExistingFiles) {
+TEST_P(EnginePrivateDir, PublishesInTheStagingParentWithoutReplacingExistingFiles) {
     const TempDir parent;
     const auto existing = parent.write("existing", "original");
     fs::path stage;
@@ -50,7 +55,7 @@ TEST(EnginePrivateDir, PublishesInTheStagingParentWithoutReplacingExistingFiles)
     EXPECT_FALSE(fs::exists(stage));
 }
 
-TEST(EnginePrivateDir, PublicationRequiresTwoBasenames) {
+TEST_P(EnginePrivateDir, PublicationRequiresTwoBasenames) {
     const TempDir parent;
     const auto existing = parent.write("existing", "original");
     const PrivateDir staging(existing.parent_path(), "stage-");
@@ -63,7 +68,7 @@ TEST(EnginePrivateDir, PublicationRequiresTwoBasenames) {
 }
 
 #if !defined(_WIN32)
-TEST(EnginePrivateDir, ReportsWhenPublicationNoLongerMatchesTheRequestedPath) {
+TEST_P(EnginePrivateDir, ReportsWhenPublicationNoLongerMatchesTheRequestedPath) {
     for (const bool reused : {false, true}) {
         SCOPED_TRACE(reused);
         const TempDir sandbox;
@@ -88,7 +93,7 @@ TEST(EnginePrivateDir, ReportsWhenPublicationNoLongerMatchesTheRequestedPath) {
     }
 }
 
-TEST(EnginePrivateDir, ReportsWhenTheRequestedDirectoryLinkIsRetargeted) {
+TEST_P(EnginePrivateDir, ReportsWhenTheRequestedDirectoryLinkIsRetargeted) {
     const TempDir sandbox;
     const auto first = sandbox.path() / "first";
     ASSERT_TRUE(fs::create_directory(first));
@@ -106,7 +111,7 @@ TEST(EnginePrivateDir, ReportsWhenTheRequestedDirectoryLinkIsRetargeted) {
     EXPECT_FALSE(fs::exists(second / "published"));
 }
 
-TEST(EnginePrivateDir, PublishesThroughAnUnchangedDirectoryLink) {
+TEST_P(EnginePrivateDir, PublishesThroughAnUnchangedDirectoryLink) {
     const TempDir sandbox;
     const auto target = sandbox.path() / "target";
     ASSERT_TRUE(fs::create_directory(target));
@@ -118,7 +123,7 @@ TEST(EnginePrivateDir, PublishesThroughAnUnchangedDirectoryLink) {
     EXPECT_EQ(read(link / "published"), "export");
 }
 
-TEST(EnginePrivateDir, ReplaceCreatesAnAbsentFileAndKeepsTheModeOfAnExistingOne) {
+TEST_P(EnginePrivateDir, ReplaceCreatesAnAbsentFileAndKeepsTheModeOfAnExistingOne) {
     const TempDir parent;
     const auto dest = parent.write("existing", "original");
     fs::permissions(dest, fs::perms::owner_read | fs::perms::owner_write);
@@ -135,7 +140,7 @@ TEST(EnginePrivateDir, ReplaceCreatesAnAbsentFileAndKeepsTheModeOfAnExistingOne)
 
 // A retargeted link or a directory put in the parent's place must not redirect
 // the replacement onto an unrelated file.
-TEST(EnginePrivateDir, ReplaceNeverFollowsAParentThatChanged) {
+TEST_P(EnginePrivateDir, ReplaceNeverFollowsAParentThatChanged) {
     for (const bool link : {true, false}) {
         SCOPED_TRACE(link);
         const TempDir sandbox;
@@ -165,7 +170,7 @@ TEST(EnginePrivateDir, ReplaceNeverFollowsAParentThatChanged) {
     }
 }
 
-TEST(EnginePrivateDir, StagingCanOnlyBeOpenedByItsOwner) {
+TEST_P(EnginePrivateDir, StagingCanOnlyBeOpenedByItsOwner) {
     const TempDir parent;
     const auto existing = parent.write("existing", "");
     const PrivateDir staging(existing.parent_path(), "stage-");
@@ -205,7 +210,7 @@ void set_acl(const fs::path& path, acl_tag_t tag, acl_perm_t permission, bool in
     ASSERT_EQ(::acl_set_file(path.c_str(), ACL_TYPE_EXTENDED, owned.get()), 0);
 }
 
-TEST(EnginePrivateDir, RefusesInheritedEntriesBeforeOpeningAnExportFile) {
+TEST_P(EnginePrivateDir, RefusesInheritedEntriesBeforeOpeningAnExportFile) {
     const TempDir parent;
     const auto path = parent.write("existing", "").parent_path();
     ASSERT_NO_FATAL_FAILURE(set_acl(path, ACL_EXTENDED_ALLOW, ACL_READ_ATTRIBUTES, true));
@@ -216,7 +221,7 @@ TEST(EnginePrivateDir, RefusesInheritedEntriesBeforeOpeningAnExportFile) {
     }
 }
 
-TEST(EnginePrivateDir, RefusesAnAncestorWhoseAclLetsItsChildrenBeReplaced) {
+TEST_P(EnginePrivateDir, RefusesAnAncestorWhoseAclLetsItsChildrenBeReplaced) {
     const TempDir sandbox;
     const auto ancestor = sandbox.path() / "ancestor";
     ASSERT_TRUE(fs::create_directory(ancestor));
@@ -230,7 +235,7 @@ TEST(EnginePrivateDir, RefusesAnAncestorWhoseAclLetsItsChildrenBeReplaced) {
 }
 
 // macOS puts `everyone deny delete` on home directories.
-TEST(EnginePrivateDir, AcceptsAParentWhoseAclOnlyDenies) {
+TEST_P(EnginePrivateDir, AcceptsAParentWhoseAclOnlyDenies) {
     const TempDir sandbox;
     const auto parent = sandbox.path() / "parent";
     ASSERT_TRUE(fs::create_directory(parent));

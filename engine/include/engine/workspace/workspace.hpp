@@ -33,6 +33,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -65,9 +66,14 @@ public:
     /// `seed`: the table as last persisted (engine cache warm start). The
     /// opening walk then stats against it, rehashes only files whose stat
     /// moved, and epoch 1 lists exactly what changed since the checkpoint.
+    ///
+    /// `stop`: the owner is closing. From then on this constructor, `pump` and
+    /// `settle` throw `Cancelled` instead of finishing a walk or a read, and
+    /// the table keeps what it held: a file a stopped walk did not reach is
+    /// never recorded as deleted.
     Workspace(const std::filesystem::path& root, core::BackgroundPool& pool,
               const core::Clock& clock, std::unique_ptr<watch::Watcher> watcher, GitEnv git_env,
-              FileTable seed = {});
+              FileTable seed = {}, std::stop_token stop = {});
 
     /// Waits up to `max_wait` (less when a batch falls due sooner) for watcher
     /// events, then commits the batch if its debounce window has closed.
@@ -112,6 +118,7 @@ private:
     std::filesystem::path root_;
     core::BackgroundPool& pool_;
     const core::Clock& clock_;
+    std::stop_token stop_;
     std::unique_ptr<watch::Watcher> watcher_;
     GitEnv git_env_;
     std::optional<GitLayout> git_;

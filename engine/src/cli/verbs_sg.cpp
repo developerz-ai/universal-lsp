@@ -1,6 +1,7 @@
 // `ulsp sg` beyond search (plan 101 slice 21, F4): `--rewrite <template>`
 // replaces every match (a diff with `--dry-run`, written otherwise; a file
-// whose rewrite adds parse errors is refused and left alone), and
+// whose rewrite adds parse errors is refused and left alone, and one that
+// cannot be replaced stops the rewrite before the first write), and
 // `--rules <file>` runs a set of named patterns as a lint gate (exit 1 on
 // any match). Both read the files as they are on disk now.
 #include "cli/verbs.hpp"
@@ -157,65 +158,95 @@ std::vector<Rule> read_rules(const std::string& text, const std::string& source)
 
 } // namespace
 
-Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::string& replacement) {
+Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::string& replacement,
+                  const edit::ReplaceFault& fault) {
     const auto& lang = language(params.lang);
     const auto pattern = compile(lang, params.pattern);
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
     Session::require_fresh(*snap);
     const bool dry_run = s.args().has("--dry-run");
-    std::string diff;
-    std::size_t replaced = 0;
-    std::size_t files = 0;
+    std::vector<std::string> paths; // of `files`, `edits`: what would be written
+    std::vector<edit::Replacement> files;
+    std::vector<std::vector<edit::TextEdit>> edits;
     std::vector<std::string> refused;
-    auto& d = s.doc();
-    const auto changed = d.array();
+    std::string refused_text;
     try {
-        each_file(*snap, s.root(), lang, params.paths,
-                  [&](const std::string& path, const std::string& text) {
-                      auto edits = edit::structural_rewrite(*pattern, replacement, text, {});
-                      if (edits.empty()) {
-                          return;
-                      }
-                      const std::string after = edit::apply_edits(text, edits);
-                      if (edit::syntax_error_count(lang, after) >
-                          edit::syntax_error_count(lang, text)) {
-                          refused.push_back(path);
-                          return;
-                      }
-                      if (!dry_run) {
-                          // An editor may have saved since the read: never write over it.
-                          if (workspace::read_text_if_exists(s.root() / path) != text) {
-                              refused.push_back(path);
-                              return;
-                          }
-                          edit::atomic_write(s.root() / path, after);
-                      }
-                      // Reported only once written (or previewed in a dry run).
-                      replaced += edits.size();
-                      ++files;
-                      diff += edit::unified_diff(path, text, edits);
-                      d.push(changed, d.string(path));
-                  });
+        each_file(
+            *snap, s.root(), lang, params.paths,
+            [&](const std::string& path, const std::string& text) {
+                auto planned = edit::structural_rewrite(*pattern, replacement, text, {});
+                if (planned.empty()) {
+                    return;
+                }
+                std::string after = edit::apply_edits(text, planned);
+                if (edit::syntax_error_count(lang, after) > edit::syntax_error_count(lang, text)) {
+                    refused.push_back(path);
+                    refused_text +=
+                        "refused: " + path + " (the rewrite adds parse errors; left unchanged)\n";
+                    return;
+                }
+                paths.push_back(path);
+                files.push_back({s.root() / path, text, std::move(after)});
+                edits.push_back(std::move(planned));
+            });
     } catch (const indexer::PatternError& e) {
         throw UsageError(e.problem(), e.fix());
+    }
+
+    Answer a;
+    a.exit = refused.empty() ? Exit::ok : Exit::verdict_false;
+    const auto outcome = dry_run ? edit::ReplaceOutcome{} : edit::replace_files(files, fault);
+    for (const auto& b : outcome.blocked) {
+        refused.push_back(paths[b.file]);
+        refused_text += "refused: " + paths[b.file] + " (" + b.problem + "; fix: " + b.fix + ")\n";
+        if (!b.drifted) {
+            a.exit = Exit::internal;
+        } else if (a.exit == Exit::ok) {
+            a.exit = Exit::verdict_false;
+        }
+    }
+    const std::size_t done = dry_run ? files.size() : outcome.written;
+
+    auto& d = s.doc();
+    const auto changed = d.array();
+    std::size_t replaced = 0;
+    std::string diff;
+    for (std::size_t i = 0; i < done; ++i) {
+        d.push(changed, d.string(paths[i]));
+        replaced += edits[i].size();
+        diff += edit::unified_diff(paths[i], files[i].before, edits[i]);
     }
     d.set(s.data(), "files", changed);
     d.set(s.data(), "replaced", d.integer(static_cast<std::int64_t>(replaced)));
     const auto refused_list = d.array();
-    std::string refused_text;
     for (const auto& r : refused) {
         d.push(refused_list, d.string(r));
-        refused_text += "refused: " + r +
-                        " (the rewrite adds parse errors, or the file changed; left unchanged)\n";
     }
     d.set(s.data(), "refused", refused_list);
     d.set(s.data(), "dry_run", d.boolean(dry_run));
-    Answer a;
-    a.exit = refused.empty() ? Exit::ok : Exit::verdict_false;
-    a.summary = std::to_string(replaced) + " replacements in " + std::to_string(files) + " files" +
+
+    a.summary = std::to_string(replaced) + " replacements in " + std::to_string(done) + " files" +
                 (dry_run ? " (dry run: nothing written)" : " (written)");
-    a.text = diff + refused_text + a.summary + "\n";
+    std::string split;
+    if (!outcome.blocked.empty()) {
+        a.summary = "nothing was written: " + outcome.blocked.front().problem +
+                    " (fix: " + outcome.blocked.front().fix + ")";
+    } else if (outcome.failed) {
+        a.exit = Exit::internal;
+        a.summary = "wrote " + std::to_string(done) + " of " + std::to_string(files.size()) +
+                    " files, then " + outcome.failed->problem + " (fix: " + outcome.failed->fix +
+                    ")";
+        const auto not_written = d.array();
+        for (std::size_t i = 0; i < files.size(); ++i) {
+            split += (i < done ? "written: " : "not written: ") + paths[i] + "\n";
+            if (i >= done) {
+                d.push(not_written, d.string(paths[i]));
+            }
+        }
+        d.set(s.data(), "not_written", not_written);
+    }
+    a.text = diff + refused_text + split + a.summary + "\n";
     if (dry_run && replaced != 0) {
         a.next.push_back("rerun without --dry-run to write");
     }

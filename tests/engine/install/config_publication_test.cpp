@@ -1,5 +1,6 @@
 // Config publication with a real filesystem and a save in the capture gap.
 #include "../core/temp_dir.hpp"
+#include "../core/umask.hpp"
 #include "install/config_publication.hpp"
 #ifdef _WIN32
 #include "engine/core/handles.hpp"
@@ -22,6 +23,10 @@ namespace {
 
 namespace fs = std::filesystem;
 
+class ConfigPublicationTest : public ulsp::test::UmaskTest {};
+
+INSTANTIATE_TEST_SUITE_P(Umask, ConfigPublicationTest, ulsp::test::umasks());
+
 std::string slurp(const fs::path& path) {
     std::ifstream input(path, std::ios::binary);
     std::stringstream bytes;
@@ -29,7 +34,7 @@ std::string slurp(const fs::path& path) {
     return bytes.str();
 }
 
-TEST(ConfigPublicationTest, AConcurrentSaveAfterCaptureIsNeverReplaced) {
+TEST_P(ConfigPublicationTest, AConcurrentSaveAfterCaptureIsNeverReplaced) {
     ulsp::test::TempDir temp;
     const auto file = temp.write("settings.json", "before");
     ulsp::install::ConfigPublication save(file, "installed");
@@ -44,7 +49,7 @@ TEST(ConfigPublicationTest, AConcurrentSaveAfterCaptureIsNeverReplaced) {
     EXPECT_EQ(slurp(save.backup()), "before");
 }
 
-TEST(ConfigPublicationTest, AConcurrentSaveAfterCaptureIsNeverDeleted) {
+TEST_P(ConfigPublicationTest, AConcurrentSaveAfterCaptureIsNeverDeleted) {
     ulsp::test::TempDir temp;
     const auto file = temp.write("settings.json", "installed");
     ulsp::install::ConfigPublication removal(file, std::nullopt);
@@ -56,7 +61,7 @@ TEST(ConfigPublicationTest, AConcurrentSaveAfterCaptureIsNeverDeleted) {
     EXPECT_EQ(slurp(file), "concurrent settings");
 }
 
-TEST(ConfigPublicationTest, AConflictCapturedBeforePublicationIsRestored) {
+TEST_P(ConfigPublicationTest, AConflictCapturedBeforePublicationIsRestored) {
     ulsp::test::TempDir temp;
     const auto file = temp.write("settings.json", "concurrent settings");
     ulsp::install::ConfigPublication save(file, "installed");
@@ -66,8 +71,35 @@ TEST(ConfigPublicationTest, AConflictCapturedBeforePublicationIsRestored) {
     EXPECT_EQ(slurp(file), "concurrent settings");
 }
 
+TEST_P(ConfigPublicationTest, AStagingDirectoryTellsWhetherItsFileWasPublished) {
+    ulsp::test::TempDir temp;
+    const auto file = temp.path() / "settings.json";
+    ulsp::install::ConfigPublication save(file, "installed", {}, "operation");
+    const auto staging = save.staging();
+    const auto identity = save.identity();
+    EXPECT_FALSE(ulsp::install::was_published(staging, identity));
+    ASSERT_TRUE(save.publish());
+    EXPECT_TRUE(ulsp::install::was_published(staging, identity));
+    EXPECT_FALSE(ulsp::install::was_published(staging, ""));
+
+    EXPECT_EQ(ulsp::install::clear_staging(temp.path(), "another", {}), "");
+    EXPECT_TRUE(fs::exists(staging));
+    EXPECT_EQ(ulsp::install::clear_staging(temp.path(), "operation", {}), "");
+    EXPECT_FALSE(fs::exists(staging));
+    EXPECT_FALSE(ulsp::install::was_published(staging, identity));
+    EXPECT_EQ(slurp(file), "installed");
+}
+
+TEST_P(ConfigPublicationTest, AHalfClearedStagingDirectoryProvesNothing) {
+    ulsp::test::TempDir temp;
+    ulsp::install::ConfigPublication save(temp.path() / "settings.json", "installed");
+    fs::remove(save.staging() / "staged"); // what a cleanup takes first
+    fs::remove(save.staging() / "replacement");
+    EXPECT_FALSE(ulsp::install::was_published(save.staging(), save.identity()));
+}
+
 #ifndef _WIN32
-TEST(ConfigPublicationTest, ConfigPublicationKeepsTheOriginalMode) {
+TEST_P(ConfigPublicationTest, ConfigPublicationKeepsTheOriginalMode) {
     ulsp::test::TempDir temp;
     const auto file = temp.write("settings.json", "before");
     const auto mode = fs::perms::owner_read | fs::perms::owner_write;
@@ -79,7 +111,7 @@ TEST(ConfigPublicationTest, ConfigPublicationKeepsTheOriginalMode) {
     EXPECT_EQ(slurp(file), "installed");
 }
 #else
-TEST(ConfigPublicationTest, KeepsAdministratorsOwnershipOnWindows) {
+TEST_P(ConfigPublicationTest, KeepsAdministratorsOwnershipOnWindows) {
     ulsp::test::TempDir temp;
     const auto file = temp.write("settings.json", "before");
     PSECURITY_DESCRIPTOR raw = nullptr;
@@ -129,7 +161,7 @@ TEST(ConfigPublicationTest, KeepsAdministratorsOwnershipOnWindows) {
     EXPECT_EQ(slurp(file), "installed");
 }
 
-TEST(ConfigPublicationTest, RefusesACaptureThatItCouldNotRecover) {
+TEST_P(ConfigPublicationTest, RefusesACaptureThatItCouldNotRecover) {
     ulsp::test::TempDir temp;
     const auto file = temp.write("settings.json", "before");
     PSECURITY_DESCRIPTOR descriptor = nullptr;

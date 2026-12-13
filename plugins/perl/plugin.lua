@@ -29,6 +29,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "candidates" },
+
   extraction = {
     qualifier = "::",
     name_visibility = "underscore_is_private",

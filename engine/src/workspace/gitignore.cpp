@@ -108,7 +108,18 @@ Bracket match_bracket(std::string_view p, std::size_t& pi, char c) {
     return matched != negate ? Bracket::match : Bracket::no_match;
 }
 
-bool match_from(std::string_view p, std::size_t pi, std::string_view t, std::size_t ti) {
+/// Why a match failed, so a `*` before it knows whether trying again further on
+/// can help. Without the two `out_of_*` answers every star retries every
+/// position of every later star: a `.gitignore` line like `*a*a*a*a*a*b` then
+/// takes longer than the process lives.
+enum class Wild : std::uint8_t {
+    match,
+    no_match,
+    out_of_segment, // no `*` helps, it cannot cross '/'; an earlier `**/` may
+    out_of_text,    // nothing helps: starting later only leaves less text
+};
+
+Wild match_from(std::string_view p, std::size_t pi, std::string_view t, std::size_t ti) {
     while (pi < p.size()) {
         const char c = p[pi];
         if (c == '*') {
@@ -117,63 +128,65 @@ bool match_from(std::string_view p, std::size_t pi, std::string_view t, std::siz
                                   (pi + 2 == p.size() || p[pi + 2] == '/');
             if (globstar) {
                 if (pi + 2 == p.size()) {
-                    return true;
+                    return Wild::match;
                 }
                 // "**/": zero or more whole directories.
-                if (match_from(p, pi + 3, t, ti)) {
-                    return true;
-                }
-                for (std::size_t j = ti; j < t.size(); ++j) {
-                    if (t[j] == '/' && match_from(p, pi + 3, t, j + 1)) {
-                        return true;
+                for (std::size_t j = ti; j != std::string_view::npos;) {
+                    const Wild rest = match_from(p, pi + 3, t, j);
+                    if (rest == Wild::match || rest == Wild::out_of_text) {
+                        return rest;
                     }
+                    const std::size_t slash = t.find('/', j);
+                    j = slash == std::string_view::npos ? slash : slash + 1;
                 }
-                return false;
+                return Wild::out_of_text;
             }
             while (pi < p.size() && p[pi] == '*') {
                 ++pi;
             }
             if (pi == p.size()) {
-                return t.find('/', ti) == std::string_view::npos;
+                return t.find('/', ti) == std::string_view::npos ? Wild::match
+                                                                 : Wild::out_of_segment;
             }
             for (std::size_t j = ti; j <= t.size(); ++j) {
-                if (match_from(p, pi, t, j)) {
-                    return true;
+                const Wild rest = match_from(p, pi, t, j);
+                if (rest != Wild::no_match) {
+                    return rest;
                 }
                 if (j < t.size() && t[j] == '/') {
-                    return false;
+                    return Wild::out_of_segment;
                 }
             }
-            return false;
+            return Wild::out_of_text;
         }
         if (ti >= t.size()) {
-            return false;
+            return Wild::out_of_text;
         }
         if (c == '?') {
             if (t[ti] == '/') {
-                return false;
+                return Wild::no_match;
             }
         } else if (c == '[') {
             if (t[ti] == '/') {
-                return false;
+                return Wild::no_match;
             }
             if (match_bracket(p, pi, t[ti]) != Bracket::match) {
-                return false;
+                return Wild::no_match;
             }
             ++ti;
             continue;
         } else if (c == '\\' && pi + 1 < p.size()) {
             ++pi;
             if (p[pi] != t[ti]) {
-                return false;
+                return Wild::no_match;
             }
         } else if (c != t[ti]) {
-            return false;
+            return Wild::no_match;
         }
         ++pi;
         ++ti;
     }
-    return ti == t.size();
+    return ti == t.size() ? Wild::match : Wild::no_match;
 }
 
 std::string_view basename(std::string_view path) {
@@ -234,7 +247,7 @@ std::string read_or_empty(const fs::path& path) {
 } // namespace
 
 bool wildmatch(std::string_view pattern, std::string_view text) {
-    return match_from(pattern, 0, text, 0);
+    return match_from(pattern, 0, text, 0) == Wild::match;
 }
 
 std::optional<PathPattern> PathPattern::parse(std::string_view line, std::string_view base) {

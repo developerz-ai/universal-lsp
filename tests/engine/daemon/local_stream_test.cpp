@@ -11,6 +11,12 @@
 #include <asio/post.hpp>
 #include <gtest/gtest.h>
 
+#if !defined(_WIN32)
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
@@ -91,6 +97,39 @@ TEST(LocalStream, AFullStdoutPipeTimesOutWithItsReaderStillOpen) {
     ASSERT_TRUE(output.write("fits in the pipe"));
     EXPECT_FALSE(output.write(std::string(1U << 20U, 'x')));
     EXPECT_FALSE(output.write("already stopped"));
+}
+#endif
+
+#if !defined(_WIN32)
+// Out of descriptors for a moment, the accept fails while its client stays
+// queued. A listener that gave up there would leave a live daemon that holds
+// the instance lock and answers nobody.
+TEST(LocalStream, AFailedAcceptIsRetriedAndTheWaitingClientServed) {
+    const test::EndpointDir scratch;
+    const auto path = scratch.path() / "daemon.sock";
+    asio::io_context io;
+    daemon::Listener listener(io, path);
+    const auto client = daemon::connect_local(path);
+    ASSERT_TRUE(client);
+    bool accepted = false;
+
+    rlimit before{};
+    ASSERT_EQ(::getrlimit(RLIMIT_NOFILE, &before), 0);
+    const int lowest_free = ::dup(client->get());
+    ASSERT_GE(lowest_free, 0);
+    ::close(lowest_free);
+    const rlimit exhausted{static_cast<rlim_t>(lowest_free), before.rlim_max};
+    ASSERT_EQ(::setrlimit(RLIMIT_NOFILE, &exhausted), 0);
+    listener.start([&](transport::NativeStream) { accepted = true; }); // accepts at once
+    io.run_one_for(std::chrono::seconds{10});
+    ASSERT_EQ(::setrlimit(RLIMIT_NOFILE, &before), 0);
+    EXPECT_FALSE(accepted);
+
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+    while (!accepted && !io.stopped() && std::chrono::steady_clock::now() < until) {
+        io.run_one_until(until);
+    }
+    EXPECT_TRUE(accepted);
 }
 #endif
 

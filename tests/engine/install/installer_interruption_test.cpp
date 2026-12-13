@@ -1,0 +1,182 @@
+// Install and uninstall killed between any two of their steps. A child process
+// ends with _exit at the step, so no destructor tidies up after it.
+#include "installer_fixture.hpp"
+
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <vector>
+
+namespace {
+
+using namespace ulsp::test::install_fixture;
+using ulsp::install::InstallObserver;
+using ulsp::install::InstallStep;
+
+constexpr int killed = 42;
+
+/// Runs `command` in a child that ends at the first step `at` returns true for.
+/// False when it ran to its end.
+template <class Command, class At>
+bool kill_at(const Command& command, const At& at) {
+    const pid_t child = ::fork();
+    if (child == 0) {
+        const auto done = command([&](InstallStep step, const fs::path& file) {
+            if (at(step, file)) {
+                ::_exit(killed);
+            }
+        });
+        ::_exit(done ? 0 : 1);
+    }
+    int status = 0;
+    EXPECT_EQ(::waitpid(child, &status, 0), child);
+    EXPECT_TRUE(WIFEXITED(status));
+    EXPECT_TRUE(WEXITSTATUS(status) == 0 || WEXITSTATUS(status) == killed) << status;
+    return WIFEXITED(status) && WEXITSTATUS(status) == killed;
+}
+
+class InstallInterruptionTest : public InstallFixture {
+protected:
+    ulsp::install::ClientPlan hooked() const {
+        return plan_client("claude", env_, launch_, true).value();
+    }
+
+    auto installing() const {
+        return [this](const InstallObserver& at) {
+            return ulsp::install::install_client(hooked(), records_, false, at);
+        };
+    }
+
+    auto uninstalling() const {
+        return [this](const InstallObserver& at) {
+            return ulsp::install::uninstall_client(hooked(), records_, false, at);
+        };
+    }
+
+    void start(bool existing) const {
+        fs::remove_all(env_.home);
+        fs::remove_all(root_.path() / "state");
+        fs::create_directories(env_.home);
+        if (existing) {
+            spit(config(), "{\n  \"starts\": 1\n}\n");
+            spit(env_.home / ".claude" / "CLAUDE.md", "# Mine\n");
+            spit(env_.home / ".claude" / "settings.json", "{\"model\":\"opus\"}\n");
+        }
+    }
+
+    fs::path config() const { return env_.home / ".claude.json"; }
+};
+
+INSTANTIATE_TEST_SUITE_P(Umask, InstallInterruptionTest, ulsp::test::umasks());
+
+TEST_P(InstallInterruptionTest, AnInstallKilledAtAnyStepIsUndone) {
+    for (const bool existing : {true, false}) {
+        for (int kill = 0;; ++kill) {
+            start(existing);
+            const auto before = snapshot(env_.home);
+            int step = 0;
+            const bool dead =
+                kill_at(installing(), [&](InstallStep, const fs::path&) { return step++ == kill; });
+            const auto undone = uninstalling()({});
+            ASSERT_TRUE(undone) << kill << ": " << undone.error().what();
+            EXPECT_EQ(snapshot(env_.home), before) << "step " << kill << ", existing " << existing;
+            EXPECT_FALSE(fs::exists(records_ / "claude")) << kill;
+            if (!dead) {
+                // 3 configs, and 2 steps for the record. Only an existing config
+                // is opened and captured.
+                EXPECT_EQ(kill, existing ? 23 : 17) << "a step was not reported";
+                break;
+            }
+        }
+    }
+}
+
+TEST_P(InstallInterruptionTest, AClientSavingAfterAKilledInstallKeepsItsChange) {
+    for (int kill = 0;; ++kill) {
+        start(true);
+        int step = 0;
+        const bool dead =
+            kill_at(installing(), [&](InstallStep, const fs::path&) { return step++ == kill; });
+        std::string text = slurp(config());
+        const auto starts = text.find("\"starts\": 1");
+        const bool saved = starts != std::string::npos; // else killed with it captured
+        if (saved) {
+            text.replace(starts, 11, "\"starts\": 2");
+            spit(env_.home / "client.tmp", text);
+            fs::rename(env_.home / "client.tmp", config());
+        }
+        const auto undone = uninstalling()({});
+        ASSERT_TRUE(undone) << kill << ": " << undone.error().what();
+        EXPECT_EQ(slurp(config()), saved ? "{\n  \"starts\": 2\n}\n" : "{\n  \"starts\": 1\n}\n")
+            << "step " << kill << "\n"
+            << undone.value();
+        if (!dead) {
+            break;
+        }
+    }
+}
+
+TEST_P(InstallInterruptionTest, AnEditPublishedButNotConfirmedIsStillOurs) {
+    start(true);
+    ASSERT_TRUE(kill_at(installing(), [&](InstallStep step, const fs::path& file) {
+        return step == InstallStep::published && file == config();
+    }));
+    std::string text = slurp(config());
+    ASSERT_NE(text.find("ulsp"), std::string::npos);
+    text.replace(text.find("\"starts\": 1"), 11, "\"starts\": 2");
+    spit(env_.home / "client.tmp", text);
+    fs::rename(env_.home / "client.tmp", config());
+    const auto undone = uninstalling()({});
+    ASSERT_TRUE(undone) << undone.error().what();
+    EXPECT_EQ(slurp(config()), "{\n  \"starts\": 2\n}\n") << undone.value();
+}
+
+TEST_P(InstallInterruptionTest, AnIdenticalFileCreatedAfterAKilledInstallIsKept) {
+    start(false);
+    ASSERT_TRUE(uninstalling()({}));
+    ASSERT_TRUE(installing()({}));
+    const auto planned = slurp(config());
+    start(false);
+    ASSERT_TRUE(kill_at(installing(), [&](InstallStep step, const fs::path& file) {
+        return step == InstallStep::journaled && file == config();
+    }));
+    spit(config(), planned);
+    const auto undone = uninstalling()({});
+    ASSERT_TRUE(undone) << undone.error().what();
+    ASSERT_TRUE(fs::exists(config())) << undone.value();
+    EXPECT_EQ(slurp(config()), planned);
+    EXPECT_NE(undone.value().find("left " + config().string()), std::string::npos)
+        << undone.value();
+}
+
+TEST_P(InstallInterruptionTest, AFifoInPlaceOfAConfigIsRefusedWithoutWaiting) {
+    ASSERT_EQ(::mkfifo(config().c_str(), 0600), 0);
+    const auto done = installing()({});
+    ASSERT_FALSE(done);
+    EXPECT_NE(std::string(done.error().what()).find("not a regular file"), std::string::npos)
+        << done.error().what();
+}
+
+TEST_P(InstallInterruptionTest, AnUninstallKilledAtAnyStepFinishesOnRetry) {
+    for (const bool existing : {true, false}) {
+        for (int kill = 0;; ++kill) {
+            start(existing);
+            const auto before = snapshot(env_.home);
+            ASSERT_TRUE(installing()({}));
+            int step = 0;
+            const bool dead = kill_at(uninstalling(),
+                                      [&](InstallStep, const fs::path&) { return step++ == kill; });
+            const auto undone = uninstalling()({});
+            ASSERT_TRUE(undone) << kill << ": " << undone.error().what();
+            EXPECT_EQ(snapshot(env_.home), before) << "step " << kill << ", existing " << existing;
+            if (!dead) {
+                break;
+            }
+        }
+    }
+}
+
+} // namespace
+#endif

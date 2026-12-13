@@ -18,14 +18,6 @@ using namespace std::chrono_literals;
 /// How often a waiting request looks at its stop token.
 constexpr auto stop_poll = 20ms;
 
-std::int64_t ticks(std::chrono::steady_clock::time_point t) noexcept {
-    return t.time_since_epoch().count();
-}
-
-std::chrono::steady_clock::time_point from_ticks(std::int64_t n) noexcept {
-    return std::chrono::steady_clock::time_point{std::chrono::steady_clock::duration{n}};
-}
-
 HostOptions checked(HostOptions options) {
     if (options.registry == nullptr || options.clock == nullptr || options.first_chunk == 0 ||
         options.max_chunk < options.first_chunk) {
@@ -97,28 +89,6 @@ void WorkspaceHost::log(core::LogLevel level, const std::string& message) const 
     }
 }
 
-void WorkspaceHost::touch() noexcept {
-    last_used_ns_.store(ticks(options_.clock->now()));
-}
-
-std::chrono::steady_clock::time_point WorkspaceHost::last_used() const noexcept {
-    return from_ticks(last_used_ns_.load());
-}
-
-std::chrono::steady_clock::time_point WorkspaceHost::detached_at() const noexcept {
-    return from_ticks(detached_ns_.load());
-}
-
-void WorkspaceHost::attach() noexcept {
-    sessions_.fetch_add(1);
-    touch();
-}
-
-void WorkspaceHost::detach() noexcept {
-    detached_ns_.store(ticks(options_.clock->now()));
-    sessions_.fetch_sub(1);
-}
-
 template <class F>
 auto WorkspaceHost::post(F fn)
     -> std::future<decltype(fn(std::declval<const std::stop_token&>()))> {
@@ -143,8 +113,13 @@ auto WorkspaceHost::post(F fn)
             if (thread_.joinable()) {
                 thread_.join(); // the previous one exited by itself
             }
-            running_ = true;
-            thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
+            try {
+                thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
+            } catch (...) {
+                queue_.pop_back(); // no thread: the next request starts one
+                throw;
+            }
+            running_ = true; // `run` waits for queue_mutex_ before it reads this
         }
     }
     queue_cv_.notify_all();
@@ -210,33 +185,8 @@ std::future<void> WorkspaceHost::evict() {
     return post([this](const std::stop_token& /*host_stop*/) { unload(); });
 }
 
-HostStatus WorkspaceHost::status() const {
-    const std::scoped_lock lock(status_mutex_);
-    HostStatus out = status_;
-    out.state = state_.load();
-    out.sessions = sessions_.load();
-    out.memory_bytes = memory_.load();
-    out.last_used = last_used();
-    return out;
-}
-
-indexer::SnapshotPtr WorkspaceHost::latest() const {
-    const std::scoped_lock lock(status_mutex_);
-    return latest_;
-}
-
-void WorkspaceHost::audit(const std::string& line) {
-    const std::scoped_lock lock(audit_mutex_);
-    if (!audit_log_) {
-        cache::ensure_private_dir(cache_dir_);
-        core::LogConfig config;
-        config.file = cache_dir_ / cache::log_file;
-        audit_log_ = std::make_unique<core::Logger>(config, *options_.clock);
-    }
-    audit_log_->log(core::LogLevel::info, "audit " + line);
-}
-
 void WorkspaceHost::run(const std::stop_token& stop) {
+    stop_ = stop;
     while (!stop.stop_requested()) {
         Task task;
         {
@@ -293,6 +243,7 @@ void WorkspaceHost::open_index() {
     o.cache_dir = cache_dir_;
     o.cache_env = options_.cache_env;
     o.write_cache = loaded_->lock->held();
+    o.stop = stop_;
     loaded_->index.reset(); // a reader's index writes nothing on the way out
     loaded_->index = std::make_unique<indexer::WorkspaceIndex>(root_, std::move(o));
     loaded_->index->reconcile();
@@ -305,6 +256,10 @@ void WorkspaceHost::open_index() {
 void WorkspaceHost::ensure_loaded() {
     if (loaded_) {
         return;
+    }
+    if (stop_.stop_requested()) {
+        throw core::Cancelled("session::WorkspaceHost", "the workspace is closing",
+                              "expected when its process or daemon shuts down");
     }
     try {
         cache::ensure_private_dir(cache_dir_);
@@ -319,8 +274,8 @@ void WorkspaceHost::ensure_loaded() {
         open_index();
         log(core::LogLevel::info, "loaded as the cache " + std::string(to_string(loaded_->role())));
         publish_status();
-    } catch (const core::Error& e) {
-        loaded_.reset();
+    } catch (const std::exception& e) {
+        loaded_.reset(); // never half-loaded: `loaded_` promises an index
         publish_status(e.what());
         throw;
     }
@@ -421,7 +376,12 @@ bool WorkspaceHost::background_step() {
             if (takeover || loaded_->watch->changed()) {
                 log(core::LogLevel::info, takeover ? "the cache writer left: taking over writing"
                                                    : "reloading the writer's new checkpoint");
-                open_index();
+                try {
+                    open_index();
+                } catch (...) {
+                    unload(); // no index to answer from: the next request loads anew
+                    throw;
+                }
                 ++loaded_->reloads;
                 publish_status();
                 return true;
@@ -444,6 +404,8 @@ bool WorkspaceHost::background_step() {
         if (index.maybe_checkpoint()) {
             publish_status();
         }
+    } catch (const core::Cancelled&) {
+        return false; // this host is being destroyed; its files stay pending
     } catch (const std::exception& e) {
         // One workspace's failure must not end the thread every request to it waits on.
         background_failed_ = true; // until the next request retries

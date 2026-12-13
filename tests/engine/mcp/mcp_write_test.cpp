@@ -3,9 +3,14 @@
 // rename refuses on unproven references; a file that drifted since indexing
 // is refused. Plus the pure edit layer (apply, unified diff, error count).
 #include "engine/edit/text_edit.hpp"
+#include "mcp/tools/write_plan.hpp"
 #include "mcp_fixture.hpp"
 
 #include <gtest/gtest.h>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -83,6 +88,56 @@ TEST_F(EngineMcpWrite, RenameRewritesProvenSitesAcrossFiles) {
         "    return store.get(\"k\")\n");
     EXPECT_NE(slurp(repo() / "pkg/store.py").find("def make_store():"), std::string::npos);
 }
+
+TEST_F(EngineMcpWrite, AWriteThatFailsMidwayNamesWhatItWrote) {
+    auto& host = session_->workspace("");
+    const ulsp::core::SystemClock clock;
+    const ulsp::mcp::ToolEnv env{
+        host.latest(), repo(), ulsp::mcp::Deadline(clock, std::chrono::minutes{1}),
+        nullptr,       &host,  {}};
+    ulsp::mcp::detail::WriteRequest request;
+    request.tool = "rename";
+    request.target = "open_store";
+    request.apply = true;
+    const auto& indexed = env.snap->files();
+    for (std::uint32_t i = 0; i < indexed.size(); ++i) {
+        const auto& path = indexed[i]->path;
+        if (path == "pkg/service.py" || path == "pkg/store.py") {
+            request.files.push_back({i, slurp(repo() / path), {{0, 0, "# renamed\n"}}});
+        }
+    }
+    ASSERT_EQ(request.files.size(), 2U);
+    const std::string store = request.files[1].before;
+    request.fault = [](const std::filesystem::path& path) {
+        if (path.filename() == "store.py") {
+            throw ulsp::core::IoError("test", "cannot replace store.py", "injected");
+        }
+    };
+    const auto frame = ulsp::mcp::detail::commit(env, request);
+    EXPECT_EQ(frame.status, "error");
+    EXPECT_EQ(frame.summary, "open_store: wrote 1 of 2 files, then cannot replace store.py");
+    EXPECT_NE(frame.body.find("written: pkg/service.py\nnot written: pkg/store.py\n"),
+              std::string::npos)
+        << frame.body;
+    EXPECT_TRUE(slurp(repo() / "pkg/service.py").starts_with("# renamed\n"));
+    EXPECT_EQ(slurp(repo() / "pkg/store.py"), store);
+}
+
+#if !defined(_WIN32)
+TEST_F(EngineMcpWrite, ARenameThatCannotStageItsLastFileWritesNone) {
+    const std::string service = slurp(repo() / "pkg/service.py");
+    const std::string store = slurp(repo() / "pkg/store.py");
+    // The staged name is taken, so the second file cannot be staged.
+    ulsp::test::spit(repo() / ("pkg/store.py.ulsp-tmp-" + std::to_string(::getpid())), "theirs");
+    const auto r =
+        call("rename", R"({"handle":"open_store","new_name":"make_store","apply":true})");
+    EXPECT_TRUE(r.is_error) << r.text;
+    EXPECT_NE(r.text.find("store.py"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("nothing was written"), std::string::npos) << r.text;
+    EXPECT_EQ(slurp(repo() / "pkg/service.py"), service);
+    EXPECT_EQ(slurp(repo() / "pkg/store.py"), store);
+}
+#endif
 
 TEST_F(EngineMcpWrite, RenameRefusesOnCandidates) {
     const std::string before = slurp(repo() / "pkg/service.py");

@@ -84,8 +84,26 @@ editor changes.
   `~/.local/state`, `%LOCALAPPDATA%`). `uninstall` restores the original byte for
   byte when the file is unchanged since install, removing files and directories
   install created; if the client rewrote the file meanwhile (Claude Code does,
-  constantly), it removes only the `ulsp` entry and says so.
+  constantly), it removes only the `ulsp` entry and says so. An entry edited since
+  install, or one with no install record, is left in place and named, so you can
+  remove it by hand. An interrupted install is undone with the same `uninstall`
+  command.
 - `--dry-run` prints a unified diff of every file and writes nothing.
+- **Directories nobody else can change.** `install` replaces a file only where no
+  other unprivileged account could swap an entry on the way to it. Each directory
+  from `/` down must belong to you or root. One that others may write needs the
+  sticky bit. One that its group may write needs it too, unless the group is your
+  user private group, which is what a umask of 0002 expects: your primary group,
+  no other account's, without other members. Below a directory only you can enter
+  (a home of mode 700), write permissions are not checked. A refusal names the
+  directory, its mode and the `chmod` to run.
+  `ulsp` learns who is in a group from `/etc/passwd` and `/etc/group` alone, so it
+  refuses a group-writable directory of an LDAP or macOS account. It also cannot
+  see an LDAP account that shares a local private group's number.
+- **Modes.** `ulsp` creates the directories of its own state (records, locks,
+  recoveries, and a missing `~/.local/state` above them) with mode 700. It creates
+  a client's configuration directory with your umask, as the client would, and
+  changes the mode of no directory that exists.
 
 ## `ulsp self-update`
 

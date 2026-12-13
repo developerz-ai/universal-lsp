@@ -31,26 +31,24 @@ namespace fs = std::filesystem;
 
 CacheWriterLock::CacheWriterLock(const fs::path& cache_dir) {
     const fs::path path = cache_dir / writer_lock_file;
-    handle_ = ::CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
-                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                            OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (handle_ == INVALID_HANDLE_VALUE) {
-        handle_ = nullptr;
+    file_ = core::own_handle(::CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                           nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!file_) {
         throw core::IoError("session::CacheWriterLock", "cannot open '" + path.string() + "'",
                             "check the cache directory's permissions");
     }
 }
 
 CacheWriterLock::~CacheWriterLock() {
-    release();
-    ::CloseHandle(handle_);
+    release(); // before the handle closes: Windows unlocks only eventually after that
 }
 
 bool CacheWriterLock::try_acquire() {
     if (!held_) {
         OVERLAPPED at{};
-        held_ = ::LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0,
-                             &at) != 0;
+        held_ = ::LockFileEx(file_.get(), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1,
+                             0, &at) != 0;
     }
     return held_;
 }
@@ -58,7 +56,7 @@ bool CacheWriterLock::try_acquire() {
 void CacheWriterLock::release() noexcept {
     if (held_) {
         OVERLAPPED at{};
-        ::UnlockFileEx(handle_, 0, 1, 0, &at);
+        ::UnlockFileEx(file_.get(), 0, 1, 0, &at);
         held_ = false;
     }
 }
@@ -67,8 +65,8 @@ void CacheWriterLock::release() noexcept {
 
 CacheWriterLock::CacheWriterLock(const fs::path& cache_dir) {
     const fs::path path = cache_dir / writer_lock_file;
-    fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-    if (fd_ < 0) {
+    file_ = core::UniqueFd(::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600));
+    if (!file_.valid()) {
         throw core::IoError("session::CacheWriterLock",
                             "cannot open '" + path.string() +
                                 "': " + std::system_category().message(errno),
@@ -76,20 +74,18 @@ CacheWriterLock::CacheWriterLock(const fs::path& cache_dir) {
     }
 }
 
-CacheWriterLock::~CacheWriterLock() {
-    ::close(fd_); // drops the lock with the descriptor
-}
+CacheWriterLock::~CacheWriterLock() = default;
 
 bool CacheWriterLock::try_acquire() {
     if (!held_) {
-        held_ = ::flock(fd_, LOCK_EX | LOCK_NB) == 0;
+        held_ = ::flock(file_.get(), LOCK_EX | LOCK_NB) == 0;
     }
     return held_;
 }
 
 void CacheWriterLock::release() noexcept {
     if (held_) {
-        ::flock(fd_, LOCK_UN);
+        ::flock(file_.get(), LOCK_UN);
         held_ = false;
     }
 }
@@ -125,30 +121,21 @@ std::optional<FileIdentity> identify(const fs::path& file) {
 CheckpointWatch::CheckpointWatch(const fs::path& cache_dir)
     : file_(cache_dir / cache::index_file), seen_(identify(file_)) {
 #if defined(__linux__)
-    inotify_fd_ = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-    if (inotify_fd_ >= 0 &&
-        ::inotify_add_watch(inotify_fd_, cache_dir.c_str(),
+    inotify_ = core::UniqueFd(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
+    if (inotify_.valid() &&
+        ::inotify_add_watch(inotify_.get(), cache_dir.c_str(),
                             IN_MOVED_TO | IN_CLOSE_WRITE | IN_CREATE | IN_DELETE) < 0) {
-        ::close(inotify_fd_); // the stat path still answers
-        inotify_fd_ = -1;
-    }
-#endif
-}
-
-CheckpointWatch::~CheckpointWatch() {
-#if !defined(_WIN32)
-    if (inotify_fd_ >= 0) {
-        ::close(inotify_fd_);
+        inotify_ = core::UniqueFd(); // the stat path still answers
     }
 #endif
 }
 
 bool CheckpointWatch::changed() {
 #if !defined(_WIN32)
-    if (inotify_fd_ >= 0) {
+    if (inotify_.valid()) {
         std::array<char, 4096> events{};
         bool any = false;
-        while (::read(inotify_fd_, events.data(), events.size()) > 0) {
+        while (::read(inotify_.get(), events.data(), events.size()) > 0) {
             any = true;
         }
         if (!any) {

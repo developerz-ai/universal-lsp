@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstdint>
 #include <utility>
 
 #if !defined(_WIN32)
@@ -69,6 +70,23 @@ TEST_F(EngineHandles, UniqueFdClosesOnceAndMovesOwnership) {
         EXPECT_NE(::fcntl(raw, F_GETFD), -1);
     }
     EXPECT_EQ(::fcntl(raw, F_GETFD), -1); // closed by `moved`, and only by it
+}
+
+TEST_F(EngineHandles, AReleasedUniqueFdLeavesTheDescriptorOpen) {
+    int raw = -1;
+    {
+        ulsp::core::UniqueFd fd(::open("/dev/null", O_RDONLY | O_CLOEXEC));
+        ASSERT_TRUE(fd.valid());
+        raw = fd.release();
+        EXPECT_FALSE(fd.valid());
+    }
+    EXPECT_NE(::fcntl(raw, F_GETFD), -1);
+    EXPECT_EQ(::close(raw), 0);
+}
+#else
+TEST_F(EngineHandles, BothWaysWindowsSpellsNoHandleAreEmpty) {
+    EXPECT_FALSE(ulsp::core::own_handle(nullptr));
+    EXPECT_FALSE(ulsp::core::own_handle(reinterpret_cast<void*>(std::intptr_t{-1})));
 }
 #endif
 

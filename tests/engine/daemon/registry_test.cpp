@@ -12,11 +12,17 @@
 
 #include <gtest/gtest.h>
 
+#if defined(__linux__)
+#include <sys/resource.h>
+#endif
+
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <functional>
 #include <future>
+#include <memory>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -211,6 +217,107 @@ TEST_F(RegistryTest, OneWriterPerCacheDirectoryReadersReloadAndTakeOver) {
     const auto settled = reader.host().settle({}, deadline);
     EXPECT_TRUE(finds(*settled.snapshot, "freshOne"));
 }
+
+// `ulsp serve --no-daemon` destroys its registry when the session ends. The
+// watcher factory runs on the host thread just before the first walk: held
+// there until the host's destructor has begun, the whole first index is still
+// ahead of it, and none of it may run.
+TEST_F(RegistryTest, ClosingDuringTheFirstIndexDoesNotFinishIt) {
+    test::make_chain_repo(repo("a"), "alpha", 400);
+    std::promise<void> opening;
+    std::weak_ptr<session::WorkspaceHost> closing;
+    auto o = options();
+    o.host.watcher = [&](const fs::path&) {
+        opening.set_value();
+        EXPECT_TRUE(test::wait_until([&] { return closing.expired(); }));
+        return std::make_unique<watch::NullWatcher>();
+    };
+    fs::path cache_dir;
+    {
+        session::WorkspaceRegistry registry(o);
+        const session::Lease lease = registry.acquire(repo("a"));
+        closing = registry.find(repo("a"));
+        cache_dir = lease.host().status().cache_dir;
+        EXPECT_TRUE(lease.host().settle({}, 0ms).timed_out); // queued, answered without it
+        ASSERT_EQ(opening.get_future().wait_for(deadline), std::future_status::ready);
+    }
+    EXPECT_FALSE(fs::exists(cache_dir / "index.ulix")) << "the first index ran to the end";
+
+    session::WorkspaceRegistry next(options());
+    const session::Lease lease = next.acquire(repo("a"));
+    const auto settled = lease.host().settle({}, deadline);
+    ASSERT_FALSE(settled.timed_out);
+    EXPECT_EQ(settled.snapshot->files().size(), 401U);
+}
+
+// The root goes away (a worktree removed under a live session) while a reader
+// reopens the cache to take over writing. The reopen fails; the requests after
+// it must be told why, and must work again once the root is back.
+TEST_F(RegistryTest, AReaderWhoseReopenFailsSaysSoAndRecovers) {
+    test::make_chain_repo(repo("a"), "alpha", 5);
+    auto writer_registry = std::make_unique<session::WorkspaceRegistry>(options());
+    session::WorkspaceRegistry reader_registry(options());
+    auto writer_lease = std::make_unique<session::Lease>(writer_registry->acquire(repo("a")));
+    ASSERT_FALSE(writer_lease->host().settle({}, deadline).timed_out);
+    const session::Lease reader = reader_registry.acquire(repo("a"));
+    ASSERT_TRUE(reader.host().prepare({}, {}, deadline).snapshot);
+    ASSERT_EQ(reader.host().status().role, session::CacheRole::reader);
+
+    fs::rename(repo("a"), repo("moved"));
+    writer_lease.reset();
+    writer_registry.reset();
+    ASSERT_TRUE(test::wait_until([&] { return !reader.host().status().problem.empty(); }));
+    EXPECT_THROW(static_cast<void>(reader.host().prepare({}, {}, deadline)), core::IoError);
+    EXPECT_FALSE(reader.host().loaded());
+
+    fs::rename(repo("moved"), repo("a"));
+    const auto back = reader.host().settle({}, deadline);
+    ASSERT_FALSE(back.timed_out);
+    EXPECT_TRUE(finds(*back.snapshot, "alphaFn4"));
+}
+
+#if defined(__linux__)
+// A request that cannot start the host's thread fails; it must not leave the
+// host believing a thread runs, or every later request waits out its deadline.
+TEST_F(RegistryTest, AHostWhoseThreadCouldNotStartStartsOneForTheNextRequest) {
+    test::make_chain_repo(repo("a"), "alpha", 3);
+    session::WorkspaceRegistry registry(options());
+    const session::Lease lease = registry.acquire(repo("a"));
+
+    struct NoNewThreads {
+        rlimit before{};
+
+        NoNewThreads() {
+            EXPECT_EQ(::getrlimit(RLIMIT_NPROC, &before), 0);
+            const rlimit none{0, before.rlim_max};
+            EXPECT_EQ(::setrlimit(RLIMIT_NPROC, &none), 0);
+        }
+
+        ~NoNewThreads() { EXPECT_EQ(::setrlimit(RLIMIT_NPROC, &before), 0); }
+
+        NoNewThreads(const NoNewThreads&) = delete;
+        NoNewThreads& operator=(const NoNewThreads&) = delete;
+        NoNewThreads(NoNewThreads&&) = delete;
+        NoNewThreads& operator=(NoNewThreads&&) = delete;
+    };
+
+    {
+        const NoNewThreads limit;
+        bool limited = false;
+        try {
+            std::thread([] {}).join();
+        } catch (const std::system_error&) {
+            limited = true;
+        }
+        if (!limited) {
+            GTEST_SKIP() << "RLIMIT_NPROC does not bind this user (root)";
+        }
+        EXPECT_THROW(static_cast<void>(lease.host().prepare({}, {}, deadline)), std::system_error);
+        EXPECT_FALSE(lease.host().has_thread());
+    }
+    EXPECT_FALSE(lease.host().settle({}, deadline).timed_out);
+}
+#endif
 
 /// Debug and sanitizer builds time nothing meaningful; the release lane does.
 bool timing_meaningful() {

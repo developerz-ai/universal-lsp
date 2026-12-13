@@ -8,7 +8,9 @@
 
 #include <chrono>
 #include <filesystem>
+#include <stop_token>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -34,9 +36,9 @@ struct Fixture {
         dir.write(rel, text);
     }
 
-    Workspace open() {
+    Workspace open(std::stop_token stop = {}) {
         return Workspace(dir.path(), pool, clock, ulsp::test::fake_watcher(kernel),
-                         GitEnv{dir.path() / "no-home", {}});
+                         GitEnv{dir.path() / "no-home", {}}, {}, std::move(stop));
     }
 };
 
@@ -90,6 +92,51 @@ TEST(EngineWorkspace, SettleCommitsWithoutWaitingAndReportsChangesSinceAnEpoch) 
     EXPECT_EQ(idle.epoch, settled.epoch);
     EXPECT_TRUE(idle.changed.empty());
     EXPECT_THROW(static_cast<void>(ws.settle(Epoch(99))), ulsp::core::ProtocolError);
+}
+
+// A stopped walk returns only what it had listed. Taken as the directory's
+// contents, every file it did not reach would be recorded as deleted.
+TEST(EngineWorkspace, AStoppedRescanNeverRecordsFilesAsDeleted) {
+    Fixture fx;
+    fx.file("a.c", "a");
+    fx.file("src/b.c", "b");
+    fx.file("src/sub/c.c", "c");
+    std::stop_source stop;
+    Workspace ws = fx.open(stop.get_token());
+    const Epoch before = ws.epoch();
+    stop.request_stop();
+
+    fx.kernel.overflow(); // rescans from the root
+    EXPECT_THROW(static_cast<void>(ws.settle()), ulsp::core::Cancelled);
+    fx.kernel.subtree("src/");
+    EXPECT_THROW(static_cast<void>(ws.settle()), ulsp::core::Cancelled);
+
+    EXPECT_EQ(ws.epoch(), before);
+    EXPECT_EQ(ws.files().live_count(), 3U);
+    for (const char* path : {"a.c", "src/b.c", "src/sub/c.c"}) {
+        EXPECT_TRUE(ws.files().find(path).has_value()) << path;
+    }
+}
+
+TEST(EngineWorkspace, AStoppedRereadNeverRecordsFilesAsDeletedOrUnreadable) {
+    Fixture fx;
+    fx.file("a.c", "one");
+    std::stop_source stop;
+    Workspace ws = fx.open(stop.get_token());
+    stop.request_stop();
+    fx.file("a.c", "two");
+    fx.kernel.path("a.c"); // no walk: the content read is what stops
+    EXPECT_THROW(static_cast<void>(ws.settle()), ulsp::core::Cancelled);
+    EXPECT_EQ(ws.files().hash(*ws.files().find("a.c")), ulsp::core::hash128("one"));
+    EXPECT_TRUE(ws.status().problems.empty());
+}
+
+TEST(EngineWorkspace, OpeningUnderAStopIsCancelledNotAnEmptyWorkspace) {
+    Fixture fx;
+    fx.file("a.c", "a");
+    std::stop_source stop;
+    stop.request_stop();
+    EXPECT_THROW(static_cast<void>(fx.open(stop.get_token())), ulsp::core::Cancelled);
 }
 
 TEST(EngineWorkspace, TouchWithoutChangeDoesNotReindex) {

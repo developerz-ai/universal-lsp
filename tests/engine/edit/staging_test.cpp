@@ -126,11 +126,15 @@ TEST(EngineStaging, AFileAnotherProgramMadeInAStagingDirectoryIsNotRemoved) {
 
 // Of two saves the one that came last stays, however old its write time says it
 // is, and the other is kept: also when the last one was written into the first,
-// put back meanwhile. With the write time set back nothing tells that the first
-// was written to again, and both are still there.
+// put back meanwhile. Its size or its write time tells that; with neither
+// changed nothing does, and both are still there.
 TEST(EngineStaging, OfTwoSavesTheNewerStaysAndTheOlderIsKept) {
-    enum class First { untouched, written, written_and_set_back };
-    for (const auto first : {First::untouched, First::written, First::written_and_set_back}) {
+    enum class First { untouched, written, grown_and_set_back, written_and_set_back };
+    for (const auto first : {First::untouched, First::written, First::grown_and_set_back,
+                             First::written_and_set_back}) {
+        const bool seen = first == First::written || first == First::grown_and_set_back;
+        const std::string again =
+            first == First::grown_and_set_back ? "a longer save" : "SAVE AGAIN";
         const TempDir dir;
         const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "new"}};
         int calls = 0;
@@ -143,19 +147,19 @@ TEST(EngineStaging, OfTwoSavesTheNewerStaysAndTheOlderIsKept) {
                 fs::last_write_time(path, fs::last_write_time(path) - std::chrono::minutes(1));
             } else if (calls == 3 && first != First::untouched) {
                 const auto before = fs::last_write_time(path);
-                std::ofstream(path) << "FIRST SAVE";
+                std::ofstream(path) << again;
                 fs::last_write_time(path,
                                     before + std::chrono::minutes(first == First::written ? 1 : 0));
             }
         });
-        EXPECT_EQ(calls, first == First::written ? 4 : 3);
+        EXPECT_EQ(calls, seen ? 4 : 3);
         ASSERT_TRUE(out.failed);
         const auto kept = staged_beside(files[0].path) / "a.ts";
         EXPECT_NE(out.failed->problem.find(kept.string()), std::string::npos)
             << out.failed->problem;
-        const std::string other = first == First::untouched ? "first save" : "FIRST SAVE";
-        EXPECT_EQ(slurp(files[0].path), first == First::written ? other : "new");
-        EXPECT_EQ(slurp(kept), first == First::written ? "new" : other);
+        const std::string other = first == First::untouched ? "first save" : again;
+        EXPECT_EQ(slurp(files[0].path), seen ? other : "new");
+        EXPECT_EQ(slurp(kept), seen ? "new" : other);
     }
 }
 

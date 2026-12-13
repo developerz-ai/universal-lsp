@@ -6,10 +6,10 @@
  * about commits that exist nowhere else. The answer is a reason to keep it, or the proof
  * that it can go.
  */
-import { existsSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 
-import { isBuildTree, stat } from './build-trees.ts';
+import { isBuildTree, leftover, stat } from './build-trees.ts';
 import { isGateLog, some } from './clean.ts';
 import { run, shellWord } from './cmd.ts';
 import { isLockFile } from './tree-lock.ts';
@@ -64,7 +64,8 @@ export function sortIgnored(path: string, ignored: string[]): { mine: string[]; 
     const at = stat(full);
     if (at === undefined) return []; // Gone since git listed it.
     if (at.isDirectory()) {
-      if (DISPOSABLE.includes(entry) || (/^build\/[^/]+$/.test(entry) && isBuildTree(full))) {
+      const tree = /^build\/[^/]+$/.test(entry) && (isBuildTree(full) || leftover(full));
+      if (DISPOSABLE.includes(entry) || tree) {
         whole.push(`${entry}/`);
         return [];
       }
@@ -82,15 +83,15 @@ export function sortIgnored(path: string, ignored: string[]): { mine: string[]; 
   return { mine, whole: whole.sort() };
 }
 
-/** Pids of this user's processes that work inside `path`; null where nothing says. */
-function insiders(path: string): string[] | null {
+/** Where each of this user's processes works; null where nothing says. */
+function workingDirs(): { pid: string; cwd: string }[] | null {
   if (!existsSync('/proc/self/cwd')) return null;
-  return readdirSync('/proc').filter((pid) => {
-    if (!/^\d+$/.test(pid)) return false;
+  return readdirSync('/proc').flatMap((pid) => {
+    if (!/^\d+$/.test(pid)) return [];
     try {
-      return `${readlinkSync(`/proc/${pid}/cwd`)}/`.startsWith(`${path}/`);
+      return [{ pid, cwd: readlinkSync(`/proc/${pid}/cwd`) }];
     } catch {
-      return false; // It ended, or is another user's.
+      return []; // It ended, or is another user's.
     }
   });
 }
@@ -98,54 +99,84 @@ function insiders(path: string): string[] | null {
 /** Why it must stay, with what to do about it; or why it can go, and what goes unread. */
 export type Judgement = { keep: string } | { keep: null; proof: string[]; whole: string[] };
 
+/** The output of a git command in `cwd`. Nothing here waits for, or takes, the index lock. */
+async function git(cwd: string, args: string[], stdin?: string): Promise<string> {
+  const res = await run(['git', '--no-optional-locks', ...args], cwd, undefined, stdin);
+  if (res.code !== 0) throw new Error(`git ${args.join(' ')} in ${cwd}: ${res.stderr.trim()}`);
+  return res.stdout;
+}
+const lines = (text: string) => text.split('\n').filter(Boolean);
+
+/** The commits only this worktree's own directory under .git may record: HEAD, its history, its refs. */
+async function madeThere(path: string): Promise<string[]> {
+  const head = await run(['git', 'rev-parse', '--verify', '--quiet', 'HEAD'], path);
+  let history: string[];
+  if (head.code === 0)
+    history = [head.stdout.trim(), ...lines(await git(path, ['log', '-g', '--format=%H', 'HEAD']))];
+  else if (head.code === 1 && head.stderr === '') {
+    // An orphan branch without a commit. Git shows no history for it, but may have one.
+    const file = resolve(path, (await git(path, ['rev-parse', '--git-path', 'logs/HEAD'])).trim());
+    const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    history = lines(text).flatMap((line) => line.split(' ', 2));
+  } else throw new Error(`git rev-parse HEAD in ${path}: ${head.stderr.trim()}`);
+  const own = ['refs/worktree', 'refs/bisect', 'refs/rewritten'];
+  // With the commit a tag leads to.
+  const refs = await git(path, ['for-each-ref', '--format=%(objectname)%0a%(*objectname)', ...own]);
+  return [...new Set([...history, ...lines(refs)])].filter((oid) => !/^0+$/.test(oid));
+}
+
 /**
- * For each worktree that is there, the commits made in it (its HEAD and the history of
- * that HEAD) which nothing else records. Its branch stays, with the history of that
- * branch; the history of HEAD goes. One question to git for all of them.
+ * For each worktree, the commits made in it which nothing else records. Its branch stays,
+ * with the history of that branch. One question to git for all of them.
  */
-export async function unsavedCommits(
-  repoRoot: string,
-  worktrees: Worktree[],
-): Promise<Map<string, string[]>> {
-  const git = async (args: string[], cwd = repoRoot, stdin?: string) => {
-    const res = await run(['git', ...args], cwd, undefined, stdin);
-    if (res.code !== 0) throw new Error(`git ${args.join(' ')} in ${cwd}: ${res.stderr.trim()}`);
-    return res.stdout.split('\n').filter(Boolean);
-  };
-  const made = new Map<string, string[]>();
-  for (const { path } of worktrees)
-    if (existsSync(path))
-      made.set(path, [
-        ...(await git(['rev-parse', 'HEAD'], path)),
-        ...(await git(['log', '-g', '--format=%H', 'HEAD'], path)),
-      ]);
-  if (made.size === 0) return made;
+async function unsavedCommits(repoRoot: string, paths: string[]): Promise<string[][]> {
+  const made: string[][] = [];
+  for (const path of paths) made.push(await madeThere(path));
+  if (made.flat().length === 0) return made;
   const main = await mainCommit(repoRoot);
-  const saved = [
-    ...(await git(['log', '-g', '--format=%H', '--branches'])),
-    ...(main === null ? [] : [main]),
-  ];
-  const asked = [...new Set([...made.values()].flat()), ...saved.map((oid) => `^${oid}`)];
-  const lines = await git(
-    ['rev-list', '--format=%H %h %s', '--stdin', '--not', '--branches', '--tags'],
+  const saved = lines(await git(repoRoot, ['log', '-g', '--format=%H', '--branches']));
+  if (main !== null) saved.push(main);
+  const asked = [...new Set(made.flat()), ...saved.map((oid) => `^${oid}`)];
+  const only = await git(
     repoRoot,
+    ['rev-list', '--format=%H %h %s', '--stdin', '--not', '--branches', '--tags'],
     `${asked.join('\n')}\n`,
   );
   // Each commit also has a line `commit <oid>`, which matches no oid.
-  const lost = new Map(lines.map((line) => [line.split(' ', 1)[0], line.replace(/^\S+ /, '')]));
-  return new Map(
-    [...made].map(([path, oids]) => [
-      path,
-      [...new Set(oids)].flatMap((oid) => lost.get(oid) ?? []),
-    ]),
+  const lost = new Map(
+    lines(only).map((line) => [line.split(' ', 1)[0], line.replace(/^\S+ /, '')]),
   );
+  return made.map((oids) => oids.flatMap((oid) => lost.get(oid) ?? []));
 }
 
-/** `unsaved` is unsavedCommits', asked once for a listing; a removal asks anew. */
-export async function judgeRemoval(
+/**
+ * Judge each worktree. The files first: git is asked about commits once, for those that
+ * nothing else keeps.
+ */
+export async function judgeRemovals(repoRoot: string, worktrees: Worktree[]): Promise<Judgement[]> {
+  const dirs = workingDirs();
+  const judged: Judgement[] = [];
+  for (const wt of worktrees) judged.push(await judgeFiles(repoRoot, wt, dirs));
+  const open = worktrees.map(({ path }) => path).filter((_, i) => judged[i]?.keep === null);
+  const unsaved = await unsavedCommits(repoRoot, open);
+  for (const [i, { path }] of worktrees.entries()) {
+    const lost = unsaved[open.indexOf(path)] ?? [];
+    if (lost.length > 0)
+      judged[i] = {
+        keep:
+          `${lost.length} commit(s) made there are on no branch or tag: ${some(lost)}. ` +
+          'Keep what you need: git branch <name> <commit>. Then, if the rest can go: ' +
+          `git worktree remove ${shellWord(path)}`,
+      };
+  }
+  return judged;
+}
+
+/** Everything but the commits. */
+async function judgeFiles(
   repoRoot: string,
   wt: Worktree,
-  unsaved?: Map<string, string[]>,
+  dirs: ReturnType<typeof workingDirs>,
 ): Promise<Judgement> {
   const { path } = wt;
   if (!existsSync(path)) return { keep: `${path} is gone already. Run: git worktree prune` };
@@ -156,22 +187,19 @@ export async function judgeRemoval(
   if (wt.locked !== null)
     return { keep: `it is locked${wt.locked ? ` (${wt.locked})` : ''}: somebody is using it` };
 
-  const inside = insiders(path);
-  if (inside !== null && inside.length > 0)
-    return { keep: `a process works inside it (pid ${some(inside)}): leave it or end it first` };
+  const inside = dirs?.filter(({ cwd }) => `${cwd}/`.startsWith(`${path}/`)) ?? [];
+  if (inside.length > 0)
+    return {
+      keep: `a process works inside it (pid ${some(inside.map(({ pid }) => pid))}): leave it or end it first`,
+    };
 
-  const git = async (args: string[], stdin?: string) => {
-    const res = await run(['git', '-C', path, ...args], repoRoot, undefined, stdin);
-    if (res.code !== 0) throw new Error(`git ${args.join(' ')} in ${path}: ${res.stderr.trim()}`);
-    return res.stdout;
-  };
-  const gitDir = (await git(['rev-parse', '--absolute-git-dir'])).trim();
+  const gitDir = (await git(path, ['rev-parse', '--absolute-git-dir'])).trim();
   const unfinished = IN_PROGRESS.filter((name) => existsSync(join(gitDir, name)));
   if (unfinished.length > 0)
     return { keep: `a git operation is half done there (${unfinished.join(', ')})` };
 
   const entries = (
-    await git([
+    await git(path, [
       'status',
       '--porcelain',
       '-z',
@@ -185,7 +213,7 @@ export async function judgeRemoval(
   const dirty = entries.filter((entry) => !entry.startsWith('!! ')).map((entry) => entry.slice(3));
   if (dirty.length > 0) return { keep: `it has uncommitted or untracked files: ${some(dirty)}` };
   // `git status` keeps quiet about a file marked assume-unchanged (lower case) or skip-worktree (S).
-  const hidden = (await git(['ls-files', '-z', '-v']))
+  const hidden = (await git(path, ['ls-files', '-z', '-v']))
     .split('\0')
     .filter((line) => /^(?:[a-z]|S) /.test(line) && stat(join(path, line.slice(2))))
     .map((line) => line.slice(2));
@@ -198,19 +226,10 @@ export async function judgeRemoval(
       keep: `it holds ignored files outside any build tree: ${some(mine)}. Move or delete them first`,
     };
 
-  const lost = (unsaved ?? (await unsavedCommits(repoRoot, [wt]))).get(path);
-  if (lost === undefined) return { keep: `${path} went away while this looked` };
-  if (lost.length > 0)
-    return {
-      keep:
-        `${lost.length} commit(s) made there are on no branch or tag: ${some(lost)}. ` +
-        'Keep what you need: git branch <name> <commit>. Then, if the rest can go: ' +
-        `git worktree remove ${shellWord(path)}`,
-    };
   const proof = [
-    'no modified or untracked file, and no ignored one but locks, gate logs and what is named below',
+    'no modified or untracked file, and no ignored one but empty files, locks, gate logs and what is named below',
     'every commit made there is on a branch or a tag, and those stay',
   ];
-  if (inside === null) proof.push('NOT checked on this system: processes working inside it');
+  if (dirs === null) proof.push('NOT checked on this system: processes working inside it');
   return { keep: null, proof, whole };
 }

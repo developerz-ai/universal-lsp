@@ -14,15 +14,22 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { LOG_HEAD } from './check-log.ts';
 import { run } from './cmd.ts';
 import { REPO_ROOT } from './git.ts';
 import { HELD_ENV, lockTree } from './tree-lock.ts';
-import { findWorktree, judgeRemoval, ownWorktrees, sortIgnored } from './worktree-rm.ts';
+import {
+  findWorktree,
+  type Judgement,
+  judgeRemovals,
+  ownWorktrees,
+  sortIgnored,
+} from './worktree-rm.ts';
 
 setDefaultTimeout(60_000);
 
-/** How bin/check starts a log. */
-const LOG = 'full gate\nmemory budget 1536 MiB (cgroup cap)\n';
+/** What tells a build tree: the cache CMake wrote for it. */
+const CACHE = '# This is the CMakeCache file.\n# For build in directory: /moved/build/dev\n';
 
 /** A clone with an origin of its own, and one pushed worktree: `feat/a` in feat-a. */
 let base: string;
@@ -60,16 +67,16 @@ async function judge() {
   const { main, own } = await ownWorktrees(root);
   const wt = findWorktree(main, own, 'feat-a');
   if (typeof wt === 'string') throw new Error(wt);
-  return judgeRemoval(root, wt);
+  return (await judgeRemovals(root, [wt]))[0] as Judgement;
 }
 const reason = async () => (await judge()).keep;
 
 describe('reasonToKeep', () => {
   it('lets go of a pushed worktree that holds nothing but build output', async () => {
-    write(`${tree}/build/dev/CMakeCache.txt`, '# This is the CMakeCache file.\n');
+    write(`${tree}/build/dev/CMakeCache.txt`, CACHE);
     write(`${tree}/build/dev.lock`, '');
     write(`${tree}/tmp/locks/dev.lock`, '1 2 x');
-    write(`${tree}/tmp/check/2026-12-01T10-11-12-345Z-4711.log`, LOG);
+    write(`${tree}/tmp/check/2026-12-01T10-11-12-345Z-4711.log`, LOG_HEAD);
     write(`${tree}/node_modules/x/index.js`);
     expect(await reason()).toBeNull();
   });
@@ -97,15 +104,16 @@ describe('reasonToKeep', () => {
   it('goes by what a file holds, not by its name and place', () => {
     const log = '2026-12-01T10-11-12-345Z-4711.log';
     const generated = {
-      'build/dev/CMakeCache.txt': '# This is the CMakeCache file.\n',
+      'build/dev/CMakeCache.txt': CACHE,
+      'build/.removing-dev-999999999/CMakeCache.txt': CACHE,
       'build/dev.lock': '',
       'tmp/locks/dev.lock': '1 2 bin/dev build\n',
-      [`tmp/check/${log}`]: LOG,
+      [`tmp/check/${log}`]: LOG_HEAD,
       '.cache/clangd/index': 'x',
     };
     for (const [path, text] of Object.entries(generated)) write(`${tree}/${path}`, text);
     const ignored = ['.cache/', 'build/', 'tmp/'];
-    const whole = ['.cache/clangd/', 'build/dev/'];
+    const whole = ['.cache/clangd/', 'build/.removing-dev-999999999/', 'build/dev/'];
     expect(sortIgnored(tree, ignored)).toEqual({ mine: [], whole });
     const mine = [
       ...['.cache/mine', 'build/mine/CMakeCache.txt', 'tmp/plan.md'],
@@ -162,6 +170,36 @@ describe('reasonToKeep', () => {
     expect(await reason()).toMatch(why);
     await git(root, 'update-ref', 'refs/tags/kept', lost);
     expect(await reason()).toBeNull();
+  });
+
+  it('keeps commits only a ref of this worktree records', async () => {
+    const commit = async (message: string) =>
+      git(tree, 'commit-tree', '-m', message, 'HEAD^{tree}', '-p', 'HEAD');
+    await git(tree, 'update-ref', 'refs/worktree/mine', await commit('mine'));
+    expect(await reason()).toMatch(/1 commit.* on no branch or tag: \w+ mine/);
+    await git(tree, 'update-ref', '-d', 'refs/worktree/mine');
+    await git(tree, 'update-ref', 'refs/bisect/bad', await commit('bisected'));
+    expect(await reason()).toMatch(/1 commit.* on no branch or tag: \w+ bisected/);
+    await git(tree, 'update-ref', '-d', 'refs/bisect/bad');
+    // Through an annotated tag.
+    await git(tree, 'tag', '-a', '-m', 'x', 'tagged', await commit('under a tag'));
+    await git(tree, 'update-ref', 'refs/worktree/tagged', 'refs/tags/tagged');
+    expect(await reason()).toBeNull();
+    await git(tree, 'tag', '-d', 'tagged');
+    expect(await reason()).toMatch(/1 commit.* on no branch or tag: \w+ under a tag/);
+  });
+
+  it('takes a branch without a commit as one, and still sees what was made before it', async () => {
+    const wipe = async () => {
+      await git(tree, 'checkout', '-q', '--orphan', 'empty');
+      await git(tree, 'rm', '-rqf', '.');
+    };
+    await wipe();
+    expect(await reason()).toBeNull();
+    await git(tree, 'checkout', '-q', '-f', '--detach', 'main');
+    await git(tree, 'commit', '-q', '--allow-empty', '-m', 'on no branch');
+    await wipe();
+    expect(await reason()).toMatch(/1 commit.* on no branch or tag: \w+ on no branch/);
   });
 
   it('keeps a worktree somebody works in', async () => {
@@ -230,7 +268,7 @@ describe('bin/dev worktree', () => {
     expect((await worktree(dir, ['rm', 'fix-b'])).stderr).toContain('runs from inside it');
     expect(existsSync(dir)).toBe(true);
 
-    write(`${dir}/build/dev/CMakeCache.txt`, '# This is the CMakeCache file.\n');
+    write(`${dir}/build/dev/CMakeCache.txt`, CACHE);
     for (const path of ['node_modules/x.js', '.cache/clangd/x', 'build/dev/plan.md'])
       write(`${dir}/${path}`);
     const dry = await worktree(root, ['rm', 'fix-b', '--dry-run']);
@@ -289,6 +327,20 @@ describe('bin/dev worktree', () => {
     expect(existsSync(moved)).toBe(false);
   });
 
+  it('keeps a directory that came after the preview, which did not name it', async () => {
+    write(
+      `${base}/bin/git`,
+      `#!/bin/sh\n[ "$1 $2" = "worktree move" ] && mkdir -p "$3/node_modules" && : > "$3/node_modules/x"\nexec ${Bun.which('git')} "$@"\n`,
+    );
+    chmodSync(`${base}/bin/git`, 0o755);
+    const result = await worktree(root, ['rm', 'feat-a']);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('node_modules/ was not there');
+    expect(existsSync(`${root}/.claude/worktrees-quarantine/removing-feat-a/node_modules/x`)).toBe(
+      true,
+    );
+  });
+
   it("checks out the branch origin already has, not a new one from main's tip", async () => {
     write(`${tree}/a.txt`);
     await git(tree, 'add', 'a.txt');
@@ -304,21 +356,24 @@ describe('bin/dev worktree', () => {
     expect(existsSync(`${root}/.claude/worktrees/feat-twin/a.txt`)).toBe(true);
   });
 
-  it('list asks git once which commits are saved, and tells each worktree its own', async () => {
-    for (const name of ['b', 'c'])
+  it('list asks git once about commits, and not about those of a worktree that stays anyway', async () => {
+    for (const name of ['b', 'c', 'd'])
       await git(root, 'worktree', 'add', '-q', '-b', name, `${tree}-${name}`, 'origin/main');
+    write(`${tree}-d/new.txt`);
     await git(`${tree}-b`, 'checkout', '-q', '--detach');
     await git(`${tree}-b`, 'commit', '-q', '--allow-empty', '-m', 'on no branch');
     write(
       `${base}/bin/git`,
-      `#!/bin/sh\ncase "$*" in *rev-list*) echo x >> "${base}/asked";; esac\nexec ${Bun.which('git')} "$@"\n`,
+      `#!/bin/sh\ncase "$*" in *rev-list*|*'log -g --format=%H HEAD') echo "$PWD" >> "${base}/asked";; esac\nexec ${Bun.which('git')} "$@"\n`,
     );
     chmodSync(`${base}/bin/git`, 0o755);
     const { code, stdout } = await worktree(root, ['list']);
     expect(code).toBe(0);
-    const [a, b, c] = stdout.split(/^\.claude/m).slice(1);
+    const [a, b, c, d] = stdout.split(/^\.claude/m).slice(1);
     expect([a, c]).toEqual([expect.stringContaining('can go'), expect.stringContaining('can go')]);
     expect(b).toMatch(/1 commit.* on no branch or tag: \w+ on no branch/);
-    expect(readFileSync(`${base}/asked`, 'utf8')).toBe('x\n');
+    expect(d).toContain('untracked files: new.txt');
+    const asked = readFileSync(`${base}/asked`, 'utf8').trim().split('\n');
+    expect(asked).toEqual([tree, `${tree}-b`, `${tree}-c`, root]);
   });
 });

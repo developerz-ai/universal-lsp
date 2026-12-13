@@ -50,6 +50,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
 
     {"extraction", record, false, "How definitions read: name qualification, head keywords, visibility by spelling.", {}},
     {"extraction.qualifier", string, false, "Joins nested definition names into a qualified name; default `.`.", {}},
+    {"extraction.setter_suffix", string, false, "`x.level = v` calls the method `level` plus this (Ruby `=`); default: an assignment calls nothing.", {}},
     {"extraction.keywords", list, false, "Tokens before a definition's name that set its visibility or modifiers.", {}},
     {"extraction.keywords[]", record, false, "One token; give `visibility`, `modifiers` or both.", {}},
     {"extraction.keywords[].token", string, true, "The token as written, e.g. `pub`.", {}},
@@ -96,6 +97,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"receivers.implicit_self", boolean, false, "A bare `m()` inside a class may call that class's own `m` (Java, C#, Ruby); default false.", {}},
     {"receivers.directory_package", boolean, false, "Files in one directory share a namespace without importing each other (Go, JVM packages); default false.", {}},
     {"receivers.members_only", boolean, false, "A value's member (`x.f()`, `x->f()`) is never a free function (C, C++); default false.", {}},
+    {"receivers.unseen_names", string, false, "What a bare name that its file neither declares nor imports can mean in another file. `workspace`: any top-level definition, one load namespace (Ruby). `linker`: a function or variable with external linkage (C). `module`: nothing, another module's names need an import (Python, Go). `es_module`: the same, but a file with no import or export is a script everyone sees (TypeScript). `package`: the file's own declared package (Java). `namespace`: a definition outside every namespace (PHP). `candidates`: no telling, never a certain edge; default.", unseen_names_names},
 
     {"test_markers", record, false, "What makes a file or function a test.", {}},
     {"test_markers.files", list, false, "Globs over workspace-relative paths, e.g. `spec/**/*_spec.lua`.", {}},

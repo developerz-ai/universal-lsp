@@ -1,0 +1,5 @@
+# The write tools' file replacement (edit::atomic_write, replace_files) on a real filesystem.
+ulsp_add_test(engine_atomic_write_test
+    SOURCES atomic_write_test.cpp replace_files_test.cpp staging_test.cpp
+    LINK    ulsp::index)
+target_include_directories(engine_atomic_write_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

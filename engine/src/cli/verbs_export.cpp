@@ -160,6 +160,9 @@ Answer verb_import(Session& s) {
     set("definitions_positional", c.definitions_positional);
     set("references", c.references);
     set("unverified", c.unverified);
+    set("positional_confirmed", c.positional_confirmed);
+    set("positional_settled", c.positional_settled);
+    set("positional_missing", c.positional_missing);
     set("confirmed", c.confirmed);
     set("settled", c.settled);
     set("missing", c.missing);
@@ -181,7 +184,10 @@ Answer verb_import(Session& s) {
         "  only guessed (candidate/heuristic; SCIP settles them): " + std::to_string(c.settled) +
         "\n" + "  missing from our graph: " + std::to_string(c.missing) + "\n" +
         "  unverified (reference or definition document lacks embedded source): " +
-        std::to_string(c.unverified) + "\n";
+        std::to_string(c.unverified) + "\n" +
+        "    by position only, not proof: " + std::to_string(c.positional_confirmed) +
+        " certain, " + std::to_string(c.positional_settled) + " guessed, " +
+        std::to_string(c.positional_missing) + " missing\n";
     for (const auto& e : c.settled_examples) {
         text += "settled: " + e + "\n";
     }

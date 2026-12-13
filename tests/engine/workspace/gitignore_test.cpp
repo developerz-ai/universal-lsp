@@ -33,6 +33,30 @@ TEST(EngineGitignore, WildmatchGlobstar) {
     EXPECT_TRUE(wildmatch("**", "any/thing"));
 }
 
+// A repository's own `.gitignore` must not be able to hang the walk: with every
+// star retrying every position of every later one, the first of these takes
+// about 10^14 steps. The suite's timeout is the assertion.
+TEST(EngineGitignore, ManyStarsThatCannotMatchFailAtOnce) {
+    const std::string name(64, 'a');
+    std::string stars;
+    std::string globstars;
+    for (int i = 0; i < 24; ++i) {
+        stars += "*a";
+        globstars += "**/a/";
+    }
+    EXPECT_FALSE(wildmatch(stars + "b", name));
+    EXPECT_TRUE(wildmatch(stars, name));
+    std::string deep;
+    for (int i = 0; i < 64; ++i) {
+        deep += "a/";
+    }
+    EXPECT_FALSE(wildmatch(globstars + "b", deep + "c"));
+    EXPECT_TRUE(wildmatch(globstars + "c", deep + "c"));
+    // Giving up on one directory is not giving up on the next.
+    EXPECT_TRUE(wildmatch("**/*a*b", "xa/ab"));
+    EXPECT_TRUE(wildmatch("**/x/*b", "x/a/x/ab"));
+}
+
 TEST(EngineGitignore, WildmatchBrackets) {
     EXPECT_TRUE(wildmatch("[abc]", "b"));
     EXPECT_FALSE(wildmatch("[abc]", "d"));

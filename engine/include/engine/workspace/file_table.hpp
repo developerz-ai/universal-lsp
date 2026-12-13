@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -46,11 +47,14 @@ struct ContentRead {
 };
 
 /// Reads and hashes `paths` (workspace-relative, under `root`) in parallel on
-/// `pool`; the result is index-aligned with `paths`. Blocks the caller.
+/// `pool`; the result is index-aligned with `paths`. Blocks the caller. Once
+/// `stop` fires the rest is left unread (no content, no problem): the caller
+/// checks `stop` before it believes the result.
 std::vector<ContentRead> read_contents(const std::filesystem::path& root,
                                        std::span<const std::string> paths,
                                        std::span<const std::uint64_t> size_hints,
-                                       core::BackgroundPool& pool);
+                                       core::BackgroundPool& pool,
+                                       const std::stop_token& stop = {});
 
 /// A file as just observed on disk.
 struct ObservedFile {

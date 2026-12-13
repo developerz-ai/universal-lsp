@@ -29,4 +29,6 @@ return {
     folds = "queries/folds.scm",
     outline = "queries/outline.scm",
   },
+
+  receivers = { unseen_names = "module" },
 }

@@ -1,13 +1,19 @@
 #include "engine/install/json_edit.hpp"
 
+#include "engine/core/handles.hpp"
+#include "engine/update/verify.hpp"
 #include "install/json_scan.hpp"
+
+#include <yyjson.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdlib>
 #include <optional>
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace ulsp::install {
 namespace {
@@ -289,6 +295,61 @@ core::Result<bool> is_empty_object(std::string_view text, std::span<const std::s
         return core::fail(walked.error());
     }
     return walked.value().matched == path.size() && walked.value().objects.back().members.empty();
+}
+
+namespace {
+
+/// Object keys sorted. What install writes is shallow: deeper values are unrecognized.
+yyjson_mut_val* canonical_value(yyjson_mut_doc* doc, yyjson_val* values, unsigned depth) {
+    if (depth == 0) {
+        return nullptr;
+    }
+    if (yyjson_is_obj(values)) {
+        std::vector<std::pair<yyjson_val*, yyjson_val*>> fields;
+        fields.reserve(yyjson_obj_size(values));
+        yyjson_obj_iter it = yyjson_obj_iter_with(values);
+        while (auto* key = yyjson_obj_iter_next(&it)) {
+            fields.emplace_back(key, yyjson_obj_iter_get_val(key));
+        }
+        std::ranges::stable_sort(fields, {}, [](const auto& field) {
+            return std::string_view(yyjson_get_str(field.first), yyjson_get_len(field.first));
+        });
+        auto* object = yyjson_mut_obj(doc);
+        for (const auto& [key, value] : fields) {
+            if (!yyjson_mut_obj_add(object, yyjson_val_mut_copy(doc, key),
+                                    canonical_value(doc, value, depth - 1))) {
+                return nullptr;
+            }
+        }
+        return object;
+    }
+    if (yyjson_is_arr(values)) {
+        auto* array = yyjson_mut_arr(doc);
+        yyjson_arr_iter it = yyjson_arr_iter_with(values);
+        while (auto* value = yyjson_arr_iter_next(&it)) {
+            if (!yyjson_mut_arr_append(array, canonical_value(doc, value, depth - 1))) {
+                return nullptr;
+            }
+        }
+        return array;
+    }
+    return yyjson_val_mut_copy(doc, values);
+}
+
+} // namespace
+
+std::string value_digest(std::string_view value) {
+    const core::YyjsonDoc doc(
+        yyjson_read(value.data(), value.size(),
+                    YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS));
+    const core::Handle<yyjson_mut_doc, yyjson_mut_doc_free> sorted(doc ? yyjson_mut_doc_new(nullptr)
+                                                                       : nullptr);
+    auto* root =
+        sorted ? canonical_value(sorted.get(), yyjson_doc_get_root(doc.get()), 32) : nullptr;
+    std::size_t length = 0;
+    const core::Handle<char, std::free> compact(root ? yyjson_mut_val_write(root, 0, &length)
+                                                     : nullptr);
+    return update::sha256_hex(compact ? std::string_view(compact.get(), length) : value);
 }
 
 } // namespace ulsp::install

@@ -6,6 +6,7 @@
 
 #include "engine/core/error.hpp"
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -30,6 +31,9 @@ core::Result<std::string> append_block(std::string_view text, const BlockMarkers
 /// Removes the block and the blank line `append_block` put before it. Absent is
 /// not an error; an unterminated block is.
 core::Result<std::string> remove_block(std::string_view text, const BlockMarkers& markers);
+
+/// The block with its markers, to the end of `text` when unterminated; nullopt when absent.
+std::optional<std::string_view> block_text(std::string_view text, const BlockMarkers& markers);
 
 bool has_block(std::string_view text, const BlockMarkers& markers);
 

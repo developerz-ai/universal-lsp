@@ -1,7 +1,8 @@
 // The write tools' shared commit path (gold-standards mcp-write-safety):
 // preview by default, the same diff on apply, refuse an edit that adds parse
 // errors (nothing is written then), refuse a file that drifted since
-// indexing, and one audit line per call.
+// indexing, write nothing when any file cannot be replaced, and one audit
+// line per call.
 #ifndef ULSP_ENGINE_SRC_MCP_TOOLS_WRITE_PLAN_HPP
 #define ULSP_ENGINE_SRC_MCP_TOOLS_WRITE_PLAN_HPP
 
@@ -27,6 +28,8 @@ struct WriteRequest {
     bool apply = false;
     /// The same call with `"apply":true`, offered after a preview.
     std::string apply_call;
+    /// Test seam (edit::ReplaceFault).
+    edit::ReplaceFault fault;
 };
 
 /// The file's text when it still holds what the index saw; nullopt (and

@@ -6,6 +6,7 @@
 #include "engine/core/error.hpp"
 
 #include <asio/local/stream_protocol.hpp>
+#include <asio/steady_timer.hpp>
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/file.h>
@@ -16,6 +17,7 @@
 
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <system_error>
 #include <utility>
 
@@ -23,6 +25,10 @@ namespace ulsp::daemon {
 namespace {
 
 namespace fs = std::filesystem;
+
+/// How long a failed accept waits before the next: long enough for descriptors
+/// to come free without spinning, short next to a client's patience.
+constexpr std::chrono::milliseconds accept_retry{100};
 
 std::string os_error() {
     return std::system_category().message(errno);
@@ -87,14 +93,44 @@ struct Listener::Impl : std::enable_shared_from_this<Impl> {
     ino_t inode = 0;
     std::function<void(transport::NativeStream)> on_accept;
 
-    explicit Impl(asio::io_context& context) : io(context), acceptor(context) {}
+    asio::steady_timer retry;
+
+    explicit Impl(asio::io_context& context) : io(context), acceptor(context), retry(context) {}
+
+    /// Also the way out of a constructor that failed after it bound the path.
+    ~Impl() { withdraw(); }
+
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
+    Impl(Impl&&) = delete;
+    Impl& operator=(Impl&&) = delete;
+
+    void withdraw() {
+        if (!acceptor.is_open()) {
+            return;
+        }
+        std::error_code ignored;
+        acceptor.close(ignored);
+        retry.cancel();
+
+        struct stat st {};
+
+        // A successor may already listen at the same path: unlink only our own file.
+        if (inode != 0 && ::stat(path.c_str(), &st) == 0 && st.st_ino == inode) {
+            fs::remove(path, ignored);
+        }
+    }
 
     void accept_next() {
         acceptor.async_accept(
             [owner = weak_from_this()](const std::error_code& error,
                                        asio::local::stream_protocol::socket socket) {
                 auto self = owner.lock();
-                if (error || !self || !self->acceptor.is_open()) {
+                if (!self || !self->acceptor.is_open()) {
+                    return;
+                }
+                if (error) { // out of descriptors, say: the client is still queued
+                    self->accept_later();
                     return;
                 }
                 self->on_accept(transport::NativeStream(self->io, socket.release()));
@@ -102,6 +138,16 @@ struct Listener::Impl : std::enable_shared_from_this<Impl> {
                     self->accept_next();
                 }
             });
+    }
+
+    void accept_later() {
+        retry.expires_after(accept_retry);
+        retry.async_wait([owner = weak_from_this()](const std::error_code& cancelled) {
+            auto self = owner.lock();
+            if (!cancelled && self && self->acceptor.is_open()) {
+                self->accept_next();
+            }
+        });
     }
 };
 
@@ -128,16 +174,16 @@ Listener::Listener(asio::io_context& io, const fs::path& path, std::optional<int
                             "cannot bind '" + path.string() + "': " + ec.message(),
                             "check the runtime directory; remove the file if it is stale");
     }
-    if (::chmod(path.c_str(), 0600) != 0) {
-        throw core::IoError("daemon::Listener",
-                            "cannot chmod 0600 '" + path.string() + "': " + os_error(),
-                            "check the runtime directory's owner");
-    }
 
     struct stat st {};
 
     if (::stat(path.c_str(), &st) == 0) {
-        impl_->inode = st.st_ino;
+        impl_->inode = st.st_ino; // ours from here on: a failure below unlinks it
+    }
+    if (::chmod(path.c_str(), 0600) != 0) {
+        throw core::IoError("daemon::Listener",
+                            "cannot chmod 0600 '" + path.string() + "': " + os_error(),
+                            "check the runtime directory's owner");
     }
     impl_->acceptor.listen(asio::socket_base::max_listen_connections);
 }
@@ -152,18 +198,7 @@ void Listener::start(std::function<void(transport::NativeStream)> on_accept) {
 }
 
 void Listener::close() {
-    if (!impl_->acceptor.is_open()) {
-        return;
-    }
-    std::error_code ignored;
-    impl_->acceptor.close(ignored);
-
-    struct stat st {};
-
-    // A successor may already listen at the same path: unlink only our own file.
-    if (impl_->inode != 0 && ::stat(impl_->path.c_str(), &st) == 0 && st.st_ino == impl_->inode) {
-        fs::remove(impl_->path, ignored);
-    }
+    impl_->withdraw();
 }
 
 std::optional<OwnedHandle> connect_local(const fs::path& path) {

@@ -13,6 +13,7 @@
 #define ULSP_ENGINE_CACHE_SWEEP_HPP
 
 #include "engine/cache/usage.hpp"
+#include "engine/core/handles.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -20,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::cache {
@@ -100,22 +102,18 @@ public:
     /// and no other process holds it; the stamp then reads `now`.
     static std::optional<SweepGate> claim(const std::filesystem::path& base, WallTime now,
                                           std::chrono::seconds interval = sweep_interval);
-    ~SweepGate();
-    SweepGate(const SweepGate&) = delete;
-    SweepGate& operator=(const SweepGate&) = delete;
-    SweepGate(SweepGate&& other) noexcept;
-    SweepGate& operator=(SweepGate&& other) = delete;
 
 private:
 #if defined(_WIN32)
-    explicit SweepGate(void* handle) noexcept : handle_(handle) {}
-
-    void* handle_ = nullptr;
+    /// Unlocks first: Windows may release a closed handle's locks late.
+    static void unlock_and_close(void* handle) noexcept;
+    using File = core::Handle<void, unlock_and_close>;
 #else
-    explicit SweepGate(int fd) noexcept : fd_(fd) {}
-
-    int fd_ = -1;
+    using File = core::UniqueFd;
 #endif
+    explicit SweepGate(File stamp) noexcept : stamp_(std::move(stamp)) {}
+
+    File stamp_; // releases the lock
 };
 
 /// The automatic sweep: nullopt when the TTL is 0, `base` does not exist, or

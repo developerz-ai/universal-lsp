@@ -7,6 +7,7 @@
 // unit for CI's clang-tidy, which lists every tracked source on Linux.
 #if defined(_WIN32)
 #include "engine/core/error.hpp"
+#include "engine/core/handles.hpp"
 #include "engine/watch/watcher.hpp"
 
 #ifndef NOMINMAX
@@ -46,30 +47,29 @@ class RdcwWatcher final : public Watcher {
 public:
     explicit RdcwWatcher(const std::filesystem::path& root)
         : buffer_(buffer_bytes / sizeof(DWORD)) {
-        dir_ =
+        dir_ = core::own_handle(
             CreateFileW(root.c_str(), FILE_LIST_DIRECTORY,
                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
-        if (dir_ == INVALID_HANDLE_VALUE) {
+                        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr));
+        if (!dir_) {
             throw core::IoError("watch::rdcw",
                                 "cannot open '" + root.string() + "': " + last_error(),
                                 "check the workspace root exists and is readable");
         }
-        overlapped_.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        if (overlapped_.hEvent == nullptr) {
-            CloseHandle(dir_);
+        changed_ = core::own_handle(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        if (!changed_) {
             throw core::IoError("watch::rdcw", "CreateEventW failed: " + last_error(),
                                 "the process is out of handles");
         }
-        issue();
+        overlapped_.hEvent = changed_.get();
+        issue(); // may throw: the handles are members, so they close
     }
 
     ~RdcwWatcher() override {
-        CancelIoEx(dir_, &overlapped_);
+        CancelIoEx(dir_.get(), &overlapped_);
         DWORD bytes = 0;
-        GetOverlappedResult(dir_, &overlapped_, &bytes, TRUE); // the kernel is done with buffer_
-        CloseHandle(overlapped_.hEvent);
-        CloseHandle(dir_);
+        // Only then is the kernel done with buffer_.
+        GetOverlappedResult(dir_.get(), &overlapped_, &bytes, TRUE);
     }
 
     AddResult add_directory(std::string_view /*dir*/) override { return AddResult::ok; }
@@ -80,7 +80,7 @@ public:
             return;
         }
         DWORD bytes = 0;
-        const BOOL ok = GetOverlappedResult(dir_, &overlapped_, &bytes, FALSE);
+        const BOOL ok = GetOverlappedResult(dir_.get(), &overlapped_, &bytes, FALSE);
         if (!ok && GetLastError() != ERROR_NOTIFY_ENUM_DIR) {
             throw core::IoError("watch::rdcw", "ReadDirectoryChangesW failed: " + last_error(),
                                 "the root was removed or unmounted; reopen the workspace");
@@ -96,8 +96,8 @@ public:
 
 private:
     void issue() {
-        if (!ReadDirectoryChangesW(dir_, buffer_.data(), buffer_bytes, TRUE, notify_filter, nullptr,
-                                   &overlapped_, nullptr)) {
+        if (!ReadDirectoryChangesW(dir_.get(), buffer_.data(), buffer_bytes, TRUE, notify_filter,
+                                   nullptr, &overlapped_, nullptr)) {
             throw core::IoError("watch::rdcw", "ReadDirectoryChangesW failed: " + last_error(),
                                 "the root was removed or unmounted; reopen the workspace");
         }
@@ -119,7 +119,8 @@ private:
         }
     }
 
-    HANDLE dir_ = INVALID_HANDLE_VALUE;
+    core::WinHandle dir_;
+    core::WinHandle changed_; // overlapped_.hEvent
     OVERLAPPED overlapped_{};
     std::vector<DWORD> buffer_; // DWORD-aligned, as the API requires
 };

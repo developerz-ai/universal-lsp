@@ -157,7 +157,8 @@ void PrivateDir::publish_new(const fs::path& staged_name, const fs::path& dest_n
     require_basenames(staged_name, dest_name);
     const auto dest = requested_parent_ / dest_name;
 #if defined(_WIN32)
-    check_publication(dest, rename_in_parent(directory_, staged_name, parent_, dest, false));
+    check_publication(dest,
+                      rename_in_parent(directory_.get(), staged_name, parent_.get(), dest, false));
 #else
     struct stat staged {};
 
@@ -223,7 +224,7 @@ void PrivateDir::replace(const fs::path& staged_name, const fs::path& dest_name)
     }
     copy_file_access(path_ / staged_name, dest); // a 0600 file never becomes 0644
 #if defined(_WIN32)
-    ec = rename_in_parent(directory_, staged_name, parent_, requested, true);
+    ec = rename_in_parent(directory_.get(), staged_name, parent_.get(), requested, true);
 #else
     struct stat staged {};
 

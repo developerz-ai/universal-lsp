@@ -69,6 +69,9 @@ struct HostOptions {
     std::size_t threads = 0;
     /// Null: the platform's native watcher. Tests inject a scripted or a null one.
     std::function<std::unique_ptr<watch::Watcher>(const std::filesystem::path&)> watcher;
+    /// Test seam: called by the destructor once it asked the host thread to
+    /// stop, before it waits for it. Empty in production.
+    std::function<void()> stop_requested;
     DemandLimits demand;
     /// The host's idle wake-up: watcher pump, reader checks.
     std::chrono::milliseconds tick{100};
@@ -109,7 +112,8 @@ public:
     /// `root` must be canonical (the registry's key). Starts nothing and
     /// reads nothing yet.
     WorkspaceHost(std::filesystem::path root, HostOptions options);
-    /// Stops the thread; the index checkpoints (if this host writes) and is dropped.
+    /// Stops the thread: a load or an integration in flight is abandoned, its
+    /// files left pending; the index checkpoints (if this host writes) and is dropped.
     ~WorkspaceHost();
     WorkspaceHost(const WorkspaceHost&) = delete;
     WorkspaceHost& operator=(const WorkspaceHost&) = delete;
@@ -262,6 +266,7 @@ private:
     bool running_ = false;
 
     // Host-thread state.
+    std::stop_token stop_; // the host thread's own: this host is being destroyed
     std::unique_ptr<Loaded> loaded_;
     PathSet focus_;
     std::size_t chunk_ = 0;

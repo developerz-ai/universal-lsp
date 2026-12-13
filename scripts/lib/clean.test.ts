@@ -22,10 +22,10 @@ import {
   CleanError,
   checkLogs,
   daysSince,
-  finishLeftover,
   isGateLog,
   removeAside,
   removeBuildTree,
+  removeFile,
   removeIfEmpty,
 } from './clean.ts';
 
@@ -89,24 +89,7 @@ describe('removeBuildTree', () => {
     expect(readdirSync(`${mine}/build`)).toEqual(['dev']);
   });
 
-  it('finishes what a killed run left, and only that', () => {
-    const left = (entry: string, name: string) =>
-      write(`${mine}/build/${entry}/CMakeCache.txt`, cache(`${mine}/build/${name}`));
-    left('.removing-a-b-999999999', 'a-b');
-    left('.removing-dev-999999999', 'asan'); // Not what its name says.
-    left('.removing-dev-1', 'dev'); // Its process runs.
-    write(`${mine}/build/.removing-mine-999999999/plan.md`);
-    const ours = ['.removing-a-b-999999999', '.removing-dev-1'];
-    const { leftovers, trees } = buildTrees(mine);
-    expect({ leftovers: leftovers.sort(), trees }).toEqual({ leftovers: ours, trees: ['dev'] });
-    const all = readdirSync(`${mine}/build`);
-    expect(all.filter((entry) => finishLeftover(mine, entry, true))).toEqual([ours[0] as string]);
-    expect(readdirSync(`${mine}/build`)).toEqual(all);
-    expect(all.filter((entry) => finishLeftover(mine, entry))).toEqual([ours[0] as string]);
-    expect(readdirSync(`${mine}/build`).sort()).toEqual(all.filter((e) => e !== ours[0]).sort());
-  });
-
-  it('names what is left when a delete fails half way, and can go on with it', () => {
+  it('names what is left when a delete fails half way', () => {
     if (process.getuid?.() === 0) return; // Nothing stops root.
     const dev = `${mine}/build/dev`;
     const aside = `.removing-dev-${process.pid}`;
@@ -115,10 +98,7 @@ describe('removeBuildTree', () => {
     expect(() => removeBuildTree(mine, 'dev')).toThrow(`The rest is in ${mine}/build/${aside}`);
     chmodSync(`${mine}/build/${aside}/stuck`, 0o700);
     expect(existsSync(dev)).toBe(false);
-    tree(`${mine}/build/${aside}`);
-    write(`${mine}/build/${aside}/CMakeCache.txt`, cache(dev));
-    expect(finishLeftover(mine, aside)).toBe(true);
-    expect(readdirSync(`${mine}/build`)).toEqual([]);
+    expect(buildTrees(mine)).toEqual({ trees: [], strays: [aside], others: [] });
   });
 
   it("refuses a tree under a symlinked build/: it is another checkout's", () => {
@@ -144,20 +124,29 @@ describe('removeBuildTree', () => {
     mkdirSync(`${mine}/build/empty`);
     // Notes that hold the cache of a tree, and a tree under another name.
     write(`${mine}/build/bug/CMakeCache.txt`, cache(`${mine}/build/dev`));
-    write(`${mine}/build/odd/CMakeCache.txt`, cache('odd'));
-    const others = ['bug', 'empty', 'fake', 'file', 'linked', 'notes', 'odd'];
-    for (const name of others) {
+    // A copy of another checkout's tree, and one whose directory is gone.
+    tree(`${other}/build/copy`);
+    write(`${mine}/build/copy/CMakeCache.txt`, cache(`${other}/build/copy`));
+    write(`${mine}/build/odd/CMakeCache.txt`, cache('/gone/build/odd'));
+    mkdirSync(`${mine}/build/.removing-asan-7`);
+    const others = ['empty', 'fake', 'file', 'linked', 'notes'];
+    const strays = ['.removing-asan-7', 'bug', 'copy', 'odd'];
+    for (const name of [...others, ...strays]) {
       expect({ name, tree: isBuildTree(`${mine}/build/${name}`) }).toEqual({ name, tree: false });
       expect(() => removeBuildTree(mine, name)).toThrow(
-        /holds no CMakeCache.txt that CMake wrote for it/,
+        /Look inside, then delete it yourself: rm -r /,
       );
       expect(existsSync(`${mine}/build/${name}`)).toBe(true);
     }
     expect(existsSync(`${other}/build/dev/CMakeCache.txt`)).toBe(true);
-    expect(buildTrees(mine)).toEqual({ trees: ['dev'], leftovers: [], others });
-    // The checkout was moved since it was configured: still its tree.
+    expect(buildTrees(mine)).toEqual({ trees: ['dev'], strays, others });
+    const moved = /configured it as \/gone\/build\/odd, so it was moved or copied here/;
+    expect(() => removeBuildTree(mine, 'odd')).toThrow(moved);
+    // Through a link to the checkout it is the same tree; in a moved checkout it is not.
+    symlinkSync(mine, `${base}/link`);
+    expect(buildTrees(`${base}/link`).trees).toEqual(['dev']);
     renameSync(mine, `${base}/moved`);
-    expect(removeBuildTree(`${base}/moved`, 'dev')).toBe(true);
+    expect(buildTrees(`${base}/moved`).strays).toContain('dev');
   });
 });
 
@@ -169,6 +158,8 @@ describe('removeIfEmpty', () => {
     removeIfEmpty(`${base}/empty`);
     expect(existsSync(`${base}/empty`)).toBe(false);
     expect(() => removeIfEmpty(`${base}/empty`)).not.toThrow();
+    expect(() => removeFile(`${base}/empty`)).not.toThrow();
+    expect(() => removeFile(`${mine}/build/dev`)).toThrow();
     expect(() => removeIfEmpty(`${mine}/build/dev/CMakeCache.txt`)).toThrow('ENOTDIR');
   });
 });

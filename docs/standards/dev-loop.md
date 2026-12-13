@@ -136,10 +136,10 @@ bin/dev clean --stale           # trees and gate logs unused for 7 days
 ```
 
 **Everything inside a build tree goes with it, your own notes and files too.** A build tree is
-a directory directly under `build/` that CMake configured. Anything else in `build/` stays, and
-is named. The cache must name `build/<preset>`, so a renamed or copied tree stays too.
-`--stale` knows a gate log by its first line, `# bin/check log 1`: delete older logs in
-`tmp/check/` by hand once; they also stop `worktree rm`.
+a directory directly under `build/` that CMake configured at that very path. One that was
+moved or copied, and a `.removing-*` directory that a killed `clean` left, stays: `clean` and
+`bin/dev disk` name it, and you delete it by hand. `--stale` knows a gate log by its first
+line, `# bin/check log 1`; delete older ones in `tmp/check/` by hand once.
 Nothing deletes directories in `/tmp` for you: `bin/dev disk` lists them.
 
 When `ulsp` itself is slow, `bin/dev profile status` (any `ulsp` command line) counts
@@ -202,25 +202,21 @@ A second branch in flight lives under `.claude/worktrees/` of the main checkout:
 
 ```bash
 bin/dev worktree add fix/utf16-surrogate   # the branch here, on origin, or new from main
-bin/dev worktree list                      # each one, and what keeps it
+bin/dev worktree list                      # each one, and whether somebody uses it
 bin/dev worktree rm fix-utf16-surrogate --dry-run
 ```
 
-`rm` first prints what it will delete and why it can go, and `--dry-run` stops there.
-**Everything inside its build trees, `node_modules/` and `.cache/clangd/` goes unread, notes
-included**; the preview names each of them. The branch stays, and with it every commit on it,
-pushed or not. `rm` refuses when the worktree is locked, holds a modified or untracked file or
-any other ignored one (an `.env`, a note in `tmp/` or beside the build trees, a fuzz crash),
-has a build running or a process working in it (the last is checked on Linux only), has a git
-operation half done, or was the only place that records a commit: one made on no branch, or
-left behind by a rebase. It then moves the worktree into `.claude/worktrees-quarantine/` and
-looks again before it deletes; a file saved meanwhile stays there. There is no `--force`.
+`rm` deletes only the worktree's build trees, `node_modules/` and
+`.cache/clangd/`, **with everything in them, notes included**, and names each first. The rest
+moves to `.claude/worktrees-quarantine/`: its commits, and changed, untracked and ignored
+files. It prints the command that deletes that for good, `git worktree remove --force <path>`.
+It refuses while the worktree is locked, a build runs in it, or a process works in it (the
+last is checked on Linux only).
 
 `bin/dev doctor` lists the stale ones (merged into `origin/main`, or upstream deleted).
 `bin/dev doctor --fix` moves those that are clean **and** merged into
-`.claude/worktrees-quarantine/`, and prints why it kept the others; `worktree rm`
-deletes from there too. A locked worktree is in use and is never touched. Doctor lists
-stale local branches for manual review.
+`.claude/worktrees-quarantine/`, and prints why it kept the others. A locked worktree is in
+use and is never touched. Doctor lists stale local branches for manual review.
 
 ## Dependencies: fetched once, at configure
 

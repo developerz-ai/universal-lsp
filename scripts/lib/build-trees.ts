@@ -1,6 +1,13 @@
 /** The build trees of a checkout, and when each was last used. It only reads. */
-import { closeSync, lstatSync, openSync, readdirSync, readSync, type Stats } from 'node:fs';
-import { basename } from 'node:path';
+import {
+  closeSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readSync,
+  realpathSync,
+  type Stats,
+} from 'node:fs';
 
 export const stat = (path: string): Stats | undefined => lstatSync(path, { throwIfNoEntry: false });
 /** The names in `dir`; none when it is missing or a link. */
@@ -29,37 +36,40 @@ export function head(path: string, bytes: number): string {
 const CACHE_HEADER = '# This is the CMakeCache file.\n# For build in directory: ';
 /** Longer than any path a system takes. */
 const CACHE_BYTES = 16 * 1024;
-/**
- * Whether CMake configured the directory at `path` as `build/<name>`. Only the end of the
- * path it recorded counts: a moved checkout is still to be cleaned. A cache that was copied
- * into somebody's notes names another directory.
- */
-export function isBuildTree(path: string, name = basename(path)): boolean {
-  if (!stat(path)?.isDirectory()) return false;
-  const text = head(`${path}/CMakeCache.txt`, CACHE_BYTES).replaceAll('\r\n', '\n');
+/** The directory CMake recorded in the cache at `path`; null when that is no CMake cache. */
+export function configuredAs(path: string): string | null {
+  if (!stat(path)?.isDirectory()) return null;
+  const text = head(`${path}/CMakeCache.txt`, CACHE_BYTES);
   const end = text.indexOf('\n', CACHE_HEADER.length);
-  return (
-    text.startsWith(CACHE_HEADER) &&
-    text.slice(CACHE_HEADER.length, end).split('/').slice(-2).join('/') === `build/${name}`
-  );
+  return text.startsWith(CACHE_HEADER) && end > 0
+    ? text.slice(CACHE_HEADER.length, end).trimEnd()
+    : null;
+}
+/** Whether CMake configured the directory at `path`, and did it there: a copy or a moved one is not. */
+export function isBuildTree(path: string): boolean {
+  const dir = configuredAs(path);
+  return dir !== null && stat(dir) !== undefined && realpathSync(dir) === realpathSync(path);
 }
 
-/** Where `clean` moves a tree before it deletes it: `.removing-<name>-<pid>`. */
-const ASIDE = /^\.removing-(.+)-(\d+)$/;
-/** The tree a `clean` that was killed left behind, or null. */
-export function leftover(path: string): { name: string; pid: number } | null {
-  const [, name = '', pid] = ASIDE.exec(basename(path)) ?? [];
-  return isBuildTree(path, name) ? { name, pid: Number(pid) } : null;
-}
+/** Where `clean` moves a tree before it deletes it. One that is still there was not finished. */
+export const ASIDE = '.removing-';
 
-/** The entries of build/: the trees CMake configured, those a clean left half deleted, and the rest. */
+/**
+ * The entries of build/: the trees CMake configured there, the `strays` (trees configured
+ * elsewhere, and what a killed clean left), and the rest.
+ */
 export function buildTrees(repoRoot: string) {
   const at = (name: string) => `${repoRoot}/build/${name}`;
   const names = list(`${repoRoot}/build`);
   const trees = names.filter((name) => isBuildTree(at(name)));
-  const leftovers = names.filter((name) => leftover(at(name)) !== null);
-  const others = names.filter((name) => ![...trees, ...leftovers].includes(name));
-  return { trees, leftovers, others };
+  const strays = names.filter(
+    (name) =>
+      !trees.includes(name) &&
+      (configuredAs(at(name)) !== null ||
+        (name.startsWith(ASIDE) && stat(at(name))?.isDirectory())),
+  );
+  const others = names.filter((name) => ![...trees, ...strays].includes(name));
+  return { trees, strays, others };
 }
 
 export const touched = (...paths: string[]) =>

@@ -1,36 +1,36 @@
 #!/usr/bin/env bun
 /**
  * bin/dev worktree: a second branch in flight, always under .claude/worktrees/ of the
- * main checkout (a copy beside the repository is one nobody finds again). `rm`
- * deletes one only when no work in it would be lost (scripts/lib/worktree-rm.ts).
+ * main checkout (a copy beside the repository is one nobody finds again). `rm` frees its
+ * build output and puts the rest aside (scripts/lib/worktree-rm.ts).
  */
-import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { basename } from 'node:path';
-
+import { CleanError, removeBuildTree } from './lib/clean.ts';
 import { cli, usageExit } from './lib/cli.ts';
 import { run, runOrThrow, shellWord } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, step, warn } from './lib/log.ts';
 import { lockCheckout } from './lib/tree-lock.ts';
 import {
+  disposable,
   findWorktree,
   HOME,
-  type Judgement,
-  judgeRemovals,
+  inUse,
   ownWorktrees,
+  workingDirs,
 } from './lib/worktree-rm.ts';
-import { MAIN_REF, mainCommit, moveWorktree, QUARANTINE, type Worktree } from './lib/worktrees.ts';
+import { MAIN_REF, mainCommit, moveWorktree, QUARANTINE } from './lib/worktrees.ts';
 
 const USAGE = 'bin/dev worktree add <branch> | list | rm <name> [--dry-run]';
 const { args, switches } = cli({
   usage: USAGE,
   about:
     `add   check <branch> out under ${HOME}/: the local one, origin's, or a new one from main\n` +
-    'list  every worktree there, and what keeps it\n' +
-    'rm    say what would be deleted and why it can go, then delete it; its branch stays.\n' +
-    '      EVERYTHING in its build trees, node_modules/ and .cache/clangd/ goes, notes too. Refused\n' +
-    '      when any other file or a commit would be lost, or somebody works in it.\n' +
-    '      --dry-run deletes nothing',
+    'list  every worktree there or put aside, and which are in use\n' +
+    'rm    delete its build trees, node_modules/ and .cache/clangd/, EVERYTHING in them included, and\n' +
+    `      move the rest to ${QUARANTINE}/. No other file and no commit is deleted.\n` +
+    '      Refused while somebody uses it. --dry-run changes nothing',
   switches: ['--dry-run'],
   args: [1, 2],
 });
@@ -68,14 +68,16 @@ async function add(branch: string) {
   ok(`${branch} is in ${dir}. Next: cd ${shellWord(dir)} && bin/setup`);
 }
 
-async function list() {
-  const judgements = await judgeRemovals(REPO_ROOT, own);
-  for (const [i, wt] of own.entries()) {
-    const judged = judgements[i] as Judgement;
-    console.log(
-      `${wt.path.slice(main.length + 1)}  ${wt.branch ?? `detached ${wt.head.slice(0, 7)}`}`,
-    );
-    console.log(dim(`   ${judged.keep ?? `can go: ${judged.proof[1]}`}`));
+const forGood = (path: string) =>
+  `to delete it for good, with every file and unsaved commit in it: git worktree remove --force ${shellWord(path)}`;
+const putAside = (path: string) => path.startsWith(`${main}/${QUARANTINE}/`);
+
+function list() {
+  const dirs = workingDirs();
+  for (const wt of own) {
+    const name = wt.branch ?? `detached ${wt.head.slice(0, 7)}`;
+    const state = inUse(REPO_ROOT, wt, dirs) ?? (putAside(wt.path) ? 'put aside' : 'not in use');
+    console.log(`${wt.path.slice(main.length + 1)}  ${name}  ${dim(state)}`);
   }
   if (own.length === 0) ok(`no worktree under ${HOME}`);
 }
@@ -83,38 +85,45 @@ async function list() {
 async function rm(wanted: string, dry: boolean) {
   const wt = findWorktree(main, own, wanted);
   if (typeof wt === 'string') stop(wt);
-  const judge = async (at: Worktree) => (await judgeRemovals(REPO_ROOT, [at]))[0] as Judgement;
-  const first = await judge(wt);
-  if (first.keep !== null) stop(`kept ${wt.path}: ${first.keep}. Nothing was deleted`);
-  const { proof, whole } = first;
-  step(`${dry ? 'would delete' : 'deleting'} ${wt.path}`);
-  for (const line of proof) console.log(`   ${line}`);
-  if (whole.length > 0)
-    console.log(`   deleted with everything in them, unread: ${whole.join(' ')}`);
-  if (wt.branch) console.log(`   branch ${wt.branch} stays`);
-  if (dry) return ok('dry run: nothing was deleted');
+  const { path } = wt;
+  if (putAside(path)) stop(`${path} is put aside already; ${forGood(path)}`);
+  const dirs = workingDirs();
+  const busy = inUse(REPO_ROOT, wt, dirs);
+  if (busy !== null) stop(`kept ${path}: ${busy}`);
+  if (dirs === null) warn('not checked on this system: processes that work inside it');
+  const to = `${main}/${QUARANTINE}/${path.slice(`${main}/${HOME}/`.length)}`;
+  if (existsSync(to)) stop(`kept ${path}: ${to} exists already; ${forGood(to)}`);
 
-  const lock = lockCheckout(wt.path);
-  if (typeof lock === 'string') stop(`kept ${wt.path}: ${lock}. Nothing was deleted`);
-  using _lock = lock;
-  // Out of reach first, then judged again: what somebody saves in it from here on, they
-  // save at a path that is gone, and what they saved before is seen.
-  const moved = `${main}/${QUARANTINE}/removing-${basename(wt.path)}`;
-  const problem = await moveWorktree(REPO_ROOT, wt.path, moved);
-  if (problem !== null) stop(`kept ${wt.path}: ${problem}. Nothing was deleted`);
-  const judged = await judge({ ...wt, path: moved });
-  const unnamed = judged.keep === null ? judged.whole.filter((dir) => !whole.includes(dir)) : [];
-  const why = judged.keep ?? (unnamed.length > 0 ? `${unnamed.join(' ')} was not there` : null);
-  if (why !== null)
-    stop(`${why}. It changed while it was being removed. Nothing was deleted: it is in ${moved}`);
-  // No --force: git checks for modified and untracked files once more.
-  await runOrThrow(['git', 'worktree', 'remove', moved], REPO_ROOT);
-  ok(`deleted ${wt.path}`);
+  using _lock = dry ? undefined : hold(path);
+  for (const dir of disposable(path)) {
+    step(`${dry ? 'would delete' : 'deleting'} ${path}/${dir}, with everything in it`);
+    if (dry) continue;
+    if (dir.startsWith('build/')) removeBuildTree(path, basename(dir));
+    else rmSync(`${path}/${dir}`, { recursive: true, force: true });
+  }
+  if (!dry) {
+    const problem = await moveWorktree(REPO_ROOT, path, to);
+    if (problem !== null) stop(`${path} stays where it is: ${problem}`);
+  }
+  ok(`${dry ? 'would move' : 'moved'} ${path} to ${to}`);
+  console.log(
+    '   Its branch, commits, and changed, untracked and other ignored files are all kept.\n' +
+      `   ${forGood(to)}`,
+  );
+}
+
+function hold(path: string) {
+  const lock = lockCheckout(path);
+  return typeof lock === 'string' ? stop(`kept ${path}: ${lock}`) : lock;
 }
 
 const dry = switches.has('--dry-run');
-if (command === 'rm' && name !== undefined) await rm(name, dry);
+if (command === 'rm' && name !== undefined)
+  await rm(name, dry).catch((error) => {
+    if (!(error instanceof CleanError)) throw error;
+    stop(error.message);
+  });
 else if (dry) usageExit('--dry-run is for rm', USAGE);
-else if (command === 'list' && name === undefined) await list();
+else if (command === 'list' && name === undefined) list();
 else if (command === 'add' && name !== undefined) await add(name);
 else usageExit(`cannot read '${args.join(' ')}'`, USAGE);

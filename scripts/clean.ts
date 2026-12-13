@@ -3,19 +3,20 @@
  * bin/dev clean: delete build trees, or whatever has gone stale. A tree goes whole, with
  * everything in it; what is no build tree stays, and is named (scripts/lib/clean.ts).
  */
-import { existsSync, lstatSync, readlinkSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, readlinkSync } from 'node:fs';
 
 import { buildTrees, touched, treeUsed } from './lib/build-trees.ts';
 import {
   CleanError,
   checkLogs,
   daysSince,
-  finishLeftover,
   isGateLog,
   removeBuildTree,
+  removeFile,
   removeIfEmpty,
   STALE_DAYS,
   treePath,
+  whyKept,
 } from './lib/clean.ts';
 import { cli, usageExit } from './lib/cli.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -30,8 +31,7 @@ const { args, switches } = cli({
     'Delete build/<preset> (default dev), or every build tree (--all). ccache keeps the objects.\n' +
     'EVERYTHING inside a build tree goes, your own notes and files too. What is in build/ but is\n' +
     'no build tree stays, and is named.\n' +
-    `--stale deletes the build trees and gate logs unused for ${STALE_DAYS} days. It and --all also\n` +
-    'finish what a clean that was killed left as build/.removing-*.\n' +
+    `--stale deletes the build trees and gate logs unused for ${STALE_DAYS} days.\n` +
     '--dry-run says what would go, and deletes nothing.',
   switches: ['--all', '--stale', '--dry-run'],
   args: [0, 1],
@@ -55,51 +55,41 @@ async function removeTree(name: string, onlyStale = false) {
   ok(`${dry ? 'would remove' : 'removed'} build/${name} ${dim(`(everything in it${age})`)}`);
 }
 
-/** What earlier runs that were killed left half deleted. */
-function finish(leftovers: string[]) {
-  for (const entry of leftovers) {
-    const done = finishLeftover(REPO_ROOT, entry, dry);
-    const what = `build/${entry}, which a clean left half deleted`;
-    if (done) ok(`${dry ? 'would remove' : 'removed'} ${what}`);
-    else if (existsSync(`${REPO_ROOT}/build/${entry}`))
-      warn(`kept ${what}: its process still runs`);
-  }
-}
+/** Name what looks like a build tree and is not this checkout's to delete. */
+const nameStrays = (strays: string[]) => {
+  for (const name of strays) warn(`kept ${whyKept(`${REPO_ROOT}/build/${name}`)}`);
+};
 
 async function stale() {
-  const { trees, leftovers, others } = buildTrees(REPO_ROOT);
+  const { trees, strays } = buildTrees(REPO_ROOT);
   const old = trees.filter(
     (name) => daysSince(treeUsed(`${REPO_ROOT}/build/${name}`)) >= STALE_DAYS,
   );
   for (const name of old) await removeTree(name, true);
-  finish(leftovers);
-  const unknown = others.filter((name) => name.startsWith('.removing-'));
-  if (unknown.length > 0)
-    warn(`left in build/: ${unknown.join(', ')}. Its CMake cache is gone: look, then delete it`);
+  nameStrays(strays);
   let logs = 0;
   for (const path of checkLogs(REPO_ROOT)) {
     // Judged as it goes: another file may have its name since the run began.
     if (daysSince(touched(path)) < STALE_DAYS || !isGateLog(path)) continue;
-    if (!dry) unlinkSync(path);
+    if (!dry) removeFile(path);
     logs += 1;
   }
   if (logs > 0) ok(`${dry ? 'would remove' : 'removed'} ${logs} old gate log(s) in tmp/check`);
-  if (old.length + logs + leftovers.length + unknown.length === 0)
-    ok('nothing is stale. Where the space goes: bin/dev disk');
+  if (old.length + logs === 0) ok('nothing is stale. Where the space goes: bin/dev disk');
 }
 
 async function all() {
   const build = `${REPO_ROOT}/build`;
   if (lstatSync(build, { throwIfNoEntry: false })?.isSymbolicLink()) {
     const target = readlinkSync(build);
-    if (!dry) unlinkSync(build);
+    if (!dry) removeFile(build);
     return ok(`${dry ? 'would remove' : 'removed'} the link build; ${target} is untouched`);
   }
-  const { trees, leftovers, others } = buildTrees(REPO_ROOT);
+  const { trees, strays, others } = buildTrees(REPO_ROOT);
   for (const name of trees) await removeTree(name);
-  finish(leftovers);
+  nameStrays(strays);
   if (others.length > 0) warn(`left in build/, not CMake's: ${others.join(', ')}`);
-  if (trees.length + leftovers.length === 0) ok('no build tree to remove');
+  if (trees.length === 0) ok('no build tree to remove');
   // Only when empty: whatever was left, or configured meanwhile, keeps it.
   if (!dry) removeIfEmpty(build);
 }

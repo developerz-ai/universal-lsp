@@ -344,8 +344,8 @@ export const COMMANDS: Command[] = [
   {
     usage: 'bin/dev worktree add <branch> | list | rm <name> [--dry-run]',
     about:
-      'a second branch in flight, under .claude/worktrees. rm refuses to lose work, but ' +
-      'EVERYTHING in its build trees, node_modules/ and .cache/clangd/ goes',
+      'a second branch in flight, under .claude/worktrees. rm deletes its build trees, ' +
+      'node_modules/ and .cache/clangd/, EVERYTHING in them included, and puts the rest aside',
     raw: true,
     run: (_, argv) => script('worktree', argv),
   },

@@ -86,13 +86,17 @@ describe('release + image workflows', () => {
   // GitHub refuses to start such a run on a public repository: the check shows as
   // failed on every PR and has tested nothing.
   it('no workflow is triggered by pull_request_target', async () => {
+    // `on` may be one event, a list or a mapping.
+    const events = (on: unknown) =>
+      typeof on === 'string' ? [on] : Array.isArray(on) ? on : Object.keys(on ?? {});
+    for (const on of ['x', ['x'], { x: null }]) expect(events(on)).toEqual(['x']);
+
     const triggered: string[] = [];
-    for await (const file of new Bun.Glob('.github/workflows/*.yml').scan({
-      cwd: REPO_ROOT,
-      dot: true,
-    }))
-      if (/^\s*pull_request_target:/m.test(await Bun.file(`${REPO_ROOT}/${file}`).text()))
-        triggered.push(file);
+    const files = new Bun.Glob('.github/workflows/*.{yml,yaml}');
+    for await (const file of files.scan({ cwd: REPO_ROOT, dot: true })) {
+      const { on } = Bun.YAML.parse(await Bun.file(`${REPO_ROOT}/${file}`).text()) as Workflow;
+      if (events(on).includes('pull_request_target')) triggered.push(file);
+    }
     expect(triggered).toEqual([]);
   });
 

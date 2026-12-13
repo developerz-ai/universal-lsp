@@ -134,10 +134,10 @@ TEST(GraphLiteSubgraphAlloc, CopySucceedsWhereItsExactSizeFits) {
         EXPECT_EQ(out.out_nbr, expected.out_nbr);
         EXPECT_EQ(in.in_off, expected.in_off);
         EXPECT_EQ(in.in_nbr, expected.in_nbr);
-        if (lists <= offsets)
+        if (lists <= offsets + 2 * AllocProbe::kBlockOverhead)
             return;
         Subgraph refused = admitted_nodes(store, filter);
-        const AllocProbe::Ceiling ceiling(lists - 1);
+        const AllocProbe::Ceiling ceiling(lists - AllocProbe::kBlockOverhead - 1);
         EXPECT_THROW(with_out_edges(store, filter, refused), std::bad_alloc);
     });
 }

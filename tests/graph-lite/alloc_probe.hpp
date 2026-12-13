@@ -59,10 +59,19 @@ public:
         [[nodiscard]] std::size_t total() const { return bytes().load(std::memory_order_relaxed); }
     };
 
-    // Refuses every single allocation larger than `limit` bytes.
+    // More than any supported standard allocator adds to the block it was asked
+    // for. Microsoft's adds the most: from 4096 bytes on it realigns a block
+    // itself, which costs a pointer, a debug sentinel and 31 bytes, 47 in all
+    // (_Non_user_size in <xmemory>). The others add nothing.
+    static constexpr std::size_t kBlockOverhead = 64;
+
+    // Refuses every single allocation for more than `limit` bytes of elements:
+    // one within kBlockOverhead above it may be the allocator's own, and passes.
     class Ceiling {
     public:
-        explicit Ceiling(std::size_t limit) { largest().store(limit, std::memory_order_relaxed); }
+        explicit Ceiling(std::size_t limit) {
+            largest().store(limit + kBlockOverhead, std::memory_order_relaxed);
+        }
 
         ~Ceiling() { largest().store(SIZE_MAX, std::memory_order_relaxed); }
 

@@ -57,7 +57,8 @@ analysis::extract::Span identifier_in(std::string_view text, analysis::extract::
 std::optional<Cursor> cursor_at(const DocView& view, const FileFacts& facts, std::uint32_t offset);
 
 /// A definition: indexed (`snap` + `row`), in an open document (`view` +
-/// `def`), or both — then the document's position wins.
+/// `def`), or both — then the document's position wins. Or a parameter
+/// (`param`), which has no row.
 struct Symbol {
     FolderPtr folder;
     indexer::SnapshotPtr snap;
@@ -68,6 +69,11 @@ struct Symbol {
     std::string name;
     // A keyword binding is proof about the indexed revision of the callee.
     bool requires_exact_text = false;
+    // A Python parameter (a FileFacts::params row, not a definition): of
+    // `view`'s facts when set, else of snapshot file `param_file`. When both
+    // are set the buffer is the indexed text, so the rows agree.
+    std::uint32_t param = kNone;
+    std::uint32_t param_file = kNone;
     // A syntax-only declaration with no named definition row.
     std::optional<analysis::extract::Span> syntax_span = std::nullopt;
 };

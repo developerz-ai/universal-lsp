@@ -140,6 +140,26 @@ TEST_F(LspSyntax, PythonParameterReferencesRequireCurrentKeywordEvidence) {
     expect_site(changed_callee.front(), source, 1, 11);
 }
 
+TEST_F(LspSyntax, PythonCompletionOffersTheParametersInScope) {
+    const std::string source = "untitled:complete.py";
+    open(source,
+         "def f(customer_token):\n    return customer_tok\n"
+         "def g():\n    return customer_tok\n",
+         "python");
+    const auto labels = [&](std::uint32_t line) {
+        std::set<std::string> out;
+        for (const auto& item : request("textDocument/completion", at(source, line, 23))
+                                    .result()
+                                    .require("items")
+                                    .elements()) {
+            out.emplace(item.require("label").as_string());
+        }
+        return out;
+    };
+    EXPECT_TRUE(labels(1).contains("customer_token"));
+    EXPECT_FALSE(labels(3).contains("customer_token")); // g cannot see f's parameter
+}
+
 TEST_F(LspSyntax, PythonDefaultsReadBindingsFromTheEnclosingFunction) {
     const std::string source = "untitled:defaults.py";
     const std::string header = "    def inner(x, y=x, z: int=x, cb=(lambda x=x: x)):\n";
@@ -207,7 +227,7 @@ TEST_F(LspFlatSymbols, ForAClientWithoutHierarchy) {
     const auto symbols =
         request("textDocument/documentSymbol", R"({"textDocument":{"uri":")" + u + R"("}})")
             .result();
-    ASSERT_EQ(symbols.elements().size(), 5U);
+    ASSERT_EQ(symbols.elements().size(), 3U);
     EXPECT_EQ(symbols.elements()[1].require("containerName").as_string(), "Store");
     EXPECT_TRUE(symbols.elements()[1].require("location").is_object());
 }

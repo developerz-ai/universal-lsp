@@ -1,6 +1,7 @@
 // The engine cache's failure modes: a crash at every checkpoint step, a
 // corrupt or foreign checkpoint, a plugin/grammar version bump. The rule
 // under test: never a wrong answer — the previous checkpoint, or a rebuild.
+#include "engine/cache/column_codec.hpp"
 #include "engine/cache/facts_codec.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/cache/ulix.hpp"
@@ -9,6 +10,7 @@
 #include "index_fixture.hpp"
 
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 
 namespace ulsp::test {
@@ -31,14 +33,40 @@ protected:
     }
 };
 
+TEST(FactsCodec, PreservesPreprocessorSensitivity) {
+    analysis::extract::FileFacts facts;
+    facts.language = "cpp";
+    facts.cpp_preproc_sensitive = true;
+    const indexer::Extracted extracted({}, std::move(facts), {});
+
+    cache::ByteWriter writer;
+    cache::encode_extracted(writer, extracted);
+    const auto bytes = writer.take();
+    cache::ByteReader reader(bytes, "preprocessor sensitivity fixture");
+    const auto decoded = cache::decode_extracted(reader);
+    EXPECT_TRUE(decoded->facts().cpp_preproc_sensitive);
+
+    const auto backing = std::make_shared<const std::string>(bytes);
+    cache::ByteReader lazy_reader(*backing, "lazy preprocessor sensitivity fixture");
+    const auto lazy = cache::decode_extracted(lazy_reader, backing);
+    EXPECT_FALSE(lazy->decoded());
+    EXPECT_TRUE(lazy->surface().cpp_preproc_sensitive);
+    EXPECT_FALSE(lazy->decoded());
+    EXPECT_TRUE(lazy->facts().cpp_preproc_sensitive);
+}
+
 TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
     analysis::extract::FileFacts facts;
     facts.language = "cpp";
-    facts.strings = "libStore";
+    facts.strings = "libStorefs";
     facts.namespace_directives.name.push_back({0, 3});
     facts.namespace_directives.statement.push_back({2, 22});
     facts.namespace_directives.scope.push_back({0, 40});
     facts.namespace_directives.signature_types.push_back(0);
+    facts.namespace_aliases.name.push_back({8, 2});
+    facts.namespace_aliases.target.push_back({0, 3});
+    facts.namespace_aliases.statement.push_back({9, 20});
+    facts.namespace_aliases.scope.push_back({0, 40});
     facts.refs.context.push_back(analysis::extract::RefContext::type);
     facts.refs.name.push_back({3, 5});
     facts.refs.range.push_back({.bytes = {28, 33}});
@@ -62,6 +90,11 @@ TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
     EXPECT_EQ(restored.namespace_directives.scope, extracted.facts().namespace_directives.scope);
     EXPECT_EQ(restored.namespace_directives.signature_types,
               extracted.facts().namespace_directives.signature_types);
+    ASSERT_EQ(restored.namespace_aliases.size(), 1U);
+    EXPECT_EQ(restored.str(restored.namespace_aliases.name[0]), "fs");
+    EXPECT_EQ(restored.str(restored.namespace_aliases.target[0]), "lib");
+    EXPECT_EQ(restored.namespace_aliases.statement, extracted.facts().namespace_aliases.statement);
+    EXPECT_EQ(restored.namespace_aliases.scope, extracted.facts().namespace_aliases.scope);
 }
 
 TEST_F(CacheTest, ACrashAtEveryCheckpointStepLeavesThePreviousCheckpointLoadable) {
@@ -146,10 +179,30 @@ TEST_F(CacheTest, AnOldCheckpointIsRejectedBeforeReadingRecords) {
         }
         EXPECT_TRUE(has_go_config);
         EXPECT_TRUE(has_python);
+
+        const auto file = cache::UlixFile::open(index_path);
+        cache::ByteReader records(file.require(5, "RECORDS"), "RECORDS fixture");
+        EXPECT_EQ(records.u8(), 1U);
+        ASSERT_EQ(records.u32(), loaded.state.records.size());
+        for (const auto& record : loaded.state.records) {
+            EXPECT_EQ(records.str(), record->path);
+            EXPECT_EQ(records.pod<core::Hash128>(), record->content);
+            EXPECT_EQ(records.str(), record->language());
+            EXPECT_EQ(records.u8(), record->is_config() ? 1U : 0U);
+            if (record->is_config()) {
+                EXPECT_EQ(records.str(), record->config);
+            } else {
+                EXPECT_EQ(records.pod<core::Hash128>(), record->extracted->key.content);
+                EXPECT_EQ(records.u64(), record->extracted->key.extractor_version);
+            }
+            EXPECT_EQ(records.u64(), record->file_node);
+            EXPECT_EQ(cache::columns::get_column<std::uint64_t>(records), record->def_nodes);
+        }
+        EXPECT_TRUE(records.done());
     }
     auto bytes = slurp(index_path);
     // Keep a valid checksum, so only the ULIX format rejects the checkpoint.
-    const std::uint32_t version = cache::ulix_format - 1;
+    const std::uint32_t version = 15;
     std::memcpy(bytes.data() + 8, &version, sizeof(version));
     constexpr std::size_t checksum = 32;
     const auto digest = core::hash64(std::string_view(bytes).substr(0, checksum));
@@ -160,7 +213,8 @@ TEST_F(CacheTest, AnOldCheckpointIsRejectedBeforeReadingRecords) {
     index->load_answers();
     const auto& load = index->load_report();
     EXPECT_EQ(load.source, LoadReport::Source::none);
-    EXPECT_NE(load.discarded.find("this binary reads"), std::string::npos) << load.discarded;
+    EXPECT_NE(load.discarded.find("format 15, this binary reads"), std::string::npos)
+        << load.discarded;
     EXPECT_EQ(symbols(*index->settle().snapshot), before);
 
     std::vector<std::pair<fs::path, std::string>> previous_parts;
@@ -331,17 +385,44 @@ TEST_F(CacheTest, KeywordTargetsSurviveWarmLoadAndRefreshWhenTheCalleeChanges) {
     const auto& refs = extracted.facts().refs;
     ASSERT_EQ(refs.keyword_labels.size(), 2U);
     const auto target = indexer::keyword_parameter(*old, *file, refs.keyword_labels[0]);
-    ASSERT_NE(target, indexer::kNoIndex);
-    EXPECT_EQ(old->symbols().qualified_name(target), "f.tags");
-    EXPECT_EQ(indexer::keyword_parameter(*old, *file, refs.keyword_labels[1]), indexer::kNoIndex);
+    ASSERT_TRUE(target.has_value());
+    EXPECT_EQ(old->files()[target->file]->path, "keyword_owner.py");
+    const auto& owner = old->files()[target->file]->extracted->facts();
+    EXPECT_EQ(owner.str(owner.params.name[target->parameter]), "tags");
+    EXPECT_FALSE(indexer::keyword_parameter(*old, *file, refs.keyword_labels[1]).has_value());
 
     spit(repo() / "keyword_owner.py", "def f(options): pass\n");
     const auto updated = warm->settle().snapshot;
     ASSERT_TRUE(updated->file_index("keyword_caller.py").has_value());
-    EXPECT_EQ(indexer::keyword_parameter(*updated, *updated->file_index("keyword_caller.py"),
-                                         refs.keyword_labels[0]),
-              indexer::kNoIndex);
-    EXPECT_EQ(indexer::keyword_parameter(*old, *file, refs.keyword_labels[0]), target);
+    EXPECT_FALSE(indexer::keyword_parameter(*updated, *updated->file_index("keyword_caller.py"),
+                                            refs.keyword_labels[0])
+                     .has_value());
+    const auto before = indexer::keyword_parameter(*old, *file, refs.keyword_labels[0]);
+    ASSERT_TRUE(before.has_value());
+    EXPECT_EQ(before->file, target->file);
+    EXPECT_EQ(before->parameter, target->parameter);
+}
+
+TEST_F(CacheTest, KeywordTargetsFollowAParameterThatMovesAfterWarmLoad) {
+    spit(repo() / "keyword_owner.py", "def send(mode, retries): pass\n");
+    spit(repo() / "keyword_caller.py", "from keyword_owner import send\nsend(mode=1)\n");
+    first_checkpoint();
+
+    auto warm = open();
+    warm->load_answers();
+    const auto bound = [](const indexer::IndexSnapshot& snap) -> std::string {
+        const auto file = *snap.file_index("keyword_caller.py");
+        const auto& refs = snap.files()[file]->extracted->facts().refs;
+        const auto target = indexer::keyword_parameter(snap, file, refs.keyword_labels.at(0));
+        if (!target) {
+            return "";
+        }
+        const auto& owner = snap.files()[target->file]->extracted->facts();
+        return std::string(owner.str(owner.params.name[target->parameter]));
+    };
+    EXPECT_EQ(bound(*warm->snapshot()), "mode");
+    spit(repo() / "keyword_owner.py", "def send(retries, mode): pass\n");
+    EXPECT_EQ(bound(*warm->settle().snapshot), "mode");
 }
 
 TEST(EngineCacheLocation, IsKeyedByRealpathUnderXdgCacheHome) {

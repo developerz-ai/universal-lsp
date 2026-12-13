@@ -107,7 +107,14 @@ target_compile_definitions(graph-lite PRIVATE
 set_target_properties(graph-lite PROPERTIES
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN YES
-    VERSION ${GRAPH_LITE_VERSION})
+    VERSION ${GRAPH_LITE_VERSION}
+    # A shared library with an install RPATH needs a build-tree RPATH too:
+    # CMake otherwise asks Ninja to relink it at generation time, which is
+    # unsupported off ELF/XCOFF and breaks configure, and build-tree test
+    # binaries would not find libgraph-lite.so.0.2.1 at gtest_discover_tests.
+    BUILD_WITH_INSTALL_RPATH YES
+    BUILD_RPATH "$ORIGIN"
+    INSTALL_RPATH "$ORIGIN")
 
 # Install: the library plus every public header. graph-lite.h is the umbrella
 # embedders include; it pulls in include/graph-lite/*.h, so the directory ships

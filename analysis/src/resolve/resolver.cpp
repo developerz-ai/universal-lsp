@@ -1,5 +1,6 @@
 #include "analysis/resolve/resolver.hpp"
 
+#include "keyword_args.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
 #include "records.hpp"
@@ -56,6 +57,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     std::vector<std::string> reexports_before;
     std::vector<std::pair<std::string, std::string>> imports_before;
     std::vector<BaseEntry> bases_before;
+    std::vector<KeywordParameter> parameters_before;
     std::shared_ptr<const FactsSource> facts_before;
     std::string language_before;
     if (ws.records[id].live) {
@@ -63,6 +65,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
         reexports_before = reexports_of(ws.records[id].surface());
         imports_before = import_bindings(ws.records[id].surface());
         bases_before = inheritance(ws.records[id].surface());
+        parameters_before = keyword_parameters(ws.records[id].surface());
         facts_before = ws.records[id].source;
         language_before = ws.records[id].language;
         ws.names.remove(id, ws.records[id]);
@@ -116,6 +119,15 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     for (const auto& base : changed_bases) {
         dirty_readers(std::get<0>(base));
         dirty_readers(std::get<1>(base));
+    }
+    // A keyword label consulted its own text: it binds again when the
+    // parameter it names appears, disappears, moves or changes eligibility.
+    std::vector<KeywordParameter> changed_parameters;
+    std::ranges::set_symmetric_difference(parameters_before,
+                                          keyword_parameters(ws.records[id].surface()),
+                                          std::back_inserter(changed_parameters));
+    for (const auto& parameter : changed_parameters) {
+        dirty_readers(std::get<1>(parameter));
     }
     if (reexports_of(ws.records[id].surface()) != reexports_before) {
         FlatSet<Sid> reexported;
@@ -375,6 +387,13 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
     rec.parked = rec.over_cap = rec.external = 0;
     rec.keyword_targets.clear();
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+        if (facts.refs.keyword_owner(r) != nullptr) {
+            // A label binds a parameter, which is no graph node: no edge.
+            if (const auto target = keyword_argument(lookup, r)) {
+                rec.keyword_targets.push_back(*target);
+            }
+            continue;
+        }
         const auto kind = graph::edge_kind(facts.refs.context[r]);
         if (!kind || (*kind == EdgeKind::extends && facts.refs.enclosing[r] == kNone)) {
             continue; // an inherit outside any type is Rust's bare `impl Foo`: no base
@@ -384,9 +403,6 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
         switch (o.kind) {
         case Outcome::Kind::resolved:
             edges.push_back({from, o.targets.front(), *kind, o.provenance, 0});
-            if (o.provenance == Provenance::resolved && facts.refs.keyword_owner(r) != nullptr) {
-                rec.keyword_targets.push_back({r, o.targets.front()});
-            }
             break;
         case Outcome::Kind::candidates:
             for (const auto t : o.targets) {

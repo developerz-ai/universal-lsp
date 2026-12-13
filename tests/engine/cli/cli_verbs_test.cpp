@@ -3,6 +3,8 @@
 // 2 usage, 3 index unusable, 4 internal).
 #include "cli_fixture.hpp"
 
+#include <algorithm>
+
 namespace ulsp::test {
 namespace {
 
@@ -286,6 +288,46 @@ TEST_F(CliVerbs, ImpactTakesACppQualifiedName) {
     const auto r = run({"impact", "ulsp::plugin::Plugin"});
     EXPECT_EQ(r.exit, Exit::ok) << r.out << r.err;
     EXPECT_NE(r.out.find("native/load.cpp"), std::string::npos) << r.out;
+}
+
+// #136: `symbol app::Store` must name the exact symbol a `search Store` hit
+// describes, even when another namespace declares the same class name.
+TEST_F(CliVerbs, SymbolTakesTheCppQualifiedNameOfASearchHit) {
+    spit(repo() / "native/stores.cpp",
+         "namespace app {\nclass Store {};\n} // namespace app\n"
+         "namespace other {\nclass Store {};\n} // namespace other\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok) << "cpp fixture not indexed";
+
+    const auto search = run({"search", "Store", "--limit", "50", "--json"});
+    ASSERT_EQ(search.exit, Exit::ok) << search.out << search.err;
+    const auto search_doc = search.json();
+    const auto hits = search_doc.root().require("data").require("hits").elements();
+    const auto it = std::find_if(hits.begin(), hits.end(), [](const auto& hit) {
+        return hit.require("name").as_string() == "app::Store";
+    });
+    ASSERT_NE(it, hits.end()) << search.out;
+    const std::string handle(it->require("handle").as_string());
+    const std::string path(it->require("path").as_string());
+    ASSERT_FALSE(handle.empty()) << search.out;
+    EXPECT_EQ(path, "native/stores.cpp") << search.out;
+
+    const auto symbol = run({"symbol", "app::Store", "--json"});
+    ASSERT_EQ(symbol.exit, Exit::ok) << symbol.out << symbol.err;
+    EXPECT_EQ(symbol.out.find("no symbol matches"), std::string::npos) << symbol.out;
+    const auto symbol_doc = symbol.json();
+    const auto symbols = symbol_doc.root().require("data").require("symbols").elements();
+    ASSERT_EQ(symbols.size(), 1U) << symbol.out;
+    EXPECT_EQ(symbols.front().require("handle").as_string(), handle);
+    EXPECT_EQ(symbols.front().require("path").as_string(), path);
+    EXPECT_EQ(symbols.front().require("name").as_string(), "app::Store");
+
+    // A dotted qualified lookup must still select the same symbol.
+    const auto dotted = run({"symbol", "app.Store", "--json"});
+    ASSERT_EQ(dotted.exit, Exit::ok) << dotted.out << dotted.err;
+    const auto dotted_doc = dotted.json();
+    const auto dotted_symbols = dotted_doc.root().require("data").require("symbols").elements();
+    ASSERT_EQ(dotted_symbols.size(), 1U) << dotted.out;
+    EXPECT_EQ(dotted_symbols.front().require("handle").as_string(), handle);
 }
 
 TEST_F(CliVerbs, DoctorReportsOneRowPerCheck) {

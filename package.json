@@ -12,7 +12,7 @@
     "lint:guards": "bun run scripts/lint/index.ts",
     "changed": "bun run scripts/changed.ts",
     "help": "bun run scripts/help.ts",
-    "test:scripts": "bun test scripts/ --timeout 60000"
+    "test:scripts": "bun test scripts/ --parallel=4 --timeout 60000"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9"

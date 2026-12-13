@@ -6,6 +6,34 @@ ulsp_add_test(analysis_grammar_registry_test
     SOURCES grammar_registry_test.cpp
     LINK    ulsp::analysis analysis_astro_tag_cases)
 
+# The patched query.c against upstream's: two objects that only this suite links, each with
+# its own names for what the file exports (query_analysis/query_names.h).
+foreach(_build upstream patched)
+    add_library(analysis_query_${_build} OBJECT query_analysis/query_build.c)
+    target_compile_definitions(analysis_query_${_build} PRIVATE QUERY_BUILD=${_build}_)
+    target_link_libraries(analysis_query_${_build} PRIVATE vendor::tree_sitter ulsp_warnings)
+    # As the runtime is built (cmake/ThirdParty.cmake): at -O0 the suite compares for minutes.
+    target_compile_options(analysis_query_${_build} PRIVATE
+        $<$<AND:$<CONFIG:Debug>,$<NOT:$<C_COMPILER_ID:MSVC>>>:-O2>)
+endforeach()
+# Only the product's build is sanitized: upstream's is the reference, and the slow one.
+target_link_libraries(analysis_query_patched PRIVATE ulsp_sanitizers)
+target_include_directories(analysis_query_upstream SYSTEM PRIVATE ${TREE_SITTER_SRC})
+target_include_directories(analysis_query_patched SYSTEM PRIVATE ${TREE_SITTER_PATCHED}
+                                                                 ${TREE_SITTER_SRC})
+ulsp_add_test(analysis_query_analysis_test
+    SOURCES query_analysis/query_analysis_test.cpp
+    LINK    ulsp::analysis analysis_query_upstream analysis_query_patched)
+target_compile_definitions(analysis_query_analysis_test PRIVATE
+    ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
+# The configure step refuses a query.c the patch was not written for, and says what to do.
+add_test(NAME analysis_query_patch_refuses_another_release
+    COMMAND ${CMAKE_COMMAND} -DTREE_SITTER_SRC=${CMAKE_CURRENT_SOURCE_DIR}/query_analysis/other_release
+            -DTREE_SITTER_PATCHED=${CMAKE_CURRENT_BINARY_DIR}/never_written
+            -P ${PROJECT_SOURCE_DIR}/cmake/patches/tree-sitter-query.cmake)
+set_tests_properties(analysis_query_patch_refuses_another_release PROPERTIES
+    LABELS unit PASS_REGULAR_EXPRESSION "Fix:[ \n]+read what changed")
+
 ulsp_add_test(analysis_file_facts_golden_test
     SOURCES file_facts_golden_test.cpp
     LINK    ulsp::analysis)

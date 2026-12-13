@@ -1,4 +1,5 @@
 // Language detection and per-language query compilation.
+#include "analysis/official_plugins.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "support.hpp"
 
@@ -52,6 +53,12 @@ std::string test_name(std::string name) {
 
 INSTANTIATE_TEST_SUITE_P(EveryBuiltinLanguage, BuiltinQueries, ::testing::ValuesIn(builtin_ids()),
                          [](const auto& param_info) { return test_name(param_info.param); });
+
+TEST(OfficialPlugins, AreLoadedOnceForEveryoneHoldingThem) {
+    const auto held = official_plugins();
+    EXPECT_FALSE(held->empty());
+    EXPECT_EQ(official_plugins(), held);
+}
 
 TEST(LanguageRegistry, EveryBuiltinLanguageGetsAQueryTest) {
     EXPECT_GE(builtin_ids().size(), 50U) << "the parameterised suite above would run nothing";

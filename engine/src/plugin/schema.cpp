@@ -23,16 +23,21 @@ std::string join(std::string_view parent, std::string_view key) {
     return parent.empty() ? std::string(key) : std::string(parent) + "." + std::string(key);
 }
 
-/// Direct record children of `parent`: "a.b" for "a", "a[].b" for "a[]".
+/// `path` is a direct record child of `parent`: "a.b" of "a", "a[].b" of "a[]".
+bool is_child(std::string_view parent, std::string_view path) {
+    if (!parent.empty()) {
+        if (!path.starts_with(parent) || path.substr(parent.size()).substr(0, 1) != ".") {
+            return false;
+        }
+        path.remove_prefix(parent.size() + 1);
+    }
+    return !path.empty() && path.find_first_of(".[") == std::string_view::npos;
+}
+
 std::vector<const FieldSpec*> children(std::string_view parent) {
     std::vector<const FieldSpec*> out;
-    const std::string prefix = parent.empty() ? "" : std::string(parent) + ".";
     for (const FieldSpec& row : schema()) {
-        if (!row.path.starts_with(prefix) || row.path.size() == prefix.size()) {
-            continue;
-        }
-        const std::string_view rest = row.path.substr(prefix.size());
-        if (rest.find_first_of(".[") == std::string_view::npos) {
+        if (is_child(parent, row.path)) {
             out.push_back(&row);
         }
     }
@@ -120,10 +125,11 @@ public:
             }
             check_node(table.values[i], *spec, shown);
         }
-        for (const FieldSpec* row : children(spec_path)) {
-            if (row->required && table.find(last(row->path)) == nullptr) {
-                fail_at(source_, join(key, last(row->path)), "is required but missing",
-                        "add it — " + std::string(row->summary) + " (" + std::string(docs) + ")");
+        for (const FieldSpec& row : schema()) {
+            if (row.required && is_child(spec_path, row.path) &&
+                table.find(last(row.path)) == nullptr) {
+                fail_at(source_, join(key, last(row.path)), "is required but missing",
+                        "add it — " + std::string(row.summary) + " (" + std::string(docs) + ")");
             }
         }
     }

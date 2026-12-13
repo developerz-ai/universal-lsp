@@ -2,10 +2,10 @@
 
 #include "analysis/extract/rules_from_plugin.hpp"
 #include "analysis/extract/vocabulary.hpp"
+#include "analysis/official_plugins.hpp"
 #include "analysis/types/rules.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
-#include "engine/plugin/registry.hpp"
 #include "engine/version.h"
 
 #include <algorithm>
@@ -102,14 +102,6 @@ void validate_vocabulary(const CompiledQuery& q) {
     }
 }
 
-std::vector<plugin::Plugin> official_plugins() {
-    plugin::LoadOptions options;
-    for (const auto& g : grammars()) {
-        options.official_grammars.emplace_back(g.id);
-    }
-    return plugin::load_official_plugins(options);
-}
-
 struct Served {
     const plugin::Plugin* plugin = nullptr;
     const plugin::LanguageSpec* language = nullptr;
@@ -134,8 +126,7 @@ std::unordered_map<std::string_view, Served> served(const std::vector<plugin::Pl
     return out;
 }
 
-std::vector<LanguageSpec> builtin_specs() {
-    const auto plugins = official_plugins();
+std::vector<LanguageSpec> builtin_specs(const std::vector<plugin::Plugin>& plugins) {
     const auto by_grammar = served(plugins);
     std::vector<LanguageSpec> specs;
     for (const auto& grammar : grammars()) {
@@ -326,7 +317,12 @@ LanguageRegistry::LanguageRegistry(std::vector<LanguageSpec> specs) {
 }
 
 const LanguageRegistry& LanguageRegistry::builtin() {
-    static const LanguageRegistry registry(builtin_specs());
+    static const LanguageRegistry registry = [] {
+        // Held until every Language is built: each one's version hashes its type rules,
+        // which come from the same plugins (types::builtin_type_rules).
+        const auto plugins = official_plugins();
+        return LanguageRegistry(builtin_specs(*plugins));
+    }();
     return registry;
 }
 

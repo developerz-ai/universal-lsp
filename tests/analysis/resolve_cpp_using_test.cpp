@@ -319,4 +319,32 @@ TEST(Resolve, CppDirectiveBeforeItsNamespaceIsNotCertain) {
     EXPECT_FALSE(has_edge(g, "nested.cpp:run -calls[resolved]-> base.hpp:a::f"));
 }
 
+// Only what is declared before the reference takes part in its lookup.
+TEST(Resolve, CppUsingDirectiveBindingIgnoresLaterDeclaration) {
+    CodeGraph g;
+    test::load(g, {{"early.hpp", "namespace lib { class Store {}; }\n"},
+                   {"late.hpp", "namespace lib { class Store {}; }\n"},
+                   {"main.cpp", "#include \"early.hpp\"\n"
+                                "using namespace lib;\n"
+                                "void run(const Store&) {}\n"
+                                "#include \"late.hpp\"\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -references[resolved]-> early.hpp:lib::Store"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "main.cpp:run -references[resolved]-> late.hpp:lib::Store"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppUsingDirectiveDoesNotEscapeItsScope) {
+    CodeGraph g;
+    test::load(g, {{"store.hpp", "namespace lib { class Store {}; }\n"},
+                   {"main.cpp", "#include \"store.hpp\"\n"
+                                "namespace inner { using namespace lib;\n"
+                                "void inside(const Store&) {} }\n"
+                                "void outside(const Store&) {}\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:inner::inside -references[resolved]-> store.hpp:lib::Store"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "main.cpp:outside -references[resolved]-> store.hpp:lib::Store"))
+        << test::reference_edges(g);
+}
+
 } // namespace

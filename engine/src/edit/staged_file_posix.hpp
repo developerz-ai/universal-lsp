@@ -24,6 +24,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #if defined(__linux__)
@@ -112,7 +113,7 @@ public:
         return here;
     }
 
-    /// The one file in it, to be removed with it.
+    /// The one file this edit made in it, to be removed with it.
     void holds(std::string file) { file_ = std::move(file); }
 
     void keep() noexcept { kept_ = true; }
@@ -147,7 +148,9 @@ private:
             return {};
         }
 #endif
-        if (made.st_uid != ::geteuid() || (made.st_mode & 0777U) != S_IRWXU) {
+        std::error_code ignored; // then it is not empty either
+        if (made.st_uid != ::geteuid() || (made.st_mode & 0777U) != S_IRWXU ||
+            !fs::is_empty(path(), ignored)) {
             errno = EPERM; // somebody put another one in its place
             return {};
         }
@@ -173,7 +176,6 @@ public:
         : target_(target), name_(target.filename().string()),
           dir_(target.has_parent_path() ? target.parent_path() : fs::path("."),
                random_staging_name) {
-        dir_.holds(name_);
         const auto here = open();
         link_ = link_text(here.parent.get());
         if (original) {
@@ -200,7 +202,11 @@ public:
         core::UniqueFd file(::openat(here.dir.get(), name_.c_str(),
                                      O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
                                      original ? 0600 : 0666));
-        if (!file.valid() || (original && !FileAccess::clear_acl(file.get()))) {
+        if (!file.valid()) {
+            cannot("create", path(), errno, space_fix);
+        }
+        dir_.holds(name_); // only now: what was there before is not ours to remove
+        if (original && !FileAccess::clear_acl(file.get())) {
             cannot("create", path(), errno, space_fix);
         }
         while (!text.empty()) {
@@ -226,7 +232,8 @@ public:
     /// rules the staged one took.
     bool target_unchanged() const {
         const auto here = open();
-        return as_staged_for(open_entry(here.parent.get(), here.parent.get()));
+        const auto entry = open_entry(here.parent.get(), here.parent.get());
+        return entry.link == link_ && FileAccess::read(entry.file.get()) == access_;
     }
 
     Swap exchange() {
@@ -257,29 +264,27 @@ public:
         }
     }
 
-    /// nullopt when it is no file that can be read.
-    std::optional<Displaced> displaced() const {
-        const auto here = open();
-        const auto entry = open_entry(here.dir.get(), here.parent.get());
-        const int file = entry.file.get();
+    /// Whether what is held here is the target as it was staged for, with `text`.
+    bool holds_original(std::string_view text) const { return holds(text, link_); }
 
+    /// Whether it is the staged file itself, as it was made.
+    bool holds_staged(std::string_view text) const { return holds(text, std::nullopt); }
+
+    Held held() const {
         struct stat info {};
 
-        if (!entry.file.valid() || ::fstat(file, &info) != 0 || !S_ISREG(info.st_mode)) {
-            return std::nullopt;
+        if (::fstatat(open().dir.get(), name_.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
+            cannot("inspect", path(), errno, replace_fix);
         }
-        Displaced out{{}, as_staged_for(entry)};
-        std::array<char, std::size_t{64} * 1024> chunk{};
-        for (;;) {
-            const auto n = ::read(file, chunk.data(), chunk.size());
-            if (n == 0) {
-                return out;
-            }
-            if (n < 0 && errno != EINTR) {
-                return std::nullopt;
-            }
-            out.text.append(chunk.data(), n < 0 ? 0 : static_cast<std::size_t>(n));
-        }
+#if defined(__APPLE__)
+        const timespec written = info.st_mtimespec;
+#else
+        const timespec written = info.st_mtim;
+#endif
+        return {static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino),
+                static_cast<std::uint64_t>(info.st_size),
+                static_cast<std::uint64_t>(written.tv_sec),
+                static_cast<std::uint64_t>(written.tv_nsec)};
     }
 
     void keep() noexcept { dir_.keep(); }
@@ -321,11 +326,28 @@ private:
         return entry;
     }
 
-    /// Whether it is the kind of file the target was when its access rules were
-    /// taken, and still has those.
-    bool as_staged_for(const Entry& entry) const {
-        return entry.file.valid() && entry.link == link_ &&
-               FileAccess::read(entry.file.get()) == access_;
+    /// Compares as it reads: what is no longer `text` may be endless.
+    bool holds(std::string_view text, const std::optional<std::string>& link) const {
+        const auto here = open();
+        const auto entry = open_entry(here.dir.get(), here.parent.get());
+        if (entry.link != link || FileAccess::read(entry.file.get()) != access_) {
+            return false;
+        }
+        std::array<char, std::size_t{64} * 1024> chunk{};
+        for (;;) {
+            const auto n = ::read(entry.file.get(), chunk.data(), chunk.size());
+            if (n < 0 && errno == EINTR) {
+                continue;
+            }
+            if (n <= 0) {
+                return n == 0 && text.empty();
+            }
+            const std::string_view got(chunk.data(), static_cast<std::size_t>(n));
+            if (!text.starts_with(got)) {
+                return false;
+            }
+            text.remove_prefix(got.size());
+        }
     }
 
     /// A mount point cannot be renamed over: a container mounts single files.

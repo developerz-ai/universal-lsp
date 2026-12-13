@@ -2,6 +2,7 @@
 
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
+#include "ref_flags.hpp"
 
 #include <algorithm>
 #include <type_traits>
@@ -11,6 +12,8 @@ namespace ulsp::cache {
 namespace {
 
 using analysis::extract::FileFacts;
+using detail::ref_flags;
+using detail::split_ref_flags;
 
 void check_rows(const ByteReader& in, std::size_t expected, std::size_t got, const char* column) {
     if (expected != got) {
@@ -25,44 +28,12 @@ void read_column(ByteReader& in, std::vector<T>& column, std::size_t rows, const
     check_rows(in, rows, column.size(), name);
 }
 
-// A reference's context, receiver typing and path flag share one byte:
-// bits 0-3 the RefContext, 4-5 the TypeVia, 6 receiver_is_path.
-constexpr unsigned via_shift = 4;
-constexpr unsigned path_bit = 6;
-constexpr auto last_context = static_cast<unsigned>(analysis::extract::RefContext::constant);
-static_assert(last_context < (1U << via_shift),
-              "a new RefContext needs a wider field in the reference flags");
-static_assert(static_cast<unsigned>(analysis::extract::TypeVia::member_path) < 4U,
-              "a new TypeVia needs a wider field in the reference flags");
-
-std::vector<std::uint8_t> ref_flags(const analysis::extract::Refs& r) {
-    std::vector<std::uint8_t> out(r.size());
-    for (std::size_t i = 0; i < out.size(); ++i) {
-        out[i] = static_cast<std::uint8_t>(static_cast<unsigned>(r.context[i]) |
-                                           (static_cast<unsigned>(r.receiver_via[i]) << via_shift) |
-                                           (r.receiver_is_path[i] != 0 ? 1U << path_bit : 0U));
-    }
-    return out;
-}
-
-void split_ref_flags(ByteReader& in, analysis::extract::Refs& r) {
-    const auto flags = columns::get_column<std::uint8_t>(in);
-    r.context.resize(flags.size());
-    r.receiver_via.resize(flags.size());
-    r.receiver_is_path.resize(flags.size());
-    for (std::size_t i = 0; i < flags.size(); ++i) {
-        const unsigned f = flags[i];
-        const unsigned context = f & ((1U << via_shift) - 1U);
-        const unsigned via = (f >> via_shift) & 3U;
-        if (context > last_context ||
-            via > static_cast<unsigned>(analysis::extract::TypeVia::member_path) ||
-            (f >> (path_bit + 1)) != 0) {
-            in.fail("reference flags " + std::to_string(f) +
-                    " hold no RefContext, no TypeVia or stray bits");
-        }
-        r.context[i] = static_cast<analysis::extract::RefContext>(context);
-        r.receiver_via[i] = static_cast<analysis::extract::TypeVia>(via);
-        r.receiver_is_path[i] = static_cast<std::uint8_t>((f >> path_bit) & 1U);
+void check_enclosing(const ByteReader& in, const std::vector<std::uint32_t>& column,
+                     std::size_t defs, const char* what) {
+    if (std::ranges::any_of(column, [defs](std::uint32_t def) {
+            return def != analysis::extract::kNone && def >= defs;
+        })) {
+        in.fail(std::string(what) + " enclosing definition is out of range");
     }
 }
 
@@ -136,6 +107,15 @@ void decode_cpp(ByteReader& in, FileFacts& f) {
         !std::ranges::is_sorted(f.cpp.argument_call) || !std::ranges::is_sorted(f.cpp.arity.call) ||
         !std::ranges::is_sorted(f.cpp.arity.function)) {
         in.fail("a C++ fact names no definition or reference row");
+    }
+    const auto& usings = f.cpp.usings;
+    for (std::size_t row = 0; row < usings.size(); ++row) {
+        const auto statement = usings.statement[row];
+        const auto scope = usings.scope[row];
+        if (statement.begin > statement.end || scope.begin > statement.begin ||
+            statement.end > scope.end) {
+            in.fail("a using-declaration lies outside its scope");
+        }
     }
 }
 
@@ -274,6 +254,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, r.name, refs, "refs.name");
     read_column(in, r.range, refs, "refs.range");
     read_column(in, r.enclosing, refs, "refs.enclosing");
+    check_enclosing(in, r.enclosing, defs, "a reference's");
     r.keyword_labels = columns::get_column<std::uint32_t>(in);
     read_column(in, r.keyword_calls, r.keyword_labels.size(), "refs.keyword_calls");
     for (std::size_t k = 0; k < r.keyword_labels.size(); ++k) {
@@ -315,6 +296,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     const auto bindings = f.bindings.name.size();
     read_column(in, f.bindings.type, bindings, "bindings.type");
     read_column(in, f.bindings.scope, bindings, "bindings.scope");
+    check_enclosing(in, f.bindings.scope, defs, "a binding's");
     f.bindings.at = columns::get_column<std::uint32_t>(in);
     if (!f.bindings.at.empty()) {
         check_rows(in, bindings, f.bindings.at.size(), "bindings.at");

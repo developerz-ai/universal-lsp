@@ -155,6 +155,53 @@ TEST(FileFacts, CppUsingDeclarationKeepsItsScopeAndPosition) {
     EXPECT_TRUE(text(f.cpp.conditionals[0]).starts_with("#if A"));
 }
 
+TEST(FileFacts, CppUsingDeclarationsKeepQualifierPositionAndScope) {
+    constexpr std::string_view source = "namespace lib { int f(); }\n"
+                                        "namespace outer {\n"
+                                        "using /* re-export */ a::f;\n"
+                                        "void g() { using b::h /* last */; }\n"
+                                        "}\n"
+                                        "int f();\n";
+    const auto f = extract("cpp", source);
+    const auto& usings = f.cpp.usings;
+    ASSERT_EQ(usings.size(), 2U);
+    const auto text = [&](extract::Span at) { return source.substr(at.begin, at.end - at.begin); };
+    EXPECT_EQ(f.str(usings.path[0]), "a::f");
+    EXPECT_EQ(text(usings.statement[0]), "using /* re-export */ a::f;");
+    EXPECT_EQ(f.str(usings.path[1]), "b::h");
+    EXPECT_EQ(text(usings.statement[1]), "using b::h /* last */;");
+    EXPECT_EQ(usings.enumerators, (std::vector<std::uint8_t>{0, 0}));
+    // Each has the scope around it.
+    EXPECT_LT(usings.scope[0].begin, usings.scope[1].begin);
+    EXPECT_EQ(text(usings.scope[0]),
+              "{\nusing /* re-export */ a::f;\nvoid g() { using b::h /* last */; }\n}");
+    EXPECT_EQ(text(usings.scope[1]), "{ using b::h /* last */; }");
+}
+
+TEST(FileFacts, CppOtherUsingFormsAreNotUsingDeclarations) {
+    const auto f = extract("cpp", "namespace lib { int v; enum class E { k }; struct T {}; }\n"
+                                  "namespace outer {\n"
+                                  "using namespace lib;\n"
+                                  "using /* comment */ namespace lib::nested;\n"
+                                  "using enum lib::E;\n"
+                                  "using   enum lib::E;\n"
+                                  "using /* comment */ enum lib::E;\n"
+                                  "using Alias = lib::T;\n"
+                                  "}\n");
+    ASSERT_EQ(f.namespace_directives.size(), 2U);
+    EXPECT_EQ(f.str(f.namespace_directives.name[0]), "lib");
+    EXPECT_EQ(f.str(f.namespace_directives.name[1]), "lib::nested");
+    // `using enum` brings in the enumerators, never the name; an alias is a
+    // hidden name, no using at all.
+    ASSERT_EQ(f.cpp.usings.size(), 3U);
+    EXPECT_EQ(f.cpp.usings.enumerators, (std::vector<std::uint8_t>{1, 1, 1}));
+    for (const auto path : f.cpp.usings.path) {
+        EXPECT_EQ(f.str(path), "lib::E");
+    }
+    // None is an import either.
+    EXPECT_EQ(f.imports.size(), 0U);
+}
+
 TEST(FileFacts, CppConditionalsAreBranches) {
     constexpr std::string_view source = "#if A\nint a;\n#elif B\n#ifdef C\nint c;\n#endif\n"
                                         "#else\nint b;\n#endif\n#if D\n#endif\n";

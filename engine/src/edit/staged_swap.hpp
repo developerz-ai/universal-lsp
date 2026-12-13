@@ -4,6 +4,7 @@
 
 #include "engine/core/error.hpp"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -29,12 +30,8 @@ enum class Swap : std::uint8_t {
     drifted,     // the target is no longer the kind of file it was
 };
 
-/// The file a swap took out.
-struct Displaced {
-    std::string text;
-    /// The same kind of file, under the same access rules, as was staged for.
-    bool same_access;
-};
+/// Which file it is, its size and when it was last written. Not its text.
+using Held = std::array<std::uint64_t, 5>;
 
 } // namespace ulsp::edit::detail
 

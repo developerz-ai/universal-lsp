@@ -285,12 +285,11 @@ void Walk::open_namespace(TSNode node, std::uint32_t depth) {
 }
 
 void Walk::using_statement(TSNode node) {
-    const auto count = ts_node_named_child_count(node);
-    if (count == 0) {
+    const auto [form, name] = using_parts(node);
+    if (ts_node_is_null(name)) {
         return;
     }
-    const auto path = intern_(text(ts_node_named_child(node, count - 1)));
-    const auto form = type_of(ts_node_child(node, 1));
+    const auto path = intern_(text(name));
     const auto& scope = scopes_.back();
     if (form == "namespace") {
         auto& directives = f_.namespace_directives;

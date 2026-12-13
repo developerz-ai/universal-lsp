@@ -24,7 +24,7 @@ namespace ulsp::edit::detail {
 struct FileAccess {
     uid_t owner = 0;
     gid_t group = 0;
-    mode_t mode = 0;
+    mode_t mode = 0; // the kind of file included
     std::string acl; // the system's own bytes, "" without one
 
     bool operator==(const FileAccess&) const = default;
@@ -36,22 +36,25 @@ struct FileAccess {
         if (::fstat(file, &info) != 0) {
             return std::nullopt;
         }
-        FileAccess access{info.st_uid, info.st_gid, static_cast<mode_t>(info.st_mode & 07777U), {}};
+        FileAccess access{info.st_uid, info.st_gid, info.st_mode, {}};
         return read_acl(file, access.acl) ? std::optional(std::move(access)) : std::nullopt;
     }
 
     /// Makes `file`, which this process owns, exactly this. False, with errno
-    /// set, when it cannot.
+    /// set, when it cannot: also when the system took less than it was given, as
+    /// chmod drops the set-group-id bit of a group the caller is not in.
     bool give(int file) const {
         struct stat now {};
 
         // The list before the mode: the group bits of a file with a POSIX ACL are
         // its mask, and alone would give the group what the list does not. The
         // mode last: a new owner takes the set-id bits away.
-        return ::fstat(file, &now) == 0 &&
-               ((now.st_uid == owner && now.st_gid == group) ||
-                ::fchown(file, owner, group) == 0) &&
-               give_acl(file, acl) && ::fchmod(file, mode) == 0;
+        const bool given =
+            ::fstat(file, &now) == 0 &&
+            ((now.st_uid == owner && now.st_gid == group) || ::fchown(file, owner, group) == 0) &&
+            give_acl(file, acl) && ::fchmod(file, mode & 07777U) == 0;
+        errno = given ? EPERM : errno;
+        return given && read(file) == *this;
     }
 
     /// Takes the list away that a new file got from its directory.

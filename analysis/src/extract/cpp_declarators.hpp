@@ -22,6 +22,26 @@ inline TSNode field_of(TSNode node, std::string_view field) {
                                        static_cast<std::uint32_t>(field.size()));
 }
 
+/// `using`, its `namespace` or `enum` if any, and the name: a comment may stand
+/// between any two.
+struct UsingParts {
+    std::string_view form;
+    TSNode path{};
+};
+
+inline UsingParts using_parts(TSNode node) {
+    UsingParts out;
+    for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
+        const auto child = ts_node_child(node, i);
+        if (const auto type = type_of(child); type == "namespace" || type == "enum") {
+            out.form = type;
+        } else if (ts_node_is_named(child) && !ts_node_is_extra(child)) {
+            out.path = child;
+        }
+    }
+    return out;
+}
+
 /// The branch an `#if`, `#elif` or `#else` node opens: up to the next one, or
 /// to the `#endif`, which is in none.
 inline Span cpp_branch(TSNode node) {

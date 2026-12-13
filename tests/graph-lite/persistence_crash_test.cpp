@@ -239,5 +239,7 @@ TEST(GraphLitePersistenceCrash, FailedAtEveryStepLeavesNothingBehind) {
                                  "fsync_directory", "unlinkat", "close"})
             EXPECT_GE(hits[call], 1) << call;
         EXPECT_EQ(hits["fstatat"], 2);
+        // Publication: a plain rename over the old file, renameat2 onto a free name.
+        EXPECT_EQ(hits[replace ? "renameat" : "syscall"], 1);
     }
 }

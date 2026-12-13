@@ -256,8 +256,10 @@ TEST(GraphLiteBatchAlloc, BlockedBuildScratchIsBounded) {
     EXPECT_LT(bytes, size_t{24} * kEdges + size_t{64} * kNodes + (size_t{12} << 20));
 
     ASSERT_EQ(base.out_off[8] - base.out_off[7], kEdges);
-    EXPECT_TRUE(std::is_sorted(base.out_edge.begin(), base.out_edge.end()));
     size_t wrong = 0;
+    for (uint32_t e = 0; e < kEdges; ++e) // the hub's slice is the edges themselves, in order
+        wrong += base.out_edge[e] != e || base.out_nbr[e] != uint64_t{e} * 7919 % kNodes;
+    EXPECT_EQ(wrong, 0U);
     for (uint32_t v = 0; v < kNodes; ++v)
         for (uint64_t i = base.in_off[v]; i < base.in_off[v + 1]; ++i)
             wrong += base.edge_to[base.in_edge[i]] != v || base.in_nbr[i] != 7 ||

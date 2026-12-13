@@ -42,6 +42,7 @@
 #include "delta.hpp"
 #include "id_rank.hpp"
 #include "intern.hpp"
+#include "visit.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -291,8 +292,8 @@ public:
     }
 
     // fn(neighbor dense, edge dense) for every live edge of a live node, in
-    // ascending edge-id order. Out = edges the node sources. Throws only what
-    // fn throws.
+    // ascending edge-id order, until it returns false (visit.hpp). Out = edges
+    // the node sources. Throws only what fn throws.
     template <bool Out, typename Fn>
     void for_each_adjacent(uint32_t node, Fn&& fn) const
         noexcept(noexcept(fn(uint32_t{}, uint32_t{}))) {
@@ -371,21 +372,23 @@ private:
             if (lists == nullptr) {
                 // No record: no incident edge died since compaction, so the
                 // slice is all live.
-                for (uint64_t p = begin; p < end; ++p)
-                    fn(nbr[p], edge[p]);
+                for (uint64_t p = begin; p < end && visit(fn, nbr[p], edge[p]);)
+                    ++p;
                 return;
             }
             for (uint64_t p = begin; p < end; ++p)
-                if (edge_live_.test(edge[p]))
-                    fn(nbr[p], edge[p]);
+                if (edge_live_.test(edge[p]) && !visit(fn, nbr[p], edge[p]))
+                    return;
         }
         if (lists == nullptr)
             return;
         const uint32_t base_edges = base_->edge_count();
         for (uint32_t local = Out ? lists->out_head : lists->in_head; local != kNoIndex;
              local = Out ? delta_.edge(local).next_out : delta_.edge(local).next_in)
-            if (edge_live_.test(base_edges + local))
-                fn(Out ? delta_.edge(local).to : delta_.edge(local).from, base_edges + local);
+            if (edge_live_.test(base_edges + local) &&
+                !visit(fn, Out ? delta_.edge(local).to : delta_.edge(local).from,
+                       base_edges + local))
+                return;
     }
 
     template <bool Out>

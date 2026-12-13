@@ -50,6 +50,10 @@ public:
             return one_ == kAll || code == one_;
         }
 
+        // Members of the admitted codes. One code is one lookup; several read
+        // every stored code, as compiling them did.
+        [[nodiscard]] uint64_t members(const Postings& postings) const noexcept;
+
         [[nodiscard]] bool admits_all() const noexcept { return table_.empty() && one_ == kAll; }
 
     private:
@@ -70,8 +74,11 @@ public:
         return edges_.admits_all() || edges_.admits(store.edge_tag_code(edge));
     }
 
-    [[nodiscard]] bool admits_edge_code(uint32_t code) const noexcept {
-        return edges_.admits(code);
+    [[nodiscard]] bool admits_every_edge_tag() const noexcept { return edges_.admits_all(); }
+
+    // Members of the admitted edge tags in a base, the removed ones included.
+    [[nodiscard]] uint64_t tagged_edges(const BaseSegment& base) const noexcept {
+        return edges_.members(base.edge_postings);
     }
 
     [[nodiscard]] bool admits_every_node() const noexcept { return nodes_.admits_all(); }

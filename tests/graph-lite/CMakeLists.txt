@@ -234,6 +234,12 @@ ulsp_add_test(graph_lite_algo_alloc_test
 
 # Walk kernels: bidirectional paths, filter handles, visited-set shapes,
 # million-node chains, cross-thread determinism.
+# What the algorithms' filtered copy asks of the allocator; own binary as above.
+ulsp_add_test(graph_lite_subgraph_alloc_test
+    SOURCES subgraph_alloc_test.cpp
+    LINK    graph_lite_internal
+    GTEST_MAIN ${graph_lite_internal_gtest})
+
 ulsp_add_test(graph_lite_walk_kernels_test
     SOURCES walk_kernels_test.cpp
     LINK    graph-lite::graph-lite)

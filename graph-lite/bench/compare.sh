@@ -14,7 +14,11 @@ if [ $# -lt 3 ]; then
   sed -n '2,11s/^# \{0,1\}//p' "$0" >&2
   exit 64
 fi
-rounds=$1
+if [[ ! $1 =~ ^0*[1-9][0-9]*$ ]]; then
+  echo "compare.sh: rounds must be a positive whole number, not '$1'" >&2
+  exit 64
+fi
+rounds=$((10#$1)) # decimal, whatever zeros lead it
 baseline=$2
 changed=$3
 shift 3

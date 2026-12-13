@@ -116,13 +116,14 @@ bool breadth_first(const Store& store, uint32_t origin, const CompiledFilter& fi
         store.for_each_adjacent<Out>(queue[head], [&](uint32_t candidate, uint32_t edge) {
             if (!filter.admits_edge(store, edge) || discovered.contains(candidate) ||
                 !filter.admits_node(store, candidate))
-                return;
+                return true;
             if (depth >= limits.depth || queue.size() >= limits.results) {
                 partial = true;
-                return;
+                return false;
             }
             discovered.insert(candidate);
             queue.push_back(candidate);
+            return true;
         });
     }
     return partial;
@@ -149,22 +150,25 @@ bool depth_first(const Store& store, uint32_t origin, const CompiledFilter& filt
         const Work current = work.back();
         work.pop_back();
         visited.push_back(current.node);
+        if (partial) // full, and known to be: the rest only empties the stack
+            continue;
         store.for_each_adjacent<Out>(current.node, [&](uint32_t candidate, uint32_t edge) {
             if (!filter.admits_edge(store, edge) || discovered.contains(candidate) ||
                 !filter.admits_node(store, candidate))
-                return;
+                return true;
             if (current.depth >= limits.depth) {
                 if (depth_blocked.insert(candidate))
                     blocked.push_back(candidate);
-                return;
+                return true;
             }
             if (admitted >= limits.results) {
                 partial = true;
-                return;
+                return false;
             }
             discovered.insert(candidate);
             ++admitted;
             work.push_back({candidate, current.depth + 1});
+            return true;
         });
     }
     return partial || std::any_of(blocked.begin(), blocked.end(), [&](uint32_t candidate) {

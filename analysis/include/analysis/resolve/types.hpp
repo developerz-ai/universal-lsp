@@ -30,10 +30,12 @@ struct SymRef {
     friend constexpr bool operator==(SymRef, SymRef) noexcept = default;
 };
 
-/// A keyword label occurrence with a uniquely resolved parameter.
+/// A keyword label occurrence with a uniquely resolved parameter: the
+/// callee's definition and its row in the callee file's FileFacts::params.
 struct KeywordTarget {
     std::uint32_t reference;
-    SymRef parameter;
+    SymRef callee;
+    std::uint32_t parameter;
 };
 
 /// One edge a file owns. `from_def` is kNone for the file node itself.

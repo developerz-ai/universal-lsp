@@ -83,8 +83,6 @@ struct Defs {
     /// Tier 3: a function's return type, a field's or variable's type, as a
     /// nominal name the file spells; empty when unknown.
     std::vector<StrRef> type;
-    /// Definition rows eligible to receive a named argument, sorted.
-    std::vector<std::uint32_t> keyword_parameters;
     /// Erased Java static method parameters. Absent for other languages.
     std::vector<StrRef> static_parameters;
 
@@ -116,6 +114,22 @@ struct Refs {
     std::vector<TypeVia> receiver_via;
 
     std::size_t size() const noexcept { return context.size(); }
+};
+
+/// Parameter declarations (Python): what a call's keyword label can bind, and
+/// what a read inside the function is bound by. Deliberately not definitions:
+/// a definition costs a symbol row, a graph node and search postings, and
+/// django declares ~44k parameters (docs/engine/performance.md).
+struct Params {
+    /// The declaring function or method's definition row.
+    std::vector<std::uint32_t> owner;
+    std::vector<StrRef> name;
+    /// The name's bytes.
+    std::vector<Span> span;
+    /// 1 when a keyword label can bind it: not positional-only, not a collector.
+    std::vector<std::uint8_t> keyword;
+
+    std::size_t size() const noexcept { return owner.size(); }
 };
 
 /// Lexical type bindings for receiver typing (P1.5): `x = new Foo()`, `x: Foo`,
@@ -157,6 +171,17 @@ struct NamespaceDirectives {
     std::size_t size() const noexcept { return name.size(); }
 };
 
+/// A C++ namespace alias as written (`namespace fs = lib;`). The target is the
+/// spelled path, resolved through other visible aliases before use.
+struct NamespaceAliases {
+    std::vector<StrRef> name;
+    std::vector<StrRef> target;
+    std::vector<Span> statement;
+    std::vector<Span> scope;
+
+    std::size_t size() const noexcept { return name.size(); }
+};
+
 /// Plugin-declared string literals (`@literal.<label>`): routes, env vars, table names.
 struct Literals {
     std::vector<StrRef> label;
@@ -183,8 +208,12 @@ struct FileFacts {
     std::string strings;
     Defs defs;
     Refs refs;
+    /// In document order, so `owner` is non-decreasing (a nested function's
+    /// parameters follow its parent's).
+    Params params;
     Imports imports;
     NamespaceDirectives namespace_directives;
+    NamespaceAliases namespace_aliases;
     Literals literals;
     TestMarkers tests;
     Bindings bindings;
@@ -194,6 +223,12 @@ struct FileFacts {
     bool syntax_errors = false;
     /// Not parsed at all; `skip` says why.
     bool unparsed = false;
+    /// C/C++ file carries preprocessor constructs other than plain includes
+    /// (#define, #undef, conditionals, line splices, digraphs) that can change
+    /// a class or type signature depending on the includer's macro state. Its
+    /// facts must not certify a type across this file. Plain includes stay
+    /// certifiable through the include closure.
+    bool cpp_preproc_sensitive = false;
     SkipReason skip = SkipReason::none;
 
     std::string_view str(StrRef ref) const {
@@ -204,6 +239,9 @@ struct FileFacts {
         return defs.static_parameters.empty() ? std::string_view{}
                                               : str(defs.static_parameters[def]);
     }
+
+    /// The parameter `owner` declares named `name`, or kNone.
+    std::uint32_t parameter(std::uint32_t owner, std::string_view name) const noexcept;
 
     /// Heap bytes held (capacity, not size): what a cache charges for this entry.
     std::size_t memory_bytes() const noexcept;

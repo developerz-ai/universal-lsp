@@ -6,6 +6,8 @@
 #ifndef ULSP_ENGINE_RENDER_ANSWERS_HPP
 #define ULSP_ENGINE_RENDER_ANSWERS_HPP
 
+#include "engine/index/doc_mentions.hpp"
+#include "engine/index/history.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/rpc/json.hpp"
 
@@ -37,8 +39,10 @@ Rendered search(const indexer::IndexSnapshot& snap, std::string_view query,
                 const std::vector<indexer::SearchHit>& hits, JsonOut out);
 
 /// `root` is read for signatures when the file is unchanged since indexing.
+/// `history` (may be null): piped-in blame, profile and co-change lines.
 Rendered symbols(const indexer::IndexSnapshot& snap, const std::filesystem::path& root,
-                 std::string_view spec, const std::vector<indexer::Row>& rows, JsonOut out);
+                 std::string_view spec, const std::vector<indexer::Row>& rows, JsonOut out,
+                 const indexer::History* history = nullptr);
 
 Rendered relations(const indexer::IndexSnapshot& snap, const indexer::Relations& rel, JsonOut out);
 

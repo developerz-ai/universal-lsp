@@ -2,6 +2,7 @@
 // cold index, incremental edits, warm start from the cache, and the
 // supersession rule for files that change mid-flight.
 #include "../workspace/fake_watcher.hpp"
+#include "engine/index/reference_sites.hpp"
 #include "index_fixture.hpp"
 
 namespace ulsp::test {
@@ -9,30 +10,74 @@ namespace {
 
 using indexer::LoadReport;
 
+/// Whether `send(mode=1)` in keyword_use.py binds a parameter of `send`.
+bool binds_mode(const indexer::IndexSnapshot& snap) {
+    const auto file = snap.file_index("keyword_use.py").value();
+    const auto& refs = snap.files()[file]->extracted->facts().refs;
+    return refs.keyword_labels.size() == 1 &&
+           indexer::keyword_parameter(snap, file, refs.keyword_labels[0]).has_value();
+}
+
 TEST_F(IndexFixture, PythonKeywordEligibilitySurvivesWarmSync) {
-    constexpr std::string_view edge = "keyword_use.py:use -reads-> keyword_target.py:send.mode";
     const auto target = repo() / "keyword_target.py";
     spit(target, "def send(mode=1, **kwargs):\n    return mode\n");
     spit(repo() / "keyword_use.py",
          "from keyword_target import send\ndef use():\n    return send(mode=1)\n");
     {
         auto index = open();
-        ASSERT_NE(edges(*index->settle().snapshot).find(edge), std::string::npos);
+        ASSERT_TRUE(binds_mode(*index->settle().snapshot));
         ASSERT_TRUE(index->checkpoint().has_value());
     }
     {
         auto index = open();
         index->load_answers();
-        ASSERT_NE(edges(*index->snapshot()).find(edge), std::string::npos);
+        ASSERT_TRUE(binds_mode(*index->snapshot()));
         spit(target, "def send(mode=1, /, **kwargs):\n    return mode\n");
-        EXPECT_EQ(edges(*index->settle().snapshot).find(edge), std::string::npos);
+        EXPECT_FALSE(binds_mode(*index->settle().snapshot));
         ASSERT_TRUE(index->checkpoint().has_value());
     }
     auto index = open();
     index->load_answers();
-    EXPECT_EQ(edges(*index->snapshot()).find(edge), std::string::npos);
+    EXPECT_FALSE(binds_mode(*index->snapshot()));
     spit(target, "def send(mode=1, **kwargs):\n    return mode\n");
-    EXPECT_NE(edges(*index->settle().snapshot).find(edge), std::string::npos);
+    EXPECT_TRUE(binds_mode(*index->settle().snapshot));
+}
+
+TEST_F(IndexFixture, PythonParameterSitesSkipANestedFunctionsOwnBinding) {
+    spit(repo() / "nested.py", "def f(x):\n    def inner():\n        x = 1\n        return x\n"
+                               "    return x\ncall = f(x=0)\n");
+    auto index = open();
+    const auto snap = index->settle().snapshot;
+    const auto file = snap->file_index("nested.py").value();
+    const auto& refs = snap->files()[file]->extracted->facts().refs;
+    ASSERT_EQ(refs.keyword_labels.size(), 1U);
+    const auto parameter = indexer::keyword_parameter(*snap, file, refs.keyword_labels[0]);
+    ASSERT_TRUE(parameter.has_value());
+    std::vector<std::uint32_t> lines;
+    for (const auto& site : indexer::parameter_sites(*snap, *parameter)) {
+        lines.push_back(site.line);
+    }
+    EXPECT_EQ(lines, (std::vector<std::uint32_t>{4, 5})); // f's return and the label
+}
+
+// The facts do not record `nonlocal`, so a nested function that assigns the
+// name is not proven to touch the parameter: its uses are omitted, never
+// guessed (parameter rename stays refused for this reason).
+TEST_F(IndexFixture, PythonParameterSitesOmitANonlocalRebinding) {
+    spit(repo() / "rebind.py", "def f(x):\n    def inner():\n        nonlocal x\n"
+                               "        x = 1\n    return x\ncall = f(x=0)\n");
+    auto index = open();
+    const auto snap = index->settle().snapshot;
+    const auto file = snap->file_index("rebind.py").value();
+    const auto& refs = snap->files()[file]->extracted->facts().refs;
+    ASSERT_EQ(refs.keyword_labels.size(), 1U);
+    const auto parameter = indexer::keyword_parameter(*snap, file, refs.keyword_labels[0]);
+    ASSERT_TRUE(parameter.has_value());
+    std::vector<std::uint32_t> lines;
+    for (const auto& site : indexer::parameter_sites(*snap, *parameter)) {
+        lines.push_back(site.line);
+    }
+    EXPECT_EQ(lines, (std::vector<std::uint32_t>{4, 5}));
 }
 
 TEST_F(IndexFixture, ColdIndexResolvesAcrossFilesAndLanguages) {

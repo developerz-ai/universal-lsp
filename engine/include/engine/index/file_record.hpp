@@ -127,9 +127,11 @@ private:
 /// The summary `facts` imply.
 FactsSummary summarize(const analysis::extract::FileFacts& facts);
 
+/// A keyword label bound to the parameter it names (analysis::resolve::KeywordTarget).
 struct KeywordTarget {
-    std::uint32_t reference = 0; // FileFacts reference row
-    std::uint64_t parameter_node = 0;
+    std::uint32_t reference = 0;   // FileFacts reference row
+    std::uint64_t callee_node = 0; // the declaring function's graph-lite node
+    std::uint32_t parameter = 0;   // the callee file's FileFacts::params row
 
     friend bool operator==(const KeywordTarget&, const KeywordTarget&) = default;
 };

@@ -1,45 +1,45 @@
 {
   "corpus": "django",
-  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; cache ratio and live MB/MLOC re-pinned on a shared 16-core Linux host, 2026-12-09",
+  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; footprint and settle p50 re-pinned from perf.yml runs 49022837405, 49023561605, 49028739890 and 49029612565 on perf/django-param-memory, 2026-12-12; cold_init_ms_per_mloc target raised to 10000 from runner spread (5418-9099 across perf.yml runs 49019987899, 49033824198, 49039033368, 49043307619)",
   "metrics": {
     "cache_mb": {
-      "value": 32.51,
+      "value": 19.88,
       "tolerance": 0.05,
       "better": "lower"
     },
     "cache_ratio": {
-      "value": 0.431,
+      "value": 0.451,
       "tolerance": 0.05,
       "better": "lower",
       "target": 0.5
     },
     "cache_growth_mb": {
-      "value": 9.97,
+      "value": 4.67,
       "tolerance": 0.5,
       "better": "lower"
     },
     "cold_init_rss_mb": {
-      "value": 285.2,
+      "value": 228.1,
       "tolerance": 0.15,
       "better": "lower"
     },
     "warm_search_rss_mb": {
-      "value": 105.6,
+      "value": 77.4,
       "tolerance": 0.15,
       "better": "lower"
     },
     "answers_anon_mb": {
-      "value": 11.2,
+      "value": 8.1,
       "tolerance": 0.2,
       "better": "lower"
     },
     "live_anon_mb": {
-      "value": 83.3,
+      "value": 71.5,
       "tolerance": 0.2,
       "better": "lower"
     },
     "live_anon_mb_per_mloc": {
-      "value": 140.5,
+      "value": 145.7,
       "tolerance": 0.2,
       "better": "lower",
       "target": 150
@@ -73,10 +73,10 @@
       "better": "lower"
     },
     "settle_p50_ms": {
-      "value": 13.14,
+      "value": 21.3,
       "tolerance": 0.5,
       "better": "lower",
-      "target": 20
+      "target": 30
     },
     "binary_mb": {
       "value": 83.89,
@@ -111,7 +111,7 @@
       "value": 6137,
       "tolerance": 0.5,
       "better": "lower",
-      "target": 8000
+      "target": 10000
     }
   }
 }

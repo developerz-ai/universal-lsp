@@ -3,44 +3,68 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "collector.hpp"
+#include "interner.hpp"
 
 #include <tree_sitter/api.h>
 
+#include <algorithm>
 #include <memory_resource>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 
-inline bool is_keyword_parameter(TSNode name,
-                                 std::pmr::unordered_map<std::uint32_t, std::uint32_t>& cutoffs) {
-    auto parameters = ts_node_parent(name);
-    if (ts_node_is_null(parameters)) {
-        return false;
-    }
-    const std::string_view wrapper = ts_node_type(parameters);
-    if (wrapper == "typed_parameter" || wrapper == "default_parameter" ||
-        wrapper == "typed_default_parameter") {
-        parameters = ts_node_parent(parameters);
-    }
-    if (ts_node_is_null(parameters)) {
-        return false;
-    }
-    const std::string_view list = ts_node_type(parameters);
-    if (list != "parameters") {
-        return false; // splat collectors cannot bind a keyword by their local name
-    }
-    auto [cutoff, inserted] = cutoffs.try_emplace(ts_node_start_byte(parameters), 0);
-    if (inserted) {
-        for (auto child = ts_node_named_child(parameters, 0); !ts_node_is_null(child);
-             child = ts_node_next_named_sibling(child)) {
-            if (std::string_view(ts_node_type(child)) == "positional_separator") {
-                cutoff->second = ts_node_end_byte(child);
-                break;
-            }
+/// Byte offset past a parameter list's `/` (0 without one): parameters before
+/// it are positional-only.
+inline std::uint32_t positional_cutoff(TSNode list) {
+    TSTreeCursor cursor = ts_tree_cursor_new(list);
+    std::uint32_t cutoff = 0;
+    for (bool more = ts_tree_cursor_goto_first_child(&cursor); more;
+         more = ts_tree_cursor_goto_next_sibling(&cursor)) {
+        const auto child = ts_tree_cursor_current_node(&cursor);
+        if (std::string_view(ts_node_type(child)) == "positional_separator") {
+            cutoff = ts_node_end_byte(child);
+            break;
         }
     }
-    return ts_node_start_byte(name) >= cutoff->second;
+    ts_tree_cursor_delete(&cursor);
+    return cutoff;
+}
+
+/// Appends each parameter name to `f.params`, owned by the innermost function
+/// definition containing it; `f.defs` is final and in document order.
+inline void add_parameters(FileFacts& f, std::pmr::vector<RawParam>& params, Interner& intern,
+                           std::string_view source, std::pmr::memory_resource* scratch) {
+    std::ranges::sort(params, {}, [](const RawParam& p) { return ts_node_start_byte(p.name); });
+    std::pmr::unordered_map<std::uint32_t, std::uint32_t> cutoffs(scratch);
+    std::pmr::vector<std::uint32_t> open(scratch);
+    std::uint32_t next = 0;
+    const auto& defs = f.defs;
+    for (const auto& [name, list, keyword_shape] : params) {
+        const Span span{ts_node_start_byte(name), ts_node_end_byte(name)};
+        while (next < defs.size() && defs.range[next].bytes.begin <= span.begin) {
+            open.push_back(next++);
+        }
+        while (!open.empty() && defs.range[open.back()].bytes.end < span.end) {
+            open.pop_back();
+        }
+        const auto owner = open.empty() ? kNone : open.back();
+        if (owner == kNone ||
+            (defs.kind[owner] != DefKind::function && defs.kind[owner] != DefKind::method) ||
+            (!f.params.span.empty() && f.params.span.back() == span)) {
+            continue; // a parameter list outside any function definition: no owner to bind
+        }
+        f.params.owner.push_back(owner);
+        f.params.name.push_back(intern(parse::node_text(name, source)));
+        f.params.span.push_back(span);
+        auto [cutoff, inserted] = cutoffs.try_emplace(ts_node_start_byte(list), 0);
+        if (inserted) {
+            cutoff->second = positional_cutoff(list);
+        }
+        f.params.keyword.push_back(keyword_shape && span.begin >= cutoff->second ? 1 : 0);
+    }
 }
 
 /// An identifier directly returned from a function is a parameter read only

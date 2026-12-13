@@ -27,9 +27,11 @@ constexpr uint32_t kEdges = 40000;
 
 // Every node's tag is its index % 10, so a filter of k node tags admits k tenths
 // of them; node 0 is also tag 100, alone. Edge tags are 0..3. `hub`: every edge
-// touches node 0, half of them leaving it. `pending`: some edges removed and
-// some added since the last compaction.
-Store make_store(bool hub, bool pending) {
+// touches node 0, half of them leaving it. Pending: some edges removed and some
+// added since the last compaction. LateId: one of those took an id below others'.
+enum class State : uint8_t { Compacted, Pending, LateId };
+
+Store make_store(bool hub, State state) {
     Store store;
     graph_lite_id id = 0;
     for (uint32_t n = 0; n < kNodes; ++n)
@@ -43,13 +45,22 @@ Store make_store(bool hub, bool pending) {
     for (uint32_t e = 0; e < kEdges; ++e)
         add(e);
     store.adopt(store.build_compaction());
-    if (pending) {
+    if (state != State::Compacted) {
         for (uint32_t edge = 0; edge < kEdges / 10; ++edge) {
             store.prepare_edge_remove(edge * 3);
             store.commit_edge_remove(edge * 3);
         }
         for (uint32_t e = 0; e < kEdges / 20; ++e)
             add(e * 11);
+    }
+    if (state == State::LateId) {
+        const graph_lite_id late = id + 1;
+        store.reserve_ids(0, late + 1);
+        add(0);
+        const std::vector<uint32_t> ends{0, 1};
+        store.prepare_slots({}, {&late, 1}, ends);
+        store.slot_edge(late, 0, 1, store.find_edge_tag(1));
+        EXPECT_FALSE(store.edges_in_id_order());
     }
     return store;
 }
@@ -84,10 +95,13 @@ std::vector<Case> cases() {
 template <typename Check>
 void for_each_case(Check check) {
     for (const bool hub : {false, true})
-        for (const bool pending : {false, true}) {
-            const Store store = make_store(hub, pending);
+        for (const State state : {State::Compacted, State::Pending, State::LateId}) {
+            const Store store = make_store(hub, state);
             for (const Case& c : cases()) {
-                SCOPED_TRACE(c.name + (hub ? ", hub" : "") + (pending ? ", pending" : ""));
+                SCOPED_TRACE(c.name + (hub ? ", hub" : "") +
+                             (state == State::Compacted ? ""
+                              : state == State::Pending ? ", pending"
+                                                        : ", late id"));
                 check(store, CompiledFilter(store, &c.filter));
             }
         }
@@ -142,10 +156,26 @@ TEST(GraphLiteSubgraphAlloc, CopySucceedsWhereItsExactSizeFits) {
     });
 }
 
+// Filling a direction again replaces it.
+TEST(GraphLiteSubgraphAlloc, CopyingTwiceIsCopyingOnce) {
+    for_each_case([](const Store& store, const CompiledFilter& filter) {
+        Subgraph once = admitted_nodes(store, filter);
+        with_out_edges(store, filter, once);
+        with_in_edges(store, filter, once);
+        Subgraph twice = once;
+        with_out_edges(store, filter, twice);
+        with_in_edges(store, filter, twice);
+        EXPECT_EQ(twice.out_off, once.out_off);
+        EXPECT_EQ(twice.out_nbr, once.out_nbr);
+        EXPECT_EQ(twice.in_off, once.in_off);
+        EXPECT_EQ(twice.in_nbr, once.in_nbr);
+    });
+}
+
 // Posting lists say nothing about a filter without edge tags, and a graph can
 // hold millions: blank them, and the copy is sized from the degrees all the same.
 TEST(GraphLiteSubgraphAlloc, TagsAreNotReadWithoutAnEdgeFilter) {
-    Store store = make_store(false, false);
+    Store store = make_store(false, State::Compacted);
     Compaction blanked = store.build_compaction();
     auto base = std::make_shared<BaseSegment>(*blanked.base);
     const std::vector<uint64_t> zeros(base->edge_postings.offsets.size(), 0);
@@ -170,8 +200,8 @@ TEST(GraphLiteSubgraphAlloc, TagsAreNotReadWithoutAnEdgeFilter) {
 // A reader that has its answer stops the list there, in the base and in the
 // overlay behind it: a limited walk must not read a busy node to the end.
 TEST(GraphLiteSubgraphAlloc, AdjacencyStopsWhenTold) {
-    for (const bool pending : {false, true}) {
-        const Store store = make_store(true, pending);
+    for (const State state : {State::Compacted, State::Pending}) {
+        const Store store = make_store(true, state);
         std::vector<uint32_t> all;
         store.for_each_adjacent<true>(0, [&](uint32_t, uint32_t edge) { all.push_back(edge); });
         for (const size_t stop : {size_t{1}, size_t{10}, all.size() - 1, all.size()}) {

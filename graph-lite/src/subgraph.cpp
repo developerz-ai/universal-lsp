@@ -1,8 +1,8 @@
 #include "subgraph.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <new>
-#include <utility>
 
 namespace graph_lite::internal {
 
@@ -106,23 +106,21 @@ void fill(const Store& store, const CompiledFilter& filter, const Subgraph& grap
     const bool identity = all_nodes && n == store.node_slots() && store.nodes_in_id_order();
     const bool in_order = store.edges_in_id_order();
     const uint32_t* const local_of = graph.local.data();
-    std::vector<std::pair<graph_lite_id, uint32_t>> row; // late edges only: (edge id, neighbour)
     for (uint32_t v = 0; v < n; ++v) {
         store.for_each_adjacent<Out>(graph.dense[v], [&, local_of, all_nodes, identity,
                                                       in_order](uint32_t w, uint32_t edge) {
             if ((!all_nodes && local_of[w] == kNoIndex) || !filter.admits_edge(store, edge))
                 return;
-            const uint32_t local = identity ? w : local_of[w];
-            if (in_order)
-                nbr.push_back(local);
-            else
-                row.emplace_back(store.edge_id_at(edge), local);
+            nbr.push_back(!in_order ? edge : identity ? w : local_of[w]);
         });
-        if (!in_order) {
-            std::sort(row.begin(), row.end()); // edge ids are distinct
-            for (const auto& [id, local] : row)
-                nbr.push_back(local);
-            row.clear();
+        if (!in_order) { // late edges: order the edges where they lie, then name their ends
+            const auto row = nbr.begin() + static_cast<std::ptrdiff_t>(off[v]);
+            std::sort(row, nbr.end(), [&store](uint32_t a, uint32_t b) {
+                return store.edge_id_at(a) < store.edge_id_at(b);
+            });
+            std::transform(row, nbr.end(), row, [&](uint32_t edge) {
+                return local_of[Out ? store.edge_to(edge) : store.edge_from(edge)];
+            });
         }
         off[v + 1] = static_cast<uint32_t>(nbr.size());
     }
@@ -145,6 +143,7 @@ void lists(const Store& store, const CompiledFilter& filter, Subgraph& graph,
         return;
     }
     off.assign(static_cast<size_t>(graph.size()) + 1, 0);
+    nbr.clear();
     try {
         nbr.reserve(provable_room(store, filter, graph));
         fill<Out>(store, filter, graph, off, nbr);

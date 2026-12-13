@@ -44,6 +44,7 @@ bench full 'echo "alpha 10.0 ms"; echo "beta 20.0 ms"'
 bench faster 'echo "alpha 5.0 ms"; echo "beta 20.0 ms"'
 bench flaky "echo 'alpha 10.0 ms'; [ \"\$n\" -eq 2 ] || echo 'beta 20.0 ms'"
 bench tiring "[ \"\$n\" -eq 3 ] || echo 'alpha 10.0 ms'"
+bench tiring_too "[ \"\$n\" -eq 3 ] || echo 'alpha 10.0 ms'"
 bench partial 'echo "alpha 10.0 ms"'
 bench silent 'echo "nothing to read"'
 
@@ -55,7 +56,7 @@ expect 0 3 full flaky
 grep -q 'beta.*2 of 3 rounds' "$dir/out" || fail "a missing round went unreported"
 
 # Nobody printed anything in the last round: it was still asked for.
-expect 0 3 tiring tiring
+expect 0 3 tiring tiring_too # one run counter each
 grep -q 'alpha.*2 of 3 rounds' "$dir/out" || fail "an empty round went unreported"
 
 unpaired full partial

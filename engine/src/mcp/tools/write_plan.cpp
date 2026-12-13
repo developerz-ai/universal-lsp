@@ -4,6 +4,8 @@
 #include "engine/session/workspace_host.hpp"
 #include "mcp/tools/common.hpp"
 
+#include <algorithm>
+
 namespace ulsp::mcp::detail {
 
 std::optional<std::string> fresh_text(const ToolEnv& env, std::uint32_t file,
@@ -22,21 +24,59 @@ std::optional<std::string> fresh_text(const ToolEnv& env, std::uint32_t file,
     return std::nullopt;
 }
 
+namespace {
+
+/// The frame of an apply that did not write every file: refused (a file
+/// drifted) or error, with exactly what was and was not written.
+render::Frame unfinished(const WriteRequest& request, const std::vector<std::string>& paths,
+                         const edit::ReplaceOutcome& outcome) {
+    render::Frame f;
+    const bool drifted = std::all_of(outcome.blocked.begin(), outcome.blocked.end(),
+                                     [](const auto& b) { return b.drifted; }) &&
+                         !outcome.failed;
+    const auto& first = outcome.failed ? *outcome.failed : outcome.blocked.front();
+    f.status = drifted ? "refused" : "error";
+    f.summary = request.target + ": " +
+                (outcome.failed ? "wrote " + std::to_string(outcome.written) + " of " +
+                                      std::to_string(paths.size()) + " files, then "
+                                : std::string("nothing was written: ")) +
+                first.problem;
+    for (const auto& b : outcome.blocked) {
+        f.body += "cause: " + b.problem + "\nfix: " + b.fix + "\n";
+    }
+    if (outcome.failed) {
+        f.body += "cause: " + first.problem + "\nfix: " + first.fix +
+                  "\nretry: settle, then plan the edit again\n";
+        for (std::size_t i = 0; i < paths.size(); ++i) {
+            f.body += (i < outcome.written ? "written: " : "not written: ") + paths[i] + "\n";
+        }
+    } else {
+        f.body += "retry: after the fix, same call\n";
+    }
+    f.next.push_back("settle {}");
+    return f;
+}
+
+} // namespace
+
 render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     const auto& snap = *env.snap;
     const auto& registry = analysis::parse::LanguageRegistry::builtin();
     render::Frame f;
     std::string diff;
-    std::vector<std::string> after;
+    std::vector<std::string> paths;
+    std::vector<edit::Replacement> files;
     std::size_t edits = 0;
     for (const auto& plan : request.files) {
         const auto& rec = *snap.files()[plan.file];
-        after.push_back(edit::apply_edits(plan.before, plan.edits));
+        paths.push_back(rec.path);
+        files.push_back(
+            {env.root / rec.path, plan.before, edit::apply_edits(plan.before, plan.edits)});
         edits += plan.edits.size();
         const auto* language = registry.find(rec.extracted->summary().language);
         if (language != nullptr) {
             const auto was = edit::syntax_error_count(*language, plan.before);
-            const auto now = edit::syntax_error_count(*language, after.back());
+            const auto now = edit::syntax_error_count(*language, files.back().after);
             if (now > was) {
                 f.status = "refused";
                 f.summary = "the edit would add " + std::to_string(now - was) +
@@ -57,8 +97,16 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
                              std::to_string(request.files.size()) +
                              (request.files.size() == 1 ? " file" : " files");
     if (request.apply) {
-        for (std::size_t i = 0; i < request.files.size(); ++i) {
-            edit::atomic_write(env.root / snap.files()[request.files[i].file]->path, after[i]);
+        const auto outcome = edit::replace_files(files, request.fault);
+        if (outcome.written != files.size()) {
+            f = unfinished(request, paths, outcome);
+            if (env.host != nullptr) {
+                env.host->audit("tool=" + request.tool + " target=" + request.target +
+                                " apply=true result=" + f.status +
+                                " written=" + std::to_string(outcome.written) + "/" +
+                                std::to_string(files.size()));
+            }
+            return f;
         }
         f.status = "applied";
         f.summary = request.target + ": wrote " + what;

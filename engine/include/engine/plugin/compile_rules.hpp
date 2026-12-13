@@ -79,6 +79,10 @@ inline constexpr std::array<std::string_view, 4> construction_names{
 /// `receivers.declarations` values; the rules store the index.
 inline constexpr std::array<std::string_view, 2> declaration_order_names{"type_name", "name_type"};
 
+/// `receivers.unseen_names` values; the rules store the index.
+inline constexpr std::array<std::string_view, 7> unseen_names_names{
+    "candidates", "workspace", "linker", "module", "es_module", "package", "namespace"};
+
 struct DefinitionRule {
     std::string node;
     std::string name_field; // "name" unless the plugin says otherwise
@@ -162,10 +166,12 @@ struct ReceiverTable {
     bool implicit_self = false;
     bool directory_package = false;
     bool members_only = false;
+    std::optional<std::uint8_t> unseen_names; // index into unseen_names_names
 };
 
 struct ExtractionTable {
     std::string qualifier = ".";
+    std::string setter_suffix;
     std::vector<KeywordToken> keywords;
     std::vector<std::string> wrappers;
     std::optional<std::uint8_t> name_visibility; // index into name_visibility_names

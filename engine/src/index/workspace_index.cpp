@@ -4,6 +4,7 @@
 #include "engine/watch/null_watcher.hpp"
 
 #include <future>
+#include <stop_token>
 #include <system_error>
 #include <utility>
 
@@ -230,68 +231,6 @@ void WorkspaceIndex::load_answers() {
     needs_body_ = false;
 }
 
-void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
-    std::set<std::string, std::less<>> stale;
-    std::set<std::string> languages;
-    for (const auto& record : loaded.state.records) {
-        if (record->is_config()) {
-            continue;
-        }
-        const auto& id = record->extracted->summary().language;
-        const auto* language = options_.registry->find(id);
-        if (language == nullptr ||
-            language->extractor_version() != record->extracted->key.extractor_version) {
-            stale.insert(record->path);
-            languages.insert(id);
-        }
-    }
-    load_.bytes = loaded.bytes;
-    if (loaded.state.model == nullptr) {
-        // The base lost facts some records need: the view names records that
-        // are gone. Start empty; every file re-integrates, reusing every fact
-        // that is left (only the missing ones parse).
-        for (auto& [key, extracted] : loaded.extracted) {
-            reuse_.emplace(key, std::move(extracted));
-        }
-        for (const auto& record : loaded.state.records) {
-            if (!record->is_config()) {
-                reuse_.emplace(record->extracted->key, record->extracted);
-            }
-        }
-        for (const auto& stored : ws_ ? ws_->files().stored() : seed_.stored()) {
-            forced_.insert(stored.path);
-        }
-        load_.stale_files = loaded.missing_facts.size();
-        dirty_ = true;
-        cache_complete_ = false; // a reload would hit the same gap
-        log(core::LogLevel::info, std::to_string(loaded.missing_facts.size()) +
-                                      " files' facts are gone from the overlay base: "
-                                      "re-integrating the workspace");
-        return;
-    }
-    if (load_.source == LoadReport::Source::own) {
-        segments_ = loaded.state.segments;
-        packs_ = loaded.state.packs;
-    }
-    LiveIndex live(root_.string());
-    live.adopt(loaded.state.model, std::move(loaded.resolutions), loaded.state.meta.node_end);
-    forced_.insert(stale.begin(), stale.end());
-    auto first = live.publish(
-        {epoch_, pending_paths(), ws_ != nullptr, ws_ ? ws_->files().live_count() : 0}, nullptr);
-    on_committer([&] { live_ = std::move(live); });
-    published_.publish(std::move(first));
-    load_.stale_files = stale.size();
-    load_.invalidated_languages.assign(languages.begin(), languages.end());
-    if (!languages.empty()) {
-        std::string list;
-        for (const auto& l : languages) {
-            list += (list.empty() ? "" : ", ") + l;
-        }
-        log(core::LogLevel::info, "extractor version changed for " + list + ": re-extracting " +
-                                      std::to_string(stale.size()) + " files");
-    }
-}
-
 std::future<void> WorkspaceIndex::prepare_live() {
     load_answers();
     auto done = std::make_shared<std::promise<void>>();
@@ -317,9 +256,14 @@ void WorkspaceIndex::reconcile() {
     }
     auto watcher =
         options_.watcher ? options_.watcher(root_) : std::make_unique<watch::NullWatcher>();
-    ws_ = std::make_unique<workspace::Workspace>(root_, *options_.pool, *options_.clock,
-                                                 std::move(watcher), options_.git_env,
-                                                 std::move(seed_));
+    try {
+        ws_ = std::make_unique<workspace::Workspace>(root_, *options_.pool, *options_.clock,
+                                                     std::move(watcher), options_.git_env,
+                                                     std::move(seed_), options_.stop);
+    } catch (...) {
+        dirty_ = false; // the file table went with it: nothing left worth a checkpoint
+        throw;
+    }
     publish(false);
 }
 
@@ -427,8 +371,23 @@ SettleReport WorkspaceIndex::integrate(const std::set<std::string, std::less<>>*
     const auto parsed_before = counters_.parsed.load();
     const auto reused_before = counters_.reused.load();
     const auto failed_before = counters_.failed.load();
-    auto outcomes = run_extract_jobs(root_, requests, *options_.registry, lookup(), *options_.pool,
-                                     counters_, &recent_trees_, options_.extract_fault);
+    std::vector<ExtractOutcome> outcomes;
+    {
+        // Closing supersedes the whole batch: a running job sees its ticket's
+        // token fire, a queued one returns at its first check.
+        const std::stop_callback on_close(options_.stop, [&] {
+            for (const core::JobTicket& ticket : tickets) {
+                ws_->generations().supersede(ticket.file);
+            }
+        });
+        outcomes = run_extract_jobs(root_, requests, *options_.registry, lookup(), *options_.pool,
+                                    counters_, &recent_trees_, options_.extract_fault);
+    }
+    if (options_.stop.stop_requested()) {
+        forced_.merge(paths); // nothing of this batch is applied: all of it stays pending
+        throw core::Cancelled("indexer::WorkspaceIndex", "stopped while integrating files",
+                              "none: the index is closing, the files stay pending");
+    }
     std::vector<std::shared_ptr<FileRecord>> upserts;
     for (std::size_t i = 0; i < outcomes.size(); ++i) {
         ExtractOutcome& outcome = outcomes[i];

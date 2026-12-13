@@ -48,5 +48,6 @@ ulsp_add_test(engine_cow_array_test
     LABELS  concurrency)
 
 ulsp_add_test(engine_private_dir_test
-    SOURCES private_dir_test.cpp
+    SOURCES private_dir_test.cpp private_dir_parent_test.cpp
     LINK    ulsp::engine)
+target_include_directories(engine_private_dir_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

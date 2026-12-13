@@ -51,6 +51,9 @@ ExtractionTable extraction(const Table& root, std::string_view source) {
         }
         out.qualifier = *q;
     }
+    if (const std::string* suffix = string_at(*table, "setter_suffix")) {
+        out.setter_suffix = *suffix;
+    }
     const auto keywords = tables_at(*table, "keywords");
     for (std::size_t i = 0; i < keywords.size(); ++i) {
         KeywordToken k{
@@ -167,6 +170,9 @@ ReceiverTable receivers(const Table& root, std::string_view source) {
     }
     if (const Tree* b = table->find("members_only")) {
         out.members_only = std::get<bool>(b->value);
+    }
+    if (const std::string* u = string_at(*table, "unseen_names")) {
+        out.unseen_names = index_of(unseen_names_names, *u);
     }
     return out;
 }

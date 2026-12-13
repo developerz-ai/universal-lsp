@@ -24,4 +24,6 @@ return {
     outline = "queries/outline.scm",
     injections = "queries/injections.scm",
   },
+
+  receivers = { unseen_names = "es_module" },
 }

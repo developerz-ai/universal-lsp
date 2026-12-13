@@ -3,6 +3,8 @@
 
 #if defined(_WIN32)
 
+#include "engine/core/handles.hpp"
+
 #include <windows.h>
 
 #include <cstddef>
@@ -12,21 +14,20 @@
 namespace ulsp::core::detail {
 
 inline bool same_named_file(HANDLE held, const std::filesystem::path& path) {
-    const HANDLE named = CreateFileW(
-        path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (named == INVALID_HANDLE_VALUE) {
+    const WinHandle named = own_handle(
+        CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    if (!named) {
         return false;
     }
     BY_HANDLE_FILE_INFORMATION held_info{};
     BY_HANDLE_FILE_INFORMATION named_info{};
-    const bool same = GetFileInformationByHandle(held, &held_info) != 0 &&
-                      GetFileInformationByHandle(named, &named_info) != 0 &&
-                      held_info.dwVolumeSerialNumber == named_info.dwVolumeSerialNumber &&
-                      held_info.nFileIndexHigh == named_info.nFileIndexHigh &&
-                      held_info.nFileIndexLow == named_info.nFileIndexLow;
-    CloseHandle(named);
-    return same;
+    return GetFileInformationByHandle(held, &held_info) != 0 &&
+           GetFileInformationByHandle(named.get(), &named_info) != 0 &&
+           held_info.dwVolumeSerialNumber == named_info.dwVolumeSerialNumber &&
+           held_info.nFileIndexHigh == named_info.nFileIndexHigh &&
+           held_info.nFileIndexLow == named_info.nFileIndexLow;
 }
 
 inline bool enabled_administrator_owner(PSID owner) {

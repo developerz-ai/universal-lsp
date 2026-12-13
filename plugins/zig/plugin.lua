@@ -23,6 +23,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "module" },
+
   extraction = {
     keywords = { { token = "pub", visibility = "public" } },
   },

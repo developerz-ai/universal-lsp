@@ -31,13 +31,11 @@
 
 #include <cerrno>
 #ifdef __linux__
-#include <sys/xattr.h>
+#include "private_dir_acl_linux.hpp"
 #elif defined(__APPLE__)
 #include "private_dir_acl_mac.hpp"
-
-#include <sys/acl.h>
-
 #endif
+#include "private_dir_parent.hpp"
 #endif
 
 namespace ulsp::core {
@@ -50,31 +48,30 @@ namespace {
 using UserSid = std::array<std::byte, sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE>;
 
 bool read_user_sid(UserSid& data) {
-    HANDLE token = nullptr;
-    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) == 0) {
+    HANDLE raw = nullptr;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw) == 0) {
         return false;
     }
+    const WinHandle token = own_handle(raw);
     DWORD bytes = 0;
-    const BOOL read =
-        GetTokenInformation(token, TokenUser, data.data(), static_cast<DWORD>(data.size()), &bytes);
-    CloseHandle(token);
-    return read != 0;
+    return GetTokenInformation(token.get(), TokenUser, data.data(), static_cast<DWORD>(data.size()),
+                               &bytes) != 0;
 }
 
-HANDLE open_parent(const fs::path& path) {
-    const HANDLE parent =
+/// Empty when `path` is not a directory itself (a link to one is not).
+WinHandle open_parent(const fs::path& path) {
+    WinHandle parent = own_handle(
         ::CreateFileW(path.c_str(), FILE_ADD_FILE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
                       FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (parent == INVALID_HANDLE_VALUE) {
-        return nullptr;
+                      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    if (!parent) {
+        return parent;
     }
     BY_HANDLE_FILE_INFORMATION info{};
-    if (::GetFileInformationByHandle(parent, &info) == 0 ||
+    if (::GetFileInformationByHandle(parent.get(), &info) == 0 ||
         (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
         (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-        ::CloseHandle(parent);
-        return nullptr;
+        parent.reset();
     }
     return parent;
 }
@@ -86,8 +83,8 @@ bool create_private(const fs::path& dir, PSID user) {
         throw IoError("core::PrivateDir", "cannot encode the current user SID",
                       "run under a Windows account with a valid user SID");
     }
+    const WinLocal owned_spelling(spelling);
     const std::wstring sid(spelling);
-    LocalFree(spelling);
     const std::wstring dacl = L"O:" + sid + L"D:P(A;OICI;FA;;;" + sid + L")";
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     if (ConvertStringSecurityDescriptorToSecurityDescriptorW(dacl.c_str(), SDDL_REVISION_1,
@@ -95,10 +92,9 @@ bool create_private(const fs::path& dir, PSID user) {
         throw IoError("core::PrivateDir", "cannot build an owner-only security descriptor",
                       "run under a Windows account with a valid user SID");
     }
+    const WinLocal owned_descriptor(descriptor);
     SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
-    const BOOL created = CreateDirectoryW(dir.c_str(), &attributes);
-    LocalFree(descriptor);
-    return created != 0;
+    return CreateDirectoryW(dir.c_str(), &attributes) != 0;
 }
 
 bool owned_directory(HANDLE directory, PSID user) {
@@ -114,9 +110,8 @@ bool owned_directory(HANDLE directory, PSID user) {
                         nullptr, nullptr, &descriptor) != ERROR_SUCCESS) {
         return false;
     }
-    const bool owned = EqualSid(owner, user) != 0;
-    LocalFree(descriptor);
-    return owned;
+    const WinLocal owned_descriptor(descriptor);
+    return EqualSid(owner, user) != 0;
 }
 
 /// Enumerate the locked handle. A path-based directory iterator may not
@@ -142,41 +137,19 @@ void clear_dir(HANDLE directory, const fs::path& path) {
     }
 }
 #else
-/// A trusted ancestor cannot be replaced by another UID. Sticky shared
-/// directories like /tmp are safe when owned by root or this process's UID.
-void require_stable_parent(const fs::path& path) {
-    fs::path component;
-    for (const auto& part : path) {
-        component /= part;
-
-        struct stat info {};
-
-        if (::lstat(component.c_str(), &info) != 0 || !S_ISDIR(info.st_mode) ||
-            (info.st_uid != 0 && info.st_uid != ::geteuid()) ||
-            ((info.st_mode & (S_IWGRP | S_IWOTH)) != 0 && (info.st_mode & S_ISVTX) == 0)) {
-            throw IoError("core::PrivateDir", "unsafe staging parent " + component.string(),
-                          "choose a directory under an owner-controlled or sticky directory");
-        }
-#if defined(__APPLE__)
-        (void)detail::require_stable_acl(component);
-#endif
-    }
-}
-
 /// Remove contents by descriptor, never by following links or reopening the
 /// staging directory's name. fdopendir takes ownership of its descriptor.
 void clear_dir(int fd) noexcept {
-    const int scan = ::openat(fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (scan < 0) {
+    UniqueFd scan(::openat(fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (!scan.valid()) {
         return;
     }
-    DIR* dir = ::fdopendir(scan);
+    const Handle<DIR, ::closedir> dir(::fdopendir(scan.get()));
     if (dir == nullptr) {
-        ::close(scan);
         return;
     }
-    const Handle<DIR, ::closedir> owned(dir);
-    while (const auto* entry = ::readdir(dir)) {
+    static_cast<void>(scan.release());
+    while (const auto* entry = ::readdir(dir.get())) {
         const std::string_view name(entry->d_name);
         if (name == "." || name == "..") {
             continue;
@@ -189,29 +162,6 @@ void clear_dir(int fd) noexcept {
         } else {
             ::unlinkat(fd, entry->d_name, 0);
         }
-    }
-}
-#endif
-
-#if defined(__linux__) || defined(__APPLE__)
-void require_plain_access(const fs::path& path) {
-#if defined(__linux__)
-    const bool has_acl = ::lgetxattr(path.c_str(), "system.posix_acl_access", nullptr, 0) >= 0;
-    const bool missing = !has_acl && (errno == ENODATA || errno == ENOTSUP);
-#else
-    acl_t acl = ::acl_get_link_np(path.c_str(), ACL_TYPE_EXTENDED);
-    const bool has_acl = acl != nullptr;
-    const bool missing = !has_acl && (errno == ENOENT || errno == ENOTSUP);
-    if (has_acl) {
-        ::acl_free(acl);
-    }
-#endif
-    // A POSIX ACL mask may differ from the owning group’s permissions.
-    if (!missing) {
-        throw IoError("core::copy_file_access",
-                      path.string() + (has_acl ? " has an access control list"
-                                               : ": cannot check its access control list"),
-                      "edit it by hand to preserve its access rules");
     }
 }
 #endif
@@ -258,10 +208,6 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
                       "edit it by hand, or run as its owner");
     }
 #else
-#if defined(__linux__) || defined(__APPLE__)
-    require_plain_access(dest);
-    require_plain_access(staged);
-#endif
     struct stat was {};
 
     struct stat now {};
@@ -273,6 +219,16 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
                       dest.string() + ": cannot preserve its owner and group",
                       "edit it by hand, or run as its owner");
     }
+#if defined(__linux__) || defined(__APPLE__)
+    // Before the mode: the group bits of a file with a POSIX ACL are the ACL's
+    // mask, and alone they would give the owning group what the ACL does not.
+    if (!detail::copy_acl(dest, staged)) {
+        throw IoError("core::copy_file_access",
+                      dest.string() + ": cannot preserve its access control list (" +
+                          std::system_category().message(errno) + ")",
+                      "edit it by hand to preserve its access rules");
+    }
+#endif
 #endif
     fs::permissions(staged, status.permissions(), ec);
     if (ec) {
@@ -301,14 +257,13 @@ bool owner_controls_recovery(void* handle, bool directory) {
                           &dacl, nullptr, &descriptor) != ERROR_SUCCESS) {
         return false;
     }
+    const WinLocal owned_descriptor(descriptor);
     const auto sid = reinterpret_cast<const TOKEN_USER*>(user.data())->User.Sid;
     // Windows may assign ordinary new files to an elevated token's Administrators group.
-    const bool safe = owner != nullptr &&
-                      (::EqualSid(owner, sid) != 0 ||
-                       (!directory && detail::enabled_administrator_owner(owner))) &&
-                      detail::grants_only_owner_writes(dacl, sid);
-    ::LocalFree(descriptor);
-    return safe;
+    return owner != nullptr &&
+           (::EqualSid(owner, sid) != 0 ||
+            (!directory && detail::enabled_administrator_owner(owner))) &&
+           detail::grants_only_owner_writes(dacl, sid);
 }
 #endif
 
@@ -329,13 +284,13 @@ PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
                       "run under a Windows account with a readable process token");
     }
     const auto sid = reinterpret_cast<const TOKEN_USER*>(user.data())->User.Sid;
-    Handle<void, ::CloseHandle> locked_parent(open_parent(base));
-    if (!locked_parent) {
+    parent_ = open_parent(base);
+    if (!parent_) {
         throw IoError("core::PrivateDir", "cannot open staging parent " + path_to_utf8(base),
                       "choose an accessible directory");
     }
 #else
-    require_stable_parent(base);
+    detail::require_stable_parent(base);
     parent_ = UniqueFd(::open(base.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
     if (!parent_.valid()) {
         throw IoError("core::PrivateDir", "cannot open staging parent " + base.string(),
@@ -353,19 +308,17 @@ PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
         }
         // Hold the directory open without FILE_SHARE_DELETE so its name
         // stays put until it can be removed through this handle.
-        directory_ = CreateFileW(
+        directory_ = own_handle(CreateFileW(
             candidate.c_str(),
             DELETE | FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | READ_CONTROL,
             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-        if (directory_ == INVALID_HANDLE_VALUE || !owned_directory(directory_, sid)) {
-            if (directory_ != INVALID_HANDLE_VALUE) {
-                CloseHandle(directory_);
-            }
-            directory_ = nullptr;
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+        if (!directory_) {
+            break; // stays, empty: by name, this could remove another directory
+        }
+        if (!owned_directory(directory_.get(), sid)) {
             break;
         }
-        parent_ = locked_parent.release();
 #else
         if (::mkdirat(parent_.get(), name.c_str(), S_IRWXU) != 0) {
             continue;
@@ -396,14 +349,12 @@ PrivateDir::~PrivateDir() {
 #if defined(_WIN32)
     // The open handle locks the root name. Remove its children first, then
     // mark the directory itself for deletion and close the handle.
-    if (!keep_contents_ && detail::same_named_file(directory_, path_)) {
-        clear_dir(directory_, path_);
+    if (!keep_contents_ && detail::same_named_file(directory_.get(), path_)) {
+        clear_dir(directory_.get(), path_);
         FILE_DISPOSITION_INFO disposition{TRUE};
-        SetFileInformationByHandle(directory_, FileDispositionInfo, &disposition,
+        SetFileInformationByHandle(directory_.get(), FileDispositionInfo, &disposition,
                                    sizeof(disposition));
     }
-    CloseHandle(directory_);
-    CloseHandle(parent_);
 #else
     struct stat held {};
 
@@ -417,6 +368,42 @@ PrivateDir::~PrivateDir() {
         ::unlinkat(parent_.get(), name.c_str(), AT_REMOVEDIR);
     }
 #endif
+}
+
+std::error_code create_private_directories(const fs::path& dir) {
+    std::error_code ec;
+#if defined(_WIN32)
+    fs::create_directories(dir, ec);
+#else
+    if (fs::is_directory(dir, ec)) {
+        return {};
+    }
+    if (const auto parent = dir.parent_path(); !parent.empty() && parent != dir) {
+        if (ec = create_private_directories(parent); ec) {
+            return ec;
+        }
+    }
+    ec.clear();
+    if (::mkdir(dir.c_str(), S_IRWXU) != 0) {
+        ec = {errno, std::generic_category()};
+        std::error_code ignored;
+        if (ec == std::errc::file_exists && fs::is_directory(dir, ignored)) {
+            return {}; // another process made it meanwhile
+        }
+        return ec;
+    }
+
+    struct stat made {};
+
+    // A umask can take the owner's own bits. Not by descriptor: such a directory
+    // cannot be opened.
+    if (::lstat(dir.c_str(), &made) != 0 ||
+        ((made.st_mode & S_IRWXU) != S_IRWXU &&
+         ::fchmodat(AT_FDCWD, dir.c_str(), S_IRWXU, AT_SYMLINK_NOFOLLOW) != 0)) {
+        ec = {errno, std::generic_category()};
+    }
+#endif
+    return ec;
 }
 
 void copy_file_access(const fs::path& staged, const fs::path& source) {

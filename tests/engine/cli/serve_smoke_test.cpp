@@ -191,6 +191,49 @@ TEST(ServeSmoke, McpAnswersAndExitsOnEof) {
     EXPECT_EQ(std::ranges::count(r.out, '\n'), 3) << r.out;
 }
 
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+constexpr int handshake_scale = 10;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+constexpr int handshake_scale = 10;
+#else
+constexpr int handshake_scale = 1;
+#endif
+#else
+constexpr int handshake_scale = 1;
+#endif
+
+// dz contract #10: a warm handshake within 1 s, the process start included (dz
+// itself gives up at 30 s). The whole run is timed — spawn, answer, exit on
+// EOF — so the bound is on more than the handshake. The best of three: one
+// slow spawn on a loaded machine is the scheduler's, three are ours.
+TEST(ServeSmoke, AWarmMcpHandshakeIsWithinASecond) {
+    const ulsp::test::TempDir dir;
+    const fs::path repo = dir.path() / "repo";
+    fs::create_directory(repo);
+    dir.write("repo/main.py", "def main():\n    return 1\n");
+    const std::vector<std::string> env{"XDG_CACHE_HOME=" + (dir.path() / "xdg").string()};
+    const Outcome init =
+        spawn({ULSP_BINARY, "init", "--no-marker"}, repo, env, "", std::chrono::seconds(30));
+    ASSERT_EQ(init.exit_code, 0) << init.err;
+
+    auto best = std::chrono::steady_clock::duration::max();
+    for (int run = 0; run < 3; ++run) {
+        const auto start = std::chrono::steady_clock::now();
+        const Outcome r = spawn(
+            {ULSP_BINARY, "serve", "--mcp", "--no-daemon"}, repo, env,
+            R"j({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}})j"
+            "\n",
+            std::chrono::seconds(30));
+        best = std::min(best, std::chrono::steady_clock::now() - start);
+        ASSERT_FALSE(r.timed_out) << r.err;
+        expect_contains(r, R"j("serverInfo":{"name":"ulsp")j");
+    }
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(best).count();
+    RecordProperty("handshake_ms", std::to_string(ms));
+    EXPECT_LE(ms, 1000 * handshake_scale);
+}
+
 TEST(ServeSmoke, LspNegotiatesAndExitsOnExit) {
     const Outcome r = serve(
         "lsp",

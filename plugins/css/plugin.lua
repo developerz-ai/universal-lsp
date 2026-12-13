@@ -23,6 +23,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "candidates" },
+
   -- @import "x.css" is a URL relative to the importing stylesheet.
   imports = {
     nodes = { "import_statement" },

@@ -1,0 +1,330 @@
+// The staging directory of an edit (engine/src/edit/staged_file_posix.hpp): what
+// others do to it, what a crash leaves of it, and what it costs.
+#include "edit_files.hpp"
+#include "engine/edit/text_edit.hpp"
+
+#include <gtest/gtest.h>
+
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <system_error>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#if defined(__linux__)
+#include <sched.h>
+#include <sys/mount.h>
+#endif
+
+namespace {
+
+namespace fs = std::filesystem;
+using ulsp::test::entries;
+using ulsp::test::save_by_rename;
+using ulsp::test::slurp;
+using ulsp::test::TempDir;
+using ulsp::test::three_files;
+
+/// The directory `file` is staged in.
+fs::path staged_beside(const fs::path& file) {
+    for (const auto& entry : fs::directory_iterator(file.parent_path())) {
+        if (entry.path().filename().string().starts_with(".ulsp-tmp-") &&
+            fs::exists(entry.path() / file.filename())) {
+            return entry.path();
+        }
+    }
+    return {};
+}
+
+// Once a file is replaced its staging name is free again, for anyone.
+TEST(EngineStaging, AFileMadeUnderAUsedStagingNameIsLeftAlone) {
+    const TempDir dir;
+    const auto files = three_files(dir);
+    fs::path staged;
+    const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
+        if (path == files[0].path) {
+            staged = staged_beside(path);
+        } else if (path == files[1].path) {
+            EXPECT_FALSE(fs::exists(staged)) << "the old file is gone once it is replaced";
+            std::ofstream(staged) << "theirs";
+        }
+    });
+    EXPECT_EQ(out.written, 3U);
+    ASSERT_FALSE(staged.empty());
+    EXPECT_EQ(slurp(staged), "theirs");
+}
+
+// In a directory others may write, anyone can put their own in the place of a
+// staging directory. It is neither published nor removed.
+TEST(EngineStaging, AStagingDirectorySomebodyReplacedIsNeitherPublishedNorRemoved) {
+    const TempDir dir;
+    fs::permissions(dir.path(), fs::perms::all);
+    const auto files = three_files(dir);
+    fs::path staged;
+    const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
+        if (path == files[0].path) {
+            staged = staged_beside(files[1].path);
+            EXPECT_EQ(fs::status(staged).permissions(), fs::perms::owner_all);
+            fs::rename(staged, dir.path() / "moved");
+            fs::create_directory(staged);
+            fs::permissions(staged, fs::perms::owner_all);
+            std::ofstream(staged / "b.ts") << "theirs";
+        }
+    });
+    EXPECT_EQ(out.written, 1U);
+    ASSERT_TRUE(out.failed);
+    EXPECT_EQ(out.failed->file, 1U);
+    EXPECT_EQ(slurp(files[1].path), "old");
+    EXPECT_EQ(slurp(staged / "b.ts"), "theirs");
+    EXPECT_EQ(entries(dir), 5) << "the three files, their directory, and the one they moved";
+}
+
+// Another program puts a file of its own into each staging directory it sees.
+// The edit may fail for it, but never removes it.
+TEST(EngineStaging, AFileAnotherProgramMadeInAStagingDirectoryIsNotRemoved) {
+    const TempDir dir;
+    const auto file = dir.write("a.ts", "old");
+    std::atomic<bool> done{false};
+    std::vector<fs::path> theirs;
+    std::thread other([&] {
+        while (!done) {
+            std::error_code ec;
+            for (fs::directory_iterator it(dir.path(), ec), end; !ec && it != end;
+                 it.increment(ec)) {
+                const auto path = it->path() / "a.ts";
+                const int made =
+                    ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+                if (made >= 0) {
+                    ::close(made);
+                    theirs.push_back(path);
+                }
+            }
+        }
+    });
+    for (int i = 0; i < 300; ++i) {
+        const std::vector<ulsp::edit::Replacement> edit{{file, slurp(file), std::to_string(i)}};
+        (void)ulsp::edit::replace_files(edit);
+    }
+    done = true;
+    other.join();
+    for (const auto& path : theirs) {
+        EXPECT_TRUE(fs::exists(path)) << path;
+    }
+    RecordProperty("theirs", std::to_string(theirs.size()));
+}
+
+// Of two saves the one that came last stays, however old its write time says it
+// is, and the other is kept: also when the last one was written into the first,
+// put back meanwhile. With the write time set back nothing tells that the first
+// was written to again, and both are still there.
+TEST(EngineStaging, OfTwoSavesTheNewerStaysAndTheOlderIsKept) {
+    enum class First { untouched, written, written_and_set_back };
+    for (const auto first : {First::untouched, First::written, First::written_and_set_back}) {
+        const TempDir dir;
+        const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "new"}};
+        int calls = 0;
+        const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
+            ++calls;
+            if (calls == 1) {
+                save_by_rename(path, "first save");
+            } else if (calls == 2) {
+                save_by_rename(path, "new");
+                fs::last_write_time(path, fs::last_write_time(path) - std::chrono::minutes(1));
+            } else if (calls == 3 && first != First::untouched) {
+                const auto before = fs::last_write_time(path);
+                std::ofstream(path) << "FIRST SAVE";
+                fs::last_write_time(path,
+                                    before + std::chrono::minutes(first == First::written ? 1 : 0));
+            }
+        });
+        EXPECT_EQ(calls, first == First::written ? 4 : 3);
+        ASSERT_TRUE(out.failed);
+        const auto kept = staged_beside(files[0].path) / "a.ts";
+        EXPECT_NE(out.failed->problem.find(kept.string()), std::string::npos)
+            << out.failed->problem;
+        const std::string other = first == First::untouched ? "first save" : "FIRST SAVE";
+        EXPECT_EQ(slurp(files[0].path), first == First::written ? other : "new");
+        EXPECT_EQ(slurp(kept), first == First::written ? "new" : other);
+    }
+}
+
+// The edit's own file is in place for a moment. A new mode is no newer text: the
+// save goes back. A new text is one, and stays. Neither file is removed.
+TEST(EngineStaging, TheEditsFileChangedWhileASaveIsPutBackIsNotRemoved) {
+    for (const bool written : {false, true}) {
+        const TempDir dir;
+        const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "new"}};
+        int calls = 0;
+        const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
+            if (++calls == 1) {
+                save_by_rename(path, "first save");
+            } else if (calls == 2 && written) {
+                std::ofstream(path) << "second save";
+            } else if (calls == 2) {
+                fs::permissions(path, fs::perms{0600});
+            }
+        });
+        EXPECT_EQ(calls, written ? 3 : 2);
+        EXPECT_EQ(slurp(files[0].path), written ? "second save" : "first save");
+        ASSERT_TRUE(out.failed);
+        const auto kept = staged_beside(files[0].path) / "a.ts";
+        EXPECT_NE(out.failed->problem.find(kept.string()), std::string::npos)
+            << out.failed->problem;
+        EXPECT_EQ(slurp(kept), written ? "first save" : "new");
+        if (!written) {
+            EXPECT_EQ(fs::status(kept).permissions(), fs::perms{0600});
+        }
+    }
+}
+
+TEST(EngineStaging, AProgramThatNeverStopsSavingLosesNothing) {
+    const TempDir dir;
+    const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "new"}};
+    int saves = 0;
+    const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
+        ASSERT_LT(saves, 100) << "it must give up";
+        save_by_rename(path, std::to_string(++saves));
+    });
+    EXPECT_EQ(saves, 4) << "the edit, and three times putting back";
+    EXPECT_EQ(out.written, 0U);
+    ASSERT_TRUE(out.failed);
+    EXPECT_FALSE(out.failed->drifted);
+    const auto kept = staged_beside(files[0].path);
+    ASSERT_FALSE(kept.empty());
+    EXPECT_NE(out.failed->problem.find((kept / "a.ts").string()), std::string::npos)
+        << out.failed->problem;
+    // The last swap put back the third save and took out the fourth: putting that
+    // one back would be a fourth round, with a fifth save to come.
+    EXPECT_EQ(slurp(files[0].path), "3");
+    EXPECT_EQ(slurp(kept / "a.ts"), "4");
+}
+
+// An edit may touch more files than a process may have open.
+TEST(EngineStaging, StagedFilesHoldNoDescriptors) {
+    const TempDir dir;
+    std::vector<ulsp::edit::Replacement> files;
+    for (int i = 0; i < 100; ++i) {
+        files.push_back({dir.write("f" + std::to_string(i), "old"), "old", "new"});
+    }
+    const int next = ::dup(0);
+    ASSERT_GE(next, 0);
+    ::close(next);
+    rlimit before{};
+    ASSERT_EQ(::getrlimit(RLIMIT_NOFILE, &before), 0);
+    const rlimit few{static_cast<rlim_t>(next) + 10, before.rlim_max};
+    ASSERT_EQ(::setrlimit(RLIMIT_NOFILE, &few), 0);
+    const auto out = ulsp::edit::replace_files(files);
+    ASSERT_EQ(::setrlimit(RLIMIT_NOFILE, &before), 0);
+    EXPECT_EQ(out.written, files.size());
+}
+
+/// Runs `body` in a child process; its exit status, which `body` may choose.
+template <class F>
+int in_child(F&& body) {
+    const auto child = ::fork();
+    if (child == 0) {
+        ::_exit(body());
+    }
+    int status = 0;
+    EXPECT_EQ(::waitpid(child, &status, 0), child);
+    EXPECT_TRUE(WIFEXITED(status));
+    return WEXITSTATUS(status);
+}
+
+TEST(EngineStaging, AKilledEditLeavesWholeFilesAndARecognisableDirectory) {
+    const TempDir dir;
+    const auto files = three_files(dir);
+    EXPECT_EQ(in_child([&] {
+                  (void)ulsp::edit::replace_files(files, [&](const fs::path& path) {
+                      if (path == files[1].path) {
+                          ::_exit(7);
+                      }
+                  });
+                  return 0;
+              }),
+              7);
+    EXPECT_EQ(slurp(files[0].path), "new");
+    EXPECT_EQ(slurp(files[1].path), "old");
+    EXPECT_FALSE(staged_beside(files[1].path).empty());
+    const std::vector<ulsp::edit::Replacement> again{files[1], files[2]};
+    EXPECT_EQ(ulsp::edit::replace_files(again).written, 2U);
+    EXPECT_EQ(entries(dir), 5) << "the three files, and the two directories the crash left";
+}
+
+#if defined(__linux__)
+/// How many bytes this process has read so far; 0 when the system does not say.
+std::uint64_t bytes_read() {
+    std::ifstream io("/proc/self/io");
+    std::string label;
+    std::uint64_t count = 0;
+    return io >> label >> count && label == "rchar:" ? count : 0;
+}
+
+// A generator may still be appending to the file that a swap took out.
+TEST(EngineStaging, AFileThatGrewIsNotReadToItsEnd) {
+    const TempDir dir;
+    const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "new"}};
+    constexpr std::uintmax_t grown = std::uintmax_t{256} << 20U;
+    const int status = in_child([&] {
+        rusage before{};
+        rusage after{};
+        ::getrusage(RUSAGE_SELF, &before);
+        const auto read_before = bytes_read();
+        bool saved = false;
+        const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
+            if (!std::exchange(saved, true)) {
+                fs::resize_file(path, grown);
+            }
+        });
+        ::getrusage(RUSAGE_SELF, &after);
+        if (bytes_read() - read_before > std::uint64_t{1} << 20U) {
+            return 3;
+        }
+        return out.blocked.size() != 1 ? 1 : after.ru_maxrss - before.ru_maxrss > 64 * 1024 ? 2 : 0;
+    });
+    EXPECT_EQ(status, 0) << "1: not reported, 2: held in memory, 3: read on";
+    EXPECT_EQ(fs::file_size(files[0].path), grown);
+}
+
+// A container mounts single files. Such a file can be read and written, but no
+// name can be moved over it.
+TEST(EngineStaging, AMountedFileRefusesTheWholeEdit) {
+    const TempDir dir;
+    const auto files = three_files(dir);
+    const auto source = dir.write("source", "old");
+    constexpr int no_mounts = 77;
+    const int status = in_child([&] {
+        if (::unshare(CLONE_NEWUSER | CLONE_NEWNS) != 0 ||
+            ::mount(source.c_str(), files[1].path.c_str(), nullptr, MS_BIND, nullptr) != 0) {
+            return no_mounts;
+        }
+        const auto out = ulsp::edit::replace_files(files);
+        return out.written == 0 && !out.failed && out.blocked.size() == 1 &&
+                       out.blocked[0].file == 1 && !out.blocked[0].drifted
+                   ? 0
+                   : 1;
+    });
+    if (status == no_mounts) {
+        GTEST_SKIP() << "this system lets no user mount in a namespace of their own";
+    }
+    EXPECT_EQ(status, 0);
+    EXPECT_EQ(slurp(files[0].path), "old");
+    EXPECT_EQ(slurp(files[2].path), "old");
+    EXPECT_EQ(slurp(source), "old");
+    EXPECT_EQ(entries(dir), 4);
+}
+#endif
+
+} // namespace
+#endif

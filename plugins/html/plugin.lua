@@ -25,6 +25,8 @@ return {
     injections = "queries/injections.scm",
   },
 
+  receivers = { unseen_names = "module" },
+
   -- <script src> and <link rel="stylesheet" href> are URLs: relative to the
   -- page, or to the site root a static server maps `/` to.
   imports = {

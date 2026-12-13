@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace ulsp::install {
@@ -22,7 +23,17 @@ private:
 };
 
 std::string config_operation_id();
-std::string hook_digest(std::string_view value);
+
+/// Whether the file with `identity`, staged in `staging`, reached its config's
+/// name: publication is the only step that takes it out of that directory.
+/// False also when the directory is gone and nothing can tell.
+bool was_published(const std::filesystem::path& staging, std::string_view identity);
+
+/// Removes the staging directories `operation` left in `dir`. A configuration
+/// captured in one moves to `retention`, or stays when a conflict was already
+/// reported at its path. Returns the paths kept, one line each.
+std::string clear_staging(const std::filesystem::path& dir, std::string_view operation,
+                          const std::filesystem::path& retention);
 
 /// Recover a recorded capture when the live name is vacant. An active
 /// capture and a competing save both take precedence over recovery.
@@ -40,8 +51,21 @@ public:
                       std::filesystem::path retention = {}, std::string_view operation = {});
     ~ConfigPublication();
 
-    core::Result<std::monostate> capture(std::string_view expected);
+    /// `identity`: also refuse another file that holds the expected bytes.
+    core::Result<std::monostate> capture(std::string_view expected, std::string_view identity = {});
+    /// Gives the config's name to the new contents. A failure changed nothing.
+    core::Result<std::monostate> publish();
+    /// After publish: retains the captured file and retires the journal.
+    core::Result<std::monostate> settle();
     core::Result<std::monostate> finish();
+
+    /// The staged file's identity, which publication keeps. Empty for a removal.
+    const std::string& identity() const noexcept { return identity_; }
+
+    const std::filesystem::path& staging() const noexcept { return staging_.path(); }
+
+    /// Leave the staging directory for uninstall: the record could not be saved.
+    void keep_staging() noexcept { staging_.keep_contents(true); }
 
     const std::filesystem::path& backup() const noexcept { return backup_; }
 
@@ -54,6 +78,7 @@ private:
     std::filesystem::path replacement_;
     std::filesystem::path retention_;
     std::string operation_;
+    std::string identity_;
     bool captured_ = false;
 
     void retain_capture();

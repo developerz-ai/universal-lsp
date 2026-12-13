@@ -13,6 +13,8 @@
 #ifndef ULSP_ENGINE_SESSION_CACHE_WRITER_HPP
 #define ULSP_ENGINE_SESSION_CACHE_WRITER_HPP
 
+#include "engine/core/handles.hpp"
+
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -42,9 +44,9 @@ public:
 
 private:
 #if defined(_WIN32)
-    void* handle_ = nullptr;
+    core::WinHandle file_;
 #else
-    int fd_ = -1;
+    core::UniqueFd file_; // closing it drops the lock
 #endif
     bool held_ = false;
 };
@@ -65,7 +67,7 @@ class CheckpointWatch {
 public:
     /// Watches `cache_dir/index.ulix`; the identity now is the baseline.
     explicit CheckpointWatch(const std::filesystem::path& cache_dir);
-    ~CheckpointWatch();
+    ~CheckpointWatch() = default;
     CheckpointWatch(const CheckpointWatch&) = delete;
     CheckpointWatch& operator=(const CheckpointWatch&) = delete;
     CheckpointWatch(CheckpointWatch&&) = delete;
@@ -76,12 +78,20 @@ public:
     bool changed();
 
     /// Whether inotify backs this watch (else every call stats).
-    bool notified() const noexcept { return inotify_fd_ >= 0; }
+    bool notified() const noexcept {
+#if defined(_WIN32)
+        return false;
+#else
+        return inotify_.valid();
+#endif
+    }
 
 private:
     std::filesystem::path file_;
     std::optional<FileIdentity> seen_;
-    int inotify_fd_ = -1;
+#if !defined(_WIN32)
+    core::UniqueFd inotify_;
+#endif
 };
 
 } // namespace ulsp::session

@@ -24,6 +24,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "candidates" },
+
   test_markers = {
     files = { "test/**/*.ml", "tests/**/*.ml" },
   },

@@ -36,7 +36,7 @@ bool hash_less(core::Hash128 a, core::Hash128 b) {
 std::vector<ContentRead> read_contents(const std::filesystem::path& root,
                                        std::span<const std::string> paths,
                                        std::span<const std::uint64_t> size_hints,
-                                       core::BackgroundPool& pool) {
+                                       core::BackgroundPool& pool, const std::stop_token& stop) {
     if (size_hints.size() != paths.size()) {
         throw core::InvariantError("workspace::read_contents",
                                    "size_hints has " + std::to_string(size_hints.size()) +
@@ -52,7 +52,7 @@ std::vector<ContentRead> read_contents(const std::filesystem::path& root,
             cost += size_hints[i];
         }
         tasks.push_back(pool.submit(cost, [&, begin, end](const std::stop_token&) {
-            for (std::size_t i = begin; i < end; ++i) {
+            for (std::size_t i = begin; i < end && !stop.stop_requested(); ++i) {
                 out[i] = read_one(root / core::path_from_utf8(paths[i]));
             }
         }));

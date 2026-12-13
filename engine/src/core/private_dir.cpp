@@ -158,14 +158,8 @@ void require_stable_parent(const fs::path& path) {
                           "choose a directory under an owner-controlled or sticky directory");
         }
 #if defined(__APPLE__)
-        const bool only_mode_grants = !detail::require_stable_acl(component);
-#else
-        constexpr bool only_mode_grants = true;
+        (void)detail::require_stable_acl(component);
 #endif
-        if (only_mode_grants && info.st_uid == ::geteuid() &&
-            (info.st_mode & (S_IXGRP | S_IXOTH)) == 0) {
-            return; // no other unprivileged UID can traverse the remaining path
-        }
     }
 }
 

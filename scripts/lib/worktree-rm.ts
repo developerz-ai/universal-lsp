@@ -89,33 +89,40 @@ export async function disposable(path: string): Promise<Disposable[]> {
   if (dirs.length === 0) return [];
   const res = await run(['git', 'ls-files', '-z'], path);
   if (res.code !== 0) throw new Error(`git ls-files in ${path}: ${res.stderr.trim()}`);
-  const tracked = holders(path, res.stdout.split('\0').filter(Boolean));
-  return dirs.filter(({ seen }) => !tracked.has(identity(seen)));
+  const passed = trail(
+    res.stdout
+      .split('\0')
+      .filter(Boolean)
+      .map((file) => `${path}/${file}`),
+  );
+  return dirs.filter(({ seen }) => !passed.has(identity(seen)));
 }
 
 const identity = ({ dev, ino }: Stats) => `${dev}:${ino}`;
 
 /**
- * Each directory that really holds one of `files`, however far above it, and each of them
- * that is a directory now. By what the disk says they are: a name may lead through a link,
- * or have many spellings there.
+ * Everything the system passes through on its way to `paths`: each directory, each link,
+ * and what that leads through in turn. By device and inode, for a name may have many
+ * spellings on some disks.
  */
-function holders(path: string, files: string[]): Set<string> {
-  const found = new Set<string>();
-  const climbed = new Set<string>();
-  for (const file of files) {
-    const itself = stat(`${path}/${file}`);
-    if (itself !== undefined) found.add(identity(itself));
-  }
-  for (const dir of new Set(files.map((file) => dirname(`${path}/${file}`)))) {
-    if (!existsSync(dir)) continue; // Deleted there: nothing is left to lose.
-    for (let at = realpathSync(dir); !climbed.has(at); at = dirname(at)) {
-      climbed.add(at);
-      const here = stat(at);
-      if (here !== undefined) found.add(identity(here));
-    }
-  }
-  return found;
+function trail(paths: string[]): Set<string> {
+  const passed = new Set<string>();
+  const walked = new Set<string>();
+  const walk = (at: string) => {
+    if (walked.has(at)) return;
+    walked.add(at);
+    if (dirname(at) !== at) walk(dirname(at));
+    const here = stat(at);
+    if (here === undefined) return;
+    const known = passed.has(identity(here)); // A link met before: two can lead to each other.
+    passed.add(identity(here));
+    if (known || !here.isSymbolicLink()) return;
+    // Not normalized: behind a link, `..` is what the system says it is.
+    const target = readlinkSync(at);
+    walk(isAbsolute(target) ? target : `${dirname(at)}/${target}`);
+  };
+  for (const path of paths) walk(path);
+  return passed;
 }
 
 /** Delete one of them from the worktree, now at `path`, if it is still what was seen. */

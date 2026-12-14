@@ -237,11 +237,32 @@ describe('bin/dev worktree', () => {
     const blob = (await git(tree, 'hash-object', '-w', 'build/dev/é.txt')).trim();
     await git(tree, 'update-index', '--add', '--cacheinfo', `100644,${blob},Spelled/a.txt`);
     write(`${tree}/node_modules/pkg/lib/a.txt`);
-    for (const target of ['node_modules', 'node_modules/pkg/lib']) {
+    write(`${tree}/elsewhere/a.txt`);
+    symlinkSync('../elsewhere', `${tree}/node_modules/out`);
+    mkdirSync(`${base}/far`);
+    symlinkSync(`${tree}/node_modules/pkg/lib`, `${base}/far/link`);
+    symlinkSync('round/../loop', `${tree}/loop`); // leads to itself
+    mkdirSync(`${tree}/round`);
+    // To it, below it, and through it to a place outside.
+    const targets = ['node_modules', 'node_modules/pkg/lib', 'node_modules/out'];
+    for (const target of [...targets, `${base}/far/link/../lib`]) {
       symlinkSync(target, `${tree}/Spelled`);
       expect(await disposable(tree)).toEqual([]);
       rmSync(`${tree}/Spelled`);
     }
+
+    await git(tree, 'add', '-f', 'loop');
+    // A tracked path that leaves it through a link.
+    await git(tree, 'update-index', '--force-remove', 'Spelled/a.txt');
+    expect(await disposable(tree)).toHaveLength(1);
+    await git(
+      tree,
+      'update-index',
+      '--add',
+      '--cacheinfo',
+      `100644,${blob},node_modules/out/a.txt`,
+    );
+    expect(await disposable(tree)).toEqual([]);
   });
 
   it('rm deletes nothing when the move fails', async () => {

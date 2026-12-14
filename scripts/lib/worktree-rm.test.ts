@@ -221,6 +221,16 @@ describe('bin/dev worktree', () => {
     expect(existsSync(`${to}/build/asan`)).toBe(false);
   });
 
+  it('a directory git tracks is not disposable, whatever the name of the file or the link', async () => {
+    configure(`${tree}/build/dev`);
+    write(`${tree}/build/dev/a"b.txt`);
+    symlinkSync('elsewhere', `${tree}/node_modules`);
+    await git(tree, 'add', '-f', 'build/dev/a"b.txt', 'node_modules');
+    rmSync(`${tree}/node_modules`);
+    write(`${tree}/node_modules/only-copy.txt`);
+    expect(await disposable(tree)).toEqual([]);
+  });
+
   it('rm deletes nothing when the move fails', async () => {
     configure(`${tree}/build/dev`);
     write(`${tree}/node_modules/x.js`);
@@ -234,7 +244,7 @@ describe('bin/dev worktree', () => {
   });
 
   it('rm says where everything is when a deletion fails after the move', async () => {
-    if (process.getuid?.() === 0) return; // Nothing stops root.
+    if (!process.getuid?.()) return; // Nothing stops root, and Windows has no such mode.
     configure(`${tree}/build/dev`);
     write(`${tree}/build/dev/stuck/a.o`);
     write(`${tree}/node_modules/x.js`);

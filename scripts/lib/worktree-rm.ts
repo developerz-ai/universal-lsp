@@ -98,7 +98,9 @@ export async function disposable(path: string): Promise<Disposable[]> {
   const res = await run(argv, path);
   if (res.code !== 0) throw new Error(`git ls-files in ${path}: ${res.stderr.trim()}`);
   const tracked = res.stdout.split('\0');
-  return dirs.filter(({ dir }) => !tracked.some((file) => file.startsWith(`${dir}/`)));
+  return dirs.filter(
+    ({ dir }) => !tracked.some((file) => file === dir || file.startsWith(`${dir}/`)),
+  );
 }
 
 /** Delete one of them from the worktree, now at `path`, if it is still what was seen. */

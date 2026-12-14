@@ -403,12 +403,12 @@ TEST(Resolve, HeaderLocalCppCallableReachOnlyFromIncludingTranslationUnit) {
 
     EXPECT_TRUE(has_edge(g, "use.cpp:run -calls[resolved]-> box.hpp:detail::helper"))
         << test::reference_edges(g);
-    EXPECT_FALSE(has_edge(g, "hidden.cpp:run -calls[resolved]-> box.hpp:detail::helper"))
+    EXPECT_EQ(test::reference_edges(g).find("hidden.cpp:run -calls"), std::string::npos)
         << test::reference_edges(g);
 
     test::feed(g, "box.hpp", "namespace detail { static int other() { return 2; } }\n");
     g.settle();
-    EXPECT_FALSE(has_edge(g, "use.cpp:run -calls[resolved]-> box.hpp:detail::helper"))
+    EXPECT_EQ(test::reference_edges(g).find("use.cpp:run -calls"), std::string::npos)
         << test::reference_edges(g);
 }
 

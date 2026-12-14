@@ -11,6 +11,7 @@ import { REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, step, warn } from './lib/log.ts';
 import { lockCheckout } from './lib/tree-lock.ts';
 import {
+  changed,
   disposable,
   dispose,
   findWorktree,
@@ -28,7 +29,8 @@ const { args, switches } = cli({
     `add   check <branch> out under ${HOME}/: the local one, origin's, or a new one from main\n` +
     'list  every worktree there or put aside, and which are in use\n' +
     'rm    delete its build trees, node_modules/ and .cache/clangd/, EVERYTHING in them included, and\n' +
-    `      move the rest to ${QUARANTINE}/. No other file and no commit is deleted.\n` +
+    `      move the rest to ${QUARANTINE}/. No other file and no commit is deleted,\n` +
+    '      and nothing at all while a tracked file has changes.\n' +
     '      Refused while somebody uses it. --dry-run changes nothing',
   switches: ['--dry-run'],
   args: [1, 2],
@@ -94,7 +96,7 @@ async function rm(wanted: string, dry: boolean) {
   if (existsSync(to)) stop(`kept ${path}: ${to} exists already; ${forGood(to)}`);
 
   using _lock = dry ? undefined : hold(path);
-  const going = await disposable(path);
+  const going = await deletable(path);
   for (const { dir } of going)
     step(`${dry ? 'would delete' : 'will delete'} ${path}/${dir}, with everything in it`);
   if (!dry) {
@@ -103,7 +105,10 @@ async function rm(wanted: string, dry: boolean) {
   }
   ok(`${dry ? 'would move' : 'moved'} ${path} to ${to}`);
   // Only now: a move that fails deletes nothing, and nobody saves at the old path any more.
-  for (const one of dry ? [] : going) {
+  // Asked again: the last look was before the move.
+  const still = dry || (await changed(to)).length === 0;
+  if (!still && going.length > 0) warn('a tracked file changed just now, so nothing is deleted');
+  for (const one of dry || !still ? [] : going) {
     try {
       dispose(to, one);
     } catch (error) {
@@ -115,6 +120,19 @@ async function rm(wanted: string, dry: boolean) {
     '   Its branch, commits, and changed, untracked and other ignored files are all kept.\n' +
       `   ${forGood(to)}`,
   );
+}
+
+/** What may be deleted: nothing in a worktree with changes, for they may lie anywhere. */
+async function deletable(path: string) {
+  const going = disposable(path);
+  const changes = going.length > 0 ? await changed(path) : [];
+  if (changes.length === 0) return going;
+  const more = changes.length > 3 ? ` and ${changes.length - 3} more` : '';
+  warn(
+    `${changes.slice(0, 3).join(', ')}${more} changed, so nothing is deleted and everything moves. To free the space of ` +
+      'the build trees too, commit or restore first',
+  );
+  return [];
 }
 
 function hold(path: string) {

@@ -20,6 +20,7 @@ import { run } from './cmd.ts';
 import { REPO_ROOT } from './git.ts';
 import { HELD_ENV, lockTree } from './tree-lock.ts';
 import {
+  changed,
   disposable,
   dispose,
   findWorktree,
@@ -139,15 +140,7 @@ describe('bin/dev worktree', () => {
     await git(tree, 'commit', '-q', '--allow-empty', '-m', 'on no branch');
     const commit = await git(tree, 'rev-parse', 'HEAD');
     await git(tree, 'checkout', '-q', 'feat/a');
-    await git(tree, 'update-index', '--assume-unchanged', '.gitignore');
-    const kept = [
-      '.gitignore',
-      'CMakePresets.json',
-      'new.txt',
-      '.env',
-      'tmp/plan.md',
-      'build/a.md',
-    ];
+    const kept = ['new.txt', '.env', 'tmp/plan.md', 'build/a.md'];
     for (const path of kept) write(`${tree}/${path}`, `only copy: ${path}`);
     configure(`${tree}/build/dev`);
     const gone = ['build/dev', 'node_modules', '.cache/clangd'];
@@ -189,15 +182,15 @@ describe('bin/dev worktree', () => {
     symlinkSync(outside, `${tree}/.cache`);
     symlinkSync(outside, `${tree}/node_modules`);
     symlinkSync(outside, `${tree}/build`);
-    expect(await disposable(tree)).toEqual([]);
+    expect(disposable(tree)).toEqual([]);
     rmSync(`${tree}/build`);
     cpSync(`${outside}/dev`, `${tree}/build/dev`, { recursive: true });
-    expect(await disposable(tree)).toEqual([]);
+    expect(disposable(tree)).toEqual([]);
   });
 
   it('rm deletes no directory that was replaced since it was chosen', async () => {
     write(`${tree}/.cache/clangd/index`);
-    const [clangd] = await disposable(tree);
+    const [clangd] = disposable(tree);
     if (clangd === undefined) throw new Error('.cache/clangd was not found');
     const outside = `${base}/outside`;
     renameSync(`${tree}/.cache`, outside);
@@ -210,59 +203,39 @@ describe('bin/dev worktree', () => {
     expect(existsSync(`${tree}/.cache/clangd/plan.md`)).toBe(true);
   });
 
-  it('rm moves a directory that holds a tracked file with the rest', async () => {
-    for (const dir of ['build/dev', 'build/asan', 'node_modules']) write(`${tree}/${dir}/x.txt`);
-    for (const name of ['dev', 'asan']) configure(`${tree}/build/${name}`);
-    await git(tree, 'add', '-f', 'build/dev/x.txt', 'node_modules/x.txt');
-    expect(await worktree(root, ['rm', 'feat-a'])).toMatchObject({ code: 0 });
-    const to = `${root}/${ASIDE}/feat-a`;
-    expect(existsSync(`${to}/build/dev/x.txt`)).toBe(true);
-    expect(existsSync(`${to}/node_modules/x.txt`)).toBe(true);
-    expect(existsSync(`${to}/build/asan`)).toBe(false);
-  });
+  it('rm deletes nothing while a tracked file differs from what git has', async () => {
+    write(`${tree}/node_modules/pkg/a.txt`, 'old');
+    await git(tree, 'add', '-f', 'node_modules/pkg/a.txt');
+    expect(await changed(tree)).toEqual(['node_modules/pkg/a.txt']); // staged only
+    await git(tree, 'commit', '-q', '-m', 'a tracked file in a directory tools fill');
+    expect(await changed(tree)).toEqual([]);
 
-  it('a directory git tracks is not disposable, whatever the name of the file or the link', async () => {
-    configure(`${tree}/build/dev`);
-    await git(tree, 'config', 'core.quotePath', 'true');
-    write(`${tree}/build/dev/é.txt`); // git prints it in quotes, unless asked for NULs
-    symlinkSync('elsewhere', `${tree}/node_modules`);
-    await git(tree, 'add', '-f', 'build/dev/é.txt', 'node_modules');
-    rmSync(`${tree}/node_modules`);
-    write(`${tree}/node_modules/only-copy.txt`);
-    expect(await disposable(tree)).toEqual([]);
-
-    // Some disks know one directory by many spellings (`Node_Modules`). A link stands in.
-    await git(tree, 'rm', '-q', '--cached', 'node_modules');
-    expect((await disposable(tree)).map(({ dir }) => dir)).toEqual(['node_modules']);
-    const blob = (await git(tree, 'hash-object', '-w', 'build/dev/é.txt')).trim();
-    await git(tree, 'update-index', '--add', '--cacheinfo', `100644,${blob},Spelled/a.txt`);
-    write(`${tree}/node_modules/pkg/lib/a.txt`);
-    write(`${tree}/elsewhere/a.txt`);
-    symlinkSync('../elsewhere', `${tree}/node_modules/out`);
-    mkdirSync(`${base}/far`);
-    symlinkSync(`${tree}/node_modules/pkg/lib`, `${base}/far/link`);
-    symlinkSync('round/../loop', `${tree}/loop`); // leads to itself
-    mkdirSync(`${tree}/round`);
-    // To it, below it, and through it to a place outside.
-    const targets = ['node_modules', 'node_modules/pkg/lib', 'node_modules/out'];
-    for (const target of [...targets, `${base}/far/link/../lib`]) {
-      symlinkSync(target, `${tree}/Spelled`);
-      expect(await disposable(tree)).toEqual([]);
-      rmSync(`${tree}/Spelled`);
+    // Seen by status, or hidden from it.
+    write(`${tree}/node_modules/pkg/a.txt`, 'only copy');
+    expect(await changed(tree)).toEqual(['node_modules/pkg/a.txt']);
+    for (const how of ['assume-unchanged', 'skip-worktree']) {
+      await git(tree, 'update-index', `--${how}`, 'node_modules/pkg/a.txt');
+      expect(await git(tree, 'status', '--porcelain')).toBe('');
+      expect(await changed(tree)).toEqual(['node_modules/pkg/a.txt']);
+      await git(tree, 'update-index', `--no-${how}`, 'node_modules/pkg/a.txt');
     }
+    // A directory in the place of a tracked link, and a link in the place of one.
+    await git(tree, 'checkout', '-q', '.');
+    symlinkSync('node_modules/pkg', `${tree}/link`);
+    await git(tree, 'add', 'link');
+    await git(tree, 'commit', '-q', '-m', 'link');
+    rmSync(`${tree}/link`);
+    write(`${tree}/link/b.txt`);
+    expect(await changed(tree)).toEqual(['link']);
 
-    await git(tree, 'add', '-f', 'loop');
-    // A tracked path that leaves it through a link.
-    await git(tree, 'update-index', '--force-remove', 'Spelled/a.txt');
-    expect(await disposable(tree)).toHaveLength(1);
-    await git(
-      tree,
-      'update-index',
-      '--add',
-      '--cacheinfo',
-      `100644,${blob},node_modules/out/a.txt`,
-    );
-    expect(await disposable(tree)).toEqual([]);
+    configure(`${tree}/build/dev`);
+    const done = await worktree(root, ['rm', 'feat-a']);
+    expect(done).toMatchObject({ code: 0 });
+    expect(done.stderr).toContain('link changed, so nothing is deleted and everything moves');
+    expect(done.stdout).not.toContain('will delete');
+    const to = `${root}/${ASIDE}/feat-a`;
+    for (const path of ['link/b.txt', 'node_modules/pkg/a.txt', 'build/dev/CMakeCache.txt'])
+      expect(existsSync(`${to}/${path}`)).toBe(true);
   });
 
   it('rm deletes nothing when the move fails', async () => {

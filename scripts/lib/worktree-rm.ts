@@ -74,55 +74,31 @@ export interface Disposable {
 const sits = (path: string, dir: string) =>
   stat(`${path}/${dirname(dir)}`)?.isDirectory() ? stat(`${path}/${dir}`) : undefined;
 
-/**
- * The directories in the worktree that a tool makes again. None that is a link or lies
- * behind one, and none that holds a file git tracks.
- */
-export async function disposable(path: string): Promise<Disposable[]> {
-  const dirs = [
+/** The directories in the worktree that a tool makes again. None is a link or lies behind one. */
+export const disposable = (path: string): Disposable[] =>
+  [
     ...buildTrees(path).trees.map((name) => `build/${name}`),
     ...['node_modules', '.cache/clangd'],
   ].flatMap((dir) => {
     const seen = sits(path, dir);
     return seen?.isDirectory() ? [{ dir, seen }] : [];
   });
-  if (dirs.length === 0) return [];
-  const res = await run(['git', 'ls-files', '-z'], path);
-  if (res.code !== 0) throw new Error(`git ls-files in ${path}: ${res.stderr.trim()}`);
-  const passed = trail(
-    res.stdout
-      .split('\0')
-      .filter(Boolean)
-      .map((file) => `${path}/${file}`),
-  );
-  return dirs.filter(({ seen }) => !passed.has(identity(seen)));
-}
-
-const identity = ({ dev, ino }: Stats) => `${dev}:${ino}`;
 
 /**
- * Everything the system passes through on its way to `paths`: each directory, each link,
- * and what that leads through in turn. By device and inode, for a name may have many
- * spellings on some disks.
+ * The tracked files that differ from what git has, or that it was told not to look at.
+ * Without any, deleting a directory loses no tracked work, whatever path, link or spelling
+ * leads into it; so nobody has to find out which do.
  */
-function trail(paths: string[]): Set<string> {
-  const passed = new Set<string>();
-  const walked = new Set<string>();
-  const walk = (at: string) => {
-    if (walked.has(at)) return;
-    walked.add(at);
-    if (dirname(at) !== at) walk(dirname(at));
-    const here = stat(at);
-    if (here === undefined) return;
-    const known = passed.has(identity(here)); // A link met before: two can lead to each other.
-    passed.add(identity(here));
-    if (known || !here.isSymbolicLink()) return;
-    // Not normalized: behind a link, `..` is what the system says it is.
-    const target = readlinkSync(at);
-    walk(isAbsolute(target) ? target : `${dirname(at)}/${target}`);
+export async function changed(path: string): Promise<string[]> {
+  const git = async (...args: string[]) => {
+    const res = await run(['git', '-c', 'core.fsmonitor=false', ...args], path);
+    if (res.code !== 0) throw new Error(`git ${args[0]} in ${path}: ${res.stderr.trim()}`);
+    return res.stdout.split('\0').filter(Boolean);
   };
-  for (const path of paths) walk(path);
-  return passed;
+  const differ = await git('status', '--porcelain', '-z', '--untracked-files=no', '--no-renames');
+  // In lower case: assume-unchanged. S: skip-worktree.
+  const unseen = (await git('ls-files', '-z', '-v')).filter((line) => /^(?:[a-z]|S) /.test(line));
+  return [...differ.map((line) => line.slice(3)), ...unseen.map((line) => line.slice(2))];
 }
 
 /** Delete one of them from the worktree, now at `path`, if it is still what was seen. */

@@ -2,6 +2,7 @@
 ; Copyright (c) 2021 alex-pinkus
 ; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: `async`, `await` and `actor` are no keywords where they are somebody's name.
 
 [
   "."
@@ -101,15 +102,18 @@
   "enum"
   "struct"
   "class"
-  "actor"
   "associatedtype"
   "typealias"
 ] @keyword.type
 
-[
+("actor" @keyword.type
+  (#not-has-ancestor? @keyword.type simple_identifier))
+
+([
   "async"
   "await"
 ] @keyword.coroutine
+  (#not-has-ancestor? @keyword.coroutine simple_identifier))
 
 (unsafe_expression
   "unsafe" @keyword)

@@ -18,6 +18,7 @@
 #define ULSP_ANALYSIS_GRAPH_MATERIALIZER_HPP
 
 #include "analysis/graph/graph_sink.hpp"
+#include "analysis/graph/owner_kinds.hpp"
 #include "analysis/resolve/types.hpp"
 #include "analysis/support/strings.hpp"
 #include "engine/core/hash.hpp"
@@ -25,6 +26,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::graph {
@@ -42,7 +44,9 @@ public:
     explicit Materializer(GraphSink& sink) : sink_(sink) {}
 
     /// Diffs `facts` against the file's previous facts by symbol key.
-    void sync_nodes(resolve::FileId file, std::string_view path, const extract::FileFacts& facts);
+    /// Returns the kept definitions that took another row, and who points at them.
+    resolve::MovedRows sync_nodes(resolve::FileId file, std::string_view path,
+                                  const extract::FileFacts& facts);
     void remove_file(resolve::FileId file);
     /// Replaces the file's out-edges; every target must have its nodes synced.
     void sync_edges(resolve::FileId file, std::span<const resolve::ResolvedEdge> edges);
@@ -59,6 +63,12 @@ public:
     void restore_edges(resolve::FileId file, std::span<const resolve::ResolvedEdge> edges);
     /// Writes every restored node and edge into the graph, as one bulk build.
     void finish_restore();
+
+    /// Gives every C++ out-of-line definition whose owner proved to be another
+    /// kind than its node says a node of the right kind. A node is never
+    /// retagged: the new one has a new id, its edges are cut, and the files
+    /// that own them are in take_cut_owners().
+    void settle_kinds();
 
     /// Files whose out-edges were cut by a node removal since the last call.
     std::vector<resolve::FileId> take_cut_owners();
@@ -104,7 +114,14 @@ private:
     void drop_incident(GraphId node, resolve::FileId current);
     void remove_node(GraphId node, resolve::FileId current);
 
+    resolve::MovedRows moved_rows(resolve::FileId file, std::span<const GraphId> before) const;
+    NodeKind kind_of(const extract::FileFacts& facts, std::uint32_t def) const;
+    void write_restored_nodes();
+
     GraphSink& sink_;
+    OwnerKinds owners_;
+    /// Nodes restored but not yet written: a kind can depend on a later file.
+    std::vector<std::pair<GraphId, NodeKind>> restored_;
     std::vector<FileNodes> files_;
     FlatMap<GraphId, resolve::SymRef> owner_;
     FlatSet<resolve::FileId> cut_;

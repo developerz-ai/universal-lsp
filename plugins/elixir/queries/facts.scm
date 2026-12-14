@@ -1,11 +1,50 @@
 ; Extraction facts for Elixir, run after tags.scm (capture vocabulary:
 ; analysis/include/analysis/extract/rules.hpp).
 
-; alias / import / require / use name a module, not a file: recorded, and
-; left unresolved (the module-to-file mapping is Mix's).
+; alias / import / require / use name a module, not a file. Only `alias` and
+; `as:` give it a short name.
 (call
   target: (identifier) @_k (#any-of? @_k "alias" "import" "require" "use")
   (arguments . (alias) @import.source)) @import
+; alias Shop.Store (with no options, or with one that is not `as:`)
+((call
+  target: (identifier) @_k (#eq? @_k "alias")
+  (arguments . (alias) @import.source @import.name .)) @import
+  (#strip! @import.name "^.*\\."))
+((call
+  target: (identifier) @_k (#eq? @_k "alias")
+  (arguments
+    . (alias) @import.source @import.name
+    . (keywords . (pair key: (keyword) @_warn (#match? @_warn "^warn:")) .) .)) @import
+  (#strip! @import.name "^.*\\."))
+; alias Shop.Store, as: Stock
+(call
+  target: (identifier) @_k (#any-of? @_k "alias" "require")
+  (arguments
+    . (alias) @import.source
+    (keywords
+      (pair key: (keyword) @_as (#match? @_as "^as:") value: (alias) @import.name)))) @import
+; alias Shop.{Repo, Item}: one import for each.
+(call
+  target: (identifier) @_k (#any-of? @_k "alias" "import" "require" "use")
+  (arguments
+    . (dot
+      left: (alias) @import.prefix
+      right: (tuple (alias) @import.source @import))))
+((call
+  target: (identifier) @_k (#eq? @_k "alias")
+  (arguments
+    . (dot
+      left: (alias)
+      right: (tuple (alias) @import.name @import))))
+  (#strip! @import.name "^.*\\."))
+
+; Typespecs: `get(id)` in a @spec calls nothing, and its types are no uses.
+(unary_operator
+  operator: "@"
+  operand: (call
+    target: (identifier) @_a
+      (#any-of? @_a "spec" "callback" "macrocallback" "type" "typep" "opaque"))) @reference.skip
 
 ; ExUnit: describe "..." do / test "..." do.
 (call
@@ -84,3 +123,29 @@
   target: (identifier) @_s (#eq? @_s "schema")
   (arguments . (string) @literal.sql_table)
   (do_block))
+
+; A capture names the function it wraps: `&load/1`. `&Repo.get/1` is a remote
+; call to tags.scm.
+(unary_operator
+  operator: "&"
+  operand: (binary_operator
+    left: (identifier) @name
+    operator: "/"
+    right: (integer))) @reference.call
+
+; Modules named as values: the struct `%User{}`, an argument (`plug Auth`,
+; `Repo.get(User, id)`) and `@behaviour Pricer`. The directives and definitions
+; that name a module have their own facts.
+(struct (alias) @name) @reference.type
+(call
+  target: (identifier) @_k
+    (#not-any-of? @_k "alias" "import" "require" "use" "defmodule" "defprotocol" "defimpl")
+  (arguments (alias) @name)) @reference.type
+(call target: (dot) (arguments (alias) @name)) @reference.type
+; `defdelegate f(x), to: Repo`: a read, because the hints take `to: Repo` after a
+; type reference for an annotation of a variable `to`.
+(call
+  target: (identifier) @_d (#eq? @_d "defdelegate")
+  (arguments
+    (keywords
+      (pair key: (keyword) @_t (#match? @_t "^to:") value: (alias) @name)))) @reference.read

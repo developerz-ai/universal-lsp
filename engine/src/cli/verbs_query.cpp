@@ -192,7 +192,7 @@ Answer verb_cycles(Session& s) {
 Answer verb_check_docs(Session& s) {
     auto q = open(s);
     Session::require_fresh(*q.snap);
-    const auto drift = indexer::doc_drift(indexer::load_doc_spans(*q.snap, s.root()), *q.snap);
+    const auto drift = indexer::doc_drift(*q.snap).found;
     auto& d = s.doc();
     const auto list = d.array();
     std::string text;

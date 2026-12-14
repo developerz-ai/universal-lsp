@@ -14,6 +14,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::name;
         } else if (name == "name.path") {
             r.kind = RoleKind::name_path;
+        } else if (name == "name.arguments") {
+            r.kind = RoleKind::name_arguments;
         } else if (name == "doc") {
             r.kind = RoleKind::doc;
         } else if (name == "qualifier" || name == "qualifier.absolute" ||
@@ -22,14 +24,21 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.label = name.substr(9); // ".absolute", ".prefix" or empty
         } else if (name == "definition.module.section") {
             r = {.kind = RoleKind::def, .def_kind = DefKind::module, .label = ".section"};
+        } else if (name == "definition.method.setter") {
+            r = {.kind = RoleKind::def, .def_kind = DefKind::method, .label = ".setter"};
         } else if (name.starts_with("definition.")) {
             r.kind = RoleKind::def;
             r.def_kind = def_kind_from_capture(name.substr(11)).value_or(DefKind::function);
+            r.label = name.ends_with(".member") ? ".member" : "";
         } else if (name == "parameter" || name == "parameter.collector") {
             r.kind = RoleKind::parameter;
             r.label = name.substr(9); // ".collector" or empty
         } else if (name == "parameter.list") {
             r.kind = RoleKind::parameter_list;
+        } else if (name == "reference.skip") {
+            r.kind = RoleKind::ref_skip;
+        } else if (name == "reference.local") {
+            r.kind = RoleKind::ref_local;
         } else if (name == "reference.class") {
             r.kind = RoleKind::ref_class;
         } else if (name == "reference.parameter_read") {
@@ -38,16 +47,19 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
         } else if (name.starts_with("reference.")) {
             r.kind = RoleKind::ref;
             r.context = ref_context_from_capture(name.substr(10)).value_or(RefContext::read);
+            r.label = name == "reference.inherit.unnamed" ? ".unnamed"
+                      : name == "reference.write.also"    ? ".also"
+                                                          : "";
         } else if (name == "file.package") {
             r.kind = RoleKind::package;
         } else if (name == "import") {
             r.kind = RoleKind::import;
         } else if (name == "import.reexport") {
             r.kind = RoleKind::import_reexport;
-        } else if (name == "import.namespace") {
-            r.kind = RoleKind::import_namespace;
         } else if (name == "import.source") {
             r.kind = RoleKind::import_source;
+        } else if (name == "import.prefix") {
+            r.kind = RoleKind::import_prefix;
         } else if (name == "import.name") {
             r.kind = RoleKind::import_name;
         } else if (name == "import.wildcard") {
@@ -58,6 +70,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::test_suite;
         } else if (name == "scope.file") {
             r.kind = RoleKind::file_scope;
+        } else if (name == "scope.global") {
+            r.kind = RoleKind::global_scope;
         } else if (name.starts_with("literal.")) {
             r.kind = RoleKind::literal;
             r.label = name.substr(8);

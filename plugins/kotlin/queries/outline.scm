@@ -24,12 +24,30 @@
     "fun" @context
     (simple_identifier) @name) @item)
 
+(enum_class_body
+  (function_declaration
+    "fun" @context
+    (simple_identifier) @name) @item)
+
+(secondary_constructor
+  "constructor" @name) @item
+
+; `class Line(val sku: String)` declares the property sku.
+(class_parameter
+  (binding_pattern_kind) @context
+  (simple_identifier) @name) @item
+
 (source_file
   (property_declaration
     (binding_pattern_kind) @context
     (variable_declaration (simple_identifier) @name)) @item)
 
 (class_body
+  (property_declaration
+    (binding_pattern_kind) @context
+    (variable_declaration (simple_identifier) @name)) @item)
+
+(enum_class_body
   (property_declaration
     (binding_pattern_kind) @context
     (variable_declaration (simple_identifier) @name)) @item)

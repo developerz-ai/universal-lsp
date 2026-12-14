@@ -2,6 +2,7 @@
 
 #include "analysis/extract/skip_policy.hpp"
 #include "engine/core/error.hpp"
+#include "engine/index/extract_job.hpp"
 #include "engine/lsp/uri.hpp"
 
 #include <array>
@@ -122,12 +123,21 @@ const analysis::parse::LocalsIndex* DocView::locals(const std::stop_token& stop)
     return locals_ ? &*locals_ : nullptr;
 }
 
-const Language* Documents::detect(const std::optional<fs::path>& path, std::string_view language_id,
+std::string Documents::override_of(const std::optional<fs::path>& path) const {
+    return path && overrides_ ? overrides_(*path) : std::string();
+}
+
+const Language* Documents::detect(const std::optional<fs::path>& path,
+                                  const std::string& override_id, std::string_view language_id,
                                   std::string_view text) const {
     if (path) {
-        const std::string_view head = text.substr(0, std::min<std::size_t>(text.size(), 4096));
-        if (const Language* found = registry_.detect(path->generic_string(), head)) {
-            return found;
+        try {
+            if (const Language* found = indexer::detect_language(registry_, path->generic_string(),
+                                                                 override_id, text)) {
+                return found;
+            }
+        } catch (const core::ConfigError&) {
+            return nullptr; // plain text, as it is to the index, which reports the bad override
         }
     }
     for (const auto& [client, ours] : client_ids) {
@@ -136,6 +146,22 @@ const Language* Documents::detect(const std::optional<fs::path>& path, std::stri
         }
     }
     return language_id.empty() ? nullptr : registry_.find_by_name(language_id);
+}
+
+ViewPtr Documents::relabel(Live& live, std::int64_t version, std::string_view text) {
+    const ViewPtr& previous = live.view;
+    const Language* language = detect(previous->path(), live.override_id, live.language_id, text);
+    if (language == previous->language()) {
+        return nullptr;
+    }
+    std::string copy(text); // `text` may be the tree's own
+    live.tree = parse_open(language, copy);
+    auto view = std::make_shared<const DocView>(
+        previous->uri(), previous->path(), live.tree ? language : nullptr, version, std::move(copy),
+        live.tree ? live.tree->copy_tree() : TreeHandle{}, registry_);
+    const std::scoped_lock lock(mutex_);
+    live.view = view;
+    return view;
 }
 
 ViewPtr Documents::publish(Live& live, std::int64_t version) {
@@ -164,7 +190,8 @@ ViewPtr Documents::open(std::string_view uri, std::string_view language_id, std:
     if (path) {
         path = fs::weakly_canonical(*path);
     }
-    const Language* language = detect(path, language_id, text);
+    const std::string override_id = override_of(path);
+    const Language* language = detect(path, override_id, language_id, text);
     std::optional<InteractiveTree> tree = parse_open(language, text);
     TreeHandle copy = tree ? tree->copy_tree() : TreeHandle{};
     auto entry = std::make_unique<Live>();
@@ -172,6 +199,8 @@ ViewPtr Documents::open(std::string_view uri, std::string_view language_id, std:
                                                   tree ? language : nullptr, version,
                                                   std::string(text), std::move(copy), registry_);
     entry->tree = std::move(tree);
+    entry->language_id = language_id;
+    entry->override_id = override_id;
     ViewPtr view = entry->view;
     const std::scoped_lock lock(mutex_);
     live_.insert_or_assign(std::string(uri), std::move(entry));
@@ -186,6 +215,9 @@ ViewPtr Documents::change(std::string_view uri, std::int64_t version,
         for (const ByteEdit& edit : edits) {
             text.replace(edit.begin, edit.end - edit.begin, edit.text);
         }
+        if (ViewPtr relabeled = relabel(entry, version, text)) {
+            return relabeled;
+        }
         auto view =
             std::make_shared<const DocView>(entry.view->uri(), entry.view->path(), nullptr, version,
                                             std::move(text), TreeHandle{}, registry_);
@@ -199,11 +231,18 @@ ViewPtr Documents::change(std::string_view uri, std::int64_t version,
             raise(reparsed.error());
         }
     }
+    if (ViewPtr relabeled = relabel(entry, version, entry.tree->text())) {
+        return relabeled;
+    }
     return publish(entry, version);
 }
 
 ViewPtr Documents::save(std::string_view uri) {
     Live& entry = live(uri);
+    entry.override_id = override_of(entry.view->path());
+    if (ViewPtr relabeled = relabel(entry, entry.view->version(), entry.view->text())) {
+        return relabeled;
+    }
     if (!entry.tree) {
         return find(uri);
     }
@@ -264,7 +303,7 @@ ViewPtr Documents::view(std::string_view uri) const {
     bytes << in.rdbuf();
     const std::string text = std::move(bytes).str();
     const fs::path canonical = fs::weakly_canonical(path);
-    const Language* language = detect(canonical, {}, text);
+    const Language* language = detect(canonical, override_of(canonical), {}, text);
     std::optional<InteractiveTree> tree = parse_open(language, text);
     return std::make_shared<const DocView>(std::string(uri), canonical, tree ? language : nullptr,
                                            0, text, tree ? tree->copy_tree() : TreeHandle{},

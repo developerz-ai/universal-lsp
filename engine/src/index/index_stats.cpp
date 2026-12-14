@@ -2,7 +2,16 @@
 
 namespace ulsp::indexer {
 
-IndexStats index_stats(const IndexSnapshot& snap) {
+std::string_view declared_level(const analysis::parse::Language& language) noexcept {
+    const auto& rules = language.rules();
+    if (!rules.locals_query.empty()) {
+        return "T2";
+    }
+    return rules.tags_query.empty() && language.grammar().tags_query.empty() ? "T1" : "T1+tags";
+}
+
+IndexStats index_stats(const IndexSnapshot& snap,
+                       const analysis::parse::LanguageRegistry& registry) {
     IndexStats out;
     out.files = snap.files().size();
     out.symbols = snap.symbol_count();
@@ -25,7 +34,10 @@ IndexStats index_stats(const IndexSnapshot& snap) {
             ++l.parse_errors;
         }
     }
-    for (const auto& [id, l] : out.languages) {
+    for (auto& [id, l] : out.languages) {
+        if (const auto* language = registry.find(id)) {
+            l.level = declared_level(*language);
+        }
         out.parse_errors += l.parse_errors;
         out.unparsed += l.unparsed;
         out.failed += l.failed;

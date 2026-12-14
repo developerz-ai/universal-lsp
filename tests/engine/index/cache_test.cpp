@@ -2,7 +2,6 @@
 // corrupt or foreign checkpoint, a plugin/grammar version bump. The rule
 // under test: never a wrong answer — the previous checkpoint, or a rebuild.
 #include "engine/cache/column_codec.hpp"
-#include "engine/cache/facts_codec.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/cache/ulix.hpp"
 #include "engine/core/hash.hpp"
@@ -32,119 +31,6 @@ protected:
         return symbols(*report.snapshot);
     }
 };
-
-TEST(FactsCodec, PreservesPreprocessorSensitivity) {
-    analysis::extract::FileFacts facts;
-    facts.language = "cpp";
-    facts.cpp_preproc_sensitive = true;
-    const indexer::Extracted extracted({}, std::move(facts), {});
-
-    cache::ByteWriter writer;
-    cache::encode_extracted(writer, extracted);
-    const auto bytes = writer.take();
-    cache::ByteReader reader(bytes, "preprocessor sensitivity fixture");
-    const auto decoded = cache::decode_extracted(reader);
-    EXPECT_TRUE(decoded->facts().cpp_preproc_sensitive);
-
-    const auto backing = std::make_shared<const std::string>(bytes);
-    cache::ByteReader lazy_reader(*backing, "lazy preprocessor sensitivity fixture");
-    const auto lazy = cache::decode_extracted(lazy_reader, backing);
-    EXPECT_FALSE(lazy->decoded());
-    EXPECT_TRUE(lazy->surface().cpp_preproc_sensitive);
-    EXPECT_FALSE(lazy->decoded());
-    EXPECT_TRUE(lazy->facts().cpp_preproc_sensitive);
-}
-
-TEST(FactsCodec, ValidatesEnclosingDefinitionIndices) {
-    using namespace analysis::extract;
-    for (const auto enclosing : {kNone, 0U, 1U, kNone - 1U}) {
-        for (const auto scope : {kNone, 0U, 1U, kNone - 1U}) {
-            SCOPED_TRACE(::testing::Message() << "enclosing=" << enclosing << " scope=" << scope);
-            FileFacts facts;
-            facts.defs.kind.push_back(DefKind::function);
-            facts.defs.name.emplace_back();
-            facts.defs.qualified_name.emplace_back();
-            facts.defs.range.emplace_back();
-            facts.defs.name_range.emplace_back();
-            facts.defs.signature.emplace_back();
-            facts.defs.doc.emplace_back();
-            facts.defs.visibility.emplace_back();
-            facts.defs.modifiers.push_back(0);
-            facts.defs.parent.push_back(kNone);
-            facts.defs.ordinal.push_back(0);
-            facts.defs.type.emplace_back();
-            facts.refs.context.push_back(RefContext::inherit);
-            facts.refs.name.emplace_back();
-            facts.refs.range.emplace_back();
-            facts.refs.enclosing.push_back(enclosing);
-            facts.refs.receiver.emplace_back();
-            facts.refs.receiver_is_path.push_back(0);
-            facts.refs.receiver_type.emplace_back();
-            facts.refs.receiver_via.push_back(TypeVia::none);
-            facts.bindings.name.emplace_back();
-            facts.bindings.type.emplace_back();
-            facts.bindings.scope.push_back(scope);
-            const indexer::Extracted extracted({}, std::move(facts), {indexer::DefDigest{}});
-            cache::ByteWriter writer;
-            cache::encode_extracted(writer, extracted);
-            const auto backing = std::make_shared<const std::string>(writer.take());
-            cache::ByteReader eager_reader(*backing, "enclosing fixture");
-            cache::ByteReader lazy_reader(*backing, "lazy enclosing fixture");
-            const auto lazy = cache::decode_extracted(lazy_reader, backing);
-            if ((enclosing != kNone && enclosing >= 1U) || (scope != kNone && scope >= 1U)) {
-                EXPECT_THROW(cache::decode_extracted(eager_reader), cache::CacheRejected);
-                EXPECT_THROW(lazy->surface(), cache::CacheRejected);
-                EXPECT_THROW(lazy->facts(), cache::CacheRejected);
-            } else {
-                EXPECT_NO_THROW(cache::decode_extracted(eager_reader));
-                EXPECT_NO_THROW(lazy->surface());
-                EXPECT_NO_THROW(lazy->facts());
-            }
-        }
-    }
-}
-
-TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
-    analysis::extract::FileFacts facts;
-    facts.language = "cpp";
-    facts.strings = "libStorefs";
-    facts.namespace_directives.name.push_back({0, 3});
-    facts.namespace_directives.statement.push_back({2, 22});
-    facts.namespace_directives.scope.push_back({0, 40});
-    facts.namespace_directives.signature_types.push_back(0);
-    facts.namespace_aliases.name.push_back({8, 2});
-    facts.namespace_aliases.target.push_back({0, 3});
-    facts.namespace_aliases.statement.push_back({9, 20});
-    facts.namespace_aliases.scope.push_back({0, 40});
-    facts.refs.context.push_back(analysis::extract::RefContext::type);
-    facts.refs.name.push_back({3, 5});
-    facts.refs.range.push_back({.bytes = {28, 33}});
-    facts.refs.enclosing.push_back(analysis::extract::kNone);
-    facts.refs.receiver.emplace_back();
-    facts.refs.receiver_is_path.push_back(0);
-    facts.refs.receiver_type.emplace_back();
-    facts.refs.receiver_via.push_back(analysis::extract::TypeVia::none);
-    const indexer::Extracted extracted({}, std::move(facts), {});
-
-    cache::ByteWriter writer;
-    cache::encode_extracted(writer, extracted);
-    const auto bytes = writer.take();
-    cache::ByteReader reader(bytes, "namespace directive fixture");
-    const auto decoded = cache::decode_extracted(reader);
-    const auto& restored = decoded->facts();
-    ASSERT_EQ(restored.namespace_directives.size(), 1U);
-    EXPECT_EQ(restored.str(restored.namespace_directives.name[0]), "lib");
-    EXPECT_EQ(restored.namespace_directives.statement,
-              extracted.facts().namespace_directives.statement);
-    EXPECT_EQ(restored.namespace_directives.scope, extracted.facts().namespace_directives.scope);
-    EXPECT_EQ(restored.namespace_directives.signature_types,
-              extracted.facts().namespace_directives.signature_types);
-    ASSERT_EQ(restored.namespace_aliases.size(), 1U);
-    EXPECT_EQ(restored.str(restored.namespace_aliases.name[0]), "fs");
-    EXPECT_EQ(restored.str(restored.namespace_aliases.target[0]), "lib");
-    EXPECT_EQ(restored.namespace_aliases.statement, extracted.facts().namespace_aliases.statement);
-    EXPECT_EQ(restored.namespace_aliases.scope, extracted.facts().namespace_aliases.scope);
-}
 
 TEST_F(CacheTest, ACrashAtEveryCheckpointStepLeavesThePreviousCheckpointLoadable) {
     const std::string before = first_checkpoint();

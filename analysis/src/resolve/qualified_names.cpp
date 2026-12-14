@@ -42,11 +42,19 @@ void QualifiedNames::add(FileId file, const FileRecord& record) {
                           .kind = record.surface().defs.kind[d],
                           .family = record.family,
                           .global = !nested_in_body(record.surface(), d),
-                          .file_local = !record.header && record.surface().defs.visibility[d] ==
-                                                              extract::Visibility::file};
+                          .file_local =
+                              record.surface().defs.visibility[d] == extract::Visibility::file};
         names_[record.def_name[d]].push_back(e);
         qnames_[record.def_qname[d]].push_back(e);
     }
+    for (const auto& [name, ref] : record.mixins) {
+        included_[name].push_back({file, ref});
+    }
+}
+
+std::span<const SymRef> QualifiedNames::included(Sid name) const {
+    const auto it = included_.find(name);
+    return it == included_.end() ? std::span<const SymRef>{} : std::span<const SymRef>(it->second);
 }
 
 void QualifiedNames::remove(FileId file, const FileRecord& record) {
@@ -61,10 +69,30 @@ void QualifiedNames::remove(FileId file, const FileRecord& record) {
         erase_file(names_, record.def_name[d], file);
         erase_file(qnames_, record.def_qname[d], file);
     }
+    for (const auto& [name, ref] : record.mixins) {
+        if (const auto it = included_.find(name); it != included_.end()) {
+            std::erase_if(it->second, [file](SymRef r) { return r.file == file; });
+            if (it->second.empty()) {
+                included_.erase(it);
+            }
+        }
+    }
 }
 
 std::span<const NameEntry> QualifiedNames::by_name(Sid name) const {
     return find(names_, name);
+}
+
+bool QualifiedNames::is_namespace(Sid qname) const {
+    bool module = false;
+    for (const auto& e : by_qname(qname)) {
+        if (e.kind == extract::DefKind::class_ || e.kind == extract::DefKind::type ||
+            e.kind == extract::DefKind::interface) {
+            return false;
+        }
+        module = module || e.kind == extract::DefKind::module;
+    }
+    return module;
 }
 
 std::span<const NameEntry> QualifiedNames::by_qname(Sid qname) const {

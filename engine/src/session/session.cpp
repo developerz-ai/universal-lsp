@@ -20,9 +20,10 @@ std::string seconds_since(std::chrono::steady_clock::time_point then,
 
 /// A loaded workspace's index: freshness, counts, files per language, and
 /// the files whose extraction failed (indexer::index_stats, shared with the CLI).
-std::string index_lines(const indexer::IndexSnapshot& snap) {
+std::string index_lines(const indexer::IndexSnapshot& snap,
+                        const analysis::parse::LanguageRegistry& languages) {
     constexpr std::size_t listed = 10;
-    const auto stats = indexer::index_stats(snap);
+    const auto stats = indexer::index_stats(snap, languages);
     std::string out = "  index: " + render::freshness(snap.status()) + "\n" +
                       "  symbols: " + std::to_string(stats.symbols) + "\n" +
                       "  edges: " + std::to_string(stats.edges) + "\n" +
@@ -33,7 +34,8 @@ std::string index_lines(const indexer::IndexSnapshot& snap) {
         out += "    " + name + ": " + std::to_string(l.files) + " files, " +
                std::to_string(l.symbols) + " symbols, " + std::to_string(l.parse_errors) +
                " with parse errors, " + std::to_string(l.unparsed) + " not parsed, " +
-               std::to_string(l.failed) + " failed\n";
+               std::to_string(l.failed) + " failed" +
+               (l.level.empty() ? "" : ", level " + std::string(l.level)) + "\n";
     }
     if (!stats.failures.empty()) {
         out += "  failed_files:\n";
@@ -119,7 +121,7 @@ std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& 
             out += "  problem: " + s.problem + "\n";
         }
         if (const auto snap = host->latest()) {
-            out += index_lines(*snap);
+            out += index_lines(*snap, *registry.options().host.registry);
         }
     }
     return out;

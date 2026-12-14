@@ -1,0 +1,30 @@
+compilation_unit 1:1-53:1
+  class_declaration 7:1-10:2
+    declaration_list 8:1-10:2
+      method_declaration 9:5-9:46
+        bind id @9:26 <- 9:42
+  record_declaration 12:1-12:28
+    bind Id @12:24
+  class_declaration 14:1-40:2
+    declaration_list 17:1-40:2
+      constructor_declaration 20:5-23:6
+        bind repo @20:37 <- 22:17
+        block 21:5-23:6
+      method_declaration 25:5-31:6
+        bind id @26:26 <- 29:20 30:27
+        block 27:5-31:6
+          bind fresh @28:13 <- 29:9
+      method_declaration 33:5-39:6
+        bind user @34:28 <- 38:14
+        block 35:5-39:6
+          bind count @36:13 <- 37:9 37:17
+  class_declaration 42:1-52:2
+    declaration_list 43:1-52:2
+      method_declaration 44:5-49:6
+        bind app @44:43 <- 46:9 47:9
+        block 45:5-49:6
+          lambda_expression 46:31-46:41
+          lambda_expression 47:31-47:62
+            bind repo @47:41 <- 47:50
+      method_declaration 51:5-51:44
+        bind value @51:28 <- 51:38

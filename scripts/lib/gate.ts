@@ -156,6 +156,14 @@ export const GATE_STEPS: GateStep[] = [
     scope: 'full',
   },
   {
+    // #150 made `ulsp symbol` 30 times slower on a large repository with every check green.
+    id: 'query-cost',
+    label: 'query cost per indexed file (release)',
+    tree: 'release',
+    argv: ['bun', 'run', 'scripts/perf/query-growth.ts'],
+    scope: 'full',
+  },
+  {
     id: 'asan-configure',
     label: 'cmake configure (asan)',
     tree: 'asan',

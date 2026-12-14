@@ -1,9 +1,11 @@
 #include "analysis/resolve/resolver.hpp"
 
+#include "invalidation.hpp"
 #include "keyword_args.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
 #include "records.hpp"
+#include "shifted_facts.hpp"
 #include "synthesize.hpp"
 
 #include <algorithm>
@@ -20,6 +22,11 @@ core::InvariantError not_live(const char* seam, FileId file) {
     return {seam, "file id " + std::to_string(file) + " is not a live file",
             "use an id from upsert()/find() that has not been removed"};
 }
+
+/// The order edges are kept in.
+constexpr auto edge_order = [](const ResolvedEdge& e) {
+    return std::tuple{e.from_def, e.to.file, e.to.def, e.kind, e.provenance, e.candidates};
+};
 
 } // namespace
 
@@ -53,97 +60,29 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     if (ws.records.size() <= id) {
         ws.records.resize(id + 1);
     }
-    std::vector<Entry> before;
-    std::vector<std::string> reexports_before;
-    std::vector<std::pair<std::string, std::string>> imports_before;
-    std::vector<BaseEntry> bases_before;
-    std::vector<KeywordParameter> parameters_before;
-    std::shared_ptr<const FactsSource> facts_before;
-    std::string language_before;
+    if (auto& held = ws.records[id];
+        held.live && held.source->surface().defs.size() == facts->surface().defs.size() &&
+        only_shifted(*held.source->full(), *facts->full())) {
+        held.source = std::move(facts); // rows, indexes, edges: all as they were
+        return id;
+    }
+    const auto before = ws.records[id].live ? surface_of(ws, ws.records[id]) : FileSurface{};
     if (ws.records[id].live) {
-        before = entries(ws.records[id]);
-        reexports_before = reexports_of(ws.records[id].surface());
-        imports_before = import_bindings(ws.records[id].surface());
-        bases_before = inheritance(ws.records[id].surface());
-        parameters_before = keyword_parameters(ws.records[id].surface());
-        facts_before = ws.records[id].source;
-        language_before = ws.records[id].language;
         ws.names.remove(id, ws.records[id]);
+        ws.cpp_names.remove(ws.strings, id, ws.records[id]);
     }
     auto next = build_record(ws, std::move(facts), path);
     next.consulted = std::move(ws.records[id].consulted);
     next.import_stems = std::move(ws.records[id].import_stems);
+    // Until resolve() reads the new ones: a header removed before that still
+    // finds who included it through this file (dependents_of_includes).
+    next.imports = std::move(ws.records[id].imports);
     ws.records[id] = std::move(next);
     ws.names.add(id, ws.records[id]);
-
-    const auto after = entries(ws.records[id]);
-    std::vector<Entry> changed;
-    std::ranges::set_symmetric_difference(before, after, std::back_inserter(changed));
+    ws.cpp_names.add(ws.strings, id, ws.records[id]);
     FlatSet<FileId> dirty;
-    for (const auto& e : changed) {
-        ws.reverse.dependents_of_name(std::get<0>(e), dirty);
-    }
-    detail::watch_java_bases(ws, ws.records[id], facts_before.get(), dirty);
-    const auto& package = ws.records[id].surface().package;
-    if (!package.empty() && (!facts_before || facts_before->surface().package != package)) {
-        ws.reverse.dependents_of_name(ws.records[id].package, dirty);
-    }
-    if (facts_before && facts_before->surface().package != package) {
-        if (!facts_before->surface().package.empty()) {
-            ws.reverse.dependents_of_name(ws.strings.intern(facts_before->surface().package),
-                                          dirty);
-        }
-        ws.records[id].by_name.for_each_name(
-            [&](Sid name) { ws.reverse.dependents_of_name(name, dirty); });
-    }
-    // A name it imports now comes from elsewhere: a lookup made through this
-    // file's scope (a Tier 3 member path, a callee's declared type) named
-    // it, so whoever consulted that name resolves again.
-    std::vector<std::pair<std::string, std::string>> moved;
-    std::ranges::set_symmetric_difference(imports_before, import_bindings(ws.records[id].surface()),
-                                          std::back_inserter(moved));
-    // A class whose bases changed answers member lookups differently:
-    // whoever consulted it (or a base it gained or lost) resolves again.
-    std::vector<BaseEntry> changed_bases;
-    std::ranges::set_symmetric_difference(bases_before, inheritance(ws.records[id].surface()),
-                                          std::back_inserter(changed_bases));
-    const auto dirty_readers = [&](std::string_view name) {
-        if (const auto sid = ws.strings.find(name)) {
-            ws.reverse.dependents_of_name(*sid, dirty);
-        }
-    };
-    for (const auto& [name, other] : moved) {
-        dirty_readers(name);
-        dirty_readers(other);
-    }
-    for (const auto& base : changed_bases) {
-        dirty_readers(std::get<0>(base));
-        dirty_readers(std::get<1>(base));
-    }
-    // A keyword label consulted its own text: it binds again when the
-    // parameter it names appears, disappears, moves or changes eligibility.
-    std::vector<KeywordParameter> changed_parameters;
-    std::ranges::set_symmetric_difference(parameters_before,
-                                          keyword_parameters(ws.records[id].surface()),
-                                          std::back_inserter(changed_parameters));
-    for (const auto& parameter : changed_parameters) {
-        dirty_readers(std::get<1>(parameter));
-    }
-    if (reexports_of(ws.records[id].surface()) != reexports_before) {
-        FlatSet<Sid> reexported;
-        if (facts_before) {
-            reexported_names(ws, path, language_before, facts_before->surface(), reexported);
-        }
-        reexported_names(ws, path, ws.records[id].language, ws.records[id].surface(), reexported);
-        for (const auto name : reexported) {
-            ws.reverse.dependents_of_name(name, dirty);
-        }
-    }
-    if (!existed) {
-        for (const auto stem : file_stems(path)) {
-            ws.reverse.dependents_of_stem(stem, dirty);
-        }
-    }
+    dependents_of_change(ws, id, before, existed, dirty);
+    all_dirty_ = all_dirty_ || (!existed && is_swift_manifest(path)); // targets move
     dirty_.insert(dirty_.end(), dirty.begin(), dirty.end());
     dirty_.push_back(id);
     return id;
@@ -198,6 +137,7 @@ FileId Resolver::restore(std::string_view path, std::shared_ptr<const FactsSourc
     auto& rec = ws.records[id];
     rec = build_record(ws, std::move(facts), path);
     ws.names.add(id, rec);
+    ws.cpp_names.add(ws.strings, id, rec);
     rec.imports = std::move(resolution.imports);
     index_imports(id);
     rec.import_stems = std::move(resolution.import_stems);
@@ -267,13 +207,36 @@ void Resolver::remove(std::string_view path) {
     if (!rec.surface().package.empty()) {
         ws.reverse.dependents_of_name(rec.package, dirty);
     }
+    for (const auto& [name, ref] : rec.mixins) {
+        ws.reverse.dependents_of_name(name, dirty);
+    }
+    dependents_of_includes(ws, *id, dirty);
     ws.names.remove(*id, rec);
+    ws.cpp_names.remove(ws.strings, *id, rec);
     ws.reverse.update(*id, rec.consulted, {});
     ws.reverse.update_stems(*id, rec.import_stems, {});
     ws.files.remove(*id);
+    all_dirty_ = all_dirty_ || is_swift_manifest(path);
     rec = FileRecord{};
     dirty.erase(*id);
     dirty_.insert(dirty_.end(), dirty.begin(), dirty.end());
+}
+
+void Resolver::move_rows(FileId file, const MovedRows& moved) {
+    const auto follow = [&](SymRef& at) {
+        if (at.file == file && at.def < moved.to.size()) {
+            at.def = moved.to[at.def];
+            return at.def != kNone;
+        }
+        return true;
+    };
+    for (const auto reader : moved.readers) {
+        auto& rec = ws_->records.at(reader);
+        // A definition that is gone was cut from the graph: the reader is dirty.
+        std::erase_if(rec.edges, [&](ResolvedEdge& e) { return !follow(e.to); });
+        std::erase_if(rec.keyword_targets, [&](KeywordTarget& k) { return !follow(k.callee); });
+        std::ranges::sort(rec.edges, {}, edge_order);
+    }
 }
 
 void Resolver::mark_dirty(FileId file) {
@@ -285,6 +248,7 @@ void Resolver::mark_dirty(FileId file) {
 void Resolver::resolve(const EdgeSink& sink) {
     ws_->reexport_targets.clear();
     ws_->export_walks.clear();
+    ws_->cpp_units.clear();
     if (all_dirty_) {
         all_dirty_ = false;
         for (FileId f = 0; f < file_end(); ++f) {
@@ -333,8 +297,9 @@ std::vector<std::string> Resolver::resolve_imports(FileId file) {
                               outer.begin <= inner.begin && inner.end <= outer.end;
         }
         const auto spec = facts.str(im.spec[i]);
-        auto res = rec.language == "csharp" && !bound.empty()
-                       ? detail::resolve_csharp_alias(ws, rec, i)
+        auto res = rec.language == "csharp"
+                       ? (bound.empty() ? detail::resolve_csharp_namespace(ws, rec, i)
+                                        : detail::resolve_csharp_alias(ws, rec, i))
                        : resolve_import({.language = rec.language,
                                          .importer = path,
                                          .spec = spec,
@@ -344,12 +309,18 @@ std::vector<std::string> Resolver::resolve_imports(FileId file) {
         for (auto& s : import_stems(spec)) {
             stems.push_back(std::move(s));
         }
+        for (auto& s : entry_stems(rec.language, path, spec, ws.config)) {
+            stems.push_back(std::move(s));
+        }
         rec.imports.push_back(std::move(res));
     }
     if (const auto subject = subject_base(paths::basename(path))) {
         stems.emplace_back(paths::stem(*subject)); // the subject may appear later
     }
     index_imports(file);
+    std::ranges::sort(stems);
+    const auto again = std::ranges::unique(stems);
+    stems.erase(again.begin(), again.end());
     return stems;
 }
 
@@ -374,7 +345,9 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
         const auto spec = facts.str(facts.imports.spec[i]);
         detail::watch_import(ws, rec.language, spec, imp, consulted);
         for (const auto t : imp.targets) {
-            if (t != file) {
+            const bool sure = rec.language != "swift" ||
+                              swift_same_package(ws.files.path(file), ws.files.path(t), ws.files);
+            if (t != file && sure) {
                 edges.push_back({.from_def = kNone,
                                  .to = {t, kNone},
                                  .kind = EdgeKind::imports,
@@ -394,9 +367,17 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
             }
             continue;
         }
-        const auto kind = graph::edge_kind(facts.refs.context[r]);
-        if (!kind || (*kind == EdgeKind::extends && facts.refs.enclosing[r] == kNone)) {
-            continue; // an inherit outside any type is Rust's bare `impl Foo`: no base
+        // Ruby's `x.level = v` calls `level=`.
+        auto kind =
+            rec.calls_setter(facts, r) ? EdgeKind::calls : graph::edge_kind(facts.refs.context[r]);
+        if (kind == EdgeKind::extends && facts.refs.enclosing[r] == kNone) {
+            if (rec.language != "ruby") {
+                continue; // an inherit outside any type is Rust's bare `impl Foo`: no base
+            }
+            kind = EdgeKind::references; // the includer has no name: the file names the module
+        }
+        if (!kind) {
+            continue;
         }
         const auto o = lookup.resolve(r);
         const auto from = facts.refs.enclosing[r];
@@ -423,10 +404,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
     }
     synthesize_tests(ws, file, lookup, edges);
 
-    auto key = [](const ResolvedEdge& e) {
-        return std::tuple{e.from_def, e.to.file, e.to.def, e.kind, e.provenance, e.candidates};
-    };
-    std::ranges::sort(edges, {}, key);
+    std::ranges::sort(edges, {}, edge_order);
     const auto dup = std::ranges::unique(edges);
     edges.erase(dup.begin(), dup.end());
     std::vector<Sid> sorted(consulted.begin(), consulted.end());

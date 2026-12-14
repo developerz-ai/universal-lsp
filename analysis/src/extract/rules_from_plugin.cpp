@@ -1,5 +1,7 @@
 #include "analysis/extract/rules_from_plugin.hpp"
 
+#include "engine/plugin/registry.hpp"
+
 #include <cstdint>
 
 namespace ulsp::analysis::extract {
@@ -13,6 +15,12 @@ static_assert(plugin::name_visibility_names.size() ==
               static_cast<std::size_t>(NameVisibility::underscore_is_private));
 static_assert(plugin::declaration_order_names.size() ==
               static_cast<std::size_t>(DeclarationOrder::name_type));
+static_assert(plugin::unseen_names_names.size() ==
+              static_cast<std::size_t>(UnseenNames::namespace_) + 1);
+static_assert(plugin::unseen_names_names[0] == "candidates" &&
+              plugin::unseen_names_names[2] == "linker" &&
+              plugin::unseen_names_names[4] == "es_module" &&
+              plugin::unseen_names_names[6] == "namespace");
 // The receiver masks map by bit position: pin the spellings to the bits read below.
 static_assert(plugin::member_access_names[0] == "arrow" &&
               plugin::member_access_names[1] == "colon");
@@ -27,15 +35,21 @@ Visibility visibility(std::uint8_t index) {
 
 } // namespace
 
+QueryText query_text(const std::string& text) {
+    const auto compiled_in = plugin::official_text(text);
+    return compiled_in.empty() ? QueryText(text) : QueryText::compiled_in(compiled_in);
+}
+
 ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
     const auto& q = plugin.manifest;
     const auto& table = plugin.rules.extraction;
     ExtractionRules r;
-    r.tags_query = q.query(plugin::QueryKind::tags);
-    r.facts_query = q.query(plugin::QueryKind::facts);
-    r.locals_query = q.query(plugin::QueryKind::locals);
-    r.injections_query = q.query(plugin::QueryKind::injections);
+    r.tags_query = query_text(q.query(plugin::QueryKind::tags));
+    r.facts_query = query_text(q.query(plugin::QueryKind::facts));
+    r.locals_query = query_text(q.query(plugin::QueryKind::locals));
+    r.injections_query = query_text(q.query(plugin::QueryKind::injections));
     r.qualifier = table.qualifier;
+    r.setter_suffix = table.setter_suffix;
     for (const auto& k : table.keywords) {
         r.keywords.push_back(
             {.token = k.token,
@@ -59,7 +73,8 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
                                        : DeclarationOrder::none,
                    .implicit_self = rt.implicit_self,
                    .directory_package = rt.directory_package,
-                   .members_only = rt.members_only};
+                   .members_only = rt.members_only,
+                   .unseen_names = static_cast<UnseenNames>(rt.unseen_names.value_or(0))};
     return r;
 }
 

@@ -7,36 +7,52 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_COLLECTOR_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/parse/locals.hpp"
 
+#include <cstddef>
 #include <memory_resource>
+#include <string>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace ulsp::analysis::extract::detail {
+
+class Interner;
+
+/// A node's place, as one number: document order, then length.
+inline std::uint64_t span_key(TSNode node) {
+    return (std::uint64_t{ts_node_start_byte(node)} << 32U) | ts_node_end_byte(node);
+}
 
 enum class RoleKind : std::uint8_t {
     none,
     name,
     name_path,
+    name_arguments,
     doc,
     qualifier,
     def,
     ref,
     ref_class,
     ref_parameter_read,
+    ref_skip,
+    ref_local,
     parameter,
     parameter_list,
     package,
     import,
     import_reexport,
-    import_namespace,
     import_source,
+    import_prefix,
     import_name,
     import_wildcard,
     test,
     test_suite,
     literal,
     file_scope,
+    global_scope,
 };
 
 /// A declared parameter's name, its parameter list, and whether its shape can
@@ -65,13 +81,29 @@ public:
 
     /// `from_rules`: the match came from the language's facts query, which
     /// overrides tags.scm on the kind of a definition both report.
-    void add(const parse::Match& match, std::span<const Role> roles, const ExtractionRules& rules,
-             bool from_rules);
+    void add(const parse::CompiledQuery& query, const parse::Match& match,
+             std::span<const Role> roles, const ExtractionRules& rules, bool from_rules);
+
+    /// Finds which `@reference.local` uses added since the last call mean a
+    /// variable in `locals`, the index of their tree.
+    void find_locals(const parse::LocalsIndex& locals);
 
     /// `receivers`: the host language's, for receivers and bindings.
     FileFacts finalize(std::string language, const ReceiverRules& receivers) &&;
 
 private:
+    struct Rows;
+
+    // collector_defs.cpp
+    void keep_defs(Rows& rows);
+    void add_defs(FileFacts& f, Interner& intern, Rows& rows) const;
+    // collector_refs.cpp
+    void add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers, Rows& rows);
+    std::uint32_t extended_type(const FileFacts& f, TSNode owner, TSNode more) const;
+    // collector_imports.cpp
+    std::string import_spec(TSNode prefix, TSNode source) const;
+    void add_imports(FileFacts& f, Interner& intern);
+
     struct RawDef {
         DefKind kind;
         TSNode node;
@@ -81,24 +113,36 @@ private:
         Span doc;
         const ExtractionRules* rules;
         bool from_rules;
-        bool absolute; // @qualifier.absolute: the qualifier is not under the enclosing def
-        bool prefix;   // @qualifier.prefix: the qualifier goes before the enclosing def's name
-        bool targets;  // @qualifier.targets: emit one definition per list element
-        bool section;  // @definition.module.section: following siblings are in the module
+        bool absolute;     // @qualifier.absolute: the qualifier is not under the enclosing def
+        bool prefix;       // @qualifier.prefix: the qualifier goes before the enclosing def's name
+        bool targets;      // @qualifier.targets: emit one definition per list element
+        bool section;      // @definition.module.section: following siblings are in the module
+        bool member;       // @definition.<kind>.member: the class around owns it
+        bool path = false; // a segment of @name.path: nested in the one before
+        std::uint32_t name_at = 0; // where the name starts in its node (`#strip! @name "^:"`)
+        bool setter = false;       // @definition.method.setter: the name gets `setter_suffix`
+        TSNode arguments{};        // @name.arguments: end the qualified name; may be null
     };
 
     struct RawRef {
         RefContext context;
         TSNode name;
+        /// `@qualifier`(s) of an inherit: the type that has the base when the
+        /// clause is nested in none (Swift `extension Outer.Inner: Base`).
+        TSNode owner{};
+        TSNode owner_more{};
+        bool unnamed = false; // @reference.inherit.unnamed: no definition here has the base
+        bool also = false;    // @reference.<context>.also: beside another use of the name
     };
 
     struct RawImportPiece {
         TSNode statement;
         TSNode source; // null when the piece only carries a name
         TSNode name;   // null when the piece only carries the spec
+        TSNode prefix; // `@import.prefix`, before the source; may be null
         bool reexport = false;
-        bool wildcard = false; // `a.b.*`: the spec gets `.*`
-        bool namespace_directive = false;
+        bool wildcard = false;     // `a.b.*`: the spec gets `.*`
+        std::uint32_t name_at = 0; // where the bound name starts (`#strip! @import.name`)
     };
 
     struct RawTest {
@@ -112,6 +156,26 @@ private:
         TSNode node;
     };
 
+    /// What finalize()'s steps know of the definitions and references so far.
+    struct Rows {
+        explicit Rows(std::pmr::memory_resource* scratch)
+            : by_name_span(scratch), by_node_span(scratch), kept(scratch), ranges(scratch),
+              emitted(scratch), emitted_count(scratch), member_rows(scratch), def_nodes(scratch),
+              ref_nodes(scratch) {}
+
+        std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_name_span; // span_key -> `kept`
+        std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_node_span;
+        std::pmr::vector<RawDef*> kept;
+        std::pmr::vector<Range> ranges; // per `kept`
+        // A declaration may emit several symbols sharing one body. Keep their
+        // contiguous rows for reference ownership and use the first for lexical nesting.
+        std::pmr::vector<std::uint32_t> emitted; // per `kept`: its first row
+        std::pmr::vector<std::uint32_t> emitted_count;
+        std::pmr::vector<std::uint32_t> member_rows;
+        std::pmr::vector<TSNode> def_nodes; // per row
+        std::pmr::vector<TSNode> ref_nodes; // per row
+    };
+
     TSNode package_{};
     std::string_view source_;
     std::pmr::memory_resource* scratch_;
@@ -121,8 +185,19 @@ private:
     std::pmr::vector<RawImportPiece> imports_;
     std::pmr::vector<RawTest> tests_;
     std::pmr::vector<RawLiteral> literals_;
+    std::pmr::vector<Span> skips_;                  // `@reference.skip`: nothing in them is a use
+    std::pmr::vector<TSNode> maybe_local_;          // `@reference.local`
+    std::pmr::unordered_set<std::uint64_t> hidden_; // span_key of those that are one
+
+    struct {
+        std::size_t defs = 0;
+        std::size_t params = 0;
+        std::size_t imports = 0;
+    } located_; // how many of each find_locals has seen: the earlier trees' own
+
     /// `@scope.file` regions: definitions inside them get Visibility::file.
     std::pmr::vector<Span> file_scopes_;
+    std::pmr::vector<Span> global_scopes_; // `@scope.global`: Visibility::global
 };
 
 } // namespace ulsp::analysis::extract::detail

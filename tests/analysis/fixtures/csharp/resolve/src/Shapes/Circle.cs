@@ -14,5 +14,5 @@ public class Circle : IShape
         return Scale() * _radius;
     }
 
-    double Scale() => 1;
+    double Scale() => Unit.One();
 }

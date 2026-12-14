@@ -77,24 +77,6 @@ TEST(EngineUlix, RejectsEveryKindOfDamage) {
     expect_rejected(header, "header checksum");
 }
 
-TEST(EngineUlix, WriteAtomicLeavesTheOldFileOnACrash) {
-    const TempDir dir;
-    const fs::path p = dir.path() / "f";
-    cache::write_atomic(p, "old");
-    for (const std::string step : {"write", "write-half", "fsync", "rename"}) {
-        EXPECT_THROW(cache::write_atomic(p, "new bytes",
-                                         [&](std::string_view at) {
-                                             if (at == step) {
-                                                 throw std::runtime_error(step);
-                                             }
-                                         }),
-                     std::runtime_error);
-        EXPECT_EQ(read_all(p), "old") << step;
-    }
-    cache::write_atomic(p, "new");
-    EXPECT_EQ(read_all(p), "new");
-}
-
 TEST(EngineColdBlock, CompactAndRawBlocksRoundTripAndRejectATruncatedFrame) {
     std::string input;
     for (int i = 0; i < 100; ++i) {

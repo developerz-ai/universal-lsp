@@ -29,6 +29,7 @@ constexpr std::array kRefContexts{
     std::pair{RefContext::inherit, std::string_view{"inherit"}},
     std::pair{RefContext::instantiate, std::string_view{"instantiate"}},
     std::pair{RefContext::decorate, std::string_view{"decorate"}},
+    std::pair{RefContext::constant, std::string_view{"constant"}},
 };
 
 constexpr std::array kModifiers{
@@ -75,6 +76,8 @@ std::string_view to_string(Visibility visibility) noexcept {
         return "internal";
     case Visibility::file:
         return "file";
+    case Visibility::global:
+        return "global";
     case Visibility::unspecified:
         break;
     }
@@ -98,6 +101,12 @@ std::optional<DefKind> def_kind_from_capture(std::string_view suffix) noexcept {
     if (suffix == "module.section") {
         return DefKind::module;
     }
+    if (constexpr std::string_view member = ".member"; suffix.ends_with(member)) {
+        suffix.remove_suffix(member.size());
+    }
+    if (suffix == "method.setter") {
+        return DefKind::method;
+    }
     for (const auto& [k, name] : kDefKinds) {
         if (name == suffix) {
             return k;
@@ -110,7 +119,7 @@ std::optional<RefContext> ref_context_from_capture(std::string_view suffix) noex
     if (suffix == "class") {
         return RefContext::type;
     }
-    if (suffix == "implementation") {
+    if (suffix == "implementation" || suffix == "inherit.unnamed") {
         return RefContext::inherit;
     }
     if (suffix == "send") {
@@ -118,6 +127,9 @@ std::optional<RefContext> ref_context_from_capture(std::string_view suffix) noex
     }
     if (suffix == "parameter_read") {
         return RefContext::read;
+    }
+    if (suffix == "write.also") {
+        return RefContext::write;
     }
     for (const auto& [c, name] : kRefContexts) {
         if (name == suffix) {
@@ -133,11 +145,13 @@ int ref_context_rank(RefContext context) noexcept {
     case RefContext::inherit:
     case RefContext::instantiate:
     case RefContext::decorate:
+        return 4;
+    case RefContext::write: // an assignment's target is written, not called
         return 3;
     case RefContext::call:
         return 2;
     case RefContext::type:
-    case RefContext::write:
+    case RefContext::constant:
         return 1;
     case RefContext::read:
         break;

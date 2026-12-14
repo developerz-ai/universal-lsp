@@ -36,6 +36,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "candidates" },
+
   extraction = {
     keywords = {
       { token = "defp", visibility = "private" },
@@ -76,7 +78,27 @@ return {
     },
   },
 
+  completion = {
+    keywords = {
+      "after", "alias", "and", "case", "catch", "cond", "def", "defdelegate", "defexception",
+      "defguard", "defguardp", "defimpl", "defmacro", "defmacrop", "defmodule", "defoverridable",
+      "defp", "defprotocol", "defstruct", "do", "else", "end", "false", "fn", "for", "if",
+      "import", "in", "nil", "not", "or", "quote", "raise", "receive", "require", "rescue",
+      "reraise", "super", "throw", "true", "try", "unless", "unquote", "unquote_splicing", "use",
+      "when", "with",
+    },
+    snippets = {
+      { label = "defmodule", body = "defmodule ${1:Name} do\n\t$0\nend" },
+      { label = "def", body = "def ${1:name}(${2}) do\n\t$0\nend" },
+      { label = "defp", body = "defp ${1:name}(${2}) do\n\t$0\nend" },
+      { label = "case", body = "case ${1:value} do\n\t${2:pattern} -> $0\nend" },
+      { label = "test", body = "test \"${1:does something}\" do\n\t$0\nend" },
+    },
+  },
+
   string_literals = {
     { kind = "env_var", calls = { "System.get_env", "System.fetch_env", "System.fetch_env!" } },
+    -- Ecto: schema "users" do.
+    { kind = "sql_table", calls = { "schema" } },
   },
 }

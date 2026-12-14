@@ -91,6 +91,22 @@ an error naming both. File selection: exact file name first, then the longest
 extension (`x.d.ts` tries `.d.ts` before `.ts`), then the `#!` line, where shebang
 `lua` matches `#!/usr/bin/env lua5.4`.
 
+An extension two languages use belongs to one of them; the other lists it under
+`shared_extensions` with the `content_markers` that claim a file. `.h` is C's, and C++
+takes the ones whose text holds a construct no C file can:
+
+```lua
+{ id = "cpp", extensions = { ".cpp" },
+  shared_extensions = { ".h" }, content_markers = { "class * {", "std :: *" } }
+```
+
+A marker is tokens with one space between them, `*` any one word. Comments,
+string and character literals, preprocessor directives and `[[attributes]]` are not
+searched, the whole file is, and one match decides. Write only what the other language
+cannot hold: `class x;` is C too. An `extern "C"` guard around C declarations leaves a
+header C; a `#ifdef __cplusplus` block with a class in it makes it C++, whose
+grammar reads both halves. `[languages]` in `ulsp.toml` overrides the answer.
+
 ## Tier 1: queries
 
 `queries` maps a kind to a `.scm` file relative to the plugin dir, or to inline
@@ -111,9 +127,29 @@ port as they are.
 A query path must stay inside the plugin dir: no absolute path, no `..`. Official
 plugins have every query compiled against their grammar in `plugins_official_test`.
 
+`highlights` is the only source of an editor's colours: a plugin without one has
+no semantic tokens. The rule is that of tree-sitter's own highlighter, so an
+upstream `highlights.scm` ports with its order kept:
+
+- On one node the **last** pattern in the file wins. Generic patterns go first
+  (`(identifier) @variable`), the ones that refine them after.
+- An **inner** node paints over the one around it, wherever the patterns stand. The
+  outer token is split around it: in `"a ${b} c"` a `@string` on the whole keeps
+  `"a ` and ` c"`. Capture the token you mean, not the node that holds it.
+- `@none` and `@embedded` take the colour away: plain text inside a coloured node.
+  A capture name the engine has no style for (`engine/src/lsp/highlight.cpp`)
+  paints nothing and hides nothing.
+- `#is-not? local` sees the plugin's `locals` query.
+- An injected region is painted by its own language, over its host.
+
+A file copied from a grammar starts with its origin, copyright and SPDX id; one
+written here starts with `; Authored here: <why>`. Guard:
+`scripts/lint/plugin-query-notices.ts`.
+
 Extraction reads `tags`, `facts`, `locals` and `injections`. A plugin without
 `tags` extracts with its grammar's own `tags.scm`. `locals` runs only when a
-`tags` or `facts` pattern uses `#is? local` / `#is-not? local`. `injections`
+`tags` or `facts` pattern uses `#is? local` / `#is-not? local` or captures
+`@reference.local`. `injections`
 are analysed, not only highlighted: inject a region only when it really is that
 language (Rust macro token trees are not Rust items, so plugins/rust injects
 nothing). `facts` speaks the capture vocabulary in
@@ -121,9 +157,57 @@ nothing). `facts` speaks the capture vocabulary in
 `string_literals` kind (`route`, `env_var`, `sql_table`, ...), anything else is
 refused when the language is first used. `@scope.file` marks a region whose
 definitions only their own file sees (a C++ anonymous namespace, a `static`
-function): no other file's lookup lands on them. For C++,
-`@import.namespace` records a using-directive's operand and lexical bounds
-without making it a file dependency.
+function): no other file's lookup lands on them, except that such a definition in a
+C or C++ header belongs to the files that include the header before the use.
+
+Seven more captures say what a shape alone does not:
+
+- `@reference.skip`: nothing in the region is a use. Elixir's `@spec get(Item.t()) :: Item.t()`
+  calls nothing; TypeScript's `ns.Store` is one name, not also a `Store`.
+- `@reference.local`: the use means a local variable when the plugin's `locals` query shows one of
+  that name in a function around it: after `const run = pick()`, `run()` is no call of a `run`
+  elsewhere. Needs `queries.locals`, whose walk adds up to a third to the extraction time of a
+  language with no other use for it.
+- `@name.arguments`: text that ends the definition's qualified name, not its name: C++'s
+  `struct formatter<int>` is a `formatter` named `formatter<int>`, beside the template it specializes.
+- `@import.prefix`: the part every entry of a grouped import shares. `alias Shop.{Item, Price}`
+  with `@import.prefix` on `Shop` and `@import.source` on each entry gives `Shop.Item` and
+  `Shop.Price`. With no brace between them the source follows the prefix directly: PHP's
+  `__DIR__ . '/x.php'`. Capture the constant as `@import.name` too: that is what tells
+  it from a literal path that only spells `__DIR__/`.
+- `#strip! @import.name`: cuts the front of the name an import binds: Elixir's `alias Shop.Repo`
+  binds `Repo`.
+- `@reference.write.also`: a write beside another use of the same name: Ruby's `x.level += 1` calls
+  `level`, then `level=`.
+- `@definition.<kind>.member`: written inside a function, owned by the class around it: a PHP
+  promoted parameter, Ruby's `@radius = 1`. The first per qualified name is kept, and what the
+  declaration refers to still belongs to the function.
+- `@reference.inherit` with a `@qualifier`: the base belongs to the type the qualifier names in this
+  file: Swift's `extension Outer.Inner: Base`.
+- `@reference.inherit.unnamed`: something has the base, but nothing with a name: Ruby's
+  `Class.new { include M }`, `base.extend(M)`, an `include` in a script. No definition gets the
+  base, the file refers to `M`, and a call in `M` that depends on its includers is a candidate. A
+  plain `@reference.inherit` on the same name wins, so a broad `unnamed` pattern can follow the
+  precise ones.
+
+### `locals` captures
+
+A `@local.definition` is visible from its own place to the end of the innermost `@local.scope`
+around it. Where a language says otherwise:
+
+- `@local.after` on a declaration: its names are visible only past its end. Lua's `local x = x()`
+  calls the outer `x`.
+- `@local.scope.from` with `@local.scope.to`: one scope from the start of the first node to the end
+  of the second. Java's `try (R r = open()) { }` declares `r` for the body, not for `finally`.
+- `@local.scope.function`: a scope whose code runs when it is called, so a use in it sees what was
+  assigned to an outer local further down.
+- `@local.hoisted` on a name or pattern: what it binds is visible in the whole
+  `@local.scope.function` around it, whatever block it is in: JavaScript's `var`. Names bound in a
+  scope inside the pattern stay there. With no such scope around, the file has it.
+- `@local.definition.initializer` with `@local.scope.member`: the name is not visible from inside a
+  member scope nested in its own scope: the `n` of Kotlin's `class C(n: Int)` is for the property
+  initializers and `init` blocks, not for the functions. `@local.definition` on the same name as
+  well makes it visible everywhere.
 
 ### `extraction`
 
@@ -222,8 +306,28 @@ receivers = {
   implicit_self = true,            -- a bare `m()` in a class may be `this.m()`
   directory_package = true,        -- a directory's files share one namespace (Go, JVM)
   members_only = true,             -- `x.f()` is never a free function (C, C++)
+  unseen_names = "module",         -- what a bare name the file never shows can mean
 },
 ```
+
+`unseen_names` decides what one definition of a name is worth to a file that
+neither declares nor imports that name. State what the language does:
+
+| Value          | A name from another file                                                                | For example      |
+| -------------- | --------------------------------------------------------------------------------------- | ---------------- |
+| `"module"`     | needs an import: no edge                                                                | Python, Go, Rust |
+| `"es_module"`  | the same, except from a file with no import or export, a script: a candidate            | TypeScript       |
+| `"package"`    | is seen when both files declare the same package                                        | Java, Kotlin     |
+| `"namespace"`  | is seen when declared outside every namespace; inside one, functions and constants only | PHP              |
+| `"linker"`     | is certain for a function or variable with external linkage, a candidate for a type     | C                |
+| `"workspace"`  | is certain for any top-level definition: everything loads into one namespace            | Ruby             |
+| `"candidates"` | may be meant: a candidate, never a certain edge                                         | the default      |
+
+Leaving it out means `"candidates"`. Before this key existed, a plugin without
+it got a certain `name_unique` edge for any name defined once in the workspace,
+which was wrong whenever the name came from a library or a builtin. Definitions
+under an `@scope.file` capture are never seen from another file, but for a C or C++
+header's, which its includers see; those under `@scope.global` always are.
 
 A binding is a hint: the resolver acts on it only when the type resolves to a
 class-like definition, and the edge it gives is `heuristic`. Declare only what
@@ -410,6 +514,9 @@ Rules of thumb:
   imports, tests, routes, env vars, SQL tables) and the resolved edges with
   provenance must equal `<sample>.golden`. A change that alters output alters a
   golden, visibly, in the diff: `bin/dev golden`, then review it.
+  `<sample>.highlights.golden` holds the colours, painted by the engine's own
+  `lsp::highlight`, and `<sample>.scopes.golden` the scopes: required of the
+  languages in `kDeepLanguages`, checked for others where the file exists.
 - `plugins_languages_doc_test`: [languages.md](languages.md) equals what the
   registry renders. After adding or changing a plugin:
   `ULSP_REGENERATE=1 ctest --preset dev -R plugins_languages_doc`.

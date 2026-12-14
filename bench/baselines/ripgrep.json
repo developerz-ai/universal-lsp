@@ -1,9 +1,9 @@
 {
   "corpus": "ripgrep",
-  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; cache ratio and live MB/MLOC re-pinned on a shared 16-core Linux host, 2026-12-09; binary_mb re-pinned from perf.yml run 49055956062 on main, 2026-12-13: #150 adds SQLite, the inline Markdown grammar and the agent features",
+  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; cache ratio and live MB/MLOC re-pinned on a shared 16-core Linux host, 2026-12-09; binary_mb re-pinned from perf.yml run 49055956062 on main, 2026-12-13: #150 adds SQLite, the inline Markdown grammar and the agent features; cache_mb and cache_growth_mb re-pinned from perf.yml on main at c591dd8, 2026-12-13: #173 compressed the cache and only the ratio was re-pinned",
   "metrics": {
     "cache_mb": {
-      "value": 2.65,
+      "value": 1.47,
       "tolerance": 0.05,
       "better": "lower"
     },
@@ -14,7 +14,7 @@
       "target": 0.5
     },
     "cache_growth_mb": {
-      "value": 0.62,
+      "value": 0.26,
       "tolerance": 0.5,
       "better": "lower"
     },

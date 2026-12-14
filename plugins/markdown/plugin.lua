@@ -15,7 +15,10 @@ return {
   grammar = { official = "markdown" },
 
   queries = {
+    highlights = "queries/highlights.scm",
     injections = "queries/injections.scm",
     outline = "queries/outline.scm",
   },
+
+  receivers = { unseen_names = "module" },
 }

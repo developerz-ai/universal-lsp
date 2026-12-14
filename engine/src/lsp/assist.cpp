@@ -349,6 +349,24 @@ bool starts_with_folded(std::string_view label, std::string_view prefix) {
     return true;
 }
 
+/// Whether a name at `begin` follows `.`, `?.`, `->` or `::`, comments aside: a member,
+/// which no variable of the name hides. `...name` is none.
+bool member_access(TSNode root, std::string_view text, std::uint32_t begin) {
+    constexpr std::string_view space = " \t\r\n";
+    auto last = text.substr(0, begin).find_last_not_of(space); // npos + 1 is 0
+    while (last != std::string_view::npos) {
+        const auto at = static_cast<std::uint32_t>(last);
+        const auto token = ts_node_descendant_for_byte_range(root, at, at + 1);
+        if (!ts_node_is_extra(token)) {
+            break;
+        }
+        last = text.substr(0, ts_node_start_byte(token)).find_last_not_of(space);
+    }
+    const auto before = text.substr(0, last + 1);
+    return before.ends_with("->") || before.ends_with("::") ||
+           (before.ends_with('.') && !before.ends_with(".."));
+}
+
 rpc::MutVal completion(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     const std::uint32_t offset = request_offset(context, *view, service.encoding());
     const std::string_view text = view->text();
@@ -379,20 +397,42 @@ rpc::MutVal completion(Service& service, rpc::RequestContext& context, const Vie
         out.push(items, item);
     };
     const FileFacts& facts = view->facts(context.stop());
+    const auto tree = view->tree();
+    const bool member = member_access(ts_tree_root_node(tree.get()), text, begin);
+    const auto field = [&facts](std::uint32_t binding) {
+        const auto scope = facts.bindings.scope[binding];
+        return scope != kNone && (facts.defs.kind[scope] == DefKind::class_ ||
+                                  facts.defs.kind[scope] == DefKind::type);
+    };
+    // Variables first: where one is in scope, it hides a definition of its name.
+    std::map<std::string_view, std::vector<std::uint32_t>> variables;
+    for (std::uint32_t b = 0; b < facts.bindings.size(); ++b) {
+        if (!member || field(b)) {
+            variables[facts.str(facts.bindings.name[b])].push_back(b);
+        }
+    }
+    const std::uint32_t enclosing = enclosing_def(facts, begin);
+    for (const auto& [name, rows] : variables) {
+        const auto visible = facts.binding_at(rows, enclosing, begin);
+        if (!visible.visible) {
+            continue;
+        }
+        add(name,
+            completion_kind(field(visible.row.value_or(rows.front())) ? DefKind::field
+                                                                      : DefKind::variable),
+            visible.row ? facts.str(facts.bindings.type[*visible.row]) : std::string_view{}, {});
+    }
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         add(facts.str(facts.defs.name[d]), completion_kind(facts.defs.kind[d]), {}, {});
     }
-    for (std::size_t b = 0; b < facts.bindings.size(); ++b) {
-        add(facts.str(facts.bindings.name[b]), 6, facts.str(facts.bindings.type[b]), {});
-    }
-    for (std::uint32_t p = 0; p < facts.params.size(); ++p) {
+    for (std::uint32_t p = 0; p < facts.params.size() && !member; ++p) {
         const auto function = facts.defs.range[facts.params.owner[p]].bytes;
         if (function.begin <= offset && offset <= function.end) { // in scope at the cursor
             add(facts.str(facts.params.name[p]), completion_kind(DefKind::variable), {}, {});
         }
     }
-    for (const auto& name : facts.imports.bound_names) {
-        add(facts.str(name), 9, {}, {});
+    for (std::size_t i = 0; i < facts.imports.bound_names.size() && !member; ++i) {
+        add(facts.str(facts.imports.bound_names[i]), 9, {}, {});
     }
     bool incomplete = false;
     if (prefix.size() >= 2) {

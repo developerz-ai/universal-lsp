@@ -4,7 +4,7 @@
 ; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Changed: declared and referenced class names, enum cases and attributes are
-; added, and imports and the constructor come after the patterns they refine (the
+; added, and namespaces, imports and the constructor come after the patterns they refine (the
 ; last pattern wins). `$` is part of its variable, not an operator inside it.
 
 [
@@ -85,9 +85,6 @@
   name: (namespace_name
     (name) @module))
 
-(namespace_name
-  (name) @module)
-
 (relative_name "namespace" @module.builtin)
 
 ; Variables
@@ -107,6 +104,9 @@
 ((name) @constant.builtin
  (#match? @constant.builtin "^__[A-Z][A-Z\d_]+__$"))
 (const_declaration (const_element (name) @constant))
+
+(namespace_name
+  (name) @module)
 
 (namespace_use_clause
   [

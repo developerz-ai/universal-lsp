@@ -33,6 +33,34 @@
       function: (identifier) @_req (#eq? @_req "require")
       arguments: (arguments . (string) @import.source)))) @import
 (assignment_expression left: (identifier) @name) @reference.write
+; A bare name that no parameter or local of a function declares.
+([(identifier) (shorthand_property_identifier)] @name @reference.read (#is-not? local))
+
+; Constants of a module: `const` at its top level, exported or not. Functions
+; are functions (tags.scm) and `require` is an import.
+(program [
+  (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
+    (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
+    (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
+    (binary_expression) (unary_expression) (ternary_expression) (await_expression)
+    (parenthesized_expression) (class)]) @definition.constant)
+  (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
+    (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
+    (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
+    (binary_expression) (unary_expression) (ternary_expression) (await_expression)
+    (parenthesized_expression) (class)]) @definition.constant))])
+((program [
+  (lexical_declaration "const" (variable_declarator name: (identifier) @name
+    value: (call_expression function: (_) @_callee)) @definition.constant)
+  (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name
+    value: (call_expression function: (_) @_callee)) @definition.constant))])
+  (#not-eq? @_callee "require"))
+
+; `this.#run()`: a private member keeps its `#`.
+(method_definition name: (private_property_identifier) @name) @definition.method
+(call_expression function: (member_expression
+  property: (private_property_identifier) @name)) @reference.call
+
 (decorator (identifier) @name) @reference.decorate
 (decorator (call_expression function: (identifier) @name)) @reference.decorate
 (call_expression
@@ -106,5 +134,22 @@
     arguments: (arguments . (string (string_fragment) @literal.sql_table))))
 
 ; JavaScript only.
+(field_definition
+  property: [(property_identifier) (private_property_identifier)] @name) @definition.field
 (class_heritage (identifier) @name) @reference.inherit
 (class_heritage (member_expression property: (property_identifier) @name)) @reference.inherit
+
+; A local of the name is what is called, not a function elsewhere.
+[
+  (call_expression function: (identifier) @reference.local)
+  (new_expression constructor: (identifier) @reference.local)
+]
+
+; JSX only (plugins/tsx, plugins/javascript). `<Page />` and `<ui.Page />` call
+; the component, `<_Page />` too; `<div>` is an element.
+((jsx_opening_element name: (identifier) @name) @reference.call (#not-match? @name "^[a-z]"))
+((jsx_self_closing_element name: (identifier) @name) @reference.call (#not-match? @name "^[a-z]"))
+(jsx_opening_element name: (member_expression property: (property_identifier) @name)) @reference.call
+(jsx_self_closing_element name: (member_expression property: (property_identifier) @name)) @reference.call
+(jsx_opening_element name: (identifier) @reference.local)
+(jsx_self_closing_element name: (identifier) @reference.local)

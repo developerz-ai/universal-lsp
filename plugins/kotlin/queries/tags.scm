@@ -11,12 +11,16 @@
 
 (source_file (function_declaration (simple_identifier) @name) @definition.function)
 (class_body (function_declaration (simple_identifier) @name) @definition.method)
+(secondary_constructor "constructor" @name) @definition.method
 (enum_class_body (function_declaration (simple_identifier) @name) @definition.method)
 
 (source_file
   (property_declaration
     (variable_declaration (simple_identifier) @name)) @definition.variable)
 (class_body
+  (property_declaration
+    (variable_declaration (simple_identifier) @name)) @definition.field)
+(enum_class_body
   (property_declaration
     (variable_declaration (simple_identifier) @name)) @definition.field)
 (class_parameter
@@ -26,6 +30,9 @@
 (delegation_specifier (user_type (type_identifier) @name)) @reference.inherit
 (delegation_specifier
   (constructor_invocation (user_type (type_identifier) @name))) @reference.inherit
+; class Cached(repo: Repo) : Repo by repo
+(delegation_specifier
+  (explicit_delegation . (user_type (type_identifier) @name))) @reference.inherit
 
 ; Order("ada") constructs and f() calls read the same; both are calls.
 (call_expression (simple_identifier) @name) @reference.call
@@ -40,5 +47,13 @@
 (annotation (user_type (type_identifier) @name)) @reference.decorate
 (annotation
   (constructor_invocation (user_type (type_identifier) @name))) @reference.decorate
+; Only the assigned name is written: `status = x`, `this.status = x`. In
+; `other.status = x`, `other` is read.
 (assignment
-  (directly_assignable_expression (simple_identifier) @name)) @reference.write
+  (directly_assignable_expression . (simple_identifier) @name .)) @reference.write
+(assignment
+  (directly_assignable_expression
+    (navigation_suffix (simple_identifier) @name) .)) @reference.write
+
+; `::handle`, `Circle::area` name a function without calling it.
+(callable_reference "::" . (simple_identifier) @name) @reference.read

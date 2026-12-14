@@ -38,6 +38,14 @@ struct KeywordTarget {
     std::uint32_t parameter;
 };
 
+/// A file's definitions took other rows: an edit above them added or removed some.
+struct MovedRows {
+    /// Old row -> new row; kNone for a definition that is gone.
+    std::vector<std::uint32_t> to;
+    /// Other files with an edge into a definition that moved.
+    std::vector<FileId> readers;
+};
+
 /// One edge a file owns. `from_def` is kNone for the file node itself.
 struct ResolvedEdge {
     std::uint32_t from_def = extract::kNone;

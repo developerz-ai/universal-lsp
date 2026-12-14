@@ -3,8 +3,10 @@
 #include "analysis/extract/symbol_key.hpp"
 #include "engine/core/error.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
+#include <numeric>
 #include <string>
 
 namespace ulsp::analysis::graph {
@@ -76,7 +78,8 @@ void Materializer::remove_node(GraphId node, FileId current) {
     ++stats_.nodes_removed;
 }
 
-void Materializer::sync_nodes(FileId file, std::string_view path, const extract::FileFacts& facts) {
+resolve::MovedRows Materializer::sync_nodes(FileId file, std::string_view path,
+                                            const extract::FileFacts& facts) {
     if (files_.size() <= file) {
         files_.resize(file + 1);
     }
@@ -87,6 +90,7 @@ void Materializer::sync_nodes(FileId file, std::string_view path, const extract:
         owner_[fn.file] = {file, extract::kNone};
         ++stats_.nodes_added;
     }
+    owners_.replace(file, &facts);
     const auto keys = extract::symbol_keys(path, facts);
     decltype(fn.by_key) next;
     std::vector<GraphId> defs(keys.size());
@@ -98,7 +102,7 @@ void Materializer::sync_nodes(FileId file, std::string_view path, const extract:
             fn.by_key.erase(old);
             ++stats_.nodes_kept;
         } else {
-            id = sink_.add_node(node_kind(facts.defs.kind[d]), Provenance::resolved);
+            id = sink_.add_node(kind_of(facts, d), Provenance::resolved);
             ++stats_.nodes_added;
         }
         if (!next.emplace(h, id).second) {
@@ -114,8 +118,63 @@ void Materializer::sync_nodes(FileId file, std::string_view path, const extract:
         remove_node(id, file);
     }
     fn.by_key = std::move(next);
-    fn.defs = std::move(defs);
+    const auto before = std::exchange(fn.defs, std::move(defs));
     write.commit();
+    return moved_rows(file, before);
+}
+
+resolve::MovedRows Materializer::moved_rows(FileId file, std::span<const GraphId> before) const {
+    resolve::MovedRows moved;
+    FlatSet<FileId> readers;
+    for (std::uint32_t d = 0; d < before.size(); ++d) {
+        const auto now = owner_.find(before[d]);
+        if (now != owner_.end() && now->second.def == d) {
+            continue;
+        }
+        if (moved.to.empty()) {
+            moved.to.resize(before.size());
+            std::iota(moved.to.begin(), moved.to.end(), 0U);
+        }
+        if (now == owner_.end()) {
+            moved.to[d] = extract::kNone; // remove_node reported its readers
+            continue;
+        }
+        moved.to[d] = now->second.def;
+        for (const auto e : sink_.incident_edges(before[d])) {
+            const auto reader = owner_.at(sink_.edge(e).from).file;
+            if (reader != file) {
+                readers.insert(reader);
+            }
+        }
+    }
+    moved.readers.assign(readers.begin(), readers.end());
+    return moved;
+}
+
+NodeKind Materializer::kind_of(const extract::FileFacts& facts, std::uint32_t def) const {
+    return owners_.free_function(facts, def) ? NodeKind::function : node_kind(facts.defs.kind[def]);
+}
+
+void Materializer::settle_kinds() {
+    const auto touched = owners_.take_touched();
+    for (const auto ref : touched) {
+        const auto old = node(ref);
+        const auto want = owners_.free_function(ref) ? NodeKind::function : NodeKind::method;
+        if (sink_.node(old).kind == want) {
+            continue;
+        }
+        FileWrite write(sink_);
+        auto& fn = files_[ref.file];
+        const auto id = sink_.add_node(want, Provenance::resolved);
+        ++stats_.nodes_added;
+        remove_node(old, ref.file);
+        cut_.insert(ref.file);
+        fn.defs[ref.def] = id;
+        std::ranges::find(fn.by_key, old, [](const auto& entry) { return entry.second; })->second =
+            id;
+        owner_[id] = ref;
+        write.commit();
+    }
 }
 
 void Materializer::remove_file(FileId file) {
@@ -132,6 +191,7 @@ void Materializer::remove_file(FileId file) {
     remove_node(fn.file, file);
     fn = FileNodes{};
     cut_.erase(file);
+    owners_.replace(file, nullptr);
     write.commit();
 }
 
@@ -169,18 +229,35 @@ void Materializer::restore_nodes(FileId file, std::string_view path,
                                    "restore each file once, with one node per definition");
     }
     fn.file = file_node;
-    sink_.restore_node(file_node, NodeKind::file);
+    owners_.replace(file, &facts);
+    restored_.emplace_back(file_node, NodeKind::file);
     owner_[file_node] = {file, extract::kNone};
     const auto keys = extract::symbol_keys(path, facts);
     fn.defs.assign(def_nodes.begin(), def_nodes.end());
     for (std::uint32_t d = 0; d < keys.size(); ++d) {
-        sink_.restore_node(def_nodes[d], node_kind(facts.defs.kind[d]));
+        restored_.emplace_back(def_nodes[d], node_kind(facts.defs.kind[d]));
         fn.by_key.emplace(keys[d].hash(), def_nodes[d]);
         owner_[def_nodes[d]] = {file, d};
     }
 }
 
+void Materializer::write_restored_nodes() {
+    // Every file is in: each out-of-line definition's owner is known.
+    FlatSet<GraphId> methods;
+    for (const auto ref : owners_.take_touched()) {
+        methods.insert(node(ref));
+    }
+    for (auto [id, kind] : restored_) {
+        if (methods.contains(id) && owners_.free_function(owner_.at(id))) {
+            kind = NodeKind::function;
+        }
+        sink_.restore_node(id, kind);
+    }
+    restored_ = {};
+}
+
 void Materializer::restore_edges(FileId file, std::span<const resolve::ResolvedEdge> edges) {
+    write_restored_nodes();
     const auto& fn = files_.at(file);
     ankerl::unordered_dense::set<EdgeKey, EdgeKeyHash> seen;
     std::vector<EdgeEnds> unique;
@@ -195,6 +272,7 @@ void Materializer::restore_edges(FileId file, std::span<const resolve::ResolvedE
 }
 
 void Materializer::finish_restore() {
+    write_restored_nodes();
     sink_.finish_restore();
 }
 

@@ -28,7 +28,10 @@
 
 namespace ulsp::cache {
 
-inline constexpr std::uint32_t ulix_format = 17;
+/// 18: the C++ scope columns of FACTS entries, plus the namespace alias columns
+/// that #223 added without a bump. A format 16 or 17 cache may therefore hold
+/// either layout; nothing but this number tells them apart.
+inline constexpr std::uint32_t ulix_format = 18;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

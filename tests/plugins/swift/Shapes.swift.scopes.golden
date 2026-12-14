@@ -1,0 +1,70 @@
+source_file 1:1-101:1
+  protocol_body 3:16-8:2
+    init_declaration 6:5-6:21
+      bind scale @6:10
+  enum_class_body 10:12-20:2
+    computed_property 15:21-15:28
+    function_declaration 17:5-19:6
+      function_body 17:26-19:6
+  class_body 22:16-24:2
+    function_declaration 23:5-23:27
+      bind item @23:16
+      function_body 23:25-23:27
+  class_body 26:12-33:2
+    subscript_declaration 27:5-27:43
+      bind index @27:15 <- 27:36
+      computed_property 27:34-27:43
+    deinit_declaration 29:5-32:6
+      function_body 29:12-32:6
+        bind closing @30:13 <- 31:15
+  class_body 35:15-37:2
+    function_declaration 36:5-36:32
+      function_body 36:27-36:32
+  class_body 39:18-51:2
+    class_body 40:16-42:6
+      function_declaration 41:9-41:22
+        function_body 41:20-41:22
+    init_declaration 44:5-46:6
+      bind diameter @44:10
+      function_body 44:25-46:6
+    computed_property 48:24-48:38
+    function_declaration 50:5-50:19
+      function_body 50:17-50:19
+  class_body 53:22-55:2
+    function_declaration 54:5-54:21
+      function_body 54:19-54:21
+  class_body 57:20-93:2
+    function_declaration 60:5-90:6
+      bind points @60:17 <- 64:23
+      bind color @60:39 <- 73:16
+      bind shape @60:55 <- 67:24
+      function_body 60:71-90:6
+        bind store @61:13 <- 62:9
+        bind width @63:14 <- 75:24
+        bind height @63:21 <- 84:33
+        for_statement 64:9-66:10
+          bind x @64:14 <- 65:19
+          bind y @64:17 <- 65:22
+        if_statement 67:9-69:10
+          bind found @67:16 <- 68:13
+        while_statement 70:9-72:10
+          bind more @70:19 <- 71:13
+        switch_entry 74:9-76:9
+          bind rgb @74:26 <- 75:19
+        switch_entry 76:9-77:31
+          bind left @76:25 <- 77:19
+          bind right @76:31 <- 77:25
+        switch_entry 78:9-80:9
+        do_statement 81:9-85:10
+          catch_block 83:11-85:10
+            bind failure @83:21 <- 84:19
+        lambda_literal 86:21-88:10
+        lambda_literal 89:15-89:35
+    function_declaration 92:5-92:46
+      bind x @92:26
+      bind y @92:36
+      function_body 92:44-92:46
+  class_body 96:12-100:2
+    function_declaration 97:5-99:6
+      function_body 97:24-99:6
+        bind database @98:13

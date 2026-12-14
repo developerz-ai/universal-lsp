@@ -3,6 +3,7 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "analysis/parse/ts_handles.hpp"
 #include "collector.hpp"
 #include "interner.hpp"
 
@@ -19,17 +20,16 @@ namespace ulsp::analysis::extract::detail {
 /// Byte offset past a parameter list's `/` (0 without one): parameters before
 /// it are positional-only.
 inline std::uint32_t positional_cutoff(TSNode list) {
-    TSTreeCursor cursor = ts_tree_cursor_new(list);
+    parse::TreeCursor cursor(list);
     std::uint32_t cutoff = 0;
-    for (bool more = ts_tree_cursor_goto_first_child(&cursor); more;
-         more = ts_tree_cursor_goto_next_sibling(&cursor)) {
-        const auto child = ts_tree_cursor_current_node(&cursor);
+    for (bool more = ts_tree_cursor_goto_first_child(cursor.get()); more;
+         more = ts_tree_cursor_goto_next_sibling(cursor.get())) {
+        const auto child = cursor.node();
         if (std::string_view(ts_node_type(child)) == "positional_separator") {
             cutoff = ts_node_end_byte(child);
             break;
         }
     }
-    ts_tree_cursor_delete(&cursor);
     return cutoff;
 }
 

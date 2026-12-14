@@ -94,6 +94,7 @@ Each layer has one home, cheapest first:
 | ---------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------ |
 | Unit, property, golden, sanitizers                                     | `bin/check` = CI (`ci.yml`)                                    | every PR, scoped by change                 |
 | Repo tooling (`scripts/**/*.test.ts`, incl. `bin/qa`'s pure logic)     | `bun test scripts/` in `bin/check` and CI                      | every PR                                   |
+| Query cost per indexed file (`scripts/perf/query-growth.ts`)           | `bin/check` = CI, release build                                | every PR that builds                       |
 | Corpus smoke (`bin/qa smoke`) on the manifest's `nightly` rows         | `nightly.yml`, release build                                   | nightly                                    |
 | Fuzz, all 8 libFuzzer targets, 30 min each                             | `nightly.yml`                                                  | nightly; crashes become seeds              |
 | Soak (`bin/qa soak 10`)                                                | `nightly.yml`                                                  | nightly                                    |

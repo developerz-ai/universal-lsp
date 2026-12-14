@@ -1,0 +1,139 @@
+## outline
+L3 protocol Shape
+L4 associatedtype Scale
+L5 var sides
+L6 init
+L7 func area
+L10 enum Color
+L11 case green
+L11 case red
+L12 case custom
+L14 let fallback
+L15 var hex
+L17 func next
+L22 class Store
+L23 func put
+L26 actor Bank
+L27 subscript
+L29 deinit
+L35 struct Circle
+L36 func area
+L39 extension Circle
+L40 struct Box
+L41 func fit
+L44 init
+L48 var double
+L50 func grow
+L53 extension Circle.Box
+L54 func shrink
+L57 class Canvas
+L58 let queue
+L60 func draw
+L92 func paint
+L95 struct App
+L97 func main
+
+## facts
+language swift
+def interface Shape @3:1-8:2 name@3:10-3:15 sig="protocol Shape"
+  def type Shape.Scale @4:5-4:25 name@4:20-4:25 sig="associatedtype Scale"
+  def field Shape.sides @5:5-5:27 name@5:9-5:14 sig="var sides: Int { get }"
+  def method Shape.init @6:5-6:21 name@6:5-6:9 sig="init(scale: Int)"
+  def method Shape.area @7:5-7:26 name@7:10-7:14 sig="func area() -> Double"
+def type Color @10:1-20:2 name@10:6-10:11 sig="enum Color"
+  def constant Color.red @11:5-11:20 name@11:10-11:13 sig="case red, green"
+  def constant Color.green @11:5-11:20 name@11:15-11:20 sig="case red, green"
+  def constant Color.custom @12:5-12:21 name@12:10-12:16 sig="case custom(Int)"
+  def field Color.fallback @14:5-14:28 name@14:16-14:24 mods=static sig="static let fallback = 1"
+  def field Color.hex @15:5-15:28 name@15:9-15:12 sig="var hex: String { \"#\" }"
+  def method Color.next @17:5-19:6 name@17:10-17:14 sig="func next() -> Color"
+def class Store @22:1-24:2 name@22:7-22:12 sig="class Store<T>"
+  def method Store.put @23:5-23:27 name@23:10-23:13 sig="func put(_ item: T)"
+def class Bank @26:1-33:2 name@26:7-26:11 sig="actor Bank"
+  def method Bank.subscript @27:5-27:43 name@27:5-27:14 sig="subscript(index: Int) -> Int { index }"
+  def method Bank.deinit @29:5-32:6 name@29:5-29:11 sig="deinit"
+def type Circle @35:1-37:2 name@35:8-35:14 sig="struct Circle"
+  def method Circle.area @36:5-36:32 name@36:10-36:14 sig="func area() -> Double"
+def type Circle.Box @40:5-42:6 name@40:12-40:15 sig="struct Box"
+  def method Circle.Box.fit @41:9-41:22 name@41:14-41:17 sig="func fit()"
+def method Circle.init @44:5-46:6 name@44:5-44:9 sig="init(diameter: Int)"
+def field Circle.double @48:5-48:38 name@48:9-48:15 sig="var double: Double { area() * 2 }"
+def method Circle.grow @50:5-50:19 name@50:10-50:14 sig="func grow()"
+def method Circle.Box.shrink @54:5-54:21 name@54:10-54:16 sig="func shrink()"
+def class Canvas @57:1-93:2 name@57:13-57:19 mods=final sig="final class Canvas"
+  def field Canvas.queue @58:5-58:55 name@58:17-58:22 vis=private sig="private let queue = DispatchQueue(label: \"canvas\")"
+  def method Canvas.draw @60:5-90:6 name@60:10-60:14 sig="func draw(_ points: [Int: Int], _ color: Color, _ shape: Cir..."
+  def method Canvas.paint @92:5-92:46 name@92:18-92:23 vis=private sig="private func paint(_ x: Int, _ y: Int)"
+def type App @95:1-100:2 name@96:8-96:11 sig="@main struct App"
+  def method App.main @97:5-99:6 name@97:17-97:21 mods=static sig="static func main()"
+ref type Int @5:16-5:19 in=Shape.sides
+ref type Int @6:17-6:20 in=Shape.init
+ref type Double @7:20-7:26 in=Shape.area
+ref type Int @12:17-12:20 in=Color.custom
+ref type String @15:14-15:20 in=Color.hex
+ref type Color @17:20-17:25 in=Color.next
+ref type T @23:22-23:23 in=Store.put
+ref type Int @27:22-27:25 in=Bank.subscript
+ref type Int @27:30-27:33 in=Bank.subscript
+ref call close @31:9-31:14 in=Bank.deinit
+ref type Double @36:20-36:26 in=Circle.area
+ref type Circle @39:11-39:17
+ref type Int @44:20-44:23 in=Circle.init
+ref type Double @48:17-48:23 in=Circle.double
+ref call area @48:26-48:30 in=Circle.double
+ref type Box @53:18-53:21 recv=Circle
+ref call DispatchQueue @58:25-58:38 in=Canvas.queue
+ref type Int @60:26-60:29 in=Canvas.draw
+ref type Int @60:31-60:34 in=Canvas.draw
+ref type Color @60:46-60:51 in=Canvas.draw
+ref type Circle @60:62-60:68 in=Canvas.draw
+ref instantiate Store @61:21-61:26 in=Canvas.draw
+ref type Circle @61:27-61:33 in=Canvas.draw
+ref call put @62:15-62:18 in=Canvas.draw recv=store
+ref call Circle @62:19-62:25 in=Canvas.draw
+ref call pair @63:31-63:35 in=Canvas.draw
+ref call paint @65:13-65:18 in=Canvas.draw
+ref call grow @68:19-68:23 in=Canvas.draw recv=found
+ref call next @70:26-70:30 in=Canvas.draw
+ref call grow @71:18-71:22 in=Canvas.draw recv=more
+ref call paint @75:13-75:18 in=Canvas.draw
+ref call paint @77:13-77:18 in=Canvas.draw
+ref call run @82:17-82:20 in=Canvas.draw
+ref type NSError @83:32-83:39 in=Canvas.draw
+ref call paint @84:13-84:18 in=Canvas.draw
+ref call async @86:15-86:20 in=Canvas.draw recv=queue
+ref call paint @87:18-87:23 in=Canvas.draw recv=self
+ref call flush @89:9-89:14 in=Canvas.draw
+ref call paint @89:22-89:27 in=Canvas.draw recv=self
+ref type Int @92:29-92:32 in=Canvas.paint
+ref type Int @92:39-92:42 in=Canvas.paint
+ref decorate main @95:2-95:6 in=App
+ref call get @98:36-98:39 in=App.main recv=Environment
+bind sides: Int in=Shape
+bind scale: Int in=Shape.init
+bind hex: String in=Color
+bind item: T in=Store.put
+bind index: Int in=Bank.subscript
+bind diameter: Int in=Circle.init
+bind double: Double in=Circle
+bind queue: DispatchQueue in=Canvas
+bind color: Color in=Canvas.draw
+bind shape: Circle in=Canvas.draw
+bind store: Store in=Canvas.draw
+bind x: Int in=Canvas.paint
+bind y: Int in=Canvas.paint
+import "Foundation" @1:1-1:18
+literal env_var "DATABASE_URL" @98:40-98:54
+
+## edges
+Shapes.swift -references[resolved]-> Shapes.swift:Circle
+Shapes.swift -references[resolved]-> Shapes.swift:Circle.Box
+Shapes.swift:Canvas.draw -calls[heuristic]-> Shapes.swift:Store.put
+Shapes.swift:Canvas.draw -calls[resolved]-> Shapes.swift:Canvas.paint
+Shapes.swift:Canvas.draw -calls[resolved]-> Shapes.swift:Circle
+Shapes.swift:Canvas.draw -calls_candidate[heuristic of 1]-> Shapes.swift:Circle.grow
+Shapes.swift:Canvas.draw -instantiates[resolved]-> Shapes.swift:Store
+Shapes.swift:Canvas.draw -references[resolved]-> Shapes.swift:Circle
+Shapes.swift:Canvas.draw -references[resolved]-> Shapes.swift:Color
+Shapes.swift:Circle.double -calls[resolved]-> Shapes.swift:Circle.area
+Shapes.swift:Color.next -references[resolved]-> Shapes.swift:Color

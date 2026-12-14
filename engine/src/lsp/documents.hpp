@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -27,6 +28,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -92,13 +94,11 @@ using ViewPtr = std::shared_ptr<const DocView>;
 
 class Documents {
 public:
-    explicit Documents(const analysis::parse::LanguageRegistry& registry) : registry_(registry) {}
+    /// The `[languages]` override for a canonical path, "" for none.
+    using Overrides = std::function<std::string(const std::filesystem::path&)>;
 
-    /// The language of a document: its path (extension, file name, shebang,
-    /// modeline), else the client's `languageId`; null when neither names one.
-    const analysis::parse::Language* detect(const std::optional<std::filesystem::path>& path,
-                                            std::string_view language_id,
-                                            std::string_view text) const;
+    Documents(const analysis::parse::LanguageRegistry& registry, Overrides overrides)
+        : registry_(registry), overrides_(std::move(overrides)) {}
 
     // The text-sync hooks, each on the document's lane.
     ViewPtr open(std::string_view uri, std::string_view language_id, std::int64_t version,
@@ -124,12 +124,25 @@ private:
     struct Live {
         std::optional<analysis::parse::InteractiveTree> tree;
         ViewPtr view;
+        std::string language_id; // the client's
+        std::string override_id; // the workspace's, as of the last open or save
     };
 
+    /// The language the index gives the same path and text, else the client's
+    /// `languageId`; null when neither names one.
+    const analysis::parse::Language* detect(const std::optional<std::filesystem::path>& path,
+                                            const std::string& override_id,
+                                            std::string_view language_id,
+                                            std::string_view text) const;
+    std::string override_of(const std::optional<std::filesystem::path>& path) const;
+    /// The text or the configuration names another language than the view has
+    /// (a first `class` in a `.h`): the view parsed afresh. Null: it does not.
+    ViewPtr relabel(Live& live, std::int64_t version, std::string_view text);
     ViewPtr publish(Live& live, std::int64_t version);
     Live& live(std::string_view uri);
 
     const analysis::parse::LanguageRegistry& registry_;
+    Overrides overrides_;
     // Guards the map's shape and each entry's `view` pointer; an entry's tree
     // is touched only by its document's lane, outside the lock.
     mutable std::mutex mutex_;

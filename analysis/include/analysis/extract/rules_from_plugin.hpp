@@ -10,6 +10,9 @@
 
 namespace ulsp::analysis::extract {
 
+/// An official file's text is not copied: the result points into this binary.
+QueryText query_text(const std::string& text);
+
 /// `queries.tags/facts/locals/injections` and the `extraction` table of
 /// `plugin`, mapped one to one. Pure: no query is compiled here
 /// (parse::Language does that on first use, naming the plugin's query).

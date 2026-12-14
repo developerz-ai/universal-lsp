@@ -32,7 +32,7 @@ return {
     injections = "queries/injections.scm",
   },
 
-  extraction = { qualifier = "::" },
+  extraction = { qualifier = "::", setter_suffix = "=" },
 
   scopes = {
     scopes = { "program", "class", "module", "method", "singleton_method", "block", "do_block", "lambda" },
@@ -56,7 +56,7 @@ return {
     },
   },
 
-  receivers = { constructions = { "new_method" }, implicit_self = true },
+  receivers = { constructions = { "new_method" }, implicit_self = true, unseen_names = "workspace" },
 
   test_markers = {
     files = { "spec/**/*_spec.rb", "test/**/*_test.rb", "test/**/test_*.rb" },

@@ -16,7 +16,7 @@ link/use.cpp -imports[resolved]-> link/wrap.hpp
 link/use.cpp:boxed -calls[heuristic]-> link/box.hpp:net::Base::f
 link/use.cpp:boxed -references[resolved]-> link/box.hpp:net::Box
 link/use.cpp:helped -calls[resolved]-> link/box.hpp:detail::helper
-link/use.cpp:wired -references[name_unique]-> link/box.hpp:Wire
+link/use.cpp:wired -references[resolved]-> link/box.hpp:Wire
 link/wrap.hpp -imports[resolved]-> link/box.hpp
 main.cpp -imports[resolved]-> geo/circle.hpp
 main.cpp:main -calls[heuristic]-> geo/circle.hpp:geo::Circle::area

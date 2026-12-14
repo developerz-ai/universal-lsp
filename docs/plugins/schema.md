@@ -30,14 +30,16 @@
 
 The languages this plugin serves; at least one.
 
-| Key                      | Type           | Required | Meaning                                                                                   |
-| ------------------------ | -------------- | -------- | ----------------------------------------------------------------------------------------- |
-| `languages[]`            | table          | no       | One language.                                                                             |
-| `languages[].id`         | string         | yes      | Language id, e.g. `lua` (the LSP `languageId`). Unique among loaded plugins.              |
-| `languages[].extensions` | list of string | no       | File extensions with the dot, e.g. `.lua`. The longest match wins (`.d.ts` before `.ts`). |
-| `languages[].filenames`  | list of string | no       | Exact file names, e.g. `Makefile`.                                                        |
-| `languages[].shebangs`   | list of string | no       | Interpreter names for a `#!` first line; `lua` matches `#!/usr/bin/env lua5.4`.           |
-| `languages[].aliases`    | list of string | no       | Other names for the language: editor modelines (`ft=py`), Markdown fence info strings.    |
+| Key                             | Type           | Required | Meaning                                                                                                                                                                                                                            |
+| ------------------------------- | -------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `languages[]`                   | table          | no       | One language.                                                                                                                                                                                                                      |
+| `languages[].id`                | string         | yes      | Language id, e.g. `lua` (the LSP `languageId`). Unique among loaded plugins.                                                                                                                                                       |
+| `languages[].extensions`        | list of string | no       | File extensions with the dot, e.g. `.lua`. The longest match wins (`.d.ts` before `.ts`).                                                                                                                                          |
+| `languages[].shared_extensions` | list of string | no       | Extensions another language claims, e.g. `.h`: such a file is this language when its text holds one of `content_markers`, whatever the name says.                                                                                  |
+| `languages[].content_markers`   | list of string | no       | Constructs no valid file of the other language holds, as tokens with one space between them, the first a word; `*` is any one word: `class * {`. Comments, strings, preprocessor directives and `[[attributes]]` are not searched. |
+| `languages[].filenames`         | list of string | no       | Exact file names, e.g. `Makefile`.                                                                                                                                                                                                 |
+| `languages[].shebangs`          | list of string | no       | Interpreter names for a `#!` first line; `lua` matches `#!/usr/bin/env lua5.4`.                                                                                                                                                    |
+| `languages[].aliases`           | list of string | no       | Other names for the language: editor modelines (`ft=py`), Markdown fence info strings.                                                                                                                                             |
 
 ## `grammar`
 

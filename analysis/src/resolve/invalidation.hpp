@@ -1,0 +1,43 @@
+// Which files resolve again when one changes: those that consulted a name it
+// now answers differently, and, for a C/C++ header, every file that includes
+// it however indirectly when what it changed reaches them by no name.
+#ifndef ULSP_ANALYSIS_SRC_RESOLVE_INVALIDATION_HPP
+#define ULSP_ANALYSIS_SRC_RESOLVE_INVALIDATION_HPP
+
+#include "lookup.hpp"
+#include "records.hpp"
+
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace ulsp::analysis::resolve {
+
+/// What a file shows every other file's resolution, to compare versions.
+struct FileSurface {
+    std::shared_ptr<const FactsSource> source; // null: there was no file
+    std::string language;
+    std::vector<Entry> entries;
+    std::vector<std::string> reexports;
+    std::vector<std::pair<std::string, std::string>> imports;
+    std::vector<BaseEntry> bases;
+    std::vector<KeywordParameter> parameters;
+    std::vector<std::pair<Sid, CppName>> cpp_names;
+    std::uint64_t include_signature = 0;
+};
+
+FileSurface surface_of(Workspace& ws, const FileRecord& record);
+
+/// The files to resolve again now that `id`'s record replaced `before`.
+/// `existed`: the path had been seen, if only as another version.
+void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before, bool existed,
+                          FlatSet<FileId>& dirty);
+
+/// Every file whose translation unit `id` is part of, `id` left out, and the
+/// files an #include of its name could now reach it from.
+void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty);
+
+} // namespace ulsp::analysis::resolve
+
+#endif // ULSP_ANALYSIS_SRC_RESOLVE_INVALIDATION_HPP

@@ -82,7 +82,7 @@ bind status: Status in=Order
 bind customer: String in=Order.init
 bind customer: String in=Order
 bind line: Line in=Order.add
-bind isEmpty: Bool
+bind isEmpty: Bool in=Order
 bind order: Order in=FlatPricer.price
 bind pricer: Pricer in=total
 bind order: Order in=total

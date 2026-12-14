@@ -30,11 +30,17 @@ public:
     std::span<const NameEntry> by_name(Sid name) const;
     std::span<const NameEntry> by_qname(Sid qname) const;
     std::span<const FileId> in_package(Sid package) const;
+    /// The Ruby references (`SymRef::def` is a reference row) that include or
+    /// inherit something called `name`.
+    std::span<const SymRef> included(Sid name) const;
+    /// `qname` names a namespace and no class.
+    bool is_namespace(Sid qname) const;
 
 private:
     FlatMap<Sid, std::vector<NameEntry>> names_;
     FlatMap<Sid, std::vector<NameEntry>> qnames_;
     FlatMap<Sid, std::vector<FileId>> packages_;
+    FlatMap<Sid, std::vector<SymRef>> included_;
 };
 
 /// Whether `def` is nested in a function or method body.

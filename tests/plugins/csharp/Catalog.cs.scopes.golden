@@ -1,0 +1,62 @@
+compilation_unit 1:1-98:1
+  delegate_declaration 6:1-6:38
+    bind item @6:32
+  declaration_list 9:1-11:2
+    method_declaration 10:5-10:21
+      bind id @10:17
+  record_declaration 13:1-13:39
+    bind Id @13:35
+  record_declaration 15:1-16:53
+    bind Id @16:24 <- 16:49
+    bind Sku @16:35
+  class_declaration 18:1-42:2
+    declaration_list 19:1-42:2
+      accessor_declaration 26:9-26:16
+        block 26:13-26:16
+      accessor_declaration 27:9-27:19
+        block 27:16-27:19
+      method_declaration 30:5-30:45
+        bind id @30:27 <- 30:41
+      method_declaration 32:5-41:6
+        bind value @32:42 <- 34:13 34:35 39:21 40:22
+        block 33:5-41:6
+          bind item @34:27 <- 36:20
+          block 35:9-37:10
+          bind type @38:13
+          bind other @39:13
+  declaration_list 45:1-46:2
+  class_declaration 48:1-72:2
+    declaration_list 49:1-72:2
+      method_declaration 52:5-71:6
+        bind store @52:28 <- 55:9 62:35
+        block 53:5-71:6
+          bind line @56:13
+          local_function_statement 58:9-58:51
+            bind id @58:24 <- 58:40
+          block 61:9-66:10
+            foreach_statement 62:13-65:14
+              bind item @62:27
+              lambda_expression 62:45-62:54
+                bind i @62:45 <- 62:50
+              block 63:13-65:14
+                bind parsed @64:36
+          catch_clause 67:9-70:10
+            bind error @67:33 <- 69:19
+            block 68:9-70:10
+  class_declaration 74:1-76:2
+    declaration_list 75:1-76:2
+  class_declaration 78:1-87:2
+    declaration_list 79:1-87:2
+      method_declaration 80:5-86:6
+        bind builder @80:47 <- 82:9
+        bind app @80:71 <- 83:21 85:9
+        block 81:5-86:6
+          bind group @83:13 <- 84:9
+          lambda_expression 84:31-84:45
+            bind id @84:36 <- 84:43
+          lambda_expression 85:28-85:40
+  class_declaration 89:1-97:2
+    declaration_list 91:1-97:2
+      method_declaration 92:5-96:6
+        bind id @93:33 <- 95:26
+        block 94:5-96:6

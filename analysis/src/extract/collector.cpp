@@ -1,29 +1,19 @@
 #include "collector.hpp"
 
 #include "bindings.hpp"
+#include "collector_nodes.hpp"
+#include "csharp_records.hpp"
 #include "def_attributes.hpp"
 #include "interner.hpp"
-#include "java_parameters.hpp"
 #include "keyword_owner.hpp"
-#include "lexical_hints.hpp"
 
 #include <algorithm>
 #include <string>
 #include <tuple>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
-
-std::uint64_t span_key(TSNode node) {
-    return (std::uint64_t{ts_node_start_byte(node)} << 32U) | ts_node_end_byte(node);
-}
-
-bool zero_width(TSNode node) {
-    return ts_node_end_byte(node) <= ts_node_start_byte(node);
-}
 
 /// The named leaves under `node`, in document order: the segments of a path.
 std::pmr::vector<TSNode> named_leaves(TSNode node, std::pmr::memory_resource* scratch) {
@@ -41,14 +31,6 @@ std::pmr::vector<TSNode> named_leaves(TSNode node, std::pmr::memory_resource* sc
         }
     }
     return out;
-}
-
-Span span_of(TSNode node) {
-    return {ts_node_start_byte(node), ts_node_end_byte(node)};
-}
-
-bool contains(Span outer, TSNode inner) {
-    return outer.begin <= ts_node_start_byte(inner) && ts_node_end_byte(inner) <= outer.end;
 }
 
 // `reference.class` names a class at a use site; which use is in the node type.
@@ -72,12 +54,15 @@ RefContext class_ref_context(TSNode node) {
 
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
-      imports_(scratch), tests_(scratch), literals_(scratch), file_scopes_(scratch) {}
+      imports_(scratch), tests_(scratch), literals_(scratch), skips_(scratch),
+      maybe_local_(scratch), hidden_(scratch), file_scopes_(scratch), global_scopes_(scratch) {}
 
-void Collector::add(const parse::Match& match, std::span<const Role> roles,
-                    const ExtractionRules& rules, bool from_rules) {
+void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
+                    std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
     TSNode name{};
+    std::uint32_t name_at = 0;
     TSNode name_path{};
+    TSNode name_arguments{};
     TSNode qualifier{};
     TSNode qualifier_more{};
     bool absolute = false;
@@ -88,8 +73,8 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
     TSNode statement{};
     bool reexport = false;
     bool wildcard = false;
-    bool namespace_directive = false;
     TSNode spec{};
+    TSNode spec_prefix{};
     TSNode test{};
     Role def_role;
     Role ref_role;
@@ -101,9 +86,13 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
         switch (role.kind) {
         case RoleKind::name:
             name = c.node;
+            name_at = query.strip_front(match.pattern, c.id, parse::node_text(name, source_));
             break;
         case RoleKind::name_path:
             name_path = c.node;
+            break;
+        case RoleKind::name_arguments:
+            name_arguments = c.node;
             break;
         case RoleKind::qualifier:
             (ts_node_is_null(qualifier) ? qualifier : qualifier_more) = c.node;
@@ -142,13 +131,20 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             break;
         case RoleKind::import:
         case RoleKind::import_reexport:
-        case RoleKind::import_namespace:
             statement = c.node;
             reexport = reexport || role.kind == RoleKind::import_reexport;
-            namespace_directive = namespace_directive || role.kind == RoleKind::import_namespace;
             break;
         case RoleKind::import_source:
             spec = c.node;
+            break;
+        case RoleKind::import_prefix:
+            spec_prefix = c.node;
+            break;
+        case RoleKind::ref_skip:
+            skips_.push_back(span_of(c.node));
+            break;
+        case RoleKind::ref_local:
+            maybe_local_.push_back(c.node);
             break;
         case RoleKind::test:
         case RoleKind::test_suite:
@@ -164,6 +160,9 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
         case RoleKind::file_scope:
             file_scopes_.push_back(span_of(c.node));
             break;
+        case RoleKind::global_scope:
+            global_scopes_.push_back(span_of(c.node));
+            break;
         case RoleKind::import_name:
         case RoleKind::none:
             break;
@@ -175,9 +174,12 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
     // Error recovery inserts zero-width MISSING nodes (`= None` gets a MISSING
     // identifier as its target): an empty name is neither a definition nor a
     // use, and a nameless definition has no key.
-    if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name)) {
+    if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name) &&
+        !record_property_elsewhere(def, name, source_)) {
         defs_.push_back({def_role.def_kind, def, name, qualifier, qualifier_more, doc, &rules,
-                         from_rules, absolute, prefix, targets, def_role.label == ".section"});
+                         from_rules, absolute, prefix, targets, def_role.label == ".section",
+                         def_role.label == ".member", false, name_at, def_role.label == ".setter",
+                         name_arguments});
     }
     if (!ts_node_is_null(def) && !ts_node_is_null(name_path)) {
         // `namespace a::b::c {` is `namespace a { namespace b { namespace c {`:
@@ -186,23 +188,26 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
         for (const TSNode segment : named_leaves(name_path, scratch_)) {
             if (!zero_width(segment)) {
                 defs_.push_back({def_role.def_kind, def, segment, TSNode{}, TSNode{}, doc, &rules,
-                                 from_rules, false, false, false, false});
+                                 from_rules, false, false, false, false, false, true});
             }
         }
     }
     if (!ts_node_is_null(ref) && !zero_width(ts_node_is_null(name) ? ref : name)) {
-        refs_.push_back({ref_role.context, ts_node_is_null(name) ? ref : name});
+        refs_.push_back({ref_role.context, ts_node_is_null(name) ? ref : name, qualifier,
+                         qualifier_more, ref_role.label == ".unnamed", ref_role.label == ".also"});
     }
     if (!ts_node_is_null(test)) {
         tests_.push_back({test_role.kind == RoleKind::test_suite ? TestKind::suite : TestKind::test,
                           test, name});
     }
     if (!ts_node_is_null(statement)) {
-        imports_.push_back({statement, spec, TSNode{}, reexport, wildcard, namespace_directive});
+        imports_.push_back({statement, spec, TSNode{}, spec_prefix, reexport, wildcard});
         for (const auto& c : match.captures) {
             if (roles[c.id].kind == RoleKind::import_name) {
-                imports_.push_back({statement, TSNode{}, c.node, reexport, false});
-                refs_.push_back({RefContext::import, c.node});
+                const auto at =
+                    query.strip_front(match.pattern, c.id, parse::node_text(c.node, source_));
+                imports_.push_back({statement, TSNode{}, c.node, TSNode{}, reexport, false, at});
+                refs_.push_back({RefContext::import, c.node, {}, {}});
             }
         }
     }
@@ -224,240 +229,36 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         }
     }
 
-    // ---- definitions: document order, outermost first; one per name span.
-    // Stable: on a tie (same node from tags.scm and the facts query) the
-    // tags.scm match, added first, keeps its kind.
-    std::ranges::stable_sort(defs_, [](const RawDef& a, const RawDef& b) {
-        return std::make_tuple(ts_node_start_byte(a.node), ~ts_node_end_byte(a.node),
-                               ts_node_start_byte(a.name)) <
-               std::make_tuple(ts_node_start_byte(b.node), ~ts_node_end_byte(b.node),
-                               ts_node_start_byte(b.name));
-    });
-    std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_name_span(scratch_);
-    std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_node_span(scratch_);
-    std::pmr::vector<RawDef*> kept(scratch_);
-    for (auto& d : defs_) {
-        const auto [it, inserted] =
-            by_name_span.try_emplace(span_key(d.name), static_cast<std::uint32_t>(kept.size()));
-        if (inserted) {
-            kept.push_back(&d);
-            by_node_span.try_emplace(span_key(d.node), it->second);
-        } else {
-            // A second match on the same name contributes what the first lacked.
-            RawDef& k = *kept[it->second];
-            k.section = k.section || d.section;
-            if (k.doc.empty()) {
-                k.doc = d.doc;
-            }
-            if (ts_node_is_null(k.qualifier)) {
-                k.qualifier = d.qualifier;
-                k.qualifier_more = d.qualifier_more;
-                k.absolute = d.absolute;
-                k.prefix = d.prefix;
-                k.targets = d.targets;
-            }
-            if (d.from_rules && !k.from_rules) {
-                k.kind = d.kind; // the language's rules know better than generic tags.scm
-                k.from_rules = true;
-            }
-        }
-    }
-
-    auto& defs = f.defs;
-    const bool python = f.language == "python";
-    std::pmr::vector<std::uint32_t> stack(scratch_);
-    // A declaration may emit several symbols sharing one body. Keep their
-    // contiguous rows for reference ownership and use the first for lexical nesting.
-    std::pmr::vector<std::uint32_t> emitted(scratch_);
-    std::pmr::vector<std::uint32_t> emitted_count(scratch_);
-    std::pmr::vector<Range> ranges(scratch_);
-    std::pmr::unordered_map<std::uint64_t, std::uint32_t> ordinals(scratch_);
-    for (std::uint32_t i = 0; i < kept.size(); ++i) {
-        const RawDef& d = *kept[i];
-        ranges.push_back(d.section ? section_range(d.node) : range_of(d.node));
-        while (!stack.empty() && !contains(ranges[stack.back()].bytes, d.node)) {
-            stack.pop_back();
-        }
-        const auto parent = stack.empty() ? kNone : emitted[stack.back()];
-        stack.push_back(i);
-
-        const auto name_text = parse::node_text(d.name, source_);
-        const StrRef name = intern(name_text);
-        std::string q(parent != kNone && !d.absolute ? f.str(defs.qualified_name[parent])
-                                                     : std::string_view{});
-        if (d.prefix) {
-            std::string outer(parse::node_text(d.qualifier, source_));
-            if (!q.empty()) {
-                outer += d.rules->qualifier;
-                outer += q;
-            }
-            q = std::move(outer);
-        } else if (!ts_node_is_null(d.qualifier)) {
-            if (!q.empty()) {
-                q += d.rules->qualifier;
-            }
-            q += parse::node_text(d.qualifier, source_);
-        }
-        const auto head = head_attributes(d.node, d.name, source_, *d.rules);
-        const auto emit = [&](TSNode extra) {
-            auto qualified = name;
-            if (!q.empty()) {
-                std::string full = q;
-                if (!ts_node_is_null(extra)) {
-                    full += d.rules->qualifier;
-                    full += parse::node_text(extra, source_);
-                }
-                full += d.rules->qualifier;
-                full += name_text;
-                qualified = intern(full);
-            }
-            const auto key =
-                (std::uint64_t{qualified.offset} << 8U) | static_cast<std::uint8_t>(d.kind);
-            defs.kind.push_back(d.kind);
-            defs.name.push_back(name);
-            defs.qualified_name.push_back(qualified);
-            defs.range.push_back(ranges[i]);
-            defs.name_range.push_back(range_of(d.name));
-            defs.signature.push_back(signature_span(d.node, d.name, source_));
-            defs.doc.push_back(d.doc);
-            defs.visibility.push_back(head.visibility);
-            defs.modifiers.push_back(head.modifiers);
-            defs.parent.push_back(parent);
-            defs.ordinal.push_back(ordinals[key]++);
-            defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
-            if (f.language == "java") {
-                defs.static_parameters.push_back(
-                    d.kind == DefKind::method && (head.modifiers & modifier::static_) != 0
-                        ? intern(java_static_parameters(d.node, source_))
-                        : StrRef{});
-            }
-        };
-        const auto first = static_cast<std::uint32_t>(defs.size());
-        if (d.targets) {
-            for (std::uint32_t child = 0; child < ts_node_named_child_count(d.qualifier_more);
-                 ++child) {
-                const auto target = ts_node_named_child(d.qualifier_more, child);
-                if (!ts_node_is_extra(target) && !zero_width(target)) {
-                    emit(target);
-                }
-            }
-        } else {
-            emit(d.qualifier_more);
-        }
-        emitted_count.push_back(std::max(1U, static_cast<std::uint32_t>(defs.size()) - first));
-        emitted.push_back(first == defs.size() ? parent : first);
-    }
-    mark_file_scopes(file_scopes_, defs);
+    Rows rows(scratch_);
+    keep_defs(rows);
+    add_defs(f, intern, rows);
+    mark_scopes(file_scopes_, Visibility::file, f.defs);
+    mark_scopes(global_scopes_, Visibility::global, f.defs);
 
     add_parameters(f, params_, intern, source_, scratch_);
 
-    // ---- references: one per name span and owner, most specific context.
-    std::ranges::sort(refs_, [](const RawRef& a, const RawRef& b) {
-        return std::make_tuple(ts_node_start_byte(a.name), ts_node_end_byte(a.name),
-                               -ref_context_rank(a.context)) <
-               std::make_tuple(ts_node_start_byte(b.name), ts_node_end_byte(b.name),
-                               -ref_context_rank(b.context));
-    });
-    stack.clear();
-    const MemberSyntax syntax{.arrow = receivers.arrow, .colon = receivers.colon};
-    std::uint32_t next_def = 0;
-    std::uint64_t previous = ~std::uint64_t{0};
-    std::pmr::unordered_map<std::uint64_t, std::uint32_t> call_refs(scratch_);
-    for (const auto& r : refs_) {
-        const auto key = span_key(r.name);
-        if (key == previous || by_name_span.contains(key)) {
-            continue;
-        }
-        previous = key;
-        const auto at = ts_node_start_byte(r.name);
-        while (next_def < kept.size() && ts_node_start_byte(kept[next_def]->node) <= at) {
-            stack.push_back(next_def++);
-        }
-        while (!stack.empty() && !contains(ranges[stack.back()].bytes, r.name)) {
-            stack.pop_back();
-        }
-        const auto name = intern(parse::node_text(r.name, source_));
-        const auto range = range_of(r.name);
-        const auto receiver = receiver_before(source_, at, syntax);
-        const auto receiver_name = intern(receiver.text);
-        const auto owner = stack.empty() ? kNone : emitted[stack.back()];
-        const auto count = stack.empty() ? 1U : emitted_count[stack.back()];
-        for (std::uint32_t i = 0; i < count; ++i) {
-            f.refs.context.push_back(r.context);
-            f.refs.name.push_back(name);
-            f.refs.range.push_back(range);
-            f.refs.enclosing.push_back(owner + i);
-            if (python && r.context == RefContext::call) {
-                call_refs.emplace(key, static_cast<std::uint32_t>(f.refs.size() - 1));
-            } else if (python && r.context == RefContext::read) {
-                record_keyword_owner(f.refs, r.name, call_refs);
-            }
-            f.refs.receiver.push_back(receiver_name);
-            f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
-            f.refs.receiver_type.emplace_back();
-            f.refs.receiver_via.push_back(TypeVia::none);
-        }
-    }
-    bindings_into(f, source_, receivers, intern);
-    std::ranges::stable_sort(imports_, {},
-                             [](const RawImportPiece& p) { return span_key(p.statement); });
-    for (std::size_t i = 0; i < imports_.size();) {
-        const auto key = span_key(imports_[i].statement);
-        std::string spec;
-        bool reexport = false;
-        bool wildcard = false;
-        bool namespace_directive = false;
-        const auto first = static_cast<std::uint32_t>(f.imports.bound_names.size());
-        std::pmr::unordered_set<std::uint64_t> seen(scratch_);
-        for (; i < imports_.size() && span_key(imports_[i].statement) == key; ++i) {
-            const auto& p = imports_[i];
-            reexport = reexport || p.reexport;
-            wildcard = wildcard || p.wildcard;
-            namespace_directive = namespace_directive || p.namespace_directive;
-            if (spec.empty() && !ts_node_is_null(p.source)) {
-                spec = unquote(parse::node_text(p.source, source_));
-            }
-            if (!ts_node_is_null(p.name) && seen.insert(span_key(p.name)).second) {
-                f.imports.bound_names.push_back(intern(parse::node_text(p.name, source_)));
-            }
-        }
-        const auto statement = imports_[i - 1].statement;
-        if (namespace_directive) {
-            f.imports.bound_names.resize(first);
-            auto& directives = f.namespace_directives;
-            directives.name.push_back(intern(spec));
-            directives.statement.push_back(span_of(statement));
-            directives.scope.push_back(span_of(ts_node_parent(statement)));
-            continue;
-        }
-        if (std::string_view(ts_node_type(statement)) == "import_declaration") {
-            for (std::uint32_t c = 0; c < ts_node_child_count(statement); ++c) {
-                if (std::string_view(ts_node_type(ts_node_child(statement, c))) == "static") {
-                    spec.insert(0, "static ");
-                    break;
-                }
-            }
-        }
-        if (std::string_view(ts_node_type(statement)) == "import_alias") {
-            spec.insert(0, "namespace ");
-        }
-        f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
-        f.imports.reexport.push_back(reexport ? 1 : 0);
-        f.imports.range.push_back(range_of(statement));
-        f.imports.first_bound.push_back(first);
-        f.imports.bound_count.push_back(static_cast<std::uint32_t>(f.imports.bound_names.size()) -
-                                        first);
-    }
+    add_refs(f, intern, receivers, rows);
+    limit_bindings(f, rows.def_nodes, rows.ref_nodes,
+                   bindings_into(f, source_, receivers, rows.member_rows, rows.ref_nodes, intern));
+    add_imports(f, intern);
 
     // ---- tests and literals, document order.
-    std::ranges::sort(tests_, {}, [](const RawTest& t) { return span_key(t.node); });
+    const auto marker = [](const RawTest& t) {
+        return std::tuple{span_key(t.node), ts_node_is_null(t.name) ? 0 : span_key(t.name), t.kind};
+    };
+    std::ranges::sort(tests_, {}, marker);
+    // A test matches once per attribute that marks it (`[TestCase(1)] [TestCase(2)]`).
+    const auto repeated = std::ranges::unique(tests_, {}, marker);
+    tests_.erase(repeated.begin(), repeated.end());
     for (const auto& t : tests_) {
         auto def = kNone;
-        if (const auto it = by_node_span.find(span_key(t.node)); it != by_node_span.end()) {
-            def = emitted[it->second];
+        if (const auto it = rows.by_node_span.find(span_key(t.node));
+            it != rows.by_node_span.end()) {
+            def = rows.emitted[it->second];
         } else if (!ts_node_is_null(t.name)) {
-            if (const auto n = by_name_span.find(span_key(t.name)); n != by_name_span.end()) {
-                def = emitted[n->second];
+            if (const auto n = rows.by_name_span.find(span_key(t.name));
+                n != rows.by_name_span.end()) {
+                def = rows.emitted[n->second];
             }
         }
         f.tests.kind.push_back(t.kind);

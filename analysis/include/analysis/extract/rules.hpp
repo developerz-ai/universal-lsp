@@ -23,19 +23,53 @@
 //                                         `namespace a::b {`): one definition
 //                                         per segment (its named leaves), each
 //                                         nested in the one before
+//   @definition.<kind> + @name + @name.arguments   what tells this definition
+//                                         from others of its name ends its
+//                                         qualified name (a C++ specialization,
+//                                         `formatter<int>`)
+//   @definition.<kind>.member + @name     written in a function, owned by the
+//                                         class around it (a PHP promoted
+//                                         parameter, Ruby's `@radius = 1`): the
+//                                         first per qualified name is kept, and
+//                                         references in it stay the function's
+//   @reference.skip                       a region whose names are no uses (an
+//                                         Elixir `@spec`)
+//   @reference.inherit.unnamed            what has the base has no name (Ruby's
+//                                         `Class.new { include M }`): no
+//                                         definition is credited with it
+//   @reference.write.also                 a second use of the name, beside the one
+//                                         another pattern reports (Ruby's
+//                                         `x.level += 1` calls `level`, then
+//                                         `level=`)
+//   @reference.local                      a use that means a local variable of
+//                                         that name when the `locals` query
+//                                         shows one in a function around it: no
+//                                         reference then (`const run = x; run()`)
+//   @reference.inherit + @qualifier       the base belongs to the named type of
+//                                         this file (a Swift extension's)
+//   @import.prefix + @import.source       a group's shared part: `A.{B, C}` is
+//                                         `A.B` and `A.C`, joined by the text
+//                                         before the brace; with no brace the
+//                                         source follows it (PHP `__DIR__ .`)
 //   @reference.parameter_read             a bare return of a local Python parameter
 //   @parameter + @parameter.list          a declared parameter's name and its
 //                                         list (FileFacts::params, not a
 //                                         definition); @parameter.collector: a
 //                                         splat, never bound by a keyword
+//                                         `#strip! @name "^:"`: the name of
+//                                         `:realm` is `realm` (text and range)
+//   @definition.method.setter + @name     the method an assignment calls:
+//                                         named @name plus the language's
+//                                         `setter_suffix` (`attr_writer :realm`)
 //   @reference.<context> + @name          context: see RefContext; tags.scm
 //                                         aliases: class, implementation, send
 //   @file.package                        the declared package path
-//   @import + @import.source + @import.name   one statement, its spec, bound names
+//   @import + @import.source + @import.name   one statement, its spec, bound names;
+//                                         `#strip! @import.name` cuts the front
+//                                         (Elixir's `alias A.B` binds `B`)
 //   @import.wildcard                      the statement imports `spec.*` (Kotlin,
 //                                         Java `a.b.*`: no node spells the star
 //                                         with the path)
-//   @import.namespace                     a namespace using-directive, not a file
 //   @import.reexport                      in place of @import: the statement
 //                                         re-exports (`export * from`); its
 //                                         names are exported, not bound
@@ -44,6 +78,9 @@
 //                                         by this file alone (C++ anonymous
 //                                         namespace, `static` function):
 //                                         Visibility::file
+//   @scope.global                         a region whose definitions every file
+//                                         sees without an import (TypeScript
+//                                         `declare global`): Visibility::global
 //   @literal.<kind>                       a string worth linking; kind: one of
 //                                         plugin::literal_kind_names
 // Captures starting with `_` are predicate helpers. A `definition.`,
@@ -52,6 +89,7 @@
 #ifndef ULSP_ANALYSIS_EXTRACT_RULES_HPP
 #define ULSP_ANALYSIS_EXTRACT_RULES_HPP
 
+#include "analysis/extract/query_text.hpp"
 #include "analysis/parse/query_runner.hpp"
 
 #include <cstdint>
@@ -60,9 +98,18 @@
 
 namespace ulsp::analysis::extract {
 
-/// `file`: visible in its own file only (internal linkage); set by a
-/// `@scope.file` capture, never by a keyword rule.
-enum class Visibility : std::uint8_t { unspecified, public_, protected_, private_, internal, file };
+/// `file`: visible in its own file only (internal linkage), set by a
+/// `@scope.file` capture; `global`: in every file without an import, set by
+/// `@scope.global`. Neither comes from a keyword rule.
+enum class Visibility : std::uint8_t {
+    unspecified,
+    public_,
+    protected_,
+    private_,
+    internal,
+    file,
+    global
+};
 
 /// Modifier bits on a definition.
 namespace modifier {
@@ -103,6 +150,18 @@ enum class DeclarationOrder : std::uint8_t {
     name_type,
 };
 
+/// What a bare name its file neither declares nor imports can mean in another
+/// file; plugin::unseen_names_names says what each one is.
+enum class UnseenNames : std::uint8_t {
+    candidates,
+    workspace,
+    linker,
+    module,
+    es_module,
+    package,
+    namespace_
+};
+
 /// P1.5 receiver rules: the spellings lexical hints read to type `x` in
 /// `x.m()` without Tier 3 (extract/lexical_hints, resolve/receivers).
 struct ReceiverRules {
@@ -123,20 +182,24 @@ struct ReceiverRules {
     bool directory_package = false;
     /// A value's member (`x.f`, `x->f`) is never a free function (C, C++).
     bool members_only = false;
+    UnseenNames unseen_names = UnseenNames::candidates;
 };
 
 struct ExtractionRules {
     /// Definitions and references; empty: the grammar's own tags.scm.
-    std::string tags_query;
+    QueryText tags_query;
     /// Extra patterns in the vocabulary above, run after tags.scm.
-    std::string facts_query;
+    QueryText facts_query;
     /// A locals query; backs `#is? local` / `#is-not? local` in tags and facts,
     /// and runs only when one of them uses it.
-    std::string locals_query;
+    QueryText locals_query;
     /// An injections query; regions in a registered language are extracted too.
-    std::string injections_query;
+    QueryText injections_query;
     /// Joins nested definition names into a qualified name.
     std::string qualifier = ".";
+    /// `x.level = v` calls the method `level` plus this (Ruby `=`); empty: an
+    /// assignment calls nothing.
+    std::string setter_suffix;
     std::vector<KeywordRule> keywords;
     /// Parent node types whose head tokens belong to the definition they wrap
     /// (`export_statement`, `decorated_definition`).

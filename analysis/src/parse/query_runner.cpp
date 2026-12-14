@@ -358,11 +358,21 @@ std::uint32_t CompiledQuery::capture_id(std::string_view name) const noexcept {
 }
 
 bool CompiledQuery::uses_locals() const noexcept {
-    return std::ranges::any_of(patterns_, [](const Pattern& p) {
-        return std::ranges::any_of(p.predicates, [](const Predicate& pred) {
-            return pred.op == PredicateOp::is_local || pred.op == PredicateOp::is_not_local;
-        });
-    });
+    return capture_id("reference.local") != kNoCapture ||
+           std::ranges::any_of(patterns_, [](const Pattern& p) {
+               return std::ranges::any_of(p.predicates, [](const Predicate& pred) {
+                   return pred.op == PredicateOp::is_local || pred.op == PredicateOp::is_not_local;
+               });
+           });
+}
+
+std::uint32_t CompiledQuery::first_pattern_from(std::size_t offset) const {
+    std::uint32_t pattern = 0;
+    while (pattern < patterns_.size() &&
+           ts_query_start_byte_for_pattern(query_.get(), pattern) < offset) {
+        ++pattern;
+    }
+    return pattern;
 }
 
 std::optional<std::string_view> CompiledQuery::property(std::uint32_t pattern,
@@ -386,15 +396,29 @@ std::string CompiledQuery::strip(std::uint32_t pattern, std::uint32_t capture,
     return out;
 }
 
+std::uint32_t CompiledQuery::strip_front(std::uint32_t pattern, std::uint32_t capture,
+                                         std::string_view text) const {
+    const auto whole = text.size();
+    for (const auto& p : patterns_.at(pattern).predicates) {
+        std::match_results<std::string_view::const_iterator> match;
+        if (p.op == PredicateOp::strip && p.capture == capture && p.regex &&
+            std::regex_search(text.begin(), text.end(), match, *p.regex,
+                              std::regex_constants::match_continuous)) {
+            text.remove_prefix(static_cast<std::size_t>(match.length()));
+        }
+    }
+    return static_cast<std::uint32_t>(whole - text.size());
+}
+
 RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view source,
                     const RunOptions& options, MatchFn on_match, const void* context) {
     const CursorLease lease;
-    TSQueryCursor* cursor = thread_query_cursor();
-    ts_query_cursor_set_match_limit(cursor, options.match_limit);
+    TSQueryCursor* cursor = thread_query_cursor(options.match_limit);
     std::stop_token token = options.stop;
     TSQueryCursorOptions cursor_options{};
     cursor_options.payload = &token;
     cursor_options.progress_callback = &progress_stop;
+    ts_query_cursor_set_byte_range(cursor, options.from, options.to); // it outlives the run
     ts_query_cursor_exec_with_options(cursor, query.get(), root, &cursor_options);
 
     RunResult result;

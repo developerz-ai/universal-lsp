@@ -72,6 +72,31 @@ TEST(EnginePluginRegistry, DuplicatePluginNamesAreAnError) {
     EXPECT_THROW(Registry{std::move(plugins)}, core::PluginError);
 }
 
+TEST(EnginePluginRegistry, TwoPluginsCannotShareOneExtension) {
+    const auto sharing = [](const std::string& name) {
+        return test::from_source("return { name = \"" + name +
+                                 "\", version = \"0.1.0\", engine = \">=0.0\",\n"
+                                 "languages = { { id = \"" +
+                                 name + "\", extensions = { \"." + name +
+                                 "\" }, shared_extensions = { \".h\" }, "
+                                 "content_markers = { \"a b\" } } },\n"
+                                 "grammar = { official = \"lua\" } }\n");
+    };
+    std::vector<Plugin> plugins;
+    plugins.push_back(sharing("one"));
+    plugins.push_back(sharing("two"));
+    try {
+        const Registry registry{std::move(plugins)};
+        FAIL() << "expected PluginError";
+    } catch (const core::PluginError& e) {
+        const std::string what = e.what();
+        EXPECT_NE(what.find("shared_extensions \".h\" is claimed by both"), std::string::npos)
+            << what;
+        EXPECT_NE(what.find("(one)"), std::string::npos) << what;
+        EXPECT_NE(what.find("(two)"), std::string::npos) << what;
+    }
+}
+
 TEST(EnginePluginRegistry, CommunityCallbackRunsThroughTheRegistry) {
     const Registry r(three_plugins());
     const Plugin& toy = *r.for_language("toy")->plugin;

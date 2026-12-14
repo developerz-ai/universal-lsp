@@ -35,7 +35,7 @@ extensions = [".c", ".h", ".py"]
 deprioritize = ["src/generated/"]
 
 [languages]
-# Pattern = plugin id. Overrides detection by extension; last match wins.
+# Pattern = plugin id. Overrides detection by name and content; last match wins.
 "*.h" = "cpp"
 "src/legacy/*.h" = "c"
 

@@ -1,3 +1,6 @@
+lib/hooks.lua -calls[resolved]-> lib/hooks.lua:drain
+lib/hooks.lua -calls[resolved]-> lib/hooks.lua:warm
+lib/start.lua -calls_candidate[heuristic of 1]-> lib/hooks.lua:boot
 main.lua -calls[resolved]-> main.lua:run
 main.lua -imports[resolved]-> lib/util.lua
 main.lua:run -calls[resolved]-> lib/util.lua:M.double

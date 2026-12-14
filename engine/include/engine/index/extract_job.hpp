@@ -88,12 +88,14 @@ std::vector<ExtractOutcome> run_extract_jobs(const std::filesystem::path& root,
                                              ExtractCounters& counters, RecentTrees* trees,
                                              const ExtractFault& fault = {});
 
-/// The language that claims `path`: the override when given, else detection
-/// by name, reading the head only when the name does not decide. nullptr: none.
+/// The language of `path`, for the index and an open document alike: the
+/// `ulsp.toml` override when given, else detection by name, then by `text`
+/// (the whole file; unused unless `registry.reads_text(path)`). nullptr: none.
+/// Throws ConfigError for an override naming no language.
 const analysis::parse::Language* detect_language(const analysis::parse::LanguageRegistry& registry,
-                                                 const std::filesystem::path& root,
                                                  const std::string& path,
-                                                 const std::string& override_id);
+                                                 const std::string& override_id,
+                                                 std::string_view text);
 
 } // namespace ulsp::indexer
 

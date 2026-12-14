@@ -146,6 +146,9 @@ Registry::Registry(std::vector<Plugin> plugins, const Budget& budget)
             for (const std::string& ext : lang.extensions) {
                 claim(by_extension_, ext, where, "extension");
             }
+            for (const std::string& ext : lang.shared_extensions) {
+                claim(by_shared_extension_, ext, where, "shared_extensions");
+            }
             for (const std::string& interp : lang.shebangs) {
                 by_shebang_.emplace_back(interp, where);
             }
@@ -275,6 +278,17 @@ std::vector<Plugin> load_official_plugins(const LoadOptions& options) {
         out.push_back(load_plugin("plugins/" + std::string(embedded.dir), files, options));
     }
     return out;
+}
+
+std::string_view official_text(std::string_view text) {
+    for (const generated::EmbeddedPlugin& embedded : generated::kOfficialPlugins) {
+        for (const generated::EmbeddedFile& f : embedded.files) {
+            if (f.bytes == text) {
+                return f.bytes;
+            }
+        }
+    }
+    return {};
 }
 
 CheckReport check_plugin_dir(const std::filesystem::path& dir, const LoadOptions& options) {

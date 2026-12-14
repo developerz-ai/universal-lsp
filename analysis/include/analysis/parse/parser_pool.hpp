@@ -11,6 +11,7 @@
 #include "analysis/parse/ts_handles.hpp"
 #include "engine/core/error.hpp"
 
+#include <cstdint>
 #include <span>
 #include <stop_token>
 #include <string_view>
@@ -31,9 +32,10 @@ struct ParseRequest {
 /// language, text over 4 GiB, or a grammar whose ABI the runtime rejects.
 core::Result<TreeHandle> parse(const ParseRequest& request, const std::stop_token& stop);
 
-/// The calling thread's query cursor. Borrowed for one query run at a time:
-/// query_runner holds it for the duration of a run and refuses re-entry.
-TSQueryCursor* thread_query_cursor();
+/// The calling thread's query cursor, with `match_limit` set. Borrowed for one
+/// query run at a time: query_runner holds it for the duration of a run and
+/// refuses re-entry.
+TSQueryCursor* thread_query_cursor(std::uint32_t match_limit);
 
 } // namespace ulsp::analysis::parse
 

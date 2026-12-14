@@ -172,6 +172,51 @@ TEST(GraphLiteSubgraphAlloc, CopyingTwiceIsCopyingOnce) {
     });
 }
 
+// A row lists its neighbours by edge id, not by when their edges arrived: every
+// neighbour here is another node, so a row out of order reads differently.
+TEST(GraphLiteSubgraphAlloc, LateEdgesAreListedByEdgeId) {
+    struct Edge {
+        graph_lite_id id;
+        uint32_t from, to;
+    };
+
+    Store store;
+    graph_lite_id id = 0;
+    for (uint32_t node = 0; node < 6; ++node)
+        ASSERT_EQ(store.node_add(node == 3 ? 2 : 1, &id), GRAPH_LITE_OK);
+    ASSERT_EQ(store.edge_add(0, 2, 1, &id), GRAPH_LITE_OK); // edge 1
+    ASSERT_EQ(store.edge_add(2, 0, 1, &id), GRAPH_LITE_OK); // edge 2
+    store.adopt(store.build_compaction());
+    store.reserve_ids(0, 20);
+    for (const Edge& edge : std::vector<Edge>{{9, 0, 4},
+                                              {3, 0, 1},
+                                              {6, 0, 3},
+                                              {5, 0, 5},
+                                              {12, 4, 0},
+                                              {8, 1, 0},
+                                              {10, 3, 0},
+                                              {7, 5, 0}}) {
+        const std::vector<uint32_t> ends{0, std::max(edge.from, edge.to)};
+        store.prepare_slots({}, {&edge.id, 1}, ends);
+        store.slot_edge(edge.id, edge.from, edge.to, store.find_edge_tag(1));
+    }
+    ASSERT_FALSE(store.edges_in_id_order());
+
+    const auto expect_rows = [&](const graph_lite_filter& tags, const std::vector<uint32_t>& out,
+                                 const std::vector<uint32_t>& in) {
+        const CompiledFilter filter(store, &tags);
+        Subgraph graph = admitted_nodes(store, filter);
+        with_out_edges(store, filter, graph);
+        with_in_edges(store, filter, graph);
+        const auto leaving = graph.out(0);
+        const auto entering = graph.in(0);
+        EXPECT_EQ(std::vector<uint32_t>(leaving.begin(), leaving.end()), out);
+        EXPECT_EQ(std::vector<uint32_t>(entering.begin(), entering.end()), in);
+    };
+    expect_rows({{}, {}}, {2, 1, 5, 3, 4}, {2, 5, 1, 3, 4});
+    expect_rows({{1}, {}}, {2, 1, 4, 3}, {2, 4, 1, 3}); // without node 3: 4 and 5 move down
+}
+
 // Posting lists say nothing about a filter without edge tags, and a graph can
 // hold millions: blank them, and the copy is sized from the degrees all the same.
 TEST(GraphLiteSubgraphAlloc, TagsAreNotReadWithoutAnEdgeFilter) {

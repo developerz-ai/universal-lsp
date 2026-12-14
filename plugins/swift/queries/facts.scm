@@ -3,6 +3,11 @@
 
 ; import Foundation — a module, never a file.
 (import_declaration (identifier) @import.source) @import
+; @testable import App — it shows what is internal too, which the module as the
+; import's name says (no other Swift import has a name).
+(import_declaration
+  (modifiers (attribute (user_type (type_identifier) @_a (#eq? @_a "testable"))))
+  (identifier) @import.source @import.name) @import
 
 ; XCTest: a test* method of an XCTestCase subclass.
 (class_declaration
@@ -33,7 +38,14 @@
         .)
     ]))
 
-; Environment variables: ProcessInfo.processInfo.environment["X"], getenv("X").
+; Environment variables: ProcessInfo.processInfo.environment["X"], getenv("X"),
+; Vapor's Environment.get("X").
+(call_expression
+  (navigation_expression
+    target: (simple_identifier) @_v (#eq? @_v "Environment")
+    suffix: (navigation_suffix suffix: (simple_identifier) @_g (#eq? @_g "get")))
+  (call_suffix
+    (value_arguments . (value_argument value: (line_string_literal) @literal.env_var))))
 (call_expression
   (navigation_expression
     target: (navigation_expression

@@ -1,210 +1,52 @@
-// L2 semantic tokens from each grammar's highlights.scm: a capture's dotted
-// name maps to the standard LSP token type (and modifiers) of its longest
-// known prefix — `@function.method.builtin` is `method` + `defaultLibrary`.
-// Captures the legend has no type for (punctuation, embedded) emit nothing.
-//
-// Tokens never overlap: the first pattern to capture a node wins it (the
-// tree-sitter highlighter's rule), and a capture nested in an emitted token
-// is dropped. Multi-line tokens split per line (no client multiline support
-// is assumed). `/delta` diffs the int arrays: one edit, common prefix and
-// suffix kept.
-#include "analysis/parse/query_runner.hpp"
+// L2 semantic tokens: lsp::highlight (the plugin's highlights.scm) encoded for
+// the wire. A token never spans lines: a multi-line one is split per line, which
+// every client accepts whatever it says of `multilineTokenSupport`. `/delta`
+// diffs the int arrays: one edit, common prefix and suffix kept.
+#include "engine/lsp/highlight.hpp"
 #include "lsp/features.hpp"
 
 #include <algorithm>
-#include <array>
-#include <map>
-#include <mutex>
-#include <optional>
-#include <tuple>
+#include <span>
 
 namespace ulsp::lsp::detail {
 namespace {
 
-using analysis::parse::CompiledQuery;
-using analysis::parse::Language;
-
-constexpr std::array<std::string_view, 24> token_types{
-    "namespace",     "type",      "class",    "enum",     "interface",  "struct",
-    "typeParameter", "parameter", "variable", "property", "enumMember", "event",
-    "function",      "method",    "macro",    "keyword",  "modifier",   "comment",
-    "string",        "number",    "regexp",   "operator", "decorator",  "label"};
-
-constexpr std::array<std::string_view, 10> token_modifiers{
-    "declaration", "definition", "readonly",     "static",        "deprecated",
-    "abstract",    "async",      "modification", "documentation", "defaultLibrary"};
-
-constexpr std::uint32_t type_index(std::string_view name) {
-    for (std::uint32_t i = 0; i < token_types.size(); ++i) {
-        if (token_types[i] == name) {
-            return i;
-        }
-    }
-    return 0;
-}
-
-constexpr std::uint32_t readonly = 1U << 2U;
-constexpr std::uint32_t documentation = 1U << 8U;
-constexpr std::uint32_t default_library = 1U << 9U;
-
-struct Style {
-    std::uint32_t type = 0;
-    std::uint32_t modifiers = 0;
-};
-
-/// Capture prefix -> style; the longest prefix of a capture name wins.
-struct Rule {
-    std::string_view prefix;
-    std::optional<Style> style; // nullopt: no token
-};
-
-const std::array<Rule, 37> rules{{
-    {"comment", Style{type_index("comment"), 0}},
-    {"comment.documentation", Style{type_index("comment"), documentation}},
-    {"string", Style{type_index("string"), 0}},
-    {"string.special.regex", Style{type_index("regexp"), 0}},
-    {"string.special.symbol", Style{type_index("enumMember"), 0}},
-    {"string.special.key", Style{type_index("property"), 0}},
-    {"escape", Style{type_index("string"), 0}},
-    {"text.literal", Style{type_index("string"), 0}},
-    {"text.uri", Style{type_index("string"), 0}},
-    {"text.title", Style{type_index("keyword"), 0}},
-    {"text.reference", Style{type_index("variable"), 0}},
-    {"number", Style{type_index("number"), 0}},
-    {"boolean", Style{type_index("keyword"), 0}},
-    {"constant", Style{type_index("variable"), readonly}},
-    {"constant.builtin", Style{type_index("variable"), readonly | default_library}},
-    {"keyword", Style{type_index("keyword"), 0}},
-    {"conditional", Style{type_index("keyword"), 0}},
-    {"repeat", Style{type_index("keyword"), 0}},
-    {"preproc", Style{type_index("macro"), 0}},
-    {"operator", Style{type_index("operator"), 0}},
-    {"function", Style{type_index("function"), 0}},
-    {"function.builtin", Style{type_index("function"), default_library}},
-    {"function.method", Style{type_index("method"), 0}},
-    {"function.method.builtin", Style{type_index("method"), default_library}},
-    {"function.macro", Style{type_index("macro"), 0}},
-    {"method", Style{type_index("method"), 0}},
-    {"constructor", Style{type_index("class"), 0}},
-    {"type", Style{type_index("type"), 0}},
-    {"type.builtin", Style{type_index("type"), default_library}},
-    {"variable", Style{type_index("variable"), 0}},
-    {"variable.builtin", Style{type_index("variable"), default_library}},
-    {"variable.parameter", Style{type_index("parameter"), 0}},
-    {"parameter", Style{type_index("parameter"), 0}},
-    {"property", Style{type_index("property"), 0}},
-    {"field", Style{type_index("property"), 0}},
-    {"attribute", Style{type_index("decorator"), 0}},
-    {"label", Style{type_index("label"), 0}},
-}};
-
-std::optional<Style> style_of(std::string_view capture) {
-    const Rule* best = nullptr;
-    for (const Rule& rule : rules) {
-        const bool match = capture == rule.prefix ||
-                           (capture.starts_with(rule.prefix) && capture[rule.prefix.size()] == '.');
-        if (match && (best == nullptr || rule.prefix.size() > best->prefix.size())) {
-            best = &rule;
-        }
-    }
-    return best == nullptr ? std::nullopt : best->style;
-}
-
-struct Highlighter {
-    std::unique_ptr<CompiledQuery> query;     // null: the grammar ships no highlights.scm
-    std::vector<std::optional<Style>> styles; // by capture id
-};
-
-/// Compiled once per language, on first use; shared read-only after.
-const Highlighter& highlighter(const Language& language) {
-    static std::mutex mutex;
-    static std::map<const Language*, std::unique_ptr<Highlighter>> compiled;
-    const std::scoped_lock lock(mutex);
-    auto& slot = compiled[&language];
-    if (!slot) {
-        auto made = std::make_unique<Highlighter>();
-        const std::string_view source = language.grammar().highlights_query;
-        if (!source.empty()) {
-            made->query = std::make_unique<CompiledQuery>(
-                language.ts_language(), source, std::string(language.id()) + " highlights.scm");
-            for (std::uint32_t id = 0; id < made->query->capture_count(); ++id) {
-                made->styles.push_back(style_of(made->query->capture_name(id)));
-            }
-        }
-        slot = std::move(made);
-    }
-    return *slot;
-}
-
-struct Token {
-    std::uint32_t begin = 0;
-    std::uint32_t end = 0;
-    Style style;
-};
-
-/// Non-overlapping single-line tokens of `view` within bytes [from, to).
-std::vector<Token> collect(const DocView& view, std::uint32_t from, std::uint32_t to,
-                           const std::stop_token& stop) {
-    const Highlighter& h = highlighter(*view.language());
-    std::vector<Token> raw;
-    if (!h.query) {
-        return raw;
-    }
+/// Highlights of `view` within bytes [from, to), one line each.
+std::vector<Highlight> collect(const DocView& view, std::uint32_t from, std::uint32_t to,
+                               const std::stop_token& stop) {
     const auto tree = view.tree();
-    const analysis::parse::RunOptions options{
-        .match_limit = 0xFFFF, .stop = stop, .locals = nullptr};
-    const auto run =
-        analysis::parse::run_query(*h.query, ts_tree_root_node(tree.get()), view.text(), options,
-                                   [&](const analysis::parse::Match& match) {
-                                       for (const auto& capture : match.captures) {
-                                           const auto& style = h.styles[capture.id];
-                                           const std::uint32_t begin =
-                                               ts_node_start_byte(capture.node);
-                                           const std::uint32_t end = ts_node_end_byte(capture.node);
-                                           if (style && begin < end && end > from && begin < to) {
-                                               raw.push_back({begin, end, *style});
-                                           }
-                                       }
-                                   });
-    if (run.cancelled) {
-        throw core::Cancelled("lsp::semanticTokens", "request cancelled", "none");
-    }
-    // Outer first at one start; stable: the first pattern keeps a node.
-    std::stable_sort(raw.begin(), raw.end(), [](const Token& a, const Token& b) {
-        return std::tuple(a.begin, b.end) < std::tuple(b.begin, a.end);
-    });
-    std::vector<Token> tokens;
-    std::uint32_t covered = 0;
-    const Locator& at = view.locator();
-    for (const Token& t : raw) {
-        if (t.begin < covered) {
-            continue; // nested in, or the same node as, an emitted token
-        }
-        covered = t.end;
-        for (std::uint32_t begin = t.begin; begin < t.end;) {
-            const auto line = at.lines().line_of(core::ByteOffset{begin});
+    const auto& at = view.locator().lines();
+    std::vector<Highlight> out;
+    for (const Highlight& h : highlight({.language = view.language(),
+                                         .registry = &analysis::parse::LanguageRegistry::builtin(),
+                                         .root = ts_tree_root_node(tree.get()),
+                                         .source = view.text(),
+                                         .from = from,
+                                         .to = to,
+                                         .stop = stop})) {
+        for (std::uint32_t begin = h.begin; begin < h.end;) {
+            const auto line = at.line_of(core::ByteOffset{begin});
             const std::uint32_t line_end =
-                at.lines().line_start(line).value() +
-                static_cast<std::uint32_t>(at.lines().line_text(line).size());
-            const std::uint32_t end = std::min(t.end, line_end);
+                at.line_start(line).value() + static_cast<std::uint32_t>(at.line_text(line).size());
+            const std::uint32_t end = std::min(h.end, line_end);
             if (begin < end) {
-                tokens.push_back({begin, end, t.style});
+                out.push_back({begin, end, h.style});
             }
-            if (line.value() + 1 >= at.lines().line_count()) {
+            if (line.value() + 1 >= at.line_count()) {
                 break;
             }
-            begin = at.lines().line_start(core::LineNo{line.value() + 1}).value();
+            begin = at.line_start(core::LineNo{line.value() + 1}).value();
         }
     }
-    return tokens;
+    return out;
 }
 
-std::vector<std::uint32_t> encode(const DocView& view, const std::vector<Token>& tokens,
+std::vector<std::uint32_t> encode(const DocView& view, const std::vector<Highlight>& tokens,
                                   text::PositionEncoding encoding) {
     std::vector<std::uint32_t> data;
     data.reserve(tokens.size() * 5);
     text::WirePosition last{0, 0};
-    for (const Token& t : tokens) {
+    for (const Highlight& t : tokens) {
         const text::WirePosition start = view.locator().position(t.begin, encoding);
         const text::WirePosition end = view.locator().position(t.end, encoding);
         data.push_back(start.line - last.line);
@@ -288,11 +130,11 @@ rpc::MutVal range(Service& service, rpc::RequestContext& context, const ViewPtr&
 
 void advertise_semantic_tokens(rpc::MutDoc& out, rpc::MutVal capabilities) {
     rpc::MutVal types = out.array();
-    for (const std::string_view type : token_types) {
+    for (const std::string_view type : highlight_types()) {
         out.push(types, out.string(type));
     }
     rpc::MutVal modifiers = out.array();
-    for (const std::string_view modifier : token_modifiers) {
+    for (const std::string_view modifier : highlight_modifiers()) {
         out.push(modifiers, out.string(modifier));
     }
     rpc::MutVal legend = out.object();

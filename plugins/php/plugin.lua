@@ -10,7 +10,7 @@ return {
   name = "php",
   version = "0.1.0",
   engine = ">=0.0",
-  description = "PHP 7-8 (PHPUnit, Laravel, Symfony)",
+  description = "PHP 7-8 (PHPUnit, Pest, Laravel, Symfony)",
 
   languages = {
     { id = "php", extensions = { ".php", ".phtml" }, filenames = { "artisan" }, shebangs = { "php" } },
@@ -81,12 +81,15 @@ return {
 
   -- `$repo->find()`, `UserRepo $repo`, `$r = new UserRepo()`. No implicit
   -- receiver: a bare `find()` is a function, never `$this->find()`.
-  receivers = { member_access = { "arrow" }, declarations = "type_name" },
+  receivers = { member_access = { "arrow" }, declarations = "type_name", unseen_names = "namespace" },
 
-  -- PHPUnit.
+  -- PHPUnit, Pest.
   test_markers = {
     files = { "tests/**/*Test.php", "test/**/*Test.php" },
     function_prefixes = { "test" },
+    annotations = { "Test" },
+    -- Pest.
+    calls = { "it", "test", "describe" },
   },
 
   entrypoints = { files = { "index.php", "public/index.php", "artisan", "bin/*" } },
@@ -102,7 +105,8 @@ return {
         { calls = { "Route::put" }, method = "PUT" },
         { calls = { "Route::patch" }, method = "PATCH" },
         { calls = { "Route::delete" }, method = "DELETE" },
-        { calls = { "Route::any" } },
+        { calls = { "Route::options" }, method = "OPTIONS" },
+        { calls = { "Route::any", "Route::resource", "Route::apiResource", "Route::view", "Route::redirect" } },
         { calls = { "Route::match" }, path_argument = 2, handler_argument = 3 },
       },
     },
@@ -110,7 +114,29 @@ return {
     { name = "symfony", detect = { "symfony.lock", "bin/console" }, routes = { { calls = { "Route" } } } },
   },
 
+  completion = {
+    keywords = {
+      "abstract", "and", "array", "as", "break", "callable", "case", "catch", "class", "clone",
+      "const", "continue", "declare", "default", "do", "echo", "else", "elseif", "empty", "enum",
+      "extends", "false", "final", "finally", "fn", "for", "foreach", "function", "global",
+      "goto", "if", "implements", "include", "include_once", "instanceof", "insteadof",
+      "interface", "isset", "list", "match", "namespace", "new", "null", "or", "print",
+      "private", "protected", "public", "readonly", "require", "require_once", "return",
+      "static", "switch", "throw", "trait", "true", "try", "unset", "use", "var", "while", "xor",
+      "yield",
+    },
+    snippets = {
+      { label = "class", body = "class ${1:Name}\n{\n\t$0\n}" },
+      { label = "function", body = "function ${1:name}(${2}): ${3:void}\n{\n\t$0\n}" },
+      { label = "foreach", body = "foreach (\\$${1:items} as \\$${2:item}) {\n\t$0\n}" },
+      { label = "test", body = "public function test${1:Name}(): void\n{\n\t$0\n}" },
+    },
+  },
+
   string_literals = {
     { kind = "env_var", calls = { "getenv", "env" } },
+    -- Laravel: DB::table("users"), Schema::create("users", ...). A model's
+    -- `$table` and Doctrine's #[ORM\Table(name: "users")] are in facts.scm.
+    { kind = "sql_table", calls = { "DB::table", "Schema::create", "Schema::table" } },
   },
 }

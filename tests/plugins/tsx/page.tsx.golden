@@ -16,7 +16,10 @@ ref import useState @1:10-1:18
 ref import Button @2:10-2:16
 ref type Props @6:37-6:42 in=UserCard
 ref call useState @7:27-7:35 in=UserCard
-ref call setOpen @8:33-8:40 in=UserCard
+ref call Button @8:11-8:17 in=UserCard
+ref read Button @8:58-8:64 in=UserCard
+ref read process @12:15-12:22 in=Page
+ref call UserCard @13:11-13:19 in=Page
 ref call describe @16:1-16:9
 ref call it @17:3-17:5
 ref call UserCard @17:23-17:31
@@ -28,4 +31,5 @@ literal env_var "NEXT_PUBLIC_API_URL" @12:27-12:46
 
 ## edges
 page.tsx -calls[resolved]-> page.tsx:UserCard
+page.tsx:Page -calls[resolved]-> page.tsx:UserCard
 page.tsx:UserCard -references[resolved]-> page.tsx:Props

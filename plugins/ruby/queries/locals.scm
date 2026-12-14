@@ -3,6 +3,8 @@
 ; scope defined it first.
 
 [(method) (singleton_method) (block) (do_block) (lambda) (class) (module)] @local.scope
+; `def level=(v)`: the `level` in the name is no use of the getter `level`.
+(setter (identifier) @local.definition) @local.scope
 (method_parameters (identifier) @local.definition)
 (lambda_parameters (identifier) @local.definition)
 (block_parameters (identifier) @local.definition)
@@ -14,3 +16,4 @@
 (assignment left: (identifier) @local.definition)
 (operator_assignment left: (identifier) @local.definition)
 (left_assignment_list (identifier) @local.definition)
+(exception_variable (identifier) @local.definition)

@@ -29,33 +29,116 @@ bool class_like(DefKind kind) {
            kind == DefKind::module;
 }
 
+// The type in this file that `member`'s qualified name puts it in, or kNone.
+std::uint32_t owner_row(const FileFacts& f, std::uint32_t member) {
+    const auto qualified = f.str(f.defs.qualified_name[member]);
+    const auto name = f.str(f.defs.name[member]);
+    for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
+        const auto owner = f.str(f.defs.qualified_name[d]);
+        if (class_like(f.defs.kind[d]) && qualified.size() > owner.size() + name.size() &&
+            qualified.starts_with(owner) && qualified.ends_with(name) &&
+            qualified.substr(owner.size(), qualified.size() - owner.size() - name.size())
+                    .find_first_not_of(".:") == std::string_view::npos) {
+            return d;
+        }
+    }
+    return kNone;
+}
+
+// `Foo` in TypeScript's `Foo[]`, `Foo<T>[]` and `Foo["key"]`: what has the
+// annotation is no Foo. From the tree: a comment may stand before the bracket.
+bool element_of(TSNode type) {
+    auto parent = ts_node_parent(type);
+    const auto wraps = [](std::string_view kind) {
+        return kind == "generic_type" || kind == "nested_type_identifier";
+    };
+    while (!ts_node_is_null(parent) && wraps(ts_node_type(parent))) {
+        parent = ts_node_parent(parent);
+    }
+    const std::string_view around = ts_node_is_null(parent) ? "" : ts_node_type(parent);
+    return around == "array_type" || around == "lookup_type";
+}
+
 } // namespace
 
-void bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
-                   Interner& intern) {
+std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
+                                         const ReceiverRules& rules,
+                                         std::span<const std::uint32_t> members,
+                                         std::span<const TSNode> names, Interner& intern) {
     const ConstructionSyntax construction{.type_call = rules.type_call,
                                           .literal = rules.literal,
                                           .any_case_literal = rules.any_case_literal,
                                           .new_method = rules.new_method};
-    auto add = [&](std::string_view name, std::string_view type, std::uint32_t scope) {
+    const bool cpp = f.language == "cpp";
+    std::vector<std::uint32_t> made_by;
+    std::uint32_t row = 0; // the reference being read
+    const auto bind = [&](std::string_view name, std::string_view type, std::uint32_t scope,
+                          std::uint32_t at) {
+        if (name.empty() || name == "_" || type.empty() || name == type) {
+            return;
+        }
+        // Either view may point into f.strings, which interning the
+        // other can reallocate: intern from copies.
+        const std::string n(name);
+        const std::string t(type);
+        f.bindings.name.push_back(intern(n));
+        f.bindings.type.push_back(intern(t));
+        f.bindings.scope.push_back(scope);
+        made_by.push_back(row);
+        if (cpp) {
+            f.bindings.at.push_back(at);
+        }
+    };
+    // Where the last `Type name` declared its name: an initializer right after
+    // it adds no second type (`Shape s = new Circle()`).
+    const char* declared = nullptr;
+    // PHP declares `$repo` and reaches it as `$this->repo`.
+    const auto member_name = [](std::string_view name) {
+        return name.starts_with('$') ? name.substr(1) : name;
+    };
+    // `at`: where the type is spelled, what C++ looks its name up from.
+    auto add = [&](std::string_view name, std::string_view type, std::uint32_t scope,
+                   std::uint32_t at) {
         // Inside a field or variable definition the binding IS that member:
         // it is visible where the member is, one level up.
         if (scope != kNone &&
             (f.defs.kind[scope] == DefKind::field || f.defs.kind[scope] == DefKind::variable ||
              f.defs.kind[scope] == DefKind::constant)) {
+            const auto member = scope;
             scope = f.defs.parent[scope];
+            if (f.defs.kind[member] == DefKind::field) {
+                name = member_name(name);
+                // A member qualified by its owner, not nested in it (a Swift
+                // extension's property): visible in that type, never file-wide.
+                if (scope == kNone) {
+                    scope = owner_row(f, member);
+                    if (scope == kNone) {
+                        return;
+                    }
+                }
+            }
+        } else if (scope != kNone && !members.empty()) {
+            const auto in = f.defs.range[scope].bytes;
+            const auto member_row = std::ranges::find_if(members, [&](std::uint32_t m) {
+                const auto there = f.defs.name_range[m].bytes;
+                return in.begin <= there.begin && there.end <= in.end &&
+                       f.str(f.defs.name[m]) == member_name(name);
+            });
+            if (member_row != members.end()) {
+                const std::string member(member_name(name));
+                const std::string typed(type);
+                bind(member, typed, f.defs.parent[*member_row], at);
+                if (member == name) {
+                    return; // Ruby's `@repo`; PHP's `$repo` is the parameter too
+                }
+                bind(name, typed, scope, at);
+                return;
+            }
         }
-        if (!name.empty() && name != "_" && !type.empty() && name != type) {
-            // Either view may point into f.strings, which interning the
-            // other can reallocate: intern from copies.
-            const std::string n(name);
-            const std::string t(type);
-            f.bindings.name.push_back(intern(n));
-            f.bindings.type.push_back(intern(t));
-            f.bindings.scope.push_back(scope);
-        }
+        bind(name, type, scope, at);
     };
-    for (std::size_t i = 0; i < f.refs.size(); ++i) {
+    for (std::uint32_t i = 0; i < f.refs.size(); ++i) {
+        row = i;
         const auto& range = f.refs.range[i].bytes;
         const auto receiver = f.str(f.refs.receiver[i]);
         auto scope = f.refs.enclosing[i];
@@ -91,7 +174,7 @@ void bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& r
                     }
                 }
             }
-            add(name, type, scope);
+            add(name, type, scope, range.begin);
             break;
         }
         case RefContext::call:
@@ -106,10 +189,10 @@ void bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& r
             // The callee's name is not the type: the initializer has to be
             // constructor-shaped, read by the same seam as a write's.
             const auto lhs = assigned_name_before(source, start);
-            if (!lhs.empty()) {
+            if (!lhs.empty() && lhs.data() != declared) {
                 const auto end = static_cast<std::uint32_t>(lhs.data() - source.data()) +
                                  static_cast<std::uint32_t>(lhs.size());
-                add(lhs, constructed_type_after(source, end, construction), scope);
+                add(lhs, constructed_type_after(source, end, construction), scope, range.begin);
             }
             break;
         }
@@ -126,13 +209,20 @@ void bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& r
                     type.assign(source.substr(start, range.end - start));
                 }
             }
-            if (receiver.empty() || start != range.begin) {
-                add(annotated_name_before(source, start), type, scope);
+            if (cpp && f.refs.receiver_is_path[i] != 0 && receiver != "?") {
+                type.insert(0, std::string(receiver) + "::"); // `other::Store s` is no `Store`
+            }
+            if (const auto name = annotated_name_before(source, start);
+                !name.empty() && (receiver.empty() || start != range.begin) &&
+                !element_of(names[i]) && !union_type(source, range.end)) {
+                add(name, type, scope, range.begin);
             }
             if (rules.declarations == DeclarationOrder::type_name) {
-                add(declared_name_after(source, range.end), type, scope);
+                const auto name = declared_name_after(source, range.end);
+                declared = name.empty() ? declared : name.data();
+                add(name, type, scope, range.begin);
             } else if (rules.declarations == DeclarationOrder::name_type) {
-                add(go_declared_name_before(source, range.begin), type, scope);
+                add(go_declared_name_before(source, range.begin), type, scope, range.begin);
             }
             break;
         }
@@ -140,9 +230,11 @@ void bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& r
         case RefContext::import:
         case RefContext::inherit:
         case RefContext::decorate:
+        case RefContext::constant: // `type: GET` is a hash pair, not an annotation
             break;
         }
     }
+    return made_by;
 }
 
 } // namespace ulsp::analysis::extract::detail

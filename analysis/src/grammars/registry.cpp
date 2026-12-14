@@ -17,7 +17,6 @@ struct GrammarRow {
     std::string_view id;
     const TSLanguage* (*language)();
     std::string_view tags_query;
-    std::string_view highlights_query;
 };
 
 } // namespace
@@ -33,10 +32,7 @@ std::span<const Grammar> grammars() {
         std::vector<Grammar> out;
         out.reserve(generated::kGrammarRows.size());
         for (const auto& row : generated::kGrammarRows) {
-            out.push_back({.id = row.id,
-                           .language = row.language(),
-                           .tags_query = row.tags_query,
-                           .highlights_query = row.highlights_query});
+            out.push_back({.id = row.id, .language = row.language(), .tags_query = row.tags_query});
         }
         return out;
     }();

@@ -1,0 +1,273 @@
+// Swift modules (resolve/imports_swift.cpp): `import Geometry` reaches the
+// target's files under SwiftPM's layout, and a target's files see each other
+// without importing. Any other layout keeps workspace-wide names.
+#include "project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <map>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using graph::CodeGraph;
+
+bool has_edge(const CodeGraph& g, const std::string& line) {
+    const auto edges = g.dump_edges();
+    return std::ranges::find(edges, line) != edges.end();
+}
+
+constexpr const char* kUse = "import Geometry\nfunc use() { Circle() }\n";
+
+TEST(SwiftModules, AnImportReachesEveryFileOfItsTarget) {
+    CodeGraph g;
+    test::load(g, {{"Sources/Geometry/Round/Circle.swift", "public struct Circle {}\n"},
+                   {"Sources/Other/Circle.swift", "public struct Circle {}\n"},
+                   {"Sources/App/main.swift", kUse}});
+    EXPECT_TRUE(has_edge(
+        g, "Sources/App/main.swift -imports[resolved]-> Sources/Geometry/Round/Circle.swift"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "Sources/App/main.swift:use -calls[resolved]-> "
+                            "Sources/Geometry/Round/Circle.swift:Circle"))
+        << test::reference_edges(g);
+    EXPECT_EQ(test::reference_edges(g).find("Sources/Other"), std::string::npos);
+}
+
+TEST(SwiftModules, ATargetsFilesSeeEachOther) {
+    CodeGraph g;
+    test::load(g, {{"Sources/App/Models/Circle.swift", "struct Circle {}\n"},
+                   {"Sources/Other/Circle.swift", "struct Circle {}\n"},
+                   {"Sources/App/Views/Use.swift", "func use() { Circle() }\n"}});
+    EXPECT_TRUE(has_edge(g, "Sources/App/Views/Use.swift:use -calls[resolved]-> "
+                            "Sources/App/Models/Circle.swift:Circle"))
+        << test::reference_edges(g);
+}
+
+TEST(SwiftModules, OwnDeclarationsShadowImportedOnes) {
+    CodeGraph g;
+    test::load(g, {{"Sources/Geometry/Circle.swift", "public struct Circle {}\n"},
+                   {"Sources/App/Circle.swift", "struct Circle {}\n"},
+                   {"Sources/App/main.swift", kUse}});
+    EXPECT_TRUE(has_edge(
+        g, "Sources/App/main.swift:use -calls[resolved]-> Sources/App/Circle.swift:Circle"))
+        << test::reference_edges(g);
+}
+
+TEST(SwiftModules, AnotherFilesPrivateDeclarationIsNotSeen) {
+    CodeGraph g;
+    test::load(g, {{"Sources/App/One.swift", "private func help() {}\n"},
+                   {"Sources/App/Two.swift", "func help() {}\n"},
+                   {"Sources/App/main.swift", "func use() { help() }\n"}});
+    EXPECT_TRUE(
+        has_edge(g, "Sources/App/main.swift:use -calls[resolved]-> Sources/App/Two.swift:help"))
+        << test::reference_edges(g);
+}
+
+// `extension Circle { struct Box }` declares Circle.Box, never a bare Box.
+TEST(SwiftModules, AnExtensionsNestedTypeIsNotTopLevel) {
+    CodeGraph g;
+    test::load(
+        g, {{"Sources/App/Circle.swift", "struct Circle {}\nextension Circle { struct Box {} }\n"},
+            {"Sources/App/main.swift", "func use() { Box() }\n"}});
+    EXPECT_FALSE(has_edge(
+        g, "Sources/App/main.swift:use -calls[resolved]-> Sources/App/Circle.swift:Circle.Box"))
+        << test::reference_edges(g);
+}
+
+TEST(SwiftModules, AModulesNameQualifiesItsTypes) {
+    CodeGraph g;
+    test::load(g,
+               {{"Sources/Geometry/Circle.swift", "public struct Circle {}\n"},
+                {"Sources/App/Circle.swift", "struct Circle {}\n"},
+                {"Sources/App/main.swift", "import Geometry\nfunc use() { Geometry.Circle() }\n"}});
+    EXPECT_TRUE(has_edge(
+        g, "Sources/App/main.swift:use -calls[resolved]-> Sources/Geometry/Circle.swift:Circle"))
+        << test::reference_edges(g);
+}
+
+TEST(SwiftModules, APackagePrefersItsOwnTargetAndNeverGuessesBetweenTwo) {
+    const std::string circle = "public struct Circle {}\n";
+    CodeGraph own;
+    test::load(own, {{"a/Sources/Geometry/Circle.swift", circle},
+                     {"b/Sources/Geometry/Circle.swift", circle},
+                     {"b/Tests/GeometryTests/Use.swift", kUse}});
+    EXPECT_TRUE(has_edge(own, "b/Tests/GeometryTests/Use.swift:use -calls[resolved]-> "
+                              "b/Sources/Geometry/Circle.swift:Circle"))
+        << test::reference_edges(own);
+    CodeGraph two;
+    test::load(two, {{"a/Sources/Geometry/Circle.swift", circle},
+                     {"b/Sources/Geometry/Circle.swift", circle},
+                     {"c/Sources/App/Use.swift", kUse}});
+    EXPECT_EQ(test::reference_edges(two).find("[resolved]"), std::string::npos)
+        << test::reference_edges(two);
+}
+
+TEST(SwiftModules, AFolderCalledTestsIsNoTargetOfItsOwn) {
+    const std::string circle = "Sources/App/Circle.swift";
+    const std::string use = "Sources/App/Tests/Helpers/Use.swift";
+    const std::string edge = use + ":use -calls[resolved]-> " + circle + ":Circle";
+    CodeGraph g;
+    test::load(g, {{circle, "struct Circle {}\n"},
+                   {"Sources/Other/Circle.swift", "struct Circle {}\n"},
+                   {use, "func use() { Circle() }\n"}});
+    EXPECT_TRUE(has_edge(g, edge)) << test::reference_edges(g);
+    // A manifest in it makes it a package, and the file its target's.
+    test::feed(g, "Sources/App/Package.swift", "let package = 1\n");
+    g.settle();
+    EXPECT_EQ(test::reference_edges(g).find("[resolved]"), std::string::npos)
+        << test::reference_edges(g);
+    g.remove("Sources/App/Package.swift");
+    g.settle();
+    EXPECT_TRUE(has_edge(g, edge)) << test::reference_edges(g);
+}
+
+TEST(SwiftModules, AnImportOfOneDeclarationShowsThatOne) {
+    CodeGraph g;
+    test::load(g, {{"Sources/Geometry/Circle.swift", "public struct Circle {}\n"},
+                   {"Sources/Geometry/Square.swift",
+                    "public struct Square { public static func make() {} }\n"},
+                   {"Sources/App/main.swift",
+                    "import struct Geometry.Circle\n"
+                    "func one() { Circle() }\nfunc two() { Square() }\n"
+                    "func three() { Square.make() }\nfunc four() { Geometry.Square() }\n"}});
+    EXPECT_TRUE(has_edge(g, "Sources/App/main.swift:one -calls[resolved]-> "
+                            "Sources/Geometry/Circle.swift:Circle"))
+        << test::reference_edges(g);
+    for (const std::string from : {"two", "three", "four"}) {
+        EXPECT_EQ(test::reference_edges(g).find("main.swift:" + from + " -calls[resolved]"),
+                  std::string::npos)
+            << test::reference_edges(g);
+    }
+}
+
+// `import Foundation` is the SDK's unless the package depends on the other
+// package here, and no file read here says so.
+TEST(SwiftModules, AnotherPackagesTargetIsOnlyACandidate) {
+    const std::string target = "vendor/Sources/Foundation/URL.swift";
+    const auto candidate = [&](const std::string& found, const std::string& from,
+                               const std::string& to) {
+        return found.find(from + " -calls_candidate[heuristic of 1]-> " + target + to + "\n") !=
+               std::string::npos;
+    };
+    for (const std::string from : {"Sources/App/main.swift", "App/main.swift"}) {
+        CodeGraph g;
+        test::load(g, {{target, "public struct URL { public static func make() {} }\n"},
+                       {from, "import Foundation\nfunc one() { URL() }\n"
+                              "func two() { Foundation.URL() }\nfunc three() { URL.make() }\n"}});
+        const auto found = test::reference_edges(g);
+        EXPECT_EQ(found.find("[resolved]"), std::string::npos) << found;
+        EXPECT_EQ(found.find("[name_unique]"), std::string::npos) << found;
+        EXPECT_TRUE(candidate(found, ":one", ":URL")) << found;
+        EXPECT_TRUE(candidate(found, ":two", ":URL")) << found;
+        EXPECT_TRUE(candidate(found, ":three", ":URL.make")) << found;
+    }
+}
+
+TEST(SwiftModules, AFileAddedToATargetReachesItsImporters) {
+    CodeGraph g;
+    test::load(g, {{"Sources/App/main.swift", kUse}});
+    EXPECT_EQ(test::reference_edges(g), "");
+    test::load(g, {{"Sources/Geometry/Deep/Round/Circle.swift", "public struct Circle {}\n"}});
+    EXPECT_TRUE(has_edge(g, "Sources/App/main.swift:use -calls[resolved]-> "
+                            "Sources/Geometry/Deep/Round/Circle.swift:Circle"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "Sources/App/main.swift -imports[resolved]-> "
+                            "Sources/Geometry/Deep/Round/Circle.swift"))
+        << test::reference_edges(g);
+}
+
+TEST(SwiftModules, OutsideTheLayoutAUniqueNameIsOnlyACandidate) {
+    CodeGraph g;
+    test::load(g, {{"App/Circle.swift", "struct Circle {}\n"},
+                   {"App/Use.swift", "func use() { Circle() }\n"}});
+    EXPECT_TRUE(
+        has_edge(g, "App/Use.swift:use -calls_candidate[heuristic of 1]-> App/Circle.swift:Circle"))
+        << test::reference_edges(g);
+}
+
+// Two modules each with a Circle: a member belongs to the one in sight.
+TEST(SwiftModules, MembersFollowTheModuleOfTheirType) {
+    CodeGraph g;
+    const std::string circle =
+        "public struct Circle {\n  public static func make() {}\n  func scale() {}\n}\n";
+    test::load(
+        g, {{"Sources/Geometry/Circle.swift", circle},
+            {"Sources/Shapes/Circle.swift", circle},
+            {"Sources/Shapes/Circle+Grow.swift", "extension Circle { func grow() { scale() } }\n"},
+            {"Sources/App/main.swift", "import Geometry\nfunc use() { Circle.make() }\n"}});
+    EXPECT_TRUE(has_edge(g, "Sources/Shapes/Circle+Grow.swift:Circle.grow -calls[resolved]-> "
+                            "Sources/Shapes/Circle.swift:Circle.scale"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "Sources/App/main.swift:use -calls[resolved]-> "
+                            "Sources/Geometry/Circle.swift:Circle.make"))
+        << test::reference_edges(g);
+}
+
+TEST(SwiftModules, AnotherTargetSeesWhatIsPublic) {
+    const auto found = [](const std::string& there, const std::string& head,
+                          const std::string& body) {
+        CodeGraph g;
+        test::load(g, {{"Sources/Geometry/Shapes.swift", there},
+                       {"Sources/App/main.swift", head + "\nfunc use() { " + body + " }\n"}});
+        const std::string from = "Sources/App/main.swift:use -calls";
+        for (const auto& edge : g.dump_edges()) {
+            if (edge.starts_with(from)) {
+                return edge.substr(from.size(), edge.find("->") - from.size());
+            }
+        }
+        return std::string();
+    };
+    const std::string certain = "[resolved]";
+    const std::string plain = "import Geometry";
+    const std::string testable = "@testable import Geometry";
+    for (const std::string hidden : {"func f() {}", "internal func f() {}"}) {
+        EXPECT_EQ(found(hidden, plain, "f()"), "") << hidden;
+        EXPECT_EQ(found(hidden, plain, "Geometry.f()"), "") << hidden;
+        EXPECT_EQ(found(hidden, testable, "f()"), certain) << hidden;
+    }
+    EXPECT_EQ(found("private func f() {}", testable, "f()"), "");
+    EXPECT_EQ(found("public func f() {}", plain, "f()"), certain);
+    EXPECT_EQ(found("package func f() {}", plain, "f()"), certain);
+    const std::string internal = "public struct Circle { static func make() {} }";
+    EXPECT_EQ(found(internal, plain, "Circle.make()"), "");
+    EXPECT_EQ(found(internal, testable, "Circle.make()"), certain);
+    EXPECT_EQ(
+        found("public struct Circle { public static func make() {} }", plain, "Circle.make()"),
+        certain);
+    EXPECT_EQ(found("struct Circle { public static func make() {} }", plain, "Circle.make()"), "");
+    EXPECT_EQ(found("public struct Circle {}\npublic extension Circle { static func make() {} }",
+                    plain, "Circle.make()"),
+              "_candidate[heuristic of 1]")
+        << "the facts do not say what the extension is";
+}
+
+TEST(SwiftModules, AChangedAccessLevelReachesTheCallers) {
+    const std::string use = "func use() { f() }\n";
+    for (const std::string now : {"private func f() {}\n", "func f() {}\n"}) {
+        std::map<std::string, std::string> files{{"Sources/App/f.swift", "public func f() {}\n"},
+                                                 {"Sources/App/use.swift", use},
+                                                 {"Sources/Cli/main.swift", "import App\n" + use}};
+        CodeGraph g;
+        test::load(g, files);
+        files["Sources/App/f.swift"] = now;
+        test::feed(g, "Sources/App/f.swift", now);
+        g.settle();
+        CodeGraph fresh;
+        test::load(fresh, files);
+        EXPECT_EQ(test::reference_edges(g), test::reference_edges(fresh)) << now;
+    }
+}
+
+TEST(SwiftModules, AnInheritedCallCrossesFiles) {
+    CodeGraph g;
+    test::load(
+        g, {{"Sources/App/Base.swift", "class Base { func audit() {} }\n"},
+            {"Sources/App/Derived.swift", "class Derived: Base { func save() { audit() } }\n"}});
+    EXPECT_TRUE(has_edge(g, "Sources/App/Derived.swift:Derived.save -calls[resolved]-> "
+                            "Sources/App/Base.swift:Base.audit"))
+        << test::reference_edges(g);
+}
+
+} // namespace

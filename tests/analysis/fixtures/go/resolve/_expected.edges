@@ -7,9 +7,15 @@ geo/circle_test.go -tests[synthesized]-> geo/circle.go
 geo/circle_test.go:TestNewCircle -calls[resolved]-> geo/circle.go:NewCircle
 geo/circle_test.go:TestNewCircle -calls[resolved]-> geo/util.go:Double
 geo/circle_test.go:TestNewCircle -tests[synthesized]-> geo/circle.go:NewCircle
+geo/shape.go -instantiates[resolved]-> geo/circle.go:Circle
+geo/shape.go:Title -calls[heuristic]-> geo/shape.go:Shape.Name
+geo/shape.go:Title -references[resolved]-> geo/shape.go:Shape
+geo/shape.go:names -instantiates[resolved]-> geo/shape.go:label
+geo/shape.go:zero -references[resolved]-> geo/shape.go:Shape
 geo/util.go:Double -calls[heuristic]-> geo/circle.go:Circle.Area
 geo/util.go:Double -references[resolved]-> geo/circle.go:Circle
 main.go -imports[resolved]-> geo/circle.go
+main.go -imports[resolved]-> geo/shape.go
 main.go -imports[resolved]-> geo/util.go
 main.go:main -calls[resolved]-> geo/circle.go:NewCircle
 main.go:main -calls[resolved]-> geo/util.go:Double

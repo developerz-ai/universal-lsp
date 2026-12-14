@@ -1,0 +1,14 @@
+program 1:1-51:1
+  declaration_list 16:1-21:2
+    method_declaration 17:5-20:6
+      bind $id @17:30 <- 19:25
+  declaration_list 24:1-46:2
+    method_declaration 27:5-30:6
+      bind $repo @27:42 <- 29:23
+    method_declaration 32:5-38:6
+      bind $id @33:30 <- 36:22 37:34
+      bind $fresh @35:9 <- 36:9
+    method_declaration 40:5-45:6
+      bind $user @40:32 <- 44:21
+      bind $count @42:9 <- 43:9 43:18
+      bind $count @43:9

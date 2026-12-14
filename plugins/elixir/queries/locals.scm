@@ -25,4 +25,26 @@
 ; x = ...
 (binary_operator left: (identifier) @local.definition operator: "=")
 
-(identifier) @local.reference
+; A name used as a value: never a call's or a field's (`user.name`).
+[
+  (arguments (identifier) @local.reference)
+  (binary_operator (identifier) @local.reference)
+  (unary_operator (identifier) @local.reference)
+  (dot left: (identifier) @local.reference)
+  (access_call (identifier) @local.reference)
+  (pair value: (identifier) @local.reference)
+  (list (identifier) @local.reference)
+  (tuple (identifier) @local.reference)
+  (bitstring (identifier) @local.reference)
+  (map_content (identifier) @local.reference)
+  (struct (identifier) @local.reference)
+  (interpolation (identifier) @local.reference)
+  (block (identifier) @local.reference)
+  (body (identifier) @local.reference)
+  (do_block (identifier) @local.reference)
+  (else_block (identifier) @local.reference)
+  (after_block (identifier) @local.reference)
+  (rescue_block (identifier) @local.reference)
+  (catch_block (identifier) @local.reference)
+  (source (identifier) @local.reference)
+]

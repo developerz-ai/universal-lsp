@@ -4,8 +4,9 @@
 #include "analysis/parse/locals.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/types/annotate.hpp"
+#include "code_spans.hpp"
 #include "collector.hpp"
-#include "cpp_namespace_types.hpp"
+#include "cpp_scopes.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -45,85 +46,18 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
         status.fold(r);
         options.locals = &*locals;
     }
-    for (const auto* q : {&queries.tags(), queries.facts()}) {
-        if (q == nullptr || status.cancelled) {
-            continue;
-        }
-        const auto roles = detail::roles_for(*q, context.scratch);
-        status.fold(parse::run_query(*q, root, source, options, [&](const parse::Match& m) {
-            if (language.id() == "cpp") {
-                for (const auto& capture : m.captures) {
-                    if (detail::cpp_node_is(capture.node, "using_declaration")) {
-                        for (std::uint32_t i = 0; i < ts_node_child_count(capture.node); ++i) {
-                            if (detail::cpp_node_is(ts_node_child(capture.node, i), "enum")) {
-                                return;
-                            }
-                        }
-                    }
-                }
-            }
-            out.add(m, roles, rules, q != &queries.tags());
-        }));
+    if (status.cancelled) {
+        return;
     }
-}
-
-// Namespace aliases are not captured by the facts query: the grammar's
-// `_namespace_identifier` is hidden from tree-sitter queries. Read them from
-// the syntax tree instead, with the same scope/statement spans as directives.
-bool cpp_namespace_alias_sites(FileFacts& facts, TSNode root, std::string_view source,
-                               const std::stop_token& stop) {
-    TSTreeCursor cursor = ts_tree_cursor_new(root);
-    bool complete = true;
-    for (;;) {
-        if (stop.stop_requested()) {
-            complete = false;
-            break;
-        }
-        const TSNode node = ts_tree_cursor_current_node(&cursor);
-        if (ts_node_type(node) == std::string_view("namespace_alias_definition")) {
-            TSNode parts[2]{};
-            int count = 0;
-            for (std::uint32_t c = 0; c < ts_node_child_count(node) && count < 2; ++c) {
-                const TSNode child = ts_node_child(node, c);
-                const auto kind = std::string_view(ts_node_type(child));
-                if (kind == "namespace_identifier" || kind == "nested_namespace_specifier") {
-                    parts[count++] = child;
-                }
-            }
-            if (count == 2) {
-                const auto intern = [&](TSNode n) {
-                    const std::uint32_t offset = static_cast<std::uint32_t>(facts.strings.size());
-                    const auto text = parse::node_text(n, source);
-                    facts.strings.append(text);
-                    return StrRef{offset, static_cast<std::uint32_t>(text.size())};
-                };
-                auto& aliases = facts.namespace_aliases;
-                aliases.name.push_back(intern(parts[0]));
-                aliases.target.push_back(intern(parts[1]));
-                aliases.statement.push_back({ts_node_start_byte(node), ts_node_end_byte(node)});
-                aliases.scope.push_back({ts_node_start_byte(ts_node_parent(node)),
-                                         ts_node_end_byte(ts_node_parent(node))});
-            }
-        }
-        if (ts_tree_cursor_goto_first_child(&cursor)) {
-            continue;
-        }
-        while (!ts_tree_cursor_goto_next_sibling(&cursor)) {
-            if (stop.stop_requested()) {
-                complete = false;
-                break;
-            }
-            if (!ts_tree_cursor_goto_parent(&cursor)) {
-                ts_tree_cursor_delete(&cursor);
-                return true;
-            }
-        }
-        if (!complete) {
-            break;
-        }
+    const auto& query = queries.extraction();
+    const auto roles = detail::roles_for(query, context.scratch);
+    options.match_limit = 2 * rules.match_limit; // tags.scm's matches and the facts query's
+    status.fold(parse::run_query(query, root, source, options, [&](const parse::Match& m) {
+        out.add(query, m, roles, rules, queries.from_rules(m.pattern));
+    }));
+    if (locals) {
+        out.find_locals(*locals);
     }
-    ts_tree_cursor_delete(&cursor);
-    return complete;
 }
 
 } // namespace
@@ -170,13 +104,14 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         std::move(collector).finalize(std::string(language.id()), language.rules().receivers);
     facts.partial = status.partial;
     facts.syntax_errors = ts_node_has_error(root);
-    // Also stamps cpp_preproc_sensitive for every C++ file, so included headers
-    // carry the flag through the include closure during lookup.
-    detail::cpp_namespace_type_sites(facts, root, bytes);
-    if (language.id() == "cpp" && !cpp_namespace_alias_sites(facts, root, bytes, context.stop)) {
+    if (facts.language == "cpp" &&
+        !detail::cpp_scopes_into(facts, root, bytes, context.stop, context.scratch)) {
         return core::fail(cancelled());
     }
-    detail::cpp_using_declarations(facts, root, bytes);
+    if (facts.language == "markdown" &&
+        !detail::code_spans_into(facts, root, bytes, context.stop, context.scratch)) {
+        return core::fail(cancelled());
+    }
     // Tier 3, for a language with type rules: receiver and definition types.
     if (const auto* rules = types::builtin_type_rules(language.id())) {
         const auto inferred = types::infer(*rules, root, bytes,
@@ -228,6 +163,55 @@ std::uint32_t FileFacts::parameter(std::uint32_t owner, std::string_view name) c
     return kNone;
 }
 
+VisibleBinding FileFacts::binding_at(std::span<const std::uint32_t> rows, std::uint32_t enclosing,
+                                     std::uint32_t offset) const {
+    const auto region = [&](std::uint32_t row) {
+        return bindings.region.empty() ? Span{} : bindings.region[row];
+    };
+    const auto sees = [&](std::uint32_t scope) {
+        auto p = enclosing;
+        while (p != scope && p != kNone) {
+            p = defs.parent[p];
+        }
+        return p == scope;
+    };
+    // Where a name is declared twice in one function, the innermost block or
+    // closure around the use has it.
+    const auto width = [&](std::uint32_t row) {
+        const auto r = region(row);
+        return r.empty() ? kNone : r.end - r.begin;
+    };
+    std::uint32_t best = kNone; // set by the first visible row: any depth is over -1
+    int best_depth = -1;
+    bool ambiguous = false;
+    for (const auto row : rows) {
+        const auto scope = bindings.scope[row];
+        if (const auto r = region(row);
+            !sees(scope) || (!r.empty() && (offset < r.begin || offset >= r.end))) {
+            continue;
+        }
+        int depth = 0;
+        for (auto p = scope; p != kNone; p = defs.parent[p]) {
+            ++depth;
+        }
+        if (depth > best_depth || (depth == best_depth && width(row) < width(best))) {
+            best = row;
+            best_depth = depth;
+            ambiguous = false;
+        } else if (depth == best_depth && width(row) == width(best) &&
+                   str(bindings.type[row]) != str(bindings.type[best])) {
+            // One block assigns the name values of different types: which one
+            // the use sees is not known here.
+            ambiguous = true;
+        }
+    }
+    if (best == kNone) {
+        return {};
+    }
+    const bool untyped = ambiguous || bindings.type[best].length == 0;
+    return {.row = untyped ? std::nullopt : std::optional(best), .visible = true};
+}
+
 std::size_t FileFacts::memory_bytes() const noexcept {
     auto v = [](const auto& vec) {
         return vec.capacity() * sizeof(typename std::decay_t<decltype(vec)>::value_type);
@@ -241,14 +225,22 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(refs.keyword_labels) + v(refs.receiver) + v(refs.receiver_is_path) +
            v(refs.receiver_type) + v(refs.receiver_via) + v(imports.spec) + v(imports.range) +
            v(imports.first_bound) + v(imports.bound_count) + v(imports.bound_names) +
-           v(imports.reexport) + v(namespace_directives.name) + v(namespace_directives.statement) +
-           v(namespace_directives.scope) + v(namespace_directives.signature_types) +
-           v(namespace_aliases.name) + v(namespace_aliases.target) +
-           v(namespace_aliases.statement) + v(namespace_aliases.scope) +
-           v(using_declarations.name) + v(using_declarations.statement) +
-           v(using_declarations.scope) + v(literals.label) + v(literals.value) + v(literals.range) +
-           v(tests.kind) + v(tests.name) + v(tests.range) + v(tests.def) + v(bindings.name) +
-           v(bindings.type) + v(bindings.scope);
+           v(imports.reexport) + v(imports.visible_until) + v(namespace_directives.name) +
+           v(namespace_directives.statement) + v(namespace_directives.scope) + v(literals.label) +
+           v(literals.value) + v(literals.range) + v(tests.kind) + v(tests.name) + v(tests.range) +
+           v(tests.def) + v(bindings.name) + v(bindings.type) + v(bindings.scope) +
+           v(namespace_directives.scope_kind) + v(namespace_aliases.name) +
+           v(namespace_aliases.target) + v(namespace_aliases.statement) +
+           v(namespace_aliases.scope) + v(namespace_aliases.scope_kind) + v(cpp->usings.path) +
+           v(cpp->usings.statement) + v(cpp->usings.scope) + v(cpp->usings.scope_kind) +
+           v(cpp->usings.enumerators) + v(cpp->hidden.name) + v(cpp->hidden.at) +
+           v(cpp->hidden.scope) + v(cpp->hidden.scope_kind) + v(cpp->macro) + v(cpp->macro_at) +
+           v(cpp->conditionals) + v(cpp->condition) + v(cpp->inline_namespaces) +
+           v(cpp->argument_call) + v(cpp->argument_type) + v(cpp->arity.call) +
+           v(cpp->arity.passed) + v(cpp->arity.function) + v(cpp->arity.least) +
+           v(cpp->arity.most) + v(cpp->arity.parameters) + v(bindings.at) + v(bindings.region) +
+           v(code_spans.text) + v(code_spans.line) + v(code_spans.section) +
+           (cpp.allocated() ? sizeof(CppFacts) : 0);
 }
 
 } // namespace ulsp::analysis::extract

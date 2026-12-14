@@ -3,8 +3,8 @@
 --
 -- `#include` resolution is native (analysis/src/resolve: include dirs from
 -- compile_commands.json and the conventional include/ and src/), so `imports`
--- declares the import form only. `.h` is C; a C++ project maps it to cpp in
--- its config.
+-- declares the import form only. `.h` is C unless its text holds a C++
+-- construct (plugins/cpp: `content_markers`); `[languages]` in ulsp.toml overrides both.
 return {
   name = "c",
   version = "0.1.0",
@@ -48,7 +48,9 @@ return {
 
   imports = { nodes = { "preproc_include" } },
 
-  receivers = { member_access = { "arrow" }, declarations = "type_name", members_only = true },
+  receivers = {
+    member_access = { "arrow" }, declarations = "type_name", members_only = true, unseen_names = "linker",
+  },
 
   -- Unity / cmocka / Criterion conventions.
   test_markers = {

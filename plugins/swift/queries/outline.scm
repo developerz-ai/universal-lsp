@@ -26,12 +26,23 @@
     "func" @context
     name: (simple_identifier) @name) @item)
 
+(enum_class_body
+  (function_declaration
+    "func" @context
+    name: (simple_identifier) @name) @item)
+
 (protocol_function_declaration
   "func" @context
   name: (simple_identifier) @name) @item
 
 (init_declaration
   "init" @name) @item
+
+(deinit_declaration
+  "deinit" @name) @item
+
+(subscript_declaration
+  "subscript" @name) @item
 
 (class_body
   (property_declaration
@@ -42,3 +53,17 @@
   (property_declaration
     (value_binding_pattern) @context
     name: (pattern) @name) @item)
+
+(enum_class_body
+  (property_declaration
+    (value_binding_pattern) @context
+    name: (pattern) @name) @item)
+
+(protocol_property_declaration
+  name: (pattern
+    (value_binding_pattern) @context
+    bound_identifier: (simple_identifier) @name)) @item
+
+(associatedtype_declaration
+  "associatedtype" @context
+  name: (type_identifier) @name) @item

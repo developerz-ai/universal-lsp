@@ -33,3 +33,20 @@ describe("Dog", () => {
     Dog.create().bark();
   });
 });
+
+export const LIMIT = 10;
+const limits = { low: 1, clamp: (n) => Math.min(n, LIMIT) };
+const shared = greeterFor("x");
+
+class Counter {
+  #count = 0;
+
+  add() {
+    const step = 1;
+    this.#bump(step);
+  }
+
+  #bump(by) {
+    this.#count += by;
+  }
+}

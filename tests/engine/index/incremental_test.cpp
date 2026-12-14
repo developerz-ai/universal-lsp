@@ -2,6 +2,7 @@
 // resolver and the materializer from the cache's RESOLVE section and
 // re-resolves only the files a change can affect. Pinned by counters, and by
 // answers equal to a fresh index of the same tree.
+#include "engine/index/extract_job.hpp"
 #include "engine/watch/watcher.hpp"
 #include "index_fixture.hpp"
 
@@ -26,7 +27,7 @@ protected:
     int fresh_ = 0;
 };
 
-TEST_F(IncrementalTest, AWarmEditThatKeepsEveryNameReResolvesOnlyThatFile) {
+TEST_F(IncrementalTest, AWarmEditThatOnlyAddsACommentReResolvesNothing) {
     checkpoint_cold();
     spit(repo() / "src/log.ts", slurp(repo() / "src/log.ts") + "\n// a comment\n");
     auto warm = open();
@@ -34,7 +35,7 @@ TEST_F(IncrementalTest, AWarmEditThatKeepsEveryNameReResolvesOnlyThatFile) {
     EXPECT_EQ(report.changed, 1U);
     EXPECT_TRUE(report.apply.restored);
     EXPECT_FALSE(report.apply.materialized);
-    EXPECT_EQ(report.apply.files_resolved, 1U);
+    EXPECT_EQ(report.apply.files_resolved, 0U);
     EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
     const auto [e, s] = fresh();
     EXPECT_EQ(edges(*report.snapshot), e);
@@ -67,6 +68,69 @@ TEST_F(IncrementalTest, RenamingADefinitionReResolvesItsDependentsOnly) {
     EXPECT_EQ(symbols(*report.snapshot), s);
 }
 
+// Another file's stored edges name their targets by row, and a definition added
+// above a target renumbers it: the caller's edges must follow, in the snapshot
+// and in what the next start restores.
+TEST_F(IncrementalTest, ADefinitionAddedAboveATargetKeepsTheEdgesIntoIt) {
+    const std::string lib = "def first(): pass\ndef target(): pass\ndef last(): pass\n";
+    const std::string use = "from rows.lib import target\ndef use(): target()\n";
+    const std::string call = "rows/use.py:use -calls-> rows/lib.py:target\n";
+    spit(repo() / "rows/lib.py", lib);
+    spit(repo() / "rows/use.py", use);
+    {
+        auto o = options();
+        o.watcher = [](const fs::path& root) { return watch::make_native_watcher(root); };
+        auto index = open(std::move(o));
+        EXPECT_NE(edges(*index->settle().snapshot).find(call), std::string::npos);
+        spit(repo() / "rows/lib.py", "def added(): pass\n" + lib);
+        auto report = index->settle();
+        EXPECT_EQ(report.changed, 1U);
+        EXPECT_EQ(edges(*report.snapshot), fresh().first);
+        // Saved with a comment, the caller has its edges published again.
+        spit(repo() / "rows/use.py", "# said\n" + use);
+        report = index->settle();
+        EXPECT_EQ(report.changed, 1U);
+        EXPECT_EQ(edges(*report.snapshot), fresh().first);
+        spit(repo() / "rows/lib.py", "def again(): pass\ndef added(): pass\n" + lib);
+        EXPECT_EQ(index->settle().changed, 1U);
+        ASSERT_TRUE(index->checkpoint().has_value());
+    }
+    // Any change makes the next start rebuild the graph from the checkpoint.
+    spit(repo() / "rows/other.py", "def other(): pass\n");
+    auto warm = open();
+    const auto report = warm->settle();
+    EXPECT_TRUE(report.apply.restored);
+    EXPECT_NE(edges(*report.snapshot).find(call), std::string::npos);
+    // The caller's edges, as the restored graph has them.
+    spit(repo() / "rows/use.py", "# said again\n" + use);
+    ASSERT_TRUE(warm->checkpoint().has_value());
+    warm.reset();
+    auto again = open();
+    EXPECT_EQ(edges(*again->settle().snapshot), fresh().first);
+}
+
+// The last definition of a file moves up when one above it goes: a stored row
+// past the end would make the next start throw its cache away.
+TEST_F(IncrementalTest, ADefinitionRemovedAboveATargetKeepsTheCacheUsable) {
+    spit(repo() / "rows/lib.py", "def first(): pass\ndef target(): pass\n");
+    spit(repo() / "rows/use.py", "from rows.lib import target\ndef use(): target()\n");
+    {
+        auto o = options();
+        o.watcher = [](const fs::path& root) { return watch::make_native_watcher(root); };
+        auto index = open(std::move(o));
+        index->settle();
+        spit(repo() / "rows/lib.py", "def target(): pass\n");
+        EXPECT_EQ(index->settle().changed, 1U);
+        ASSERT_TRUE(index->checkpoint().has_value());
+    }
+    spit(repo() / "rows/other.py", "def other(): pass\n");
+    auto warm = open();
+    const auto report = warm->settle();
+    EXPECT_TRUE(report.apply.restored);
+    EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
+    EXPECT_EQ(edges(*report.snapshot), fresh().first);
+}
+
 TEST_F(IncrementalTest, ACheckpointAfterARestoredEditRestoresAgain) {
     checkpoint_cold();
     spit(repo() / "pkg/store.py", slurp(repo() / "pkg/store.py") + "\ndef extra():\n    pass\n");
@@ -79,7 +143,7 @@ TEST_F(IncrementalTest, ACheckpointAfterARestoredEditRestoresAgain) {
     auto again = open();
     const auto report = again->settle();
     EXPECT_TRUE(report.apply.restored);
-    EXPECT_EQ(report.apply.files_resolved, 1U);
+    EXPECT_EQ(report.apply.files_resolved, 0U);
     const auto [e, s] = fresh();
     EXPECT_EQ(edges(*report.snapshot), e);
     EXPECT_EQ(symbols(*report.snapshot), s);
@@ -145,6 +209,97 @@ TEST_F(IncrementalTest, RepeatedSavesOfOneFileReparseIncrementallyAndMatchAFresh
     const auto [e, s] = fresh();
     EXPECT_EQ(edges(*report.snapshot), e);
     EXPECT_EQ(symbols(*report.snapshot), s);
+}
+
+// Which language a `.h` is depends on its text, so a save can change it: the
+// facts of the other language are not reused, by a running index or a warm one.
+class HeaderLanguageTest : public IncrementalTest {
+protected:
+    HeaderLanguageTest() {
+        spit(header(), c_text);
+        spit(repo() / "native/shape.cpp",
+             "#include \"shape.h\"\nint Box::area() const { return sides(3); }\n");
+    }
+
+    fs::path header() const { return repo() / "native/shape.h"; }
+
+    static std::string language(const indexer::IndexSnapshot& snap,
+                                std::string_view path = "native/shape.h") {
+        const auto file = snap.file_index(path);
+        return file ? snap.files()[*file]->extracted->summary().language : "<none>";
+    }
+
+    void expect_fresh(const indexer::IndexSnapshot& snap, const std::string& language_id) {
+        EXPECT_EQ(language(snap), language_id);
+        const auto [e, s] = fresh();
+        EXPECT_EQ(edges(snap), e);
+        EXPECT_EQ(symbols(snap), s);
+    }
+
+    const std::string c_text = "int sides(int n);\n";
+    const std::string cpp_text = c_text + "class Box {\n  int area() const;\n};\n";
+};
+
+TEST_F(HeaderLanguageTest, ASaveThatChangesItMatchesAFreshIndex) {
+    auto o = options();
+    o.watcher = [](const fs::path& root) { return watch::make_native_watcher(root); };
+    auto index = open(std::move(o));
+    expect_fresh(*index->settle().snapshot, "c");
+    for (const auto& [text, language] : {std::pair{cpp_text, "cpp"},
+                                         {c_text, "c"},
+                                         {cpp_text + "// twice\n", "cpp"},
+                                         {cpp_text, "cpp"},
+                                         {"/* " + cpp_text + " */\n" + c_text, "c"}}) {
+        spit(header(), text);
+        const auto report = index->settle();
+        EXPECT_EQ(report.changed, 1U) << text;
+        expect_fresh(*report.snapshot, language);
+    }
+}
+
+TEST_F(HeaderLanguageTest, AWarmStartAfterTheEditMatchesAFreshIndex) {
+    checkpoint_cold();
+    for (const auto& [text, language] : {std::pair{cpp_text, "cpp"}, {c_text, "c"}}) {
+        spit(header(), text);
+        auto warm = open();
+        expect_fresh(*warm->settle().snapshot, language);
+        ASSERT_TRUE(warm->checkpoint().has_value());
+    }
+}
+
+TEST_F(HeaderLanguageTest, OneTextUnderTwoNamesIsCachedPerLanguage) {
+    spit(repo() / "native/shape.hpp", c_text); // C++ by name, C by text alone
+    auto index = open();
+    const auto report = index->settle();
+    EXPECT_EQ(language(*report.snapshot), "c");
+    EXPECT_EQ(language(*report.snapshot, "native/shape.hpp"), "cpp");
+}
+
+// Named from the bytes it is read from: a header that was away when its language was
+// asked, and is back for the parse, is not C because of what nobody read.
+TEST_F(HeaderLanguageTest, OneThatComesBackMidJobIsNotNamedFromNothing) {
+    fs::remove(header());
+    core::BackgroundPool pool(1);
+    indexer::ExtractCounters counters;
+    std::vector<indexer::ExtractRequest> requests(1);
+    requests[0].path = "native/shape.h";
+    const auto back = [&](const analysis::extract::FactsKey&) {
+        spit(header(), cpp_text); // the lookup runs between the two
+        return std::shared_ptr<const indexer::Extracted>{};
+    };
+    const auto out =
+        indexer::run_extract_jobs(repo(), requests, analysis::parse::LanguageRegistry::builtin(),
+                                  back, pool, counters, nullptr);
+    ASSERT_EQ(out.size(), 1U);
+    EXPECT_EQ(out[0].kind, indexer::ExtractOutcome::Kind::vanished);
+    EXPECT_FALSE(out[0].problem.empty());
+    EXPECT_EQ(counters.parsed.load(), 0U);
+}
+
+TEST_F(HeaderLanguageTest, AnOverrideWinsOverTheText) {
+    spit(repo() / "ulsp.toml", "[languages]\n\"*.h\" = \"c\"\n");
+    spit(header(), cpp_text);
+    EXPECT_EQ(language(*open()->settle().snapshot), "c");
 }
 
 } // namespace

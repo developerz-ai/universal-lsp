@@ -5,6 +5,9 @@
 #include "engine/index/reference_sites.hpp"
 #include "index_fixture.hpp"
 
+#include <atomic>
+#include <stop_token>
+
 namespace ulsp::test {
 namespace {
 
@@ -431,6 +434,55 @@ TEST_F(IndexFixture, ShutdownCheckpointsADirtyIndex) {
     } // destructor checkpoints
     auto warm = open();
     EXPECT_EQ(warm->load_report().source, LoadReport::Source::own);
+}
+
+TEST_F(IndexFixture, AStopDuringExtractionSkipsWhatIsQueuedAndKeepsEveryFilePending) {
+    std::stop_source stop;
+    std::atomic<std::size_t> started{0};
+    auto o = options();
+    o.stop = stop.get_token();
+    o.extract_fault = [&](const std::string&) {
+        ++started;
+        stop.request_stop(); // the session closes while the first files parse
+    };
+    auto index = open(std::move(o));
+    index->reconcile();
+    const auto pending = index->snapshot()->status().pending;
+    ASSERT_GT(pending.size(), pool_.size());
+    EXPECT_THROW(static_cast<void>(index->settle()), core::Cancelled);
+    EXPECT_LE(started.load(), pool_.size()) << "only what was already running may run";
+    EXPECT_FALSE(index->complete());
+    EXPECT_FALSE(index->dirty());
+    EXPECT_EQ(index->snapshot()->files().size(), 0U);
+}
+
+// What a session that closes mid-index leaves behind: its finished chunks, and
+// a cache the next session completes. A checkpoint's file table lists every
+// file seen, so "nothing changed on disk" must not read as "nothing to do".
+TEST_F(IndexFixture, AnIndexStoppedPartWayIsCompletedByTheNextOne) {
+    {
+        std::stop_source stop;
+        auto o = options();
+        o.stop = stop.get_token();
+        auto index = open(std::move(o));
+        index->reconcile();
+        index->integrate_first({"src/log.ts"});
+        stop.request_stop();
+        EXPECT_THROW(static_cast<void>(index->settle()), core::Cancelled);
+    } // the final checkpoint still runs
+    auto next = open();
+    EXPECT_EQ(next->load_report().source, LoadReport::Source::own);
+    next->reconcile();
+    next->load_answers();
+    EXPECT_FALSE(next->complete());
+    EXPECT_FALSE(next->snapshot()->status().pending.empty());
+    const auto resumed = next->settle();
+    EXPECT_TRUE(next->complete());
+    EXPECT_EQ(resumed.parsed + 1, resumed.snapshot->files().size()) << "all but log.ts";
+    auto fresh = open(options(scratch_.path() / "fresh-cache"));
+    const auto full = fresh->settle();
+    EXPECT_EQ(symbols(*resumed.snapshot), symbols(*full.snapshot));
+    EXPECT_EQ(edges(*resumed.snapshot), edges(*full.snapshot));
 }
 
 TEST_F(IndexFixture, MemoryOnlyIndexWritesNothing) {

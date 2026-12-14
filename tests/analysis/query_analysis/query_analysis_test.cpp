@@ -178,8 +178,7 @@ TEST_P(QueryAnalysis, ShippedQueriesAreDecidedAsUpstreamDecides) {
     const auto& spec = language(GetParam()).spec();
     const auto* ts = language(GetParam()).ts_language();
     const auto& rules = spec.rules;
-    const std::string tags =
-        rules.tags_query.empty() ? std::string(spec.grammar->tags_query) : rules.tags_query;
+    const auto tags = rules.tags_query.empty() ? spec.grammar->tags_query : rules.tags_query.view();
     const auto texts = samples(GetParam());
     std::vector<parse::TreeHandle> trees;
     std::vector<TSNode> roots;
@@ -187,9 +186,10 @@ TEST_P(QueryAnalysis, ShippedQueriesAreDecidedAsUpstreamDecides) {
         trees.push_back(parsed(GetParam(), text));
         roots.push_back(ts_tree_root_node(trees.back().get()));
     }
-    for (const auto& query :
-         {tags + "\n" + rules.facts_query, rules.locals_query, rules.injections_query}) {
-        EXPECT_FALSE(same(ts, query, roots).starts_with("error"));
+    const std::string extraction = std::string(tags) + "\n" + std::string(rules.facts_query.view());
+    for (const std::string_view query : {std::string_view(extraction), rules.locals_query.view(),
+                                         rules.injections_query.view(), spec.highlights.view()}) {
+        EXPECT_FALSE(same(ts, std::string(query), roots).starts_with("error"));
     }
 }
 

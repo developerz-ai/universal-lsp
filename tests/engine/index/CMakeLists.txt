@@ -11,7 +11,7 @@ target_compile_definitions(engine_workspace_index_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
 ulsp_add_test(engine_cache_test
-    SOURCES cache_test.cpp facts_using_scope_test.cpp
+    SOURCES cache_test.cpp facts_codec_test.cpp facts_using_scope_test.cpp
     LINK    ulsp::index
     LABELS  concurrency)
 target_compile_definitions(engine_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
@@ -27,12 +27,19 @@ ulsp_add_test(engine_cache_sweep_test
     LINK    ulsp::index)
 target_compile_definitions(engine_cache_sweep_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
+# The operating system refusing a checkpoint write (POSIX limits and signals).
+if(NOT WIN32)
+    ulsp_add_test(engine_cache_failure_test
+        SOURCES cache_failure_test.cpp
+        LINK    ulsp::index)
+endif()
+
 ulsp_add_test(engine_pack_store_test
     SOURCES pack_store_test.cpp
     LINK    ulsp::index)
 
 ulsp_add_test(engine_ulix_test
-    SOURCES ulix_test.cpp marker_test.cpp marker_directory_test.cpp
+    SOURCES ulix_test.cpp atomic_writer_test.cpp marker_test.cpp marker_directory_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_ulix_test PRIVATE "${PROJECT_SOURCE_DIR}/engine/src")
 
@@ -74,6 +81,13 @@ ulsp_add_test(engine_handle_lookup_test
     SOURCES handle_lookup_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_handle_lookup_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
+# The level `status` reports per language, against docs/plugins/languages.md.
+ulsp_add_test(engine_language_level_test
+    SOURCES language_level_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_language_level_test PRIVATE
+    ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}")
 
 # The agent power queries (plan 101 slice 21): trace, layers, unreferenced, symbol diff.
 ulsp_add_test(engine_agent_queries_test

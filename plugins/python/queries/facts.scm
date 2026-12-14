@@ -16,6 +16,7 @@
   name: (aliased_import name: (dotted_name) @import.source alias: (identifier) @import.name)) @import
 (import_from_statement module_name: (_) @import.source) @import
 (import_from_statement name: (dotted_name) @import.name) @import
+(import_from_statement (wildcard_import) @import.name) @import
 (import_from_statement name: (aliased_import alias: (identifier) @import.name)) @import
 (class_definition superclasses: (argument_list (identifier) @name)) @reference.inherit
 (class_definition superclasses: (argument_list (attribute attribute: (identifier) @name))) @reference.inherit

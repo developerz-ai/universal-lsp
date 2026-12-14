@@ -70,21 +70,15 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
         return context.out().null();
     }
     const FileFacts& facts = view->facts(context.stop());
+    std::vector<std::uint32_t> rows;
+    for (std::uint32_t b = 0; b < facts.bindings.size(); ++b) {
+        if (facts.str(facts.bindings.name[b]) == cursor->name) {
+            rows.push_back(b);
+        }
+    }
     std::string_view path;
-    for (std::size_t b = 0; b < facts.bindings.size(); ++b) {
-        if (facts.str(facts.bindings.name[b]) != cursor->name) {
-            continue;
-        }
-        const std::uint32_t scope = facts.bindings.scope[b];
-        for (std::uint32_t e = cursor->enclosing;; e = facts.defs.parent[e]) {
-            if (e == scope) {
-                path = type_path(facts.str(facts.bindings.type[b]));
-                break;
-            }
-            if (e == kNone) {
-                break;
-            }
-        }
+    if (const auto seen = facts.binding_at(rows, cursor->enclosing, cursor->begin); seen.row) {
+        path = type_path(facts.str(facts.bindings.type[*seen.row]));
     }
     const Context ctx = context_of(service, *view);
     auto import_result = type_import(service, facts, *view, path, ctx, *cursor, context.stop());

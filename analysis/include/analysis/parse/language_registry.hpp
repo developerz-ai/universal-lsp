@@ -21,6 +21,7 @@
 #include "analysis/grammars.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "engine/plugin/compile_rules.hpp"
+#include "engine/plugin/content_markers.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -38,8 +39,16 @@ namespace ulsp::analysis::parse {
 struct LanguageSpec {
     const Grammar* grammar = nullptr;
     extract::ExtractionRules rules;
+    /// The plugin's highlights.scm (empty: no semantic tokens) and the plugin
+    /// it comes from, "plugins/go". Colours shape no FileFacts: not hashed.
+    extract::QueryText highlights;
+    std::string origin;
     /// Lower-case, with the dot: ".ts".
     std::vector<std::string> extensions;
+    /// Another language's extensions, and the constructs (ContentMarkers) that
+    /// make a file with one of them this language's: C++ in a `.h`.
+    std::vector<std::string> shared_extensions{};
+    std::vector<std::string> content_markers{};
     /// Exact base names: "Rakefile".
     std::vector<std::string> file_names;
     /// Shebang program names: "python3", "node".
@@ -56,9 +65,12 @@ struct LanguageSpec {
 /// One language's compiled queries, alive as long as a handle to them is.
 class Queries {
 public:
-    const CompiledQuery& tags() const { return compiled_->tags; }
+    /// tags.scm, then the rules' facts query, as one query: what a run costs
+    /// is mostly the walk over the tree, so the two share one.
+    const CompiledQuery& extraction() const { return compiled_->extraction; }
 
-    const CompiledQuery* facts() const { return opt(compiled_->facts); }
+    /// Whether `pattern` of extraction() is the facts query's, not tags.scm's.
+    bool from_rules(std::uint32_t pattern) const { return pattern >= compiled_->first_fact; }
 
     /// The locals query when tags or facts use `#is? local`; nullptr otherwise,
     /// so a language pays for scope analysis only when a predicate reads it.
@@ -72,10 +84,10 @@ private:
     friend class Language;
 
     struct Compiled {
-        explicit Compiled(CompiledQuery t) : tags(std::move(t)) {}
+        explicit Compiled(CompiledQuery q) : extraction(std::move(q)) {}
 
-        CompiledQuery tags;
-        std::optional<CompiledQuery> facts;
+        CompiledQuery extraction;
+        std::uint32_t first_fact = 0;
         std::optional<CompiledQuery> locals;
         std::optional<CompiledQuery> injections;
         bool locals_used = false;
@@ -108,6 +120,11 @@ public:
     /// after drop_queries). Thread-safe.
     Queries queries() const;
 
+    /// The plugin's highlights.scm, compiled on first use like queries(), but
+    /// apart from them: indexing never needs it. nullptr: the plugin has none.
+    /// Throws ConfigError naming the plugin and file. Thread-safe.
+    std::shared_ptr<const CompiledQuery> highlights() const;
+
     /// Releases this language's compiled queries; handles already taken keep
     /// theirs. Thread-safe.
     void drop_queries() const noexcept;
@@ -123,6 +140,7 @@ private:
     std::uint64_t extractor_version_ = 0;
     mutable std::mutex mutex_;
     mutable std::shared_ptr<const Queries::Compiled> compiled_;
+    mutable std::shared_ptr<const CompiledQuery> highlights_;
 };
 
 /// Config overrides: ".ext" or exact base name -> language id.
@@ -143,11 +161,17 @@ public:
     /// By id or alias, case-insensitively ("Python", "py", "c++").
     const Language* find_by_name(std::string_view name) const;
 
-    /// `path` is used for its extension and base name only; `head` is the
-    /// start of the file (shebang, modeline). nullptr: no language claims it.
+    /// The one answer to "which language is this file?", for the index and the
+    /// editor alike. `path` is used for its extension and base name only;
+    /// `text` is the whole file, and may be empty when `reads_text(path)` is
+    /// false. nullptr: no language claims it.
     /// Throws ConfigError when an override names a language not registered.
-    const Language* detect(std::string_view path, std::string_view head,
+    const Language* detect(std::string_view path, std::string_view text,
                            const DetectOverrides& overrides = {}) const;
+
+    /// The name alone does not settle `path`'s language: a shared extension
+    /// (`.h`), or one nobody claims (shebang, modeline).
+    bool reads_text(std::string_view path) const;
 
     std::span<const std::unique_ptr<Language>> languages() const noexcept { return languages_; }
 
@@ -156,7 +180,14 @@ public:
     void drop_queries() const noexcept;
 
 private:
+    /// The language a shared extension's file is in when its text says so.
+    struct Claimant {
+        const Language* language;
+        plugin::ContentMarkers markers;
+    };
+
     std::vector<std::unique_ptr<Language>> languages_;
+    std::unordered_map<std::string, Claimant> by_marker_;
     std::unordered_map<std::string, const Language*> by_extension_;
     std::unordered_map<std::string, const Language*> by_file_name_;
     std::unordered_map<std::string, const Language*> by_interpreter_;

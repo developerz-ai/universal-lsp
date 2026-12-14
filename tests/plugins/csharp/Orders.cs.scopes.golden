@@ -1,0 +1,34 @@
+compilation_unit 1:1-63:1
+  namespace_declaration 5:1-62:2
+    declaration_list 6:1-62:2
+      declaration_list 8:5-10:6
+        method_declaration 9:9-9:36
+          bind order @9:29
+      record_declaration 14:5-14:50
+        bind Sku @14:31
+        bind Quantity @14:40
+      struct_declaration 16:5-19:6
+        declaration_list 17:5-19:6
+      class_declaration 21:5-43:6
+        declaration_list 22:5-43:6
+          accessor_declaration 25:32-25:36
+          accessor_declaration 25:37-25:49
+          constructor_declaration 27:9-30:10
+            bind customer @27:29 <- 29:24
+            block 28:9-30:10
+          accessor_declaration 32:34-32:38
+          method_declaration 34:9-37:10
+            bind line @34:30 <- 36:24
+            block 35:9-37:10
+          method_declaration 39:9-42:10
+            block 40:9-42:10
+      class_declaration 45:5-51:6
+        declaration_list 46:5-51:6
+          method_declaration 47:9-50:10
+            bind order @47:36
+            block 48:9-50:10
+      class_declaration 53:5-61:6
+        declaration_list 54:5-61:6
+          method_declaration 55:9-60:10
+            block 57:9-60:10
+              bind order @58:17 <- 59:13

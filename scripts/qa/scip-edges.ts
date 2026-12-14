@@ -16,8 +16,12 @@
  * 30, 18 were calls in a mixin tied for certain to one of its two includers.
  * `noAnswer` is the part of `silent` where the name is in the source, on a line SCIP
  * recorded something else on: it read the line and left that name out, which proves
- * nothing either way. Listed for a reader, and still counted wrong. Pure.
+ * nothing either way. Listed for a reader, and still counted wrong.
+ *
+ * For C++ `adjusted` also leaves out the edges whose source was not compiled (`unseen`,
+ * scip-cxx.ts), which `raw` counts wrong, and reports their number. Pure.
  */
+import { type CxxEdge, CxxRules, isCxx } from './scip-cxx.ts';
 import type { Encoding, ScipIndex } from './scip-decode.ts';
 import { symbolKind } from './scip-score.ts';
 
@@ -59,7 +63,7 @@ export function parseGraph(jsonl: string): Graph {
   return graph;
 }
 
-interface Occ {
+export interface Occ {
   path: string;
   line: number;
   symbol: string;
@@ -128,6 +132,11 @@ export class ScipText {
     if (node.kind === 'file') return all;
     return all.slice(firstAt(all, node.line - 1), firstAt(all, node.end_line));
   }
+
+  onLine(path: string, line: number): Occ[] {
+    const all = this.byPath.get(path) ?? [];
+    return all.slice(firstAt(all, line), firstAt(all, line + 1));
+  }
 }
 
 /** The index of the first of `occs` (sorted) on `line` or later. */
@@ -192,6 +201,12 @@ function instanceMethod(symbol: string): string | null {
   return own && `${own[1]}${own[2]}#${own[3]}`;
 }
 
+/** One edge, as the rules below see it. */
+interface Judged extends CxxEdge {
+  scip: ScipText;
+  cxx: CxxRules;
+}
+
 /**
  * The differences in naming that `adjusted` accepts. Each takes the target's SCIP
  * symbols and the references in the source. Add one only for a declaration SCIP and ulsp
@@ -200,12 +215,12 @@ function instanceMethod(symbol: string): string | null {
 export const ADJUSTMENTS = {
   constructor: {
     rule: '`new C()` names the constructor in SCIP and the class in ulsp',
-    accepts: (target: ReadonlySet<string>, refs: Occ[]) =>
+    accepts: ({ target, refs }: Judged) =>
       refs.some((r) => target.has(constructed(r.symbol) ?? '')),
   },
   module_function: {
     rule: 'Ruby `module_function :f` is a second definition in SCIP, the `def f` in ulsp',
-    accepts: (target: ReadonlySet<string>, refs: Occ[], scip: ScipText) =>
+    accepts: ({ target, refs, scip }: Judged) =>
       refs.some(
         (r) =>
           target.has(instanceMethod(r.symbol) ?? '') &&
@@ -213,6 +228,14 @@ export const ADJUSTMENTS = {
             .get(r.symbol)
             ?.some((d) => /^\s*module_function\s+:/.test(scip.lines(d.path)[d.line] ?? '')),
       ),
+  },
+  own_class: {
+    rule: "C++: a class's own name inside its body, where SCIP records nothing",
+    accepts: (e: Judged) => isCxx(e.target) && e.cxx.ownClass(e),
+  },
+  using: {
+    rule: 'C++: SCIP names the using-declaration, which declares the target',
+    accepts: (e: Judged) => isCxx(e.target) && e.cxx.using(e),
   },
 } as const;
 export type Adjustment = keyof typeof ADJUSTMENTS;
@@ -228,6 +251,8 @@ export interface EdgeScores {
     adjusted: EdgeScore;
     /** Edges each rule moved from wrong to right. */
     adjustments: Record<Adjustment, number>;
+    /** Wrong in raw, not judged in adjusted: C++ in an #if branch SCIP never saw. */
+    unseen: number;
     /** Wrong in both: SCIP mentions the target's name nowhere in the source. */
     silent: number;
     /** Of `silent`: the name is in the source, and SCIP recorded something else on its line. */
@@ -277,10 +302,16 @@ export function scoreEdges(
   graph: Graph,
   scip: ScipText,
 ): { scores: EdgeScores; wrong: WrongEdge[]; noAnswer: WrongEdge[] } {
-  const adjustments: Record<Adjustment, number> = { constructor: 0, module_function: 0 };
+  const adjustments: Record<Adjustment, number> = {
+    constructor: 0,
+    module_function: 0,
+    own_class: 0,
+    using: 0,
+  };
   const wrong: WrongEdge[] = [];
   const noAnswer: WrongEdge[] = [];
-  let [judged, right, silent, unjudged, guesses, guessed] = [0, 0, 0, 0, 0, 0];
+  const cxx = new CxxRules(graph.nodes.values(), scip);
+  let [judged, right, unseen, silent, unjudged, guesses, guessed] = [0, 0, 0, 0, 0, 0, 0];
   for (const e of graph.edges) {
     const from = graph.nodes.get(e.from);
     const to = graph.nodes.get(e.to);
@@ -303,8 +334,14 @@ export function scoreEdges(
       right++;
       continue;
     }
+    const name = shortName(to.name.replace(/<.*/, ''));
+    const one: Judged = { edge: e, from, to, name, target, refs, scip, cxx };
+    if (isCxx(target) && cxx.unseen(one)) {
+      unseen++;
+      continue;
+    }
     const rule = (Object.keys(ADJUSTMENTS) as Adjustment[]).find((k) =>
-      ADJUSTMENTS[k].accepts(target, refs, scip),
+      ADJUSTMENTS[k].accepts(one),
     );
     if (rule) {
       adjustments[rule]++;
@@ -323,8 +360,9 @@ export function scoreEdges(
     scores: {
       certain: {
         raw: scoreOf(right, judged),
-        adjusted: scoreOf(right + moved, judged),
+        adjusted: scoreOf(right + moved, judged - unseen),
         adjustments,
+        unseen,
         silent,
         noAnswer: noAnswer.length,
         unjudged,

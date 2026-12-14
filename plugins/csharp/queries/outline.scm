@@ -43,3 +43,20 @@
   (variable_declaration
     (variable_declarator
       name: (identifier) @name))) @item
+
+(local_function_statement
+  name: (identifier) @name) @item
+
+(delegate_declaration
+  "delegate" @context
+  name: (identifier) @name) @item
+
+(event_field_declaration
+  "event" @context
+  (variable_declaration
+    (variable_declarator
+      name: (identifier) @name))) @item
+
+(event_declaration
+  "event" @context
+  name: (identifier) @name) @item

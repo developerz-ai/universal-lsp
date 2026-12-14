@@ -1,0 +1,3 @@
+compilation_unit 1:1-6:1
+  local_function_statement 5:1-5:60
+    bind text @5:27 <- 5:54

@@ -1,5 +1,5 @@
 // The tree-sitter grammars compiled into this binary, keyed by language id, with
-// their tags and highlights queries embedded as text. Built from
+// their tags queries embedded as text. Built from
 // third_party/manifest.json (cmake/Grammars.cmake); nothing is read from disk at
 // runtime.
 #ifndef ULSP_ANALYSIS_GRAMMARS_HPP
@@ -19,8 +19,6 @@ struct Grammar {
     const TSLanguage* language;
     /// tags.scm source (definitions and references), ready for ts_query_new.
     std::string_view tags_query;
-    /// highlights.scm source, ready for ts_query_new.
-    std::string_view highlights_query;
 };
 
 /// Every compiled-in grammar, in manifest order.

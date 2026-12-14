@@ -1,0 +1,36 @@
+source_file 1:1-51:1
+  class_declaration 6:1-8:2
+    class_body 6:18-8:2
+      function_declaration 7:5-7:33
+        bind order @7:15
+  class_declaration 10:1-10:33
+    enum_class_body 10:19-10:33
+      enum_entry 10:21-10:25
+      enum_entry 10:27-10:31
+  class_declaration 12:1-12:52
+    bind sku @12:21
+    bind quantity @12:38
+  class_body 18:16-20:2
+    function_declaration 19:5-19:75
+  class_declaration 22:1-33:2
+    bind customer @22:17
+    class_body 22:35-33:2
+      function_declaration 26:5-28:6
+        bind line @26:13 <- 27:19
+      companion_object 30:5-32:6
+        class_body 30:22-32:6
+          function_declaration 31:9-31:60
+            bind customer @31:18 <- 31:51
+  class_declaration 35:1-39:2
+    class_body 35:27-39:2
+      function_declaration 36:5-38:6
+        bind order @36:24
+        control_structure_body 37:47-37:49
+        control_structure_body 37:55-37:57
+  function_declaration 41:1-41:67
+    bind pricer @41:11 <- 41:48
+    bind order @41:27 <- 41:61
+  class_declaration 43:1-50:2
+    class_body 43:17-50:2
+      function_declaration 44:5-49:6
+        bind order @46:13 <- 47:9 48:46

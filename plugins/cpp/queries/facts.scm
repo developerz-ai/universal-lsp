@@ -7,9 +7,6 @@
 (preproc_include path: (_) @import.source) @import
 (assignment_expression left: (identifier) @name) @reference.write
 (type_identifier) @name @reference.type
-; Import captures for C++ using-declarations and namespace directives.
-; The @import capture is the whole statement; @import.source is the qualified path.
-; using enum is filtered by its syntax token during extraction.
 
 (function_definition
   declarator: (function_declarator declarator: [(identifier) (field_identifier)] @name)) @definition.function
@@ -19,6 +16,18 @@
 (field_declaration_list
   (function_definition
     declarator: (function_declarator declarator: (field_identifier) @name)) @definition.method)
+; A specialization is a class beside the one it specializes: its arguments are
+; part of its qualified name, and its head is no use of the template.
+(class_specifier name: (template_type
+    name: (type_identifier) @name arguments: (_) @name.arguments) body: (_)) @definition.class
+(struct_specifier name: (template_type
+    name: (type_identifier) @name arguments: (_) @name.arguments) body: (_)) @definition.class
+(class_specifier name: (qualified_identifier scope: (_) @qualifier
+    name: (template_type name: (type_identifier) @name arguments: (_) @name.arguments))
+  body: (_)) @definition.class
+(struct_specifier name: (qualified_identifier scope: (_) @qualifier
+    name: (template_type name: (type_identifier) @name arguments: (_) @name.arguments))
+  body: (_)) @definition.class
 (namespace_definition name: (namespace_identifier) @name) @definition.module
 ; C++17 `namespace a::b::c {`: a module per segment, each nested in the one before.
 (namespace_definition name: (nested_namespace_specifier) @name.path) @definition.module
@@ -30,23 +39,39 @@
   name: (qualified_identifier name: (qualified_identifier name: (identifier) @name)))) @reference.call
 (new_expression type: (type_identifier) @name) @reference.instantiate
 (base_class_clause (type_identifier) @name) @reference.inherit
-(using_declaration (qualified_identifier) @import.source) @import
-(using_declaration "namespace" [(identifier) (qualified_identifier)] @import.source)
-  @import.namespace
+(base_class_clause (template_type name: (type_identifier) @name)) @reference.inherit
+(base_class_clause (qualified_identifier name: (type_identifier) @name)) @reference.inherit
+(base_class_clause (qualified_identifier
+  name: (template_type name: (type_identifier) @name))) @reference.inherit
+(base_class_clause (qualified_identifier
+  name: (qualified_identifier name: (type_identifier) @name))) @reference.inherit
+(enumerator name: (identifier) @name) @definition.constant
+(init_declarator value: (identifier) @name) @reference.read
+(return_statement (identifier) @name) @reference.read
+; Using statements, namespace aliases and namespace-scope `static` are read off
+; the tree with the scope each sits in (analysis/src/extract/cpp_scopes.cpp).
 
-; Internal linkage: an anonymous namespace, a `static` function at namespace
-; scope. What they define is seen by this file alone.
+; Internal linkage: what an anonymous namespace defines is seen by this file alone.
 (namespace_definition !name body: (declaration_list) @scope.file)
-(translation_unit
-  (function_definition (storage_class_specifier) @_s (#eq? @_s "static")) @scope.file)
-(declaration_list
-  (function_definition (storage_class_specifier) @_s (#eq? @_s "static")) @scope.file)
+; `extern "C"`: one name for the linker, whatever namespace or language it is written in.
+((linkage_specification value: (string_literal (string_content) @_c)) @scope.global
+  (#eq? @_c "C"))
 
 ; GoogleTest: TEST(Suite, Name) parses as a function definition named TEST.
 (function_definition
   declarator: (function_declarator
     declarator: (identifier) @_m (#any-of? @_m "TEST" "TEST_F" "TEST_P")
     parameters: (parameter_list) @name)) @test
+; What the head names parses as parameter types. A fixture is one, a suite's
+; and a test's name is not.
+(function_definition
+  declarator: (function_declarator
+    declarator: (identifier) @_m (#eq? @_m "TEST")
+    parameters: (parameter_list) @reference.skip))
+(function_definition
+  declarator: (function_declarator
+    declarator: (identifier) @_m (#any-of? @_m "TEST_F" "TEST_P" "TYPED_TEST" "TYPED_TEST_P")
+    parameters: (parameter_list . (parameter_declaration) . (parameter_declaration) @reference.skip)))
 
 ; Environment variables: getenv("X"), std::getenv("X").
 (call_expression

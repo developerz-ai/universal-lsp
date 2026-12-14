@@ -24,6 +24,19 @@ TSNode body_of(TSNode def) {
     return body;
 }
 
+// Ruby's class methods: `def self.load`, and `def load` in `class << self`.
+bool ruby_singleton(TSNode def) {
+    const std::string_view type = ts_node_type(def);
+    if (type != "method") {
+        return type == "singleton_method";
+    }
+    auto around = ts_node_parent(def);
+    if (!ts_node_is_null(around) && std::string_view(ts_node_type(around)) == "body_statement") {
+        around = ts_node_parent(around);
+    }
+    return !ts_node_is_null(around) && std::string_view(ts_node_type(around)) == "singleton_class";
+}
+
 void apply_keyword(std::string_view token, const ExtractionRules& rules, HeadAttributes& out) {
     for (const auto& k : rules.keywords) {
         if (k.token == token) {
@@ -112,6 +125,9 @@ HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
             scan_head(wrapper, ts_node_start_byte(def), source, rules, out);
         }
     }
+    if (ruby_singleton(def)) {
+        out.modifiers = static_cast<std::uint16_t>(out.modifiers | modifier::static_);
+    }
     if (out.visibility == Visibility::unspecified) {
         const auto text = parse::node_text(name, source);
         if (!text.empty()) {
@@ -153,7 +169,7 @@ std::string_view unquote(std::string_view text) {
     return text;
 }
 
-void mark_file_scopes(std::pmr::vector<Span>& scopes, Defs& defs) {
+void mark_scopes(std::pmr::vector<Span>& scopes, Visibility visibility, Defs& defs) {
     std::ranges::sort(scopes, {}, &Span::begin);
     std::size_t merged = 0;
     for (const auto s : scopes) { // nested regions (a namespace in a namespace) fold into one
@@ -170,18 +186,22 @@ void mark_file_scopes(std::pmr::vector<Span>& scopes, Defs& defs) {
         while (k < scopes.size() && scopes[k].end <= at.begin) {
             ++k;
         }
-        if (k < scopes.size() && scopes[k].begin <= at.begin && at.end <= scopes[k].end) {
-            defs.visibility[d] = Visibility::file;
+        // A wider scope undoes no narrower word: `static` in `extern "C" { }`.
+        const bool narrower =
+            visibility == Visibility::global && defs.visibility[d] != Visibility::unspecified;
+        if (!narrower && k < scopes.size() && scopes[k].begin <= at.begin &&
+            at.end <= scopes[k].end) {
+            defs.visibility[d] = visibility;
         }
     }
 }
 
-Range range_of(TSNode node) {
+Range range_of(TSNode node, std::uint32_t skip) {
     const auto start = ts_node_start_point(node);
     const auto end = ts_node_end_point(node);
-    return {.bytes = {ts_node_start_byte(node), ts_node_end_byte(node)},
+    return {.bytes = {ts_node_start_byte(node) + skip, ts_node_end_byte(node)},
             .start_line = start.row,
-            .start_col = start.column,
+            .start_col = start.column + skip,
             .end_line = end.row,
             .end_col = end.column};
 }

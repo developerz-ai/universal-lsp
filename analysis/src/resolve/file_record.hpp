@@ -9,7 +9,9 @@
 #include "analysis/extract/rules.hpp"
 #include "analysis/resolve/facts_source.hpp"
 #include "analysis/resolve/types.hpp"
+#include "analysis/support/on_demand.hpp"
 #include "analysis/support/strings.hpp"
+#include "cpp_names.hpp"
 #include "imports.hpp"
 
 #include <algorithm>
@@ -18,6 +20,7 @@
 #include <numeric>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -68,16 +71,23 @@ struct FileRecord {
     /// Interned family (imports::family): which files' definitions it sees.
     Sid family = 0;
     Sid package = 0;
-    /// The language's qualified-name separator ("." or "::").
-    std::string sep = ".";
+    /// The language's qualified-name separator ("." or "::"). Into its rules
+    /// (records.cpp `rules_of`), like `setter_suffix`.
+    std::string_view sep = ".";
+    /// `x.level = v` calls `level` plus this; empty: an assignment calls nothing.
+    std::string_view setter_suffix;
     /// A bare name inside a class body can mean a member (Java, C++, Ruby).
     bool implicit_self = false;
     /// The directory's files share one namespace (Go, JVM packages).
     bool directory_package = false;
     /// A value's member (`x.f`, `x->f`) is never a free function (C, C++).
     bool members_only = false;
+    /// What a bare name nothing here shows can mean elsewhere.
+    extract::UnseenNames unseen_names = extract::UnseenNames::candidates;
+    /// ECMAScript with no import and no export: its names are everyone's.
+    bool script = false;
     /// A C/C++ header: no translation unit of its own, so its internal-linkage
-    /// definitions belong to whoever includes it (never file-local).
+    /// definitions belong to whoever includes it (Lookup::reachable).
     bool header = false;
     /// Shared with whoever extracted them (the engine's records): one copy.
     std::shared_ptr<const FactsSource> source;
@@ -87,6 +97,12 @@ struct FileRecord {
 
     bool is_static(std::uint32_t row) const {
         return (surface().defs.modifiers[row] & extract::modifier::static_) != 0;
+    }
+
+    /// Reference `row` of `full` is `x.level = v`, a call of the setter.
+    bool calls_setter(const extract::FileFacts& full, std::uint32_t row) const {
+        return !setter_suffix.empty() && full.refs.context[row] == extract::RefContext::write &&
+               !full.str(full.refs.receiver[row]).empty();
     }
 
     bool declares_import(std::string_view spec, std::uint32_t row) const {
@@ -131,6 +147,12 @@ struct FileRecord {
     Index bindings;
     /// Owning declaration -> inheritance references in declared order.
     Index bases;
+    /// Ruby: what its classes inherit or include, name -> reference row. One
+    /// with no enclosing definition has an includer nobody can name.
+    std::vector<std::pair<Sid, std::uint32_t>> mixins;
+
+    /// C++ only: the owners of its using statements, aliases, hidden names.
+    OnDemand<CppOwners> cpp_owners;
 
     /// Per import statement, filled when the file is resolved.
     std::vector<ImportResolution> imports;

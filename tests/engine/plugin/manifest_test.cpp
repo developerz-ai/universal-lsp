@@ -136,16 +136,17 @@ TEST(EnginePluginManifest, AKeywordThatSetsNothingIsRefused) {
 
 TEST(EnginePluginManifest, ReceiverTableCompilesToBitsAndIndexes) {
     const Plugin p = test::from_source(test::manifest(
-        "x",
-        "  receivers = { member_access = { 'colon' },\n"
-        "    constructions = { 'literal', 'any_case_literal', 'new_method' },\n"
-        "    declarations = 'name_type', implicit_self = true, directory_package = true },\n"));
+        "x", "  receivers = { member_access = { 'colon' },\n"
+             "    constructions = { 'literal', 'any_case_literal', 'new_method' },\n"
+             "    declarations = 'name_type', implicit_self = true, directory_package = true,\n"
+             "    unseen_names = 'module' },\n"));
     const ReceiverTable& r = p.rules.receivers;
     EXPECT_EQ(r.member_access, 0b10U);   // colon = bit 1
     EXPECT_EQ(r.constructions, 0b1110U); // literal, any_case_literal, new_method = bits 1-3
     EXPECT_EQ(r.declarations, 1U);
     EXPECT_TRUE(r.implicit_self);
     EXPECT_TRUE(r.directory_package);
+    EXPECT_EQ(unseen_names_names.at(r.unseen_names.value()), "module");
 
     const ReceiverTable none = test::from_source(test::manifest("x", "")).rules.receivers;
     EXPECT_EQ(none.member_access, 0U);
@@ -153,6 +154,7 @@ TEST(EnginePluginManifest, ReceiverTableCompilesToBitsAndIndexes) {
     EXPECT_FALSE(none.declarations.has_value());
     EXPECT_FALSE(none.implicit_self);
     EXPECT_FALSE(none.directory_package);
+    EXPECT_FALSE(none.unseen_names.has_value());
 }
 
 TEST(EnginePluginManifest, AnyCaseLiteralWithoutLiteralIsRefused) {
@@ -177,6 +179,44 @@ TEST(EnginePluginManifest, RootedResolverDefaultsToTheWorkspaceRoot) {
     const Plugin p = test::from_source(
         test::manifest("x", "  imports = { resolvers = { { kind = 'rooted' } } },\n"));
     EXPECT_EQ(p.rules.imports.resolvers.at(0).roots, (std::vector<std::string>{""}));
+}
+
+TEST(EnginePluginManifest, SharedExtensionsComeWithTheirMarkers) {
+    const auto load = [](const std::string& fields) {
+        return test::from_source("return { name = \"x\", version = \"0.1.0\", engine = \">=0.0\",\n"
+                                 "languages = { { id = \"x\", extensions = { \".x\" }, " +
+                                 fields + " } },\ngrammar = { official = \"lua\" } }\n");
+    };
+    const Plugin p = load(R"(shared_extensions = { ".h" }, content_markers = { "class * {" })");
+    EXPECT_EQ(p.manifest.languages[0].shared_extensions, (std::vector<std::string>{".h"}));
+    EXPECT_EQ(p.manifest.languages[0].content_markers, (std::vector<std::string>{"class * {"}));
+
+    const std::string shared = R"(shared_extensions = { ".h" })";
+    const std::vector<std::pair<std::string, std::string>> refused{
+        {shared, "'languages[1].shared_extensions' is given without content_markers"},
+        {R"(content_markers = { "a b" })",
+         "'languages[1].content_markers' is given without shared_extensions"},
+        {shared + R"(, content_markers = { "a b", "" })",
+         R"('languages[1].content_markers[2]' "" is empty)"},
+        {shared + R"(, content_markers = { "*" })",
+         R"('languages[1].content_markers[1]' "*" does not start with a word)"},
+        {shared + R"(, content_markers = { "class" })",
+         R"('languages[1].content_markers[1]' "class" is a single token)"},
+        {shared + R"(, content_markers = { "class X{" })",
+         R"('languages[1].content_markers[1]' "class X{" is not tokens)"},
+        {R"(shared_extensions = { "h" }, content_markers = { "a b" })",
+         R"('languages[1].shared_extensions[1]' is "h", not an extension)"},
+        {R"(shared_extensions = { ".x" }, content_markers = { "a b" })",
+         R"('languages[1].shared_extensions[1]' is ".x", listed in extensions too)"}};
+    for (const auto& [fields, problem] : refused) {
+        try {
+            (void)load(fields);
+            ADD_FAILURE() << "loaded: " << fields;
+        } catch (const core::PluginError& e) {
+            EXPECT_NE(std::string(e.what()).find("mem/plugin.lua"), std::string::npos) << e.what();
+            EXPECT_NE(std::string(e.what()).find(problem), std::string::npos) << e.what();
+        }
+    }
 }
 
 TEST(EnginePluginManifest, PluginCheckReportsWhatLoaded) {

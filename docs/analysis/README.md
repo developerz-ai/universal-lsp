@@ -104,16 +104,55 @@ files and rewrites only their edges.
   `require_relative`, `require` over `lib/`, `app/`, root, and Zeitwerk
   constant ↔ path (`lib/`, `app/*/`) to pick a reopened constant's home; C/C++
   includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
-  then `include/`; Lua dotted `require` over root, `lua/`, `src/`. A spec that
+  then `include/`, then the one workspace header whose path ends in a spec that
+  names a directory (`engine/core/error.hpp`); Lua dotted `require` over root, `lua/`, `src/`. A spec that
   names nothing in the workspace is `external`, never parked.
 - **Lookup order**: local scope → (implicit `this` for Java/C++/Ruby, including
   out-of-line `Foo::m` bodies) → imported names (named, then wildcard) → same
-  module (Go/Java package directory) → enclosing qualified scopes → globally
-  unique name. More than one target ⇒ candidate edges, capped at 32; past the
+  module (Go/Java package directory) → enclosing qualified scopes → what
+  the language lets an undeclared name mean in another file
+  (`resolve/unseen_names.cpp`, from the plugin's `receivers.unseen_names`):
+  nothing in Python or a TypeScript module, a linked function in C, any
+  top-level constant in Ruby. More than one target ⇒ candidate edges, capped at 32; past the
   cap (or more than 4 × 32 same-named definitions) the reference is counted
   `over_cap` without inspecting the bucket, so work per reference is bounded.
   Matching is by name only: no arity or signature, so overloads and Elixir's
-  `f/0` vs `f/1` share one name (several of them ⇒ candidates).
+  `f/0` vs `f/1` share one name (several of them ⇒ candidates). C++ counts.
+- **C++ bare and `::` names** have their own lookup (`resolve/cpp_lookup.hpp`),
+  in the standard's order: block scopes, class scopes with their bases, the
+  enclosing namespaces outward with the using-directives in effect, then
+  argument-dependent lookup. It sees one translation unit in the order the
+  preprocessor reads it (`resolve/translation_unit.hpp`), up to the reference.
+  Aliases and using statements are resolved where they are declared. A local
+  variable, template parameter or type alias hides what is further out and
+  binds to nothing indexed (`FileFacts::cpp`). Evidence that cannot decide — a
+  macro of the name, a statement inside `#if`, an include closure past
+  `TranslationUnit::kMaxInclusions` — gives candidates, as does a bare name no
+  included file shows.
+- **C++ overloads** (`resolve/cpp_overloads.cpp`): of several functions, those
+  that take as many arguments as the call passes stay, defaults and variadics
+  counted (`CppArity`); one left is certain. Types are not compared: two that
+  both take the call are candidates, and so is one that cannot take it. A count
+  the syntax does not settle (a pack, an `#if` between the parentheses) excludes
+  nothing. In a class whose base is not proven, a name found further out is a
+  candidate when a class of the base's name has it. A template specialization is
+  a class of its own, `fmt::formatter<int>`: `fmt::formatter` is the template.
+- **Ruby calls on self** (`resolve/ruby_methods.cpp`): the class around the call and its ancestors
+  answer, never the class that one is nested in. In a module, every class that includes it is asked:
+  one common method is certain, several or a missing one give candidates, and so does a method the
+  module has itself when an includer overrides it. `Request.load` is certain for `def self.load` and
+  for what `module_function` or `extend self` exposes, not for an instance method. `x.level = v`
+  calls `level=`.
+- **Elixir modules** (`resolve/imports_elixir.cpp`) are named whole: an `alias`, or a nested
+  `defmodule`, expands the first segment from where it stands to the end of its block; `import`,
+  `require` and `use` give no short name. `String` is never `Shop.Orders.String`.
+- **Swift modules** (`resolve/imports_swift.cpp`) are SwiftPM targets, `Sources/<Target>/` or
+  `Tests/<Target>/` of a package; one package inside another is told by its `Package.swift`. No
+  manifest is read for dependencies, so what another package declares is only a candidate, and an
+  import of its module gives no import edge.
+- **Markdown code spans** are `FileFacts::code_spans` (text, line, section), read
+  from prose and table cells once, at extraction. "Docs that name X" and docs
+  drift answer from them; no query parses Markdown.
 - **Python parameters** are `FileFacts::params`, not definitions: no symbol
   row, no graph node, no search postings (as definitions they cost django +40%
   live memory and +45% cache). A keyword label `f(tags=1)` binds the parameter
@@ -126,7 +165,8 @@ files and rewrites only their edges.
 - **Receivers (P1.5)**: `self`/`this`/`@`/`Self` → the enclosing class or the
   owner named by an `impl Foo` / Go receiver; an import namespace → its export
   table; a lexical binding (`x = new Foo()`, `x: Foo`, `Foo x`, Go `x *Foo`) →
-  that class's member, provenance `heuristic`; a qualified path (`Mod::f`,
+  that class's member, provenance `heuristic`, for the uses inside the closure or
+  block that declares `x` (`Bindings::region`), the innermost one winning; a qualified path (`Mod::f`,
   `M.add`) → the qualified-name table, looked up from each enclosing class or
   namespace outward as C++ does (`cache::f` inside `ulsp::cli` finds
   `ulsp::cache::f`; the whole path is the receiver, `a::b` in `a::b::f()` or
@@ -142,7 +182,19 @@ files and rewrites only their edges.
 - **Incremental**: a resolution records every name it consulted. An upsert
   diffs (name, qualified name, kind) entries; only files that consulted a
   changed name re-resolve — which also retries parked references. A file that
-  appears or vanishes re-resolves importers whose spec mentions its stem.
+  appears or vanishes re-resolves importers whose spec mentions its stem, or
+  that reach it as an entry point (`entry_stems`: `lib.rs`, a package's `main`).
+  A C/C++ header reaches files that name nothing in it: when its includes,
+  using statements, aliases, inline namespaces or `#if` regions change
+  (`include_signature`), or it appears or vanishes, every transitive includer
+  re-resolves (`resolve/invalidation.hpp`). A body edit re-resolves none. A save
+  that only shifts text (a comment, a blank line) re-resolves nothing, not even
+  its own file (`resolve/shifted_facts.hpp`); a new FileFacts column does not
+  compile there until someone says how it compares. Stored edges name targets
+  by row: when definitions above a target come or go, its readers' edges take
+  the new rows (`Resolver::move_rows`) without re-resolving.
+  `tests/analysis/random_saves_test.cpp` holds all of it to one rule: after any
+  save, the updated graph says what a fresh one says.
   `ResolveStats::files_resolved` is the counter the tests assert on.
 - **Synthesized**: test file → subject file by naming (`foo.test.ts`,
   `test_foo.py`, `FooTest.java`, `foo_test.go`, `foo_spec.rb`), preferring an

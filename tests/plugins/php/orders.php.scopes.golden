@@ -1,0 +1,22 @@
+program 1:1-68:1
+  declaration_list 11:1-13:2
+    method_declaration 12:5-12:46
+      bind $order @12:33
+  declaration_list 16:1-21:2
+    method_declaration 17:5-20:6
+      bind $message @17:32 <- 19:19
+  declaration_list 24:1-50:2
+    method_declaration 31:5-33:6
+      bind $customer @31:48
+    method_declaration 35:5-39:6
+      bind $sku @35:32 <- 37:27 38:27
+      bind $quantity @35:42 <- 37:33
+    method_declaration 41:5-44:6
+      bind $order @41:33
+    method_declaration 46:5-49:6
+      bind $customer @46:40 <- 48:26
+  function_definition 52:1-56:2
+    bind $region @54:5 <- 55:12
+  bind $order @58:1 <- 59:1
+  declaration_list 62:1-67:2
+    method_declaration 63:5-66:6

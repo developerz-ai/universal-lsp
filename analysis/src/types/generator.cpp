@@ -1,5 +1,8 @@
 #include "generator.hpp"
 
+#include "analysis/parse/ts_handles.hpp"
+#include "engine/core/error.hpp"
+
 #include <algorithm>
 
 namespace ulsp::analysis::types::detail {
@@ -14,6 +17,8 @@ Generator::Generator(const TypeRules& rules, std::string_view source, Solver& so
 }
 
 bool Generator::run(TSNode root) {
+    index_language(ts_node_language(root));
+    cursor_.emplace(root);
     if (!rules_.metatables.empty()) {
         find_metatable_classes(root);
     }
@@ -29,34 +34,42 @@ bool Generator::run(TSNode root) {
 
 // ---- helpers ----------------------------------------------------------------
 
-const NodeRule* Generator::rule(TSNode n) const {
-    if (ts_node_is_null(n)) {
-        return nullptr;
+void Generator::index_language(const TSLanguage* language) {
+    const auto symbols = ts_language_symbol_count(language);
+    by_symbol_.reserve(symbols);
+    for (std::uint32_t s = 0; s < symbols; ++s) {
+        by_symbol_.push_back(
+            rows_named(ts_language_symbol_name(language, static_cast<TSSymbol>(s))));
     }
-    const auto it = by_node_.find(std::string_view(ts_node_type(n)));
-    if (it == by_node_.end()) {
-        return nullptr;
+    const auto fields = ts_language_field_count(language);
+    for (std::uint32_t f = 1; f <= fields; ++f) { // field ids start at 1
+        const auto id = static_cast<TSFieldId>(f);
+        fields_.emplace(ts_language_field_name_for_id(language, id), id);
     }
-    for (const auto* r : it->second) {
-        if (r->role != Role::annotation) {
-            return r;
-        }
-    }
-    // Only an annotation row: outside an annotation the node is not read,
-    // and it is no expression (TypeScript's type nodes).
-    return it->second.front();
 }
 
-const NodeRule* Generator::annotation_rule(TSNode n) const {
-    if (ts_node_is_null(n)) {
-        return nullptr;
-    }
-    const auto it = by_node_.find(std::string_view(ts_node_type(n)));
+Generator::Rows Generator::rows_named(std::string_view type) const {
+    const auto it = by_node_.find(type);
     if (it == by_node_.end()) {
-        return nullptr;
+        return {};
     }
-    const auto found = std::ranges::find(it->second, Role::annotation, &NodeRule::role);
-    return found == it->second.end() ? nullptr : *found;
+    const auto& rows = it->second;
+    const auto annotation = std::ranges::find(rows, Role::annotation, &NodeRule::role);
+    const auto outside =
+        std::ranges::find_if(rows, [](const NodeRule* r) { return r->role != Role::annotation; });
+    // Only an annotation row: outside an annotation the node is not read,
+    // and it is no expression (TypeScript's type nodes).
+    return {.outside = outside == rows.end() ? rows.front() : *outside,
+            .annotation = annotation == rows.end() ? nullptr : *annotation};
+}
+
+Generator::Rows Generator::rows(TSNode n) const {
+    if (ts_node_is_null(n)) {
+        return {};
+    }
+    const auto symbol = ts_node_symbol(n);
+    // An ERROR node's symbol is no index into the grammar's.
+    return symbol < by_symbol_.size() ? by_symbol_[symbol] : rows_named(ts_node_type(n));
 }
 
 bool Generator::plain(std::span<const TSNode> args) const {
@@ -79,18 +92,38 @@ TSNode Generator::field(TSNode n, const std::string& name) const {
     if (name.empty() || ts_node_is_null(n)) {
         return TSNode{};
     }
-    return ts_node_child_by_field_name(n, name.data(), static_cast<std::uint32_t>(name.size()));
+    const auto id = fields_.find(std::string_view(name));
+    return id == fields_.end() ? TSNode{} : ts_node_child_by_field_id(n, id->second);
 }
 
-std::vector<TSNode> Generator::named(TSNode n) const {
+std::vector<TSNode> Generator::named(TSNode n) {
     std::vector<TSNode> out;
     if (ts_node_is_null(n)) {
         return out;
     }
     const auto count = ts_node_named_child_count(n);
-    for (std::uint32_t i = 0; i < count; ++i) {
-        const auto c = ts_node_named_child(n, i);
-        if (!ts_node_is_extra(c)) {
+    out.reserve(count);
+    // ts_node_named_child counts from the first child every time: a wide node
+    // is read with a cursor, which steps from one sibling to the next.
+    constexpr std::uint32_t kWide = 4;
+    if (count < kWide) {
+        for (std::uint32_t i = 0; i < count; ++i) {
+            if (const auto c = ts_node_named_child(n, i); !ts_node_is_extra(c)) {
+                out.push_back(c);
+            }
+        }
+        return out;
+    }
+    if (!cursor_) {
+        throw core::InvariantError("types::Generator::named", "no tree is being read",
+                                   "call it from run(), which opens the cursor");
+    }
+    auto& here = *cursor_;
+    auto* cursor = here.get();
+    ts_tree_cursor_reset(cursor, n);
+    for (bool more = ts_tree_cursor_goto_first_child(cursor); more;
+         more = ts_tree_cursor_goto_next_sibling(cursor)) {
+        if (const auto c = here.node(); ts_node_is_named(c) && !ts_node_is_extra(c)) {
             out.push_back(c);
         }
     }
@@ -231,10 +264,10 @@ TermId Generator::self_of(TSNode object, TermId object_type) {
 
 void Generator::find_metatable_classes(TSNode root) {
     // Iterative: the walk must not recurse on the tree's depth.
-    TSTreeCursor cursor = ts_tree_cursor_new(root);
+    parse::TreeCursor cursor(root);
     bool more = true;
     while (more && !cancelled()) {
-        const auto n = ts_tree_cursor_current_node(&cursor);
+        const auto n = cursor.node();
         const auto* r = rule(n);
         if (r != nullptr && r->role == Role::call) {
             const auto callee = text(field(n, r->callee));
@@ -249,17 +282,16 @@ void Generator::find_metatable_classes(TSNode root) {
                 }
             }
         }
-        if (ts_tree_cursor_goto_first_child(&cursor)) {
+        if (ts_tree_cursor_goto_first_child(cursor.get())) {
             continue;
         }
-        while (!ts_tree_cursor_goto_next_sibling(&cursor)) {
-            if (!ts_tree_cursor_goto_parent(&cursor)) {
+        while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
+            if (!ts_tree_cursor_goto_parent(cursor.get())) {
                 more = false;
                 break;
             }
         }
     }
-    ts_tree_cursor_delete(&cursor);
 }
 
 // ---- statements -------------------------------------------------------------

@@ -1,11 +1,11 @@
 // FileFacts behaviour the goldens do not pin by name: qualification, enclosing
 // definitions, flags, the literal hook, skip and cancellation.
-#include "../../analysis/src/resolve/cpp_namespace_lookup.hpp"
 #include "analysis/extract/file_facts.hpp"
 #include "support.hpp"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 
 namespace {
@@ -14,6 +14,73 @@ using namespace ulsp::analysis;
 using extract::kNone;
 using test::extract;
 using test::find_def;
+
+TEST(FileFacts, ConditionalStaticFunctionsHaveFileLinkageOnlyAtNamespaceScope) {
+    const auto f = extract("cpp", R"cpp(
+#if A
+static void top() {}
+#else
+namespace n {
+#if B
+static void nested() {}
+#endif
+struct C {
+#if B
+static void member() {}
+#endif
+};
+}
+#endif
+extern "C" {
+#if A
+static void linked() {}
+#endif
+}
+namespace n {
+static int declared();
+}
+)cpp");
+    for (const auto name : {"top", "n::nested", "linked", "n::declared"}) {
+        const auto def = find_def(f, name);
+        ASSERT_NE(def, kNone) << name;
+        EXPECT_EQ(f.defs.visibility[def], extract::Visibility::file) << name;
+    }
+    const auto member = find_def(f, "n::C::member");
+    ASSERT_NE(member, kNone);
+    EXPECT_NE(f.defs.visibility[member], extract::Visibility::file);
+}
+
+TEST(FileFacts, ASwiftExtensionsConformanceBelongsToTheExtendedType) {
+    const auto f = extract("swift", "struct Outer { struct Inner {} }\n"
+                                    "extension Outer: Named {}\n"
+                                    "extension Outer.Inner: Sized {}\n"
+                                    "extension Elsewhere: Shared {}\n");
+    const auto owner = [&](std::string_view base) -> std::string {
+        for (std::size_t i = 0; i < f.refs.size(); ++i) {
+            if (f.refs.context[i] == extract::RefContext::inherit &&
+                f.str(f.refs.name[i]) == base) {
+                const auto def = f.refs.enclosing[i];
+                return def == kNone ? "none" : std::string(f.str(f.defs.qualified_name[def]));
+            }
+        }
+        return "no such base";
+    };
+    EXPECT_EQ(owner("Named"), "Outer");
+    EXPECT_EQ(owner("Sized"), "Outer.Inner");
+    // Declared in another file: an edge leaves a definition of its own file.
+    EXPECT_EQ(owner("Shared"), "none");
+}
+
+TEST(FileFacts, NamesOfOneDeclarationAreSiblings) {
+    const auto java = extract("java", "class A {\n  int a, b;\n}\n");
+    EXPECT_NE(find_def(java, "A.a"), kNone);
+    EXPECT_NE(find_def(java, "A.b"), kNone);
+    const auto swift = extract("swift", "enum Color { case red, green }\n");
+    EXPECT_NE(find_def(swift, "Color.red"), kNone);
+    EXPECT_NE(find_def(swift, "Color.green"), kNone);
+    const auto cpp = extract("cpp", "namespace a::b { void f(); }\n");
+    EXPECT_NE(find_def(cpp, "a::b"), kNone);
+}
 
 TEST(FileFacts, CppNamespaceDirectivesAreNotFileIncludes) {
     constexpr std::string_view source = "#include \"algo_support.hpp\"\n"
@@ -53,11 +120,135 @@ TEST(FileFacts, CppNamespaceAliasesAreSeparateFromDirectives) {
     const auto scope = f.namespace_aliases.scope[0];
     EXPECT_EQ(source.substr(scope.begin, scope.end - scope.begin),
               "{\nnamespace fs = lib;\nusing namespace fs;\nvoid run(const Store&) {}\n}");
-    const auto aliases = resolve::cpp_alias_index(f);
-    EXPECT_EQ(resolve::cpp_namespace_alias(aliases, f, "fs", extract::Span{at.end, at.end}), "lib");
-    EXPECT_EQ(resolve::cpp_namespace_alias(aliases, f, "fs", extract::Span{0, 0}), "");
-    const auto after = static_cast<std::uint32_t>(source.find("void after"));
-    EXPECT_EQ(resolve::cpp_namespace_alias(aliases, f, "fs", extract::Span{after, after}), "");
+    // Where the alias is visible: resolve_cpp_lookup_test.cpp,
+    // CppAliasIsVisibleAfterItsDeclarationInItsScope.
+    EXPECT_EQ(f.namespace_aliases.scope_kind[0], extract::CppScope::space);
+}
+
+// #212: what a using-declaration binds is decided by where it stands.
+TEST(FileFacts, CppUsingDeclarationKeepsItsScopeAndPosition) {
+    constexpr std::string_view source = "#ifndef GUARD_H\n#define GUARD_H\n"
+                                        "namespace a { void f(); }\n"
+                                        "#if A\nusing a::f;\n#endif\n"
+                                        "struct S : B { using B::g; };\n"
+                                        "void run() { { using  enum E; } }\n"
+                                        "enum Plain { one }; enum class Scoped { two };\n"
+                                        "#endif\n";
+    const auto f = extract("cpp", source);
+    const auto& usings = f.cpp->usings;
+    ASSERT_EQ(usings.size(), 4U);
+    const auto text = [&](extract::Span at) { return source.substr(at.begin, at.end - at.begin); };
+    const std::vector<std::string_view> paths{"a::f", "B::g", "E", "Plain"};
+    const std::vector<extract::CppScope> kinds{extract::CppScope::file, extract::CppScope::type,
+                                               extract::CppScope::block, extract::CppScope::file};
+    for (std::size_t i = 0; i < usings.size(); ++i) {
+        SCOPED_TRACE(paths[i]);
+        EXPECT_EQ(f.str(usings.path[i]), paths[i]);
+        EXPECT_EQ(usings.scope_kind[i], kinds[i]);
+        EXPECT_EQ(usings.enumerators[i], i >= 2 ? 1 : 0);
+    }
+    EXPECT_EQ(text(usings.statement[0]), "using a::f;");
+    EXPECT_EQ(text(usings.scope[2]), "{ using  enum E; }");
+    EXPECT_TRUE(f.cpp->include_once);
+    EXPECT_TRUE(f.cpp->macro.empty()) << "the guard is no macro a name can mean";
+    ASSERT_EQ(f.cpp->conditionals.size(), 1U);
+    EXPECT_TRUE(text(f.cpp->conditionals[0]).starts_with("#if A"));
+}
+
+TEST(FileFacts, CppUsingDeclarationsKeepQualifierPositionAndScope) {
+    constexpr std::string_view source = "namespace lib { int f(); }\n"
+                                        "namespace outer {\n"
+                                        "using /* re-export */ a::f;\n"
+                                        "void g() { using b::h /* last */; }\n"
+                                        "}\n"
+                                        "int f();\n";
+    const auto f = extract("cpp", source);
+    const auto& usings = f.cpp->usings;
+    ASSERT_EQ(usings.size(), 2U);
+    const auto text = [&](extract::Span at) { return source.substr(at.begin, at.end - at.begin); };
+    EXPECT_EQ(f.str(usings.path[0]), "a::f");
+    EXPECT_EQ(text(usings.statement[0]), "using /* re-export */ a::f;");
+    EXPECT_EQ(f.str(usings.path[1]), "b::h");
+    EXPECT_EQ(text(usings.statement[1]), "using b::h /* last */;");
+    EXPECT_EQ(usings.enumerators, (std::vector<std::uint8_t>{0, 0}));
+    // Each has the scope around it.
+    EXPECT_LT(usings.scope[0].begin, usings.scope[1].begin);
+    EXPECT_EQ(text(usings.scope[0]),
+              "{\nusing /* re-export */ a::f;\nvoid g() { using b::h /* last */; }\n}");
+    EXPECT_EQ(text(usings.scope[1]), "{ using b::h /* last */; }");
+}
+
+TEST(FileFacts, CppOtherUsingFormsAreNotUsingDeclarations) {
+    const auto f = extract("cpp", "namespace lib { int v; enum class E { k }; struct T {}; }\n"
+                                  "namespace outer {\n"
+                                  "using namespace lib;\n"
+                                  "using /* comment */ namespace lib::nested;\n"
+                                  "using enum lib::E;\n"
+                                  "using   enum lib::E;\n"
+                                  "using /* comment */ enum lib::E;\n"
+                                  "using Alias = lib::T;\n"
+                                  "}\n");
+    ASSERT_EQ(f.namespace_directives.size(), 2U);
+    EXPECT_EQ(f.str(f.namespace_directives.name[0]), "lib");
+    EXPECT_EQ(f.str(f.namespace_directives.name[1]), "lib::nested");
+    // `using enum` brings in the enumerators, never the name; an alias is a
+    // hidden name, no using at all.
+    ASSERT_EQ(f.cpp->usings.size(), 3U);
+    EXPECT_EQ(f.cpp->usings.enumerators, (std::vector<std::uint8_t>{1, 1, 1}));
+    for (const auto path : f.cpp->usings.path) {
+        EXPECT_EQ(f.str(path), "lib::E");
+    }
+    // None is an import either.
+    EXPECT_EQ(f.imports.size(), 0U);
+}
+
+// A brace each branch opens, an `else if` of one: the directives still pair up.
+TEST(FileFacts, CppBranchesPairWhereTheTreeDoesNot) {
+    constexpr std::string_view source =
+        "#ifndef H_\n#define H_\n#if A\nvoid f(int a) {\n#else\nvoid f() {\n#endif\n"
+        "  if (a) {\n    g();\n#if B\n  } else if (b) {\n    h();\n#endif\n  }\n}\n"
+        "#ifdef C\nint c;\n#endif\n#endif  // H_\n";
+    const auto f = extract("cpp", source);
+    std::vector<std::string_view> branches;
+    for (const auto at : f.cpp->conditionals) {
+        branches.push_back(source.substr(at.begin, at.end - at.begin));
+    }
+    EXPECT_EQ(branches, (std::vector<std::string_view>{
+                            "#if A\nvoid f(int a) {\n", "#else\nvoid f() {\n",
+                            "#if B\n  } else if (b) {\n    h();\n", "#ifdef C\nint c;\n"}));
+    EXPECT_TRUE(f.cpp->include_once);
+}
+
+TEST(FileFacts, APragmaOnceUnderAnIfIsNone) {
+    EXPECT_TRUE(extract("cpp", "#pragma once\nint a;\n").cpp->include_once);
+    EXPECT_FALSE(extract("cpp", "#if 0\n#pragma once\n#endif\nint a;\n").cpp->include_once);
+    EXPECT_TRUE(extract("cpp", "#ifndef A_\n#define A_\n#if B\n#pragma once\n#endif\n#endif\n")
+                    .cpp->include_once);
+}
+
+TEST(FileFacts, CppConditionalsAreBranches) {
+    constexpr std::string_view source = "#if A\nint a;\n#elif B\n#ifdef C\nint c;\n#endif\n"
+                                        "#else\nint b;\n#endif\n#if D\n#endif\n";
+    const auto f = extract("cpp", source);
+    std::vector<std::string_view> branches;
+    for (const auto at : f.cpp->conditionals) {
+        branches.push_back(source.substr(at.begin, at.end - at.begin));
+    }
+    EXPECT_EQ(branches, (std::vector<std::string_view>{
+                            "#if A\nint a;\n", "#elif B\n#ifdef C\nint c;\n#endif\n",
+                            "#ifdef C\nint c;\n", "#else\nint b;\n", "#if D\n"}));
+}
+
+TEST(FileFacts, CppLocalVariablesAreNoReadReferences) {
+    const auto f = extract("cpp", "int run(int p) { int x = p; return x; }\n"
+                                  "int other() { return limit; }\n");
+    std::vector<std::string_view> reads;
+    for (std::uint32_t r = 0; r < f.refs.size(); ++r) {
+        if (f.refs.context[r] == extract::RefContext::read) {
+            reads.push_back(f.str(f.refs.name[r]));
+        }
+    }
+    EXPECT_EQ(reads, std::vector<std::string_view>{"limit"});
 }
 
 TEST(FileFacts, CppDeeplyNestedBlocksDoNotExhaustStack) {
@@ -76,8 +267,8 @@ TEST(FileFacts, CppDeeplyNestedBlocksDoNotExhaustStack) {
 }
 
 TEST(FileFacts, QualifiesNestedDefinitionsAndLinksParents) {
-    const auto f = extract("python", "class A:\n    def run(self):\n        helper()\n\n"
-                                     "def helper():\n    pass\n");
+    const auto f = extract(
+        "python", "class A:\n    def run(self):\n        helper()\n\ndef helper():\n    pass\n");
     const auto run = find_def(f, "A.run");
     ASSERT_NE(run, kNone);
     EXPECT_EQ(f.str(f.defs.qualified_name[f.defs.parent[run]]), "A");
@@ -94,6 +285,18 @@ TEST(FileFacts, ExplicitQualifierNamesGoMethodsByReceiver) {
     ASSERT_NE(run, kNone);
     EXPECT_EQ(f.defs.kind[run], extract::DefKind::method);
     EXPECT_EQ(f.defs.visibility[run], extract::Visibility::public_);
+}
+
+TEST(FileFacts, TemplateArgumentsKeepTheirLiterals) {
+    const auto f = test::extract("cpp", "template <> struct Tag<sizeof(\"a  b\")> {};\n"
+                                        "template <> struct Tag<sizeof(\"a b\")> {};\n"
+                                        "template <> struct Tag<1'000,\n    '\"',   ' '> {};\n");
+    std::vector<std::string> names;
+    for (const auto name : f.defs.qualified_name) {
+        names.emplace_back(f.str(name));
+    }
+    EXPECT_EQ(names, (std::vector<std::string>{"Tag<sizeof(\"a  b\")>", "Tag<sizeof(\"a b\")>",
+                                               "Tag<1'000, '\"', ' '>"}));
 }
 
 TEST(FileFacts, OrdinalsSeparateSameNameSiblings) {
@@ -183,60 +386,38 @@ TEST(FileFacts, ImportsCarrySpecAndBoundNames) {
     EXPECT_EQ(f.str(f.imports.spec[1]), "os");
 }
 
+// Without the macro's definition the grammar reads `API store_status` as a
+// variable with no `;`, and what follows as a call.
+TEST(FileFacts, APrototypeBehindAnExportMacroIsNoCall) {
+    const std::string header = "typedef struct store store;\n\n"
+                               "/* *out is set on success only. */\n"
+                               "API\nstore_status store_create(store** out);\n\n"
+                               "/* NULL is fine. */\nAPI\nvoid store_destroy(store* s);\n";
+    for (const auto* language : {"c", "cpp"}) {
+        const auto f = extract(language, header);
+        EXPECT_NE(find_def(f, "store_create"), kNone) << language;
+        EXPECT_NE(find_def(f, "store_destroy"), kNone) << language;
+        EXPECT_EQ(std::ranges::count(f.refs.context, extract::RefContext::call), 0) << language;
+    }
+    // A statement being typed in a body is still followed by a call.
+    const auto typing = extract("c", "int run(int);\nvoid f(void) {\n  int x\n  run(1);\n}\n");
+    EXPECT_EQ(std::ranges::count(typing.refs.context, extract::RefContext::call), 1);
+}
+
+TEST(FileFacts, ATestMarkedTwiceIsOneTest) {
+    const auto f = extract("csharp", "class T {\n"
+                                     "  [TestCase(1)]\n  [TestCase(2)]\n  [TestCase(3)]\n"
+                                     "  public void Adds(int n) {}\n"
+                                     "  [Test] public void Subtracts() {}\n}\n");
+    ASSERT_EQ(f.tests.kind.size(), 2U);
+    EXPECT_EQ(f.tests.def[0], find_def(f, "T.Adds"));
+    EXPECT_EQ(f.tests.def[1], find_def(f, "T.Subtracts"));
+}
+
 TEST(FileFacts, TestMarkersLinkToTheirDefinition) {
-    const auto f = extract("python", "def test_one():\n    pass\n\n"
-                                     "def helper():\n    pass\n");
+    const auto f = extract("python", "def test_one():\n    pass\n\ndef helper():\n    pass\n");
     ASSERT_EQ(f.tests.size(), 1U);
     EXPECT_EQ(f.tests.def[0], find_def(f, "test_one"));
-}
-
-TEST(FileFacts, CppUsingDeclarationsKeepQualifierPositionAndScope) {
-    constexpr std::string_view source = "namespace lib { int f(); }\n"
-                                        "namespace outer {\n"
-                                        "using /* re-export */ a::f;\n"
-                                        "void g() { using b::h; }\n"
-                                        "}\n"
-                                        "int f();\n";
-    const auto f = extract("cpp", source);
-    ASSERT_EQ(f.using_declarations.size(), 2U);
-    EXPECT_EQ(f.str(f.using_declarations.name[0]), "a::f");
-    EXPECT_EQ(source.substr(f.using_declarations.statement[0].begin,
-                            f.using_declarations.statement[0].end -
-                                f.using_declarations.statement[0].begin),
-              "using /* re-export */ a::f;");
-    EXPECT_EQ(f.str(f.using_declarations.name[1]), "b::h");
-    EXPECT_EQ(source.substr(f.using_declarations.statement[1].begin,
-                            f.using_declarations.statement[1].end -
-                                f.using_declarations.statement[1].begin),
-              "using b::h;");
-    // Each using-declaration should have its correct enclosing scope
-    const auto scope0 = f.using_declarations.scope[0];
-    const auto scope1 = f.using_declarations.scope[1];
-    EXPECT_TRUE(scope0.begin < scope1.begin);
-    EXPECT_EQ(source.substr(scope0.begin, scope0.end - scope0.begin),
-              "{\nusing /* re-export */ a::f;\nvoid g() { using b::h; }\n}");
-    EXPECT_EQ(source.substr(scope1.begin, scope1.end - scope1.begin), "{ using b::h; }");
-}
-
-TEST(FileFacts, CppOtherUsingFormsAreNotUsingDeclarations) {
-    constexpr std::string_view source = "namespace lib { int v; enum E { k }; struct T {}; }\n"
-                                        "namespace outer {\n"
-                                        "using namespace lib;\n"
-                                        "using namespace lib::nested;\n"
-                                        "using enum lib::E;\n"
-                                        "using   enum lib::E;\n"
-                                        "using /* comment */ enum lib::E;\n"
-                                        "using Alias = lib::T;\n"
-                                        "}\n";
-    const auto f = extract("cpp", source);
-    // using namespace -> namespace_directives
-    ASSERT_EQ(f.namespace_directives.size(), 2U);
-    EXPECT_EQ(f.str(f.namespace_directives.name[0]), "lib");
-    EXPECT_EQ(f.str(f.namespace_directives.name[1]), "lib::nested");
-    // using enum, using Alias = Type -> NOT captured as using_declarations
-    EXPECT_EQ(f.using_declarations.size(), 0U);
-    // They should not appear in imports either
-    EXPECT_EQ(f.imports.size(), 0U);
 }
 
 } // namespace

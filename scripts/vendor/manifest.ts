@@ -32,7 +32,6 @@ export interface GrammarLanguage {
   src: string;
   /** Query files concatenated in order: `@<row>/<path>` inside a row's archive, else repo-relative. */
   tags: string[];
-  highlights: string[];
 }
 
 export interface Dependency {

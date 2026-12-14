@@ -91,6 +91,20 @@ bool Solver::occurs_and_adjust(VarId root, TermId t) {
 }
 
 bool Solver::scan(TermId t, std::uint32_t level, VarId root) {
+    // A term with nothing below it is the whole walk: most scans, and they
+    // need neither the stack nor the visited set. Same answer, same one step.
+    if (const Term& term = store_.term(t); term.kind == TermKind::var) {
+        const auto r = store_.find(term.name);
+        if (auto& v = store_.var(r); r == root || v.binding == kNoId) {
+            if (!step() || r == root) {
+                return true; // out of budget, or the occurs check failed
+            }
+            v.level = std::min(v.level, level);
+            return false;
+        }
+    } else if (term.count == 0) {
+        return !step();
+    }
     stack_.clear();
     seen_.clear();
     stack_.push_back(t);

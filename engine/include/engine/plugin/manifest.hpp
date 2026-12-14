@@ -43,6 +43,10 @@ inline constexpr std::array<std::string_view, 8> query_kind_names{
 struct LanguageSpec {
     std::string id;
     std::vector<std::string> extensions; // with the dot
+    /// Extensions of another language whose files are this one's when their
+    /// text holds one of `content_markers` (content_markers.hpp).
+    std::vector<std::string> shared_extensions;
+    std::vector<std::string> content_markers;
     std::vector<std::string> filenames;
     std::vector<std::string> shebangs; // interpreter names
     std::vector<std::string> aliases;  // modeline / fence names

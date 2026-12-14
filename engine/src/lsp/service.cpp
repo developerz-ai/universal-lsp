@@ -37,7 +37,12 @@ void TokenCache::forget(const std::string& uri) {
 }
 
 Service::Service(IndexBackendOptions options)
-    : options_(std::move(options)), documents_(analysis::parse::LanguageRegistry::builtin()),
+    : options_(std::move(options)),
+      documents_(analysis::parse::LanguageRegistry::builtin(),
+                 [this](const std::filesystem::path& path) {
+                     const auto hit = folders_.locate(path);
+                     return hit ? std::string(hit->folder->config.language(hit->relative)) : "";
+                 }),
       folders_(checked_workspaces(options_)) {}
 
 LspServer& Service::server() const {

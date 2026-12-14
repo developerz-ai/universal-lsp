@@ -34,6 +34,7 @@ ref call Circle @37:17-37:23 in=CircleTest.areaIsPositive
 ref call check @38:9-38:14 in=CircleTest.areaIsPositive
 ref call area @38:17-38:21 in=CircleTest.areaIsPositive recv=c
 bind radius: Double in=Circle
+bind out: ArrayList in=Circle.many
 bind shapes: List in=largest
 bind best: Shape in=largest
 bind c: Circle in=CircleTest.areaIsPositive

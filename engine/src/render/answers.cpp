@@ -133,7 +133,7 @@ Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
                     : std::to_string(rows.size()) + " symbols match \"" + std::string(spec) + "\"";
     r.text = r.summary + "\n";
     const auto arr = out.doc.array();
-    const auto docs = indexer::doc_mentions(snap, root, rows, 5); // once for every overload
+    const auto docs = indexer::doc_mentions(snap, rows, 5); // once for every overload
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const auto row = rows[i];
         const auto node = snap.row_node(row);

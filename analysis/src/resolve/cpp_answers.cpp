@@ -1,0 +1,89 @@
+// The C++ answers one function body shares. A name used ten times in a function
+// means one thing ten times, unless something between two uses declares it or
+// changes the scopes; the first lookup then serves them all.
+#include "cpp_lookup.hpp"
+#include "lookup.hpp"
+
+#include <algorithm>
+
+namespace ulsp::analysis::resolve {
+
+using extract::DefKind;
+using extract::RefContext;
+using extract::Span;
+
+namespace {
+
+Outcome parked() {
+    Outcome out;
+    out.kind = Outcome::Kind::parked;
+    return out;
+}
+
+} // namespace
+
+bool Lookup::cpp_unheard(Sid name) const {
+    return ws_.names.by_name(name).empty() && ws_.cpp_names.by_name(name).empty();
+}
+
+/// A function whose body has no `using`, alias, `#if` or include: the scopes a
+/// name is looked up in are the same from its name to its end.
+bool Lookup::cpp_plain(std::uint32_t function) {
+    const auto& defs = facts_.defs;
+    if (function == extract::kNone ||
+        (defs.kind[function] != DefKind::function && defs.kind[function] != DefKind::method)) {
+        return false;
+    }
+    const Span body{defs.name_range[function].bytes.end, defs.range[function].bytes.end};
+    const auto in = [&](std::uint32_t at) { return body.begin <= at && at <= body.end; };
+    if (!in(at_)) {
+        return false;
+    }
+    const auto [plain, first] = cpp_plain_.try_emplace(function, true);
+    if (first) {
+        const auto cuts = [&](Span s) { return in(s.begin) || in(s.end); };
+        plain->second = std::ranges::none_of(facts_.cpp->usings.statement, cuts) &&
+                        std::ranges::none_of(facts_.namespace_aliases.statement, cuts) &&
+                        std::ranges::none_of(facts_.namespace_directives.statement, cuts) &&
+                        std::ranges::none_of(facts_.cpp->conditionals, cuts) &&
+                        std::ranges::none_of(facts_.imports.range, cuts, &extract::Range::bytes);
+    }
+    return plain->second;
+}
+
+/// Nothing in the body of `function` declares `name`, hides it or makes it a macro.
+bool Lookup::cpp_undeclared_in(std::uint32_t function, Sid name) const {
+    const auto& defs = facts_.defs;
+    const Span body{defs.name_range[function].bytes.end, defs.range[function].bytes.end};
+    const auto in = [&](std::uint32_t at) { return body.begin <= at && at <= body.end; };
+    return std::ranges::none_of(self_.by_name.find(name), in,
+                                [&](std::uint32_t row) { return defs.range[row].bytes.begin; }) &&
+           std::ranges::none_of(ws_.cpp_names.by_name(name), [&](const CppName& e) {
+               return e.file == file_ &&
+                      ((e.kind == CppName::Kind::hidden && in(facts_.cpp->hidden.at[e.row])) ||
+                       (e.kind == CppName::Kind::macro && in(facts_.cpp->macro_at[e.row])));
+           });
+}
+
+Outcome Lookup::cpp_bare(std::string_view text, RefContext context, std::uint32_t enclosing,
+                         std::uint32_t call) {
+    const auto name = consult(text);
+    if (cpp_unheard(name)) {
+        return parked();
+    }
+    // The arguments of a call bring in their own namespaces.
+    const bool by_arguments =
+        call != extract::kNone && std::ranges::binary_search(facts_.cpp->argument_call, call);
+    if (by_arguments || !cpp_plain(enclosing) || !cpp_undeclared_in(enclosing, name)) {
+        return cpp_find_bare(text, context, enclosing, call);
+    }
+    const CppQuestion question{name, enclosing, context, passed_.value_or(extract::kAnyArity)};
+    if (const auto known = cpp_answers_.find(question); known != cpp_answers_.end()) {
+        return known->second;
+    }
+    auto o = cpp_find_bare(text, context, enclosing, call);
+    cpp_answers_.emplace(question, o);
+    return o;
+}
+
+} // namespace ulsp::analysis::resolve

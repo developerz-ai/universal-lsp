@@ -1,6 +1,7 @@
 #include "engine/plugin/manifest.hpp"
 
 #include "engine/core/error.hpp"
+#include "engine/plugin/content_markers.hpp"
 #include "engine/plugin/lua_state.hpp"
 #include "engine/version.h"
 #include "workspace/read_text.hpp"
@@ -107,6 +108,8 @@ void read_engine(const Table& root, std::string_view source, Manifest& out) {
 LanguageSpec read_language(const Table& table, std::string_view source, const std::string& key) {
     LanguageSpec lang{.id = *string_at(table, "id"),
                       .extensions = strings_at(table, "extensions"),
+                      .shared_extensions = strings_at(table, "shared_extensions"),
+                      .content_markers = strings_at(table, "content_markers"),
                       .filenames = strings_at(table, "filenames"),
                       .shebangs = strings_at(table, "shebangs"),
                       .aliases = strings_at(table, "aliases")};
@@ -118,12 +121,40 @@ LanguageSpec read_language(const Table& table, std::string_view source, const st
         fail_at(source, key, "matches no file",
                 "give it extensions, filenames or shebangs (or several)");
     }
-    for (std::size_t i = 0; i < lang.extensions.size(); ++i) {
-        const std::string& ext = lang.extensions[i];
-        if (ext.size() < 2 || ext[0] != '.' || ext.find_first_of("/\\") != std::string::npos) {
-            fail_at(source, item(key + ".extensions", i), "is \"" + ext + "\", not an extension",
-                    "write it with the leading dot, e.g. \".lua\"");
+    for (const auto& [field, list] : {std::pair{".extensions", &lang.extensions},
+                                      std::pair{".shared_extensions", &lang.shared_extensions}}) {
+        for (std::size_t i = 0; i < list->size(); ++i) {
+            const std::string& ext = (*list)[i];
+            if (ext.size() < 2 || ext[0] != '.' || ext.find_first_of("/\\") != std::string::npos) {
+                fail_at(source, item(key + field, i), "is \"" + ext + "\", not an extension",
+                        "write it with the leading dot, e.g. \".lua\"");
+            }
         }
+    }
+    for (std::size_t i = 0; i < lang.shared_extensions.size(); ++i) {
+        if (std::ranges::find(lang.extensions, lang.shared_extensions[i]) !=
+            lang.extensions.end()) {
+            fail_at(source, item(key + ".shared_extensions", i),
+                    "is \"" + lang.shared_extensions[i] + "\", listed in extensions too",
+                    "keep it in extensions if every such file is " + lang.id +
+                        ", else in shared_extensions");
+        }
+    }
+    for (std::size_t i = 0; i < lang.content_markers.size(); ++i) {
+        if (const auto wrong = ContentMarkers::problem(lang.content_markers[i]); !wrong.empty()) {
+            fail_at(source, item(key + ".content_markers", i),
+                    "\"" + lang.content_markers[i] + "\" " + std::string(wrong),
+                    "write two or more tokens with one space between them, the first a word, "
+                    "e.g. \"class * {\"");
+        }
+    }
+    if (lang.shared_extensions.empty() != lang.content_markers.empty()) {
+        fail_at(source,
+                key + (lang.shared_extensions.empty() ? ".content_markers" : ".shared_extensions"),
+                lang.shared_extensions.empty() ? "is given without shared_extensions"
+                                               : "is given without content_markers",
+                "shared_extensions names the files, content_markers says which of them are " +
+                    lang.id);
     }
     for (std::size_t i = 0; i < lang.filenames.size(); ++i) {
         const std::string& name = lang.filenames[i];

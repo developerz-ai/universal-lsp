@@ -8,8 +8,18 @@
 # Links the tree-sitter runtime and every fetched grammar (cmake/Grammars.cmake).
 # graph-lite never links this — the dependency runs one way.
 add_library(ulsp_analysis STATIC
+    src/extract/binding_regions.cpp
     src/extract/bindings.cpp
+    src/extract/code_spans.cpp
     src/extract/collector.cpp
+    src/extract/collector_defs.cpp
+    src/extract/collector_imports.cpp
+    src/extract/collector_locals.cpp
+    src/extract/collector_refs.cpp
+    src/extract/cpp_arity.cpp
+    src/extract/cpp_locals.cpp
+    src/extract/cpp_regions.cpp
+    src/extract/cpp_scopes.cpp
     src/extract/roles.cpp
     src/extract/def_attributes.cpp
     src/extract/facts_cache.cpp
@@ -25,6 +35,7 @@ add_library(ulsp_analysis STATIC
     src/graph/code_graph.cpp
     src/graph/graph_sink.cpp
     src/graph/materializer.cpp
+    src/graph/owner_kinds.cpp
     src/graph/vocabulary.cpp
     src/index/interval_index.cpp
     src/index/symbol_table.cpp
@@ -37,26 +48,40 @@ add_library(ulsp_analysis STATIC
     src/parse/query_runner.cpp
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
+    src/resolve/cpp_declarations.cpp
+    src/resolve/cpp_directives.cpp
+    src/resolve/cpp_answers.cpp
+    src/resolve/cpp_branches.cpp
+    src/resolve/cpp_lookup.cpp
+    src/resolve/cpp_names.cpp
+    src/resolve/cpp_overloads.cpp
     src/resolve/facts_source.cpp
     src/resolve/file_set.cpp
+    src/resolve/imported_names.cpp
     src/resolve/imports.cpp
     src/resolve/imports_csharp.cpp
     src/resolve/imports_jvm_php.cpp
+    src/resolve/imports_elixir.cpp
     src/resolve/imports_native.cpp
-    src/resolve/cpp_namespace_lookup.cpp
-    src/resolve/in_class.cpp
+    src/resolve/imports_swift.cpp
+    src/resolve/invalidation.cpp
     src/resolve/keyword_args.cpp
     src/resolve/lookup.cpp
     src/resolve/paths.cpp
     src/resolve/project_config.cpp
     src/resolve/qualified_names.cpp
-    src/resolve/reexports.cpp
     src/resolve/receivers.cpp
     src/resolve/receiver_members.cpp
     src/resolve/records.cpp
+    src/resolve/reexports.cpp
     src/resolve/resolver.cpp
     src/resolve/reverse_names.cpp
+    src/resolve/ruby_methods.cpp
+    src/resolve/shifted_facts.cpp
     src/resolve/synthesize.cpp
+    src/resolve/translation_unit.cpp
+    src/resolve/typed_receivers.cpp
+    src/resolve/unseen_names.cpp
     src/search/bm25.cpp
     src/search/fuzzy.cpp
     src/search/prefix.cpp
@@ -86,6 +111,6 @@ target_include_directories(ulsp_analysis PUBLIC
 
 target_link_libraries(ulsp_analysis
     PUBLIC  graph-lite::graph-lite ulsp::engine vendor::tree_sitter vendor::unordered_dense
-    PRIVATE ulsp_warnings ulsp_sanitizers vendor::yyjson)
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::yyjson ts_grammar_markdown_inline)
 
 ulsp_add_grammar_registry(ulsp_analysis)

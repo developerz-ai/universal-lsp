@@ -2,7 +2,9 @@
 L7 class UserRepo
 L8 fun find
 L11 class User
+L11 val id
 L13 class UserController
+L15 val repo
 L16 fun show
 L23 fun audit
 L30 fun module
@@ -45,7 +47,7 @@ ref call post @34:13-34:17 in=module
 ref call respond @34:35-34:42 in=module recv=call
 ref call UserController @34:43-34:57 in=module
 ref call UserRepo @34:58-34:66 in=module
-ref call show @34:70-34:74 in=module recv=?
+ref call show @34:70-34:74 in=module recv=UserController
 bind id: Long in=UserRepo.find
 bind id: Long in=User
 bind repo: UserRepo in=UserController
@@ -71,5 +73,5 @@ Routes.kt:UserController.show -references[resolved]-> Routes.kt:User
 Routes.kt:UserRepo.find -calls[resolved]-> Routes.kt:User
 Routes.kt:UserRepo.find -references[resolved]-> Routes.kt:User
 Routes.kt:module -calls[resolved]-> Routes.kt:UserController
+Routes.kt:module -calls[resolved]-> Routes.kt:UserController.show
 Routes.kt:module -calls[resolved]-> Routes.kt:UserRepo
-Routes.kt:module -calls_candidate[heuristic of 1]-> Routes.kt:UserController.show

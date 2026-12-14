@@ -84,6 +84,7 @@ private:
     std::map<std::string, Location, std::less<>> by_id_;
     std::map<std::string, Location, std::less<>> by_filename_;
     std::map<std::string, Location, std::less<>> by_extension_;
+    std::map<std::string, Location, std::less<>> by_shared_extension_;
     std::vector<std::pair<std::string, Location>> by_shebang_;
     mutable core::Metrics metrics_;
     std::vector<std::array<core::CounterId, 3>> counters_; // calls, budget_exceeded, errors
@@ -94,6 +95,10 @@ std::vector<Plugin> load_official_plugins(const LoadOptions& options);
 
 /// How often this process did that: it runs every plugin's Lua, so callers share.
 std::size_t official_plugin_loads() noexcept;
+
+/// The official plugin file that reads exactly `text`, as the binary holds it
+/// for as long as the process runs; empty when none does.
+std::string_view official_text(std::string_view text);
 
 /// What `ulsp plugin check <dir>` prints on success.
 struct CheckReport {

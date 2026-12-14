@@ -178,13 +178,20 @@ void put_column(ByteWriter& w, const std::vector<T>& column) {
     }
 }
 
+/// Into `column`, which is empty: a file has some forty, most with no row.
 template <class T>
-std::vector<T> get_column(ByteReader& r) {
-    std::vector<T> column(r.varcount(1)); // every element takes at least one byte
+void get_column(ByteReader& r, std::vector<T>& column) {
+    column.resize(r.varcount(1)); // every element takes at least one byte
     Previous prev;
     for (auto& v : column) {
         get(r, v, prev);
     }
+}
+
+template <class T>
+std::vector<T> get_column(ByteReader& r) {
+    std::vector<T> column;
+    get_column(r, column);
     return column;
 }
 

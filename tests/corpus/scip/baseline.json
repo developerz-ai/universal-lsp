@@ -1,5 +1,5 @@
 {
-  "comment": "bin/qa scip <repo> fails when a metric drops more than one point below these, when the index covers other documents than `coverage` records (absent: exactly the scope), or when the row is null: no run is recorded yet, reported as \"no baseline\". It gates only a run that scored the same number of references as `refs`. Every run prints the entry to record. `certain` is certain-edge precision, the plan's >= 0.95 target, raw and adjusted (rules: scripts/qa/scip-edges.ts ADJUSTMENTS); once a row's adjusted number meets 0.95 it may not fall under it again. Measured 2026-12-13 on a release build of feat/plan-101-depth (eb7c439 plus that branch's uncommitted work at 20:08 local). fastapi definitions.recall: nightly 49010035947 (main, cc2cbc2) matched 1963 of 2410 (81.5%); this build matches 371 (15.4%), because PR #230 took Python parameters out of the symbol table, so documentSymbol no longer lists them and all 1592 parameter definitions in the truth are misses (by kind, every other recall is unchanged). The truth set still holds them. References to parameters still resolve (78.5% recall, 100% precision). Raise after a real improvement; lower only with a reason in the PR.",
+  "comment": "bin/qa scip <repo> fails when a metric drops more than one point below these, when the index covers other documents than `coverage` records (absent: exactly the scope), or when the row is null: no run is recorded yet, reported as \"no baseline\". It gates only a run that scored the same number of references as `refs`. Every run prints the entry to record. `certain` is certain-edge precision, the plan's >= 0.95 target, raw and adjusted (rules: scripts/qa/scip-edges.ts ADJUSTMENTS); once a row's adjusted number meets 0.95 it may not fall under it again. hono, rack, chi and fmt measured 2026-12-13 on a Linux x64 release build of feat/plan-101-depth e23cad4; fastapi is unchanged there. chi omits 19 documents (the _examples files and path_value_fallback.go), fmt one (include/fmt/core.h). fmt meets 0.95 adjusted only, not raw. ripgrep and javapoet have no recorded run: the nightly measures them. fastapi definitions.recall: nightly 49010035947 (main, cc2cbc2) matched 1963 of 2410 (81.5%); this build matches 371 (15.4%), because PR #230 took Python parameters out of the symbol table, so documentSymbol no longer lists them and all 1592 parameter definitions in the truth are misses (by kind, every other recall is unchanged). The truth set still holds them. References to parameters still resolve (78.5% recall, 100% precision). Raise after a real improvement; lower only with a reason in the PR.",
   "fastapi": {
     "refs": 2000,
     "definitions": {
@@ -19,34 +19,90 @@
   "hono": {
     "refs": 2000,
     "definitions": {
-      "recall": 0.445,
-      "precision": 0.513
+      "recall": 0.487,
+      "precision": 0.536
     },
     "references": {
-      "recall": 0.645,
-      "precision": 0.772
+      "recall": 0.68,
+      "precision": 0.786
     },
     "certain": {
-      "raw": 0.877,
-      "adjusted": 0.892
+      "raw": 0.987,
+      "adjusted": 0.997
     }
   },
   "rack": {
     "refs": 1591,
     "definitions": {
-      "recall": 0.633,
-      "precision": 0.96
+      "recall": 0.941,
+      "precision": 0.97
     },
     "references": {
-      "recall": 0.426,
-      "precision": 0.944
+      "recall": 0.922,
+      "precision": 0.987
     },
     "certain": {
-      "raw": 0.885,
-      "adjusted": 0.893
+      "raw": 0.983,
+      "adjusted": 0.987
     }
   },
-  "chi": null,
+  "chi": {
+    "refs": 2000,
+    "coverage": {
+      "omitted": [
+        "_examples/custom-handler/main.go",
+        "_examples/custom-method/main.go",
+        "_examples/fileserver/main.go",
+        "_examples/graceful/main.go",
+        "_examples/hello-world/main.go",
+        "_examples/limits/main.go",
+        "_examples/logging/main.go",
+        "_examples/rest/main.go",
+        "_examples/router-walk/main.go",
+        "_examples/todos-resource/main.go",
+        "_examples/todos-resource/todos.go",
+        "_examples/todos-resource/users.go",
+        "_examples/versions/data/article.go",
+        "_examples/versions/data/errors.go",
+        "_examples/versions/main.go",
+        "_examples/versions/presenter/v1/article.go",
+        "_examples/versions/presenter/v2/article.go",
+        "_examples/versions/presenter/v3/article.go",
+        "path_value_fallback.go"
+      ],
+      "extra": []
+    },
+    "definitions": {
+      "recall": 0.886,
+      "precision": 0.89
+    },
+    "references": {
+      "recall": 0.941,
+      "precision": 0.979
+    },
+    "certain": {
+      "raw": 1,
+      "adjusted": 1
+    }
+  },
   "javapoet": null,
-  "fmt": null
+  "fmt": {
+    "refs": 2000,
+    "coverage": {
+      "omitted": ["include/fmt/core.h"],
+      "extra": []
+    },
+    "definitions": {
+      "recall": 0.606,
+      "precision": 0.82
+    },
+    "references": {
+      "recall": 0.221,
+      "precision": 0.432
+    },
+    "certain": {
+      "raw": 0.934,
+      "adjusted": 0.973
+    }
+  }
 }

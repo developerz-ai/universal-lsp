@@ -4,6 +4,7 @@
 #include "analysis/extract/rules_from_plugin.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/grammars.hpp"
+#include "engine/plugin/registry.hpp"
 #include "support.hpp"
 
 #include <gtest/gtest.h>
@@ -143,12 +144,26 @@ TEST(RulesFromPlugin, BuiltinRegistryServesEachLanguageFromItsPlugin) {
     EXPECT_TRUE(registry.find("ruby")->spec().imports.wildcard);
 }
 
+// Every process holds the registry: it must not copy what the binary holds.
+TEST(RulesFromPlugin, BuiltinQueriesAreTheBinarysOwnText) {
+    for (const auto& lang : parse::LanguageRegistry::builtin().languages()) {
+        const auto& rules = lang->rules();
+        for (const auto text :
+             {rules.tags_query.view(), rules.facts_query.view(), rules.locals_query.view(),
+              rules.injections_query.view(), lang->spec().highlights.view()}) {
+            if (!text.empty()) {
+                EXPECT_EQ(text.data(), ulsp::plugin::official_text(text).data()) << lang->id();
+            }
+        }
+    }
+}
+
 TEST(RulesFromPlugin, LocalsRunOnlyWhenAPredicateReadsThem) {
     const auto& registry = parse::LanguageRegistry::builtin();
-    // Ruby's tags.scm says `#is-not? local`; Lua's tags never ask.
+    // Ruby's tags.scm says `#is-not? local`; Python's queries never ask.
     EXPECT_NE(registry.find("ruby")->queries().locals(), nullptr);
-    EXPECT_FALSE(registry.find("lua")->rules().locals_query.empty());
-    EXPECT_EQ(registry.find("lua")->queries().locals(), nullptr);
+    EXPECT_FALSE(registry.find("python")->rules().locals_query.empty());
+    EXPECT_EQ(registry.find("python")->queries().locals(), nullptr);
 }
 
 } // namespace

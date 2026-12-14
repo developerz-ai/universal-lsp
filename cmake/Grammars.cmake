@@ -30,7 +30,7 @@
 # Regression: the clang `asan` preset runs analysis_grammar_registry_test, which
 # parses through every scanner. Check: scripts/sanitizer-commands.ts (asan build).
 
-# Ids in manifest order; per id: ULSP_GRAMMAR_<id>_SYMBOL / _TAGS / _HIGHLIGHTS.
+# Ids in manifest order; per id: ULSP_GRAMMAR_<id>_SYMBOL / _TAGS.
 set(ULSP_GRAMMAR_IDS "")
 
 function(_ulsp_add_grammar id symbol src_dir)
@@ -109,11 +109,9 @@ foreach(_i RANGE ${_deps_last})
         string(JSON _symbol GET "${_lang}" symbol)
         string(JSON _src GET "${_lang}" src)
         string(JSON _tags GET "${_lang}" tags)
-        string(JSON _highlights GET "${_lang}" highlights)
 
         _ulsp_add_grammar(${_id} ${_symbol} "${${_name}_SOURCE_DIR}/${_src}")
         _ulsp_json_paths(ULSP_GRAMMAR_${_id}_TAGS "${_tags}")
-        _ulsp_json_paths(ULSP_GRAMMAR_${_id}_HIGHLIGHTS "${_highlights}")
         set(ULSP_GRAMMAR_${_id}_SYMBOL "${_symbol}")
         list(APPEND ULSP_GRAMMAR_IDS ${_id})
     endforeach()
@@ -134,9 +132,8 @@ function(ulsp_add_grammar_registry target)
     set(_depends "")
     foreach(_id IN LISTS ULSP_GRAMMAR_IDS)
         string(REPLACE ";" "," _tags "${ULSP_GRAMMAR_${_id}_TAGS}")
-        string(REPLACE ";" "," _hl "${ULSP_GRAMMAR_${_id}_HIGHLIGHTS}")
-        string(APPEND _spec "${_id}|${ULSP_GRAMMAR_${_id}_SYMBOL}|${_tags}|${_hl}\n")
-        list(APPEND _depends ${ULSP_GRAMMAR_${_id}_TAGS} ${ULSP_GRAMMAR_${_id}_HIGHLIGHTS})
+        string(APPEND _spec "${_id}|${ULSP_GRAMMAR_${_id}_SYMBOL}|${_tags}\n")
+        list(APPEND _depends ${ULSP_GRAMMAR_${_id}_TAGS})
         target_link_libraries(${target} PRIVATE ts_grammar_${_id})
     endforeach()
     # file(CONFIGURE) rewrites only on change, so a re-configure alone rebuilds nothing.

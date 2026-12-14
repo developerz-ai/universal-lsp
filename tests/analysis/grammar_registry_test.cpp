@@ -167,13 +167,6 @@ TEST(AnalysisGrammarRegistry, ParsesItsSnippetWithoutErrors) {
     }
 }
 
-TEST(AnalysisGrammarRegistry, HighlightsQueryCompiles) {
-    for (const Grammar& g : ulsp::analysis::grammars()) {
-        EXPECT_FALSE(g.highlights_query.empty()) << g.id;
-        compile(g, g.highlights_query, "highlights");
-    }
-}
-
 TEST(AnalysisGrammarRegistry, TagsQueryCompilesAndNamesSomethingInTheSnippet) {
     for (const Grammar& g : ulsp::analysis::grammars()) {
         const QueryPtr query = compile(g, g.tags_query, "tags");

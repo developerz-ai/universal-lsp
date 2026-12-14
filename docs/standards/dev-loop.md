@@ -206,10 +206,11 @@ bin/dev worktree list                      # each one, and whether somebody uses
 bin/dev worktree rm fix-utf16-surrogate --dry-run
 ```
 
-`rm` deletes only the worktree's build trees, `node_modules/` and
-`.cache/clangd/`, **with everything in them, notes included**, and names each first. The rest
-moves to `.claude/worktrees-quarantine/`: its commits, and changed, untracked and ignored
-files. It prints the command that deletes that for good, `git worktree remove --force <path>`.
+`rm` moves the worktree to `.claude/worktrees-quarantine/` and then deletes only its build
+trees, `node_modules/` and `.cache/clangd/` there, **with everything in them, notes
+included**. It names each first; one that holds a tracked file stays. Commits, and changed,
+untracked and other ignored files are kept. It prints the command that deletes them for good,
+`git worktree remove --force <path>`.
 It refuses while the worktree is locked, a build runs in it, or a process works in it (the
 last is checked on Linux only).
 

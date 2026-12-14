@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -16,7 +19,14 @@ import { join } from 'node:path';
 import { run } from './cmd.ts';
 import { REPO_ROOT } from './git.ts';
 import { HELD_ENV, lockTree } from './tree-lock.ts';
-import { disposable, findWorktree, inUse, ownWorktrees, workingDirs } from './worktree-rm.ts';
+import {
+  disposable,
+  dispose,
+  findWorktree,
+  inUse,
+  ownWorktrees,
+  workingDirs,
+} from './worktree-rm.ts';
 
 setDefaultTimeout(60_000);
 
@@ -154,7 +164,7 @@ describe('bin/dev worktree', () => {
 
     const done = await worktree(root, ['rm', 'feat/a']);
     expect(done).toMatchObject({ code: 0 });
-    expect(done.stdout).toContain(`deleting ${tree}/build/dev, with everything in it`);
+    expect(done.stdout).toContain(`will delete ${tree}/build/dev, with everything in it`);
     expect(done.stdout).toContain(`moved ${tree} to ${to}`);
     expect(done.stdout).toContain('changed, untracked and other ignored files are all kept');
     expect(done.stdout).toContain(`git worktree remove --force ${to}`);
@@ -179,10 +189,65 @@ describe('bin/dev worktree', () => {
     symlinkSync(outside, `${tree}/.cache`);
     symlinkSync(outside, `${tree}/node_modules`);
     symlinkSync(outside, `${tree}/build`);
-    expect(disposable(tree)).toEqual([]);
+    expect(await disposable(tree)).toEqual([]);
     rmSync(`${tree}/build`);
     cpSync(`${outside}/dev`, `${tree}/build/dev`, { recursive: true });
-    expect(disposable(tree)).toEqual([]);
+    expect(await disposable(tree)).toEqual([]);
+  });
+
+  it('rm deletes no directory that was replaced since it was chosen', async () => {
+    write(`${tree}/.cache/clangd/index`);
+    const [clangd] = await disposable(tree);
+    if (clangd === undefined) throw new Error('.cache/clangd was not found');
+    const outside = `${base}/outside`;
+    renameSync(`${tree}/.cache`, outside);
+    symlinkSync(outside, `${tree}/.cache`);
+    expect(() => dispose(tree, clangd)).toThrow('is not the directory it was');
+    rmSync(`${tree}/.cache`);
+    write(`${tree}/.cache/clangd/plan.md`);
+    expect(() => dispose(tree, clangd)).toThrow('is not the directory it was');
+    expect(existsSync(`${outside}/clangd/index`)).toBe(true);
+    expect(existsSync(`${tree}/.cache/clangd/plan.md`)).toBe(true);
+  });
+
+  it('rm moves a directory that holds a tracked file with the rest', async () => {
+    for (const dir of ['build/dev', 'build/asan', 'node_modules']) write(`${tree}/${dir}/x.txt`);
+    for (const name of ['dev', 'asan']) configure(`${tree}/build/${name}`);
+    await git(tree, 'add', '-f', 'build/dev/x.txt', 'node_modules/x.txt');
+    expect(await worktree(root, ['rm', 'feat-a'])).toMatchObject({ code: 0 });
+    const to = `${root}/${ASIDE}/feat-a`;
+    expect(existsSync(`${to}/build/dev/x.txt`)).toBe(true);
+    expect(existsSync(`${to}/node_modules/x.txt`)).toBe(true);
+    expect(existsSync(`${to}/build/asan`)).toBe(false);
+  });
+
+  it('rm deletes nothing when the move fails', async () => {
+    configure(`${tree}/build/dev`);
+    write(`${tree}/node_modules/x.js`);
+    mkdirSync(`${base}/shared`);
+    symlinkSync(`${base}/shared`, `${root}/${ASIDE}`);
+    const failed = await worktree(root, ['rm', 'feat-a']);
+    expect(failed.code).toBe(1);
+    expect(failed.stderr).toContain(`${tree} stays, and nothing was deleted`);
+    expect(existsSync(`${tree}/build/dev/CMakeCache.txt`)).toBe(true);
+    expect(existsSync(`${tree}/node_modules/x.js`)).toBe(true);
+  });
+
+  it('rm says where everything is when a deletion fails after the move', async () => {
+    if (process.getuid?.() === 0) return; // Nothing stops root.
+    configure(`${tree}/build/dev`);
+    write(`${tree}/build/dev/stuck/a.o`);
+    write(`${tree}/node_modules/x.js`);
+    chmodSync(`${tree}/build/dev/stuck`, 0o500);
+    const result = await worktree(root, ['rm', 'feat-a']);
+    const to = `${root}/${ASIDE}/feat-a`;
+    for (const name of readdirSync(`${to}/build`)) chmodSync(`${to}/build/${name}/stuck`, 0o700);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain(`moved ${tree} to ${to}`);
+    expect(result.stderr).toContain(`could not delete ${to}/build/dev: `);
+    expect(result.stderr).toContain('Nothing else is lost');
+    expect(existsSync(`${to}/node_modules`)).toBe(false);
+    expect(existsSync(`${to}/CMakePresets.json`)).toBe(true);
   });
 
   it('rm deletes nothing when the place to move to is taken, or it runs from inside', async () => {

@@ -66,6 +66,14 @@ describe('removeBuildTree', () => {
     expect(removeBuildTree(mine, 'dev')).toBe(false);
   });
 
+  it('knows a cache with Windows line ends', () => {
+    const dev = `${mine}/build/dev`;
+    write(`${dev}/CMakeCache.txt`, cache(dev).replaceAll('\n', '\r\n'));
+    expect(buildTrees(mine).trees).toEqual(['dev']);
+    expect(removeBuildTree(mine, 'dev')).toBe(true);
+    expect(existsSync(dev)).toBe(false);
+  });
+
   it('puts back what took the place of the tree since it was looked at', () => {
     const dev = `${mine}/build/dev`;
     const seen = lstatSync(dev);
@@ -128,9 +136,12 @@ describe('removeBuildTree', () => {
     tree(`${other}/build/copy`);
     write(`${mine}/build/copy/CMakeCache.txt`, cache(`${other}/build/copy`));
     write(`${mine}/build/odd/CMakeCache.txt`, cache('/gone/build/odd'));
+    // One that a link with the recorded name leads to.
+    write(`${mine}/build/behind/CMakeCache.txt`, cache(`${mine}/build/alias`));
+    symlinkSync(`${mine}/build/behind`, `${mine}/build/alias`);
     mkdirSync(`${mine}/build/.removing-asan-7`);
-    const others = ['empty', 'fake', 'file', 'linked', 'notes'];
-    const strays = ['.removing-asan-7', 'bug', 'copy', 'odd'];
+    const others = ['alias', 'empty', 'fake', 'file', 'linked', 'notes'];
+    const strays = ['.removing-asan-7', 'behind', 'bug', 'copy', 'odd'];
     for (const name of [...others, ...strays]) {
       expect({ name, tree: isBuildTree(`${mine}/build/${name}`) }).toEqual({ name, tree: false });
       expect(() => removeBuildTree(mine, name)).toThrow(

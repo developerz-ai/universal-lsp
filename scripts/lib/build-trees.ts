@@ -39,16 +39,18 @@ const CACHE_BYTES = 16 * 1024;
 /** The directory CMake recorded in the cache at `path`; null when that is no CMake cache. */
 export function configuredAs(path: string): string | null {
   if (!stat(path)?.isDirectory()) return null;
-  const text = head(`${path}/CMakeCache.txt`, CACHE_BYTES);
+  const text = head(`${path}/CMakeCache.txt`, CACHE_BYTES).replaceAll('\r\n', '\n');
   const end = text.indexOf('\n', CACHE_HEADER.length);
-  return text.startsWith(CACHE_HEADER) && end > 0
-    ? text.slice(CACHE_HEADER.length, end).trimEnd()
-    : null;
+  return text.startsWith(CACHE_HEADER) && end > 0 ? text.slice(CACHE_HEADER.length, end) : null;
 }
 /** Whether CMake configured the directory at `path`, and did it there: a copy or a moved one is not. */
 export function isBuildTree(path: string): boolean {
   const dir = configuredAs(path);
-  return dir !== null && stat(dir) !== undefined && realpathSync(dir) === realpathSync(path);
+  return (
+    dir !== null &&
+    stat(dir)?.isDirectory() === true && // A link by the recorded name is not the tree.
+    realpathSync(dir) === realpathSync(path)
+  );
 }
 
 /** Where `clean` moves a tree before it deletes it. One that is still there was not finished. */
@@ -59,17 +61,15 @@ export const ASIDE = '.removing-';
  * elsewhere, and what a killed clean left), and the rest.
  */
 export function buildTrees(repoRoot: string) {
-  const at = (name: string) => `${repoRoot}/build/${name}`;
-  const names = list(`${repoRoot}/build`);
-  const trees = names.filter((name) => isBuildTree(at(name)));
-  const strays = names.filter(
-    (name) =>
-      !trees.includes(name) &&
-      (configuredAs(at(name)) !== null ||
-        (name.startsWith(ASIDE) && stat(at(name))?.isDirectory())),
-  );
-  const others = names.filter((name) => ![...trees, ...strays].includes(name));
-  return { trees, strays, others };
+  const found = { trees: [] as string[], strays: [] as string[], others: [] as string[] };
+  for (const name of list(`${repoRoot}/build`)) {
+    const path = `${repoRoot}/build/${name}`;
+    const unfinished = name.startsWith(ASIDE) && stat(path)?.isDirectory() === true;
+    if (isBuildTree(path)) found.trees.push(name);
+    else if (unfinished || configuredAs(path) !== null) found.strays.push(name);
+    else found.others.push(name);
+  }
+  return found;
 }
 
 export const touched = (...paths: string[]) =>

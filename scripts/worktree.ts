@@ -4,9 +4,7 @@
  * main checkout (a copy beside the repository is one nobody finds again). `rm` frees its
  * build output and puts the rest aside (scripts/lib/worktree-rm.ts).
  */
-import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
-import { basename } from 'node:path';
-import { CleanError, removeBuildTree } from './lib/clean.ts';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { cli, usageExit } from './lib/cli.ts';
 import { run, runOrThrow, shellWord } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -14,6 +12,7 @@ import { dim, fail, ok, step, warn } from './lib/log.ts';
 import { lockCheckout } from './lib/tree-lock.ts';
 import {
   disposable,
+  dispose,
   findWorktree,
   HOME,
   inUse,
@@ -95,17 +94,23 @@ async function rm(wanted: string, dry: boolean) {
   if (existsSync(to)) stop(`kept ${path}: ${to} exists already; ${forGood(to)}`);
 
   using _lock = dry ? undefined : hold(path);
-  for (const dir of disposable(path)) {
-    step(`${dry ? 'would delete' : 'deleting'} ${path}/${dir}, with everything in it`);
-    if (dry) continue;
-    if (dir.startsWith('build/')) removeBuildTree(path, basename(dir));
-    else rmSync(`${path}/${dir}`, { recursive: true, force: true });
-  }
+  const going = await disposable(path);
+  for (const { dir } of going)
+    step(`${dry ? 'would delete' : 'will delete'} ${path}/${dir}, with everything in it`);
   if (!dry) {
     const problem = await moveWorktree(REPO_ROOT, path, to);
-    if (problem !== null) stop(`${path} stays where it is: ${problem}`);
+    if (problem !== null) stop(`${path} stays, and nothing was deleted: ${problem}`);
   }
   ok(`${dry ? 'would move' : 'moved'} ${path} to ${to}`);
+  // Only now: a move that fails deletes nothing, and nobody saves at the old path any more.
+  for (const one of dry ? [] : going) {
+    try {
+      dispose(to, one);
+    } catch (error) {
+      warn(`could not delete ${to}/${one.dir}: ${(error as Error).message}. Nothing else is lost`);
+      process.exitCode = 1;
+    }
+  }
   console.log(
     '   Its branch, commits, and changed, untracked and other ignored files are all kept.\n' +
       `   ${forGood(to)}`,
@@ -118,11 +123,7 @@ function hold(path: string) {
 }
 
 const dry = switches.has('--dry-run');
-if (command === 'rm' && name !== undefined)
-  await rm(name, dry).catch((error) => {
-    if (!(error instanceof CleanError)) throw error;
-    stop(error.message);
-  });
+if (command === 'rm' && name !== undefined) await rm(name, dry);
 else if (dry) usageExit('--dry-run is for rm', USAGE);
 else if (command === 'list' && name === undefined) list();
 else if (command === 'add' && name !== undefined) await add(name);

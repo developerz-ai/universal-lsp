@@ -3,10 +3,12 @@
  * trees, node_modules/ and .cache/clangd/ of a worktree nobody uses. What is left is moved,
  * not judged: which file or commit is the only copy is for its owner to say.
  */
-import { existsSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, resolve, sep } from 'node:path';
+import { existsSync, readdirSync, readlinkSync, realpathSync, rmSync, type Stats } from 'node:fs';
+import { basename, dirname, isAbsolute, resolve, sep } from 'node:path';
 
 import { buildTrees, stat } from './build-trees.ts';
+import { CleanError, removeAside } from './clean.ts';
+import { run } from './cmd.ts';
 import { listWorktrees, QUARANTINE, type Worktree } from './worktrees.ts';
 
 export const HOME = '.claude/worktrees';
@@ -63,14 +65,47 @@ export function inUse(
   return pids?.length ? `a process works inside it (pid ${pids.slice(0, 5).join(', ')})` : null;
 }
 
+/** A directory that goes with everything in it, and what it was when that was decided. */
+export interface Disposable {
+  dir: string;
+  seen: Stats;
+}
+
+const sits = (path: string, dir: string) =>
+  stat(`${path}/${dirname(dir)}`)?.isDirectory() ? stat(`${path}/${dir}`) : undefined;
+
 /**
- * The directories in the worktree that go with everything in them, because a tool makes
- * them again. None that is a link, or lies behind one.
+ * The directories in the worktree that a tool makes again. None that is a link or lies
+ * behind one, and none that holds a file git tracks.
  */
-export const disposable = (path: string): string[] => [
-  ...buildTrees(path).trees.map((name) => `build/${name}`),
-  ...['node_modules', '.cache/clangd'].filter(
-    (dir) =>
-      stat(`${path}/${dirname(dir)}`)?.isDirectory() && stat(`${path}/${dir}`)?.isDirectory(),
-  ),
-];
+export async function disposable(path: string): Promise<Disposable[]> {
+  const dirs = [
+    ...buildTrees(path).trees.map((name) => `build/${name}`),
+    ...['node_modules', '.cache/clangd'],
+  ].flatMap((dir) => {
+    const seen = sits(path, dir);
+    return seen?.isDirectory() ? [{ dir, seen }] : [];
+  });
+  if (dirs.length === 0) return [];
+  const argv = [
+    'git',
+    '--literal-pathspecs',
+    'ls-files',
+    '-z',
+    '--',
+    ...dirs.map(({ dir }) => dir),
+  ];
+  const res = await run(argv, path);
+  if (res.code !== 0) throw new Error(`git ls-files in ${path}: ${res.stderr.trim()}`);
+  const tracked = res.stdout.split('\0');
+  return dirs.filter(({ dir }) => !tracked.some((file) => file.startsWith(`${dir}/`)));
+}
+
+/** Delete one of them from the worktree, now at `path`, if it is still what was seen. */
+export function dispose(path: string, { dir, seen }: Disposable) {
+  const now = sits(path, dir);
+  if (!now?.isDirectory() || now.ino !== seen.ino || now.dev !== seen.dev)
+    throw new CleanError(`${path}/${dir} is not the directory it was`);
+  if (dir.startsWith('build/')) removeAside(path, basename(dir), `${path}/${dir}`, seen);
+  else rmSync(`${path}/${dir}`, { recursive: true, force: true });
+}

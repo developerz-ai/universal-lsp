@@ -11,6 +11,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -182,15 +183,15 @@ describe('bin/dev worktree', () => {
     symlinkSync(outside, `${tree}/.cache`);
     symlinkSync(outside, `${tree}/node_modules`);
     symlinkSync(outside, `${tree}/build`);
-    expect(disposable(tree)).toEqual([]);
+    expect(await disposable(tree)).toEqual([]);
     rmSync(`${tree}/build`);
     cpSync(`${outside}/dev`, `${tree}/build/dev`, { recursive: true });
-    expect(disposable(tree)).toEqual([]);
+    expect(await disposable(tree)).toEqual([]);
   });
 
   it('rm deletes no directory that was replaced since it was chosen', async () => {
     write(`${tree}/.cache/clangd/index`);
-    const [clangd] = disposable(tree);
+    const [clangd] = await disposable(tree);
     if (clangd === undefined) throw new Error('.cache/clangd was not found');
     const outside = `${base}/outside`;
     renameSync(`${tree}/.cache`, outside);
@@ -219,8 +220,23 @@ describe('bin/dev worktree', () => {
       expect(await changed(tree)).toEqual(['node_modules/pkg/a.txt']);
       await git(tree, 'update-index', `--no-${how}`, 'node_modules/pkg/a.txt');
     }
-    // A directory in the place of a tracked link, and a link in the place of one.
+    // Same size, same time, and a git that was told to believe them.
     await git(tree, 'checkout', '-q', '.');
+    await git(tree, 'config', 'core.trustctime', 'false');
+    await git(tree, 'config', 'core.checkStat', 'minimal');
+    const file = `${tree}/node_modules/pkg/a.txt`;
+    utimesSync(file, 1_000_000, 1_000_000);
+    await git(tree, 'update-index', '--refresh');
+    expect(await changed(tree)).toEqual([]);
+    writeFileSync(file, 'new');
+    utimesSync(file, 1_000_000, 1_000_000);
+    expect(await git(tree, 'status', '--porcelain')).toBe('');
+    expect(await changed(tree)).toEqual(['node_modules/pkg/a.txt']);
+    // Tracked is enough to stay, changed or not.
+    expect((await disposable(tree)).map(({ dir }) => dir)).toEqual([]);
+
+    // A directory in the place of a tracked link.
+    writeFileSync(file, 'old'); // `git checkout` would not see that it has to
     symlinkSync('node_modules/pkg', `${tree}/link`);
     await git(tree, 'add', 'link');
     await git(tree, 'commit', '-q', '-m', 'link');

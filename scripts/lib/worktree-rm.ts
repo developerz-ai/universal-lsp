@@ -9,6 +9,7 @@ import { basename, dirname, isAbsolute, resolve, sep } from 'node:path';
 import { buildTrees, stat } from './build-trees.ts';
 import { CleanError, removeAside } from './clean.ts';
 import { run } from './cmd.ts';
+import { scratchDir } from './scratch.ts';
 import { listWorktrees, QUARANTINE, type Worktree } from './worktrees.ts';
 
 export const HOME = '.claude/worktrees';
@@ -74,31 +75,46 @@ export interface Disposable {
 const sits = (path: string, dir: string) =>
   stat(`${path}/${dirname(dir)}`)?.isDirectory() ? stat(`${path}/${dir}`) : undefined;
 
-/** The directories in the worktree that a tool makes again. None is a link or lies behind one. */
-export const disposable = (path: string): Disposable[] =>
-  [
+/** A git command's answer. It writes nothing in the worktree or beside its index. */
+async function ask(path: string, args: string[], env = process.env, stdin?: string) {
+  const res = await run(['git', '--no-optional-locks', ...args], path, env, stdin);
+  if (res.code !== 0) throw new Error(`git ${args[0]} in ${path}: ${res.stderr.trim()}`);
+  return res.stdout;
+}
+const entries = (answer: string) => answer.split('\0').filter(Boolean);
+
+/**
+ * The directories in the worktree that a tool makes again. None is a link, lies behind one,
+ * or holds a file that git tracks.
+ */
+export async function disposable(path: string): Promise<Disposable[]> {
+  const dirs = [
     ...buildTrees(path).trees.map((name) => `build/${name}`),
     ...['node_modules', '.cache/clangd'],
   ].flatMap((dir) => {
     const seen = sits(path, dir);
     return seen?.isDirectory() ? [{ dir, seen }] : [];
   });
+  const tracked = dirs.length > 0 ? entries(await ask(path, ['ls-files', '-z'])) : [];
+  return dirs.filter(({ dir }) => !tracked.some((file) => `${file}/`.startsWith(`${dir}/`)));
+}
 
 /**
- * The tracked files that differ from what git has, or that it was told not to look at.
- * Without any, deleting a directory loses no tracked work, whatever path, link or spelling
- * leads into it; so nobody has to find out which do.
+ * The tracked files whose content differs from what git has. Without any, deleting a
+ * directory loses no tracked work, whatever link or spelling leads into it; so nobody has
+ * to find out which do.
+ *
+ * Asked with a copy of the index that has the names and contents only. The real one also
+ * says when a file was last looked at, to the second, and which files not to look at
+ * (assume-unchanged, skip-worktree): with the copy git has to read every file.
  */
 export async function changed(path: string): Promise<string[]> {
-  const git = async (...args: string[]) => {
-    const res = await run(['git', '-c', 'core.fsmonitor=false', ...args], path);
-    if (res.code !== 0) throw new Error(`git ${args[0]} in ${path}: ${res.stderr.trim()}`);
-    return res.stdout.split('\0').filter(Boolean);
-  };
-  const differ = await git('status', '--porcelain', '-z', '--untracked-files=no', '--no-renames');
-  // In lower case: assume-unchanged. S: skip-worktree.
-  const unseen = (await git('ls-files', '-z', '-v')).filter((line) => /^(?:[a-z]|S) /.test(line));
-  return [...differ.map((line) => line.slice(3)), ...unseen.map((line) => line.slice(2))];
+  using scratch = scratchDir('ulsp-index-');
+  const env = { ...process.env, GIT_INDEX_FILE: `${scratch.dir}/index` };
+  const staged = await ask(path, ['ls-files', '--stage', '-z']);
+  await ask(path, ['update-index', '-z', '--index-info'], env, staged);
+  const status = ['status', '--porcelain', '-z', '--untracked-files=no', '--no-renames'];
+  return entries(await ask(path, status, env)).map((line) => line.slice(3));
 }
 
 /** Delete one of them from the worktree, now at `path`, if it is still what was seen. */

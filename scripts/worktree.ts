@@ -124,7 +124,7 @@ async function rm(wanted: string, dry: boolean) {
 
 /** What may be deleted: nothing in a worktree with changes, for they may lie anywhere. */
 async function deletable(path: string) {
-  const going = disposable(path);
+  const going = await disposable(path);
   const changes = going.length > 0 ? await changed(path) : [];
   if (changes.length === 0) return going;
   const more = changes.length > 3 ? ` and ${changes.length - 3} more` : '';

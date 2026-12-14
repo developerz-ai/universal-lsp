@@ -27,7 +27,7 @@
       "precision": 0.786
     },
     "certain": {
-      "raw": 0.987,
+      "raw": 0.988,
       "adjusted": 0.997
     }
   },
@@ -93,16 +93,16 @@
       "extra": []
     },
     "definitions": {
-      "recall": 0.606,
-      "precision": 0.82
+      "recall": 0.607,
+      "precision": 0.822
     },
     "references": {
-      "recall": 0.221,
-      "precision": 0.432
+      "recall": 0.22,
+      "precision": 0.434
     },
     "certain": {
       "raw": 0.934,
-      "adjusted": 0.973
+      "adjusted": 0.969
     }
   }
 }

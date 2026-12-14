@@ -404,6 +404,22 @@ ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
 
 namespace {
 
+/// Trees the workspace excludes by default, as `index::path_flags` spells them:
+/// `vendor/foo/include/boost/x.hpp` is a vendored copy of `<boost/x.hpp>`, not
+/// the project's own header, so a unique suffix match there proves nothing.
+bool vendored_path(std::string_view path) {
+    const std::string p = "/" + std::string(path);
+    for (const std::string_view seg :
+         {"/third_party/", "/vendor/", "/node_modules/", "/generated/", "/__generated__/", "/dist/",
+          "/build/", "/external/", "/extern/", "/deps/", "/.yarn/", "/bower_components/", "/Pods/",
+          "/Carthage/"}) {
+        if (p.find(seg) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// The one workspace header `spec` can mean when no include directory is
 /// known (no compile_commands.json): `engine/core/error.hpp` for
 /// `lib/include/engine/core/error.hpp`. A bare name could be a system header's
@@ -415,7 +431,8 @@ std::optional<FileId> only_header_ending_in(std::string_view spec, const FileSet
     const auto tail = "/" + std::string(spec);
     std::optional<FileId> found;
     for (const auto id : files.by_basename(paths::basename(spec))) {
-        if (files.path(id).ends_with(tail)) {
+        const auto path = files.path(id);
+        if (path.ends_with(tail)) {
             if (found) {
                 return std::nullopt;
             }
@@ -467,7 +484,11 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
     if (out.targets.empty() && config.include_dirs_for(r.importer).empty() &&
         !system_header(r.spec)) {
         if (const auto only = only_header_ending_in(r.spec, files)) {
-            out.targets.push_back(*only);
+            // A unique suffix alone does not certify an installed library's
+            // header when the only match is a vendored copy of it.
+            if (!vendored_path(files.path(*only))) {
+                out.targets.push_back(*only);
+            }
         }
     }
     out.external = out.targets.empty();

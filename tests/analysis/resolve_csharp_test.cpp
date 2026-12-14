@@ -1,5 +1,7 @@
 // C# namespaces (resolve/imports_csharp.cpp): which type a short name is.
+#include "analysis/graph/code_graph.hpp"
 #include "project.hpp"
+#include "support.hpp"
 
 #include <gtest/gtest.h>
 
@@ -102,6 +104,16 @@ TEST(CSharpNamespaces, ANewObjectsMethodIsItsTypes) {
 TEST(CSharpNamespaces, ATypeNothingShowsIsNotGuessed) {
     const auto found = edges({{"s.cs", kShapes}, {"u.cs", use("", "App")}});
     EXPECT_EQ(found.find("-> s.cs:"), std::string::npos) << found;
+}
+
+TEST(CSharpResolve, ARecordParameterKeepsItsPropertyWhenTheBaseIsInAnotherFile) {
+    const auto found = edges({{"base.cs", "public record Base(int Id);\n"},
+                              {"item.cs", "public record Item(int Id) : Base(Id);\n"},
+                              {"use.cs", "public class Use { int Id(Item i) => i.Id; }\n"}});
+    // The parameter's property survives extraction even though Base is in another
+    // file: a reference to it resolves to the definition on the Item record.
+    expect(found, "use.cs:Use.Id -references[resolved]-> item.cs:Item.Id");
+    EXPECT_NE(found.find("-> item.cs:Item.Id\n"), std::string::npos) << found;
 }
 
 TEST(CSharpNamespaces, ANamespaceComingAndGoingLeavesNothingStale) {

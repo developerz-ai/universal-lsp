@@ -168,6 +168,17 @@ TEST(ElixirNames, AnAliasIsReadThroughTheOnesBeforeIt) {
     expect(found, "u.ex:V.three -calls[resolved]-> c.ex:Shop.Repo.Cache.get");
 }
 
+TEST(ElixirNames, AnAliasChainAlsoGivesTheFileImportEdge) {
+    const auto literal = edges({{"repo.ex", kRepo},
+                                {"u.ex", "defmodule U do\n  alias Shop.Repo\n"
+                                         "  def go(), do: Repo.get()\nend\n"}});
+    const auto chained = edges({{"repo.ex", kRepo},
+                                {"u.ex", "defmodule U do\n  alias Shop, as: S\n"
+                                         "  alias S.Repo\n  def go(), do: Repo.get()\nend\n"}});
+    expect(literal, "u.ex -imports[resolved]-> repo.ex");
+    EXPECT_EQ(chained, literal);
+}
+
 TEST(ElixirNames, APrivateFunctionHasNoRemoteCaller) {
     const std::string repo = "defmodule Shop.Repo do\n  def open(), do: secret()\n  def";
     const std::string rest = " secret(), do: 1\nend\n";

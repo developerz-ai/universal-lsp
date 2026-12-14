@@ -3,8 +3,10 @@
 // module is nested in this file. `String` is never `Shop.Orders.String`.
 #include "imports.hpp"
 #include "lookup.hpp"
+#include "records.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -22,10 +24,57 @@ bool module_kind(DefKind kind) {
 
 } // namespace
 
+/// The file-level counterpart of Lookup::elixir_module: the same alias chain
+/// on the spec's first segment, read from the importing file's import rows.
+std::string expand_import(std::string_view spec, std::string_view importer, const Workspace& ws) {
+    std::string whole(spec);
+    const auto file = ws.files.find(importer);
+    if (file == std::nullopt || !ws.files.live(*file) || *file >= ws.records.size() ||
+        !ws.records[*file].live) {
+        return whole;
+    }
+    const auto& facts = *ws.records[*file].source->full();
+    const auto& im = facts.imports;
+    // The spec is read at the end of the file: every alias above it is visible.
+    auto at = im.range.empty() ? std::uint32_t{0} : im.range.back().bytes.end;
+    for (std::uint32_t pass = 0; pass < 8; ++pass) {
+        const auto dot = whole.find('.');
+        if (dot == std::string::npos) {
+            break;
+        }
+        const auto prefix = std::string_view(whole).substr(0, dot);
+        std::uint32_t from = 0;
+        std::uint32_t alias = extract::kNone;
+        for (std::uint32_t i = 0; i < im.size(); ++i) {
+            const auto bound = bound_names(facts, i);
+            if (std::ranges::find(bound, prefix) == bound.end()) {
+                continue;
+            }
+            const auto begin = im.range[i].bytes.begin;
+            const auto until = im.visible_until[i];
+            if (begin >= from && begin < at && (until == extract::kNone || at < until)) {
+                from = begin;
+                alias = i;
+            }
+        }
+        if (alias == extract::kNone || alias >= ws.records[*file].imports.size() ||
+            ws.records[*file].imports[alias].original.empty()) {
+            break;
+        }
+        // `imp.original` is the fully expanded target of an alias row; using
+        // it instead of re-parsing the written spec also handles chains of
+        // aliases (`alias S.Repo` after `alias Shop, as: S`).
+        whole = ws.records[*file].imports[alias].original + whole.substr(dot);
+        at = im.range[alias].bytes.begin;
+    }
+    return whole;
+}
+
 ImportResolution detail::resolve_elixir(const ImportRequest& r, const Workspace& ws) {
     ImportResolution out;
     out.original = std::string(r.spec);
-    if (const auto sid = ws.strings.find(r.spec)) {
+    const auto expanded = expand_import(r.spec, r.importer, ws);
+    if (const auto sid = ws.strings.find(expanded)) {
         for (const auto& e : ws.names.by_qname(*sid)) {
             if (module_kind(e.kind) && ws.records[e.ref.file].language == r.language &&
                 std::ranges::find(out.targets, e.ref.file) == out.targets.end()) {

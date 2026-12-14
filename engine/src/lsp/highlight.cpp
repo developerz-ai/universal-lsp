@@ -326,9 +326,13 @@ std::vector<Highlight> highlight_tree(HighlightRequest request, const parse::Lan
         depth == kMaxInjectionDepth) {
         return out;
     }
-    const auto scan = parse::find_injections(
-        *queries.injections(), root, request.source,
-        {.match_limit = kMatchLimit, .stop = request.stop, .locals = nullptr});
+    // A host capture can begin before the range (ERB's `<b>` around `[0, 9)`),
+    // so tree-sitter must see the whole tree. The guests it finds are still
+    // clipped to the range below: an injection outside it must not paint.
+    parse::RunOptions injection_options{
+        .match_limit = kMatchLimit, .stop = request.stop, .locals = nullptr};
+    const auto scan =
+        parse::find_injections(*queries.injections(), root, request.source, injection_options);
     check(scan.run);
     std::vector<Guest> guests;
     for (const auto& region : scan.regions) {

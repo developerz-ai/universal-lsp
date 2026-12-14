@@ -251,6 +251,31 @@ TEST(FileFacts, CppLocalVariablesAreNoReadReferences) {
     EXPECT_EQ(reads, std::vector<std::string_view>{"limit"});
 }
 
+TEST(FileFacts, CppTemplateCallAndArrayBoundAreReferences) {
+    // Globals: a local n/x is deliberately absent from references (locals are
+    // resolved separately), but a bound and a call argument still use them.
+    constexpr std::string_view source = "int n, x;\nvoid f() { int a[n]; f<0>(x); }\n";
+    const auto f = extract("cpp", source);
+    const auto names = [&](extract::RefContext context) {
+        std::vector<std::string_view> out;
+        for (std::uint32_t r = 0; r < f.refs.size(); ++r) {
+            if (f.refs.context[r] == context) {
+                out.push_back(f.str(f.refs.name[r]));
+            }
+        }
+        return out;
+    };
+    EXPECT_EQ(names(extract::RefContext::call), std::vector<std::string_view>{"f"});
+    EXPECT_EQ(names(extract::RefContext::read), (std::vector<std::string_view>{"n", "x"}));
+}
+
+TEST(FileFacts, CppUnbracedArmDeclarationDoesNotWriteOuterVariable) {
+    const auto f = extract("cpp", "void g(bool b) { int x = 0; if (b) int x = 0; }\n");
+    for (std::uint32_t r = 0; r < f.refs.size(); ++r) {
+        EXPECT_NE(f.refs.context[r], extract::RefContext::write) << f.str(f.refs.name[r]);
+    }
+}
+
 TEST(FileFacts, CppDeeplyNestedBlocksDoNotExhaustStack) {
     std::string source = "void run() {\n";
     for (int i = 0; i < 6000; ++i) {

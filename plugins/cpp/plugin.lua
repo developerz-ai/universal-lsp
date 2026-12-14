@@ -25,6 +25,11 @@ return {
         "class * : public ::", "struct * : public ::",
         "class * : * {", "class * : * * {", "class * : * ::",
         "struct * : * {", "struct * : * * {", "struct * : * ::",
+        -- Templated bases (`struct D : Base<T> {`) are C++ even without an
+        -- access specifier; the `<` is never a C bit-field or template head.
+        "class * : * < *", "struct * : * < *",
+        "class * : * :: * < *", "struct * : * :: * < *",
+        "class * : public * < *", "struct * : public * < *",
         "template < >", "template < typename *", "template < class *",
         "enum class * {", "enum class * : * {",
       },

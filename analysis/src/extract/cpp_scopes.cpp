@@ -355,7 +355,12 @@ CppLocals::Argument Walk::argument(TSNode node) const {
 }
 
 void Walk::call_arguments(TSNode node) {
-    const auto callee = field_of(node, "function");
+    auto callee = field_of(node, "function");
+    // `f<0>(x)`: the explicit template arguments wrap the callee name.
+    if (const auto kind = type_of(callee);
+        kind == "template_function" || kind == "template_method") {
+        callee = field_of(callee, "name");
+    }
     if (type_of(callee) != "identifier") {
         return; // only an unqualified call looks its arguments' namespaces up
     }

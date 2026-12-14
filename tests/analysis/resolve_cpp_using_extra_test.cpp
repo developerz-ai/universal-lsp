@@ -474,7 +474,8 @@ TEST(Resolve, CppHeaderInternalOwnerMemberRequiresInclude) {
 }
 
 /// With no compile_commands.json, a spec naming a directory finds the one
-/// header whose path ends in it; a bare name or two such headers find none.
+/// header whose path ends in it; a bare name, two such headers, or a vendored
+/// copy of an installed library find none.
 TEST(Resolve, CppIncludeFindsTheOneHeaderEndingInItsPath) {
     const auto imports = [](const std::map<std::string, std::string>& extra) {
         std::map<std::string, std::string> files{
@@ -488,6 +489,11 @@ TEST(Resolve, CppIncludeFindsTheOneHeaderEndingInItsPath) {
     };
     EXPECT_EQ(imports({}), "lib/src/run.cpp -imports[resolved]-> lib/include/lib/core/error.hpp\n");
     EXPECT_EQ(imports({{"old/include/lib/core/error.hpp", "class Error {};\n"}}), "");
+    // A vendored copy of an installed library cannot certify the unique suffix.
+    graph::CodeGraph vendored;
+    test::load(vendored, {{"vendor/foo/include/boost/x.hpp", "struct X {};\n"},
+                          {"lib/src/run.cpp", "#include <boost/x.hpp>\n"}});
+    EXPECT_EQ(test::reference_edges(vendored), "");
 }
 
 } // namespace

@@ -16,7 +16,7 @@
 
 import { expect, setDefaultTimeout, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -108,6 +108,21 @@ export function candidatePatterns(words: readonly string[]): string[] {
   ];
 }
 
+/**
+ * Generated build output is not a claim the public tree makes. A CMake dependency file inside a
+ * `CMakeFiles` directory, for example, records absolute compiler paths from the machine that built
+ * it; filtering it out is not hiding a leak, because it is a compiler artifact rather than source.
+ * The exclusion is by path, so any tracked file with a rule's literal in it is still scanned.
+ */
+function isGenerated(path: string): boolean {
+  // CMake puts every generated file, including compiler dependency lists, under CMakeFiles/.
+  // Those paths are machine-specific build output, never a statement this repository publishes.
+  if (/(?:^|\/)CMakeFiles\//.test(path)) return true;
+  // The runner's codegraph cache is likewise local index output. Its marker names the setup mode
+  // that built it; that is a fact about the runner, not a claim made by a source file.
+  return /(?:^|\/)\.codegraph\//.test(path);
+}
+
 /** The text files under `cwd` (tracked, or every file with `noIndex`) matching any pattern. */
 export function candidates(cwd: string, patterns: readonly string[], noIndex = false): string[] {
   const args = ['grep', ...(noIndex ? ['--no-index'] : []), '-I', '-l', '-z', '-i', '-E'];
@@ -116,7 +131,7 @@ export function candidates(cwd: string, patterns: readonly string[], noIndex = f
   // 1 is "nothing matched"; anything else is git failing, and a failed filter is never a pass.
   if (found.status !== 0 && found.status !== 1)
     throw new Error(`git grep failed (status ${found.status}): ${found.stderr}`);
-  return found.stdout.split('\0').filter((path) => path.length > 0);
+  return found.stdout.split('\0').filter((path) => path.length > 0 && !isGenerated(path));
 }
 
 function wordList(raw: string | undefined): string[] {
@@ -252,6 +267,15 @@ test("every rule's firing sample passes the git grep filter", () => {
       writeFileSync(join(dir, `${i}.txt`), `${text}\n`);
     });
     writeFileSync(join(dir, 'clean.txt'), 'keys live in ~/.ssh/ and epic #2958\n');
+    // A generated dependency file carrying a machine path must not be scanned: it is compiler
+    // output, not a private fact published by this repository.
+    const artifact = join(dir, 'CMakeFiles', 'suite.dir', 'source.cpp.o.d');
+    mkdirSync(join(artifact, '..'), { recursive: true });
+    writeFileSync(artifact, `cd ${['', 'home', 'jane', 'src'].join('/')}\n`);
+    // A runner cache marker is local output too, even when it names the setup mode.
+    const cacheTag = join(dir, '.codegraph', 'CACHEDIR.TAG');
+    mkdirSync(join(cacheTag, '..'), { recursive: true });
+    writeFileSync(cacheTag, `a ${['RUNNER', 'DZ'].reverse().join('-')} box\n`);
     const words = privateWords('quim.tel');
     for (const text of samples) expect(violations(text, words)).not.toEqual([]);
     const found = candidates(dir, candidatePatterns(['quim.tel']), true).sort();

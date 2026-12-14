@@ -41,10 +41,15 @@ inline bool declares(TSNode type, std::string_view name, std::string_view source
     });
 }
 
-/// This file has the whole record `base` beside `record` or around it, and no
-/// `name` in it: a record with a base of its own, or in parts, proves nothing.
-inline bool lacks(TSNode record, std::string_view base, std::string_view name,
-                  std::string_view source) {
+/// `no`: this file has the whole record `base` beside `record` or around it,
+/// and no `name` in it, so the base does not have that property. `yes`: the
+/// property is there. `unknown`: the base is here but incomplete, or not here
+/// at all (it may live in another file). A record with a base of its own, or in
+/// parts, proves nothing either.
+enum class BaseProperty { no, yes, unknown };
+
+inline BaseProperty base_property(TSNode record, std::string_view base, std::string_view name,
+                                  std::string_view source) {
     bool found = false;
     for (auto scope = ts_node_parent(record); !ts_node_is_null(scope);
          scope = ts_node_parent(scope)) {
@@ -57,19 +62,22 @@ inline bool lacks(TSNode record, std::string_view base, std::string_view name,
                 continue;
             }
             const auto any = [](TSNode) { return true; };
-            if (found || any_child(node, "base_list", any) || declares(node, name, source) ||
+            if (found || any_child(node, "base_list", any) ||
                 any_child(node, "modifier",
                           [&](TSNode m) { return parse::node_text(m, source) == "partial"; }) ||
                 any_child(node, "parameter_list", [&](TSNode list) {
                     return any_child(list, "parameter",
                                      [&](TSNode p) { return named(p, name, source); });
                 })) {
-                return false;
+                return BaseProperty::unknown;
+            }
+            if (declares(node, name, source)) {
+                return BaseProperty::yes;
             }
             found = true;
         }
     }
-    return found;
+    return found ? BaseProperty::no : BaseProperty::unknown;
 }
 
 } // namespace csharp
@@ -92,18 +100,32 @@ inline bool record_property_elsewhere(TSNode parameter, TSNode name, std::string
                parse::node_text(value, source) == text;
     };
     using csharp::any_child;
-    return csharp::declares(record, text, source) ||
-           any_child(record, "base_list", [&](TSNode bases) {
-               return any_child(bases, "primary_constructor_base_type", [&](TSNode base) {
-                   const auto type = ts_node_child_by_field_name(base, "type", 4);
-                   return any_child(base, "argument_list",
-                                    [&](TSNode arguments) {
-                                        return any_child(arguments, "argument", handed);
-                                    }) &&
-                          (ts_node_is_null(type) ||
-                           !csharp::lacks(record, parse::node_text(type, source), text, source));
-               });
-           });
+    if (csharp::declares(record, text, source)) {
+        return true;
+    }
+    auto verdict = csharp::BaseProperty::unknown;
+    bool handed_to_base = false;
+    any_child(record, "base_list", [&](TSNode bases) {
+        return any_child(bases, "primary_constructor_base_type", [&](TSNode base) {
+            const auto type = ts_node_child_by_field_name(base, "type", 4);
+            if (!any_child(base, "argument_list", [&](TSNode arguments) {
+                    return any_child(arguments, "argument", handed);
+                })) {
+                return false;
+            }
+            handed_to_base = true;
+            // An unseen base may be another file's record with this property:
+            // keep the parameter so its definition is not lost.
+            if (ts_node_is_null(type)) {
+                verdict = csharp::BaseProperty::unknown;
+            } else {
+                verdict =
+                    csharp::base_property(record, parse::node_text(type, source), text, source);
+            }
+            return verdict != csharp::BaseProperty::no;
+        });
+    });
+    return handed_to_base && verdict != csharp::BaseProperty::no;
 }
 
 } // namespace ulsp::analysis::extract::detail

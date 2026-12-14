@@ -20,15 +20,29 @@ std::string_view header(std::string_view text, const parse::DetectOverrides& ove
 }
 
 TEST(HeaderLanguage, ConstructsOnlyCppHasMakeItCpp) {
-    for (const std::string_view text :
-         {"namespace a {\n}\n", "namespace a::b { int f(); }\n", "inline namespace v1 {\n}\n",
-          "using namespace a;\n", "class X {\n};\n", "class API X {\n};\n", "class X final {};\n",
-          "class X : public Y {};\n", "class X : public ::a::Y {};\n",
-          "struct Base { int x; };\nstruct Derived : Base {};\n", "class X : a::Y {};\n",
-          "struct X : virtual Y {\n};\n", "struct X : public Y {};\n", "std::string f();\n",
-          "template <> struct X<int>;\n", "template <typename T> T f(T);\n",
-          "template<class T, int N>\nT f(T);\n", "enum class E { a };\n",
-          "enum class E : unsigned { a };\n"}) {
+    for (const std::string_view text : {"namespace a {\n}\n",
+                                        "namespace a::b { int f(); }\n",
+                                        "inline namespace v1 {\n}\n",
+                                        "using namespace a;\n",
+                                        "class X {\n};\n",
+                                        "class API X {\n};\n",
+                                        "class X final {};\n",
+                                        "class X : public Y {};\n",
+                                        "class X : public ::a::Y {};\n",
+                                        "struct Base { int x; };\nstruct Derived : Base {};\n",
+                                        "class X : a::Y {};\n",
+                                        "struct X : virtual Y {\n};\n",
+                                        "struct X : public Y {};\n",
+                                        "std::string f();\n",
+                                        "struct D : Base<T> {\n",
+                                        "class D : Base<T> {};\n",
+                                        "struct D : ns::Base<int> {};\n",
+                                        "class D : public Base<T> {};\n",
+                                        "template <> struct X<int>;\n",
+                                        "template <typename T> T f(T);\n",
+                                        "template<class T, int N>\nT f(T);\n",
+                                        "enum class E { a };\n",
+                                        "enum class E : unsigned { a };\n"}) {
         EXPECT_EQ(header(text), "cpp") << text;
     }
 }

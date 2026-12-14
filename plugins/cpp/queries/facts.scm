@@ -3,6 +3,19 @@
 
 ; Shared with C.
 (call_expression function: (identifier) @name) @reference.call
+; An explicit template argument wraps the callee name (`f<0>(x)`); the
+; call_expression is still the call node the resolver walks up to.
+(call_expression
+  function: (template_function name: (identifier) @name) @reference.call)
+; A bound expression reads the name; it is not a declaration.
+(array_declarator size: (identifier) @reference.read)
+; `if (b) int x = 0;` has no brace: tree-sitter's recovery makes `int` an ERROR
+; and the initializer an assignment expression. That statement is a declaration,
+; not a write to an enclosing x, so drop its name.
+(if_statement
+  (ERROR)
+  consequence: (expression_statement
+    (assignment_expression left: (identifier) @name)) @reference.skip)
 (call_expression function: (field_expression field: (field_identifier) @name)) @reference.call
 (preproc_include path: (_) @import.source) @import
 (assignment_expression left: (identifier) @name) @reference.write

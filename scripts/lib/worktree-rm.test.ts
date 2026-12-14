@@ -223,11 +223,18 @@ describe('bin/dev worktree', () => {
 
   it('a directory git tracks is not disposable, whatever the name of the file or the link', async () => {
     configure(`${tree}/build/dev`);
-    write(`${tree}/build/dev/a"b.txt`);
+    await git(tree, 'config', 'core.quotePath', 'true');
+    write(`${tree}/build/dev/é.txt`); // git prints it in quotes, unless asked for NULs
     symlinkSync('elsewhere', `${tree}/node_modules`);
-    await git(tree, 'add', '-f', 'build/dev/a"b.txt', 'node_modules');
+    await git(tree, 'add', '-f', 'build/dev/é.txt', 'node_modules');
     rmSync(`${tree}/node_modules`);
     write(`${tree}/node_modules/only-copy.txt`);
+    expect(await disposable(tree)).toEqual([]);
+
+    // Where case does not count, this is the same directory.
+    await git(tree, 'rm', '-q', '--cached', 'node_modules');
+    write(`${tree}/Node_Modules/a.txt`);
+    await git(tree, 'add', '-f', 'Node_Modules/a.txt');
     expect(await disposable(tree)).toEqual([]);
   });
 

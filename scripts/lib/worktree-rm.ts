@@ -87,20 +87,14 @@ export async function disposable(path: string): Promise<Disposable[]> {
     return seen?.isDirectory() ? [{ dir, seen }] : [];
   });
   if (dirs.length === 0) return [];
-  const argv = [
-    'git',
-    '--literal-pathspecs',
-    'ls-files',
-    '-z',
-    '--',
-    ...dirs.map(({ dir }) => dir),
-  ];
-  const res = await run(argv, path);
+  const res = await run(['git', 'ls-files', '-z'], path);
   if (res.code !== 0) throw new Error(`git ls-files in ${path}: ${res.stderr.trim()}`);
-  const tracked = res.stdout.split('\0');
-  return dirs.filter(
-    ({ dir }) => !tracked.some((file) => file === dir || file.startsWith(`${dir}/`)),
-  );
+  // Whatever the case: on some disks `Node_Modules` is the same directory.
+  const tracked = res.stdout.toLowerCase().split('\0');
+  return dirs.filter(({ dir }) => {
+    const name = dir.toLowerCase();
+    return !tracked.some((file) => file === name || file.startsWith(`${name}/`));
+  });
 }
 
 /** Delete one of them from the worktree, now at `path`, if it is still what was seen. */

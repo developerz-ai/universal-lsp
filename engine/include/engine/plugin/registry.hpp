@@ -92,6 +92,9 @@ private:
 /// The official plugins compiled into this binary from plugins/<dir>/.
 std::vector<Plugin> load_official_plugins(const LoadOptions& options);
 
+/// How often this process did that: it runs every plugin's Lua, so callers share.
+std::size_t official_plugin_loads() noexcept;
+
 /// What `ulsp plugin check <dir>` prints on success.
 struct CheckReport {
     std::string name;

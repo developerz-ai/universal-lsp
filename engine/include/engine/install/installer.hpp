@@ -1,26 +1,82 @@
-// Applies a client plan, and reverses it exactly. `install` records each file's
-// original bytes and the hash of what it wrote (`<state>/install/<client>/`);
-// `uninstall` restores the original byte for byte when the file is still what
-// install left, and otherwise removes only the ulsp entry, saying so.
+// Applies a client plan, and reverses it. The rule for uninstall: never delete
+// or change bytes it cannot prove install wrote. In doubt it leaves the config,
+// says so, and tells the user what to do.
+//
+// `<state>/install/<client>/` holds each file's original bytes and record.json,
+// which moves every config through three states:
+//
+//   planned    Saved before anything else: whether the config existed, the
+//              digests of the planned file and of the ulsp entry in it.
+//              Nothing was published. Uninstall leaves the config alone.
+//   journaled  Saved just before publication, with the new contents staged
+//              beside the config: the staged file's identity and its directory.
+//              Uninstall settles it. The edit was published if the config still
+//              is that file, or if the staged file has left its directory (only
+//              publication takes it). Otherwise it was not, or nothing can
+//              tell: as planned. A refused publication goes back to planned
+//              before its staging directory is removed.
+//   applied    Saved just after publication: install wrote this edit.
+//
+// For a published edit, uninstall
+//   - deletes the config only if install created it, it still is the very file
+//     install published, and it holds the same bytes;
+//   - restores the original if the config existed and holds the published bytes;
+//   - else removes only the ulsp entry, if that still is the recorded one;
+//   - else changes nothing, and names the entry to remove by hand.
+//
+// A file is the very one recorded only by an identity no later file can have: on
+// a filesystem without creation times there is none, and the config loses its
+// entry only. A directory is removed when the record shows that install made it,
+// it still is that one, and it is empty. Install records it right after making
+// it, so an end in between leaves an empty directory.
+//
+// Staging directories carry the install's random id in their name, so uninstall
+// clears what an interruption left, and a captured config goes back to its name
+// or to `<state>/recoveries/`. Without a record nothing is changed. A v0.2
+// record has no state and no identity: it counts as applied, and the recorded
+// bytes are the only evidence asked for. The steps survive the end of the
+// process, not a power cut: nothing is synced to disk.
 #ifndef ULSP_ENGINE_INSTALL_INSTALLER_HPP
 #define ULSP_ENGINE_INSTALL_INSTALLER_HPP
 
 #include "engine/core/error.hpp"
 #include "engine/install/clients.hpp"
 
+#include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 
 namespace ulsp::install {
 
+/// The points between two durable steps. Uninstall reports opened, staged,
+/// captured, published and settled.
+enum class InstallStep : std::uint8_t {
+    opened,    // the config is open, not read yet
+    recorded,  // record.json holds the plan
+    saved,     // every original is saved
+    staged,    // the new contents wait in a staging directory beside the config
+    journaled, // record.json names them: from here they may be published
+    captured,  // the config it replaces was moved into the staging directory
+    published, // the config's name holds the new contents
+    confirmed, // record.json says so
+    settled,   // the staging directory is gone
+};
+
+/// Called at each step with the config concerned. Tests act there as another
+/// process, or end this one; the commands pass none.
+using InstallObserver = std::function<void(InstallStep, const std::filesystem::path&)>;
+
 /// Writes the plan's edits (or, with `dry_run`, returns their diffs and writes
 /// nothing). Already installed is reported, not repeated. Returns the report.
 core::Result<std::string> install_client(const ClientPlan& plan,
-                                         const std::filesystem::path& records, bool dry_run);
+                                         const std::filesystem::path& records, bool dry_run,
+                                         const InstallObserver& at = {});
 
 /// Reverses `install_client`. Not installed is reported, not an error.
 core::Result<std::string> uninstall_client(const ClientPlan& plan,
-                                           const std::filesystem::path& records, bool dry_run);
+                                           const std::filesystem::path& records, bool dry_run,
+                                           const InstallObserver& at = {});
 
 } // namespace ulsp::install
 

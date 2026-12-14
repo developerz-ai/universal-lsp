@@ -1,6 +1,7 @@
-// WorkspaceIndex's checkpoint: what it hands engine/cache to persist, and
-// which parts it keeps from the previous checkpoint (facts segments, packed
-// sections that cannot have changed). See docs/engine/cache.md.
+// WorkspaceIndex's checkpoint: taking a loaded one over (`adopt`), what it
+// hands engine/cache to persist, and which parts it keeps from the previous
+// checkpoint (facts segments, packed sections that cannot have changed). See
+// docs/engine/cache.md.
 #include "analysis/search/symbol_search.hpp"
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/resolve_codec.hpp"
@@ -8,9 +9,95 @@
 #include "engine/index/workspace_index.hpp"
 #include "engine/version.h"
 
+#include <set>
+#include <string>
 #include <utility>
 
 namespace ulsp::indexer {
+
+/// The checkpoint was taken part way: its file table lists every file seen, its
+/// records only those integrated. The walk finds the rest unchanged on disk, so
+/// nothing else would ever queue them.
+void WorkspaceIndex::queue_unfinished(const ReadModel& model) {
+    const auto files = ws_ ? ws_->files().stored() : seed_.stored();
+    std::set<std::string, std::less<>> gone;
+    for (const auto& record : model.records) {
+        gone.insert(record->path);
+    }
+    for (const auto& file : files) {
+        gone.erase(file.path);
+        const auto at = model.file_index(file.path);
+        if (!at || model.records[*at]->content != file.hash) {
+            forced_.insert(file.path);
+        }
+    }
+    forced_.merge(gone); // deleted before the checkpoint, its record not dropped yet
+}
+
+void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
+    std::set<std::string, std::less<>> stale;
+    std::set<std::string> languages;
+    for (const auto& record : loaded.state.records) {
+        if (record->is_config()) {
+            continue;
+        }
+        const auto& id = record->extracted->summary().language;
+        const auto* language = options_.registry->find(id);
+        if (language == nullptr ||
+            language->extractor_version() != record->extracted->key.extractor_version) {
+            stale.insert(record->path);
+            languages.insert(id);
+        }
+    }
+    load_.bytes = loaded.bytes;
+    if (loaded.state.model == nullptr) {
+        // The base lost facts some records need: the view names records that
+        // are gone. Start empty; every file re-integrates, reusing every fact
+        // that is left (only the missing ones parse).
+        for (auto& [key, extracted] : loaded.extracted) {
+            reuse_.emplace(key, std::move(extracted));
+        }
+        for (const auto& record : loaded.state.records) {
+            if (!record->is_config()) {
+                reuse_.emplace(record->extracted->key, record->extracted);
+            }
+        }
+        for (const auto& stored : ws_ ? ws_->files().stored() : seed_.stored()) {
+            forced_.insert(stored.path);
+        }
+        load_.stale_files = loaded.missing_facts.size();
+        dirty_ = true;
+        cache_complete_ = false; // a reload would hit the same gap
+        log(core::LogLevel::info, std::to_string(loaded.missing_facts.size()) +
+                                      " files' facts are gone from the overlay base: "
+                                      "re-integrating the workspace");
+        return;
+    }
+    if (load_.source == LoadReport::Source::own) {
+        segments_ = loaded.state.segments;
+        packs_ = loaded.state.packs;
+    }
+    LiveIndex live(root_.string());
+    live.adopt(loaded.state.model, std::move(loaded.resolutions), loaded.state.meta.node_end);
+    forced_.insert(stale.begin(), stale.end());
+    if (!loaded.state.meta.complete) {
+        queue_unfinished(*loaded.state.model);
+    }
+    auto first = live.publish(
+        {epoch_, pending_paths(), ws_ != nullptr, ws_ ? ws_->files().live_count() : 0}, nullptr);
+    on_committer([&] { live_ = std::move(live); });
+    published_.publish(std::move(first));
+    load_.stale_files = stale.size();
+    load_.invalidated_languages.assign(languages.begin(), languages.end());
+    if (!languages.empty()) {
+        std::string list;
+        for (const auto& l : languages) {
+            list += (list.empty() ? "" : ", ") + l;
+        }
+        log(core::LogLevel::info, "extractor version changed for " + list + ": re-extracting " +
+                                      std::to_string(stale.size()) + " files");
+    }
+}
 
 std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
     if (!options_.cache_dir || !options_.write_cache || !dirty_) {

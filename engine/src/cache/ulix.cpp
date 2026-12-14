@@ -1,6 +1,7 @@
 #include "engine/cache/ulix.hpp"
 
 #include "engine/cache/byte_codec.hpp"
+#include "engine/core/handles.hpp"
 #include "engine/core/hash.hpp"
 
 #include <algorithm>
@@ -8,6 +9,7 @@
 #include <cerrno>
 #include <cstring>
 #include <system_error>
+#include <utility>
 
 #if !defined(_WIN32)
 #include <fcntl.h>
@@ -49,30 +51,6 @@ static_assert(sizeof(DiskEntry) == entry_size);
 std::size_t align8(std::size_t n) {
     return (n + 7U) & ~std::size_t{7};
 }
-
-#if !defined(_WIN32)
-/// Closes on every exit, a throwing fault hook included.
-class Fd {
-public:
-    explicit Fd(int fd) noexcept : fd_(fd) {}
-
-    ~Fd() {
-        if (fd_ >= 0) {
-            ::close(fd_);
-        }
-    }
-
-    Fd(const Fd&) = delete;
-    Fd& operator=(const Fd&) = delete;
-    Fd(Fd&&) = delete;
-    Fd& operator=(Fd&&) = delete;
-
-    int get() const noexcept { return fd_; }
-
-private:
-    int fd_;
-};
-#endif
 
 [[noreturn]] void reject(const fs::path& path, const std::string& problem) {
     throw CacheRejected("cache::UlixFile::open", "'" + path.string() + "': " + problem);
@@ -254,14 +232,18 @@ void AtomicWriter::commit(const FaultHook& fault) {
     if (::fsync(fd_) != 0) {
         fail("fsync");
     }
-    ::close(fd_);
-    fd_ = -1;
+    // A network filesystem may report a lost write only here. The descriptor is
+    // gone either way, so the destructor must not close it again.
+    if (::close(std::exchange(fd_, -1)) != 0) {
+        fail("close");
+    }
 #else
     if (std::fflush(file_) != 0) {
         fail("flush");
     }
-    std::fclose(file_);
-    file_ = nullptr;
+    if (std::fclose(std::exchange(file_, nullptr)) != 0) {
+        fail("close");
+    }
 #endif
     step("rename");
     std::error_code ec;
@@ -276,8 +258,9 @@ void AtomicWriter::commit(const FaultHook& fault) {
 #if !defined(_WIN32)
     // Makes the rename durable across power loss. A failure here leaves a
     // visible, complete file; it is not worth failing the checkpoint over.
-    const Fd dir(::open(path_.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-    if (dir.get() >= 0) {
+    const core::UniqueFd dir(
+        ::open(path_.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (dir.valid()) {
         static_cast<void>(::fsync(dir.get()));
     }
 #endif

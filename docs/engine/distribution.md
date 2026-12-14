@@ -83,9 +83,31 @@ editor changes.
   of what it wrote under `<state>/ulsp/install/<client>/` (`$XDG_STATE_HOME`,
   `~/.local/state`, `%LOCALAPPDATA%`). `uninstall` restores the original byte for
   byte when the file is unchanged since install, removing files and directories
-  install created; if the client rewrote the file meanwhile (Claude Code does,
-  constantly), it removes only the `ulsp` entry and says so.
+  install created. On a filesystem without creation times it cannot tell them from
+  later ones: the file loses only the `ulsp` entry and the directories stay. If the
+  client rewrote the file meanwhile (Claude Code does, constantly), it removes only
+  the `ulsp` entry and says so. An entry edited since
+  install, or one with no install record, is left in place and named, so you can
+  remove it by hand. An interrupted install is undone with the same `uninstall`
+  command.
 - `--dry-run` prints a unified diff of every file and writes nothing.
+- **Directories nobody else can change.** `install` replaces a file only where no
+  other unprivileged account could swap an entry on the way to it. Each directory
+  from `/` down must belong to you or root. One that others may write needs the
+  sticky bit. One that its group may write needs it too, unless the group is your
+  user private group, which is what a umask of 0002 expects: your primary group,
+  no other account's, without other members. A closed directory above (a home of
+  mode 700) changes nothing: another account may already be inside. A refusal
+  names the directory, its mode and the `chmod` to run.
+  `ulsp` learns who is in a group from `/etc/passwd` and `/etc/group` alone. It
+  refuses a group-writable directory when `/etc/nsswitch.conf` names another source
+  of accounts (`ldap`, `winbind`, `sss` where sssd serves, `systemd` where a userdb
+  directory or systemd-homed holds records), and always on macOS.
+  It cannot see a login session that still has a group its account has since lost.
+- **Modes.** `ulsp` creates the directories of its own state (records, locks,
+  recoveries, and a missing `~/.local/state` above them) with mode 700. It creates
+  a client's configuration directory with your umask, as the client would, and
+  changes the mode of no directory that exists.
 
 ## `ulsp self-update`
 

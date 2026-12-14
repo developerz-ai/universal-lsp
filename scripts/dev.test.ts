@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -13,7 +14,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-
+import { LOG_HEAD } from './lib/check-log.ts';
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { suitesOf } from './lib/suites.ts';
@@ -59,6 +60,12 @@ describe('a fresh checkout', () => {
     mkdirSync(join(root, path, '..'), { recursive: true });
     writeFileSync(join(root, path), text);
   };
+  /** What tells a build tree: the cache CMake wrote for it. */
+  const configured = (name: string) =>
+    write(
+      `build/${name}/CMakeCache.txt`,
+      `# This is the CMakeCache file.\n# For build in directory: ${root}/build/${name}\n`,
+    );
   /** A program that records its arguments and the levels it was given, then runs `body`. */
   const stub = (name: string, body: string) => {
     const record = `${name} $* [$CTEST_PARALLEL_LEVEL $CMAKE_BUILD_PARALLEL_LEVEL]`;
@@ -150,7 +157,7 @@ describe('a fresh checkout', () => {
   });
 
   it('clean leaves a tree alone until whoever builds in it is done', async () => {
-    write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
+    configured('dev');
     const inherited = process.env[HELD_ENV];
     const held = await lockTree('dev', 'bin/dev build', root);
     const cleaned = command(['bin/dev', 'clean']);
@@ -162,28 +169,34 @@ describe('a fresh checkout', () => {
     expect(existsSync(join(root, 'build/dev'))).toBe(false);
   });
 
-  it('clean --all leaves a tree that was configured while it waited', async () => {
-    write('build/asan/CMakeCache.txt', '# This is the CMakeCache file.\n');
+  /** Run `argv` while `tree` is held, and `meanwhile` once it says that it waits. */
+  async function whileHeld(tree: string, argv: string[], meanwhile: () => void) {
     const inherited = process.env[HELD_ENV];
-    const held = await lockTree('asan', 'bin/dev build', root);
+    const held = await lockTree(tree, 'bin/dev build', root);
     const said = join(root, 'said');
-    const cleaner = Bun.spawn(['sh', '-c', `bin/dev clean --all > "${said}" 2>&1`], {
+    writeFileSync(said, '');
+    const waiter = Bun.spawn(['sh', '-c', `exec "$@" > "${said}" 2>&1`, 'sh', ...argv], {
       cwd: root,
       env: { ...process.env, [HELD_ENV]: '' },
     });
     try {
-      // It has listed the trees once it says that it waits for one.
-      while (!existsSync(said) || !readFileSync(said, 'utf8').includes('Waiting')) {
-        expect(cleaner.exitCode).toBeNull(); // Else it never waited.
+      while (!readFileSync(said, 'utf8').includes('Waiting')) {
+        expect(waiter.exitCode).toBeNull(); // Else it never waited.
         await Bun.sleep(20);
       }
-      write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
+      meanwhile();
     } finally {
       held[Symbol.dispose]();
       process.env[HELD_ENV] = inherited ?? '';
-      await cleaner.exited;
+      await waiter.exited;
     }
-    expect(cleaner.exitCode).toBe(0);
+    return { code: waiter.exitCode, said: readFileSync(said, 'utf8') };
+  }
+
+  it('clean --all leaves a tree that was configured while it waited', async () => {
+    configured('asan');
+    const cleaned = await whileHeld('asan', ['bin/dev', 'clean', '--all'], () => configured('dev'));
+    expect(cleaned).toMatchObject({ code: 0 });
     expect(existsSync(join(root, 'build/asan'))).toBe(false);
     expect(existsSync(join(root, 'build/dev/CMakeCache.txt'))).toBe(true);
 
@@ -200,7 +213,7 @@ describe('a fresh checkout', () => {
       `test -e "${root}/build/dev/build.ninja"`;
     stub('ctest', slow);
     for (const argv of [['test'], ['run', 'tool', 'secret-token']]) {
-      write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
+      configured('dev');
       write('build/dev/build.ninja', '');
       write('build/dev/.ninja_log', `1\t2\t${Date.now() * 1e6}\ttool\tabc\n`);
       write('build/dev/tool', `#!/bin/sh\n${slow}\n`);
@@ -218,6 +231,46 @@ describe('a fresh checkout', () => {
       rmSync(go);
       rmSync(join(root, 'reading'));
     }
+  });
+
+  it('clean --stale keeps a tree that was built while it waited', async () => {
+    configured('dev');
+    write('build/dev/.ninja_log', 'x');
+    const old = new Date(Date.now() - 9 * 24 * 3600 * 1000);
+    for (const file of ['CMakeCache.txt', '.ninja_log'])
+      utimesSync(join(root, 'build/dev', file), old, old);
+    write('build/.removing-asan-7/a.o', 'x');
+    // Two gate logs: one is old, and nobody has to read the other to know that it is not.
+    const logs = ['2026-12-01T10-11-12-345Z-1.log', '2026-12-12T10-11-12-345Z-2.log'];
+    for (const log of logs) write(`tmp/check/${log}`, LOG_HEAD);
+    utimesSync(join(root, 'tmp/check', logs[0] as string), old, old);
+    chmodSync(join(root, 'tmp/check', logs[1] as string), 0);
+    const cleaned = await whileHeld('dev', ['bin/dev', 'clean', '--stale'], () =>
+      write('build/dev/.ninja_log', 'built again'),
+    );
+    expect(cleaned).toMatchObject({ code: 0 });
+    expect(cleaned.said).toContain('kept build/dev: it was used');
+    expect(cleaned.said).toContain('build/.removing-asan-7: an earlier clean did not finish');
+    expect(existsSync(join(root, 'build/dev/.ninja_log'))).toBe(true);
+    expect(readdirSync(join(root, 'tmp/check'))).toEqual(logs.slice(1));
+  });
+
+  it('clean waits for a first configure, which has no cache yet, and says that all of it goes', async () => {
+    write('build/dev/plan.md', 'x');
+    write('build/notes/plan.md', 'the only copy');
+    const cleaned = await whileHeld('dev', ['bin/dev', 'clean'], () => configured('dev'));
+    expect(cleaned).toMatchObject({ code: 0 });
+    expect(cleaned.said).toContain('removed build/dev (everything in it)');
+    expect(existsSync(join(root, 'build/dev'))).toBe(false);
+
+    const rest = await command(['bin/dev', 'clean', '--all']);
+    expect(rest).toMatchObject({ code: 0 });
+    expect(rest.stderr).toContain("left in build/, not CMake's: notes");
+    expect(readdirSync(join(root, 'build'))).toEqual(['notes']);
+    expect(readFileSync(join(root, 'build/notes/plan.md'), 'utf8')).toBe('the only copy');
+    expect((await command(['bin/dev', 'clean', '--help'])).stdout).toContain(
+      'EVERYTHING inside a build tree goes, your own notes and files too',
+    );
   });
 
   it('a program started by run keeps the tree when the wrapper is killed, and no argument is printed', async () => {

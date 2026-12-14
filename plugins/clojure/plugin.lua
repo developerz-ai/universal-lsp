@@ -29,6 +29,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "candidates" },
+
   extraction = {
     keywords = { { token = "defn-", visibility = "private" } },
   },

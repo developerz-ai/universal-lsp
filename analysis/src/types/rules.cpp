@@ -1,8 +1,8 @@
 #include "analysis/types/rules.hpp"
 
-#include "analysis/grammars.hpp"
+#include "analysis/official_plugins.hpp"
 #include "analysis/support/strings.hpp"
-#include "engine/plugin/registry.hpp"
+#include "engine/core/error.hpp"
 
 #include <algorithm>
 
@@ -46,11 +46,8 @@ void check(const TypeRules& rules, std::string_view origin) {
 
 StringMap<TypeRules> load_all() {
     StringMap<TypeRules> out;
-    plugin::LoadOptions options;
-    for (const auto& grammar : grammars()) {
-        options.official_grammars.emplace_back(grammar.id);
-    }
-    for (const auto& p : plugin::load_official_plugins(options)) {
+    const auto plugins = official_plugins();
+    for (const auto& p : *plugins) {
         if (!p.rules.types) {
             continue;
         }

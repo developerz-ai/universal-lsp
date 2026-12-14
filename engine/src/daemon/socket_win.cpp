@@ -11,6 +11,7 @@
 #include "daemon/socket.hpp"
 #include "daemon/socket_identity_win.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/handles.hpp"
 #include "transport/windows_stream_io.hpp"
 
 #include <asio/windows/overlapped_ptr.hpp>
@@ -80,9 +81,8 @@ std::string process_user_sid(HANDLE process) {
         throw core::IoError("daemon socket", "ConvertSidToStringSid failed",
                             "report the Windows version");
     }
-    std::string sid(text);
-    ::LocalFree(text);
-    return sid;
+    const core::WinLocal owned_text(text);
+    return text;
 }
 
 std::wstring pipe_path(const fs::path& path, std::string_view sid) {
@@ -125,7 +125,7 @@ std::optional<DWORD> blocking_io(NativeHandle handle, bool write, void* data, DW
     return moved;
 }
 
-auto owner_dacl(const std::string& sid) {
+core::WinLocal owner_dacl(const std::string& sid) {
     const std::string sddl = "O:" + sid + "D:P(A;;GA;;;" + sid + ")";
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     if (::ConvertStringSecurityDescriptorToSecurityDescriptorA(sddl.c_str(), SDDL_REVISION_1,
@@ -134,7 +134,7 @@ auto owner_dacl(const std::string& sid) {
                             "cannot build the owner-only DACL: " + os_error(::GetLastError()),
                             "report the Windows version");
     }
-    return std::unique_ptr<void, decltype(&::LocalFree)>(descriptor, ::LocalFree);
+    return core::WinLocal(descriptor);
 }
 
 OwnedHandle create_instance(const std::wstring& name, const std::string& sid) {

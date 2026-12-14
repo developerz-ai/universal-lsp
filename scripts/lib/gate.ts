@@ -55,7 +55,8 @@ export const GATE_STEPS: GateStep[] = [
     label: 'script + guard unit tests',
     // A hang limit, not a speed check: many of these start real processes, and bun's
     // default of 5 s is not enough for them with a build on every core.
-    argv: ['bun', 'test', 'scripts/', '--timeout', '60000'],
+    // Most of their time is waiting for those processes, so four files run at once.
+    argv: ['bun', 'test', 'scripts/', '--parallel=4', '--timeout', '60000'],
     scope: 'always',
   },
   {

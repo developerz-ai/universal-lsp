@@ -27,6 +27,16 @@ bool has_block(std::string_view text, const BlockMarkers& markers) {
     return text.find(markers.begin) != std::string_view::npos;
 }
 
+std::optional<std::string_view> block_text(std::string_view text, const BlockMarkers& markers) {
+    const std::size_t begin = text.find(markers.begin);
+    if (begin == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const std::size_t end = text.find(markers.end, begin);
+    return end == std::string_view::npos ? text.substr(begin)
+                                         : text.substr(begin, end + markers.end.size() - begin);
+}
+
 core::Result<std::string> append_block(std::string_view text, const BlockMarkers& markers,
                                        std::string_view body) {
     if (has_block(text, markers)) {

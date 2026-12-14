@@ -9,7 +9,11 @@ namespace {
 
 using namespace ulsp::test::install_fixture;
 
-TEST_F(InstallTest, RoundTripIntoAnEmptyHomeLeavesNothingBehind) {
+class InstallTest : public InstallFixture {};
+
+INSTANTIATE_TEST_SUITE_P(Umask, InstallTest, ulsp::test::umasks());
+
+TEST_P(InstallTest, RoundTripIntoAnEmptyHomeLeavesNothingBehind) {
     for (const std::string_view client : ulsp::install::client_names()) {
         const auto before = snapshot(env_.home);
         install(client);
@@ -20,7 +24,7 @@ TEST_F(InstallTest, RoundTripIntoAnEmptyHomeLeavesNothingBehind) {
     }
 }
 
-TEST_F(InstallTest, RoundTripOverExistingConfigIsByteIdentical) {
+TEST_P(InstallTest, RoundTripOverExistingConfigIsByteIdentical) {
     spit(env_.home / ".claude.json", "{\n  \"numStartups\": 3,\n  \"mcpServers\": {\n    "
                                      "\"other\": {\"command\": \"x\"}\n  }\n}\n");
     spit(env_.home / ".claude" / "CLAUDE.md", "# Mine\n\nKeep this.");
@@ -44,7 +48,7 @@ TEST_F(InstallTest, RoundTripOverExistingConfigIsByteIdentical) {
     EXPECT_EQ(snapshot(env_.home), before);
 }
 
-TEST_F(InstallTest, WritesTheLaunchCommandEachClientExpects) {
+TEST_P(InstallTest, WritesTheLaunchCommandEachClientExpects) {
     for (const std::string_view client : ulsp::install::client_names()) {
         install(client);
     }
@@ -61,7 +65,7 @@ TEST_F(InstallTest, WritesTheLaunchCommandEachClientExpects) {
     EXPECT_NE(slurp(env_.home / ".claude" / "CLAUDE.md").find("explore"), std::string::npos);
 }
 
-TEST_F(InstallTest, AFileChangedSinceInstallLosesOnlyTheUlspEntry) {
+TEST_P(InstallTest, AFileChangedSinceInstallLosesOnlyTheUlspEntry) {
     spit(env_.home / ".claude.json", "{\n  \"numStartups\": 1\n}\n");
     install("claude");
     // Claude Code rewrites its file all the time.
@@ -73,7 +77,7 @@ TEST_F(InstallTest, AFileChangedSinceInstallLosesOnlyTheUlspEntry) {
     EXPECT_EQ(slurp(env_.home / ".claude.json"), "{\n  \"numStartups\": 2\n}\n");
 }
 
-TEST_F(InstallTest, DryRunPrintsTheDiffAndWritesNothing) {
+TEST_P(InstallTest, DryRunPrintsTheDiffAndWritesNothing) {
     const auto before = snapshot(env_.home);
     const std::string diff = install("cursor", true);
     EXPECT_NE(diff.find("+++ " + (env_.home / ".cursor" / "mcp.json").string()), std::string::npos);
@@ -88,21 +92,21 @@ TEST_F(InstallTest, DryRunPrintsTheDiffAndWritesNothing) {
     EXPECT_EQ(snapshot(env_.home), installed);
 }
 
-TEST_F(InstallTest, InstallingTwiceIsReportedNotRepeated) {
+TEST_P(InstallTest, InstallingTwiceIsReportedNotRepeated) {
     install("zed");
     const auto once = snapshot(env_.home);
     EXPECT_NE(install("zed").find("already installed"), std::string::npos);
     EXPECT_EQ(snapshot(env_.home), once);
 }
 
-TEST_F(InstallTest, UninstallWithoutAnInstallIsANoOp) {
+TEST_P(InstallTest, UninstallWithoutAnInstallIsANoOp) {
     spit(env_.home / ".cursor" / "mcp.json", "{\"mcpServers\": {}}");
     const auto before = snapshot(env_.home);
     EXPECT_NE(uninstall("cursor").find("not installed"), std::string::npos);
     EXPECT_EQ(snapshot(env_.home), before);
 }
 
-TEST_F(InstallTest, AnEntryTheUserWroteIsNeverOverwritten) {
+TEST_P(InstallTest, AnEntryTheUserWroteIsNeverOverwritten) {
     spit(env_.home / ".cursor" / "mcp.json",
          "{\"mcpServers\": {\"ulsp\": {\"command\": \"mine\"}}}");
     const auto done = ulsp::install::install_client(plan("cursor"), records_, false);
@@ -117,7 +121,7 @@ TEST_F(InstallTest, AnEntryTheUserWroteIsNeverOverwritten) {
     EXPECT_EQ(slurp(env_.codex_home / "config.toml"), "[mcp_servers.ulsp]\ncommand = \"mine\"\n");
 }
 
-TEST_F(InstallTest, HooksRoundTripAndNeverTouchTheUsersOwnHooks) {
+TEST_P(InstallTest, HooksRoundTripAndNeverTouchTheUsersOwnHooks) {
     spit(env_.home / ".claude" / "settings.json", "{\n  \"model\": \"opus\"\n}\n");
     const auto before = snapshot(env_.home);
     const auto hooked = plan_client("claude", env_, launch_, true).value();
@@ -151,7 +155,7 @@ TEST_F(InstallTest, HooksRoundTripAndNeverTouchTheUsersOwnHooks) {
     EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json"), edited);
 }
 
-TEST_F(InstallTest, HookInstalledFromAnotherBinaryIsStillOurs) {
+TEST_P(InstallTest, HookInstalledFromAnotherBinaryIsStillOurs) {
     spit(env_.home / ".claude" / "settings.json", "{\n  \"model\": \"opus\"\n}\n");
     ASSERT_TRUE(ulsp::install::install_client(plan_client("claude", env_, launch_, true).value(),
                                               records_, false));
@@ -167,7 +171,7 @@ TEST_F(InstallTest, HookInstalledFromAnotherBinaryIsStillOurs) {
     EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json"), "{\n  \"model\": \"sonnet\"\n}\n");
 }
 
-TEST_F(InstallTest, AnEscapedHookKeyIsStillTheUsers) {
+TEST_P(InstallTest, AnEscapedHookKeyIsStillTheUsers) {
     const std::string mine = "{\"hooks\": {\"\\u0050reToolUse\": [{\"matcher\": \"Bash\"}]}}";
     spit(env_.home / ".claude" / "settings.json", mine);
     EXPECT_FALSE(ulsp::install::install_client(plan_client("claude", env_, launch_, true).value(),
@@ -175,7 +179,7 @@ TEST_F(InstallTest, AnEscapedHookKeyIsStillTheUsers) {
     EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json"), mine);
 }
 
-TEST_F(InstallTest, AnUnreadableConfigAbortsInsteadOfBeingReplaced) {
+TEST_P(InstallTest, AnUnreadableConfigAbortsInsteadOfBeingReplaced) {
     // A directory where the file should be: it exists and cannot be read as text.
     fs::create_directories(env_.home / ".claude.json");
     const auto done = ulsp::install::install_client(plan("claude"), records_, false);
@@ -185,7 +189,7 @@ TEST_F(InstallTest, AnUnreadableConfigAbortsInsteadOfBeingReplaced) {
     EXPECT_TRUE(fs::is_directory(env_.home / ".claude.json"));
 }
 
-TEST_F(InstallTest, StagingNeverTouchesAFileOfTheUsers) {
+TEST_P(InstallTest, StagingNeverTouchesAFileOfTheUsers) {
     spit(env_.home / ".claude" / "settings.json", "{}\n");
     spit(env_.home / ".claude" / "settings.json.ulsp-new", "mine");
     ASSERT_TRUE(ulsp::install::install_client(plan_client("claude", env_, launch_, true).value(),
@@ -201,7 +205,7 @@ TEST_F(InstallTest, StagingNeverTouchesAFileOfTheUsers) {
                           << names;
 }
 
-TEST_F(InstallTest, ASymlinkedConfigIsRefused) {
+TEST_P(InstallTest, ASymlinkedConfigIsRefused) {
     spit(env_.home / "real-settings.json", "{}\n");
     fs::create_directories(env_.home / ".claude");
     std::error_code ec;
@@ -219,7 +223,7 @@ TEST_F(InstallTest, ASymlinkedConfigIsRefused) {
     EXPECT_EQ(slurp(env_.home / "real-settings.json"), "{}\n");
 }
 
-TEST_F(InstallTest, UnappliedRecordDoesNotClaimAUsersEntry) {
+TEST_P(InstallTest, UnappliedRecordDoesNotClaimAUsersEntry) {
     const auto file = env_.home / ".claude.json";
     const std::string mine = R"({"mcpServers":{"ulsp":{"command":"my-own-tool"}}})";
     spit(file, mine);
@@ -232,7 +236,7 @@ TEST_F(InstallTest, UnappliedRecordDoesNotClaimAUsersEntry) {
     EXPECT_EQ(slurp(file), mine);
 }
 
-TEST_F(InstallTest, WithoutARecordUninstallSkipsASymlinkedHookConfig) {
+TEST_P(InstallTest, WithoutARecordUninstallSkipsASymlinkedHookConfig) {
     const auto file = env_.home / "settings.json";
     const auto hook = env_.home / ".claude" / "settings.json";
     spit(file, "{}\n");
@@ -249,7 +253,7 @@ TEST_F(InstallTest, WithoutARecordUninstallSkipsASymlinkedHookConfig) {
     EXPECT_EQ(slurp(file), "{}\n");
 }
 
-TEST_F(InstallTest, WithoutARecordAHookListIsNeverRemoved) {
+TEST_P(InstallTest, WithoutARecordAHookListIsNeverRemoved) {
     // Byte-identical to what install would write, but no install recorded it.
     const auto hooked = plan_client("claude", env_, launch_, true).value();
     spit(env_.home / ".claude" / "settings.json", "{}\n");
@@ -261,7 +265,7 @@ TEST_F(InstallTest, WithoutARecordAHookListIsNeverRemoved) {
         << "a list nobody recorded may be the user's";
 }
 
-TEST_F(InstallTest, HooksRefuseAnExistingPreToolUseList) {
+TEST_P(InstallTest, HooksRefuseAnExistingPreToolUseList) {
     const std::string mine = "{\"hooks\": {\"PreToolUse\": [{\"matcher\": \"Bash\"}]}}";
     spit(env_.home / ".claude" / "settings.json", mine);
     const auto done = ulsp::install::install_client(

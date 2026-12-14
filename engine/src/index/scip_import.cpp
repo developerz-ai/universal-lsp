@@ -24,7 +24,7 @@ struct Occ {
     std::int32_t end_column = 0;
     std::string symbol;
     std::int32_t roles = 0;
-    bool valid = false; // a 3- or 4-element range of non-negative numbers
+    bool valid = false; // a whole range of non-negative numbers
 };
 
 /// SCIP's Document.position_encoding: what a range's columns count.
@@ -37,15 +37,36 @@ struct Doc {
     Encoding encoding = Encoding::utf8; // unspecified (0) reads as UTF-8
 };
 
+/// Merges a `typed_range` message into `range`: SingleLineRange {line, start, end}
+/// (3 fields) or MultiLineRange {line, start, end line, end} (4), in `range`'s
+/// order. A field no message carries is 0, as proto3 writes it. The two are one
+/// `oneof`: a repeated variant merges field by field, the other one starts over.
+void merge_typed_range(std::string_view bytes, std::size_t fields,
+                       std::vector<std::int32_t>& range) {
+    if (range.size() != fields) {
+        range.assign(fields, 0);
+    }
+    proto::Reader r(bytes);
+    proto::Field f;
+    while (r.next(f)) {
+        if (f.number >= 1 && f.number <= fields && f.wire == proto::Wire::varint) {
+            range[f.number - 1] = static_cast<std::int32_t>(f.value);
+        }
+    }
+}
+
 Occ read_occurrence(std::string_view bytes) {
     Occ o;
     // Protobuf lets a repeated field arrive packed, unpacked, or split across
     // several packed runs: the range is every value, in order.
     std::vector<std::int32_t> range;
+    std::vector<std::int32_t> typed; // scip.proto 0.10: wins over the deprecated `range`
     proto::Reader r(bytes);
     proto::Field f;
     while (r.next(f)) {
-        if (f.number == 1) {
+        if ((f.number == 8 || f.number == 9) && f.wire == proto::Wire::bytes) {
+            merge_typed_range(f.bytes, f.number == 8 ? 3 : 4, typed);
+        } else if (f.number == 1) {
             const auto part = proto::Reader::int32s(f);
             range.insert(range.end(), part.begin(), part.end());
         } else if (f.number == 2 && f.wire == proto::Wire::bytes) {
@@ -53,6 +74,9 @@ Occ read_occurrence(std::string_view bytes) {
         } else if (f.number == 3 && f.wire == proto::Wire::varint) {
             o.roles = static_cast<std::int32_t>(f.value);
         }
+    }
+    if (!typed.empty()) {
+        range = std::move(typed);
     }
     o.valid = (range.size() == 3 || range.size() == 4) &&
               std::all_of(range.begin(), range.end(), [](std::int32_t v) { return v >= 0; });
@@ -288,10 +312,8 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
                 continue; // a reference whose only target is itself
             }
             ++out.references;
-            if (!doc.text || !verified) {
-                ++out.unverified;
-                continue;
-            }
+            const bool proof = doc.text && verified;
+            out.unverified += proof ? 0U : 1U;
             std::optional<std::uint32_t> matched;
             bool certain = false;
             for (const auto node : nodes) {
@@ -316,6 +338,12 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
                         break;
                     }
                 }
+            }
+            if (!proof) {
+                ++(certain   ? out.positional_confirmed
+                   : matched ? out.positional_settled
+                             : out.positional_missing);
+                continue;
             }
             if (certain) {
                 ++out.confirmed;

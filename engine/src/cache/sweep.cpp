@@ -16,8 +16,6 @@
 #include "win_file_time.hpp"
 
 #include <windows.h>
-
-#include <memory>
 #else
 #include <fcntl.h>
 #include <sys/file.h>
@@ -320,25 +318,31 @@ SweepReport sweep(const fs::path& base, const SweepPolicy& policy) {
 
 #if defined(_WIN32)
 
+void SweepGate::unlock_and_close(void* handle) noexcept {
+    OVERLAPPED region{};
+    ::UnlockFileEx(handle, 0, 1, 0, &region);
+    ::CloseHandle(handle);
+}
+
 std::optional<SweepGate> SweepGate::claim(const fs::path& base, WallTime now, seconds interval) {
     const fs::path path = base / sweep_stamp_file;
-    const HANDLE handle = ::CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
-                                        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
-                                        FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (handle == INVALID_HANDLE_VALUE) {
+    core::WinHandle file = core::own_handle(::CreateFileW(
+        path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+        OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    const HANDLE handle = file.get();
+    if (!file) {
         const DWORD error = ::GetLastError();
         throw core::IoError("cache::SweepGate",
                             "cannot open '" + path.string() +
                                 "': " + std::system_category().message(static_cast<int>(error)),
                             "check that the stamp is a regular file you can write");
     }
-    std::unique_ptr<void, decltype(&::CloseHandle)> file(handle, ::CloseHandle);
     OVERLAPPED region{};
     if (::LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0,
                      &region) == 0) {
         return std::nullopt;
     }
-    SweepGate gate(file.release());
+    SweepGate gate(File(file.release()));
     BY_HANDLE_FILE_INFORMATION info{};
     if (::GetFileInformationByHandle(handle, &info) == 0 ||
         (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0) {
@@ -368,28 +372,19 @@ std::optional<SweepGate> SweepGate::claim(const fs::path& base, WallTime now, se
     return gate;
 }
 
-SweepGate::~SweepGate() {
-    if (handle_ != nullptr) {
-        OVERLAPPED region{};
-        ::UnlockFileEx(handle_, 0, 1, 0, &region);
-        ::CloseHandle(handle_);
-    }
-}
-
-SweepGate::SweepGate(SweepGate&& other) noexcept : handle_(std::exchange(other.handle_, nullptr)) {}
-
 #else
 
 std::optional<SweepGate> SweepGate::claim(const fs::path& base, WallTime now, seconds interval) {
     const fs::path path = base / sweep_stamp_file;
-    const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (fd < 0) {
+    core::UniqueFd file(::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600));
+    const int fd = file.get();
+    if (!file.valid()) {
         throw core::IoError("cache::SweepGate",
                             "cannot open '" + path.string() +
                                 "': " + std::system_category().message(errno),
                             "remove it if it is not a regular file of yours");
     }
-    SweepGate gate(fd);
+    SweepGate gate(std::move(file));
     if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
         return std::nullopt; // another process sweeps right now
     }
@@ -411,14 +406,6 @@ std::optional<SweepGate> SweepGate::claim(const fs::path& base, WallTime now, se
     set_modified_time(path, now);
     return gate;
 }
-
-SweepGate::~SweepGate() {
-    if (fd_ >= 0) {
-        ::close(fd_); // drops the lock with the descriptor
-    }
-}
-
-SweepGate::SweepGate(SweepGate&& other) noexcept : fd_(std::exchange(other.fd_, -1)) {}
 
 #endif
 

@@ -28,6 +28,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "candidates" },
+
   -- `include x.mk`: beside the including file, then from the workspace root
   -- (where a top-level make runs).
   imports = {

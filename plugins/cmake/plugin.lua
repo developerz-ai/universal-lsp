@@ -23,6 +23,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "workspace" },
+
   -- include(x.cmake) is a file, add_subdirectory(dir) is dir/CMakeLists.txt,
   -- both from the current list's directory; include(Name) is a module on
   -- CMAKE_MODULE_PATH, by convention cmake/. A module CMake itself ships

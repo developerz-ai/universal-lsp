@@ -289,6 +289,73 @@ TEST_F(ExportsHistory, ScipConsidersEveryVerifiedDefinitionForASymbol) {
     }
 }
 
+/// One occurrence whose range is a SCIP 0.10 `typed_range` message (field 8 or 9).
+std::string typed_occurrence(std::uint32_t field, const std::vector<int>& range,
+                             const std::string& symbol, int roles,
+                             const std::vector<int>& legacy = {}) {
+    proto::Writer typed;
+    for (std::uint32_t i = 0; i < range.size(); ++i) {
+        if (range[i] != 0) { // proto3 omits a zero
+            typed.varint(i + 1, static_cast<std::uint64_t>(range[i]));
+        }
+    }
+    proto::Writer occ;
+    occ.bytes(field, typed.data());
+    if (!legacy.empty()) {
+        occ.packed(1, legacy);
+    }
+    occ.bytes(2, symbol);
+    occ.varint(3, static_cast<std::uint64_t>(roles));
+    return occ.data();
+}
+
+// scip-go 0.2 writes only `typed_range`; where a producer sets both, the typed one wins.
+TEST_F(ExportsHistory, ScipReadsTypedRanges) {
+    const std::string text = "function f() {}\nexport function use() { f(); f(); f(); }\n";
+    spit(repo() / "one/typed.ts", text);
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto compare = [&](const std::vector<std::string>& occurrences) {
+        proto::Writer doc;
+        doc.bytes(1, "one/typed.ts");
+        doc.bytes(5, text);
+        for (const auto& occ : occurrences) {
+            doc.bytes(2, occ);
+        }
+        proto::Writer index;
+        index.bytes(2, doc.data());
+        return indexer::compare_scip(*snap_, repo(), index.data());
+    };
+    const auto c = compare({typed_occurrence(8, {0, 9, 10}, "s f.", 1),
+                            typed_occurrence(8, {1, 24, 25}, "s f.", 8),
+                            typed_occurrence(9, {1, 29, 1, 30}, "s f.", 8),
+                            typed_occurrence(8, {1, 34, 35}, "s f.", 8, {0, 0, 1})});
+    EXPECT_EQ(c.definitions_matched, 1U);
+    EXPECT_EQ(c.references, 3U);
+    EXPECT_EQ(c.confirmed, 3U);
+    // An absent end column is 0, which lies before the start: no match, no crash.
+    EXPECT_EQ(compare({typed_occurrence(8, {0, 9}, "s f.", 1)}).definitions_matched, 0U);
+
+    // Protobuf merges a repeated message field by field; another variant of the
+    // `oneof` replaces it, and what it then omits is 0 again.
+    const auto call = [&](const std::vector<std::string>& ranges) {
+        std::string occurrence;
+        for (const auto& range : ranges) {
+            occurrence += range;
+        }
+        return compare({typed_occurrence(8, {0, 9, 10}, "s f.", 1), occurrence}).confirmed;
+    };
+    EXPECT_EQ(
+        call({typed_occurrence(8, {1, 24}, "s f.", 8), typed_occurrence(8, {0, 0, 25}, "s f.", 8)}),
+        1U);
+    EXPECT_EQ(call({typed_occurrence(9, {1, 29}, "s f.", 8),
+                    typed_occurrence(9, {0, 0, 1, 30}, "s f.", 8)}),
+              1U);
+    EXPECT_EQ(call({typed_occurrence(8, {1, 24}, "s f.", 8),
+                    typed_occurrence(9, {0, 0, 1, 25}, "s f.", 8)}),
+              0U);
+}
+
 TEST_F(ExportsHistory, TextlessScipCannotProveReferencesAfterSameWidthRename) {
     const auto path = repo() / "one/rename.ts";
     spit(path, "export function f() {}\nexport function use() { f(); }\n");
@@ -300,9 +367,30 @@ TEST_F(ExportsHistory, TextlessScipCannotProveReferencesAfterSameWidthRename) {
     EXPECT_EQ(cmp.references, 1U);
     EXPECT_EQ(cmp.confirmed, 0U);
     EXPECT_EQ(cmp.unverified, 1U);
+    // Positions still line up, here with a symbol of another name: a position-only
+    // match, counted apart because it proves nothing.
+    EXPECT_EQ(cmp.positional_confirmed, 1U);
+    EXPECT_EQ(cmp.positional_settled + cmp.positional_missing, 0U);
     EXPECT_EQ(cmp.documents_unverified, 1U);
     EXPECT_EQ(cmp.definitions_matched, 0U);
     EXPECT_EQ(cmp.definitions_positional, 1U);
+}
+
+TEST_F(ExportsHistory, TextlessScipSplitsItsReferencesByPosition) {
+    spit(repo() / "one/split.ts", "export function f() {}\n// h\nexport function use() { f(); }\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto c = indexer::compare_scip(
+        *snap_, repo(),
+        scip_index(
+            "one/split.ts",
+            {{0, 16, "s f.", 1}, {1, 3, "s h.", 1}, {2, 24, "s f.", 8}, {2, 26, "s h.", 8}}));
+    EXPECT_EQ(c.references, 2U);
+    EXPECT_EQ(c.unverified, 2U);
+    EXPECT_EQ(c.positional_confirmed, 1U);
+    EXPECT_EQ(c.positional_missing, 1U);
+    EXPECT_EQ(c.confirmed + c.settled + c.missing, 0U) << "nothing textless is called proven";
+    EXPECT_TRUE(c.missing_examples.empty()) << "examples are evidence: verified references only";
 }
 
 TEST_F(ExportsHistory, ScipReferenceNeedsSourceEvidenceAtBothEnds) {
@@ -333,6 +421,7 @@ TEST_F(ExportsHistory, ScipReferenceNeedsSourceEvidenceAtBothEnds) {
     EXPECT_EQ(verified.references, 1U);
     EXPECT_EQ(verified.confirmed, 1U);
     EXPECT_EQ(verified.unverified, 0U);
+    EXPECT_EQ(verified.positional_confirmed, 0U);
 }
 
 TEST_F(ExportsHistory, ScipOfAnotherRevisionOrAnUnindexedNestedSymbolIsNotMatched) {

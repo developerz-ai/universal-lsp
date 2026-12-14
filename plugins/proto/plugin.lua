@@ -22,6 +22,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "candidates" },
+
   -- import "a/b.proto" is a path from a proto root (protoc -I), not from the
   -- importing file.
   imports = {

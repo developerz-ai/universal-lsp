@@ -24,6 +24,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "candidates" },
+
   extraction = {
     keywords = {
       { token = "abstract", modifiers = { "abstract" } },

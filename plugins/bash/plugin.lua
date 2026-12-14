@@ -30,6 +30,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "candidates" },
+
   -- `source x.sh` reads x.sh from the shell's working directory, which is by
   -- convention the script's own directory or the repository root. A sourced
   -- file's functions are all in scope.

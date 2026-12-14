@@ -39,6 +39,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -65,6 +66,10 @@ struct IndexOptions {
     /// False: load the cache but never write it — a reader of a cache another
     /// process writes (ADR 0015: one writer per cache directory).
     bool write_cache = true;
+    /// The owner is closing: from then on reconciling and integrating throw
+    /// `Cancelled`, leaving what they did not finish pending. A graph apply
+    /// already begun and `checkpoint()` run to the end.
+    std::stop_token stop;
     cache::FaultHook checkpoint_fault;
     /// Test seam: makes chosen files' extraction fail (see run_extract_jobs).
     ExtractFault extract_fault;
@@ -200,6 +205,8 @@ private:
     /// the reader for `load_answers`.
     void open_head(std::unique_ptr<cache::CheckpointReader> reader, LoadReport::Source source);
     void adopt(cache::LoadedCheckpoint loaded);
+    /// Queues what a partial checkpoint had not integrated.
+    void queue_unfinished(const ReadModel& model);
     void log(core::LogLevel level, const std::string& message) const;
     /// Publishes the current status; rebuilds the snapshot body only when
     /// `rebuilt` (files were integrated), else shares the published one.

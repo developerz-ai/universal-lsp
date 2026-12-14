@@ -171,6 +171,14 @@ describe('the ASan shard inputs', () => {
     ).toThrow(/'a\.b\|c' is not letters, digits and underscores/);
   });
 
+  it('reads the include names CMake 4.5 writes: <target>_<hash>_include.cmake', () => {
+    const testfile = [
+      'include("/w/build/asan/tests/engine/engine_pool_test_e3b0c442_include.cmake")',
+      'include("/w/build/asan/tests/engine/engine_arena_test_0a1b2c3d_include.cmake")',
+    ].join('\n');
+    expect(discoveredTargets([testfile])).toEqual(['engine_arena_test', 'engine_pool_test']);
+  });
+
   it('reads a shard as <index>/<total>, 1-based', () => {
     expect(parseShard('2/6')).toEqual({ index: 2, total: 6 });
     for (const bad of ['0/6', '7/6', '2', '2/', 'a/b', '2/6/1', '']) {

@@ -18,7 +18,7 @@ inline constexpr size_t kHugeAdviceFrom = size_t{4} << 20;
 
 // Asks for large pages behind [data, data + bytes). Call it before the range
 // is first written: pages already there stay as they are.
-void advise_huge(const void* data, size_t bytes) noexcept;
+void advise_huge(void* data, size_t bytes) noexcept;
 
 // reserve(count) with the hint applied to the new room, so the fill that
 // follows lands on large pages. May throw what reserve throws.

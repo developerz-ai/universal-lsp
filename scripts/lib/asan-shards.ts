@@ -49,14 +49,15 @@ export function parseShard(text: string): Shard {
 
 /**
  * The gtest binaries a configured tree registers, sorted: gtest_discover_tests
- * (tests/CMakeLists.txt) includes `<target>[1]_include.cmake` from the
- * directory's CTestTestfile.cmake, written at configure time. `testfiles` is
- * the text of each of those files.
+ * (tests/CMakeLists.txt) includes `<target>[1]_include.cmake` (CMake 4.4 and
+ * older) or `<target>_<8 hex>_include.cmake` (4.5 on) from the directory's
+ * CTestTestfile.cmake, written at configure time. `testfiles` is the text of
+ * each of those files.
  */
 export function discoveredTargets(testfiles: string[]): string[] {
   const targets = new Set<string>();
   for (const text of testfiles) {
-    for (const [, target = ''] of text.matchAll(/\/([^/"]+)\[1\]_include\.cmake"\)/g)) {
+    for (const [, target = ''] of text.matchAll(/\/([^/"]+?)(?:\[1\]|_[0-9a-f]{8})_include\.cmake"\)/g)) {
       // The name goes into a ctest regex and onto ninja's command line as written.
       if (!/^\w+$/.test(target)) {
         throw new AsanShardError(

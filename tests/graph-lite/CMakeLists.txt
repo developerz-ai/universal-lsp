@@ -187,14 +187,6 @@ if(ULSP_BUILD_FUZZ)
     add_subdirectory(fuzz)
 endif()
 
-# Language bindings load the shared library into another runtime's process
-# (python3, ruby, bun, cargo test). A sanitized library cannot be loaded by an
-# unsanitized interpreter, so sanitizer trees do not register them; the dev
-# tree and the CI standalone job do.
-if(NOT ULSP_SANITIZE)
-    add_subdirectory(bindings)
-endif()
-
 # Batches, reservations and out-of-order ids: batch-applied graphs equal the
 # same operations applied one call at a time, refusals are atomic.
 ulsp_add_test(graph_lite_batch_test

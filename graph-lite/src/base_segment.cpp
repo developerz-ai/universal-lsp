@@ -93,7 +93,7 @@ void fill_direction(std::span<const uint32_t> owner, std::span<const uint32_t> o
         nbr[at] = to;
         edge[at] = e;
     };
-    if (node_count < kBlockedFrom) {
+    if (node_count < kBlockedFrom || edges == 0) { // no edge: no block scratch to size
         for (size_t e = 0; e < edges; ++e)
             place(owner[e], other[e], static_cast<uint32_t>(e));
         return;

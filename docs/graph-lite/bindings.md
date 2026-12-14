@@ -159,6 +159,11 @@ GRAPH_LITE_LIBRARY=... tests/graph-lite/bindings/run.sh python ruby   # some
 Suites: `abi`, `python`, `ruby`, `javascript`, `rust`. A suite whose toolchain
 is missing fails; it is never skipped.
 
+CI runs all of them in the release-smoke job, against the standalone library.
+They are deliberately not CTest suites: they need the library's path in the
+environment, they load it into another runtime's process (which a sanitized
+build cannot be), and each needs a toolchain the C++ trees do not.
+
 ### The coverage guard
 
 `abi` is [`tests/graph-lite/bindings/abi_coverage.test.ts`](../../tests/graph-lite/bindings/abi_coverage.test.ts).

@@ -6,10 +6,11 @@
 #include "query_build.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
-#include <random>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -106,7 +107,11 @@ private:
         }
     }
 
-    std::size_t below(std::size_t n) { return random_() % n; }
+    /// The same numbers every run: a failing query has to come back.
+    std::size_t below(std::size_t n) {
+        random_ = random_ * 6364136223846793005U + 1442695040888963407U;
+        return static_cast<std::size_t>(random_ >> 33U) % n;
+    }
 
     TSNode some_node() { return nodes_[below(nodes_.size())]; }
 
@@ -164,7 +169,7 @@ private:
     const TSLanguage* language_;
     std::vector<TSNode> nodes_;
     std::vector<std::string> types_;
-    std::mt19937 random_{20261213}; // NOLINT(cert-msc51-cpp): the same queries every run
+    std::uint64_t random_ = 20261213;
 };
 
 class QueryAnalysis : public testing::TestWithParam<std::string> {};

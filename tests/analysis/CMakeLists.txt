@@ -28,11 +28,10 @@ target_compile_definitions(analysis_query_analysis_test PRIVATE
     ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
 # The configure step refuses a query.c the patch was not written for, and says what to do.
 add_test(NAME analysis_query_patch_refuses_another_release
-    COMMAND ${CMAKE_COMMAND} -DTREE_SITTER_SRC=${CMAKE_CURRENT_SOURCE_DIR}/query_analysis/other_release
-            -DTREE_SITTER_PATCHED=${CMAKE_CURRENT_BINARY_DIR}/never_written
-            -P ${PROJECT_SOURCE_DIR}/cmake/patches/tree-sitter-query.cmake)
-set_tests_properties(analysis_query_patch_refuses_another_release PROPERTIES
-    LABELS unit PASS_REGULAR_EXPRESSION "Fix:[ \n]+read what changed")
+    COMMAND ${CMAKE_COMMAND} -DPATCH=${PROJECT_SOURCE_DIR}/cmake/patches/tree-sitter-query.cmake
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/never_written
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/query_analysis/refuses_another_release.cmake)
+set_tests_properties(analysis_query_patch_refuses_another_release PROPERTIES LABELS unit)
 
 ulsp_add_test(analysis_file_facts_golden_test
     SOURCES file_facts_golden_test.cpp

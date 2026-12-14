@@ -1,12 +1,15 @@
 // Language detection and per-language query compilation.
 #include "analysis/official_plugins.hpp"
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/types/rules.hpp"
+#include "engine/plugin/registry.hpp"
 #include "support.hpp"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -58,6 +61,19 @@ TEST(OfficialPlugins, AreLoadedOnceForEveryoneHoldingThem) {
     const auto held = official_plugins();
     EXPECT_FALSE(held->empty());
     EXPECT_EQ(official_plugins(), held);
+}
+
+// Before any test ran: the suite above starts the registry. A process that parses
+// anything pays for this, and the type rules come from the same plugins.
+const std::size_t loads_at_start = [] {
+    return LanguageRegistry::builtin().find("python") != nullptr &&
+                   types::builtin_type_rules("python") != nullptr
+               ? ulsp::plugin::official_plugin_loads()
+               : 0;
+}();
+
+TEST(OfficialPlugins, LanguagesAndTypeRulesShareOneLoad) {
+    EXPECT_EQ(loads_at_start, 1U);
 }
 
 TEST(LanguageRegistry, EveryBuiltinLanguageGetsAQueryTest) {

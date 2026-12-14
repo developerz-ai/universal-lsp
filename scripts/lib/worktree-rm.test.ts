@@ -231,10 +231,12 @@ describe('bin/dev worktree', () => {
     write(`${tree}/node_modules/only-copy.txt`);
     expect(await disposable(tree)).toEqual([]);
 
-    // Where case does not count, this is the same directory.
+    // Some disks know one directory by many spellings (`Node_Modules`). A link stands in.
     await git(tree, 'rm', '-q', '--cached', 'node_modules');
-    write(`${tree}/Node_Modules/a.txt`);
-    await git(tree, 'add', '-f', 'Node_Modules/a.txt');
+    expect((await disposable(tree)).map(({ dir }) => dir)).toEqual(['node_modules']);
+    const blob = (await git(tree, 'hash-object', '-w', 'build/dev/é.txt')).trim();
+    await git(tree, 'update-index', '--add', '--cacheinfo', `100644,${blob},Spelled/a.txt`);
+    symlinkSync('node_modules', `${tree}/Spelled`);
     expect(await disposable(tree)).toEqual([]);
   });
 

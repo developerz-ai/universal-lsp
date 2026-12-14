@@ -146,7 +146,15 @@ bin/dev build-times 20          # the 20 slowest compiles in build/dev
 bin/dev build-times --trace     # clang -ftime-trace: which headers cost the most
 bin/dev clean [preset|--all]    # start over; ccache keeps the objects
 bin/dev disk                    # what holds the space, in every worktree, and what frees it
+bin/dev clean --stale           # trees and gate logs unused for 7 days
 ```
+
+**Everything inside a build tree goes with it, your own notes and files too.** A build tree is
+a directory directly under `build/` that CMake configured at that very path. One that was
+moved or copied, and a `.removing-*` directory that a killed `clean` left, stays: `clean` and
+`bin/dev disk` name it, and you delete it by hand. `--stale` knows a gate log by its first
+line, `# bin/check log 1`; delete older ones in `tmp/check/` by hand once.
+Nothing deletes directories in `/tmp` for you: `bin/dev disk` lists them.
 
 When `ulsp` itself is slow, `bin/dev profile status` (any `ulsp` command line) counts
 the instructions each function runs, under callgrind.
@@ -204,16 +212,26 @@ fires on correct code, which `-Werror` turns into a failed build.
 
 ## Worktrees
 
-A second branch in flight lives under `.claude/worktrees/`, and outlives its PR
-unless someone removes it — with its build tree. `bin/dev doctor` lists the stale
-ones (branch merged into `origin/main`, or its upstream deleted); `bin/dev doctor
---fix` moves those that are clean **and** merged into
-`.claude/worktrees-quarantine/` and prints why it kept each of the others. Moved,
-not deleted: `git worktree remove` deletes ignored files without asking, and an
-ignored `.env` or note may be the only copy. Each stays a worktree at its new
-path; `git worktree remove` it once nothing in it is needed — that is what frees
-the disk. A locked worktree is in use and is never touched. Doctor lists stale
-local branches for manual review.
+A second branch in flight lives under `.claude/worktrees/` of the main checkout:
+
+```bash
+bin/dev worktree add fix/utf16-surrogate   # the branch here, on origin, or new from main
+bin/dev worktree list                      # each one, and whether somebody uses it
+bin/dev worktree rm fix-utf16-surrogate --dry-run
+```
+
+`rm` moves the worktree to `.claude/worktrees-quarantine/` and then deletes only its build
+trees, `node_modules/` and `.cache/clangd/` there, **with everything in them, notes
+included**. It names each first. While a tracked file has changes it deletes nothing and only
+moves. Commits, and changed, untracked and other ignored files are kept. It prints the command that deletes them for good,
+`git worktree remove --force <path>`.
+It refuses while the worktree is locked, a build runs in it, or a process works in it (the
+last is checked on Linux only).
+
+`bin/dev doctor` lists the stale ones (merged into `origin/main`, or upstream deleted).
+`bin/dev doctor --fix` moves those that are clean **and** merged into
+`.claude/worktrees-quarantine/`, and prints why it kept the others. A locked worktree is in
+use and is never touched. Doctor lists stale local branches for manual review.
 
 ## Dependencies: fetched once, at configure
 

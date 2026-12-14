@@ -57,7 +57,9 @@ export function parseShard(text: string): Shard {
 export function discoveredTargets(testfiles: string[]): string[] {
   const targets = new Set<string>();
   for (const text of testfiles) {
-    for (const [, target = ''] of text.matchAll(/\/([^/"]+?)(?:\[1\]|_[0-9a-f]{8})_include\.cmake"\)/g)) {
+    for (const [, target = ''] of text.matchAll(
+      /\/([^/"]+?)(?:\[1\]|_[0-9a-f]{8})_include\.cmake"\)/g,
+    )) {
       // The name goes into a ctest regex and onto ninja's command line as written.
       if (!/^\w+$/.test(target)) {
         throw new AsanShardError(

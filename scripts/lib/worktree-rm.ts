@@ -3,15 +3,7 @@
  * trees, node_modules/ and .cache/clangd/ of a worktree nobody uses. What is left is moved,
  * not judged: which file or commit is the only copy is for its owner to say.
  */
-import {
-  existsSync,
-  readdirSync,
-  readlinkSync,
-  realpathSync,
-  rmSync,
-  type Stats,
-  statSync,
-} from 'node:fs';
+import { existsSync, readdirSync, readlinkSync, realpathSync, rmSync, type Stats } from 'node:fs';
 import { basename, dirname, isAbsolute, resolve, sep } from 'node:path';
 
 import { buildTrees, stat } from './build-trees.ts';
@@ -97,24 +89,33 @@ export async function disposable(path: string): Promise<Disposable[]> {
   if (dirs.length === 0) return [];
   const res = await run(['git', 'ls-files', '-z'], path);
   if (res.code !== 0) throw new Error(`git ls-files in ${path}: ${res.stderr.trim()}`);
-  // By what the disk says they are, not by name: one may have many spellings there.
-  const tracked = new Set<string>();
-  for (const file of res.stdout.split('\0').filter(Boolean)) {
-    const parts = file.split('/');
-    tracked.add(parts.slice(0, 1).join('/')).add(parts.slice(0, 2).join('/'));
-  }
-  const ids = new Set([...tracked].map((name) => identity(`${path}/${name}`)));
-  return dirs.filter(({ seen }) => !ids.has(`${seen.dev}:${seen.ino}`));
+  const tracked = holders(path, res.stdout.split('\0').filter(Boolean));
+  return dirs.filter(({ seen }) => !tracked.has(identity(seen)));
 }
 
-/** Which file or directory a path leads to; null when it leads nowhere. */
-function identity(path: string): string | null {
-  try {
-    const at = statSync(path);
-    return `${at.dev}:${at.ino}`;
-  } catch {
-    return null; // Deleted there, or a link to nothing.
+const identity = ({ dev, ino }: Stats) => `${dev}:${ino}`;
+
+/**
+ * Each directory that really holds one of `files`, however far above it, and each of them
+ * that is a directory now. By what the disk says they are: a name may lead through a link,
+ * or have many spellings there.
+ */
+function holders(path: string, files: string[]): Set<string> {
+  const found = new Set<string>();
+  const climbed = new Set<string>();
+  for (const file of files) {
+    const itself = stat(`${path}/${file}`);
+    if (itself !== undefined) found.add(identity(itself));
   }
+  for (const dir of new Set(files.map((file) => dirname(`${path}/${file}`)))) {
+    if (!existsSync(dir)) continue; // Deleted there: nothing is left to lose.
+    for (let at = realpathSync(dir); !climbed.has(at); at = dirname(at)) {
+      climbed.add(at);
+      const here = stat(at);
+      if (here !== undefined) found.add(identity(here));
+    }
+  }
+  return found;
 }
 
 /** Delete one of them from the worktree, now at `path`, if it is still what was seen. */

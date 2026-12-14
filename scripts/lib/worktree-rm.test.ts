@@ -236,8 +236,12 @@ describe('bin/dev worktree', () => {
     expect((await disposable(tree)).map(({ dir }) => dir)).toEqual(['node_modules']);
     const blob = (await git(tree, 'hash-object', '-w', 'build/dev/é.txt')).trim();
     await git(tree, 'update-index', '--add', '--cacheinfo', `100644,${blob},Spelled/a.txt`);
-    symlinkSync('node_modules', `${tree}/Spelled`);
-    expect(await disposable(tree)).toEqual([]);
+    write(`${tree}/node_modules/pkg/lib/a.txt`);
+    for (const target of ['node_modules', 'node_modules/pkg/lib']) {
+      symlinkSync(target, `${tree}/Spelled`);
+      expect(await disposable(tree)).toEqual([]);
+      rmSync(`${tree}/Spelled`);
+    }
   });
 
   it('rm deletes nothing when the move fails', async () => {

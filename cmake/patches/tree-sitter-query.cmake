@@ -1,0 +1,97 @@
+# Writes `query.c` and the amalgamation that includes it into ${TREE_SITTER_PATCHED}: upstream's
+# file from ${TREE_SITTER_SRC}, with query analysis looking up what can follow a child in
+# query_successors.inc instead of deriving it for every analysis state. Compiling a query
+# is most of what a first parse costs (Ruby: 0.5 s of CPU, 0.1 s patched), in the
+# product as in every test. The analysis decides the same: query_analysis_test compares
+# it with upstream's, for shipped, generated and rejected queries.
+#
+# Runs at configure time, or alone: cmake -DTREE_SITTER_SRC=… -DTREE_SITTER_PATCHED=… -P <this file>
+set(_query_c_sha256 "b2a0f2204cfa050b072b510a8299f919c2ec38ae1495c76174990ee2cafae707")
+file(SHA256 "${TREE_SITTER_SRC}/query.c" _actual)
+if(NOT _actual STREQUAL _query_c_sha256)
+    message(FATAL_ERROR
+        "tree-sitter's query.c changed (sha256 ${_actual}, the local patch was written for "
+        "${_query_c_sha256}). Fix: read what changed in ts_query__perform_analysis, carry it "
+        "into cmake/patches/query_successors.inc, update the sha256 in "
+        "cmake/patches/tree-sitter-query.cmake and run analysis_query_analysis_test; or drop "
+        "the patch if upstream no longer scans a table row per analysis state.")
+endif()
+file(READ "${TREE_SITTER_SRC}/query.c" _query_c)
+
+# Replaces the one place `before` occurs. Text between `before` and an optional
+# `until` goes too; `until` itself stays.
+function(_ulsp_replace_query before after)
+    string(FIND "${_query_c}" "${before}" _first)
+    string(FIND "${_query_c}" "${before}" _last REVERSE)
+    if(_first EQUAL -1 OR NOT _first EQUAL _last)
+        message(FATAL_ERROR "tree-sitter's query.c holds this text not exactly once: ${before}")
+    endif()
+    string(LENGTH "${before}" _length)
+    math(EXPR _rest "${_first} + ${_length}")
+    string(SUBSTRING "${_query_c}" 0 ${_first} _head)
+    string(SUBSTRING "${_query_c}" ${_rest} -1 _tail)
+    if(ARGC GREATER 2)
+        string(FIND "${_tail}" "${ARGV2}" _skip)
+        if(_skip EQUAL -1)
+            message(FATAL_ERROR "tree-sitter's query.c has no such text: ${ARGV2}")
+        endif()
+        string(SUBSTRING "${_tail}" ${_skip} -1 _tail)
+    endif()
+    set(_query_c "${_head}${after}${_tail}" PARENT_SCOPE)
+endfunction()
+
+_ulsp_replace_query([=[
+static void ts_query__perform_analysis(
+  TSQuery *self,
+  const AnalysisSubgraphArray *subgraphs,
+]=] [=[
+#include "query_successors.inc"
+
+static void ts_query__perform_analysis(
+  TSQuery *self,
+  const AnalysisSubgraphArray *subgraphs,
+  AnalysisSuccessorCache *successors,
+]=])
+_ulsp_replace_query([=[
+      // Follow every possible path in the parse table, but only visit states that
+      // are part of the subgraph for the current symbol.
+]=] [=[
+      const AnalysisSuccessorSlot children = analysis_successor_cache__get(
+        successors, self->language, subgraph, parse_state, child_index
+      );
+      {
+        for (uint32_t k = children.start; k < children.end; k++) {
+          const AnalysisSuccessor successor = *array_get(&successors->entries, k);
+          const TSSymbol sym = successor.symbol;
+          const TSSymbol visible_symbol = successor.visible_symbol;
+          const TSFieldId field_id = parent_field_id ? parent_field_id : successor.field_id;
+
+]=] "          // Create a new state that has advanced past this hypothetical subtree.")
+_ulsp_replace_query("if (node->done) next_state_top->done" "if (successor.done) next_state_top->done")
+_ulsp_replace_query([=[
+  QueryAnalysis analysis = query_analysis__new();
+]=] [=[
+  QueryAnalysis analysis = query_analysis__new();
+  AnalysisSuccessorCache successors = {.entries = array_new()};
+]=])
+_ulsp_replace_query([=[(self, &subgraphs, &analysis);]=] [=[(self, &subgraphs, &successors, &analysis);]=])
+_ulsp_replace_query([=[
+      &subgraphs,
+      &analysis
+]=] [=[
+      &subgraphs,
+      &successors,
+      &analysis
+]=])
+_ulsp_replace_query([=[
+  query_analysis__delete(&analysis);
+]=] [=[
+  query_analysis__delete(&analysis);
+  analysis_successor_cache__delete(&successors);
+]=])
+
+file(MAKE_DIRECTORY "${TREE_SITTER_PATCHED}")
+configure_file("${TREE_SITTER_SRC}/lib.c" "${TREE_SITTER_PATCHED}/lib.c" COPYONLY)
+configure_file("${CMAKE_CURRENT_LIST_DIR}/query_successors.inc" "${TREE_SITTER_PATCHED}/query_successors.inc" COPYONLY)
+# Upstream's text holds no `@name@`, so this writes it unchanged, and only when it differs.
+file(CONFIGURE OUTPUT "${TREE_SITTER_PATCHED}/query.c" CONTENT "${_query_c}" @ONLY)

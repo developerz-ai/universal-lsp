@@ -20,6 +20,7 @@ add_library(ulsp_analysis STATIC
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
     src/extract/vocabulary.cpp
+    src/grammars/official_plugins.cpp
     src/grammars/registry.cpp
     src/graph/code_graph.cpp
     src/graph/graph_sink.cpp

@@ -81,6 +81,20 @@ on a busy 16-core machine) and nothing after, until one of its inputs changes: t
 11 files took 8 s again, most of it finding the GCC. A change to a widely included header,
 the build or `ci.yml` reaches hundreds of sources: leave those to CI's shards.
 
+## When the tests wait for the disk
+
+Beside another build, a suite can spend most of its time waiting for a disk it does not
+need. Where `/tmp` is on that disk and the machine has memory to spare, give the tests a
+scratch directory in memory:
+
+```bash
+TMPDIR=/dev/shm bin/dev test           # seen while other builds ran: 79-139 s, not 316-434 s
+```
+
+The whole suite passes there and held 0.3 GB at its peak with five tests at a time. It is
+your choice, never the default: on a small machine that memory is what the compiler needs,
+and the gate and CI keep saving to a real file system.
+
 ## Speed budgets
 
 Budgets, not rituals: every check has to earn its seconds, and a loop that runs

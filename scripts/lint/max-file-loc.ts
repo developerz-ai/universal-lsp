@@ -2,6 +2,8 @@
  * Files stay under 500 lines. Not style: a 200-line file is one read with full
  * context, a 2000-line file is chunked reads and lost context — the agent pays
  * that on every visit. Split by responsibility (SRP), don't raise the ceiling.
+ * The ceiling counts physical lines, including blanks and comments: a helper
+ * moved to its own file must be deleted from the caller, not duplicated.
  */
 import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';

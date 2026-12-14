@@ -7,7 +7,9 @@ decision you make; this is the rest.
 
 - **Files ≤ 500 lines.** One file, one job. Guard: `scripts/lint/max-file-loc.ts`.
   Cross-file promotion helpers belong in their own file beside the family
-  that declares them, not in `lookup.cpp`.
+  that declares them, not in `lookup.cpp`. A `Workspace` helper used by
+  `Lookup` is no exception: put it in its own source (`include_closure.cpp`,
+  `reexports.cpp`), not in the caller's file.
 - **One class or one cohesive free-function group per header.** If a header needs
   a table of contents, it is two headers.
 - Headers under `<subsystem>/include/<subsystem>/`; private implementation under

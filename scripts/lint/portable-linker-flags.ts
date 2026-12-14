@@ -60,7 +60,11 @@ function commands(source: string): Command[] {
     let args = '';
     while (i < source.length && depth > 0) {
       const ch = source[i];
-      if (ch === '#') {
+      if (ch === '\\') {
+        const before = i;
+        advance(Math.min(i + 2, source.length));
+        args += source.slice(before, i);
+      } else if (ch === '#') {
         const before = i;
         const end = bracketEnd(i + 1);
         if (end !== undefined) advance(end);
@@ -99,11 +103,25 @@ function commands(source: string): Command[] {
   return result;
 }
 
+function argumentsOf(args: string): string[] {
+  return (
+    args.match(/"(?:\\[\s\S]|[^"\\])*"|\[(=*)\[[\s\S]*?\]\1\]|(?:\\[\s\S]|[^\s()])+|[()]/g) ?? []
+  );
+}
+
+function decoded(arg: string): string {
+  if (arg.startsWith('"') && arg.endsWith('"')) arg = arg.slice(1, -1);
+  const bracket = /^\[(=*)\[([\s\S]*)\]\1\]$/.exec(arg);
+  if (bracket) return bracket[2] ?? '';
+  return arg.replace(/\\\r?\n/g, '').replace(/\\([^A-Za-z0-9])/g, '$1');
+}
+
 function isLinkCommand(command: Command): boolean {
   return (
     command.name === 'add_link_options' ||
     command.name === 'target_link_options' ||
-    (command.name === 'set' && /^\s*CMAKE_[A-Z0-9_]*LINKER_FLAGS[A-Z0-9_]*\b/i.test(command.args))
+    (command.name === 'set' &&
+      /^CMAKE_[A-Z0-9_]*LINKER_FLAGS[A-Z0-9_]*$/i.test(decoded(argumentsOf(command.args)[0] ?? '')))
   );
 }
 
@@ -118,36 +136,39 @@ export function linkOptionLines(lines: string[]): number[] {
 }
 
 /** Only accept conditions whose truth necessarily implies a safe branch. */
-function safeCondition(condition: string): boolean {
-  const normalized = condition.trim().replace(/\s+/g, ' ');
-  if (/\bOR\b/i.test(normalized)) return false;
-  return normalized
-    .split(/\s+AND\s+/i)
-    .some(
-      (part) =>
-        /^NOT APPLE$/i.test(part.trim()) ||
-        /^(?:[A-Z][A-Z0-9]*_)?(?:HAS|HAVE|SUPPORTS?)_PACK_RELATIVE_RELOCS$/i.test(part.trim()),
-    );
+function safeCondition(condition: string, probes: Set<string>): boolean {
+  const tokens = argumentsOf(condition);
+  if (tokens.some((token) => /^OR$/i.test(token))) return false;
+  const terms: string[][] = [[]];
+  for (const token of tokens) {
+    if (/^AND$/i.test(token)) terms.push([]);
+    else terms[terms.length - 1]?.push(token);
+  }
+  return terms.some(
+    (term) =>
+      (term.length === 2 && /^NOT$/i.test(term[0] ?? '') && /^APPLE$/i.test(term[1] ?? '')) ||
+      (term.length === 1 && probes.has(term[0] ?? '')),
+  );
 }
 
-function generatorGate(args: string): boolean {
-  const withoutSafeExpressions = args
-    .replace(/\$<\$<NOT:\$<PLATFORM_ID:Darwin>>:[^<>]*>/gi, '')
-    .replace(
-      /\$<\$<BOOL:\$\{(?:[A-Z][A-Z0-9]*_)?(?:HAS|HAVE|SUPPORTS?)_PACK_RELATIVE_RELOCS\}>:[^<>]*>/gi,
-      '',
-    );
-  return !RELR.test(withoutSafeExpressions);
+function ungatedGeneratorText(args: string, probes: Set<string>): string {
+  const mask = (text: string) => text.replace(/[^\n]/g, ' ');
+  let withoutSafeExpressions = args.replace(/\$<\$<NOT:\$<PLATFORM_ID:Darwin>>:[^<>]*>/gi, mask);
+  withoutSafeExpressions = withoutSafeExpressions.replace(
+    /\$<\$<BOOL:\$\{([A-Za-z_][A-Za-z0-9_]*)\}>:[^<>]*>/g,
+    (expression, variable: string) => (probes.has(variable) ? mask(expression) : expression),
+  );
+  return withoutSafeExpressions;
 }
 
 type Branch = { condition: string; safe: boolean; first: boolean };
-function updateBranches(command: Command, stack: Branch[]): void {
+function updateBranches(command: Command, stack: Branch[], probes: Set<string>): void {
   if (command.name === 'if') {
-    stack.push({ condition: command.args, safe: safeCondition(command.args), first: true });
+    stack.push({ condition: command.args, safe: safeCondition(command.args, probes), first: true });
   } else if (command.name === 'elseif' && stack.length) {
     stack[stack.length - 1] = {
       condition: command.args,
-      safe: safeCondition(command.args),
+      safe: safeCondition(command.args, probes),
       first: false,
     };
   } else if (command.name === 'else' && stack.length) {
@@ -166,7 +187,7 @@ export function enclosingConditions(lines: string[]): string[][] {
   let next = 0;
   for (const command of commands(lines.join('\n'))) {
     while (next < command.start) result[next++] = stack.map((branch) => branch.condition);
-    updateBranches(command, stack);
+    updateBranches(command, stack, new Set());
     while (next <= command.end && next < result.length)
       result[next++] = stack.map((branch) => branch.condition);
   }
@@ -186,11 +207,24 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
   const findings: Finding[] = [];
   for (const file of [...files].sort()) {
     const stack: Branch[] = [];
+    const probes = new Set<string>();
     for (const command of commands(await Bun.file(`${root}/${file}`).text())) {
-      updateBranches(command, stack);
+      const args = argumentsOf(command.args).map(decoded);
+      if (
+        command.name === 'check_linker_flag' &&
+        stack.length === 0 &&
+        args.length === 3 &&
+        RELR.test(args[1] ?? '')
+      ) {
+        probes.add(args[2] ?? '');
+      } else if ((command.name === 'set' || command.name === 'unset') && args[0]) {
+        probes.delete(args[0]);
+      }
+      updateBranches(command, stack, probes);
       if (!isLinkCommand(command)) continue;
       // Arguments begin on the command's starting line, possibly after whitespace.
       const argumentLines = command.args.split('\n');
+      const ungatedLines = ungatedGeneratorText(command.args, probes).split('\n');
       for (let offset = 0; offset < argumentLines.length; offset += 1) {
         const text = argumentLines[offset] ?? '';
         if (AS_NEEDED.test(text)) {
@@ -205,7 +239,7 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
         } else if (
           RELR.test(text) &&
           !stack.some((branch) => branch.safe) &&
-          !generatorGate(text)
+          RELR.test(ungatedLines[offset] ?? '')
         ) {
           findings.push({
             file,

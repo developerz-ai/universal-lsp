@@ -4,6 +4,38 @@ import { fixture } from '../lib/fixture.ts';
 import { enclosingConditions, linkOptionLines, run } from './portable-linker-flags.ts';
 
 describe('portable-linker-flags', () => {
+  it('handles escapes, decoded names, condition tokens and actual probes', async () => {
+    const fx = await fixture({
+      'CMakeLists.txt': [
+        'message(STATUS a\\#b)',
+        'set(label foo\\(bar)',
+        'add_link_options(-Wl,--as-needed)',
+        'set("CMAKE_EXE_LINKER_FLAGS" "-Wl,--as-needed")',
+        'if("x AND NOT APPLE AND y" STREQUAL "x AND NOT APPLE AND y")',
+        ' add_link_options(-Wl,-z,pack-relative-relocs)',
+        'endif()',
+        'set(ULSP_HAS_PACK_RELATIVE_RELOCS ON)',
+        'if(ULSP_HAS_PACK_RELATIVE_RELOCS)',
+        ' add_link_options(-Wl,-z,pack-relative-relocs)',
+        'endif()',
+        `add_link_options("$<$<BOOL:\${ULSP_HAS_PACK_RELATIVE_RELOCS}>:-Wl,-z,pack-relative-relocs>")`,
+        'add_link_options("$<$<NOT:$<PLATFORM_ID:Darwin>>:\\',
+        '-Wl,-z,pack-relative-relocs>")',
+        'check_linker_flag(CXX "-Wl,-z,pack-relative-relocs" PROBED)',
+        'if(PROBED)',
+        ' add_link_options(-Wl,-z,pack-relative-relocs)',
+        'endif()',
+        `add_link_options("$<$<BOOL:\${PROBED}>:-Wl,-z,pack-relative-relocs>")`,
+        'add_link_options("$<$<NOT:$<PLATFORM_ID:Darwin>>:-Wl,-z,pack-relative-relocs>;\\',
+        '-Wl,-z,pack-relative-relocs")',
+      ].join('\n'),
+    });
+    try {
+      expect((await run(fx.root)).map((f) => f.line)).toEqual([3, 4, 6, 10, 12, 21]);
+    } finally {
+      fx.dispose();
+    }
+  });
   it('parses actual multiline CMake commands and comments', async () => {
     const fx = await fixture({
       'CMakeLists.txt': [
@@ -119,6 +151,7 @@ describe('portable-linker-flags', () => {
   it('allows relr behind a probe result or a platform gate', async () => {
     const fx = await fixture({
       'engine/CMakeLists.txt': [
+        'check_linker_flag(CXX "-Wl,-z,pack-relative-relocs" ULSP_HAS_PACK_RELATIVE_RELOCS)',
         'if(ULSP_HAS_PACK_RELATIVE_RELOCS)',
         '  add_link_options("LINKER:-z,pack-relative-relocs")',
         'endif()',

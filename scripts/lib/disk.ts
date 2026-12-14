@@ -55,16 +55,17 @@ export async function buildHoldings(repoRoot: string): Promise<Holding[]> {
   const found: Array<Omit<Holding, 'bytes'>> = [];
   for (const { path: checkout } of await listWorktrees(repoRoot)) {
     const here = checkout === repoRoot ? '' : `cd ${shellWord(checkout)} && `;
-    const { trees } = buildTrees(checkout);
-    // Its own list: `bin/dev clean` there knows no other name. An old commit may have none.
+    const { trees, strays } = buildTrees(checkout);
+    // `clean` here takes every tree. Another commit's may know only its own presets, if any.
     const presets =
-      trees.length > 0 && existsSync(`${checkout}/CMakePresets.json`)
+      here && trees.length > 0 && existsSync(`${checkout}/CMakePresets.json`)
         ? await presetNames(checkout)
         : [];
-    for (const name of trees) {
+    for (const name of [...trees, ...strays]) {
       const path = `${checkout}/build/${name}`;
       // `clean` would read a name like `--all` as an option.
-      const known = presets.includes(name) && !name.startsWith('-');
+      const known =
+        trees.includes(name) && (!here || presets.includes(name)) && !name.startsWith('-');
       const free = known ? `${here}bin/dev clean ${shellWord(name)}` : BY_HAND;
       found.push({ kind: 'build tree', path, used: treeUsed(path), free });
     }

@@ -1,9 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { HELD_ENV, lockTree } from './tree-lock.ts';
+import { HELD_ENV, lockCheckout, lockTree } from './tree-lock.ts';
 
 // A hang guard, not a speed check (scripts/deps.test.ts).
 setDefaultTimeout(60_000);
@@ -67,7 +75,7 @@ describe.skipIf(process.platform === 'win32')('lockTree', () => {
     await first.proc.exited;
     const killed = Date.now();
     using lock = await lockTree('dev', 'x', root);
-    expect(lock.fds).toHaveLength(1);
+    expect(lock.fds).toHaveLength(2);
     expect(Date.now() - killed).toBeGreaterThan(1000);
   });
 
@@ -76,7 +84,7 @@ describe.skipIf(process.platform === 'win32')('lockTree', () => {
     try {
       using mine = await lockTree('dev', 'x', root);
       using theirs = await lockTree('dev', 'x', other);
-      expect([mine, theirs].map((lock) => lock.fds.length)).toEqual([1, 1]);
+      expect([mine, theirs].map((lock) => lock.fds.length)).toEqual([2, 2]);
     } finally {
       rmSync(other, { recursive: true, force: true });
     }
@@ -87,7 +95,7 @@ describe.skipIf(process.platform === 'win32')('lockTree', () => {
       using outer = await lockTree('dev', 'bin/check', root);
       using inner = await lockTree('dev', 'bin/dev build', root);
       using other = await lockTree('asan', 'bin/dev asan', root);
-      expect([outer, inner, other].map((lock) => lock.fds.length)).toEqual([1, 0, 1]);
+      expect([outer, inner, other].map((lock) => lock.fds.length)).toEqual([2, 0, 2]);
       expect(JSON.parse(process.env[HELD_ENV] ?? '')).toEqual([
         `${root}/tmp/locks/dev.lock`,
         `${root}/tmp/locks/asan.lock`,
@@ -95,7 +103,7 @@ describe.skipIf(process.platform === 'win32')('lockTree', () => {
     }
     expect(process.env[HELD_ENV]).toBe('[]');
     using again = await lockTree('dev', 'x', root);
-    expect(again.fds).toHaveLength(1);
+    expect(again.fds).toHaveLength(2);
   });
 
   it('does not wait for itself in a checkout whose path holds a line break', async () => {
@@ -137,5 +145,28 @@ describe.skipIf(process.platform === 'win32')('lockTree', () => {
     } finally {
       second.proc.kill('SIGKILL');
     }
+  });
+
+  it('keeps the lock of the checkout apart from that of any tree', async () => {
+    for (const tree of ['checkout', '.checkout'])
+      expect((await lockTree(tree, 'x', root)).fds).toHaveLength(2);
+  });
+
+  it('lockCheckout refuses while anything builds, and lets nothing start after', async () => {
+    {
+      using _build = await lockTree('dev', 'bin/dev build', root);
+      expect(lockCheckout(root)).toMatch(
+        /^build\/dev is in use by pid \d+ \(bin\/dev build\), for /,
+      );
+    }
+    const removal = lockCheckout(root);
+    if (typeof removal === 'string') throw new Error(removal);
+    const first = holder(root, 'bin/dev build', '');
+    expect(await text(first.err)).toContain('is being removed by bin/dev worktree rm');
+    renameSync(root, `${root}-gone`);
+    removal[Symbol.dispose]();
+    expect(await text(first.err)).toContain('was removed while this waited');
+    expect(await first.proc.exited).not.toBe(0);
+    renameSync(`${root}-gone`, root);
   });
 });

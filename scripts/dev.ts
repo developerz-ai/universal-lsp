@@ -315,8 +315,10 @@ export const COMMANDS: Command[] = [
     run: (_, argv) => script('build-times', argv),
   },
   {
-    usage: 'bin/dev clean [preset | --all]',
-    about: 'delete a build tree (default dev), or all of them; ccache keeps the objects',
+    usage: 'bin/dev clean [preset | --all | --stale] [--dry-run]',
+    about:
+      'delete a build tree (default dev), all of them, or whatever has gone stale. ' +
+      'EVERYTHING inside a build tree goes, your own notes and files too',
     raw: true,
     run: (_, argv) => script('clean', argv),
   },
@@ -338,6 +340,14 @@ export const COMMANDS: Command[] = [
       'one row per thing that can drift; --fix quarantines merged worktrees, --timings times the loops',
     raw: true,
     run: (_, argv) => script('doctor', argv),
+  },
+  {
+    usage: 'bin/dev worktree add <branch> | list | rm <name> [--dry-run]',
+    about:
+      'a second branch in flight, under .claude/worktrees. rm deletes its build trees, ' +
+      'node_modules/ and .cache/clangd/, EVERYTHING in them included, and puts the rest aside',
+    raw: true,
+    run: (_, argv) => script('worktree', argv),
   },
   {
     usage: 'bin/dev help',

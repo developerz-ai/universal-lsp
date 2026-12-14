@@ -4,6 +4,67 @@ import { fixture } from '../lib/fixture.ts';
 import { enclosingConditions, linkOptionLines, run } from './portable-linker-flags.ts';
 
 describe('portable-linker-flags', () => {
+  it('parses actual multiline CMake commands and comments', async () => {
+    const fx = await fixture({
+      'CMakeLists.txt': [
+        'message(STATUS "Do not use add_link_options(-Wl,--as-needed)")',
+        '#[=[',
+        'add_link_options(-Wl,--as-needed)',
+        ']=]',
+        'ADD_LINK_OPTIONS(-L/opt//lib -Wl,--as-needed)',
+        'set(',
+        ' CMAKE_EXE_LINKER_FLAGS "-Wl,--as-needed")',
+        'if(',
+        ' NOT APPLE',
+        ')',
+        ' add_link_options(-Wl,-z,pack-relative-relocs)',
+        'endif()',
+      ].join('\n'),
+    });
+    try {
+      expect((await run(fx.root)).map((f) => f.line)).toEqual([5, 7]);
+    } finally {
+      fx.dispose();
+    }
+  });
+
+  it('rejects unsafe branches and unrelated or negated gates', async () => {
+    const fx = await fixture({
+      'CMakeLists.txt': [
+        'if(APPLE)',
+        ' add_link_options(-Wl,-z,pack-relative-relocs)',
+        'else()',
+        ' add_link_options(-Wl,-z,pack-relative-relocs)',
+        'endif()',
+        'if(NOT ULSP_HAS_PACK_RELATIVE_RELOCS)',
+        ' add_link_options(-Wl,-z,pack-relative-relocs)',
+        'endif()',
+        'if(NOT APPLE OR SOME_OTHER_CONDITION)',
+        ' add_link_options(-Wl,-z,pack-relative-relocs)',
+        'endif()',
+        'add_link_options("$<$<PLATFORM_ID:Darwin>:-Wl,-z,pack-relative-relocs>")',
+      ].join('\n'),
+    });
+    try {
+      expect((await run(fx.root)).map((f) => f.line)).toEqual([2, 7, 10, 12]);
+    } finally {
+      fx.dispose();
+    }
+  });
+  it('rejects ungated relr alongside a gated occurrence in one argument', async () => {
+    const fx = await fixture({
+      'CMakeLists.txt': [
+        'add_link_options("$<$<NOT:$<PLATFORM_ID:Darwin>>:-Wl,-z,pack-relative-relocs>;-Wl,-z,pack-relative-relocs")',
+        'add_link_options("$<$<NOT:$<PLATFORM_ID:Darwin>>:-Wl,-z,pack-relative-relocs>")',
+      ].join('\n'),
+    });
+    try {
+      expect((await run(fx.root)).map((f) => f.line)).toEqual([1]);
+    } finally {
+      fx.dispose();
+    }
+  });
+
   it('flags --as-needed in a CMake link option, naming the flag and the fix', async () => {
     const fx = await fixture({
       'cmake/CompilerWarnings.cmake': 'add_link_options(-Wl,--as-needed)\n',

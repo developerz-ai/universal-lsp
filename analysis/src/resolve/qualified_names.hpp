@@ -18,8 +18,15 @@ struct NameEntry {
     Sid family = 0;
     /// Not nested in a function or method: visible beyond its own body.
     bool global = false;
-    /// Internal linkage (Visibility::file): no other file's lookup lands on it.
+    /// Internal linkage (Visibility::file, e.g. C++ `static`): no other
+    /// translation unit's lookup lands on it. Set for headers too: a header's
+    /// internal-linkage def belongs to each TU that includes it, not to the
+    /// whole workspace.
     bool file_local = false;
+    /// `file_local` declared in a header: reachable only through the caller's
+    /// include closure (the header is part of that TU). False for internal
+    /// linkage in a source file, which no other file may see.
+    bool file_local_in_header = false;
 };
 
 class QualifiedNames {

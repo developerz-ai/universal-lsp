@@ -187,4 +187,24 @@ TEST(Resolve, CppReceiverProofDoesNotEscapeItsSignatureScope) {
         << test::reference_edges(g);
 }
 
+// A header `static` is internal to each translation unit that includes it:
+// the includer binds, a file outside that include closure binds nothing.
+TEST(Resolve, CppHeaderInternalLinkageRequiresIncludeClosure) {
+    CodeGraph g;
+    test::load(g, {{"helper.hpp", "namespace detail {\n"
+                                  "static int helper() { return 1; }\n"
+                                  "}\n"},
+                   {"includer.cpp", "#include \"helper.hpp\"\n"
+                                    "int included() { return detail::helper(); }\n"},
+                   {"non_includer.cpp", "int outside() { return detail::helper(); }\n"}});
+    const std::string target = "helper.hpp:detail::helper";
+    EXPECT_TRUE(has_edge(g, "includer.cpp:included -calls[resolved]-> " + target))
+        << test::reference_edges(g);
+    const std::string prefix = "non_includer.cpp:outside";
+    for (const std::string_view kind :
+         {" -calls[resolved]-> ", " -calls_candidate[", " -calls[heuristic]-> "}) {
+        EXPECT_FALSE(has_edge(g, prefix + std::string(kind) + target)) << test::reference_edges(g);
+    }
+}
+
 } // namespace

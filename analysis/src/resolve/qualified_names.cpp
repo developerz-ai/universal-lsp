@@ -38,12 +38,14 @@ void QualifiedNames::add(FileId file, const FileRecord& record) {
         packages_[record.package].push_back(file);
     }
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
+        const bool internal_linkage =
+            record.surface().defs.visibility[d] == extract::Visibility::file;
         const NameEntry e{.ref = {file, d},
                           .kind = record.surface().defs.kind[d],
                           .family = record.family,
                           .global = !nested_in_body(record.surface(), d),
-                          .file_local = !record.header && record.surface().defs.visibility[d] ==
-                                                              extract::Visibility::file};
+                          .file_local = internal_linkage,
+                          .file_local_in_header = internal_linkage && record.header};
         names_[record.def_name[d]].push_back(e);
         qnames_[record.def_qname[d]].push_back(e);
     }

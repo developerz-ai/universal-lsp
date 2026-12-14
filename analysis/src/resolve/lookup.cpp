@@ -89,6 +89,38 @@ Sid Lookup::consult(std::string_view text) {
     return sid;
 }
 
+bool Lookup::reachable(const NameEntry& e) const {
+    if (!e.file_local || e.ref.file == file_) {
+        return true;
+    }
+    // A `static` in a non-header source file is never visible to another file;
+    // only a header's internal-linkage def can be inherited through includes.
+    if (!e.file_local_in_header) {
+        return false;
+    }
+    // Walk the caller's includes forward: a header's own imports cannot
+    // certify who includes it. `queue` is both BFS queue and visited set;
+    // the depth bound keeps cycles and pathological graphs finite.
+    std::vector<FileId> queue{file_};
+    for (std::size_t head = 0; head < queue.size() && queue.size() <= 64; ++head) {
+        const FileId current = queue[head];
+        if (!ws_.files.live(current) ||
+            std::ranges::find(queue.begin(), queue.begin() + static_cast<std::ptrdiff_t>(head),
+                              current) != queue.begin() + static_cast<std::ptrdiff_t>(head)) {
+            continue;
+        }
+        for (const ImportResolution& import : rec(current).imports) {
+            for (const FileId target : import.targets) {
+                if (target == e.ref.file) {
+                    return true;
+                }
+                queue.push_back(target);
+            }
+        }
+    }
+    return false;
+}
+
 bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
     if (scope == extract::kNone) {
         return true;

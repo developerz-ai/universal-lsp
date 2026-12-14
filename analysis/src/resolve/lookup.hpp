@@ -2,7 +2,8 @@
 // local scope -> imported names -> same module -> enclosing namespaces ->
 // globally unique name. A member access (`x.m()`) goes through receiver typing
 // first (receivers.cpp). Another file's internal-linkage definition
-// (Visibility::file) is never a target.
+// (Visibility::file) is never a target, except that a header's internal-linkage
+// def is part of every translation unit that includes it.
 //
 // More than one target is never a certain edge: it is a candidate set,
 // capped at kCandidateCap; past the cap the reference is counted, not fanned
@@ -17,6 +18,7 @@
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
 
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
@@ -217,9 +219,10 @@ private:
 
     Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context);
 
-    /// A workspace-table entry this file may land on: not another file's
-    /// internal-linkage definition.
-    bool reachable(const NameEntry& e) const { return !e.file_local || e.ref.file == file_; }
+    /// A workspace-table entry this file may land on. Internal linkage in a
+    /// source file is never visible elsewhere; in a header it is visible only
+    /// to files that include that header (directly or transitively).
+    bool reachable(const NameEntry& e) const;
 
     Sid consult(std::string_view text);
 

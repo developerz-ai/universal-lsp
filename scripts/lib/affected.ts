@@ -16,10 +16,32 @@ export type Subsystem = 'graph-lite' | 'engine' | 'analysis' | 'daemon' | 'cli' 
 
 export const PORTABILITY_RUNNERS = ['macos-15', 'windows-2025'] as const;
 
-/** Keep both portability slots for graph-lite. Windows also serves the engine. */
-export function portabilityRunners(subsystems: readonly Subsystem[]): string[] {
+/**
+ * A source only the Windows build compiles, by its name: `socket_win.cpp`,
+ * `windows_stdio.hpp`, `persistence_windows_test.cpp`, `watch/rdcw.cpp`. Guard:
+ * ci-portability.test.ts holds every source a CMake file adds under `if(WIN32)`
+ * against it.
+ */
+export const WINDOWS_SOURCE = /(?:^|[/_.-])(?:win|win32|windows|rdcw)(?=[/_.-]|$)/;
+
+/**
+ * The macOS and Windows cells a run needs. A graph-lite change keeps both, on
+ * every event: its persistence layer is per-OS code behind one ABI. Any other
+ * build runs the Windows engine suite on main, in the merge queue and by hand —
+ * and on a pull request only when the diff names a Windows source. The cell is
+ * 6-12 minutes on its own (cold Windows compile, slow process start), so on
+ * every PR it alone held the required check past its 3-minute budget; a break
+ * in shared code now shows on the push to main, which a release must be green on.
+ */
+export function portabilityRunners(
+  subsystems: readonly Subsystem[],
+  changedFiles: readonly string[],
+  pullRequest: boolean,
+): string[] {
   if (subsystems.includes('graph-lite')) return [...PORTABILITY_RUNNERS];
-  return subsystems.length > 0 ? [PORTABILITY_RUNNERS[1]] : [];
+  if (subsystems.length === 0) return [];
+  if (pullRequest && !changedFiles.some((file) => WINDOWS_SOURCE.test(file))) return [];
+  return [PORTABILITY_RUNNERS[1]];
 }
 
 /** Who must be re-verified when a subsystem changes. Dependencies flow one way. */
@@ -39,19 +61,23 @@ const DEPENDENTS: Record<Subsystem, Subsystem[]> = {
  * proves nothing. Guard: affected.test.ts walks ci.yml and the imports.
  */
 export const BUILD_LANE_SCRIPTS = [
+  'scripts/asan-shard.ts',
   'scripts/ci/apt-install.sh',
   'scripts/changed.ts',
   'scripts/dz-cutover-inventory.ts',
   'scripts/grammar-smoke.ts',
   'scripts/lib/affected.ts',
+  'scripts/lib/asan-shards.ts',
   'scripts/lib/cli.ts',
   'scripts/lib/cmd.ts',
   'scripts/lib/dz-cutover.ts',
+  'scripts/lib/gate.ts',
   'scripts/lib/git.ts',
   'scripts/lib/log.ts',
   'scripts/lib/sanitizer-commands.ts',
   'scripts/lib/scratch.ts',
   'scripts/lib/test-budget.ts',
+  'scripts/lib/tree-lock.ts',
   'scripts/lib/pool.ts',
   'scripts/perf/query-growth.ts',
   'scripts/release/native-build.ts',
@@ -96,6 +122,7 @@ const OWNERS: Array<[string, Subsystem]> = [
   ['docs/engine/cli.md', 'engine'],
   ['docs/plugins/schema.md', 'engine'],
   ['docs/plugins/languages.md', 'plugins'],
+  ['docs/plugins/examples/', 'plugins'],
   ['packaging/agents/', 'engine'],
   ['packaging/launchd/', 'engine'],
   ['packaging/systemd/', 'engine'],

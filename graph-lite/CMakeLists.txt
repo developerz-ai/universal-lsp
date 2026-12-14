@@ -46,6 +46,7 @@ endif()
 add_library(graph-lite ${GRAPH_LITE_LIBRARY_TYPE}
     src/version.cpp
     src/id_rank.cpp
+    src/huge_pages.cpp
     src/intern.cpp
     src/base_segment.cpp
     src/delta.cpp

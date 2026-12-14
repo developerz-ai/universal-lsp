@@ -201,9 +201,9 @@ Or vendor the directory and `add_subdirectory(graph-lite)`. It configures
 standalone, so neither path needs anything else from the repository it currently
 lives in.
 
-For external-runtime ABI probes, see [`../../bindings/`](../../bindings/). The
-Ruby, Bun, and Python examples there load this shared library directly; they are
-reference examples, not supported packages.
+Wrappers for Python, Ruby, JavaScript (Bun) and Rust are in
+[`../../bindings/`](../../bindings/) and load this shared library directly; see
+[bindings.md](bindings.md). They are tested in CI, not yet published to a registry.
 
 ## License and versioning
 

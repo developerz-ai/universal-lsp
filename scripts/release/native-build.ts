@@ -6,7 +6,7 @@
  * scripts/release-parity.test.ts holds the two jobs equal.
  *
  *   bun run scripts/release/native-build.ts --target darwin-arm64|darwin-x64|windows-x64
- *   bun run scripts/release/native-build.ts --graph-lite | --windows-dev
+ *   bun run scripts/release/native-build.ts --graph-lite | --windows-dev | --macos-dev
  *
  * `--target` configures and builds the `release-static` preset, stages the
  * binary and its symbols (macOS: a .dSYM, then strip and ad-hoc re-sign), and
@@ -15,6 +15,10 @@
  *
  * `--graph-lite` builds graph-lite standalone with the same toolchain: the PR
  * lane's cheap portability check (ci.yml `portability`).
+ *
+ * `--windows-dev` and `--macos-dev` build the `dev` preset with that toolchain
+ * and run the whole suite: the engine's tests off Linux (ci.yml `portability`
+ * on Windows, nightly.yml `macos`).
  *
  * WINDOWS TOOLCHAIN: the clang that ships inside the Visual Studio install the
  * build links against, never a separately installed LLVM. The MSVC STL refuses a
@@ -52,18 +56,19 @@ export const VS_COMPONENTS = [
 
 export type Mode =
   | { kind: 'target'; target: NativeTarget }
-  | { kind: 'graph-lite' | 'windows-dev' };
+  | { kind: 'graph-lite' | 'windows-dev' | 'macos-dev' };
 
 export function parseArgs(argv: string[]): Mode {
   if (argv.length === 1 && argv[0] === '--graph-lite') return { kind: 'graph-lite' };
   if (argv.length === 1 && argv[0] === '--windows-dev') return { kind: 'windows-dev' };
+  if (argv.length === 1 && argv[0] === '--macos-dev') return { kind: 'macos-dev' };
   if (argv.length === 2 && argv[0] === '--target') {
     const target = argv[1] as NativeTarget;
     if (NATIVE_TARGETS.includes(target)) return { kind: 'target', target };
     throw new Error(`--target '${argv[1]}': expected one of ${NATIVE_TARGETS.join(', ')}`);
   }
   throw new Error(
-    `usage: native-build.ts --target <${NATIVE_TARGETS.join('|')}> | --graph-lite | --windows-dev (got: ${argv.join(' ') || 'nothing'})`,
+    `usage: native-build.ts --target <${NATIVE_TARGETS.join('|')}> | --graph-lite | --windows-dev | --macos-dev (got: ${argv.join(' ') || 'nothing'})`,
   );
 }
 
@@ -254,11 +259,26 @@ async function windowsDev(): Promise<void> {
   await stream(['ctest', '--preset', 'dev', '-E', persistence], env);
 }
 
+/**
+ * The dev build and its whole suite on macOS: the one host where the FSEvents
+ * watcher, the launchd pack and Apple's linker are what the tests run against.
+ */
+async function macosDev(): Promise<void> {
+  if (process.platform !== 'darwin') {
+    throw new Error(`--macos-dev runs on macOS; this host is ${process.platform}`);
+  }
+  const env = { ...(await toolchain()), CTEST_PARALLEL_LEVEL: String(availableParallelism()) };
+  await stream(['cmake', '--preset', 'dev'], env);
+  await stream(['cmake', '--build', '--preset', 'dev'], env);
+  await stream(['ctest', '--preset', 'dev'], env);
+}
+
 if (import.meta.main) {
   try {
     const mode = parseArgs(process.argv.slice(2));
     if (mode.kind === 'target') await buildTarget(mode.target);
     else if (mode.kind === 'windows-dev') await windowsDev();
+    else if (mode.kind === 'macos-dev') await macosDev();
     else await buildGraphLite();
   } catch (err) {
     fail(err instanceof Error ? err.message : String(err));

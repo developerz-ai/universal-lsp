@@ -53,7 +53,7 @@ endif()
 # source once, under the library's own flags, instead of linting it twice.
 set_target_properties(graph_lite_internal PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
 ulsp_add_test(graph_lite_store_csr_test
-    SOURCES store_csr_test.cpp store_csr_builders_test.cpp
+    SOURCES store_csr_test.cpp store_csr_builders_test.cpp huge_pages_test.cpp
     LINK    graph_lite_internal
     GTEST_MAIN ${graph_lite_internal_gtest})
 
@@ -185,6 +185,14 @@ if(ULSP_BUILD_FUZZ)
             "is ${CMAKE_CXX_COMPILER_ID}. Configure with -DCMAKE_CXX_COMPILER=clang++.")
     endif()
     add_subdirectory(fuzz)
+endif()
+
+# Language bindings load the shared library into another runtime's process
+# (python3, ruby, bun, cargo test). A sanitized library cannot be loaded by an
+# unsanitized interpreter, so sanitizer trees do not register them; the dev
+# tree and the CI standalone job do.
+if(NOT ULSP_SANITIZE)
+    add_subdirectory(bindings)
 endif()
 
 # Batches, reservations and out-of-order ids: batch-applied graphs equal the

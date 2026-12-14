@@ -5,6 +5,7 @@
 // bitmaps, tag tables, the dense remaps the property columns follow — and
 // adopt() swaps it in without allocating. A refusal anywhere in the build
 // leaves the graph exactly as it was.
+#include "huge_pages.hpp"
 #include "store.hpp"
 
 #include <algorithm>
@@ -60,8 +61,8 @@ Compaction Store::build_compaction() const {
     SegmentRows rows;
 
     const uint32_t node_slot_count = node_slots();
-    rows.node_ids.reserve(static_cast<size_t>(node_count_));
-    rows.node_tags.reserve(static_cast<size_t>(node_count_));
+    reserve_huge(rows.node_ids, static_cast<size_t>(node_count_));
+    reserve_huge(rows.node_tags, static_cast<size_t>(node_count_));
     next.node_remap.assign(node_slot_count, kNoIndex);
     CodeRemap node_codes(node_tags_.size());
     for (const uint32_t node : live_in_id_order<true>()) {
@@ -72,10 +73,10 @@ Compaction Store::build_compaction() const {
 
     const uint32_t edge_slot_count = edge_slots();
     const uint32_t base_edges = base_->edge_count();
-    rows.edge_ids.reserve(static_cast<size_t>(edge_count_));
-    rows.edge_from.reserve(static_cast<size_t>(edge_count_));
-    rows.edge_to.reserve(static_cast<size_t>(edge_count_));
-    rows.edge_tags.reserve(static_cast<size_t>(edge_count_));
+    reserve_huge(rows.edge_ids, static_cast<size_t>(edge_count_));
+    reserve_huge(rows.edge_from, static_cast<size_t>(edge_count_));
+    reserve_huge(rows.edge_to, static_cast<size_t>(edge_count_));
+    reserve_huge(rows.edge_tags, static_cast<size_t>(edge_count_));
     next.edge_remap.assign(edge_slot_count, kNoIndex);
     CodeRemap edge_codes(edge_tags_.size());
     for (const uint32_t edge : live_in_id_order<false>()) {
@@ -105,7 +106,7 @@ template <bool Nodes>
 std::vector<uint32_t> Store::live_in_id_order() const {
     const LiveBits& live = Nodes ? node_live_ : edge_live_;
     std::vector<uint32_t> order;
-    order.reserve(static_cast<size_t>(Nodes ? node_count_ : edge_count_));
+    reserve_huge(order, static_cast<size_t>(Nodes ? node_count_ : edge_count_));
     for (uint32_t slot = 0; slot < live.size(); ++slot)
         if (live.test(slot))
             order.push_back(slot);

@@ -166,6 +166,14 @@ strings, the block table and skipped optional sections) are released from the
 process with `madvise(MADV_DONTNEED)` after the load — advice, best effort. On
 Windows the call is a no-op and the cache manager decides what stays resident.
 
+**One scratch array while checking.** Proving a direction's lists against the
+edge rows reads, for every listed edge, both of that edge's ends — at an edge
+that is anywhere in the file. The load copies the two end arrays side by side
+into memory of its own first (8 bytes an edge, on large pages where the system
+gives them), so each listed edge costs one scattered read instead of two, and
+asks for the read a few dozen entries ahead. The copy is released before the load
+returns; nothing of it is kept.
+
 **Zero-copy only where the bytes cannot change.** The checksums are verified once,
 at load; afterwards the graph indexes its base arrays directly, so those bytes must
 never change. A private mapping does not freeze pages it has not yet read, so:

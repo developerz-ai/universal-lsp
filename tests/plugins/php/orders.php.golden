@@ -33,6 +33,7 @@ def module Shop\Orders @3:1-68:1 name@3:11-3:22 sig="namespace Shop\\Orders;"
   def function Shop\Orders::region_rate @52:1-56:2 name@52:10-52:21 sig="function region_rate(): int"
   def class Shop\Orders::OrderTest @61:1-67:2 name@61:7-61:16 sig="class OrderTest extends TestCase"
     def method Shop\Orders::OrderTest::testAddKeepsTheLine @63:5-66:6 name@63:21-63:40 vis=public sig="public function testAddKeepsTheLine(): void"
+ref import __DIR__ @5:14-5:21 in=Shop\Orders
 ref import Amount @8:16-8:22 in=Shop\Orders recv=Shop\Money
 ref type Order @12:27-12:32 in=Shop\Orders::Pricer::price
 ref call error_log @19:9-19:18 in=Shop\Orders::Loggable::log
@@ -56,7 +57,7 @@ ref call price @65:51-65:56 in=Shop\Orders::OrderTest::testAddKeepsTheLine recv=
 ref instantiate Order @65:61-65:66 in=Shop\Orders::OrderTest::testAddKeepsTheLine
 bind $order: Order in=Shop\Orders::Pricer::price
 bind $order: Order in=Shop\Orders::Order::price
-import "__DIR__/money.php" @5:1-5:36
+import "__DIR__/money.php" @5:1-5:36 names=__DIR__
 import "lib/pricer.php" @6:1-6:25
 import "Shop\\Money\\Amount" @8:5-8:22 names=Amount
 test test "testAddKeepsTheLine" @63:5-66:6 def=Shop\Orders::OrderTest::testAddKeepsTheLine

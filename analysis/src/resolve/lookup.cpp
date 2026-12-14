@@ -152,10 +152,8 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     if (o.certain() && !takes_arguments(o.targets.front())) {
         o.demote(); // some overload this lookup did not see
     }
-    if (self_.language == "swift" && o.certain() &&
-        !swift_same_package(ws_.files.path(file_), ws_.files.path(o.targets.front().file),
-                            ws_.files)) {
-        o.demote();
+    if (self_.language == "swift") {
+        limit_to_seen(o);
     }
     return o;
 }

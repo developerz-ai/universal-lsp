@@ -9,7 +9,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <utility>
 
@@ -166,7 +168,11 @@ bool touches(const HighlightRequest& request, const Highlight& h) {
     return h.end > request.from && h.begin < request.to;
 }
 
-// One language's own captures over one tree.
+void keep_touching(std::vector<Highlight>& highlights, const HighlightRequest& request) {
+    std::erase_if(highlights, [&](const Highlight& h) { return !touches(request, h); });
+}
+
+// One language's own captures over one tree, the tokens that touch the range.
 std::vector<Highlight> layer(const HighlightRequest& request, const parse::Language& language,
                              TSNode root) {
     const auto query = language.highlights();
@@ -189,19 +195,33 @@ std::vector<Highlight> layer(const HighlightRequest& request, const parse::Langu
     for (std::uint32_t id = 0; id < by_capture.size(); ++id) {
         by_capture[id] = rule_for(query->capture_name(id));
     }
-    std::vector<Paint> paints;
-    check(parse::run_query(*query, root, request.source, options, [&](const parse::Match& match) {
-        for (const auto& capture : match.captures) {
-            const Rule* rule = by_capture[capture.id];
-            const auto begin = ts_node_start_byte(capture.node);
-            const auto end = ts_node_end_byte(capture.node);
-            if (rule != nullptr && begin < end) {
-                paints.push_back({begin, end, ts_node_descendant_count(capture.node), match.pattern,
-                                  rule->style});
+    const auto painted = [&](std::uint32_t from, std::uint32_t to) {
+        options.from = from;
+        options.to = to;
+        std::vector<Paint> paints;
+        const auto collect = [&](const parse::Match& match) {
+            for (const auto& capture : match.captures) {
+                const Rule* rule = by_capture[capture.id];
+                const auto begin = ts_node_start_byte(capture.node);
+                const auto end = ts_node_end_byte(capture.node);
+                if (rule != nullptr && begin < end && end > from && begin < to) {
+                    paints.push_back({begin, end, ts_node_descendant_count(capture.node),
+                                      match.pattern, rule->style});
+                }
             }
-        }
-    }));
-    return paint(paints, request.source);
+        };
+        check(parse::run_query(*query, root, request.source, options, collect));
+        auto out = paint(paints, request.source);
+        keep_touching(out, request);
+        return out;
+    };
+    auto out = painted(request.from, request.to);
+    // Where a token reaches past the range, captures out there still split it.
+    if (!out.empty() && (out.front().begin < request.from || out.back().end > request.to)) {
+        out = painted(std::min(request.from, out.front().begin),
+                      std::max(request.to, out.back().end));
+    }
+    return out;
 }
 
 // `over` on top of `under`; both sorted and free of overlap, as is the result.
@@ -253,12 +273,50 @@ std::vector<Highlight> clipped(const std::vector<Highlight>& guest, std::span<co
     return out;
 }
 
-// The highlights that touch the request's range, each whole and in its colour: what is
-// outside the range still decides where a token that reaches into it is split.
+// `ranges` without what lies outside `around`, both sorted and free of overlap.
+std::vector<TSRange> within(std::span<const TSRange> ranges, std::span<const TSRange> around) {
+    std::vector<TSRange> out;
+    for (const TSRange& r : ranges) {
+        auto a = std::ranges::upper_bound(around, r.start_byte, {}, &TSRange::end_byte);
+        for (; a != around.end() && a->start_byte < r.end_byte; ++a) {
+            const TSRange& first = a->start_byte > r.start_byte ? *a : r;
+            const TSRange& last = a->end_byte < r.end_byte ? *a : r;
+            out.push_back({first.start_point, last.end_point, first.start_byte, last.end_byte});
+        }
+    }
+    return out;
+}
+
+struct Guest {
+    const parse::Language* language;
+    std::vector<TSRange> ranges; // what its parser reads
+    std::vector<TSRange> own;    // what it paints
+};
+
+// Two injections may claim the same text: the first keeps it.
+void share_out(std::vector<Guest>& guests) {
+    std::vector<std::pair<TSRange, Guest*>> claims;
+    for (Guest& guest : guests) {
+        for (const TSRange& range : guest.ranges) {
+            claims.emplace_back(range, &guest);
+        }
+    }
+    std::ranges::stable_sort(claims, {}, [](const auto& c) { return c.first.start_byte; });
+    std::uint32_t covered = 0;
+    for (auto& [range, guest] : claims) {
+        range.start_byte = std::max(range.start_byte, covered);
+        if (range.start_byte < range.end_byte) {
+            guest->own.push_back(range);
+            covered = range.end_byte;
+        }
+    }
+}
+
+// The highlights that touch the request's range, each whole and in its colour. The tree was
+// parsed from `around`, so an injection holds no more of the text than that.
 std::vector<Highlight> highlight_tree(HighlightRequest request, const parse::Language& language,
-                                      TSNode root, int depth) {
+                                      TSNode root, std::span<const TSRange> around, int depth) {
     auto out = layer(request, language, root);
-    std::erase_if(out, [&](const Highlight& h) { return !touches(request, h); });
     if (!out.empty()) { // an injection there splits these too
         request.from = std::min(request.from, out.front().begin);
         request.to = std::max(request.to, out.back().end);
@@ -272,35 +330,35 @@ std::vector<Highlight> highlight_tree(HighlightRequest request, const parse::Lan
         *queries.injections(), root, request.source,
         {.match_limit = kMatchLimit, .stop = request.stop, .locals = nullptr});
     check(scan.run);
-    std::vector<Highlight> guests;
+    std::vector<Guest> guests;
     for (const auto& region : scan.regions) {
-        const auto* guest = request.registry->find_by_name(region.language_name);
-        if (guest == nullptr || region.ranges.back().end_byte <= request.from ||
-            region.ranges.front().start_byte >= request.to) {
+        if (const auto* guest = request.registry->find_by_name(region.language_name)) {
+            guests.push_back({guest, within(region.ranges, around), {}});
+        }
+    }
+    share_out(guests);
+    std::vector<Highlight> laid;
+    for (const Guest& guest : guests) {
+        if (guest.own.empty() || guest.own.back().end_byte <= request.from ||
+            guest.own.front().start_byte >= request.to) {
             continue;
         }
-        const auto tree = parse::parse({.language = guest->ts_language(),
+        const auto tree = parse::parse({.language = guest.language->ts_language(),
                                         .bytes = request.source,
                                         .old_tree = nullptr,
-                                        .included_ranges = region.ranges},
+                                        .included_ranges = guest.ranges},
                                        request.stop);
         if (!tree) {
             throw core::Cancelled("lsp::highlight", "request cancelled", "none");
         }
         const auto inner =
-            highlight_tree(request, *guest, ts_tree_root_node(tree.value().get()), depth + 1);
-        const auto painted = clipped(inner, region.ranges, request.source);
-        guests.insert(guests.end(), painted.begin(), painted.end());
+            highlight_tree(request, *guest.language, ts_tree_root_node(tree.value().get()),
+                           guest.ranges, depth + 1);
+        const auto painted = clipped(inner, guest.own, request.source);
+        laid.insert(laid.end(), painted.begin(), painted.end());
     }
-    // Two injections may claim the same text: the first keeps it.
-    std::ranges::stable_sort(guests, {}, &Highlight::begin);
-    std::uint32_t covered = 0;
-    std::erase_if(guests, [&](const Highlight& h) {
-        const bool taken = h.begin < covered;
-        covered = std::max(covered, taken ? covered : h.end);
-        return taken;
-    });
-    return overlay(out, guests, request.source);
+    std::ranges::sort(laid, {}, &Highlight::begin);
+    return overlay(out, laid, request.source);
 }
 
 } // namespace
@@ -324,8 +382,12 @@ std::string style_name(HighlightStyle style) {
 }
 
 std::vector<Highlight> highlight(const HighlightRequest& request) {
-    auto out = highlight_tree(request, *request.language, request.root, 0);
-    std::erase_if(out, [&](const Highlight& h) { return !touches(request, h); });
+    if (request.from >= request.to) {
+        return {}; // nothing overlaps an empty range
+    }
+    const TSRange whole{{0, 0}, {UINT32_MAX, UINT32_MAX}, 0, UINT32_MAX};
+    auto out = highlight_tree(request, *request.language, request.root, std::span(&whole, 1), 0);
+    keep_touching(out, request);
     return out;
 }
 

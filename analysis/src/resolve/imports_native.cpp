@@ -425,6 +425,15 @@ std::optional<FileId> only_header_ending_in(std::string_view spec, const FileSet
     return found;
 }
 
+/// `sys/types.h`: a directory of headers the system has, so the compiler reads
+/// those, whatever copy the workspace keeps.
+bool system_header(std::string_view spec) {
+    constexpr std::string_view dirs[]{"arpa",     "asm",  "asm-generic", "bits", "gnu",
+                                      "linux",    "mach", "machine",     "net",  "netinet",
+                                      "netinet6", "rpc",  "sys"};
+    return std::ranges::find(dirs, spec.substr(0, spec.find('/'))) != std::end(dirs);
+}
+
 } // namespace
 
 ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
@@ -455,7 +464,8 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
         }
     }
     // With a compile command, what no directory of it holds is not indexed.
-    if (out.targets.empty() && config.include_dirs_for(r.importer).empty()) {
+    if (out.targets.empty() && config.include_dirs_for(r.importer).empty() &&
+        !system_header(r.spec)) {
         if (const auto only = only_header_ending_in(r.spec, files)) {
             out.targets.push_back(*only);
         }

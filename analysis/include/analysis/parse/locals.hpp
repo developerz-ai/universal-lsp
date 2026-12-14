@@ -68,7 +68,8 @@ public:
         bool file_scope;
     };
 
-    /// The first binding in the innermost visible scope with this name.
+    /// The first binding in the innermost visible scope with this name, or the last one seen
+    /// where each is a variable of its own (`@local.after`).
     std::optional<Site> definition_site(TSNode node, std::string_view source,
                                         std::span<const TSNode> excluded_scopes) const;
 

@@ -25,23 +25,48 @@ std::uint32_t block_end(TSNode node) {
     return kNone;
 }
 
+/// What joins `prefix` to the brace of the group `source` is in: the tokens
+/// between them, comments left out. Empty with no brace.
+std::string group_joint(std::string_view text, TSNode prefix, TSNode source) {
+    const auto end = ts_node_end_byte(prefix);
+    const auto brace = [](TSNode node) {
+        const auto first = ts_node_child(node, 0);
+        return std::string_view(ts_node_type(node)) == "{" ||
+               (!ts_node_is_null(first) && std::string_view(ts_node_type(first)) == "{");
+    };
+    auto around = ts_node_parent(source);
+    while (!ts_node_is_null(around) && ts_node_start_byte(around) >= end) {
+        around = ts_node_parent(around);
+    }
+    std::string joint;
+    for (std::uint32_t i = 0; i < ts_node_child_count(around); ++i) {
+        const auto child = ts_node_child(around, i);
+        if (ts_node_start_byte(child) < end || ts_node_is_extra(child)) {
+            continue;
+        }
+        if (brace(child)) {
+            return joint;
+        }
+        if (ts_node_end_byte(child) > ts_node_start_byte(source)) {
+            break;
+        }
+        joint += parse::node_text(child, text);
+    }
+    return {};
+}
+
 } // namespace
 
 // `Shop.{Item, Price}`, `Acme\Shapes\{Circle}`: the prefix every clause of a
-// group shares, joined to each as the text before the brace joins them.
+// group shares, joined to each as the tokens before the brace join them.
 // `__DIR__ . '/x.php'` has no brace: the source follows as it is.
 std::string Collector::import_spec(TSNode prefix, TSNode source) const {
     std::string spec(unquote(parse::node_text(source, source_)));
     if (ts_node_is_null(prefix)) {
         return spec;
     }
-    const auto end = ts_node_end_byte(prefix);
-    const auto between = source_.substr(end, ts_node_start_byte(source) - end);
-    const auto brace = between.find('{');
-    std::string joint(brace == std::string_view::npos ? std::string_view{}
-                                                      : between.substr(0, brace));
-    std::erase_if(joint, [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; });
-    return std::string(parse::node_text(prefix, source_)) + joint + spec;
+    return std::string(parse::node_text(prefix, source_)) + group_joint(source_, prefix, source) +
+           spec;
 }
 
 void Collector::add_imports(FileFacts& f, Interner& intern) {

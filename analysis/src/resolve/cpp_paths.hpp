@@ -2,8 +2,10 @@
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_CPP_PATHS_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_CPP_PATHS_HPP
 
+#include <algorithm>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 
@@ -34,6 +36,26 @@ inline std::string_view cpp_common(std::string_view a, std::string_view b) {
         a = cpp_parent(a);
     }
     return a;
+}
+
+/// The paths a type spells: `std::vector` and `app::X` of `std::vector<app::X>`.
+inline std::vector<std::string_view> cpp_names_in(std::string_view type) {
+    const auto part = [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+               c == '_' || c == ':';
+    };
+    std::vector<std::string_view> out;
+    for (std::size_t i = 0; i < type.size();) {
+        auto end = i;
+        while (end < type.size() && part(type[end])) {
+            ++end;
+        }
+        if (end > i && (type[i] < '0' || type[i] > '9')) {
+            out.push_back(type.substr(i, end - i));
+        }
+        i = std::max(end, i + 1);
+    }
+    return out;
 }
 
 /// `Box<T>::get` -> `Box::get`: a template's members are looked up by its name.

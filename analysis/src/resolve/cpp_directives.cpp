@@ -5,10 +5,18 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <limits>
 
 namespace ulsp::analysis::resolve {
 
 using extract::CppScope;
+
+namespace {
+
+constexpr TuPoint kEnd{std::numeric_limits<std::uint32_t>::max(),
+                       std::numeric_limits<std::uint32_t>::max()};
+
+} // namespace
 
 bool CppLookup::applies(const CppDirective& directive, const From& at) const {
     if (directive.point > at.point || excluded(directive.file, directive.statement, at)) {
@@ -34,6 +42,7 @@ const std::vector<CppDirective>& CppLookup::directives() {
 
     struct Row {
         TuPoint point;
+        TuPoint begin;
         FileId file;
         std::uint32_t row;
     };
@@ -46,7 +55,12 @@ const std::vector<CppDirective>& CppLookup::directives() {
             // ends there.
             if (table.scope_kind[i] < CppScope::type ||
                 (file == root_ && table.scope_kind[i] == CppScope::block)) {
-                rows.push_back({unit_->tu.first_in(file, table.statement[i].end), file, i});
+                // A header with no guard says it again, and may mean another then.
+                const auto ends = unit_->tu.reads(file, table.statement[i].end, kEnd);
+                const auto begins = unit_->tu.reads(file, table.statement[i].begin, kEnd);
+                for (std::size_t r = 0; r < ends.size(); ++r) {
+                    rows.push_back({ends[r], begins[r], file, i});
+                }
             }
         }
     }
@@ -58,14 +72,17 @@ const std::vector<CppDirective>& CppLookup::directives() {
         const auto& table = facts.namespace_directives;
         const From from{.file = row.file,
                         .offset = table.statement[row.row].begin,
-                        .point = unit_->tu.first_in(row.file, table.statement[row.row].begin),
+                        .point = row.begin,
                         .owner =
                             std::string(ws_.strings.str(record.cpp_owners->directives[row.row])),
                         .depth = 0};
         auto scopes = resolve_path(facts.str(table.name[row.row]), from);
         const bool uncertain = scopes.uncertain || unit_->opaque || facts.syntax_errors;
         for (auto& scope : scopes.found) {
-            if (scope.type.empty()) {
+            const bool again = std::ranges::any_of(out, [&](const CppDirective& d) {
+                return d.file == row.file && d.statement == from.offset && d.target == scope.space;
+            });
+            if (scope.type.empty() && !again) {
                 out.push_back({.file = row.file,
                                .scope = table.scope[row.row],
                                .kind = table.scope_kind[row.row],

@@ -2,10 +2,10 @@
 
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
+#include "facts_checks.hpp"
 #include "ref_flags.hpp"
 
 #include <algorithm>
-#include <initializer_list>
 #include <type_traits>
 #include <utility>
 
@@ -32,15 +32,6 @@ template <class T>
 void read_optional(ByteReader& in, std::vector<T>& column, std::size_t rows, const char* name) {
     columns::get_column(in, column);
     check_rows(in, column.empty() ? 0 : rows, column.size(), name);
-}
-
-void check_enclosing(const ByteReader& in, const std::vector<std::uint32_t>& column,
-                     std::size_t defs, const char* what) {
-    if (std::ranges::any_of(column, [defs](std::uint32_t def) {
-            return def != analysis::extract::kNone && def >= defs;
-        })) {
-        in.fail(std::string(what) + " enclosing definition is out of range");
-    }
 }
 
 /// Calls `table(column)` for the size column of each C++ table, then `column(column, name)` for
@@ -254,6 +245,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, d.visibility, defs, "defs.visibility");
     read_column(in, d.modifiers, defs, "defs.modifiers");
     read_column(in, d.parent, defs, "defs.parent");
+    detail::check_parents(in, d.parent);
     read_column(in, d.ordinal, defs, "defs.ordinal");
     read_column(in, d.type, defs, "defs.type");
     read_optional(in, d.static_parameters, defs, "defs.static_parameters");
@@ -281,7 +273,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, r.name, refs, "refs.name");
     read_column(in, r.range, refs, "refs.range");
     read_column(in, r.enclosing, refs, "refs.enclosing");
-    check_enclosing(in, r.enclosing, defs, "a reference's");
+    detail::check_definitions(in, r.enclosing, defs, "a reference's enclosing");
     columns::get_column(in, r.keyword_labels);
     read_column(in, r.keyword_calls, r.keyword_labels.size(), "refs.keyword_calls");
     for (std::size_t k = 0; k < r.keyword_labels.size(); ++k) {
@@ -304,6 +296,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, i.first_bound, imports, "imports.first_bound");
     read_column(in, i.bound_count, imports, "imports.bound_count");
     columns::get_column(in, i.bound_names);
+    detail::check_bound_names(in, i);
     read_column(in, i.reexport, imports, "imports.reexport");
     read_column(in, i.visible_until, imports, "imports.visible_until");
 
@@ -319,54 +312,21 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, f.tests.name, tests, "tests.name");
     read_column(in, f.tests.range, tests, "tests.range");
     read_column(in, f.tests.def, tests, "tests.def");
+    detail::check_definitions(in, f.tests.def, defs, "a test's");
 
     columns::get_column(in, f.bindings.name);
     const auto bindings = f.bindings.name.size();
     read_column(in, f.bindings.type, bindings, "bindings.type");
     read_column(in, f.bindings.scope, bindings, "bindings.scope");
-    check_enclosing(in, f.bindings.scope, defs, "a binding's");
-    read_optional(in, f.bindings.at, bindings, "bindings.at");
+    detail::check_definitions(in, f.bindings.scope, defs, "a binding's enclosing");
+    read_column(in, f.bindings.at, f.language == "cpp" ? bindings : 0, "bindings.at");
     read_optional(in, f.bindings.region, bindings, "bindings.region");
 
     columns::get_column(in, f.code_spans.text);
     const auto spans = f.code_spans.text.size();
     read_column(in, f.code_spans.line, spans, "code_spans.line");
     read_column(in, f.code_spans.section, spans, "code_spans.section");
-    // A StrRef past the string pool would read out of bounds later: check now.
-    const auto in_pool = [&](analysis::extract::StrRef s) {
-        return std::uint64_t{s.offset} + s.length <= f.strings.size();
-    };
-    using Names = std::vector<analysis::extract::StrRef>;
-    for (const Names* column : std::initializer_list<const Names*>{&d.name,
-                                                                   &d.qualified_name,
-                                                                   &d.type,
-                                                                   &d.static_parameters,
-                                                                   &p.name,
-                                                                   &r.name,
-                                                                   &r.receiver,
-                                                                   &r.receiver_type,
-                                                                   &i.spec,
-                                                                   &i.bound_names,
-                                                                   &f.namespace_directives.name,
-                                                                   &f.namespace_aliases.name,
-                                                                   &f.namespace_aliases.target,
-                                                                   &f.cpp->usings.path,
-                                                                   &f.cpp->hidden.name,
-                                                                   &f.cpp->macro,
-                                                                   &f.cpp->argument_type,
-                                                                   &f.literals.label,
-                                                                   &f.literals.value,
-                                                                   &f.tests.name,
-                                                                   &f.bindings.name,
-                                                                   &f.bindings.type,
-                                                                   &f.code_spans.text,
-                                                                   &f.code_spans.section}) {
-        for (const auto s : *column) {
-            if (!in_pool(s)) {
-                in.fail("a string reference points past the string pool");
-            }
-        }
-    }
+    detail::check_strings(in, f);
 }
 
 template <class T>

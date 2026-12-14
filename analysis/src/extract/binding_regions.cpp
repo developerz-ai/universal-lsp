@@ -6,6 +6,7 @@
 #include <array>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -17,6 +18,8 @@ bool scope_node(std::string_view type) {
                                  std::string_view{"anonymous_method_expression"},
                                  std::string_view{"arrow_function"},
                                  std::string_view{"block"},
+                                 std::string_view{"catch_block"},
+                                 std::string_view{"catch_clause"},
                                  std::string_view{"closure_expression"},
                                  std::string_view{"compound_statement"},
                                  std::string_view{"enhanced_for_statement"},
@@ -53,22 +56,84 @@ bool function_wide(TSNode node, std::string_view type) {
            std::string_view(ts_node_type(ts_node_child(node, 0))) == "var";
 }
 
-// The condition of a choice and what it runs when that holds.
-Span where_true(TSNode choice) {
-    const auto condition = field(choice, "condition");
-    const auto then = field(choice, "consequence");
-    return ts_node_is_null(condition) || ts_node_is_null(then)
-               ? Span{}
-               : Span{ts_node_start_byte(condition), ts_node_end_byte(then)};
+/// Where a name is declared, and where it may be the name or another one of it.
+struct Declared {
+    Span region;
+    Span unknown;
+};
+
+// A statement nothing follows: `return false;`, or a block that ends so.
+bool jumps(TSNode statement) {
+    auto last = statement;
+    if (std::string_view(ts_node_type(statement)) == "block") {
+        for (std::uint32_t i = 0; i < ts_node_named_child_count(statement); ++i) {
+            const auto child = ts_node_named_child(statement, i);
+            last = ts_node_is_extra(child) ? last : child;
+        }
+    }
+    const std::string_view type = ts_node_type(last);
+    return type == "return_statement" || type == "throw_statement" || type == "break_statement" ||
+           type == "continue_statement";
+}
+
+bool in_block(TSNode statement) {
+    const std::string_view type = ts_node_type(ts_node_parent(statement));
+    return type == "block" || type == "constructor_body" || type == "switch_block_statement_group";
+}
+
+// Java's `o instanceof Repo r`: `r` is declared where the match is proven, by
+// the shape of the condition alone, and unknown wherever else it may be: there
+// a field `r` may be meant. `block`: the scope around.
+Declared pattern_regions(TSNode instance, Span block) {
+    const auto begin = ts_node_start_byte(instance);
+    bool when_true = true; // the condition read so far implies the match, when it holds
+    bool when_false = false;
+    bool direct = true;
+    Span proven = bytes_of(instance);
+    auto node = instance;
+    auto up = ts_node_parent(node);
+    for (; !ts_node_is_null(up); node = up, up = ts_node_parent(up)) {
+        const std::string_view type = ts_node_type(up);
+        const auto sign = field(up, "operator");
+        const std::string_view op = ts_node_is_null(sign) ? "" : ts_node_type(sign);
+        if (type == "unary_expression" && op == "!") {
+            std::swap(when_true, when_false);
+            direct = false;
+        } else if (type == "binary_expression" && (op == "&&" || op == "||")) {
+            (op == "&&" ? when_false : when_true) = false;
+            direct = direct && op == "&&";
+        } else if (type != "parenthesized_expression") {
+            break;
+        }
+        proven.end = direct ? ts_node_end_byte(up) : proven.end;
+    }
+    const std::string_view type = ts_node_is_null(up) ? "" : ts_node_type(up);
+    const bool branches = type == "if_statement" || type == "ternary_expression";
+    const auto then = ts_node_is_null(up) ? up : field(up, branches ? "consequence" : "body");
+    if (ts_node_is_null(then) || ts_node_start_byte(then) < begin ||
+        !ts_node_eq(field(up, "condition"), node)) {
+        // No choice. Nothing follows `return o instanceof Repo r && r.ok();`.
+        return {proven, type == "return_statement" ? Span{} : Span{begin, block.end}};
+    }
+    const Span after{ts_node_end_byte(up), block.end};
+    if (when_true) {
+        const bool otherwise = type == "if_statement" && !ts_node_is_null(field(up, "alternative"));
+        return {{begin, ts_node_end_byte(then)}, otherwise ? after : Span{}};
+    }
+    if (!when_false) {
+        return {proven, {begin, ts_node_end_byte(node)}};
+    }
+    // `if (!(o instanceof Repo r)) return;`: what follows in its block has `r`.
+    const bool guards = type == "if_statement" && jumps(then) && in_block(up);
+    return {guards ? after : Span{}, {begin, block.end}};
 }
 
 // The innermost block or closure between `outer` and `name` that declares it;
 // empty when there is none, or when `name` is only assigned there: in
 // `let app; before(() => { app = new App() })` the outer `app` has the type.
-Span declared_in(TSNode outer, TSNode name) {
+Declared declared_in(TSNode outer, TSNode name) {
     Span region;
     Span closure;
-    Span matched;   // Java's `if (o instanceof Repo r) { <here> }`
     TSNode tried{}; // the body of Java's `try (Repo r = open()) { }`
     bool declared = false;
     for (auto node = outer; !ts_node_is_null(node) && !ts_node_eq(node, name);
@@ -77,8 +142,8 @@ Span declared_in(TSNode outer, TSNode name) {
         if (scope_node(type)) {
             region = bytes_of(node);
             closure = has(type, "function") ? region : closure;
-            matched = {};
-            declared = type == "enhanced_for_statement"; // Java's `for (Repo r : all)`
+            // Java's `for (Repo r : all)`, Kotlin's `catch (e: Failure)`.
+            declared = type == "enhanced_for_statement" || type == "catch_block";
         } else if (has(type, "assignment")) {
             declared = false;
         } else if (type == "try_with_resources_statement") {
@@ -86,13 +151,8 @@ Span declared_in(TSNode outer, TSNode name) {
         } else if (type == "resource" && !ts_node_is_null(tried)) {
             region = {ts_node_start_byte(node), ts_node_end_byte(tried)};
             declared = true;
-        } else if (type == "if_statement" || type == "ternary_expression") {
-            matched = where_true(node);
-        } else if (type == "unary_expression") {
-            matched = {}; // `if (!(o instanceof Repo r)) return;`: what follows has it
         } else if (type == "instanceof_expression") {
-            region = matched.empty() ? region : matched;
-            declared = true;
+            return pattern_regions(node, region.empty() ? bytes_of(outer) : region);
         } else if (function_wide(node, type)) {
             region = closure;
             declared = true;
@@ -101,7 +161,7 @@ Span declared_in(TSNode outer, TSNode name) {
             declared = true;
         }
     }
-    return declared ? region : Span{};
+    return {declared ? region : Span{}, {}};
 }
 
 } // namespace
@@ -111,19 +171,32 @@ void limit_bindings(FileFacts& f, std::span<const TSNode> defs, std::span<const 
     auto& b = f.bindings;
     std::vector<std::uint32_t> declared; // rows with a region
     std::vector<std::uint32_t> assigned; // and the others
+    std::vector<Span> regions;
+    std::vector<std::pair<std::uint32_t, Span>> hidden; // a row, and where its name has no type
     for (std::uint32_t i = 0; i < made_by.size(); ++i) {
         const auto name = refs[made_by[i]];
         const auto outer = b.scope[i] == kNone ? ts_tree_root_node(name.tree) : defs[b.scope[i]];
-        const auto region = declared_in(outer, name);
+        auto [region, unknown] = declared_in(outer, name);
+        if (region.empty() && !unknown.empty()) {
+            std::swap(region, unknown);
+            b.type[i] = {}; // hides the name around it and types nothing
+        }
         (region.empty() ? assigned : declared).push_back(i);
-        if (!region.empty()) {
-            b.region.resize(b.size()); // absent for a file that has none
-            b.region[i] = region;
+        regions.push_back(region);
+        if (!unknown.empty()) {
+            hidden.push_back({i, unknown});
         }
     }
     if (declared.empty()) {
-        return;
+        return; // and no regions: absent for a file that has none
     }
+    for (const auto& [row, unknown] : hidden) {
+        b.name.push_back(b.name[row]);
+        b.type.emplace_back();
+        b.scope.push_back(b.scope[row]);
+        regions.push_back(unknown);
+    }
+    b.region = std::move(regions);
     // `let r = new Repo(); r = new Cache();`: the assignment is to the
     // innermost `r` around it, and types only that one. Each `r` of a function
     // is swept once: its regions nest, so the open ones are a stack.

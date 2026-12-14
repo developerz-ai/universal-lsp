@@ -208,7 +208,8 @@ VisibleBinding FileFacts::binding_at(std::span<const std::uint32_t> rows, std::u
     if (best == kNone) {
         return {};
     }
-    return {.row = ambiguous ? std::nullopt : std::optional(best), .visible = true};
+    const bool untyped = ambiguous || bindings.type[best].length == 0;
+    return {.row = untyped ? std::nullopt : std::optional(best), .visible = true};
 }
 
 std::size_t FileFacts::memory_bytes() const noexcept {

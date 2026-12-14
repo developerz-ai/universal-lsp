@@ -32,9 +32,9 @@ describe('query growth', () => {
 
   /** What a right answer to each verb looks like, as far as the gate reads it. */
   const answers = Object.fromEntries(
-    QUERIES.map(({ args, answer: [field, has] }) => [
+    QUERIES.map(({ args, answer: { field, key, value } }) => [
       args[0],
-      JSON.stringify({ status: 'ok', data: { [field]: [{ is: has }] } }),
+      JSON.stringify({ status: 'ok', data: { [field]: key ? [{ [key]: value }] : value } }),
     ]),
   );
 
@@ -42,9 +42,13 @@ describe('query growth', () => {
     for (const query of QUERIES) {
       const right = answers[query.args[0] as string] as string;
       expect(() => checkAnswer(query, right)).not.toThrow();
-      const echoed = JSON.stringify({ data: { query: query.answer[1], [query.answer[0]]: [] } });
-      for (const wrong of ['', '{}', 'null', right.slice(0, -1), echoed])
-        expect(() => checkAnswer(query, wrong)).toThrow(`did not answer "${query.answer[1]}"`);
+      const { field, key, value } = query.answer;
+      const printed = (data: unknown) => JSON.stringify({ data });
+      const wrongs = ['', '{}', 'null', right.slice(0, -1), printed({ query: value, [field]: [] })];
+      if (key)
+        wrongs.push(printed({ [field]: [{ [key]: `${value}.bak` }, { other: value }, null] }));
+      for (const wrong of wrongs)
+        expect(() => checkAnswer(query, wrong)).toThrow(`did not answer "${value}"`);
     }
   });
 

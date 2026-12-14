@@ -54,6 +54,36 @@ TEST(CppVisits, ADirectiveIsAsSureAsItsIncludeWas) {
     EXPECT_EQ(at(branch + plain + run), Targets{"main.cpp:2"});
 }
 
+// Read again after `b::a` is there, `a` is that one: both statements hold.
+TEST(CppVisits, AStatementReadAgainMayNameAnotherNamespace) {
+    const std::string first = "namespace a {\nvoid f();\n}\n";
+    const std::string second = "namespace b { namespace a {\nvoid f(int);\n} }\n";
+    const std::string include = "#include \"use.hpp\"\n";
+    const std::string calls = "namespace b { void run() { f(); f(1); } }\n";
+    const auto with = [&](const std::string& statement) {
+        return targets(Files{{"use.hpp", "namespace b { " + statement + " }\n"},
+                             {"main.cpp", first + include + second + include + calls}},
+                       "main.cpp:b::run");
+    };
+    EXPECT_EQ(with("using a::f;"), (Targets{"main.cpp:2", "main.cpp:6"}));
+    // What `b::a` holds shows in `b` itself, and hides what `::a` shows outside.
+    EXPECT_EQ(with("using namespace a;"), (Targets{"? main.cpp:6", "main.cpp:6"}));
+}
+
+// The wrapper is read once: if not under the `#if`, then after it.
+TEST(CppVisits, WhatAHeaderReadLaterIncludesIsReadToo) {
+    const auto at = [](const std::string& main) {
+        return targets(Files{{"child.hpp", "#pragma once\nvoid f();\n"},
+                             {"wrap.hpp", "#pragma once\n#include \"child.hpp\"\n"},
+                             {"main.cpp", main}});
+    };
+    const std::string branch = "#if A\n#include \"wrap.hpp\"\n#endif\n";
+    const std::string plain = "#include \"wrap.hpp\"\n";
+    const std::string run = "void run() { f(); }\n";
+    EXPECT_EQ(at(branch + plain + run), Targets{"child.hpp:2"});
+    EXPECT_EQ(at(branch + run + plain), Targets{"? child.hpp:2"});
+}
+
 /// `g` answers what a fresh graph of `files` would.
 void expect_fresh(const CodeGraph& g, const Files& files) {
     CodeGraph fresh;

@@ -7,9 +7,10 @@
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
 
-#include <algorithm>
+#include <cstdint>
 #include <memory_resource>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -28,14 +29,8 @@ inline void ruby_module_functions(TSNode module, std::string_view source,
     if (ts_node_is_null(body)) {
         return;
     }
-
-    struct Method {
-        std::string_view name;
-        std::uint32_t at;
-    };
-
-    std::vector<Method> methods;
-    std::unordered_set<std::string_view> named;
+    std::vector<std::uint32_t> methods;
+    std::unordered_map<std::string_view, std::uint32_t> latest; // of each name, so far
     bool following = false;
     bool every = false;
     parse::TreeCursor cursor(body);
@@ -44,8 +39,8 @@ inline void ruby_module_functions(TSNode module, std::string_view source,
         const auto node = cursor.node();
         const std::string_view type = ts_node_type(node);
         if (type == "method") {
-            methods.push_back(
-                {parse::node_text(field(node, "name"), source), ts_node_start_byte(node)});
+            methods.push_back(ts_node_start_byte(node));
+            latest[parse::node_text(field(node, "name"), source)] = ts_node_start_byte(node);
             if (following) {
                 exposed.insert(ts_node_start_byte(node));
             }
@@ -73,14 +68,14 @@ inline void ruby_module_functions(TSNode module, std::string_view source,
                 auto name = parse::node_text(argument, source);
                 name.remove_prefix(1); // `:name`, `"name"`
                 name.remove_suffix(kind == "string" ? 1 : 0);
-                named.insert(name);
+                if (const auto method = latest.find(name); method != latest.end()) {
+                    exposed.insert(method->second); // a later `def` of the name is not it
+                }
             }
         }
     }
-    for (const auto& method : methods) {
-        if (every || named.contains(method.name)) {
-            exposed.insert(method.at);
-        }
+    if (every) {
+        exposed.insert(methods.begin(), methods.end());
     }
 }
 

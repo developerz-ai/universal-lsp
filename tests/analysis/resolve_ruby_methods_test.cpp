@@ -173,6 +173,51 @@ TEST(RubyMethods, AnUnnamedIncluderComingAndGoingLeavesNothingStale) {
     }
 }
 
+TEST(RubyMethods, TwoModulesOfOneClassMayBothHaveTheMethod) {
+    const std::string a = "module A\n  def run\n    status\n  end\n  def status\n  end\nend\n";
+    const std::string b = "module B\n  def status\n  end\nend\n";
+    const std::string base = "class Base\n  def status\n  end\nend\n";
+    const auto found =
+        edges({{"a.rb", a}, {"b.rb", b}, {"c.rb", "class C\n  include A\n  include B\nend\n"}});
+    expect(found, "a.rb:A::run -calls_candidate[heuristic of 2]-> a.rb:A::status");
+    expect(found, "a.rb:A::run -calls_candidate[heuristic of 2]-> b.rb:B::status");
+    // A module stands before the superclass.
+    const auto under = edges({{"a.rb", a},
+                              {"d.rb", base},
+                              {"c.rb", "class C < Base\n  include A\n  def go\n    status\n"
+                                       "  end\nend\n"}});
+    expect(under, "a.rb:A::run -calls[resolved]-> a.rb:A::status");
+    expect(under, "c.rb:C::go -calls[resolved]-> a.rb:A::status");
+}
+
+/// Four layers of modules, each including every one of the layer before.
+std::string layered_modules(int wide) {
+    std::string out = "module L0M0\n  def run\n    missing\n  end\nend\n";
+    for (int at = wide; at < 5 * wide; ++at) {
+        const int layer = at / wide;
+        out += "module L";
+        out += std::to_string(layer) + "M" + std::to_string(at % wide) + "\n";
+        for (int of = 0; of < (layer == 1 ? 1 : wide); ++of) {
+            out += "  include L";
+            out += std::to_string(layer - 1) + "M" + std::to_string(of) + "\n";
+        }
+        out += "end\n";
+    }
+    return out;
+}
+
+TEST(RubyMethods, EachModuleIsAskedOnce) {
+    const auto examined = [](const std::string& call) {
+        auto text = layered_modules(16);
+        text.replace(text.find("missing"), 7, call);
+        graph::CodeGraph g;
+        test::load(g, {{"a.rb", text + "module Odd\n  def missing\n  end\nend\n"}});
+        return g.resolver().stats().candidates_examined;
+    };
+    // 64 modules with 16 bases each, not 16 to the fourth ways down to the last.
+    EXPECT_LT(examined("missing") - examined("1"), 20'000U);
+}
+
 TEST(RubyMethods, AModuleAnswersToWhatItExposes) {
     const std::string certain = "u.rb:go -calls[resolved]-> l.rb:Utils::escape";
     const std::string candidate = "u.rb:go -calls_candidate[heuristic of 1]-> l.rb:Utils::escape";
@@ -192,6 +237,7 @@ TEST(RubyMethods, AModuleAnswersToWhatItExposes) {
     for (const std::string body :
          {"def escape; end", "def escape; end\n  module_function",
           "extend Other\n  def escape; end", "module_function\n  public\n  def escape; end",
+          "module_function :escape\n  def escape; end",
           "module_function :other\n  def escape; end"}) {
         SCOPED_TRACE(body);
         expect(found(body), candidate);

@@ -23,8 +23,10 @@ TEST(HeaderLanguage, ConstructsOnlyCppHasMakeItCpp) {
     for (const std::string_view text :
          {"namespace a {\n}\n", "namespace a::b { int f(); }\n", "inline namespace v1 {\n}\n",
           "using namespace a;\n", "class X {\n};\n", "class API X {\n};\n", "class X final {};\n",
-          "class X : public Y {};\n", "class X : public ::a::Y {};\n", "struct X : public Y {};\n",
-          "std::string f();\n", "template <> struct X<int>;\n", "template <typename T> T f(T);\n",
+          "class X : public Y {};\n", "class X : public ::a::Y {};\n",
+          "struct Base { int x; };\nstruct Derived : Base {};\n", "class X : a::Y {};\n",
+          "struct X : virtual Y {\n};\n", "struct X : public Y {};\n", "std::string f();\n",
+          "template <> struct X<int>;\n", "template <typename T> T f(T);\n",
           "template<class T, int N>\nT f(T);\n", "enum class E { a };\n",
           "enum class E : unsigned { a };\n"}) {
         EXPECT_EQ(header(text), "cpp") << text;
@@ -43,6 +45,7 @@ TEST(HeaderLanguage, WhatCAllowsStaysC) {
           "static int f(int template, int *n) { return template < class * n; }\n",
           "static int f(int template, int b) { return template < 'a' > b; }\n",
           "struct s { class x : public; class const y : public; };\n",
+          "struct s { class x : N; class y : N + 1; };\nint f(int c) { return c ? class : x; }\n",
           "#define std \"nop\"\nvoid f(int x) { asm(std :: \"r\"(x)); }\n"}) {
         EXPECT_EQ(header(text), "c") << text;
     }
@@ -65,16 +68,25 @@ TEST(HeaderLanguage, AnAttributeHoldsNoMarker) {
 
 TEST(HeaderLanguage, CommentsLiteralsAndDirectivesHoldNoMarker) {
     for (const std::string_view text :
-         {"/* class X { and\n std::string */\nint f(void);\n", "// namespace a {\nint f(void);\n",
-          "// goes on \\\nclass X {\nint f(void);\n", "#define OPEN namespace a {\n",
-          "#define OPEN \\\n  class X {\n", "#define OPEN \\\r\n  class X {\r\n",
+         {"/* class X { and\n std::string */\nint f(void);\n",
+          "// namespace a {\nint f(void);\n",
+          "// goes on \\\nclass X {\nint f(void);\n",
+          "#define OPEN namespace a {\n",
+          "#define OPEN \\\n  class X {\n",
+          "#define OPEN \\\r\n  class X {\r\n",
           "  # define OPEN class X {\n",
           "#define A /* on\n class X { */ std::string\nint f(void);\n",
-          "static const char *s = \"class X {\";\n", "static const char *s = \"a\\\"class X {\";\n",
+          "static const char *s = \"class X {\";\n",
+          "static const char *s = \"a\\\"class X {\";\n",
           "#error don't use class X {\nint f(void);\n",
-          "static char c = '\"'; /* class X { \" */\n", "/\\\n/ class X {\nint f(void);\n",
-          "/\\\r\n* class X {\n*\\\r\n/ int f(void);\n", "%:define BODY class X {\n",
-          "  %: define BODY \\\n class X {\n", "#def\\\nine BODY class X {\n",
+          "static char c = '\"'; /* class X { \" */\n",
+          "/\\\n/ class X {\nint f(void);\n",
+          "/\\\r\n* class X {\n*\\\r\n/ int f(void);\n",
+          "%:define BODY class X {\n",
+          "\f#define DECL class Foo {\n",
+          " \v # define DECL class Foo {\n",
+          "  %: define BODY \\\n class X {\n",
+          "#def\\\nine BODY class X {\n",
           "#define N 1'000 /* on\n class X { */\n"}) {
         EXPECT_EQ(header(text), "c") << text;
     }

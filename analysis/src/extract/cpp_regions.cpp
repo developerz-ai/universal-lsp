@@ -86,14 +86,21 @@ bool only_comments(std::string_view text) {
 
 } // namespace
 
-void CppRegions::open(std::uint32_t at, std::string_view source) {
+void CppRegions::open(std::uint32_t at, std::string_view source, bool in_body) {
     if (branches_.empty() && only_comments(source.substr(0, at)) &&
         guards_itself(source.substr(at))) {
         guard_ = first_word(after(source.substr(at), "ifndef"));
     }
     open_.push_back(branches_.size());
     const auto text = source.substr(at);
-    branches_.push_back({{at, kNone}, condition(text, 0), guards_itself(text)});
+    branches_.push_back(
+        {{at, kNone},
+         condition(text, 0),
+         !in_body && guards_itself(text) && !defined_.contains(first_word(after(text, "ifndef")))});
+}
+
+bool CppRegions::in_branch() const {
+    return std::ranges::any_of(open_, [&](std::size_t row) { return !branches_[row].guard; });
 }
 
 void CppRegions::next(std::uint32_t at, std::string_view source) {

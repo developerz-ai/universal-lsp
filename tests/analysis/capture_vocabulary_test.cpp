@@ -71,7 +71,7 @@ const std::string kPhpGroup =
          body: (namespace_use_group (namespace_use_clause
            (name) @import.source alias: (name) @import.name) @import)))";
 const std::string kPhpHere =
-    R"((require_once_expression (binary_expression left: (name) @import.prefix
+    R"((require_once_expression (binary_expression left: (name) @import.prefix @import.name
          (#eq? @import.prefix "__DIR__")
          right: [(string (string_content) @import.source)
                  (encapsed_string (string_content) @import.source)])) @import)";
@@ -99,13 +99,31 @@ TEST(CaptureVocabulary, AGroupsPrefixJoinsEachOfItsSources) {
 
 TEST(CaptureVocabulary, APrefixWithNoBraceIsFollowedByItsSource) {
     EXPECT_EQ(imports(facts_with("php", kPhpHere, "<?php\nrequire_once __DIR__ . '/Repo.php';\n")),
-              Lines{"__DIR__/Repo.php"});
+              Lines{"__DIR__/Repo.php as __DIR__"});
     const std::string repo = "<?php\nclass Repo {}\n";
     const auto found =
         edges({{"lib/use.php", "php", kPhpHere, "<?php\nrequire_once __DIR__ . '/Repo.php';\n"},
                {"lib/Repo.php", "php", "", repo},
                {"Repo.php", "php", "", repo}});
     EXPECT_EQ(found, "lib/use.php -imports[resolved]-> lib/Repo.php\n");
+}
+
+TEST(CaptureVocabulary, ACommentIsNoPartOfAPrefix) {
+    EXPECT_EQ(imports(facts_with("php", kPhpHere,
+                                 "<?php\nrequire_once __DIR__ . /* { */ '/Repo.php';\n")),
+              Lines{"__DIR__/Repo.php as __DIR__"});
+    EXPECT_EQ(imports(facts_with("php", kPhpGroup,
+                                 "<?php\nuse Acme\\Shapes /* { */ \\ /* x */ { Circle };\n")),
+              (Lines{"Acme\\Shapes\\Circle as Circle"}));
+}
+
+TEST(CaptureVocabulary, ACaptureThatIsGoneIsRefusedByName) {
+    try {
+        (void)facts_with("cpp", "(using_declaration (identifier) @import.namespace)", "int a;\n");
+        FAIL() << "accepted";
+    } catch (const ulsp::core::ConfigError& e) {
+        EXPECT_NE(std::string(e.what()).find("@import.namespace"), std::string::npos) << e.what();
+    }
 }
 
 TEST(CaptureVocabulary, AMemberWrittenInAFunctionIsItsClasss) {

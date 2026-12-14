@@ -123,6 +123,20 @@ TEST(CppOverloads, ADefaultComesFromTheSameFunction) {
     EXPECT_EQ(targets(files), (Targets{"? main.cpp:3", "? main.cpp:4"}));
 }
 
+TEST(CppOverloads, ADefaultAddedAfterTheCallIsNone) {
+    const std::string both = "void f(int, int);\nvoid f(int);\n";
+    const std::string run = "void run() { f(1); }\n";
+    const std::string later = "void f(int, int = 0);\n";
+    EXPECT_EQ(targets_in(both + run + later), Targets{"main.cpp:2"});
+    EXPECT_EQ(targets_in(both + later + run),
+              (Targets{"? main.cpp:1", "? main.cpp:2", "? main.cpp:3"}));
+    // A member's body is read after its whole class.
+    EXPECT_EQ(targets_in("struct S {\nvoid run() { f(1); }\nvoid f(int, int = 0);\n};\n"
+                         "void S::f(int a, int b) {}\n",
+                         "main.cpp:S::run"),
+              Targets{"main.cpp:5"});
+}
+
 // As many parameters, of other types: two functions, and the argument's type
 // says which is called.
 TEST(CppOverloads, AsManyParametersAreNotTheSameFunction) {
@@ -136,6 +150,7 @@ TEST(CppOverloads, AsManyParametersAreNotTheSameFunction) {
     // Names, defaults, spaces and a `const` of the value itself change nothing.
     EXPECT_EQ(at("const char *text = nullptr", "const char* /* s */ s"), Targets{"main.cpp:2"});
     EXPECT_EQ(at("int", "const int n"), Targets{"main.cpp:2"});
+    EXPECT_EQ(at("int, /* note */ int = 1", "int a, int b"), Targets{"main.cpp:2"});
     EXPECT_EQ(at("int (*call)(int a)", "int (*other)(int)"), Targets{"main.cpp:2"});
     EXPECT_EQ(at("const T (&list)[4]", "const T (&l)[4]"), Targets{"main.cpp:2"});
 }
@@ -200,8 +215,11 @@ TEST(CppOverloads, AnUnknownCountDecidesNothing) {
     EXPECT_EQ(
         calls("void f(int);\nvoid f();\ntemplate <class... A> void run(A... a) { f(a...); }\n"),
         guesses({"main.cpp:f", "main.cpp:f"}));
-    EXPECT_EQ(calls("void f(int\n#if X\n, int\n#endif\n);\nvoid run() { f(); }\n"),
-              certain("main.cpp:f"));
+    // The `#if` adds to the one parameter that is always there.
+    const std::string f = "void f(int\n#if X\n, int\n#endif\n);\n";
+    EXPECT_EQ(targets_in(f + "void run() { f(); }\n"), Targets{"? main.cpp:1"});
+    EXPECT_EQ(targets_in(f + "void f();\nvoid run() { f(); }\n"), Targets{"main.cpp:6"});
+    EXPECT_EQ(targets_in(f + "void run() { f(1, 2); }\n"), Targets{"main.cpp:1"});
 }
 
 // `FullMatch(const string&, re)` calls the `const char*` one its header

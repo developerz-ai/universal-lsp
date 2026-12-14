@@ -195,9 +195,8 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         break;
     case Act::enum_: {
         const auto name = field_of(node, "name");
-        const auto scoped = type_of(ts_node_child(node, 1));
         if (!ts_node_is_null(name) && !ts_node_is_null(field_of(node, "body")) &&
-            scoped != "class" && scoped != "struct") {
+            !scoped_enum(node)) {
             auto& usings = cpp_.usings;
             usings.path.push_back(intern_(text(name)));
             usings.statement.push_back(span_of(node));
@@ -221,6 +220,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         if (const auto name = field_of(node, "name"); text(name) != regions_.guard()) {
             cpp_.macro.push_back(intern_(text(name)));
             cpp_.macro_at.push_back(ts_node_end_byte(node));
+            regions_.define(text(name));
         }
         break;
     case Act::directive: {
@@ -230,7 +230,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         } else if (const auto argument = field_of(node, "argument");
                    directive.ends_with("pragma") && !ts_node_is_null(argument) &&
                    text(argument).starts_with("once")) {
-            cpp_.include_once = true;
+            cpp_.include_once = cpp_.include_once || !regions_.in_branch();
         }
         break;
     }
@@ -240,11 +240,12 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         } else if (name.ends_with("else") || name.find("elif") != std::string_view::npos) {
             regions_.next(ts_node_start_byte(node), source_);
         } else if (name.find("if") != std::string_view::npos) {
-            regions_.open(ts_node_start_byte(node), source_);
+            regions_.open(ts_node_start_byte(node), source_,
+                          scopes_.back().kind == CppScope::block);
         }
         break;
     case Act::if_:
-        regions_.open(ts_node_start_byte(node), source_);
+        regions_.open(ts_node_start_byte(node), source_, scopes_.back().kind == CppScope::block);
         break;
     case Act::else_:
         regions_.next(ts_node_start_byte(node), source_);

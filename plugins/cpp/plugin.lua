@@ -23,6 +23,8 @@ return {
         "std :: *", "namespace * {", "namespace * ::", "using namespace *",
         "class * {", "class * * {", "class * : public *", "class * * : public *", "struct * : public *",
         "class * : public ::", "struct * : public ::",
+        "class * : * {", "class * : * * {", "class * : * ::",
+        "struct * : * {", "struct * : * * {", "struct * : * ::",
         "template < >", "template < typename *", "template < class *",
         "enum class * {", "enum class * : * {",
       },

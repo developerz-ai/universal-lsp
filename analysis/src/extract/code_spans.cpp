@@ -122,9 +122,12 @@ private:
         prose_ += source_.substr(at, ts_node_end_byte(block) - at);
         if (cell) {
             // In a table `\|` is a pipe, inside a code span too (GFM).
-            for (std::size_t i = 0; (i = prose_.find("\\|", i)) != std::string::npos; ++i) {
-                prose_.erase(i, 1);
+            std::size_t kept = 0;
+            for (std::size_t i = 0; i < prose_.size(); ++i) {
+                i += std::size_t{std::string_view(prose_).substr(i).starts_with("\\|")};
+                prose_[kept++] = prose_[i];
             }
+            prose_.resize(kept);
         }
         if (prose_.find('`') == std::string::npos) {
             return;

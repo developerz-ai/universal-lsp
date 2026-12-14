@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -32,12 +33,36 @@ TranslationUnit::TranslationUnit(const Workspace& ws, FileId root) {
 
     std::uint32_t segment = 0;
     std::vector<Frame> open;
+    // Whether that is a new way to get there.
     const auto reach = [&](Entry& entry, Conditional how) {
         if (how == Conditional{}) {
-            entry.certain = std::min(entry.certain, segment);
-        } else if (std::ranges::find(entry.conditional, how) == entry.conditional.end()) {
-            entry.conditional.push_back(how);
-            entry.since.push_back(segment);
+            return std::exchange(entry.certain, std::min(entry.certain, segment)) == extract::kNone;
+        }
+        if (std::ranges::find(entry.conditional, how) != entry.conditional.end()) {
+            return false;
+        }
+        entry.conditional.push_back(how);
+        entry.since.push_back(segment);
+        return true;
+    };
+    // A file read once before, maybe: what it includes is read now if not then.
+    const auto reach_through = [&](FileId file, Conditional how) {
+        std::vector<std::pair<FileId, Conditional>> pending{{file, how}};
+        while (!pending.empty()) {
+            const auto [from, outer] = pending.back();
+            pending.pop_back();
+            const auto& record = ws.records[from];
+            const auto& facts = record.surface();
+            for (std::size_t i = 0; i < record.imports.size(); ++i) {
+                auto inner = outer;
+                inner.nested = inner.nested || in_conditional(facts, facts.imports.range[i].bytes);
+                for (const auto target : record.imports[i].targets) {
+                    const auto entry = entries_.find(target);
+                    if (entry != entries_.end() && reach(entry->second, inner)) {
+                        pending.emplace_back(target, inner);
+                    }
+                }
+            }
         }
     };
     const auto enter = [&](FileId file, Conditional conditional) {
@@ -88,9 +113,14 @@ TranslationUnit::TranslationUnit(const Workspace& ws, FileId root) {
         }
         const auto& included = ws.records[target].surface();
         if (const auto seen = entries_.find(target); seen != entries_.end()) {
-            reach(seen->second, conditional);
-            if (included.cpp->include_once ||
-                std::ranges::any_of(open, [&](const Frame& f) { return f.file == target; })) {
+            const bool anew = reach(seen->second, conditional);
+            if (std::ranges::any_of(open, [&](const Frame& f) { return f.file == target; })) {
+                continue;
+            }
+            if (included.cpp->include_once) {
+                if (anew) {
+                    reach_through(target, conditional);
+                }
                 continue;
             }
         }
@@ -151,6 +181,19 @@ std::optional<TuPoint> TranslationUnit::last(FileId file, std::uint32_t offset,
         }
     }
     return best;
+}
+
+std::vector<TuPoint> TranslationUnit::reads(FileId file, std::uint32_t offset,
+                                            TuPoint limit) const {
+    std::vector<TuPoint> out;
+    if (const auto entry = entries_.find(file); entry != entries_.end()) {
+        for (const auto v : entry->second.visits) {
+            if (const auto point = at(visits_[v], offset); point <= limit) {
+                out.push_back(point);
+            }
+        }
+    }
+    return out;
 }
 
 TuPoint TranslationUnit::last_in(FileId file, std::uint32_t offset, TuPoint limit) const {

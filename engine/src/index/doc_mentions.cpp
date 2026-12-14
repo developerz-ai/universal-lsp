@@ -201,7 +201,7 @@ DocDrifts doc_drift(const IndexSnapshot& snap, const std::function<bool()>& expi
         file_names.insert(path.substr(path.rfind('/') + 1));
     }
     const auto stale = [&](const std::string& s, bool call) {
-        if (!identifier_path(s) || file_names.contains(s)) {
+        if (!identifier_path(s) || (!call && file_names.contains(s))) {
             return false;
         }
         const auto dot = s.find('.');

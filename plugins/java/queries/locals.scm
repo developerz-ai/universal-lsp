@@ -21,7 +21,8 @@
 (try_with_resources_statement
   resources: (_) @local.scope.from body: (_) @local.scope.to)
 ; `if (o instanceof String s) { }`: `else` does not see `s`. With a `!` in the
-; condition what does is not read from its shape, and the block around has `s`.
+; condition what does is not read from its shape, and the block around has `s`:
+; that can hide a field of the name, never show one a pattern hides.
 ((if_statement condition: (_) @local.scope.from consequence: (_) @local.scope.to)
   (#match? @local.scope.from "instanceof") (#not-match? @local.scope.from "![^=]"))
 ((ternary_expression condition: (_) @local.scope.from consequence: (_) @local.scope.to)

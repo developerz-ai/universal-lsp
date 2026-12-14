@@ -111,7 +111,7 @@ describe("own_class: a class's own name inside its body", () => {
       '$D:C#C().$C(C&& o);',
       'static C* m();',
       '$D:C#m().$m() { return static_cast<C&>(x); }',
-      'DISALLOW_COPY(C);',
+      'void m(int n, C);',
     ]) {
       const certain = run(`class $D:C#$C {\n  ${body}\n};`, method, cls);
       expect(certain.adjustments.own_class).toBe(1);
@@ -128,6 +128,12 @@ describe("own_class: a class's own name inside its body", () => {
     const from: Node = ['method', 'C::m', 'a.h', 2, 7];
     const certain = run(`class $D:C#$C {\n${body}\n};`, from, ['class', 'C', 'a.h', 1, 8]);
     expect(certain).toMatchObject({ unseen: 0, adjusted: WRONG });
+  });
+
+  it('stays wrong in a macro that began on an earlier line', () => {
+    const text = 'class $D:C#$C {\n  void m() {\n    IGNORE(x,\n           C);\n  }\n};';
+    const certain = run(text, ['method', 'C::m', 'a.h', 2, 5], ['class', 'C', 'a.h', 1, 6]);
+    expect(certain.adjusted).toEqual(WRONG);
   });
 
   it('asks only the classes between the two, past any number beside them', () => {
@@ -166,6 +172,11 @@ describe("own_class: a class's own name inside its body", () => {
       'void m(Foo& C);',
       '$D:C#C().$C();', // the constructor's own name
       'using C = int;',
+      'void m() { IGNORE(C); }', // whatever the macro makes of it
+      'IGNORE(int, /* why */ C);',
+      'void m() { ignore(1, C); }',
+      'DISALLOW_COPY(C);',
+      'CHECK(sizeof(C) == 8);',
       'void m($R:other#C#$C& c);', // SCIP says which
       'void m(); // C',
     ]) {

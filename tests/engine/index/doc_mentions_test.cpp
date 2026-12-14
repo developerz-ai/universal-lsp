@@ -182,16 +182,17 @@ TEST_F(DocMentionScan, DriftReadsNamesAsTheirLanguagesSpellThem) {
          "Prose: `Coin?`, `Coin!`, `Coin.face?`, `Coin.face!`, `Coin.a?b`, `Coin.x=1`,\n"
          "`Store.get…`, `Store.→`, `Store.«x»`, `Coin.?`, `Coin.gone??`, `Coin.rb?.x`.\n\n"
          "Files: `Store.md`, `docs/Store.md`.\n\n"
-         "Calls of what is not there: `Coin#face=(2)`, `Coin.face?()`; prose: `Coin#face=`.\n");
+         "Calls of what is not there: `Coin#face=(2)`, `Coin.face?()`; prose: `Coin#face=`.\n"
+         "A call names no file: `Store.md()`.\n");
     spit(repo() / "docs/Store.md", "Plain.\n");
     const auto& snap = index();
     std::vector<std::string> spans;
     for (const auto& d : indexer::doc_drift(snap).found) {
         spans.push_back(d.span);
     }
-    EXPECT_EQ(spans,
-              (std::vector<std::string>{"Coin#full?", "Coin#size=", "Coin#spend!", "Coin::full?()",
-                                        "Store.größe", "Coin#face=(2)", "Coin.face?()"}));
+    EXPECT_EQ(spans, (std::vector<std::string>{"Coin#full?", "Coin#size=", "Coin#spend!",
+                                               "Coin::full?()", "Store.größe", "Coin#face=(2)",
+                                               "Coin.face?()", "Store.md()"}));
 }
 
 class DocMentionEquivalence : public DocMentionScan {

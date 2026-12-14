@@ -284,11 +284,27 @@ CppFound CppLookup::introduced(const CppName& entry, std::string_view name, RefC
     }
     const auto& facts = rec(entry.file).surface();
     const auto path = facts.str(facts.cpp->usings.path[entry.row]);
-    const auto scopes = resolve_path(cpp_parent(path), *from);
-    for (const auto& scope : scopes.found) {
+    const auto look = [&](const Scope& scope, const From& here) {
         std::vector<std::string> seen;
-        merge(out, scope.type.empty() ? in_namespace(scope.space, name, context, *from, true, seen)
-                                      : class_level(scope.type.front(), name, context, *from));
+        merge(out, scope.type.empty() ? in_namespace(scope.space, name, context, here, true, seen)
+                                      : class_level(scope.type.front(), name, context, here));
+    };
+    auto scopes = resolve_path(cpp_parent(path), *from);
+    for (const auto& scope : scopes.found) {
+        look(scope, *from);
+    }
+    // A header with no guard says it again: read earlier, the path may have
+    // named another scope, whose functions stay bound too.
+    for (const auto point : unit_->tu.reads(entry.file, from->offset, from->point)) {
+        auto earlier = *from;
+        earlier.point = point;
+        for (auto& scope : point == from->point ? std::vector<Scope>{}
+                                                : resolve_path(cpp_parent(path), earlier).found) {
+            if (std::ranges::find(scopes.found, scope) == scopes.found.end()) {
+                look(scope, earlier);
+                scopes.add(std::move(scope));
+            }
+        }
     }
     if (scopes.found.empty()) {
         // Declared nowhere in the workspace: the name is bound all the same,
@@ -325,7 +341,10 @@ CppLookup::Scopes CppLookup::scope_in(const std::string& space, std::string_view
             if (e.kind == DefKind::module && rec(e.ref.file).language == "cpp" &&
                 shown(e.ref.file, defs.name_range[e.ref.def].bytes.end, at)) {
                 out.add(Scope{.space = path, .type = {}});
-                break;
+                out.conditional = in_conditional(e.ref.file, defs.range[e.ref.def].bytes.begin, at);
+                if (!out.conditional) {
+                    break;
+                }
             }
         }
     }
@@ -414,10 +433,13 @@ CppLookup::Scopes CppLookup::first_segment(std::string_view name, const From& at
     if (local != nullptr) {
         return alias_target(*local, at);
     }
+    Scopes out;
     for (std::string_view space = at.owner;; space = cpp_parent(space)) {
-        if (auto found = scope_in(std::string(space), name, at, true);
-            !found.found.empty() || found.uncertain || space.empty()) {
-            return found;
+        auto found = scope_in(std::string(space), name, at, true);
+        const bool further = found.conditional;
+        out.add(std::move(found));
+        if (space.empty() || (!further && (!out.found.empty() || out.uncertain))) {
+            return out;
         }
     }
 }

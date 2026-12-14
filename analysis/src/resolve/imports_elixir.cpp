@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 
 namespace ulsp::analysis::resolve {
 
@@ -49,13 +50,21 @@ std::string Lookup::elixir_module(std::string_view text, std::uint32_t enclosing
     const auto& imports = facts_.imports;
     std::uint32_t from = 0;
     std::string whole(first);
+    auto alias = extract::kNone;
     for (const auto row : self_.imports_by_name.find(consult(first))) {
         const auto begin = imports.range[row].bytes.begin;
         const auto until = imports.visible_until[row];
         if (begin >= from && begin < at_ && (until == extract::kNone || at_ < until)) {
             from = begin;
-            whole = self_.imports[row].original;
+            alias = row;
         }
+    }
+    if (alias != extract::kNone) {
+        // `alias S.Repo` after `alias Shop, as: S`: its own first segment is
+        // read where it stands. Each one read stands before the last.
+        const auto here = std::exchange(at_, from);
+        whole = elixir_module(self_.imports[alias].original, enclosing);
+        at_ = here;
     }
     for (auto scope = enclosing; scope != extract::kNone; scope = facts_.defs.parent[scope]) {
         if (!module_kind(facts_.defs.kind[scope])) {
@@ -87,7 +96,10 @@ Outcome Lookup::elixir_named(const std::string& qualified, RefContext context) {
     if (const auto sid = ws_.strings.find(qualified)) {
         for (const auto& e : ws_.names.by_qname(*sid)) {
             ++ws_.candidates_examined;
-            if (e.family == self_.family && accepts(context, e.kind)) {
+            // `defp` is called bare only, in its own module.
+            if (e.family == self_.family && accepts(context, e.kind) &&
+                rec(e.ref.file).surface().defs.visibility[e.ref.def] !=
+                    extract::Visibility::private_) {
                 found.push_back(e.ref);
             }
         }

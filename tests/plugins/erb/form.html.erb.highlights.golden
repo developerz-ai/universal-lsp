@@ -35,4 +35,9 @@
 8:23-8:28 method order
 8:29-8:34 method total
 8:35-8:37 keyword %>
+9:5-9:13 variable.defaultLibrary document
+9:14-9:19 property title
+9:20-9:21 operator =
+9:22-9:29 string `Order 
 9:31-9:36 variable total
+9:37-9:38 string `

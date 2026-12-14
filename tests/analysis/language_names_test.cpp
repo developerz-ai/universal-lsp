@@ -152,10 +152,57 @@ TEST(ElixirNames, ALineAddedAboveMovesTheEndOfAnAliasToo) {
     expect_no(found, "u.ex:B.b");
 }
 
+TEST(ElixirNames, AnAliasIsReadThroughTheOnesBeforeIt) {
+    const std::string cache = "defmodule Shop.Repo.Cache do\n  def get(), do: 1\nend\n"
+                              "defmodule Store.Cache do\n  def get(), do: 1\nend\n";
+    const auto found = edges({{"c.ex", cache},
+                              {"repo.ex", kRepo},
+                              {"u.ex", "defmodule U do\n  alias Shop, as: S\n  alias S.Repo\n"
+                                       "  alias Repo.Cache\n  def one(), do: Repo.get()\n"
+                                       "  def two(), do: Cache.get()\nend\n"
+                                       "defmodule V do\n  alias Shop.Repo, as: Store\n"
+                                       "  alias Store.Cache\n  def three(), do: Cache.get()\n"
+                                       "end\n"}});
+    expect(found, "u.ex:U.one -calls[resolved]-> repo.ex:Shop.Repo.get");
+    expect(found, "u.ex:U.two -calls[resolved]-> c.ex:Shop.Repo.Cache.get");
+    expect(found, "u.ex:V.three -calls[resolved]-> c.ex:Shop.Repo.Cache.get");
+}
+
+TEST(ElixirNames, APrivateFunctionHasNoRemoteCaller) {
+    const std::string repo = "defmodule Shop.Repo do\n  def open(), do: secret()\n  def";
+    const std::string rest = " secret(), do: 1\nend\n";
+    const std::string use = "defmodule U do\n  def go(), do: Shop.Repo.secret()\nend\n";
+    graph::CodeGraph g;
+    test::load(g, {{"repo.ex", repo + rest}, {"u.ex", use}});
+    expect(test::reference_edges(g), "u.ex:U.go -calls[resolved]-> repo.ex:Shop.Repo.secret");
+    test::feed(g, "repo.ex", repo + "p" + rest);
+    g.settle();
+    expect(test::reference_edges(g),
+           "repo.ex:Shop.Repo.open -calls[resolved]-> repo.ex:Shop.Repo.secret");
+    expect_no(test::reference_edges(g), "U.go");
+}
+
 // ---- PHP
 
+TEST(PhpNames, ARelativeNameStaysInItsNamespace) {
+    const std::string there =
+        "<?php\nnamespace Acme;\nclass Circle { static function make() {} }\n";
+    const auto found = [&](const std::string& name) {
+        return edges({{"c.php", there},
+                      {"u.php", "<?php\nnamespace App;\nfunction go() { new " + name + "(); " +
+                                    name + "::make(); }\n"}});
+    };
+    expect_no(found("Acme\\Circle"), "[resolved]");
+    expect_no(found("Acme\\Circle"), "[name_unique]");
+    expect(found("\\Acme\\Circle"), "u.php:App::go -instantiates[resolved]-> c.php:Acme::Circle");
+    expect(edges({{"c.php", there}, {"u.php", "<?php\nfunction go() { new Acme\\Circle(); }\n"}}),
+           "u.php:go -instantiates[resolved]-> c.php:Acme::Circle");
+}
+
 TEST(PhpNames, OnlyTheConstantIsTheDirectory) {
-    const Files lib{{"lib/helpers.php", "<?php\n"}, {"lib/__DIR__helpers.php", "<?php\n"}};
+    const Files lib{{"lib/helpers.php", "<?php\n"},
+                    {"lib/__DIR__helpers.php", "<?php\n"},
+                    {"lib/__DIR__/helpers.php", "<?php\n"}};
     const auto required = [&](const std::string& what) {
         auto files = lib;
         files.emplace("lib/use.php", "<?php\nrequire " + what + ";\n");
@@ -165,7 +212,9 @@ TEST(PhpNames, OnlyTheConstantIsTheDirectory) {
               "lib/use.php -imports[resolved]-> lib/__DIR__helpers.php\n");
     EXPECT_EQ(required("__DIR__ . '/helpers.php'"),
               "lib/use.php -imports[resolved]-> lib/helpers.php\n");
-    EXPECT_EQ(required("\"__DIR__/helpers.php\""), "") << "a directory of that name";
+    EXPECT_EQ(required("\"__DIR__/helpers.php\""),
+              "lib/use.php -imports[resolved]-> lib/__DIR__/helpers.php\n");
+    EXPECT_EQ(required("__DIR__ == '/helpers.php'"), "") << "a comparison";
     EXPECT_EQ(required("__DIR__ . 'helpers.php'"), "") << "libhelpers.php";
 }
 
@@ -281,6 +330,21 @@ TEST(CSharpNames, AParameterHandedToTheBaseIsTheBasesProperty) {
         own += facts.str(q) == "Own.Id";
     }
     EXPECT_EQ(own, 1);
+}
+
+TEST(CSharpNames, ABaseSeenWithoutThePropertyLeavesItToTheRecord) {
+    const auto has = [](const std::string& base) {
+        const auto facts = test::extract("csharp", base + "\nrecord Item(int Id) : Base(Id);\n");
+        return test::find_def(facts, "Item.Id") != extract::kNone;
+    };
+    EXPECT_TRUE(has("record Base(int Key);"));
+    EXPECT_TRUE(has("record Base(int Key) { public int Other { get; } }"));
+    for (const std::string unproven :
+         {"", "record Base(int Id);", "record Base(int Key) { public int Id { get; } }",
+          "record Base(int Key) : Root(Key);", "partial record Base(int Key);",
+          "class Outer { record Base(int Key); }"}) {
+        EXPECT_FALSE(has(unproven)) << unproven;
+    }
 }
 
 TEST(CSharpNames, AQualifiedGenericTypeKeepsItsQualifier) {

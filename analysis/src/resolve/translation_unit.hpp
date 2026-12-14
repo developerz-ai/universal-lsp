@@ -60,6 +60,8 @@ public:
     /// Where it is last read up to `limit`: a header with no include guard
     /// is read again at each #include.
     std::optional<TuPoint> last(FileId file, std::uint32_t offset, TuPoint limit) const;
+    /// Every reading of it up to `limit`, in order.
+    std::vector<TuPoint> reads(FileId file, std::uint32_t offset, TuPoint limit) const;
     /// The same for a place that is read by then: InvariantError when it is not.
     TuPoint last_in(FileId file, std::uint32_t offset, TuPoint limit) const;
 

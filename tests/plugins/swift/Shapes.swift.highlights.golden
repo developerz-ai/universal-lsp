@@ -191,7 +191,7 @@
 84:27-84:31 variable code
 84:33-84:39 variable height
 86:9-86:14 variable queue
-86:15-86:20 keyword async
+86:15-86:20 function async
 87:13-87:17 variable.defaultLibrary self
 87:18-87:23 function paint
 87:24-87:25 number 1

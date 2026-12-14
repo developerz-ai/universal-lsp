@@ -10,7 +10,7 @@
  * SCANNED: the product's C++ (graph-lite/, engine/, analysis/, daemon/, cli/), not
  * tests or benchmarks. Comments are stripped. A lock is flagged when its result is
  * thrown away: `weak_ptr::lock()` returns the object, and a std::unique_lock
- * or std::shared_lock the file declares may be unlocked and locked again.
+ * or std::shared_lock a scope around it declares may be unlocked and locked again.
  *
  * Fix: hold it in engine/core/handles.hpp's wrappers, graph-lite/src/owned.hpp's
  * Owned, a unique_ptr with a deleter, or std::scoped_lock. The line inside a new
@@ -41,18 +41,43 @@ const RELEASES: RegExp[] = [
   /(?<!=\s*|operator\s*)\b(delete)\b(?:\s*\[\s*\])?\s+[\w*(:]/,
 ];
 const LOCK = /^\s*(?:\(void\)\s*)?([\w.>-]+?)(?:\.|->)((?:un)?lock(?:_shared)?)\s*\(\s*\)\s*;/;
-const LOCK_OWNER = /\bstd::(?:unique|shared)_lock(?:<[^;]*>)?\s*[&(]?\s*(\w+)/g;
+const LOCK_OWNER = /\bstd::(?:unique|shared)_lock(?:<[^;]*?>)?\s*[&(]?\s*(\w+)|[\n{}();]/g;
+
+/** For each line, the std::unique_lock and std::shared_lock names the scopes around it declare. */
+function lockOwners(text: string): Array<Set<string>> {
+  const scopes: string[][] = [[]];
+  const around: number[] = []; // the open parentheses each scope stands in: a lambda's body
+  let [parens, parameters] = [0, [] as string[]]; // a parameter belongs to the body that follows
+  const names = () => new Set(scopes.flat());
+  const lines = [names()];
+  for (const [token, name] of text.matchAll(LOCK_OWNER)) {
+    if (name) (parens > 0 ? parameters : (scopes.at(-1) as string[])).push(name);
+    else if (token === '(') parens++;
+    else if (token === ')') parens = Math.max(0, parens - 1);
+    else if (token === '{') {
+      scopes.push(parameters);
+      around.push(parens);
+      [parens, parameters] = [0, []];
+    } else if (token === '}' && scopes.length > 1) {
+      scopes.pop();
+      parens = around.pop() ?? 0;
+    } else if (token === ';' && parens === 0) parameters = [];
+    else if (token === '\n') lines.push(names());
+  }
+  return lines;
+}
 
 /** The release on each line of `text` that no owner makes: its line number and its call. */
 export function rawReleases(text: string): Array<{ line: number; call: string; code: string }> {
   const lines = stripComments(text);
-  const owners = new Set([...lines.join('\n').matchAll(LOCK_OWNER)].map((m) => m[1]));
+  const codes = lines.map((raw) => raw.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)'/g, '""'));
+  const owners = lockOwners(codes.join('\n'));
   return lines.flatMap((raw, at) => {
-    const code = raw.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+    const code = codes[at] as string;
     const lock = LOCK.exec(code);
     const call =
       RELEASES.map((pattern) => pattern.exec(code)?.[1]).find(Boolean) ??
-      (lock && !owners.has(lock[1]) ? lock[2] : undefined);
+      (lock && !owners[at]?.has(lock[1] as string) ? lock[2] : undefined);
     return call ? [{ line: at + 1, call, code: raw.trim() }] : [];
   });
 }

@@ -243,6 +243,8 @@ LocalsIndex::definition_site(TSNode node, std::string_view source,
     for (auto i = scope_at(at);; i = scopes_[i].parent) {
         const auto& scope = scopes_[i];
         const auto defs = named(i, name);
+        // Each `local x = ...` is a new variable: the last one seen is meant.
+        const auto* last = visible(i, name, at, from_member);
         // Definition navigation includes bindings introduced later in this
         // scope, but not the `x` that `local x = x` is about to declare.
         const auto first = std::ranges::find_if(defs, [&](const Definition& d) {
@@ -253,7 +255,8 @@ LocalsIndex::definition_site(TSNode node, std::string_view source,
                 return !ts_node_is_null(excluded) && scope.begin == ts_node_start_byte(excluded) &&
                        scope.end == ts_node_end_byte(excluded);
             })) {
-            return Site{first->position, scope.file_scope};
+            return Site{last != nullptr && last->deferred ? last->position : first->position,
+                        scope.file_scope};
         }
         if (i == 0) {
             return std::nullopt;

@@ -56,6 +56,15 @@ TEST_P(LocalUses, ALocalHidesFromItsOwnPlaceOnly) {
               Names{"use.run"});
     EXPECT_EQ(in("function use() { let run; on(() => { run = () => 1 }); run() }\n"),
               Names{"use.run"});
+    // What is assigned further down is not what is called here, unless the call runs later.
+    EXPECT_EQ(in("function use() { let run = pick(); run(); run = () => 1 }\n"), Names{});
+    EXPECT_EQ(in("function use(run) { run(); run = () => 1 }\n"), Names{});
+    EXPECT_EQ(in("function use() { let run; on(() => { run() }); run = () => 1 }\n"),
+              Names{"use.run"});
+    EXPECT_EQ(in("function use() { let run; on(() => run()); run = () => 1 }\n"), Names{"use.run"});
+    EXPECT_EQ(in("function use() { switch (n) { case 0: let run = pick() } run() }\n"),
+              Names{"run"});
+    EXPECT_EQ(in("function use() { do var run = pick(); while (no); run() }\n"), Names{});
     // A property of the name is another thing.
     EXPECT_EQ(in("function use() { const run = pick(); out.run = () => 1; run() }\n"), Names{});
     EXPECT_EQ(in("function use() { const run = pick(); on({ run: () => 1 }); run() }\n"), Names{});

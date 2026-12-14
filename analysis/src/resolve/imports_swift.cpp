@@ -145,7 +145,67 @@ ImportResolution resolve_swift(const ImportRequest& r, const FileSet& files) {
 
 } // namespace detail
 
+// Another target sees what is `public` there, or everything after `@testable
+// import`. Nothing sees another file's `private`.
+Lookup::Reach Lookup::swift_sees(SymRef ref) const {
+    if (ref.file == file_ || ref.def == extract::kNone) {
+        return Reach::yes;
+    }
+    const auto& defs = rec(ref.file).surface().defs;
+    if (defs.visibility[ref.def] == extract::Visibility::private_) {
+        return Reach::no;
+    }
+    const auto own = swift_module_root(ws_.files.path(file_), ws_.files);
+    const auto there = swift_module_root(ws_.files.path(ref.file), ws_.files);
+    if (own == there || own.empty() || there.empty()) {
+        return Reach::yes;
+    }
+    for (std::size_t i = 0; i < self_.imports.size(); ++i) {
+        // The query names a `@testable import`, which needs no name, after its module.
+        if (self_.surface().imports.bound_count[i] != 0 &&
+            std::ranges::binary_search(self_.imports[i].targets, ref.file)) {
+            return Reach::yes;
+        }
+    }
+    for (auto def = ref.def; def != extract::kNone; def = defs.parent[def]) {
+        const auto parent = defs.parent[def];
+        const auto visibility = defs.visibility[def];
+        if (visibility == extract::Visibility::public_) {
+            continue;
+        }
+        // A protocol's requirements and an enum's cases are as visible as it is.
+        if (visibility == extract::Visibility::unspecified && parent != extract::kNone &&
+            (defs.kind[parent] == extract::DefKind::interface ||
+             defs.kind[def] == extract::DefKind::constant)) {
+            continue;
+        }
+        // `public extension` gives its members its own level: the facts do not say.
+        const bool in_extension =
+            parent == extract::kNone && rec(ref.file).def_qname[def] != rec(ref.file).def_name[def];
+        return visibility == extract::Visibility::unspecified && in_extension ? Reach::maybe
+                                                                              : Reach::no;
+    }
+    return Reach::yes;
+}
+
+void Lookup::limit_to_seen(Outcome& o) const {
+    if (std::erase_if(o.targets, [&](SymRef ref) { return swift_sees(ref) == Reach::no; }) != 0) {
+        o.count = static_cast<std::uint32_t>(o.targets.size());
+        if (o.targets.empty()) {
+            o.kind = Outcome::Kind::parked;
+        }
+    }
+    if (o.certain() && (swift_sees(o.targets.front()) == Reach::maybe ||
+                        !swift_same_package(ws_.files.path(file_),
+                                            ws_.files.path(o.targets.front().file), ws_.files))) {
+        o.demote();
+    }
+}
+
 bool Lookup::swift_imports(SymRef ref) const {
+    if (swift_sees(ref) == Reach::no) {
+        return false;
+    }
     const auto& facts = rec(ref.file).surface();
     const auto name = facts.str(facts.defs.qualified_name[ref.def]);
     const auto top = name.substr(0, name.find('.'));
@@ -190,7 +250,7 @@ Outcome Lookup::swift_module(Sid name, extract::RefContext context) {
         const auto& defs = target.surface().defs;
         // Top level only: `extension Circle { struct Box }` declares Circle.Box.
         if (defs.parent[e.ref.def] != extract::kNone || target.def_qname[e.ref.def] != name ||
-            (e.ref.file != file_ && defs.visibility[e.ref.def] == extract::Visibility::private_)) {
+            swift_sees(e.ref) == Reach::no) {
             continue;
         }
         const bool visible =

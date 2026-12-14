@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <map>
 #include <string>
 
 namespace {
@@ -127,13 +128,14 @@ TEST(SwiftModules, AnImportOfOneDeclarationShowsThatOne) {
     test::load(g, {{"Sources/Geometry/Circle.swift", "public struct Circle {}\n"},
                    {"Sources/Geometry/Square.swift",
                     "public struct Square { public static func make() {} }\n"},
-                   {"Sources/App/main.swift", "import struct Geometry.Circle\n"
-                                              "func one() { Circle() }\nfunc two() { Square() }\n"
-                                              "func three() { Square.make() }\n"}});
+                   {"Sources/App/main.swift",
+                    "import struct Geometry.Circle\n"
+                    "func one() { Circle() }\nfunc two() { Square() }\n"
+                    "func three() { Square.make() }\nfunc four() { Geometry.Square() }\n"}});
     EXPECT_TRUE(has_edge(g, "Sources/App/main.swift:one -calls[resolved]-> "
                             "Sources/Geometry/Circle.swift:Circle"))
         << test::reference_edges(g);
-    for (const std::string from : {"two", "three"}) {
+    for (const std::string from : {"two", "three", "four"}) {
         EXPECT_EQ(test::reference_edges(g).find("main.swift:" + from + " -calls[resolved]"),
                   std::string::npos)
             << test::reference_edges(g);
@@ -189,7 +191,7 @@ TEST(SwiftModules, OutsideTheLayoutAUniqueNameIsOnlyACandidate) {
 TEST(SwiftModules, MembersFollowTheModuleOfTheirType) {
     CodeGraph g;
     const std::string circle =
-        "public struct Circle {\n  static func make() {}\n  func scale() {}\n}\n";
+        "public struct Circle {\n  public static func make() {}\n  func scale() {}\n}\n";
     test::load(
         g, {{"Sources/Geometry/Circle.swift", circle},
             {"Sources/Shapes/Circle.swift", circle},
@@ -201,6 +203,61 @@ TEST(SwiftModules, MembersFollowTheModuleOfTheirType) {
     EXPECT_TRUE(has_edge(g, "Sources/App/main.swift:use -calls[resolved]-> "
                             "Sources/Geometry/Circle.swift:Circle.make"))
         << test::reference_edges(g);
+}
+
+TEST(SwiftModules, AnotherTargetSeesWhatIsPublic) {
+    const auto found = [](const std::string& there, const std::string& head,
+                          const std::string& body) {
+        CodeGraph g;
+        test::load(g, {{"Sources/Geometry/Shapes.swift", there},
+                       {"Sources/App/main.swift", head + "\nfunc use() { " + body + " }\n"}});
+        const std::string from = "Sources/App/main.swift:use -calls";
+        for (const auto& edge : g.dump_edges()) {
+            if (edge.starts_with(from)) {
+                return edge.substr(from.size(), edge.find("->") - from.size());
+            }
+        }
+        return std::string();
+    };
+    const std::string certain = "[resolved]";
+    const std::string plain = "import Geometry";
+    const std::string testable = "@testable import Geometry";
+    for (const std::string hidden : {"func f() {}", "internal func f() {}"}) {
+        EXPECT_EQ(found(hidden, plain, "f()"), "") << hidden;
+        EXPECT_EQ(found(hidden, plain, "Geometry.f()"), "") << hidden;
+        EXPECT_EQ(found(hidden, testable, "f()"), certain) << hidden;
+    }
+    EXPECT_EQ(found("private func f() {}", testable, "f()"), "");
+    EXPECT_EQ(found("public func f() {}", plain, "f()"), certain);
+    EXPECT_EQ(found("package func f() {}", plain, "f()"), certain);
+    const std::string internal = "public struct Circle { static func make() {} }";
+    EXPECT_EQ(found(internal, plain, "Circle.make()"), "");
+    EXPECT_EQ(found(internal, testable, "Circle.make()"), certain);
+    EXPECT_EQ(
+        found("public struct Circle { public static func make() {} }", plain, "Circle.make()"),
+        certain);
+    EXPECT_EQ(found("struct Circle { public static func make() {} }", plain, "Circle.make()"), "");
+    EXPECT_EQ(found("public struct Circle {}\npublic extension Circle { static func make() {} }",
+                    plain, "Circle.make()"),
+              "_candidate[heuristic of 1]")
+        << "the facts do not say what the extension is";
+}
+
+TEST(SwiftModules, AChangedAccessLevelReachesTheCallers) {
+    const std::string use = "func use() { f() }\n";
+    for (const std::string now : {"private func f() {}\n", "func f() {}\n"}) {
+        std::map<std::string, std::string> files{{"Sources/App/f.swift", "public func f() {}\n"},
+                                                 {"Sources/App/use.swift", use},
+                                                 {"Sources/Cli/main.swift", "import App\n" + use}};
+        CodeGraph g;
+        test::load(g, files);
+        files["Sources/App/f.swift"] = now;
+        test::feed(g, "Sources/App/f.swift", now);
+        g.settle();
+        CodeGraph fresh;
+        test::load(fresh, files);
+        EXPECT_EQ(test::reference_edges(g), test::reference_edges(fresh)) << now;
+    }
 }
 
 TEST(SwiftModules, AnInheritedCallCrossesFiles) {

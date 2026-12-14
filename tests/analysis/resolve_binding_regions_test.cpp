@@ -119,6 +119,45 @@ TEST(BindingRegions, JavaBindingsEndWithTheirStatement) {
     EXPECT_EQ(java_get("if (!(o instanceof Router r)) { return; }"), local);
     EXPECT_EQ(java_get("switch (o) { case Router r -> { } default -> { } }"), field);
     EXPECT_EQ(java_get("Router r = load();"), local);
+    EXPECT_EQ(java_get("try { } catch (Router r) { }"), field);
+    EXPECT_EQ(java_get("try { } catch (Router r) { r.get(); }"), field + local);
+}
+
+TEST(BindingRegions, AJavaPatternTypesOnlyWhatItsMatchProves) {
+    const std::string field = "[heuristic]-> A.java:Mux.get\n";
+    const std::string local = "[heuristic]-> A.java:Router.get\n";
+    const auto uncertain = [](const std::string& body) {
+        const auto found = java_get(body);
+        return found.find("[heuristic]") == std::string::npos &&
+               found.find("[resolved]") == std::string::npos;
+    };
+    // Proven: the match holds at the last `r.get()`.
+    EXPECT_EQ(java_get("if (!(o instanceof Router r) || ok()) return;"), local);
+    EXPECT_EQ(java_get("if (!(o instanceof Router r && ok())) { log(); throw x; }"), local);
+    EXPECT_EQ(java_get("while (ok() && o instanceof Router r)"), local);
+    EXPECT_EQ(java_get("boolean b = o instanceof Router r &&"), local);
+    // Not: the field may be meant, so nothing is certain.
+    EXPECT_TRUE(uncertain("if (!(o instanceof Router r)) { }"));
+    EXPECT_TRUE(uncertain("if (!(o instanceof Router r)) { log(); }"));
+    EXPECT_TRUE(uncertain("if (!(o instanceof Router r))"));
+    EXPECT_TRUE(uncertain("if (o instanceof Router r) { } else { return; }"));
+    EXPECT_TRUE(uncertain("while (ok()) if (!(o instanceof Router r)) continue;"));
+    EXPECT_TRUE(uncertain("while (!(o instanceof Router r)) { }"));
+    EXPECT_TRUE(uncertain("boolean b = !(o instanceof Router r) &&"));
+    // The field: the pattern is not in scope there.
+    EXPECT_EQ(java_get("if (o instanceof Router r || ok())"), field);
+    EXPECT_EQ(java_get("if (o instanceof Router r || ok()) { }"), field);
+    EXPECT_EQ(java_get("while (o instanceof Router r) { }"), field);
+    EXPECT_EQ(java_get("if (!(o instanceof Router r) && ok()) return;"), field);
+}
+
+TEST(BindingRegions, AKotlinCatchParameterEndsWithItsBlock) {
+    const std::string types = "class Mux { fun get() {} }\nclass Router { fun get() {} }\n";
+    const auto found = edges("a.kt", types + "class A { val r: Mux = load()\n fun use() {\n"
+                                             "  try { work() } catch (r: Router) { }\n  r.get()\n"
+                                             " }\n}\n");
+    EXPECT_EQ(found.find("calls[heuristic]-> a.kt:Router"), std::string::npos) << found;
+    EXPECT_NE(found.find("calls[heuristic]-> a.kt:Mux.get"), std::string::npos) << found;
 }
 
 TEST(BindingRegions, AVarIsTheWholeFunctions) {

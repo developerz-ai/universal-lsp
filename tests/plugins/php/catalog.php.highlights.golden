@@ -8,7 +8,7 @@
 5:34-5:38 type Test
 6:1-6:4 keyword use
 6:5-6:13 namespace Doctrine
-6:14-6:17 variable.readonly ORM
+6:14-6:17 namespace ORM
 6:18-6:25 type Mapping
 6:26-6:28 keyword as
 6:29-6:32 type ORM
@@ -65,9 +65,9 @@
 34:16-34:22 variable $other
 34:23-34:33 keyword instanceof
 34:34-34:38 type Item
-38:3-38:6 variable.readonly ORM
+38:3-38:6 namespace ORM
 38:7-38:13 decorator Entity
-39:3-39:6 variable.readonly ORM
+39:3-39:6 namespace ORM
 39:7-39:12 decorator Table
 39:19-39:20 string '
 39:20-39:26 string orders

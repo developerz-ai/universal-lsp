@@ -8,6 +8,7 @@
 #include "ruby_functions.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -16,10 +17,31 @@
 
 namespace ulsp::analysis::extract::detail {
 
-/// Template arguments as part of a name: however they were wrapped, one text.
+/// Template arguments as part of a name: however they were wrapped, one text. A string or
+/// character literal stays as written.
 static std::string one_line(std::string_view text) {
     std::string out;
-    for (const char c : text) {
+    char quote = '\0';   // of the literal being read
+    bool number = false; // in `1'000` the quote separates digits
+    const auto word_at = [&](std::size_t i) {
+        return std::isalnum(static_cast<unsigned char>(text[i])) != 0 || text[i] == '_';
+    };
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (quote != '\0') {
+            out += c;
+            if (c == '\\' && i + 1 < text.size()) {
+                out += text[++i];
+            } else if (c == quote) {
+                quote = '\0';
+            }
+            continue;
+        }
+        const bool starts_number = c >= '0' && c <= '9' && (i == 0 || !word_at(i - 1));
+        number = word_at(i) ? number || starts_number : number && c == '\'';
+        if (c == '"' || (c == '\'' && !number)) {
+            quote = c;
+        }
         const bool space = c == ' ' || c == '\n' || c == '\t' || c == '\r';
         if (!space) {
             out += c;

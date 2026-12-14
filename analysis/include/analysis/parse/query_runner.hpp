@@ -161,6 +161,9 @@ struct RunOptions {
     /// Backs `#is? local` / `#is-not? local`; without it both predicates treat
     /// every node as non-local.
     const LocalsIndex* locals = nullptr;
+    /// Only matches of nodes that overlap bytes [from, to), each whole.
+    std::uint32_t from = 0;
+    std::uint32_t to = std::numeric_limits<std::uint32_t>::max();
 };
 
 struct RunResult {

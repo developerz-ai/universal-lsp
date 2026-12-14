@@ -183,6 +183,28 @@ private:
         return std::ranges::any_of(kWords, [&](const char* w) { return line.starts_with(w); });
     }
 
+    /// One declaration's access word: another one, gone, or put there.
+    void change_access(Lines& lines) {
+        static const std::array<std::pair<std::string, std::string>, 7> kWords{
+            {{"public ", "private "},
+             {"private ", ""},
+             {"defp ", "def "},
+             {"def ", "defp "},
+             {"func ", "public func "},
+             {"fun ", "private fun "},
+             {"struct ", "public struct "}}};
+        for (auto line = lines.begin() + static_cast<std::ptrdiff_t>(below(lines.size()));
+             line != lines.end(); ++line) {
+            const auto at = std::min(line->find_first_not_of(' '), line->size());
+            for (const auto& [from, to] : kWords) {
+                if (line->compare(at, from.size(), from) == 0) {
+                    line->replace(at, from.size(), to);
+                    return;
+                }
+            }
+        }
+    }
+
     std::string edit() {
         only_shifted_ = false;
         const std::string path = pick();
@@ -193,7 +215,12 @@ private:
         const bool hash = language == "python" || language == "ruby" || language == "elixir";
         const std::string remark = language == "lua" ? "-- " : hash ? "# " : "// ";
         std::string what;
-        switch (random_() % (language == "cpp" || path.ends_with(".h") ? 18 : 13)) {
+        const bool levels = language == "swift" || language == "elixir" || language == "kotlin";
+        auto which = random_() % (language == "cpp" || path.ends_with(".h") ? 18
+                                  : levels                                  ? 15
+                                                                            : 13);
+        which += levels && which > 12 ? 5 : 0;
+        switch (which) {
         case 0:
         case 1:
             what = "a comment line";
@@ -320,6 +347,11 @@ private:
             }
             break;
         }
+        case 18:
+        case 19: // who may see a declaration
+            what = "an access level";
+            change_access(lines);
+            break;
         default: { // a name this file uses, declared in front of its use
             what = "a name declared";
             const auto& facts = graph_.resolver().surface(*graph_.resolver().find(path));

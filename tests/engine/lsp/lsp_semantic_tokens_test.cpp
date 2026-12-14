@@ -148,32 +148,61 @@ TEST(Highlight, InjectionsNest) {
 TEST(Highlight, ARangeCutsNoTokenOutOfShape) {
     const auto* python = LanguageRegistry::builtin().find("python");
     EXPECT_EQ(painted(*python, "f\"left{x}right\"", 2, 6), (Lines{"string f\"left"}));
+    EXPECT_TRUE(painted(*python, "f\"left{x}right\"", 3, 3).empty()) << "nothing is in it";
 }
 
-// A range answers what the whole file does there: injections (nested ones too) and
-// captures past its ends still split the tokens that reach out of it.
+// ERB -> HTML -> JavaScript: the script's text spans the Ruby, its parser must not.
+TEST(Highlight, ANestedInjectionReadsOnlyItsHostsText) {
+    EXPECT_EQ(official("erb", "<script>let a = \"<%= 'x\"y'.length %>\";</script>"),
+              (Lines{"keyword let", "variable a", "operator =", "string \"",
+                     "keyword <%=", "string 'x\"y'", "method length", "keyword %>", "string \""}));
+}
+
+/// Every range of `source` answers what the whole file does there.
+void expect_ranges_agree(const Language& language, const std::string& source) {
+    const auto size = static_cast<std::uint32_t>(source.size());
+    const auto whole = highlights(language, source, 0, size);
+    ASSERT_GT(whole.size(), 3U);
+    for (std::uint32_t from = 0; from < size; ++from) {
+        for (std::uint32_t to = from + 1; to <= size; ++to) {
+            Lines expected;
+            for (const auto& h : whole) {
+                if (h.end > from && h.begin < to) {
+                    expected.push_back(shown(h, source));
+                }
+            }
+            ASSERT_EQ(painted(language, source, from, to), expected)
+                << language.id() << " [" << from << ", " << to << ")";
+        }
+    }
+}
+
+// Injections (nested ones too) and captures past its ends still split the tokens that
+// reach out of a range.
 TEST(Highlight, ARangeAnswersWhatTheWholeFileDoes) {
     for (const auto& [id, source] :
          {std::pair<std::string_view, std::string>{"python", "s = f\"a{x}b{1}c\"  # d\n"},
+          {"ruby", "def total(items)\n  sum = region\n  \"a#{sum}b\"\nend\n"},
+          {"php", "<p><?php use A\\ORM\\B; f(\"a{$b}c\"); ?></p>"},
           {"erb", "<b id=\"c\"><%= count + 1 %></b><script>let a = `b${c}d`;</script>"},
+          {"erb", "<script>f(\"<%= 'x\"y' %>\", 1);</script>"},
           {"markdown", "# A `b` c\n\n```python\nx = f\"l{y}r\"\n```\n\n*d `e` f*\n"}}) {
-        const auto& language = *LanguageRegistry::builtin().find(id);
-        const auto size = static_cast<std::uint32_t>(source.size());
-        const auto whole = highlights(language, source, 0, size);
-        ASSERT_GT(whole.size(), 3U) << id;
-        for (std::uint32_t from = 0; from < size; ++from) {
-            for (std::uint32_t to = from + 1; to <= size; ++to) {
-                Lines expected;
-                for (const auto& h : whole) {
-                    if (h.end > from && h.begin < to) {
-                        expected.push_back(shown(h, source));
-                    }
-                }
-                ASSERT_EQ(painted(language, source, from, to), expected)
-                    << id << " [" << from << ", " << to << ")";
-            }
-        }
+        expect_ranges_agree(*LanguageRegistry::builtin().find(id), source);
     }
+}
+
+TEST(Highlight, OfTwoInjectionsOnTheSameTextTheFirstKeepsIt) {
+    auto spec = LanguageRegistry::builtin().find("json")->spec();
+    spec.highlights = "(null) @keyword";
+    spec.rules.injections_query =
+        R"(((array) @injection.content (#set! injection.language "python"))
+                                     ((string) @injection.content (#set! injection.language "ruby")))";
+    const Language language(spec);
+    const std::string source = R"({"a#b": ["c#d", 1], "e": null})";
+    // The array is Python's, the string in it too; the strings outside it are Ruby's.
+    EXPECT_EQ(painted(language, source), (Lines{R"(string "a#b")", R"(string "c#d")", "number 1",
+                                                R"(string "e")", "keyword null"}));
+    expect_ranges_agree(language, source);
 }
 
 // ---- the wire

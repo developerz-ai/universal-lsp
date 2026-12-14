@@ -433,10 +433,10 @@ bool union_type(std::string_view source, std::uint32_t end) {
     while (i < source.size() && source[i] == '|') {
         i = past_trivia(source, i + 1);
         const auto other = ident_starting_at(source, i);
-        if (other != "null" && other != "undefined") {
-            return true;
-        }
         i = past_trivia(source, i + static_cast<std::uint32_t>(other.size()));
+        if ((other != "null" && other != "undefined") || source.substr(i, 1) == "[") {
+            return true; // `null[]` is an array
+        }
     }
     return false;
 }

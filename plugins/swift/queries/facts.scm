@@ -3,6 +3,11 @@
 
 ; import Foundation — a module, never a file.
 (import_declaration (identifier) @import.source) @import
+; @testable import App — it shows what is internal too, which the module as the
+; import's name says (no other Swift import has a name).
+(import_declaration
+  (modifiers (attribute (user_type (type_identifier) @_a (#eq? @_a "testable"))))
+  (identifier) @import.source @import.name) @import
 
 ; XCTest: a test* method of an XCTestCase subclass.
 (class_declaration

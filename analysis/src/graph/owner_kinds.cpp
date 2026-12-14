@@ -33,7 +33,11 @@ void OwnerKinds::replace(resolve::FileId file, const extract::FileFacts* facts) 
             --owners_[key].classes;
             touched_.insert(key);
         }
+        FlatSet<Key> owned;
         for (const auto& [def, key] : old->second.methods) {
+            owned.insert(key);
+        }
+        for (const auto key : owned) { // once each, however many it has
             std::erase_if(owners_[key].methods, [&](resolve::SymRef m) { return m.file == file; });
             touched_.insert(key);
         }

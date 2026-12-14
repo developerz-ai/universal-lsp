@@ -418,6 +418,7 @@ RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view so
     TSQueryCursorOptions cursor_options{};
     cursor_options.payload = &token;
     cursor_options.progress_callback = &progress_stop;
+    ts_query_cursor_set_byte_range(cursor, options.from, options.to); // it outlives the run
     ts_query_cursor_exec_with_options(cursor, query.get(), root, &cursor_options);
 
     RunResult result;

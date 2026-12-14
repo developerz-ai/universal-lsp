@@ -140,6 +140,9 @@ public:
                                      graph::Provenance& provenance);
 
 private:
+    /// Whether a name can mean a definition.
+    enum class Reach : std::uint8_t { no, maybe, yes };
+
     // lookup.cpp
     Outcome resolve_reference(std::uint32_t ref);
     /// by_name() for every language but C++, whose scopes are its own
@@ -185,17 +188,31 @@ private:
     bool prefer_swift_module(std::vector<SymRef>& refs) const;
     /// An import of this file shows `ref`.
     bool swift_imports(SymRef ref) const;
+    /// Whether this file may name `ref`, by its access level.
+    Reach swift_sees(SymRef ref) const;
+    /// `o` without what this file may not name; a candidate where it is not sure.
+    void limit_to_seen(Outcome& o) const;
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
     Outcome global(Sid name, extract::RefContext context, bool member, bool instance_only = false,
                    std::uint32_t enclosing = extract::kNone);
     // ruby_methods.cpp
+    /// find_member() for Ruby: one ancestor reached twice is asked once.
+    std::optional<std::vector<SymRef>> ruby_member(SymRef owner, std::string_view name,
+                                                   extract::RefContext context, int depth);
     /// Adds what has a name and includes `module`; false when something without
     /// one does, or too much does.
     bool ruby_includers(SymRef module, std::vector<SymRef>& includers);
-    /// Adds what `name` is on an `owner`, or on everything that includes it;
+
+    /// What a bare Ruby call can mean, and what each module asked so far said.
+    struct RubySelf {
+        std::vector<SymRef> found;
+        FlatMap<std::uint64_t, bool> seen; // file << 32 | def
+    };
+
+    /// Adds what `name` is on an `owner`, and on everything that includes it;
     /// true when each of those has one and all are known.
     bool ruby_on_self(SymRef owner, std::string_view name, extract::RefContext context, int depth,
-                      std::vector<SymRef>& found);
+                      RubySelf& self);
     Outcome ruby_self_call(SymRef owner, std::string_view name, extract::RefContext context);
     void ruby_class_call(std::string_view receiver, Outcome& o) const;
     // imports_elixir.cpp
@@ -204,8 +221,6 @@ private:
     /// The whole name `text` stands for, through aliases and nesting.
     std::string elixir_module(std::string_view text, std::uint32_t enclosing);
     Outcome elixir_named(const std::string& qualified, extract::RefContext context);
-    /// Whether a bare name nothing here shows can mean a definition.
-    enum class Reach : std::uint8_t { no, maybe, yes };
     Reach unseen(const NameEntry& e, std::uint32_t enclosing) const;
 
     // reexports.cpp
@@ -219,6 +234,9 @@ private:
 
     FlatMap<CppQuestion, Outcome> cpp_answers_;
     FlatMap<std::uint32_t, bool> cpp_plain_;
+    FlatMap<std::tuple<Sid, FileId, std::uint32_t, extract::RefContext>,
+            std::optional<std::vector<SymRef>>>
+        ruby_members_;
 
     // Preserve the inheritance limit across a base type's named static imports.
     int member_depth_ = 0;

@@ -89,6 +89,12 @@ void validate_vocabulary(const CompiledQuery& q) {
     for (std::uint32_t i = 0; i < q.capture_count(); ++i) {
         const auto name = q.capture_name(i);
         bool ok = true;
+        if (name == "import.namespace") {
+            throw core::ConfigError(
+                "parse::Language", q.what() + ": @import.namespace is no capture any more",
+                "remove it: C++'s `using namespace` is read without a query, and a statement "
+                "that loads a module is @import with @import.source");
+        }
         if (name.starts_with("definition.")) {
             ok = extract::def_kind_from_capture(name.substr(11)).has_value();
         } else if (name.starts_with("reference.")) {

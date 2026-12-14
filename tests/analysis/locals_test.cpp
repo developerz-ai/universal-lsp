@@ -64,6 +64,10 @@ TEST(LuaLocals, AnInitializerMeansTheOuterName) {
 }
 
 TEST(LuaLocals, TheLastDeclarationWins) {
+    EXPECT_EQ(meaning("lua", "local x = 1; local $x = 2; print(@x)\n").site, true);
+    EXPECT_EQ(meaning("lua", "local x = 1; local $x; print(@x)\n").site, true);
+    EXPECT_EQ(meaning("lua", "local $x = 1; print(@x); local x = 2\n").site, true);
+    EXPECT_EQ(meaning("lua", "print(@x); local $x = 1\n").site, false);
     EXPECT_TRUE(
         meaning("lua", "function f() local x = 1; local $x = 2; y(@x); local x = 3 end\n").inner);
 }
@@ -124,6 +128,7 @@ protected:
 TEST_P(ScriptLocals, AVarBelongsToItsFunction) {
     EXPECT_EQ(in("function f() { if (a) { var $x = 1; } g(@x); }\n"), kMarked);
     EXPECT_EQ(in("function f() { if (a) var $x = 1; g(@x); }\n"), kMarked);
+    EXPECT_EQ(in("function f() { do var $x = 1; while (a); g(@x); }\n"), kMarked);
     EXPECT_EQ(in("function f() { if (a) { var { $x } = b; } g(@x); }\n"), kMarked);
     EXPECT_EQ(in("function f() { for (var $x of b) { } g(@x); }\n"), kMarked);
     EXPECT_EQ(in("function f() { for (var $x = 0; ; ) { } g(@x); }\n"), kMarked);
@@ -135,6 +140,9 @@ TEST_P(ScriptLocals, AVarBelongsToItsFunction) {
 }
 
 TEST_P(ScriptLocals, ALetBelongsToItsBlock) {
+    EXPECT_EQ(in("function f() { switch (a) { case 0: let $x = 1; } g(@x); }\n"), kAnother);
+    EXPECT_EQ(in("function f() { switch (a) { case 0: let $x = 1; default: g(@x); } }\n"), kMarked);
+    EXPECT_EQ(in("function f() { switch (a) { case 0: var $x = 1; } g(@x); }\n"), kMarked);
     EXPECT_EQ(in("function f() { if (a) { let $x = 1; g(@x); } }\n"), kMarked);
     EXPECT_EQ(in("function f() { if (a) { let $x = 1; } g(@x); }\n"), kAnother);
     EXPECT_EQ(in("function f() { if (a) { const $x = 1; } g(@x); }\n"), kAnother);

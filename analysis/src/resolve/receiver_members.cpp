@@ -346,6 +346,9 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
 std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string_view name,
                                                        RefContext context, int depth,
                                                        bool static_only) {
+    if (rec(owner.file).language == "ruby") {
+        return ruby_member(owner, name, context, depth);
+    }
     // Bound long inheritance chains and cycles in incomplete source.
     constexpr int kMaxDepth = 4;
     if (depth > kMaxDepth) {

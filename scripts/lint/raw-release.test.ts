@@ -26,6 +26,20 @@ describe('rawReleases', () => {
       expect({ code, calls: calls(code) }).toEqual({ code, calls: [call] });
   });
 
+  it('takes a lock for its owner only in the scope that declares it', () => {
+    const owner =
+      'void f() {\n  std::unique_lock held(m);\n  if (x) {\n    held.unlock();\n  }\n}\n';
+    const parameter = 'void h(std::unique_lock<std::mutex>& held, int n) {\n  held.unlock();\n}\n';
+    const raw = 'void g(std::mutex& held) {\n  held.lock();\n}\n';
+    const declared = 'void h(std::unique_lock<std::mutex>& held);\n';
+    const lambda = 'T t([&] {\n  std::unique_lock held(m);\n  held.unlock();\n});\n';
+    expect(calls(owner + parameter + lambda)).toEqual([]);
+    for (const before of [owner, parameter, declared, lambda])
+      expect(rawReleases(before + raw)).toEqual([
+        { line: before.split('\n').length + 1, call: 'lock', code: 'held.lock();' },
+      ]);
+  });
+
   it('passes what only looks like one', () => {
     for (const code of [
       'stream.close(ignored);',

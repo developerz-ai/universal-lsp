@@ -24,14 +24,33 @@ struct Declared {
     friend auto operator<=>(const Declared&, const Declared&) = default;
 };
 
+/// Whether a function around `use` sees `local` from outside: it runs later
+/// than where it is written.
+bool runs_later(const parse::LocalsIndex& locals, std::uint32_t use,
+                const parse::LocalsIndex::Definition& local) {
+    const auto scopes = locals.scopes();
+    for (auto s = locals.scope_at(use); s != local.scope; s = scopes[s].parent) {
+        // A body that ends with the local's scope is that of the function the
+        // local is a parameter of.
+        if (scopes[s].function &&
+            (scopes[s].parent != local.scope || scopes[s].end != scopes[local.scope].end)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 /// Not hidden is a use whose local is an import, a recorded parameter or a
-/// definition, or gets one assigned (`let run; run = () => {}`): those resolve.
+/// definition, or gets one assigned before it (`let run; run = () => {}`), or
+/// anywhere when the use is in a function that runs later: those resolve.
 /// Nor one with a definition of the name nearer than the local.
 void Collector::find_locals(const parse::LocalsIndex& locals) {
     std::pmr::unordered_set<std::uint32_t> known(scratch_); // locals that resolve, by position
     std::pmr::vector<Declared> declared(scratch_);
+    // A local's position -> that of the first definition assigned to it.
+    std::pmr::unordered_map<std::uint32_t, std::uint32_t> assigned(scratch_);
     const auto from = std::exchange(
         located_, {.defs = defs_.size(), .params = params_.size(), .imports = imports_.size()});
     if (maybe_local_.empty()) {
@@ -53,9 +72,13 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
         }
         const auto at = ts_node_start_byte(d.name);
         const std::string_view type = ts_node_type(d.node);
-        if (const auto* local = locals.inner_definition(d.name, source_);
-            local != nullptr && (local->position == at || has(type, "assignment"))) {
-            known.insert(local->position);
+        if (const auto* local = locals.inner_definition(d.name, source_); local != nullptr) {
+            if (local->position == at) {
+                known.insert(at);
+            } else if (has(type, "assignment")) {
+                const auto [first, inserted] = assigned.try_emplace(local->position, at);
+                first->second = std::min(first->second, at);
+            }
         }
         if (has(type, "declar")) {
             declared.push_back(
@@ -69,6 +92,10 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
             continue;
         }
         const auto at = ts_node_start_byte(use);
+        if (const auto first = assigned.find(local->position);
+            first != assigned.end() && (first->second < at || runs_later(locals, at, *local))) {
+            continue;
+        }
         // Between the local and the use, from the innermost scope out.
         const auto nearer = [&](std::uint32_t scope) {
             const auto after = scope == local->scope ? local->position : 0;

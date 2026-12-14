@@ -163,7 +163,8 @@ struct Bindings {
 
 /// The binding a name has at one place (FileFacts::binding_at).
 struct VisibleBinding {
-    /// The row in Bindings; empty also when one block gives the name two types.
+    /// The row in Bindings; empty also when one block gives the name two types,
+    /// or when the one there has none.
     std::optional<std::uint32_t> row;
     /// Some binding of the name is visible there, whichever it is.
     bool visible = false;
@@ -250,9 +251,11 @@ struct HiddenNames {
 
 /// In CppArity: a parameter list that takes any number of further arguments.
 inline constexpr std::uint8_t kAnyArity = 255;
+/// In CppArity: an `#if` decides which parameters there are.
+inline constexpr std::uint32_t kUnknownParameters = 0;
 
 /// How many arguments calls pass and functions take. A row the syntax does not
-/// settle (a pack, an `#if` between the parentheses) is absent: unknown.
+/// settle (a pack, an error between the parentheses) is absent: unknown.
 struct CppArity {
     /// Call reference rows, sorted, and the arguments each passes.
     std::vector<std::uint32_t> call;

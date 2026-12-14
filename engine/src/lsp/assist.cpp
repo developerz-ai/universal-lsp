@@ -349,10 +349,20 @@ bool starts_with_folded(std::string_view label, std::string_view prefix) {
     return true;
 }
 
-/// Whether a name at `begin` follows `.`, `?.`, `->` or `::`: a member of what
-/// stands before, which no variable of the name hides. `...name` is none.
-bool member_access(std::string_view text, std::uint32_t begin) {
-    const auto before = text.substr(0, text.substr(0, begin).find_last_not_of(" \t\r\n") + 1);
+/// Whether a name at `begin` follows `.`, `?.`, `->` or `::`, comments aside: a member,
+/// which no variable of the name hides. `...name` is none.
+bool member_access(TSNode root, std::string_view text, std::uint32_t begin) {
+    constexpr std::string_view space = " \t\r\n";
+    auto last = text.substr(0, begin).find_last_not_of(space); // npos + 1 is 0
+    while (last != std::string_view::npos) {
+        const auto at = static_cast<std::uint32_t>(last);
+        const auto token = ts_node_descendant_for_byte_range(root, at, at + 1);
+        if (!ts_node_is_extra(token)) {
+            break;
+        }
+        last = text.substr(0, ts_node_start_byte(token)).find_last_not_of(space);
+    }
+    const auto before = text.substr(0, last + 1);
     return before.ends_with("->") || before.ends_with("::") ||
            (before.ends_with('.') && !before.ends_with(".."));
 }
@@ -387,7 +397,8 @@ rpc::MutVal completion(Service& service, rpc::RequestContext& context, const Vie
         out.push(items, item);
     };
     const FileFacts& facts = view->facts(context.stop());
-    const bool member = member_access(text, begin);
+    const auto tree = view->tree();
+    const bool member = member_access(ts_tree_root_node(tree.get()), text, begin);
     const auto field = [&facts](std::uint32_t binding) {
         const auto scope = facts.bindings.scope[binding];
         return scope != kNone && (facts.defs.kind[scope] == DefKind::class_ ||

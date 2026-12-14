@@ -5,7 +5,8 @@
  *   - `unseen`: every use of the name is in an #if branch holding no SCIP occurrence at
  *     all, so it was not compiled. Such an edge is not judged.
  *   - `own_class`: the source writes a class's own name inside that class's body, which
- *     C++ declares there (the injected class name), and SCIP records nothing at it.
+ *     C++ declares there (the injected class name), and SCIP records nothing at it. A
+ *     macro's argument is no such use: what the macro makes of it is not in the source.
  *   - `using`: SCIP names the using-declaration it went through, the declaration read in
  *     the source leads to the target, and SCIP's own reference at that name says so too.
  *     The signature hash must agree, so the overload is proven too.
@@ -86,6 +87,26 @@ function classesOf(nodes: GraphNode[]): Classes {
 }
 
 const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Whether the text before a name leaves it inside the parentheses of a macro, whose argument
+ * need not be a type, nor even be read: a name in capitals, or one called where a statement
+ * starts (which a constructor's is too: it stays wrong when nothing but the name is in it).
+ */
+function macroArgument(before: string, after: string): boolean {
+  let depth = 0;
+  for (let i = before.length - 1; i >= 0; i--) {
+    if (before[i] === ')') depth++;
+    if (before[i] !== '(' || depth-- > 0) continue;
+    depth = 0;
+    const callee = /(?:^|[^\w])(\w+)\s*$/.exec(before.slice(0, i))?.[1];
+    if (!callee) continue;
+    if (/^[A-Z_][A-Z0-9_]*$/.test(callee) && /[A-Z].*[A-Z]/.test(callee)) return true;
+    const starts = /(?:^|[;{}])\s*\w+\s*$/.test(before.slice(0, i));
+    if (starts && /[(,]\s*$/.test(before) && /^\s*[,)]/.test(after)) return true;
+  }
+  return false;
+}
 
 /** Words that may stand before a type's name; after any other, the name is a declaration. */
 const BEFORE_TYPE =
@@ -182,7 +203,12 @@ export class CxxRules {
       const open = i === body ? line.indexOf('{') : -1;
       for (const m of line.matchAll(word)) {
         if (m.index <= open || !BEFORE_TYPE.test(line.slice(0, m.index))) continue;
-        if (/^\s*[(=]/.test(line.slice(m.index + name.length))) continue;
+        const after = line.slice(m.index + name.length);
+        if (/^\s*[(=]/.test(after)) continue;
+        let before = line.slice(0, m.index); // and the lines its statement began on
+        for (let j = i - 1; j >= to.line - 1 && !/[;{}]/.test(before); j--)
+          before = `${lines[j]}\n${before}`;
+        if (macroArgument(before, after)) continue;
         if (!this.another(from.path, i, m.index, name, target)) return true;
       }
     }

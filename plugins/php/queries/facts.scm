@@ -2,27 +2,30 @@
 ; analysis/include/analysis/extract/rules.hpp).
 
 ; require 'lib/x.php', and from this file's directory, require __DIR__ . '/x.php'.
-; `__DIR__/` at the front of a spec is always that constant: a path that spells it,
-; and `__DIR__ . 'x.php'` (a name beside the directory, not in it) are left out.
-(([
+; There `__DIR__` is the import's name too: a path that only spells it has none.
+; `__DIR__ . 'x.php'`, a name beside the directory and not in it, is left out.
+([
   (require_expression [(string (string_content) @import.source) (encapsed_string . (string_content) @import.source .)])
   (require_once_expression [(string (string_content) @import.source) (encapsed_string . (string_content) @import.source .)])
   (include_expression [(string (string_content) @import.source) (encapsed_string . (string_content) @import.source .)])
   (include_once_expression [(string (string_content) @import.source) (encapsed_string . (string_content) @import.source .)])
 ]) @import
-  (#not-match? @import.source "^__DIR__/"))
 (([
   (require_expression (binary_expression
-    left: (name) @import.prefix (#eq? @import.prefix "__DIR__")
+    left: (name) @import.prefix @import.name (#eq? @import.prefix "__DIR__")
+    operator: "."
     right: [(string (string_content) @import.source) (encapsed_string . (string_content) @import.source .)]))
   (require_once_expression (binary_expression
-    left: (name) @import.prefix (#eq? @import.prefix "__DIR__")
+    left: (name) @import.prefix @import.name (#eq? @import.prefix "__DIR__")
+    operator: "."
     right: [(string (string_content) @import.source) (encapsed_string . (string_content) @import.source .)]))
   (include_expression (binary_expression
-    left: (name) @import.prefix (#eq? @import.prefix "__DIR__")
+    left: (name) @import.prefix @import.name (#eq? @import.prefix "__DIR__")
+    operator: "."
     right: [(string (string_content) @import.source) (encapsed_string . (string_content) @import.source .)]))
   (include_once_expression (binary_expression
-    left: (name) @import.prefix (#eq? @import.prefix "__DIR__")
+    left: (name) @import.prefix @import.name (#eq? @import.prefix "__DIR__")
+    operator: "."
     right: [(string (string_content) @import.source) (encapsed_string . (string_content) @import.source .)]))
 ]) @import
   (#match? @import.source "^/"))

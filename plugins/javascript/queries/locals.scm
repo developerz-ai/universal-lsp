@@ -14,9 +14,11 @@
   (for_statement)
   (for_in_statement)
   (catch_clause)
+  (switch_body)
 ] @local.scope
 ; What a `var` in them belongs to.
 [
+  (arrow_function) @local.scope.function ; `() => run()` has no block
   (function_expression body: (statement_block) @local.scope.function)
   (arrow_function body: (statement_block) @local.scope.function)
   (function_declaration body: (statement_block) @local.scope.function)
@@ -40,6 +42,7 @@
 (if_statement (variable_declaration (variable_declarator name: (identifier) @local.definition)))
 (else_clause (variable_declaration (variable_declarator name: (identifier) @local.definition)))
 (while_statement (variable_declaration (variable_declarator name: (identifier) @local.definition)))
+(do_statement (variable_declaration (variable_declarator name: (identifier) @local.definition)))
 (for_statement (variable_declaration (variable_declarator name: (identifier) @local.definition)))
 (for_in_statement (variable_declaration (variable_declarator name: (identifier) @local.definition)))
 (variable_declaration (variable_declarator name: (_) @local.hoisted))

@@ -33,17 +33,29 @@ export const MAX_PER_FILE = 45_000;
 
 export interface Query {
   args: string[];
-  /** The field of `data` that holds the answer, and what a right one has in it. */
-  answer: [field: string, has: string];
+  /**
+   * The field of `data` that holds the answer, and what a right one has in it: a row whose
+   * `key` is exactly `value`, or `value` somewhere in a text (no `key`).
+   */
+  answer: { field: string; key?: string; value: string };
 }
 
 /** The read verbs an agent calls most, each about a symbol in the middle of the project. */
 export const QUERIES: Query[] = [
-  { args: ['symbol', 'Store50'], answer: ['symbols', 'src/store_50.py'] },
-  { args: ['search', 'store'], answer: ['hits', 'src/store_'] },
-  { args: ['relations', 'build_50'], answer: ['incoming', 'Store51.find_51'] },
-  { args: ['impact', 'build_50'], answer: ['dependents', 'Store51.find_51'] },
-  { args: ['explore', 'Store50 find'], answer: ['text', 'class Store50:'] },
+  {
+    args: ['symbol', 'Store50'],
+    answer: { field: 'symbols', key: 'path', value: 'src/store_50.py' },
+  },
+  { args: ['search', 'store'], answer: { field: 'hits', key: 'path', value: 'src/store_0.py' } },
+  {
+    args: ['relations', 'build_50'],
+    answer: { field: 'incoming', key: 'name', value: 'Store51.find_51' },
+  },
+  {
+    args: ['impact', 'build_50'],
+    answer: { field: 'dependents', key: 'name', value: 'Store51.find_51' },
+  },
+  { args: ['explore', 'Store50 find'], answer: { field: 'text', value: 'class Store50:' } },
 ];
 
 /** File `i` of a project: a class, its methods and a function, calling into file `i - 1`. */
@@ -79,16 +91,21 @@ export function collected(stderr: string): number {
 }
 
 /** Throws unless `stdout` is a `--json` answer to `query`: a low count of no work proves nothing. */
-export function checkAnswer({ args, answer: [field, has] }: Query, stdout: string): void {
-  let answer: unknown;
+export function checkAnswer({ args, answer }: Query, stdout: string): void {
+  const { field, key, value } = answer;
+  let got: unknown;
   try {
-    answer = (JSON.parse(stdout) as { data?: Record<string, unknown> }).data?.[field];
+    got = (JSON.parse(stdout) as { data?: Record<string, unknown> }).data?.[field];
   } catch {
     // Not JSON: no answer, reported below with what was printed.
   }
-  if (!JSON.stringify(answer ?? null).includes(has))
+  const right =
+    key === undefined
+      ? typeof got === 'string' && got.includes(value)
+      : Array.isArray(got) && got.some((row) => row?.[key] === value);
+  if (!right)
     throw new QueryGrowthError(
-      `ulsp ${args.join(' ')} did not answer "${has}" in data.${field}: ${stdout.slice(0, 500) || '(empty)'}`,
+      `ulsp ${args.join(' ')} did not answer "${value}" in data.${field}: ${stdout.slice(0, 500) || '(empty)'}`,
     );
 }
 

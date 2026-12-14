@@ -219,6 +219,13 @@ TEST(FileFacts, CppBranchesPairWhereTheTreeDoesNot) {
     EXPECT_TRUE(f.cpp->include_once);
 }
 
+TEST(FileFacts, APragmaOnceUnderAnIfIsNone) {
+    EXPECT_TRUE(extract("cpp", "#pragma once\nint a;\n").cpp->include_once);
+    EXPECT_FALSE(extract("cpp", "#if 0\n#pragma once\n#endif\nint a;\n").cpp->include_once);
+    EXPECT_TRUE(extract("cpp", "#ifndef A_\n#define A_\n#if B\n#pragma once\n#endif\n#endif\n")
+                    .cpp->include_once);
+}
+
 TEST(FileFacts, CppConditionalsAreBranches) {
     constexpr std::string_view source = "#if A\nint a;\n#elif B\n#ifdef C\nint c;\n#endif\n"
                                         "#else\nint b;\n#endif\n#if D\n#endif\n";
@@ -278,6 +285,18 @@ TEST(FileFacts, ExplicitQualifierNamesGoMethodsByReceiver) {
     ASSERT_NE(run, kNone);
     EXPECT_EQ(f.defs.kind[run], extract::DefKind::method);
     EXPECT_EQ(f.defs.visibility[run], extract::Visibility::public_);
+}
+
+TEST(FileFacts, TemplateArgumentsKeepTheirLiterals) {
+    const auto f = test::extract("cpp", "template <> struct Tag<sizeof(\"a  b\")> {};\n"
+                                        "template <> struct Tag<sizeof(\"a b\")> {};\n"
+                                        "template <> struct Tag<1'000,\n    '\"',   ' '> {};\n");
+    std::vector<std::string> names;
+    for (const auto name : f.defs.qualified_name) {
+        names.emplace_back(f.str(name));
+    }
+    EXPECT_EQ(names, (std::vector<std::string>{"Tag<sizeof(\"a  b\")>", "Tag<sizeof(\"a b\")>",
+                                               "Tag<1'000, '\"', ' '>"}));
 }
 
 TEST(FileFacts, OrdinalsSeparateSameNameSiblings) {

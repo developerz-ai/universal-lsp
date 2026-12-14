@@ -212,6 +212,55 @@ TEST(FactsCodec, ValidatesEnclosingDefinitionIndices) {
     }
 }
 
+/// The entry of `facts` is refused, read whole or lazily.
+void expect_refused(const char* what, analysis::extract::FileFacts facts) {
+    SCOPED_TRACE(what);
+    const auto digests = std::vector<indexer::DefDigest>(facts.defs.size());
+    const indexer::Extracted extracted({}, std::move(facts), digests);
+    cache::ByteWriter writer;
+    cache::encode_extracted(writer, extracted);
+    const auto bytes = std::make_shared<const std::string>(writer.take());
+    cache::ByteReader eager(*bytes, "bad facts");
+    EXPECT_THROW(cache::decode_extracted(eager), cache::CacheRejected);
+    cache::ByteReader reader(*bytes, "lazy bad facts");
+    const auto lazy = cache::decode_extracted(reader, bytes);
+    EXPECT_THROW(lazy->surface(), cache::CacheRejected);
+    EXPECT_THROW(lazy->facts(), cache::CacheRejected);
+}
+
+// The resolver reads one column by another's rows, unchecked: none may point past it.
+TEST(FactsCodec, RefusesColumnsThatPointPastEachOther) {
+    using analysis::extract::FileFacts;
+    const auto facts = [](const char* language, std::string_view source) {
+        const auto* found = analysis::parse::LanguageRegistry::builtin().find(language);
+        return analysis::extract::extract_file_facts(*found, source, {}).value();
+    };
+    const auto cpp = facts("cpp", "class A { int b() { Store s; return s.get(); } };\n");
+    ASSERT_GT(cpp.bindings.size(), 0U);
+    ASSERT_GT(cpp.defs.size(), 1U);
+    EXPECT_NO_THROW(RoundTrip(cpp).eager->facts());
+    const auto python = facts("python", "from a import b, c\n\ndef test_x():\n    s = Store()\n");
+    ASSERT_EQ(python.imports.bound_names.size(), 2U);
+    ASSERT_GT(python.tests.size(), 0U);
+    EXPECT_NO_THROW(RoundTrip(python).eager->facts());
+    const auto broken = [](FileFacts copy, auto&& change) {
+        change(copy);
+        return copy;
+    };
+    expect_refused("a C++ binding without its offset",
+                   broken(cpp, [](FileFacts& f) { f.bindings.at.clear(); }));
+    expect_refused("an offset in another language",
+                   broken(python, [](FileFacts& f) { f.bindings.at.resize(f.bindings.size()); }));
+    expect_refused("a parent that is no row",
+                   broken(cpp, [](FileFacts& f) { f.defs.parent.back() = 99; }));
+    expect_refused("a parent that is the row",
+                   broken(cpp, [](FileFacts& f) { f.defs.parent.front() = 0; }));
+    expect_refused("a bound name past the last",
+                   broken(python, [](FileFacts& f) { f.imports.bound_count[0] = 3; }));
+    expect_refused("a test on no definition",
+                   broken(python, [](FileFacts& f) { f.tests.def[0] = 99; }));
+}
+
 TEST(FactsCodec, PreservesPreprocessorSensitivity) {
     analysis::extract::FileFacts facts;
     facts.language = "cpp";

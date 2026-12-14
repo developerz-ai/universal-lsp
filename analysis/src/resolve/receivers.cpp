@@ -101,7 +101,6 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
     while (scope != extract::kNone && !class_like(defs.kind[scope])) {
         scope = defs.parent[scope];
     }
-    bool in_namespace = false; // and looking outside it: PHP's `Acme\area()` never means that
     // What the enclosing scope, the receiver and the name are joined by:
     // `Acme::Shape::area`, and in PHP a namespace in a namespace.
     const auto in = [&](std::string_view joint) {
@@ -120,7 +119,7 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
             for (const auto& e : ws_.names.by_qname(*qsid)) {
                 ++ws_.candidates_examined;
                 if (e.family == self_.family && e.global && reachable(e) &&
-                    accepts(context, e.kind) && !(in_namespace && e.kind == DefKind::function)) {
+                    accepts(context, e.kind)) {
                     found.push_back(e.ref);
                 }
             }
@@ -138,10 +137,12 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
         if (o.kind == Outcome::Kind::none && self_.language == "php" && scope != extract::kNone) {
             o = in("\\");
         }
-        if (o.kind != Outcome::Kind::none || scope == extract::kNone) {
+        // PHP reads a relative name in the current namespace and nowhere else.
+        const bool last = scope == extract::kNone ||
+                          (self_.language == "php" && defs.kind[scope] == DefKind::module);
+        if (o.kind != Outcome::Kind::none || last) {
             return o;
         }
-        in_namespace = self_.language == "php" && defs.kind[scope] == DefKind::module;
         do {
             scope = defs.parent[scope];
         } while (scope != extract::kNone && !class_like(defs.kind[scope]));

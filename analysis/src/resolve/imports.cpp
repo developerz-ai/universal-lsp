@@ -189,14 +189,15 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
     if (lang == "c" || lang == "cpp") {
         return native([&] { return detail::resolve_c(request, files, config); });
     }
-    if (lang == "php" && !request.bound.empty()) {
+    constexpr std::string_view here = "__DIR__";
+    const bool from_here = std::ranges::find(request.bound, here) != request.bound.end();
+    if (lang == "php" && !request.bound.empty() && !from_here) {
         // `use A\B\C` (or `use Foo`) binds a name: a class, found through
         // composer's PSR-4 rules only. A require binds none: a path, the
         // plugin's resolvers only.
         return detail::resolve_psr4(request, files, config);
     }
-    constexpr std::string_view here = "__DIR__/";
-    if (lang == "php" && request.spec.starts_with(here)) {
+    if (lang == "php" && from_here) {
         // `require __DIR__ . '/Repo.php'`, from the requiring file's directory.
         ImportResolution out;
         auto rest = request.spec.substr(here.size());

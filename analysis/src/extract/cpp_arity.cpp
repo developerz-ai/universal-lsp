@@ -4,6 +4,7 @@
 #include "engine/core/hash.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -27,6 +28,39 @@ TSNode last_name(TSNode node) {
 
 bool conditional(TSNode node) {
     return type_of(node).starts_with("preproc_");
+}
+
+/// How many more `#if`s than `#endif`s `text` holds.
+int branches(std::string_view text) {
+    int out = 0;
+    for (auto at = text.find('#'); at != std::string_view::npos; at = text.find('#', at + 1)) {
+        const auto name = text.substr(std::min(text.find_first_not_of("# \t", at), text.size()));
+        out += name.starts_with("if") ? 1 : 0;
+        out -= name.starts_with("endif") ? 1 : 0;
+    }
+    return out;
+}
+
+/// The parameters of `list` outside the `#if`s in it, whose directives the
+/// grammar reads as errors, some inside a parameter; none when `list` has no
+/// `#if`, or another error too.
+std::optional<std::uint32_t> certain_parameters(TSNode list, std::string_view source) {
+    if (parse::node_text(list, source).find('#') == std::string_view::npos) {
+        return std::nullopt;
+    }
+    std::uint32_t out = 0;
+    int depth = 0;
+    for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
+        const auto child = ts_node_child(list, i);
+        const auto text = parse::node_text(child, source);
+        const bool directive = text.find('#') != std::string_view::npos;
+        if (depth == 0 && !directive && ts_node_has_error(child)) {
+            return std::nullopt;
+        }
+        out += depth == 0 && type_of(child) == "parameter_declaration" ? 1U : 0U;
+        depth += branches(text);
+    }
+    return depth == 0 ? std::optional(out) : std::nullopt;
 }
 
 /// A syntax error where the count is read. One in a default value is none: the
@@ -109,7 +143,17 @@ void CppArities::call(TSNode node) {
 void CppArities::function(TSNode node, std::string_view source) {
     const auto name = last_name(field_of(node, "declarator"));
     const auto list = field_of(node, "parameters");
-    if (ts_node_is_null(name) || ts_node_is_null(list) || misread(list)) {
+    if (ts_node_is_null(name) || ts_node_is_null(list)) {
+        return;
+    }
+    if (const auto certain = certain_parameters(list, source)) {
+        if (*certain < kAnyArity) {
+            functions_.push_back({ts_node_start_byte(name), static_cast<std::uint8_t>(*certain),
+                                  kAnyArity, kUnknownParameters});
+        }
+        return;
+    }
+    if (misread(list)) {
         return;
     }
     std::uint32_t least = 0;
@@ -120,8 +164,8 @@ void CppArities::function(TSNode node, std::string_view source) {
     for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
         const auto parameter = ts_node_child(list, i);
         const auto kind = type_of(parameter);
-        if (conditional(parameter)) {
-            return;
+        if (ts_node_is_extra(parameter)) {
+            continue;
         }
         if (parse::node_text(parameter, source) == "void") {
             continue; // `(void)`: no parameter
@@ -144,9 +188,10 @@ void CppArities::function(TSNode node, std::string_view source) {
         least = 0;
     }
     if (most < kAnyArity) {
-        functions_.push_back({ts_node_start_byte(name), static_cast<std::uint8_t>(least),
-                              variadic ? kAnyArity : static_cast<std::uint8_t>(most),
-                              static_cast<std::uint32_t>(core::hash64(types))});
+        functions_.push_back(
+            {ts_node_start_byte(name), static_cast<std::uint8_t>(least),
+             variadic ? kAnyArity : static_cast<std::uint8_t>(most),
+             std::max(static_cast<std::uint32_t>(core::hash64(types)), kUnknownParameters + 1)});
     }
 }
 

@@ -173,7 +173,8 @@ Seven more captures say what a shape alone does not:
 - `@import.prefix`: the part every entry of a grouped import shares. `alias Shop.{Item, Price}`
   with `@import.prefix` on `Shop` and `@import.source` on each entry gives `Shop.Item` and
   `Shop.Price`. With no brace between them the source follows the prefix directly: PHP's
-  `__DIR__ . '/x.php'`.
+  `__DIR__ . '/x.php'`. Capture the constant as `@import.name` too: that is what tells
+  it from a literal path that only spells `__DIR__/`.
 - `#strip! @import.name`: cuts the front of the name an import binds: Elixir's `alias Shop.Repo`
   binds `Repo`.
 - `@reference.write.also`: a write beside another use of the same name: Ruby's `x.level += 1` calls
@@ -198,6 +199,8 @@ around it. Where a language says otherwise:
   calls the outer `x`.
 - `@local.scope.from` with `@local.scope.to`: one scope from the start of the first node to the end
   of the second. Java's `try (R r = open()) { }` declares `r` for the body, not for `finally`.
+- `@local.scope.function`: a scope whose code runs when it is called, so a use in it sees what was
+  assigned to an outer local further down.
 - `@local.hoisted` on a name or pattern: what it binds is visible in the whole
   `@local.scope.function` around it, whatever block it is in: JavaScript's `var`. Names bound in a
   scope inside the pattern stay there. With no such scope around, the file has it.

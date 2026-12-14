@@ -40,12 +40,7 @@ std::vector<Entry> entries(const FileRecord& r) {
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
         out.emplace_back(r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d],
                          decides_lookups(r, d), defs.visibility[d] == extract::Visibility::file,
-                         r.surface().static_parameters(d),
-                         r.language == "java" || r.language == "kotlin" ||
-                                 defs.visibility[d] == extract::Visibility::global
-                             ? defs.visibility[d]
-                             : extract::Visibility::unspecified,
-                         r.script, takes[d]);
+                         r.surface().static_parameters(d), defs.visibility[d], r.script, takes[d]);
     }
     std::ranges::sort(out);
     return out;

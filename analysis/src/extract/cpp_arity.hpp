@@ -14,7 +14,8 @@ namespace ulsp::analysis::extract::detail {
 
 /// Collects per node during the scope walk; `finish` ties what it has to the
 /// file's final definition and reference rows. A count the syntax does not
-/// settle (a pack, an `#if` or an error between the parentheses) is left out.
+/// settle (a pack, an error between the parentheses) is left out; an `#if`
+/// between them leaves the least a function needs.
 class CppArities {
 public:
     /// A `call_expression`.

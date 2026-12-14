@@ -128,7 +128,9 @@ TEST_F(LspCompletionScope, AParameterDoesNotHideAMemberOfThis) {
          "class Beta {}\n"
          "class Shelf { item() { return 1; } use(item: Alpha) { this.item; } }\n"
          "class Box { item: Beta; use(item: Alpha) { this?.item; } }\n"
-         "function all(item: Alpha) { return [...item]; }\n",
+         "function all(item: Alpha) { return [...item]; }\n"
+         "class Rack { item() { return 1; } use(item: Alpha) { this./* a. */item; } }\n"
+         "class Desk { use(item: Alpha) { go(/* this. */item); } }\n",
          "typescript");
     const auto offered = [&](std::uint32_t line, std::uint32_t column) {
         const Reply r = request("textDocument/completion", at(source, line, column));
@@ -146,6 +148,8 @@ TEST_F(LspCompletionScope, AParameterDoesNotHideAMemberOfThis) {
     EXPECT_EQ(offered(3, 61), (Kinds{{2, ""}}));     // CompletionItemKind.Method
     EXPECT_EQ(offered(4, 51), (Kinds{{5, "Beta"}})); // Field, with its own type
     EXPECT_EQ(offered(5, 41), (Kinds{{6, "Alpha"}})) << "a spread is no member access";
+    EXPECT_EQ(offered(6, 68), (Kinds{{2, ""}})) << "a comment is no token";
+    EXPECT_EQ(offered(7, 48), (Kinds{{6, "Alpha"}}));
 }
 
 } // namespace

@@ -25,6 +25,19 @@ TEST(CppDoubt, ARangeForVariableHidesAFunction) {
               Targets{"main.cpp:1"});
 }
 
+TEST(CppDoubt, ACommentInAScopedEnumImportsNothing) {
+    const std::string use = "\nred };\nint run() { return red; }\n";
+    EXPECT_EQ(targets_in("enum /* note */ class E {" + use), Targets{});
+    EXPECT_EQ(targets_in("enum /* note */ E {" + use), Targets{"main.cpp:2"});
+}
+
+TEST(CppDoubt, ATemplateArgumentsNamespaceIsAssociated) {
+    const std::string app = "namespace app {\nstruct X {};\nvoid f(const std::vector<X>&);\n}\n";
+    // The global one is not the only `f` in question.
+    EXPECT_EQ(targets_in(app + "void f(...);\nvoid run(std::vector<app::X> x) { f(x); }\n"),
+              (Targets{"? main.cpp:3", "? main.cpp:5", "main.cpp:2"}));
+}
+
 TEST(CppDoubt, ACommentInANamespaceAliasIsNotItsName) {
     const std::string lib = "namespace lib { namespace in {\nvoid f();\n} }\n";
     for (const auto* alias :
@@ -115,6 +128,15 @@ TEST(CppDoubt, AQualifiedPathFollowsDirectives) {
               Targets{"main.cpp:4"});
 }
 
+TEST(CppDoubt, AConditionalNamespaceLeavesTheOuterOne) {
+    const std::string code = "namespace a {\nvoid f();\n}\nnamespace b {\n#if A\n"
+                             "namespace a {\nvoid f();\n}\n#endif\n";
+    EXPECT_EQ(targets_in(code + "using namespace a;\nvoid run() { f(); }\n}\n", "main.cpp:b::run"),
+              (Targets{"? main.cpp:2", "? main.cpp:7"}));
+    EXPECT_EQ(targets_in(code + "void run() { a::f(); }\n}\n", "main.cpp:b::run"),
+              (Targets{"? main.cpp:2", "? main.cpp:7"}));
+}
+
 TEST(CppDoubt, WhatAnIfHoldsIsNotCertainOutsideIt) {
     const std::string widget = "#if A\nstruct Widget {};\n#endif\n";
     EXPECT_EQ(targets_in(widget + "void run() { Widget* p; }\n"), Targets{"? main.cpp:2"});
@@ -153,6 +175,15 @@ TEST(CppDoubt, AGuardIsNoDoubt) {
               Targets{"? main.cpp:3"});
 }
 
+// In a body, or of a macro the file has defined, it is a switch.
+TEST(CppDoubt, AGuardThatMayBeClosedIsADoubt) {
+    const std::string body = "#ifndef X\n#define X\nint n = 1;\n#endif\nreturn n;\n}\n";
+    EXPECT_EQ(targets_in("enum {\nn };\nint run() {\n" + body), Targets{"? main.cpp:2"});
+    EXPECT_EQ(targets_in("#define X\n#ifndef X\n#define X\nvoid f();\n#endif\n"
+                         "void run() { f(); }\n"),
+              Targets{"? main.cpp:4"});
+}
+
 TEST(CppDoubt, AnInlineNamespacesTypeBringsTheNamespaceAroundIt) {
     EXPECT_EQ(targets_in("namespace n { inline namespace v { struct X {}; }\nvoid f(v::X);\n}\n"
                          "void run(n::X x) { f(x); }\n"),
@@ -184,6 +215,32 @@ TEST(CppDoubt, AnUnseenQualifiedNameIsAGuess) {
     EXPECT_EQ(targets({{"lib.hpp", "struct Lib {\nstatic void go();\n};\n"},
                        {"main.cpp", "void run() { Lib::go(); }\n"}}),
               Targets{"? lib.hpp:2"});
+}
+
+TEST(CppDoubt, ASystemHeaderIsNotTheWorkspacesCopy) {
+    const std::string include = "#include <sys/types.h>\nvoid run() { f(); }\n";
+    EXPECT_EQ(targets({{"vendor/compat/sys/types.h", "void f();\n"}, {"main.cpp", include}}),
+              Targets{"? vendor/compat/sys/types.h:1"});
+    // One an include directory or the file's own holds is what is read.
+    EXPECT_EQ(targets({{"include/sys/types.h", "void f();\n"}, {"main.cpp", include}}),
+              Targets{"include/sys/types.h:1"});
+}
+
+TEST(CppDoubt, AMemberOfAnotherBranchHidesNothing) {
+    const auto in = [](const std::string& member) {
+        return targets_in("struct X {};\nstruct C {\n#if A\n" + member +
+                              "\n#else\nvoid run() { X* p; }\n#endif\n};\n",
+                          "main.cpp:C::run");
+    };
+    EXPECT_EQ(in("using X = int;"), Targets{"main.cpp:1"});
+    EXPECT_EQ(in("struct X {};"), Targets{"main.cpp:1"});
+}
+
+TEST(CppDoubt, AStaticFunctionOfAHeaderIsDefinedThere) {
+    EXPECT_EQ(targets({{"n.hpp", "#pragma once\nnamespace n {\nstatic int f() { return 1; }\n}\n"},
+                       {"other.cpp", "namespace n {\nint f() { return 2; }\n}\n"},
+                       {"main.cpp", "#include \"n.hpp\"\nint run() { return n::f(); }\n"}}),
+              Targets{"n.hpp:3"});
 }
 
 TEST(CppDoubt, AConfiguredIncludePathIsNotGuessedPast) {

@@ -4,6 +4,8 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <optional>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -12,6 +14,48 @@ namespace ulsp::analysis::resolve {
 using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
+
+std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string_view name,
+                                                       RefContext context, int depth) {
+    constexpr int kMaxDepth = 32; // far past a real chain: each ancestor is asked once
+    const std::tuple key{consult(name), owner.file, owner.def, context};
+    if (const auto asked = ruby_members_.find(key); asked != ruby_members_.end()) {
+        return asked->second;
+    }
+    if (depth > kMaxDepth) {
+        return std::nullopt;
+    }
+    auto found = direct_members(owner, name, context, false);
+    ruby_members_[key] = found; // what a module that includes itself is told
+    if (!found.empty()) {
+        return found;
+    }
+    const auto& o = rec(owner.file);
+    Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
+    std::vector<SymRef> mixed_in;
+    for (const auto r : o.bases.find(owner.def)) {
+        const auto base = there.proven_base(r).value_or(owner);
+        const auto inherited =
+            base != owner ? ruby_member(base, name, context, depth + 1) : std::nullopt;
+        if (!inherited) {
+            if (found.empty() && mixed_in.empty()) {
+                ruby_members_[key] = std::nullopt;
+                return std::nullopt; // an unknown one may have it
+            }
+            continue;
+        }
+        // A module stands before the superclass, and of two modules the last
+        // one included: `prepend` can change which, so each is an answer.
+        const bool mixin = rec(base.file).surface().defs.kind[base.def] == DefKind::module;
+        auto& into = mixin ? mixed_in : found;
+        into.insert(into.end(), inherited->begin(), inherited->end());
+    }
+    if (!mixed_in.empty()) {
+        found = std::move(mixed_in);
+    }
+    ruby_members_[key] = found;
+    return found;
+}
 
 bool Lookup::ruby_includers(SymRef module, std::vector<SymRef>& includers) {
     const auto& record = rec(module.file);
@@ -40,38 +84,39 @@ bool Lookup::ruby_includers(SymRef module, std::vector<SymRef>& includers) {
 }
 
 bool Lookup::ruby_on_self(SymRef owner, std::string_view name, RefContext context, int depth,
-                          std::vector<SymRef>& found) {
+                          RubySelf& self) {
     constexpr int kMaxDepth = 4; // modules included in modules
+    const auto key = std::uint64_t{owner.file} << 32U | owner.def;
+    if (const auto seen = self.seen.find(key); seen != self.seen.end()) {
+        return seen->second; // asked through another module, or included by itself
+    }
     const auto own = member_of(owner, name, context, 0);
-    found.insert(found.end(), own.begin(), own.end());
-    const auto is_module = [&](SymRef def) {
-        return rec(def.file).surface().defs.kind[def.def] == DefKind::module;
-    };
-    if (!is_module(owner) || depth == kMaxDepth || found.size() > kCandidateCap) {
+    self.found.insert(self.found.end(), own.begin(), own.end());
+    self.seen[key] = !own.empty();
+    if (rec(owner.file).surface().defs.kind[owner.def] != DefKind::module || depth == kMaxDepth ||
+        self.found.size() > kCandidateCap) {
         return !own.empty(); // else an ancestor that is not here, or method_missing
     }
     std::vector<SymRef> includers;
     bool every = ruby_includers(owner, includers);
     for (const auto includer : includers) {
-        if (own.empty() || is_module(includer)) {
-            every = ruby_on_self(includer, name, context, depth + 1, found) && every;
-            continue;
-        }
-        // The module answers, unless the class has one of its own.
-        const auto over = direct_members(includer, name, context, false);
-        found.insert(found.end(), over.begin(), over.end());
+        // Where the module answers, an includer that shows nothing of its own
+        // has that answer; what is found in one, or beside the module, is another.
+        const bool has = ruby_on_self(includer, name, context, depth + 1, self);
+        const bool is_class =
+            rec(includer.file).surface().defs.kind[includer.def] != DefKind::module;
+        every = every && (has || (is_class && !own.empty()));
     }
-    return every && (!own.empty() || !includers.empty());
+    every = every && (!own.empty() || !includers.empty());
+    self.seen[key] = every;
+    return every;
 }
 
 Outcome Lookup::ruby_self_call(SymRef owner, std::string_view name, RefContext context) {
     consult(name);
-    std::vector<SymRef> found;
-    const bool every = ruby_on_self(owner, name, context, 0, found);
-    std::ranges::sort(found, {}, [](SymRef r) { return std::pair(r.file, r.def); });
-    const auto same = std::ranges::unique(found);
-    found.erase(same.begin(), same.end());
-    auto o = Outcome::of(std::move(found), Provenance::resolved);
+    RubySelf self;
+    const bool every = ruby_on_self(owner, name, context, 0, self);
+    auto o = Outcome::of(std::move(self.found), Provenance::resolved);
     if (!every && o.certain()) {
         o.demote(); // some includer's is not here
     }

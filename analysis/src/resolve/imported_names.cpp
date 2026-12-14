@@ -193,6 +193,9 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
             out.kind = Outcome::Kind::external;
             return out;
         }
+        if (self_.language == "swift" && !imp.original.empty() && imp.original != name) {
+            continue; // `import struct Geometry.Circle` shows no `Geometry.Square`
+        }
         if (auto out = in_exports(imp.targets, name, context); out.found()) {
             return out;
         }

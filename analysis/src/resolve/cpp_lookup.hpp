@@ -133,6 +133,9 @@ private:
     struct Scopes {
         std::vector<Scope> found;
         bool uncertain = false;
+        /// Every block of the namespace found is in an `#if`: without it the
+        /// name may mean one further out.
+        bool conditional = false;
 
         void add(Scope scope);
         void add(Scopes other);
@@ -148,6 +151,9 @@ private:
     /// declare once.
     std::optional<SymRef> defined_here(std::span<const SymRef> members) const;
     void prefer_own(std::vector<SymRef>& targets) const;
+    /// A function's definition in a file outside the unit is the same entity
+    /// as the declaration found: which of the two a call means is not known.
+    void add_definitions(CppFound& found) const;
     /// `a` and `b` declare one function; empty: their parameters do not say.
     std::optional<bool> same_function(SymRef a, SymRef b) const;
     CppFound class_level(SymRef cls, std::string_view name, extract::RefContext context,
@@ -161,9 +167,6 @@ private:
                           std::vector<std::string>& seen);
     void associated(CppFound& found, std::uint32_t call, std::string_view name, const From& at);
     void associated_spaces(SymRef type, std::vector<std::string>& spaces, bool& unknown, int depth);
-    /// A function's definition in a file outside the unit is the same entity
-    /// as the declaration found: which of the two a call means is not known.
-    void add_definitions(CppFound& found) const;
     std::optional<SymRef> class_named(const std::string& qualified, const From& at) const;
 
     // cpp_declarations.cpp

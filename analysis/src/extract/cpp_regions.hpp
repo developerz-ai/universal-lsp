@@ -8,14 +8,22 @@
 
 #include <cstdint>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace ulsp::analysis::extract::detail {
 
 class CppRegions {
 public:
-    /// An `#if`, `#ifdef` or `#ifndef` at byte `at` of `source`.
-    void open(std::uint32_t at, std::string_view source);
+    /// An `#if`, `#ifdef` or `#ifndef` at byte `at` of `source`. In a function's
+    /// body none is a guard: the macro is a switch there.
+    void open(std::uint32_t at, std::string_view source, bool in_body);
+
+    /// A `#define` of `macro`: a later `#ifndef` of it guards nothing.
+    void define(std::string_view macro) { defined_.insert(macro); }
+
+    /// In some branch now, guards aside.
+    bool in_branch() const;
     /// An `#elif` or `#else`: it ends one branch and opens the next.
     void next(std::uint32_t at, std::string_view source);
     void close(std::uint32_t at);
@@ -39,6 +47,7 @@ private:
     };
 
     std::vector<Branch> branches_;
+    std::unordered_set<std::string_view> defined_;
     std::string_view guard_;
     std::vector<std::size_t> open_; // rows of branches_, innermost last
 };

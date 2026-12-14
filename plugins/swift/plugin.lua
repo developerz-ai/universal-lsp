@@ -31,6 +31,7 @@ return {
     keywords = {
       { token = "public", visibility = "public" },
       { token = "open", visibility = "public" },
+      { token = "package", visibility = "public" }, -- to the targets of its package
       { token = "internal", visibility = "internal" },
       { token = "fileprivate", visibility = "private" },
       { token = "private", visibility = "private" },

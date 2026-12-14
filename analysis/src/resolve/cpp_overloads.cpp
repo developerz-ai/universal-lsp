@@ -60,11 +60,14 @@ bool Lookup::takes_arguments(SymRef target) {
                 return false;
             }
             const auto declared = takes(there.surface(), e.ref.def);
+            const bool unknown = !declared || declared->parameters == extract::kUnknownParameters;
             const bool gives =
-                declared ? declared->parameters == own->parameters && fits(*declared, *passed_)
-                         : same_name;
+                unknown ? same_name && (!declared || fits(*declared, *passed_))
+                        : declared->parameters == own->parameters && fits(*declared, *passed_);
+            // A class shows the members its bodies name before their place.
             return gives &&
-                   (e.ref.file == target.file ||
+                   (in_class(there.surface(), e.ref.def) ||
+                    (e.ref.file == target.file && e.ref.file != file_) ||
                     cpp().visible(e.ref.file, there.surface().defs.name_range[e.ref.def].bytes.end,
                                   at_));
         });
@@ -107,7 +110,33 @@ std::optional<bool> CppLookup::same_function(SymRef a, SymRef b) const {
     }
     const auto left = takes(rec(a.file).surface(), a.def);
     const auto right = takes(rec(b.file).surface(), b.def);
-    return left && right ? std::optional(left->parameters == right->parameters) : std::nullopt;
+    if (!left || !right || left->parameters == extract::kUnknownParameters ||
+        right->parameters == extract::kUnknownParameters) {
+        return std::nullopt;
+    }
+    return left->parameters == right->parameters;
+}
+
+void CppLookup::add_definitions(CppFound& found) const {
+    const auto shown = found.targets;
+    for (const auto target : shown) {
+        const auto& record = rec(target.file);
+        const auto function = [](DefKind kind) {
+            return kind == DefKind::function || kind == DefKind::method;
+        };
+        const auto& defs = record.surface().defs;
+        if (target.file == root_ || !record.header || !function(defs.kind[target.def]) ||
+            defs.visibility[target.def] == extract::Visibility::file) {
+            continue;
+        }
+        for (const auto& e : ws_.names.by_qname(record.def_qname[target.def])) {
+            if (e.family == record.family && e.global && !e.file_local && function(e.kind) &&
+                !rec(e.ref.file).header && !unit_->tu.first(e.ref.file, 0) &&
+                same_function(target, e.ref).value_or(true)) {
+                found.targets.push_back(e.ref);
+            }
+        }
+    }
 }
 
 /// A header's declaration and this file's definition are one entity, and the
@@ -128,7 +157,8 @@ void CppLookup::prefer_own(std::vector<SymRef>& targets) const {
         const auto& record = rec(t.file);
         const auto taken = takes(record.surface(), t.def);
         const auto kind = record.surface().defs.kind[t.def];
-        if (!taken && (kind == DefKind::function || kind == DefKind::method)) {
+        const bool known = taken && taken->parameters != extract::kUnknownParameters;
+        if (!known && (kind == DefKind::function || kind == DefKind::method)) {
             return std::nullopt;
         }
         return Declared{file, record.def_qname[t.def], taken ? taken->parameters : 0};

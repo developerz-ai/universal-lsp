@@ -76,7 +76,7 @@ private:
                 line_start_ = true;
                 directive = false;
                 ++at_;
-            } else if (c == ' ' || c == '\t' || c == '\r') {
+            } else if (c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v') {
                 ++at_;
             } else if (!skip_comment()) {
                 directive = directive || (line_start_ && (c == '#' || at("%:")));

@@ -76,6 +76,8 @@ TEST(Bindings, AnArrayOrAUnionIsNotItsFirstType) {
                     "function f(a: Foo /* items */ [], b: Foo /* one */ | /* or */ Bar,\n"
                     "  c: Foo<X> /* items */ [], d: ns.Foo [], e: Foo[\"key\"]) {}\n"),
               Lines{});
+    EXPECT_EQ(binds("typescript", "function f(a: Foo | null[], b: Foo | null | undefined []) {}\n"),
+              Lines{});
     EXPECT_EQ(binds("typescript", "function f(a: Foo, b: Foo | null, c: Foo<X> | undefined) {}\n"),
               (Lines{"a: Foo", "b: Foo", "c: Foo"}));
 }

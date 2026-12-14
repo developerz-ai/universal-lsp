@@ -166,7 +166,8 @@ CppFound CppLookup::class_level(SymRef cls, std::string_view name, RefContext co
             merge(out, introduced(e, name, context, at));
         } else if (e.kind == CppName::Kind::hidden) {
             const auto declared_at = record.surface().cpp->hidden.at[e.row];
-            if (body.begin <= declared_at && declared_at <= body.end) {
+            if (body.begin <= declared_at && declared_at <= body.end &&
+                !excluded(e.file, declared_at, at)) {
                 out.hidden = true;
                 out.conditional = out.conditional && in_conditional(e.file, declared_at, at);
             }
@@ -179,7 +180,10 @@ CppFound CppLookup::class_level(SymRef cls, std::string_view name, RefContext co
         add_target(out, cls, at); // inside a class its own name is the class
         return out;
     }
-    const auto members = lookup_.member_of(cls, name, context, 0);
+    auto members = lookup_.member_of(cls, name, context, 0);
+    std::erase_if(members, [&](SymRef m) {
+        return excluded(m.file, rec(m.file).surface().defs.range[m.def].bytes.begin, at);
+    });
     if (const auto here = defined_here(members)) {
         add_target(out, *here, at);
         return out;
@@ -246,27 +250,6 @@ CppFound CppLookup::namespace_level(const std::string& space, std::string_view n
     out.in_namespace = out.any();
     out.uncertain = out.uncertain || !unit_->tu.complete();
     return out;
-}
-
-void CppLookup::add_definitions(CppFound& found) const {
-    const auto shown = found.targets;
-    for (const auto target : shown) {
-        const auto& record = rec(target.file);
-        const auto function = [](DefKind kind) {
-            return kind == DefKind::function || kind == DefKind::method;
-        };
-        if (target.file == root_ || !record.header ||
-            !function(record.surface().defs.kind[target.def])) {
-            continue;
-        }
-        for (const auto& e : ws_.names.by_qname(record.def_qname[target.def])) {
-            if (e.family == record.family && e.global && !e.file_local && function(e.kind) &&
-                !rec(e.ref.file).header && !unit_->tu.first(e.ref.file, 0) &&
-                same_function(target, e.ref).value_or(true)) {
-                found.targets.push_back(e.ref);
-            }
-        }
-    }
 }
 
 CppFound CppLookup::unqualified(std::string_view name, RefContext context, Site site,
@@ -362,17 +345,20 @@ void CppLookup::associated(CppFound& found, std::uint32_t call, std::string_view
     for (auto row = rows.begin(); row != rows.end(); ++row) {
         const auto type = lookup_.facts_.str(
             cpp.argument_type[static_cast<std::size_t>(row - cpp.argument_call.begin())]);
-        if (type.starts_with("std::")) {
-            continue;
-        }
-        bool known = false;
-        for (const auto& scope : type == "?" ? Scopes{}.found : resolve_path(type, at).found) {
-            if (!scope.type.empty()) {
-                known = true;
-                associated_spaces(scope.type.front(), spaces, unknown, 0);
+        unknown = unknown || type == "?";
+        for (const auto path : cpp_names_in(type)) { // `std::vector<app::X>` has two
+            if (path.starts_with("std::")) {
+                continue;
             }
+            bool known = false;
+            for (const auto& scope : resolve_path(path, at).found) {
+                if (!scope.type.empty()) {
+                    known = true;
+                    associated_spaces(scope.type.front(), spaces, unknown, 0);
+                }
+            }
+            unknown = unknown || !known;
         }
-        unknown = unknown || !known;
     }
     CppFound added;
     for (const auto& space : spaces) {

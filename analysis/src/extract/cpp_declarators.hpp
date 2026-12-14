@@ -59,15 +59,29 @@ inline AliasParts alias_parts(TSNode node) {
     return out;
 }
 
+/// `enum class E`, `enum struct E`.
+inline bool scoped_enum(TSNode node) {
+    for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
+        const auto type = type_of(ts_node_child(node, i));
+        if (type == "class" || type == "struct") {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// The type an argument's associated namespaces come from: empty for one with
-/// none (`int`), `?` when the text does not say (`auto`, a template, whose
-/// arguments' namespaces count too).
+/// none (`int`), `?` when the text does not say (`auto`). A template is spelled
+/// whole: its arguments' namespaces count too.
 inline std::string_view spelled_type(TSNode type, std::string_view source) {
     const auto kind = type_of(type);
     if (kind == "primitive_type" || kind == "sized_type_specifier") {
         return {};
     }
     const auto text = parse::node_text(type, source);
+    if (text.ends_with('>') && (kind == "template_type" || kind == "qualified_identifier")) {
+        return text;
+    }
     const bool named = kind == "type_identifier" || kind == "qualified_identifier";
     return named && text.find_first_of("<> \n") == std::string_view::npos ? text : "?";
 }

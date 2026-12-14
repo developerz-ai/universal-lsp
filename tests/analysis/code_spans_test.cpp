@@ -96,6 +96,15 @@ TEST(CodeSpans, TableCellsAreProse) {
         (Spans{"3:a@# T", "3:c@# T", "3:d@# T", "5:e|f@# T", "6:g@# T", "8:h@# T", "10:j@# T"}));
 }
 
+TEST(CodeSpans, EscapedPipesOfACell) {
+    EXPECT_EQ(spans("| `\\|a\\b\\|\\|` | `\\` |\n|---|---|\n"), (Spans{"1:|a\\b||@", "1:\\@"}));
+    std::string pipes;
+    for (int i = 0; i < 100; ++i) {
+        pipes += "\\|";
+    }
+    EXPECT_EQ(spans("| `" + pipes + "` |\n|---|\n"), (Spans{"1:" + std::string(100, '|') + "@"}));
+}
+
 /// Every block of prose that needs no parser, read both ways.
 TEST(CodeSpans, PairingBackticksAnswersWhatTheGrammarAnswers) {
     const std::vector<std::string_view> tokens{

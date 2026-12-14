@@ -21,6 +21,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -207,6 +208,7 @@ private:
     struct RubySelf {
         std::vector<SymRef> found;
         FlatMap<std::uint64_t, bool> seen; // file << 32 | def
+        bool doubt = false;                // ruby_doubts_ has one of them
     };
 
     /// Adds what `name` is on an `owner`, and on everything that includes it;
@@ -234,9 +236,10 @@ private:
 
     FlatMap<CppQuestion, Outcome> cpp_answers_;
     FlatMap<std::uint32_t, bool> cpp_plain_;
-    FlatMap<std::tuple<Sid, FileId, std::uint32_t, extract::RefContext>,
-            std::optional<std::vector<SymRef>>>
-        ruby_members_;
+    using RubyQuestion = std::tuple<Sid, FileId, std::uint32_t, extract::RefContext>;
+    FlatMap<RubyQuestion, std::optional<std::vector<SymRef>>> ruby_members_;
+    /// Those whose answer a module that is not here may stand before.
+    std::set<RubyQuestion> ruby_doubts_;
 
     // Preserve the inheritance limit across a base type's named static imports.
     int member_depth_ = 0;

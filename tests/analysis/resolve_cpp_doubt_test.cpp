@@ -135,6 +135,11 @@ TEST(CppDoubt, AConditionalNamespaceLeavesTheOuterOne) {
               (Targets{"? main.cpp:2", "? main.cpp:7"}));
     EXPECT_EQ(targets_in(code + "void run() { a::f(); }\n}\n", "main.cpp:b::run"),
               (Targets{"? main.cpp:2", "? main.cpp:7"}));
+    // Past a namespace between them that says nothing.
+    EXPECT_EQ(targets_in("namespace a {\nvoid f();\n}\nnamespace b { namespace c {\n#if A\n"
+                         "namespace a {\nvoid f();\n}\n#endif\nvoid run() { a::f(); }\n} }\n",
+                         "main.cpp:b::c::run"),
+              (Targets{"? main.cpp:2", "? main.cpp:7"}));
 }
 
 TEST(CppDoubt, WhatAnIfHoldsIsNotCertainOutsideIt) {
@@ -182,6 +187,10 @@ TEST(CppDoubt, AGuardThatMayBeClosedIsADoubt) {
     EXPECT_EQ(targets_in("#define X\n#ifndef X\n#define X\nvoid f();\n#endif\n"
                          "void run() { f(); }\n"),
               Targets{"? main.cpp:4"});
+    // Nor is the second of two: the first defined it.
+    EXPECT_EQ(targets_in("#ifndef X\n#define X\nint n;\n#endif\n#ifndef X\n#define X\nvoid f();\n"
+                         "#endif\nvoid run() { f(); }\n"),
+              Targets{"? main.cpp:7"});
 }
 
 TEST(CppDoubt, AnInlineNamespacesTypeBringsTheNamespaceAroundIt) {

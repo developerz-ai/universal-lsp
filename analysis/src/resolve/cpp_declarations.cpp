@@ -436,9 +436,10 @@ CppLookup::Scopes CppLookup::first_segment(std::string_view name, const From& at
     Scopes out;
     for (std::string_view space = at.owner;; space = cpp_parent(space)) {
         auto found = scope_in(std::string(space), name, at, true);
-        const bool further = found.conditional;
+        // What an inner one found under an `#if` does not answer for this one.
+        const bool answers = !found.conditional && (!found.found.empty() || found.uncertain);
         out.add(std::move(found));
-        if (space.empty() || (!further && (!out.found.empty() || out.uncertain))) {
+        if (space.empty() || answers) {
             return out;
         }
     }

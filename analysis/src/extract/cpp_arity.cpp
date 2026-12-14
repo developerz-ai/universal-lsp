@@ -30,10 +30,22 @@ bool conditional(TSNode node) {
     return type_of(node).starts_with("preproc_");
 }
 
+/// Where a directive's `#` is, from `from` on: the first character of its line.
+std::size_t directive(std::string_view text, std::size_t from = 0) {
+    for (auto at = text.find('#', from); at != std::string_view::npos;
+         at = text.find('#', at + 1)) {
+        const auto before = text.substr(0, at).find_last_not_of(" \t");
+        if (before == std::string_view::npos || text[before] == '\n') {
+            return at;
+        }
+    }
+    return std::string_view::npos;
+}
+
 /// How many more `#if`s than `#endif`s `text` holds.
 int branches(std::string_view text) {
     int out = 0;
-    for (auto at = text.find('#'); at != std::string_view::npos; at = text.find('#', at + 1)) {
+    for (auto at = directive(text); at != std::string_view::npos; at = directive(text, at + 1)) {
         const auto name = text.substr(std::min(text.find_first_not_of("# \t", at), text.size()));
         out += name.starts_with("if") ? 1 : 0;
         out -= name.starts_with("endif") ? 1 : 0;
@@ -45,22 +57,27 @@ int branches(std::string_view text) {
 /// grammar reads as errors, some inside a parameter; none when `list` has no
 /// `#if`, or another error too.
 std::optional<std::uint32_t> certain_parameters(TSNode list, std::string_view source) {
-    if (parse::node_text(list, source).find('#') == std::string_view::npos) {
+    if (directive(parse::node_text(list, source)) == std::string_view::npos) {
         return std::nullopt;
     }
     std::uint32_t out = 0;
+    bool any = false;
     int depth = 0;
     for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
         const auto child = ts_node_child(list, i);
+        if (type_of(child) == "comment") {
+            continue;
+        }
         const auto text = parse::node_text(child, source);
-        const bool directive = text.find('#') != std::string_view::npos;
-        if (depth == 0 && !directive && ts_node_has_error(child)) {
+        const bool split = directive(text) != std::string_view::npos;
+        if (depth == 0 && !split && ts_node_has_error(child)) {
             return std::nullopt;
         }
+        any = any || split;
         out += depth == 0 && type_of(child) == "parameter_declaration" ? 1U : 0U;
         depth += branches(text);
     }
-    return depth == 0 ? std::optional(out) : std::nullopt;
+    return any && depth == 0 ? std::optional(out) : std::nullopt;
 }
 
 /// A syntax error where the count is read. One in a default value is none: the

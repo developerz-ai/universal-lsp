@@ -220,6 +220,12 @@ TEST(CppOverloads, AnUnknownCountDecidesNothing) {
     EXPECT_EQ(targets_in(f + "void run() { f(); }\n"), Targets{"? main.cpp:1"});
     EXPECT_EQ(targets_in(f + "void f();\nvoid run() { f(); }\n"), Targets{"main.cpp:6"});
     EXPECT_EQ(targets_in(f + "void run() { f(1, 2); }\n"), Targets{"main.cpp:1"});
+    // A `#` in a comment or a literal is no directive.
+    for (const std::string one : {"int /* # */", "char c = '#'"}) {
+        EXPECT_EQ(targets_in("void f(" + one + ");\nvoid f(int, int);\nvoid run() { f(1, 2); }\n"),
+                  Targets{"main.cpp:2"})
+            << one;
+    }
 }
 
 // `FullMatch(const string&, re)` calls the `const char*` one its header

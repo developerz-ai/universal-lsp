@@ -6,6 +6,9 @@
 
 #include <algorithm>
 #include <limits>
+#include <set>
+#include <string>
+#include <tuple>
 
 namespace ulsp::analysis::resolve {
 
@@ -66,6 +69,7 @@ const std::vector<CppDirective>& CppLookup::directives() {
     }
     std::ranges::sort(rows, {}, &Row::point);
     unit_->directives_read = true;
+    std::set<std::tuple<FileId, std::uint32_t, std::string>> said;
     for (const auto& row : rows) {
         const auto& record = rec(row.file);
         const auto& facts = record.surface();
@@ -79,10 +83,7 @@ const std::vector<CppDirective>& CppLookup::directives() {
         auto scopes = resolve_path(facts.str(table.name[row.row]), from);
         const bool uncertain = scopes.uncertain || unit_->opaque || facts.syntax_errors;
         for (auto& scope : scopes.found) {
-            const bool again = std::ranges::any_of(out, [&](const CppDirective& d) {
-                return d.file == row.file && d.statement == from.offset && d.target == scope.space;
-            });
-            if (scope.type.empty() && !again) {
+            if (scope.type.empty() && said.emplace(row.file, from.offset, scope.space).second) {
                 out.push_back({.file = row.file,
                                .scope = table.scope[row.row],
                                .kind = table.scope_kind[row.row],

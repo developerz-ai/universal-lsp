@@ -218,6 +218,32 @@ TEST(RubyMethods, EachModuleIsAskedOnce) {
     EXPECT_LT(examined("missing") - examined("1"), 20'000U);
 }
 
+// Each layer includes both modules of the one before: a billion ways down.
+TEST(RubyMethods, OneMethodIsOneAnswerHoweverManyWaysLeadToIt) {
+    std::string text = "module M0A\n  def shared\n  end\nend\nmodule M0B\n  include M0A\nend\n";
+    for (int at = 1; at <= 30; ++at) {
+        const auto before = std::to_string(at - 1);
+        for (const char* side : {"A", "B"}) {
+            text += "module M" + std::to_string(at) + side + "\n  include M" + before +
+                    "A\n  include M" + before + "B\nend\n";
+        }
+    }
+    expect(edges({{"a.rb", text + "class C\n  include M30A\n  include M30B\n  def go\n"
+                                  "    shared\n  end\nend\n"}}),
+           "a.rb:C::go -calls[resolved]-> a.rb:M0A::shared");
+}
+
+TEST(RubyMethods, AnUnknownModuleMayStandBeforeTheSuperclass) {
+    const auto found = [](const std::string& include) {
+        return edges(
+            {{"b.rb", "class Base\n  def status\n  end\nend\n"},
+             {"c.rb", "class C < Base\n" + include + "  def go\n    status\n  end\nend\n"}});
+    };
+    expect(found(""), "c.rb:C::go -calls[resolved]-> b.rb:Base::status");
+    expect(found("  include External\n"),
+           "c.rb:C::go -calls_candidate[heuristic of 1]-> b.rb:Base::status");
+}
+
 TEST(RubyMethods, AModuleAnswersToWhatItExposes) {
     const std::string certain = "u.rb:go -calls[resolved]-> l.rb:Utils::escape";
     const std::string candidate = "u.rb:go -calls_candidate[heuristic of 1]-> l.rb:Utils::escape";

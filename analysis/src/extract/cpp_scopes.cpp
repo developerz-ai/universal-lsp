@@ -220,8 +220,8 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         if (const auto name = field_of(node, "name"); text(name) != regions_.guard()) {
             cpp_.macro.push_back(intern_(text(name)));
             cpp_.macro_at.push_back(ts_node_end_byte(node));
-            regions_.define(text(name));
         }
+        regions_.define(text(field_of(node, "name"))); // a second `#ifndef` of it is no guard
         break;
     case Act::directive: {
         const auto directive = text(field_of(node, "directive"));

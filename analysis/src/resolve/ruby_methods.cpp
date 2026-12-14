@@ -15,10 +15,18 @@ using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
 
+namespace {
+
+std::pair<FileId, std::uint32_t> position(SymRef s) {
+    return {s.file, s.def};
+}
+
+} // namespace
+
 std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string_view name,
                                                        RefContext context, int depth) {
     constexpr int kMaxDepth = 32; // far past a real chain: each ancestor is asked once
-    const std::tuple key{consult(name), owner.file, owner.def, context};
+    const RubyQuestion key{consult(name), owner.file, owner.def, context};
     if (const auto asked = ruby_members_.find(key); asked != ruby_members_.end()) {
         return asked->second;
     }
@@ -33,6 +41,7 @@ std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string
     const auto& o = rec(owner.file);
     Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
     std::vector<SymRef> mixed_in;
+    bool doubt = false;
     for (const auto r : o.bases.find(owner.def)) {
         const auto base = there.proven_base(r).value_or(owner);
         const auto inherited =
@@ -42,8 +51,10 @@ std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string
                 ruby_members_[key] = std::nullopt;
                 return std::nullopt; // an unknown one may have it
             }
+            doubt = true; // a module included later stands before what is known
             continue;
         }
+        doubt = doubt || ruby_doubts_.contains({std::get<0>(key), base.file, base.def, context});
         // A module stands before the superclass, and of two modules the last
         // one included: `prepend` can change which, so each is an answer.
         const bool mixin = rec(base.file).surface().defs.kind[base.def] == DefKind::module;
@@ -52,6 +63,14 @@ std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string
     }
     if (!mixed_in.empty()) {
         found = std::move(mixed_in);
+    }
+    // Two modules may have it from the same third: once per way to it, the
+    // answer would double with each layer.
+    std::ranges::sort(found, {}, position);
+    const auto twice = std::ranges::unique(found);
+    found.erase(twice.begin(), twice.end());
+    if (doubt && !found.empty()) {
+        ruby_doubts_.insert(key);
     }
     ruby_members_[key] = found;
     return found;
@@ -92,6 +111,8 @@ bool Lookup::ruby_on_self(SymRef owner, std::string_view name, RefContext contex
     }
     const auto own = member_of(owner, name, context, 0);
     self.found.insert(self.found.end(), own.begin(), own.end());
+    self.doubt =
+        self.doubt || ruby_doubts_.contains({consult(name), owner.file, owner.def, context});
     self.seen[key] = !own.empty();
     if (rec(owner.file).surface().defs.kind[owner.def] != DefKind::module || depth == kMaxDepth ||
         self.found.size() > kCandidateCap) {
@@ -117,8 +138,8 @@ Outcome Lookup::ruby_self_call(SymRef owner, std::string_view name, RefContext c
     RubySelf self;
     const bool every = ruby_on_self(owner, name, context, 0, self);
     auto o = Outcome::of(std::move(self.found), Provenance::resolved);
-    if (!every && o.certain()) {
-        o.demote(); // some includer's is not here
+    if ((!every || self.doubt) && o.certain()) {
+        o.demote(); // some includer's is not here, or a module that may have it
     }
     return o;
 }

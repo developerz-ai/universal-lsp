@@ -1,6 +1,7 @@
 #include "engine/update/notice.hpp"
 
 #include "engine/core/handles.hpp"
+#include "engine/core/private_dir.hpp"
 
 #include <yyjson.h>
 
@@ -80,9 +81,7 @@ core::Result<UpdateState> load_state(const fs::path& dir) {
 }
 
 core::Result<std::monostate> save_state(const fs::path& dir, const UpdateState& state) {
-    std::error_code error;
-    fs::create_directories(dir, error);
-    if (error) {
+    if (const auto error = core::create_private_directories(dir)) {
         return core::fail(state_error(dir, "cannot create: " + error.message()));
     }
     std::string json = std::string("{\"notice\":") + (state.notice ? "true" : "false");
@@ -102,6 +101,7 @@ core::Result<std::monostate> save_state(const fs::path& dir, const UpdateState& 
             return core::fail(state_error(staging, "cannot write"));
         }
     }
+    std::error_code error;
     fs::rename(staging, path, error);
     if (error) {
         return core::fail(state_error(path, "cannot replace: " + error.message()));

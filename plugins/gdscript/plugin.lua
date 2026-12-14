@@ -23,6 +23,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "candidates" },
+
   extraction = {
     keywords = { { token = "static", modifiers = { "static" } } },
     name_visibility = "underscore_is_private",

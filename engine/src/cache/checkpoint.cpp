@@ -4,6 +4,7 @@
 #include "engine/cache/location.hpp"
 #include "engine/cache/resolve_codec.hpp"
 #include "engine/cache/view_codec.hpp"
+#include "engine/core/handles.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -14,7 +15,6 @@
 #else
 #include <fcntl.h>
 #include <sys/file.h>
-#include <unistd.h>
 #endif
 
 namespace ulsp::cache {
@@ -137,32 +137,17 @@ std::string encode_keyword_targets(const std::vector<indexer::RecordPtr>& record
 }
 
 #if !defined(_WIN32)
-/// An exclusive advisory lock on `dir/lock`, held for one checkpoint write.
-class WriterLock {
-public:
-    explicit WriterLock(const fs::path& dir) {
-        const fs::path path = dir / "lock";
-        fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-        if (fd_ < 0 || ::flock(fd_, LOCK_EX) != 0) {
-            throw core::IoError("cache::write_checkpoint", "cannot lock '" + path.string() + "'",
-                                "check permissions of the cache directory");
-        }
+/// An exclusive advisory lock on `dir/lock`, held for one checkpoint write:
+/// closing the descriptor releases it.
+core::UniqueFd lock_writer(const fs::path& dir) {
+    const fs::path path = dir / "lock";
+    core::UniqueFd fd(::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600));
+    if (!fd.valid() || ::flock(fd.get(), LOCK_EX) != 0) {
+        throw core::IoError("cache::write_checkpoint", "cannot lock '" + path.string() + "'",
+                            "check permissions of the cache directory");
     }
-
-    ~WriterLock() {
-        if (fd_ >= 0) {
-            ::close(fd_); // releases the flock
-        }
-    }
-
-    WriterLock(const WriterLock&) = delete;
-    WriterLock& operator=(const WriterLock&) = delete;
-    WriterLock(WriterLock&&) = delete;
-    WriterLock& operator=(WriterLock&&) = delete;
-
-private:
-    int fd_ = -1;
-};
+    return fd;
+}
 #endif
 
 std::uint64_t newest_sequence(const fs::path& dir) {
@@ -241,7 +226,7 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
 #if defined(_WIN32)
     const detail::CheckpointLock lock(dir, true);
 #else
-    const WriterLock lock(dir);
+    const core::UniqueFd lock = lock_writer(dir);
 #endif
     Written out;
     state.meta.sequence = next_sequence(dir, newest_sequence(dir), state.meta.sequence);

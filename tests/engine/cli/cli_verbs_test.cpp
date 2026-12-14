@@ -1,6 +1,7 @@
 // The batch verbs end to end, in-process: goldens for the answers, the
 // --json envelope's shape, and the exit-code table (0 ok, 1 verdict false,
 // 2 usage, 3 index unusable, 4 internal).
+#include "../core/umask.hpp"
 #include "cli_fixture.hpp"
 #include "engine/core/path_encoding.hpp"
 
@@ -162,6 +163,9 @@ TEST_F(CliVerbs, CochangeAcceptsAUnicodeGitWorkspacePrefix) {
 }
 
 TEST_F(CliVerbs, ExportsReportUnicodePathsFromTheWorkingDirectory) {
+    // An export refuses a directory that a shared group may write, which the
+    // umask of the machine would make of `cwd`.
+    const UmaskScope not_shared(0022);
     const auto cwd = scratch_.path() / fs::path(u8"output-\u4e00");
     fs::create_directory(cwd);
     const auto root = repo().string();

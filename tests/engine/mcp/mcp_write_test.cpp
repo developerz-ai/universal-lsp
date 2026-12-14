@@ -3,9 +3,14 @@
 // rename refuses on unproven references; a file that drifted since indexing
 // is refused. Plus the pure edit layer (apply, unified diff, error count).
 #include "engine/edit/text_edit.hpp"
+#include "mcp/tools/write_plan.hpp"
 #include "mcp_fixture.hpp"
 
 #include <gtest/gtest.h>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -21,6 +26,31 @@ std::string body_of(const std::string& text) {
 class EngineMcpWrite : public ulsp::test::McpFixture {
 protected:
     void SetUp() override { start(); }
+
+    /// An apply over pkg/service.py, then pkg/store.py.
+    ulsp::mcp::detail::WriteRequest two_files() {
+        ulsp::mcp::detail::WriteRequest request;
+        request.tool = "rename";
+        request.target = "open_store";
+        request.apply = true;
+        const auto& indexed = session_->workspace("").latest()->files();
+        for (std::uint32_t i = 0; i < indexed.size(); ++i) {
+            const auto& path = indexed[i]->path;
+            if (path == "pkg/service.py" || path == "pkg/store.py") {
+                request.files.push_back({i, slurp(repo() / path), {{0, 0, "# renamed\n"}}});
+            }
+        }
+        return request;
+    }
+
+    ulsp::render::Frame commit(const ulsp::mcp::detail::WriteRequest& request) {
+        auto& host = session_->workspace("");
+        const ulsp::core::SystemClock clock;
+        const ulsp::mcp::ToolEnv env{
+            host.latest(), repo(), ulsp::mcp::Deadline(clock, std::chrono::minutes{1}),
+            nullptr,       &host,  {}};
+        return ulsp::mcp::detail::commit(env, request);
+    }
 };
 
 TEST_F(EngineMcpWrite, PreviewEqualsApplyAndOnlyApplyWrites) {
@@ -83,6 +113,40 @@ TEST_F(EngineMcpWrite, RenameRewritesProvenSitesAcrossFiles) {
         "    return store.get(\"k\")\n");
     EXPECT_NE(slurp(repo() / "pkg/store.py").find("def make_store():"), std::string::npos);
 }
+
+TEST_F(EngineMcpWrite, AWriteThatFailsMidwayNamesWhatItWrote) {
+    auto request = two_files();
+    ASSERT_EQ(request.files.size(), 2U);
+    const std::string store = request.files[1].before;
+    request.fault = [](const std::filesystem::path& path) {
+        if (path.filename() == "store.py") {
+            throw ulsp::core::IoError("test", "cannot replace store.py", "injected");
+        }
+    };
+    const auto frame = commit(request);
+    EXPECT_EQ(frame.status, "error");
+    EXPECT_EQ(frame.summary, "open_store: wrote 1 of 2 files, then cannot replace store.py");
+    EXPECT_NE(frame.body.find("written: pkg/service.py\nnot written: pkg/store.py\n"),
+              std::string::npos)
+        << frame.body;
+    EXPECT_TRUE(slurp(repo() / "pkg/service.py").starts_with("# renamed\n"));
+    EXPECT_EQ(slurp(repo() / "pkg/store.py"), store);
+}
+
+#if !defined(_WIN32)
+TEST_F(EngineMcpWrite, AWriteThatCannotStageItsLastFileWritesNone) {
+    const auto request = two_files();
+    ASSERT_EQ(request.files.size(), 2U);
+    const auto store = repo() / "pkg/store.py";
+    std::filesystem::remove(store);
+    std::filesystem::create_symlink("store.py", store); // a loop: names no file
+    const auto frame = commit(request);
+    EXPECT_EQ(frame.status, "error");
+    EXPECT_NE(frame.summary.find("nothing was written"), std::string::npos) << frame.summary;
+    EXPECT_NE(frame.summary.find("store.py"), std::string::npos) << frame.summary;
+    EXPECT_EQ(slurp(repo() / "pkg/service.py"), request.files[0].before);
+}
+#endif
 
 TEST_F(EngineMcpWrite, RenameRefusesOnCandidates) {
     const std::string before = slurp(repo() / "pkg/service.py");

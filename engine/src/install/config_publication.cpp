@@ -1,12 +1,10 @@
 #include "config_publication.hpp"
 
+#include "config_file.hpp"
+#include "config_lease.hpp"
 #include "engine/core/handles.hpp"
-#include "engine/core/stdio.hpp"
 #include "engine/update/verify.hpp"
 
-#include <algorithm>
-#include <cstdint>
-#include <cstdlib>
 #include <fstream>
 #include <random>
 #include <utility>
@@ -15,102 +13,12 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
-#include <fcntl.h>
-#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
 
 namespace ulsp::install {
 namespace fs = std::filesystem;
-
-class ConfigLease {
-public:
-    enum class Mode : std::uint8_t { capture, inspect, client };
-
-    ConfigLease(const fs::path& lock, Mode mode) {
-#ifdef _WIN32
-        if (mode == Mode::inspect) {
-            const HANDLE folder =
-                ::CreateFileW(lock.parent_path().c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
-                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                              FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-            if (folder != INVALID_HANDLE_VALUE) {
-                parent_ = core::Handle<void, ::CloseHandle>(folder);
-            } else {
-                busy_ = ::GetLastError() == ERROR_SHARING_VIOLATION;
-            }
-            if (!parent_ || !core::owner_controls_recovery(parent_.get(), true)) {
-                trusted_ = false;
-                return;
-            }
-        }
-        const DWORD disposition = mode == Mode::client    ? OPEN_ALWAYS
-                                  : mode == Mode::capture ? CREATE_NEW
-                                                          : OPEN_EXISTING;
-        handle_ = CreateFileW(lock.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, disposition,
-                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-        if (mode == Mode::client && valid()) {
-            BY_HANDLE_FILE_INFORMATION info{};
-            if (!::GetFileInformationByHandle(handle_, &info) ||
-                (info.dwFileAttributes &
-                 (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0 ||
-                info.nNumberOfLinks != 1) {
-                ::CloseHandle(handle_);
-                handle_ = INVALID_HANDLE_VALUE;
-            }
-        }
-#else
-        const int creation = mode == Mode::client    ? O_CREAT
-                             : mode == Mode::capture ? O_CREAT | O_EXCL
-                                                     : 0;
-        const int flags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_RDWR | creation;
-        fd_ = core::UniqueFd(::open(lock.c_str(), flags, 0600));
-        if (fd_.valid()) {
-            struct stat info {};
-
-            if (::fstat(fd_.get(), &info) != 0 || !S_ISREG(info.st_mode) ||
-                info.st_uid != ::geteuid() || info.st_nlink != 1 ||
-                ::flock(fd_.get(), LOCK_EX | LOCK_NB) != 0) {
-                fd_ = core::UniqueFd();
-            }
-        }
-#endif
-    }
-
-    ~ConfigLease() {
-#ifdef _WIN32
-        if (valid()) {
-            CloseHandle(handle_);
-        }
-#endif
-    }
-
-    ConfigLease(const ConfigLease&) = delete;
-    ConfigLease& operator=(const ConfigLease&) = delete;
-
-    bool trusted() const noexcept { return trusted_; }
-
-    bool busy() const noexcept { return busy_; }
-
-    bool valid() const noexcept {
-#ifdef _WIN32
-        return handle_ != INVALID_HANDLE_VALUE;
-#else
-        return fd_.valid();
-#endif
-    }
-
-private:
-    bool trusted_ = true;
-    bool busy_ = false;
-#ifdef _WIN32
-    core::Handle<void, ::CloseHandle> parent_;
-    HANDLE handle_ = INVALID_HANDLE_VALUE;
-#else
-    core::UniqueFd fd_;
-#endif
-};
 
 namespace {
 
@@ -148,50 +56,49 @@ bool owned_recovery_file(const fs::path& path) {
 #endif
 }
 
+/// Opened without following a link; nullopt when absent or not a readable regular file.
 std::optional<std::string> read_regular(const fs::path& path) {
-    std::error_code error;
-    if (!fs::is_regular_file(fs::symlink_status(path, error)) || error) {
+    auto read = read_config(path);
+    if (!read) {
         return std::nullopt;
     }
-    std::ifstream in(path, std::ios::binary);
-    return core::read_stream(in);
+    auto& file = read.value();
+    return file ? std::optional<std::string>(std::move(file->bytes)) : std::nullopt;
 }
 
-// Generated hook values are shallow. Treat deeper user values as unrecognized.
-yyjson_mut_val* canonical_hook(yyjson_mut_doc* doc, yyjson_val* values, unsigned depth) {
-    if (depth == 0) {
-        return nullptr;
+/// Present while a missing `replacement` means it was published. Cleaning a
+/// staging directory takes the marker first, so a cleanup cut short never reads so.
+constexpr std::string_view staged_marker = "staged";
+
+constexpr std::string_view staging_prefix = ".ulsp-edit-";
+
+/// Names the operation from the directory's creation, so an uninstall finds
+/// what an interrupted operation left at any point.
+std::string staging_name(std::string_view operation) {
+    return std::string(staging_prefix) +
+           (operation.empty() ? std::string() : std::string(operation) + "-");
+}
+
+/// Moves a captured file into its own directory under `retention`; the new
+/// path, or nullopt when it must stay where it is (another filesystem).
+std::optional<fs::path> relocate(const fs::path& captured, const fs::path& name,
+                                 const fs::path& retention) {
+    if (core::create_private_directories(retention)) {
+        return std::nullopt;
     }
-    if (yyjson_is_obj(values)) {
-        std::vector<std::pair<yyjson_val*, yyjson_val*>> fields;
-        fields.reserve(yyjson_obj_size(values));
-        yyjson_obj_iter it = yyjson_obj_iter_with(values);
-        while (auto* key = yyjson_obj_iter_next(&it)) {
-            fields.emplace_back(key, yyjson_obj_iter_get_val(key));
+    std::error_code error;
+    try {
+        core::PrivateDir saved(retention, "config-");
+        auto retained = saved.path() / name;
+        fs::rename(captured, retained, error);
+        if (error) {
+            return std::nullopt;
         }
-        std::ranges::stable_sort(fields, {}, [](const auto& field) {
-            return std::string_view(yyjson_get_str(field.first), yyjson_get_len(field.first));
-        });
-        auto* object = yyjson_mut_obj(doc);
-        for (const auto& [key, value] : fields) {
-            if (!yyjson_mut_obj_add(object, yyjson_val_mut_copy(doc, key),
-                                    canonical_hook(doc, value, depth - 1))) {
-                return nullptr;
-            }
-        }
-        return object;
+        saved.keep_contents(true);
+        return retained;
+    } catch (const core::IoError&) {
+        return std::nullopt;
     }
-    if (yyjson_is_arr(values)) {
-        auto* array = yyjson_mut_arr(doc);
-        yyjson_arr_iter it = yyjson_arr_iter_with(values);
-        while (auto* value = yyjson_arr_iter_next(&it)) {
-            if (!yyjson_mut_arr_append(array, canonical_hook(doc, value, depth - 1))) {
-                return nullptr;
-            }
-        }
-        return array;
-    }
-    return yyjson_val_mut_copy(doc, values);
 }
 
 } // namespace
@@ -200,9 +107,7 @@ ClientInstallLock::ClientInstallLock(const fs::path& lock, bool dry_run) {
     if (dry_run) {
         return;
     }
-    std::error_code error;
-    fs::create_directories(lock.parent_path(), error);
-    if (error) {
+    if (const auto error = core::create_private_directories(lock.parent_path())) {
         throw failed(lock, "cannot prepare the client lock (" + error.message() + ")");
     }
     lease_ = std::make_unique<ConfigLease>(lock, ConfigLease::Mode::client);
@@ -225,23 +130,9 @@ std::string config_operation_id() {
     return id;
 }
 
-std::string hook_digest(std::string_view value) {
-    const core::YyjsonDoc doc(
-        yyjson_read(value.data(), value.size(),
-                    YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS));
-    const core::Handle<yyjson_mut_doc, yyjson_mut_doc_free> sorted(doc ? yyjson_mut_doc_new(nullptr)
-                                                                       : nullptr);
-    auto* root =
-        sorted ? canonical_hook(sorted.get(), yyjson_doc_get_root(doc.get()), 32) : nullptr;
-    std::size_t length = 0;
-    const core::Handle<char, std::free> compact(root ? yyjson_mut_val_write(root, 0, &length)
-                                                     : nullptr);
-    return update::sha256_hex(compact ? std::string_view(compact.get(), length) : value);
-}
-
 ConfigPublication::ConfigPublication(const fs::path& file, std::optional<std::string_view> bytes,
                                      fs::path retention, std::string_view operation)
-    : file_(file), staging_(file.parent_path(), ".ulsp-edit-"),
+    : file_(file), staging_(file.parent_path(), staging_name(operation)),
       backup_(staging_.path() / "previous"), retention_(std::move(retention)),
       operation_(operation) {
     if (bytes) {
@@ -252,12 +143,27 @@ ConfigPublication::ConfigPublication(const fs::path& file, std::optional<std::st
         if (!out) {
             throw failed(file_, "cannot write staged configuration");
         }
+        auto staged = read_config(replacement_);
+        if (!staged) {
+            throw failed(file_, staged.error().problem());
+        }
+        if (auto& written = staged.value()) {
+            identity_ = std::move(written->identity);
+        } else {
+            throw failed(file_, "its staged configuration is gone");
+        }
+        std::ofstream marker(staging_.path() / staged_marker, std::ios::binary);
+        marker.close();
+        if (!marker) {
+            throw failed(file_, "cannot mark its staged configuration");
+        }
     }
 }
 
 ConfigPublication::~ConfigPublication() = default;
 
-core::Result<std::monostate> ConfigPublication::capture(std::string_view expected) {
+core::Result<std::monostate> ConfigPublication::capture(std::string_view expected,
+                                                        std::string_view identity) {
     if (!owned_recovery_file(file_)) {
         return core::fail(
             failed(file_, "cannot safely recover the existing owner and access rules"));
@@ -291,7 +197,16 @@ core::Result<std::monostate> ConfigPublication::capture(std::string_view expecte
     }
     captured_ = true;
     staging_.keep_contents(true);
-    if (!owned_recovery_file(backup_) || read_regular(backup_) != expected) {
+    const auto holds_expected = [&] {
+        const auto read = read_config(backup_);
+        if (!read) {
+            return false;
+        }
+        const std::optional<ConfigFile>& taken = read.value();
+        return taken && taken->bytes == expected &&
+               (identity.empty() || taken->identity == identity);
+    };
+    if (!owned_recovery_file(backup_) || !holds_expected()) {
         return rollback(failed(file_, "changed while ulsp was editing it"));
     }
     if (!replacement_.empty()) {
@@ -305,12 +220,21 @@ core::Result<std::monostate> ConfigPublication::capture(std::string_view expecte
 }
 
 core::Result<std::monostate> ConfigPublication::finish() {
+    auto done = publish();
+    return done ? settle() : done;
+}
+
+core::Result<std::monostate> ConfigPublication::publish() {
     if (!replacement_.empty()) {
         try {
             core::publish_new(replacement_, file_);
         } catch (const core::IoError& failure) {
             return rollback(failed(file_, failure.problem()));
         }
+        // The hard-link fallback leaves the staged name. Its absence is what
+        // tells uninstall of the publication (was_published).
+        std::error_code error;
+        fs::remove(replacement_, error);
     } else if (captured_) {
         std::error_code error;
         const auto state = fs::symlink_status(file_, error);
@@ -318,6 +242,10 @@ core::Result<std::monostate> ConfigPublication::finish() {
             return rollback(failed(file_, "reappeared while ulsp was removing it"));
         }
     }
+    return std::monostate{};
+}
+
+core::Result<std::monostate> ConfigPublication::settle() {
     if (captured_) {
         std::error_code error;
         fs::remove(staging_.path() / "destination", error);
@@ -335,28 +263,12 @@ void ConfigPublication::retain_capture() {
     // captured inode. Keep it linked after publication and report its path.
     std::error_code error;
     fs::remove(staging_.path() / "expected.sha256", error);
-    if (!replacement_.empty()) {
-        fs::remove(replacement_, error); // no-clobber hard-link fallback
-    }
     if (retention_.empty()) {
         return;
     }
-    fs::create_directories(retention_, error);
-    if (error) {
-        return;
-    }
-    try {
-        core::PrivateDir saved(retention_, "config-");
-        auto retained = saved.path() / file_.filename();
-        fs::rename(backup_, retained, error);
-        if (!error) {
-            saved.keep_contents(true);
-            backup_ = std::move(retained);
-            staging_.keep_contents(false);
-        }
-    } catch (const core::IoError&) {
-        // Keep the original capture on its filesystem when relocation fails.
-        staging_.keep_contents(true);
+    if (auto retained = relocate(backup_, file_.filename(), retention_)) {
+        backup_ = std::move(*retained);
+        staging_.keep_contents(false);
     }
 }
 
@@ -397,7 +309,7 @@ core::Result<std::monostate> recover_config(const fs::path& file, std::string_vi
     const auto original_bytes = original.empty() ? std::nullopt : read_regular(original);
     fs::path backup;
     std::unique_ptr<ConfigLease> lease;
-    const auto prefix = fs::path(".ulsp-edit-").native();
+    const auto prefix = fs::path(staging_prefix).native();
     for (fs::directory_iterator entry(file.parent_path(), error), end; !error && entry != end;
          entry.increment(error)) {
         const auto& path = entry->path();
@@ -455,6 +367,7 @@ core::Result<std::monostate> recover_config(const fs::path& file, std::string_vi
         return core::fail(failed(file, failure.problem() + "; retained " + backup.string()));
     }
     const auto dir = backup.parent_path();
+    fs::remove(dir / staged_marker, error);
     fs::remove(dir / "destination", error);
     fs::remove(dir / "expected.sha256", error);
     fs::remove(backup, error); // The hard-link publication fallback leaves this name.
@@ -463,6 +376,63 @@ core::Result<std::monostate> recover_config(const fs::path& file, std::string_vi
     fs::remove(dir / "lease", error);
     fs::remove(dir, error);
     return std::monostate{};
+}
+
+bool was_published(const fs::path& staging, std::string_view identity) {
+    if (identity.empty() || !private_storage(staging)) {
+        return false;
+    }
+    const auto replacement = staging / "replacement";
+    const auto read = read_config(replacement);
+    if (!read) {
+        return false;
+    }
+    const std::optional<ConfigFile>& staged = read.value();
+    std::error_code error;
+    if (!staged) {
+        return fs::exists(fs::symlink_status(staging / staged_marker, error));
+    }
+    // Ended between the two calls of the hard-link fallback: still a second name.
+    return staged->identity == identity && fs::hard_link_count(replacement, error) > 1 && !error;
+}
+
+std::string clear_staging(const fs::path& dir, std::string_view operation,
+                          const fs::path& retention) {
+    std::string notes;
+    if (operation.empty()) {
+        return notes;
+    }
+    const auto prefix = fs::path(staging_name(operation)).native();
+    std::vector<fs::path> left;
+    std::error_code error;
+    for (fs::directory_iterator entry(dir, error), end; !error && entry != end;
+         entry.increment(error)) {
+        if (entry->path().filename().native().starts_with(prefix) &&
+            private_storage(entry->path())) {
+            left.push_back(entry->path());
+        }
+    }
+    for (const auto& path : left) {
+        auto captured = path / "previous";
+        const bool holds_config = fs::exists(fs::symlink_status(captured, error));
+        bool stays = fs::exists(fs::symlink_status(path / "conflict", error));
+        if (holds_config && !stays) {
+            if (auto retained = relocate(captured, captured.filename(), retention)) {
+                captured = std::move(*retained);
+            } else {
+                stays = true;
+            }
+        }
+        if (holds_config) {
+            notes += "kept a previous configuration from " + dir.string() + " at " +
+                     captured.string() + "\n";
+        }
+        if (!stays) {
+            fs::remove(path / staged_marker, error);
+            fs::remove_all(path, error);
+        }
+    }
+    return notes;
 }
 
 } // namespace ulsp::install

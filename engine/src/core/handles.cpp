@@ -12,7 +12,28 @@ void free_yyjson_mut_doc(yyjson_mut_doc* doc) noexcept {
 
 } // namespace ulsp::core
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+namespace ulsp::core {
+
+void close_win_handle(void* handle) noexcept {
+    ::CloseHandle(handle);
+}
+
+void free_win_local(void* memory) noexcept {
+    ::LocalFree(memory);
+}
+
+WinHandle own_handle(void* raw) noexcept {
+    return WinHandle(raw == INVALID_HANDLE_VALUE ? nullptr : raw);
+}
+
+} // namespace ulsp::core
+#else
 #include <unistd.h>
 
 namespace ulsp::core {
@@ -23,6 +44,10 @@ UniqueFd::~UniqueFd() {
         // the descriptor is released either way (POSIX.1-2024).
         (void)::close(fd_);
     }
+}
+
+bool UniqueFd::close() noexcept {
+    return ::close(release()) == 0;
 }
 
 } // namespace ulsp::core

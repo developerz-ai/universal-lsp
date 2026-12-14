@@ -2,14 +2,11 @@
 
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/ts_handles.hpp"
+#include "staged_write.hpp"
+#include "workspace/read_text.hpp"
 
 #include <algorithm>
-#include <fstream>
-#include <system_error>
-
-#if !defined(_WIN32)
-#include <unistd.h>
-#endif
+#include <memory>
 
 namespace ulsp::edit {
 namespace {
@@ -184,35 +181,57 @@ std::size_t syntax_error_count(const analysis::parse::Language& language, std::s
 }
 
 void atomic_write(const fs::path& path, std::string_view text) {
-#if defined(_WIN32)
-    const std::string suffix = ".ulsp-tmp";
-#else
-    const std::string suffix = ".ulsp-tmp-" + std::to_string(::getpid());
-#endif
-    const fs::path tmp = path.string() + suffix;
-    std::error_code ec;
-    const auto perms = fs::status(path, ec).permissions();
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
-        out.close();
-        if (!out) {
-            fs::remove(tmp, ec);
-            throw core::IoError("edit::atomic_write", "cannot write " + tmp.string(),
-                                "check the directory is writable and the disk has space");
+    detail::StagedWrite(path, text).publish();
+}
+
+ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault) {
+    ReplaceOutcome out;
+    const auto drift = [&](std::size_t i) -> ReplaceOutcome::Problem {
+        return {i, files[i].path.string() + " changed on disk since it was read",
+                "run the same edit again", true};
+    };
+    std::vector<std::unique_ptr<detail::StagedWrite>> staged(files.size()); // null: blocked
+    // core::Error below, not IoError: a read that fails throws its base (Result).
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        try {
+            staged[i] = std::make_unique<detail::StagedWrite>(files[i].path, files[i].after);
+        } catch (const core::Error& e) {
+            out.blocked.push_back({i, e.problem(), e.fix()});
         }
     }
-    if (!ec) {
-        fs::permissions(tmp, perms, fs::perm_options::replace, ec);
+    // Last, so that a save made while the others were staged is seen.
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        if (!staged[i]) {
+            continue;
+        }
+        try {
+            if (workspace::read_text_if_exists(files[i].path) != files[i].before) {
+                out.blocked.push_back(drift(i));
+            }
+        } catch (const core::Error& e) {
+            out.blocked.push_back({i, e.problem(), e.fix()});
+        }
     }
-    fs::rename(tmp, path, ec);
-    if (ec) {
-        std::error_code ignored;
-        fs::remove(tmp, ignored);
-        throw core::IoError("edit::atomic_write",
-                            "cannot replace " + path.string() + ": " + ec.message(),
-                            "check the file is writable");
+    if (!out.blocked.empty()) {
+        return out;
     }
+    for (; out.written < files.size(); ++out.written) {
+        const auto& file = files[out.written];
+        try {
+            if (!staged[out.written]->publish_over(file.before, file.after, fault)) {
+                if (out.written == 0) {
+                    out.blocked.push_back(drift(0)); // nothing was written: refused whole
+                } else {
+                    out.failed = drift(out.written);
+                }
+                break;
+            }
+        } catch (const core::Error& e) {
+            out.failed = {out.written, e.problem(), e.fix()};
+            break;
+        }
+    }
+    return out;
 }
 
 } // namespace ulsp::edit

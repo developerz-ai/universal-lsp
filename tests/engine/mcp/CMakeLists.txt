@@ -15,6 +15,7 @@ foreach(suite tools conformance budget write memory agent)
     target_compile_definitions(engine_mcp_${suite}_test PRIVATE
         ULSP_POLYGLOT_FIXTURE="${_polyglot}" ULSP_CLI_GOLDEN="${_goldens}")
 endforeach()
+target_include_directories(engine_mcp_write_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 ulsp_add_test(engine_mcp_dz_format_test
     SOURCES dz_format_test.cpp

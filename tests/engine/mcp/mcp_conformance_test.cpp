@@ -7,10 +7,15 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <future>
 #include <regex>
 #include <set>
 
 namespace {
+
+using namespace ulsp;
+namespace fs = std::filesystem;
 
 using ulsp::test::McpFixture;
 
@@ -147,6 +152,47 @@ TEST_F(EngineMcpConformance, AColdWorkspaceOutOfTimeIsNeverSuccessShaped) {
         EXPECT_TRUE(r.text.starts_with("status: partial\n")) << r.text;
         EXPECT_NE(r.text.find("\nretry_after: 1s\n"), std::string::npos) << r.text;
     }
+}
+
+// dz contract #10, the part that holds on any machine: the handshake waits for
+// no index. Another session has opened the same repository, whose first index
+// is held at its start; `initialize` and `tools/list` answer regardless.
+TEST_F(EngineMcpConformance, TheHandshakeAnswersWhileTheFirstIndexIsStillHeld) {
+    std::promise<void> opening;
+    std::promise<void> release;
+
+    // Lets the host thread go on every way out, a failed assertion included.
+    struct OpenOnExit {
+        std::promise<void>& gate;
+
+        ~OpenOnExit() { gate.set_value(); }
+    };
+
+    session::RegistryOptions options;
+    options.host.registry = &analysis::parse::LanguageRegistry::builtin();
+    options.host.clock = &harness_.clock;
+    options.host.cache_env = cache_env();
+    options.host.threads = 2;
+    options.host.watcher = [&, gate = release.get_future().share()](const fs::path&) {
+        opening.set_value();
+        gate.wait();
+        return std::make_unique<watch::NullWatcher>();
+    };
+    registry_.emplace(std::move(options));
+    const session::Lease other = registry_->acquire(repo());
+    const OpenOnExit opener{release};
+    other.host().load();
+    ASSERT_EQ(opening.get_future().wait_for(std::chrono::minutes{1}), std::future_status::ready);
+
+    session_.emplace(*registry_, repo(), process_);
+    server_.emplace(harness_.dispatcher,
+                    mcp::code_tools(*session_, harness_.clock, mcp::CodeToolsOptions{}));
+    EXPECT_NE(request("initialize", R"({"protocolVersion":"2025-06-18","capabilities":{}})")
+                  .find(R"("serverInfo")"),
+              std::string::npos);
+    harness_.send(R"({"jsonrpc":"2.0","method":"notifications/initialized"})");
+    EXPECT_NE(request("tools/list", "{}").find(R"("name":"explore")"), std::string::npos);
+    EXPECT_EQ(other.host().latest(), nullptr) << "the index was not held: nothing proven";
 }
 
 TEST_F(EngineMcpConformance, EveryAnswerCarriesTheFrame) {

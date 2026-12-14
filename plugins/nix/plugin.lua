@@ -22,6 +22,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "module" },
+
   -- import ./x.nix is that file; import ./dir is dir/default.nix. Both are
   -- relative to the importing file.
   imports = {

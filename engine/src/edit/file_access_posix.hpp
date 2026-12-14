@@ -1,0 +1,115 @@
+// The owner, mode and access control list of an open file, as one value: read
+// from one file, given to another, compared. Never by name, so it cannot reach
+// a file that took the name meanwhile. POSIX only, private to engine/src/edit.
+#ifndef ULSP_ENGINE_SRC_EDIT_FILE_ACCESS_POSIX_HPP
+#define ULSP_ENGINE_SRC_EDIT_FILE_ACCESS_POSIX_HPP
+
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstddef>
+#include <optional>
+#include <string>
+
+#if defined(__linux__)
+#include <sys/xattr.h>
+#elif defined(__APPLE__)
+#include "core/private_dir_acl_mac.hpp"
+#endif
+
+namespace ulsp::edit::detail {
+
+struct FileAccess {
+    uid_t owner = 0;
+    gid_t group = 0;
+    mode_t mode = 0; // the kind of file included
+    std::string acl; // the system's own bytes, "" without one
+
+    bool operator==(const FileAccess&) const = default;
+
+    /// nullopt, with errno set, when it cannot be read.
+    static std::optional<FileAccess> read(int file) {
+        struct stat info {};
+
+        if (::fstat(file, &info) != 0) {
+            return std::nullopt;
+        }
+        FileAccess access{info.st_uid, info.st_gid, info.st_mode, {}};
+        return read_acl(file, access.acl) ? std::optional(std::move(access)) : std::nullopt;
+    }
+
+    /// Makes `file`, which this process owns, exactly this. False, with errno
+    /// set, when it cannot: also when the system took less than it was given, as
+    /// chmod drops the set-group-id bit of a group the caller is not in.
+    bool give(int file) const {
+        struct stat now {};
+
+        // The list before the mode: the group bits of a file with a POSIX ACL are
+        // its mask, and alone would give the group what the list does not. The
+        // mode last: a new owner takes the set-id bits away.
+        const bool given =
+            ::fstat(file, &now) == 0 &&
+            ((now.st_uid == owner && now.st_gid == group) || ::fchown(file, owner, group) == 0) &&
+            give_acl(file, acl) && ::fchmod(file, mode & 07777U) == 0;
+        errno = given ? EPERM : errno;
+        return given && read(file) == *this;
+    }
+
+    /// Takes the list away that a new file got from its directory.
+    static bool clear_acl(int file) { return give_acl(file, {}); }
+
+private:
+#if defined(__linux__)
+    static constexpr const char* name = "system.posix_acl_access";
+
+    static bool read_acl(int file, std::string& acl) {
+        const auto size = ::fgetxattr(file, name, nullptr, 0);
+        if (size < 0) {
+            return errno == ENODATA || errno == ENOTSUP;
+        }
+        acl.resize(static_cast<std::size_t>(size));
+        // One that grows between the two calls fails with ERANGE.
+        const auto got = ::fgetxattr(file, name, acl.data(), acl.size());
+        acl.resize(got < 0 ? 0 : static_cast<std::size_t>(got));
+        return got >= 0;
+    }
+
+    static bool give_acl(int file, const std::string& acl) {
+        if (acl.empty()) {
+            return ::fremovexattr(file, name) == 0 || errno == ENODATA || errno == ENOTSUP;
+        }
+        return ::fsetxattr(file, name, acl.data(), acl.size(), 0) == 0;
+    }
+#elif defined(__APPLE__)
+    static bool read_acl(int file, std::string& acl) {
+        const core::detail::Acl held(::acl_get_fd_np(file, ACL_TYPE_EXTENDED));
+        if (!held) {
+            return errno == ENOENT || errno == ENOTSUP;
+        }
+        const auto size = ::acl_size(held.get());
+        if (size <= 0) {
+            return false;
+        }
+        acl.resize(static_cast<std::size_t>(size));
+        return ::acl_copy_ext(acl.data(), held.get(), size) == size;
+    }
+
+    static bool give_acl(int file, const std::string& acl) {
+        const core::detail::Acl given(acl.empty() ? ::acl_init(1) : ::acl_copy_int(acl.data()));
+        return given && (::acl_set_fd_np(file, given.get(), ACL_TYPE_EXTENDED) == 0 ||
+                         (acl.empty() && errno == ENOTSUP));
+    }
+#else
+    static bool read_acl(int, std::string&) { return true; }
+
+    static bool give_acl(int, const std::string&) { return true; }
+#endif
+};
+
+} // namespace ulsp::edit::detail
+
+#endif // !defined(_WIN32)
+
+#endif // ULSP_ENGINE_SRC_EDIT_FILE_ACCESS_POSIX_HPP

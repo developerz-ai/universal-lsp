@@ -44,6 +44,13 @@ std::string prefix_for(const fs::path& root, const std::optional<GitLayout>& git
     return rel.empty() || rel == "." ? std::string() : rel + "/";
 }
 
+void throw_if_stopped(const std::stop_token& stop) {
+    if (stop.stop_requested()) {
+        throw core::Cancelled("workspace::Workspace", "stopped while reading the disk",
+                              "none: the workspace is closing, its table is unchanged");
+    }
+}
+
 } // namespace
 
 /// One commit's working set. Maps, not vectors: a path reached twice (an
@@ -55,11 +62,12 @@ struct Workspace::Scan {
 };
 
 Workspace::Workspace(const fs::path& root, core::BackgroundPool& pool, const core::Clock& clock,
-                     std::unique_ptr<watch::Watcher> watcher, GitEnv git_env, FileTable seed)
-    : root_(canonical_root(root)), pool_(pool), clock_(clock), watcher_(std::move(watcher)),
-      git_env_(std::move(git_env)), git_(find_git_layout(root_)), prefix_(prefix_for(root_, git_)),
-      config_(Config::load(root_, prefix_)), table_(std::move(seed)),
-      debouncer_(config_.debounce(), clock_) {
+                     std::unique_ptr<watch::Watcher> watcher, GitEnv git_env, FileTable seed,
+                     std::stop_token stop)
+    : root_(canonical_root(root)), pool_(pool), clock_(clock), stop_(std::move(stop)),
+      watcher_(std::move(watcher)), git_env_(std::move(git_env)), git_(find_git_layout(root_)),
+      prefix_(prefix_for(root_, git_)), config_(Config::load(root_, prefix_)),
+      table_(std::move(seed)), debouncer_(config_.debounce(), clock_) {
     if (watcher_ == nullptr) {
         throw core::InvariantError("workspace::Workspace", "no watcher",
                                    "pass watch::make_native_watcher(root), or a fake in tests");
@@ -188,7 +196,8 @@ void Workspace::commit(const watch::Batch& batch) {
             sizes.push_back(stat.size);
         }
     }
-    const std::vector<ContentRead> reads = read_contents(root_, paths, sizes, pool_);
+    const std::vector<ContentRead> reads = read_contents(root_, paths, sizes, pool_, stop_);
+    throw_if_stopped(stop_);
     std::vector<ObservedFile> observed;
     std::vector<WalkProblem> problems;
     for (std::size_t i = 0; i < paths.size(); ++i) {
@@ -268,7 +277,8 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
 }
 
 void Workspace::walk_into(const std::string& dir, const IgnoreLayer* parent, Scan& scan) {
-    WalkResult result = walk(WalkSpec{root_, prefix_, dir, parent, &config_}, pool_);
+    WalkResult result = walk(WalkSpec{root_, prefix_, dir, parent, &config_}, pool_, stop_);
+    throw_if_stopped(stop_); // a stopped walk is partial: what it missed is not gone
     for (auto& layer : result.owned_layers) {
         ignores_->adopt(std::move(layer));
     }

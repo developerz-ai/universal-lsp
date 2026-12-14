@@ -33,7 +33,7 @@ return {
     },
   },
 
-  receivers = { implicit_self = true },
+  receivers = { implicit_self = true, unseen_names = "candidates" },
 
   -- ScalaTest / MUnit.
   test_markers = {

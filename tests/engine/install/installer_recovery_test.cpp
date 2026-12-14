@@ -5,6 +5,10 @@ namespace {
 
 using namespace ulsp::test::install_fixture;
 
+class InstallRecoveryTest : public InstallFixture {};
+
+INSTANTIATE_TEST_SUITE_P(Umask, InstallRecoveryTest, ulsp::test::umasks());
+
 std::string operation(const fs::path& record) {
     const auto contents = slurp(record);
     constexpr std::string_view key = "\"operation\":\"";
@@ -16,7 +20,7 @@ std::string operation(const fs::path& record) {
     return contents.substr(start, contents.find('"', start) - start);
 }
 
-TEST_F(InstallTest, UninstallDoesNotRecoverAnActiveCapture) {
+TEST_P(InstallRecoveryTest, UninstallDoesNotRecoverAnActiveCapture) {
     const auto hooked = plan_client("claude", env_, launch_, true).value();
     const auto file = env_.home / ".claude" / "settings.json";
     spit(file, "{}\n");
@@ -34,7 +38,7 @@ TEST_F(InstallTest, UninstallDoesNotRecoverAnActiveCapture) {
     ASSERT_TRUE(change.finish());
 }
 
-TEST_F(InstallTest, UninstallRestoresAnInterruptedConfigCapture) {
+TEST_P(InstallRecoveryTest, UninstallRestoresAnInterruptedConfigCapture) {
     const auto hooked = plan_client("claude", env_, launch_, true).value();
     const auto file = env_.home / ".claude" / "settings.json";
     const std::string original = "{\n  \"model\": \"opus\"\n}\n";
@@ -57,7 +61,7 @@ TEST_F(InstallTest, UninstallRestoresAnInterruptedConfigCapture) {
 }
 
 #if !defined(_WIN32)
-TEST_F(InstallTest, AConfigSaveFromAnOpenEditorRemainsRecoverable) {
+TEST_P(InstallRecoveryTest, AConfigSaveFromAnOpenEditorRemainsRecoverable) {
     const auto file = env_.home / ".claude.json";
     spit(file, "{}\n");
     std::ofstream editor(file, std::ios::binary | std::ios::app);
@@ -78,7 +82,7 @@ TEST_F(InstallTest, AConfigSaveFromAnOpenEditorRemainsRecoverable) {
 }
 #endif
 
-TEST_F(InstallTest, UninstallResumesAnInterruptedCaptureOfEditedSettings) {
+TEST_P(InstallRecoveryTest, UninstallResumesAnInterruptedCaptureOfEditedSettings) {
     const auto hooked = plan_client("claude", env_, launch_, true).value();
     const auto file = env_.home / ".claude" / "settings.json";
     spit(file, "{\"model\":\"opus\"}\n");
@@ -98,7 +102,7 @@ TEST_F(InstallTest, UninstallResumesAnInterruptedCaptureOfEditedSettings) {
     EXPECT_EQ(slurp(file), "{\"model\":\"sonnet\"}\n");
 }
 
-TEST_F(InstallTest, UninstallRecoversPublishedEditsFromAPendingRecord) {
+TEST_P(InstallRecoveryTest, UninstallRecoversPublishedEditsFromAPendingRecord) {
     const auto hooked = plan_client("claude", env_, launch_, true).value();
     const auto settings = env_.home / ".claude" / "settings.json";
     spit(settings, "{\n  \"model\": \"opus\"\n}\n");
@@ -122,7 +126,7 @@ TEST_F(InstallTest, UninstallRecoversPublishedEditsFromAPendingRecord) {
     EXPECT_FALSE(fs::exists(record));
 }
 
-TEST_F(InstallTest, APreviousInstallCaptureCannotReappearDuringALaterUninstall) {
+TEST_P(InstallRecoveryTest, APreviousInstallCaptureCannotReappearDuringALaterUninstall) {
     const auto hooked = plan_client("claude", env_, launch_, true).value();
     const auto file = env_.home / ".claude" / "settings.json";
     const auto record = records_ / "claude" / "record.json";
@@ -148,7 +152,7 @@ TEST_F(InstallTest, APreviousInstallCaptureCannotReappearDuringALaterUninstall) 
     EXPECT_TRUE(fs::exists(previous));
 }
 
-TEST_F(InstallTest, AConflictBackupDoesNotInterfereWithAnInterruptedRetry) {
+TEST_P(InstallRecoveryTest, AConflictBackupDoesNotInterfereWithAnInterruptedRetry) {
     const auto hooked = plan_client("claude", env_, launch_, true).value();
     const auto file = env_.home / ".claude" / "settings.json";
     const auto record = records_ / "claude" / "record.json";
@@ -180,7 +184,7 @@ TEST_F(InstallTest, AConflictBackupDoesNotInterfereWithAnInterruptedRetry) {
     EXPECT_EQ(slurp(previous), installed);
 }
 
-TEST_F(InstallTest, ReindentingAnOwnedHookDoesNotChangeItsOwnership) {
+TEST_P(InstallRecoveryTest, ReindentingAnOwnedHookDoesNotChangeItsOwnership) {
     const auto hooked = plan_client("claude", env_, launch_, true).value();
     const auto file = env_.home / ".claude" / "settings.json";
     spit(file, "{\"model\":\"existing\"}\n");
@@ -197,7 +201,7 @@ TEST_F(InstallTest, ReindentingAnOwnedHookDoesNotChangeItsOwnership) {
     EXPECT_EQ(slurp(file), "{\"model\":\"existing\"}\n");
 }
 
-TEST_F(InstallTest, ReorderingOwnedHookFieldsKeepsOwnership) {
+TEST_P(InstallRecoveryTest, ReorderingOwnedHookFieldsKeepsOwnership) {
     const auto hooked = plan_client("claude", env_, launch_, true).value();
     const auto file = env_.home / ".claude" / "settings.json";
     spit(file, "{\"model\":\"existing\"}\n");
@@ -218,7 +222,7 @@ TEST_F(InstallTest, ReorderingOwnedHookFieldsKeepsOwnership) {
     EXPECT_EQ(slurp(file), "{\"model\":\"existing\"}\n");
 }
 
-TEST_F(InstallTest, ChangingWhitespaceInsideAnOwnedHookCommandChangesOwnership) {
+TEST_P(InstallRecoveryTest, ChangingWhitespaceInsideAnOwnedHookCommandChangesOwnership) {
     const auto hooked = plan_client("claude", env_, launch_, true).value();
     const auto file = env_.home / ".claude" / "settings.json";
     spit(file, "{\"model\":\"existing\"}\n");
@@ -234,7 +238,7 @@ TEST_F(InstallTest, ChangingWhitespaceInsideAnOwnedHookCommandChangesOwnership) 
     EXPECT_EQ(slurp(file), edited);
 }
 
-TEST_F(InstallTest, ClientOperationsUseTheSameLeaseFromStartThroughCleanup) {
+TEST_P(InstallRecoveryTest, ClientOperationsUseTheSameLeaseFromStartThroughCleanup) {
     const auto claude = plan("claude");
     const auto record = records_ / "claude" / "record.json";
     {

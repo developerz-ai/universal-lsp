@@ -55,21 +55,16 @@ export async function buildHoldings(repoRoot: string): Promise<Holding[]> {
   const found: Array<Omit<Holding, 'bytes'>> = [];
   for (const { path: checkout } of await listWorktrees(repoRoot)) {
     const here = checkout === repoRoot ? '' : `cd ${shellWord(checkout)} && `;
-    const { trees, leftovers } = buildTrees(checkout);
-    for (const name of leftovers) {
-      const path = `${checkout}/build/${name}`;
-      const free = here ? BY_HAND : 'bin/dev clean --stale';
-      found.push({ kind: 'build tree', path, used: treeUsed(path), free });
-    }
-    // `clean` here takes every tree. Another commit's may know only its own presets, if any.
+    const { trees } = buildTrees(checkout);
+    // Its own list: `bin/dev clean` there knows no other name. An old commit may have none.
     const presets =
-      here && trees.length > 0 && existsSync(`${checkout}/CMakePresets.json`)
+      trees.length > 0 && existsSync(`${checkout}/CMakePresets.json`)
         ? await presetNames(checkout)
         : [];
     for (const name of trees) {
       const path = `${checkout}/build/${name}`;
       // `clean` would read a name like `--all` as an option.
-      const known = (!here || presets.includes(name)) && !name.startsWith('-');
+      const known = presets.includes(name) && !name.startsWith('-');
       const free = known ? `${here}bin/dev clean ${shellWord(name)}` : BY_HAND;
       found.push({ kind: 'build tree', path, used: treeUsed(path), free });
     }

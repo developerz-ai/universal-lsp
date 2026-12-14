@@ -180,6 +180,9 @@ struct Imports {
     /// 1 when the statement re-exports what it names (`export * from`,
     /// `export { a } from`): part of the file's export surface, not a binding.
     std::vector<std::uint8_t> reexport;
+    /// Elixir: the byte the names stop being visible at, the end of the block
+    /// the statement is in. kNone: the end of the file, or another rule's.
+    std::vector<std::uint32_t> visible_until;
 
     std::size_t size() const noexcept { return spec.size(); }
 };
@@ -259,6 +262,9 @@ struct CppArity {
     std::vector<std::uint32_t> function;
     std::vector<std::uint8_t> least;
     std::vector<std::uint8_t> most;
+    /// A hash of the parameter types as spelled: two functions of one name with
+    /// other ones are overloads, or one spelled two ways.
+    std::vector<std::uint32_t> parameters;
 };
 
 /// What C++ name lookup needs of a file beyond its definitions and references.
@@ -272,6 +278,9 @@ struct CppFacts {
     /// begins; the include guard's excepted. Branches of one `#if` touch, and
     /// its `#endif` is in none.
     std::vector<Span> conditionals;
+    /// A hash of what has to hold for each of them, as spelled: two `#if A` of
+    /// one translation unit are both read, or neither.
+    std::vector<std::uint32_t> condition;
     /// Definition rows of inline namespaces, sorted.
     std::vector<std::uint32_t> inline_namespaces;
     /// Argument-dependent lookup: (call reference row, a class-typed

@@ -91,7 +91,7 @@ TEST(CaptureVocabulary, ASkippedRegionUsesNothing) {
 
 TEST(CaptureVocabulary, AGroupsPrefixJoinsEachOfItsSources) {
     EXPECT_EQ(imports(facts_with("elixir", kElixirGroup, "alias Shop.{Item, Pricing}\n")),
-              (Lines{"Shop.Item", "Shop.Pricing"}));
+              (Lines{"Shop.Item as Item", "Shop.Pricing as Pricing"}));
     EXPECT_EQ(imports(facts_with("php", kPhpGroup,
                                  "<?php\nuse Acme\\Shapes\\{ Circle, Shape as Outline };\n")),
               (Lines{"Acme\\Shapes\\Circle as Circle", "Acme\\Shapes\\Shape as Outline"}));
@@ -120,24 +120,28 @@ TEST(CaptureVocabulary, AMemberWrittenInAFunctionIsItsClasss) {
         << "the parameter's type is still the constructor's use";
 }
 
+/// `found` has `edge` and no other from the same definition into a class `Other`.
+void expect_only(const std::string& found, const std::string& edge) {
+    EXPECT_NE(found.find(edge + "\n"), std::string::npos) << found;
+    EXPECT_EQ(found.find("Other::"), std::string::npos) << found;
+}
+
 TEST(CaptureVocabulary, APromotedPropertyTypesTheClasssField) {
-    EXPECT_NE(edges({{"a.php", "php", kPhpPromoted,
-                      "<?php\nclass Repo { public function find() {} }\n"
-                      "class Other { public function find() {} }\n"
-                      "class Orders {\n  public function __construct(private Repo $repo) {}\n"
-                      "  public function run() { $this->repo->find(); }\n}\n"}})
-                  .find("a.php:Orders::run -calls[heuristic]-> a.php:Repo::find\n"),
-              std::string::npos);
+    expect_only(edges({{"a.php", "php", kPhpPromoted,
+                        "<?php\nclass Repo { public function find() {} }\n"
+                        "class Other { public function find() {} }\n"
+                        "class Orders {\n  public function __construct(private Repo $repo) {}\n"
+                        "  public function run() { $this->repo->find(); }\n}\n"}}),
+                "a.php:Orders::run -calls[heuristic]-> a.php:Repo::find");
 }
 
 TEST(CaptureVocabulary, ARubyInstanceVariableKeepsItsType) {
-    EXPECT_NE(edges({{"a.rb", "ruby",
-                      "(assignment left: (instance_variable) @name) @definition.field.member",
-                      "class Repo\n  def find\n  end\nend\nclass Other\n  def find\n  end\nend\n"
-                      "class Orders\n  def initialize\n    @repo = Repo.new\n  end\n"
-                      "  def run\n    @repo.find\n  end\nend\n"}})
-                  .find("a.rb:Orders::run -calls[heuristic]-> a.rb:Repo::find\n"),
-              std::string::npos);
+    expect_only(edges({{"a.rb", "ruby",
+                        "(assignment left: (instance_variable) @name) @definition.field.member",
+                        "class Repo\n  def find\n  end\nend\nclass Other\n  def find\n  end\nend\n"
+                        "class Orders\n  def initialize\n    @repo = Repo.new\n  end\n"
+                        "  def run\n    @repo.find\n  end\nend\n"}}),
+                "a.rb:Orders::run -calls[heuristic]-> a.rb:Repo::find");
 }
 
 TEST(PhpReceivers, ATypedPropertyTypesThisArrow) {
@@ -146,10 +150,7 @@ TEST(PhpReceivers, ATypedPropertyTypesThisArrow) {
                              "class Other { public function find() {} }\n"
                              "class Orders {\n  private Repo $repo;\n"
                              "  public function run() { $this->repo->find(); }\n}\n"}});
-    EXPECT_NE(
-        test::reference_edges(g).find("a.php:Orders::run -calls[heuristic]-> a.php:Repo::find\n"),
-        std::string::npos)
-        << test::reference_edges(g);
+    expect_only(test::reference_edges(g), "a.php:Orders::run -calls[heuristic]-> a.php:Repo::find");
 }
 
 TEST(CaptureVocabulary, TheFirstMemberOfANameIsTheDefinition) {
@@ -236,7 +237,7 @@ TEST(PhpReceivers, StaticAndParentAreTheClassAndItsBase) {
                              "  function save() { parent::save(); static::make(); }\n}\n"
                              "class Other { static function make() {} function save() {} }\n"}});
     const auto found = test::reference_edges(g);
-    EXPECT_NE(found.find("a.php:Repo::save -calls[resolved]-> a.php:Model::make\n"),
+    EXPECT_NE(found.find("a.php:Repo::save -calls_candidate[heuristic of 1]-> a.php:Model::make\n"),
               std::string::npos)
         << found;
     EXPECT_NE(found.find("a.php:Repo::save -calls[resolved]-> a.php:Model::save\n"),

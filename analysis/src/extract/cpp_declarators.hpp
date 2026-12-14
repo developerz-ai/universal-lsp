@@ -42,17 +42,21 @@ inline UsingParts using_parts(TSNode node) {
     return out;
 }
 
-/// The branch an `#if`, `#elif` or `#else` node opens: up to the next one, or
-/// to the `#endif`, which is in none.
-inline Span cpp_branch(TSNode node) {
-    auto end = ts_node_end_byte(node);
-    if (const auto next = field_of(node, "alternative"); !ts_node_is_null(next)) {
-        end = ts_node_start_byte(next);
-    } else if (const auto count = ts_node_child_count(node); count != 0) {
-        const auto last = ts_node_child(node, count - 1);
-        end = type_of(last) == "#endif" ? ts_node_start_byte(last) : end;
+struct AliasParts {
+    TSNode name{};
+    TSNode target{};
+};
+
+/// `namespace name = target;`: a comment may stand in it anywhere.
+inline AliasParts alias_parts(TSNode node) {
+    AliasParts out{field_of(node, "name"), {}};
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
+        const auto child = ts_node_named_child(node, i);
+        if (!ts_node_is_extra(child) && !ts_node_eq(child, out.name)) {
+            out.target = child;
+        }
     }
-    return {ts_node_start_byte(node), end};
+    return out;
 }
 
 /// The type an argument's associated namespaces come from: empty for one with
@@ -108,34 +112,6 @@ void declared_variables(TSNode declarator, Fn&& fn) {
         }
         node = inner;
     }
-}
-
-/// `#ifndef X` / `#define X` around everything but comments.
-inline TSNode include_guard(TSNode root, std::string_view source) {
-    TSNode guard{};
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(root); ++i) {
-        const auto child = ts_node_named_child(root, i);
-        if (type_of(child) == "comment") {
-            continue;
-        }
-        if (!ts_node_is_null(guard) || type_of(child) != "preproc_ifdef") {
-            return {};
-        }
-        guard = child;
-    }
-    if (ts_node_is_null(guard) || type_of(ts_node_child(guard, 0)) != "#ifndef" ||
-        !ts_node_is_null(field_of(guard, "alternative"))) {
-        return {};
-    }
-    const auto define = ts_node_named_child(guard, 1);
-    const auto same = [&](TSNode a, TSNode b) {
-        return !ts_node_is_null(a) && !ts_node_is_null(b) &&
-               parse::node_text(a, source) == parse::node_text(b, source);
-    };
-    return type_of(define) == "preproc_def" &&
-                   same(field_of(guard, "name"), field_of(define, "name"))
-               ? guard
-               : TSNode{};
 }
 
 /// A directive the line-based reading of `#` cannot see: `%:define`, `??=if`,

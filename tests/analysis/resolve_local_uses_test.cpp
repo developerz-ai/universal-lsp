@@ -44,6 +44,28 @@ TEST_P(LocalUses, HideAFunctionOfTheName) {
     EXPECT_EQ(in("function use() { let run; run = () => 1; run() }\n"), Names{"use.run"});
 }
 
+TEST_P(LocalUses, ALocalHidesFromItsOwnPlaceOnly) {
+    const auto in = [](const std::string& use) {
+        return called("a." + GetParam(), "function run() {}\nclass K {}\n" + use);
+    };
+    // The definition of another block's `run` says nothing about this one.
+    EXPECT_EQ(in("function use() { const run = pick(); { const run = () => 1 } run() }\n"),
+              Names{});
+    EXPECT_EQ(in("function use() { const run = pick(); { function run() {} } run() }\n"), Names{});
+    EXPECT_EQ(in("function use() { let run = pick(); { function run() {} run() } }\n"),
+              Names{"use.run"});
+    EXPECT_EQ(in("function use() { let run; on(() => { run = () => 1 }); run() }\n"),
+              Names{"use.run"});
+    // A property of the name is another thing.
+    EXPECT_EQ(in("function use() { const run = pick(); out.run = () => 1; run() }\n"), Names{});
+    EXPECT_EQ(in("function use() { const run = pick(); on({ run: () => 1 }); run() }\n"), Names{});
+    // `var` hides in the whole function; a loop without a keyword declares nothing.
+    EXPECT_EQ(in("function use() { if (ok) { var run = pick() } run() }\n"), Names{});
+    EXPECT_EQ(in("function use() { if (ok) { let run = pick() } run() }\n"), Names{"run"});
+    EXPECT_EQ(in("function use() { for (run of [run]) { run() } }\n"), Names{"run"});
+    EXPECT_EQ(in("function use() { for (const run of all) { run() } }\n"), Names{});
+}
+
 INSTANTIATE_TEST_SUITE_P(Scripts, LocalUses, testing::Values("js", "ts", "tsx"),
                          [](const auto& param) { return param.param; });
 
@@ -51,6 +73,17 @@ TEST(LocalUsesJsx, AComponentParameterHidesAComponent) {
     const std::string page = "function K() { return <p/> }\n";
     EXPECT_EQ(called("a.tsx", page + "function use() { return <K/> }\n"), Names{"K"});
     EXPECT_EQ(called("a.tsx", page + "function use(K) { return <K/> }\n"), Names{});
+}
+
+TEST(LocalUsesJsx, AComponentIsAnyNameWithoutASmallFirstLetter) {
+    for (const std::string path : {"a.jsx", "a.tsx"}) {
+        const auto in = [&](const std::string& use) {
+            return called(path, "function _Box() {}\nfunction box() {}\n" + use);
+        };
+        EXPECT_EQ(in("function use() { return <_Box/> }\n"), Names{"_Box"}) << path;
+        EXPECT_EQ(in("function use() { return <_Box></_Box> }\n"), Names{"_Box"}) << path;
+        EXPECT_EQ(in("function use() { return <box/> }\n"), Names{}) << path;
+    }
 }
 
 TEST(LocalUsesModule, AFilesOwnNamesHideNothing) {
@@ -68,6 +101,34 @@ TEST(LocalUsesLua, ALocalIsSeenPastItsDeclaration) {
     EXPECT_EQ(called("a.lua", run + "function use() local run = pick(); run() end\n"), Names{});
     EXPECT_EQ(called("a.lua", run + "function use(run) run() end\n"), Names{});
     EXPECT_EQ(called("a.lua", run + "function use() local run = run() end\n"), Names{"run"});
+}
+
+TEST(LocalUsesLua, TheLastDeclarationDecides) {
+    const std::string run = "function run() end\n";
+    EXPECT_EQ(called("a.lua", run + "function use() local run = function() end; run() end\n"),
+              Names{"use.run"});
+    EXPECT_EQ(called("a.lua", run + "function use() local run = pick(); "
+                                    "local run = function() end; run() end\n"),
+              Names{"use.run"});
+    EXPECT_EQ(called("a.lua", run + "function use() local run = pick(); "
+                                    "local function run() end run() end\n"),
+              Names{"use.run"});
+    EXPECT_EQ(called("a.lua", run + "function use() local run = function() end; "
+                                    "local run = pick(); run() end\n"),
+              Names{});
+}
+
+TEST(LocalUsesLua, ManyDeclarationsOfOneNameTakeNoTimeEach) {
+    // Each call has one meaning; recording every declaration before it for
+    // every call was a hundred million records here.
+    std::string text = "function run() end\nfunction use()\n";
+    for (int i = 0; i < 10000; ++i) {
+        text += "local run = pick()\n";
+    }
+    for (int i = 0; i < 10000; ++i) {
+        text += "run()\n";
+    }
+    EXPECT_EQ(called("a.lua", text + "end\n"), Names{});
 }
 
 TEST(LocalUsesVocabulary, NeedsALocalsQuery) {

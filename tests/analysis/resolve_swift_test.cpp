@@ -103,6 +103,66 @@ TEST(SwiftModules, APackagePrefersItsOwnTargetAndNeverGuessesBetweenTwo) {
         << test::reference_edges(two);
 }
 
+TEST(SwiftModules, AFolderCalledTestsIsNoTargetOfItsOwn) {
+    const std::string circle = "Sources/App/Circle.swift";
+    const std::string use = "Sources/App/Tests/Helpers/Use.swift";
+    const std::string edge = use + ":use -calls[resolved]-> " + circle + ":Circle";
+    CodeGraph g;
+    test::load(g, {{circle, "struct Circle {}\n"},
+                   {"Sources/Other/Circle.swift", "struct Circle {}\n"},
+                   {use, "func use() { Circle() }\n"}});
+    EXPECT_TRUE(has_edge(g, edge)) << test::reference_edges(g);
+    // A manifest in it makes it a package, and the file its target's.
+    test::feed(g, "Sources/App/Package.swift", "let package = 1\n");
+    g.settle();
+    EXPECT_EQ(test::reference_edges(g).find("[resolved]"), std::string::npos)
+        << test::reference_edges(g);
+    g.remove("Sources/App/Package.swift");
+    g.settle();
+    EXPECT_TRUE(has_edge(g, edge)) << test::reference_edges(g);
+}
+
+TEST(SwiftModules, AnImportOfOneDeclarationShowsThatOne) {
+    CodeGraph g;
+    test::load(g, {{"Sources/Geometry/Circle.swift", "public struct Circle {}\n"},
+                   {"Sources/Geometry/Square.swift",
+                    "public struct Square { public static func make() {} }\n"},
+                   {"Sources/App/main.swift", "import struct Geometry.Circle\n"
+                                              "func one() { Circle() }\nfunc two() { Square() }\n"
+                                              "func three() { Square.make() }\n"}});
+    EXPECT_TRUE(has_edge(g, "Sources/App/main.swift:one -calls[resolved]-> "
+                            "Sources/Geometry/Circle.swift:Circle"))
+        << test::reference_edges(g);
+    for (const std::string from : {"two", "three"}) {
+        EXPECT_EQ(test::reference_edges(g).find("main.swift:" + from + " -calls[resolved]"),
+                  std::string::npos)
+            << test::reference_edges(g);
+    }
+}
+
+// `import Foundation` is the SDK's unless the package depends on the other
+// package here, and no file read here says so.
+TEST(SwiftModules, AnotherPackagesTargetIsOnlyACandidate) {
+    const std::string target = "vendor/Sources/Foundation/URL.swift";
+    const auto candidate = [&](const std::string& found, const std::string& from,
+                               const std::string& to) {
+        return found.find(from + " -calls_candidate[heuristic of 1]-> " + target + to + "\n") !=
+               std::string::npos;
+    };
+    for (const std::string from : {"Sources/App/main.swift", "App/main.swift"}) {
+        CodeGraph g;
+        test::load(g, {{target, "public struct URL { public static func make() {} }\n"},
+                       {from, "import Foundation\nfunc one() { URL() }\n"
+                              "func two() { Foundation.URL() }\nfunc three() { URL.make() }\n"}});
+        const auto found = test::reference_edges(g);
+        EXPECT_EQ(found.find("[resolved]"), std::string::npos) << found;
+        EXPECT_EQ(found.find("[name_unique]"), std::string::npos) << found;
+        EXPECT_TRUE(candidate(found, ":one", ":URL")) << found;
+        EXPECT_TRUE(candidate(found, ":two", ":URL")) << found;
+        EXPECT_TRUE(candidate(found, ":three", ":URL.make")) << found;
+    }
+}
+
 TEST(SwiftModules, AFileAddedToATargetReachesItsImporters) {
     CodeGraph g;
     test::load(g, {{"Sources/App/main.swift", kUse}});

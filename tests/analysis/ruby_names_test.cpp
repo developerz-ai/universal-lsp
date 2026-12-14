@@ -85,20 +85,25 @@ TEST(RubyNames, AnAttributeIsCalledLikeAMethod) {
 }
 
 TEST(RubyNames, AnAssignmentCallsTheSetterAndNeverTheGetter) {
-    const std::map<std::string, std::string> files{{"a.rb", "class Gauge\n"
-                                                            "  attr_accessor :unit\n"
-                                                            "  def level; @level; end\n"
-                                                            "  def level=(v); @level = v; end\n"
-                                                            "  def height; 1; end\n"
-                                                            "  def set; self.level = 2; end\n"
-                                                            "  def rename; self.unit = 'cm'; end\n"
-                                                            "  def grow; self.height = 2; end\n"
-                                                            "  def both; self.level += 1; end\n"
-                                                            "end\n"}};
-    EXPECT_EQ(edges_from(files, "a.rb:Gauge::set"), "-writes[resolved]-> a.rb:Gauge::level=\n");
-    EXPECT_EQ(edges_from(files, "a.rb:Gauge::rename"), "-writes[resolved]-> a.rb:Gauge::unit=\n");
+    const std::map<std::string, std::string> files{
+        {"a.rb", "class Gauge\n"
+                 "  attr_accessor :unit\n"
+                 "  def level; @level; end\n"
+                 "  def level=(v); @level = v; end\n"
+                 "  def height; 1; end\n"
+                 "  def set; self.level = 2; end\n"
+                 "  def rename; self.unit = 'cm'; end\n"
+                 "  def grow; self.height = 2; end\n"
+                 "  def both; self.level += 1; end\n"
+                 "  def many; self.level, self.unit = 1, 2; end\n"
+                 "end\n"}};
+    EXPECT_EQ(edges_from(files, "a.rb:Gauge::set"), "-calls[resolved]-> a.rb:Gauge::level=\n");
+    EXPECT_EQ(edges_from(files, "a.rb:Gauge::rename"), "-calls[resolved]-> a.rb:Gauge::unit=\n");
     EXPECT_EQ(edges_from(files, "a.rb:Gauge::grow"), "") << "there is no height=";
-    EXPECT_EQ(edges_from(files, "a.rb:Gauge::both"), "-calls[resolved]-> a.rb:Gauge::level\n");
+    EXPECT_EQ(edges_from(files, "a.rb:Gauge::both"), "-calls[resolved]-> a.rb:Gauge::level\n"
+                                                     "-calls[resolved]-> a.rb:Gauge::level=\n");
+    EXPECT_EQ(edges_from(files, "a.rb:Gauge::many"), "-calls[resolved]-> a.rb:Gauge::level=\n"
+                                                     "-calls[resolved]-> a.rb:Gauge::unit=\n");
     EXPECT_EQ(edges_from(files, "a.rb:Gauge::level="), "") << "its own name is no use of level";
 }
 

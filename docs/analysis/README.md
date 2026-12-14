@@ -139,10 +139,17 @@ files and rewrites only their edges.
   a class of its own, `fmt::formatter<int>`: `fmt::formatter` is the template.
 - **Ruby calls on self** (`resolve/ruby_methods.cpp`): the class around the call and its ancestors
   answer, never the class that one is nested in. In a module, every class that includes it is asked:
-  one common method is certain, several or a missing one give candidates. `Request.load` is certain
-  for `def self.load`, not for an instance method.
-- **Elixir modules** (`resolve/imports_elixir.cpp`) are named whole: an alias, or a module nested in
-  the same file, expands the first segment; `String` is never `Shop.Orders.String`.
+  one common method is certain, several or a missing one give candidates, and so does a method the
+  module has itself when an includer overrides it. `Request.load` is certain for `def self.load` and
+  for what `module_function` or `extend self` exposes, not for an instance method. `x.level = v`
+  calls `level=`.
+- **Elixir modules** (`resolve/imports_elixir.cpp`) are named whole: an `alias`, or a nested
+  `defmodule`, expands the first segment from where it stands to the end of its block; `import`,
+  `require` and `use` give no short name. `String` is never `Shop.Orders.String`.
+- **Swift modules** (`resolve/imports_swift.cpp`) are SwiftPM targets, `Sources/<Target>/` or
+  `Tests/<Target>/` of a package; one package inside another is told by its `Package.swift`. No
+  manifest is read for dependencies, so what another package declares is only a candidate, and an
+  import of its module gives no import edge.
 - **Markdown code spans** are `FileFacts::code_spans` (text, line, section), read
   from prose and table cells once, at extraction. "Docs that name X" and docs
   drift answer from them; no query parses Markdown.

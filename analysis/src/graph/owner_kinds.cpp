@@ -35,6 +35,7 @@ void OwnerKinds::replace(resolve::FileId file, const extract::FileFacts* facts) 
         }
         for (const auto& [def, key] : old->second.methods) {
             std::erase_if(owners_[key].methods, [&](resolve::SymRef m) { return m.file == file; });
+            touched_.insert(key);
         }
         files_.erase(old);
     }

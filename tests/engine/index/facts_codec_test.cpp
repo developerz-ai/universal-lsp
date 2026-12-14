@@ -128,10 +128,12 @@ TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
         EXPECT_EQ(facts->str(got.macro.at(0)), "LIMIT");
         EXPECT_EQ(got.macro_at, want.cpp->macro_at);
         EXPECT_EQ(got.conditionals, want.cpp->conditionals);
+        EXPECT_EQ(got.condition, want.cpp->condition);
         EXPECT_EQ(got.inline_namespaces, want.cpp->inline_namespaces);
         EXPECT_EQ(got.arity.function, want.cpp->arity.function);
         EXPECT_EQ(got.arity.least, want.cpp->arity.least);
         EXPECT_EQ(got.arity.most, want.cpp->arity.most);
+        EXPECT_EQ(got.arity.parameters, want.cpp->arity.parameters);
         EXPECT_EQ(facts->bindings.at, want.bindings.at);
     }
     ASSERT_FALSE(want.bindings.region.empty());

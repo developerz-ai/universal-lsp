@@ -32,7 +32,7 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
   const rows = new Map((await loadManifest(root)).dependencies.map((d) => [d.name, d.spdx]));
   const findings: Finding[] = [];
   for await (const file of new Glob('plugins/*/queries/highlights.scm').scan({ cwd: root })) {
-    const text = await Bun.file(`${root}/${file}`).text();
+    const text = (await Bun.file(`${root}/${file}`).text()).replaceAll('\r\n', '\n');
     if (text.startsWith('; Authored here: ')) continue;
     const at = (message: string) =>
       findings.push({ file, line: 1, message: `${message} ${GUARD}` });

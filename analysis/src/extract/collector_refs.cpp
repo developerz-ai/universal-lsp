@@ -11,6 +11,7 @@
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 
 namespace ulsp::analysis::extract::detail {
 
@@ -33,27 +34,29 @@ std::uint32_t Collector::extended_type(const FileFacts& f, TSNode owner, TSNode 
 void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers,
                          Rows& rows) {
     std::ranges::sort(refs_, [](const RawRef& a, const RawRef& b) {
-        return std::make_tuple(ts_node_start_byte(a.name), ts_node_end_byte(a.name),
+        return std::make_tuple(ts_node_start_byte(a.name), ts_node_end_byte(a.name), a.also,
                                -ref_context_rank(a.context), ts_node_is_null(a.owner), a.unnamed) <
-               std::make_tuple(ts_node_start_byte(b.name), ts_node_end_byte(b.name),
+               std::make_tuple(ts_node_start_byte(b.name), ts_node_end_byte(b.name), b.also,
                                -ref_context_rank(b.context), ts_node_is_null(b.owner), b.unnamed);
     });
     const bool python = f.language == "python";
     std::pmr::vector<std::uint32_t> stack(scratch_);
-    const MemberSyntax syntax{
-        .arrow = receivers.arrow, .colon = receivers.colon, .type_call = receivers.type_call};
+    const MemberSyntax syntax{.arrow = receivers.arrow,
+                              .colon = receivers.colon,
+                              .type_call = receivers.type_call,
+                              .backslash = f.language == "php"};
     std::ranges::sort(skips_, {}, &Span::begin);
     auto skip = skips_.begin();
-    const auto hidden = hidden_uses(rows);
     std::uint32_t next_def = 0;
-    std::uint64_t previous = ~std::uint64_t{0};
+    std::pair previous{~std::uint64_t{0}, false};
     std::pmr::unordered_map<std::uint64_t, std::uint32_t> call_refs(scratch_);
     for (const auto& r : refs_) {
         const auto key = span_key(r.name);
-        if (key == previous || rows.by_name_span.contains(key) || hidden.contains(key)) {
+        if (std::pair{key, r.also} == previous || rows.by_name_span.contains(key) ||
+            hidden_.contains(key)) {
             continue;
         }
-        previous = key;
+        previous = {key, r.also};
         const auto at = ts_node_start_byte(r.name);
         while (skip != skips_.end() && skip->end <= at) {
             ++skip;

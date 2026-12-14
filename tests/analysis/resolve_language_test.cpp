@@ -430,7 +430,7 @@ TEST(Resolve, CppSameFileUsingDirectiveRejectsIncompleteVisibility) {
                                 "namespace { void run(const Store&) {}\n"
                                 "using namespace lib; }\n"},
                    {"outside.cpp", "namespace lib { class Store {}; }\n"
-                                   "namespace { using namespace lib; }\n"
+                                   "namespace in { using namespace lib; }\n"
                                    "void run(const Store&) {}\n"},
                    {"conditional.cpp", "namespace lib { class Store {}; }\n"
                                        "namespace {\n#if ENABLE\nusing namespace lib;\n"
@@ -483,10 +483,10 @@ TEST(Resolve, CppReceiverProofDoesNotEscapeItsSignatureScope) {
     CodeGraph g;
     test::load(g, {{"store.hpp", "namespace lib { class Store { public: int size(); }; }\n"},
                    {"other.hpp", "namespace other { class Store { public: int size(); }; }\n"},
-                   {"main.cpp", "#include \"store.hpp\"\nnamespace { using namespace lib;\n"
+                   {"main.cpp", "#include \"store.hpp\"\nnamespace in { using namespace lib;\n"
                                 "int inside(const Store& s) { return s.size(); } }\n"
                                 "int outside(const Store& s) { return s.size(); }\n"}});
-    EXPECT_TRUE(has_edge(g, "main.cpp:inside -calls[heuristic]-> store.hpp:lib::Store::size"))
+    EXPECT_TRUE(has_edge(g, "main.cpp:in::inside -calls[heuristic]-> store.hpp:lib::Store::size"))
         << test::reference_edges(g);
     EXPECT_FALSE(has_edge(g, "main.cpp:outside -calls[heuristic]-> store.hpp:lib::Store::size"))
         << test::reference_edges(g);

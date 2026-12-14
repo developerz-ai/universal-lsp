@@ -454,7 +454,8 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
             }
         }
     }
-    if (out.targets.empty()) {
+    // With a compile command, what no directory of it holds is not indexed.
+    if (out.targets.empty() && config.include_dirs_for(r.importer).empty()) {
         if (const auto only = only_header_ending_in(r.spec, files)) {
             out.targets.push_back(*only);
         }

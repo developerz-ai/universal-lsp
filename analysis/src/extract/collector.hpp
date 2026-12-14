@@ -9,6 +9,7 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/locals.hpp"
 
+#include <cstddef>
 #include <memory_resource>
 #include <string>
 #include <string_view>
@@ -74,14 +75,6 @@ struct Role {
 std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
                                  std::pmr::memory_resource* scratch);
 
-/// A use that may mean a local variable (`@reference.local`).
-struct LocalUse {
-    std::uint64_t use = 0;   // span_key of the use
-    std::uint64_t local = 0; // and of the local's name
-    Span scope;              // what sees the local
-    std::string_view name;
-};
-
 class Collector {
 public:
     Collector(std::string_view source, std::pmr::memory_resource* scratch);
@@ -91,8 +84,8 @@ public:
     void add(const parse::CompiledQuery& query, const parse::Match& match,
              std::span<const Role> roles, const ExtractionRules& rules, bool from_rules);
 
-    /// Finds what the `@reference.local` uses added since the last call mean
-    /// in `locals`, the index of their tree.
+    /// Finds which `@reference.local` uses added since the last call mean a
+    /// variable in `locals`, the index of their tree.
     void find_locals(const parse::LocalsIndex& locals);
 
     /// `receivers`: the host language's, for receivers and bindings.
@@ -104,8 +97,6 @@ private:
     // collector_defs.cpp
     void keep_defs(Rows& rows);
     void add_defs(FileFacts& f, Interner& intern, Rows& rows) const;
-    // collector_locals.cpp
-    std::pmr::unordered_set<std::uint64_t> hidden_uses(const Rows& rows) const;
     // collector_refs.cpp
     void add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers, Rows& rows);
     std::uint32_t extended_type(const FileFacts& f, TSNode owner, TSNode more) const;
@@ -141,6 +132,7 @@ private:
         TSNode owner{};
         TSNode owner_more{};
         bool unnamed = false; // @reference.inherit.unnamed: no definition here has the base
+        bool also = false;    // @reference.<context>.also: beside another use of the name
     };
 
     struct RawImportPiece {
@@ -149,7 +141,8 @@ private:
         TSNode name;   // null when the piece only carries the spec
         TSNode prefix; // `@import.prefix`, before the source; may be null
         bool reexport = false;
-        bool wildcard = false; // `a.b.*`: the spec gets `.*`
+        bool wildcard = false;     // `a.b.*`: the spec gets `.*`
+        std::uint32_t name_at = 0; // where the bound name starts (`#strip! @import.name`)
     };
 
     struct RawTest {
@@ -192,9 +185,16 @@ private:
     std::pmr::vector<RawImportPiece> imports_;
     std::pmr::vector<RawTest> tests_;
     std::pmr::vector<RawLiteral> literals_;
-    std::pmr::vector<Span> skips_;         // `@reference.skip`: nothing in them is a use
-    std::pmr::vector<TSNode> maybe_local_; // `@reference.local`
-    std::pmr::vector<LocalUse> local_uses_;
+    std::pmr::vector<Span> skips_;                  // `@reference.skip`: nothing in them is a use
+    std::pmr::vector<TSNode> maybe_local_;          // `@reference.local`
+    std::pmr::unordered_set<std::uint64_t> hidden_; // span_key of those that are one
+
+    struct {
+        std::size_t defs = 0;
+        std::size_t params = 0;
+        std::size_t imports = 0;
+    } located_; // how many of each find_locals has seen: the earlier trees' own
+
     /// `@scope.file` regions: definitions inside them get Visibility::file.
     std::pmr::vector<Span> file_scopes_;
     std::pmr::vector<Span> global_scopes_; // `@scope.global`: Visibility::global

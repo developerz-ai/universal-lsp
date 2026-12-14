@@ -99,6 +99,12 @@ struct FileRecord {
         return (surface().defs.modifiers[row] & extract::modifier::static_) != 0;
     }
 
+    /// Reference `row` of `full` is `x.level = v`, a call of the setter.
+    bool calls_setter(const extract::FileFacts& full, std::uint32_t row) const {
+        return !setter_suffix.empty() && full.refs.context[row] == extract::RefContext::write &&
+               !full.str(full.refs.receiver[row]).empty();
+    }
+
     bool declares_import(std::string_view spec, std::uint32_t row) const {
         const auto& f = surface();
         spec = spec.starts_with("static ") ? spec.substr(7) : spec;

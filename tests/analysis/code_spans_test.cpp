@@ -1,11 +1,15 @@
 // FileFacts::code_spans: the inline code of a Markdown file's prose, with its
 // line and section, by CommonMark's rules.
 #include "../../analysis/src/extract/code_spans.hpp"
+#include "analysis/parse/language_registry.hpp"
+#include "analysis/parse/parser_pool.hpp"
 #include "support.hpp"
 
 #include <gtest/gtest.h>
 
+#include <memory_resource>
 #include <random>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -100,11 +104,13 @@ TEST(CodeSpans, PairingBackticksAnswersWhatTheGrammarAnswers) {
         "#",  "\"", "é", "\\", "<b>",  "$",   "://x.y", "> ", "- "};
     std::mt19937 random(20261212); // the same blocks every run
     std::size_t paired = 0;
-    for (int i = 0; i < 40'000; ++i) {
-        std::string prose;
+    for (int i = 0; i < 60'000; ++i) {
+        const bool title = i % 4 == 0; // one in four stands in a link's title
+        std::string prose = title ? "[a](u \"" : "";
         for (auto n = 2 + random() % 24; n != 0; --n) {
             prose += tokens[random() % tokens.size()];
         }
+        prose += title ? "\")" : "";
         std::vector<extract::detail::InlineCode> fast;
         if (!extract::detail::pair_code(prose, fast)) {
             EXPECT_TRUE(fast.empty());
@@ -123,8 +129,30 @@ TEST(CodeSpans, ALinkTargetIsLeftToTheGrammar) {
     std::vector<extract::detail::InlineCode> fast;
     EXPECT_FALSE(extract::detail::pair_code("[](](u)://x.y`a://x.y#\n)`", fast));
     EXPECT_FALSE(extract::detail::pair_code("[a](`b`) `c`", fast));
+    EXPECT_FALSE(extract::detail::pair_code("[label](url \"title ) `Store.gone`\")", fast));
+    EXPECT_FALSE(extract::detail::pair_code("[label](url 'title ) `Store.gone`')", fast));
+    EXPECT_EQ(spans("[label](url \"title ) `Store.gone`\") `Store.kept`\n"),
+              Spans{"1:Store.kept@"});
     EXPECT_TRUE(extract::detail::pair_code("[`a`](b) `c`", fast));
     EXPECT_EQ(fast.size(), 2U);
+}
+
+/// Simple spans need no parser, whose stop check they would otherwise miss.
+TEST(CodeSpans, AStoppedCallReportsIt) {
+    const std::string_view source = "Use `foo`.\n\nAnd `bar`.\n";
+    const auto* markdown = parse::LanguageRegistry::builtin().find("markdown");
+    const auto tree = parse::parse({markdown->ts_language(), source, nullptr, {}}, {}).value();
+    const auto root = ts_tree_root_node(tree.get());
+    extract::FileFacts facts;
+    EXPECT_TRUE(extract::detail::code_spans_into(facts, root, source, {},
+                                                 std::pmr::get_default_resource()));
+    EXPECT_EQ(facts.code_spans.size(), 2U);
+    std::stop_source stop;
+    stop.request_stop();
+    extract::FileFacts stopped;
+    EXPECT_FALSE(extract::detail::code_spans_into(stopped, root, source, stop.get_token(),
+                                                  std::pmr::get_default_resource()));
+    EXPECT_EQ(stopped.code_spans.size(), 0U);
 }
 
 TEST(CodeSpans, OtherLanguagesHaveNone) {

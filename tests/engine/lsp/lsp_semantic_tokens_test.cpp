@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -17,25 +18,40 @@ namespace {
 using analysis::parse::Language;
 using analysis::parse::LanguageRegistry;
 
-/// "style text" per highlight of `source` under `query`.
-std::vector<std::string> painted(const Language& language, const std::string& source) {
+constexpr std::uint32_t to_the_end = std::numeric_limits<std::uint32_t>::max();
+
+/// The highlights of `source` that touch [from, to).
+std::vector<lsp::Highlight> highlights(const Language& language, const std::string& source,
+                                       std::uint32_t from = 0, std::uint32_t to = to_the_end) {
     const auto tree = analysis::parse::parse({.language = language.ts_language(),
                                               .bytes = source,
                                               .old_tree = nullptr,
                                               .included_ranges = {}},
                                              {})
                           .value();
+    return lsp::highlight({.language = &language,
+                           .registry = &LanguageRegistry::builtin(),
+                           .root = ts_tree_root_node(tree.get()),
+                           .source = source,
+                           .from = from,
+                           .to = to,
+                           .stop = {}});
+}
+
+/// "style text".
+std::string shown(const lsp::Highlight& h, const std::string& source) {
+    return lsp::style_name(h.style) + " " + source.substr(h.begin, h.end - h.begin);
+}
+
+std::vector<std::string> painted(const Language& language, const std::string& source,
+                                 std::uint32_t from = 0, std::uint32_t to = to_the_end) {
     std::vector<std::string> out;
     std::uint32_t covered = 0;
-    for (const auto& h : lsp::highlight({.language = &language,
-                                         .registry = &LanguageRegistry::builtin(),
-                                         .root = ts_tree_root_node(tree.get()),
-                                         .source = source,
-                                         .stop = {}})) {
+    for (const auto& h : highlights(language, source, from, to)) {
         EXPECT_LE(covered, h.begin) << "overlaps the one before";
         EXPECT_LT(h.begin, h.end);
         covered = h.end;
-        out.push_back(lsp::style_name(h.style) + " " + source.substr(h.begin, h.end - h.begin));
+        out.push_back(shown(h, source));
     }
     return out;
 }
@@ -127,6 +143,37 @@ TEST(Highlight, InjectionsNest) {
     const auto lines = official("erb", "<script>let a = 1;</script><% b = 2 %>");
     EXPECT_NE(std::ranges::find(lines, "keyword let"), lines.end()) << "ERB -> HTML -> JavaScript";
     EXPECT_NE(std::ranges::find(lines, "variable b"), lines.end());
+}
+
+TEST(Highlight, ARangeCutsNoTokenOutOfShape) {
+    const auto* python = LanguageRegistry::builtin().find("python");
+    EXPECT_EQ(painted(*python, "f\"left{x}right\"", 2, 6), (Lines{"string f\"left"}));
+}
+
+// A range answers what the whole file does there: injections (nested ones too) and
+// captures past its ends still split the tokens that reach out of it.
+TEST(Highlight, ARangeAnswersWhatTheWholeFileDoes) {
+    for (const auto& [id, source] :
+         {std::pair<std::string_view, std::string>{"python", "s = f\"a{x}b{1}c\"  # d\n"},
+          {"erb", "<b id=\"c\"><%= count + 1 %></b><script>let a = `b${c}d`;</script>"},
+          {"markdown", "# A `b` c\n\n```python\nx = f\"l{y}r\"\n```\n\n*d `e` f*\n"}}) {
+        const auto& language = *LanguageRegistry::builtin().find(id);
+        const auto size = static_cast<std::uint32_t>(source.size());
+        const auto whole = highlights(language, source, 0, size);
+        ASSERT_GT(whole.size(), 3U) << id;
+        for (std::uint32_t from = 0; from < size; ++from) {
+            for (std::uint32_t to = from + 1; to <= size; ++to) {
+                Lines expected;
+                for (const auto& h : whole) {
+                    if (h.end > from && h.begin < to) {
+                        expected.push_back(shown(h, source));
+                    }
+                }
+                ASSERT_EQ(painted(language, source, from, to), expected)
+                    << id << " [" << from << ", " << to << ")";
+            }
+        }
+    }
 }
 
 // ---- the wire

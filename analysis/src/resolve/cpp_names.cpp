@@ -127,7 +127,11 @@ std::vector<std::pair<Sid, CppName>> cpp_name_set(StringPool& strings, const Fil
     return out;
 }
 
-std::uint64_t include_signature(const FileFacts& facts, const FileSet& files) {
+std::uint64_t include_signature(const StringPool& strings, const FileRecord& record,
+                                const FileSet& files) {
+    const auto& facts = record.surface();
+    const auto& owners = *record.cpp_owners;
+
     struct Event {
         std::uint32_t at;
         bool ordered;
@@ -152,31 +156,44 @@ std::uint64_t include_signature(const FileFacts& facts, const FileSet& files) {
     const auto& directives = facts.namespace_directives;
     for (std::size_t i = 0; i < directives.size(); ++i) {
         add(directives.statement[i].begin, true, "directive", facts.str(directives.name[i]),
-            kind(directives.scope_kind[i]));
+            kind(directives.scope_kind[i]), strings.str(owners.directives[i]));
     }
     const auto& aliases = facts.namespace_aliases;
     for (std::size_t i = 0; i < aliases.size(); ++i) {
         add(aliases.statement[i].begin, true, "alias", facts.str(aliases.name[i]),
-            facts.str(aliases.target[i]), kind(aliases.scope_kind[i]));
+            facts.str(aliases.target[i]), kind(aliases.scope_kind[i]),
+            strings.str(owners.aliases[i]));
     }
     const auto& usings = facts.cpp->usings;
     for (std::size_t i = 0; i < usings.size(); ++i) {
         add(usings.statement[i].begin, true, usings.enumerators[i] != 0 ? "enum" : "using",
-            facts.str(usings.path[i]), kind(usings.scope_kind[i]));
+            facts.str(usings.path[i]), kind(usings.scope_kind[i]), strings.str(owners.usings[i]));
     }
     // Position decides nothing for these two: what they hold does.
     for (const auto row : facts.cpp->inline_namespaces) {
         add(facts.defs.range[row].bytes.begin, false, "inline",
             facts.str(facts.defs.qualified_name[row]));
     }
-    for (const auto region : facts.cpp->conditionals) {
-        add(region.begin, false, "#if");
+    for (std::size_t i = 0; i < facts.cpp->conditionals.size(); ++i) {
+        const auto region = facts.cpp->conditionals[i];
+        add(region.begin, false, "#if", std::to_string(facts.cpp->condition[i]));
         add(region.end, false, "#endif");
-        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-            if (const auto at = facts.defs.range[d].bytes;
-                region.begin <= at.begin && at.end <= region.end) {
-                add(at.begin, false, "guarded", facts.str(facts.defs.qualified_name[d]));
-            }
+    }
+    // What the regions hold, in one pass: both ascend, and regions nest.
+    std::vector<Span> open;
+    std::size_t region = 0;
+    const auto& regions = facts.cpp->conditionals;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        const auto at = facts.defs.range[d].bytes;
+        for (; region < regions.size() && regions[region].begin <= at.begin; ++region) {
+            open.push_back(regions[region]);
+        }
+        std::erase_if(open, [&](Span r) { return r.end <= at.begin; });
+        if (const auto around =
+                std::ranges::count_if(open, [&](Span r) { return at.end <= r.end; });
+            around != 0) {
+            add(at.begin, false, "guarded", facts.str(facts.defs.qualified_name[d]),
+                std::to_string(around));
         }
     }
     std::ranges::stable_sort(events, {}, &Event::at);

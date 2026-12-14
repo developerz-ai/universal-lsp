@@ -120,5 +120,33 @@ TEST_F(LspCompletionScope, ATypedFieldIsStillOfferedAsAField) {
     EXPECT_EQ(kinds, std::vector<std::int64_t>{5}); // CompletionItemKind.Field
 }
 
+TEST_F(LspCompletionScope, AParameterDoesNotHideAMemberOfThis) {
+    const auto source = uri("src/member.ts");
+    open(source,
+         "import { item } from './items';\n"
+         "class Alpha {}\n"
+         "class Beta {}\n"
+         "class Shelf { item() { return 1; } use(item: Alpha) { this.item; } }\n"
+         "class Box { item: Beta; use(item: Alpha) { this?.item; } }\n"
+         "function all(item: Alpha) { return [...item]; }\n",
+         "typescript");
+    const auto offered = [&](std::uint32_t line, std::uint32_t column) {
+        const Reply r = request("textDocument/completion", at(source, line, column));
+        std::vector<std::pair<std::int64_t, std::string>> out;
+        for (const auto& item : r.result().require("items").elements()) {
+            if (item.require("label").as_string() == "item") {
+                const auto detail = item.field("detail");
+                out.emplace_back(item.require("kind").as_int(),
+                                 detail.present() ? std::string(detail.as_string()) : "");
+            }
+        }
+        return out;
+    };
+    using Kinds = std::vector<std::pair<std::int64_t, std::string>>;
+    EXPECT_EQ(offered(3, 61), (Kinds{{2, ""}}));     // CompletionItemKind.Method
+    EXPECT_EQ(offered(4, 51), (Kinds{{5, "Beta"}})); // Field, with its own type
+    EXPECT_EQ(offered(5, 41), (Kinds{{6, "Alpha"}})) << "a spread is no member access";
+}
+
 } // namespace
 } // namespace ulsp::test

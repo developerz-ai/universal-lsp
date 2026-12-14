@@ -3,6 +3,7 @@
 #include "engine/index/queries.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <memory>
 #include <tuple>
@@ -199,7 +200,7 @@ DocDrifts doc_drift(const IndexSnapshot& snap, const std::function<bool()>& expi
         const std::string_view path = rec->path;
         file_names.insert(path.substr(path.rfind('/') + 1));
     }
-    const auto stale = [&](const std::string& s) {
+    const auto stale = [&](const std::string& s, bool call) {
         if (!identifier_path(s) || file_names.contains(s)) {
             return false;
         }
@@ -208,19 +209,22 @@ DocDrifts doc_drift(const IndexSnapshot& snap, const std::function<bool()>& expi
             !resolve_symbol(snap, s).empty()) {
             return false;
         }
-        // `Config.path?` may ask about, or declare optional, a `path` that exists.
-        const bool suffixed = s.ends_with('?') || s.ends_with('!') || s.ends_with('=');
+        // `Config.path?` may ask about, or declare optional, a `path` that exists;
+        // `Config.path?()` calls a method of that very name.
+        const bool suffixed = !call && (s.ends_with('?') || s.ends_with('!') || s.ends_with('='));
         return !suffixed || resolve_symbol(snap, s.substr(0, s.size() - 1)).empty();
     };
     DocDrifts out;
-    std::unordered_map<std::string, bool> known; // docs repeat the names they use
+    // Docs repeat the names they use: the answers for the bare ones, and the calls.
+    std::array<std::unordered_map<std::string, bool>, 2> known;
     out.complete = each_doc(snap, expired, [&](const std::string& path, const FileFacts& facts) {
         const auto& spans = facts.code_spans;
         for (std::size_t i = 0; i < spans.size(); ++i) {
             const auto text = facts.str(spans.text[i]);
-            const auto [it, fresh] = known.try_emplace(normalized(text), false);
+            const bool call = text.ends_with(')');
+            const auto [it, fresh] = known.at(call ? 1 : 0).try_emplace(normalized(text), false);
             if (fresh) {
-                it->second = stale(it->first);
+                it->second = stale(it->first, call);
             }
             if (it->second) {
                 out.found.push_back({path, spans.line[i] + 1, std::string(text)});

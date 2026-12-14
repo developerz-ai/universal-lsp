@@ -2,6 +2,8 @@
 // reads the same whether `client` is a class or a namespace, and the file that
 // says which may be another one, arriving later: their node kind is settled
 // across files, while the definition's own kind, part of its key, stays put.
+// The whole workspace decides: a name that is a namespace in one program and a
+// class in another leaves a method. Only the node's label depends on that.
 #ifndef ULSP_ANALYSIS_GRAPH_OWNER_KINDS_HPP
 #define ULSP_ANALYSIS_GRAPH_OWNER_KINDS_HPP
 
@@ -28,6 +30,9 @@ public:
 
     /// The out-of-line definitions whose owner changed since the last call.
     std::vector<resolve::SymRef> take_touched();
+
+    /// How many owners it keeps count of.
+    std::size_t size() const noexcept { return owners_.size(); }
 
 private:
     using Key = std::uint64_t; // of the owner's qualified name

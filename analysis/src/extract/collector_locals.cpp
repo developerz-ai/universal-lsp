@@ -4,59 +4,86 @@
 #include "collector_nodes.hpp"
 
 #include <algorithm>
+#include <compare>
+#include <span>
+#include <utility>
 
 namespace ulsp::analysis::extract::detail {
+namespace {
 
+bool has(std::string_view type, std::string_view word) {
+    return type.find(word) != std::string_view::npos;
+}
+
+/// A definition that declares its name in `scope`, beside the locals there.
+struct Declared {
+    std::uint32_t scope;
+    std::string_view name;
+    std::uint32_t at;
+
+    friend auto operator<=>(const Declared&, const Declared&) = default;
+};
+
+} // namespace
+
+/// Not hidden is a use whose local is an import, a recorded parameter or a
+/// definition, or gets one assigned (`let run; run = () => {}`): those resolve.
+/// Nor one with a definition of the name nearer than the local.
 void Collector::find_locals(const parse::LocalsIndex& locals) {
+    std::pmr::unordered_set<std::uint32_t> known(scratch_); // locals that resolve, by position
+    std::pmr::vector<Declared> declared(scratch_);
+    const auto from = std::exchange(
+        located_, {.defs = defs_.size(), .params = params_.size(), .imports = imports_.size()});
+    if (maybe_local_.empty()) {
+        return;
+    }
+    for (const auto& p : std::span(params_).subspan(from.params)) {
+        known.insert(ts_node_start_byte(p.name));
+    }
+    for (const auto& i : std::span(imports_).subspan(from.imports)) {
+        if (!ts_node_is_null(i.name)) {
+            known.insert(ts_node_start_byte(i.name));
+        }
+    }
+    for (const auto& d : std::span(defs_).subspan(from.defs)) {
+        // `exports.run = ...`, `{ run: ... }`, a method: no bare name means them.
+        if (d.kind == DefKind::method || d.kind == DefKind::field ||
+            !ts_node_is_null(d.qualifier) || has(ts_node_type(d.name), "property")) {
+            continue;
+        }
+        const auto at = ts_node_start_byte(d.name);
+        const std::string_view type = ts_node_type(d.node);
+        if (const auto* local = locals.inner_definition(d.name, source_);
+            local != nullptr && (local->position == at || has(type, "assignment"))) {
+            known.insert(local->position);
+        }
+        if (has(type, "declar")) {
+            declared.push_back(
+                {locals.scope_around(d.node), parse::node_text(d.name, source_), at});
+        }
+    }
+    std::ranges::sort(declared);
     for (const auto& use : maybe_local_) {
-        for (const auto& d : locals.inner_definitions(use, source_)) {
-            const auto [begin, end] = locals.extent(d);
-            local_uses_.push_back(
-                {span_key(use),
-                 (std::uint64_t{d.position} << 32U) | (d.position + d.name.size()),
-                 {begin, end},
-                 d.name});
+        const auto* local = locals.inner_definition(use, source_);
+        if (local == nullptr || known.contains(local->position)) {
+            continue;
+        }
+        const auto at = ts_node_start_byte(use);
+        // Between the local and the use, from the innermost scope out.
+        const auto nearer = [&](std::uint32_t scope) {
+            const auto after = scope == local->scope ? local->position : 0;
+            const auto d = std::ranges::lower_bound(declared, Declared{scope, local->name, after});
+            return d != declared.end() && d->scope == scope && d->name == local->name && d->at < at;
+        };
+        auto scope = locals.scope_at(at);
+        while (scope != local->scope && !nearer(scope)) {
+            scope = locals.scopes()[scope].parent;
+        }
+        if (scope == local->scope && !nearer(scope)) {
+            hidden_.insert(span_key(use));
         }
     }
     maybe_local_.clear();
-}
-
-/// The uses that mean a local variable. Not one that is a definition itself or
-/// gets one assigned (`let run; run = () => {}`), nor an import or a recorded
-/// parameter: those resolve.
-std::pmr::unordered_set<std::uint64_t> Collector::hidden_uses(const Rows& rows) const {
-    std::pmr::unordered_set<std::uint64_t> owned(scratch_);
-    std::pmr::unordered_set<std::uint64_t> hidden(scratch_);
-    if (local_uses_.empty()) {
-        return hidden;
-    }
-    for (const auto& p : params_) {
-        owned.insert(span_key(p.name));
-    }
-    for (const auto& i : imports_) {
-        if (!ts_node_is_null(i.name)) {
-            owned.insert(span_key(i.name));
-        }
-    }
-    std::pmr::unordered_multimap<std::string_view, std::uint32_t> defined(scratch_);
-    for (const auto* d : rows.kept) {
-        defined.emplace(parse::node_text(d->name, source_), ts_node_start_byte(d->name));
-    }
-    for (const auto& u : local_uses_) {
-        hidden.insert(u.use);
-    }
-    for (const auto& u : local_uses_) {
-        const auto assigned = [&] {
-            const auto [first, last] = defined.equal_range(u.name);
-            return std::any_of(first, last, [&](const auto& d) {
-                return u.scope.begin <= d.second && d.second < u.scope.end;
-            });
-        };
-        if (owned.contains(u.local) || assigned()) {
-            hidden.erase(u.use);
-        }
-    }
-    return hidden;
 }
 
 } // namespace ulsp::analysis::extract::detail

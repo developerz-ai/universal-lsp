@@ -24,6 +24,7 @@ def interface Shop.Describable @34:1-36:4 name@34:13-34:29 sig="defprotocol Shop
   def function Shop.Describable.describe @35:3-35:22 name@35:7-35:15 sig="def describe(value)"
 def function Shop.Describable.Shop.Accounts.describe @39:3-39:58 name@39:7-39:15 sig="def describe(account), do: Shop.Accounts.greet(account)"
 def module Shop.AccountsTest @42:1-50:4 name@42:11-42:28 sig="defmodule Shop.AccountsTest do"
+ref import Shop.Repo @4:9-4:18 in=Shop.Accounts
 ref call get_env @12:12-12:19 in=Shop.Accounts.region recv=System
 ref read default_region @12:39-12:53 in=Shop.Accounts.region
 ref call is_integer @15:20-15:30 in=Shop.Accounts.get
@@ -34,7 +35,7 @@ ref inherit Shop.Describable @38:9-38:25
 ref call greet @39:44-39:49 in=Shop.Describable.Shop.Accounts.describe recv=Shop.Accounts
 ref call assert @47:7-47:13 in=Shop.AccountsTest
 ref call greet @47:28-47:33 in=Shop.AccountsTest recv=Shop.Accounts
-import "Shop.Repo" @4:3-4:18
+import "Shop.Repo" @4:3-4:18 names=Repo
 import "Ecto.Query" @5:3-5:37
 import "ExUnit.Case" @43:3-43:18
 test suite "greet/1" @45:3-49:6

@@ -1,11 +1,22 @@
 ; Extraction facts for Elixir, run after tags.scm (capture vocabulary:
 ; analysis/include/analysis/extract/rules.hpp).
 
-; alias / import / require / use name a module, not a file: recorded, and
-; left unresolved (the module-to-file mapping is Mix's).
+; alias / import / require / use name a module, not a file. Only `alias` and
+; `as:` give it a short name.
 (call
   target: (identifier) @_k (#any-of? @_k "alias" "import" "require" "use")
   (arguments . (alias) @import.source)) @import
+; alias Shop.Store (with no options, or with one that is not `as:`)
+((call
+  target: (identifier) @_k (#eq? @_k "alias")
+  (arguments . (alias) @import.source @import.name .)) @import
+  (#strip! @import.name "^.*\\."))
+((call
+  target: (identifier) @_k (#eq? @_k "alias")
+  (arguments
+    . (alias) @import.source @import.name
+    . (keywords . (pair key: (keyword) @_warn (#match? @_warn "^warn:")) .) .)) @import
+  (#strip! @import.name "^.*\\."))
 ; alias Shop.Store, as: Stock
 (call
   target: (identifier) @_k (#any-of? @_k "alias" "require")
@@ -20,6 +31,13 @@
     . (dot
       left: (alias) @import.prefix
       right: (tuple (alias) @import.source @import))))
+((call
+  target: (identifier) @_k (#eq? @_k "alias")
+  (arguments
+    . (dot
+      left: (alias)
+      right: (tuple (alias) @import.name @import))))
+  (#strip! @import.name "^.*\\."))
 
 ; Typespecs: `get(id)` in a @spec calls nothing, and its types are no uses.
 (unary_operator

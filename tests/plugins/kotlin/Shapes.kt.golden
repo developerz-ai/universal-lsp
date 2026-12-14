@@ -85,6 +85,7 @@ ref type Int @43:44-43:47 in=Circle.compareTo
 ref type Circle @45:24-45:30 in=Circle.relabel
 ref write label @46:14-46:19 in=Circle.relabel recv=this
 ref write label @47:9-47:14 in=Circle.relabel
+ref write label @48:15-48:20 in=Circle.relabel recv=other
 ref type Map @53:22-53:25 in=Canvas.draw
 ref type Int @53:26-53:29 in=Canvas.draw
 ref type Int @53:31-53:34 in=Canvas.draw
@@ -156,6 +157,7 @@ Shapes.kt:Circle -extends[resolved]-> Shapes.kt:Shape
 Shapes.kt:Circle -references[resolved]-> Shapes.kt:Circle
 Shapes.kt:Circle.compareTo -references[resolved]-> Shapes.kt:Circle
 Shapes.kt:Circle.relabel -references[resolved]-> Shapes.kt:Circle
+Shapes.kt:Circle.relabel -writes[heuristic]-> Shapes.kt:Circle.label
 Shapes.kt:Circle.relabel -writes[resolved]-> Shapes.kt:Circle.label
 Shapes.kt:Color.next -references[resolved]-> Shapes.kt:Color
 Shapes.kt:show -references[resolved]-> Shapes.kt:Shape

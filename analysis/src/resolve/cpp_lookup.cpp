@@ -214,12 +214,12 @@ CppFound CppLookup::in_namespace(const std::string& space, std::string_view name
     const auto& all = directives();
     for (std::size_t i = 0; i < all.size(); ++i) { // the vector may grow under us
         const auto directive = all[i];
-        if (directive.owner != space || directive.kind > CppScope::space ||
-            directive.point > at.point) {
+        if (directive.owner != space || directive.kind > CppScope::anonymous ||
+            directive.point > at.point || excluded(directive.file, directive.statement, at)) {
             continue;
         }
         auto found = in_namespace(directive.target, name, context, at, qualified, seen);
-        found.uncertain = found.uncertain || directive.uncertain;
+        found.uncertain = found.uncertain || unsure(directive, at);
         merge(out, std::move(found));
     }
     return out;
@@ -237,7 +237,7 @@ CppFound CppLookup::namespace_level(const std::string& space, std::string_view n
             continue;
         }
         auto found = in_namespace(directive.target, name, context, at, false, seen);
-        found.uncertain = found.uncertain || directive.uncertain;
+        found.uncertain = found.uncertain || unsure(directive, at);
         merge(out, std::move(found));
     }
     if (!space.empty()) {
@@ -261,7 +261,8 @@ void CppLookup::add_definitions(CppFound& found) const {
         }
         for (const auto& e : ws_.names.by_qname(record.def_qname[target.def])) {
             if (e.family == record.family && e.global && !e.file_local && function(e.kind) &&
-                !rec(e.ref.file).header && !unit_->tu.first(e.ref.file, 0)) {
+                !rec(e.ref.file).header && !unit_->tu.first(e.ref.file, 0) &&
+                same_function(target, e.ref).value_or(true)) {
                 found.targets.push_back(e.ref);
             }
         }
@@ -381,8 +382,8 @@ void CppLookup::associated(CppFound& found, std::uint32_t call, std::string_view
     // file's declaration of this file's definition is no second function.
     std::erase_if(added.targets, [&](SymRef t) {
         return !function(t) || std::ranges::any_of(found.targets, [&](SymRef f) {
-            return f == t || (f.file == root_ && t.file != root_ &&
-                              rec(f.file).def_qname[f.def] == rec(t.file).def_qname[t.def]);
+            return f == t ||
+                   (f.file == root_ && t.file != root_ && same_function(f, t).value_or(false));
         });
     });
     added.hidden = false;
@@ -405,6 +406,13 @@ void CppLookup::associated_spaces(SymRef type, std::vector<std::string>& spaces,
     }
     std::string space(owner == extract::kNone ? std::string_view{}
                                               : facts.str(facts.defs.qualified_name[owner]));
+    // An inline namespace is looked up with the one around it.
+    for (auto around = unit_->inlined.find(std::string(cpp_parent(space)));
+         !space.empty() && around != unit_->inlined.end() &&
+         std::ranges::find(around->second, space) != around->second.end();
+         around = unit_->inlined.find(std::string(cpp_parent(space)))) {
+        space = around->first;
+    }
     if (std::ranges::find(spaces, space) == spaces.end()) {
         spaces.push_back(std::move(space));
     }
@@ -474,7 +482,13 @@ Outcome CppLookup::outcome(CppFound found, RefContext context) const {
         std::ranges::any_of(found.targets, bodied)) {
         std::erase_if(found.targets, [&](SymRef t) { return !bodied(t); });
     }
-    const bool certain = !found.uncertain && !found.hidden;
+    // The one its arguments leave may be the one an `#if` holds.
+    const auto at = from({.offset = lookup_.at_});
+    const auto doubtful = [&](SymRef t) {
+        return in_conditional(t.file, rec(t.file).surface().defs.range[t.def].bytes.begin, at);
+    };
+    const bool certain = !found.uncertain && !found.hidden && !found.conditional &&
+                         std::ranges::none_of(found.targets, doubtful);
     auto out = Outcome::of(std::move(found.targets), Provenance::resolved);
     if (!certain) {
         out.demote();

@@ -77,6 +77,12 @@ describe('raw-release', () => {
     ]);
   });
 
+  it('allows one line for each pin', async () => {
+    const files = { 'engine/src/a.cpp': `${site}${site}` };
+    expect(await check(files, ['engine/src/a.cpp'])).toEqual(['engine/src/a.cpp:5']);
+    expect(await check(files, ['engine/src/a.cpp', 'engine/src/a.cpp'])).toEqual([]);
+  });
+
   it('the real tree releases nothing by hand outside its owners', async () => {
     expect(await run()).toEqual([]);
   });

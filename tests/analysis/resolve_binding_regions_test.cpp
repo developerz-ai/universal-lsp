@@ -3,7 +3,10 @@
 
 #include <gtest/gtest.h>
 
+#include <set>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -83,6 +86,106 @@ TEST(BindingRegions, EachClosuresParameterIsItsOwn) {
     EXPECT_NE(found.find("-calls[heuristic]-> A.cs:Cache.Only\n"), std::string::npos) << found;
     EXPECT_EQ(found.find("A.cs:Cache.Find"), std::string::npos) << found;
     EXPECT_EQ(found.find("A.cs:Repo.Only"), std::string::npos) << found;
+}
+
+/// Whose `get` the last `r.get()` of a Java method calls, where `r` is also a Mux field.
+std::string java_get(const std::string& body) {
+    const auto found =
+        edges("A.java", "class Mux { void get() {} }\nclass Router { void get() {} }\n"
+                        "class A { Mux r; void use(Object o) { " +
+                            body + " r.get(); } }\n");
+    const std::string call = "A.java:A.use -calls";
+    std::string out;
+    for (auto at = found.find(call); at != std::string::npos; at = found.find(call, at + 1)) {
+        const auto line = found.substr(at, found.find('\n', at) - at);
+        out += line.substr(line.find('[')) + "\n";
+    }
+    return out;
+}
+
+TEST(BindingRegions, JavaBindingsEndWithTheirStatement) {
+    const std::string field = "[heuristic]-> A.java:Mux.get\n";
+    const std::string local = "[heuristic]-> A.java:Router.get\n";
+    EXPECT_EQ(java_get(""), field);
+    EXPECT_EQ(java_get("for (Router r = load(); ok(); ) { }"), field);
+    EXPECT_EQ(java_get("for (Router r = load(); ok(); )"), local);
+    EXPECT_EQ(java_get("try (Router r = load()) { }"), field);
+    EXPECT_EQ(java_get("try (Router r = load()) { } finally { r.get(); }"), field);
+    EXPECT_EQ(java_get("try (Router r = load()) { r.get(); } finally { }"), field + local)
+        << "the body sees the resource, what follows the field";
+    EXPECT_EQ(java_get("if (o instanceof Router r) { } else"), field);
+    EXPECT_EQ(java_get("if (o instanceof Router r) { }"), field);
+    EXPECT_EQ(java_get("if (o instanceof Router r)"), local);
+    EXPECT_EQ(java_get("if (!(o instanceof Router r)) { return; }"), local);
+    EXPECT_EQ(java_get("switch (o) { case Router r -> { } default -> { } }"), field);
+    EXPECT_EQ(java_get("Router r = load();"), local);
+}
+
+TEST(BindingRegions, AVarIsTheWholeFunctions) {
+    const std::string types = "class Mux { get() {} }\nclass Router { get() {} }\n";
+    const auto certain = [&](const std::string& use) {
+        const auto found = edges("a.ts", types + use);
+        return found.find("calls[resolved]-> a.ts:Router.get\n") != std::string::npos ||
+               found.find("calls[heuristic]-> a.ts:Router.get\n") != std::string::npos;
+    };
+    EXPECT_TRUE(certain("function use() { if (ok) { var r = new Router(); } r.get(); }\n"));
+    EXPECT_FALSE(certain("function use() { if (ok) { let r = new Router(); } r.get(); }\n"));
+    EXPECT_FALSE(certain("function use() { on(() => { { var r = new Router(); } }); r.get(); }\n"));
+}
+
+TEST(BindingRegions, AnAssignmentGoesToTheInnermostDeclarationAroundIt) {
+    // The regions of one name nest, follow each other and end before the use;
+    // `s` and the other function's `r` share neither.
+    const auto f = test::extract(
+        "typescript", "function use() {\n"
+                      "  { let r: A = a(); r = new B(); { let r: C = c(); r = new D(); }\n"
+                      "    r = new E(); }\n"
+                      "  { let r: F = f(); let s: G = g(); s = new H(); r = new I(); }\n"
+                      "  r = new J();\n}\n"
+                      "function other() { { let r: K = k(); r = new L(); } r = new M(); }\n");
+    const auto region = [&](std::string_view type) {
+        for (std::uint32_t i = 0; i < f.bindings.size(); ++i) {
+            if (f.str(f.bindings.type[i]) == type) {
+                return std::pair(f.bindings.region[i].begin, f.bindings.region[i].end);
+            }
+        }
+        ADD_FAILURE() << "no binding to " << type;
+        return std::pair(0U, 0U);
+    };
+    const std::pair none(0U, 0U);
+    EXPECT_NE(region("A"), none);
+    EXPECT_EQ(region("B"), region("A"));
+    EXPECT_NE(region("C"), region("A"));
+    EXPECT_EQ(region("D"), region("C"));
+    EXPECT_EQ(region("E"), region("A"));
+    EXPECT_EQ(region("I"), region("F"));
+    EXPECT_EQ(region("H"), region("G"));
+    EXPECT_EQ(region("J"), none);
+    EXPECT_EQ(region("L"), region("K"));
+    EXPECT_EQ(region("M"), none);
+}
+
+TEST(BindingRegions, ManyAssignmentsAreSweptOnce) {
+    // Ten thousand blocks of typed declarations and as many assignments, of one name
+    // in one function and of another name in each block.
+    std::string text = "function use() {\n";
+    for (int i = 0; i < 10000; ++i) {
+        const auto n = std::to_string(i);
+        text += "{ let r: A = a(); r = new B(); let s" + n + ": A = a(); s" + n + " = new B(); }\n";
+    }
+    const auto f = test::extract("typescript", text + "}\n");
+    ASSERT_EQ(f.bindings.region.size(), 60000U); // `new B()` binds as a write and as a construction
+    for (std::uint32_t i = 0; i < f.bindings.size(); ++i) {
+        const auto region = f.bindings.region[i]; // the block on its line
+        ASSERT_EQ(text.substr(region.begin, 10), "{ let r: A") << i;
+        ASSERT_EQ(region.end, text.find('\n', region.begin)) << i;
+    }
+    // Each block has its own six.
+    std::set<std::uint32_t> blocks;
+    for (const auto& region : f.bindings.region) {
+        blocks.insert(region.begin);
+    }
+    EXPECT_EQ(blocks.size(), 10000U);
 }
 
 TEST(BindingRegions, AnAssignmentInAClosureTypesTheOuterName) {

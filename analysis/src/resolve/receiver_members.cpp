@@ -19,11 +19,15 @@ bool interface_member(const FileRecord& record, std::uint32_t member) {
     return owner != extract::kNone && defs.kind[owner] == DefKind::interface;
 }
 
-bool inherits_java_static(const FileRecord& derived, const FileRecord& declaring,
-                          std::uint32_t member) {
+// JLS 8.4.8: a private member is not inherited, nor one another package does
+// not see, nor an interface's static method.
+bool inherits_jvm(const FileRecord& derived, const FileRecord& declaring, std::uint32_t member) {
     const auto& defs = declaring.surface().defs;
+    if (declaring.language != "java") {
+        return defs.visibility[member] != Visibility::private_;
+    }
     const bool from_interface = interface_member(declaring, member);
-    if (from_interface && defs.kind[member] == DefKind::method) {
+    if (from_interface && defs.kind[member] == DefKind::method && declaring.is_static(member)) {
         return false;
     }
     const auto visibility = defs.visibility[member];
@@ -371,9 +375,9 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
             }
             return std::nullopt;
         }
-        if (java_static) {
+        if (o.language == "java" || o.language == "kotlin") {
             std::erase_if(*inherited, [&](SymRef member) {
-                return !inherits_java_static(o, rec(member.file), member.def);
+                return !inherits_jvm(o, rec(member.file), member.def);
             });
         }
         if (inherited->empty()) {

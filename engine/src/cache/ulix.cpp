@@ -11,7 +11,15 @@
 #include <system_error>
 #include <utility>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <chrono>
+#include <thread>
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <unistd.h>
 #endif
@@ -248,6 +256,17 @@ void AtomicWriter::commit(const FaultHook& fault) {
     step("rename");
     std::error_code ec;
     fs::rename(tmp_, path_, ec);
+#if defined(_WIN32)
+    // A reader, or a virus scanner, that has the old file open forbids this for a moment.
+    const auto in_use = [&] {
+        return ec.value() == ERROR_ACCESS_DENIED || ec.value() == ERROR_SHARING_VIOLATION;
+    };
+    for (auto wait = std::chrono::milliseconds{1}; in_use() && wait.count() <= 512; wait *= 2) {
+        step("rename blocked");
+        std::this_thread::sleep_for(wait);
+        fs::rename(tmp_, path_, ec);
+    }
+#endif
     if (ec) {
         throw core::IoError("cache::AtomicWriter",
                             "rename '" + tmp_.string() + "' -> '" + path_.string() +

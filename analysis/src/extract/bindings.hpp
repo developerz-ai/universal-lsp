@@ -22,10 +22,12 @@ namespace ulsp::analysis::extract::detail {
 /// file's text, `rules` its language's receiver rules.
 /// `members`: definition rows written in a function and owned by its class
 /// (`@definition.<kind>.member`), ascending: what they bind is the class's.
+/// `names`: the name node of each reference.
 /// Returns the reference row each binding was read from.
 std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
                                          const ReceiverRules& rules,
-                                         std::span<const std::uint32_t> members, Interner& intern);
+                                         std::span<const std::uint32_t> members,
+                                         std::span<const TSNode> names, Interner& intern);
 
 /// Fills Bindings::region. `defs` and `refs`: the node of each definition and
 /// the name of each reference; `made_by`: what bindings_into returned.

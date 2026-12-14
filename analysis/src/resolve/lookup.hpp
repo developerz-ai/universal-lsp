@@ -163,9 +163,9 @@ private:
     // cpp_overloads.cpp
     /// The C++ call being resolved can mean `target`, by the number of its
     /// arguments; true when either count is unknown or `target` is no function.
-    bool takes_arguments(SymRef target) const;
+    bool takes_arguments(SymRef target);
     /// `targets` without the overloads that cannot take the call, unless none can.
-    void keep_viable(std::vector<SymRef>& targets) const;
+    void keep_viable(std::vector<SymRef>& targets);
     /// A base of `cls` this file does not prove, under whose name some class
     /// has a member `name`: a bare `name` in `cls` may be that one.
     bool base_may_have(SymRef cls, Sid name, int depth = 0);
@@ -181,14 +181,19 @@ private:
     // imports_swift.cpp
     Outcome swift_module(Sid name, extract::RefContext context);
     /// Of definitions in several modules, those of this file's own, else of
-    /// the ones it imports.
-    void prefer_swift_module(std::vector<SymRef>& refs) const;
+    /// the ones it imports; false when this file sees none of them.
+    bool prefer_swift_module(std::vector<SymRef>& refs) const;
+    /// An import of this file shows `ref`.
+    bool swift_imports(SymRef ref) const;
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
     Outcome global(Sid name, extract::RefContext context, bool member, bool instance_only = false,
                    std::uint32_t enclosing = extract::kNone);
     // ruby_methods.cpp
+    /// Adds what has a name and includes `module`; false when something without
+    /// one does, or too much does.
+    bool ruby_includers(SymRef module, std::vector<SymRef>& includers);
     /// Adds what `name` is on an `owner`, or on everything that includes it;
-    /// true when each of those has one.
+    /// true when each of those has one and all are known.
     bool ruby_on_self(SymRef owner, std::string_view name, extract::RefContext context, int depth,
                       std::vector<SymRef>& found);
     Outcome ruby_self_call(SymRef owner, std::string_view name, extract::RefContext context);
@@ -308,6 +313,11 @@ private:
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }
+
+    bool is_final(SymRef ref) const {
+        const auto& defs = rec(ref.file).surface().defs;
+        return (defs.modifiers[ref.def] & extract::modifier::final_) != 0;
+    }
 
     Workspace& ws_;
     FileId file_;

@@ -59,13 +59,22 @@ inline std::vector<std::string> answers(const graph::CodeGraph& g, const Project
         for (const auto& name : kept.consulted) {
             line += " " + name;
         }
+        // What a file added later is looked for by: no edge shows one that is missing.
+        auto stems = kept.import_stems;
+        std::ranges::sort(stems);
+        line += " | stems";
+        for (const auto& stem : stems) {
+            line += " '" + stem + "'";
+        }
         for (const auto& import : kept.imports) {
             std::vector<std::string> targets;
             for (const auto t : import.targets) {
                 targets.emplace_back(resolver.path(t));
             }
             std::ranges::sort(targets);
-            line += " | import " + import.original;
+            line += " | import '" + import.original + "' as '" + import.implicit_binding + "'" +
+                    (import.external ? " external" : "") + (import.wildcard ? " wildcard" : "") +
+                    (import.declaring_only ? " declaring_only" : "");
             for (const auto& t : targets) {
                 line += " " + t;
             }
@@ -120,6 +129,9 @@ public:
 
     std::uint64_t files_resolved() const { return graph_.resolver().stats().files_resolved; }
 
+    /// The last edit put in a comment or a blank line and nothing else.
+    bool only_shifted() const { return only_shifted_; }
+
 private:
     using Lines = std::vector<std::string>;
 
@@ -172,6 +184,7 @@ private:
     }
 
     std::string edit() {
+        only_shifted_ = false;
         const std::string path = pick();
         auto lines = split(files_[path]);
         const auto at = static_cast<std::ptrdiff_t>(below(lines.size()));
@@ -185,10 +198,12 @@ private:
         case 1:
             what = "a comment line";
             lines.insert(here, remark + "a remark " + std::to_string(random_() % 1000));
+            only_shifted_ = true;
             break;
         case 2:
             what = "blank lines";
             lines.insert(here, 1 + below(3), "");
+            only_shifted_ = true;
             break;
         case 3:
             what = "a longer comment at a line's end";
@@ -333,6 +348,7 @@ private:
     std::vector<std::string> paths_;
     std::optional<std::pair<std::string, std::string>> gone_;
     int added_ = 0;
+    bool only_shifted_ = false;
 };
 
 } // namespace ulsp::analysis::test

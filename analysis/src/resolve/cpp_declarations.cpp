@@ -1,5 +1,5 @@
 // What one C++ scope declares: definitions, using-declarations, enumerators,
-// and the namespaces a path or a using-directive names.
+// and the namespaces a path names.
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "lookup.hpp"
@@ -124,31 +124,50 @@ CppFound CppLookup::declared(const std::string& space, std::string_view name, Re
     return out;
 }
 
-bool CppLookup::names_enum(const CppName& entry, SymRef type, const From& at) {
+std::optional<bool> CppLookup::names_enum(const CppName& entry, SymRef type, const From& at) {
     const auto from = read_from(entry, at);
-    const auto& enums = ws_.records[type.file].surface();
+    const auto& enums = rec(type.file).surface();
     const auto declared_at = enums.defs.name_range[type.def].bytes.end;
-    const auto& facts = ws_.records[entry.file].surface();
+    const auto& facts = rec(entry.file).surface();
     const auto statement = facts.cpp->usings.statement[entry.row];
     if (!from || !unit_->tu.before(type.file, declared_at,
                                    unit_->tu.last_in(entry.file, statement.end, at.point))) {
-        return false;
+        return std::nullopt;
     }
-    const auto wanted = enums.str(enums.defs.qualified_name[type.def]);
+    const auto wanted = rec(type.file).def_qname[type.def];
     const auto path = facts.str(facts.cpp->usings.path[entry.row]);
-    if (const auto qualifier = cpp_parent(path); !qualifier.empty()) {
-        const auto scopes = resolve_path(qualifier, *from);
-        return std::ranges::any_of(scopes.found, [&](const Scope& scope) {
-            const auto owner =
-                scope.type.empty()
-                    ? scope.space
-                    : std::string(ws_.strings.str(
-                          rec(scope.type.front().file).def_qname[scope.type.front().def]));
-            return cpp_join(owner, enums.str(enums.defs.name[type.def])) == wanted;
-        });
+    if (cpp_parent(path).empty() && !path.starts_with("::")) {
+        // An unscoped enum is its own statement; next comes one the function
+        // around declares.
+        auto nearest = extract::kNone;
+        for (const auto row : rec(entry.file).by_name.find(rec(type.file).def_name[type.def])) {
+            const auto& defs = facts.defs;
+            const auto around = defs.parent[row];
+            if (defs.kind[row] != DefKind::type) {
+                continue;
+            }
+            if (holds(defs.range[row].bytes, statement.begin)) {
+                nearest = row;
+                break;
+            }
+            if (around != extract::kNone && defs.kind[around] != DefKind::module &&
+                defs.kind[around] != DefKind::class_ && defs.kind[around] != DefKind::type &&
+                holds(defs.range[around].bytes, statement.begin) &&
+                defs.range[row].bytes.end <= statement.begin) {
+                nearest = row;
+            }
+        }
+        if (nearest != extract::kNone) {
+            return entry.file == type.file && nearest == type.def ? std::optional(true)
+                                                                  : std::nullopt;
+        }
     }
-    return cpp_encloses(cpp_parent(wanted), from->owner) ||
-           (entry.file == type.file && holds(enums.defs.range[type.def].bytes, statement.begin));
+    const auto scopes = resolve_path(path, *from);
+    const bool named = std::ranges::any_of(scopes.found, [&](const Scope& scope) {
+        return !scope.type.empty() &&
+               rec(scope.type.front().file).def_qname[scope.type.front().def] == wanted;
+    });
+    return named ? std::optional(!scopes.uncertain) : std::nullopt;
 }
 
 CppFound CppLookup::enumerators(Sid name, RefContext context, const From& at,
@@ -163,14 +182,27 @@ CppFound CppLookup::enumerators(Sid name, RefContext context, const From& at,
         if (e.kind != DefKind::constant || parent == extract::kNone || record.language != "cpp") {
             continue;
         }
+        CppFound found;
+        bool conditional = true;
         for (const auto& entry : ws_.cpp_names.by_name(record.def_name[parent])) {
-            if (entry.kind == CppName::Kind::using_enum && in(entry) &&
-                names_enum(entry, {e.ref.file, parent}, at)) {
-                add_target(out, e.ref, at);
-                out.uncertain = out.uncertain || unit_->opaque;
-                break;
+            if (entry.kind != CppName::Kind::using_enum || !in(entry)) {
+                continue;
+            }
+            if (const auto sure = names_enum(entry, {e.ref.file, parent}, at)) {
+                const auto& usings = rec(entry.file).surface().cpp->usings;
+                conditional = conditional &&
+                              in_conditional(entry.file, usings.statement[entry.row].begin, at);
+                found.uncertain = unit_->opaque || !*sure;
+                add_target(found, e.ref, at);
+                if (!conditional) {
+                    break;
+                }
             }
         }
+        found.conditional = found.conditional || conditional;
+        const auto again = std::ranges::unique(found.targets);
+        found.targets.erase(again.begin(), again.end());
+        merge(out, std::move(found));
     }
     return out;
 }
@@ -230,14 +262,17 @@ CppFound CppLookup::block_level(std::string_view name, RefContext context, const
         auto found = enumerators(sid, context, at,
                                  [&](const CppName& e) { return e.file == root_ && e.row == row; });
         if (found.any()) {
-            if (usings.scope[row].begin > best) {
+            if (usings.scope[row].begin > best && !found.conditional) {
                 by_enum = {};
             }
-            best = usings.scope[row].begin;
+            best = found.conditional ? best : usings.scope[row].begin;
             merge(by_enum, std::move(found));
         }
     }
-    return by_enum.any() ? by_enum : out;
+    if (!by_enum.any() || by_enum.conditional) {
+        merge(by_enum, std::move(out)); // an `#if` may skip the statement
+    }
+    return by_enum;
 }
 
 CppFound CppLookup::introduced(const CppName& entry, std::string_view name, RefContext context,
@@ -266,73 +301,6 @@ CppFound CppLookup::introduced(const CppName& entry, std::string_view name, RefC
     out.conditional = out.conditional || conditional;
     out.uncertain =
         out.any() && (out.uncertain || scopes.uncertain || conditional || unit_->opaque);
-    return out;
-}
-
-bool CppLookup::applies(const CppDirective& directive, const From& at) const {
-    if (directive.point > at.point || excluded(directive.file, directive.statement, at)) {
-        return false;
-    }
-    if (local_scope(directive.kind)) {
-        return directive.file == at.file && holds(directive.scope, at.offset);
-    }
-    return cpp_encloses(directive.owner, at.owner);
-}
-
-const std::vector<CppDirective>& CppLookup::directives() {
-    auto& out = unit_->directives;
-    if (unit_->directives_read) {
-        return out; // while being built: the ones before, which is all that counts
-    }
-
-    struct Row {
-        TuPoint point;
-        FileId file;
-        std::uint32_t row;
-    };
-
-    std::vector<Row> rows;
-    for (const auto file : unit_->tu.files()) {
-        const auto& table = rec(file).surface().namespace_directives;
-        for (std::uint32_t i = 0; i < table.size(); ++i) {
-            // In a class body it is ill-formed; in another file's block or
-            // anonymous namespace it ends with that file.
-            if (table.scope_kind[i] != CppScope::type &&
-                (file == root_ || !local_scope(table.scope_kind[i]))) {
-                rows.push_back({unit_->tu.first_in(file, table.statement[i].end), file, i});
-            }
-        }
-    }
-    std::ranges::sort(rows, {}, &Row::point);
-    unit_->directives_read = true;
-    From anywhere; // the list serves every reference, inside the same `#if` or not
-    anywhere.file = extract::kNone;
-    for (const auto& row : rows) {
-        const auto& record = rec(row.file);
-        const auto& facts = record.surface();
-        const auto& table = facts.namespace_directives;
-        const From from{.file = row.file,
-                        .offset = table.statement[row.row].begin,
-                        .point = unit_->tu.first_in(row.file, table.statement[row.row].begin),
-                        .owner =
-                            std::string(ws_.strings.str(record.cpp_owners->directives[row.row])),
-                        .depth = 0};
-        auto scopes = resolve_path(facts.str(table.name[row.row]), from);
-        const bool uncertain = scopes.uncertain || unit_->opaque || facts.syntax_errors ||
-                               in_conditional(row.file, from.offset, anywhere);
-        for (auto& scope : scopes.found) {
-            if (scope.type.empty()) {
-                out.push_back({.file = row.file,
-                               .scope = table.scope[row.row],
-                               .kind = table.scope_kind[row.row],
-                               .point = row.point,
-                               .statement = from.offset,
-                               .owner = from.owner,
-                               .target = std::move(scope.space),
-                               .uncertain = uncertain});
-            }
-        }
-    }
     return out;
 }
 
@@ -384,14 +352,41 @@ CppLookup::Scopes CppLookup::scope_in(const std::string& space, std::string_view
     }
     if (out.found.empty() && through_directives) {
         const auto& all = directives();
+        std::vector<std::string> seen{space};
         for (std::size_t i = 0; i < all.size(); ++i) { // the vector may grow under us
             if (const auto directive = all[i];
                 applies(directive, at) && cpp_common(directive.owner, directive.target) == space) {
-                auto found = scope_in(directive.target, name, at, false);
-                found.uncertain = found.uncertain || (directive.uncertain && !found.found.empty());
+                auto found = member_scope(directive.target, name, at, seen);
+                found.uncertain =
+                    found.uncertain || (!found.found.empty() && unsure(directive, at));
                 out.add(std::move(found));
             }
         }
+    }
+    return out;
+}
+
+CppLookup::Scopes CppLookup::member_scope(const std::string& space, std::string_view name,
+                                          const From& at, std::vector<std::string>& seen) {
+    if (std::ranges::find(seen, space) != seen.end()) {
+        return {}; // two namespaces may nominate each other
+    }
+    seen.push_back(space);
+    auto out = scope_in(space, name, at, false);
+    if (!out.found.empty()) {
+        return out;
+    }
+    const auto& all = directives();
+    for (std::size_t i = 0; i < all.size(); ++i) { // the vector may grow under us
+        const auto directive = all[i];
+        if (directive.owner != space || directive.kind > CppScope::anonymous ||
+            !applies(directive,
+                     {.file = at.file, .offset = at.offset, .point = at.point, .owner = space})) {
+            continue;
+        }
+        auto found = member_scope(directive.target, name, at, seen);
+        found.uncertain = found.uncertain || (!found.found.empty() && unsure(directive, at));
+        out.add(std::move(found));
     }
     return out;
 }
@@ -410,6 +405,7 @@ CppLookup::Scopes CppLookup::first_segment(std::string_view name, const From& at
         const auto& aliases = rec(e.file).surface().namespace_aliases;
         const auto scope = aliases.scope[e.row];
         if (holds(scope, at.offset) && aliases.statement[e.row].end <= at.offset &&
+            !excluded(e.file, aliases.statement[e.row].begin, at) &&
             (local == nullptr || scope.begin >= opens)) {
             local = &e;
             opens = scope.begin;
@@ -445,7 +441,8 @@ CppLookup::Scopes CppLookup::resolve_path(std::string_view path, const From& at)
         }
         for (const auto& scope : out.found) {
             if (scope.type.empty()) {
-                next.add(scope_in(scope.space, segment, at, false));
+                std::vector<std::string> seen;
+                next.add(member_scope(scope.space, segment, at, seen));
                 continue;
             }
             for (const auto type :

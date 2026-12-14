@@ -20,7 +20,12 @@ bool word_char(char c) {
            static_cast<unsigned char>(c) >= 0x80;
 }
 
-/// The tokens of C-family text: words, numbers, `::`, and any other character by itself.
+/// What `Tokens` reads a string or character literal as. No part of a marker holds a space.
+constexpr std::string_view literal = "a literal";
+
+/// The tokens of C-family text whose continued lines are joined: words, numbers, `::`,
+/// `literal`, and any other character by itself. Comments, preprocessor directives and
+/// `[[attributes]]` are left out.
 class Tokens {
 public:
     explicit Tokens(std::string_view text) : text_(text) {
@@ -31,20 +36,25 @@ public:
 
     /// The next token; empty at the end of the text.
     std::string_view next() {
-        skip_to_code();
-        const std::size_t start = at_;
-        if (start == text_.size()) {
-            return {};
-        }
-        if (word_char(text_[start])) {
-            const bool number = digit(text_[start]);
-            while (at_ < text_.size() && (word_char(text_[at_]) || (number && digit_separator()))) {
-                ++at_;
+        for (;;) {
+            const auto token = lex();
+            if (token != "[") {
+                return token;
             }
-        } else {
-            at_ += std::size_t{text_.substr(start).starts_with("::") ? 2U : 1U};
+            Tokens inside = *this;
+            if (inside.lex() != "[") {
+                return token;
+            }
+            *this = inside;
+            for (std::size_t open = 2; open != 0;) {
+                const auto part = lex();
+                if (part.empty()) {
+                    return {};
+                }
+                open += std::size_t{part == "["};
+                open -= std::size_t{part == "]"};
+            }
         }
-        return text_.substr(start, at_ - start);
     }
 
 private:
@@ -52,40 +62,42 @@ private:
         return at_ + ahead < text_.size() ? text_[at_ + ahead] : '\0';
     }
 
+    bool at(std::string_view spelled) const { return text_.substr(at_).starts_with(spelled); }
+
     /// `1'000'000`: the quote opens no character literal.
     bool digit_separator() const { return peek() == '\'' && word_char(peek(1)); }
 
-    /// At a backslash that joins this line to the next: its length, else 0.
-    std::size_t continuation() const {
-        if (peek() != '\\') {
-            return 0;
+    /// The next token outside comments and directives, `[[` and `]]` as any other.
+    std::string_view lex() {
+        bool directive = false;
+        while (at_ < text_.size()) {
+            const char c = peek();
+            if (c == '\n') {
+                line_start_ = true;
+                directive = false;
+                ++at_;
+            } else if (c == ' ' || c == '\t' || c == '\r') {
+                ++at_;
+            } else if (!skip_comment()) {
+                directive = directive || (line_start_ && (c == '#' || at("%:")));
+                line_start_ = false;
+                const auto token = skip_literal() ? literal : plain();
+                if (!directive) {
+                    return token;
+                }
+            }
         }
-        return peek(1) == '\n' ? 2 : (peek(1) == '\r' && peek(2) == '\n') ? 3 : 0;
+        return {};
     }
 
     bool skip_comment() {
-        if (peek() != '/' || (peek(1) != '/' && peek(1) != '*')) {
+        const bool block = peek(1) == '*';
+        if (peek() != '/' || (!block && peek(1) != '/')) {
             return false;
         }
-        if (peek(1) == '*') {
-            const auto end = text_.find("*/", at_ + 2);
-            at_ = end == std::string_view::npos ? text_.size() : end + 2;
-            return true;
-        }
-        skip_line([] { return false; });
+        const auto end = text_.find(block ? "*/" : "\n", at_ + 2);
+        at_ = end == std::string_view::npos ? text_.size() : end + (block ? 2 : 0);
         return true;
-    }
-
-    /// To the newline that ends this line (kept), over the ones it continues across.
-    template <typename Skip>
-    void skip_line(Skip skip) {
-        while (at_ < text_.size() && text_[at_] != '\n') {
-            if (const auto joined = continuation(); joined != 0) {
-                at_ += joined;
-            } else if (!skip()) {
-                ++at_;
-            }
-        }
     }
 
     /// A literal ends at its quote, or at the line's end when it has none (an
@@ -96,34 +108,38 @@ private:
             return false;
         }
         ++at_;
-        while (at_ < text_.size() && text_[at_] != '\n') {
-            if (text_[at_] == '\\') {
-                const auto joined = continuation();
-                at_ = std::min(at_ + std::max<std::size_t>(joined, 2), text_.size());
-            } else if (text_[at_++] == quote) {
+        while (at_ < text_.size() && peek() != '\n') {
+            const char c = text_[at_++];
+            if (c == quote) {
                 break;
+            }
+            if (c == '\\' && at_ < text_.size() && peek() != '\n') {
+                ++at_;
             }
         }
         return true;
     }
 
-    void skip_to_code() {
-        while (at_ < text_.size()) {
-            const char c = text_[at_];
-            if (c == '\n') {
-                line_start_ = true;
+    std::string_view plain() {
+        const std::size_t start = at_;
+        if (word_char(peek())) {
+            const bool number = digit(peek());
+            while (at_ < text_.size() && (word_char(peek()) || (number && digit_separator()))) {
                 ++at_;
-            } else if (c == ' ' || c == '\t' || c == '\r') {
-                ++at_;
-            } else if (c == '#' && line_start_) {
-                skip_line([this] { return skip_comment(); });
-            } else if (!skip_comment()) {
-                line_start_ = false;
-                if (!skip_literal()) {
-                    return;
-                }
             }
+            return text_.substr(start, at_ - start);
         }
+        // `<::` is `<` and `::` (C++11), unless `<:` then opens `<::>` or `<:::`.
+        if (at("<:") && (!at("<::") || at("<::>") || at("<:::"))) {
+            at_ += 2;
+            return "[";
+        }
+        if (at(":>")) {
+            at_ += 2;
+            return "]";
+        }
+        at_ += std::size_t{at("::") ? 2U : 1U};
+        return text_.substr(start, at_ - start);
     }
 
     std::string_view text_;
@@ -131,9 +147,27 @@ private:
     bool line_start_ = true;
 };
 
+/// `text` with every line that ends in a backslash joined to the next.
+std::string joined_lines(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    std::size_t kept = 0; // the end of what is in `out` or left out of it
+    for (auto at = text.find('\\'); at != std::string_view::npos; at = text.find('\\', at + 1)) {
+        const auto rest = text.substr(at + 1);
+        const std::size_t end = rest.starts_with('\n') ? 2 : rest.starts_with("\r\n") ? 3 : 0;
+        if (end != 0) {
+            out += text.substr(kept, at - kept);
+            kept = at + end;
+        }
+    }
+    out += text.substr(kept);
+    return out;
+}
+
 bool matches(std::string_view pattern, std::string_view token) {
-    return pattern == token ||
-           (pattern == any_word && !token.empty() && word_char(token[0]) && !digit(token[0]));
+    return pattern == any_word
+               ? token != literal && !token.empty() && word_char(token[0]) && !digit(token[0])
+               : pattern == token;
 }
 
 std::vector<std::string> split(std::string_view marker) {
@@ -179,6 +213,12 @@ ContentMarkers::ContentMarkers(const std::vector<std::string>& markers) {
 }
 
 bool ContentMarkers::found_in(std::string_view text) const {
+    std::string joined;
+    if (text.find("\\\n") != std::string_view::npos ||
+        text.find("\\\r\n") != std::string_view::npos) {
+        joined = joined_lines(text);
+        text = joined;
+    }
     Tokens tokens(text);
     for (auto token = tokens.next(); !token.empty(); token = tokens.next()) {
         for (const auto& marker : markers_) {

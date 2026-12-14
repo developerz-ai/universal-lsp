@@ -202,6 +202,23 @@ TEST(FileFacts, CppOtherUsingFormsAreNotUsingDeclarations) {
     EXPECT_EQ(f.imports.size(), 0U);
 }
 
+// A brace each branch opens, an `else if` of one: the directives still pair up.
+TEST(FileFacts, CppBranchesPairWhereTheTreeDoesNot) {
+    constexpr std::string_view source =
+        "#ifndef H_\n#define H_\n#if A\nvoid f(int a) {\n#else\nvoid f() {\n#endif\n"
+        "  if (a) {\n    g();\n#if B\n  } else if (b) {\n    h();\n#endif\n  }\n}\n"
+        "#ifdef C\nint c;\n#endif\n#endif  // H_\n";
+    const auto f = extract("cpp", source);
+    std::vector<std::string_view> branches;
+    for (const auto at : f.cpp->conditionals) {
+        branches.push_back(source.substr(at.begin, at.end - at.begin));
+    }
+    EXPECT_EQ(branches, (std::vector<std::string_view>{
+                            "#if A\nvoid f(int a) {\n", "#else\nvoid f() {\n",
+                            "#if B\n  } else if (b) {\n    h();\n", "#ifdef C\nint c;\n"}));
+    EXPECT_TRUE(f.cpp->include_once);
+}
+
 TEST(FileFacts, CppConditionalsAreBranches) {
     constexpr std::string_view source = "#if A\nint a;\n#elif B\n#ifdef C\nint c;\n#endif\n"
                                         "#else\nint b;\n#endif\n#if D\n#endif\n";
@@ -212,7 +229,7 @@ TEST(FileFacts, CppConditionalsAreBranches) {
     }
     EXPECT_EQ(branches, (std::vector<std::string_view>{
                             "#if A\nint a;\n", "#elif B\n#ifdef C\nint c;\n#endif\n",
-                            "#ifdef C\nint c;\n", "#else\nint b;", "#if D\n"}));
+                            "#ifdef C\nint c;\n", "#else\nint b;\n", "#if D\n"}));
 }
 
 TEST(FileFacts, CppLocalVariablesAreNoReadReferences) {

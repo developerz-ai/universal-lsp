@@ -1,11 +1,11 @@
 /**
  * The lines that release something by hand and are right to: the inside of an owner,
  * the C ABI's destroy functions, and a close whose result is the answer. Pinned by the
- * whole line, so a second release in the same file is still a finding.
+ * whole line, one entry a line, so a second release in the same file is still a finding.
  */
 export interface Allowed {
   file: string;
-  /** The line, trimmed. Every identical line of the file is the same case. */
+  /** The line, trimmed. An identical one needs an entry, and a reason, of its own. */
   code: string;
   reason: string;
 }
@@ -180,7 +180,12 @@ export const ALLOWLIST: Allowed[] = [
   {
     file: 'graph-lite/src/owned.hpp',
     code: 'static void release(Handle handle) noexcept { CloseHandle(handle); }',
-    reason: "Owned's traits for a file HANDLE and for a kernel-object HANDLE.",
+    reason: "Owned's traits for a file HANDLE.",
+  },
+  {
+    file: 'graph-lite/src/owned.hpp',
+    code: 'static void release(Handle handle) noexcept { CloseHandle(handle); }',
+    reason: "Owned's traits for a kernel-object HANDLE.",
   },
   {
     file: 'graph-lite/src/owned.hpp',

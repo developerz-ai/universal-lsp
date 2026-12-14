@@ -93,6 +93,9 @@ private:
 /// The official plugins compiled into this binary from plugins/<dir>/.
 std::vector<Plugin> load_official_plugins(const LoadOptions& options);
 
+/// How often this process did that: it runs every plugin's Lua, so callers share.
+std::size_t official_plugin_loads() noexcept;
+
 /// The official plugin file that reads exactly `text`, as the binary holds it
 /// for as long as the process runs; empty when none does.
 std::string_view official_text(std::string_view text);

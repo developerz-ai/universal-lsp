@@ -17,8 +17,8 @@ src/Shop/Orders.php:Acme\Shop::Orders::load -calls[heuristic]-> src/Shop/Repo.ph
 src/Shop/Orders.php:Acme\Shop::Orders::load -instantiates[resolved]-> src/Shapes/Circle.php:Acme\Shapes::Circle
 src/Shop/Orders.php:Acme\Shop::Orders::load -references[resolved]-> src/Shapes/Shape.php:Acme\Shapes::Shape
 src/Shop/Repo.php:Acme\Shop::Repo -extends[resolved]-> src/Shop/Repo.php:Acme\Shop::Model
-src/Shop/Repo.php:Acme\Shop::Repo::save -calls[resolved]-> src/Shop/Repo.php:Acme\Shop::Model::make
 src/Shop/Repo.php:Acme\Shop::Repo::save -calls[resolved]-> src/Shop/Repo.php:Acme\Shop::Model::save
+src/Shop/Repo.php:Acme\Shop::Repo::save -calls_candidate[heuristic of 1]-> src/Shop/Repo.php:Acme\Shop::Model::make
 tests/Shapes/CircleTest.php -imports[resolved]-> src/Shapes/Circle.php
 tests/Shapes/CircleTest.php -tests[synthesized]-> src/Shapes/Circle.php
 tests/Shapes/CircleTest.php:Acme\Tests\Shapes::CircleTest::testArea -calls[heuristic]-> src/Shapes/Circle.php:Acme\Shapes::Circle::area

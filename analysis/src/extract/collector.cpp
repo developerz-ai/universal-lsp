@@ -2,6 +2,7 @@
 
 #include "bindings.hpp"
 #include "collector_nodes.hpp"
+#include "csharp_records.hpp"
 #include "def_attributes.hpp"
 #include "interner.hpp"
 #include "keyword_owner.hpp"
@@ -54,7 +55,7 @@ RefContext class_ref_context(TSNode node) {
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
       imports_(scratch), tests_(scratch), literals_(scratch), skips_(scratch),
-      maybe_local_(scratch), local_uses_(scratch), file_scopes_(scratch), global_scopes_(scratch) {}
+      maybe_local_(scratch), hidden_(scratch), file_scopes_(scratch), global_scopes_(scratch) {}
 
 void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
@@ -173,7 +174,8 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     // Error recovery inserts zero-width MISSING nodes (`= None` gets a MISSING
     // identifier as its target): an empty name is neither a definition nor a
     // use, and a nameless definition has no key.
-    if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name)) {
+    if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name) &&
+        !record_property_elsewhere(def, name, source_)) {
         defs_.push_back({def_role.def_kind, def, name, qualifier, qualifier_more, doc, &rules,
                          from_rules, absolute, prefix, targets, def_role.label == ".section",
                          def_role.label == ".member", false, name_at, def_role.label == ".setter",
@@ -192,7 +194,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     }
     if (!ts_node_is_null(ref) && !zero_width(ts_node_is_null(name) ? ref : name)) {
         refs_.push_back({ref_role.context, ts_node_is_null(name) ? ref : name, qualifier,
-                         qualifier_more, ref_role.label == ".unnamed"});
+                         qualifier_more, ref_role.label == ".unnamed", ref_role.label == ".also"});
     }
     if (!ts_node_is_null(test)) {
         tests_.push_back({test_role.kind == RoleKind::test_suite ? TestKind::suite : TestKind::test,
@@ -202,7 +204,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         imports_.push_back({statement, spec, TSNode{}, spec_prefix, reexport, wildcard});
         for (const auto& c : match.captures) {
             if (roles[c.id].kind == RoleKind::import_name) {
-                imports_.push_back({statement, TSNode{}, c.node, TSNode{}, reexport, false});
+                const auto at =
+                    query.strip_front(match.pattern, c.id, parse::node_text(c.node, source_));
+                imports_.push_back({statement, TSNode{}, c.node, TSNode{}, reexport, false, at});
                 refs_.push_back({RefContext::import, c.node, {}, {}});
             }
         }
@@ -235,7 +239,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
 
     add_refs(f, intern, receivers, rows);
     limit_bindings(f, rows.def_nodes, rows.ref_nodes,
-                   bindings_into(f, source_, receivers, rows.member_rows, intern));
+                   bindings_into(f, source_, receivers, rows.member_rows, rows.ref_nodes, intern));
     add_imports(f, intern);
 
     // ---- tests and literals, document order.

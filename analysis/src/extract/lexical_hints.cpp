@@ -95,14 +95,14 @@ std::uint32_t access_before(std::string_view s, std::uint32_t at, MemberSyntax s
     return at;
 }
 
-// `Acme\Shapes` in PHP's `Acme\Shapes\area`. Nowhere else is a backslash
-// between two names (Haskell's `f \x` has a space).
+// `Acme\Shapes` in PHP's `Acme\Shapes\area`, `\Acme` in `\Acme\area`, `\` in
+// `\area`: with the leading separator a name starts at the global namespace.
 std::string_view namespace_before(std::string_view s, std::uint32_t at) {
     auto begin = at;
-    while (begin >= 2 && s[begin - 1] == '\\') {
+    while (begin >= 1 && s[begin - 1] == '\\') {
         const auto name = ident_ending_at(s, begin - 1);
         if (name.empty()) {
-            break; // `\area`: from the global namespace
+            return s.substr(begin - 1, std::max(at - begin, 1U));
         }
         begin = static_cast<std::uint32_t>(name.data() - s.data());
     }
@@ -195,14 +195,40 @@ std::uint32_t before_type_arguments(std::string_view source, std::uint32_t at) {
     return at;
 }
 
+/// Past the `<...>` at `i`, when there is one.
+std::uint32_t after_type_arguments(std::string_view source, std::uint32_t i) {
+    if (i >= source.size() || source[i] != '<') {
+        return i;
+    }
+    int depth = 0;
+    for (const auto from = i; i < source.size() && i < from + kReach; ++i) {
+        depth += source[i] == '<' ? 1 : source[i] == '>' ? -1 : 0;
+        if (depth == 0) {
+            return i + 1;
+        }
+    }
+    return i;
+}
+
+/// Past the white space and `/* ... */` comments at `i`.
+std::uint32_t past_trivia(std::string_view source, std::uint32_t i) {
+    i = skip_fwd(source, i, space);
+    while (source.substr(i, 2) == "/*") {
+        const auto close = std::min(source.find("*/", i + 2), source.size() - 2) + 2;
+        i = skip_fwd(source, static_cast<std::uint32_t>(close), space);
+    }
+    return i;
+}
+
 } // namespace
 
 Receiver receiver_before(std::string_view source, std::uint32_t at, MemberSyntax syntax) {
     if (at > source.size()) {
         return {};
     }
-    if (const auto space_name = namespace_before(source, at); !space_name.empty()) {
-        return {.text = space_name, .path = true};
+    const auto name_space = syntax.backslash ? namespace_before(source, at) : std::string_view{};
+    if (!name_space.empty()) {
+        return {.text = name_space, .path = true};
     }
     auto i = skip_back(source, at, space);
     const bool path = i >= 2 && source[i - 2] == ':' && source[i - 1] == ':';
@@ -402,39 +428,15 @@ std::string_view annotated_name_before(std::string_view source, std::uint32_t at
     return ident_ending_at(source, i);
 }
 
-namespace {
-
-/// Past the `<...>` at `i`, when there is one.
-std::uint32_t after_type_arguments(std::string_view source, std::uint32_t i) {
-    if (i >= source.size() || source[i] != '<') {
-        return i;
-    }
-    int depth = 0;
-    for (const auto from = i; i < source.size() && i < from + kReach; ++i) {
-        depth += source[i] == '<' ? 1 : source[i] == '>' ? -1 : 0;
-        if (depth == 0) {
-            return i + 1;
-        }
-    }
-    return i;
-}
-
-} // namespace
-
-bool partial_type(std::string_view source, std::uint32_t end) {
-    auto i = after_type_arguments(source, end);
-    if (source.substr(std::min<std::size_t>(i, source.size()), 2) == "[]") {
-        return true;
-    }
-    const auto space = [](char c) { return inline_space(c) || c == '\n' || c == '\r'; };
-    i = skip_fwd(source, i, space);
+bool union_type(std::string_view source, std::uint32_t end) {
+    auto i = past_trivia(source, after_type_arguments(source, end));
     while (i < source.size() && source[i] == '|') {
-        i = skip_fwd(source, i + 1, space);
+        i = past_trivia(source, i + 1);
         const auto other = ident_starting_at(source, i);
         if (other != "null" && other != "undefined") {
             return true;
         }
-        i = skip_fwd(source, i + static_cast<std::uint32_t>(other.size()), space);
+        i = past_trivia(source, i + static_cast<std::uint32_t>(other.size()));
     }
     return false;
 }

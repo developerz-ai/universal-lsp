@@ -28,9 +28,10 @@ TEST_P(RandomSaves, LeaveWhatAFreshGraphSays) {
         const auto before = saves.files_resolved();
         const auto wrong = saves.step();
         ASSERT_EQ(wrong, "") << "seed " << seed << ", edit " << edit;
-        resolved_nothing += saves.files_resolved() == before ? 1 : 0;
+        resolved_nothing += saves.only_shifted() && saves.files_resolved() == before ? 1 : 0;
     }
     // A shifted file resolves nothing, or the test no longer covers that path.
+    // An edit that changed no text, or an import, does not show it.
     EXPECT_GT(resolved_nothing, 0);
 }
 

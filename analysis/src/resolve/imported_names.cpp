@@ -122,7 +122,9 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                 }
                 continue;
             }
-            auto o = in_exports(imp.targets, imp.original.empty() ? text : imp.original, context);
+            // A Swift import binds its module, whichever declaration it shows.
+            const bool renamed = !imp.original.empty() && self_.language != "swift";
+            auto o = in_exports(imp.targets, renamed ? imp.original : text, context);
             if (o.kind != Outcome::Kind::none) {
                 return o;
             }

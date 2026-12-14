@@ -3,7 +3,7 @@
 ; locals plus TypeScript's parameters. Copied so the plugin is self-contained;
 ; keep in step with the vendored grammar pins. Shared with plugins/tsx.
 ; Changed: a file's own top-level names are definitions, not locals; loops, `catch`
-; and lower-case JSX tags are scopes.
+; and lower-case JSX tags are scopes; a `var` belongs to its function.
 
 [
   (statement_block)
@@ -17,15 +17,36 @@
   (for_in_statement)
   (catch_clause)
 ] @local.scope
+; What a `var` in them belongs to.
+[
+  (function_expression body: (statement_block) @local.scope.function)
+  (arrow_function body: (statement_block) @local.scope.function)
+  (function_declaration body: (statement_block) @local.scope.function)
+  (generator_function body: (statement_block) @local.scope.function)
+  (generator_function_declaration body: (statement_block) @local.scope.function)
+  (method_definition body: (statement_block) @local.scope.function)
+  (class_static_block body: (statement_block) @local.scope.function)
+  (internal_module body: (statement_block) @local.scope.function)
+  (module body: (statement_block) @local.scope.function)
+]
 
 (arrow_function parameter: (identifier) @local.definition)
 (catch_clause parameter: (identifier) @local.definition)
-(for_in_statement left: (identifier) @local.definition)
+; `for (x of all)` assigns an `x` there is.
+(for_in_statement kind: _ left: (identifier) @local.definition)
 (for_statement initializer: (_ (variable_declarator name: (identifier) @local.definition)))
 (statement_block
   (_ (variable_declarator name: (identifier) @local.definition)))
 (switch_case (_ (variable_declarator name: (identifier) @local.definition)))
 (switch_default (_ (variable_declarator name: (identifier) @local.definition)))
+; `if (ok) { var run = pick(); }`: the whole function has `run`, not the block.
+(if_statement (variable_declaration (variable_declarator name: (identifier) @local.definition)))
+(else_clause (variable_declaration (variable_declarator name: (identifier) @local.definition)))
+(while_statement (variable_declaration (variable_declarator name: (identifier) @local.definition)))
+(for_statement (variable_declaration (variable_declarator name: (identifier) @local.definition)))
+(for_in_statement (variable_declaration (variable_declarator name: (identifier) @local.definition)))
+(variable_declaration (variable_declarator name: (_) @local.hoisted))
+(for_in_statement kind: "var" left: (_) @local.hoisted)
 
 ; No definition lists a top-level `let`, so its uses stay unresolved.
 (program (lexical_declaration "let" (variable_declarator name: (identifier) @local.definition)))

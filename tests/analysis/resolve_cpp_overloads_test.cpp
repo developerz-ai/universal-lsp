@@ -1,6 +1,6 @@
 // Overloads: a C++ call is certain only when its argument count, with defaults
 // and variadics, leaves exactly one function.
-#include "project.hpp"
+#include "cpp_targets.hpp"
 
 #include <gtest/gtest.h>
 
@@ -10,7 +10,10 @@
 namespace {
 
 using namespace ulsp::analysis;
-using Files = std::map<std::string, std::string>;
+using test::Files;
+using test::targets;
+using test::Targets;
+using test::targets_in;
 
 /// The call edges out of main.cpp's `run`, "target provenance" each.
 std::vector<std::string> calls(const Files& files, const std::string& from = "main.cpp:run") {
@@ -79,34 +82,79 @@ TEST(CppOverloads, NestedInlineNamespacesToo) {
 
 TEST(CppOverloads, TheArgumentCountPicksTheOneThatFits) {
     const std::string two = "void f(int);\nvoid f(int, int);\n";
-    EXPECT_EQ(calls(two + "void run() { f(1); }\n"), certain("main.cpp:f"));
-    EXPECT_EQ(calls("struct S { void f(); void f(int); void run() { f(1); } };\n"
-                    "void run() { S s; }\n")
-                  .size(),
-              0U);
-    EXPECT_EQ(calls({{"main.cpp", "struct S { void f(); void f(int); void run() { f(1); } };\n"}},
-                    "main.cpp:S::run"),
-              certain("main.cpp:S::f"));
+    EXPECT_EQ(targets_in(two + "void run() { f(1); }\n"), Targets{"main.cpp:1"});
+    EXPECT_EQ(targets_in(two + "void run() { f(1, 2); }\n"), Targets{"main.cpp:2"});
+    const std::string members = "struct S {\nvoid f();\nvoid f(int);\n";
+    EXPECT_EQ(targets_in(members + "};\nvoid run() { S s; }\n"), Targets{"main.cpp:1"});
+    EXPECT_EQ(targets_in(members + "void run() { f(1); } };\n", "main.cpp:S::run"),
+              Targets{"main.cpp:3"});
     // Comments are no arguments; `(void)` is no parameter.
-    EXPECT_EQ(calls("void g(void);\nvoid h(int);\nvoid run() { g(/* none */); }\n"),
-              certain("main.cpp:g"));
+    EXPECT_EQ(targets_in("void g(int);\nvoid g(void);\nvoid run() { g(/* none */); }\n"),
+              Targets{"main.cpp:2"});
 }
 
 TEST(CppOverloads, DefaultsAndVariadicsCount) {
-    EXPECT_EQ(calls("void f(int, int = 1);\nvoid f();\nvoid run() { f(1); }\n"),
-              certain("main.cpp:f"));
-    EXPECT_EQ(calls("void f(const char*, ...);\nvoid f();\nvoid run() { f(\"\", 1, 2); }\n"),
-              certain("main.cpp:f"));
-    EXPECT_EQ(calls("template <class... A> void f(A...);\nvoid f(int);\nvoid run() { f(1, 2); }\n"),
-              certain("main.cpp:f"));
+    EXPECT_EQ(targets_in("void f(int, int = 1);\nvoid f();\nvoid run() { f(1); }\n"),
+              Targets{"main.cpp:1"});
+    EXPECT_EQ(targets_in("void f(const char*, ...);\nvoid f();\nvoid run() { f(\"\", 1, 2); }\n"),
+              Targets{"main.cpp:1"});
+    EXPECT_EQ(targets_in("template <class... A> void f(A...);\nvoid f(int);\n"
+                         "void run() { f(1, 2); }\n"),
+              Targets{"main.cpp:1"});
     // Both take one argument: which one is the types' business.
-    EXPECT_EQ(calls("void f(int, int = 1);\nvoid f(long);\nvoid run() { f(1); }\n"),
-              guesses({"main.cpp:f", "main.cpp:f"}));
+    EXPECT_EQ(targets_in("void f(int, int = 1);\nvoid f(long);\nvoid run() { f(1); }\n"),
+              (Targets{"? main.cpp:1", "? main.cpp:2"}));
     // The default is in the header's declaration, the definition is here.
-    EXPECT_EQ(calls({{"f.hpp", "#pragma once\nvoid f(int, int = 1);\n"},
-                     {"main.cpp", "#include \"f.hpp\"\nvoid f(int a, int b) {}\n"
-                                  "void run() { f(1); }\n"}}),
-              certain("main.cpp:f"));
+    EXPECT_EQ(targets({{"f.hpp", "#pragma once\nvoid f(int, int = 1);\n"},
+                       {"main.cpp", "#include \"f.hpp\"\nvoid f(int a, int b) {}\n"
+                                    "void run() { f(1); }\n"}}),
+              Targets{"main.cpp:2"});
+}
+
+// `b::f`'s default is not `a::f`'s, nor is one this file never reads.
+TEST(CppOverloads, ADefaultComesFromTheSameFunction) {
+    const std::string a = "namespace a {\nvoid f(int);\nvoid f(int, int);\n}\n";
+    Files files{{"main.cpp", a + "void run() { a::f(1); }\n"},
+                {"b.hpp", "namespace b { void f(int, int = 0); }\n"}};
+    EXPECT_EQ(targets(files), Targets{"main.cpp:2"});
+    files["b.hpp"] = "namespace a { void f(int, int = 0); }\n";
+    EXPECT_EQ(targets(files), Targets{"main.cpp:2"});
+    files["main.cpp"] = "#include \"b.hpp\"\n" + files["main.cpp"];
+    EXPECT_EQ(targets(files), (Targets{"? main.cpp:3", "? main.cpp:4"}));
+}
+
+// As many parameters, of other types: two functions, and the argument's type
+// says which is called.
+TEST(CppOverloads, AsManyParametersAreNotTheSameFunction) {
+    const auto at = [](const std::string& declared, const std::string& defined) {
+        return targets({{"f.hpp", "#pragma once\nvoid f(" + declared + ");\n"},
+                        {"main.cpp", "#include \"f.hpp\"\nvoid f(" + defined +
+                                         ") {}\nvoid run() { f(\"\"); }\n"}});
+    };
+    EXPECT_EQ(at("const char*", "int n"), (Targets{"? f.hpp:2", "? main.cpp:2"}));
+    EXPECT_EQ(at("a::X", "b::X x"), (Targets{"? f.hpp:2", "? main.cpp:2"}));
+    // Names, defaults, spaces and a `const` of the value itself change nothing.
+    EXPECT_EQ(at("const char *text = nullptr", "const char* /* s */ s"), Targets{"main.cpp:2"});
+    EXPECT_EQ(at("int", "const int n"), Targets{"main.cpp:2"});
+    EXPECT_EQ(at("int (*call)(int a)", "int (*other)(int)"), Targets{"main.cpp:2"});
+    EXPECT_EQ(at("const T (&list)[4]", "const T (&l)[4]"), Targets{"main.cpp:2"});
+}
+
+// A class is never overloaded: this file's definition is the one meant.
+TEST(CppOverloads, AClassDeclaredInAHeaderIsThisFilesClass) {
+    EXPECT_EQ(targets({{"w.hpp", "#pragma once\nstruct W;\n"},
+                       {"main.cpp", "#include \"w.hpp\"\nstruct W {};\nvoid run() { W w; }\n"}}),
+              Targets{"main.cpp:2"});
+}
+
+// `using Void = void; void f(Void);` takes none.
+TEST(CppOverloads, ALoneTypeNameMayBeVoid) {
+    EXPECT_EQ(targets_in("using Void = void;\nvoid f(Void);\nvoid f(int, int);\n"
+                         "void run() { f(); }\n"),
+              Targets{"main.cpp:2"});
+    EXPECT_EQ(targets_in("void f(V);\nvoid f(V, int);\nvoid run() { f(v); }\n"),
+              Targets{"main.cpp:1"});
+    EXPECT_EQ(targets_in("void f(V v);\nvoid f();\nvoid run() { f(); }\n"), Targets{"main.cpp:2"});
 }
 
 TEST(CppOverloads, ARepeatedDeclarationIsNoOverload) {
@@ -124,14 +172,14 @@ TEST(CppOverloads, ACallNoneCanTakeIsNotCertain) {
 // A using-declaration read twice brings both; the argument count decides.
 TEST(CppOverloads, AUsingDeclarationLeavesTheOneThatFits) {
     const auto with = [](const std::string& body) {
-        return calls({{"use.hpp", "using a::f;\n"},
-                      {"main.cpp", "namespace a { void f() {} }\n#include \"use.hpp\"\n"
-                                   "namespace a { void f(int) {} }\n#include \"use.hpp\"\n"
-                                   "void run() { " +
-                                       body + " }\n"}});
+        return targets({{"use.hpp", "using a::f;\n"},
+                        {"main.cpp", "namespace a { void f() {} }\n#include \"use.hpp\"\n"
+                                     "namespace a { void f(int) {} }\n#include \"use.hpp\"\n"
+                                     "void run() { " +
+                                         body + " }\n"}});
     };
-    EXPECT_EQ(with("f();"), certain("main.cpp:a::f"));
-    EXPECT_EQ(with("f(1);"), certain("main.cpp:a::f"));
+    EXPECT_EQ(with("f();"), Targets{"main.cpp:1"});
+    EXPECT_EQ(with("f(1);"), Targets{"main.cpp:3"});
 }
 
 // `= {}` reads as a literal that misses its type; the count is still clear.

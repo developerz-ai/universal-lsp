@@ -35,8 +35,11 @@ FileId FileSet::add(std::string_view path) {
     ids_.emplace(std::string(path), id);
     dirs_[std::string(paths::dirname(path))].push_back(id);
     bases_[std::string(paths::basename(path))].push_back(id);
-    if (const auto root = swift_module_root(path); !root.empty()) {
-        modules_[std::string(paths::basename(root))].push_back(id);
+    for (const auto name : swift_target_names(path)) {
+        modules_[std::string(name)].push_back(id);
+    }
+    if (is_swift_manifest(path)) {
+        packages_.emplace(std::string(paths::dirname(path)), id);
     }
     return id;
 }
@@ -50,8 +53,11 @@ void FileSet::remove(FileId id) {
     const std::string_view p = paths_[id];
     erase_id(dirs_, paths::dirname(p), id);
     erase_id(bases_, paths::basename(p), id);
-    if (const auto root = swift_module_root(p); !root.empty()) {
-        erase_id(modules_, paths::basename(root), id);
+    for (const auto name : swift_target_names(p)) {
+        erase_id(modules_, name, id);
+    }
+    if (is_swift_manifest(p)) {
+        packages_.erase(packages_.find(paths::dirname(p)));
     }
     ids_.erase(ids_.find(p));
     live_[id] = false;

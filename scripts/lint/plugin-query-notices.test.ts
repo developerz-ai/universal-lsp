@@ -27,6 +27,12 @@ describe('plugin-query-notices', () => {
     expect(await check('; Authored here: upstream ships none.\n(x) @y\n')).toEqual([]);
   });
 
+  it('reads a header with CRLF line endings', async () => {
+    const crlf = (s: string) => s.replaceAll('\n', '\r\n');
+    expect(await check(crlf(`${FROM}${HELD}${SPDX}\n(x) @y\n`))).toEqual([]);
+    expect((await check(crlf(`${FROM}${HELD}\n`)))[0]).toContain('SPDX-License-Identifier');
+  });
+
   it('passes a CC0 copy with no copyright holder', async () => {
     const cc0 = (s: string) => s.replace('MIT', 'CC0-1.0');
     expect(await check(`${cc0(FROM)}${cc0(SPDX)}\n(x) @y\n`, 'CC0-1.0')).toEqual([]);

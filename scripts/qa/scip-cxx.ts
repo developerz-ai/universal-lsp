@@ -6,9 +6,9 @@
  *     all, so it was not compiled. Such an edge is not judged.
  *   - `own_class`: the source writes a class's own name inside that class's body, which
  *     C++ declares there (the injected class name), and SCIP records nothing at it.
- *   - `using`: SCIP names the using-declaration it went through, and the declaration
- *     read in the source leads to the target. The signature hash must agree, so the
- *     overload is proven too.
+ *   - `using`: SCIP names the using-declaration it went through, the declaration read in
+ *     the source leads to the target, and SCIP's own reference at that name says so too.
+ *     The signature hash must agree, so the overload is proven too.
  */
 import type { GraphEdge, GraphNode, Occ, ScipText } from './scip-edges.ts';
 
@@ -39,11 +39,15 @@ interface Code {
 
 function unseenLines(lines: readonly string[], occs: readonly Occ[]): Set<number> {
   const seen = new Set(occs.map((o) => o.line));
-  const unseen = new Set<number>();
+  const before = [0]; // before[i]: the seen lines above line i
+  for (let i = 0; i < lines.length; i++) before.push((before[i] as number) + (seen.has(i) ? 1 : 0));
+  // Unseen branches nest: where they start and end is counted, and each line marked once.
+  const depth = new Array<number>(lines.length + 1).fill(0);
   const open: number[] = [];
   const close = (from: number, to: number) => {
-    for (let i = from + 1; i < to; i++) if (seen.has(i)) return;
-    for (let i = from + 1; i < to; i++) unseen.add(i);
+    if (before[to] !== before[from + 1]) return;
+    (depth[from + 1] as number)++;
+    (depth[to] as number)--;
   };
   for (const [i, line] of lines.entries()) {
     const directive = /^\s*#\s*(if|el|endif)/.exec(line)?.[1];
@@ -54,7 +58,31 @@ function unseenLines(lines: readonly string[], occs: readonly Occ[]): Set<number
     }
     if (directive !== 'endif') open.push(i);
   }
+  const unseen = new Set<number>();
+  let around = 0;
+  for (let i = 0; i < lines.length; i++) {
+    around += depth[i] as number;
+    if (around > 0) unseen.add(i);
+  }
   return unseen;
+}
+
+/** The classes of one file, in order of their first lines. */
+interface Classes {
+  nodes: GraphNode[];
+  /** For each, the last one before it that ends after it does; -1 when none. */
+  longer: number[];
+}
+
+function classesOf(nodes: GraphNode[]): Classes {
+  nodes.sort((a, b) => a.line - b.line);
+  const longer: number[] = [];
+  for (const [i, n] of nodes.entries()) {
+    let j = i - 1;
+    while (j >= 0 && (nodes[j] as GraphNode).end_line <= n.end_line) j = longer[j] as number;
+    longer.push(j);
+  }
+  return { nodes, longer };
 }
 
 const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -65,17 +93,39 @@ const BEFORE_TYPE =
 
 export class CxxRules {
   private readonly code = new Map<string, Code>();
-  private readonly classes = new Map<string, GraphNode[]>();
+  private readonly classes: Map<string, Classes>;
 
   constructor(
     nodes: Iterable<GraphNode>,
     private readonly scip: ScipText,
   ) {
+    const byPath = new Map<string, GraphNode[]>();
     for (const n of nodes) {
       if (n.kind !== 'class') continue;
-      const list = this.classes.get(n.path);
+      const list = byPath.get(n.path);
       if (list) list.push(n);
-      else this.classes.set(n.path, [n]);
+      else byPath.set(n.path, [n]);
+    }
+    this.classes = new Map([...byPath].map(([path, list]) => [path, classesOf(list)]));
+  }
+
+  /** The classes around the lines of `inner` and inside those of `outer`, both included. */
+  private *between(inner: GraphNode, outer: GraphNode): Generator<GraphNode> {
+    const { nodes, longer } = this.classes.get(inner.path) ?? { nodes: [], longer: [] };
+    let [i, high] = [0, nodes.length]; // past the last class that starts at or above `inner`
+    while (i < high) {
+      const mid = (i + high) >> 1;
+      if ((nodes[mid] as GraphNode).line <= inner.line) i = mid + 1;
+      else high = mid;
+    }
+    i--;
+    while (i >= 0) {
+      const c = nodes[i] as GraphNode;
+      if (c.line < outer.line) return;
+      if (c.end_line >= inner.end_line) {
+        if (c.end_line <= outer.end_line) yield c;
+        i--;
+      } else i = longer[i] as number; // those skipped end before this one, so before `inner`
     }
   }
 
@@ -113,21 +163,21 @@ export class CxxRules {
       outer.line <= inner.line && inner.end_line <= outer.end_line;
     if (edge.kind !== 'references' || to.kind !== 'class') return false;
     if (from.path !== to.path || from.kind === 'file' || !within(from, to)) return false;
-    const { lines } = this.codeOf(from.path);
+    const { lines, unseen } = this.codeOf(from.path);
     const word = new RegExp(`(?<!\\w)${literal(name)}(?!\\w)`, 'g');
     // A class between the two that says the name in its head is, or derives from, another.
-    for (const c of this.classes.get(to.path) ?? []) {
-      if (c.id === to.id || !within(c, to) || !within(from, c)) continue;
-      const head =
-        lines
-          .slice(c.line - 1, c.end_line)
-          .join('\n')
-          .split('{')[0] ?? '';
-      if (head.search(word) >= 0) return false;
+    for (const c of this.between(from, to)) {
+      if (c.id === to.id) continue;
+      for (let i = c.line - 1; i < c.end_line; i++) {
+        const [head = '', body] = (lines[i] ?? '').split('{', 2);
+        if (head.search(word) >= 0) return false;
+        if (body !== undefined) break;
+      }
     }
     let body = to.line - 1;
     while (body < to.end_line && !lines[body]?.includes('{')) body++;
     for (let i = Math.max(from.line - 1, body); i < from.end_line; i++) {
+      if (unseen.has(i)) continue; // not compiled: no evidence of what is
       const line = lines[i] ?? '';
       const open = i === body ? line.indexOf('{') : -1;
       for (const m of line.matchAll(word)) {
@@ -164,7 +214,11 @@ export class CxxRules {
     });
   }
 
-  /** The symbol the using-declaration at `d` names: its qualifier, looked up outwards. */
+  /**
+   * The symbol the using-declaration at `d` names: its qualifier, looked up outwards. The
+   * source alone cannot say which namespaces are declared by then, so SCIP has to record a
+   * reference to that symbol at `d` too, which also tells `d` from its neighbours.
+   */
   private declared(d: Occ, name: string): string | null {
     const line = this.codeOf(d.path).lines[d.line] ?? '';
     const using = new RegExp(`^\\s*using\\s+(::)?((?:\\w+::)+)${literal(name)}\\s*;`).exec(line);
@@ -180,7 +234,11 @@ export class CxxRules {
         .slice(0, n)
         .map((s) => `${s}/`)
         .join('')}${inner}`;
-      if (this.scip.defs.has(namespace)) return `${namespace}${last}`;
+      if (!this.scip.defs.has(namespace)) continue;
+      const named = this.scip
+        .onLine(d.path, d.line)
+        .some((o) => !o.def && o.rest === d.rest && o.symbol === `${namespace}${last}`);
+      return named ? `${namespace}${last}` : null;
     }
     return null;
   }

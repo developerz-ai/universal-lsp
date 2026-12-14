@@ -5,10 +5,27 @@
 #include "interner.hpp"
 
 #include <algorithm>
+#include <array>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 
 namespace ulsp::analysis::extract::detail {
+namespace {
+
+/// Where the Elixir block `node` is in ends; kNone at the top level.
+std::uint32_t block_end(TSNode node) {
+    constexpr std::array<std::string_view, 6> blocks{"do_block",     "else_block",  "after_block",
+                                                     "rescue_block", "catch_block", "stab_clause"};
+    for (auto up = ts_node_parent(node); !ts_node_is_null(up); up = ts_node_parent(up)) {
+        if (std::ranges::find(blocks, ts_node_type(up)) != blocks.end()) {
+            return ts_node_end_byte(up);
+        }
+    }
+    return kNone;
+}
+
+} // namespace
 
 // `Shop.{Item, Price}`, `Acme\Shapes\{Circle}`: the prefix every clause of a
 // group shares, joined to each as the text before the brace joins them.
@@ -45,7 +62,8 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
                 spec = import_spec(p.prefix, p.source);
             }
             if (!ts_node_is_null(p.name) && seen.insert(span_key(p.name)).second) {
-                f.imports.bound_names.push_back(intern(parse::node_text(p.name, source_)));
+                f.imports.bound_names.push_back(
+                    intern(parse::node_text(p.name, source_).substr(p.name_at)));
             }
         }
         const auto statement = imports_[i - 1].statement;
@@ -62,6 +80,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         }
         f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
+        f.imports.visible_until.push_back(f.language == "elixir" ? block_end(statement) : kNone);
         f.imports.range.push_back(range_of(statement));
         f.imports.first_bound.push_back(first);
         f.imports.bound_count.push_back(static_cast<std::uint32_t>(f.imports.bound_names.size()) -

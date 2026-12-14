@@ -15,12 +15,14 @@ return {
       id = "cpp",
       extensions = { ".cc", ".cpp", ".cxx", ".c++", ".hh", ".hpp", ".hxx", ".h++", ".ipp", ".inl" },
       -- A `.h` is C's (plugins/c) until it holds what no C file can. C allows
-      -- `class x;`, `int public : 1;`, `struct namespace {`, `template < n`
-      -- and `enum class x : 4;`, so none of those is a marker.
+      -- `class x;`, `class x : public;` (a bit-field), `struct namespace {`,
+      -- `template < n`, `template < typename * n`, `enum class x : 4;` and
+      -- `asm(std :: "m"(x))`, so none of those is a marker.
       shared_extensions = { ".h" },
       content_markers = {
-        "std ::", "namespace * {", "namespace * ::", "using namespace *",
-        "class * {", "class * * {", "class * : public", "class * * : public", "struct * : public",
+        "std :: *", "namespace * {", "namespace * ::", "using namespace *",
+        "class * {", "class * * {", "class * : public *", "class * * : public *", "struct * : public *",
+        "class * : public ::", "struct * : public ::",
         "template < >", "template < typename *", "template < class *",
         "enum class * {", "enum class * : * {",
       },

@@ -1,0 +1,242 @@
+// The product's query.c (cmake/patches/tree-sitter-query.cmake) against the pinned
+// release's: the same analysis of every step, the same errors, the same matches. A wrong
+// analysis raises no error anywhere else: a pattern silently matches less, or twice.
+#include "../support.hpp"
+#include "analysis/parse/parser_pool.hpp"
+#include "query_build.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::analysis {
+namespace {
+
+namespace fs = std::filesystem;
+using test::language;
+
+std::string examine(decltype(&upstream_examine) build, const TSLanguage* language,
+                    const std::string& source, const std::vector<TSNode>& roots) {
+    const std::unique_ptr<char, decltype(&std::free)> text(
+        build(language, source.data(), static_cast<std::uint32_t>(source.size()), roots.data(),
+              roots.size()),
+        &std::free);
+    return text.get();
+}
+
+/// What both builds say about `source`. Fails the test when they differ.
+std::string same(const TSLanguage* language, const std::string& source,
+                 const std::vector<TSNode>& roots) {
+    const auto expected = examine(&upstream_examine, language, source, roots);
+    const auto actual = examine(&patched_examine, language, source, roots);
+    if (actual != expected) {
+        const auto at =
+            static_cast<std::size_t>(std::ranges::mismatch(actual, expected).in1 - actual.begin());
+        const auto from = at < 200 ? 0 : at - 200;
+        ADD_FAILURE() << "query:\n"
+                      << source << "\nupstream: …" << expected.substr(from, 400) << "\npatched: …"
+                      << actual.substr(from, 400);
+    }
+    return expected;
+}
+
+parse::TreeHandle parsed(std::string_view id, std::string_view text) {
+    return parse::parse({.language = language(id).ts_language(),
+                         .bytes = text,
+                         .old_tree = nullptr,
+                         .included_ranges = {}},
+                        {})
+        .value();
+}
+
+/// The sample sources of a language's plugin goldens.
+std::vector<std::string> samples(std::string_view id) {
+    std::vector<fs::path> files;
+    for (const auto& entry : fs::directory_iterator(fs::path(ULSP_PLUGIN_SAMPLES) / id)) {
+        if (entry.path().extension() != ".golden") {
+            files.push_back(entry.path());
+        }
+    }
+    std::ranges::sort(files);
+    std::vector<std::string> out;
+    out.reserve(files.size());
+    for (const auto& file : files) {
+        out.push_back(test::read_file(file.string()));
+    }
+    return out;
+}
+
+/// Writes patterns shaped like the nodes of a real tree, then bends them: other node
+/// types, wildcards, quantifiers, anchors, alternatives, negated fields, groups with no
+/// root. Some can match, some cannot, which the analysis has to tell apart.
+class PatternWriter {
+public:
+    PatternWriter(const TSLanguage* language, TSNode root) : language_(language) {
+        collect(root);
+        for (std::uint32_t s = 0; s < ts_language_symbol_count(language); ++s) {
+            if (ts_language_symbol_type(language, static_cast<TSSymbol>(s)) ==
+                TSSymbolTypeRegular) {
+                types_.emplace_back(ts_language_symbol_name(language, static_cast<TSSymbol>(s)));
+            }
+        }
+    }
+
+    std::string query() {
+        std::string out;
+        for (auto patterns = 1 + below(3); patterns > 0; --patterns) {
+            out += below(4) == 0 ? "(" + node(some_node(), 2) + " " + node(some_node(), 1) + ")"
+                                 : node(some_node(), 3);
+            out += below(8) == 0 ? quantifier() + "\n" : "\n";
+        }
+        return out;
+    }
+
+private:
+    void collect(TSNode node) {
+        if (ts_node_is_named(node) && !ts_node_is_error(node)) {
+            nodes_.push_back(node);
+        }
+        for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
+            collect(ts_node_child(node, i));
+        }
+    }
+
+    /// The same numbers every run: a failing query has to come back.
+    std::size_t below(std::size_t n) {
+        random_ = random_ * 6364136223846793005U + 1442695040888963407U;
+        return static_cast<std::size_t>(random_ >> 33U) % n;
+    }
+
+    TSNode some_node() { return nodes_[below(nodes_.size())]; }
+
+    std::string quantifier() { return std::string(1, "?*+"[below(3)]); }
+
+    std::string capture() { return below(2) == 0 ? " @c" + std::to_string(below(4)) : ""; }
+
+    std::string type(TSNode node) {
+        switch (below(14)) {
+        case 0:
+            return types_[below(types_.size())];
+        case 1:
+            return "_";
+        case 2:
+            return "ERROR";
+        default:
+            return ts_node_type(node);
+        }
+    }
+
+    std::string node(TSNode node, int depth) {
+        if (!ts_node_is_named(node)) {
+            std::string text;
+            for (const char c : std::string_view(ts_node_type(node))) {
+                text += c == '"' || c == '\\' ? std::string{'\\', c} : std::string(1, c);
+            }
+            return "\"" + text + "\"" + capture();
+        }
+        if (below(12) == 0 && depth > 0) {
+            return "[" + this->node(node, depth - 1) + " " + this->node(some_node(), depth - 1) +
+                   "]" + capture();
+        }
+        std::string out = "(" + type(node);
+        if (below(10) == 0 && ts_language_field_count(language_) > 0) {
+            out += std::string(" !") +
+                   ts_language_field_name_for_id(
+                       language_,
+                       static_cast<TSFieldId>(1 + below(ts_language_field_count(language_))));
+        }
+        for (std::uint32_t i = 0; depth > 0 && i < ts_node_child_count(node); ++i) {
+            if (below(2) == 0) {
+                continue;
+            }
+            out += below(8) == 0 ? " . " : " ";
+            if (const char* field = ts_node_field_name_for_child(node, i);
+                field != nullptr && below(3) != 0) {
+                out += std::string(field) + ": ";
+            }
+            out += this->node(ts_node_child(node, i), depth - 1);
+            out += below(6) == 0 ? quantifier() : "";
+        }
+        return out + (below(16) == 0 ? " .)" : ")") + capture();
+    }
+
+    const TSLanguage* language_;
+    std::vector<TSNode> nodes_;
+    std::vector<std::string> types_;
+    std::uint64_t random_ = 20261213;
+};
+
+class QueryAnalysis : public testing::TestWithParam<std::string> {};
+
+TEST_P(QueryAnalysis, ShippedQueriesAreDecidedAsUpstreamDecides) {
+    const auto& spec = language(GetParam()).spec();
+    const auto* ts = language(GetParam()).ts_language();
+    const auto& rules = spec.rules;
+    const auto tags = rules.tags_query.empty() ? spec.grammar->tags_query : rules.tags_query.view();
+    const auto texts = samples(GetParam());
+    std::vector<parse::TreeHandle> trees;
+    std::vector<TSNode> roots;
+    for (const auto& text : texts) {
+        trees.push_back(parsed(GetParam(), text));
+        roots.push_back(ts_tree_root_node(trees.back().get()));
+    }
+    const std::string extraction = std::string(tags) + "\n" + std::string(rules.facts_query.view());
+    for (const std::string_view query : {std::string_view(extraction), rules.locals_query.view(),
+                                         rules.injections_query.view(), spec.highlights.view()}) {
+        EXPECT_FALSE(same(ts, std::string(query), roots).starts_with("error"));
+    }
+}
+
+TEST_P(QueryAnalysis, GeneratedQueriesAreDecidedAsUpstreamDecides) {
+    const auto text = samples(GetParam()).front();
+    const auto tree = parsed(GetParam(), text);
+    const auto root = ts_tree_root_node(tree.get());
+    PatternWriter writer(language(GetParam()).ts_language(), root);
+    int accepted = 0;
+    int impossible = 0;
+    // On until both kinds came up: most patterns of a small grammar can match.
+    for (int i = 0; i < 25 || ((accepted == 0 || impossible == 0) && i < 500); ++i) {
+        const auto said = same(language(GetParam()).ts_language(), writer.query(), {root});
+        accepted += said.starts_with("error") ? 0 : 1;
+        impossible += said.starts_with("error 5 ") ? 1 : 0; // TSQueryErrorStructure
+    }
+    EXPECT_GT(accepted, 0);
+    EXPECT_GT(impossible, 0);
+}
+
+std::vector<std::string> builtin_ids() {
+    std::vector<std::string> out;
+    for (const auto& grammar : grammars()) {
+        out.emplace_back(grammar.id);
+    }
+    return out;
+}
+
+INSTANTIATE_TEST_SUITE_P(Languages, QueryAnalysis, testing::ValuesIn(builtin_ids()),
+                         [](const auto& one) { return one.param; });
+
+TEST(QueryAnalysisErrors, AreUpstreamsInKindAndPlace) {
+    const std::string text = "class A { f(): number { return 1; } }\n";
+    const auto tree = parsed("typescript", text);
+    const auto* ts = language("typescript").ts_language();
+    const auto said = [&](const std::string& query) {
+        return same(ts, query, {ts_tree_root_node(tree.get())});
+    };
+    EXPECT_EQ(said("(program (program) @p)"), "error 5 at 9");
+    EXPECT_EQ(said("(identifier)\n(class_declaration (return_statement))"), "error 5 at 32");
+    EXPECT_EQ(said("(class_declaration body: (identifier))"), "error 5 at 19");
+    EXPECT_EQ(said("(identifier (identifier))"), "error 5 at 12");
+    EXPECT_EQ(said("(no_such_node)"), "error 2 at 1");
+    EXPECT_EQ(said("(program no_field: (_))"), "error 3 at 9");
+    EXPECT_EQ(said("(program"), "error 1 at 8");
+    EXPECT_FALSE(said("").starts_with("error"));
+}
+
+} // namespace
+} // namespace ulsp::analysis

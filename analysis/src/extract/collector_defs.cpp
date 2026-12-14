@@ -5,6 +5,7 @@
 #include "def_attributes.hpp"
 #include "interner.hpp"
 #include "java_parameters.hpp"
+#include "ruby_functions.hpp"
 
 #include <algorithm>
 #include <string>
@@ -74,6 +75,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     std::pmr::vector<std::uint32_t> stack(scratch_);
     std::pmr::unordered_map<std::uint64_t, std::uint32_t> ordinals(scratch_);
     std::pmr::unordered_set<std::uint64_t> members(scratch_);
+    std::pmr::unordered_set<std::uint32_t> module_functions(scratch_); // Ruby: where each starts
     const auto key_of = [](StrRef qualified, DefKind kind) {
         return (std::uint64_t{qualified.offset} << 8U) | static_cast<std::uint8_t>(kind);
     };
@@ -113,7 +115,15 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             }
             q += parse::node_text(d.qualifier, source_);
         }
-        const auto head = head_attributes(d.node, d.name, source_, *d.rules);
+        auto head = head_attributes(d.node, d.name, source_, *d.rules);
+        if (f.language == "ruby") {
+            if (d.kind == DefKind::module) {
+                ruby_module_functions(d.node, source_, module_functions);
+            } else if (d.kind == DefKind::method &&
+                       module_functions.contains(ts_node_start_byte(d.node))) {
+                head.modifiers = static_cast<std::uint16_t>(head.modifiers | modifier::static_);
+            }
+        }
         const auto emit = [&](TSNode extra) {
             auto qualified = name;
             if (!q.empty() || !ts_node_is_null(d.arguments)) {

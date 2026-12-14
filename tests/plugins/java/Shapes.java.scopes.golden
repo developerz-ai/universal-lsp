@@ -38,9 +38,10 @@ program 1:1-115:1
       bind target @72:22 <- 75:13 81:17
       block 72:30-89:6
         bind circle @73:13 <- 74:9
-        bind found @75:38 <- 76:13
-        block 75:45-77:10
-        try_with_resources_statement 78:9-80:10
+        parenthesized_expression..block 75:12-77:10
+          bind found @75:38 <- 76:13
+          block 75:45-77:10
+        resource_specification..block 78:13-80:10
           bind resource @78:23 <- 79:13
           block 78:42-80:10
         switch_rule 82:13-82:49

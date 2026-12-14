@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from './lib/cmd.ts';
@@ -42,12 +41,7 @@ async function registered(name: string): Promise<TestCommand> {
     exact,
   ]);
   if (listed.code !== 0) throw new Error(`ctest --show-only failed: ${listed.stderr.trim()}`);
-  const command = registeredCommand(
-    JSON.parse(listed.stdout),
-    name,
-    realpathSync(scratch.dir), // As ctest prints it.
-    build,
-  );
+  const command = registeredCommand(JSON.parse(listed.stdout), name);
   if (command === undefined) throw new Error(`ctest registers no test named '${name}'`);
   return command;
 }

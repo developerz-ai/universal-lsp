@@ -110,9 +110,11 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
     };
     std::optional<core::MappedFile> file; // opened early when the text names the language
     if (req.language.empty() && registry.reads_text(req.path)) {
-        if (auto mapped = open()) {
-            file = std::move(mapped).value();
+        auto mapped = open();
+        if (!mapped) { // never named from no text, then extracted from a second read
+            return {ExtractOutcome::Kind::vanished, nullptr, false, mapped.error().problem()};
         }
+        file = std::move(mapped).value();
     }
     const analysis::parse::Language* language = nullptr;
     try {

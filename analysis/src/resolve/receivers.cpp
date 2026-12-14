@@ -101,6 +101,7 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
     while (scope != extract::kNone && !class_like(defs.kind[scope])) {
         scope = defs.parent[scope];
     }
+    bool in_namespace = false; // and looking outside it: PHP's `Acme\area()` never means that
     // What the enclosing scope, the receiver and the name are joined by:
     // `Acme::Shape::area`, and in PHP a namespace in a namespace.
     const auto in = [&](std::string_view joint) {
@@ -109,24 +110,28 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
         if (!q.empty()) {
             q += joint;
         }
-        q += receiver;
-        q += self_.sep;
+        if (!receiver.empty()) {
+            q += receiver;
+            q += self_.sep;
+        }
         q += name;
         std::vector<SymRef> found;
         if (const auto qsid = ws_.strings.find(q)) {
             for (const auto& e : ws_.names.by_qname(*qsid)) {
                 ++ws_.candidates_examined;
                 if (e.family == self_.family && e.global && reachable(e) &&
-                    accepts(context, e.kind)) {
+                    accepts(context, e.kind) && !(in_namespace && e.kind == DefKind::function)) {
                     found.push_back(e.ref);
                 }
             }
             prefer_file(found, file_);
-            if (self_.language == "swift") {
-                prefer_swift_module(found);
-            }
         }
-        return Outcome::of(std::move(found), Provenance::resolved);
+        const bool seen = self_.language != "swift" || prefer_swift_module(found);
+        auto o = Outcome::of(std::move(found), Provenance::resolved);
+        if (!seen) {
+            o.demote(); // of a module this file does not import
+        }
+        return o;
     };
     for (;;) {
         auto o = in(self_.sep);
@@ -136,6 +141,7 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
         if (o.kind != Outcome::Kind::none || scope == extract::kNone) {
             return o;
         }
+        in_namespace = self_.language == "php" && defs.kind[scope] == DefKind::module;
         do {
             scope = defs.parent[scope];
         } while (scope != extract::kNone && !class_like(defs.kind[scope]));
@@ -225,11 +231,15 @@ Outcome Lookup::cpp_path(std::string_view receiver, std::string_view name, RefCo
         return cpp().outcome(std::move(found), context);
     }
     // No include shows `name` there, or none shows the path. Spelled whole, a
-    // qualified name still says which definition is meant.
+    // qualified name still says which definition may be meant.
     auto o = space.empty() ? qualified(cpp_untemplated(receiver), name, context, enclosing)
                            : qualified(space, name, context, extract::kNone);
     if (o.kind == Outcome::Kind::none) {
         o.kind = Outcome::Kind::parked;
+    }
+    if (o.certain() &&
+        (o.targets.front().file != file_ || cpp().excluded(o.targets.front(), at_))) {
+        o.demote();
     }
     return o;
 }
@@ -265,9 +275,17 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (elixir_module_name(receiver)) {
         return elixir_named(elixir_module(receiver, enclosing) + "." + std::string(name), context);
     }
+    const bool late = self_.language == "php" && receiver == "static";
     if (self_.language == "php") {
-        // `static::make()` starts at the class, as `self::` does here.
+        // `static::make()` starts at the class called, which may be one below.
         receiver = receiver == "static" ? "self" : receiver == "parent" ? "super" : receiver;
+        if (receiver.starts_with('\\')) { // `\Acme\area()`: from the global namespace, whole
+            auto o = qualified(receiver.substr(1), name, context, extract::kNone);
+            if (o.kind == Outcome::Kind::none) {
+                o.kind = Outcome::Kind::parked;
+            }
+            return o;
+        }
     }
     auto with = [](std::vector<SymRef> targets, Provenance certain) {
         return Outcome::of(std::move(targets), certain);
@@ -299,7 +317,14 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                 }
             }
             if (!found.empty()) {
-                return with(std::move(found), Provenance::resolved);
+                auto o = with(std::move(found), Provenance::resolved);
+                const bool is_enum =
+                    rec(owner->file).surface().defs.kind[owner->def] == DefKind::type;
+                if (late && o.certain() && !is_enum && !is_final(*owner) &&
+                    !is_final(o.targets.front())) {
+                    o.demote();
+                }
+                return o;
             }
         }
         return global(name_sid, context, true);

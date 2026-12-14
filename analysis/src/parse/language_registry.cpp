@@ -2,10 +2,10 @@
 
 #include "analysis/extract/rules_from_plugin.hpp"
 #include "analysis/extract/vocabulary.hpp"
+#include "analysis/official_plugins.hpp"
 #include "analysis/types/rules.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
-#include "engine/plugin/registry.hpp"
 #include "engine/version.h"
 
 #include <algorithm>
@@ -107,14 +107,6 @@ void validate_vocabulary(const CompiledQuery& q) {
     }
 }
 
-std::vector<plugin::Plugin> official_plugins() {
-    plugin::LoadOptions options;
-    for (const auto& g : grammars()) {
-        options.official_grammars.emplace_back(g.id);
-    }
-    return plugin::load_official_plugins(options);
-}
-
 core::ConfigError conflict(std::string_view what, const std::string& key, const Language* first,
                            const Language* second) {
     return {"parse::LanguageRegistry",
@@ -147,8 +139,7 @@ std::unordered_map<std::string_view, Served> served(const std::vector<plugin::Pl
     return out;
 }
 
-std::vector<LanguageSpec> builtin_specs() {
-    const auto plugins = official_plugins();
+std::vector<LanguageSpec> builtin_specs(const std::vector<plugin::Plugin>& plugins) {
     const auto by_grammar = served(plugins);
     std::vector<LanguageSpec> specs;
     for (const auto& grammar : grammars()) {
@@ -174,6 +165,16 @@ std::vector<LanguageSpec> builtin_specs() {
                                    "add plugins/" + std::string(grammar.id) + "/plugin.lua");
     }
     return specs;
+}
+
+/// The extensions of a base name in lower case, longest first: ".d.ts", ".ts".
+std::vector<std::string> extensions_of(std::string_view base) {
+    std::vector<std::string> out;
+    for (auto dot = base.find('.', 1); dot != std::string_view::npos;
+         dot = base.find('.', dot + 1)) {
+        out.push_back(lower(base.substr(dot)));
+    }
+    return out;
 }
 
 // `#!/usr/bin/env -S python3 -u` -> "python3"; `#!/bin/bash` -> "bash".
@@ -376,7 +377,12 @@ LanguageRegistry::LanguageRegistry(std::vector<LanguageSpec> specs) {
 }
 
 const LanguageRegistry& LanguageRegistry::builtin() {
-    static const LanguageRegistry registry(builtin_specs());
+    static const LanguageRegistry registry = [] {
+        // Held until every Language is built: each one's version hashes its type rules,
+        // which come from the same plugins (types::builtin_type_rules).
+        const auto plugins = official_plugins();
+        return LanguageRegistry(builtin_specs(*plugins));
+    }();
     return registry;
 }
 
@@ -391,42 +397,59 @@ const Language* LanguageRegistry::find_by_name(std::string_view name) const {
 }
 
 bool LanguageRegistry::reads_text(std::string_view path) const {
-    const std::filesystem::path p{path};
-    const auto ext = lower(p.extension().string());
-    return !by_file_name_.contains(p.filename().string()) &&
-           (!by_extension_.contains(ext) || by_marker_.contains(ext));
+    const auto base = std::filesystem::path{path}.filename().string();
+    if (by_file_name_.contains(base)) {
+        return false;
+    }
+    for (const auto& ext : extensions_of(base)) {
+        if (by_marker_.contains(ext)) {
+            return true;
+        }
+        if (by_extension_.contains(ext)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 const Language* LanguageRegistry::detect(std::string_view path, std::string_view text,
                                          const DetectOverrides& overrides) const {
-    const std::filesystem::path p{path};
-    const auto base = p.filename().string();
-    const auto ext = lower(p.extension().string());
+    const auto base = std::filesystem::path{path}.filename().string();
+    const auto extensions = extensions_of(base);
 
-    for (const auto& key : {base, ext}) {
-        if (key.empty()) {
-            continue;
+    const auto overridden = [&](const std::string& key) -> const Language* {
+        const auto it = overrides.find(key);
+        if (it == overrides.end()) {
+            return nullptr;
         }
-        if (const auto it = overrides.find(key); it != overrides.end()) {
-            const auto* lang = find(it->second);
-            if (lang == nullptr) {
-                throw core::ConfigError("parse::LanguageRegistry::detect",
-                                        "override '" + key + "' names unknown language '" +
-                                            it->second + "'",
-                                        "use a registered language id");
-            }
+        const auto* lang = find(it->second);
+        if (lang == nullptr) {
+            throw core::ConfigError("parse::LanguageRegistry::detect",
+                                    "override '" + key + "' names unknown language '" + it->second +
+                                        "'",
+                                    "use a registered language id");
+        }
+        return lang;
+    };
+    if (const auto* lang = overridden(base)) {
+        return lang;
+    }
+    for (const auto& ext : extensions) {
+        if (const auto* lang = overridden(ext)) {
             return lang;
         }
     }
     if (const auto it = by_file_name_.find(base); it != by_file_name_.end()) {
         return it->second;
     }
-    if (const auto it = by_marker_.find(ext);
-        it != by_marker_.end() && it->second.markers.found_in(text)) {
-        return it->second.language;
-    }
-    if (const auto it = by_extension_.find(ext); !ext.empty() && it != by_extension_.end()) {
-        return it->second;
+    for (const auto& ext : extensions) {
+        if (const auto it = by_marker_.find(ext);
+            it != by_marker_.end() && it->second.markers.found_in(text)) {
+            return it->second.language;
+        }
+        if (const auto it = by_extension_.find(ext); it != by_extension_.end()) {
+            return it->second;
+        }
     }
     const auto head = text.substr(0, head_bytes);
     if (const auto program = shebang_program(head); !program.empty()) {

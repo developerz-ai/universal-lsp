@@ -33,6 +33,7 @@ private:
         std::uint32_t name;
         std::uint8_t least;
         std::uint8_t most;
+        std::uint32_t parameters;
     };
 
     std::vector<Call> calls_;

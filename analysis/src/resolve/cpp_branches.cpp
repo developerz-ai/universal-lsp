@@ -15,10 +15,24 @@ bool holds(Span span, std::uint32_t at) {
     return span.begin <= at && at < span.end;
 }
 
-/// Whether some branch holds `place` and not `reader`.
-bool doubtful(std::span<const Span> branches, std::uint32_t place, std::uint32_t reader) {
-    return std::ranges::any_of(branches,
-                               [&](Span b) { return holds(b, place) && !holds(b, reader); });
+/// Whether a branch holds `place`, in `there`, whose condition holds in none of
+/// the branches around `reader`, in `here`. One condition spelled twice is the
+/// same: a macro that changes in between is not looked for.
+bool doubtful(const extract::CppFacts& there, std::uint32_t place, const extract::CppFacts& here,
+              std::uint32_t reader) {
+    for (std::size_t b = 0; b < there.conditionals.size(); ++b) {
+        if (!holds(there.conditionals[b], place)) {
+            continue;
+        }
+        bool known = false;
+        for (std::size_t h = 0; h < here.conditionals.size() && !known; ++h) {
+            known = here.condition[h] == there.condition[b] && holds(here.conditionals[h], reader);
+        }
+        if (!known) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// Whether `place` and `reader` are in two branches of one `#if`. Those touch:
@@ -48,16 +62,15 @@ bool exclusive(std::span<const Span> branches, std::uint32_t place, std::uint32_
 } // namespace
 
 bool CppLookup::in_conditional(FileId file, std::uint32_t offset, const From& at) const {
-    const auto& branches = rec(file).surface().cpp->conditionals;
-    if (doubtful(branches, offset, file == at.file ? at.offset : extract::kNone)) {
+    const auto& here = *rec(at.file).surface().cpp;
+    if (doubtful(*rec(file).surface().cpp, offset, here, at.offset)) {
         return true;
     }
-    const auto includes = unit_->tu.conditional(file);
-    const auto& around = rec(root_).surface().cpp->conditionals;
+    const auto includes = unit_->tu.conditional(file, at.point);
     return !includes.empty() &&
            std::ranges::all_of(includes, [&](const TranslationUnit::Conditional& include) {
                return include.nested || at.file != root_ ||
-                      doubtful(around, include.root_line, at.offset);
+                      doubtful(here, include.root_line, here, at.offset);
            });
 }
 
@@ -65,7 +78,7 @@ bool CppLookup::excluded(FileId file, std::uint32_t offset, const From& at) cons
     if (file == at.file && exclusive(rec(file).surface().cpp->conditionals, offset, at.offset)) {
         return true;
     }
-    const auto includes = unit_->tu.conditional(file);
+    const auto includes = unit_->tu.conditional(file, at.point);
     const auto& around = rec(root_).surface().cpp->conditionals;
     return at.file == root_ && !includes.empty() &&
            std::ranges::all_of(includes, [&](const TranslationUnit::Conditional& include) {

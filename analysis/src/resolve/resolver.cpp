@@ -74,11 +74,15 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     auto next = build_record(ws, std::move(facts), path);
     next.consulted = std::move(ws.records[id].consulted);
     next.import_stems = std::move(ws.records[id].import_stems);
+    // Until resolve() reads the new ones: a header removed before that still
+    // finds who included it through this file (dependents_of_includes).
+    next.imports = std::move(ws.records[id].imports);
     ws.records[id] = std::move(next);
     ws.names.add(id, ws.records[id]);
     ws.cpp_names.add(ws.strings, id, ws.records[id]);
     FlatSet<FileId> dirty;
     dependents_of_change(ws, id, before, existed, dirty);
+    all_dirty_ = all_dirty_ || (!existed && is_swift_manifest(path)); // targets move
     dirty_.insert(dirty_.end(), dirty.begin(), dirty.end());
     dirty_.push_back(id);
     return id;
@@ -212,6 +216,7 @@ void Resolver::remove(std::string_view path) {
     ws.reverse.update(*id, rec.consulted, {});
     ws.reverse.update_stems(*id, rec.import_stems, {});
     ws.files.remove(*id);
+    all_dirty_ = all_dirty_ || is_swift_manifest(path);
     rec = FileRecord{};
     dirty.erase(*id);
     dirty_.insert(dirty_.end(), dirty.begin(), dirty.end());
@@ -340,7 +345,9 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
         const auto spec = facts.str(facts.imports.spec[i]);
         detail::watch_import(ws, rec.language, spec, imp, consulted);
         for (const auto t : imp.targets) {
-            if (t != file) {
+            const bool sure = rec.language != "swift" ||
+                              swift_same_package(ws.files.path(file), ws.files.path(t), ws.files);
+            if (t != file && sure) {
                 edges.push_back({.from_def = kNone,
                                  .to = {t, kNone},
                                  .kind = EdgeKind::imports,
@@ -360,7 +367,9 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
             }
             continue;
         }
-        auto kind = graph::edge_kind(facts.refs.context[r]);
+        // Ruby's `x.level = v` calls `level=`.
+        auto kind =
+            rec.calls_setter(facts, r) ? EdgeKind::calls : graph::edge_kind(facts.refs.context[r]);
         if (kind == EdgeKind::extends && facts.refs.enclosing[r] == kNone) {
             if (rec.language != "ruby") {
                 continue; // an inherit outside any type is Rust's bare `impl Foo`: no base

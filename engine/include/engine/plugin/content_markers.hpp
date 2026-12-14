@@ -2,9 +2,9 @@
 // text holds a construct only C++ has. A plugin declares those constructs as
 // token sequences (`languages[].content_markers`); this finds them.
 //
-// Read like C-family source: comments, string and character literals and whole
-// preprocessor directives hold no marker, so a word in a licence text, a
-// message or a macro body never decides.
+// Read like C-family source: comments, string and character literals, whole
+// preprocessor directives and `[[attributes]]` hold no marker, so a word in a
+// licence text, a message or a macro body never decides.
 #ifndef ULSP_ENGINE_PLUGIN_CONTENT_MARKERS_HPP
 #define ULSP_ENGINE_PLUGIN_CONTENT_MARKERS_HPP
 
@@ -18,7 +18,7 @@ class ContentMarkers {
 public:
     /// What is wrong with `marker`, to follow its quoted text; empty when
     /// nothing is. A marker is two or more tokens with one space between them,
-    /// the first a word: `class * {`, `std ::`. `*` is any one word.
+    /// the first a word: `class * {`, `std :: *`. `*` is any one word.
     static std::string_view problem(std::string_view marker);
 
     /// Throws ConfigError for a marker with a `problem`.

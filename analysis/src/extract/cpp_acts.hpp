@@ -19,6 +19,7 @@ enum class Act : std::uint8_t {
     space,
     type,
     block,
+    range_for,  // a block its variable is declared in
     callable,   // a block its own parameter list belongs to
     declarator, // a function's: its name and parameters
     parameters,
@@ -35,7 +36,10 @@ enum class Act : std::uint8_t {
     include,
     macro,
     directive,
-    conditional,
+    if_,
+    else_,
+    endif,
+    stray,
 };
 
 inline constexpr std::pair<std::string_view, Act> kActs[]{
@@ -47,7 +51,7 @@ inline constexpr std::pair<std::string_view, Act> kActs[]{
     {"template_declaration", Act::template_},
     {"template_parameter_list", Act::template_parameters},
     {"for_statement", Act::block},
-    {"for_range_loop", Act::block},
+    {"for_range_loop", Act::range_for},
     {"if_statement", Act::block},
     {"while_statement", Act::block},
     {"switch_statement", Act::block},
@@ -73,11 +77,16 @@ inline constexpr std::pair<std::string_view, Act> kActs[]{
     {"preproc_def", Act::macro},
     {"preproc_function_def", Act::macro},
     {"preproc_call", Act::directive},
-    {"preproc_if", Act::conditional},
-    {"preproc_ifdef", Act::conditional},
-    {"preproc_elif", Act::conditional},
-    {"preproc_elifdef", Act::conditional},
-    {"preproc_else", Act::conditional},
+    // The directives themselves: an error can end the node of an `#if` early.
+    {"#if", Act::if_},
+    {"#ifdef", Act::if_},
+    {"#ifndef", Act::if_},
+    {"#elif", Act::else_},
+    {"#elifdef", Act::else_},
+    {"#elifndef", Act::else_},
+    {"#else", Act::else_},
+    {"#endif", Act::endif},
+    {"preproc_directive", Act::stray},
 };
 
 /// Symbol id -> act: the walk visits every node, so no string is compared there.

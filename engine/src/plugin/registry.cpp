@@ -252,7 +252,18 @@ void Registry::warm_this_thread() const {
     bound_state(id_, budget_, plugins_);
 }
 
+namespace {
+
+std::atomic<std::size_t> official_loads{0};
+
+} // namespace
+
+std::size_t official_plugin_loads() noexcept {
+    return official_loads;
+}
+
 std::vector<Plugin> load_official_plugins(const LoadOptions& options) {
+    ++official_loads;
     std::vector<Plugin> out;
     for (const generated::EmbeddedPlugin& embedded : generated::kOfficialPlugins) {
         const FileReader files =

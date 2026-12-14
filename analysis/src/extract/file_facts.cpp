@@ -224,20 +224,21 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(refs.keyword_labels) + v(refs.receiver) + v(refs.receiver_is_path) +
            v(refs.receiver_type) + v(refs.receiver_via) + v(imports.spec) + v(imports.range) +
            v(imports.first_bound) + v(imports.bound_count) + v(imports.bound_names) +
-           v(imports.reexport) + v(namespace_directives.name) + v(namespace_directives.statement) +
-           v(namespace_directives.scope) + v(literals.label) + v(literals.value) +
-           v(literals.range) + v(tests.kind) + v(tests.name) + v(tests.range) + v(tests.def) +
-           v(bindings.name) + v(bindings.type) + v(bindings.scope) +
+           v(imports.reexport) + v(imports.visible_until) + v(namespace_directives.name) +
+           v(namespace_directives.statement) + v(namespace_directives.scope) + v(literals.label) +
+           v(literals.value) + v(literals.range) + v(tests.kind) + v(tests.name) + v(tests.range) +
+           v(tests.def) + v(bindings.name) + v(bindings.type) + v(bindings.scope) +
            v(namespace_directives.scope_kind) + v(namespace_aliases.name) +
            v(namespace_aliases.target) + v(namespace_aliases.statement) +
            v(namespace_aliases.scope) + v(namespace_aliases.scope_kind) + v(cpp->usings.path) +
            v(cpp->usings.statement) + v(cpp->usings.scope) + v(cpp->usings.scope_kind) +
            v(cpp->usings.enumerators) + v(cpp->hidden.name) + v(cpp->hidden.at) +
            v(cpp->hidden.scope) + v(cpp->hidden.scope_kind) + v(cpp->macro) + v(cpp->macro_at) +
-           v(cpp->conditionals) + v(cpp->inline_namespaces) + v(cpp->argument_call) +
-           v(cpp->argument_type) + v(cpp->arity.call) + v(cpp->arity.passed) +
-           v(cpp->arity.function) + v(cpp->arity.least) + v(cpp->arity.most) + v(bindings.at) +
-           v(bindings.region) + v(code_spans.text) + v(code_spans.line) + v(code_spans.section) +
+           v(cpp->conditionals) + v(cpp->condition) + v(cpp->inline_namespaces) +
+           v(cpp->argument_call) + v(cpp->argument_type) + v(cpp->arity.call) +
+           v(cpp->arity.passed) + v(cpp->arity.function) + v(cpp->arity.least) +
+           v(cpp->arity.most) + v(cpp->arity.parameters) + v(bindings.at) + v(bindings.region) +
+           v(code_spans.text) + v(code_spans.line) + v(code_spans.section) +
            (cpp.allocated() ? sizeof(CppFacts) : 0);
 }
 

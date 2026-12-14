@@ -64,9 +64,20 @@ void index_namespace_import_scopes(FileRecord& record);
 
 class FactsSource;
 
+/// A file that says where a SwiftPM package starts.
+bool is_swift_manifest(std::string_view path);
+
+/// The targets `path` can be in, by its directories alone: where packages
+/// start decides which one it is.
+std::vector<std::string_view> swift_target_names(std::string_view path);
+
 /// The directory of the SwiftPM target `path` is in (`lib/Sources/Geometry`);
 /// empty outside that layout.
-std::string_view swift_module_root(std::string_view path);
+std::string_view swift_module_root(std::string_view path, const FileSet& files);
+
+/// Two Swift files in one package. Nothing here says what a package depends
+/// on, so a name found in another one is never certain.
+bool swift_same_package(std::string_view a, std::string_view b, const FileSet& files);
 
 namespace detail {
 ImportResolution resolve_swift(const ImportRequest& r, const FileSet& files);

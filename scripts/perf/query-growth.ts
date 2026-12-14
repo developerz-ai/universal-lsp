@@ -31,13 +31,19 @@ export const MANY = 800;
 /** Measured 2026-12-12: 21 800 to 31 800 over the verbs and four builds; #150's `symbol` took 72 000 to 80 000. */
 export const MAX_PER_FILE = 45_000;
 
+export interface Query {
+  args: string[];
+  /** The field of `data` that holds the answer, and what a right one has in it. */
+  answer: [field: string, has: string];
+}
+
 /** The read verbs an agent calls most, each about a symbol in the middle of the project. */
-export const QUERIES: string[][] = [
-  ['symbol', 'Store50'],
-  ['search', 'store'],
-  ['relations', 'build_50'],
-  ['impact', 'build_50'],
-  ['explore', 'Store50 find'],
+export const QUERIES: Query[] = [
+  { args: ['symbol', 'Store50'], answer: ['symbols', 'src/store_50.py'] },
+  { args: ['search', 'store'], answer: ['hits', 'src/store_'] },
+  { args: ['relations', 'build_50'], answer: ['incoming', 'Store51.find_51'] },
+  { args: ['impact', 'build_50'], answer: ['dependents', 'Store51.find_51'] },
+  { args: ['explore', 'Store50 find'], answer: ['text', 'class Store50:'] },
 ];
 
 /** File `i` of a project: a class, its methods and a function, calling into file `i - 1`. */
@@ -70,6 +76,20 @@ export function collected(stderr: string): number {
   if (!Number.isInteger(n) || n <= 0)
     throw new QueryGrowthError(`callgrind reported no instruction count:\n${stderr}`);
   return n;
+}
+
+/** Throws unless `stdout` is a `--json` answer to `query`: a low count of no work proves nothing. */
+export function checkAnswer({ args, answer: [field, has] }: Query, stdout: string): void {
+  let answer: unknown;
+  try {
+    answer = (JSON.parse(stdout) as { data?: Record<string, unknown> }).data?.[field];
+  } catch {
+    // Not JSON: no answer, reported below with what was printed.
+  }
+  if (!JSON.stringify(answer ?? null).includes(has))
+    throw new QueryGrowthError(
+      `ulsp ${args.join(' ')} did not answer "${has}" in data.${field}: ${stdout.slice(0, 500) || '(empty)'}`,
+    );
 }
 
 export interface Growth {
@@ -108,14 +128,16 @@ async function measure(ulsp: string): Promise<Growth[]> {
   const roots = [await project(FEW), await project(MANY)];
   const jobs = QUERIES.flatMap((query) => roots.map((root) => ({ query, root })));
   const counts = await runPool(jobs, availableParallelism(), async ({ query, root }) => {
+    const { args } = query;
     const callgrind = ['valgrind', '--tool=callgrind', '--callgrind-out-file=/dev/null'];
-    const result = await run([...callgrind, ulsp, ...query, '--json'], root, env);
+    const result = await run([...callgrind, ulsp, ...args, '--json'], root, env);
     if (result.code !== 0)
-      throw new QueryGrowthError(`ulsp ${query.join(' ')} exited ${result.code}: ${result.stderr}`);
+      throw new QueryGrowthError(`ulsp ${args.join(' ')} exited ${result.code}: ${result.stderr}`);
+    checkAnswer(query, result.stdout);
     return collected(result.stderr);
   });
-  return QUERIES.map((query, i) =>
-    growth(query.join(' '), counts[2 * i] ?? 0, counts[2 * i + 1] ?? 0),
+  return QUERIES.map(({ args }, i) =>
+    growth(args.join(' '), counts[2 * i] ?? 0, counts[2 * i + 1] ?? 0),
   );
 }
 

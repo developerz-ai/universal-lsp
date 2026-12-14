@@ -417,8 +417,8 @@ TEST(Resolve, CppMemberUsingInsideNamespace) {
 
 TEST(Resolve, CppConditionalStaticIsNotVisibleAcrossTranslationUnits) {
     CodeGraph g;
-    test::load(g, {{"hidden.cpp", "#if 1\nstatic void hidden() {}\n#endif\n"
-                                  "void local() { hidden(); }\n"},
+    test::load(g, {{"hidden.cpp", "#if 1\nstatic void hidden() {}\n"
+                                  "void local() { hidden(); }\n#endif\n"},
                    {"caller.cpp", "void run() { hidden(); }\n"}});
     EXPECT_TRUE(has_edge(g, "hidden.cpp:local -calls[resolved]-> hidden.cpp:hidden"))
         << test::reference_edges(g);
@@ -444,7 +444,8 @@ TEST(Resolve, CppHeaderLinkageChangeInvalidatesReferences) {
     CodeGraph g;
     test::load(g, {{"box.hpp", "namespace detail { void helper() {} }\n"},
                    {"caller.cpp", "void run() { detail::helper(); }\n"}});
-    const std::string edge = "caller.cpp:run -calls[resolved]-> box.hpp:detail::helper";
+    const std::string edge =
+        "caller.cpp:run -calls_candidate[heuristic of 1]-> box.hpp:detail::helper";
     ASSERT_TRUE(has_edge(g, edge)) << test::reference_edges(g);
     test::feed(g, "box.hpp", "namespace detail { static void helper() {} }\n");
     g.settle();

@@ -55,7 +55,8 @@
 (event_field_declaration
   (variable_declaration (variable_declarator name: (identifier) @name))) @definition.field
 (event_declaration name: (identifier) @name) @definition.field
-; `record Order(int Id);`: each parameter is a property of the record.
+; `record Order(int Id);`: each parameter is a property of the record, unless it
+; is the base's or the body's (csharp_records.hpp).
 (record_declaration
   (parameter_list (parameter name: (identifier) @name) @definition.field))
 
@@ -64,18 +65,19 @@
 (base_list
   [
     (generic_name . (identifier) @name)
-    (qualified_name name: (identifier) @name)
+    (qualified_name name: [(identifier) @name (generic_name . (identifier) @name)])
     (primary_constructor_base_type
       type: [
         (identifier) @name
         (generic_name . (identifier) @name)
-        (qualified_name name: (identifier) @name)
+        (qualified_name name: [(identifier) @name (generic_name . (identifier) @name)])
       ])
   ]) @reference.inherit
 
 ; `new Shop.Order()`.
 (object_creation_expression
-  type: (qualified_name name: (identifier) @name)) @reference.instantiate
+  type: (qualified_name
+    name: [(identifier) @name (generic_name . (identifier) @name)])) @reference.instantiate
 
 ; `repo?.Find()`.
 (invocation_expression
@@ -85,8 +87,13 @@
 
 ; A type in any position the grammar names `type`: User?, User[], (User)x,
 ; typeof(User), `is User u`, foreach, catch, locals, tuples.
-(_ type: [(identifier) @name (qualified_name name: (identifier) @name)]) @reference.type
-(method_declaration returns: (qualified_name name: (identifier) @name)) @reference.type
+(_ type: [
+  (identifier) @name
+  (qualified_name name: [(identifier) @name (generic_name . (identifier) @name)])
+]) @reference.type
+(method_declaration
+  returns: (qualified_name
+    name: [(identifier) @name (generic_name . (identifier) @name)])) @reference.type
 ; `x is User` parses as a constant pattern; only a type of that name matches.
 (constant_pattern (identifier) @name) @reference.type
 (as_expression right: (identifier) @name) @reference.type

@@ -65,7 +65,8 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record) {
             .bases = inheritance(facts),
             .parameters = keyword_parameters(facts),
             .cpp_names = cpp_name_set(ws.strings, record),
-            .include_signature = includes_headers(record) ? include_signature(facts, ws.files) : 0};
+            .include_signature =
+                includes_headers(record) ? include_signature(ws.strings, record, ws.files) : 0};
 }
 
 void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty) {

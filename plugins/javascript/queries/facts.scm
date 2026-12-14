@@ -146,9 +146,9 @@
 ]
 
 ; JSX only (plugins/tsx, plugins/javascript). `<Page />` and `<ui.Page />` call
-; the component; `<div>` is an element.
-((jsx_opening_element name: (identifier) @name) @reference.call (#match? @name "^[A-Z]"))
-((jsx_self_closing_element name: (identifier) @name) @reference.call (#match? @name "^[A-Z]"))
+; the component, `<_Page />` too; `<div>` is an element.
+((jsx_opening_element name: (identifier) @name) @reference.call (#not-match? @name "^[a-z]"))
+((jsx_self_closing_element name: (identifier) @name) @reference.call (#not-match? @name "^[a-z]"))
 (jsx_opening_element name: (member_expression property: (property_identifier) @name)) @reference.call
 (jsx_self_closing_element name: (member_expression property: (property_identifier) @name)) @reference.call
 (jsx_opening_element name: (identifier) @reference.local)

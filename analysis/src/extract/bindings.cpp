@@ -45,11 +45,26 @@ std::uint32_t owner_row(const FileFacts& f, std::uint32_t member) {
     return kNone;
 }
 
+// `Foo` in TypeScript's `Foo[]`, `Foo<T>[]` and `Foo["key"]`: what has the
+// annotation is no Foo. From the tree: a comment may stand before the bracket.
+bool element_of(TSNode type) {
+    auto parent = ts_node_parent(type);
+    const auto wraps = [](std::string_view kind) {
+        return kind == "generic_type" || kind == "nested_type_identifier";
+    };
+    while (!ts_node_is_null(parent) && wraps(ts_node_type(parent))) {
+        parent = ts_node_parent(parent);
+    }
+    const std::string_view around = ts_node_is_null(parent) ? "" : ts_node_type(parent);
+    return around == "array_type" || around == "lookup_type";
+}
+
 } // namespace
 
 std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
                                          const ReceiverRules& rules,
-                                         std::span<const std::uint32_t> members, Interner& intern) {
+                                         std::span<const std::uint32_t> members,
+                                         std::span<const TSNode> names, Interner& intern) {
     const ConstructionSyntax construction{.type_call = rules.type_call,
                                           .literal = rules.literal,
                                           .any_case_literal = rules.any_case_literal,
@@ -197,8 +212,10 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
             if (cpp && f.refs.receiver_is_path[i] != 0 && receiver != "?") {
                 type.insert(0, std::string(receiver) + "::"); // `other::Store s` is no `Store`
             }
-            if ((receiver.empty() || start != range.begin) && !partial_type(source, range.end)) {
-                add(annotated_name_before(source, start), type, scope, range.begin);
+            if (const auto name = annotated_name_before(source, start);
+                !name.empty() && (receiver.empty() || start != range.begin) &&
+                !element_of(names[i]) && !union_type(source, range.end)) {
+                add(name, type, scope, range.begin);
             }
             if (rules.declarations == DeclarationOrder::type_name) {
                 const auto name = declared_name_after(source, range.end);

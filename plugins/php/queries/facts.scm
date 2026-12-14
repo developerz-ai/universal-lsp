@@ -2,13 +2,16 @@
 ; analysis/include/analysis/extract/rules.hpp).
 
 ; require 'lib/x.php', and from this file's directory, require __DIR__ . '/x.php'.
-([
+; `__DIR__/` at the front of a spec is always that constant: a path that spells it,
+; and `__DIR__ . 'x.php'` (a name beside the directory, not in it) are left out.
+(([
   (require_expression [(string (string_content) @import.source) (encapsed_string . (string_content) @import.source .)])
   (require_once_expression [(string (string_content) @import.source) (encapsed_string . (string_content) @import.source .)])
   (include_expression [(string (string_content) @import.source) (encapsed_string . (string_content) @import.source .)])
   (include_once_expression [(string (string_content) @import.source) (encapsed_string . (string_content) @import.source .)])
 ]) @import
-([
+  (#not-match? @import.source "^__DIR__/"))
+(([
   (require_expression (binary_expression
     left: (name) @import.prefix (#eq? @import.prefix "__DIR__")
     right: [(string (string_content) @import.source) (encapsed_string . (string_content) @import.source .)]))
@@ -22,6 +25,7 @@
     left: (name) @import.prefix (#eq? @import.prefix "__DIR__")
     right: [(string (string_content) @import.source) (encapsed_string . (string_content) @import.source .)]))
 ]) @import
+  (#match? @import.source "^/"))
 
 ; use Shop\Money\Amount; — a class the autoloader finds, not a file. Each
 ; clause is its own import (`use A, B;`); `use X\Route as R;` binds R; a bare

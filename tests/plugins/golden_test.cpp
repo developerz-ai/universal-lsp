@@ -193,8 +193,9 @@ const std::string& required_query(const parse::Language& language, plugin::Query
     return text;
 }
 
-// The scope tree of queries.locals, nested by range: each scope's node type and
-// lines, the names bound in it, and the references LocalsIndex sends to each.
+// The scope tree LocalsIndex builds from queries.locals: each scope's node type
+// (of its first and last node when it spans several) and lines, the names it has
+// and the references the index sends to each.
 std::string scopes(const fs::path& file) {
     const auto sample = parse_sample(file);
     const parse::CompiledQuery query(sample.language->ts_language(),
@@ -203,83 +204,89 @@ std::string scopes(const fs::path& file) {
     const TSNode root = ts_tree_root_node(sample.tree.get());
     parse::RunResult result;
     const auto index = parse::LocalsIndex::build(query, root, sample.source, {}, result);
-    const auto by_range = [](TSNode a, TSNode b) {
-        return std::tuple(ts_node_start_byte(a), ~ts_node_end_byte(a), std::string(ts_node_type(a)),
-                          a.id) < std::tuple(ts_node_start_byte(b), ~ts_node_end_byte(b),
-                                             std::string(ts_node_type(b)), b.id);
-    };
-    std::set<TSNode, decltype(by_range)> scope_nodes(by_range);
-    std::set<TSNode, decltype(by_range)> definitions(by_range);
-    std::map<std::uint32_t, std::set<std::pair<std::uint32_t, std::uint32_t>>> uses;
-    std::set<TSNode, decltype(by_range)> references(by_range);
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> types;
+    std::map<std::uint32_t, TSPoint> points;               // of the offsets printed below
+    std::map<std::uint32_t, std::set<std::uint32_t>> uses; // definition -> references
     (void)parse::run_query(query, root, sample.source, {}, [&](const parse::Match& m) {
+        TSNode from{};
         for (const auto& c : m.captures) {
             const auto capture = query.capture_name(c.id);
-            if (capture == "local.scope") {
-                scope_nodes.insert(c.node);
-            } else if (capture.starts_with("local.definition")) {
-                definitions.insert(c.node);
+            const auto begin = ts_node_start_byte(c.node);
+            const auto end = ts_node_end_byte(c.node);
+            points.emplace(begin, ts_node_start_point(c.node));
+            points.emplace(end, ts_node_end_point(c.node));
+            if (capture == "local.scope.from") {
+                from = c.node;
+            } else if (capture == "local.scope.to") {
+                types.emplace(std::pair(ts_node_start_byte(from), end),
+                              std::string(ts_node_type(from)) + ".." + ts_node_type(c.node));
+            } else if (capture.starts_with("local.scope")) {
+                types.emplace(std::pair(begin, end), ts_node_type(c.node));
             } else if (capture == "local.reference") {
-                references.insert(c.node);
+                const auto site = index.definition_site(c.node, sample.source, {});
+                if (site && site->position != begin) {
+                    uses[site->position].insert(begin);
+                }
             }
         }
     });
-    for (const TSNode node : references) {
-        const auto site = index.definition_site(node, sample.source, {});
-        if (site && site->position != ts_node_start_byte(node)) {
-            const auto at = ts_node_start_point(node);
-            uses[site->position].emplace(at.row, at.column);
-        }
-    }
-    std::string out;
-    std::vector<std::uint32_t> open; // the end of every enclosing scope
-    const auto indent = [&](std::uint32_t begin) {
-        while (!open.empty() && open.back() <= begin) {
-            open.pop_back();
-        }
-        return std::string(open.size() * 2, ' ');
-    };
-    auto next = definitions.begin();
-    const auto bindings_before = [&](std::uint32_t limit) {
-        for (; next != definitions.end() && ts_node_start_byte(*next) < limit; ++next) {
-            const auto begin = ts_node_start_byte(*next);
-            out += indent(begin) + "bind " + std::string(parse::node_text(*next, sample.source)) +
-                   " @" + position(ts_node_start_point(*next));
-            if (const auto it = uses.find(begin); it != uses.end()) {
-                out += " <-";
-                for (const auto& [row, column] : it->second) {
-                    out += " " + position({row, column});
-                }
+    // Scopes and the names they have, in document order under their scope.
+    const auto all = index.scopes();
+    std::vector<std::map<std::pair<std::uint32_t, std::uint32_t>, std::string>> inside(all.size());
+    for (const auto& d : index.definitions()) {
+        auto line = "bind " + std::string(d.name) + " @" + position(points.at(d.position));
+        if (const auto it = uses.find(d.position); it != uses.end()) {
+            line += " <-";
+            for (const auto use : it->second) {
+                line += " " + position(points.at(use));
             }
-            out += '\n';
         }
-    };
-    for (const TSNode scope : scope_nodes) {
-        const auto begin = ts_node_start_byte(scope);
-        bindings_before(begin);
-        out += indent(begin) + ts_node_type(scope) + " " + position(ts_node_start_point(scope)) +
-               "-" + position(ts_node_end_point(scope)) + '\n';
-        open.push_back(ts_node_end_byte(scope));
+        inside[d.scope].insert({{d.position, 0}, line + '\n'});
     }
-    bindings_before(~std::uint32_t{0});
-    return out;
+    const auto indented = [](const std::string& text) {
+        std::string out;
+        for (std::size_t at = 0; at < text.size();) {
+            const auto end = text.find('\n', at) + 1;
+            out += "  " + text.substr(at, end - at);
+            at = end;
+        }
+        return out;
+    };
+    const auto text_of = [&](std::uint32_t scope) {
+        std::string out;
+        for (const auto& [at, text] : inside[scope]) {
+            out += text;
+        }
+        return out;
+    };
+    for (auto i = static_cast<std::uint32_t>(all.size()) - 1; i > 0; --i) { // children first
+        const auto& s = all[i];
+        inside[s.parent].insert({{s.begin, i},
+                                 types.at({s.begin, s.end}) + " " + position(points.at(s.begin)) +
+                                     "-" + position(points.at(s.end)) + '\n' +
+                                     indented(text_of(i))});
+    }
+    return text_of(0);
 }
 
 // One line per token, as the editor colours it: lsp::highlight itself.
 std::string highlights(const fs::path& file) {
     const auto sample = parse_sample(file);
+    const auto place = [&](std::uint32_t offset) {
+        const auto before = std::string_view(sample.source).substr(0, offset);
+        const auto line_start = before.rfind('\n') + 1; // npos + 1 is 0
+        return std::to_string(std::ranges::count(before, '\n') + 1) + ":" +
+               std::to_string(offset - line_start + 1);
+    };
     std::string out;
     for (const auto& h : lsp::highlight({.language = sample.language,
                                          .registry = &parse::LanguageRegistry::builtin(),
                                          .root = ts_tree_root_node(sample.tree.get()),
                                          .source = sample.source,
                                          .stop = {}})) {
-        const auto before = std::string_view(sample.source).substr(0, h.begin);
-        const auto line_start = before.rfind('\n') + 1; // npos + 1 is 0
         const auto text = sample.source.substr(h.begin, h.end - h.begin);
-        out += std::to_string(std::ranges::count(before, '\n') + 1) + ":" +
-               std::to_string(h.begin - line_start + 1) + " " + lsp::style_name(h.style) + " " +
-               text.substr(0, text.find('\n')) + '\n';
+        out += place(h.begin) + "-" + place(h.end) + " " + std::string(lsp::style_name(h.style)) +
+               " " + text.substr(0, text.find('\n')) + '\n';
     }
     return out;
 }

@@ -23,6 +23,8 @@ struct MemberSyntax {
     bool colon = false;
     /// `Foo(...).m`: calling a type constructs it (Python, Kotlin, Swift).
     bool type_call = false;
+    /// `Acme\area()` (PHP), `\area()` from the global namespace.
+    bool backslash = false;
 };
 
 /// Which constructor-shaped initializers a language has beyond `new Foo(`.
@@ -43,8 +45,8 @@ struct ConstructionSyntax {
 struct Receiver {
     /// `obj` in `obj.m`, `obj?.m`, `Mod::m`, plus the spellings in `syntax`.
     /// A chain is spelled whole: `a.b` in `a.b.m`, `a::b` in `a::b::m` (but
-    /// `repo` in `this.repo.m`). `"?"` when the receiver is an expression (`f().m`,
-    /// `a[0].m`); empty when the name is not a member access at all.
+    /// `repo` in `this.repo.m`), a leading `\` of PHP's included. `"?"` when the receiver is an
+    /// expression (`f().m`, `a[0].m`); empty when the name is not a member access at all.
     std::string_view text;
     /// Spelled `Mod::m`, or a chain of capitalized names (`Geo.Circle.m`): a
     /// path qualifier, not a value.
@@ -72,9 +74,9 @@ std::string_view assigned_ident_after(std::string_view source, std::uint32_t end
 /// `x: &mut Foo`. Empty otherwise.
 std::string_view annotated_name_before(std::string_view source, std::uint32_t at);
 
-/// Whether the type ending at `end` is only part of its annotation: `Foo[]` is
-/// an array, `Foo | Bar` may be either. `Foo | null` is still a `Foo`.
-bool partial_type(std::string_view source, std::uint32_t end);
+/// Whether the type ending at `end` is one of several: `Foo | Bar`. `Foo | null`
+/// is still a `Foo`.
+bool union_type(std::string_view source, std::uint32_t end);
 
 /// The name declared with a type ending at `end` (Java, C, C++): `Foo x,`,
 /// `Foo* x)`, `List<Foo> x =`. Empty otherwise.

@@ -1,7 +1,8 @@
 // Swift modules: `import Geometry` names a module, never a file, and a
 // module's files see each other without importing. Nothing in a source file
 // says which module it is in; SwiftPM's default layout does: a target is
-// `<package>/Sources/<Target>/` or `<package>/Tests/<Target>/`, whole tree.
+// `<package>/Sources/<Target>/` or `<package>/Tests/<Target>/`, whole tree,
+// and a package inside another has a Package.swift of its own.
 // Any other layout (an Xcode project, a manifest `path:`) has no module here
 // and keeps workspace-wide names.
 #include "imports.hpp"
@@ -9,95 +10,167 @@
 #include "paths.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
 namespace {
 
-// The package a module root belongs to: `lib` for `lib/Sources/Geometry`.
-std::string_view package_of(std::string_view root) {
-    return paths::dirname(paths::dirname(root));
+constexpr std::string_view manifest = "Package.swift";
+
+/// `fn(target directory)` for each `Sources/<Target>/` or `Tests/<Target>/`
+/// in `path` that starts at or after `from`, outermost first.
+template <class Fn>
+void each_target(std::string_view path, std::size_t from, Fn&& fn) {
+    for (auto begin = from;;) {
+        const auto slash = path.find('/', begin);
+        if (slash == std::string_view::npos) {
+            return;
+        }
+        const auto dir = path.substr(begin, slash - begin);
+        const auto end = path.find('/', slash + 1);
+        if ((dir == "Sources" || dir == "Tests") && end != std::string_view::npos &&
+            !fn(path.substr(0, end))) {
+            return;
+        }
+        begin = slash + 1;
+    }
+}
+
+/// The nearest directory around `path` with a manifest.
+std::optional<std::string_view> manifest_dir(std::string_view path, const FileSet& files) {
+    auto dir = paths::dirname(path);
+    while (!files.swift_package(dir)) {
+        if (dir.empty()) {
+            return std::nullopt;
+        }
+        dir = paths::dirname(dir);
+    }
+    return dir;
+}
+
+/// The directory of the package `path` is in: `lib` for `lib/Sources/Geometry`.
+std::optional<std::string_view> package_of(std::string_view path, const FileSet& files) {
+    const auto root = swift_module_root(path, files);
+    return root.empty() ? manifest_dir(path, files) : paths::dirname(paths::dirname(root));
 }
 
 } // namespace
 
-std::string_view swift_module_root(std::string_view path) {
-    if (!path.ends_with(".swift")) {
-        return {};
+bool is_swift_manifest(std::string_view path) {
+    return paths::basename(path) == manifest;
+}
+
+std::vector<std::string_view> swift_target_names(std::string_view path) {
+    std::vector<std::string_view> names;
+    if (path.ends_with(".swift")) {
+        each_target(path, 0, [&](std::string_view root) {
+            const auto name = paths::basename(root);
+            if (std::ranges::find(names, name) == names.end()) {
+                names.push_back(name);
+            }
+            return true;
+        });
     }
-    // The innermost one: a package nested in another's tree is its own.
+    return names;
+}
+
+// The outermost target of the innermost package that a manifest shows:
+// `Sources/App/Tests/` is a folder of App unless `Sources/App` is a package.
+std::string_view swift_module_root(std::string_view path, const FileSet& files) {
     std::string_view root;
-    for (const std::string_view dir : {"Sources/", "Tests/"}) {
-        for (auto at = path.find(dir); at != std::string_view::npos; at = path.find(dir, at + 1)) {
-            if (at != 0 && path[at - 1] != '/') {
-                continue;
-            }
-            const auto end = path.find('/', at + dir.size());
-            if (end != std::string_view::npos && end > root.size()) {
-                root = path.substr(0, end);
-            }
-        }
+    if (path.ends_with(".swift")) {
+        const auto package = manifest_dir(path, files).value_or(std::string_view{});
+        each_target(path, package.empty() ? 0 : package.size() + 1, [&](std::string_view found) {
+            root = found;
+            return false;
+        });
     }
     return root;
+}
+
+bool swift_same_package(std::string_view a, std::string_view b, const FileSet& files) {
+    return package_of(a, files) == package_of(b, files);
 }
 
 namespace detail {
 
 ImportResolution resolve_swift(const ImportRequest& r, const FileSet& files) {
     ImportResolution out;
-    // `import struct Geometry.Circle`, `import UIKit.UIView`: the module leads.
-    const auto module = r.spec.substr(0, r.spec.find('.'));
+    // `import struct Geometry.Circle`: the module leads, and the import shows
+    // that one declaration.
+    const auto dot = r.spec.find('.');
+    const auto module = r.spec.substr(0, dot);
     out.implicit_binding = module;
-    const auto own = swift_module_root(r.importer);
+    if (dot != std::string_view::npos) {
+        out.original = r.spec.substr(r.spec.rfind('.') + 1);
+    }
+    const auto own = swift_module_root(r.importer, files);
+    std::vector<std::pair<std::string_view, FileId>> in_targets;
     std::vector<std::string_view> roots;
     for (const auto file : files.in_module(module)) {
-        const auto root = swift_module_root(files.path(file));
+        const auto root = swift_module_root(files.path(file), files);
+        if (root == own || paths::basename(root) != module) {
+            continue;
+        }
+        in_targets.emplace_back(root, file);
         if (std::ranges::find(roots, root) == roots.end()) {
             roots.push_back(root);
         }
     }
     // The importer's own package first. Elsewhere only a name one package
     // has: which of two a manifest depends on is not known here.
+    const auto package = package_of(r.importer, files);
     const auto same_package = std::ranges::find_if(roots, [&](std::string_view root) {
-        return !own.empty() && root != own && package_of(root) == package_of(own);
+        return package && paths::dirname(paths::dirname(root)) == *package;
     });
     std::string_view target;
     if (same_package != roots.end()) {
         target = *same_package;
-    } else if (roots.size() == 1 && roots.front() != own) {
+    } else if (roots.size() == 1) {
         target = roots.front();
     }
-    if (!target.empty()) {
-        for (const auto file : files.in_module(module)) {
-            if (swift_module_root(files.path(file)) == target) {
-                out.targets.push_back(file);
-            }
+    for (const auto& [root, file] : in_targets) {
+        if (root == target) {
+            out.targets.push_back(file);
         }
-        std::ranges::sort(out.targets);
     }
+    std::ranges::sort(out.targets);
     out.external = out.targets.empty();
     return out;
 }
 
 } // namespace detail
 
-void Lookup::prefer_swift_module(std::vector<SymRef>& refs) const {
-    const auto own = swift_module_root(ws_.files.path(file_));
+bool Lookup::swift_imports(SymRef ref) const {
+    const auto& facts = rec(ref.file).surface();
+    const auto name = facts.str(facts.defs.qualified_name[ref.def]);
+    const auto top = name.substr(0, name.find('.'));
+    return std::ranges::any_of(self_.imports, [&](const ImportResolution& imp) {
+        return (imp.original.empty() || imp.original == top) &&
+               std::ranges::binary_search(imp.targets, ref.file);
+    });
+}
+
+bool Lookup::prefer_swift_module(std::vector<SymRef>& refs) const {
+    const auto own = swift_module_root(ws_.files.path(file_), ws_.files);
     const auto in_own = [&](SymRef ref) {
-        return !own.empty() && swift_module_root(ws_.files.path(ref.file)) == own;
+        return ref.file == file_ ||
+               (!own.empty() && swift_module_root(ws_.files.path(ref.file), ws_.files) == own);
     };
-    const auto in_imported = [&](SymRef ref) {
-        return std::ranges::any_of(self_.imports, [&](const ImportResolution& imp) {
-            return std::ranges::binary_search(imp.targets, ref.file);
-        });
-    };
+    const auto in_imported = [&](SymRef ref) { return swift_imports(ref); };
     if (std::ranges::any_of(refs, in_own)) {
         std::erase_if(refs, [&](SymRef ref) { return !in_own(ref); });
-    } else if (std::ranges::any_of(refs, in_imported)) {
-        std::erase_if(refs, [&](SymRef ref) { return !in_imported(ref); });
+        return true;
     }
+    if (std::ranges::any_of(refs, in_imported)) {
+        std::erase_if(refs, [&](SymRef ref) { return !in_imported(ref); });
+        return true;
+    }
+    return own.empty(); // no module here: names are the workspace's
 }
 
 Outcome Lookup::swift_module(Sid name, extract::RefContext context) {
@@ -105,7 +178,7 @@ Outcome Lookup::swift_module(Sid name, extract::RefContext context) {
     if (entries.size() > std::size_t{4} * kCandidateCap) {
         return {}; // global() reports it over the cap; bounded work either way
     }
-    const auto own = swift_module_root(ws_.files.path(file_));
+    const auto own = swift_module_root(ws_.files.path(file_), ws_.files);
     std::vector<SymRef> found;
     for (const auto& e : entries) {
         ++ws_.candidates_examined;
@@ -120,11 +193,9 @@ Outcome Lookup::swift_module(Sid name, extract::RefContext context) {
             (e.ref.file != file_ && defs.visibility[e.ref.def] == extract::Visibility::private_)) {
             continue;
         }
-        const auto root = swift_module_root(ws_.files.path(e.ref.file));
-        const bool visible = (!own.empty() && root == own) ||
-                             std::ranges::any_of(self_.imports, [&](const ImportResolution& imp) {
-                                 return std::ranges::binary_search(imp.targets, e.ref.file);
-                             });
+        const bool visible =
+            (!own.empty() && swift_module_root(ws_.files.path(e.ref.file), ws_.files) == own) ||
+            swift_imports(e.ref);
         if (visible) {
             found.push_back(e.ref);
         }

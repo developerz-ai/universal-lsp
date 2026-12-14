@@ -65,6 +65,26 @@ TEST(RubyMethods, TheClassAroundAModuleIsNotItsSelf) {
     EXPECT_EQ(only_raw.find("Response::only"), std::string::npos) << only_raw;
 }
 
+TEST(RubyMethods, AnIncluderMayOverrideTheModulesOwn) {
+    const std::string own = "module Helpers\n  def ok\n    status\n  end\n"
+                            "  def status\n  end\nend\n";
+    const std::string plain = "class Plain\n  include Helpers\nend\n";
+    expect(edges({{"h.rb", own}, {"e.rb", plain}}),
+           "h.rb:Helpers::ok -calls[resolved]-> h.rb:Helpers::status");
+    const auto found = edges({{"h.rb", own}, {"p.rb", kPage}, {"e.rb", plain}});
+    expect(found, "h.rb:Helpers::ok -calls_candidate[heuristic of 2]-> h.rb:Helpers::status");
+    expect(found, "h.rb:Helpers::ok -calls_candidate[heuristic of 2]-> p.rb:Page::status");
+    expect(edges({{"h.rb", own},
+                  {"m.rb", "module More\n  include Helpers\nend\n"},
+                  {"p.rb", "class Page\n  include More\n  def status\n  end\nend\n"}}),
+           "h.rb:Helpers::ok -calls_candidate[heuristic of 2]-> p.rb:Page::status");
+    graph::CodeGraph g;
+    test::load(g, {{"h.rb", own}, {"p.rb", "class Page\n  include Helpers\nend\n"}});
+    test::feed(g, "p.rb", kPage);
+    g.settle();
+    EXPECT_EQ(test::reference_edges(g), edges({{"h.rb", own}, {"p.rb", kPage}}));
+}
+
 TEST(RubyMethods, AModuleIncludedThroughAModuleHasTheLastIncluders) {
     const std::string more = "module More\n  include Helpers\nend\n";
     const std::string page = "class Page\n  include More\n  def status\n  end\nend\n";
@@ -151,6 +171,37 @@ TEST(RubyMethods, AnUnnamedIncluderComingAndGoingLeavesNothingStale) {
         g.settle();
         EXPECT_EQ(test::reference_edges(g), edges({{"h.rb", kHelpers}, {"p.rb", kPage}}));
     }
+}
+
+TEST(RubyMethods, AModuleAnswersToWhatItExposes) {
+    const std::string certain = "u.rb:go -calls[resolved]-> l.rb:Utils::escape";
+    const std::string candidate = "u.rb:go -calls_candidate[heuristic of 1]-> l.rb:Utils::escape";
+    const auto found = [](const std::string& body) {
+        return edges({{"l.rb", "module Utils\n  " + body + "\nend\n"},
+                      {"u.rb", "def go\n  Utils.escape\nend\n"}});
+    };
+    for (const std::string body :
+         {"module_function\n  def escape; end", "module_function; def other; end; def escape; end",
+          "def escape; end\n  module_function :escape",
+          "def escape; end\n  module_function 'escape'", "module_function def escape; end",
+          "extend self\n  def escape; end", "def escape; end\n  extend self",
+          "def self.escape; end"}) {
+        SCOPED_TRACE(body);
+        expect(found(body), certain);
+    }
+    for (const std::string body :
+         {"def escape; end", "def escape; end\n  module_function",
+          "extend Other\n  def escape; end", "module_function\n  public\n  def escape; end",
+          "module_function :other\n  def escape; end"}) {
+        SCOPED_TRACE(body);
+        expect(found(body), candidate);
+    }
+    graph::CodeGraph g;
+    const std::string use = "def go\n  Utils.escape\nend\n";
+    test::load(g, {{"l.rb", "module Utils\n  def escape; end\nend\n"}, {"u.rb", use}});
+    test::feed(g, "l.rb", "module Utils\n  extend self\n  def escape; end\nend\n");
+    g.settle();
+    expect(test::reference_edges(g), certain);
 }
 
 TEST(RubyMethods, ACallOnAClassIsNoInstanceMethod) {

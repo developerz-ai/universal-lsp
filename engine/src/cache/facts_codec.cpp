@@ -27,6 +27,13 @@ void read_column(ByteReader& in, std::vector<T>& column, std::size_t rows, const
     check_rows(in, rows, column.size(), name);
 }
 
+/// One that a language without it leaves empty.
+template <class T>
+void read_optional(ByteReader& in, std::vector<T>& column, std::size_t rows, const char* name) {
+    columns::get_column(in, column);
+    check_rows(in, column.empty() ? 0 : rows, column.size(), name);
+}
+
 void check_enclosing(const ByteReader& in, const std::vector<std::uint32_t>& column,
                      std::size_t defs, const char* what) {
     if (std::ranges::any_of(column, [defs](std::uint32_t def) {
@@ -36,9 +43,8 @@ void check_enclosing(const ByteReader& in, const std::vector<std::uint32_t>& col
     }
 }
 
-/// Calls `table(column)` for the size column of each C++ table, then
-/// `column(column, name)` for those parallel to it: the one place their order
-/// is written. The tables of FileFacts itself:
+/// Calls `table(column)` for the size column of each C++ table, then `column(column, name)` for
+/// those parallel to it: the one place their order is written. The tables of FileFacts itself:
 template <class Facts, class Table, class Column>
 void namespace_columns(Facts& f, Table&& table, Column&& column) {
     auto& directives = f.namespace_directives;
@@ -69,6 +75,7 @@ void cpp_columns(Cpp& cpp, Table&& table, Column&& column) {
     table(cpp.macro);
     column(cpp.macro_at, "cpp.macro_at");
     table(cpp.conditionals);
+    column(cpp.condition, "cpp.condition");
     table(cpp.inline_namespaces);
     table(cpp.argument_call);
     column(cpp.argument_type, "cpp.argument_type");
@@ -77,6 +84,7 @@ void cpp_columns(Cpp& cpp, Table&& table, Column&& column) {
     table(cpp.arity.function);
     column(cpp.arity.least, "cpp.arity.least");
     column(cpp.arity.most, "cpp.arity.most");
+    column(cpp.arity.parameters, "cpp.arity.parameters");
 }
 
 void encode_cpp(ByteWriter& out, const FileFacts& f) {
@@ -113,8 +121,7 @@ void decode_cpp(ByteReader& in, FileFacts& f, bool include_once) {
     if (include_once) {
         f.cpp.edit().include_once = true;
     }
-    // An empty column is its size, one zero byte: a file of another language
-    // reads, and allocates, nothing.
+    // An empty column is one zero byte: another language's file allocates nothing.
     static const std::size_t count = cpp_column_count();
     if (in.skip_zeros(count)) {
         return;
@@ -191,6 +198,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, i.bound_count);
     columns::put_column(out, i.bound_names);
     columns::put_column(out, i.reexport);
+    columns::put_column(out, i.visible_until);
 
     encode_cpp(out, f);
 
@@ -248,10 +256,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, d.parent, defs, "defs.parent");
     read_column(in, d.ordinal, defs, "defs.ordinal");
     read_column(in, d.type, defs, "defs.type");
-    columns::get_column(in, d.static_parameters);
-    if (!d.static_parameters.empty() && d.static_parameters.size() != defs) {
-        in.fail("defs.static_parameters has the wrong number of rows");
-    }
+    read_optional(in, d.static_parameters, defs, "defs.static_parameters");
 
     auto& p = f.params;
     columns::get_column(in, p.owner);
@@ -300,6 +305,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, i.bound_count, imports, "imports.bound_count");
     columns::get_column(in, i.bound_names);
     read_column(in, i.reexport, imports, "imports.reexport");
+    read_column(in, i.visible_until, imports, "imports.visible_until");
 
     decode_cpp(in, f, include_once);
 
@@ -319,14 +325,8 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, f.bindings.type, bindings, "bindings.type");
     read_column(in, f.bindings.scope, bindings, "bindings.scope");
     check_enclosing(in, f.bindings.scope, defs, "a binding's");
-    columns::get_column(in, f.bindings.at);
-    if (!f.bindings.at.empty()) {
-        check_rows(in, bindings, f.bindings.at.size(), "bindings.at");
-    }
-    columns::get_column(in, f.bindings.region);
-    if (!f.bindings.region.empty()) {
-        check_rows(in, bindings, f.bindings.region.size(), "bindings.region");
-    }
+    read_optional(in, f.bindings.at, bindings, "bindings.at");
+    read_optional(in, f.bindings.region, bindings, "bindings.region");
 
     columns::get_column(in, f.code_spans.text);
     const auto spans = f.code_spans.text.size();

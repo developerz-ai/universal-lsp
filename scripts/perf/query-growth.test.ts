@@ -5,7 +5,15 @@ import { join } from 'node:path';
 import { run } from '../lib/cmd.ts';
 import { fixture } from '../lib/fixture.ts';
 import { REPO_ROOT } from '../lib/git.ts';
-import { collected, growth, MANY, MAX_PER_FILE, QUERIES, tooSteep } from './query-growth.ts';
+import {
+  checkAnswer,
+  collected,
+  growth,
+  MANY,
+  MAX_PER_FILE,
+  QUERIES,
+  tooSteep,
+} from './query-growth.ts';
 
 describe('query growth', () => {
   it('passes what the verbs cost today and fails what #150 made of symbol', () => {
@@ -22,14 +30,37 @@ describe('query growth', () => {
     expect(() => collected('')).toThrow('no instruction count');
   });
 
+  /** What a right answer to each verb looks like, as far as the gate reads it. */
+  const answers = Object.fromEntries(
+    QUERIES.map(({ args, answer: [field, has] }) => [
+      args[0],
+      JSON.stringify({ status: 'ok', data: { [field]: [{ is: has }] } }),
+    ]),
+  );
+
+  it('refuses an answer that does not hold the expected symbol', () => {
+    for (const query of QUERIES) {
+      const right = answers[query.args[0] as string] as string;
+      expect(() => checkAnswer(query, right)).not.toThrow();
+      const echoed = JSON.stringify({ data: { query: query.answer[1], [query.answer[0]]: [] } });
+      for (const wrong of ['', '{}', 'null', right.slice(0, -1), echoed])
+        expect(() => checkAnswer(query, wrong)).toThrow(`did not answer "${query.answer[1]}"`);
+    }
+  });
+
   /** The script, with a valgrind that reports `cost(files)` instructions for `symbol`. */
-  async function gate(perFile: number, code = 0) {
+  async function gate(perFile: number, code = 0, symbol = answers.symbol) {
     const fx = await fixture({
       ulsp: '#!/bin/sh\nexit 0\n',
       'bin/valgrind': `#!/bin/sh
 files=$(ls src | wc -l)
 case "$*" in *symbol*) each=${perFile} ;; *) each=20000 ;; esac
 echo "==1== Collected : $((100000000 + files * each))" >&2
+case "$*" in
+${Object.entries({ ...answers, symbol })
+  .map(([verb, json]) => `*"ulsp ${verb} "*) echo '${json}' ;;`)
+  .join('\n')}
+esac
 exit ${code}
 `,
     });
@@ -52,10 +83,13 @@ exit ${code}
       const steep = await gate(MAX_PER_FILE + 1);
       expect(steep.code).toBe(1);
       expect(steep.stderr).toContain("query cost: 'symbol Store50' over");
+      const silent = await gate(1, 0, '');
+      expect(silent.code).toBe(1);
+      expect(silent.stderr).toContain('ulsp symbol Store50 did not answer "src/store_50.py"');
       const crashed = await gate(1, 3);
       expect(crashed.code).toBe(1);
       // They run side by side: the first to fail is the one named.
-      const verbs = QUERIES.map((query) => query.join(' ')).join('|');
+      const verbs = QUERIES.map(({ args }) => args.join(' ')).join('|');
       expect(crashed.stderr).toMatch(new RegExp(`ulsp (${verbs}) exited 3: ==1==`));
       expect(MANY).toBe(800);
     },

@@ -243,4 +243,32 @@ TEST(UnseenNames, AJavaAnonymousClassInstantiatesItsInterface) {
               "certain");
 }
 
+TEST(PhpNamespaces, ALeadingSeparatorStartsAtTheGlobalNamespace) {
+    const std::string acme = "<?php\nnamespace Acme;\nfunction area() {}\nfunction other() {}\n";
+    const std::string app = "<?php\nnamespace App\\Acme;\nfunction area() {}\n";
+    const auto calls = [&](const std::string& call) {
+        graph::CodeGraph g;
+        test::load(g, {{"acme.php", acme},
+                       {"app.php", app},
+                       {"global.php", "<?php\nfunction area() {}\n"},
+                       {"use.php", "<?php\nnamespace App;\nfunction area() {}\n"
+                                   "function use_it() { " +
+                                       call + "; }\n"}});
+        std::string out;
+        for (const auto& e : g.dump_edges()) {
+            if (e.starts_with("use.php:App::use_it -calls")) {
+                out += e.substr(e.find('['));
+            }
+        }
+        return out;
+    };
+    EXPECT_EQ(calls("\\Acme\\area()"), "[resolved]-> acme.php:Acme::area");
+    EXPECT_EQ(calls("Acme\\area()"), "[resolved]-> app.php:App\\Acme::area");
+    EXPECT_EQ(calls("\\App\\Acme\\area()"), "[resolved]-> app.php:App\\Acme::area");
+    EXPECT_EQ(calls("Acme\\other()"), "") << "App\\Acme has none, and no other is meant";
+    EXPECT_EQ(calls("\\area()"), "[resolved]-> global.php:area");
+    EXPECT_EQ(calls("area()"), "[resolved]-> use.php:App::area");
+    EXPECT_EQ(calls("\\App\\nothing()"), "");
+}
+
 } // namespace

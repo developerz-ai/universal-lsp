@@ -37,6 +37,10 @@
 //   @reference.inherit.unnamed            what has the base has no name (Ruby's
 //                                         `Class.new { include M }`): no
 //                                         definition is credited with it
+//   @reference.write.also                 a second use of the name, beside the one
+//                                         another pattern reports (Ruby's
+//                                         `x.level += 1` calls `level`, then
+//                                         `level=`)
 //   @reference.local                      a use that means a local variable of
 //                                         that name when the `locals` query
 //                                         shows one in a function around it: no
@@ -60,7 +64,9 @@
 //   @reference.<context> + @name          context: see RefContext; tags.scm
 //                                         aliases: class, implementation, send
 //   @file.package                        the declared package path
-//   @import + @import.source + @import.name   one statement, its spec, bound names
+//   @import + @import.source + @import.name   one statement, its spec, bound names;
+//                                         `#strip! @import.name` cuts the front
+//                                         (Elixir's `alias A.B` binds `B`)
 //   @import.wildcard                      the statement imports `spec.*` (Kotlin,
 //                                         Java `a.b.*`: no node spells the star
 //                                         with the path)

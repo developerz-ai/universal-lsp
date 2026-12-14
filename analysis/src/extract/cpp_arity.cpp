@@ -1,8 +1,10 @@
 #include "cpp_arity.hpp"
 
 #include "cpp_declarators.hpp"
+#include "engine/core/hash.hpp"
 
 #include <algorithm>
+#include <string>
 #include <utility>
 
 namespace ulsp::analysis::extract::detail {
@@ -49,6 +51,40 @@ bool misread(TSNode list) {
     return false;
 }
 
+/// The tokens of a parameter that make its type: no name, no default value, no
+/// comment, and no `const` of the value itself, which changes no function.
+void spell_type(TSNode node, bool declarator, std::string_view source, std::string& out) {
+    const auto count = ts_node_child_count(node);
+    if (count == 0) {
+        if (!declarator || type_of(node) != "identifier") {
+            out += parse::node_text(node, source);
+            out += ' ';
+        }
+        return;
+    }
+    const bool parameter = type_of(node).ends_with("parameter_declaration");
+    const auto inner = parameter ? type_of(field_of(node, "declarator")) : std::string_view{};
+    const bool by_value = parameter && (inner.empty() || inner == "identifier");
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto child = ts_node_child(node, i);
+        const char* const name = ts_node_field_name_for_child(node, i);
+        const std::string_view field = name == nullptr ? std::string_view{} : name;
+        if (ts_node_is_extra(child) || field == "default_value" ||
+            (parameter && type_of(child) == "=") ||
+            (by_value && type_of(child) == "type_qualifier")) {
+            continue;
+        }
+        spell_type(child, field == "declarator" || (declarator && field.empty()), source, out);
+    }
+}
+
+/// `f(T)`: `T` may be another name of `void`, and then `f` takes nothing.
+bool may_be_void(TSNode parameter) {
+    const auto type = type_of(field_of(parameter, "type"));
+    return ts_node_is_null(field_of(parameter, "declarator")) &&
+           (type == "type_identifier" || type == "qualified_identifier");
+}
+
 } // namespace
 
 void CppArities::call(TSNode node) {
@@ -79,25 +115,38 @@ void CppArities::function(TSNode node, std::string_view source) {
     std::uint32_t least = 0;
     std::uint32_t most = 0;
     bool variadic = false;
+    bool maybe_none = false;
+    std::string types;
     for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
         const auto parameter = ts_node_child(list, i);
         const auto kind = type_of(parameter);
         if (conditional(parameter)) {
             return;
         }
+        if (parse::node_text(parameter, source) == "void") {
+            continue; // `(void)`: no parameter
+        }
+        if (ts_node_is_named(parameter) || kind == "...") {
+            spell_type(parameter, false, source, types);
+            types += ',';
+        }
         if (kind == "..." || kind == "variadic_parameter_declaration") {
             variadic = true;
         } else if (kind == "optional_parameter_declaration") {
             ++most;
-        } else if (kind == "parameter_declaration" &&
-                   parse::node_text(parameter, source) != "void") {
+        } else if (kind == "parameter_declaration") {
             ++least;
             ++most;
+            maybe_none = may_be_void(parameter);
         }
+    }
+    if (most == 1 && maybe_none) {
+        least = 0;
     }
     if (most < kAnyArity) {
         functions_.push_back({ts_node_start_byte(name), static_cast<std::uint8_t>(least),
-                              variadic ? kAnyArity : static_cast<std::uint8_t>(most)});
+                              variadic ? kAnyArity : static_cast<std::uint8_t>(most),
+                              static_cast<std::uint32_t>(core::hash64(types))});
     }
 }
 
@@ -128,6 +177,7 @@ void CppArities::finish(FileFacts& facts) {
             out.function.push_back(d);
             out.least.push_back(at->least);
             out.most.push_back(at->most);
+            out.parameters.push_back(at->parameters);
         }
     }
 }

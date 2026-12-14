@@ -277,6 +277,30 @@ TEST(ResolveIncludes, AnOutOfLineDefinitionTakesItsOwnersKind) {
     EXPECT_EQ(notify_kind(g), graph::NodeKind::method);
 }
 
+// A corrected node is a new one, and the old one is gone (ADR 0009).
+TEST(ResolveIncludes, ANodeWhoseKindIsSettledLaterIsReplaced) {
+    CodeGraph g;
+    test::load(g, {{"impl.cpp", kNotify}});
+    const auto before = g.node("impl.cpp", "outer::client::notify").value();
+    test::feed(g, "client.hpp", "namespace outer { namespace client { void notify(); } }\n");
+    g.settle();
+    const auto after = g.node("impl.cpp", "outer::client::notify").value();
+    EXPECT_NE(after, before);
+    EXPECT_THROW((void)g.sink().node(before), ulsp::core::InvariantError);
+    EXPECT_TRUE(g.sink().incident_edges(after).size() > 1) << "contained, and called";
+}
+
+TEST(ResolveIncludes, AnOwnerNothingNamesIsForgotten) {
+    const auto facts = test::extract("cpp", "void client::notify() {}\n");
+    graph::OwnerKinds owners;
+    owners.replace(0, &facts);
+    EXPECT_EQ(owners.take_touched().size(), 1U);
+    EXPECT_EQ(owners.size(), 1U);
+    owners.replace(0, nullptr);
+    EXPECT_TRUE(owners.take_touched().empty());
+    EXPECT_EQ(owners.size(), 0U);
+}
+
 TEST(ResolveIncludes, ARestoredOutOfLineDefinitionKeepsItsOwnersKind) {
     CodeGraph g;
     const Files files{{"client.hpp", "namespace outer { namespace client { void notify(); } }\n"},

@@ -5,6 +5,7 @@
 #include "interner.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -50,13 +51,22 @@ std::string heading_title(std::string_view source, TSNode node) {
     return std::string(text.substr(0, level)) + " " + std::string(trim(title));
 }
 
-/// Runs `fn` on every node of `root`'s subtree in document order; a false
-/// answer skips that node's children.
+enum class Step : std::uint8_t {
+    into, // this node's children next
+    over, // not its children
+    stop, // the walk ends here
+};
+
+/// Runs `fn` on every node of `root`'s subtree in document order.
 template <class Fn>
 void walk(TSNode root, Fn&& fn) {
     parse::TreeCursor cursor(root);
     for (;;) {
-        if (fn(cursor.node()) && ts_tree_cursor_goto_first_child(cursor.get())) {
+        const Step step = fn(cursor.node());
+        if (step == Step::stop) {
+            return;
+        }
+        if (step == Step::into && ts_tree_cursor_goto_first_child(cursor.get())) {
             continue;
         }
         while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
@@ -75,17 +85,22 @@ public:
 
     bool run(TSNode root) {
         walk(root, [&](TSNode node) {
+            stopped_ = stopped_ || stop_.stop_requested();
+            if (stopped_) {
+                return Step::stop;
+            }
             const std::string_view type = ts_node_type(node);
             if (type == "atx_heading" || type == "setext_heading") {
                 section_ = heading_title(source_, node);
                 section_ref_ = {};
             }
             const bool prose = type == "inline" || type == "pipe_table_cell";
-            if (prose && !stopped_) {
+            if (prose) {
                 inline_spans(node, type == "pipe_table_cell");
             }
-            return !stopped_ && !prose && type != "fenced_code_block" &&
-                   type != "indented_code_block" && type != "html_block";
+            const bool leaf = prose || type == "fenced_code_block" ||
+                              type == "indented_code_block" || type == "html_block";
+            return leaf ? Step::over : Step::into;
         });
         return !stopped_;
     }
@@ -171,9 +186,10 @@ bool pair_code(std::string_view prose, std::vector<InlineCode>& out) {
         return false;
     }
     for (auto at = prose.find("]("); at != std::string_view::npos; at = prose.find("](", at + 2)) {
-        // Up to `)`: a target with parentheses of its own is the grammar's to read.
+        // Up to `)`: a target with parentheses of its own, or a quoted title that
+        // may hold a `)`, is the grammar's to read.
         const auto target = prose.substr(at + 2, prose.find(')', at) - at - 2);
-        if (target.find_first_of("`(") != std::string_view::npos) {
+        if (target.find_first_of("`(\"'") != std::string_view::npos) {
             return false;
         }
     }
@@ -203,11 +219,11 @@ bool parse_code(std::string_view prose, const std::stop_token& stop, std::vector
     }
     walk(ts_tree_root_node(tree.value().get()), [&](TSNode node) {
         if (std::string_view(ts_node_type(node)) != "code_span") {
-            return true;
+            return Step::into;
         }
         const auto children = ts_node_named_child_count(node);
         if (children < 2) {
-            return false;
+            return Step::over;
         }
         const auto opening = ts_node_named_child(node, 0);
         const auto closing = ts_node_named_child(node, children - 1);
@@ -221,7 +237,7 @@ bool parse_code(std::string_view prose, const std::stop_token& stop, std::vector
             (after == prose.size() || prose[after] != '`') && start - before == after - end) {
             out.push_back({before, start, end});
         }
-        return false;
+        return Step::over;
     });
     return true;
 }

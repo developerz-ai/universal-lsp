@@ -8,7 +8,7 @@ import { type GraphNode, ScipText, scoreEdges } from './scip-edges.ts';
 
 const CXX = 'cxx . . $ ';
 
-/** A file written as source, `$sym$` before a name: `D:` a definition, `R:` a reference. */
+/** A file written as source, `$sym$`s before a name: `D:` a definition, `R:` a reference. */
 function parse(path: string, marked: string) {
   const occurrences: ScipOcc[] = [];
   const source = marked
@@ -17,7 +17,7 @@ function parse(path: string, marked: string) {
       let out = text;
       for (let m = MARK.exec(out); m; m = MARK.exec(out)) {
         out = out.replace(m[0], '');
-        const end = m.index + (/^\w+/.exec(out.slice(m.index))?.[0].length ?? 0);
+        const end = m.index + (/^(?:\$[^$]+\$)*(\w+)/.exec(out.slice(m.index))?.[1]?.length ?? 0);
         const symbol = `${m[2] ?? CXX}${m[3]}`;
         occurrences.push({ line, character: m.index, end, symbol, roles: m[1] === 'D' ? 1 : 0 });
       }
@@ -76,6 +76,15 @@ describe('unseen: every use is in a branch SCIP never saw', () => {
     }
   });
 
+  it('marks every line of nested branches, and only of those SCIP saw nothing in', () => {
+    const deep = (n: number, text: string): string =>
+      n === 0 ? text : `#if A${n}\n  x;\n${deep(n - 1, text)}\n  x;\n#endif`;
+    expect(run(deep(40, '  f();')).unseen).toBe(1);
+    expect(run(`#if A\n  $R:h().$h();\n${deep(40, '  f();')}\n#endif`).unseen).toBe(1);
+    expect(run(`#if A\n  f();\n#  if B\n  $R:h().$h();\n#  endif\n#endif`).unseen).toBe(0);
+    expect(run(`${deep(2, '  f();')}\n  f();`).unseen).toBe(0);
+  });
+
   it('stays wrong when the name is also used outside such a branch', () => {
     for (const body of [
       '#ifdef _WIN32\n  f();\n#endif\n  f();', // after it
@@ -114,6 +123,34 @@ describe("own_class: a class's own name inside its body", () => {
     expect(run(nested, method, cls, ['class', 'C::N', 'a.h', 2]).adjusted).toEqual(RIGHT);
   });
 
+  it('stays wrong when the only such use was not compiled', () => {
+    const body = '  void m() {\n    other::C* q;\n#if 0\n    C* p;\n#endif\n  }';
+    const from: Node = ['method', 'C::m', 'a.h', 2, 7];
+    const certain = run(`class $D:C#$C {\n${body}\n};`, from, ['class', 'C', 'a.h', 1, 8]);
+    expect(certain).toMatchObject({ unseen: 0, adjusted: WRONG });
+  });
+
+  it('asks only the classes between the two, past any number beside them', () => {
+    // C (1..) holds siblings S0.., then N: `head`, then D, which holds the method.
+    const asked = (head: string) => {
+      const siblings = Array.from({ length: 50 }, (_, i) => `  struct S${i} : other::C {};`);
+      const text = ['class $D:C#$C {', ...siblings, `  ${head} {`, '  struct D {'];
+      text.push('    void m(C& c);', '  };', '  };', '  struct T : other::C {};', '};');
+      const classes = siblings.map((_, i): Node => ['class', `C::S${i}`, 'a.h', i + 2]);
+      return run(
+        text.join('\n'),
+        ['method', 'C::N::D::m', 'a.h', 54],
+        ['class', 'C', 'a.h', 1, 58],
+        ['class', 'C::T', 'a.h', 57],
+        ...classes,
+        ['class', 'C::N::D', 'a.h', 53, 55],
+        ['class', 'C::N', 'a.h', 52, 56],
+      ).adjusted;
+    };
+    expect(asked('struct N')).toEqual(RIGHT);
+    expect(asked('struct N : other::C')).toEqual(WRONG);
+  });
+
   it("stays wrong inside another class's body", () => {
     const text = 'class $D:C#$C {};\nclass $D:E#$E { void m(C& c); };';
     const to: Node = ['class', 'C', 'a.h', 1];
@@ -146,12 +183,13 @@ describe("own_class: a class's own name inside its body", () => {
 });
 
 describe('using: SCIP stops at a using-declaration of the target', () => {
-  const files = (using: string, scope = 'n/') => ({
+  /** `named`: the symbol SCIP refers to at the declaration, beside the one it declares. */
+  const files = (using: string, scope = 'n/', named = 'n/in/') => ({
     'a.h':
       'namespace $D:n/$n { namespace $D:n/in/$in { void $D:n/in/f(1a).$f(int); } }\n' +
       'namespace $D:n/out/$out { void $D:n/out/f(1a).$f(int); }\n' +
       'namespace $D:in/$in { void $D:in/f(1a).$f(int); }',
-    'b.cc': `${using.replace('f;', `$D:${scope}f(1a).$f;`)}\nvoid g() { $R:${scope}f(1a).$f(1); }`,
+    'b.cc': `${using.replace('f;', () => `$D:${scope}f(1a).$$R:${named}f(1a).$f;`)}\nvoid g() { $R:${scope}f(1a).$f(1); }`,
   });
   const run = (text: Record<string, string>, line = 1) =>
     scoreOne(text, [
@@ -172,10 +210,28 @@ describe('using: SCIP stops at a using-declaration of the target', () => {
   });
 
   it('stays wrong for a declaration of a different target', () => {
-    expect(run(files('using out::f;')).adjusted).toEqual(WRONG);
-    expect(run(files('using ::in::f;')).adjusted).toEqual(WRONG);
+    expect(run(files('using out::f;', 'n/', 'n/out/')).adjusted).toEqual(WRONG);
+    expect(run(files('using ::in::f;', 'n/', 'in/')).adjusted).toEqual(WRONG);
     expect(run(files('using in::f;', 'n/'), 3).adjusted).toEqual(WRONG); // the outer `in`
-    expect(run(files('using in::f;', 'x/')).adjusted).toEqual(WRONG); // the same, from x
+    expect(run(files('using in::f;', 'x/', 'in/')).adjusted).toEqual(WRONG); // the same, from x
+  });
+
+  it('stays wrong where SCIP binds the declaration elsewhere, or does not say', () => {
+    // `n::in` is declared after it, so it means `::in`.
+    expect(run(files('using in::f;', 'n/', 'in/')).adjusted).toEqual(WRONG);
+    const silent = files('using in::f;');
+    silent['b.cc'] = silent['b.cc'].replace('$R:n/in/f(1a).$', '');
+    expect(run(silent).adjusted).toEqual(WRONG);
+  });
+
+  it('stays wrong for a declaration beside the one SCIP means', () => {
+    const text = {
+      'a.h': files('')['a.h'],
+      'b.cc':
+        'using ::in::$D:f(1a).$$R:in/f(1a).$f; namespace n { void $D:n/f(1a).$f(int); }\n' +
+        'void g() { n::$R:n/f(1a).$f(1); }',
+    };
+    expect(run(text, 3).adjusted).toEqual(WRONG);
   });
 
   it('stays wrong for another overload, an alias, and a plain function', () => {

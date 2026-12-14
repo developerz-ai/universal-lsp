@@ -66,7 +66,7 @@ export async function run(
   for (const file of [...new Glob(SCAN).scanSync({ cwd: root })].sort()) {
     if (NOT_PRODUCT.test(file)) continue;
     for (const { line, call, code } of rawReleases(await Bun.file(`${root}/${file}`).text())) {
-      const allowed = allowlist.find((entry) => entry.file === file && entry.code === code);
+      const allowed = [...unused].find((entry) => entry.file === file && entry.code === code);
       if (allowed) unused.delete(allowed);
       else
         findings.push({

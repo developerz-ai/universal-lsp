@@ -17,6 +17,8 @@ add_library(ulsp_analysis STATIC
     src/extract/collector_locals.cpp
     src/extract/collector_refs.cpp
     src/extract/cpp_arity.cpp
+    src/extract/cpp_locals.cpp
+    src/extract/cpp_regions.cpp
     src/extract/cpp_scopes.cpp
     src/extract/roles.cpp
     src/extract/def_attributes.cpp
@@ -28,6 +30,7 @@ add_library(ulsp_analysis STATIC
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
     src/extract/vocabulary.cpp
+    src/grammars/official_plugins.cpp
     src/grammars/registry.cpp
     src/graph/code_graph.cpp
     src/graph/graph_sink.cpp
@@ -46,6 +49,7 @@ add_library(ulsp_analysis STATIC
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
     src/resolve/cpp_declarations.cpp
+    src/resolve/cpp_directives.cpp
     src/resolve/cpp_answers.cpp
     src/resolve/cpp_branches.cpp
     src/resolve/cpp_lookup.cpp

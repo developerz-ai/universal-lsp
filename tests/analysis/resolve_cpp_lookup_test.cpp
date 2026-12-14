@@ -351,7 +351,8 @@ TEST(Resolve, CppUnknownArgumentKeepsAnOrdinaryResult) {
 }
 
 /// Two branches of one `#if` are never read together. A declaration under an
-/// `#if` the reference is not in is still the only one in view.
+/// `#if` the reference is not in may not be read: only the same condition, or
+/// a branch around both, says that it is.
 TEST(Resolve, CppDeclarationInAnotherBranchIsNeverTheOneMeant) {
     const auto certain = [](const Files& files) {
         CodeGraph g;
@@ -366,7 +367,7 @@ TEST(Resolve, CppDeclarationInAnotherBranchIsNeverTheOneMeant) {
     EXPECT_FALSE(certain({{"main.cpp", "#if A\n" + f + "#elif B\n" + run + "#endif\n"}}));
     EXPECT_FALSE(certain(
         {{"main.cpp", "#if A\n" + f + "#elif B\n#else\n#if C\n" + run + "#endif\n#endif\n"}}));
-    EXPECT_TRUE(certain({{"main.cpp", "#if A\n#if B\n" + f + "#endif\n" + run + "#endif\n"}}));
+    EXPECT_FALSE(certain({{"main.cpp", "#if A\n#if B\n" + f + "#endif\n" + run + "#endif\n"}}));
     EXPECT_TRUE(certain({{"main.cpp", "#if A\n" + f + "#endif\n#if A\n" + run + "#endif\n"}}));
     EXPECT_TRUE(certain({{"main.cpp", f + "#if A\n#else\n" + run + "#endif\n"}}));
 

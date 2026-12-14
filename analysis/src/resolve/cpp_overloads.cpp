@@ -4,6 +4,8 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <map>
+#include <tuple>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -14,6 +16,7 @@ using extract::DefKind;
 struct Takes {
     std::uint8_t least;
     std::uint8_t most;
+    std::uint32_t parameters;
 };
 
 /// Empty when the file's syntax does not say.
@@ -24,24 +27,16 @@ std::optional<Takes> takes(const extract::FileFacts& facts, std::uint32_t def) {
         return std::nullopt;
     }
     const auto row = static_cast<std::size_t>(at - arity.function.begin());
-    return Takes{arity.least[row], arity.most[row]};
+    return Takes{arity.least[row], arity.most[row], arity.parameters[row]};
 }
 
 bool fits(Takes t, std::uint8_t passed) {
     return t.least <= passed && (passed <= t.most || t.most == extract::kAnyArity);
 }
 
-/// `a` and `b`, of one qualified name, can be one function declared twice: as
-/// many parameters, or unknown.
-bool same_parameters(const Workspace& ws, SymRef a, SymRef b) {
-    const auto left = takes(ws.records[a.file].surface(), a.def);
-    const auto right = takes(ws.records[b.file].surface(), b.def);
-    return !left || !right || left->most == right->most;
-}
-
 } // namespace
 
-bool Lookup::takes_arguments(SymRef target) const {
+bool Lookup::takes_arguments(SymRef target) {
     if (!passed_) {
         return true;
     }
@@ -52,23 +47,30 @@ bool Lookup::takes_arguments(SymRef target) const {
     if (*passed_ >= own->least) {
         return false;
     }
-    // `void f(int a, int b) {}`: the default for `b` is in the declaration,
-    // looked for by name alone, as a syntax error may have put it in another scope.
-    // A declaration whose count is unknown may have one.
+    // `void f(int a, int b) {}`: the default for `b` is in a declaration of the
+    // same function this file reads. A syntax error may have put that one in
+    // another scope; one whose count is unknown may have the default.
     const auto& record = rec(target.file);
+    const auto name = record.def_qname[target.def];
     return std::ranges::any_of(
         ws_.names.by_name(record.def_name[target.def]), [&](const NameEntry& e) {
-            const auto declared = takes(rec(e.ref.file).surface(), e.ref.def);
-            if (!declared) {
-                return e.family == record.family &&
-                       rec(e.ref.file).def_qname[e.ref.def] == record.def_qname[target.def];
+            const auto& there = rec(e.ref.file);
+            const bool same_name = there.def_qname[e.ref.def] == name;
+            if (e.family != record.family || !(same_name || there.surface().syntax_errors)) {
+                return false;
             }
-            return e.family == record.family && declared->most == own->most &&
-                   fits(*declared, *passed_);
+            const auto declared = takes(there.surface(), e.ref.def);
+            const bool gives =
+                declared ? declared->parameters == own->parameters && fits(*declared, *passed_)
+                         : same_name;
+            return gives &&
+                   (e.ref.file == target.file ||
+                    cpp().visible(e.ref.file, there.surface().defs.name_range[e.ref.def].bytes.end,
+                                  at_));
         });
 }
 
-void Lookup::keep_viable(std::vector<SymRef>& targets) const {
+void Lookup::keep_viable(std::vector<SymRef>& targets) {
     if (passed_ && std::ranges::any_of(targets, [&](SymRef t) { return takes_arguments(t); })) {
         std::erase_if(targets, [&](SymRef t) { return !takes_arguments(t); });
     }
@@ -99,27 +101,52 @@ bool Lookup::base_may_have(SymRef cls, Sid name, int depth) {
     });
 }
 
+std::optional<bool> CppLookup::same_function(SymRef a, SymRef b) const {
+    if (rec(a.file).def_qname[a.def] != rec(b.file).def_qname[b.def]) {
+        return false;
+    }
+    const auto left = takes(rec(a.file).surface(), a.def);
+    const auto right = takes(rec(b.file).surface(), b.def);
+    return left && right ? std::optional(left->parameters == right->parameters) : std::nullopt;
+}
+
 /// A header's declaration and this file's definition are one entity, and the
 /// definition is the one to land on. A header that declares more functions of
-/// that name and parameter count than this file has shows overloads: they stay.
-/// With no parameter there is nothing to overload, only to declare again.
+/// that name and those parameters than this file has shows overloads (by
+/// their template's head): they stay. With no parameter there is nothing to
+/// overload, only to declare again.
 void CppLookup::prefer_own(std::vector<SymRef>& targets) const {
-    if (targets.size() < 2) {
+    const auto own = [&](SymRef t) { return t.file == root_; };
+    if (targets.size() < 2 || std::ranges::none_of(targets, own)) {
         return;
     }
-    const auto same = [&](SymRef a, SymRef b) {
-        return rec(a.file).def_qname[a.def] == rec(b.file).def_qname[b.def] &&
-               same_parameters(ws_, a, b);
+    // Other kinds of name are never overloaded; a function with unknown
+    // parameters is the same as no other.
+    using Declared = std::tuple<FileId, Sid, std::uint32_t>;
+    std::map<Declared, std::size_t> declared;
+    const auto key = [&](FileId file, SymRef t) -> std::optional<Declared> {
+        const auto& record = rec(t.file);
+        const auto taken = takes(record.surface(), t.def);
+        const auto kind = record.surface().defs.kind[t.def];
+        if (!taken && (kind == DefKind::function || kind == DefKind::method)) {
+            return std::nullopt;
+        }
+        return Declared{file, record.def_qname[t.def], taken ? taken->parameters : 0};
     };
-    const auto all = targets;
+    for (const auto t : targets) {
+        if (const auto mine = key(t.file, t)) {
+            ++declared[*mine];
+        }
+    }
     std::erase_if(targets, [&](SymRef t) {
-        const auto in = [&](FileId file) {
-            return std::ranges::count_if(
-                all, [&](SymRef other) { return other.file == file && same(other, t); });
-        };
-        const auto count = takes(rec(t.file).surface(), t.def);
-        const bool one = count && count->most == 0;
-        return t.file != root_ && (one ? in(root_) > 0 : in(root_) >= in(t.file));
+        const auto there = key(t.file, t);
+        if (own(t) || !there) {
+            return false;
+        }
+        const auto here = declared.find(*key(root_, t));
+        const auto taken = takes(rec(t.file).surface(), t.def);
+        return here != declared.end() &&
+               ((taken && taken->most == 0) || here->second >= declared.at(*there));
     });
 }
 

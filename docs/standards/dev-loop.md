@@ -81,6 +81,20 @@ on a busy 16-core machine) and nothing after, until one of its inputs changes: t
 11 files took 8 s again, most of it finding the GCC. A change to a widely included header,
 the build or `ci.yml` reaches hundreds of sources: leave those to CI's shards.
 
+## When the tests wait for the disk
+
+Beside another build, a suite can spend most of its time waiting for a disk it does not
+need. Where `/tmp` is on that disk and the machine has memory to spare, give the tests a
+scratch directory in memory:
+
+```bash
+TMPDIR=/dev/shm bin/dev test           # seen while other builds ran: 79-139 s, not 316-434 s
+```
+
+The whole suite passes there and held 0.3 GB at its peak with five tests at a time. It is
+your choice, never the default: on a small machine that memory is what the compiler needs,
+and the gate and CI keep saving to a real file system.
+
 ## Speed budgets
 
 Budgets, not rituals: every check has to earn its seconds, and a loop that runs
@@ -132,15 +146,7 @@ bin/dev build-times 20          # the 20 slowest compiles in build/dev
 bin/dev build-times --trace     # clang -ftime-trace: which headers cost the most
 bin/dev clean [preset|--all]    # start over; ccache keeps the objects
 bin/dev disk                    # what holds the space, in every worktree, and what frees it
-bin/dev clean --stale           # trees and gate logs unused for 7 days
 ```
-
-**Everything inside a build tree goes with it, your own notes and files too.** A build tree is
-a directory directly under `build/` that CMake configured. Anything else in `build/` stays, and
-is named. The cache must name `build/<preset>`, so a renamed or copied tree stays too.
-`--stale` knows a gate log by its first line, `# bin/check log 1`: delete older logs in
-`tmp/check/` by hand once; they also stop `worktree rm`.
-Nothing deletes directories in `/tmp` for you: `bin/dev disk` lists them.
 
 When `ulsp` itself is slow, `bin/dev profile status` (any `ulsp` command line) counts
 the instructions each function runs, under callgrind.
@@ -198,29 +204,16 @@ fires on correct code, which `-Werror` turns into a failed build.
 
 ## Worktrees
 
-A second branch in flight lives under `.claude/worktrees/` of the main checkout:
-
-```bash
-bin/dev worktree add fix/utf16-surrogate   # the branch here, on origin, or new from main
-bin/dev worktree list                      # each one, and what keeps it
-bin/dev worktree rm fix-utf16-surrogate --dry-run
-```
-
-`rm` first prints what it will delete and why it can go, and `--dry-run` stops there.
-**Everything inside its build trees, `node_modules/` and `.cache/clangd/` goes unread, notes
-included**; the preview names each of them. The branch stays, and with it every commit on it,
-pushed or not. `rm` refuses when the worktree is locked, holds a modified or untracked file or
-any other ignored one (an `.env`, a note in `tmp/` or beside the build trees, a fuzz crash),
-has a build running or a process working in it (the last is checked on Linux only), has a git
-operation half done, or was the only place that records a commit: one made on no branch, or
-left behind by a rebase. It then moves the worktree into `.claude/worktrees-quarantine/` and
-looks again before it deletes; a file saved meanwhile stays there. There is no `--force`.
-
-`bin/dev doctor` lists the stale ones (merged into `origin/main`, or upstream deleted).
-`bin/dev doctor --fix` moves those that are clean **and** merged into
-`.claude/worktrees-quarantine/`, and prints why it kept the others; `worktree rm`
-deletes from there too. A locked worktree is in use and is never touched. Doctor lists
-stale local branches for manual review.
+A second branch in flight lives under `.claude/worktrees/`, and outlives its PR
+unless someone removes it — with its build tree. `bin/dev doctor` lists the stale
+ones (branch merged into `origin/main`, or its upstream deleted); `bin/dev doctor
+--fix` moves those that are clean **and** merged into
+`.claude/worktrees-quarantine/` and prints why it kept each of the others. Moved,
+not deleted: `git worktree remove` deletes ignored files without asking, and an
+ignored `.env` or note may be the only copy. Each stays a worktree at its new
+path; `git worktree remove` it once nothing in it is needed — that is what frees
+the disk. A locked worktree is in use and is never touched. Doctor lists stale
+local branches for manual review.
 
 ## Dependencies: fetched once, at configure
 

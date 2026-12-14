@@ -72,7 +72,8 @@ std::vector<std::pair<Sid, CppName>> cpp_name_set(StringPool& strings, const Fil
 /// signature changed has every transitive includer resolved again. An include no
 /// file of `files` is called is left out (`<optional>`): nothing is behind it,
 /// and such a file arriving later re-resolves its includers itself.
-std::uint64_t include_signature(const extract::FileFacts& facts, const FileSet& files);
+std::uint64_t include_signature(const StringPool& strings, const FileRecord& record,
+                                const FileSet& files);
 
 /// The last segment of a `::` path.
 std::string_view cpp_last(std::string_view path);

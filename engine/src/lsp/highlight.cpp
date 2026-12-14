@@ -162,6 +162,10 @@ std::vector<Highlight> paint(std::vector<Paint>& paints, std::string_view source
     return out;
 }
 
+bool touches(const HighlightRequest& request, const Highlight& h) {
+    return h.end > request.from && h.begin < request.to;
+}
+
 // One language's own captures over one tree.
 std::vector<Highlight> layer(const HighlightRequest& request, const parse::Language& language,
                              TSNode root) {
@@ -191,7 +195,7 @@ std::vector<Highlight> layer(const HighlightRequest& request, const parse::Langu
             const Rule* rule = by_capture[capture.id];
             const auto begin = ts_node_start_byte(capture.node);
             const auto end = ts_node_end_byte(capture.node);
-            if (rule != nullptr && begin < end && end > request.from && begin < request.to) {
+            if (rule != nullptr && begin < end) {
                 paints.push_back({begin, end, ts_node_descendant_count(capture.node), match.pattern,
                                   rule->style});
             }
@@ -249,9 +253,16 @@ std::vector<Highlight> clipped(const std::vector<Highlight>& guest, std::span<co
     return out;
 }
 
-std::vector<Highlight> highlight_tree(const HighlightRequest& request,
-                                      const parse::Language& language, TSNode root, int depth) {
+// The highlights that touch the request's range, each whole and in its colour: what is
+// outside the range still decides where a token that reaches into it is split.
+std::vector<Highlight> highlight_tree(HighlightRequest request, const parse::Language& language,
+                                      TSNode root, int depth) {
     auto out = layer(request, language, root);
+    std::erase_if(out, [&](const Highlight& h) { return !touches(request, h); });
+    if (!out.empty()) { // an injection there splits these too
+        request.from = std::min(request.from, out.front().begin);
+        request.to = std::max(request.to, out.back().end);
+    }
     const auto queries = language.queries();
     if (queries.injections() == nullptr || request.registry == nullptr ||
         depth == kMaxInjectionDepth) {
@@ -313,7 +324,9 @@ std::string style_name(HighlightStyle style) {
 }
 
 std::vector<Highlight> highlight(const HighlightRequest& request) {
-    return highlight_tree(request, *request.language, request.root, 0);
+    auto out = highlight_tree(request, *request.language, request.root, 0);
+    std::erase_if(out, [&](const Highlight& h) { return !touches(request, h); });
+    return out;
 }
 
 } // namespace ulsp::lsp

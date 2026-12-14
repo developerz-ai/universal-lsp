@@ -398,10 +398,11 @@ TEST(Resolve, MovingADefinitionIntoAnAnonymousNamespaceCutsOtherFilesEdges) {
     CodeGraph g;
     test::load(g, {{"a.cpp", "namespace n {\nint f() { return 1; }\n}\n"},
                    {"b.cpp", "int g() { return n::f(); }\n"}});
-    ASSERT_TRUE(has_edge(g, "b.cpp:g -calls[resolved]-> a.cpp:n::f"));
+    const std::string edge = "b.cpp:g -calls_candidate[heuristic of 1]-> a.cpp:n::f";
+    ASSERT_TRUE(has_edge(g, edge)) << test::reference_edges(g);
     test::feed(g, "a.cpp", "namespace n {\nnamespace {\nint f() { return 1; }\n}\n}\n");
     g.settle();
-    EXPECT_FALSE(has_edge(g, "b.cpp:g -calls[resolved]-> a.cpp:n::f"));
+    EXPECT_FALSE(has_edge(g, edge));
     expect_no_orphans(g);
 }
 

@@ -15,22 +15,34 @@ const extract::ExtractionRules& rules_of(std::string_view lang) {
     return language == nullptr ? none : language->rules();
 }
 
+// The modifier another file's lookup of `def` asks for, where there is one.
+static bool decides_lookups(const FileRecord& r, std::uint32_t def) {
+    if (r.language == "php") {
+        return (r.surface().defs.modifiers[def] & extract::modifier::final_) != 0;
+    }
+    return (r.language == "java" || r.language == "csharp" || r.language == "ruby") &&
+           r.is_static(def);
+}
+
 std::vector<Entry> entries(const FileRecord& r) {
     std::vector<Entry> out;
     out.reserve(r.def_name.size());
     const auto& defs = r.surface().defs;
     const auto& arity = r.surface().cpp->arity;
-    std::vector<std::uint16_t> takes(r.def_name.size());
+    std::vector<std::uint64_t> takes(r.def_name.size());
     for (std::size_t f = 0; f < arity.function.size(); ++f) {
-        takes[arity.function[f]] =
-            static_cast<std::uint16_t>((arity.least[f] + 1U) << 8U | arity.most[f]);
+        // A default is also read from a scope a syntax error put it in.
+        const bool errors = arity.least[f] != arity.most[f] && r.surface().syntax_errors;
+        takes[arity.function[f]] = std::uint64_t{arity.parameters[f]} << 32U |
+                                   (errors ? 1U << 16U : 0U) | (arity.least[f] + 1U) << 8U |
+                                   arity.most[f];
     }
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
         out.emplace_back(r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d],
-                         (r.language == "java" || r.language == "csharp") && r.is_static(d),
-                         defs.visibility[d] == extract::Visibility::file,
+                         decides_lookups(r, d), defs.visibility[d] == extract::Visibility::file,
                          r.surface().static_parameters(d),
-                         r.language == "java" || defs.visibility[d] == extract::Visibility::global
+                         r.language == "java" || r.language == "kotlin" ||
+                                 defs.visibility[d] == extract::Visibility::global
                              ? defs.visibility[d]
                              : extract::Visibility::unspecified,
                          r.script, takes[d]);

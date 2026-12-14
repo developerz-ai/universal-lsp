@@ -36,8 +36,12 @@ public:
 
     std::span<const FileId> in_dir(std::string_view dir) const;
     std::span<const FileId> by_basename(std::string_view base) const;
-    /// The files of every Swift target called `module` (swift_module_root).
+    /// The Swift files that can be in a target called `module`, by
+    /// swift_target_names; swift_module_root says which one each is in.
     std::span<const FileId> in_module(std::string_view module) const;
+
+    /// `dir` has a Package.swift: a SwiftPM package starts there.
+    bool swift_package(std::string_view dir) const { return packages_.contains(dir); }
 
 private:
     std::vector<std::string> paths_;
@@ -46,6 +50,7 @@ private:
     StringMap<std::vector<FileId>> dirs_;
     StringMap<std::vector<FileId>> bases_;
     StringMap<std::vector<FileId>> modules_;
+    StringMap<FileId> packages_; // directory -> its Package.swift
 };
 
 } // namespace ulsp::analysis::resolve

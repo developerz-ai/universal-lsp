@@ -240,26 +240,16 @@ describe('test budget', () => {
         },
       ],
     };
-    expect(registeredCommand(showOnly, 'a.A.t', '/copy', '/b')).toEqual({
+    expect(registeredCommand(showOnly, 'a.A.t')).toEqual({
       argv: ['/b/x y\\z', '--gtest_filter=A.t'],
       cwd: '/b/tests',
     });
-    expect(registeredCommand(showOnly, 'b.B.t', '/copy', '/b')).toBeUndefined();
-  });
-
-  it('runs a test without a directory of its own in the build, not in the copy', () => {
-    const listed = (value: string) => ({
-      tests: [{ name: 't', command: ['x'], properties: [{ name: 'WORKING_DIRECTORY', value }] }],
-    });
-    const cwd = (value: string) => registeredCommand(listed(value), 't', '/copy', '/b')?.cwd;
-    expect(cwd('/copy')).toBe('/b');
-    expect(cwd('/copy/tests/x')).toBe('/b/tests/x');
-    expect(cwd('/copy-2/tests')).toBe('/copy-2/tests');
+    expect(registeredCommand(showOnly, 'b.B.t')).toBeUndefined();
   });
 
   it('fails loudly on ctest output it cannot read', () => {
-    expect(() => registeredCommand({}, 'a.A.t', '/copy', '/b')).toThrow('no `tests` array');
-    expect(() => registeredCommand({ tests: [{ name: 'a.A.t' }] }, 'a.A.t', '/copy', '/b')).toThrow(
+    expect(() => registeredCommand({}, 'a.A.t')).toThrow('no `tests` array');
+    expect(() => registeredCommand({ tests: [{ name: 'a.A.t' }] }, 'a.A.t')).toThrow(
       'no command or WORKING_DIRECTORY',
     );
   });

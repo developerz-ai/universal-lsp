@@ -71,6 +71,11 @@ TEST(Bindings, AnArrayOrAUnionIsNotItsFirstType) {
     EXPECT_EQ(binds("typescript", "function f(a: Foo[], b: Foo | Bar, c: Foo<X>[],\n"
                                   "  d: Foo\n    | Bar, e: Foo | null | Bar) {}\n"),
               Lines{});
+    // A comment before the bracket or the bar changes nothing.
+    EXPECT_EQ(binds("typescript",
+                    "function f(a: Foo /* items */ [], b: Foo /* one */ | /* or */ Bar,\n"
+                    "  c: Foo<X> /* items */ [], d: ns.Foo [], e: Foo[\"key\"]) {}\n"),
+              Lines{});
     EXPECT_EQ(binds("typescript", "function f(a: Foo, b: Foo | null, c: Foo<X> | undefined) {}\n"),
               (Lines{"a: Foo", "b: Foo", "c: Foo"}));
 }

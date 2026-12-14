@@ -61,7 +61,9 @@ private:
 
     bool moved(const std::vector<std::uint32_t>& a, const std::vector<std::uint32_t>& b) {
         for (std::size_t i = 0; a.size() == b.size() && i < a.size(); ++i) {
-            shift_.at(a[i], b[i]);
+            if (a[i] != extract::kNone || b[i] != extract::kNone) { // no place: it cannot move
+                shift_.at(a[i], b[i]);
+            }
         }
         return a.size() == b.size();
     }
@@ -118,16 +120,16 @@ bool Comparison::refs(const extract::Refs& a, const extract::Refs& b) {
 }
 
 bool Comparison::imports(const extract::Imports& a, const extract::Imports& b) {
-    const auto& [spec, range, first_bound, bound_count, bound_names, reexport] = a;
+    const auto& [spec, range, first_bound, bound_count, bound_names, reexport, until] = a;
     return same(spec, b.spec) && same(first_bound, b.first_bound) &&
            same(bound_count, b.bound_count) && same(bound_names, b.bound_names) &&
-           same(reexport, b.reexport) && moved(range, b.range);
+           same(reexport, b.reexport) && moved(until, b.visible_until) && moved(range, b.range);
 }
 
 bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {
-    const auto& [usings, hidden, macro, macro_at, conditionals, inline_namespaces, argument_call,
-                 argument_type, arity, include_once] = a;
-    const auto& [call, passed, function, least, most] = arity;
+    const auto& [usings, hidden, macro, macro_at, conditionals, condition, inline_namespaces,
+                 argument_call, argument_type, arity, include_once] = a;
+    const auto& [call, passed, function, least, most, parameters] = arity;
     const auto& [path, statement, scope, scope_kind, enumerators] = usings;
     const auto& [hidden_name, hidden_at, hidden_scope, hidden_kind] = hidden;
     return same(path, b.usings.path) && same(scope_kind, b.usings.scope_kind) &&
@@ -136,10 +138,12 @@ bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {
            same(hidden_kind, b.hidden.scope_kind) && moved(hidden_at, b.hidden.at) &&
            moved(hidden_scope, b.hidden.scope) && same(macro, b.macro) &&
            moved(macro_at, b.macro_at) && moved(conditionals, b.conditionals) &&
-           same(inline_namespaces, b.inline_namespaces) && same(argument_call, b.argument_call) &&
-           same(argument_type, b.argument_type) && same(call, b.arity.call) &&
-           same(passed, b.arity.passed) && same(function, b.arity.function) &&
-           same(least, b.arity.least) && same(most, b.arity.most) && include_once == b.include_once;
+           same(condition, b.condition) && same(inline_namespaces, b.inline_namespaces) &&
+           same(argument_call, b.argument_call) && same(argument_type, b.argument_type) &&
+           same(call, b.arity.call) && same(passed, b.arity.passed) &&
+           same(function, b.arity.function) && same(least, b.arity.least) &&
+           same(most, b.arity.most) && same(parameters, b.arity.parameters) &&
+           include_once == b.include_once;
 }
 
 bool Comparison::bindings(const extract::Bindings& a, const extract::Bindings& b) {

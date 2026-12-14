@@ -24,9 +24,6 @@ bool module_kind(DefKind kind) {
 ImportResolution detail::resolve_elixir(const ImportRequest& r, const Workspace& ws) {
     ImportResolution out;
     out.original = std::string(r.spec);
-    if (r.bound.empty()) { // `alias Shop.Repo`; `as: Store` is a bound name
-        out.implicit_binding = std::string(r.spec.substr(r.spec.rfind('.') + 1));
-    }
     if (const auto sid = ws.strings.find(r.spec)) {
         for (const auto& e : ws.names.by_qname(*sid)) {
             if (module_kind(e.kind) && ws.records[e.ref.file].language == r.language &&
@@ -47,16 +44,18 @@ bool Lookup::elixir_module_name(std::string_view text) const {
 std::string Lookup::elixir_module(std::string_view text, std::uint32_t enclosing) {
     const auto first = text.substr(0, text.find('.'));
     const auto rest = text.substr(first.size());
-    // The last alias of the name before here: a file may hold two modules.
+    // `alias` and a nested `defmodule` both bind the name from where they stand
+    // to the end of their block: of those that do, the last one is meant.
     const auto& imports = facts_.imports;
-    const ImportResolution* alias = nullptr;
+    std::uint32_t from = 0;
+    std::string whole(first);
     for (const auto row : self_.imports_by_name.find(consult(first))) {
-        if (imports.range[row].bytes.begin < at_) {
-            alias = &self_.imports[row];
+        const auto begin = imports.range[row].bytes.begin;
+        const auto until = imports.visible_until[row];
+        if (begin >= from && begin < at_ && (until == extract::kNone || at_ < until)) {
+            from = begin;
+            whole = self_.imports[row].original;
         }
-    }
-    if (alias != nullptr) {
-        return alias->original + std::string(rest);
     }
     for (auto scope = enclosing; scope != extract::kNone; scope = facts_.defs.parent[scope]) {
         if (!module_kind(facts_.defs.kind[scope])) {
@@ -65,15 +64,20 @@ std::string Lookup::elixir_module(std::string_view text, std::uint32_t enclosing
         const auto nested =
             std::string(facts_.str(facts_.defs.qualified_name[scope])) + "." + std::string(first);
         if (const auto sid = ws_.strings.find(nested)) {
-            const auto here = [&](const NameEntry& e) {
-                return e.ref.file == file_ && module_kind(e.kind);
-            };
-            if (std::ranges::any_of(ws_.names.by_qname(*sid), here)) {
-                return nested + std::string(rest);
+            for (const auto& e : ws_.names.by_qname(*sid)) {
+                if (e.ref.file != file_ || !module_kind(e.kind) ||
+                    facts_.defs.parent[e.ref.def] != scope) {
+                    continue;
+                }
+                const auto begin = facts_.defs.range[e.ref.def].bytes.begin;
+                if (begin >= from && begin < at_) {
+                    from = begin;
+                    whole = nested;
+                }
             }
         }
     }
-    return std::string(text);
+    return whole + std::string(rest);
 }
 
 Outcome Lookup::elixir_named(const std::string& qualified, RefContext context) {

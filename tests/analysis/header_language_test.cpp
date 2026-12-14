@@ -23,8 +23,8 @@ TEST(HeaderLanguage, ConstructsOnlyCppHasMakeItCpp) {
     for (const std::string_view text :
          {"namespace a {\n}\n", "namespace a::b { int f(); }\n", "inline namespace v1 {\n}\n",
           "using namespace a;\n", "class X {\n};\n", "class API X {\n};\n", "class X final {};\n",
-          "class X : public Y {};\n", "struct X : public Y {};\n", "std::string f();\n",
-          "template <> struct X<int>;\n", "template <typename T> T f(T);\n",
+          "class X : public Y {};\n", "class X : public ::a::Y {};\n", "struct X : public Y {};\n",
+          "std::string f();\n", "template <> struct X<int>;\n", "template <typename T> T f(T);\n",
           "template<class T, int N>\nT f(T);\n", "enum class E { a };\n",
           "enum class E : unsigned { a };\n"}) {
         EXPECT_EQ(header(text), "cpp") << text;
@@ -38,9 +38,29 @@ TEST(HeaderLanguage, WhatCAllowsStaysC) {
           "typedef int class;\nclass x;\n", "struct s { int public : 1; int private : 2; };\n",
           "enum class { red };\nstruct s { enum class kind : 4; };\n",
           "static int f(int template, int n) { return template < n; }\n",
-          "int x[2] = { [0] = 1 };\n[[gnu::packed]] struct s { int a; };\n"}) {
+          "int x[2] = { [0] = 1 };\n[[gnu::packed]] struct s { int a; };\n",
+          "static int f(int template, int *n) { return template < typename * n; }\n",
+          "static int f(int template, int *n) { return template < class * n; }\n",
+          "static int f(int template, int b) { return template < 'a' > b; }\n",
+          "struct s { class x : public; class const y : public; };\n",
+          "#define std \"nop\"\nvoid f(int x) { asm(std :: \"r\"(x)); }\n"}) {
         EXPECT_EQ(header(text), "c") << text;
     }
+}
+
+// C23 has `std::` in an attribute's name, and any balanced tokens in its arguments.
+TEST(HeaderLanguage, AnAttributeHoldsNoMarker) {
+    for (const std::string_view text :
+         {"[[std::string]] int x;\n", "[[std::vendor_attr]] int f(void);\n",
+          "[ /* a */ [gnu::cold, std::pure]] int f(void);\n",
+          "[[a::b([class X {}], std::c)]] int x;\n", "<:<:std::pure:>:> int f(void);\n",
+          "[[std::half_typed"}) {
+        EXPECT_EQ(header(text), "c") << text;
+    }
+    EXPECT_EQ(header("class [[nodiscard]] X {};\n"), "cpp");
+    EXPECT_EQ(header("[[std::pure]] int f(); std::string g();\n"), "cpp");
+    EXPECT_EQ(header("int x[2];\nvoid f(int a[], std::string b);\n"), "cpp");
+    EXPECT_EQ(header("vector<::a> f(int x[]); std::string g();\n"), "cpp");
 }
 
 TEST(HeaderLanguage, CommentsLiteralsAndDirectivesHoldNoMarker) {
@@ -52,13 +72,20 @@ TEST(HeaderLanguage, CommentsLiteralsAndDirectivesHoldNoMarker) {
           "#define A /* on\n class X { */ std::string\nint f(void);\n",
           "static const char *s = \"class X {\";\n", "static const char *s = \"a\\\"class X {\";\n",
           "#error don't use class X {\nint f(void);\n",
-          "static char c = '\"'; /* class X { \" */\n"}) {
+          "static char c = '\"'; /* class X { \" */\n", "/\\\n/ class X {\nint f(void);\n",
+          "/\\\r\n* class X {\n*\\\r\n/ int f(void);\n", "%:define BODY class X {\n",
+          "  %: define BODY \\\n class X {\n", "#def\\\nine BODY class X {\n",
+          "#define N 1'000 /* on\n class X { */\n"}) {
         EXPECT_EQ(header(text), "c") << text;
     }
     // ... and the code after each of them is still read.
     EXPECT_EQ(header("/* it's */ class X {};\n"), "cpp");
     EXPECT_EQ(header("#error don't\nclass X {};\n"), "cpp");
     EXPECT_EQ(header("#define Q '\nclass X {};\n"), "cpp");
+    EXPECT_EQ(header("#define PREFIX \"/*\"\nclass X {};\n"), "cpp");
+    EXPECT_EQ(header("%:define PREFIX \"//\"\nclass X {};\n"), "cpp");
+    EXPECT_EQ(header("static const char *s = \"a\\\\\n\nclass X {};\n"), "cpp");
+    EXPECT_EQ(header("cla\\\nss X {};\n"), "cpp");
     EXPECT_EQ(header("static const int n = 1'000; class X {};\n"), "cpp");
     EXPECT_EQ(header("class /* why */ X // here\n{};\n"), "cpp");
 }
@@ -120,6 +147,21 @@ TEST(HeaderLanguage, OnlyASharedExtensionIsDecidedByItsText) {
     EXPECT_EQ(registry.detect("x.hpp", "int f(void);\n"), registry.find("cpp"));
 }
 
+TEST(HeaderLanguage, ASharedExtensionMayHoldMoreThanOneDot) {
+    const auto& builtin = LanguageRegistry::builtin();
+    auto cpp = builtin.find("cpp")->spec();
+    cpp.shared_extensions = {".d.h"};
+    const LanguageRegistry registry({builtin.find("c")->spec(), cpp});
+    EXPECT_TRUE(registry.reads_text("a/x.d.h"));
+    EXPECT_TRUE(registry.reads_text("a/v1.x.D.h"));
+    EXPECT_FALSE(registry.reads_text("a/x.h"));
+    EXPECT_EQ(registry.detect("a/x.d.h", "class X {};\n"), registry.find("cpp"));
+    EXPECT_EQ(registry.detect("a/v1.x.D.h", "class X {};\n"), registry.find("cpp"));
+    EXPECT_EQ(registry.detect("a/x.d.h", "int f(void);\n"), registry.find("c"));
+    EXPECT_EQ(registry.detect("a/x.h", "class X {};\n"), registry.find("c"));
+    EXPECT_EQ(registry.detect("a/x.d.h", "class X {};\n", {{".d.h", "c"}}), registry.find("c"));
+}
+
 TEST(HeaderLanguage, AnOverrideWinsOverTheText) {
     EXPECT_EQ(header("class X {};\n", {{".h", "c"}}), "c");
     EXPECT_EQ(header("int f(void);\n", {{".h", "cpp"}}), "cpp");
@@ -142,6 +184,8 @@ TEST(ContentMarkers, AMarkerIsTwoOrMoreTokensStartingWithAWord) {
     EXPECT_FALSE(ContentMarkers({}).found_in("class X {"));
     EXPECT_FALSE(ContentMarkers({"class * {"}).found_in("class 1 {"))
         << "`*` is a word, not a number";
+    EXPECT_FALSE(ContentMarkers({"class * {"}).found_in("class * {")) << "nor a star";
+    EXPECT_FALSE(ContentMarkers({"class {"}).found_in("class \"\" {")) << "a literal is a token";
 }
 
 } // namespace

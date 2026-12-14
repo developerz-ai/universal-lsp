@@ -97,13 +97,13 @@ takes the ones whose text holds a construct no C file can:
 
 ```lua
 { id = "cpp", extensions = { ".cpp" },
-  shared_extensions = { ".h" }, content_markers = { "class * {", "std ::" } }
+  shared_extensions = { ".h" }, content_markers = { "class * {", "std :: *" } }
 ```
 
 A marker is tokens with one space between them, `*` any one word. Comments,
-string and character literals and preprocessor directives are not searched, the
-whole file is, and one match decides. Write only what the other language cannot
-hold: `class x;` is C too. An `extern "C"` guard around C declarations leaves a
+string and character literals, preprocessor directives and `[[attributes]]` are not
+searched, the whole file is, and one match decides. Write only what the other language
+cannot hold: `class x;` is C too. An `extern "C"` guard around C declarations leaves a
 header C; a `#ifdef __cplusplus` block with a class in it makes it C++, whose
 grammar reads both halves. `[languages]` in `ulsp.toml` overrides the answer.
 
@@ -148,7 +148,8 @@ written here starts with `; Authored here: <why>`. Guard:
 
 Extraction reads `tags`, `facts`, `locals` and `injections`. A plugin without
 `tags` extracts with its grammar's own `tags.scm`. `locals` runs only when a
-`tags` or `facts` pattern uses `#is? local` / `#is-not? local`. `injections`
+`tags` or `facts` pattern uses `#is? local` / `#is-not? local` or captures
+`@reference.local`. `injections`
 are analysed, not only highlighted: inject a region only when it really is that
 language (Rust macro token trees are not Rust items, so plugins/rust injects
 nothing). `facts` speaks the capture vocabulary in
@@ -156,7 +157,8 @@ nothing). `facts` speaks the capture vocabulary in
 `string_literals` kind (`route`, `env_var`, `sql_table`, ...), anything else is
 refused when the language is first used. `@scope.file` marks a region whose
 definitions only their own file sees (a C++ anonymous namespace, a `static`
-function): no other file's lookup lands on them.
+function): no other file's lookup lands on them, except that such a definition in a
+C or C++ header belongs to the files that include the header before the use.
 
 Seven more captures say what a shape alone does not:
 
@@ -165,14 +167,17 @@ Seven more captures say what a shape alone does not:
 - `@reference.local`: the use means a local variable when the plugin's `locals` query shows one of
   that name in a function around it: after `const run = pick()`, `run()` is no call of a `run`
   elsewhere. Needs `queries.locals`, whose walk adds up to a third to the extraction time of a
-  language with no other use for it. In `locals`, `@local.after` on a declaration makes its names
-  visible only past its end: Lua's `local x = x()` calls the outer `x`.
+  language with no other use for it.
 - `@name.arguments`: text that ends the definition's qualified name, not its name: C++'s
   `struct formatter<int>` is a `formatter` named `formatter<int>`, beside the template it specializes.
 - `@import.prefix`: the part every entry of a grouped import shares. `alias Shop.{Item, Price}`
   with `@import.prefix` on `Shop` and `@import.source` on each entry gives `Shop.Item` and
   `Shop.Price`. With no brace between them the source follows the prefix directly: PHP's
   `__DIR__ . '/x.php'`.
+- `#strip! @import.name`: cuts the front of the name an import binds: Elixir's `alias Shop.Repo`
+  binds `Repo`.
+- `@reference.write.also`: a write beside another use of the same name: Ruby's `x.level += 1` calls
+  `level`, then `level=`.
 - `@definition.<kind>.member`: written inside a function, owned by the class around it: a PHP
   promoted parameter, Ruby's `@radius = 1`. The first per qualified name is kept, and what the
   declaration refers to still belongs to the function.
@@ -183,6 +188,23 @@ Seven more captures say what a shape alone does not:
   base, the file refers to `M`, and a call in `M` that depends on its includers is a candidate. A
   plain `@reference.inherit` on the same name wins, so a broad `unnamed` pattern can follow the
   precise ones.
+
+### `locals` captures
+
+A `@local.definition` is visible from its own place to the end of the innermost `@local.scope`
+around it. Where a language says otherwise:
+
+- `@local.after` on a declaration: its names are visible only past its end. Lua's `local x = x()`
+  calls the outer `x`.
+- `@local.scope.from` with `@local.scope.to`: one scope from the start of the first node to the end
+  of the second. Java's `try (R r = open()) { }` declares `r` for the body, not for `finally`.
+- `@local.hoisted` on a name or pattern: what it binds is visible in the whole
+  `@local.scope.function` around it, whatever block it is in: JavaScript's `var`. Names bound in a
+  scope inside the pattern stay there. With no such scope around, the file has it.
+- `@local.definition.initializer` with `@local.scope.member`: the name is not visible from inside a
+  member scope nested in its own scope: the `n` of Kotlin's `class C(n: Int)` is for the property
+  initializers and `init` blocks, not for the functions. `@local.definition` on the same name as
+  well makes it visible everywhere.
 
 ### `extraction`
 
@@ -301,8 +323,8 @@ neither declares nor imports that name. State what the language does:
 Leaving it out means `"candidates"`. Before this key existed, a plugin without
 it got a certain `name_unique` edge for any name defined once in the workspace,
 which was wrong whenever the name came from a library or a builtin. Definitions
-under an `@scope.file` capture are never seen from another file, those under
-`@scope.global` always are.
+under an `@scope.file` capture are never seen from another file, but for a C or C++
+header's, which its includers see; those under `@scope.global` always are.
 
 A binding is a hint: the resolver acts on it only when the type resolves to a
 class-like definition, and the edge it gives is `heuristic`. Declare only what

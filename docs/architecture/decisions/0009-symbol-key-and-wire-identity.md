@@ -25,6 +25,11 @@
   - **No range, no line, no byte offset** in the key.
 - Materialization keeps the graph-lite node id for every unchanged key; only
   changed keys get new ids.
+  - One exception (2026-12-13): a node's kind can be settled after its key. In C++,
+    `void ns::f() {}` is a method until a file shows that `ns` is a namespace.
+    graph-lite fixes a node's kind at creation, so the corrected node is a new one
+    with a new id. The key, and the handle made from it, stay as they were, and
+    the edges of both ends are written again in the same settle.
 - **Wire identity**: MCP and CLI expose `path:line`, qualified names and a short
   **handle** (`#` + 6 hex, derived from the key hash, lengthened on collision).
   Every tool accepts a handle where it accepts a name.

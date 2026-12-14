@@ -6,25 +6,22 @@
 #include "cpp_acts.hpp"
 #include "cpp_arity.hpp"
 #include "cpp_declarators.hpp"
+#include "cpp_locals.hpp"
+#include "cpp_regions.hpp"
 #include "def_attributes.hpp"
 #include "interner.hpp"
 
 #include <algorithm>
-#include <unordered_map>
 #include <vector>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
 
-bool contains(Span outer, std::uint32_t at) {
-    return outer.begin <= at && at < outer.end;
-}
-
 class Walk {
 public:
     Walk(FileFacts& facts, TSNode root, std::string_view source, std::pmr::memory_resource* scratch)
         : f_(facts), cpp_(facts.cpp.edit()), root_(root), source_(source),
-          intern_(facts.strings, scratch), guard_(include_guard(root, source)), statics_(scratch) {
+          intern_(facts.strings, scratch), statics_(scratch) {
         scopes_.push_back({span_of(root), CppScope::file, 0, false});
     }
 
@@ -40,31 +37,15 @@ private:
         bool awaits_template_parameters = false;
     };
 
-    struct Name {
-        std::string_view text;
-        std::uint32_t at;
-        Span scope;
-        CppScope kind;
-        std::string_view type;
-        bool used;
-    };
-
-    struct Argument {
-        std::uint32_t call; // the callee name's first byte
-        std::string_view type;
-    };
-
     void enter(TSNode node, Act act, std::uint32_t depth);
-    void declare(TSNode node);
+    /// `at`: where the declared names become visible; kNone: after each.
+    void declare(TSNode node, std::uint32_t at = kNone);
     void hide(TSNode name, std::uint32_t at, std::string_view type);
     void open_namespace(TSNode node, std::uint32_t depth);
     void using_statement(TSNode node);
     void call_arguments(TSNode node);
-    std::string_view argument_type(TSNode node) const;
-    /// The innermost block-scope name `text` means at `at`, or null.
-    const Name* local(std::string_view text, std::uint32_t at) const;
-    void bind_references();
-    void drop_references(const std::vector<std::uint8_t>& drop);
+    CppLocals::Argument argument(TSNode node) const;
+    void match_inline_namespaces();
 
     std::string_view text(TSNode node) const { return parse::node_text(node, source_); }
 
@@ -77,13 +58,13 @@ private:
     TSNode root_;
     std::string_view source_;
     Interner intern_;
-    TSNode guard_;
     std::pmr::vector<Span> statics_;
     std::vector<Open> scopes_;
-    std::vector<Name> names_;
-    std::unordered_map<std::string_view, std::vector<std::uint32_t>> by_name_;
-    std::vector<Argument> arguments_;
+    CppLocals locals_;
+    /// The first bytes of the inline namespaces' names.
+    std::vector<std::uint32_t> inlined_;
     CppArities arities_;
+    CppRegions regions_;
 };
 
 bool Walk::run(const std::stop_token& stop) {
@@ -139,6 +120,13 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
     case Act::block:
         push(span_of(node), CppScope::block, depth);
         break;
+    case Act::range_for:
+        push(span_of(node), CppScope::block, depth);
+        // Not yet declared in what the loop ranges over.
+        if (const auto body = field_of(node, "body"); !ts_node_is_null(body)) {
+            declare(node, ts_node_start_byte(body));
+        }
+        break;
     case Act::function:
     case Act::declaration:
         if (scopes_.back().kind < CppScope::type) {
@@ -192,10 +180,11 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         hide(field_of(node, "name"), ts_node_end_byte(node), "?");
         break;
     case Act::space_alias:
-        if (const auto count = ts_node_named_child_count(node); count >= 2) {
+        if (const auto [name, target] = alias_parts(node);
+            !ts_node_is_null(name) && !ts_node_is_null(target)) {
             auto& aliases = f_.namespace_aliases;
-            aliases.name.push_back(intern_(text(ts_node_named_child(node, 0))));
-            aliases.target.push_back(intern_(text(ts_node_named_child(node, count - 1))));
+            aliases.name.push_back(intern_(text(name)));
+            aliases.target.push_back(intern_(text(target)));
             aliases.statement.push_back(span_of(node));
             aliases.scope.push_back(scopes_.back().span);
             aliases.scope_kind.push_back(scopes_.back().kind);
@@ -229,8 +218,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         }
         break;
     case Act::macro:
-        if (const auto name = field_of(node, "name");
-            ts_node_is_null(guard_) || text(name) != text(field_of(guard_, "name"))) {
+        if (const auto name = field_of(node, "name"); text(name) != regions_.guard()) {
             cpp_.macro.push_back(intern_(text(name)));
             cpp_.macro_at.push_back(ts_node_end_byte(node));
         }
@@ -246,12 +234,26 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         }
         break;
     }
-    case Act::conditional: {
-        if (ts_node_is_null(guard_) || !ts_node_eq(node, guard_)) {
-            cpp_.conditionals.push_back(cpp_branch(node));
+    case Act::stray: // a directive where the tree expects none
+        if (const auto name = text(node); name.ends_with("endif")) {
+            regions_.close(ts_node_start_byte(node));
+        } else if (name.ends_with("else") || name.find("elif") != std::string_view::npos) {
+            regions_.next(ts_node_start_byte(node), source_);
+        } else if (name.find("if") != std::string_view::npos) {
+            regions_.open(ts_node_start_byte(node), source_);
         }
         break;
-    }
+    case Act::if_:
+        regions_.open(ts_node_start_byte(node), source_);
+        break;
+    case Act::else_:
+        regions_.next(ts_node_start_byte(node), source_);
+        break;
+    case Act::endif:
+        if (!ts_node_is_missing(node)) { // error recovery invents one
+            regions_.close(ts_node_start_byte(node));
+        }
+        break;
     }
 }
 
@@ -268,11 +270,8 @@ void Walk::open_namespace(TSNode node, std::uint32_t depth) {
             }
             // `inline namespace v1`, or `::inline v1` inside a path.
             const auto named = ts_node_eq(parent, node) ? name : ts_node_child(parent, i + 1);
-            const auto at = ts_node_is_null(named) ? 0 : ts_node_start_byte(named);
-            for (std::uint32_t d = 0; !ts_node_is_null(named) && d < f_.defs.size(); ++d) {
-                if (f_.defs.kind[d] == DefKind::module && f_.defs.name_range[d].bytes.begin == at) {
-                    cpp_.inline_namespaces.push_back(d);
-                }
+            if (!ts_node_is_null(named)) {
+                inlined_.push_back(ts_node_start_byte(named));
             }
         }
         if (const auto last = ts_node_child(parent, ts_node_child_count(parent) - 1);
@@ -308,14 +307,15 @@ void Walk::using_statement(TSNode node) {
     usings.enumerators.push_back(form == "enum" ? 1 : 0);
 }
 
-void Walk::declare(TSNode node) {
+void Walk::declare(TSNode node, std::uint32_t at) {
     const auto type_node = field_of(node, "type");
     const auto type = ts_node_is_null(type_node) ? "?" : spelled_type(type_node, source_);
     for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
         const char* const field = ts_node_field_name_for_child(node, i);
         if (field != nullptr && std::string_view(field) == "declarator") {
-            declared_variables(ts_node_child(node, i),
-                               [&](TSNode name) { hide(name, ts_node_end_byte(name), type); });
+            declared_variables(ts_node_child(node, i), [&](TSNode name) {
+                hide(name, at == kNone ? ts_node_end_byte(name) : at, type);
+            });
         }
     }
 }
@@ -325,45 +325,30 @@ void Walk::hide(TSNode name, std::uint32_t at, std::string_view type) {
         return; // error recovery's zero-width MISSING name
     }
     const auto& scope = scopes_.back();
-    by_name_[text(name)].push_back(static_cast<std::uint32_t>(names_.size()));
-    names_.push_back({text(name), at, scope.span, scope.kind, type, false});
+    locals_.add(CppLocals::Name{text(name), at, scope.span, scope.kind, type, false});
 }
 
-const Walk::Name* Walk::local(std::string_view text, std::uint32_t at) const {
-    const Name* best = nullptr;
-    if (const auto it = by_name_.find(text); it != by_name_.end()) {
-        for (const auto n : it->second) {
-            const auto& name = names_[n];
-            if (name.kind == CppScope::block && name.at <= at && contains(name.scope, at) &&
-                (best == nullptr || name.scope.begin >= best->scope.begin)) {
-                best = &name;
-            }
-        }
-    }
-    return best;
-}
-
-std::string_view Walk::argument_type(TSNode node) const {
+CppLocals::Argument Walk::argument(TSNode node) const {
     for (auto at = node;; at = ts_node_named_child(at, 0)) {
         const auto kind = type_of(at);
         if (kind == "identifier") {
-            const auto* const name = local(text(at), ts_node_start_byte(at));
-            return name == nullptr ? "?" : name->type;
+            return {0, "?", text(at), ts_node_start_byte(at)};
         }
         if (kind == "compound_literal_expression") {
-            return spelled_type(field_of(at, "type"), source_);
+            return {0, spelled_type(field_of(at, "type"), source_)};
         }
         if (kind == "call_expression") {
             // `ns::X()`: a construction if `ns::X` proves to be a type.
             const auto callee = field_of(at, "function");
-            return type_of(callee) == "qualified_identifier" ? spelled_type(callee, source_) : "?";
+            return {0, type_of(callee) == "qualified_identifier" ? spelled_type(callee, source_)
+                                                                 : "?"};
         }
         if (kind.ends_with("_literal") || kind == "true" || kind == "false" || kind == "null" ||
-            kind == "concatenated_string") {
-            return {};
+            kind == "concatenated_string" || kind == "comment") {
+            return {0, {}};
         }
         if (kind != "pointer_expression" && kind != "parenthesized_expression") {
-            return "?";
+            return {0, "?"};
         }
     }
 }
@@ -374,113 +359,30 @@ void Walk::call_arguments(TSNode node) {
         return; // only an unqualified call looks its arguments' namespaces up
     }
     const auto list = field_of(node, "arguments");
-    const auto first = arguments_.size();
-    bool unknown = false;
     for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
-        const auto child = ts_node_named_child(list, i);
-        const auto type = type_of(child) == "comment" ? std::string_view{} : argument_type(child);
-        unknown = unknown || type == "?";
-        if (!type.empty() && type != "?") {
-            arguments_.push_back({ts_node_start_byte(callee), type});
-        }
-    }
-    if (unknown && arguments_.size() > first) {
-        arguments_.push_back({ts_node_start_byte(callee), "?"});
+        auto found = argument(ts_node_named_child(list, i));
+        found.call = ts_node_start_byte(callee);
+        locals_.add(found);
     }
 }
 
-void Walk::drop_references(const std::vector<std::uint8_t>& drop) {
-    const auto keep = [&](auto& column) {
-        std::size_t out = 0;
-        for (std::size_t r = 0; r < column.size(); ++r) {
-            if (drop[r] == 0) {
-                column[out++] = column[r];
-            }
-        }
-        column.resize(out);
-    };
-    auto& refs = f_.refs;
-    keep(refs.context);
-    keep(refs.name);
-    keep(refs.range);
-    keep(refs.enclosing);
-    keep(refs.receiver);
-    keep(refs.receiver_is_path);
-    keep(refs.receiver_type);
-    keep(refs.receiver_via);
-}
-
-void Walk::bind_references() {
-    const auto& refs = f_.refs;
-    const auto& usings = cpp_.usings;
-    std::vector<std::uint8_t> drop(refs.size());
-    // `X` in `using X = int;` or `class X` in a template's parameters is what
-    // the queries call a type reference: it is the declaration.
-    std::vector<std::uint32_t> declared;
-    declared.reserve(names_.size());
-    for (const auto& name : names_) {
-        declared.push_back(static_cast<std::uint32_t>(name.text.data() - source_.data()));
-    }
-    std::ranges::sort(declared);
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (std::ranges::binary_search(declared, refs.range[r].bytes.begin)) {
-            drop[r] = 1;
-            continue;
-        }
-        if (refs.receiver[r].length != 0 || refs.context[r] == RefContext::write) {
-            continue;
-        }
-        const auto at = refs.range[r].bytes.begin;
-        const auto* const name = local(f_.str(refs.name[r]), at);
-        if (name == nullptr) {
-            continue;
-        }
-        // A using statement further in may introduce the name instead.
-        bool nearer = false;
-        for (std::size_t u = 0; u < usings.size() && !nearer; ++u) {
-            nearer = usings.scope_kind[u] == CppScope::block && contains(usings.scope[u], at) &&
-                     usings.scope[u].begin > name->scope.begin;
-        }
-        if (refs.context[r] == RefContext::read && !nearer) {
-            drop[r] = 1;
-        } else {
-            names_[static_cast<std::size_t>(name - names_.data())].used = true;
+void Walk::match_inline_namespaces() {
+    std::ranges::sort(inlined_);
+    for (std::uint32_t d = 0; d < f_.defs.size(); ++d) {
+        if (f_.defs.kind[d] == DefKind::module &&
+            std::ranges::binary_search(inlined_, f_.defs.name_range[d].bytes.begin)) {
+            cpp_.inline_namespaces.push_back(d);
         }
     }
-    drop_references(drop);
 }
 
 void Walk::finish() {
     mark_scopes(statics_, Visibility::file, f_.defs);
-    bind_references();
-    auto& hidden = cpp_.hidden;
-    for (const auto& name : names_) {
-        if (name.kind == CppScope::block && !name.used) {
-            continue;
-        }
-        hidden.name.push_back(intern_(name.text));
-        hidden.at.push_back(name.at);
-        hidden.scope.push_back(name.scope);
-        hidden.scope_kind.push_back(name.kind);
-    }
-    std::ranges::stable_sort(arguments_, {}, &Argument::call);
-    const auto& refs = f_.refs;
-    std::uint32_t r = 0;
-    for (const auto& argument : arguments_) {
-        while (r < refs.size() && refs.range[r].bytes.begin < argument.call) {
-            ++r;
-        }
-        if (r < refs.size() && refs.range[r].bytes.begin == argument.call) {
-            cpp_.argument_call.push_back(r);
-            cpp_.argument_type.push_back(intern_(argument.type));
-        }
-    }
+    regions_.finish(cpp_, static_cast<std::uint32_t>(source_.size()));
+    locals_.finish(f_, intern_, source_);
     arities_.finish(f_);
-    auto& inlined = cpp_.inline_namespaces;
-    std::ranges::sort(inlined);
-    const auto dup = std::ranges::unique(inlined);
-    inlined.erase(dup.begin(), dup.end());
-    cpp_.include_once = cpp_.include_once || !ts_node_is_null(guard_);
+    match_inline_namespaces();
+    cpp_.include_once = cpp_.include_once || regions_.read_once(source_);
     f_.cpp_preproc_sensitive = f_.cpp_preproc_sensitive || disguised_directive(source_);
 }
 

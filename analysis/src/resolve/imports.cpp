@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -194,7 +195,7 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
         // plugin's resolvers only.
         return detail::resolve_psr4(request, files, config);
     }
-    constexpr std::string_view here = "__DIR__";
+    constexpr std::string_view here = "__DIR__/";
     if (lang == "php" && request.spec.starts_with(here)) {
         // `require __DIR__ . '/Repo.php'`, from the requiring file's directory.
         ImportResolution out;
@@ -291,9 +292,7 @@ std::vector<std::string_view> file_stems(std::string_view path) {
     if (const auto dir = paths::basename(paths::dirname(path)); !dir.empty()) {
         out.push_back(dir);
     }
-    if (const auto root = swift_module_root(path); !root.empty()) {
-        out.push_back(paths::basename(root));
-    }
+    std::ranges::copy(swift_target_names(path), std::back_inserter(out));
     return out;
 }
 

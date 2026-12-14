@@ -48,13 +48,12 @@
 (annotation
   (constructor_invocation (user_type (type_identifier) @name))) @reference.decorate
 ; Only the assigned name is written: `status = x`, `this.status = x`. In
-; `other.status = x`, `other` is not.
+; `other.status = x`, `other` is read.
 (assignment
   (directly_assignable_expression . (simple_identifier) @name .)) @reference.write
 (assignment
   (directly_assignable_expression
-    . (this_expression)
-    . (navigation_suffix (simple_identifier) @name) .)) @reference.write
+    (navigation_suffix (simple_identifier) @name) .)) @reference.write
 
 ; `::handle`, `Circle::area` name a function without calling it.
 (callable_reference "::" . (simple_identifier) @name) @reference.read

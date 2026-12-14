@@ -49,9 +49,9 @@ public:
         friend bool operator==(const Conditional&, const Conditional&) = default;
     };
 
-    /// The ways the file is included when all of them are conditional; empty
-    /// when one is not.
-    std::span<const Conditional> conditional(FileId file) const;
+    /// The ways the file is included up to `limit` when all of them are
+    /// conditional; empty when one is not.
+    std::span<const Conditional> conditional(FileId file, TuPoint limit) const;
 
     /// Where `offset` of `file` is first read; nullopt outside the unit.
     std::optional<TuPoint> first(FileId file, std::uint32_t offset) const;
@@ -77,7 +77,10 @@ private:
     struct Entry {
         std::vector<std::uint32_t> visits;
         std::vector<Conditional> conditional;
-        bool certain = false;
+        /// The segment each of them starts at, ascending.
+        std::vector<std::uint32_t> since;
+        /// That of the first unconditional inclusion.
+        std::uint32_t certain = extract::kNone;
     };
 
     TuPoint at(const Visit& visit, std::uint32_t offset) const;

@@ -52,6 +52,7 @@ struct CppDirective {
     std::uint32_t statement = 0;
     std::string owner;
     std::string target;
+    /// What it names is. An `#if` around it is for each lookup to weigh.
     bool uncertain = false;
 };
 
@@ -147,6 +148,8 @@ private:
     /// declare once.
     std::optional<SymRef> defined_here(std::span<const SymRef> members) const;
     void prefer_own(std::vector<SymRef>& targets) const;
+    /// `a` and `b` declare one function; empty: their parameters do not say.
+    std::optional<bool> same_function(SymRef a, SymRef b) const;
     CppFound class_level(SymRef cls, std::string_view name, extract::RefContext context,
                          const From& at);
     CppFound named_level(const std::string& owner, std::string_view name,
@@ -173,17 +176,26 @@ private:
                          const std::function<bool(const CppName&)>& in);
     CppFound block_level(std::string_view name, extract::RefContext context, const From& at,
                          std::uint32_t begin, std::uint32_t end);
-    const std::vector<CppDirective>& directives();
     Scopes resolve_path(std::string_view path, const From& at);
     Scopes first_segment(std::string_view name, const From& at);
     Scopes scope_in(const std::string& space, std::string_view name, const From& at,
                     bool through_directives);
     Scopes alias_target(const CppName& entry, const From& at);
-    bool applies(const CppDirective& directive, const From& at) const;
-    bool names_enum(const CppName& entry, SymRef type, const From& at);
+    /// `name` in the namespace `space`, or else in those its directives nominate.
+    Scopes member_scope(const std::string& space, std::string_view name, const From& at,
+                        std::vector<std::string>& seen);
+    /// Whether the `using enum` statement `entry` (an unscoped enum is its own)
+    /// names `type`, and if so whether for certain.
+    std::optional<bool> names_enum(const CppName& entry, SymRef type, const From& at);
     std::optional<From> read_from(const CppName& entry, const From& at) const;
     extract::CppScope scope_kind(const CppName& entry) const;
     void add_target(CppFound& found, SymRef target, const From& at) const;
+
+    // cpp_directives.cpp
+    const std::vector<CppDirective>& directives();
+    bool applies(const CppDirective& directive, const From& at) const;
+    /// It may name another namespace, or not be read at all.
+    bool unsure(const CppDirective& directive, const From& at) const;
 
     // cpp_branches.cpp
     /// In an `#if` branch `at` is not in itself: read or not, no telling.

@@ -17,7 +17,7 @@ it('writes to the initially opened log even when its name is reused', () => {
     writeFileSync(path, 'other');
     log.write('second');
     expect(readFileSync(path, 'utf8')).toBe('other');
-    expect(readFileSync(saved, 'utf8')).toBe('# bin/check log 1\nfirst\nsecond\n');
+    expect(readFileSync(saved, 'utf8')).toBe('first\nsecond\n');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

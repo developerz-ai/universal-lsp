@@ -99,7 +99,7 @@ slices:
     status: in_progress
     percent: 80
     evidence: "#69, #110: 11 languages at T2 with goldens; C++ nested namespaces (#110). Kotlin, Swift, Elixir, C# and PHP are at T2 (#148; docs/plugins/languages.md, generated): facts and locals queries, edge goldens under tests/analysis/fixtures/<language>/resolve, plugin goldens. 16 languages at T2, tsx included."
-    open: "No language reports T2+T4. Certain-edge precision >= 0.95 is met for Python only (see 10); Kotlin, Swift, Elixir, C#, PHP, Lua and C have no SCIP measurement at all."
+    open: "No language reports T2+T4. Certain-edge precision >= 0.95 is met raw for Python, TypeScript, Ruby and Go, and for C++ only adjusted (see 10). Rust and Java have no recorded run; Kotlin, Swift, Elixir, C#, PHP, Lua and C have no SCIP measurement at all."
     languages:
       {
         lua: t2_goldens,

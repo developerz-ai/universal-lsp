@@ -2,6 +2,7 @@
 // resolver and the materializer from the cache's RESOLVE section and
 // re-resolves only the files a change can affect. Pinned by counters, and by
 // answers equal to a fresh index of the same tree.
+#include "engine/index/extract_job.hpp"
 #include "engine/watch/watcher.hpp"
 #include "index_fixture.hpp"
 
@@ -272,6 +273,27 @@ TEST_F(HeaderLanguageTest, OneTextUnderTwoNamesIsCachedPerLanguage) {
     const auto report = index->settle();
     EXPECT_EQ(language(*report.snapshot), "c");
     EXPECT_EQ(language(*report.snapshot, "native/shape.hpp"), "cpp");
+}
+
+// Named from the bytes it is read from: a header that was away when its language was
+// asked, and is back for the parse, is not C because of what nobody read.
+TEST_F(HeaderLanguageTest, OneThatComesBackMidJobIsNotNamedFromNothing) {
+    fs::remove(header());
+    core::BackgroundPool pool(1);
+    indexer::ExtractCounters counters;
+    std::vector<indexer::ExtractRequest> requests(1);
+    requests[0].path = "native/shape.h";
+    const auto back = [&](const analysis::extract::FactsKey&) {
+        spit(header(), cpp_text); // the lookup runs between the two
+        return std::shared_ptr<const indexer::Extracted>{};
+    };
+    const auto out =
+        indexer::run_extract_jobs(repo(), requests, analysis::parse::LanguageRegistry::builtin(),
+                                  back, pool, counters, nullptr);
+    ASSERT_EQ(out.size(), 1U);
+    EXPECT_EQ(out[0].kind, indexer::ExtractOutcome::Kind::vanished);
+    EXPECT_FALSE(out[0].problem.empty());
+    EXPECT_EQ(counters.parsed.load(), 0U);
 }
 
 TEST_F(HeaderLanguageTest, AnOverrideWinsOverTheText) {

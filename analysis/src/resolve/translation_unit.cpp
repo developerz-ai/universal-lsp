@@ -34,9 +34,10 @@ TranslationUnit::TranslationUnit(const Workspace& ws, FileId root) {
     std::vector<Frame> open;
     const auto reach = [&](Entry& entry, Conditional how) {
         if (how == Conditional{}) {
-            entry.certain = true;
+            entry.certain = std::min(entry.certain, segment);
         } else if (std::ranges::find(entry.conditional, how) == entry.conditional.end()) {
             entry.conditional.push_back(how);
+            entry.since.push_back(segment);
         }
     };
     const auto enter = [&](FileId file, Conditional conditional) {
@@ -48,11 +49,8 @@ TranslationUnit::TranslationUnit(const Workspace& ws, FileId root) {
         if (fresh) {
             files_.push_back(file);
         }
-        open.push_back({.file = file,
-                        .visit = visit,
-                        .import = fresh ? 0 : ws.records[file].imports.size(),
-                        .conditional = conditional,
-                        .marks = {{0, segment++}}});
+        open.push_back(
+            {.file = file, .visit = visit, .conditional = conditional, .marks = {{0, segment++}}});
     };
     enter(root, {});
     while (!open.empty()) {
@@ -104,12 +102,16 @@ TranslationUnit::TranslationUnit(const Workspace& ws, FileId root) {
     }
 }
 
-std::span<const TranslationUnit::Conditional> TranslationUnit::conditional(FileId file) const {
-    const auto entry = entries_.find(file);
-    if (entry == entries_.end() || entry->second.certain) {
+std::span<const TranslationUnit::Conditional> TranslationUnit::conditional(FileId file,
+                                                                           TuPoint limit) const {
+    const auto found = entries_.find(file);
+    if (found == entries_.end() || found->second.certain <= limit.segment) {
         return {};
     }
-    return entry->second.conditional;
+    const auto& entry = found->second;
+    const auto after = std::ranges::upper_bound(entry.since, limit.segment);
+    return std::span(entry.conditional)
+        .first(static_cast<std::size_t>(after - entry.since.begin()));
 }
 
 TuPoint TranslationUnit::at(const Visit& visit, std::uint32_t offset) const {

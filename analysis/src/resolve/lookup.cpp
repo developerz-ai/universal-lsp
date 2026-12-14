@@ -152,6 +152,11 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     if (o.certain() && !takes_arguments(o.targets.front())) {
         o.demote(); // some overload this lookup did not see
     }
+    if (self_.language == "swift" && o.certain() &&
+        !swift_same_package(ws_.files.path(file_), ws_.files.path(o.targets.front().file),
+                            ws_.files)) {
+        o.demote();
+    }
     return o;
 }
 
@@ -170,7 +175,7 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     }
     if (!receiver.empty()) {
         // `x.level = v` is the call `x.level=(v)`, never the getter.
-        const bool setter = context == RefContext::write && !self_.setter_suffix.empty();
+        const bool setter = self_.calls_setter(facts_, ref);
         const auto called =
             std::string(text) + std::string(setter ? self_.setter_suffix : std::string_view{});
         auto o =

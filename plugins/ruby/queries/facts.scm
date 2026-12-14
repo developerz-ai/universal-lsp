@@ -82,6 +82,9 @@
 (assignment left: (identifier) @name) @reference.write
 ; `x.level = v` calls `level=` (plugin.lua `setter_suffix`).
 (assignment left: (call method: (identifier) @name)) @reference.write
+(left_assignment_list (call method: (identifier) @name)) @reference.write
+; `x.level += 1` calls `level`, then `level=`.
+(operator_assignment left: (call method: (identifier) @name)) @reference.write.also
 
 ; Instance and class variables belong to the class, whichever method sets them.
 (assignment left: [(instance_variable) (class_variable)] @name) @definition.field.member

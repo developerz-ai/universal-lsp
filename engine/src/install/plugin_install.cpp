@@ -153,16 +153,20 @@ void commit(const PluginEnv& env, const Lockfile& lock, const StagedList& staged
     for (const auto& tree : staged) {
         tree->check_destination(env.store);
     }
-    std::optional<LockWrite> next;
-    if (write_lockfile) {
-        next.emplace(env.root, lock);
+    const auto publish_all = [&] {
+        for (const auto& tree : staged) {
+            tree->publish(env.store);
+        }
+    };
+    if (!write_lockfile) {
+        publish_all();
+        return;
     }
-    for (const auto& tree : staged) {
-        tree->publish(env.store);
-    }
-    if (next.has_value()) {
-        next->commit();
-    }
+    // The lockfile is staged first, so a root that cannot take it fails
+    // before any tree moves.
+    LockWrite next(env.root, lock);
+    publish_all();
+    next.commit();
 }
 
 core::IntegrityError other_bytes(const LockedPlugin& pin, const std::string& served) {

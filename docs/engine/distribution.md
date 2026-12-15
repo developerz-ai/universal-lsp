@@ -57,7 +57,7 @@ ulsp install --client zed --dry-run
 ulsp uninstall --client claude
 ```
 
-`install` adds ulsp's MCP server (`ulsp serve --mcp --no-daemon`) to the client's
+`install` adds ulsp's MCP server (`ulsp serve --mcp`, the shared daemon) to the client's
 **user** configuration and, where the client reads one, a short instructions
 block. The command is this binary's absolute path, or `npx -y @developerz.ai/ulsp`
 when npm manages the binary (its path changes with every npm update).

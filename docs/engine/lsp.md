@@ -2,7 +2,7 @@
 
 The editor surface, and the protocol LSP-native agents (Claude Code's LSP tool,
 OpenCode, Helix) speak. Code: `engine/src/lsp/`. Run it:
-`ulsp serve --lsp --no-daemon` (runner mode,
+`ulsp serve --lsp` (through the shared daemon; `--no-daemon` for one process per session,
 [ADR 0013](../architecture/decisions/0013-process-modes-daemon-and-runner.md)).
 Plan: [slice 15](../plans/2026/12/07/101-finish-engine-replace-codegraph/15-lsp-surface.md).
 
@@ -127,13 +127,14 @@ a method on a document whose language is below its tier answers `null`.
 
 ## Editor setup
 
-Every client spawns the same command: `ulsp serve --lsp --no-daemon`.
+Every client spawns the same command: `ulsp serve --lsp`. Editors and agents on one
+machine share one daemon and one index; add `--no-daemon` in CI or a sandbox.
 
 ### Neovim (0.11+)
 
 ```lua
 vim.lsp.config('ulsp', {
-  cmd = { 'ulsp', 'serve', '--lsp', '--no-daemon' },
+  cmd = { 'ulsp', 'serve', '--lsp' },
   filetypes = { 'c', 'cpp', 'go', 'java', 'javascript', 'lua', 'python', 'ruby', 'rust',
                 'typescript', 'typescriptreact', 'json', 'sh', 'markdown' },
   root_markers = { '.git' },
@@ -155,7 +156,7 @@ export function activate() {
   const client = new LanguageClient(
     'ulsp',
     'ulsp',
-    { command: 'ulsp', args: ['serve', '--lsp', '--no-daemon'] },
+    { command: 'ulsp', args: ['serve', '--lsp'] },
     { documentSelector: [{ scheme: 'file' }] },
   );
   client.start();
@@ -171,7 +172,7 @@ in its `package.json`. VS Code offers utf-16 only; the server converts.
 # ~/.config/helix/languages.toml
 [language-server.ulsp]
 command = "ulsp"
-args = ["serve", "--lsp", "--no-daemon"]
+args = ["serve", "--lsp"]
 
 [[language]]
 name = "python"
@@ -196,7 +197,7 @@ languages = ["Python", "TypeScript", "TSX", "JavaScript", "Rust", "Go", "C", "C+
 ```
 
 and a `language_server_command` returning `ulsp` with
-`["serve", "--lsp", "--no-daemon"]`. Then in `settings.json`:
+`["serve", "--lsp"]`. Then in `settings.json`:
 `"languages": { "Python": { "language_servers": ["ulsp", "..."] } }`.
 
 ## Tests

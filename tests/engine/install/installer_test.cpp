@@ -54,7 +54,7 @@ TEST_P(InstallTest, WritesTheLaunchCommandEachClientExpects) {
     }
     const std::string claude = slurp(env_.home / ".claude.json");
     EXPECT_NE(claude.find("\"command\": \"/opt/ulsp/bin/ulsp\""), std::string::npos);
-    EXPECT_NE(claude.find("\"args\": [\"serve\", \"--mcp\", \"--no-daemon\"]"), std::string::npos);
+    EXPECT_NE(claude.find("\"args\": [\"serve\", \"--mcp\"]"), std::string::npos);
     EXPECT_NE(slurp(env_.codex_home / "config.toml").find("[mcp_servers.ulsp]\ncommand = "),
               std::string::npos);
     EXPECT_NE(slurp(env_.config / "opencode" / "opencode.json")
@@ -164,7 +164,7 @@ TEST_P(InstallTest, HookInstalledFromAnotherBinaryIsStillOurs) {
     spit(env_.home / ".claude" / "settings.json", edited);
     // Uninstalled by a ulsp at another path: its regenerated hook differs, the
     // digest recorded at install still says the hook is ours.
-    const LaunchCommand moved{"/usr/local/bin/ulsp", {"serve", "--mcp", "--no-daemon"}};
+    const LaunchCommand moved{"/usr/local/bin/ulsp", {"serve", "--mcp"}};
     const auto done = ulsp::install::uninstall_client(
         plan_client("claude", env_, moved, true).value(), records_, false);
     ASSERT_TRUE(done);
@@ -307,7 +307,7 @@ TEST(EngineInstallClients, NpmInstallsLaunchThroughNpx) {
               "'/Apps/My Tools/it'\\''s/ulsp' hook pre-tool-use");
     const auto direct = ulsp::install::launch_command("/home/u/.local/bin/ulsp");
     EXPECT_EQ(direct.command, "/home/u/.local/bin/ulsp");
-    EXPECT_EQ(direct.args, (std::vector<std::string>{"serve", "--mcp", "--no-daemon"}));
+    EXPECT_EQ(direct.args, (std::vector<std::string>{"serve", "--mcp"}));
 }
 
 TEST(EngineInstallCommand, ParsesFlags) {

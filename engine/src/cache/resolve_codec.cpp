@@ -226,11 +226,14 @@ std::vector<analysis::resolve::FileResolution> decode_resolutions(std::string_vi
                 r.fail("edge tag " + std::to_string(tag[i]) + " or source " +
                        std::to_string(from[i]) + " out of range");
             }
+            if (candidates[i] > 0xffffU) {
+                r.fail("edge with " + std::to_string(candidates[i]) + " candidates");
+            }
             res.edges[i] = {.from_def = static_cast<std::uint32_t>(from[i]),
                             .to = {to, to_def[i]},
                             .kind = static_cast<analysis::graph::EdgeKind>(kind),
                             .provenance = static_cast<analysis::graph::Provenance>(provenance),
-                            .candidates = candidates[i]};
+                            .candidates = static_cast<std::uint16_t>(candidates[i])};
         }
         res.consulted = name_set();
         res.import_stems = names();

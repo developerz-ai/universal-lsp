@@ -9,6 +9,7 @@
 
 #include "engine/plugin/compile_rules.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -129,6 +130,8 @@ struct NodeRule {
     bool assign = false;
     bool optional = false;
     bool method = false;
+
+    friend bool operator==(const NodeRule&, const NodeRule&) = default;
 };
 
 /// `setmetatable(t, Class)`: the call returns an instance of the class named
@@ -136,6 +139,8 @@ struct NodeRule {
 struct MetatableRule {
     std::string call;
     std::uint32_t argument = 2;
+
+    friend bool operator==(const MetatableRule&, const MetatableRule&) = default;
 };
 
 struct TypeRules {
@@ -162,12 +167,30 @@ struct TypeRules {
     /// not Lua, where a missing argument is nil): a count outside it is a
     /// diagnostic.
     bool strict_arity = false;
+
+    friend bool operator==(const TypeRules&, const TypeRules&) = default;
 };
 
-/// The rules for `language_id`, or null: the language has no Tier 3.
+/// The rules for `language_id`, or null: the language has no Tier 3. Every
+/// language's rules are held as saved bytes (`save`) and become a TypeRules
+/// the first time one is asked for, so a process pays for the languages it
+/// extracts. Thread-safe; the pointer is valid for the process.
 /// Throws `ConfigError` (seam types::builtin_type_rules) when a rule table
 /// names one node type twice (one `annotation` row beside another is allowed).
 const TypeRules* builtin_type_rules(std::string_view language_id);
+
+/// `fingerprint` of the rules for `language_id` ("" when it has none), without
+/// keeping them: what a language's extractor version hashes.
+std::string builtin_type_fingerprint(std::string_view language_id);
+
+/// How many languages' rules builtin_type_rules has built so far.
+std::size_t builtin_type_rules_built();
+
+/// Rules as bytes and back, losslessly: a few dozen bytes a row against the
+/// ~700 of a NodeRule. `restore` throws InvariantError for bytes `save` did
+/// not write.
+std::string save(const TypeRules& rules);
+TypeRules restore(std::string_view saved);
 
 /// A plugin's compiled `types` table as rules. Throws `ConfigError` for a
 /// role, form or style name this engine does not know.

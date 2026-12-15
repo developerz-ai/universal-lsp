@@ -179,6 +179,27 @@ TEST(TypesGo, ShadowsNeverReadTheOuterName) {
     EXPECT_EQ(test::type_at(in, text, "param :="), "B");
 }
 
+TEST(TypesGo, ATypeSwitchGuardSeesItsInitializer) {
+    const std::string text = "package p\n"
+                             "type A struct{}\ntype B struct{}\n"
+                             "func makeB() B { return B{} }\n"
+                             "func f(v A) {\n"
+                             "\tswitch v := makeB(); x := v.(type) {\n"
+                             "\tcase B:\n"
+                             "\t\tinCase := v\n"
+                             "\t\tnarrowed := x\n"
+                             "\t\t_, _ = inCase, narrowed\n"
+                             "\t}\n"
+                             "\tafter := v\n"
+                             "\t_ = after\n"
+                             "}\n";
+    const auto in = test::infer_text("go", text);
+    EXPECT_EQ(test::type_at(in, text, "v.(type)"), "B"); // the initializer's v, not the parameter
+    EXPECT_EQ(test::type_at(in, text, "inCase :="), "B");
+    EXPECT_EQ(test::type_at(in, text, "narrowed :="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "after :="), "A");
+}
+
 TEST(TypesGo, ARangesIterableIsReadBeforeItsNamesExist) {
     const std::string text = "package p\n"
                              "type Store struct{}\n"

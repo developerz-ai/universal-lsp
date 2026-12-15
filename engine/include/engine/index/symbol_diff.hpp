@@ -1,8 +1,9 @@
 // Symbol-level structural diff (plan 101 slice 21, F5): what changed between
 // two versions of the index, per definition, keyed by the stable symbol key
 // (ADR 0009) — so a moved definition is not a change, and a signature change
-// is told apart from a body change by the per-row `sig_xxh3` / `body_xxh3`
-// hashes. No git, no text diff.
+// is told apart from a body change by each definition's signature and body
+// hashes (`DefDigest`). No git, no text diff. A definition that left one key for another
+// with its text intact (another file, another scope) is paired as a move.
 #ifndef ULSP_ENGINE_INDEX_SYMBOL_DIFF_HPP
 #define ULSP_ENGINE_INDEX_SYMBOL_DIFF_HPP
 
@@ -61,6 +62,22 @@ std::vector<SymbolDelta> symbol_diff(const IndexSnapshot& before, const IndexSna
 /// `change()`. Result sorted like symbol_diff.
 std::vector<SymbolDelta> compose(std::vector<SymbolDelta> earlier,
                                  const std::vector<SymbolDelta>& later);
+
+/// A `removed` and an `added` delta that are one definition, moved: indices
+/// into the list they were paired in.
+struct MovedPair {
+    std::size_t removed = 0;
+    std::size_t added = 0;
+};
+
+/// Pairs each removed definition with the added one of the same kind whose
+/// text is byte-identical (`DefDigest::body`, which covers the whole definition,
+/// name included): a definition moved to another file or scope. A hash that
+/// two removed or two added definitions share pairs nothing — it cannot say
+/// which went where. Sorted by `added`. A report only: the two keys, node
+/// ids and handles stay distinct (ADR 0009). A rename is not paired: the new
+/// name changes the hashed text.
+std::vector<MovedPair> pair_moves(const std::vector<SymbolDelta>& deltas);
 
 } // namespace ulsp::indexer
 

@@ -133,6 +133,16 @@ public class Constructs {
         return items.stream().mapToDouble(Shape::area).sum() + sum;
     }
 
+    static int weight(int n) {
+        final int ON = 1;
+        switch (n) {
+            case ON:
+                return LIMIT;
+            default:
+                return 0;
+        }
+    }
+
     static String name(Object value) {
         return switch (value) {
             case Square square -> "square " + square.side();

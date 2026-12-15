@@ -1,6 +1,9 @@
 ## outline
+L7 LIMIT
 L8 local DEFAULT
 L10 local M
+L11 M.version
+L12 M.kinds
 L15 local Shape
 L18 function Shape.new
 L24 function Shape:area
@@ -13,6 +16,8 @@ L52 M.total
 L63 function M.nested.deep.save
 L70 function global_helper
 L79 local n
+L81 M.version
+L82 LIMIT
 
 ## facts
 language lua

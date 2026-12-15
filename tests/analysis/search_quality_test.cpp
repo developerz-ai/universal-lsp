@@ -156,36 +156,11 @@ TEST(SearchQuality, FuzzyAndTypoScoresMatchTheGolden) {
         return v ? std::string(buffer) : std::string("-");
     };
     std::vector<std::array<std::string, 4>> actual;
-    for (const char* pattern : {"pc",
-                                "parcon",
-                                "parseConf",
-                                "validPort",
-                                "sm",
-                                "SessionManger",
-                                "hr",
-                                "verifyPasword",
-                                "LruCahce",
-                                "schedular",
-                                "http",
-                                "req",
-                                "handle",
-                                "cfg",
-                                "lc",
-                                "evictOldest",
-                                "find_by_email",
-                                "s",
-                                "se",
-                                "config",
-                                "Sesion",
-                                "requst",
-                                "getuser",
-                                "load",
-                                "rtb",
-                                "createSesion",
-                                "InvoiceSevice",
-                                "ses_man",
-                                "HTTPRequest",
-                                "e2"}) {
+    std::istringstream patterns(
+        "pc parcon parseConf validPort sm SessionManger hr verifyPasword LruCahce schedular http "
+        "req handle cfg lc evictOldest find_by_email s se config Sesion requst getuser load rtb "
+        "createSesion InvoiceSevice ses_man HTTPRequest e2");
+    for (std::string pattern; patterns >> pattern;) {
         for (index::Row r = 0; r < corpus->table.size(); ++r) {
             const auto name = corpus->table.name(r);
             const auto fuzzy = search::fuzzy_match(pattern, name);
@@ -340,6 +315,15 @@ TEST(SearchQuality, Bm25ScoresTheFormulaAndKeepsTheBestK) {
     const auto twice = wide.score(std::vector<std::string>{"abq"}, 1, {});
     // Twice in the path, twice in the doc; one document, so of average length.
     EXPECT_EQ(twice.max, static_cast<float>(std::log(1.0 + 0.5 / 1.5) * 4 * 2.2 / (4 + 1.2)));
+
+    // A thread keeps its score array for the next query, but not one of over 2M rows.
+    EXPECT_GT(search::Bm25Index::scratch_bytes(), 0U);
+    search::Bm25Index huge;
+    huge.add(0, {.name = "x", .qualified_name = {}, .path = {}, .doc_head = {}});
+    huge.add(1U << 21U, {.name = "x", .qualified_name = {}, .path = {}, .doc_head = {}});
+    huge.finish();
+    EXPECT_EQ(huge.score(std::vector<std::string>{"x"}, 5, {}).best.size(), 2U);
+    EXPECT_EQ(search::Bm25Index::scratch_bytes(), 0U);
 
     const auto corpus = load_corpus();
     const auto& table = corpus->table;

@@ -15,8 +15,11 @@ module 1:1-113:1
   bind DEFAULT_NAME @17:1 <- 34:17
   bind first @18:1
   bind second @18:8
-  bind T @19:1 <- 22:10 22:20 66:21 68:26 74:34 76:41
+  bind T @19:1 <- 66:21 68:26 74:34 76:41
   bind Vector @20:1 <- 21:20
+  type_alias_statement 21:1-21:27
+  type_alias_statement 22:1-22:22
+    bind T @22:10 <- 22:20
   class_definition 25:1-26:33
     bind Shape @25:7
     function_definition 26:5-26:33

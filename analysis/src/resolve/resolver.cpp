@@ -14,6 +14,17 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
+/// A candidate edge's count as ResolvedEdge holds it. The edge tag's limit
+/// (graph::tag), checked where the count is made.
+std::uint16_t candidate_count(std::uint32_t count) {
+    if (count > 0xffffU) {
+        throw core::InvariantError("resolve::Resolver",
+                                   std::to_string(count) + " candidates do not fit an edge",
+                                   "cap candidates at resolve::kCandidateCap (ADR 0010)");
+    }
+    return static_cast<std::uint16_t>(count);
+}
+
 using extract::kNone;
 using graph::EdgeKind;
 using graph::Provenance;
@@ -385,11 +396,13 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
         case Outcome::Kind::resolved:
             edges.push_back({from, o.targets.front(), *kind, o.provenance, 0});
             break;
-        case Outcome::Kind::candidates:
+        case Outcome::Kind::candidates: {
+            const auto count = candidate_count(o.count);
             for (const auto t : o.targets) {
-                edges.push_back({from, t, graph::candidate_of(*kind), o.provenance, o.count});
+                edges.push_back({from, t, graph::candidate_of(*kind), o.provenance, count});
             }
             break;
+        }
         case Outcome::Kind::over_cap:
             ++rec.over_cap;
             break;

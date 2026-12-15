@@ -54,6 +54,7 @@
   (parenthesized_expression (identifier) @local.reference)
   (return_statement (identifier) @local.reference)
   (string_interpolation (identifier) @local.reference)
+  (switch_label (identifier) @local.reference)
   (throw_statement (identifier) @local.reference)
   (update_expression (identifier) @local.reference)
   (yield_statement (identifier) @local.reference)

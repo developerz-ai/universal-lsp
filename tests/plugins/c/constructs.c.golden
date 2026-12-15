@@ -100,6 +100,8 @@ def function total @94:1-102:2 name@94:8-94:13 sig="double total(shape_t** shape
 def function main @104:1-110:2 name@104:5-104:9 sig="int main(int argc, char** argv)"
 def variable debug_level @113:1-113:21 name@113:5-113:16 sig="int debug_level = 1;"
 def function traced @116:1-122:2 name@116:5-116:11 sig="int traced(int value)"
+def variable nested_level @126:1-126:18 name@126:5-126:17 sig="int nested_level;"
+def variable fallback_level @129:1-129:20 name@129:5-129:19 sig="int fallback_level;"
 ref type point @18:16-18:21 in=point_t
 ref type point @31:12-31:17 in=point.next
 ref type id_t @35:5-35:9 in=shape_t.shape.id

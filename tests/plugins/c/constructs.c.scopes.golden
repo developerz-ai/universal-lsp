@@ -1,4 +1,4 @@
-translation_unit 1:1-123:1
+translation_unit 1:1-131:1
   bind a @19:39 <- 63:32
   bind b @19:54 <- 63:47
   bind signal @20:28 <- 64:27
@@ -46,3 +46,5 @@ translation_unit 1:1-123:1
     bind value @116:16 <- 119:5 121:12
     compound_statement 116:23-122:2
       bind count @118:9 <- 119:14
+  bind nested_level @126:5
+  bind fallback_level @129:5

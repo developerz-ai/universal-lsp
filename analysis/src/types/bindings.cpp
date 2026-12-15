@@ -251,15 +251,14 @@ void Generator::comprehension(TSNode n, const NodeRule& r, int depth) {
 }
 
 void Generator::scope(TSNode n, const NodeRule& r, int depth) {
-    // `value` is read before the scope opens (Go's `switch v := v.(type)`
-    // reads the outer `v`); with `body`, what follows the body is read after
-    // the scope closes (Java's `catch` and `finally` never see a resource).
-    const auto first = field(n, r.value);
+    // The node's own `name` is declared once `value` has been read: Go's
+    // `switch v := v.(type)` reads the outer `v`, and after an initializer
+    // (`switch v := make(); x := v.(type)`) the one it bound. With `body`,
+    // what follows the body is read after the scope closes (Java's `catch`
+    // and `finally` never see a resource).
+    const auto value = field(n, r.value);
     const auto last = field(n, r.body);
     const auto own = r.names.empty() ? field(n, r.name) : TSNode{};
-    if (!ts_node_is_null(first)) {
-        visit(first, depth + 1);
-    }
     push_scope({});
     if (!r.names.empty()) {
         for (const auto c : named(n)) {
@@ -267,25 +266,32 @@ void Generator::scope(TSNode n, const NodeRule& r, int depth) {
                 declare_unknown(field(c, r.name), depth);
             }
         }
-    } else if (!ts_node_is_null(own)) {
-        declare_unknown(own, depth);
     }
     hoist(n, 0);
-    if (ts_node_is_null(first) && ts_node_is_null(last) && ts_node_is_null(own)) {
+    if (ts_node_is_null(last) && ts_node_is_null(own)) {
         children(n, depth);
         pop_scope();
         return;
     }
+    bool pending = !ts_node_is_null(own);
+    if (pending && ts_node_is_null(value)) {
+        declare_unknown(own, depth);
+        pending = false;
+    }
     std::vector<TSNode> after;
     bool inside = true;
     for (const auto c : named(n)) {
-        if (ts_node_eq(c, first) || ts_node_eq(c, own)) {
+        if (ts_node_eq(c, own)) {
             continue;
         }
         if (inside) {
             visit(c, depth + 1);
         } else {
             after.push_back(c);
+        }
+        if (pending && ts_node_eq(c, value)) {
+            declare_unknown(own, depth);
+            pending = false;
         }
         inside = inside && !ts_node_eq(c, last);
     }

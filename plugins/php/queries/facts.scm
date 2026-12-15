@@ -142,6 +142,17 @@
   operator: "instanceof"
   right: [(name) (qualified_name)] @name) @reference.type
 
-; `define('SHOP_DEBUG', false);` declares no constant here: its name is global,
-; or in the namespace its string spells, never in the namespace around the
-; call, and a definition is owned by what is around it.
+; `define('SHOP_DEBUG', false);` at the top of a file with no namespace declares
+; a global constant. After a `namespace` statement (`@_ns` is there) or with a
+; namespace in the string the constant is not the enclosing namespace's, which
+; is where a definition would be put: none then.
+((program
+  (namespace_definition)? @_ns
+  (expression_statement
+    (function_call_expression
+      function: (name) @_d
+      arguments: (arguments . (argument (string (string_content) @name))))
+    @definition.constant))
+  (#eq? @_d "define")
+  (#eq? @_ns "")
+  (#not-match? @name "\\\\"))

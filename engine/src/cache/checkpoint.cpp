@@ -1,5 +1,6 @@
 #include "engine/cache/checkpoint.hpp"
 
+#include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/cache/resolve_codec.hpp"
@@ -256,11 +257,12 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
     UlixWriter ulix;
     ulix.add(meta_section, encode_meta(state.meta));
     ulix.add(languages_section, encode_languages(state.languages));
-    ulix.add(files_section, encode_files(state.files));
+    // Cold blocks: FILES and RECORDS spell every path, RECORDS a content hash twice.
+    ulix.add(files_section, encode_cold_block(encode_files(state.files)));
     ulix.add(facts_section, encode_segments(facts.segments));
-    ulix.add(records_section, encode_records(records));
-    if (auto targets = encode_keyword_targets(records); !targets.empty()) {
-        ulix.add(keyword_targets_section, std::move(targets));
+    ulix.add(records_section, encode_cold_block(encode_records(records)));
+    if (const auto targets = encode_keyword_targets(records); !targets.empty()) {
+        ulix.add(keyword_targets_section, encode_cold_block(targets));
     }
     ulix.add(packs_section, encode_pack_index(out.packs));
     const std::string bytes = ulix.bytes();
@@ -287,7 +289,8 @@ CheckpointReader::CheckpointReader(const fs::path& dir)
 }
 
 std::vector<workspace::StoredFile> CheckpointReader::files() const {
-    return decode_files(file_->require(files_section, "FILES"));
+    std::string scratch;
+    return decode_files(decode_cold_block(file_->require(files_section, "FILES"), scratch));
 }
 
 std::vector<FactsSegment> CheckpointReader::segments() const {
@@ -344,14 +347,20 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
     out.state.packs = file.packs();
     out.bytes = file.size() + read_facts(dir_, out.state.segments, out.extracted);
     {
-        ByteReader r(file.require(records_section, "RECORDS"), "RECORDS");
+        std::string records_scratch;
+        std::string targets_scratch;
+        ByteReader r(decode_cold_block(file.require(records_section, "RECORDS"), records_scratch),
+                     "RECORDS");
         const std::uint8_t format_version = r.u8();
         if (format_version != records_format) {
             r.fail("unknown checkpoint record format version: " + std::to_string(format_version));
         }
         const auto n = r.count(1 + 16 + 1 + 1 + 1 + 8 + 1);
         out.state.records.reserve(n);
-        ByteReader targets(file.section(keyword_targets_section).value_or(""), "KEYWORD_TARGETS");
+        const auto stored_targets = file.section(keyword_targets_section);
+        ByteReader targets(stored_targets ? decode_cold_block(*stored_targets, targets_scratch)
+                                          : std::string_view{},
+                           "KEYWORD_TARGETS");
         auto next = targets.done() ? n : targets.u32();
         for (std::uint32_t i = 0; i < n; ++i) {
             auto rec = std::make_shared<indexer::FileRecord>();

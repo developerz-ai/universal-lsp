@@ -5,23 +5,51 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-std::span<const NameEntry> find(const FlatMap<Sid, std::vector<NameEntry>>& map, Sid key) {
+using Names = FlatMap<Sid, NameEntries>;
+
+std::span<const NameEntry> find(const Names& map, Sid key) {
     const auto it = map.find(key);
-    return it == map.end() ? std::span<const NameEntry>{} : std::span<const NameEntry>(it->second);
+    return it == map.end() ? std::span<const NameEntry>{} : it->second.entries();
 }
 
-void erase_file(FlatMap<Sid, std::vector<NameEntry>>& map, Sid key, FileId file) {
-    const auto it = map.find(key);
-    if (it == map.end()) {
-        return;
+void add_entry(Names& map, Sid key, const NameEntry& entry) {
+    const auto [it, inserted] = map.try_emplace(key, entry);
+    if (!inserted) {
+        it->second.add(entry);
     }
-    std::erase_if(it->second, [file](const NameEntry& e) { return e.ref.file == file; });
-    if (it->second.empty()) {
+}
+
+void erase_file(Names& map, Sid key, FileId file) {
+    const auto it = map.find(key);
+    if (it != map.end() && it->second.erase_file(file)) {
         map.erase(it);
     }
 }
 
 } // namespace
+
+void NameEntries::add(const NameEntry& entry) {
+    if (!more_) {
+        more_ = std::make_unique<std::vector<NameEntry>>(1, one_);
+    }
+    more_->push_back(entry);
+}
+
+bool NameEntries::erase_file(FileId file) {
+    if (!more_) {
+        return one_.ref.file == file;
+    }
+    std::erase_if(*more_, [file](const NameEntry& e) { return e.ref.file == file; });
+    if (more_->size() > 1) {
+        return false;
+    }
+    const bool none = more_->empty();
+    if (!none) {
+        one_ = more_->front();
+    }
+    more_.reset();
+    return none;
+}
 
 bool nested_in_body(const extract::FileFacts& facts, std::uint32_t def) {
     for (auto p = facts.defs.parent[def]; p != extract::kNone; p = facts.defs.parent[p]) {
@@ -40,12 +68,12 @@ void QualifiedNames::add(FileId file, const FileRecord& record) {
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
         const NameEntry e{.ref = {file, d},
                           .kind = record.surface().defs.kind[d],
-                          .family = record.family,
                           .global = !nested_in_body(record.surface(), d),
                           .file_local =
-                              record.surface().defs.visibility[d] == extract::Visibility::file};
-        names_[record.def_name[d]].push_back(e);
-        qnames_[record.def_qname[d]].push_back(e);
+                              record.surface().defs.visibility[d] == extract::Visibility::file,
+                          .family = record.family};
+        add_entry(names_, record.def_name[d], e);
+        add_entry(qnames_, record.def_qname[d], e);
     }
     for (const auto& [name, ref] : record.mixins) {
         included_[name].push_back({file, ref});

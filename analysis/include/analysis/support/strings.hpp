@@ -8,12 +8,14 @@
 
 #include <ankerl/unordered_dense.h>
 
+#include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace ulsp::analysis {
 
@@ -36,9 +38,15 @@ using FlatMap = ankerl::unordered_dense::map<K, V>;
 template <class V>
 using StringMap = ankerl::unordered_dense::map<std::string, V, XxHash, std::equal_to<>>;
 
+/// Interned strings: dense ids from 0, each string stored once. A string is
+/// its bytes behind a 4-byte length in a chunk that never moves, a pointer
+/// and a slot in a set of ids hashed by content — not a std::string, a map
+/// entry holding a second view of it, and a heap block for anything past 15
+/// characters (9.5 MB of the resolver's memory on django, now under half).
 class StringPool {
 public:
-    StringPool() = default;
+    StringPool() : ids_(0, Hash{this}, Equal{this}) {}
+
     StringPool(const StringPool&) = delete;
     StringPool& operator=(const StringPool&) = delete;
     StringPool(StringPool&&) = delete;
@@ -47,15 +55,52 @@ public:
 
     Sid intern(std::string_view s);
     std::optional<Sid> find(std::string_view s) const;
-    /// Throws InvariantError for an id this pool never issued.
+    /// Valid for the pool's lifetime. Throws InvariantError for an id this
+    /// pool never issued.
     std::string_view str(Sid id) const;
 
-    std::size_t size() const noexcept { return strings_.size(); }
+    std::size_t size() const noexcept { return at_.size(); }
+
+    /// Heap bytes held: characters, pointers and the id set.
+    std::size_t memory_bytes() const noexcept;
 
 private:
-    // A deque never moves its elements, so the map's views stay valid.
-    std::deque<std::string> strings_;
-    ankerl::unordered_dense::map<std::string_view, Sid, XxHash, std::equal_to<>> ids_;
+    struct Hash {
+        using is_transparent = void;
+        using is_avalanching = void;
+
+        std::uint64_t operator()(std::string_view s) const noexcept { return core::hash64(s); }
+
+        std::uint64_t operator()(Sid id) const noexcept { return core::hash64(pool->view(id)); }
+
+        const StringPool* pool;
+    };
+
+    struct Equal {
+        using is_transparent = void;
+
+        bool operator()(Sid a, Sid b) const noexcept { return a == b; }
+
+        bool operator()(std::string_view a, Sid b) const noexcept { return a == pool->view(b); }
+
+        bool operator()(Sid a, std::string_view b) const noexcept { return pool->view(a) == b; }
+
+        const StringPool* pool;
+    };
+
+    /// String `id`, which was issued.
+    std::string_view view(Sid id) const noexcept;
+    /// `bytes` of storage that never moves.
+    char* allocate(std::size_t bytes);
+
+    std::vector<std::unique_ptr<char[]>> chunks_;
+    /// The chunk short strings are appended to (a long one gets its own).
+    char* open_ = nullptr;
+    std::size_t room_ = 0;
+    std::size_t chunk_bytes_ = 0;
+    /// Each string's length prefix.
+    std::vector<const char*> at_;
+    ankerl::unordered_dense::set<Sid, Hash, Equal> ids_;
 };
 
 } // namespace ulsp::analysis

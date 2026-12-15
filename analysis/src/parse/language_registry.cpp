@@ -78,8 +78,9 @@ std::uint64_t compute_extractor_version(const LanguageSpec& spec) {
                        (rc.implicit_self ? "/s" : "/") + (rc.directory_package ? "d" : "") +
                        (rc.members_only ? "m" : "") + "/" +
                        std::to_string(static_cast<int>(rc.unseen_names)));
-    if (const auto* type_rules = types::builtin_type_rules(spec.grammar->id)) {
-        hash_into(acc, types::fingerprint(*type_rules));
+    // Not builtin_type_rules: that would build every language's rules for good.
+    if (const auto types = types::builtin_type_fingerprint(spec.grammar->id); !types.empty()) {
+        hash_into(acc, types);
     }
     return core::hash64(acc);
 }

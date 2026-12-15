@@ -164,3 +164,8 @@ end
 class A::B::C::D; end
 module A::B::C::E; end
 class ::Rooted::Thing; end
+
+module Outer
+  class ::Rooted::Inner; end
+  module ::Rooted::Deep::Kit; end
+end

@@ -254,14 +254,17 @@ void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
         if (r == nullptr || r->role != Role::binding) {
             continue;
         }
-        for (const auto d : declarators(m, *r)) {
+        const auto each = declarators(m, *r);
+        // Once per declaration, however many names it declares.
+        const bool is_static = !each.empty() && modified(m, r->modifier);
+        for (const auto d : each) {
             const auto name = field(d, rule(d)->name);
             if (const auto* nr = rule(name); nr != nullptr && nr->role == Role::identifier) {
-                declare(text(name), {.type = field_slot(solver_, klass, store_.intern(text(name)),
-                                                        modified(m, r->modifier)),
-                                     .annotated = true,
-                                     .scheme = std::nullopt,
-                                     .arity = kNoId});
+                declare(text(name),
+                        {.type = field_slot(solver_, klass, store_.intern(text(name)), is_static),
+                         .annotated = true,
+                         .scheme = std::nullopt,
+                         .arity = kNoId});
             }
         }
     }
@@ -342,6 +345,7 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
     if (const auto each = declarators(m, r); !each.empty()) {
         // `Store a = x, b;`: a member per declarator, each of the type.
         const auto note = field(m, r.annotation);
+        const bool is_static = modified(m, r.modifier);
         for (const auto d : each) {
             const auto* dr = rule(d);
             const auto name = field(d, dr->name);
@@ -349,8 +353,7 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
             if (nr == nullptr || nr->role != Role::identifier) {
                 continue;
             }
-            const auto s =
-                field_slot(solver_, klass, store_.intern(text(name)), modified(m, r.modifier));
+            const auto s = field_slot(solver_, klass, store_.intern(text(name)), is_static);
             member_value(s, note, field(d, dr->value), depth);
             site(name, SiteKind::name, s);
             site(name, SiteKind::def_type, s);

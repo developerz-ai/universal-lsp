@@ -120,3 +120,11 @@ int traced(int value) {
 #endif
     return value;
 }
+
+#if LIMIT > 4
+#ifdef DEBUG
+int nested_level;
+#endif
+#else
+int fallback_level;
+#endif

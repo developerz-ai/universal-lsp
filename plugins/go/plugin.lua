@@ -137,8 +137,9 @@ return {
       { node = "const_spec", role = "declares", names = "identifier" },
       -- The iterable (`value`) is read before the loop's names exist.
       { node = "range_clause", role = "declares", name = "left", value = "right" },
-      -- `switch v := x.(type)`: the guard reads the outer names; `v`, whose
-      -- type differs per case, has none and ends with the switch.
+      -- `switch v := x.(type)`: the guard reads the names before it (the
+      -- outer ones, an initializer's); `v`, whose type differs per case, has
+      -- none and ends with the switch.
       { node = "type_switch_statement", role = "scope", name = "alias", value = "value" },
       { node = "expression_list", role = "transparent" },
       { node = "parenthesized_expression", role = "transparent" },

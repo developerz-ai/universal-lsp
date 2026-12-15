@@ -32,9 +32,12 @@ std::map<std::string, Row> rows_by_key(const IndexSnapshot& snap, std::uint32_t 
     return out;
 }
 
+// The hashes are the file's digests: the cache holds them once, with its
+// facts, and only the files a diff compares are decoded for them.
 SymbolState state(const IndexSnapshot& snap, Row r) {
-    const auto& t = snap.symbols();
-    return {t.sig_xxh3[r], t.body_xxh3[r], t.start_line[r] + 1};
+    const DefDigest& digest =
+        snap.files()[snap.row_file(r)]->extracted->digests().at(snap.row_def(r));
+    return {digest.signature, digest.body, snap.symbols().start_line[r] + 1};
 }
 
 SymbolDelta describe(const IndexSnapshot& snap, Row r, const std::string& key) {
@@ -154,6 +157,32 @@ std::vector<SymbolDelta> compose(std::vector<SymbolDelta> earlier,
         }
     }
     sort_deltas(out);
+    return out;
+}
+
+std::vector<MovedPair> pair_moves(const std::vector<SymbolDelta>& deltas) {
+    struct Sides {
+        std::vector<std::size_t> removed;
+        std::vector<std::size_t> added;
+    };
+
+    std::map<std::pair<std::string_view, std::uint64_t>, Sides> by_text;
+    for (std::size_t i = 0; i < deltas.size(); ++i) {
+        const auto& d = deltas[i];
+        const auto change = d.change();
+        if (change == SymbolChangeKind::removed) {
+            by_text[{d.kind, d.before->body}].removed.push_back(i);
+        } else if (change == SymbolChangeKind::added) {
+            by_text[{d.kind, d.after->body}].added.push_back(i);
+        }
+    }
+    std::vector<MovedPair> out;
+    for (const auto& [text, sides] : by_text) {
+        if (sides.removed.size() == 1 && sides.added.size() == 1) {
+            out.push_back({sides.removed.front(), sides.added.front()});
+        }
+    }
+    std::ranges::sort(out, {}, &MovedPair::added);
     return out;
 }
 

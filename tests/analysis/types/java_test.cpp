@@ -189,6 +189,53 @@ TEST(TypesJava, AnArrayKeepsItsRank) {
     EXPECT_EQ(test::type_at(in, text, "one ="), "Store");
 }
 
+TEST(TypesJava, ABracketInACommentIsNoDimension) {
+    const std::string text = "class Store {}\n"
+                             "class A {\n"
+                             "  void f(Store[/* [ */] items, Store[/* ][ */][] grid) {\n"
+                             "    var one = items[0];\n"
+                             "    var row = grid[0];\n"
+                             "  }\n}\n";
+    const auto in = test::infer_text("java", text);
+    EXPECT_EQ(test::type_at(in, text, "items,"), "Store[]");
+    EXPECT_EQ(test::type_at(in, text, "one ="), "Store");
+    EXPECT_EQ(test::type_at(in, text, "row ="), "Store[]");
+}
+
+TEST(TypesJava, AReceiverNothingInTheFileBindsIsUnknown) {
+    // `repo` may be a statically imported field, an inherited one, or a
+    // class: a class of that name in the file decides nothing.
+    const std::string text = "import static other.Holder.repo;\n"
+                             "class repo { int get() { return 1; } }\n"
+                             "class A extends Base {\n"
+                             "  void f() {\n"
+                             "    var imported = repo.get();\n"
+                             "    var inherited = held.get();\n"
+                             "    var elsewhere = Factory.create();\n"
+                             "  }\n}\n";
+    const auto in = test::infer_text("java", text);
+    EXPECT_EQ(test::type_at(in, text, "inherited ="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "elsewhere ="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "imported ="), "<none>");
+}
+
+TEST(TypesJava, AWideFieldDeclarationReadsItsModifierOnce) {
+    std::string names;
+    for (int i = 0; i < 4000; ++i) {
+        names += (i == 0 ? "f" : ", f") + std::to_string(i);
+    }
+    const std::string text =
+        "class Store {}\n"
+        "class A {\n  static Store " +
+        names +
+        ";\n"
+        "  void f() { var first = A.f0; var last = A.f3999; var bare = f2000; }\n}\n";
+    const auto in = test::infer_text("java", text);
+    EXPECT_EQ(test::type_at(in, text, "first ="), "Store");
+    EXPECT_EQ(test::type_at(in, text, "last ="), "Store");
+    EXPECT_EQ(test::type_at(in, text, "bare ="), "Store");
+}
+
 TEST(TypesJava, ParametersAndLocalsShadowFields) {
     const std::string text = "class Store {}\nclass Cache {}\n"
                              "class A {\n"

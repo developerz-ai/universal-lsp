@@ -40,60 +40,21 @@
       declarator: (parenthesized_declarator
         (pointer_declarator declarator: (field_identifier) @name)))]) @definition.field
 
-; File-level variables, declared (`extern int count;`) or defined, also under an
-; include guard (`#ifndef`, and one conditional inside it) or `extern "C" { }`.
-; A block's are locals, also under a conditional of its own.
-(translation_unit
-  (declaration
-    declarator: [
-      (identifier) @name
-      (pointer_declarator declarator: (identifier) @name)
-      (array_declarator declarator: (identifier) @name)
-      (init_declarator
-        declarator: [
-          (identifier) @name
-          (pointer_declarator declarator: (identifier) @name)
-          (pointer_declarator declarator: (array_declarator declarator: (identifier) @name))
-          (array_declarator declarator: (identifier) @name)])]) @definition.variable)
-(translation_unit
-  (preproc_ifdef
-    (declaration
+; File-level variables, declared (`extern int count;`) or defined, under any
+; nesting of conditionals and `extern "C" { }`. One in a function is a local,
+; also under a conditional of its own (and K&R parameter declarations are none).
+((declaration
+  declarator: [
+    (identifier) @name
+    (pointer_declarator declarator: (identifier) @name)
+    (array_declarator declarator: (identifier) @name)
+    (init_declarator
       declarator: [
         (identifier) @name
         (pointer_declarator declarator: (identifier) @name)
-        (array_declarator declarator: (identifier) @name)
-        (init_declarator
-          declarator: [
-            (identifier) @name
-            (pointer_declarator declarator: (identifier) @name)
-            (pointer_declarator declarator: (array_declarator declarator: (identifier) @name))
-            (array_declarator declarator: (identifier) @name)])]) @definition.variable))
-(translation_unit
-  (preproc_ifdef
-    (preproc_ifdef
-      (declaration
-        declarator: [
-          (identifier) @name
-          (pointer_declarator declarator: (identifier) @name)
-          (array_declarator declarator: (identifier) @name)
-          (init_declarator
-            declarator: [
-              (identifier) @name
-              (pointer_declarator declarator: (identifier) @name)
-              (pointer_declarator declarator: (array_declarator declarator: (identifier) @name))
-              (array_declarator declarator: (identifier) @name)])]) @definition.variable)))
-(declaration_list
-  (declaration
-    declarator: [
-      (identifier) @name
-      (pointer_declarator declarator: (identifier) @name)
-      (array_declarator declarator: (identifier) @name)
-      (init_declarator
-        declarator: [
-          (identifier) @name
-          (pointer_declarator declarator: (identifier) @name)
-          (pointer_declarator declarator: (array_declarator declarator: (identifier) @name))
-          (array_declarator declarator: (identifier) @name)])]) @definition.variable)
+        (pointer_declarator declarator: (array_declarator declarator: (identifier) @name))
+        (array_declarator declarator: (identifier) @name)])]) @definition.variable
+  (#not-has-ancestor? @definition.variable function_definition compound_statement))
 ; A `static` variable or prototype is this file's alone, as a function is.
 (declaration (storage_class_specifier) @_static (#eq? @_static "static")) @scope.file
 

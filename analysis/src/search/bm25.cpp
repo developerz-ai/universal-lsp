@@ -43,11 +43,8 @@ std::uint32_t get_varint(const std::uint8_t*& p) {
 // One score per row, zero between queries. Per thread: searches run
 // concurrently on one index, and a fresh array per query would cost a page
 // fault per 4 KB of rows touched.
-std::vector<float>& accumulator(std::size_t rows) {
+std::vector<float>& accumulator() {
     thread_local std::vector<float> scores;
-    if (scores.size() < rows) {
-        scores.resize(rows, 0.0F);
-    }
     return scores;
 }
 
@@ -293,8 +290,11 @@ Bm25Index::Scores Bm25Index::score(std::span<const std::string> terms, std::size
         return out; // no term matched: nothing to add up, and no accumulator to size
     }
     out.best.reserve(std::min(k, length_.size()));
+    auto& total = accumulator();
+    if (total.size() < length_.size()) {
+        total.resize(length_.size(), 0.0F);
+    }
     // Nothing below allocates: the accumulator is left all zero whatever happens.
-    auto& total = accumulator(length_.size());
     for (const auto* list : lists) {
         const auto df = static_cast<double>(list->count);
         Contributions contribution(std::log(1.0 + (docs_ - df + 0.5) / (df + 0.5)), length_norm_);
@@ -336,10 +336,14 @@ Bm25Index::Scores Bm25Index::score(std::span<const std::string> terms, std::size
         }
     }
     std::ranges::sort_heap(out.best, better);
-    if (total.size() > kKeptRows) {
-        total = {};
+    if (total.capacity() > kKeptRows) {
+        std::vector<float>{}.swap(total); // `= {}` would empty it and keep the storage
     }
     return out;
+}
+
+std::size_t Bm25Index::scratch_bytes() noexcept {
+    return accumulator().capacity() * sizeof(float);
 }
 
 } // namespace ulsp::analysis::search

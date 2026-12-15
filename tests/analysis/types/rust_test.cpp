@@ -164,7 +164,7 @@ TEST(TypesRust, APatternsNamesEndWhereThePatternDoes) {
         "    let x = A {};\n"
         "    for x in items { let in_loop = x; }\n"
         "    let after_for = x;\n"
-        "    if let Some(x) = opt { let in_if = x; }\n"
+        "    if let Some(x) = opt { let in_if = x; } else { let in_else = x; }\n"
         "    let after_if = x;\n"
         "    while let Some(x) = next() { let in_while = x; }\n"
         "    let after_while = x;\n"
@@ -177,8 +177,8 @@ TEST(TypesRust, APatternsNamesEndWhereThePatternDoes) {
     for (const auto* name : {"in_loop =", "in_if =", "in_while =", "in_arm ="}) {
         EXPECT_EQ(test::type_at(in, text, name), "<none>") << name;
     }
-    for (const auto* name :
-         {"after_for =", "after_if =", "after_while =", "other_arm =", "after_match ="}) {
+    for (const auto* name : {"after_for =", "in_else =", "after_if =", "after_while =",
+                             "other_arm =", "after_match ="}) {
         EXPECT_EQ(test::type_at(in, text, name), "A") << name;
     }
     // What is matched is read before the pattern's names exist.

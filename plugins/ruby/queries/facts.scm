@@ -128,13 +128,31 @@
   (#strip! @name "^:"))
 
 ; `class Admin::UsersController`, `class A::B::C::D`: the path before the name
-; is its owner. A path from the root (`::A::B`) names no owner under this file's.
+; is its owner.
 ((class
   name: (scope_resolution scope: (_) @qualifier name: (constant) @name)) @definition.class
   (#not-match? @qualifier "^::"))
 ((module
   name: (scope_resolution scope: (_) @qualifier name: (constant) @name)) @definition.module
   (#not-match? @qualifier "^::"))
+; `class ::Rooted::Thing`, `class ::A::B::Thing`: owned by the path from the
+; root, whatever module the line is written in.
+(class
+  name: (scope_resolution
+    scope: [
+      (scope_resolution !scope name: (constant) @qualifier.absolute)
+      (scope_resolution
+        scope: (scope_resolution !scope name: (constant) @qualifier.absolute)
+        name: (constant) @qualifier)]
+    name: (constant) @name)) @definition.class
+(module
+  name: (scope_resolution
+    scope: [
+      (scope_resolution !scope name: (constant) @qualifier.absolute)
+      (scope_resolution
+        scope: (scope_resolution !scope name: (constant) @qualifier.absolute)
+        name: (constant) @qualifier)]
+    name: (constant) @name)) @definition.module
 
 ; `$verbose = false` at the top of a file declares the global.
 (program (assignment left: (global_variable) @name) @definition.variable)

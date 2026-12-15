@@ -167,7 +167,9 @@ return {
       { node = "for_expression", role = "declares", name = "pattern", value = "value", body = "body" },
       { node = "let_condition", role = "declares", name = "pattern", value = "value" },
       { node = "match_arm", role = "declares", name = "pattern", body = "value" },
-      { node = "if_expression", role = "scope" },
+      -- `body`: an `if let`'s names end with the branch they matched for;
+      -- `else` comes after it and reads the outer ones.
+      { node = "if_expression", role = "scope", body = "consequence" },
       { node = "while_expression", role = "scope" },
       { node = "struct_item", role = "class", name = "name", body = "body", type_parameters = "type_parameters" },
       { node = "enum_item", role = "class", name = "name" },

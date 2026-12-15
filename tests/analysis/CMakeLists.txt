@@ -50,7 +50,7 @@ ulsp_add_test(analysis_parse_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_symbol_key_test
-    SOURCES symbol_key_test.cpp facts_cache_test.cpp skip_policy_test.cpp
+    SOURCES symbol_key_test.cpp facts_cache_test.cpp skip_policy_test.cpp string_pool_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_resolve_golden_test
@@ -108,6 +108,7 @@ ulsp_add_test(analysis_types_solver_test
     SOURCES types/solver_test.cpp types/solver_conflict_test.cpp types/infer_test.cpp
             types/generics_test.cpp types/python_test.cpp types/diagnostics_test.cpp
             types/go_test.cpp types/java_test.cpp types/rust_test.cpp
+            types/rules_storage_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_types_golden_test

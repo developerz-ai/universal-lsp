@@ -57,6 +57,9 @@ public:
     Scores score(std::span<const std::string> terms, std::size_t k,
                  std::span<const std::uint32_t> rows) const;
 
+    /// Bytes of score array the calling thread holds between queries.
+    static std::size_t scratch_bytes() noexcept;
+
     /// The index as bytes, and back (what a cache persists).
     void save(BytesOut& out) const;
     void load(BytesIn& in, std::size_t table_rows);

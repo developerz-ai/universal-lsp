@@ -160,6 +160,7 @@ add_library(ulsp_install
     src/install/config_publication.cpp
     src/install/diff.cpp
     src/install/installer.cpp
+    src/install/outdated.cpp
     src/install/json_edit.cpp
     src/install/json_scan.cpp
     src/install/plugin_command.cpp

@@ -26,8 +26,11 @@ with `2025-11-25`). Adding a revision means reading its changelog for MUSTs firs
 stdio, one JSON-RPC message per line (`\n`, a trailing `\r` tolerated, blank lines
 skipped). A line over 64 MiB ends the session: the stream cannot be resynchronised.
 stdout carries only protocol messages; logs go to stderr as JSON lines. The process
-exits on stdin EOF after answering what is still in flight, on SIGTERM / SIGINT /
-SIGHUP, and on parent death (Linux `PR_SET_PDEATHSIG`; macOS kqueue `NOTE_EXIT`).
+the client spawned (the shim, or the runner with `--no-daemon`) exits on stdin EOF after
+answering what is still in flight, on SIGTERM / SIGINT / SIGHUP, and on parent death
+(Linux `PR_SET_PDEATHSIG`; macOS kqueue `NOTE_EXIT`). The shared daemon behind a shim
+does not: it ends that session and exits by its own idle rule
+([daemon.md](daemon.md)).
 
 ## Lifecycle
 

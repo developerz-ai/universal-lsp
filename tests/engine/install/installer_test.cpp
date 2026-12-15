@@ -99,6 +99,39 @@ TEST_P(InstallTest, InstallingTwiceIsReportedNotRepeated) {
     EXPECT_EQ(snapshot(env_.home), once);
 }
 
+// Up to 0.3.0 install registered one process per session. Installing again says
+// how to move that entry to the daemon; the user's own config still comes back
+// byte for byte afterwards.
+TEST_P(InstallTest, ARunnerEntryIsReportedOutdatedAndMovesToTheDaemon) {
+    spit(env_.home / ".claude.json", "{\n  \"numStartups\": 1\n}\n");
+    const auto before = snapshot(env_.home);
+    const LaunchCommand runner{launch_.command, {"serve", "--mcp", "--no-daemon"}};
+    for (const std::string_view client : ulsp::install::client_names()) {
+        SCOPED_TRACE(client);
+        ASSERT_TRUE(ulsp::install::install_client(plan_client(client, env_, runner).value(),
+                                                  records_, false));
+        const auto installed = snapshot(env_.home);
+        const std::string again = install(client);
+        EXPECT_NE(again.find("to update it: `ulsp uninstall --client " + std::string(client)),
+                  std::string::npos)
+            << again;
+        EXPECT_EQ(snapshot(env_.home), installed);
+
+        uninstall(client);
+        install(client);
+        EXPECT_EQ(install(client).find("to update it"), std::string::npos);
+    }
+    EXPECT_NE(slurp(env_.home / ".claude.json").find("\"args\": [\"serve\", \"--mcp\"]"),
+              std::string::npos);
+    // Last in, first out: clients share ~/.config, and who made it removes it.
+    const auto clients = ulsp::install::client_names();
+    for (auto client = clients.rbegin(); client != clients.rend(); ++client) {
+        SCOPED_TRACE(*client);
+        uninstall(*client);
+    }
+    EXPECT_EQ(snapshot(env_.home), before);
+}
+
 TEST_P(InstallTest, UninstallWithoutAnInstallIsANoOp) {
     spit(env_.home / ".cursor" / "mcp.json", "{\"mcpServers\": {}}");
     const auto before = snapshot(env_.home);

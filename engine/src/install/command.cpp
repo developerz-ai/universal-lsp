@@ -98,7 +98,7 @@ core::Result<InstallCommand> parse_install_command(std::span<const std::string_v
 }
 
 LaunchCommand launch_command(const fs::path& executable) {
-    // The shared daemon (ADR 0013): sessions on one machine share one index.
+    // The shared daemon (ADR 0013): sessions on one workspace root share one index.
     const std::vector<std::string> serve{"serve", "--mcp"};
     if (update::detect_manager(executable) == update::Manager::npm) {
         std::vector<std::string> args{"-y", "@developerz.ai/ulsp"};

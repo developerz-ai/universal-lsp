@@ -62,6 +62,10 @@ ulsp uninstall --client claude
 block. The command is this binary's absolute path, or `npx -y @developerz.ai/ulsp`
 when npm manages the binary (its path changes with every npm update).
 
+Up to 0.3.0, `install` registered one process per session (`--no-daemon`). An entry is
+never rewritten in place: run `ulsp uninstall --client <name>`, then `ulsp install
+--client <name>`, to move it to the daemon. `install` says so when the entry is out of date.
+
 When install or uninstall replaces an existing configuration, it prints the path of
 the retained previous file. An editor that already had the file open can still
 save to this retained copy. Keep the copy until you have reconciled any pending

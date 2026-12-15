@@ -128,7 +128,8 @@ a method on a document whose language is below its tier answers `null`.
 ## Editor setup
 
 Every client spawns the same command: `ulsp serve --lsp`. Editors and agents on one
-machine share one daemon and one index; add `--no-daemon` in CI or a sandbox.
+machine share one daemon, and one index per workspace root; add `--no-daemon` in CI
+or a sandbox.
 
 ### Neovim (0.11+)
 

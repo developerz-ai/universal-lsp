@@ -7,6 +7,7 @@
 #include "engine/update/verify.hpp"
 #include "file_edit.hpp"
 #include "install_record.hpp"
+#include "outdated.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -270,8 +271,18 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
     const fs::path dir = records / plan.client;
     std::error_code error;
     if (fs::exists(dir / "record.json", error)) {
-        return "ulsp is already installed for " + plan.client + " (record: " + dir.string() +
-               "); `ulsp uninstall --client " + plan.client + "` first to reinstall\n";
+        const auto outdated = is_outdated(plan, dir);
+        if (!outdated) {
+            return core::fail(outdated.error());
+        }
+        const std::string head =
+            "ulsp is already installed for " + plan.client + " (record: " + dir.string() + ")";
+        if (outdated.value()) {
+            return head + ", with an entry this version would write differently; to update it: " +
+                   "`ulsp uninstall --client " + plan.client + "`, then `ulsp install --client " +
+                   plan.client + "`\n";
+        }
+        return head + "; `ulsp uninstall --client " + plan.client + "` first to reinstall\n";
     }
     const auto operation = config_operation_id();
     std::vector<RecordEntry> entries;

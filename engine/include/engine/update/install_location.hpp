@@ -1,5 +1,5 @@
 // Where this binary lives, which release target it is, and whether a package
-// manager owns it. Shared by `self-update` (refuse to fight a manager) and
+// manager owns it. Shared by `ulsp update` (refuse to fight a manager) and
 // `install --client` (write the path a client should launch).
 #ifndef ULSP_ENGINE_UPDATE_INSTALL_LOCATION_HPP
 #define ULSP_ENGINE_UPDATE_INSTALL_LOCATION_HPP

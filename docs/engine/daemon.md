@@ -106,6 +106,8 @@ Workspaces stay separate graphs. A workspace publishes the package its root mani
 names (`package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`); an import of that
 package from another workspace is a moniker `<package>#<name>`. `search` and `symbol`
 take `federated: true` to ask every loaded workspace and to list cross-workspace uses.
+Two repositories that import each other answer in both directions; pinned end to end
+by `tests/engine/mcp/mcp_federation_test.cpp`.
 
 ## Resource footprint
 
@@ -130,7 +132,11 @@ else:
 `ulsp daemon stats` prints the live numbers. `engine_daemon_idle_test` holds the
 budget: freshly started and after eviction, 1 thread, ≤ 1 context switch and 0 CPU
 ticks over a 2.5 s window (the 1 s maintenance tick would fire twice in it), no
-inotify descriptor, no cache file mapped, anonymous RSS ≤ 8 MiB.
+inotify descriptor, no cache file mapped, anonymous RSS ≤ 16 MiB (owner decision
+2026-12-15: at rest under ~16 MiB is acceptable; the property that matters is that it does
+not grow). That property is the suite's second test: the polyglot workspace is loaded and
+evicted five times, and the resting anonymous RSS after the last cycle may exceed the
+first's by at most 1 MiB (measured: within 0.3 MiB, 8.2–9.4 MiB, Debug).
 
 Measured on a 16-thread Linux box, dev (Debug) build, mimalloc, 10 s windows:
 
@@ -155,7 +161,9 @@ allocated on whichever worker parsed first, so they also pinned that worker's he
 pages after it exited: ~8.5 MiB with 4 workers, ~17 MiB with 16, for a repo touching
 all fourteen grammars. Queries are held through a handle (`parse::Queries`), so going
 at rest drops them safely and the next parse compiles them again; the idle test holds
-the polyglot case to the same 8 MiB as the rest (5.7 MiB measured, Debug, 16 cores).
+the polyglot case to the same 16 MiB as the rest (5.7 MiB measured then, Debug, 16
+cores; 7.1–8.9 MiB on 2026-12-15 with the language registry built by the first
+workspace that loads, 6.3–8.3 MiB with it built at start, four runs each).
 
 ## Running as a service
 

@@ -21,13 +21,13 @@ Then register it with your agent or editor: `ulsp install --client claude` (or `
 ## Upgrading
 
 ```bash
-ulsp self-update --check                  # is there a newer release? changes nothing
-ulsp self-update                          # newest stable release
-ulsp self-update --version {{version}}    # exactly this one
-ulsp self-update --rollback               # swap back to the binary it replaced
+ulsp update --check                  # is there a newer release? changes nothing
+ulsp update                          # newest stable release
+ulsp update --version {{version}}    # exactly this one
+ulsp update --rollback               # swap back to the binary it replaced
 ```
 
-`self-update` verifies the minisign signature of `SHA256SUMS` against the key compiled into your binary, then the tarball's sha256, then replaces the binary atomically. A binary owned by a package manager (npm, Homebrew, Scoop, winget, deb/rpm) prints that manager's upgrade command instead.
+`ulsp update` verifies the minisign signature of `SHA256SUMS` against the key compiled into your binary, then the tarball's sha256, then replaces the binary atomically. A binary owned by a package manager (npm, Homebrew, Scoop, winget, deb/rpm) prints that manager's upgrade command instead.
 
 ## Verify
 
@@ -39,7 +39,7 @@ curl -fsSLO "$base/ulsp-$target.tar.gz" -O "$base/SHA256SUMS" -O "$base/SHA256SU
 # 1. The download is intact (macOS: shasum -a 256 --check --ignore-missing).
 sha256sum --check --ignore-missing SHA256SUMS
 
-# 2. SHA256SUMS is signed by the release key: the check `ulsp self-update` makes.
+# 2. SHA256SUMS is signed by the release key: the check `ulsp update` makes.
 minisign -Vm SHA256SUMS -P RWTT4h6T+2/P1umIsP0FYzdNHNibCOjOfTdOhGl4h0Kx9SFWLoQavYdB
 
 # 3. SHA256SUMS was signed by this repository's release workflow, at this tag.

@@ -1,0 +1,11 @@
+kept a.c
+ignored a.o
+kept Makefile
+ignored sub/Makefile
+kept sub/a.c
+ignored sub/a.o
+kept sub/
+kept lib/a.h
+ignored lib/gen.c
+kept lib/deep/b.h
+ignored lib/deep/b.o

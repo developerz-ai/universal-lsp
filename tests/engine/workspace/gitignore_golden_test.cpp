@@ -98,6 +98,16 @@ std::map<std::string, bool> parse_expected(const fs::path& file) {
     return out;
 }
 
+/// A file name Windows reads as a path: nothing to create, nothing to compare.
+bool unrepresentable(const std::string& query) {
+#if defined(_WIN32)
+    return query.find('\\') != std::string::npos;
+#else
+    static_cast<void>(query);
+    return false;
+#endif
+}
+
 void write(const fs::path& path, const std::string& content) {
     fs::create_directories(path.parent_path());
     std::ofstream(path, std::ios::binary) << content;
@@ -168,6 +178,9 @@ TEST(EngineGitignoreGolden, MatchesGitCheckIgnoreOnEveryFixture) {
             write(path.starts_with("HOME/") ? home / path.substr(5) : repo / path, content);
         }
         for (const std::string& query : golden.queries) {
+            if (unrepresentable(query)) {
+                continue;
+            }
             if (query.ends_with('/')) {
                 fs::create_directories(repo / query);
             } else if (!fs::exists(repo / query)) {
@@ -177,6 +190,9 @@ TEST(EngineGitignoreGolden, MatchesGitCheckIgnoreOnEveryFixture) {
 
         Golden matcher(repo, home);
         for (const std::string& query : golden.queries) {
+            if (unrepresentable(query)) {
+                continue;
+            }
             const bool is_dir = query.ends_with('/');
             const std::string path = is_dir ? query.substr(0, query.size() - 1) : query;
             const bool ours = matcher.layer_for(parent_of(path))->ignored_path(path, is_dir);
@@ -191,6 +207,9 @@ TEST(EngineGitignoreGolden, MatchesGitCheckIgnoreOnEveryFixture) {
         const IgnoreLayer* top = load_base_layers(tree, layout.value(), GitEnv{home, {}});
         const WalkResult walked = walk(WalkSpec{repo, "", "", top, &config}, pool);
         for (const std::string& query : golden.queries) {
+            if (unrepresentable(query)) {
+                continue;
+            }
             const bool is_dir = query.ends_with('/');
             const bool found =
                 is_dir

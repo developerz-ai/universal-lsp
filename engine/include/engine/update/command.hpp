@@ -1,4 +1,4 @@
-// `ulsp self-update …` on the command line, and the update notice that may
+// `ulsp update …` on the command line, and the update notice that may
 // follow an interactive command. cli/main.cpp calls these and nothing else from
 // the update module; `serve` never reaches them (ADR 0016).
 #ifndef ULSP_ENGINE_UPDATE_COMMAND_HPP
@@ -24,13 +24,14 @@ struct UpdateCommand {
     bool dry_run = false;
 };
 
-/// `args` starts after `self-update`. Bad usage is a `ConfigError` naming the flag.
+/// `args` starts after `update`. Bad usage is a `ConfigError` naming the flag.
 core::Result<UpdateCommand> parse_update_command(std::span<const std::string_view> args);
 
 std::string_view update_usage() noexcept;
 
-/// Runs `ulsp self-update …` when `args` (argv without argv[0]) is one;
-/// otherwise returns nothing and the caller dispatches as before.
+/// Runs `ulsp update …` when `args` (argv without argv[0]) starts with that
+/// verb, and refuses its old spelling `self-update` with exit 2; otherwise
+/// returns nothing and the caller dispatches as before.
 std::optional<int> run_update_command(std::span<const std::string_view> args);
 
 /// After an interactive command: the once-a-day notice, if the user turned it

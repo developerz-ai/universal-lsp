@@ -1,0 +1,74 @@
+#include "engine/core/error.hpp"
+#include "engine/install/plugin_source.hpp"
+
+#include <gtest/gtest.h>
+
+namespace ulsp::install {
+namespace {
+
+std::string error_of(std::string_view argument) {
+    try {
+        (void)parse_plugin_source(argument);
+    } catch (const core::ConfigError& e) {
+        return e.what();
+    }
+    ADD_FAILURE() << "parsed without error: " << argument;
+    return {};
+}
+
+TEST(EngineInstallPluginSource, SplitsTheRefOffTheUrl) {
+    PluginSource source = parse_plugin_source("https://github.com/o/toy-lang");
+    EXPECT_EQ(source.git, "https://github.com/o/toy-lang");
+    EXPECT_EQ(source.ref, "HEAD");
+
+    source = parse_plugin_source("https://github.com/o/toy-lang.git@v1.2.0");
+    EXPECT_EQ(source.git, "https://github.com/o/toy-lang.git");
+    EXPECT_EQ(source.ref, "v1.2.0");
+
+    source = parse_plugin_source("https://codeberg.org/o/r@feature/x+1");
+    EXPECT_EQ(source.git, "https://codeberg.org/o/r");
+    EXPECT_EQ(source.ref, "feature/x+1");
+
+    source = parse_plugin_source("http://127.0.0.1:8080/o/r@" + std::string(40, 'a'));
+    EXPECT_EQ(source.git, "http://127.0.0.1:8080/o/r");
+    EXPECT_EQ(source.ref, std::string(40, 'a'));
+}
+
+TEST(EngineInstallPluginSource, RefusesWhatCannotBeCheckedIn) {
+    EXPECT_EQ(error_of("git@github.com:o/r.git"),
+              "config error at ulsp plugin install: 'git@github.com:o/r.git' is not a repository "
+              "URL (fix: write https://<host>/<owner>/<repo>, optionally followed by @<ref>)");
+    EXPECT_NE(error_of("https://github.com").find("is not a repository URL"), std::string::npos);
+    EXPECT_NE(error_of("https://github.com/").find("is not a repository URL"), std::string::npos);
+    for (const std::string_view argument :
+         {"https://user:token@github.com/o/r", "http://example.com/o/r", "ssh://github.com/o/r",
+          "https://github.com/o/r?token=1", "file:///tmp/r"}) {
+        EXPECT_NE(error_of(argument).find("is not an https repository URL ulsp.lock can hold"),
+                  std::string::npos)
+            << argument;
+    }
+    for (const std::string_view argument :
+         {"https://github.com/o/r@", "https://github.com/o/r@v1 x", "https://github.com/o/r@../x",
+          "https://github.com/o/r@a@b", "https://github.com/o/r@-x"}) {
+        EXPECT_NE(error_of(argument).find("which is not a ref name"), std::string::npos)
+            << argument;
+    }
+}
+
+TEST(EngineInstallPluginSource, ArchiveUrlIsTheForgesOwnTarball) {
+    EXPECT_EQ(archive_url("https://github.com/o/toy", "v1.2.0"),
+              "https://github.com/o/toy/archive/v1.2.0.tar.gz");
+    EXPECT_EQ(archive_url("https://github.com/o/toy.git", "HEAD"),
+              "https://github.com/o/toy/archive/HEAD.tar.gz");
+    EXPECT_EQ(archive_url("https://codeberg.org/o/toy/", "feature/x"),
+              "https://codeberg.org/o/toy/archive/feature/x.tar.gz");
+    EXPECT_EQ(archive_url("http://127.0.0.1:8080/o/toy", std::string(40, 'a')),
+              "http://127.0.0.1:8080/o/toy/archive/" + std::string(40, 'a') + ".tar.gz");
+    EXPECT_EQ(archive_url("https://gitlab.com/group/sub/toy.git", "feature/x"),
+              "https://gitlab.com/group/sub/toy/-/archive/feature/x/toy-feature-x.tar.gz");
+    EXPECT_EQ(archive_url("https://gitlab.example.org/o/toy", "v1"),
+              "https://gitlab.example.org/o/toy/-/archive/v1/toy-v1.tar.gz");
+}
+
+} // namespace
+} // namespace ulsp::install

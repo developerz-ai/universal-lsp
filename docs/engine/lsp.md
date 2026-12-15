@@ -72,7 +72,7 @@ open documents and what is integrated so far, and `ulsp/status` says `loading`.
 | L2   | `textDocument/foldingRange`                                 | multi-line definitions and blocks, comment runs (`comment`), import runs (`imports`)                                          |
 | L2   | `textDocument/selectionRange`                               | named syntax nodes from the cursor out to the file                                                                            |
 | L2   | `textDocument/semanticTokens/full`, `/full/delta`, `/range` | from the plugin's `highlights.scm`; standard token types; never overlapping, split per line                                   |
-| L2   | `textDocument/publishDiagnostics` (push)                    | ERROR / MISSING nodes, published 150 ms after a document's last change, for that version                                      |
+| L2   | `textDocument/publishDiagnostics` (push)                    | ERROR / MISSING nodes, plus certain Tier 3 type errors, published 150 ms after a document's last change, for that version     |
 | L3   | `definition`, `declaration`                                 | proven index edges first, then a same-name definition visible in the file, then same-name definitions anywhere (uncertain)    |
 | L3   | `typeDefinition`                                            | the type a lexical binding names (`x: Foo`, `new Foo()`); null when the type is not known                                     |
 | L3   | `implementation`                                            | `implements` / `extends` / `overrides` edges into the symbol                                                                  |
@@ -115,14 +115,15 @@ A language claims only what its tier answers ([ADR 0005](../architecture/decisio
 spec §6.1). The table is published under `capabilities.experimental.ulsp.languages`;
 a method on a document whose language is below its tier answers `null`.
 
-| Tier        | Methods                                                                               | Languages (this build)                                                                           |
-| ----------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `syntax`    | documentSymbol, foldingRange, selectionRange, semanticTokens, diagnostics, completion | json, bash, markdown                                                                             |
-| `structure` | all of `syntax`, plus every L3, L4 and L5 method above                                | c, cpp, go, java, javascript, lua, python, ruby, rust, typescript, tsx                           |
-| `semantics` | `structure` plus typed hover and typed diagnostics                                    | none yet ([slice 20](../plans/2026/12/07/101-finish-engine-replace-codegraph/20-tier3-types.md)) |
+| Tier        | Methods                                                                                          | A language is at it when (`engine/src/lsp/service.cpp`, `Service::tier`)   |
+| ----------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `syntax`    | documentSymbol, foldingRange, selectionRange, semanticTokens, diagnostics, completion, inlayHint | its grammar has no tags query                                              |
+| `structure` | all of `syntax`, plus every L3, L4 and L5 method above                                           | its grammar has a tags query                                               |
+| `semantics` | `structure` plus typed hover, inlay hints and type diagnostics                                   | its plugin has `types` rules: lua, python, typescript, tsx (as of 2026-12) |
 
-Not served: `codeAction`, `formatting` (no plugin declares them yet: not
-advertised), `inlayHint` and semantic diagnostics (Tier 3).
+`inlayHint` and type diagnostics answer only where Tier 3 rules know a type
+(`engine/src/lsp/types.cpp`, `engine/src/lsp/diagnostics.cpp`). Not served:
+`codeAction`, `formatting` (not advertised).
 
 ## Editor setup
 

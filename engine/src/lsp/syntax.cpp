@@ -1,10 +1,13 @@
 // L2: the document's own structure, from its tree and facts alone — no
-// index, so these answer the moment a document opens.
+// index, so these answer the moment a document opens. Also what its grammar
+// accepts at a place (the parse table's lookahead set), for completion.
 #include "analysis/parse/ts_handles.hpp"
 #include "lsp/features.hpp"
 
 #include <algorithm>
 #include <map>
+#include <mutex>
+#include <set>
 #include <string_view>
 
 namespace ulsp::lsp::detail {
@@ -243,6 +246,114 @@ std::int64_t symbol_kind(NodeKind kind) noexcept {
         return 15;
     }
     return 13;
+}
+
+namespace {
+
+// The alias every other tree-sitter owner has in analysis/parse/ts_handles.hpp.
+using LookaheadHandle = core::Handle<TSLookaheadIterator, ts_lookahead_iterator_delete>;
+
+/// What of a grammar the keyword lookahead reads, built once per language.
+struct KeywordTable {
+    std::vector<std::string> words;
+    /// By symbol: a token no node shows (Python's newline, JavaScript's
+    /// automatic semicolon). Where one may come next, what follows it is in a
+    /// state the tree does not give.
+    std::vector<bool> hidden_token;
+};
+
+const KeywordTable& keyword_table(const analysis::parse::Language& language) {
+    static std::mutex mutex;
+    static std::map<const analysis::parse::Language*, KeywordTable> cache;
+    const std::scoped_lock lock(mutex);
+    auto [it, inserted] = cache.try_emplace(&language);
+    if (inserted) {
+        const TSLanguage* ts = language.ts_language();
+        std::set<std::string> words;
+        for (std::uint32_t i = 0; i < ts_language_symbol_count(ts); ++i) {
+            const auto s = static_cast<TSSymbol>(i);
+            const std::string_view name = ts_language_symbol_name(ts, s);
+            const bool word = name.size() >= 2 && std::all_of(name.begin(), name.end(), [](char c) {
+                                  return (c >= 'a' && c <= 'z') || c == '_';
+                              });
+            if (ts_language_symbol_type(ts, s) == TSSymbolTypeAnonymous && word) {
+                words.emplace(name);
+            }
+        }
+        it->second.words.assign(words.begin(), words.end());
+        // State 0 is the error state: it recovers on every token and has no
+        // goto, so its lookahead set is exactly the grammar's tokens.
+        it->second.hidden_token.resize(ts_language_symbol_count(ts));
+        const LookaheadHandle tokens(ts_lookahead_iterator_new(ts, 0));
+        while (tokens && ts_lookahead_iterator_next(tokens.get())) {
+            const TSSymbol s = ts_lookahead_iterator_current_symbol(tokens.get());
+            it->second.hidden_token[s] =
+                s != 0 && ts_language_symbol_type(ts, s) == TSSymbolTypeAuxiliary; // 0: the end
+        }
+    }
+    return it->second;
+}
+
+/// Whether the parser inserted a MISSING token right after `leaf`, at or before `begin`.
+bool missing_follows(TSNode leaf, std::uint32_t begin) {
+    for (TSNode node = leaf; !ts_node_is_null(node); node = ts_node_parent(node)) {
+        TSNode next = ts_node_next_sibling(node);
+        if (ts_node_is_null(next)) {
+            continue;
+        }
+        while (ts_node_child_count(next) > 0) {
+            next = ts_node_child(next, 0);
+        }
+        return ts_node_is_missing(next) && ts_node_start_byte(next) <= begin;
+    }
+    return false;
+}
+
+} // namespace
+
+const std::vector<std::string>& grammar_keywords(const analysis::parse::Language& language) {
+    return keyword_table(language).words;
+}
+
+std::optional<KeywordFilter> keywords_accepted_at(const analysis::parse::Language& language,
+                                                  TSNode root, std::string_view text,
+                                                  std::uint32_t begin) {
+    const auto last = text.substr(0, begin).find_last_not_of(" \t\r\n");
+    if (last == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const auto at = static_cast<std::uint32_t>(last);
+    const TSNode leaf = ts_node_descendant_for_byte_range(root, at, at + 1);
+    // Not a token (text a node keeps to itself), or one the cursor is inside.
+    if (ts_node_child_count(leaf) > 0 || ts_node_end_byte(leaf) > begin ||
+        missing_follows(leaf, begin)) {
+        return std::nullopt;
+    }
+    const TSStateId state = ts_node_next_parse_state(leaf);
+    const TSLanguage* ts = language.ts_language();
+    // 0: the token sits in an error, or was read where the parser reduced
+    // before shifting it — tree-sitter keeps no state after it then.
+    const LookaheadHandle valid(state == 0 ? nullptr : ts_lookahead_iterator_new(ts, state));
+    if (!valid) {
+        return std::nullopt;
+    }
+    const KeywordTable& table = keyword_table(language);
+    KeywordFilter filter{&table.words, {}};
+    while (ts_lookahead_iterator_next(valid.get())) {
+        const TSSymbol s = ts_lookahead_iterator_current_symbol(valid.get());
+        if (table.hidden_token[s]) {
+            return std::nullopt;
+        }
+        if (ts_language_symbol_type(ts, s) == TSSymbolTypeAnonymous) {
+            filter.accepted.emplace(ts_lookahead_iterator_current_symbol_name(valid.get()));
+        }
+    }
+    return filter;
+}
+
+bool KeywordFilter::offers(std::string_view keyword) const {
+    return accepted.contains(keyword) ||
+           !std::binary_search(tokens->begin(), tokens->end(), keyword);
 }
 
 void advertise_syntax(rpc::MutDoc& out, rpc::MutVal capabilities) {

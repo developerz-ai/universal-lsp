@@ -5,7 +5,7 @@
 //   watcher ──▶ debounce ──▶ coalesce ──▶ stat / hash diff ──▶ FileTable + epoch
 //
 // Opening walks and hashes everything (in parallel on the background pool),
-// then watches every non-ignored directory. `pump` moves events through the
+// watching each non-ignored directory just before it is listed. `pump` moves events through the
 // pipeline; `settle` is the deterministic "my writes are in" barrier.
 //
 // Driven by ONE owner thread (the daemon loop, a CLI verb, a test) that calls
@@ -30,6 +30,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -38,6 +39,20 @@
 #include <vector>
 
 namespace ulsp::workspace {
+
+/// Why a file that is not ignored is not in the table either.
+enum class SkipKind : std::uint8_t {
+    too_large, // over `max_index_bytes`
+    binary,    // `looks_binary`
+};
+
+struct SkippedFile {
+    FileStat stat; // as last seen: an unchanged binary is not read again
+    SkipKind kind = SkipKind::too_large;
+};
+
+/// "5.2 MiB is over the 4 MiB index limit" / "binary (a NUL byte in its first 8000 bytes)".
+std::string skip_reason(const SkippedFile& file);
 
 struct WorkspaceStatus {
     enum class Watch : std::uint8_t { ok, degraded };
@@ -49,7 +64,9 @@ struct WorkspaceStatus {
     std::uint64_t overflows = 0;    // lost-event rescans
     std::uint64_t full_rescans = 0; // including the initial walk
     bool watch_limit_reached = false;
-    std::size_t symlinks_skipped = 0; // in the last full walk
+    std::size_t symlinks_skipped = 0;  // in the last full walk
+    std::size_t skipped_too_large = 0; // `Workspace::skipped()` by kind
+    std::size_t skipped_binary = 0;
     /// Unreadable directories and files, most recent last, capped.
     std::vector<WalkProblem> problems;
 };
@@ -98,6 +115,12 @@ public:
 
     const WorkspaceStatus& status() const noexcept { return status_; }
 
+    /// Every file left out for its size or its bytes, by path: never dropped
+    /// without this record.
+    const std::map<std::string, SkippedFile, std::less<>>& skipped() const noexcept {
+        return skipped_;
+    }
+
     Epoch epoch() const noexcept { return log_.current(); }
 
     core::FileGenerations& generations() noexcept { return generations_; }
@@ -110,7 +133,10 @@ private:
     void rebuild_ignores();
     void walk_into(const std::string& dir, const IgnoreLayer* parent, Scan& scan);
     void check_path(const std::string& path, Scan& scan);
-    void watch_dirs(const std::vector<std::string>& dirs);
+    void skip(const std::string& path, const FileStat& stat, SkipKind kind, Scan& scan);
+    /// Drops the skip records at `path` and below `path + "/"`; of those below a
+    /// directory, the ones `seen` still lists stay.
+    void forget_skipped(std::string_view path, const Scan* seen = nullptr);
     void degrade(std::string reason);
     void report(std::vector<WalkProblem> problems);
     std::int64_t wall_ns() const;
@@ -131,6 +157,7 @@ private:
     EpochLog log_;
     core::FileGenerations generations_;
     std::set<std::string, std::less<>> interactive_;
+    std::map<std::string, SkippedFile, std::less<>> skipped_;
     WorkspaceStatus status_;
     std::optional<std::chrono::steady_clock::time_point> next_degraded_rescan_;
     std::vector<watch::WatchEvent> events_; // reused poll buffer

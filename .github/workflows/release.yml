@@ -368,7 +368,7 @@ jobs:
   # Holds an OIDC token, so it checks out no code, runs no script from the tree
   # and restores no cache: its inputs are the artifacts the jobs above uploaded in
   # this run, and nothing else can reach the signing identity. The minisign key
-  # (ULSP_MINISIGN_KEY) signs SHA256SUMS for `ulsp self-update` (ADR 0016); a
+  # (ULSP_MINISIGN_KEY) signs SHA256SUMS for `ulsp update` (ADR 0016); a
   # release without that signature is not made.
   sign:
     name: Checksums, signature, provenance
@@ -415,7 +415,7 @@ jobs:
           cat SHA256SUMS
       - name: Install minisign
         run: sudo apt-get update && sudo apt-get install -y minisign
-      # The key `ulsp self-update` trusts (packaging/minisign.pub, compiled into the
+      # The key `ulsp update` trusts (packaging/minisign.pub, compiled into the
       # binary). The secret is the unencrypted secret-key file `minisign -G -W`
       # writes; it lives on disk 0600 for one command. Verifying with the public
       # key afterwards proves the secret and the shipped key are one pair: a
@@ -545,7 +545,7 @@ jobs:
         run: sha256sum --check --strict SHA256SUMS
       # The release already exists, as the draft release-please opened when the
       # release PR merged. A draft is invisible to `releases/latest`, to
-      # install.sh and to `ulsp self-update`, so the assets are attached to it
+      # install.sh and to `ulsp update`, so the assets are attached to it
       # first and publishing is one last atomic step: nobody ever sees a release
       # without its binaries or its signature. A release that is no longer a
       # draft is refused: a published version is never overwritten.
@@ -558,7 +558,7 @@ jobs:
           set -euo pipefail
           # `releases/latest/download/…` (install.sh, install.ps1) must always mean
           # the newest stable engine release: a graph-lite release or a prerelease
-          # (vX.Y.Z-beta.N, the `--channel beta` of `ulsp self-update`) never
+          # (vX.Y.Z-beta.N, the `--channel beta` of `ulsp update`) never
           # takes the "latest" marker.
           case "$REF_NAME" in
             graph-lite-v*) title="graph-lite ${REF_NAME#graph-lite-}"; kind=(--latest=false) ;;

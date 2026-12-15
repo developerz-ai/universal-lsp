@@ -129,22 +129,22 @@ rolled back.
 
 ## Tools
 
-| Tool                | Kind  | Parameters                                                                                                         | Notes                                                                                                                                                                                                                                                                                                              |
-| ------------------- | ----- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `explore`           | read  | `query` (≤ 2000), `max_files` 1–20, `budget_chars`, `dedup` (false)                                                | the dz-parsed layout below; `_meta: {"anthropic/alwaysLoad": true}`                                                                                                                                                                                                                                                |
-| `search`            | read  | `query`, `kind`, `lang`, `path` (prefix), `limit` ≤ 100, `cursor`, `federated`                                     | `#handle kind name path:line signature`                                                                                                                                                                                                                                                                            |
-| `symbol`            | read  | `handle` or `name`, `file`, `include_code`, `callee_signatures`, `dedup` (true), `federated`                       | every overload; with only `file`, the outline                                                                                                                                                                                                                                                                      |
-| `relations`         | read  | `handle`, `direction`, `depth` 1–5, `limit`, `cursor`                                                              | callers / callees / implementations / overrides / tests / imports / importers; certain edges first                                                                                                                                                                                                                 |
-| `impact`            | read  | `handles[]`, `diff`, `files_ranges[]` (`path[:a[-b]]`), `depth` 1–8, `limit`                                       | one multi-source reverse walk; risk from fan-in × public API × untested. No `git_range`: reading git needs a subprocess or a git library                                                                                                                                                                           |
-| `path`              | read  | `from`, `to`, `max_hops`, `k` (1), `allow_heuristic`                                                               | the source line, edge and provenance of every hop; certain edges only unless `allow_heuristic`                                                                                                                                                                                                                     |
-| `map`               | read  | `mode` (repo_map / architecture / file_tree / unreferenced), `focus[]`, `budget_chars`                             | repo_map: personalised PageRank (focus, else the session's focus history, else an ingested profile's hottest definitions), binary-searched to fit; architecture: communities, hubs, import cycles, declared layer violations, docs drift; unreferenced: no static references (exports, entrypoints, tests skipped) |
-| `structural_search` | read  | `pattern`, `lang`, `paths[]`, `limit`                                                                              | `$X` one node (a repeated name binds equal text), `$$$` any run; answers the generated tree-sitter query too. Rewrites and rule files: `ulsp sg --rewrite` / `--rules` (cli.md)                                                                                                                                    |
-| `status`            | read  | none                                                                                                               | version, uptime, mode, RSS; per workspace: state, cache role, files done/pending, epoch, edges, files/symbols/parse errors/unparsed/failed/level per language, failed files, watcher                                                                                                                               |
-| `settle`            | read  | `epoch`, `timeout_ms` ≤ 8000                                                                                       | new epoch, changed files, files that gained or lost parse errors                                                                                                                                                                                                                                                   |
-| `edit_symbol`       | write | `handle`, `op` (replace_body / replace_signature / insert_before / insert_after / delete), `text`, `apply` (false) | preview diff; apply writes atomically. Refused: new parse errors, a drifted file, an ambiguous name                                                                                                                                                                                                                |
-| `rename`            | write | `handle`, `new_name`, `include_candidates` (false), `apply` (false)                                                | proven sites only; refuses and lists candidate sites unless `include_candidates`                                                                                                                                                                                                                                   |
-| `changes_since`     | read  | `epoch` (from any answer's `index:` line)                                                                          | per definition: added / removed / signature / body since that epoch, keyed by symbol key; the host keeps the tail of complete epochs (restarts on reload); `not_found` past it                                                                                                                                     |
-| `trace_to_symbols`  | read  | `trace` (≤ 200 000 bytes)                                                                                          | Python, JS/TS, Go, Rust, Java, sanitizer and compiler frames; each in-workspace frame's enclosing definition, handle and callers; library frames counted                                                                                                                                                           |
+| Tool                | Kind  | Parameters                                                                                                         | Notes                                                                                                                                                                                                                                                                                                                                         |
+| ------------------- | ----- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `explore`           | read  | `query` (≤ 2000), `max_files` 1–20, `budget_chars`, `dedup` (false)                                                | the dz-parsed layout below; `_meta: {"anthropic/alwaysLoad": true}`                                                                                                                                                                                                                                                                           |
+| `search`            | read  | `query`, `kind`, `lang`, `path` (prefix), `limit` ≤ 100, `cursor`, `federated`                                     | `#handle kind name path:line signature`                                                                                                                                                                                                                                                                                                       |
+| `symbol`            | read  | `handle` or `name`, `file`, `include_code`, `callee_signatures`, `dedup` (true), `federated`                       | every overload; with only `file`, the outline                                                                                                                                                                                                                                                                                                 |
+| `relations`         | read  | `handle`, `direction`, `depth` 1–5, `limit`, `cursor`                                                              | callers / callees / implementations / overrides / tests / imports / importers; certain edges first                                                                                                                                                                                                                                            |
+| `impact`            | read  | `handles[]`, `diff`, `files_ranges[]` (`path[:a[-b]]`), `depth` 1–8, `limit`                                       | one multi-source reverse walk; risk from fan-in × public API × untested. No `git_range`: reading git needs a subprocess or a git library (ADR 0017); pipe `git diff A..B` into `diff`                                                                                                                                                         |
+| `path`              | read  | `from`, `to`, `max_hops` 1–12 (6), `k` 1–5 (1), `allow_heuristic`                                                  | the source line, edge and provenance of every hop; certain edges only unless `allow_heuristic`. `k` > 1: alternatives, below                                                                                                                                                                                                                  |
+| `map`               | read  | `mode` (repo_map / architecture / file_tree / unreferenced), `focus[]`, `budget_chars`                             | repo_map: personalised PageRank (focus, else the session's focus history, else an ingested profile's hottest definitions), binary-searched to fit; architecture: communities, hubs, import cycles, declared layer violations, docs drift; unreferenced: no static references (exports, entrypoints, tests skipped)                            |
+| `structural_search` | read  | `pattern`, `lang`, `paths[]`, `limit`, `rules` (`inside`, `has`, `not: {inside, has}`)                             | `$X` one node (a repeated name binds equal text), `$$$` any run; answers the generated tree-sitter query too. `rules`: below. Rewrites and lint rule files: `ulsp sg --rewrite` / `--rules` (cli.md)                                                                                                                                          |
+| `status`            | read  | none                                                                                                               | version, uptime, mode, RSS; per workspace: state, cache role, files done/pending, epoch, edges, files/symbols/parse errors/unparsed/failed/level per language, failed files, watcher (`native, ok` or `native, degraded` plus a `watch_problem:` line naming the reason and fix), skipped files by reason (size, binary, symlink, unreadable) |
+| `settle`            | read  | `epoch`, `timeout_ms` ≤ 8000                                                                                       | new epoch, changed files, files that gained or lost parse errors                                                                                                                                                                                                                                                                              |
+| `edit_symbol`       | write | `handle`, `op` (replace_body / replace_signature / insert_before / insert_after / delete), `text`, `apply` (false) | preview diff; apply writes atomically. Refused: new parse errors, a drifted file, an ambiguous name                                                                                                                                                                                                                                           |
+| `rename`            | write | `handle`, `new_name`, `include_candidates` (false), `apply` (false)                                                | proven sites only; refuses and lists candidate sites unless `include_candidates`                                                                                                                                                                                                                                                              |
+| `changes_since`     | read  | `epoch` (from any answer's `index:` line)                                                                          | per definition: added / removed / signature / body since that epoch, keyed by symbol key, and `moved` (below); the host keeps the tail of complete epochs (restarts on reload); `not_found` past it                                                                                                                                           |
+| `trace_to_symbols`  | read  | `trace` (≤ 200 000 bytes)                                                                                          | Python, JS/TS, Go, Rust, Java, sanitizer and compiler frames; each in-workspace frame's enclosing definition, handle and callers; library frames counted                                                                                                                                                                                      |
 
 The write tools are separate tools (`readOnlyHint: false`, `destructiveHint: true`);
 preview and apply print the same diff; every call writes one `audit` line to the
@@ -206,12 +206,91 @@ edges are guesses) and source chosen by score per character. Namespaces and modu
 span whole files: their source is never shown, and the ranking walk does not spread
 through them.
 
+### `path` with `k` > 1
+
+`k` asks for the `k` best routes instead of the best one: loopless, each through a
+different sequence of symbols (two edges between the same two symbols are one hop),
+best first — fewest uncertain hops, then fewest hops, then a fixed order, so the same
+index gives the same list. `k: 2` is always a prefix of `k: 3`. Each route is headed
+`path N: H hops` and laid out as the single path is; `k: 1` (the default) keeps the
+unheaded layout.
+
+```text
+summary: 2 paths from kp_top to kp_target (2, 3 hops); no other path
+
+path 1: 2 hops
+   function kp_top (pkg/kpaths.py:13) #…
+ → function kp_short (pkg/kpaths.py:5) #…  [calls]
+ → function kp_target (pkg/kpaths.py:1) #…  [calls]
+
+path 2: 3 hops
+   …
+```
+
+The summary accounts for every route asked for: `; no other path` when fewer than `k`
+exist, `; N more over max_hops M` for routes found but longer than `max_hops` (with
+`allow_heuristic` a route with more guessed hops can be shorter than a better one, so
+each is checked on its own), and `status: partial` with `retry_after` when the
+deadline ended the search first. Certain edges only unless `allow_heuristic`, as for
+one path. The CLI's `ulsp path` answers one path.
+
+### `structural_search` rules
+
+`rules` keeps a match only when every rule given holds. Each rule is itself a pattern
+in the same language, with its own metavariables (`$X` in a rule does not bind the
+main pattern's `$X`):
+
+| Rule         | Keeps a match when                            |
+| ------------ | --------------------------------------------- |
+| `inside`     | it lies within a match of the rule's pattern  |
+| `has`        | a match of the rule's pattern lies within it  |
+| `not.inside` | no match of the rule's pattern encloses it    |
+| `not.has`    | no match of the rule's pattern lies within it |
+
+"Within" is strict: a node is neither inside itself nor has itself. `limit` counts
+kept matches. The answer repeats the rules under the query (`rules: inside `…`; not
+has `…``); a rule that does not parse is `isError` naming the rule.
+
+```json
+{
+  "pattern": "fetch($URL, $$$)",
+  "lang": "typescript",
+  "rules": { "inside": "class $C { $$$ }", "not": { "has": "await $X" } }
+}
+```
+
+`structural_search` reads every candidate file but parses few: a file is parsed only
+when it contains every literal leaf of the pattern (and of each `inside` / `has`
+rule) as bytes, and then once for the pattern and all its rules. The byte search is
+sound — the query compares those leaves with `#eq?`, so a file without one cannot
+match (`EngineStructuralPrefilter.NeverDropsATrueMatch`). A pattern of metavariables
+only (`$A == $B`) has no literal and parses every file.
+
+### `changes_since` and moved definitions
+
+A definition cut from one file or scope and pasted into another unchanged is one
+line, at its new place, with the new key's handle:
+
+```text
+moved  function carried (pkg/old_home.py:5 → pkg/new_home.py:4) #…
+```
+
+and the summary ends `, N moved` (absent when N is 0; `added` and `removed` count the
+unpaired ones). The pairing is an equal `body_xxh3` — the hash of the whole
+definition's text — between one removed and one added definition of the same kind;
+a text that two removed or two added definitions share pairs nothing. It is a report
+only: the two keys, node ids and handles stay distinct (ADR 0009). A **rename is not
+paired**: the name is part of the hashed text, so it still reads as `removed` +
+`added`. A definition that moved within its file keeps its key and is no change.
+
 ## CLI parity
 
 `ulsp explore <query…>`, `ulsp map [focus…] --mode …` and
 `ulsp sg <pattern> --lang <id> [paths…]` print the same text through the same answer
 functions (`engine/include/engine/mcp/code_tools.hpp`); `search`, `symbol`,
-`relations`, `impact` and `path` have their own verbs (slice 14).
+`relations`, `impact` and `path` have their own verbs (slice 14). Not on the CLI yet:
+`path`'s `k` and `structural_search`'s `rules` (`ulsp sg --rules <file>` is the lint
+rule file, a different thing).
 
 ## Performance
 
@@ -219,6 +298,17 @@ functions (`engine/include/engine/mcp/code_tools.hpp`); `search`, `symbol`,
 `ulsp init <root>`) times the tool handlers end to end: argument parsing, query,
 rendering, budget. Targets: `relations` / `impact` at depth 5 p99 ≤ 50 ms,
 `explore` p99 ≤ 300 ms.
+
+`engine_structural_bench <root> <lang> <ext> <pattern> [inside-rule] [rounds]` (same
+build) times `structural_search`'s scan with and without the literal prefilter, and a
+rule with one parse per pattern against one parse for all. On this repository,
+2026-12-14, perf preset, best of 5:
+
+| Case                                                       | Before  | After  |
+| ---------------------------------------------------------- | ------- | ------ |
+| `ts_node_child_count($N);` over 636 `.cpp` files (5.1 MiB) | 4065 ms | 152 ms |
+| `console.log($$$)` over 299 `.ts` files (1.4 MiB)          | 665 ms  | 139 ms |
+| the same, `inside: function $F($$$) { $$$ }` (48 files)    | 291 ms  | 184 ms |
 
 ## Adding a tool
 

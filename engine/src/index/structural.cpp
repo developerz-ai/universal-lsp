@@ -1,5 +1,7 @@
 // Pattern → tree-sitter query (slice 13 `structural_search`). New beside the
-// index queries; uses the analysis parse layer only.
+// index queries; uses the analysis parse layer only. A file is parsed once
+// for a pattern and its rules, and not at all when a byte search for the
+// pattern's literal leaves rules a match out (semgrep's prefilter).
 #include "engine/index/structural.hpp"
 
 #include "analysis/parse/parser_pool.hpp"
@@ -7,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <map>
 #include <optional>
 
@@ -95,6 +98,7 @@ struct Generator {
     std::map<std::string, int> seen;
     std::vector<std::string> predicates;
     std::vector<std::string> metavariables;
+    std::vector<std::string> literals;
     int leaf = 0;
 
     struct Item {
@@ -120,6 +124,7 @@ struct Generator {
         if (named == 0) {
             const std::string cap = "_c" + std::to_string(leaf++);
             predicates.push_back("(#eq? @" + cap + " \"" + escape(t) + "\")");
+            literals.emplace_back(t);
             return "(" + std::string(ts_node_type(n)) + ") @" + cap;
         }
         std::vector<Item> items;
@@ -166,6 +171,37 @@ struct Generator {
 struct StructuralPattern::Compiled {
     std::unique_ptr<analysis::parse::CompiledQuery> query;
     std::uint32_t match = analysis::parse::kNoCapture;
+
+    /// The matches under `root`, a tree of `text`, in document order.
+    std::vector<Match> collect(TSNode root, std::string_view text, std::size_t limit,
+                               const std::stop_token& stop) const {
+        std::vector<Match> out;
+        analysis::parse::RunOptions options;
+        options.stop = stop;
+        analysis::parse::run_query(
+            *query, root, text, options, [&](const analysis::parse::Match& m) {
+                if (out.size() >= limit) {
+                    return;
+                }
+                Match found;
+                for (const auto& c : m.captures) {
+                    if (c.id == match) {
+                        found.start_byte = ts_node_start_byte(c.node);
+                        found.end_byte = ts_node_end_byte(c.node);
+                        found.start_line = ts_node_start_point(c.node).row;
+                        found.end_line = ts_node_end_point(c.node).row;
+                        continue;
+                    }
+                    const std::string_view name = query->capture_name(c.id);
+                    if (!name.starts_with('_') && name.find("__") == std::string_view::npos) {
+                        found.bindings.push_back(
+                            {std::string(name), std::string(node_text(c.node, text))});
+                    }
+                }
+                out.push_back(std::move(found));
+            });
+        return out;
+    }
 };
 
 StructuralPattern::StructuralPattern(const analysis::parse::Language& language,
@@ -199,7 +235,7 @@ StructuralPattern::StructuralPattern(const analysis::parse::Language& language,
                                    std::string(ts_node_type(node)) + " partially)",
                                "search for one expression, statement or definition at a time");
         }
-        Generator gen{program, {}, {}, {}, 0};
+        Generator gen{program, {}, {}, {}, {}, 0};
         source_ = gen.node(node) + " @" + std::string(match_capture);
         for (const auto& p : gen.predicates) {
             source_ += "\n" + p;
@@ -207,6 +243,11 @@ StructuralPattern::StructuralPattern(const analysis::parse::Language& language,
         source_ = "(" + source_ + ")";
         root_type_ = ts_node_type(node);
         metavariables_ = std::move(gen.metavariables);
+        literals_ = std::move(gen.literals);
+        std::ranges::sort(literals_, [](const std::string& a, const std::string& b) {
+            return std::pair(b.size(), a) < std::pair(a.size(), b); // longest: likeliest absent
+        });
+        literals_.erase(std::unique(literals_.begin(), literals_.end()), literals_.end());
         try {
             compiled_->query = std::make_unique<analysis::parse::CompiledQuery>(
                 language.ts_language(), source_, "structural pattern");
@@ -226,41 +267,83 @@ StructuralPattern::StructuralPattern(const analysis::parse::Language& language,
 
 StructuralPattern::~StructuralPattern() = default;
 
+bool StructuralPattern::may_match(std::string_view text) const noexcept {
+    return std::ranges::all_of(literals_, [&](const std::string& literal) {
+        return text.find(literal) != std::string_view::npos;
+    });
+}
+
 std::vector<StructuralPattern::Match> StructuralPattern::find(std::string_view text,
                                                               std::size_t limit,
                                                               const std::stop_token& stop) const {
-    std::vector<Match> out;
     auto tree = analysis::parse::parse({language_.ts_language(), text, nullptr, {}}, stop);
     if (!tree) {
-        return out;
+        return {};
     }
-    const auto& query = *compiled_->query;
-    analysis::parse::RunOptions options;
-    options.stop = stop;
-    analysis::parse::run_query(
-        query, ts_tree_root_node(tree.value().get()), text, options,
-        [&](const analysis::parse::Match& m) {
-            if (out.size() >= limit) {
-                return;
-            }
-            Match found;
-            for (const auto& c : m.captures) {
-                if (c.id == compiled_->match) {
-                    found.start_byte = ts_node_start_byte(c.node);
-                    found.end_byte = ts_node_end_byte(c.node);
-                    found.start_line = ts_node_start_point(c.node).row;
-                    found.end_line = ts_node_end_point(c.node).row;
-                    continue;
-                }
-                const std::string_view name = query.capture_name(c.id);
-                if (!name.starts_with('_') && name.find("__") == std::string_view::npos) {
-                    found.bindings.push_back(
-                        {std::string(name), std::string(node_text(c.node, text))});
-                }
-            }
-            out.push_back(std::move(found));
+    return compiled_->collect(ts_tree_root_node(tree.value().get()), text, limit, stop);
+}
+
+StructuralRules::StructuralRules(const analysis::parse::Language& language,
+                                 const StructuralRuleSpec& spec) {
+    const auto add = [&](std::string_view name, const std::string& pattern, bool within,
+                         bool negated) {
+        if (pattern.empty()) {
+            return;
+        }
+        try {
+            rules_.push_back(
+                {std::make_unique<StructuralPattern>(language, pattern), within, negated});
+        } catch (const PatternError& e) {
+            throw PatternError("rule `" + std::string(name) + "`: " + e.problem(), e.fix());
+        }
+        description_ +=
+            (description_.empty() ? "" : "; ") + std::string(name) + " `" + pattern + "`";
+    };
+    add("inside", spec.inside, true, false);
+    add("has", spec.has, false, false);
+    add("not inside", spec.not_inside, true, true);
+    add("not has", spec.not_has, false, true);
+}
+
+std::vector<StructuralPattern::Match> StructuralRules::find(const StructuralPattern& pattern,
+                                                            std::string_view text,
+                                                            std::size_t limit,
+                                                            const std::stop_token& stop) const {
+    // A rule that must match somewhere and cannot: nothing is kept.
+    if (!pattern.may_match(text) || std::ranges::any_of(rules_, [&](const Rule& rule) {
+            return !rule.negated && !rule.pattern->may_match(text);
+        })) {
+        return {};
+    }
+    auto tree = analysis::parse::parse({pattern.language_.ts_language(), text, nullptr, {}}, stop);
+    if (!tree) {
+        return {};
+    }
+    const TSNode root = ts_tree_root_node(tree.value().get());
+    constexpr auto all = std::numeric_limits<std::size_t>::max();
+    auto matches = pattern.compiled_->collect(root, text, rules_.empty() ? limit : all, stop);
+    for (const Rule& rule : rules_) {
+        if (matches.empty()) {
+            break;
+        }
+        if (!rule.pattern->may_match(text)) {
+            continue; // negated, and it matches nowhere: it holds for every match
+        }
+        const auto others = rule.pattern->compiled_->collect(root, text, all, stop);
+        std::erase_if(matches, [&](const StructuralPattern::Match& m) {
+            const bool holds = std::ranges::any_of(others, [&](const StructuralPattern::Match& o) {
+                const auto& outer = rule.within ? o : m;
+                const auto& inner = rule.within ? m : o;
+                return outer.start_byte <= inner.start_byte && inner.end_byte <= outer.end_byte &&
+                       (outer.start_byte != inner.start_byte || outer.end_byte != inner.end_byte);
+            });
+            return holds == rule.negated;
         });
-    return out;
+    }
+    if (matches.size() > limit) {
+        matches.resize(limit);
+    }
+    return matches;
 }
 
 } // namespace ulsp::indexer

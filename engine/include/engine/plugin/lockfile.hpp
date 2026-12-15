@@ -1,17 +1,20 @@
-// `ulsp.lock` — a project's community plugins, each pinned to a commit, checked
-// in beside `ulsp.toml` (docs/spec.md §8). Official plugins are compiled in and
-// never appear here. The same TOML subset as ulsp.toml:
+// `ulsp.lock` — a project's community plugins, each pinned to a commit and a
+// content hash, checked in beside `ulsp.toml` (docs/spec.md §8, ADR 0018).
+// Official plugins are compiled in and never appear here. The same TOML subset
+// as ulsp.toml:
 //
 //     version = 1
 //
 //     [plugin.toy-lang]
 //     git = "https://example.com/toy-lang.git"
+//     ref = "v1.2.0"
 //     commit = "0123456789abcdef0123456789abcdef01234567"
+//     content = "sha256:<64 hex>"
 //
-// This is a persisted contract: `version` changes only with a migration.
-// Fetching a pinned plugin over git is not here yet — the transport decision is
-// the git ADR's (plan 101 slice 21); until then a community plugin is a local
-// directory (`load_plugin_dir`).
+// This is a persisted contract (docs/plugins/distribution.md): `version`
+// changes only with a migration. `ulsp plugin install` writes it
+// (engine/install/plugin_install.hpp); a serving process only reads it
+// (store.hpp) and never fetches.
 #ifndef ULSP_ENGINE_PLUGIN_LOCKFILE_HPP
 #define ULSP_ENGINE_PLUGIN_LOCKFILE_HPP
 
@@ -25,8 +28,10 @@ namespace ulsp::plugin {
 
 struct LockedPlugin {
     std::string name;
-    std::string git;    // https:// URL
-    std::string commit; // full hex object id: 40 (SHA-1) or 64 (SHA-256) digits
+    std::string git;     // https:// URL (http:// to a loopback host only)
+    std::string ref;     // what `commit` was resolved from: a tag, a branch, HEAD or a commit id
+    std::string commit;  // full hex object id: 40 (SHA-1) or 64 (SHA-256) digits
+    std::string content; // "sha256:<64 hex>" of the plugin's files (distribution.md)
 };
 
 struct Lockfile {
@@ -34,8 +39,26 @@ struct Lockfile {
 };
 
 /// Throws `ConfigError` naming `source:line`, the key and the fix: an unknown
-/// key or table, a missing key, a non-https URL, an abbreviated commit.
+/// key or table, a missing key, a non-https URL, an abbreviated commit, a
+/// content hash that is not sha256.
 Lockfile parse_lockfile(std::string_view text, std::string_view source);
+
+/// The file `parse_lockfile` reads back as `lock`: plugins in name order, one
+/// byte sequence per value, so a re-run writes no diff. Throws `ConfigError`
+/// when a value is one the format cannot hold.
+std::string render_lockfile(const Lockfile& lock);
+
+/// Whether `url` may be a plugin's `git`: https anywhere, plain http only to
+/// this machine (what the fetch itself allows, update/http_wire.hpp), and no
+/// credentials, query or fragment — the value is checked in.
+bool is_source_url(std::string_view url) noexcept;
+
+/// Whether `ref` may be a plugin's `ref`: 1-255 letters, digits and `. _ - / +`,
+/// with no `..`, no `//`, no leading `/` or `-` and no trailing `/`.
+bool is_ref_name(std::string_view ref) noexcept;
+
+/// Whether `text` is a full lowercase hex object id (40 or 64 digits).
+bool is_commit_id(std::string_view text) noexcept;
 
 /// `<workspace_root>/ulsp.lock`, or nullopt when the project has none.
 std::optional<Lockfile> load_lockfile(const std::filesystem::path& workspace_root);

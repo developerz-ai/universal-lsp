@@ -11,6 +11,9 @@
 // between them. The generated query is returned with the matches, so a
 // pattern that finds nothing can be read instead of guessed at — ast-grep's
 // silent-failure weakness.
+//
+// Rules (StructuralRules) then keep only the matches that are inside / have
+// / are not inside / do not have a match of another pattern.
 #ifndef ULSP_ENGINE_INDEX_STRUCTURAL_HPP
 #define ULSP_ENGINE_INDEX_STRUCTURAL_HPP
 
@@ -71,14 +74,66 @@ public:
     std::vector<Match> find(std::string_view text, std::size_t limit,
                             const std::stop_token& stop) const;
 
+    /// The leaf texts every match contains verbatim (the query compares each
+    /// with `#eq?`), longest first. Empty for a pattern of metavariables only.
+    const std::vector<std::string>& literals() const noexcept { return literals_; }
+
+    /// False: `text` lacks one of `literals()`, so `find` would return
+    /// nothing — a byte search that spares the parse. True proves nothing.
+    bool may_match(std::string_view text) const noexcept;
+
 private:
+    friend class StructuralRules;
     struct Compiled;
 
     const analysis::parse::Language& language_;
     std::string source_;
     std::string root_type_;
     std::vector<std::string> metavariables_;
+    std::vector<std::string> literals_;
     std::unique_ptr<Compiled> compiled_;
+};
+
+/// Relational filters on a pattern's matches (ast-grep's `inside` / `has` /
+/// `not`). Each is itself a pattern of the same language; "" is no rule.
+/// Their metavariables are their own: `$X` in a rule does not bind the main
+/// pattern's `$X`.
+struct StructuralRuleSpec {
+    std::string inside;     // the match lies within a match of this
+    std::string has;        // a match of this lies within the match
+    std::string not_inside; // no match of this encloses the match
+    std::string not_has;    // no match of this lies within the match
+
+    bool empty() const noexcept {
+        return inside.empty() && has.empty() && not_inside.empty() && not_has.empty();
+    }
+};
+
+class StructuralRules {
+public:
+    /// Throws PatternError naming the rule whose pattern is not code.
+    StructuralRules(const analysis::parse::Language& language, const StructuralRuleSpec& spec);
+
+    /// `pattern`'s matches in `text` that satisfy every rule, in document
+    /// order, at most `limit`. "Within" is strict: a node is not inside itself.
+    /// `text` is parsed once for the pattern and all rules, and not at all
+    /// when `may_match` rules a match out.
+    std::vector<StructuralPattern::Match> find(const StructuralPattern& pattern,
+                                               std::string_view text, std::size_t limit,
+                                               const std::stop_token& stop) const;
+
+    /// `inside `…`; not has `…``: the rules as the answer shows them; "" when none.
+    const std::string& describe() const noexcept { return description_; }
+
+private:
+    struct Rule {
+        std::unique_ptr<StructuralPattern> pattern;
+        bool within = false;  // inside (the rule's match encloses) vs has
+        bool negated = false; // not
+    };
+
+    std::vector<Rule> rules_;
+    std::string description_;
 };
 
 } // namespace ulsp::indexer

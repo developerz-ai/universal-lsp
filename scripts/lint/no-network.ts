@@ -1,5 +1,5 @@
 /**
- * The product makes no network connection outside `ulsp self-update` (ADR 0016):
+ * The product makes no network connection outside `ulsp update` (ADR 0016):
  * a serving process — daemon, shim, runner — never reaches the network, and
  * the zero-egress promise to CI and sandboxes rests on that.
  *

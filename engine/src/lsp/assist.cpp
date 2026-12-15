@@ -4,7 +4,8 @@
 // signature span, the active argument by comma count) and completion
 // (names visible in the document, workspace symbols by prefix, the plugin's
 // keywords and snippets — or the grammar's keyword tokens when the plugin
-// declares none).
+// declares none; either list narrowed to what the grammar accepts at the
+// cursor, syntax.cpp).
 #include "engine/index/queries.hpp"
 #include "engine/plugin/registry.hpp"
 #include "lsp/features.hpp"
@@ -12,7 +13,6 @@
 
 #include <algorithm>
 #include <map>
-#include <mutex>
 #include <set>
 
 namespace ulsp::lsp::detail {
@@ -312,30 +312,6 @@ const plugin::Registry& plugins() {
     return registry;
 }
 
-/// A grammar's keyword tokens: anonymous nodes spelled as lower-case words.
-const std::vector<std::string>& grammar_keywords(const analysis::parse::Language& language) {
-    static std::mutex mutex;
-    static std::map<const analysis::parse::Language*, std::vector<std::string>> cache;
-    const std::scoped_lock lock(mutex);
-    auto [it, inserted] = cache.try_emplace(&language);
-    if (inserted) {
-        const TSLanguage* ts = language.ts_language();
-        std::set<std::string> words;
-        for (std::uint32_t i = 0; i < ts_language_symbol_count(ts); ++i) {
-            const auto s = static_cast<TSSymbol>(i);
-            const std::string_view name = ts_language_symbol_name(ts, s);
-            const bool word = name.size() >= 2 && std::all_of(name.begin(), name.end(), [](char c) {
-                                  return (c >= 'a' && c <= 'z') || c == '_';
-                              });
-            if (ts_language_symbol_type(ts, s) == TSSymbolTypeAnonymous && word) {
-                words.emplace(name);
-            }
-        }
-        it->second.assign(words.begin(), words.end());
-    }
-    return it->second;
-}
-
 bool starts_with_folded(std::string_view label, std::string_view prefix) {
     if (prefix.size() > label.size()) {
         return false;
@@ -450,9 +426,14 @@ rpc::MutVal completion(Service& service, rpc::RequestContext& context, const Vie
     }
     const auto match = plugins().for_language(view->language()->id());
     const bool declared = match && !match->plugin->rules.completion.keywords.empty();
+    // Only the keywords the grammar accepts here, where the tree can say.
+    const auto here =
+        keywords_accepted_at(*view->language(), ts_tree_root_node(tree.get()), text, begin);
     for (const std::string& keyword : declared ? match->plugin->rules.completion.keywords
                                                : grammar_keywords(*view->language())) {
-        add(keyword, 14, {}, {});
+        if (!here || here->offers(keyword)) {
+            add(keyword, 14, {}, {});
+        }
     }
     if (match && service.client().snippets) {
         for (const auto& snippet : match->plugin->rules.completion.snippets) {

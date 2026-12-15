@@ -33,9 +33,13 @@ render::Frame structural_search(const ToolEnv& env, const StructuralParams& para
                           "pass a language id such as typescript, python, go, rust, cpp");
     }
     const indexer::StructuralPattern pattern(*language, params.pattern);
+    const indexer::StructuralRules rules(*language, params.rules);
     render::Frame f;
     f.cap = render::resolve_budget(std::nullopt, env.tier());
     std::string body = "query: " + pattern.query_source() + "\n";
+    if (!rules.describe().empty()) {
+        body += "rules: " + rules.describe() + "\n";
+    }
     std::size_t matches = 0;
     std::size_t files = 0;
     std::size_t scanned = 0;
@@ -60,7 +64,8 @@ render::Frame structural_search(const ToolEnv& env, const StructuralParams& para
         if (src.state() == render::SourceFile::State::missing) {
             continue;
         }
-        const auto found = pattern.find(src.text(), params.limit - matches, env.deadline.stop());
+        const auto found =
+            rules.find(pattern, src.text(), params.limit - matches, env.deadline.stop());
         if (found.empty()) {
             continue;
         }
@@ -107,13 +112,19 @@ ToolSpec structural_search_tool(const ToolContext& ctx) {
                        "matches any one node (a repeated name binds equal text) and $$$ any "
                        "run of nodes, e.g. `fetch($URL, $$$)`. Returns each match's line, its "
                        "enclosing symbol handle and the metavariable bindings, plus the "
-                       "tree-sitter query the pattern became.",
+                       "tree-sitter query the pattern became. rules keeps only the matches "
+                       "inside / having / not inside / not having a match of another pattern.",
         .input_schema =
             R"j({"type":"object","properties":{)j"
             R"j("pattern":{"type":"string","maxLength":4000},)j"
             R"j("lang":{"type":"string","description":"Language id or alias: typescript, tsx, python, go, rust, cpp ..."},)j"
             R"j("paths":{"type":"array","items":{"type":"string"},"maxItems":50,"description":"Path prefixes to search"},)j"
             R"j("limit":{"type":"integer","minimum":1,"maximum":500},)j"
+            R"j("rules":{"type":"object","description":"Keep a match only when every rule holds. Each rule is a pattern with its own metavariables","properties":{)j"
+            R"j("inside":{"type":"string","description":"The match lies within a match of this pattern"},)j"
+            R"j("has":{"type":"string","description":"A match of this pattern lies within the match"},)j"
+            R"j("not":{"type":"object","description":"The same two, negated","properties":{"inside":{"type":"string"},"has":{"type":"string"}},"additionalProperties":false}},)j"
+            R"j("additionalProperties":false},)j"
             R"j("projectPath":{"type":"string"}},)j"
             R"j("required":["pattern","lang"],"additionalProperties":false})j",
         .read_only = true,
@@ -122,12 +133,24 @@ ToolSpec structural_search_tool(const ToolContext& ctx) {
             [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
                 return run_tool(ctx, request, [&](const ToolEnv& env) {
                     const ToolArgs args(arguments, "structural_search",
-                                        {"pattern", "lang", "paths", "limit"});
+                                        {"pattern", "lang", "paths", "limit", "rules"});
                     StructuralParams p;
                     p.pattern = args.require_string("pattern", 4000);
                     p.lang = args.require_string("lang", 64);
                     p.paths = args.strings("paths", 50, 4096);
                     p.limit = static_cast<std::size_t>(args.integer("limit", 1, 500).value_or(50));
+                    if (const auto rules = args.object("rules", {"inside", "has", "not"})) {
+                        p.rules.inside = rules->string("inside", 4000).value_or("");
+                        p.rules.has = rules->string("has", 4000).value_or("");
+                        if (const auto no = rules->object("not", {"inside", "has"})) {
+                            p.rules.not_inside = no->string("inside", 4000).value_or("");
+                            p.rules.not_has = no->string("has", 4000).value_or("");
+                        }
+                        if (p.rules.empty()) {
+                            args.fail("'rules' names no rule",
+                                      "pass inside, has, or not: {inside, has}; or drop 'rules'");
+                        }
+                    }
                     return structural_search(env, p);
                 });
             },

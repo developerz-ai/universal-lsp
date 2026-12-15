@@ -180,6 +180,59 @@ TEST_F(EngineMcpTools, StructuralSearchPython) {
            R"j({"pattern":"$S.get($$$)","lang":"python"})j");
 }
 
+TEST_F(EngineMcpTools, StructuralSearchWithRules) {
+    golden("tools/structural_rules.txt", "structural_search",
+           R"j({"pattern":"parseConfig($X)","lang":"typescript",)j"
+           R"j("rules":{"inside":"function main(): void { $$$ }","not":{"has":"defaults()"}}})j");
+    const auto none =
+        call("structural_search", R"j({"pattern":"parseConfig($X)","lang":"typescript",)j"
+                                  R"j("rules":{"not":{"inside":"function main(): void { $$$ }"},)j"
+                                  R"j("has":"defaults()"}})j");
+    EXPECT_FALSE(none.is_error) << none.text;
+    EXPECT_NE(none.text.find("summary: 0 matches in 0 of 4 typescript files"), std::string::npos)
+        << none.text;
+    EXPECT_NE(none.text.find("rules: has `defaults()`; not inside `function main(): void { $$$ }`"),
+              std::string::npos)
+        << none.text;
+}
+
+TEST_F(EngineMcpTools, StructuralSearchRefusesMalformedRules) {
+    const std::string base = R"j({"pattern":"parseConfig($X)","lang":"typescript","rules":)j";
+    for (const auto& [rules, problem] : std::vector<std::pair<std::string, std::string>>{
+             {R"j("inside")j", "'rules' must be an object"},
+             {R"j({})j", "'rules' names no rule"},
+             {R"j({"not":{}})j", "'rules' names no rule"},
+             {R"j({"outside":"f()"})j", "unknown argument 'outside'"},
+             {R"j({"not":{"projectPath":"x"}})j", "unknown argument 'projectPath'"},
+             {R"j({"has":"f((("})j", "rule `has`"},
+         }) {
+        const auto r = call("structural_search", base + rules + "}");
+        EXPECT_TRUE(r.is_error) << rules << "\n" << r.text;
+        EXPECT_NE(r.text.find(problem), std::string::npos) << rules << "\n" << r.text;
+    }
+}
+
+TEST_F(EngineMcpTools, PathListsAlternativesBestFirst) {
+    write_file("pkg/kpaths.py", "def kp_target():\n    return 1\n\n\n"
+                                "def kp_short():\n    return kp_target()\n\n\n"
+                                "def kp_long():\n    return kp_short()\n\n\n"
+                                "def kp_top():\n    kp_short()\n    return kp_long()\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    golden("tools/path_k.txt", "path", R"({"from":"kp_top","to":"kp_target","k":3})");
+
+    // max_hops drops the longer one and says so; k = 1 keeps its layout.
+    const auto capped = call("path", R"({"from":"kp_top","to":"kp_target","k":2,"max_hops":2})");
+    EXPECT_NE(capped.text.find("summary: 1 path from kp_top to kp_target (2 hops); "
+                               "1 more over max_hops 2\n"),
+              std::string::npos)
+        << capped.text;
+    const auto one = call("path", R"({"from":"kp_top","to":"kp_target"})");
+    EXPECT_NE(one.text.find("summary: 2 hops from kp_top to kp_target\n"), std::string::npos)
+        << one.text;
+    EXPECT_EQ(one.text.find("path 1:"), std::string::npos) << one.text;
+    EXPECT_TRUE(call("path", R"({"from":"kp_top","to":"kp_target","k":6})").is_error);
+}
+
 TEST_F(EngineMcpTools, StatusReportsTheIndex) {
     const auto r = call("status");
     EXPECT_FALSE(r.is_error) << r.text;

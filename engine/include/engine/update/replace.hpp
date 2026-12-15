@@ -1,5 +1,5 @@
 // Atomic replacement of an installed binary, keeping the previous one for
-// `ulsp self-update --rollback` (ADR 0016). At no instant does `target` hold a
+// `ulsp update --rollback` (ADR 0016). At no instant does `target` hold a
 // partial file: the new bytes are complete and synced before the rename.
 #ifndef ULSP_ENGINE_UPDATE_REPLACE_HPP
 #define ULSP_ENGINE_UPDATE_REPLACE_HPP

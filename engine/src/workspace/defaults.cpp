@@ -13,7 +13,7 @@ namespace {
 // (QA round 1: this repo's top-PageRank symbols were third_party/asio).
 // `[index] exclude = ["!third_party/"]` brings one back, ranked low
 // (analysis::index::path_flags marks it vendored).
-constexpr std::array<std::string_view, 25> excludes = {
+constexpr std::array<std::string_view, 30> excludes = {
     ".git",              // a directory, or a worktree's `.git` file
     ".ulsp/",            // our own marker (ADR 0014)
     ".ulsp-tmp-*/",      // an edit being staged, or left by a crash (edit/staged_file_*.hpp)
@@ -39,10 +39,18 @@ constexpr std::array<std::string_view, 25> excludes = {
     ".hg/",              //
     ".svn/",             //
     ".jj/",              //
+    // What an editor leaves beside a file while it is open or being saved:
+    // never source, and each would be an "added" then a "removed" file.
+    "*.swp", // Vim swap
+    "*.swo", // Vim's second swap
+    "*~",    // backup (Vim, Emacs, gedit)
+    ".#*",   // Emacs lock
+    "4913",  // Vim's "can I create a file here" probe
 };
 
 constexpr std::size_t generated_banner_window = 1024;
 constexpr std::size_t minified_mean_line = 300;
+constexpr std::size_t binary_window = 8000;
 
 } // namespace
 
@@ -103,6 +111,10 @@ IndexDepth depth_for_size(std::uint64_t size) noexcept {
         return IndexDepth::parse;
     }
     return size <= max_index_bytes ? IndexDepth::file_only : IndexDepth::skip;
+}
+
+bool looks_binary(std::string_view contents) noexcept {
+    return contents.substr(0, binary_window).find('\0') != std::string_view::npos;
 }
 
 bool looks_generated(std::string_view contents) noexcept {

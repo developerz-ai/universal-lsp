@@ -336,6 +336,42 @@ TEST_F(AgentQueries, SymbolDiffTellsSignatureFromBodyAndIgnoresMoves) {
     EXPECT_FALSE(log.since(e - 1, e + 3).has_value()) << "older than the history";
 }
 
+TEST(EngineSymbolDiff, PairsARemovedAndAnAddedDefinitionWithTheSameText) {
+    const auto delta = [](std::string key, std::string kind, std::optional<std::uint64_t> before,
+                          std::optional<std::uint64_t> after) {
+        indexer::SymbolDelta d;
+        d.key = std::move(key);
+        d.kind = std::move(kind);
+        if (before) {
+            d.before = indexer::SymbolState{1, *before, 1};
+        }
+        if (after) {
+            d.after = indexer::SymbolState{1, *after, 1};
+        }
+        return d;
+    };
+    const std::vector<indexer::SymbolDelta> deltas{
+        delta("a.py#moved", "function", 7, std::nullopt),   // 0: leaves a.py
+        delta("a.py#gone", "function", 8, std::nullopt),    // 1: no added twin
+        delta("a.py#twin1", "function", 9, std::nullopt),   // 2, 3: the same text twice:
+        delta("a.py#twin2", "function", 9, std::nullopt),   //    which one went to b.py?
+        delta("a.py#edited", "function", 5, 6),             // 4: a body change is no side
+        delta("b.py#moved", "function", std::nullopt, 7),   // 5: arrives from a.py
+        delta("b.py#twin", "function", std::nullopt, 9),    // 6
+        delta("b.py#new", "function", std::nullopt, 10),    // 7
+        delta("b.py#Other", "class", std::nullopt, 8),      // 8: text of `gone`, another kind
+        delta("a.py#again", "function", 11, std::nullopt),  // 9
+        delta("a.py#again2", "function", std::nullopt, 11), // 10
+    };
+    const auto pairs = indexer::pair_moves(deltas);
+    ASSERT_EQ(pairs.size(), 2U);
+    EXPECT_EQ(pairs[0].removed, 0U);
+    EXPECT_EQ(pairs[0].added, 5U);
+    EXPECT_EQ(pairs[1].removed, 9U);
+    EXPECT_EQ(pairs[1].added, 10U);
+    EXPECT_TRUE(indexer::pair_moves({}).empty());
+}
+
 TEST(EngineSymbolDiff, ComposeKeepsTheFirstBeforeAndTheLastAfter) {
     const indexer::SymbolState a{1, 1, 1};
     const indexer::SymbolState b{1, 2, 1};

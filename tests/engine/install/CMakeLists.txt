@@ -9,3 +9,25 @@ ulsp_add_test(engine_install_test
             installer_interruption_test.cpp installer_umask_test.cpp config_publication_test.cpp
     LINK    ulsp::install)
 target_include_directories(engine_install_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
+# `ulsp plugin install|update|remove|list|check` (ADR 0018). Archives are built
+# in-process; the one suite that speaks HTTP talks to a loopback fixture server.
+ulsp_add_test(engine_install_plugin_source_test
+    SOURCES plugin_source_test.cpp
+    LINK    ulsp::install)
+
+ulsp_add_test(engine_install_plugin_tree_test
+    SOURCES plugin_tree_test.cpp
+    LINK    ulsp::install ulsp::update vendor::mbedtls vendor::monocypher vendor::tinf)
+
+ulsp_add_test(engine_install_plugin_test
+    SOURCES plugin_install_test.cpp
+    LINK    ulsp::install ulsp::update vendor::mbedtls vendor::monocypher vendor::tinf)
+
+ulsp_add_test(engine_install_plugin_command_test
+    SOURCES plugin_command_test.cpp
+    LINK    ulsp::install ulsp::update vendor::mbedtls vendor::monocypher vendor::tinf
+            vendor::asio
+    LABELS  concurrency)
+target_compile_definitions(engine_install_plugin_command_test PRIVATE
+    ULSP_PLUGIN_FIXTURES="${PROJECT_SOURCE_DIR}/tests/engine/plugin/fixtures")

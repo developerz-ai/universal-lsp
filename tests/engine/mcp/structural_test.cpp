@@ -1,12 +1,15 @@
 // Code pattern → tree-sitter query: exact shape, $X captures (equal names
 // must bind equal text), $$$ runs, statement wrappers for languages whose top
-// level holds no expressions, and a named error for a pattern that is not code.
+// level holds no expressions, a named error for a pattern that is not code,
+// and the inside / has / not rules that filter matches.
 #include "engine/edit/structural_rewrite.hpp"
 #include "engine/edit/text_edit.hpp"
 #include "engine/index/structural.hpp"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <stop_token>
 
 namespace {
@@ -72,6 +75,234 @@ TEST(EngineStructural, TheQueryIsShownForDebugging) {
 TEST(EngineStructural, APatternThatIsNotCodeIsANamedError) {
     EXPECT_THROW(StructuralPattern(lang("python"), "def ((("), PatternError);
     EXPECT_THROW(StructuralPattern(lang("python"), "   "), PatternError);
+}
+
+using ulsp::indexer::StructuralRuleSpec;
+
+StructuralRuleSpec inside(std::string pattern) {
+    StructuralRuleSpec spec;
+    spec.inside = std::move(pattern);
+    return spec;
+}
+
+StructuralRuleSpec has(std::string pattern) {
+    StructuralRuleSpec spec;
+    spec.has = std::move(pattern);
+    return spec;
+}
+
+StructuralRuleSpec not_inside(std::string pattern) {
+    StructuralRuleSpec spec;
+    spec.not_inside = std::move(pattern);
+    return spec;
+}
+
+StructuralRuleSpec not_has(std::string pattern) {
+    StructuralRuleSpec spec;
+    spec.not_has = std::move(pattern);
+    return spec;
+}
+
+std::vector<std::string> kept(std::string_view pattern,
+                              const ulsp::indexer::StructuralRuleSpec& spec, std::string_view text,
+                              std::size_t limit = 100) {
+    const StructuralPattern p(lang("typescript"), pattern);
+    const ulsp::indexer::StructuralRules rules(lang("typescript"), spec);
+    std::vector<std::string> out;
+    for (const auto& m : rules.find(p, text, limit, std::stop_token{})) {
+        out.emplace_back(text.substr(m.start_byte, m.end_byte - m.start_byte));
+    }
+    return out;
+}
+
+constexpr std::string_view kNested = "function a() { foo(1); }\n"
+                                     "class K { m() { foo(2); foo(bar(3)); } }\n"
+                                     "foo(4);\n";
+
+TEST(EngineStructuralRules, InsideKeepsMatchesEnclosedByTheRule) {
+    using V = std::vector<std::string>;
+    EXPECT_EQ(kept("foo($X)", inside("class $C { $$$ }"), kNested), (V{"foo(2)", "foo(bar(3))"}));
+    EXPECT_EQ(kept("foo($X)", not_inside("class $C { $$$ }"), kNested), (V{"foo(1)", "foo(4)"}));
+}
+
+TEST(EngineStructuralRules, HasKeepsMatchesEnclosingTheRule) {
+    using V = std::vector<std::string>;
+    EXPECT_EQ(kept("foo($X)", has("bar($Y)"), kNested), (V{"foo(bar(3))"}));
+    EXPECT_EQ(kept("foo($X)", not_has("bar($Y)"), kNested), (V{"foo(1)", "foo(2)", "foo(4)"}));
+}
+
+TEST(EngineStructuralRules, EveryRuleMustHoldAndANodeIsNotInsideItself) {
+    using V = std::vector<std::string>;
+    StructuralRuleSpec class_without_bar = inside("class $C { $$$ }");
+    class_without_bar.not_has = "bar($Y)";
+    EXPECT_EQ(kept("foo($X)", class_without_bar, kNested), (V{"foo(2)"}));
+    EXPECT_TRUE(kept("foo($X)", inside("foo($Y)"), kNested).empty());
+    EXPECT_TRUE(kept("foo($X)", has("foo($Y)"), kNested).empty());
+    EXPECT_EQ(kept("foo($X)", inside("foo($Y)"), "foo(foo(1));\n"), (V{"foo(1)"}));
+}
+
+TEST(EngineStructuralRules, TheLimitCountsKeptMatchesAndNoRulesKeepsAll) {
+    using V = std::vector<std::string>;
+    EXPECT_EQ(kept("foo($X)", not_inside("function $F() { $$$ }"), kNested, 2),
+              (V{"foo(2)", "foo(bar(3))"}));
+    EXPECT_EQ(kept("foo($X)", StructuralRuleSpec{}, kNested).size(), 4U);
+    EXPECT_EQ(kept("foo($X)", StructuralRuleSpec{}, kNested, 1), (V{"foo(1)"}));
+}
+
+TEST(EngineStructuralRules, ARuleThatIsNotCodeNamesTheRule) {
+    try {
+        const ulsp::indexer::StructuralRules rules(lang("typescript"), not_has("foo((("));
+        FAIL() << "accepted";
+    } catch (const PatternError& e) {
+        EXPECT_NE(e.problem().find("rule `not has`"), std::string::npos) << e.problem();
+    }
+    StructuralRuleSpec both = inside("f($A)");
+    both.not_has = "g($B)";
+    const ulsp::indexer::StructuralRules rules(lang("typescript"), both);
+    EXPECT_EQ(rules.describe(), "inside `f($A)`; not has `g($B)`");
+}
+
+// The prefilter is sound: whatever the parser finds, the byte search let
+// through. Checked on every pattern against every text, matching or not.
+TEST(EngineStructuralPrefilter, NeverDropsATrueMatch) {
+    struct Case {
+        std::string_view lang;
+        std::vector<std::string_view> patterns;
+        std::vector<std::string_view> texts;
+    };
+
+    const std::vector<Case> cases{
+        {"typescript",
+         {"foo($X)", "foo($$$)", "$A == $A", "$O.get($K)", "console.log(\"a\\tb\")", "f(\"é😀\")",
+          "class $C { $$$ }", "$X", "return $X + 1", "new Map()", "a.b.c($X)", "x = `t`",
+          "foo(/* why */ $X)"},
+         {kNested, "foo(1);\r\nfoo(2)\r\n", "const s = store.get(key);\n",
+          "console.log(\"a\\tb\");\n", "f(\"é😀\");\nf(\"e\");\n", "x == x; x == y;\n",
+          "function g() { return n + 1; }\n", "new Map(); new Set();\n", "a.b.c(1); a.b.d(2);\n",
+          "x = `t`;\n", "foo(/* other */ 3);\n", "", "// foo(1)\n", "const foo = \"foo(1)\";\n",
+          "foo(1"}},
+        {"python",
+         {"$A == None", "$S.get($$$)", "print(\"hi\")", "def $F($$$):\n    return 1", "x = 'a\\n'",
+          "$A + 1"},
+         {"if x == None:\n    pass\n", "v = store.get('k', 1)\n", "print(\"hi\")\nprint('hi')\n",
+          "def f(a):\n    return 1\n\n\ndef g():\n    return 2\n", "x = 'a\\n'\n", "y = z + 1\n",
+          "# print(\"hi\")\n", ""}},
+        {"go",
+         {"fmt.Println($X)", "$A := $B", "return nil"},
+         {"package main\n\nfunc main() {\n\tfmt.Println(\"hi\")\n\tx := 1\n\t_ = x\n}\n",
+          "package p\n\nfunc f() error {\n\treturn nil\n}\n", "package p\n"}},
+    };
+    std::size_t matched = 0;
+    std::size_t skipped = 0;
+    for (const auto& c : cases) {
+        for (const auto pattern : c.patterns) {
+            const StructuralPattern p(lang(c.lang), pattern);
+            for (const auto text : c.texts) {
+                const bool found = !p.find(text, 100, std::stop_token{}).empty();
+                matched += found ? 1U : 0U;
+                skipped += p.may_match(text) ? 0U : 1U;
+                EXPECT_TRUE(!found || p.may_match(text))
+                    << "`" << pattern << "` matches but the prefilter drops:\n"
+                    << text;
+            }
+        }
+    }
+    EXPECT_GT(matched, 20U) << "the cases must exercise real matches";
+    EXPECT_GT(skipped, 100U) << "and the prefilter must spare parses";
+}
+
+TEST(EngineStructuralPrefilter, TheLiteralsAreTheLeafTextsTheQueryCompares) {
+    using V = std::vector<std::string>;
+    EXPECT_EQ(StructuralPattern(lang("typescript"), "store.get($K)").literals(),
+              (V{"store", "get"}));
+    EXPECT_EQ(StructuralPattern(lang("typescript"), "f(f($X))").literals(), (V{"f"}));
+    EXPECT_TRUE(StructuralPattern(lang("typescript"), "$A == $B").literals().empty());
+    const StructuralPattern p(lang("typescript"), "store.get($K)");
+    EXPECT_TRUE(p.may_match("// get the store")); // true proves nothing
+    EXPECT_FALSE(p.may_match("store.set(k, v);"));
+    EXPECT_TRUE(StructuralPattern(lang("typescript"), "$A == $B").may_match(""));
+}
+
+// One parse for a pattern and its rules answers what a parse per rule did.
+// Every rule alone in each of the four slots, then every pair of rules once
+// (the slots rotating): compiling a pattern is the cost, so the reference
+// compiles each rule once and the pairs are not repeated per slot.
+TEST(EngineStructuralRules, OneParseAnswersWhatAParsePerRuleDid) {
+    using Ranges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
+    const std::vector<std::string> rules{"class $C { $$$ }", "bar($Y)", "function $F() { $$$ }",
+                                         "absent($Z)", "foo($Y)"};
+    const std::vector<std::string_view> texts{kNested, "foo(foo(bar(1)));\n", "bar(2);\n", ""};
+    const auto ranges = [](const std::vector<StructuralPattern::Match>& matches) {
+        Ranges out;
+        for (const auto& m : matches) {
+            out.emplace_back(m.start_byte, m.end_byte);
+        }
+        return out;
+    };
+    const StructuralPattern p(lang("typescript"), "foo($X)");
+    // A parse per pattern: the main pattern's and each rule's matches per text.
+    std::vector<Ranges> main;
+    std::vector<std::vector<Ranges>> others(rules.size());
+    for (const auto text : texts) {
+        main.push_back(ranges(p.find(text, 1000, std::stop_token{})));
+    }
+    for (std::size_t r = 0; r < rules.size(); ++r) {
+        const StructuralPattern rule(lang("typescript"), rules[r]);
+        for (const auto text : texts) {
+            others[r].push_back(ranges(rule.find(text, 1000, std::stop_token{})));
+        }
+    }
+
+    struct Slot {
+        std::string StructuralRuleSpec::*field;
+        bool within;
+        bool negated;
+    };
+
+    const std::array<Slot, 4> slots{{{&StructuralRuleSpec::inside, true, false},
+                                     {&StructuralRuleSpec::has, false, false},
+                                     {&StructuralRuleSpec::not_inside, true, true},
+                                     {&StructuralRuleSpec::not_has, false, true}}};
+    const auto filter = [&](Ranges& kept, std::size_t rule, const Slot& slot, std::size_t text) {
+        std::erase_if(kept, [&](const auto& m) {
+            const bool holds = std::ranges::any_of(others[rule][text], [&](const auto& o) {
+                const auto& outer = slot.within ? o : m;
+                const auto& inner = slot.within ? m : o;
+                return outer.first <= inner.first && inner.second <= outer.second && outer != inner;
+            });
+            return holds == slot.negated;
+        });
+    };
+    std::size_t checked = 0;
+    const auto check = [&](std::vector<std::pair<std::size_t, std::size_t>> rule_in_slot) {
+        StructuralRuleSpec spec;
+        for (const auto& [rule, slot] : rule_in_slot) {
+            spec.*slots[slot].field = rules[rule];
+        }
+        const ulsp::indexer::StructuralRules compiled(lang("typescript"), spec);
+        for (std::size_t t = 0; t < texts.size(); ++t) {
+            Ranges expected = main[t];
+            for (const auto& [rule, slot] : rule_in_slot) {
+                filter(expected, rule, slots[slot], t);
+            }
+            EXPECT_EQ(ranges(compiled.find(p, texts[t], 1000, std::stop_token{})), expected)
+                << compiled.describe() << "\n"
+                << texts[t];
+            ++checked;
+        }
+    };
+    for (std::size_t r = 0; r < rules.size(); ++r) {
+        for (std::size_t slot = 0; slot < slots.size(); ++slot) {
+            check({{r, slot}});
+        }
+    }
+    // Pairs: one rule in an inside slot (0 or 2), the other in a has slot (1 or 3).
+    for (std::size_t a = 0; a < rules.size(); ++a) {
+        for (std::size_t b = 0; b < rules.size(); ++b) {
+            check({{a, ((a + b) % 2) * 2}, {b, ((a + b / 2) % 2) * 2 + 1}});
+        }
+    }
+    EXPECT_EQ(checked, (rules.size() * 4 + rules.size() * rules.size()) * texts.size());
 }
 
 std::string rewrite(std::string_view id, std::string_view pattern, std::string_view replacement,

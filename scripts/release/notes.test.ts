@@ -166,8 +166,8 @@ describe('release-notes templates', () => {
       'ulsp_0.2.0_amd64.deb',
       'ulsp-0.2.0-1.x86_64.rpm',
       'ghcr.io/developerz-ai/ulsp:v0.2.0',
-      'ulsp self-update',
-      'ulsp self-update --rollback',
+      'ulsp update',
+      'ulsp update --rollback',
     ]) {
       expect(notes.replaceAll('\\|', '|')).toContain(expected);
     }

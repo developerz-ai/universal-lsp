@@ -16,13 +16,23 @@ std::string list(const std::vector<std::string>& words) {
 
 } // namespace
 
+namespace {
+
+std::vector<std::string> with_project_path(std::initializer_list<std::string_view> known) {
+    std::vector<std::string> out(known.begin(), known.end());
+    out.emplace_back("projectPath");
+    return out;
+}
+
+} // namespace
+
 ToolArgs::ToolArgs(const rpc::JsonValue& arguments, std::string tool,
                    std::initializer_list<std::string_view> known)
-    : arguments_(arguments), tool_(std::move(tool)) {
-    for (const auto k : known) {
-        known_.emplace_back(k);
-    }
-    known_.emplace_back("projectPath");
+    : ToolArgs(arguments, std::move(tool), with_project_path(known)) {}
+
+ToolArgs::ToolArgs(const rpc::JsonValue& arguments, std::string tool,
+                   std::vector<std::string> known)
+    : arguments_(arguments), tool_(std::move(tool)), known_(std::move(known)) {
     if (!arguments_.present() || arguments_.is_null()) {
         return;
     }
@@ -47,6 +57,19 @@ rpc::JsonValue ToolArgs::get(std::string_view key) const {
     }
     const rpc::JsonValue v = arguments_.field(key);
     return v.present() && !v.is_null() ? v : rpc::JsonValue{};
+}
+
+std::optional<ToolArgs> ToolArgs::object(std::string_view key,
+                                         std::initializer_list<std::string_view> known) const {
+    const rpc::JsonValue v = get(key);
+    if (!v.present()) {
+        return std::nullopt;
+    }
+    if (!v.is_object()) {
+        fail("'" + std::string(key) + "' must be an object, got " + std::string(v.type_name()),
+             "pass an object");
+    }
+    return ToolArgs(v, tool_, std::vector<std::string>(known.begin(), known.end()));
 }
 
 bool ToolArgs::has(std::string_view key) const {

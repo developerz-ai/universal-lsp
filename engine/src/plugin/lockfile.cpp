@@ -5,6 +5,7 @@
 #include "workspace/toml_lite.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace ulsp::plugin {
 namespace {
@@ -34,13 +35,57 @@ const std::string& text_key(const workspace::toml::Table& table, std::string_vie
     return *text;
 }
 
-bool hex_id(std::string_view s) {
-    return (s.size() == 40 || s.size() == 64) && std::all_of(s.begin(), s.end(), [](char c) {
-               return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-           });
+constexpr std::string_view content_prefix = "sha256:";
+constexpr std::array<std::string_view, 4> keys{"git", "ref", "commit", "content"};
+
+bool lower_hex(std::string_view s) {
+    return std::all_of(s.begin(), s.end(),
+                       [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
 }
 
 } // namespace
+
+bool is_source_url(std::string_view url) noexcept {
+    // Written back between quotes, and fetched as is: no space, quote, backslash,
+    // query, fragment or user:password@.
+    if (std::any_of(url.begin(), url.end(), [](char c) {
+            return c <= ' ' || c == '"' || c == '\\' || c == '?' || c == '#' || c == '@' ||
+                   c == 0x7F;
+        })) {
+        return false;
+    }
+    if (url.starts_with("https://")) {
+        return url.size() > 8 && url[8] != '/';
+    }
+    if (url.starts_with("http://")) {
+        const std::string_view rest = url.substr(7);
+        for (const std::string_view host : {"localhost", "127.0.0.1", "[::1]"}) {
+            const std::string_view after = rest.substr(std::min(host.size(), rest.size()));
+            if (rest.starts_with(host) &&
+                (after.empty() || after.front() == ':' || after.front() == '/')) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool is_ref_name(std::string_view ref) noexcept {
+    // Git's own rules for a ref name, as far as they keep it one URL path.
+    if (ref.empty() || ref.size() > 255 || ref.front() == '/' || ref.front() == '-' ||
+        ref.back() == '/' || ref.find("..") != std::string_view::npos ||
+        ref.find("//") != std::string_view::npos) {
+        return false;
+    }
+    return std::all_of(ref.begin(), ref.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+               c == '.' || c == '_' || c == '-' || c == '/' || c == '+';
+    });
+}
+
+bool is_commit_id(std::string_view text) noexcept {
+    return (text.size() == 40 || text.size() == 64) && lower_hex(text);
+}
 
 Lockfile parse_lockfile(std::string_view text, std::string_view source) {
     const workspace::toml::Document doc = workspace::toml::parse(text, source);
@@ -68,32 +113,66 @@ Lockfile parse_lockfile(std::string_view text, std::string_view source) {
                  "each plugin is one [plugin.<name>] table");
         }
         for (const auto& [key, entry] : table.entries) {
-            if (key != "git" && key != "commit") {
+            if (std::find(keys.begin(), keys.end(), key) == keys.end()) {
                 fail(source, entry.line,
                      std::string("unknown key '")
                          .append(key)
                          .append("' in [")
                          .append(name)
                          .append("]"),
-                     "a plugin entry has exactly git and commit");
+                     "a plugin entry has exactly git, ref, commit and content");
             }
         }
         LockedPlugin plugin{.name = name.substr(table_prefix.size()),
                             .git = text_key(table, name, "git", source),
-                            .commit = text_key(table, name, "commit", source)};
-        if (!plugin.git.starts_with("https://") || plugin.git.size() == 8) {
+                            .ref = text_key(table, name, "ref", source),
+                            .commit = text_key(table, name, "commit", source),
+                            .content = text_key(table, name, "content", source)};
+        if (!is_source_url(plugin.git)) {
             fail(source, table.find("git")->line,
                  "git = \"" + plugin.git + "\" is not an https URL",
                  "pin plugins by an https:// clone URL");
         }
-        if (!hex_id(plugin.commit)) {
+        if (!is_ref_name(plugin.ref)) {
+            fail(source, table.find("ref")->line,
+                 "ref = \"" + plugin.ref + "\" is not a tag, branch or commit name",
+                 "use letters, digits and . _ - / + only");
+        }
+        if (!is_commit_id(plugin.commit)) {
             fail(source, table.find("commit")->line,
                  "commit = \"" + plugin.commit + "\" is not a full lowercase commit id",
                  "write all 40 (or 64) hex digits; a tag or short hash can move");
         }
+        if (!plugin.content.starts_with(content_prefix) ||
+            plugin.content.size() != content_prefix.size() + 64 ||
+            !lower_hex(std::string_view(plugin.content).substr(content_prefix.size()))) {
+            fail(source, table.find("content")->line,
+                 "content = \"" + plugin.content + "\" is not sha256:<64 lowercase hex digits>",
+                 "run `ulsp plugin install <git-url>` to write the entry; do not edit the hash");
+        }
         out.plugins.push_back(std::move(plugin));
     }
     return out; // doc is a map ordered by table name, so plugins are sorted
+}
+
+std::string render_lockfile(const Lockfile& lock) {
+    std::vector<const LockedPlugin*> sorted;
+    for (const LockedPlugin& plugin : lock.plugins) {
+        sorted.push_back(&plugin);
+    }
+    std::sort(sorted.begin(), sorted.end(),
+              [](const LockedPlugin* a, const LockedPlugin* b) { return a->name < b->name; });
+    std::string out = "# Written by `ulsp plugin install`. Check it in; do not edit by hand.\n"
+                      "version = 1\n";
+    for (const LockedPlugin* plugin : sorted) {
+        out += "\n[plugin." + plugin->name + "]\ngit = \"" + plugin->git + "\"\nref = \"" +
+               plugin->ref + "\"\ncommit = \"" + plugin->commit + "\"\ncontent = \"" +
+               plugin->content + "\"\n";
+    }
+    // The one validator: a value that would not read back is refused before it
+    // reaches disk.
+    (void)parse_lockfile(out, "ulsp.lock (to be written)");
+    return out;
 }
 
 std::optional<Lockfile> load_lockfile(const std::filesystem::path& workspace_root) {

@@ -1,0 +1,136 @@
+# Installing community plugins
+
+A community plugin is a git repository holding one plugin directory: `plugin.lua`
+at its root, query files beside it ([authoring.md](authoring.md)). A project pins
+the plugins it uses in a checked-in `ulsp.lock`; `ulsp plugin` fetches them.
+Decision record: [ADR 0018](../architecture/decisions/0018-plugins-from-forge-archives-pinned-by-content.md).
+
+Official plugins are compiled into the binary and are never installed or pinned.
+
+> Status, as of 2026-12-14: install, update, remove, list, check, the lockfile
+> and the store ship, and `plugin::load_locked_plugins` loads a project's pins
+> from the store with the same validation as any plugin. The daemon's language
+> registry is still built from the official plugins only
+> (`analysis::parse::LanguageRegistry::builtin`): a pinned plugin is fetched,
+> validated and loadable, and does not yet change an answer of `ulsp serve`.
+
+## Commands
+
+```
+ulsp plugin install <git-url>[@<ref>]   fetch, validate, pin in ulsp.lock
+ulsp plugin install                     fetch what ulsp.lock pins and this machine lacks
+ulsp plugin update [<name>]             resolve the pinned refs again
+ulsp plugin remove <name>               unpin
+ulsp plugin list                        name, ref, commit, installed | missing | modified
+ulsp plugin check <dir>                 validate a plugin directory as the daemon loads it
+```
+
+Every command takes `--root <dir>`: the project whose `ulsp.lock` is meant.
+Default: the current directory. Exit code 0; 2 for bad usage or a bad lockfile;
+1 for everything else (network, integrity, an invalid plugin).
+
+- `<git-url>` is the repository's https URL, as you would open it in a browser,
+  with or without `.git`. No credentials, query or fragment: it is checked in.
+- `<ref>` is a tag, a branch or a full commit id. None: the default branch.
+- `install <git-url>` on a plugin already pinned from that URL moves the pin to
+  the new ref. A name is pinned from one repository; `remove` it first to switch.
+- `update` moves a pin only when its ref names a new commit. A pin whose ref is a
+  commit id never moves.
+- `remove` edits `ulsp.lock` only. The store is shared between projects.
+
+Only `install` and `update` use the network. `ulsp serve` never does.
+
+## What install does
+
+1. GET the forge's tarball of the ref over HTTPS (no `git`, no git protocol):
+
+   | Host                     | URL                                          |
+   | ------------------------ | -------------------------------------------- |
+   | `gitlab.com`, `gitlab.*` | `<repo>/-/archive/<ref>/<name>-<ref>.tar.gz` |
+   | every other host         | `<repo>/archive/<ref>.tar.gz`                |
+
+   The second shape is GitHub's, Gitea's, Forgejo's and Codeberg's. Other forges,
+   and private repositories, are not supported.
+2. Read the commit the archive was cut from out of its pax global header (what
+   `git get-tar-commit-id` reads). An archive without one is accepted only when
+   the ref is a full commit id.
+3. Refuse anything but regular files and directories: links, special files,
+   paths that leave the tree, two paths differing only by case, more than 2048
+   files or 64 MiB.
+4. Load the plugin exactly as the daemon would — schema, rules, grammar, every
+   callback — and check it beside the official plugins and the project's other
+   pins: two plugins may not claim one name, language id, file name or extension.
+5. Move the files into the store and write `ulsp.lock`. A plugin refused at any
+   step changes neither.
+
+## `ulsp.lock`
+
+At the project root, beside `ulsp.toml`. Check it in; do not edit it by hand.
+
+```toml
+# Written by `ulsp plugin install`. Check it in; do not edit by hand.
+version = 1
+
+[plugin.toy-lang]
+git = "https://example.com/o/toy-lang"
+ref = "v1.2.0"
+commit = "0123456789abcdef0123456789abcdef01234567"
+content = "sha256:5f0c…"
+```
+
+| Key       | Meaning                                                                     |
+| --------- | --------------------------------------------------------------------------- |
+| table key | the plugin's `name` from its `plugin.lua`                                   |
+| `git`     | the repository URL as given to `install`                                    |
+| `ref`     | what was asked for; `update` resolves it again                              |
+| `commit`  | the full commit id the ref named at install                                 |
+| `content` | `sha256:` + the hash of the plugin's files (below); what a fetch must match |
+
+Any other key, a short commit, or a missing key is a `config error` naming the
+line. The format is a contract: `version` changes only with a migration.
+
+**The content hash.** List the repository's files in bytewise path order, one
+line each: `<sha256 of the file's bytes, hex>`, two spaces, the `/`-separated
+path, `\n`. `content` is the sha256 of that listing. It is taken over the files,
+not the tarball, so it does not change when a forge re-compresses its archives,
+and it does change when a tag is moved or a commit's archive is altered.
+
+## The store, and working offline
+
+Installed plugins live in `<cache>/ulsp/plugins/<content hex>/`
+(`$XDG_CACHE_HOME`, else `~/.cache`; `%LOCALAPPDATA%` on Windows), one directory
+per content hash, shared by every project that pins the same bytes.
+
+- A fresh clone needs one `ulsp plugin install` with network access. It fetches
+  each missing pin by commit id and refuses bytes whose hash is not the pinned
+  one.
+- With the store filled, nothing fetches: `ulsp plugin install` reports
+  `already installed`, and loading reads the lockfile and the store only.
+- CI without egress: cache the `plugins` directory, or run
+  `ulsp plugin install` in a step that has network access.
+- A pin the store lacks is a `plugin error` naming `ulsp plugin install`. It is
+  never fetched on demand.
+- `ulsp plugin list` re-hashes each stored plugin and prints `modified` for one
+  edited after install. Delete its directory and install again.
+- Deleting the whole `plugins` directory is always safe.
+
+## Publishing a plugin
+
+- One repository, one plugin, `plugin.lua` at the root.
+- `ulsp plugin check .` before you tag.
+- Tag releases (`v1.2.0`). A user who installs `@v1.2.0` gets a commit and a
+  content hash in their lockfile; moving the tag later does not move them, and
+  their `ulsp plugin update` reports the move.
+- `export-ignore` in `.gitattributes` keeps tests and fixtures out of the
+  archive, and so out of the installed plugin.
+- Only `grammar = { official = "<id>" }` loads
+  ([authoring.md](authoring.md#bringing-your-own-grammar)): a plugin ships no
+  native code.
+
+## Trust
+
+- The first install trusts the forge over TLS. After that the content hash in
+  `ulsp.lock` is what every machine checks; there is no author signature.
+- A plugin's Lua runs sandboxed and budgeted
+  ([authoring.md](authoring.md#what-a-plugin-may-never-do)): no `io`, no `os`
+  beyond `clock`, no native libraries, an instruction and a memory cap.

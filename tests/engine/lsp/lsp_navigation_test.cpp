@@ -204,8 +204,10 @@ TEST_F(LspNavigation, CompletionOffersVisibleNamesAndKeywords) {
         return out;
     };
     EXPECT_TRUE(labels(5, 4).contains("log")); // `lo|g(...)`: an imported name
-    const auto at_c = labels(4, 9);            // `  const c|onfig`
-    EXPECT_TRUE(at_c.contains("const"));       // a grammar keyword
+    EXPECT_TRUE(
+        labels(4, 3).contains("const")); // `  c|onst config`: a keyword, at a statement's start
+    // `  const c|onfig`: only a name may follow `const` (lsp_keyword_lookahead_test.cpp).
+    EXPECT_FALSE(labels(4, 9).contains("const"));
 }
 
 TEST_F(LspNavigation, LinksAndLenses) {

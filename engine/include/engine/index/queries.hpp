@@ -9,6 +9,7 @@
 #include "engine/index/index_snapshot.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -142,6 +143,24 @@ struct PathResult {
 /// among those the shortest. A guessed edge never silently routes an answer.
 PathResult dependency_path(const IndexSnapshot& snap, std::uint32_t from, std::uint32_t to,
                            bool allow_heuristic);
+
+struct PathsResult {
+    /// Loopless paths with distinct node sequences, best first: fewest
+    /// uncertain hops, then fewest hops, then node order. At most `k`.
+    std::vector<DependencyPath> paths;
+    /// As PathResult: no certain path, but one through uncertain edges.
+    bool uncertain_exists = false;
+    /// `stop` fired before `k` paths were found: more may exist.
+    bool truncated = false;
+};
+
+/// The `k` best dependency paths from `from` to `to` (Yen's algorithm over
+/// dependency_path's rule and order). Two paths differ in at least one node;
+/// parallel edges between the same two nodes are one hop. `stop` is polled
+/// between searches (each one walk of the graph); null never stops.
+PathsResult dependency_paths(const IndexSnapshot& snap, std::uint32_t from, std::uint32_t to,
+                             bool allow_heuristic, std::size_t k,
+                             const std::function<bool()>& stop);
 
 /// Import cycles: strongly connected sets of files over `imports` edges
 /// (size > 1, or a file importing itself). Each sorted; the list sorted.

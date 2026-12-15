@@ -37,3 +37,7 @@ target_compile_definitions(engine_plugin_registry_test PRIVATE ${_plugin_defs})
 ulsp_add_test(engine_plugin_lockfile_test
     SOURCES lockfile_test.cpp
     LINK    ulsp::engine)
+
+ulsp_add_test(engine_plugin_store_test
+    SOURCES store_test.cpp
+    LINK    ulsp::engine)

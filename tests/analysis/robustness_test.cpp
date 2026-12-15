@@ -305,9 +305,11 @@ TEST_P(Robustness, NestedNamespacesAndModules) {
 
 // The file that found it: C++ recovers from 20 000 unclosed `function f() {`
 // with one ERROR node of 40 000 children, and asking tree-sitter for the
-// parent of each definition under it was 20 000 walks along them. Parsed
-// first, so the budget is the extractor's alone, and it has to finish: a
-// parse cut short by the deadline would never reach the parents.
+// parent of each definition under it was 20 000 walks along them: minutes.
+// Parsed first, so the budget is the extractor's alone, and it has to finish:
+// a parse cut short by the deadline would never reach the parents. Linear
+// extraction takes about 1 s in a dev build and 7 s under ASan, so 30 s still
+// tells linear from quadratic without flaking under the sanitizers.
 TEST(RobustnessCorpus, AWideErrorNodeDoesNotCostAWalkPerDefinition) {
     const auto text = repeated("function f() {", 20'000);
     const auto& language = test::language("cpp");
@@ -317,14 +319,14 @@ TEST(RobustnessCorpus, AWideErrorNodeDoesNotCostAWalkPerDefinition) {
                                     .included_ranges = {}},
                                    {})
                           .value();
-    const Deadline deadline(std::chrono::seconds{4});
+    const Deadline deadline(std::chrono::seconds{30});
     const ulsp::core::ArenaScope scope;
     const auto facts = extract::extract_from_tree(language, tree.get(), text,
                                                   {.registry = nullptr,
                                                    .stop = deadline.token(),
                                                    .scratch = scope.resource(),
                                                    .skip = kParseAnything});
-    ASSERT_TRUE(facts.has_value()) << "extraction from the tree did not finish in 4 s";
+    ASSERT_TRUE(facts.has_value()) << "extraction from the tree did not finish in 30 s";
     EXPECT_GT(facts.value().defs.size(), 1'000U) << "no definitions: no parent was asked for";
     test::expect_well_formed(facts.value(), text);
 }

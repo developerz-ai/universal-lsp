@@ -1,0 +1,9 @@
+ignored logs/
+ignored logs/a.log
+ignored logs/keep.log
+ignored tmp/a
+kept tmp/keep/
+kept tmp/keep/file.c
+ignored cache/
+ignored cache/keep.txt
+ignored x/cache

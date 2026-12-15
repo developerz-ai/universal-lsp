@@ -1,4 +1,4 @@
-// `ulsp self-update`'s HTTP client: GET only, HTTPS only (plain HTTP to
+// `ulsp update`'s HTTP client: GET only, HTTPS only (plain HTTP to
 // loopback for tests), redirects followed, bodies capped (ADR 0016). The
 // serving library never links this; the `no-network` guard keeps it here.
 #ifndef ULSP_ENGINE_UPDATE_HTTP_HPP

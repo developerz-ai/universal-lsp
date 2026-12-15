@@ -19,11 +19,10 @@ using namespace std::chrono_literals;
 constexpr auto stop_poll = 20ms;
 
 HostOptions checked(HostOptions options) {
-    if (options.registry == nullptr || options.clock == nullptr || options.first_chunk == 0 ||
+    if (options.clock == nullptr || options.first_chunk == 0 ||
         options.max_chunk < options.first_chunk) {
         throw core::InvariantError("session::WorkspaceHost",
-                                   "registry and clock are required; chunks must be 0 < first <= "
-                                   "max",
+                                   "a clock is required; chunks must be 0 < first <= max",
                                    "fill HostOptions before hosting a workspace");
     }
     return options;
@@ -235,7 +234,7 @@ void WorkspaceHost::run(const std::stop_token& stop) {
 
 void WorkspaceHost::open_index() {
     indexer::IndexOptions o;
-    o.registry = options_.registry;
+    o.registry = &languages(options_);
     o.pool = loaded_->pool.get();
     o.clock = options_.clock;
     o.log = options_.log;
@@ -374,6 +373,9 @@ bool WorkspaceHost::background_step() {
     try {
         auto& index = *loaded_->index;
         index.pump_events(0ms);
+        if (watch_health() != status().watch) {
+            publish_status(); // lost events or a new skip change no file: still news
+        }
         if (loaded_->role() == CacheRole::reader) {
             const bool takeover = loaded_->lock->try_acquire();
             if (takeover || loaded_->watch->changed()) {
@@ -418,6 +420,10 @@ bool WorkspaceHost::background_step() {
     return false;
 }
 
+WatchHealth WorkspaceHost::watch_health() const {
+    return watch_health_of(loaded_ && loaded_->index ? loaded_->index->workspace() : nullptr);
+}
+
 void WorkspaceHost::publish_status(std::string problem) {
     HostStatus next;
     indexer::SnapshotPtr snap;
@@ -433,6 +439,12 @@ void WorkspaceHost::publish_status(std::string problem) {
         memory_.store(estimate_bytes(*snap));
         state_.store(next.complete ? HostState::warm : HostState::indexing);
         changes_.record(snap);
+    }
+    next.watch = watch_health();
+    if (next.watch.degraded && next.watch.reason != logged_watch_reason_) {
+        logged_watch_reason_ = next.watch.reason;
+        log(core::LogLevel::warn,
+            "file watching is degraded, the index may lag the disk: " + next.watch.reason);
     }
     const std::scoped_lock lock(status_mutex_);
     next.root = status_.root;

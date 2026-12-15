@@ -4,7 +4,7 @@ import ctypes
 import threading
 import weakref
 
-from ._abi import lib
+from ._abi import PTR, SIGNATURES, lib
 from .errors import ClosedError, Status, check
 
 
@@ -75,18 +75,33 @@ class Handle:
         self.close()
 
 
+def expect(value, kind, what, *, optional=False):
+    """Refuses anything but a ``kind`` handle before it is marshalled as a pointer."""
+    if isinstance(value, kind) or (optional and value is None):
+        return value
+    raise TypeError(f"{what} must be a {kind.__name__}, got {type(value).__name__} ({value!r})")
+
+
 def call(name, *arguments):
     """Calls one entry point. A Handle argument is passed as its pointer and
     kept alive until the call returns; a closed one raises ClosedError."""
     borrowed = []
     try:
         converted = []
-        for argument in arguments:
+        for argument, kind in zip(arguments, SIGNATURES[name][1]):
             if isinstance(argument, Handle):
                 converted.append(argument._lease.borrow(type(argument).__name__))
                 borrowed.append(argument._lease)
-            else:
-                converted.append(argument)
+                continue
+            # ctypes would pass an int, str or bytes straight through as an address.
+            if kind is PTR and isinstance(argument, (int, str, bytes)):
+                raise TypeError(
+                    f"{name}: expected a graph-lite handle, got {type(argument).__name__} "
+                    f"({argument!r})"
+                )
+            converted.append(argument)
+        if len(converted) != len(arguments):
+            raise TypeError(f"{name} takes {len(converted)} arguments, got {len(arguments)}")
         return getattr(lib(), name)(*converted)
     finally:
         for lease in borrowed:

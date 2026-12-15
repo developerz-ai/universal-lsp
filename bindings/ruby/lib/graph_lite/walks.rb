@@ -61,6 +61,7 @@ module GraphLite
 
     def initialize(graph, kind, node = 0)
       super()
+      GraphLite.expect(graph, Graph, "graph")
       create(:graph_lite_cursor_open, graph, GraphLite.enum(CURSOR_KIND, kind, "cursor kind"), node)
     end
 
@@ -83,7 +84,7 @@ module GraphLite
     end
 
     # Only Graph#traverse makes one: a second wrapper would release the handle twice.
-    private_class_method :new
+    private_class_method :new, :open
 
     # True when a depth or result limit cut the walk short.
     def partial?
@@ -140,6 +141,7 @@ module GraphLite
     end
 
     def self.refuse_both(filter, node_tag, edge_tag)
+      GraphLite.expect(filter, Filter, "filter", optional: true)
       return unless filter && (node_tag || edge_tag)
 
       raise ArgumentError, "pass either filter: or node_tag:/edge_tag:, not both"

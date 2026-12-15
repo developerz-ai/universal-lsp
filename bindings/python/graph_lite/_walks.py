@@ -5,7 +5,7 @@ import enum
 from ctypes import byref, c_uint64
 
 from ._abi import UINT64_MAX
-from ._handle import Handle, call, fill_ids
+from ._handle import Handle, call, expect, fill_ids
 from .errors import NoPathError, Status, check
 
 
@@ -34,7 +34,7 @@ class Filter(Handle):
     def __init__(self, node_tags=(), edge_tags=()):
         out = ctypes.c_void_p()
         check(call("graph_lite_filter_create", byref(out)), "graph_lite_filter_create")
-        super().__init__(out.value, "graph_lite_filter_destroy")
+        super().__init__(out.value, destroy="graph_lite_filter_destroy")
         for tag in node_tags:
             self.add_node_tag(tag)
         for tag in edge_tags:
@@ -74,10 +74,11 @@ class Cursor(_IdIterator):
     _next_name = "graph_lite_cursor_next"
 
     def __init__(self, graph, kind, node=0):
+        expect(graph, Handle, "graph")
         out = ctypes.c_void_p()
         status = call("graph_lite_cursor_open", graph, kind, node, byref(out))
         check(status, "graph_lite_cursor_open")
-        super().__init__(out.value, "graph_lite_cursor_destroy")
+        super().__init__(out.value, destroy="graph_lite_cursor_destroy")
 
     def drain(self):
         """Every remaining id as a list, in one call."""
@@ -92,8 +93,15 @@ class Traversal(_IdIterator):
 
     _next_name = "graph_lite_traversal_next"
 
-    def __init__(self, pointer):
-        super().__init__(pointer, "graph_lite_traversal_destroy")
+    def __init__(self):
+        raise TypeError("a Traversal comes from Graph.traverse(); it cannot be constructed")
+
+    @classmethod
+    def _adopt(cls, pointer):
+        """Owns a pointer the library just returned to Graph.traverse."""
+        traversal = cls.__new__(cls)
+        Handle.__init__(traversal, pointer, destroy="graph_lite_traversal_destroy")
+        return traversal
 
     @property
     def partial(self):
@@ -119,6 +127,7 @@ def _single_tags(node_tag, edge_tag):
 
 
 def _refuse_both(tag_filter, node_tag, edge_tag):
+    expect(tag_filter, Filter, "filter", optional=True)
     if tag_filter is not None and (node_tag is not None or edge_tag is not None):
         raise ValueError("pass either filter= or node_tag=/edge_tag=, not both")
 
@@ -162,7 +171,7 @@ class WalkAccess:
             status = call("graph_lite_traversal_open", self, start, order, direction, *_single_tags(node_tag, edge_tag), *limits
             )
         check(status, name)
-        return Traversal(out.value)
+        return Traversal._adopt(out.value)
 
     def any_path(
         self, start, target, *, direction=Direction.FORWARD, node_tag=None, edge_tag=None

@@ -105,6 +105,7 @@ module GraphLite
 
     # Applies a batch, all or nothing. A refusal carries #batch_index.
     def apply(batch)
+      GraphLite.expect(batch, Batch, "batch")
       index = [ABI::UINT64_MAX].pack("Q")
       status = ABI.call(:graph_lite_batch_apply, self, batch, index)
       refused = index.unpack1("Q")

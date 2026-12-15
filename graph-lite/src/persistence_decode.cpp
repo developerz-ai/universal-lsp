@@ -282,11 +282,13 @@ graph_lite_status Decoder::check_base() {
     GRAPH_LITE_CHECK(below(Kind::EdgeTo, nodes));
     // Both ends of every edge, side by side in memory of the load's own: 8
     // bytes an edge until the two directions are checked, then released. It
-    // buys speed only: a load that cannot have it checks against the image's
-    // own arrays, as slowly as that is, and never fails for want of it.
+    // buys speed only: a load whose copy would pass kEdgeEndCopyLimit, or that
+    // is refused it, checks against the image's own arrays, as slowly as that
+    // is, and never fails for want of it.
     const auto from = array<uint32_t>(Kind::EdgeFrom);
     const auto to = array<uint32_t>(Kind::EdgeTo);
-    const std::unique_ptr<Ends[]> ends(new (std::nothrow) Ends[from.size()]);
+    const bool copied = from.size() <= kEdgeEndCopyLimit / sizeof(Ends);
+    const std::unique_ptr<Ends[]> ends(copied ? new (std::nothrow) Ends[from.size()] : nullptr);
     if (ends) {
         advise_huge(ends.get(), from.size() * sizeof(Ends));
         for (size_t e = 0; e < from.size(); ++e)

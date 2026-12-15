@@ -131,9 +131,11 @@ export const BINDINGS: Binding[] = [
     sources: 'graph_lite/**/*.py',
     parse: table(/"(?<name>graph_lite_\w+)":\s*\(\s*(?<returns>\w+),\s*\[(?<params>[^\]]*)\]/g),
     code: withoutPythonComments,
-    // call("graph_lite_x", ...) or a table of such names; lib().graph_lite_x(...) where no
-    // handle is involved.
-    callSite: (name) => new RegExp(`"${name}"|\\.${name}\\s*\\(`),
+    // A dispatch -- call("graph_lite_x", ...) or lib().graph_lite_x(...) -- or a value in a
+    // table of names that is dispatched from (`key: "graph_lite_x"`, `_name = "graph_lite_x"`).
+    // A bare string elsewhere is a label for an error message, not a call.
+    callSite: (name) =>
+      new RegExp(`\\bcall\\(\\s*"${name}"|\\.${name}\\s*\\(|\\w\\s*[:=]\\s*"${name}"`),
   },
   {
     name: 'ruby',
@@ -142,7 +144,8 @@ export const BINDINGS: Binding[] = [
     sources: 'lib/**/*.rb',
     parse: table(/\b(?<name>graph_lite_\w+):\s*\[\s*(?<returns>\w+),\s*\[(?<params>[^\]]*)\]/g),
     code: withoutRubyComments,
-    // ABI.call(:graph_lite_x, ...) or a table of such names.
+    // A name is dispatched only as a Symbol -- ABI.call(:graph_lite_x, ...), a helper given
+    // one, or a table of them. Labels for error messages are Strings.
     callSite: (name) => new RegExp(`:${name}\\b`),
   },
   {

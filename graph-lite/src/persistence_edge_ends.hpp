@@ -11,6 +11,19 @@
 
 namespace graph_lite::internal {
 
+// The most a load copies of edge ends, in bytes: 8 an edge, so files of up to
+// 8M edges are checked against the copy and larger ones against the image's own
+// arrays. A cap rather than "as much as is granted": where memory is
+// overcommitted a large request succeeds and the process is killed while
+// filling it, so a refusal cannot be relied on to say the copy is too big. 64
+// MiB is a scratch a load of a file that size (some 370 MB at 8M edges) can be
+// expected to afford. The internal test build may lower it.
+#ifdef GRAPH_LITE_TEST_EDGE_END_COPY_LIMIT
+inline size_t kEdgeEndCopyLimit = size_t{64} << 20;
+#else
+inline constexpr size_t kEdgeEndCopyLimit = size_t{64} << 20;
+#endif
+
 // An edge's two ends: from, to.
 struct Ends {
     uint32_t end[2];

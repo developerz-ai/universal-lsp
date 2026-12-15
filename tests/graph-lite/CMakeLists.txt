@@ -24,8 +24,9 @@ add_library(graph_lite_internal STATIC ${graph_lite_internal_sources})
 target_include_directories(graph_lite_internal PUBLIC
     ${CMAKE_SOURCE_DIR}/graph-lite/include ${CMAKE_SOURCE_DIR}/graph-lite/src)
 # GRAPH_LITE_TEST_SLOT_LIMIT: kMaxSlots is a variable here, never in the library.
+# GRAPH_LITE_TEST_EDGE_END_COPY_LIMIT: likewise the cap on a load's edge-end copy.
 target_compile_definitions(graph_lite_internal PUBLIC
-    GRAPH_LITE_STATIC GRAPH_LITE_TEST_SLOT_LIMIT PRIVATE
+    GRAPH_LITE_STATIC GRAPH_LITE_TEST_SLOT_LIMIT GRAPH_LITE_TEST_EDGE_END_COPY_LIMIT PRIVATE
     ${graph_lite_version_definitions})
 target_link_libraries(graph_lite_internal PRIVATE graph_lite_xxhash ulsp_warnings ulsp_sanitizers)
 if(WIN32)

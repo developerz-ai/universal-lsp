@@ -109,6 +109,11 @@ module GraphLite
     }.freeze
 
     @functions = nil
+    LOAD_LOCK = Mutex.new
+
+    # An address the library handed out, on its way back to the library. Only
+    # the owning Lease makes one.
+    Address = Struct.new(:value)
 
     class << self
       # Loads the shared library and binds every entry point, once per process.
@@ -117,20 +122,25 @@ module GraphLite
       # library again is a no-op; naming another one raises, because live
       # handles belong to the library that made them.
       def load(path = nil)
-        target = resolved(path || ENV.fetch(LIBRARY_ENV, nil) || default_name)
-        if @functions
-          return self if target == @path
+        target = target_for(path)
+        # One thread checks, binds and publishes at a time: two first loads of
+        # different builds must not both pass the check.
+        LOAD_LOCK.synchronize do
+          if @functions
+            return self if target == @path
 
-          raise LibraryLoadError,
-                "graph-lite is already bound to '#{@path}' in this process; cannot load " \
-                "'#{target}' as well. Choose the library before the first graph-lite call."
+            raise LibraryLoadError,
+                  "graph-lite is already bound to '#{@path}' in this process; cannot load " \
+                  "'#{target}' as well. Choose the library before the first graph-lite call."
+          end
+          handle = open_library(target)
+          functions = SIGNATURES.to_h do |name, (returns, arguments)|
+            [name, [Fiddle::Function.new(address_of(handle, name, target), arguments, returns),
+                    arguments, returns]]
+          end
+          @path = target
+          @functions = functions
         end
-        handle = open_library(target)
-        @functions = SIGNATURES.to_h do |name, (returns, arguments)|
-          [name, [Fiddle::Function.new(address_of(handle, name, target), arguments, returns),
-                  arguments, returns]]
-        end
-        @path = target
         self
       end
 
@@ -152,7 +162,7 @@ module GraphLite
           converted = values.each_with_index.map do |value, index|
             next convert(value, arguments[index]) unless value.is_a?(Handle)
 
-            lease = value.lease
+            lease = value.send(:lease)
             address = lease.borrow(value.class.name)
             leases << lease
             address
@@ -166,8 +176,18 @@ module GraphLite
 
       private
 
-      # The file a path names, so two spellings of one library compare equal.
-      def resolved(target) = File.exist?(target) ? File.realpath(target) : target
+      # What to hand the loader. An EXPLICIT path -- the argument or the
+      # environment variable -- is canonicalized, so two spellings of one file
+      # compare equal. The fallback name is passed through untouched: resolving
+      # it here would find a same-named file in the working directory, which
+      # the platform loader's search deliberately does not.
+      def target_for(path)
+        explicit = path || ENV.fetch(LIBRARY_ENV, nil)
+        return default_name if explicit.nil? || explicit.to_s.empty?
+
+        explicit = explicit.to_s
+        File.exist?(explicit) ? File.realpath(explicit) : explicit
+      end
 
       def default_name
         case RbConfig::CONFIG["host_os"]
@@ -196,6 +216,8 @@ module GraphLite
       def convert(value, type)
         return text(value) if type == STR
 
+        return pointer(value) if type == PTR
+
         range = RANGES[type]
         return value unless range
 
@@ -203,6 +225,16 @@ module GraphLite
         raise RangeError, "#{value} is outside #{range}" unless range.cover?(value)
 
         value
+      end
+
+      # A pointer argument is a buffer, NULL or an owned address. A bare
+      # Integer is refused: Fiddle would pass it through as an address.
+      def pointer(value)
+        case value
+        when nil, String then value
+        when Address then value.value
+        else raise TypeError, "expected a graph-lite handle, got #{value.class} (#{value.inspect})"
+        end
       end
 
       def text(value)

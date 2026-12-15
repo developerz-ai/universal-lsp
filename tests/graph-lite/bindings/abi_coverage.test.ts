@@ -121,15 +121,41 @@ describe('the comparison', () => {
     rust: 'sys::graph_lite_one(p, n);\n// sys::graph_lite_two(p)\n/// sys::graph_lite_two(p)\n/* sys::graph_lite_two(p) */',
   };
 
+  /** The second call gone, and only its error label left behind in code. */
+  const labels: Record<string, string> = {
+    python:
+      'check(call("graph_lite_one", self, n), "graph_lite_one")\ncheck(status, "graph_lite_two")\nraise Error(7, "graph_lite_two", text)',
+    ruby: 'GraphLite.call!(:graph_lite_one, self, n)\nGraphLite.check(status, "graph_lite_two")',
+    javascript: "lib().graph_lite_one(p, n);\ncheck(status, 'graph_lite_two');",
+    rust: 'sys::graph_lite_one(p, n);\ncheck(code, "graph_lite_two")',
+  };
+  /** Names reached through a table the wrapper dispatches from. */
+  const tables: Record<string, string> = {
+    python: 'SETTERS = {\n    bool: "graph_lite_one",\n}\n_next_name = "graph_lite_two"',
+    ruby: 'SETTERS = { bool: :graph_lite_one }.freeze\nNEXT = :graph_lite_two',
+  };
+
   for (const { name } of BINDINGS) {
     test(`${name}: real call sites match`, () => {
       expect(compare(binding(name), header, exact, calls[name] ?? '')).toEqual([]);
+    });
+
+    test(`${name}: an error label that names a call is not a call site`, () => {
+      expect(compare(binding(name), header, exact, labels[name] ?? '')).toEqual([
+        `${name}: graph_lite_two is declared but the wrapper never calls it`,
+      ]);
     });
 
     test(`${name}: a comment that mentions a call is not a call site`, () => {
       expect(compare(binding(name), header, exact, mentions[name] ?? '')).toEqual([
         `${name}: graph_lite_two is declared but the wrapper never calls it`,
       ]);
+    });
+  }
+
+  for (const [name, source] of Object.entries(tables)) {
+    test(`${name}: a name in a dispatch table is a call site`, () => {
+      expect(compare(binding(name), header, exact, source)).toEqual([]);
     });
   }
 

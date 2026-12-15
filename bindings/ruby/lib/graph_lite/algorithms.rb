@@ -10,10 +10,16 @@ module GraphLite
   module Algorithms
     # Scores by node id. `seeds` makes it personalized PageRank.
     def pagerank(filter: nil, damping: 0.85, max_iterations: 100, tolerance: 1e-6, seeds: [])
-      packed = seeds.empty? ? nil : GraphLite.pack_ids(seeds)
+      GraphLite.expect(filter, Filter, "filter", optional: true)
+      damping = Float(damping)
+      tolerance = Float(tolerance)
+      # Packed last and counted from the bytes: a conversion above runs caller
+      # code, which must not be able to change the count the buffer is sent with.
+      packed = GraphLite.pack_ids(seeds)
+      seed_count = packed.bytesize / 8
       ids, scores, found = sized(:graph_lite_pagerank, 4) do |*buffers|
-        ABI.call(:graph_lite_pagerank, self, filter, Float(damping), max_iterations,
-                 Float(tolerance), packed, seeds.size, *buffers)
+        ABI.call(:graph_lite_pagerank, self, filter, damping, max_iterations, tolerance,
+                 seed_count.zero? ? nil : packed, seed_count, *buffers)
       end
       found.zero? ? {} : ids.unpack("Q#{found}").zip(scores.unpack("f#{found}")).to_h
     end
@@ -32,12 +38,15 @@ module GraphLite
     # For each start, how many distinct nodes are within `max_hops` steps.
     # `max_hops: nil` is unbounded reach.
     def k_hop_count(starts, max_hops: nil, direction: :forward, filter: nil)
-      return [] if starts.empty?
+      GraphLite.expect(filter, Filter, "filter", optional: true)
+      direction = GraphLite.enum(DIRECTION, direction, "direction")
+      packed = GraphLite.pack_ids(starts)
+      start_count = packed.bytesize / 8
+      return [] if start_count.zero?
 
-      counts = ABI::Out.ids(starts.size)
-      GraphLite.call!(:graph_lite_k_hop_count, self, filter,
-                      GraphLite.enum(DIRECTION, direction, "direction"), GraphLite.pack_ids(starts),
-                      starts.size, max_hops || ABI::UINT32_MAX, counts)
+      counts = ABI::Out.ids(start_count)
+      GraphLite.call!(:graph_lite_k_hop_count, self, filter, direction, packed, start_count,
+                      max_hops || ABI::UINT32_MAX, counts)
       counts.unpack("Q*")
     end
 
@@ -62,6 +71,7 @@ module GraphLite
     end
 
     def partition(name, filter, *leading)
+      GraphLite.expect(filter, Filter, "filter", optional: true)
       groups = ABI::Out.u64
       ids, labels, found = sized(name, 8) do |*buffers|
         ABI.call(name, self, filter, *leading, *buffers, groups)

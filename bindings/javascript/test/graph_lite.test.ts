@@ -245,6 +245,17 @@ describe('walks', () => {
     const options: gl.PathOptions = { direction: 'forward', filter: only };
     expect(() => graph.anyPath(at(nodes, 0), at(nodes, 2), options)).toThrow(/shortestPath/);
     expect(graph.shortestPath(at(nodes, 0), at(nodes, 2), options)).toEqual(nodes);
+    // A getter that hides the filter on its first read cannot slip it past the check.
+    let reads = 0;
+    const shifty = {
+      get filter() {
+        reads += 1;
+        return reads === 1 ? undefined : only;
+      },
+    };
+    const first = graph.anyPath(at(nodes, 0), at(nodes, 2), shifty as never);
+    expect(reads).toBe(1);
+    expect(first).toEqual([at(nodes, 0), at(nodes, 2)]);
   });
 });
 

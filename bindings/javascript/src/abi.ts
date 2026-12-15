@@ -127,9 +127,17 @@ function defaultName(): string {
   return 'libgraph-lite.so';
 }
 
-/** The file a path names, so two spellings of one library compare equal. */
-function resolved(target: string): string {
-  return existsSync(target) ? realpathSync(target) : target;
+/**
+ * What to hand the loader. An EXPLICIT path — the argument or the environment
+ * variable — is canonicalized, so two spellings of one file compare equal. The
+ * fallback name is passed through untouched: resolving it here would find a
+ * same-named file in the working directory, which the platform loader's search
+ * deliberately does not.
+ */
+function targetFor(path?: string): string {
+  const explicit = path ?? process.env[LIBRARY_ENV];
+  if (explicit === undefined || explicit === '') return defaultName();
+  return existsSync(explicit) ? realpathSync(explicit) : explicit;
 }
 
 /**
@@ -140,7 +148,7 @@ function resolved(target: string): string {
  * belong to the library that made them.
  */
 export function loadLibrary(path?: string): Library {
-  const target = resolved(path ?? process.env[LIBRARY_ENV] ?? defaultName());
+  const target = targetFor(path);
   if (library !== undefined) {
     if (target === libraryPath) return library;
     throw new LibraryLoadError(

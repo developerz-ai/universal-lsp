@@ -177,6 +177,38 @@ describe('library loading', () => {
     }
   });
 
+  test('a default-named library in the working directory is not loaded', () => {
+    const bound = gl.boundLibraryPath() as string;
+    const name = process.platform === 'darwin' ? 'libgraph-lite.dylib' : 'libgraph-lite.so';
+    const directory = realpathSync(mkdtempSync(join(tmpdir(), 'graph-lite-js-')));
+    try {
+      const planted = join(directory, name);
+      copyFileSync(bound, planted);
+      const index = JSON.stringify(join(import.meta.dir, '../src/index.ts'));
+      const run = (script: string) => {
+        const { GRAPH_LITE_LIBRARY: _unset, ...env } = process.env;
+        const result = Bun.spawnSync([process.execPath, '-e', script], { cwd: directory, env });
+        return result.stdout.toString() + result.stderr.toString();
+      };
+      const implicit = run(`
+        import * as gl from ${index};
+        try { gl.version(); } catch (error) { console.log('refused', (error as Error).name); }
+        console.log('bound', gl.boundLibraryPath());
+      `);
+      expect(implicit).toContain('bound');
+      expect(implicit).not.toContain(planted);
+      // The same file IS loaded when it is named explicitly.
+      const explicit = run(`
+        import * as gl from ${index};
+        gl.loadLibrary(${JSON.stringify(name)});
+        console.log('bound', gl.boundLibraryPath());
+      `);
+      expect(explicit).toContain(`bound ${planted}`);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   test('a missing library names the fix', () => {
     const script = `
       import { loadLibrary, LibraryLoadError } from ${JSON.stringify(join(import.meta.dir, '../src/index.ts'))};

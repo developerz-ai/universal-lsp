@@ -215,14 +215,15 @@ export function anyPath(
   target: Unsigned,
   options: Omit<PathOptions, 'filter'> = {},
 ): bigint[] | null {
-  // The ABI has no filtered any-path; ignoring a filter would return a path it excludes.
-  if ((options as PathOptions).filter !== undefined) {
+  // One read of the options decides both: the ABI has no filtered any-path,
+  // and ignoring a filter would return a path it excludes.
+  const { filter, single } = resolveTags(options);
+  if (filter !== undefined) {
     throw new TypeError(
       'anyPath takes nodeTag/edgeTag only; for a Filter use shortestPath, which has a filtered form',
     );
   }
   const direction = enumValue(Direction, options.direction ?? 'forward', 'direction');
-  const { single } = resolveTags(options);
   const [from, to] = [u64(start, 'start'), u64(target, 'target')];
   return path('graph_lite_any_path', (buffer, capacity, count) =>
     lib().graph_lite_any_path(

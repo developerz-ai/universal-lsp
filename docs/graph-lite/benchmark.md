@@ -93,6 +93,11 @@ What moved the rows:
   scattered read an entry instead of two. That check is still about 160 ms of
   the 245; the rest is sequential — checksums ~27 ms, the other checks ~65 ms,
   rank bitmaps ~13 ms.
+  The copy is capped at 64 MiB (8M edges): the bench file's is 40 MB, so the
+  row above is the copied path. Past the cap a load checks against the file's
+  own arrays, hinted ahead all the same; the same file with the cap forced to
+  zero loads in 332 ms against 373 (0.88 of 0.2.1, five rounds) — what a larger
+  file pays an edge.
 
 What is left, by row:
 

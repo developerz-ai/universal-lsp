@@ -8,6 +8,7 @@ be here with the same parameter widths, and nothing stale may remain.
 import ctypes
 import os
 import sys
+import threading
 
 from .errors import LibraryLoadError
 
@@ -144,6 +145,7 @@ SIGNATURES = {
 
 _library = None
 _library_path = None
+_load_lock = threading.Lock()
 
 
 def _default_name():
@@ -154,9 +156,18 @@ def _default_name():
     return "libgraph-lite.so"
 
 
-def _resolved(target):
-    """The file a path names, so two spellings of one library compare equal."""
-    return os.path.realpath(target) if os.path.exists(target) else target
+def _target(path):
+    """What to hand the loader. An EXPLICIT path -- the argument or the
+    environment variable -- is canonicalized, so two spellings of one file
+    compare equal. The fallback name is passed through untouched: resolving it
+    here would find a same-named file in the working directory, which the
+    platform loader's search deliberately does not.
+    """
+    explicit = path or os.environ.get(LIBRARY_ENV)
+    if not explicit:
+        return _default_name()
+    explicit = os.fspath(explicit)
+    return os.path.realpath(explicit) if os.path.exists(explicit) else explicit
 
 
 def load_library(path=None):
@@ -168,14 +179,23 @@ def load_library(path=None):
     live handles belong to the library that made them.
     """
     global _library, _library_path
-    target = _resolved(path or os.environ.get(LIBRARY_ENV) or _default_name())
-    if _library is not None:
-        if target == _library_path:
-            return _library
-        raise LibraryLoadError(
-            f"graph-lite is already bound to '{_library_path}' in this process; cannot "
-            f"load '{target}' as well. Choose the library before the first graph-lite call."
-        )
+    target = _target(path)
+    # One thread checks, binds and publishes at a time: two first loads of
+    # different builds must not both pass the check.
+    with _load_lock:
+        if _library is not None:
+            if target == _library_path:
+                return _library
+            raise LibraryLoadError(
+                f"graph-lite is already bound to '{_library_path}' in this process; cannot "
+                f"load '{target}' as well. Choose the library before the first graph-lite call."
+            )
+        handle = _bind(target)
+        _library, _library_path = handle, target
+        return handle
+
+
+def _bind(target):
     try:
         handle = ctypes.CDLL(target)
     except OSError as error:
@@ -193,7 +213,6 @@ def load_library(path=None):
             ) from error
         function.restype = _RETURNS[returns]
         function.argtypes = arguments
-    _library, _library_path = handle, target
     return handle
 
 

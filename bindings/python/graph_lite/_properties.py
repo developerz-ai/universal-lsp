@@ -52,14 +52,18 @@ class PropertyAccess:
         value_kind = self.property_kind(kind, owner, key)
         if value_kind is ValueKind.STRING:
             return self._get_string(kind, owner, key)
+        arguments = (self, kind, owner, key)
         if value_kind is ValueKind.INT:
-            out, name = ctypes.c_int64(), "graph_lite_get_int"
-        elif value_kind is ValueKind.DOUBLE:
-            out, name = ctypes.c_double(), "graph_lite_get_double"
-        else:
-            out, name = ctypes.c_int(), "graph_lite_get_bool"
-        check(call(name, self, kind, owner, key, byref(out)), name)
-        return bool(out.value) if value_kind is ValueKind.BOOL else out.value
+            out = ctypes.c_int64()
+            check(call("graph_lite_get_int", *arguments, byref(out)), "graph_lite_get_int")
+            return out.value
+        if value_kind is ValueKind.DOUBLE:
+            out = ctypes.c_double()
+            check(call("graph_lite_get_double", *arguments, byref(out)), "graph_lite_get_double")
+            return out.value
+        out = ctypes.c_int()
+        check(call("graph_lite_get_bool", *arguments, byref(out)), "graph_lite_get_bool")
+        return bool(out.value)
 
     def _get_string(self, kind, owner, key):
         length = ctypes.c_size_t()

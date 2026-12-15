@@ -31,7 +31,7 @@ module GraphLite
         @in_flight -= 1
         @closed && @in_flight.zero?
       end
-      ABI.call(@destroy, @address) if release
+      ABI.call(@destroy, ABI::Address.new(@address)) if release
     end
 
     def close
@@ -41,7 +41,7 @@ module GraphLite
         @closed = true
         @in_flight.zero?
       end
-      ABI.call(@destroy, @address) if release
+      ABI.call(@destroy, ABI::Address.new(@address)) if release
       nil
     end
 
@@ -52,7 +52,7 @@ module GraphLite
       return if @closed
 
       @closed = true
-      ABI.call(@destroy, @address)
+      ABI.call(@destroy, ABI::Address.new(@address))
     end
   end
 
@@ -81,17 +81,17 @@ module GraphLite
 
     def closed? = @lease.nil? || @lease.closed?
 
-    # For ABI.call, which borrows the pointer for the length of one call.
-    def lease
-      @lease or raise ClosedError, "#{self.class.name} is closed"
-    end
-
     # A copy would be a second owner of one native handle, releasing it twice.
     def initialize_copy(_source)
       raise TypeError, "#{self.class.name} owns a native handle and cannot be copied"
     end
 
     private
+
+    # For ABI.call, which borrows the pointer for the length of one call.
+    def lease
+      @lease or raise ClosedError, "#{self.class.name} is closed"
+    end
 
     def adopt(address)
       @lease = Lease.new(address, self.class::DESTROY)
@@ -104,6 +104,13 @@ module GraphLite
       GraphLite.call!(name, *arguments, out, **detail)
       adopt(out.unpack1("J"))
     end
+  end
+
+  # Refuses anything but a `kind` handle before it is marshalled as a pointer.
+  def self.expect(value, kind, what, optional: false)
+    return value if value.is_a?(kind) || (optional && value.nil?)
+
+    raise TypeError, "#{what} must be a #{kind.name}, got #{value.class} (#{value.inspect})"
   end
 
   # Runs a caller-buffer id listing, growing the buffer to the size it asks for.
@@ -125,6 +132,7 @@ module GraphLite
 
   # Packs node ids for an input array, refusing what would wrap.
   def self.pack_ids(ids)
+    ids = ids.to_a.dup
     ids.each do |id|
       unless id.is_a?(Integer) && ABI::RANGES[ABI::U64].cover?(id)
         raise RangeError, "#{id.inspect} is not an id in #{ABI::RANGES[ABI::U64]}"

@@ -5,10 +5,11 @@ import enum
 import os
 from ctypes import byref, c_size_t, c_uint64
 
-from ._handle import Handle, call, fill_ids
+from ._handle import Handle, call, expect, fill_ids
 from ._properties import PropertyAccess
 from ._walks import WalkAccess
 from .algo import AlgorithmAccess
+from .batch import Batch
 from .errors import check
 
 
@@ -25,12 +26,12 @@ class Graph(PropertyAccess, WalkAccess, AlgorithmAccess, Handle):
     def __init__(self):
         out = ctypes.c_void_p()
         check(call("graph_lite_graph_create", byref(out)), "graph_lite_graph_create")
-        super().__init__(out.value, "graph_lite_graph_destroy")
+        super().__init__(out.value, destroy="graph_lite_graph_destroy")
 
     @classmethod
     def _adopt(cls, pointer):
         graph = cls.__new__(cls)
-        Handle.__init__(graph, pointer, "graph_lite_graph_destroy")
+        Handle.__init__(graph, pointer, destroy="graph_lite_graph_destroy")
         return graph
 
     # -- files ---------------------------------------------------------------
@@ -167,6 +168,7 @@ class Graph(PropertyAccess, WalkAccess, AlgorithmAccess, Handle):
 
     def apply(self, batch):
         """Applies a batch, all or nothing. A refusal carries ``batch_index``."""
+        expect(batch, Batch, "batch")
         untouched = 2**64 - 1
         index = c_uint64(untouched)
         status = call("graph_lite_batch_apply", self, batch, byref(index))

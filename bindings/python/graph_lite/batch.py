@@ -25,7 +25,7 @@ class Batch(Handle):
     def __init__(self):
         out = ctypes.c_void_p()
         check(call("graph_lite_batch_create", byref(out)), "graph_lite_batch_create")
-        super().__init__(out.value, "graph_lite_batch_destroy")
+        super().__init__(out.value, destroy="graph_lite_batch_destroy")
 
     def __len__(self):
         return call("graph_lite_batch_size", self)

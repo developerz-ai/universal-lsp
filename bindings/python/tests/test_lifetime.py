@@ -114,7 +114,64 @@ class LifetimeTest(unittest.TestCase):
             self.assertEqual(len(released), 1)
 
 
+class OwnershipTest(unittest.TestCase):
+    def test_a_traversal_cannot_be_made_from_a_pointer(self):
+        with Graph() as g, spied("graph_lite_traversal_destroy") as released:
+            node = g.add_node(1)
+            walk = g.traverse(node)
+            pointer = walk._lease.pointer
+            with self.assertRaises(TypeError):
+                gl.Traversal(pointer)
+            with self.assertRaises(TypeError):
+                gl.Traversal()
+            walk.close()
+            self.assertEqual(released, [(pointer,)])
+
+    def test_only_a_handle_of_the_right_kind_is_marshalled_as_a_pointer(self):
+        with Graph() as g, gl.Batch() as batch, gl.Filter() as only:
+            node = g.add_node(1)
+            with spied("graph_lite_batch_apply") as applies:
+                for wrong in (node, only, None, "batch", g):
+                    with self.assertRaises(TypeError):
+                        g.apply(wrong)
+                self.assertEqual(applies, [])
+                g.apply(batch)
+                self.assertEqual(len(applies), 1)
+            for wrong in (node, batch, "filter"):
+                with self.assertRaises(TypeError):
+                    g.traverse(node, filter=wrong)
+                with self.assertRaises(TypeError):
+                    g.shortest_path(node, node, filter=wrong)
+                with self.assertRaises(TypeError):
+                    g.pagerank(filter=wrong)
+                with self.assertRaises(TypeError):
+                    g.weakly_connected_components(filter=wrong)
+                with self.assertRaises(TypeError):
+                    g.k_hop_count([node], filter=wrong)
+            with self.assertRaises(TypeError):
+                gl.Cursor(g._lease.pointer, gl.CursorKind.NODES)
+
+
 class SizeQueryTest(unittest.TestCase):
+    def test_a_result_is_filled_from_the_buffers_without_a_list_per_array(self):
+        import tracemalloc
+
+        with Graph() as g:
+            for _ in range(20000):
+                g.add_node(1)
+            tracemalloc.start()
+            before = tracemalloc.get_traced_memory()[0]
+            ranks = g.pagerank(max_iterations=1)
+            _, peak = tracemalloc.get_traced_memory()
+            after = tracemalloc.get_traced_memory()[0]
+            tracemalloc.stop()
+        self.assertEqual(len(ranks), 20000)
+        # What stays is the dict; the peak above it is the two ctypes buffers
+        # (12 bytes a node). Two extra 20000-element lists would add ~8 bytes a
+        # node of pointers plus the boxed values, several times this margin.
+        self.assertLess(peak - after, 20000 * 16 + 65536, f"peak {peak}, kept {after - before}")
+
+
     def test_result_buffers_are_sized_for_the_admitted_nodes(self):
         with Graph() as g, gl.Filter(node_tags=[2]) as only:
             for _ in range(50):
@@ -141,6 +198,68 @@ class LibraryLoadingTest(unittest.TestCase):
                 self.assertIn(bound, str(raised.exception))
                 self.assertIn(os.path.realpath(other), str(raised.exception))
                 self.assertEqual(g.add_node(1), 1)
+
+    def test_a_default_named_library_in_the_working_directory_is_not_loaded(self):
+        bound = gl._abi._library_path
+        with tempfile.TemporaryDirectory() as directory:
+            planted = os.path.join(directory, gl._abi._default_name())
+            shutil.copy(bound, planted)
+            result = self._run_in(directory, (
+                "import graph_lite as gl\n"
+                "try:\n"
+                "    gl.version()\n"
+                "except gl.LibraryLoadError as error:\n"
+                "    print('refused', error)\n"
+                "print('bound', gl._abi._library_path)\n"
+            ), without_env=True)  # fmt: skip
+            self.assertNotIn(os.path.realpath(directory), result.stdout)
+            self.assertNotIn(directory, result.stdout)
+            self.assertIn("bound", result.stdout)
+            # The same file IS loaded when it is named explicitly.
+            explicit = self._run_in(directory, (
+                "import graph_lite as gl\n"
+                f"gl.load_library({gl._abi._default_name()!r})\n"
+                "print('bound', gl._abi._library_path)\n"
+            ), without_env=True)  # fmt: skip
+            self.assertIn(os.path.realpath(planted), explicit.stdout)
+
+    def test_two_first_loads_of_different_builds_cannot_both_win(self):
+        bound = gl._abi._library_path
+        with tempfile.TemporaryDirectory() as directory:
+            other = os.path.join(directory, "libgraph-lite-other.so")
+            shutil.copy(bound, other)
+            result = self._run_in(directory, (
+                "import ctypes, threading\n"
+                "import graph_lite as gl\n"
+                "real, first_inside, second_done = ctypes.CDLL, threading.Event(), threading.Event()\n"
+                "def slow(target):\n"
+                "    if not first_inside.is_set():\n"
+                "        first_inside.set()\n"
+                "        second_done.wait(1.0)  # serialized: the second cannot finish meanwhile\n"
+                "    return real(target)\n"
+                "ctypes.CDLL = slow\n"
+                "outcome = {}\n"
+                "def load(name, path):\n"
+                "    try:\n"
+                "        gl.load_library(path); outcome[name] = 'bound'\n"
+                "    except gl.LibraryLoadError:\n"
+                "        outcome[name] = 'refused'\n"
+                f"first = threading.Thread(target=load, args=('first', {bound!r}))\n"
+                "first.start(); first_inside.wait(30)\n"
+                f"load('second', {other!r}); second_done.set(); first.join(30)\n"
+                "print(outcome['first'], outcome['second'])\n"
+            ))  # fmt: skip
+            self.assertEqual(result.stdout.strip(), "bound refused")
+
+    def _run_in(self, directory, script, *, without_env=False):
+        package = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        environment = {**os.environ, "PYTHONPATH": package, "PYTHONDONTWRITEBYTECODE": "1"}
+        if without_env:
+            environment.pop(gl.LIBRARY_ENV, None)
+        return subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True, check=True,
+            cwd=directory, env=environment,
+        )  # fmt: skip
 
     def test_a_missing_library_names_the_fix(self):
         script = (

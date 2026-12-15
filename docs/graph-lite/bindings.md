@@ -76,6 +76,11 @@ Python, Ruby and JavaScript load at first use, in this order:
 3. the platform loader's own search for `libgraph-lite.so`,
    `libgraph-lite.dylib` or `graph-lite.dll`.
 
+Only an explicit path (1 or 2) is resolved to a file. The fallback name is
+handed to the platform loader untouched, so a same-named file in the working
+directory is never picked up by accident: the loader's search does not look
+there.
+
 Every entry point is bound at load. A library that lacks one — an older build —
 fails right there with an error naming the fix, never later at the first call
 that happens to need it.
@@ -83,7 +88,9 @@ that happens to need it.
 The library is bound **once per process**. Naming the bound library again is a
 no-op; naming a different one raises an error that gives both paths, because a
 live handle belongs to the library that made it and must never reach another
-build's code. Choose the library before the first call.
+build's code. Choose the library before the first call. In Python and Ruby the
+check, the bind and the publication happen under one lock, so two threads
+making a first load of different builds cannot both win.
 
 Rust links at build time. With `GRAPH_LITE_LIBRARY` set, `graph-lite-sys` links
 that exact file, not whichever `libgraph-lite.*` sits beside it; unset, the
@@ -170,7 +177,10 @@ dropped while borrowed.
 
 A wrapper is the only owner of its native handle, and there is no way to make a
 second one: no public constructor takes a pointer (adoption is private to
-`load` and `snapshot`), and a Ruby handle refuses `dup` and `clone`. In
+`load`, `snapshot` and `traverse`), and a Ruby handle refuses `dup` and `clone`.
+Where a call takes another handle (a batch to apply, a filter), Python and
+Ruby check its type first: an integer or a handle of the wrong kind raises
+instead of being marshalled as a pointer. In
 JavaScript, option objects and iterables are read into plain values before a
 handle is borrowed for the call, so a getter that closes the graph produces the
 closed-handle error instead of a call on freed memory.

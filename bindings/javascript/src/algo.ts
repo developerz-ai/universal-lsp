@@ -31,7 +31,8 @@ export interface PagerankOptions {
 type Values = Float32Array | BigUint64Array;
 
 /**
- * Runs a per-node algorithm into buffers sized for the admitted nodes only.
+ * Runs a per-node algorithm into buffers sized for the admitted nodes only,
+ * and returns the map from node id to value, filled straight from the buffers.
  * `run` makes one ABI call; the first, with null buffers and capacity 0, is the
  * ABI's size query and computes nothing.
  */
@@ -44,20 +45,21 @@ function sized<V extends Values>(
     capacity: bigint,
     count: BigUint64Array,
   ) => number,
-): Array<[bigint, V[number]]> {
+): Map<bigint, V[number]> {
+  const result = new Map<bigint, V[number]>();
   const count = new BigUint64Array(1);
   const probe = run(null, null, 0n, count);
   if (probe !== Status.bufferTooSmall) {
     check(probe, operation);
-    return [];
+    return result;
   }
   const capacity = Number(count[0]);
   const ids = new BigUint64Array(capacity);
   const values = allocate(capacity);
   check(run(ids, values, BigInt(capacity), count), operation);
-  const pairs: Array<[bigint, V[number]]> = [];
-  for (let i = 0; i < Number(count[0]); i++) pairs.push([ids[i] as bigint, values[i] as V[number]]);
-  return pairs;
+  const found = Number(count[0]);
+  for (let i = 0; i < found; i++) result.set(ids[i] as bigint, values[i] as V[number]);
+  return result;
 }
 
 /** Scores by node id. */
@@ -67,7 +69,7 @@ export function pagerank(graph: Handle, options: PagerankOptions = {}): Map<bigi
   const rounds = u32(options.maxIterations ?? 100, 'maxIterations');
   const tolerance = options.tolerance ?? 1e-6;
   const seeds = idArray(options.seeds ?? []);
-  const pairs = sized(
+  return sized(
     'graph_lite_pagerank',
     (length) => new Float32Array(length),
     (...buffers) =>
@@ -82,7 +84,6 @@ export function pagerank(graph: Handle, options: PagerankOptions = {}): Map<bigi
         ...buffers,
       ),
   );
-  return new Map(pairs);
 }
 
 type PartitionCall = (
@@ -95,12 +96,12 @@ type PartitionCall = (
 
 function partition(operation: string, call: PartitionCall): Partition {
   const groups = new BigUint64Array(1);
-  const pairs = sized(
+  const labels = sized(
     operation,
     (length) => new BigUint64Array(length),
     (...buffers) => call(...buffers, groups),
   );
-  return { labels: new Map(pairs), count: Number(groups[0]) };
+  return { labels, count: Number(groups[0]) };
 }
 
 /** Each node's component, named by its smallest node id. */

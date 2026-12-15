@@ -185,7 +185,8 @@ Wild match_from(std::string_view p, std::size_t pi, std::string_view t, std::siz
             continue;
         } else if (c == '\\') {
             // A backslash that ends the pattern quotes nothing: never a match.
-            if (++pi == p.size() || p[pi] != t[ti]) {
+            ++pi;
+            if (pi == p.size() || p[pi] != t[ti]) {
                 return Wild::no_match;
             }
         } else if (c != t[ti]) {
@@ -258,8 +259,11 @@ std::string_view trim_trailing_spaces(std::string_view line) {
             first_space = first_space == std::string_view::npos ? i : first_space;
             continue;
         }
-        if (line[i] == '\\' && ++i == line.size()) {
-            return line;
+        if (line[i] == '\\') {
+            ++i;
+            if (i == line.size()) {
+                return line;
+            }
         }
         first_space = std::string_view::npos;
     }

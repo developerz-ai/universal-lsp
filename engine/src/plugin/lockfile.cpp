@@ -157,6 +157,7 @@ Lockfile parse_lockfile(std::string_view text, std::string_view source) {
 
 std::string render_lockfile(const Lockfile& lock) {
     std::vector<const LockedPlugin*> sorted;
+    sorted.reserve(lock.plugins.size());
     for (const LockedPlugin& plugin : lock.plugins) {
         sorted.push_back(&plugin);
     }

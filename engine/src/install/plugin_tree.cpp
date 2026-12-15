@@ -149,7 +149,10 @@ PluginTree read_plugin_archive(std::string_view tar) {
         std::string name(field(block, 0, 100));
         if (field(block, 257, 5) == "ustar") {
             if (const std::string_view prefix = field(block, 345, 155); !prefix.empty()) {
-                name = std::string(prefix) + "/" + name;
+                std::string joined(prefix);
+                joined += '/';
+                joined += name;
+                name = std::move(joined);
             }
         }
         const std::string_view body = tar.substr(data, *size);

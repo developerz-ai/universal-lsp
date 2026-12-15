@@ -64,7 +64,11 @@ std::string watch_lines(std::string_view kind, const WatchHealth& watch) {
     if (!watch.skipped.empty()) {
         out += "  skipped_files:\n";
         for (const auto& [path, reason] : watch.skipped) {
-            out += "    " + path + ": " + reason + "\n";
+            out += "    ";
+            out += path;
+            out += ": ";
+            out += reason;
+            out += '\n';
         }
         const std::size_t total = watch.too_large + watch.binary;
         if (total > watch.skipped.size()) {

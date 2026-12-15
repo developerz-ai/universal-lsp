@@ -22,11 +22,26 @@ export const ValueKind = { int: 0, double: 1, bool: 2, string: 3 } as const;
 export type ValueKindName = keyof typeof ValueKind;
 const VALUE_KIND_NAMES = Object.keys(ValueKind) as ValueKindName[];
 
+/** Proof that a pointer was just returned by the library to this module. */
+const ADOPT: unique symbol = Symbol('adopt');
+
 /** A property graph. One writer; a snapshot() is read-only and frozen. */
 export class Graph extends Handle {
-  constructor(adopted?: Pointer) {
+  /**
+   * `new Graph()` makes an empty graph. Adoption of an existing pointer is for
+   * load() and snapshot() only: a second wrapper around a pointer that already
+   * has an owner would release it twice.
+   */
+  constructor(...adoption: [] | [typeof ADOPT, Pointer]) {
+    if (adoption.length > 0 && adoption[0] !== ADOPT) {
+      throw new TypeError(
+        'new Graph() takes no arguments; a graph comes from new Graph(), Graph.load(path) ' +
+          'or graph.snapshot()',
+      );
+    }
     super(
-      adopted ?? created('graph_lite_graph_create', (out) => lib().graph_lite_graph_create(out)),
+      adoption[1] ??
+        created('graph_lite_graph_create', (out) => lib().graph_lite_graph_create(out)),
       (pointer) => lib().graph_lite_graph_destroy(pointer),
     );
   }
@@ -41,7 +56,7 @@ export class Graph extends Handle {
       (out) => lib().graph_lite_load(cstr(path), out, offset),
       () => ({ offset: offset[0] }),
     );
-    return new Graph(pointer);
+    return new Graph(ADOPT, pointer);
   }
 
   /** Writes the graph to `path` atomically; returns the file size in bytes. */
@@ -237,7 +252,9 @@ export class Graph extends Handle {
         const buffer = new Uint8Array(Number(length[0]) + 1);
         const status = lib().graph_lite_get_string(...args, buffer, BigInt(buffer.length), length);
         check(status, 'graph_lite_get_string');
-        return new TextDecoder().decode(buffer.subarray(0, Number(length[0])));
+        return new TextDecoder('utf-8', { ignoreBOM: true }).decode(
+          buffer.subarray(0, Number(length[0])),
+        );
       }
     }
   }
@@ -255,7 +272,7 @@ export class Graph extends Handle {
   // -- cursors, walks and paths ---------------------------------------------
 
   cursor(kind: walks.CursorKindName, node: Unsigned = 0): walks.Cursor {
-    return new walks.Cursor(this.pointer, kind, node);
+    return new walks.Cursor(this, kind, node);
   }
 
   /** Every node id, ascending. */
@@ -270,7 +287,7 @@ export class Graph extends Handle {
 
   /** Walks from `start`. Filter by one tag each, or by a Filter. */
   traverse(start: Unsigned, options?: walks.TraverseOptions): walks.Traversal {
-    return new walks.Traversal(this.pointer, start, options);
+    return new walks.Traversal(this, start, options);
   }
 
   /** One admissible path as node ids, or null when there is none. */
@@ -279,12 +296,12 @@ export class Graph extends Handle {
     target: Unsigned,
     options?: Omit<walks.PathOptions, 'filter'>,
   ): bigint[] | null {
-    return walks.anyPath(this.pointer, start, target, options);
+    return walks.anyPath(this, start, target, options);
   }
 
   /** A path with the fewest edges, or null when there is none. */
   shortestPath(start: Unsigned, target: Unsigned, options?: walks.PathOptions): bigint[] | null {
-    return walks.shortestPath(this.pointer, start, target, options);
+    return walks.shortestPath(this, start, target, options);
   }
 
   // -- snapshots, reservations, batches, compaction -------------------------
@@ -292,6 +309,7 @@ export class Graph extends Handle {
   /** A read-only graph frozen now. It may outlive this graph; close it too. */
   snapshot(): Graph {
     return new Graph(
+      ADOPT,
       created('graph_lite_snapshot', (out) => lib().graph_lite_snapshot(this.pointer, out)),
     );
   }
@@ -334,27 +352,27 @@ export class Graph extends Handle {
 
   /** Scores by node id. `seeds` makes it personalized PageRank. */
   pagerank(options?: algo.PagerankOptions): Map<bigint, number> {
-    return algo.pagerank(this.pointer, options);
+    return algo.pagerank(this, options);
   }
 
   /** Each node's component, named by its smallest node id. */
   stronglyConnectedComponents(filter?: Filter): algo.Partition {
-    return algo.stronglyConnectedComponents(this.pointer, filter);
+    return algo.stronglyConnectedComponents(this, filter);
   }
 
   /** As strongly connected, with edge direction ignored. */
   weaklyConnectedComponents(filter?: Filter): algo.Partition {
-    return algo.weaklyConnectedComponents(this.pointer, filter);
+    return algo.weaklyConnectedComponents(this, filter);
   }
 
   /** Communities by label propagation. */
   labelPropagation(options?: { filter?: Filter; maxIterations?: number }): algo.Partition {
-    return algo.labelPropagation(this.pointer, options);
+    return algo.labelPropagation(this, options);
   }
 
   /** For each start, how many distinct nodes are within `maxHops` steps. */
   kHopCount(starts: Iterable<Unsigned>, options?: algo.KHopOptions): number[] {
-    return algo.kHopCount(this.pointer, starts, options);
+    return algo.kHopCount(this, starts, options);
   }
 
   #read(operation: string, call: (out: BigUint64Array) => number): bigint {

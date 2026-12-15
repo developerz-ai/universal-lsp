@@ -19,12 +19,12 @@ module GraphLite
     end
 
     def add_node_tag(tag)
-      GraphLite.call!(:graph_lite_filter_add_node_tag, address, tag)
+      GraphLite.call!(:graph_lite_filter_add_node_tag, self, tag)
       self
     end
 
     def add_edge_tag(tag)
-      GraphLite.call!(:graph_lite_filter_add_edge_tag, address, tag)
+      GraphLite.call!(:graph_lite_filter_add_edge_tag, self, tag)
       self
     end
   end
@@ -36,7 +36,7 @@ module GraphLite
     # The next id, or nil at the end.
     def next_id
       out = ABI::Out.u64
-      status = ABI.call(self.class::NEXT, address, out)
+      status = ABI.call(self.class::NEXT, self, out)
       return nil if status == STATUS[:end]
 
       GraphLite.check(status, self.class::NEXT.to_s)
@@ -61,13 +61,13 @@ module GraphLite
 
     def initialize(graph, kind, node = 0)
       super()
-      create(:graph_lite_cursor_open, graph.address, GraphLite.enum(CURSOR_KIND, kind, "cursor kind"), node)
+      create(:graph_lite_cursor_open, graph, GraphLite.enum(CURSOR_KIND, kind, "cursor kind"), node)
     end
 
     # Every remaining id as an Array, in one call.
     def drain
       GraphLite.fill_ids("graph_lite_cursor_drain") do |buffer, capacity, count|
-        ABI.call(:graph_lite_cursor_drain, address, buffer, capacity, count)
+        ABI.call(:graph_lite_cursor_drain, self, buffer, capacity, count)
       end
     end
   end
@@ -82,10 +82,13 @@ module GraphLite
       adopt(address)
     end
 
+    # Only Graph#traverse makes one: a second wrapper would release the handle twice.
+    private_class_method :new
+
     # True when a depth or result limit cut the walk short.
     def partial?
       out = ABI::Out.i32
-      GraphLite.call!(:graph_lite_traversal_partial, address, out)
+      GraphLite.call!(:graph_lite_traversal_partial, self, out)
       out.unpack1("l") == 1
     end
   end
@@ -103,14 +106,14 @@ module GraphLite
                  filter: nil, max_depth: nil, max_results: nil)
       Walks.refuse_both(filter, node_tag, edge_tag)
       out = ABI::Out.pointer
-      head = [address, start, GraphLite.enum(ORDER, order, "order"), direction_of(direction)]
+      head = [self, start, GraphLite.enum(ORDER, order, "order"), direction_of(direction)]
       tail = [max_depth || ABI::UINT64_MAX, max_results || ABI::UINT64_MAX, out]
       if filter
-        GraphLite.call!(:graph_lite_traversal_open_filtered, *head, filter.address, *tail)
+        GraphLite.call!(:graph_lite_traversal_open_filtered, *head, filter, *tail)
       else
         GraphLite.call!(:graph_lite_traversal_open, *head, *Walks.single_tags(node_tag, edge_tag), *tail)
       end
-      Traversal.new(out.unpack1("J"))
+      Traversal.send(:new, out.unpack1("J"))
     end
 
     # One admissible path as an Array of node ids, or nil when there is none.
@@ -124,7 +127,7 @@ module GraphLite
       Walks.refuse_both(filter, node_tag, edge_tag)
       if filter
         return path(:graph_lite_shortest_path_filtered, start, target, direction_of(direction),
-                    filter.address)
+                    filter)
       end
 
       path(:graph_lite_shortest_path, start, target, direction_of(direction),
@@ -148,7 +151,7 @@ module GraphLite
 
     def path(name, *arguments)
       GraphLite.fill_ids(name.to_s, capacity: 16) do |buffer, capacity, count|
-        ABI.call(name, address, *arguments, buffer, capacity, count)
+        ABI.call(name, self, *arguments, buffer, capacity, count)
       end
     rescue NoPathError
       nil

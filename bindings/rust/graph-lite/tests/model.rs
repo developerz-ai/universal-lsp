@@ -1,35 +1,14 @@
 //! The model, properties, snapshots, batches and files, against the real library.
 
 mod common;
+mod scratch;
 
 use std::fs;
-use std::path::PathBuf;
 use std::thread;
 
 use common::{chain, Outcome};
 use graph_lite::{Batch, Graph, Id, Kind, Status, Value, ValueKind, Walk};
-
-/// A file path under a fresh temporary directory, removed on drop.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(name: &str) -> std::io::Result<Self> {
-        let directory =
-            std::env::temp_dir().join(format!("graph-lite-rs-{}-{name}", std::process::id()));
-        fs::create_dir_all(&directory)?;
-        Ok(Self(directory))
-    }
-
-    fn file(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use scratch::Scratch;
 
 #[test]
 fn version_matches_the_linked_library() -> Outcome {
@@ -309,5 +288,25 @@ fn dropped_handles_release_their_memory() -> Outcome {
         assert_eq!(traversal.count(), 8);
         assert_eq!(snapshot.node_count(), 8);
     }
+    Ok(())
+}
+
+#[test]
+fn a_scratch_directory_is_never_adopted_from_someone_else() -> Outcome {
+    let outer = Scratch::new("outer")?;
+    let taken = outer
+        .path()
+        .join(format!("graph-lite-rs-{}-taken-0", std::process::id()));
+    fs::create_dir(&taken)?;
+    let theirs = taken.join("theirs.txt");
+    fs::write(&theirs, "not ours")?;
+
+    let ours = Scratch::new_in(outer.path(), "taken")?;
+    assert_ne!(ours.path(), taken);
+    fs::write(ours.file("ours.txt"), "ours")?;
+    let ours_path = ours.path().to_path_buf();
+    drop(ours);
+    assert!(!ours_path.exists());
+    assert_eq!(fs::read_to_string(&theirs)?, "not ours");
     Ok(())
 }

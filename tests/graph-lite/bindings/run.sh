@@ -41,7 +41,7 @@ run_python() {
 
 run_ruby() {
     need ruby ruby
-    (cd "$repo/bindings/ruby" && ruby -Ilib test/graph_lite_test.rb)
+    (cd "$repo/bindings/ruby" && ruby -Ilib -e 'Dir["test/*_test.rb"].sort.each { |file| require_relative file }')
 }
 
 run_javascript() {

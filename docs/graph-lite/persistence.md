@@ -172,7 +172,9 @@ that is anywhere in the file. The load copies the two end arrays side by side
 into memory of its own first (8 bytes an edge, on large pages where the system
 gives them), so each listed edge costs one scattered read instead of two, and
 asks for the read a few dozen entries ahead. The copy is released before the load
-returns; nothing of it is kept.
+returns; nothing of it is kept. It buys speed only: a load that is refused the
+memory checks against the file's own arrays instead and gives the same answer —
+the same graph, or the same refusal at the same offset.
 
 **Zero-copy only where the bytes cannot change.** The checksums are verified once,
 at load; afterwards the graph indexes its base arrays directly, so those bytes must

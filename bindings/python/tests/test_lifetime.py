@@ -1,0 +1,162 @@
+"""Handle lifetime and library loading, observed at the native boundary.
+
+Run with GRAPH_LITE_LIBRARY set to the built library:
+    GRAPH_LITE_LIBRARY=/path/to/libgraph-lite.so python3 -m unittest discover -s tests
+"""
+
+import contextlib
+import gc
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+
+import graph_lite as gl
+from graph_lite import Graph
+
+
+@contextlib.contextmanager
+def spied(name, replacement=None):
+    """Records every call of one bound entry point; the real one still runs
+    unless ``replacement`` stands in for it."""
+    library = gl._abi.lib()
+    original = getattr(library, name)
+    calls = []
+
+    def spy(*arguments):
+        calls.append(arguments)
+        return (replacement or original)(*arguments)
+
+    setattr(library, name, spy)
+    try:
+        yield calls
+    finally:
+        setattr(library, name, original)
+
+
+class LifetimeTest(unittest.TestCase):
+    def test_a_closed_handle_refuses_use_and_closes_twice_safely(self):
+        with spied("graph_lite_graph_destroy") as released:
+            g = Graph()
+            g.close()
+            g.close()
+        self.assertEqual(len(released), 1)
+        self.assertTrue(g.closed)
+        with self.assertRaises(gl.ClosedError):
+            g.add_node(1)
+        with self.assertRaises(gl.ClosedError):
+            _ = g.node_count
+
+    def test_an_abandoned_handle_is_released_once_by_the_collector(self):
+        with spied("graph_lite_graph_destroy") as released:
+            g = Graph()
+            pointer = g._lease.pointer
+            del g
+            gc.collect()
+        self.assertEqual(released, [(pointer,)])
+
+    def test_close_waits_for_a_call_in_flight_on_another_thread(self):
+        started, finish = threading.Event(), threading.Event()
+
+        def blocked(_pointer):
+            started.set()
+            finish.wait(30)
+            return 7
+
+        g = Graph()
+        pointer = g._lease.pointer
+        answers = []
+        with spied("graph_lite_graph_destroy") as released:
+            with spied("graph_lite_node_count", blocked):
+                reader = threading.Thread(target=lambda: answers.append(g.node_count))
+                reader.start()
+                self.assertTrue(started.wait(30))
+                g.close()
+                self.assertTrue(g.closed)
+                self.assertEqual(released, [], "released under a call still using it")
+                with self.assertRaises(gl.ClosedError):
+                    g.add_node(1)
+                finish.set()
+                reader.join(30)
+            self.assertEqual(answers, [7])
+            self.assertEqual(released, [(pointer,)])
+
+    def test_a_filter_in_use_is_kept_alive_too(self):
+        started, finish = threading.Event(), threading.Event()
+
+        def blocked(*_arguments):
+            started.set()
+            finish.wait(30)
+            return gl.Status.NOT_FOUND
+
+        with Graph() as g, spied("graph_lite_filter_destroy") as released:
+            only = gl.Filter(node_tags=[1])
+            with spied("graph_lite_traversal_open_filtered", blocked):
+                errors = []
+
+                def walk():
+                    try:
+                        g.traverse(1, filter=only)
+                    except gl.NotFoundError as error:
+                        errors.append(error)
+
+                reader = threading.Thread(target=walk)
+                reader.start()
+                self.assertTrue(started.wait(30))
+                only.close()
+                self.assertEqual(released, [])
+                finish.set()
+                reader.join(30)
+            self.assertEqual(len(errors), 1)
+            self.assertEqual(len(released), 1)
+
+
+class SizeQueryTest(unittest.TestCase):
+    def test_result_buffers_are_sized_for_the_admitted_nodes(self):
+        with Graph() as g, gl.Filter(node_tags=[2]) as only:
+            for _ in range(50):
+                g.add_node(1)
+            lone = g.add_node(2)
+            with spied("graph_lite_wcc") as calls:
+                self.assertEqual(g.weakly_connected_components(filter=only), ({lone: lone}, 1))
+            self.assertEqual([arguments[4] for arguments in calls], [0, 1])
+            with spied("graph_lite_pagerank") as calls:
+                self.assertEqual(list(g.pagerank(filter=only)), [lone])
+            self.assertEqual([arguments[9] for arguments in calls], [0, 1])
+
+
+class LibraryLoadingTest(unittest.TestCase):
+    def test_the_bound_library_cannot_be_replaced(self):
+        bound = gl._abi._library_path
+        self.assertIs(gl.load_library(bound), gl._abi.lib())
+        with tempfile.TemporaryDirectory() as directory:
+            other = os.path.join(directory, "libgraph-lite-other.so")
+            shutil.copy(bound, other)
+            with Graph() as g:
+                with self.assertRaises(gl.LibraryLoadError) as raised:
+                    gl.load_library(other)
+                self.assertIn(bound, str(raised.exception))
+                self.assertIn(os.path.realpath(other), str(raised.exception))
+                self.assertEqual(g.add_node(1), 1)
+
+    def test_a_missing_library_names_the_fix(self):
+        script = (
+            "import graph_lite as gl\n"
+            "try:\n"
+            "    gl.load_library('/nonexistent/libgraph-lite.so')\n"
+            "except gl.LibraryLoadError as error:\n"
+            "    print(error)\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True, check=True,
+            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        )  # fmt: skip
+        self.assertIn("/nonexistent/libgraph-lite.so", result.stdout)
+        self.assertIn("GRAPH_LITE_LIBRARY", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

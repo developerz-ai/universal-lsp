@@ -17,7 +17,7 @@ module GraphLite
     end
 
     # Number of operations recorded.
-    def size = ABI.call(:graph_lite_batch_size, address)
+    def size = ABI.call(:graph_lite_batch_size, self)
 
     def add_node(node, tag) = record(:graph_lite_batch_add_node, node, tag)
 
@@ -37,7 +37,7 @@ module GraphLite
     private
 
     def record(name, *arguments)
-      GraphLite.call!(name, address, *arguments)
+      GraphLite.call!(name, self, *arguments)
       self
     end
   end

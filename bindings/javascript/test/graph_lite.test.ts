@@ -49,13 +49,6 @@ describe('library', () => {
     expect(gl.statusString(3)).not.toBe('');
     expect(gl.statusString(12345)).not.toBe('');
   });
-
-  test('a missing library names the fix', () => {
-    const error = thrown(() => gl.loadLibrary('/nonexistent/libgraph-lite.so'));
-    expect(error).toBeInstanceOf(gl.LibraryLoadError);
-    expect(error.message).toContain('GRAPH_LITE_LIBRARY');
-    expect(graph.nodeCount).toBe(0);
-  });
 });
 
 describe('model', () => {
@@ -130,6 +123,23 @@ describe('properties', () => {
     expect(graph.propertyKind('node', node, 'whole')).toBe('double');
     expect(graph.propertyKind('node', node, 'int')).toBe('int');
     expect(graph.propertyKind('node', node, 'text')).toBe('string');
+  });
+
+  test('a leading byte-order mark survives the round trip', () => {
+    const node = graph.addNode(1);
+    graph.setProperty('node', node, '\uFEFFkey', '\uFEFFname');
+    expect(graph.getProperty('node', node, '\uFEFFkey')).toBe('\uFEFFname');
+  });
+
+  test('an unpaired surrogate is refused, not folded into U+FFFD', () => {
+    const node = graph.addNode(1);
+    graph.setProperty('node', node, '\uFFFD', 'replacement');
+    expect(() => graph.setProperty('node', node, '\uD800', 'lone')).toThrow(/unpaired surrogate/);
+    expect(() => graph.setProperty('node', node, 'k', 'a\uDC00')).toThrow(RangeError);
+    expect(() => graph.getProperty('node', node, '\uD800')).toThrow(RangeError);
+    expect(graph.getProperty('node', node, '\uFFFD')).toBe('replacement');
+    graph.setProperty('node', node, 'pair', '\uD83D\uDE00');
+    expect(graph.getProperty('node', node, 'pair')).toBe('😀');
   });
 
   test('edge properties overwrite and remove', () => {
@@ -226,6 +236,15 @@ describe('walks', () => {
     using none = new Filter({ edgeTags: [12345] });
     expect(graph.shortestPath(first, last, { filter: none })).toBeNull();
     expect(() => graph.shortestPath(first, 9999)).toThrow(gl.NotFoundError);
+  });
+
+  test('anyPath refuses a filter instead of ignoring it', () => {
+    const nodes = chain(graph, 3);
+    graph.addEdge(at(nodes, 0), at(nodes, 2), 99);
+    using only = new Filter({ edgeTags: [10] });
+    const options: gl.PathOptions = { direction: 'forward', filter: only };
+    expect(() => graph.anyPath(at(nodes, 0), at(nodes, 2), options)).toThrow(/shortestPath/);
+    expect(graph.shortestPath(at(nodes, 0), at(nodes, 2), options)).toEqual(nodes);
   });
 });
 
@@ -373,24 +392,5 @@ describe('algorithms', () => {
     expect(graph.kHopCount([at(nodes, 0)])).toEqual([5]);
     expect(graph.kHopCount([at(nodes, 5)], { direction: 'reverse' })).toEqual([5]);
     expect(() => graph.kHopCount([9999])).toThrow(gl.NotFoundError);
-  });
-});
-
-describe('lifetime', () => {
-  test('a closed handle refuses use and closes twice safely', () => {
-    const g = new Graph();
-    g.close();
-    g.close();
-    expect(g.closed).toBe(true);
-    expect(() => g.addNode(1)).toThrow(gl.ClosedError);
-    expect(() => g.nodeCount).toThrow(gl.ClosedError);
-  });
-
-  test('abandoned handles are released by the collector', () => {
-    for (let round = 0; round < 50; round++) {
-      for (let i = 0; i < 200; i++) chain(new Graph(), 3);
-      Bun.gc(true);
-    }
-    expect(graph.nodeCount).toBe(0);
   });
 });

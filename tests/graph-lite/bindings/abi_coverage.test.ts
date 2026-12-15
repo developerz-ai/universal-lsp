@@ -6,7 +6,9 @@
  *   bun test tests/graph-lite/bindings
  */
 import { describe, expect, test } from 'bun:test';
-import { resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { audit, BINDINGS, type Bound, compare, parseRust } from './abi_bindings.ts';
 import { parseDeclarations, readAbi } from './abi_header.ts';
 
@@ -49,12 +51,48 @@ describe('graph-lite.h', () => {
     ]);
   });
 
+  test('an export declared in the umbrella header itself is found', async () => {
+    const include = mkdtempSync(join(tmpdir(), 'graph-lite-abi-'));
+    try {
+      mkdirSync(join(include, 'graph-lite'));
+      await Bun.write(
+        join(include, 'graph-lite.h'),
+        '#include "graph-lite/core.h"\nGRAPH_LITE_API int graph_lite_in_the_umbrella(void);\n',
+      );
+      await Bun.write(
+        join(include, 'graph-lite/core.h'),
+        'GRAPH_LITE_API void graph_lite_in_an_area(graph_lite_graph* g);\n',
+      );
+      expect((await readAbi(include)).map((fn) => fn.name)).toEqual([
+        'graph_lite_in_the_umbrella',
+        'graph_lite_in_an_area',
+      ]);
+    } finally {
+      rmSync(include, { recursive: true, force: true });
+    }
+  });
+
+  test('a directory with no public header is an error, not an empty ABI', async () => {
+    const empty = mkdtempSync(join(tmpdir(), 'graph-lite-abi-'));
+    try {
+      expect(readAbi(empty)).rejects.toThrow(/no public header/);
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  });
+
   test('a type with no width class is an error, not a guess', () => {
     expect(() => parseDeclarations('GRAPH_LITE_API long graph_lite_wide(short value);')).toThrow(
       /no width class/,
     );
   });
 });
+
+function binding(name: string) {
+  const found = BINDINGS.find((candidate) => candidate.name === name);
+  if (!found) throw new Error(`no binding named ${name}`);
+  return found;
+}
 
 describe('the comparison', () => {
   const header = parseDeclarations(`
@@ -65,22 +103,46 @@ describe('the comparison', () => {
     ['graph_lite_one', { returns: 'i32', params: ['ptr', 'u64'] }],
     ['graph_lite_two', { returns: 'usize', params: ['ptr'] }],
   ]);
-  const calls = 'graph_lite_one(...) graph_lite_two(...)';
+  /** Real call sites of both entry points, in each wrapper's own idiom. */
+  const calls: Record<string, string> = {
+    python:
+      'check(call("graph_lite_one", self, n), "graph_lite_one")\ncall("graph_lite_two", self)',
+    ruby: 'GraphLite.call!(:graph_lite_one, self, n)\nABI.call(:graph_lite_two, self)',
+    javascript: 'lib().graph_lite_one(this.pointer, n);\nlib().graph_lite_two(this.pointer);',
+    rust: 'unsafe { sys::graph_lite_one(self.as_ptr(), n) };\nunsafe { sys::graph_lite_two(raw) }',
+  };
+  /** The same wrappers with the second call gone and only a comment naming it. */
+  const mentions: Record<string, string> = {
+    python:
+      'call("graph_lite_one", self, n)\n# graph_lite_two(...) "graph_lite_two"\n"""call("graph_lite_two")"""',
+    ruby: 'ABI.call(:graph_lite_one, self, n)\n# ABI.call(:graph_lite_two, self)\nx = 1 # :graph_lite_two',
+    javascript:
+      'lib().graph_lite_one(p, n);\n// lib().graph_lite_two(p)\n/* lib().graph_lite_two(p) */',
+    rust: 'sys::graph_lite_one(p, n);\n// sys::graph_lite_two(p)\n/// sys::graph_lite_two(p)\n/* sys::graph_lite_two(p) */',
+  };
 
-  test('a matching binding has no findings', () => {
-    expect(compare('demo', header, exact, calls)).toEqual([]);
-  });
+  for (const { name } of BINDINGS) {
+    test(`${name}: real call sites match`, () => {
+      expect(compare(binding(name), header, exact, calls[name] ?? '')).toEqual([]);
+    });
+
+    test(`${name}: a comment that mentions a call is not a call site`, () => {
+      expect(compare(binding(name), header, exact, mentions[name] ?? '')).toEqual([
+        `${name}: graph_lite_two is declared but the wrapper never calls it`,
+      ]);
+    });
+  }
 
   test('a missing, a stale, a re-typed and an uncalled entry point are each reported', () => {
     const drifted = new Map<string, Bound>([
       ['graph_lite_one', { returns: 'i32', params: ['ptr', 'u32'] }],
       ['graph_lite_gone', { returns: 'void', params: [] }],
     ]);
-    expect(compare('demo', header, drifted, '')).toEqual([
-      'demo: graph_lite_one is bound as (ptr, u32) -> i32, the header says (ptr, u64) -> i32',
-      'demo: graph_lite_one is declared but the wrapper never calls it',
-      'demo: graph_lite_two is exported by graph-lite.h but not bound',
-      'demo: graph_lite_gone is bound but graph-lite.h does not export it',
+    expect(compare(binding('rust'), header, drifted, '')).toEqual([
+      'rust: graph_lite_one is bound as (ptr, u32) -> i32, the header says (ptr, u64) -> i32',
+      'rust: graph_lite_one is declared but the wrapper never calls it',
+      'rust: graph_lite_two is exported by graph-lite.h but not bound',
+      'rust: graph_lite_gone is bound but graph-lite.h does not export it',
     ]);
   });
 
@@ -98,6 +160,32 @@ describe('the comparison', () => {
     expect(bound.get('graph_lite_one')).toEqual({ returns: 'i32', params: ['ptr', 'u64'] });
     expect(bound.get('graph_lite_two')).toEqual({ returns: 'usize', params: ['ptr'] });
     expect(bound.get('graph_lite_three')).toEqual({ returns: 'void', params: ['ptr'] });
+  });
+
+  test('a Rust alias takes its width from its own declaration', () => {
+    const block = (id: string, tag: string) => `
+      pub type graph_lite_id = ${id};
+      pub type graph_lite_tag = ${tag};
+      extern "C" {
+          pub fn graph_lite_add(g: *mut graph_lite_graph, tag: graph_lite_tag) -> graph_lite_id;
+      }
+    `;
+    const header = parseDeclarations(
+      'GRAPH_LITE_API graph_lite_id graph_lite_add(graph_lite_graph* g, graph_lite_tag tag);',
+    );
+    const usage = 'sys::graph_lite_add(g, tag)';
+    const audit = (id: string, tag: string) =>
+      compare(binding('rust'), header, parseRust(block(id, tag)), usage);
+    expect(audit('u64', 'u64')).toEqual([]);
+    expect(audit('u32', 'u64')).toEqual([
+      'rust: graph_lite_add is bound as (ptr, u64) -> u32, the header says (ptr, u64) -> u64',
+    ]);
+    expect(audit('u64', 'u32')).toEqual([
+      'rust: graph_lite_add is bound as (ptr, u32) -> u64, the header says (ptr, u64) -> u64',
+    ]);
+    expect(() => parseRust('pub fn graph_lite_add(tag: graph_lite_tag);')).toThrow(
+      /no width class/,
+    );
   });
 });
 

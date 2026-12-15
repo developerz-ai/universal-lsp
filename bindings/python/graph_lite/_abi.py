@@ -143,6 +143,7 @@ SIGNATURES = {
 }
 
 _library = None
+_library_path = None
 
 
 def _default_name():
@@ -153,14 +154,28 @@ def _default_name():
     return "libgraph-lite.so"
 
 
+def _resolved(target):
+    """The file a path names, so two spellings of one library compare equal."""
+    return os.path.realpath(target) if os.path.exists(target) else target
+
+
 def load_library(path=None):
-    """Loads the shared library and binds every entry point.
+    """Loads the shared library and binds every entry point, once per process.
 
     ``path`` wins, then ``$GRAPH_LITE_LIBRARY``, then the platform loader's own
     search for the library's default name. Called implicitly on first use.
+    Naming the bound library again is a no-op; naming another one raises, because
+    live handles belong to the library that made them.
     """
-    global _library
-    target = path or os.environ.get(LIBRARY_ENV) or _default_name()
+    global _library, _library_path
+    target = _resolved(path or os.environ.get(LIBRARY_ENV) or _default_name())
+    if _library is not None:
+        if target == _library_path:
+            return _library
+        raise LibraryLoadError(
+            f"graph-lite is already bound to '{_library_path}' in this process; cannot "
+            f"load '{target}' as well. Choose the library before the first graph-lite call."
+        )
     try:
         handle = ctypes.CDLL(target)
     except OSError as error:
@@ -178,7 +193,7 @@ def load_library(path=None):
             ) from error
         function.restype = _RETURNS[returns]
         function.argtypes = arguments
-    _library = handle
+    _library, _library_path = handle, target
     return handle
 
 

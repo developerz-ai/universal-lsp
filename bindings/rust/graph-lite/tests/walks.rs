@@ -290,6 +290,11 @@ fn algorithms() -> Outcome {
     assert_eq!(communities.labels.len(), 5);
     let only = Filter::with_tags(&[2], &[])?;
     let filtered = g.weakly_connected_components(Some(&only))?;
+    let ranked = g.pagerank(&Pagerank {
+        filter: Some(&only),
+        ..Pagerank::default()
+    })?;
+    assert_eq!(ranked.keys().copied().collect::<Vec<_>>(), [lone]);
     assert_eq!(
         (filtered.count, filtered.labels),
         (1, BTreeMap::from([(lone, lone)]))

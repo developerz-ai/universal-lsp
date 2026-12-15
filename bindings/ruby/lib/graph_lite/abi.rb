@@ -111,20 +111,35 @@ module GraphLite
     @functions = nil
 
     class << self
-      # Loads the shared library and binds every entry point. `path` wins, then
-      # $GRAPH_LITE_LIBRARY, then the platform loader's search for the default
-      # name. Called implicitly on first use.
+      # Loads the shared library and binds every entry point, once per process.
+      # `path` wins, then $GRAPH_LITE_LIBRARY, then the platform loader's search
+      # for the default name. Called implicitly on first use. Naming the bound
+      # library again is a no-op; naming another one raises, because live
+      # handles belong to the library that made them.
       def load(path = nil)
-        target = path || ENV.fetch(LIBRARY_ENV, nil) || default_name
+        target = resolved(path || ENV.fetch(LIBRARY_ENV, nil) || default_name)
+        if @functions
+          return self if target == @path
+
+          raise LibraryLoadError,
+                "graph-lite is already bound to '#{@path}' in this process; cannot load " \
+                "'#{target}' as well. Choose the library before the first graph-lite call."
+        end
         handle = open_library(target)
         @functions = SIGNATURES.to_h do |name, (returns, arguments)|
           [name, [Fiddle::Function.new(address_of(handle, name, target), arguments, returns),
                   arguments, returns]]
         end
+        @path = target
         self
       end
 
-      # Calls one entry point, validating every integer and string argument.
+      # The bound library's path, or nil before the first load.
+      attr_reader :path
+
+      # Calls one entry point, validating every integer and string argument. A
+      # Handle argument is passed as its pointer and kept alive until the call
+      # returns: Fiddle releases the GVL, so another thread may close it meanwhile.
       def call(name, *values)
         load unless @functions
         function, arguments, returns = @functions.fetch(name)
@@ -132,12 +147,27 @@ module GraphLite
           raise ArgumentError, "#{name} takes #{arguments.size} arguments, got #{values.size}"
         end
 
-        converted = values.each_with_index.map { |value, index| convert(value, arguments[index]) }
-        result = function.call(*converted)
-        returns == STR ? result.to_s : result
+        leases = []
+        begin
+          converted = values.each_with_index.map do |value, index|
+            next convert(value, arguments[index]) unless value.is_a?(Handle)
+
+            lease = value.lease
+            address = lease.borrow(value.class.name)
+            leases << lease
+            address
+          end
+          result = function.call(*converted)
+          returns == STR ? result.to_s : result
+        ensure
+          leases.each(&:give_back)
+        end
       end
 
       private
+
+      # The file a path names, so two spellings of one library compare equal.
+      def resolved(target) = File.exist?(target) ? File.realpath(target) : target
 
       def default_name
         case RbConfig::CONFIG["host_os"]

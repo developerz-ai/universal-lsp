@@ -35,12 +35,6 @@ class GraphLiteTest < Minitest::Test
     refute_empty GraphLite.status_string(12_345)
   end
 
-  def test_a_missing_library_names_the_fix
-    error = assert_raises(GraphLite::LibraryLoadError) { GraphLite.load_library("/nonexistent/libgraph-lite.so") }
-    assert_includes error.message, "GRAPH_LITE_LIBRARY"
-    assert_equal 0, @graph.node_count
-  end
-
   def test_nodes_and_edges
     g = @graph
     a = g.add_node(7)
@@ -100,6 +94,8 @@ class GraphLiteTest < Minitest::Test
     assert_equal :bool, @graph.property_kind(:node, node, "yes")
     assert_equal :string, @graph.property_kind(:node, node, "text")
     assert_equal Encoding::UTF_8, @graph.get_property(:node, node, "text").encoding
+    @graph.set_property(:node, node, "\uFEFFkey", "\uFEFFname")
+    assert_equal "\uFEFFname", @graph.get_property(:node, node, "\uFEFFkey")
   end
 
   def test_edge_properties_overwrite_and_remove
@@ -327,37 +323,5 @@ class GraphLiteTest < Minitest::Test
     assert_equal [5], @graph.k_hop_count([nodes[5]], direction: :reverse)
     assert_raises(GraphLite::NotFoundError) { @graph.k_hop_count([9999]) }
     assert_raises(RangeError) { @graph.k_hop_count([-1]) }
-  end
-
-  def test_a_closed_handle_refuses_use_and_closes_twice_safely
-    g = GraphLite::Graph.new
-    g.close
-    g.close
-    assert_predicate g, :closed?
-    assert_raises(GraphLite::ClosedError) { g.add_node(1) }
-    assert_raises(GraphLite::ClosedError) { g.node_count }
-  end
-
-  def test_open_closes_at_the_end_of_its_block
-    held = nil
-    result = GraphLite::Graph.open do |g|
-      held = g
-      g.add_node(1)
-    end
-    assert_equal 1, result
-    assert_predicate held, :closed?
-  end
-
-  def test_an_abandoned_handle_is_released_by_its_finalizer
-    released = []
-    address = 12_345
-    original = GraphLite::ABI.method(:call)
-    GraphLite::ABI.define_singleton_method(:call) { |name, *arguments| released << [name, *arguments] }
-    begin
-      GraphLite::Handle.releaser(address, :graph_lite_graph_destroy).call(0)
-    ensure
-      GraphLite::ABI.define_singleton_method(:call, original)
-    end
-    assert_equal [[:graph_lite_graph_destroy, address]], released
   end
 end

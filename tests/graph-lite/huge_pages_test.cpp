@@ -15,7 +15,10 @@ namespace {
 
 using graph_lite::internal::advise_huge;
 using graph_lite::internal::assign_huge;
+using graph_lite::internal::huge_range;
+using graph_lite::internal::HugeRange;
 using graph_lite::internal::kHugeAdviceFrom;
+using graph_lite::internal::kLargePage;
 using graph_lite::internal::reserve_huge;
 using graph_lite::internal::resize_huge;
 
@@ -62,6 +65,36 @@ TEST(GraphLiteHugePages, GrowingKeepsWhatWasThereAndNeverShrinks) {
     reserve_huge(values, 10); // less than it holds: nothing to do
     EXPECT_EQ(values.capacity(), room);
     EXPECT_EQ(values, before);
+}
+
+// What the hint is given for, wherever a range starts and however long it is:
+// whole large pages, all of them inside the range, and every one the range
+// holds. A hint for nothing, or one a byte past either end, fails here.
+TEST(GraphLiteHugePages, TheHintedRangeIsEveryWholeLargePageInsideAndNoMore) {
+    const uintptr_t bases[] = {0, kLargePage, 7 * kLargePage, (uintptr_t{1} << 40) + kLargePage};
+    const size_t steps[] = {0, 1, 16, 4095, 4096, kLargePage / 2, kLargePage - 1};
+    const size_t lengths[] = {
+        kHugeAdviceFrom,     kHugeAdviceFrom + 1,  kHugeAdviceFrom + 4096,
+        3 * kLargePage - 1,  3 * kLargePage,       3 * kLargePage + 1,
+        10 * kLargePage + 5, 64 * kLargePage + 17, kHugeAdviceFrom + kLargePage};
+    for (const uintptr_t base : bases)
+        for (const size_t step : steps)
+            for (const size_t bytes : lengths) {
+                const uintptr_t address = base + step;
+                const HugeRange range = huge_range(address, bytes);
+                SCOPED_TRACE(testing::Message() << "address " << address << " bytes " << bytes);
+                ASSERT_GT(range.length, 0u) << "a range this long holds a whole large page";
+                EXPECT_EQ((address + range.offset) % kLargePage, 0u);
+                EXPECT_EQ(range.length % kLargePage, 0u);
+                EXPECT_LE(range.offset + range.length, bytes) << "past the end";
+                EXPECT_LT(range.offset, kLargePage) << "a whole page left out in front";
+                EXPECT_LT(bytes - range.offset - range.length, kLargePage)
+                    << "a whole page left out behind";
+            }
+    for (const size_t bytes : {size_t{0}, size_t{1}, kLargePage, kHugeAdviceFrom - 1})
+        EXPECT_EQ(huge_range(kLargePage + 16, bytes).length, 0u) << "too small: " << bytes;
+    static_assert(huge_range(4096, kHugeAdviceFrom).offset == kLargePage - 4096);
+    static_assert(huge_range(4096, kHugeAdviceFrom).length == kLargePage);
 }
 
 // A hint over the middle of written memory: bytes inside and around the range

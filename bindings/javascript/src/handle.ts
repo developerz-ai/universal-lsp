@@ -12,6 +12,11 @@ const INT64_MAX = 2n ** 63n - 1n;
 export type Unsigned = bigint | number;
 
 function integer(value: Unsigned, low: bigint, high: bigint, what: string): bigint {
+  // Checked by type first: BigInt() on anything else would run the caller's
+  // valueOf in the middle of marshalling a native call.
+  if (typeof value !== 'bigint' && typeof value !== 'number') {
+    throw new TypeError(`${what} must be a bigint or a number, got ${typeof value}`);
+  }
   if (typeof value === 'number' && !Number.isSafeInteger(value)) {
     throw new RangeError(`${what} must be an integer; ${value} is not one a number holds exactly`);
   }
@@ -41,6 +46,12 @@ export function cstr(text: string): Uint8Array {
   if (text.includes('\0')) {
     throw new RangeError(
       `${JSON.stringify(text)} contains a NUL; the C ABI would truncate it there`,
+    );
+  }
+  if (!text.isWellFormed()) {
+    throw new RangeError(
+      `${JSON.stringify(text)} has an unpaired surrogate; UTF-8 cannot carry it, and encoding ` +
+        'it as U+FFFD would collide with a real U+FFFD',
     );
   }
   return Buffer.from(`${text}\0`, 'utf8');

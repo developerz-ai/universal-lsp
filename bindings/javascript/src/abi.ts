@@ -6,6 +6,7 @@
  * must be here with the same parameter widths, and nothing stale may remain.
  */
 import { dlopen, FFIType } from 'bun:ffi';
+import { existsSync, realpathSync } from 'node:fs';
 import { LibraryLoadError } from './errors.ts';
 
 export const LIBRARY_ENV = 'GRAPH_LITE_LIBRARY';
@@ -118,6 +119,7 @@ export const SIGNATURES = {
 type Library = ReturnType<typeof dlopen<typeof SIGNATURES>>['symbols'];
 
 let library: Library | undefined;
+let libraryPath: string | undefined;
 
 function defaultName(): string {
   if (process.platform === 'darwin') return 'libgraph-lite.dylib';
@@ -125,13 +127,27 @@ function defaultName(): string {
   return 'libgraph-lite.so';
 }
 
+/** The file a path names, so two spellings of one library compare equal. */
+function resolved(target: string): string {
+  return existsSync(target) ? realpathSync(target) : target;
+}
+
 /**
- * Loads the shared library and binds every entry point. `path` wins, then
- * $GRAPH_LITE_LIBRARY, then the platform loader's own search for the default
- * name. Called implicitly on first use.
+ * Loads the shared library and binds every entry point, once per process.
+ * `path` wins, then $GRAPH_LITE_LIBRARY, then the platform loader's own search
+ * for the default name. Called implicitly on first use. Naming the bound
+ * library again is a no-op; naming another one throws, because live handles
+ * belong to the library that made them.
  */
 export function loadLibrary(path?: string): Library {
-  const target = path ?? process.env[LIBRARY_ENV] ?? defaultName();
+  const target = resolved(path ?? process.env[LIBRARY_ENV] ?? defaultName());
+  if (library !== undefined) {
+    if (target === libraryPath) return library;
+    throw new LibraryLoadError(
+      `graph-lite is already bound to '${libraryPath}' in this process; cannot load ` +
+        `'${target}' as well. Choose the library before the first graph-lite call.`,
+    );
+  }
   try {
     library = dlopen(target, SIGNATURES).symbols;
   } catch (error) {
@@ -141,7 +157,13 @@ export function loadLibrary(path?: string): Library {
         'full path of a matching build or call loadLibrary(path).',
     );
   }
+  libraryPath = target;
   return library;
+}
+
+/** The bound library's path, or undefined before the first load. */
+export function boundLibraryPath(): string | undefined {
+  return libraryPath;
 }
 
 export function lib(): Library {

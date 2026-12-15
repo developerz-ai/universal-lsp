@@ -4,7 +4,6 @@ Run with GRAPH_LITE_LIBRARY set to the built library:
     GRAPH_LITE_LIBRARY=/path/to/libgraph-lite.so python3 -m unittest discover -s tests
 """
 
-import gc
 import os
 import tempfile
 import threading
@@ -35,12 +34,6 @@ class LibraryTest(unittest.TestCase):
     def test_status_string_is_readable_for_an_unknown_code(self):
         self.assertTrue(gl.status_string(Status.NOT_FOUND))
         self.assertTrue(gl.status_string(12345))
-
-    def test_a_missing_library_names_the_fix(self):
-        with self.assertRaises(gl.LibraryLoadError) as raised:
-            gl.load_library("/nonexistent/libgraph-lite.so")
-        self.assertIn("GRAPH_LITE_LIBRARY", str(raised.exception))
-        gl.load_library()  # restore the real one for the tests that follow
 
 
 class ModelTest(unittest.TestCase):
@@ -113,6 +106,10 @@ class PropertyTest(unittest.TestCase):
             self.assertIs(type(got), type(value))
         self.assertEqual(g.property_kind(Kind.NODE, n, "yes"), gl.ValueKind.BOOL)
         self.assertEqual(g.property_kind(Kind.NODE, n, "text"), gl.ValueKind.STRING)
+
+    def test_a_leading_byte_order_mark_survives_the_round_trip(self):
+        self.graph.set_property(Kind.NODE, self.node, "\ufeffkey", "\ufeffname")
+        self.assertEqual(self.graph.get_property(Kind.NODE, self.node, "\ufeffkey"), "\ufeffname")
 
     def test_edge_properties_overwrite_and_remove(self):
         g = self.graph
@@ -376,31 +373,15 @@ class AlgorithmTest(unittest.TestCase):
         with self.assertRaises(gl.NotFoundError):
             g.k_hop_count([9999])
 
-
-class LifetimeTest(unittest.TestCase):
-    def test_a_closed_handle_refuses_use_and_closes_twice_safely(self):
-        g = Graph()
-        g.close()
-        g.close()
-        self.assertTrue(g.closed)
-        with self.assertRaises(gl.ClosedError):
-            g.add_node(1)
-        with self.assertRaises(gl.ClosedError):
-            _ = g.node_count
-
-    def test_an_abandoned_handle_is_released_by_the_collector(self):
-        released = []
-        g = Graph()
-        g._finalizer.detach()
-        pointer = g._pointer
-        import weakref
-
-        g._finalizer = weakref.finalize(
-            g, lambda p: (released.append(p), gl._abi.lib().graph_lite_graph_destroy(p)), pointer
-        )
-        del g
-        gc.collect()
-        self.assertEqual(released, [pointer])
+    def test_an_id_too_wide_for_the_abi_is_refused_not_truncated(self):
+        node = self.graph.add_node(1)
+        for wide in (2**64 + node, -1):
+            with self.assertRaises(OverflowError):
+                self.graph.k_hop_count([wide])
+            with self.assertRaises(OverflowError):
+                self.graph.pagerank(seeds=[wide])
+        with self.assertRaises(TypeError):
+            self.graph.k_hop_count([1.0])
 
 
 if __name__ == "__main__":

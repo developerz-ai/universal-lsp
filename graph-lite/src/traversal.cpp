@@ -115,6 +115,9 @@ public:
         ++tail_;
     }
 
+    // Writable entries from the tail on, without growing.
+    [[nodiscard]] size_t spare() const noexcept { return nodes_.size() - tail_; }
+
     // Where the next entry goes, with at least `extra` writable ones from there.
     [[nodiscard]] uint32_t* room(size_t extra) {
         if (nodes_.size() - tail_ < extra) {
@@ -174,6 +177,15 @@ bool breadth_first(const Store& store, uint32_t origin, const CompiledFilter& fi
                 for (size_t done = 0; done < slice.size(); done += kStepEntries) {
                     const auto part =
                         slice.subspan(done, std::min(slice.size() - done, kStepEntries));
+                    if (queue.spare() < part.size()) {
+                        // Writing first would grow the queue for entries it may
+                        // not keep — double a full one for a single edge back
+                        // to a node already met. Here the bit decides first.
+                        for (const uint32_t candidate : part)
+                            if (discovered.insert(candidate))
+                                queue.push(candidate);
+                        continue;
+                    }
                     uint32_t* const out = queue.room(part.size());
                     size_t added = 0;
                     for (const uint32_t candidate : part) {

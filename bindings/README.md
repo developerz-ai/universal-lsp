@@ -36,7 +36,10 @@ configured with `GRAPH_LITE_LIBRARY_TYPE=STATIC` has nothing an FFI can load.
 `GRAPH_LITE_LIBRARY` is the library's full path. Python, Ruby and Bun read it
 at first use; without it they fall back to the platform loader's search, or you
 call `load_library(path)` / `loadLibrary(path)` yourself. The Rust `-sys` crate
-reads it at build time for the link search path.
+reads it at build time and links that exact file.
+
+The library is bound once per process: loading a second, different path raises
+an error naming both. Choose it before the first graph-lite call.
 
 ## Run the tests
 
@@ -50,7 +53,7 @@ or one binding directly:
 
 ```bash
 (cd bindings/python && python3 -m unittest discover -s tests)
-(cd bindings/ruby && ruby -Ilib test/graph_lite_test.rb)
+(cd bindings/ruby && ruby -Ilib -e 'Dir["test/*_test.rb"].sort.each { |file| require_relative file }')
 (cd bindings/javascript && bun test)
 (cd bindings/rust && LD_LIBRARY_PATH="$(dirname "$GRAPH_LITE_LIBRARY")" cargo test --workspace)
 ```
@@ -85,11 +88,14 @@ that is gone. To add an entry point:
 
 ## Handle lifetime
 
-A wrapper releases its C handle exactly once: on explicit close, at the end of
-a scope (`with`, `open { }`, `using`, `Drop`), or when the collector finalizes
-an abandoned object. After close, a call raises the binding's closed-handle
-error without reaching the library — the C ABI assigns no status code to a
-stale pointer, so the bindings never pass one.
+A wrapper is the only owner of its C handle and releases it exactly once: on
+explicit close, at the end of a scope (`with`, `open { }`, `using`, `Drop`), or
+when the collector finalizes an abandoned object. No public constructor adopts
+a pointer, and a Ruby handle cannot be `dup`ed or `clone`d. After close, a call
+raises the binding's closed-handle error without reaching the library — the C
+ABI assigns no status code to a stale pointer, so the bindings never pass one.
+In Python and Ruby a close from one thread waits for calls in flight on
+another before the native release runs.
 
 ## Not here
 

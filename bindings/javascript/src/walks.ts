@@ -1,5 +1,4 @@
 /** Cursors, traversals, tag-set filters and path queries. */
-import type { Pointer } from 'bun:ffi';
 import { lib } from './abi.ts';
 import { NoPathError, Status } from './errors.ts';
 import { check, created, fillIds, Handle, UINT64_MAX, type Unsigned, u64 } from './handle.ts';
@@ -79,11 +78,12 @@ abstract class IdStream extends Handle implements IterableIterator<bigint> {
 export class Cursor extends IdStream {
   protected readonly nextName = 'graph_lite_cursor_next';
 
-  constructor(graph: Pointer, kind: CursorKindName, node: Unsigned = 0) {
+  constructor(graph: Handle, kind: CursorKindName, node: Unsigned = 0) {
     const code = enumValue(CursorKind, kind, 'cursor kind');
+    const id = u64(node, 'node');
     super(
       created('graph_lite_cursor_open', (out) =>
-        lib().graph_lite_cursor_open(graph, code, u64(node, 'node'), out),
+        lib().graph_lite_cursor_open(graph.pointer, code, id, out),
       ),
       (pointer) => lib().graph_lite_cursor_destroy(pointer),
     );
@@ -122,37 +122,44 @@ export interface PathOptions extends TagChoice {
 }
 
 /** The four single-tag filter arguments: flag, tag, flag, tag. */
-function singleTags(options: TagChoice): [number, bigint, number, bigint] {
-  return [
-    options.nodeTag === undefined ? 0 : 1,
-    u64(options.nodeTag ?? 0, 'nodeTag'),
-    options.edgeTag === undefined ? 0 : 1,
-    u64(options.edgeTag ?? 0, 'edgeTag'),
-  ];
-}
+type SingleTags = [number, bigint, number, bigint];
 
-function refuseBoth(options: TagChoice): void {
-  if (options.filter && (options.nodeTag !== undefined || options.edgeTag !== undefined)) {
+/**
+ * A caller's tag choice read ONCE into plain values. Options may be getters
+ * that run caller code; everything is resolved here, before any native handle
+ * is borrowed, so that code cannot close a handle a call is about to use.
+ */
+function resolveTags(options: TagChoice): { filter?: Filter; single: SingleTags } {
+  const { nodeTag, edgeTag, filter } = options;
+  if (filter && (nodeTag !== undefined || edgeTag !== undefined)) {
     throw new TypeError('pass either filter or nodeTag/edgeTag, not both');
   }
+  return {
+    filter,
+    single: [
+      nodeTag === undefined ? 0 : 1,
+      u64(nodeTag ?? 0, 'nodeTag'),
+      edgeTag === undefined ? 0 : 1,
+      u64(edgeTag ?? 0, 'edgeTag'),
+    ],
+  };
 }
 
 /** Node ids of a walk computed at open. Created by Graph.traverse. */
 export class Traversal extends IdStream {
   protected readonly nextName = 'graph_lite_traversal_next';
 
-  constructor(graph: Pointer, start: Unsigned, options: TraverseOptions = {}) {
-    refuseBoth(options);
+  constructor(graph: Handle, start: Unsigned, options: TraverseOptions = {}) {
+    const { filter, single } = resolveTags(options);
     const from = u64(start, 'start');
     const order = enumValue(Order, options.order ?? 'breadthFirst', 'order');
     const direction = enumValue(Direction, options.direction ?? 'forward', 'direction');
     const depth = u64(options.maxDepth ?? UINT64_MAX, 'maxDepth');
     const results = u64(options.maxResults ?? UINT64_MAX, 'maxResults');
-    const filter = options.filter;
     const pointer = filter
       ? created('graph_lite_traversal_open_filtered', (out) =>
           lib().graph_lite_traversal_open_filtered(
-            graph,
+            graph.pointer,
             from,
             order,
             direction,
@@ -164,11 +171,11 @@ export class Traversal extends IdStream {
         )
       : created('graph_lite_traversal_open', (out) =>
           lib().graph_lite_traversal_open(
-            graph,
+            graph.pointer,
             from,
             order,
             direction,
-            ...singleTags(options),
+            ...single,
             depth,
             results,
             out,
@@ -203,34 +210,48 @@ function path(
 
 /** One admissible path as node ids, or null when there is none. */
 export function anyPath(
-  graph: Pointer,
+  graph: Handle,
   start: Unsigned,
   target: Unsigned,
   options: Omit<PathOptions, 'filter'> = {},
 ): bigint[] | null {
+  // The ABI has no filtered any-path; ignoring a filter would return a path it excludes.
+  if ((options as PathOptions).filter !== undefined) {
+    throw new TypeError(
+      'anyPath takes nodeTag/edgeTag only; for a Filter use shortestPath, which has a filtered form',
+    );
+  }
   const direction = enumValue(Direction, options.direction ?? 'forward', 'direction');
-  const tags = singleTags(options);
+  const { single } = resolveTags(options);
   const [from, to] = [u64(start, 'start'), u64(target, 'target')];
   return path('graph_lite_any_path', (buffer, capacity, count) =>
-    lib().graph_lite_any_path(graph, from, to, direction, ...tags, buffer, capacity, count),
+    lib().graph_lite_any_path(
+      graph.pointer,
+      from,
+      to,
+      direction,
+      ...single,
+      buffer,
+      capacity,
+      count,
+    ),
   );
 }
 
 /** A path with the fewest edges, or null when there is none. */
 export function shortestPath(
-  graph: Pointer,
+  graph: Handle,
   start: Unsigned,
   target: Unsigned,
   options: PathOptions = {},
 ): bigint[] | null {
-  refuseBoth(options);
+  const { filter, single } = resolveTags(options);
   const direction = enumValue(Direction, options.direction ?? 'forward', 'direction');
   const [from, to] = [u64(start, 'start'), u64(target, 'target')];
-  const filter = options.filter;
   if (filter) {
     return path('graph_lite_shortest_path_filtered', (buffer, capacity, count) =>
       lib().graph_lite_shortest_path_filtered(
-        graph,
+        graph.pointer,
         from,
         to,
         direction,
@@ -241,8 +262,16 @@ export function shortestPath(
       ),
     );
   }
-  const tags = singleTags(options);
   return path('graph_lite_shortest_path', (buffer, capacity, count) =>
-    lib().graph_lite_shortest_path(graph, from, to, direction, ...tags, buffer, capacity, count),
+    lib().graph_lite_shortest_path(
+      graph.pointer,
+      from,
+      to,
+      direction,
+      ...single,
+      buffer,
+      capacity,
+      count,
+    ),
   );
 }

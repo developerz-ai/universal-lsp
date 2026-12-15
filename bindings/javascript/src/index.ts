@@ -9,7 +9,7 @@ import { CString } from 'bun:ffi';
 import { lib } from './abi.ts';
 import { check, statusString } from './handle.ts';
 
-export { LIBRARY_ENV, loadLibrary } from './abi.ts';
+export { boundLibraryPath, LIBRARY_ENV, loadLibrary } from './abi.ts';
 export type { KHopOptions, PagerankOptions, Partition } from './algo.ts';
 export { Batch, Kind, type KindName, type PropertyValue } from './batch.ts';
 export * from './errors.ts';

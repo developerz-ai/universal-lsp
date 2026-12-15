@@ -79,10 +79,17 @@ export function parseDeclarations(source: string): AbiFunction[] {
   return functions;
 }
 
-/** Every entry point the umbrella header exports, in header order. */
+/**
+ * Every entry point the public headers export: the umbrella `graph-lite.h`
+ * itself, then the area headers it includes, each in header order.
+ */
 export async function readAbi(includeDir: string): Promise<AbiFunction[]> {
   const functions: AbiFunction[] = [];
-  const files = [...new Glob('graph-lite/*.h').scanSync({ cwd: includeDir })].sort();
+  const files = [
+    ...new Glob('graph-lite.h').scanSync({ cwd: includeDir }),
+    ...[...new Glob('graph-lite/*.h').scanSync({ cwd: includeDir })].sort(),
+  ];
+  if (files.length === 0) throw new Error(`abi_header.ts: no public header under ${includeDir}`);
   for (const file of files) {
     functions.push(...parseDeclarations(await Bun.file(`${includeDir}/${file}`).text()));
   }

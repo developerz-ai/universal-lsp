@@ -55,10 +55,15 @@ What holds everywhere:
   and `number` the double kind, in both directions.
 - **Caller-buffer listings are hidden.** Where the ABI takes a buffer and a
   capacity, the binding asks for the size, allocates and returns a native list.
+  The whole-graph algorithms use the same size query, so their result buffers
+  hold the nodes a filter admits, not every node in the graph.
 - **Snapshots, cursors and traversals outlive their graph**, as the ABI
   promises; no binding keeps a hidden reference to the source.
 
-Strings are UTF-8 in both directions. A stored string that is not valid UTF-8
+Strings are UTF-8 in both directions, byte for byte: a leading U+FEFF is data
+and survives a round trip, and a JavaScript string with an unpaired surrogate is
+refused (UTF-8 cannot carry it, and substituting U+FFFD would collide with a
+real one). A stored string that is not valid UTF-8
 (written by another embedder) fails to decode in Python, Ruby marks it UTF-8
 without validating, JavaScript substitutes U+FFFD, and Rust returns an error.
 
@@ -75,10 +80,19 @@ Every entry point is bound at load. A library that lacks one — an older build 
 fails right there with an error naming the fix, never later at the first call
 that happens to need it.
 
-Rust links at build time: `graph-lite-sys` adds the directory of
-`GRAPH_LITE_LIBRARY` to the link search path, or relies on the linker's own
-search when it is unset. At run time the loader must find the library too
-(`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` or `PATH` for an uninstalled build).
+The library is bound **once per process**. Naming the bound library again is a
+no-op; naming a different one raises an error that gives both paths, because a
+live handle belongs to the library that made it and must never reach another
+build's code. Choose the library before the first call.
+
+Rust links at build time. With `GRAPH_LITE_LIBRARY` set, `graph-lite-sys` links
+that exact file, not whichever `libgraph-lite.*` sits beside it; unset, the
+linker's own search finds `graph-lite`. At run time the loader resolves the
+library by the name recorded inside it, so its directory must be on the loader
+path (`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` or `PATH`) for an uninstalled
+build. On Linux the Rust suite checks that the file it actually loaded is the
+selected one and fails otherwise. On Windows the file must be named
+`graph-lite.dll`; any other name is refused at build time.
 
 No binding pins a library version. Call `check_version` / `checkVersion` at
 startup if an exact match matters to you; the ABI is additive, so a newer
@@ -137,11 +151,29 @@ graph.save("graph.bin")?;
 
 ## Threads
 
-The bindings add no locking; the library's contract carries over unchanged. A
-writable graph has one writer, which the caller serializes. A snapshot is
-read-only and may be read from any number of threads at once. In Rust the
-compiler holds you to it: writes take `&mut self`, `Graph` is `Send` but not
-`Sync`, and `Snapshot` is `Sync` and exposes reads only.
+The library's contract carries over unchanged: a writable graph has one writer,
+which the caller serializes, and a snapshot is read-only and may be read from
+any number of threads at once.
+
+Closing is the one thing the bindings add protection for. Python and Ruby
+release their interpreter lock during a native call, so one thread can close a
+handle while another is inside a call on it. There the native release waits:
+`close` marks the handle closed at once (new calls raise the closed-handle
+error) and the library's destroy runs when the last call in flight returns.
+Every handle a call is given is held this way, a filter or a batch included.
+Bun runs one thread per object graph, so the question does not arise. In Rust
+the compiler holds you to all of it: writes take `&mut self`, `Graph` is `Send`
+but not `Sync`, `Snapshot` is `Sync` and exposes reads only, and nothing can be
+dropped while borrowed.
+
+## Ownership
+
+A wrapper is the only owner of its native handle, and there is no way to make a
+second one: no public constructor takes a pointer (adoption is private to
+`load` and `snapshot`), and a Ruby handle refuses `dup` and `clone`. In
+JavaScript, option objects and iterables are read into plain values before a
+handle is borrowed for the call, so a getter that closes the graph produces the
+closed-handle error instead of a call on freed memory.
 
 ## Testing
 
@@ -187,6 +219,11 @@ new entry point. The steps:
 
 A new C type in a signature needs a width class in
 `tests/graph-lite/bindings/abi_header.ts` first; the guard refuses to guess one.
+
+A call site is matched in code, in the wrapper's own idiom; a comment or a
+docstring that mentions an entry point does not count. The umbrella header is
+scanned as well as the area headers, and the Rust aliases take their widths
+from their own `pub type` declarations.
 
 What the guard cannot see: an enumerator's value, a pointer's direction or
 pointee, and the 32-bit `float` behind the PageRank score array. Those are

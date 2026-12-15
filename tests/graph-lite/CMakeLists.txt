@@ -128,7 +128,7 @@ target_compile_definitions(graph_lite_persistence_load_test PRIVATE
 # outlives a refused call.
 ulsp_add_test(graph_lite_persistence_alloc_test
     SOURCES persistence_alloc_test.cpp
-    LINK    graph_lite_internal
+    LINK    graph_lite_internal graph_lite_xxhash
     GTEST_MAIN ${graph_lite_internal_gtest})
 
 if(NOT WIN32)

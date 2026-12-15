@@ -27,13 +27,13 @@ module GraphLite
     # Stores `value` under `key`; the Ruby class picks the value kind.
     def set_property(kind, owner, key, value)
       name, converted = GraphLite.setter_for(value, SETTERS)
-      GraphLite.call!(name, address, kind_of(kind), owner, key, converted)
+      GraphLite.call!(name, self, kind_of(kind), owner, key, converted)
     end
 
     # :int, :double, :bool or :string.
     def property_kind(kind, owner, key)
       out = ABI::Out.i32
-      GraphLite.call!(:graph_lite_property_kind, address, kind_of(kind), owner, key, out)
+      GraphLite.call!(:graph_lite_property_kind, self, kind_of(kind), owner, key, out)
       VALUE_KIND.key(out.unpack1("l"))
     end
 
@@ -48,7 +48,7 @@ module GraphLite
     end
 
     def remove_property(kind, owner, key)
-      GraphLite.call!(:graph_lite_remove_property, address, kind_of(kind), owner, key)
+      GraphLite.call!(:graph_lite_remove_property, self, kind_of(kind), owner, key)
     end
 
     private
@@ -56,16 +56,16 @@ module GraphLite
     def kind_of(kind) = GraphLite.enum(KIND, kind, "kind")
 
     def read_property(name, kind, owner, key, out, format)
-      GraphLite.call!(name, address, kind_of(kind), owner, key, out)
+      GraphLite.call!(name, self, kind_of(kind), owner, key, out)
       out.unpack1(format)
     end
 
     def read_string(kind, owner, key)
       length = ABI::Out.usize
-      status = ABI.call(:graph_lite_get_string, address, kind, owner, key, nil, 0, length)
+      status = ABI.call(:graph_lite_get_string, self, kind, owner, key, nil, 0, length)
       GraphLite.check(status, "graph_lite_get_string") unless status == STATUS[:buffer_too_small]
       buffer = "\0" * (length.unpack1("J") + 1)
-      GraphLite.call!(:graph_lite_get_string, address, kind, owner, key, buffer, buffer.bytesize, length)
+      GraphLite.call!(:graph_lite_get_string, self, kind, owner, key, buffer, buffer.bytesize, length)
       buffer.byteslice(0, length.unpack1("J")).force_encoding(Encoding::UTF_8)
     end
   end

@@ -4,8 +4,8 @@ import ctypes
 import enum
 from ctypes import byref, c_uint64
 
-from ._abi import UINT64_MAX, lib
-from ._handle import Handle, fill_ids, pointer_of
+from ._abi import UINT64_MAX
+from ._handle import Handle, call, fill_ids
 from .errors import NoPathError, Status, check
 
 
@@ -33,20 +33,20 @@ class Filter(Handle):
 
     def __init__(self, node_tags=(), edge_tags=()):
         out = ctypes.c_void_p()
-        check(lib().graph_lite_filter_create(byref(out)), "graph_lite_filter_create")
-        super().__init__(out.value, lib().graph_lite_filter_destroy)
+        check(call("graph_lite_filter_create", byref(out)), "graph_lite_filter_create")
+        super().__init__(out.value, "graph_lite_filter_destroy")
         for tag in node_tags:
             self.add_node_tag(tag)
         for tag in edge_tags:
             self.add_edge_tag(tag)
 
     def add_node_tag(self, tag):
-        status = lib().graph_lite_filter_add_node_tag(self._ptr, tag)
+        status = call("graph_lite_filter_add_node_tag", self, tag)
         check(status, "graph_lite_filter_add_node_tag")
         return self
 
     def add_edge_tag(self, tag):
-        status = lib().graph_lite_filter_add_edge_tag(self._ptr, tag)
+        status = call("graph_lite_filter_add_edge_tag", self, tag)
         check(status, "graph_lite_filter_add_edge_tag")
         return self
 
@@ -61,7 +61,7 @@ class _IdIterator(Handle):
 
     def __next__(self):
         out = c_uint64()
-        status = getattr(lib(), self._next_name)(self._ptr, byref(out))
+        status = call(self._next_name, self, byref(out))
         if status == Status.END:
             raise StopIteration
         check(status, self._next_name)
@@ -75,14 +75,14 @@ class Cursor(_IdIterator):
 
     def __init__(self, graph, kind, node=0):
         out = ctypes.c_void_p()
-        status = lib().graph_lite_cursor_open(graph._ptr, kind, node, byref(out))
+        status = call("graph_lite_cursor_open", graph, kind, node, byref(out))
         check(status, "graph_lite_cursor_open")
-        super().__init__(out.value, lib().graph_lite_cursor_destroy)
+        super().__init__(out.value, "graph_lite_cursor_destroy")
 
     def drain(self):
         """Every remaining id as a list, in one call."""
         return fill_ids(
-            lambda *buffer: lib().graph_lite_cursor_drain(self._ptr, *buffer),
+            lambda *buffer: call("graph_lite_cursor_drain", self, *buffer),
             "graph_lite_cursor_drain",
         )
 
@@ -93,13 +93,13 @@ class Traversal(_IdIterator):
     _next_name = "graph_lite_traversal_next"
 
     def __init__(self, pointer):
-        super().__init__(pointer, lib().graph_lite_traversal_destroy)
+        super().__init__(pointer, "graph_lite_traversal_destroy")
 
     @property
     def partial(self):
         """True when a depth or result limit cut the walk short."""
         out = ctypes.c_int()
-        status = lib().graph_lite_traversal_partial(self._ptr, byref(out))
+        status = call("graph_lite_traversal_partial", self, byref(out))
         check(status, "graph_lite_traversal_partial")
         return bool(out.value)
 
@@ -155,13 +155,11 @@ class WalkAccess:
         limits = (_limit(max_depth), _limit(max_results), byref(out))
         if filter is not None:
             name = "graph_lite_traversal_open_filtered"
-            status = lib().graph_lite_traversal_open_filtered(
-                self._ptr, start, order, direction, filter._ptr, *limits
+            status = call("graph_lite_traversal_open_filtered", self, start, order, direction, filter, *limits
             )
         else:
             name = "graph_lite_traversal_open"
-            status = lib().graph_lite_traversal_open(
-                self._ptr, start, order, direction, *_single_tags(node_tag, edge_tag), *limits
+            status = call("graph_lite_traversal_open", self, start, order, direction, *_single_tags(node_tag, edge_tag), *limits
             )
         check(status, name)
         return Traversal(out.value)
@@ -172,8 +170,7 @@ class WalkAccess:
         """One admissible path as a list of node ids, or None when there is none."""
         tags = _single_tags(node_tag, edge_tag)
         return _path(
-            lambda *buffer: lib().graph_lite_any_path(
-                self._ptr, start, target, direction, *tags, *buffer
+            lambda *buffer: call("graph_lite_any_path", self, start, target, direction, *tags, *buffer
             ),
             "graph_lite_any_path",
         )
@@ -192,15 +189,13 @@ class WalkAccess:
         _refuse_both(filter, node_tag, edge_tag)
         if filter is not None:
             return _path(
-                lambda *buffer: lib().graph_lite_shortest_path_filtered(
-                    self._ptr, start, target, direction, pointer_of(filter), *buffer
+                lambda *buffer: call("graph_lite_shortest_path_filtered", self, start, target, direction, filter, *buffer
                 ),
                 "graph_lite_shortest_path_filtered",
             )
         tags = _single_tags(node_tag, edge_tag)
         return _path(
-            lambda *buffer: lib().graph_lite_shortest_path(
-                self._ptr, start, target, direction, *tags, *buffer
+            lambda *buffer: call("graph_lite_shortest_path", self, start, target, direction, *tags, *buffer
             ),
             "graph_lite_shortest_path",
         )

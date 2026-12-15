@@ -23,6 +23,10 @@ export interface Binding {
   /** The wrapper's own sources, relative to `root`; the declarations file is excluded. */
   sources: string;
   parse(text: string): Map<string, Bound>;
+  /** The wrapper source with comments removed: a mention is not a call. */
+  code(source: string): string;
+  /** What a call of `name` looks like in the wrapper's code. */
+  callSite(name: string): RegExp;
 }
 
 const TOKENS = new Map<string, AbiClass>([
@@ -71,31 +75,52 @@ const RUST_SCALARS = new Map<string, AbiClass>([
   ['u16', 'u16'],
   ['u32', 'u32'],
   ['u64', 'u64'],
-  ['graph_lite_id', 'u64'],
-  ['graph_lite_tag', 'u64'],
   ['i64', 'i64'],
   ['f64', 'f64'],
   ['usize', 'usize'],
 ]);
 
-function rustType(text: string, where: string): AbiClass {
-  const type = text.trim();
-  if (type.startsWith('*')) return 'ptr';
-  const known = RUST_SCALARS.get(type);
-  if (!known) throw new Error(`${where}: Rust type '${type}' has no width class`);
-  return known;
-}
-
+/**
+ * Reads an `extern "C"` block. A `pub type name = scalar;` alias is resolved
+ * from its own declaration, so changing an alias's width changes every
+ * signature that uses it.
+ */
 export function parseRust(text: string): Map<string, Bound> {
+  const aliases = new Map<string, string>();
+  for (const [, alias = '', target = ''] of text.matchAll(/\bpub type (\w+)\s*=\s*(\w+)\s*;/g)) {
+    aliases.set(alias, target);
+  }
+  const classOf = (source: string, where: string): AbiClass => {
+    const type = source.trim();
+    if (type.startsWith('*')) return 'ptr';
+    const known = RUST_SCALARS.get(aliases.get(type) ?? type);
+    if (!known) throw new Error(`${where}: Rust type '${type}' has no width class`);
+    return known;
+  };
   const bound = new Map<string, Bound>();
   const declaration = /\bpub fn (graph_lite_\w+)\s*\(([^)]*)\)\s*(?:->\s*([^;]+))?;/g;
   for (const [, name = '', params = '', returns] of text.matchAll(declaration)) {
     bound.set(name, {
-      returns: returns === undefined ? 'void' : rustType(returns, name),
-      params: list(params).map((param) => rustType(param.slice(param.indexOf(':') + 1), name)),
+      returns: returns === undefined ? 'void' : classOf(returns, name),
+      params: list(params).map((param) => classOf(param.slice(param.indexOf(':') + 1), name)),
     });
   }
   return bound;
+}
+
+/** `//` and block comments, as TypeScript and Rust write them. */
+function withoutSlashComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+}
+
+/** `#` comments and docstrings. A `#` inside a string would hide code, never invent a call. */
+function withoutPythonComments(source: string): string {
+  return source.replace(/"""[\s\S]*?"""/g, '').replace(/#.*$/gm, '');
+}
+
+/** `#` comments; `#{` is interpolation, not a comment. */
+function withoutRubyComments(source: string): string {
+  return source.replace(/(^|\s)#(?!\{).*$/gm, '$1');
 }
 
 export const BINDINGS: Binding[] = [
@@ -105,6 +130,10 @@ export const BINDINGS: Binding[] = [
     abiFile: 'graph_lite/_abi.py',
     sources: 'graph_lite/**/*.py',
     parse: table(/"(?<name>graph_lite_\w+)":\s*\(\s*(?<returns>\w+),\s*\[(?<params>[^\]]*)\]/g),
+    code: withoutPythonComments,
+    // call("graph_lite_x", ...) or a table of such names; lib().graph_lite_x(...) where no
+    // handle is involved.
+    callSite: (name) => new RegExp(`"${name}"|\\.${name}\\s*\\(`),
   },
   {
     name: 'ruby',
@@ -112,12 +141,17 @@ export const BINDINGS: Binding[] = [
     abiFile: 'lib/graph_lite/abi.rb',
     sources: 'lib/**/*.rb',
     parse: table(/\b(?<name>graph_lite_\w+):\s*\[\s*(?<returns>\w+),\s*\[(?<params>[^\]]*)\]/g),
+    code: withoutRubyComments,
+    // ABI.call(:graph_lite_x, ...) or a table of such names.
+    callSite: (name) => new RegExp(`:${name}\\b`),
   },
   {
     name: 'javascript',
     root: 'bindings/javascript',
     abiFile: 'src/abi.ts',
     sources: 'src/**/*.ts',
+    code: withoutSlashComments,
+    callSite: (name) => new RegExp(`\\.${name}\\s*\\(`),
     parse: table(
       /\b(?<name>graph_lite_\w+):\s*\{\s*args:\s*\[(?<params>[^\]]*)\],\s*returns:\s*(?<returns>\w+)/g,
     ),
@@ -128,6 +162,8 @@ export const BINDINGS: Binding[] = [
     abiFile: 'graph-lite-sys/src/lib.rs',
     sources: 'graph-lite/src/**/*.rs',
     parse: parseRust,
+    code: withoutSlashComments,
+    callSite: (name) => new RegExp(`\\bsys::${name}\\s*\\(`),
   },
 ];
 
@@ -137,34 +173,35 @@ function shape(bound: Bound): string {
 
 /**
  * Everything wrong with one binding, one line each; empty when it matches.
- * `usage` is the wrapper's source text, where every entry point must be called.
+ * `usage` is the wrapper's source, where every entry point must be called.
  */
 export function compare(
-  binding: string,
+  binding: Pick<Binding, 'name' | 'code' | 'callSite'>,
   abi: AbiFunction[],
   bound: Map<string, Bound>,
   usage: string,
 ): string[] {
   const findings: string[] = [];
+  const code = binding.code(usage);
   const exported = new Set(abi.map((fn) => fn.name));
   for (const fn of abi) {
     const declared = bound.get(fn.name);
     if (!declared) {
-      findings.push(`${binding}: ${fn.name} is exported by graph-lite.h but not bound`);
+      findings.push(`${binding.name}: ${fn.name} is exported by graph-lite.h but not bound`);
       continue;
     }
     if (shape(declared) !== shape(fn)) {
       findings.push(
-        `${binding}: ${fn.name} is bound as ${shape(declared)}, the header says ${shape(fn)}`,
+        `${binding.name}: ${fn.name} is bound as ${shape(declared)}, the header says ${shape(fn)}`,
       );
     }
-    if (!new RegExp(`\\b${fn.name}\\b`).test(usage)) {
-      findings.push(`${binding}: ${fn.name} is declared but the wrapper never calls it`);
+    if (!binding.callSite(fn.name).test(code)) {
+      findings.push(`${binding.name}: ${fn.name} is declared but the wrapper never calls it`);
     }
   }
   for (const name of bound.keys()) {
     if (!exported.has(name)) {
-      findings.push(`${binding}: ${name} is bound but graph-lite.h does not export it`);
+      findings.push(`${binding.name}: ${name} is bound but graph-lite.h does not export it`);
     }
   }
   return findings;
@@ -180,7 +217,7 @@ export async function audit(
   const bound = binding.parse(await Bun.file(`${root}/${binding.abiFile}`).text());
   let usage = '';
   for (const file of new Glob(binding.sources).scanSync({ cwd: root })) {
-    if (file !== binding.abiFile) usage += await Bun.file(`${root}/${file}`).text();
+    if (file !== binding.abiFile) usage += `${await Bun.file(`${root}/${file}`).text()}\n`;
   }
-  return compare(binding.name, abi, bound, usage);
+  return compare(binding, abi, bound, usage);
 }

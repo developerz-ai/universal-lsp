@@ -31,16 +31,19 @@ module GraphLite
       wrap(out.unpack1("J"))
     end
 
+    # Takes ownership of a handle the library just returned. Private: a second
+    # wrapper around a pointer that already has an owner would release it twice.
     def self.wrap(address)
       graph = allocate
       graph.send(:adopt, address)
       graph
     end
+    private_class_method :wrap
 
     # Writes the graph to `path` atomically; returns the file size in bytes.
     def save(path)
       offset = ABI::Out.u64
-      status = ABI.call(:graph_lite_save, address, path.to_s, offset)
+      status = ABI.call(:graph_lite_save, self, path.to_s, offset)
       GraphLite.check(status, "graph_lite_save", offset: offset.unpack1("Q"))
       offset.unpack1("Q")
     end
@@ -48,25 +51,25 @@ module GraphLite
     def add_node(tag) = read_u64(:graph_lite_add_node, tag)
 
     # Removes a node, its incident edges and their properties.
-    def remove_node(node) = GraphLite.call!(:graph_lite_remove_node, address, node)
+    def remove_node(node) = GraphLite.call!(:graph_lite_remove_node, self, node)
 
     def node_tag(node) = read_u64(:graph_lite_node_tag, node)
 
     def add_edge(source, target, tag) = read_u64(:graph_lite_add_edge, source, target, tag)
 
-    def remove_edge(edge) = GraphLite.call!(:graph_lite_remove_edge, address, edge)
+    def remove_edge(edge) = GraphLite.call!(:graph_lite_remove_edge, self, edge)
 
     # Returns [source, target, tag].
     def edge_info(edge)
       source = ABI::Out.u64
       target = ABI::Out.u64
       tag = ABI::Out.u64
-      GraphLite.call!(:graph_lite_edge_info, address, edge, source, target, tag)
+      GraphLite.call!(:graph_lite_edge_info, self, edge, source, target, tag)
       [source, target, tag].map { |out| out.unpack1("Q") }
     end
 
-    def node_count = ABI.call(:graph_lite_node_count, address)
-    def edge_count = ABI.call(:graph_lite_edge_count, address)
+    def node_count = ABI.call(:graph_lite_node_count, self)
+    def edge_count = ABI.call(:graph_lite_edge_count, self)
 
     # Ids of the edges leaving / entering a node, ascending.
     def out_edges(node) = list(:graph_lite_out_edges, node, count: :usize)
@@ -85,8 +88,8 @@ module GraphLite
     # A read-only graph frozen now. It may outlive this graph; close it too.
     def snapshot
       out = ABI::Out.pointer
-      GraphLite.call!(:graph_lite_snapshot, address, out)
-      snapshot = Graph.wrap(out.unpack1("J"))
+      GraphLite.call!(:graph_lite_snapshot, self, out)
+      snapshot = Graph.send(:wrap, out.unpack1("J"))
       return snapshot unless block_given?
 
       begin
@@ -103,7 +106,7 @@ module GraphLite
     # Applies a batch, all or nothing. A refusal carries #batch_index.
     def apply(batch)
       index = [ABI::UINT64_MAX].pack("Q")
-      status = ABI.call(:graph_lite_batch_apply, address, batch.address, index)
+      status = ABI.call(:graph_lite_batch_apply, self, batch, index)
       refused = index.unpack1("Q")
       refused = nil if refused == ABI::UINT64_MAX
       GraphLite.check(status, "graph_lite_batch_apply", batch_index: refused)
@@ -112,24 +115,24 @@ module GraphLite
 
     def compaction_debt
       out = ABI::Out.f64
-      GraphLite.call!(:graph_lite_compaction_debt, address, out)
+      GraphLite.call!(:graph_lite_compaction_debt, self, out)
       out.unpack1("d")
     end
 
     # Builds a compacted base on the calling thread; the next write installs it.
-    def compact = GraphLite.call!(:graph_lite_compact, address)
+    def compact = GraphLite.call!(:graph_lite_compact, self)
 
     private
 
     def read_u64(name, *arguments)
       out = ABI::Out.u64
-      GraphLite.call!(name, address, *arguments, out)
+      GraphLite.call!(name, self, *arguments, out)
       out.unpack1("Q")
     end
 
     def list(name, node, count: :u64)
       GraphLite.fill_ids(name.to_s, count: count) do |buffer, capacity, count_out|
-        ABI.call(name, address, node, buffer, capacity, count_out)
+        ABI.call(name, self, node, buffer, capacity, count_out)
       end
     end
 

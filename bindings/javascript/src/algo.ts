@@ -1,7 +1,13 @@
-/** Whole-graph algorithms over the subgraph a filter admits. */
-import type { Pointer } from 'bun:ffi';
+/**
+ * Whole-graph algorithms over the subgraph a filter admits.
+ *
+ * Every function reads its options and iterables into plain values BEFORE it
+ * borrows a native handle: an options getter or an iterator runs caller code,
+ * which could otherwise close a handle the call is about to use.
+ */
 import { lib } from './abi.ts';
-import { check, idArray, UINT32_MAX, type Unsigned, u32 } from './handle.ts';
+import { Status } from './errors.ts';
+import { check, type Handle, idArray, UINT32_MAX, type Unsigned, u32 } from './handle.ts';
 import { Direction, type DirectionName, enumValue, type Filter } from './walks.ts';
 
 /**
@@ -22,34 +28,61 @@ export interface PagerankOptions {
   seeds?: Iterable<Unsigned>;
 }
 
-function nodeCapacity(graph: Pointer): number {
-  return Number(lib().graph_lite_node_count(graph));
+type Values = Float32Array | BigUint64Array;
+
+/**
+ * Runs a per-node algorithm into buffers sized for the admitted nodes only.
+ * `run` makes one ABI call; the first, with null buffers and capacity 0, is the
+ * ABI's size query and computes nothing.
+ */
+function sized<V extends Values>(
+  operation: string,
+  allocate: (length: number) => V,
+  run: (
+    ids: BigUint64Array | null,
+    values: V | null,
+    capacity: bigint,
+    count: BigUint64Array,
+  ) => number,
+): Array<[bigint, V[number]]> {
+  const count = new BigUint64Array(1);
+  const probe = run(null, null, 0n, count);
+  if (probe !== Status.bufferTooSmall) {
+    check(probe, operation);
+    return [];
+  }
+  const capacity = Number(count[0]);
+  const ids = new BigUint64Array(capacity);
+  const values = allocate(capacity);
+  check(run(ids, values, BigInt(capacity), count), operation);
+  const pairs: Array<[bigint, V[number]]> = [];
+  for (let i = 0; i < Number(count[0]); i++) pairs.push([ids[i] as bigint, values[i] as V[number]]);
+  return pairs;
 }
 
 /** Scores by node id. */
-export function pagerank(graph: Pointer, options: PagerankOptions = {}): Map<bigint, number> {
-  const capacity = nodeCapacity(graph);
-  const ids = capacity === 0 ? null : new BigUint64Array(capacity);
-  const scores = capacity === 0 ? null : new Float32Array(capacity);
+export function pagerank(graph: Handle, options: PagerankOptions = {}): Map<bigint, number> {
+  const filter = options.filter;
+  const damping = options.damping ?? 0.85;
+  const rounds = u32(options.maxIterations ?? 100, 'maxIterations');
+  const tolerance = options.tolerance ?? 1e-6;
   const seeds = idArray(options.seeds ?? []);
-  const count = new BigUint64Array(1);
-  const status = lib().graph_lite_pagerank(
-    graph,
-    options.filter?.pointer ?? null,
-    options.damping ?? 0.85,
-    u32(options.maxIterations ?? 100, 'maxIterations'),
-    options.tolerance ?? 1e-6,
-    seeds,
-    BigInt(seeds?.length ?? 0),
-    ids,
-    scores,
-    BigInt(capacity),
-    count,
+  const pairs = sized(
+    'graph_lite_pagerank',
+    (length) => new Float32Array(length),
+    (...buffers) =>
+      lib().graph_lite_pagerank(
+        graph.pointer,
+        filter?.pointer ?? null,
+        damping,
+        rounds,
+        tolerance,
+        seeds,
+        BigInt(seeds?.length ?? 0),
+        ...buffers,
+      ),
   );
-  check(status, 'graph_lite_pagerank');
-  const result = new Map<bigint, number>();
-  for (let i = 0; i < Number(count[0]); i++) result.set(ids?.[i] ?? 0n, scores?.[i] ?? 0);
-  return result;
+  return new Map(pairs);
 }
 
 type PartitionCall = (
@@ -60,40 +93,39 @@ type PartitionCall = (
   groups: BigUint64Array,
 ) => number;
 
-function partition(graph: Pointer, operation: string, call: PartitionCall): Partition {
-  const capacity = nodeCapacity(graph);
-  const ids = capacity === 0 ? null : new BigUint64Array(capacity);
-  const labels = capacity === 0 ? null : new BigUint64Array(capacity);
-  const count = new BigUint64Array(1);
+function partition(operation: string, call: PartitionCall): Partition {
   const groups = new BigUint64Array(1);
-  check(call(ids, labels, BigInt(capacity), count, groups), operation);
-  const result = new Map<bigint, bigint>();
-  for (let i = 0; i < Number(count[0]); i++) result.set(ids?.[i] ?? 0n, labels?.[i] ?? 0n);
-  return { labels: result, count: Number(groups[0]) };
+  const pairs = sized(
+    operation,
+    (length) => new BigUint64Array(length),
+    (...buffers) => call(...buffers, groups),
+  );
+  return { labels: new Map(pairs), count: Number(groups[0]) };
 }
 
 /** Each node's component, named by its smallest node id. */
-export function stronglyConnectedComponents(graph: Pointer, filter?: Filter): Partition {
-  return partition(graph, 'graph_lite_scc', (...buffers) =>
-    lib().graph_lite_scc(graph, filter?.pointer ?? null, ...buffers),
+export function stronglyConnectedComponents(graph: Handle, filter?: Filter): Partition {
+  return partition('graph_lite_scc', (...buffers) =>
+    lib().graph_lite_scc(graph.pointer, filter?.pointer ?? null, ...buffers),
   );
 }
 
 /** As strongly connected, with edge direction ignored. */
-export function weaklyConnectedComponents(graph: Pointer, filter?: Filter): Partition {
-  return partition(graph, 'graph_lite_wcc', (...buffers) =>
-    lib().graph_lite_wcc(graph, filter?.pointer ?? null, ...buffers),
+export function weaklyConnectedComponents(graph: Handle, filter?: Filter): Partition {
+  return partition('graph_lite_wcc', (...buffers) =>
+    lib().graph_lite_wcc(graph.pointer, filter?.pointer ?? null, ...buffers),
   );
 }
 
 /** Communities by label propagation. */
 export function labelPropagation(
-  graph: Pointer,
+  graph: Handle,
   options: { filter?: Filter; maxIterations?: number } = {},
 ): Partition {
+  const filter = options.filter;
   const rounds = u32(options.maxIterations ?? 100, 'maxIterations');
-  return partition(graph, 'graph_lite_label_propagation', (...buffers) =>
-    lib().graph_lite_label_propagation(graph, options.filter?.pointer ?? null, rounds, ...buffers),
+  return partition('graph_lite_label_propagation', (...buffers) =>
+    lib().graph_lite_label_propagation(graph.pointer, filter?.pointer ?? null, rounds, ...buffers),
   );
 }
 
@@ -106,20 +138,23 @@ export interface KHopOptions {
 
 /** For each start, how many distinct nodes are within `maxHops` steps. */
 export function kHopCount(
-  graph: Pointer,
+  graph: Handle,
   starts: Iterable<Unsigned>,
   options: KHopOptions = {},
 ): number[] {
+  const filter = options.filter;
+  const direction = enumValue(Direction, options.direction ?? 'forward', 'direction');
+  const hops = u32(options.maxHops ?? UINT32_MAX, 'maxHops');
   const startIds = idArray(starts);
   if (startIds === null) return [];
   const counts = new BigUint64Array(startIds.length);
   const status = lib().graph_lite_k_hop_count(
-    graph,
-    options.filter?.pointer ?? null,
-    enumValue(Direction, options.direction ?? 'forward', 'direction'),
+    graph.pointer,
+    filter?.pointer ?? null,
+    direction,
     startIds,
     BigInt(startIds.length),
-    u32(options.maxHops ?? UINT32_MAX, 'maxHops'),
+    hops,
     counts,
   );
   check(status, 'graph_lite_k_hop_count');

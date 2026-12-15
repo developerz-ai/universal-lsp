@@ -6,7 +6,8 @@
 ; An explicit template argument wraps the callee name (`f<0>(x)`); the
 ; call_expression is still the call node the resolver walks up to.
 (call_expression
-  function: (template_function name: (identifier) @name) @reference.call)
+  function: (template_function name: (identifier) @name
+    (#not-any-of? @name "static_cast" "dynamic_cast" "reinterpret_cast" "const_cast")) @reference.call)
 ; Direct identifier arguments are reads, whether the callee has template arguments or not.
 (call_expression arguments: (argument_list (identifier) @reference.read))
 ; A bound expression reads the name; it is not a declaration.

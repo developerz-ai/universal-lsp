@@ -15,6 +15,18 @@ using extract::kNone;
 using test::extract;
 using test::find_def;
 
+TEST(FileFacts, CppNamedCastsAreNotFunctionCalls) {
+    const auto f = extract("cpp", "int f(int x) { return static_cast<int>(x); }\n"
+                                  "int g(int x) { return convert<int>(x); }\n");
+    bool call = false;
+    for (std::size_t i = 0; i < f.refs.size(); ++i) {
+        const auto name = f.str(f.refs.name[i]);
+        EXPECT_NE(name, "static_cast");
+        call |= name == "convert" && f.refs.context[i] == extract::RefContext::call;
+    }
+    EXPECT_TRUE(call);
+}
+
 TEST(FileFacts, ConditionalStaticFunctionsHaveFileLinkageOnlyAtNamespaceScope) {
     const auto f = extract("cpp", R"cpp(
 #if A

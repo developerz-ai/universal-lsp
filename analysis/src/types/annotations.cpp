@@ -7,7 +7,7 @@ namespace ulsp::analysis::types::detail {
 
 TermId Generator::annotation(TSNode n, int depth) {
     const auto* r = annotation_rule(n);
-    if (depth > kMaxNodeDepth) {
+    if (too_deep(depth)) {
         ++annotation_cutoffs_;
         return store_.unknown();
     }

@@ -43,9 +43,11 @@ protected:
         }
     }
 
-    fs::path sdk() const { return scratch_.path() / "sdk"; }
+    // canonical(): Windows can hand the temp dir out as an 8.3 short name
+    // (RUNNER~1), while the engine answers with the long form.
+    fs::path sdk() const { return fs::canonical(scratch_.path()) / "sdk"; }
 
-    fs::path app() const { return scratch_.path() / "app"; }
+    fs::path app() const { return fs::canonical(scratch_.path()) / "app"; }
 
     static std::string args(const fs::path& root, const std::string& rest) {
         // A Windows path carries backslashes: escape them, as JSON requires.

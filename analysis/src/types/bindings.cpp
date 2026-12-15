@@ -7,7 +7,7 @@
 namespace ulsp::analysis::types::detail {
 
 void Generator::declare_unknown(TSNode pattern, int depth) {
-    if (depth > kMaxNodeDepth || cancelled()) {
+    if (too_deep(depth) || cancelled()) {
         return;
     }
     const std::string_view type = ts_node_type(pattern);

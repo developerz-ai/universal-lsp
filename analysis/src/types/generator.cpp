@@ -20,6 +20,7 @@ Generator::Generator(const TypeRules& rules, std::string_view source, Solver& so
 }
 
 bool Generator::run(TSNode root) {
+    stack_base_ = stack_mark();
     index_language(ts_node_language(root));
     cursor_.emplace(root);
     if (!rules_.metatables.empty()) {
@@ -377,7 +378,7 @@ void Generator::hoist(TSNode block, int depth) {
 }
 
 void Generator::visit(TSNode n, int depth) {
-    if (depth > kMaxNodeDepth || cancelled()) {
+    if (too_deep(depth) || cancelled()) {
         return;
     }
     const auto* r = rule(n);

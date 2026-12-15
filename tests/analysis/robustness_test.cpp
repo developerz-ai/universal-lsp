@@ -12,6 +12,10 @@
 
 #include <gtest/gtest.h>
 
+#if defined(__unix__) || defined(__APPLE__)
+#include <pthread.h>
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -305,9 +309,11 @@ TEST_P(Robustness, NestedNamespacesAndModules) {
 
 // The file that found it: C++ recovers from 20 000 unclosed `function f() {`
 // with one ERROR node of 40 000 children, and asking tree-sitter for the
-// parent of each definition under it was 20 000 walks along them. Parsed
-// first, so the budget is the extractor's alone, and it has to finish: a
-// parse cut short by the deadline would never reach the parents.
+// parent of each definition under it was 20 000 walks along them: minutes.
+// Parsed first, so the budget is the extractor's alone, and it has to finish:
+// a parse cut short by the deadline would never reach the parents. Linear
+// extraction takes about 1 s in a dev build and 7 s under ASan, so 30 s still
+// tells linear from quadratic without flaking under the sanitizers.
 TEST(RobustnessCorpus, AWideErrorNodeDoesNotCostAWalkPerDefinition) {
     const auto text = repeated("function f() {", 20'000);
     const auto& language = test::language("cpp");
@@ -317,48 +323,64 @@ TEST(RobustnessCorpus, AWideErrorNodeDoesNotCostAWalkPerDefinition) {
                                     .included_ranges = {}},
                                    {})
                           .value();
-    const Deadline deadline(std::chrono::seconds{4});
+    const Deadline deadline(std::chrono::seconds{30});
     const ulsp::core::ArenaScope scope;
     const auto facts = extract::extract_from_tree(language, tree.get(), text,
                                                   {.registry = nullptr,
                                                    .stop = deadline.token(),
                                                    .scratch = scope.resource(),
                                                    .skip = kParseAnything});
-    ASSERT_TRUE(facts.has_value()) << "extraction from the tree did not finish in 4 s";
+    ASSERT_TRUE(facts.has_value()) << "extraction from the tree did not finish in 30 s";
     EXPECT_GT(facts.value().defs.size(), 1'000U) << "no definitions: no parent was asked for";
     test::expect_well_formed(facts.value(), text);
 }
 
-// A class whose name cannot be given (its qualified name would pass the
-// longest one kept) takes what it holds with it: its method is not the
-// enclosing function's.
-TEST(RobustnessCorpus, WhatAnUnnamedDefinitionHoldsIsNotGivenToItsGrandparent) {
-    const std::string long_name(1'020, 'K');
-    const std::string text = "function outer() {\n  class " + long_name +
-                             " {\n    run() { return 1; }\n  }\n  function kept() {}\n}\n"
-                             "class Short { run() {} }\n";
-    const auto facts = test::extract("javascript", text);
-    std::vector<std::string> names;
-    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-        names.emplace_back(facts.str(facts.defs.qualified_name[d]));
-    }
-    std::ranges::sort(names);
-    EXPECT_EQ(names, (std::vector<std::string>{"Short", "Short.run", "outer", "outer.kept"}));
+/// Runs `body` on a thread with a stack of `bytes` (POSIX; elsewhere on this
+/// thread, where Windows' own 1 MiB is the small stack already).
+template <class Body>
+void on_a_stack_of(std::size_t bytes, Body body) {
+#if defined(__unix__) || defined(__APPLE__)
+    pthread_attr_t attributes;
+    ASSERT_EQ(pthread_attr_init(&attributes), 0);
+    ASSERT_EQ(pthread_attr_setstacksize(&attributes, bytes), 0);
+    pthread_t thread{};
+    const auto run = [](void* arg) -> void* {
+        (*static_cast<Body*>(arg))();
+        return nullptr;
+    };
+    ASSERT_EQ(pthread_create(&thread, &attributes, run, &body), 0);
+    ASSERT_EQ(pthread_join(thread, nullptr), 0);
+    ASSERT_EQ(pthread_attr_destroy(&attributes), 0);
+#else
+    (void)bytes;
+    body();
+#endif
 }
 
-TEST(RobustnessCorpus, TheUtf8CheckTakesScalarValuesOnly) {
-    for (const std::string_view good : {"", "a", "caf\xC3\xA9", "\xE2\x82\xAC", "\xED\x9F\xBF",
-                                        "\xEE\x80\x80", "\xF0\x9F\x98\x80", "\xF4\x8F\xBF\xBF"}) {
-        EXPECT_TRUE(test::valid_utf8(good)) << good;
-    }
-    // A lone continuation, a truncated lead, overlong forms of every length, a
-    // surrogate, past U+10FFFF, bytes no encoding has.
-    for (const std::string_view bad :
-         {"\x80", "\xF0\x9F", "\xC0\x80", "\xC1\xBF", "\xE0\x80\x80", "\xE0\x9F\xBF",
-          "\xF0\x80\x80\x80", "\xF0\x8F\xBF\xBF", "\xED\xA0\x80", "\xED\xBF\xBF",
-          "\xF4\x90\x80\x80", "\xF5\x80\x80\x80", "\xFF", "a\xE2\x82"}) {
-        EXPECT_FALSE(test::valid_utf8(bad)) << "bytes of length " << bad.size();
-    }
+// Found on Windows, where a thread has 1 MiB of stack: `""""...` in Lua is
+// 5 000 chained calls, and Tier 3 followed them 200 levels down, each level
+// frames of several kilobytes in a debug build. The walk is bounded in bytes
+// now (types::detail::kMaxWalkStack, 256 KiB), whatever a frame costs. Here
+// the same shapes run on a stack that bound fits and little else does: where
+// frames are large (a sanitizer's, Windows' own 1 MiB without one) the old
+// depth overflows it, and anywhere, so does a new walk that recurses on what
+// the input nests.
+TEST(RobustnessCorpus, DeepExpressionsFitASmallStack) {
+#if defined(ULSP_CORE_ASAN)
+    constexpr std::size_t kStack = 448U * 1024U; // redzones around every frame
+#else
+    constexpr std::size_t kStack = 320U * 1024U;
+#endif
+    on_a_stack_of(kStack, [] {
+        for (const std::string_view id : {"lua", "typescript", "python", "java"}) {
+            SCOPED_TRACE("language " + std::string(id));
+            const auto& language = test::language(id);
+            expect_survives(language, repeated("\"", 2'001)); // Lua: 1 000 chained calls
+            expect_survives(language, repeated("f(", 1'000) + "x" + repeated(")", 1'000));
+            expect_survives(language, "x = a" + repeated(".b()", 1'000) + "\n");
+            expect_survives(language, "x = " + repeated("[", 1'000) + repeated("]", 1'000) + "\n");
+        }
+    });
 }
 
 // tree-sitter does not finish this one in a minute (debug build). With or

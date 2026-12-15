@@ -7,7 +7,7 @@ ulsp_add_test(engine_mcp_server_test
 # McpServer. Goldens live in fixtures/ (ULSP_UPDATE_GOLDEN=1 rewrites them).
 set(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
 set(_goldens "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-foreach(suite tools conformance budget write memory agent)
+foreach(suite tools conformance budget write memory agent federation)
     ulsp_add_test(engine_mcp_${suite}_test
         SOURCES mcp_${suite}_test.cpp
         LINK    ulsp::index
@@ -43,3 +43,8 @@ set_tests_properties(engine_mcp_stdio_e2e PROPERTIES LABELS "integration")
 #   engine_mcp_bench <root> [iterations]
 add_executable(engine_mcp_bench mcp_bench.cpp)
 target_link_libraries(engine_mcp_bench PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)
+
+# What the literal prefilter and the single parse per file buy (not a ctest):
+#   engine_structural_bench <root> <lang> <ext> <pattern> [inside-rule] [rounds]
+add_executable(engine_structural_bench structural_bench.cpp)
+target_link_libraries(engine_structural_bench PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)

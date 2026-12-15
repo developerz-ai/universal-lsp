@@ -13,6 +13,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
+#include <set>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -23,6 +25,28 @@ namespace ulsp::lsp::detail {
 // syntax.cpp: documentSymbol, foldingRange, selectionRange.
 void register_syntax(Service& service, rpc::Dispatcher& dispatcher);
 void advertise_syntax(rpc::MutDoc& out, rpc::MutVal capabilities);
+/// A grammar's keyword tokens: anonymous nodes spelled as lower-case words, sorted.
+const std::vector<std::string>& grammar_keywords(const analysis::parse::Language& language);
+
+/// The keyword tokens a grammar accepts at one place.
+struct KeywordFilter {
+    const std::vector<std::string>* tokens = nullptr; // grammar_keywords
+    std::set<std::string_view> accepted;              // names the grammar owns
+
+    /// False only for a token of the grammar that is not accepted here: a
+    /// keyword the grammar has no token for (a plugin's `self`) is not its to judge.
+    bool offers(std::string_view keyword) const;
+};
+
+/// The tokens `language` accepts after the last token ending at or before
+/// `begin` (bytes): the lookahead set of that token's next parse state.
+/// nullopt wherever the tree cannot say — no token there, the cursor inside
+/// one, a token with no next state, a token no node shows may come next, or
+/// a token on an earlier line with error recovery between it and the word at
+/// `begin` — and the caller offers every keyword.
+std::optional<KeywordFilter> keywords_accepted_at(const analysis::parse::Language& language,
+                                                  TSNode root, std::string_view text,
+                                                  std::uint32_t begin);
 
 // semantic_tokens.cpp: semanticTokens/full, /full/delta, /range.
 void register_semantic_tokens(Service& service, rpc::Dispatcher& dispatcher);

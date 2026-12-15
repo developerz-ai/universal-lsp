@@ -39,9 +39,10 @@ ABI that ships from this repository under its own version and its own MIT
 license. It knows nothing about code, and
 [guards keep it that way](docs/architecture/graph-lite-boundary.md).
 
-> **Status:** pre-1.0. The first releases are engine `0.1.0` and graph-lite
-> `0.2.0`. Tier 3 (types) covers Lua and TypeScript so far, and unresolved
-> calls are reported as candidates, marked `(heuristic)`. `1.0.0` follows the cutover described in
+> **Status:** pre-1.0; released versions are in the badges above and the
+> [changelog](CHANGELOG.md). As of 2026-12, Tier 3 (types) covers Lua, Python,
+> TypeScript and TSX, and unresolved calls are reported as candidates, marked
+> `(heuristic)`. `1.0.0` follows the cutover described in
 > [releasing.md](docs/engine/releasing.md#the-path-to-100).
 
 ## Install
@@ -63,21 +64,29 @@ brew install developerz-ai/tap/ulsp
 # Scoop
 scoop install https://github.com/developerz-ai/universal-lsp/releases/latest/download/ulsp.json
 # Debian/Ubuntu, Fedora/RHEL: the .deb / .rpm attached to each release
-sudo apt install ./ulsp_0.1.0_amd64.deb     # or: sudo dnf install ./ulsp-0.1.0-1.x86_64.rpm
+sudo apt install ./ulsp_X.Y.Z_amd64.deb     # or: sudo dnf install ./ulsp-X.Y.Z-1.x86_64.rpm
 # A container, with your project as the workspace
-docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp:v0.1.0
+docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp:vX.Y.Z
 ```
 
 Then register it with your agent or editor, and keep it current:
 
 ```bash
 ulsp install --client claude    # or codex, cursor, opencode, zed, vscode; --dry-run shows the diff
-ulsp self-update                # verified (minisign + sha256), atomic; --rollback undoes it
+ulsp update                     # verified (minisign + sha256), atomic; --rollback undoes it
 ```
 
-`ulsp serve` never touches the network; `self-update` is the only command that
-does, and only when you run it. Channels, update policy, verification and
-rollback: [docs/engine/distribution.md](docs/engine/distribution.md). How a
+A binary from 0.2.1 or earlier spells that verb `ulsp self-update`: use the old
+spelling once to get onto a newer release, and again after a `--rollback` that
+lands on such a binary.
+
+`ulsp serve` and the daemon never touch the network. Three things do, each only
+because you asked: `ulsp update`; `ulsp plugin install` and `ulsp plugin update`,
+which fetch plugin archives ([docs/engine/cli.md](docs/engine/cli.md)); and the
+update notice, off until `ulsp update --notice on`, which then checks GitHub at
+most once a day after an interactive command such as `ulsp --version`. Channels,
+update policy, verification and rollback:
+[docs/engine/distribution.md](docs/engine/distribution.md). How a
 release is cut and signed: [docs/engine/releasing.md](docs/engine/releasing.md).
 
 ## What it answers
@@ -147,10 +156,10 @@ Memory is the open one, and performance.md says why.
 | Needs at run time | nothing                                                         | `git` (it shells out to list files)                    | a language server per language                     | nothing                                                     |
 | Answers           | definitions, references, call and import graph, impact, paths   | the same class: explore, callers, callees, impact      | symbol lookup, references, symbol-addressed edits  | definitions (a tags file)                                   |
 | How it resolves   | declared per-language rules; the rest kept as marked candidates | name-matching heuristics                               | each language's own server: the most accurate here | no resolution: names only                                   |
-| Languages         | 52: 11 with scopes and project-aware imports, 41 at tags level  | about 31 grammars, plus Vue, Svelte, Astro, Liquid     | those with a language server it supports           | well over 100                                               |
+| Languages         | 52: 16 with lexical scopes, 36 at tags level                    | about 31 grammars, plus Vue, Svelte, Astro, Liquid     | those with a language server it supports           | well over 100                                               |
 | Storage           | graph-lite: CSR adjacency, mmap                                 | one SQLite file, FTS5                                  | the language servers' own                          | a flat text file                                            |
 | Speaks            | LSP, MCP, CLI                                                   | MCP, CLI                                               | MCP                                                | CLI                                                         |
-| Maturity          | pre-1.0, first release pending                                  | released, in daily use                                 | released, in daily use                             | decades                                                     |
+| Maturity          | pre-1.0, released                                               | released, in daily use                                 | released, in daily use                             | decades                                                     |
 
 Where the others are ahead: Serena's answers come from real compilers' front
 ends, so where a language server exists they are more precise than rule-based
@@ -263,10 +272,11 @@ why C: [ADR 0004](docs/architecture/decisions/0004-graph-lite-c-abi.md).
 
 ## Languages
 
-52 languages and formats are compiled into the binary. Eleven are deep (lexical
-scopes, imports resolved with project semantics, framework entry points): C, C++,
-Go, Java, JavaScript, Lua, Python, Ruby, Rust, TSX, TypeScript. The other 41 give
-highlights, folds, outline, and definitions and references from tags queries.
+52 languages and formats are compiled into the binary. As of 2026-12, sixteen
+are at T2 (lexical scopes on top of tags): C, C++, C#, Elixir, Go, Java,
+JavaScript, Kotlin, Lua, PHP, Python, Ruby, Rust, Swift, TSX, TypeScript. The
+other 36 give highlights, outline, and definitions and references from tags
+queries.
 The table, generated from the plugin registry:
 [docs/plugins/languages.md](docs/plugins/languages.md).
 
@@ -289,7 +299,8 @@ Adding a language is a grammar pin, a `plugin.lua` and query files, no C++:
 Read [`CONTRIBUTING.md`](CONTRIBUTING.md), then [`CLAUDE.md`](CLAUDE.md). PR titles
 are conventional commits (`feat: …`, `fix: …`): they become the changelog. Plugins
 for languages outside the official set need no approval and no place in this
-repo — publish a git repository and pin it.
+repo; a complete one to copy, with its test:
+[docs/plugins/authoring.md](docs/plugins/authoring.md#a-community-plugin-end-to-end).
 
 ## License
 

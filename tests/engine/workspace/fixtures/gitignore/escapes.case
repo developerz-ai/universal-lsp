@@ -1,0 +1,41 @@
+# Backslash escapes, and which trailing spaces survive: only one a backslash quotes.
+# A backslash that ends the line quotes nothing: git never matches that pattern.
+# Queries with a backslash in the name are skipped on Windows, where it is a separator.
+=== bytes .gitignore
+"trail\\ \n"
+"trimmed   \n"
+"end\\\n"
+"bs\\\\ \n"
+"tsp\\\\\\ \n"
+"lit\\\\x\n"
+"a\\*b\n"
+"q\\?\n"
+"sp ace\n"
+" lead\n"
+"\\ quoted\n"
+"mid#hash\n"
+"!!bang\n"
+"plain\\x\n"
+=== query
+"trail "
+trail
+trimmed
+end
+a*b
+axb
+q?
+qx
+sp ace
+" lead"
+lead
+" quoted"
+mid#hash
+!bang
+plainx
+"end\\"
+"bs\\"
+"bs\\ "
+"tsp\\ "
+"tsp\\"
+"lit\\x"
+litx

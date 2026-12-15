@@ -1,5 +1,5 @@
 // The `ulsp` binary. Wiring only: the verbs and `serve` live in engine/daemon/entry,
-// `self-update` in engine/update (the one module allowed the network, ADR 0016),
+// `update` in engine/update (the one module allowed the network, ADR 0016),
 // and `install` / `uninstall` in engine/install.
 #include "engine/core/stdio.hpp"
 #include "engine/daemon/entry.hpp"

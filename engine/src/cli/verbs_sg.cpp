@@ -182,6 +182,9 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
         each_file(
             *snap, s.root(), lang, params.paths,
             [&](const std::string& path, const std::string& text) {
+                if (!pattern->may_match(text)) {
+                    return; // no parse for a file without the pattern's literals
+                }
                 auto planned = edit::structural_rewrite(*pattern, replacement, text, {});
                 if (planned.empty()) {
                     return;
@@ -292,6 +295,9 @@ Answer sg_rules(Session& s, const std::string& file) {
         const indexer::StructuralPattern& pattern = *entry.second;
         each_file(*snap, s.root(), language(rule->lang), rule->paths,
                   [&](const std::string& path, const std::string& source) {
+                      if (!pattern.may_match(source)) {
+                          return; // no parse for a file without the pattern's literals
+                      }
                       const auto src = render::SourceFile::from_text(source);
                       for (const auto& m : pattern.find(source, SIZE_MAX, {})) {
                           ++matches;

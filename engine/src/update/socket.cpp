@@ -128,7 +128,7 @@ core::IoError connect_error(const std::string& host, std::uint16_t port,
                             const std::string& problem) {
     return core::IoError("update::socket",
                          "cannot connect to " + host + ":" + std::to_string(port) + ": " + problem,
-                         "check the network and any proxy; `ulsp self-update` needs direct HTTPS "
+                         "check the network and any proxy; `ulsp update` needs direct HTTPS "
                          "access to github.com");
 }
 

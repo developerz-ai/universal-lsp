@@ -45,6 +45,10 @@ public:
     std::vector<std::string> strings(std::string_view key, std::size_t max_items,
                                      std::size_t max_bytes) const;
 
+    /// A nested object accepting only `known` keys; nullopt when absent.
+    std::optional<ToolArgs> object(std::string_view key,
+                                   std::initializer_list<std::string_view> known) const;
+
     /// One of `allowed`; `fallback` when absent.
     std::string choice(std::string_view key, std::initializer_list<std::string_view> allowed,
                        std::string_view fallback) const;
@@ -57,6 +61,8 @@ public:
     const std::string& tool() const noexcept { return tool_; }
 
 private:
+    ToolArgs(const rpc::JsonValue& arguments, std::string tool, std::vector<std::string> known);
+
     rpc::JsonValue get(std::string_view key) const;
 
     rpc::JsonValue arguments_;

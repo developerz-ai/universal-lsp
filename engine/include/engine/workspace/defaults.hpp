@@ -38,6 +38,10 @@ enum class IndexDepth : std::uint8_t {
 /// From size alone — cheap, before any read.
 IndexDepth depth_for_size(std::uint64_t size) noexcept;
 
+/// git's heuristic (`buffer_is_binary`): a NUL byte in the first 8000 bytes.
+/// UTF-16 text reads as binary, as it does to git.
+bool looks_binary(std::string_view contents) noexcept;
+
 /// Minified or machine-generated: an `@generated` marker in the first 1 KiB
 /// (the convention of Meta, protoc, and others), or mean line length over 300
 /// bytes across the file (minified JS/CSS, bundled output).

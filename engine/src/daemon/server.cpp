@@ -331,9 +331,7 @@ private:
         }
         // Pools and indexes just went, and nothing parses until a session
         // comes: drop the compiled queries too, then hand the heap back.
-        if (const auto* languages = config_.registry.host.registry) {
-            languages->drop_queries();
-        }
+        session::drop_queries(config_.registry.host);
         release_memory();
         info("at rest: no session, nothing loaded");
         if (config_.idle_exit.count() == 0) {

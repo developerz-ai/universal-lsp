@@ -26,13 +26,13 @@ stood alone, because that is what catches a leak before it becomes a rewrite.
 
 ## Cross-cutting
 
-| Dir / file                                | Scope                                                                                                                                              |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`architecture/`](architecture/README.md) | [The graph-lite boundary](architecture/graph-lite-boundary.md), [the four tiers](architecture/tiers.md), [ADRs](architecture/decisions/README.md). |
-| [`standards/`](standards/testing.md)      | [Testing](standards/testing.md), [C++ conventions](standards/code-style.md), [the dev loop](standards/dev-loop.md).                                |
-| [`research/`](research/things-to-know.md) | Prior art and pitfalls, gathered before implementation. Dated.                                                                                     |
-| [`gotchas.md`](gotchas.md)                | Symptom → cause → fix. Read when something is already wrong.                                                                                       |
-| [`plans/`](plans/README.md)               | `/planx` output — dated, self-contained execution plans.                                                                                           |
+| Dir / file                                | Scope                                                                                                                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`architecture/`](architecture/README.md) | [The graph-lite boundary](architecture/graph-lite-boundary.md), [the four tiers](architecture/tiers.md), [ADRs](architecture/decisions/README.md).            |
+| [`standards/`](standards/testing.md)      | [Testing](standards/testing.md), [C++ conventions](standards/code-style.md), [the dev loop](standards/dev-loop.md).                                           |
+| [`research/`](research/things-to-know.md) | Prior art and pitfalls, gathered before implementation; [competitor techniques, checked against the code](research/2026-12-competitive-techniques.md). Dated. |
+| [`gotchas.md`](gotchas.md)                | Symptom → cause → fix. Read when something is already wrong.                                                                                                  |
+| [`plans/`](plans/README.md)               | `/planx` output — dated, self-contained execution plans.                                                                                                      |
 
 ## House rules for docs here
 

@@ -7,7 +7,7 @@
 namespace ulsp::analysis::types::detail {
 
 TermId Generator::expr(TSNode n, int depth) {
-    if (ts_node_is_null(n) || depth > kMaxExprDepth || cancelled()) {
+    if (ts_node_is_null(n) || depth > kMaxExprDepth || too_deep(depth) || cancelled()) {
         return store_.unknown();
     }
     const auto* r = rule(n);

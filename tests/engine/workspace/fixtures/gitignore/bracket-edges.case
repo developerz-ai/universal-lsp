@@ -1,0 +1,54 @@
+# Bracket corners: ']' first is a literal, a trailing '-' is a literal, an unterminated
+# '[' matches nothing, a class never matches '/', '^' negates like '!'.
+=== file .gitignore
+[]]x
+[!]]y
+[a-]z
+[\]]w
+[[:digit:][:upper:]]q
+[z-a]r
+[
+s[
+[a/b]t
+[[]u
+[^a]v
+[[:bogus:]]n
+[a\-z]m
+[![:bogus:]]x2
+[[:alpha:]-z]y2
+[a-c-e]w2
+=== query
+]x
+ax
+ay
+]y
+az
+-z
+bz
+]w
+1q
+Aq
+aq
+zr
+ar
+[
+s[
+at
+bt
+[u
+bv
+av
+xn
+-m
+am
+zm
+bm
+ax2
+-y2
+zy2
+by2
+1y2
+-w2
+dw2
+ew2
+bw2

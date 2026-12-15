@@ -5,6 +5,7 @@
 // unit for CI's clang-tidy, which lists every tracked source on Linux.
 #if defined(__APPLE__)
 #include "engine/core/error.hpp"
+#include "engine/watch/vcs_state.hpp"
 #include "engine/watch/watcher.hpp"
 
 #include <CoreServices/CoreServices.h>
@@ -102,12 +103,19 @@ private:
         }
         const bool is_dir = (flags & kFSEventStreamEventFlagItemIsDir) != 0;
         if ((flags & lost_events) != 0) {
-            pending_.push_back(rel.empty() ? WatchEvent{WatchEvent::Kind::overflow, {}}
-                                           : WatchEvent{WatchEvent::Kind::subtree, rel + "/"});
+            pending_.push_back(rel.empty()
+                                   ? WatchEvent{WatchEvent::Kind::overflow, {}}
+                                   : WatchEvent{WatchEvent::Kind::subtree, rel + "/", true});
             return;
         }
         if (rel.empty()) {
             return; // the root's own metadata
+        }
+        if (in_vcs_dir(rel)) {
+            if (!is_dir && vcs_rewrites_tree(rel)) {
+                pending_.push_back({WatchEvent::Kind::subtree, {}});
+            }
+            return;
         }
         if (is_dir) {
             if ((flags & dir_shape_change) != 0) {

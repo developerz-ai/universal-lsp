@@ -35,6 +35,19 @@ TEST(EngineConfig, DefaultsExcludeDependencyAndBuildDirectories) {
     EXPECT_EQ(config.debounce().max_wait.count(), 1000);
 }
 
+TEST(EngineConfig, DefaultsExcludeWhatAnEditorLeavesBesideAFile) {
+    const Config config;
+    for (const char* file : {".a.c.swp", "src/.b.ts.swo", "a.c~", "src/deep/notes.md~", ".#a.c",
+                             "src/.#b.ts", "4913", "src/4913"}) {
+        EXPECT_EQ(config.excluded(file, false), true) << file;
+    }
+    for (const char* file : {"a.swpx", "swp", "a~b.c", "#a.c", "49130", "x4913", "a.c"}) {
+        EXPECT_EQ(config.excluded(file, false), std::nullopt) << file;
+    }
+    const Config back = Config::parse("[index]\nexclude = [\"!*.swp\"]\n", "ulsp.toml", "");
+    EXPECT_EQ(back.excluded(".a.c.swp", false), false) << "config can bring one back";
+}
+
 TEST(EngineConfig, DefaultsExcludeVendoredAndGeneratedTrees) {
     const Config config;
     for (const char* dir :

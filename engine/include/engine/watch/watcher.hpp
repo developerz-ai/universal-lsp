@@ -32,6 +32,10 @@ struct WatchEvent {
 
     Kind kind = Kind::path;
     std::string path; // workspace-relative, '/'-separated
+    /// A `subtree` the backend reports because it LOST events below it
+    /// (FSEvents MustScanSubDirs), not because a directory appeared: rescanned
+    /// the same, and reported as degraded like an overflow.
+    bool lost = false;
 };
 
 enum class AddResult : std::uint8_t { ok, limit_reached };

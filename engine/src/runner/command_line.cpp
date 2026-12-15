@@ -68,7 +68,9 @@ std::string_view usage() noexcept {
            "  ulsp serve --mcp --no-daemon   in this process (runner mode)\n"
            "  ulsp install --client <name>   register the MCP server with an agent/editor\n"
            "  ulsp uninstall --client <name> take it out again, byte for byte\n"
-           "  ulsp self-update [--check]     verified update from GitHub releases\n"
+           "  ulsp update [--check]          verified update from GitHub releases\n"
+           "  ulsp plugin install|update|remove|list|check\n"
+           "                                 community plugins pinned in ulsp.lock\n"
            "\n"
            "--no-daemon is runner mode: exits on stdin EOF or parent death, leaves only the "
            "cache.\n";

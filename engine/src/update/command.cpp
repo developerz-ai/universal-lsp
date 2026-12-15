@@ -18,8 +18,11 @@
 namespace ulsp::update {
 namespace {
 
+// The verb's name until 2026-12-15. Refused, never run: one path, no alias.
+constexpr std::string_view kRetiredVerb = "self-update";
+
 core::ConfigError bad_usage(const std::string& problem) {
-    return core::ConfigError("ulsp self-update", problem, "run `ulsp self-update --help`");
+    return core::ConfigError("ulsp update", problem, "run `ulsp update --help`");
 }
 
 bool stderr_is_terminal() {
@@ -103,7 +106,7 @@ int run(const UpdateCommand& command, const std::filesystem::path& self) {
     case UpdateOutcome::Kind::updated:
         std::cout << "updated " << self.string() << " to " << done.to.to_string()
                   << "; a running daemon is replaced on the next connect\n"
-                  << "undo with: ulsp self-update --rollback\n";
+                  << "undo with: ulsp update --rollback\n";
         break;
     }
     return 0;
@@ -156,10 +159,10 @@ core::Result<UpdateCommand> parse_update_command(std::span<const std::string_vie
 }
 
 std::string_view update_usage() noexcept {
-    return "usage: ulsp self-update [--check] [--dry-run] [--channel stable|beta] "
+    return "usage: ulsp update [--check] [--dry-run] [--channel stable|beta] "
            "[--version X.Y.Z]\n"
-           "       ulsp self-update --rollback\n"
-           "       ulsp self-update --notice on|off\n"
+           "       ulsp update --rollback\n"
+           "       ulsp update --notice on|off\n"
            "\n"
            "Downloads the release for this platform from GitHub, verifies its minisign\n"
            "signature and sha256, and atomically replaces this binary, keeping the previous\n"
@@ -176,7 +179,12 @@ std::string_view update_usage() noexcept {
 }
 
 std::optional<int> run_update_command(std::span<const std::string_view> args) {
-    if (args.empty() || args.front() != "self-update") {
+    // Only the first argument names the verb: `ulsp plugin update` is the plugin command's.
+    if (!args.empty() && args.front() == kRetiredVerb) {
+        std::cerr << "ulsp: `" << kRetiredVerb << "` is now `ulsp update`\n";
+        return 2;
+    }
+    if (args.empty() || args.front() != "update") {
         return std::nullopt;
     }
     core::Result<UpdateCommand> parsed = parse_update_command(args.subspan(1));
@@ -235,7 +243,7 @@ void maybe_print_notice(std::span<const std::string_view> args) noexcept {
             latest_release(std::string(kReleasesApi), Channel::stable, http);
         if (!latest) {
             std::cerr << "ulsp: update check failed: " << latest.error().problem()
-                      << " (turn the notice off: ulsp self-update --notice off)\n";
+                      << " (turn the notice off: ulsp update --notice off)\n";
             return;
         }
         if (latest.value().version > current_version()) {

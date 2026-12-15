@@ -1,5 +1,6 @@
 /**
- * The product makes no network connection outside `ulsp self-update` (ADR 0016):
+ * The product connects only on an explicit request — `ulsp update` (ADR 0016),
+ * `ulsp plugin install|update` (ADR 0018), and the opt-in update notice:
  * a serving process — daemon, shim, runner — never reaches the network, and
  * the zero-egress promise to CI and sandboxes rests on that.
  *

@@ -31,8 +31,8 @@ core::Result<InstallCommand> parse_install_command(std::span<const std::string_v
 /// npm manages it (its path changes on every npm update), else its absolute path.
 LaunchCommand launch_command(const std::filesystem::path& executable);
 
-/// Runs `ulsp install …` / `ulsp uninstall …` when `args` is one; otherwise
-/// returns nothing.
+/// Runs `ulsp install …` / `ulsp uninstall …` / `ulsp plugin …`
+/// (plugin_command.hpp) when `args` is one; otherwise returns nothing.
 std::optional<int> run_install_command(std::span<const std::string_view> args);
 
 } // namespace ulsp::install

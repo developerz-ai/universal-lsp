@@ -1,0 +1,8 @@
+ignored a.glob
+ignored keep.glob
+ignored a.inf
+kept back.inf
+kept x.inf
+kept sub/a.glob
+kept sub/keep.glob
+ignored sub/a.inf

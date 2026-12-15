@@ -47,6 +47,8 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 
 namespace ulsp::session {
 
@@ -59,6 +61,9 @@ enum class CacheRole : std::uint8_t { none, writer, reader };
 std::string_view to_string(CacheRole role) noexcept;
 
 struct HostOptions {
+    /// Null: LanguageRegistry::builtin(), built by the first workspace that loads
+    /// (`languages`). Building it runs every official plugin's Lua, which a
+    /// process that only hosts cold workspaces never needs.
     const analysis::parse::LanguageRegistry* registry = nullptr;
     const core::Clock* clock = nullptr;
     /// Null: nothing is logged.
@@ -81,6 +86,27 @@ struct HostOptions {
     std::size_t integrate_all_below = 256;
 };
 
+/// What the file watch and the walk could not do for a workspace
+/// (workspace::WorkspaceStatus, as `status` prints it). All empty until it loads.
+struct WatchHealth {
+    static constexpr std::size_t listed = 10;
+
+    bool degraded = false;
+    /// Why, and what to change: "" while healthy.
+    std::string reason;
+    std::size_t too_large = 0;
+    std::size_t binary = 0;
+    /// The first `listed` skipped files in path order, each with its reason.
+    std::vector<std::pair<std::string, std::string>> skipped;
+    std::size_t symlinks_skipped = 0;
+    std::size_t unreadable = 0;
+
+    friend bool operator==(const WatchHealth&, const WatchHealth&) = default;
+};
+
+/// Null (a workspace not walked yet): healthy and empty.
+WatchHealth watch_health_of(const workspace::Workspace* ws);
+
 struct HostStatus {
     std::string root;
     std::string cache_dir;
@@ -97,7 +123,18 @@ struct HostStatus {
     std::uint64_t reloads = 0;
     /// The last load or indexing failure, "" when none.
     std::string problem;
+    WatchHealth watch;
 };
+
+/// The languages a host with `options` parses: the registry it names, else the
+/// builtin one, built now if this is its first use in the process. Throws
+/// PluginError naming the official plugin that does not load — to the request
+/// whose workspace is loading, and again to the next one. Thread-safe.
+const analysis::parse::LanguageRegistry& languages(const HostOptions& options);
+
+/// LanguageRegistry::drop_queries for those languages (a process going to rest).
+/// A builtin registry nothing has used yet stays unbuilt. Thread-safe.
+void drop_queries(const HostOptions& options) noexcept;
 
 /// What a request answers from. `snapshot` is null only when the workspace
 /// never finished loading before the deadline.
@@ -216,6 +253,8 @@ private:
     indexer::SnapshotPtr demand(const Demand& demand, const std::stop_token& stop);
     const std::vector<std::string>& live_paths();
     void publish_status(std::string problem = {});
+    /// The loaded workspace's health now; host thread only.
+    WatchHealth watch_health() const;
     void log(core::LogLevel level, const std::string& message) const;
     void touch() noexcept;
 
@@ -271,6 +310,8 @@ private:
     PathSet focus_;
     std::size_t chunk_ = 0;
     bool background_failed_ = false;
+    /// The degraded reason already logged: one warning per reason, not per tick.
+    std::string logged_watch_reason_;
 
     std::jthread
         thread_; // last: stopped and joined before the state above dies; guarded by queue_mutex_

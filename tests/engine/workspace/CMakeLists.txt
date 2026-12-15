@@ -21,6 +21,11 @@ ulsp_add_test(engine_gitignore_golden_test
 target_compile_definitions(engine_gitignore_golden_test PRIVATE
     ULSP_GITIGNORE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gitignore")
 
+# The matcher asked directly for the corners the *-edges goldens hold.
+ulsp_add_test(engine_gitignore_edges_test
+    SOURCES gitignore_edges_test.cpp
+    LINK    ulsp::engine)
+
 ulsp_add_test(engine_worktree_test
     SOURCES worktree_test.cpp
     LINK    ulsp::engine)
@@ -32,6 +37,11 @@ ulsp_add_test(engine_walker_test
 if(WIN32)
     target_link_libraries(engine_walker_test PRIVATE advapi32)
 endif()
+
+ulsp_add_test(engine_walker_links_test
+    SOURCES walker_links_test.cpp
+    LINK    ulsp::engine
+    LABELS  concurrency)
 
 ulsp_add_test(engine_walker_perf_test
     SOURCES walker_perf_test.cpp
@@ -56,9 +66,39 @@ ulsp_add_test(engine_workspace_test
     LINK    ulsp::engine
     LABELS  concurrency)
 
+# The builtin language registry is built by the first workspace that loads, not by
+# the process that hosts it (session/, docs/engine/performance.md "Lazy loading").
+ulsp_add_test(engine_lazy_languages_test
+    SOURCES lazy_languages_test.cpp
+    LINK    ulsp::index
+    LABELS  concurrency)
+
+# Skipped files leave a record; a directory is watched before it is listed.
+ulsp_add_test(engine_workspace_audit_test
+    SOURCES workspace_audit_test.cpp
+    LINK    ulsp::engine
+    LABELS  concurrency)
+
+# A degraded watcher in the log and in `status` (session/), through a real host.
+ulsp_add_test(engine_watch_health_test
+    SOURCES watch_health_test.cpp
+    LINK    ulsp::daemon
+    LABELS  integration concurrency)
+
+# A write under `.git/` that means "rescan" (watch/vcs_state.hpp), kernel faked.
+ulsp_add_test(engine_vcs_state_test
+    SOURCES vcs_state_test.cpp
+    LINK    ulsp::engine
+    LABELS  concurrency)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     ulsp_add_test(engine_inotify_test
         SOURCES inotify_test.cpp
+        LINK    ulsp::engine
+        LABELS  integration concurrency)
+    # Overflow, a checkout, atomic saves, renames: the real kernel feed.
+    ulsp_add_test(engine_inotify_bursts_test
+        SOURCES inotify_bursts_test.cpp
         LINK    ulsp::engine
         LABELS  integration concurrency)
 endif()

@@ -2,8 +2,13 @@
 // recursive, so a directory created (or moved in) is reported as a `subtree`
 // event: the workspace walks it, which both finds files written before its
 // watch existed and adds watches for everything below.
+//
+// `.git/` is ignored, so the workspace never asks for a watch there. This
+// backend takes two of its own (watch/vcs_state.hpp): a checkout, rebase or
+// pull is then one rescan of the root, and an edited `info/exclude` is seen.
 #include "engine/core/error.hpp"
 #include "engine/core/handles.hpp"
+#include "engine/watch/vcs_state.hpp"
 #include "engine/watch/watcher.hpp"
 
 #include <poll.h>
@@ -29,6 +34,11 @@ public:
             throw core::IoError("watch::inotify",
                                 std::string("inotify_init1 failed: ") + std::strerror(errno),
                                 "raise fs.inotify.max_user_instances, or close other watchers");
+        }
+        // Absent (not a repository, or `.git` is a worktree's file): no watch,
+        // and the per-file events still carry every change.
+        for (const std::string_view dir : vcs_state_dirs) {
+            static_cast<void>(InotifyWatcher::add_directory(dir));
         }
     }
 
@@ -107,6 +117,22 @@ private:
             return; // a subdirectory: its parent reported the entry change
         }
         std::string path = it->second + std::string(name);
+        if ((event.mask & IN_ISDIR) != 0 && is_vcs_state_dir(path)) {
+            // `git init` after startup, or `.git/info` created or replaced: the
+            // old watch (if any) died with the old directory. Watch again, and
+            // rescan — what was written there before this watch is not reported.
+            for (const std::string_view dir : vcs_state_dirs) {
+                static_cast<void>(add_directory(dir));
+            }
+            out.push_back({WatchEvent::Kind::subtree, {}});
+            return;
+        }
+        if (in_vcs_dir(path)) {
+            if (vcs_rewrites_tree(path)) {
+                out.push_back({WatchEvent::Kind::subtree, {}});
+            }
+            return;
+        }
         if ((event.mask & IN_ISDIR) != 0) {
             out.push_back({WatchEvent::Kind::subtree, path + "/"});
             return;

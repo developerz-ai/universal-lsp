@@ -28,7 +28,6 @@ constexpr auto quiet_tick = 100ms;
 
 session::RegistryOptions registry_options(const core::Clock& clock, core::Logger& log) {
     session::RegistryOptions options;
-    options.host.registry = &analysis::parse::LanguageRegistry::builtin();
     options.host.clock = &clock;
     options.host.log = &log;
     options.host.cache_env = cache::cache_env_from_environment();

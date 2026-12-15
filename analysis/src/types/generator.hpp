@@ -2,21 +2,45 @@
 // its type rule (rules.hpp). Scopes and let-generalization live here; the
 // solver only sees terms and constraints.
 //
-// Recursion follows the tree and is capped at kMaxNodeDepth: a deeper
-// subtree is unknown. Expression recursion spends two frames per node
-// (expr -> call -> expr), so it has a tighter cap: see kMaxExprDepth.
+// Recursion follows the tree and is capped twice: at kMaxNodeDepth levels
+// (kMaxExprDepth for expressions, which spend two frames per node: expr ->
+// call -> expr), and at kMaxWalkStack bytes of stack below where the walk
+// began. A deeper subtree is unknown. The level caps make the answer the same
+// on every compiler; the byte cap is what guarantees no input overflows the
+// stack, since a level costs whatever frame size the compiler gives it.
 #ifndef ULSP_ANALYSIS_SRC_TYPES_GENERATOR_HPP
 #define ULSP_ANALYSIS_SRC_TYPES_GENERATOR_HPP
 
 #include "analysis/parse/ts_handles.hpp"
 #include "analysis/types/infer.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string>
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#endif
 
 namespace ulsp::analysis::types::detail {
 
 inline constexpr int kMaxNodeDepth = 200;
+// Above what kMaxNodeDepth levels cost where frames are small (230 KiB, GCC
+// unoptimised), so the levels decide there as before; under what the smallest
+// thread stack leaves (512 KiB, macOS; 1 MiB, Windows).
+inline constexpr std::uintptr_t kMaxWalkStack = std::uintptr_t{256} * 1024;
+// How many aliases one name may lead through (`type A = B; type B = C; ...`):
+// counted in a loop, so the same on every compiler.
+inline constexpr std::size_t kMaxAliasHops = 200;
+
+/// Where the stack is now, as a number: the frame of the caller.
+inline std::uintptr_t stack_mark() noexcept {
+#if defined(_MSC_VER) && !defined(__clang__)
+    return reinterpret_cast<std::uintptr_t>(_AddressOfReturnAddress());
+#else
+    return reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0));
+#endif
+}
 
 // `expr` -> `call` -> `expr` costs two frames per tree node, with vectors and
 // strings live on them. At kMaxNodeDepth that chain segfaulted at depth ~110
@@ -223,6 +247,8 @@ private:
     Binding* lookup(std::string_view name);
     /// The innermost parameter or alias, read on first use, or kNoId.
     TermId named_type(std::string_view name, int depth);
+    /// The alias `name`, declared in scope `scope` and not read yet: its type.
+    TermId expand_alias(std::size_t scope, std::string_view name, int depth);
     void return_value(TermId value, TSNode n);
     bool yields(TSNode body);
     void declare(std::string_view name, Binding b);
@@ -232,6 +258,15 @@ private:
     void pop_scope() { scopes_.pop_back(); }
 
     bool cancelled();
+
+    /// The walk may not go a level further: `depth` is past the cap, or the
+    /// stack used since run() is (whichever way the stack grows).
+    bool too_deep(int depth) const noexcept {
+        const auto here = stack_mark();
+        const auto used = here < stack_base_ ? stack_base_ - here : here - stack_base_;
+        return depth > kMaxNodeDepth || used > kMaxWalkStack;
+    }
+
     /// The type `self` has in `function T:m()`: the class instance when `T`
     /// is a metatable class, else `T` itself.
     TermId self_of(TSNode object, TermId object_type);
@@ -249,6 +284,7 @@ private:
     /// The arity of the function `function()` generated last.
     Arity last_arity_;
     bool cancelled_ = false;
+    std::uintptr_t stack_base_ = 0; // stack_mark() of run()
     /// Some `parameter` row is the instance (`method`): a class function
     /// without one is static, and `Self` names the class.
     bool instance_parameters_ = false;

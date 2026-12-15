@@ -1,4 +1,4 @@
-// `ulsp self-update`: metadata → signature → checksum → archive → atomic
+// `ulsp update`: metadata → signature → checksum → archive → atomic
 // replace (ADR 0016). Every input that a test needs to vary — the API base,
 // the trusted key, the target path, the current version — is a field here, so
 // the whole flow runs against a loopback fixture server.

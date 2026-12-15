@@ -7,7 +7,9 @@
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
+#include <mutex>
 #include <set>
 #include <system_error>
 #include <utility>
@@ -44,6 +46,13 @@ std::string prefix_for(const fs::path& root, const std::optional<GitLayout>& git
     return rel.empty() || rel == "." ? std::string() : rel + "/";
 }
 
+/// To one decimal, rounded up: a byte over the limit must not read as the limit.
+std::string mebibytes(std::uint64_t bytes) {
+    constexpr std::uint64_t mib = std::uint64_t{1} << 20;
+    const std::uint64_t tenths = (bytes / mib * 10) + ((bytes % mib * 10 + mib - 1) / mib);
+    return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " MiB";
+}
+
 void throw_if_stopped(const std::stop_token& stop) {
     if (stop.stop_requested()) {
         throw core::Cancelled("workspace::Workspace", "stopped while reading the disk",
@@ -52,6 +61,14 @@ void throw_if_stopped(const std::stop_token& stop) {
 }
 
 } // namespace
+
+std::string skip_reason(const SkippedFile& file) {
+    if (file.kind == SkipKind::binary) {
+        return "binary (a NUL byte in its first 8000 bytes)";
+    }
+    return mebibytes(file.stat.size) + " is over the " + mebibytes(max_index_bytes) +
+           " index limit";
+}
 
 /// One commit's working set. Maps, not vectors: a path reached twice (an
 /// event and a rescan of its directory) must be observed once.
@@ -126,11 +143,13 @@ void Workspace::feed(const watch::WatchEvent& event) {
     using Kind = watch::WatchEvent::Kind;
     switch (event.kind) {
     case Kind::overflow:
-        ++status_.overflows;
-        degrade("watcher lost events (queue overflow); rescanned the workspace");
+        lost_events("watcher lost events (queue overflow); rescanned the workspace");
         debouncer_.add("", watch::ChangeKind::subtree, watch::Priority::background);
         return;
     case Kind::subtree:
+        if (event.lost) {
+            lost_events("watcher lost events under '" + event.path + "'; rescanned it");
+        }
         debouncer_.add(event.path, watch::ChangeKind::subtree, watch::Priority::background);
         return;
     case Kind::path:
@@ -168,6 +187,7 @@ void Workspace::commit(const watch::Batch& batch) {
                                  info.value()->kind == detail::EntryKind::directory;
             if (!present ||
                 config_.ignores(parent, prefix_ + dir.substr(0, dir.size() - 1), true)) {
+                forget_skipped(dir.substr(0, dir.size() - 1));
                 for (const core::FileId id : table_.live_under(dir)) {
                     scan.gone.insert(table_.path(id));
                 }
@@ -183,14 +203,20 @@ void Workspace::commit(const watch::Batch& batch) {
         scan.gone.erase(path);
         const auto id = table_.find(path);
         if (depth_for_size(stat.size) == IndexDepth::skip) {
-            if (id) {
-                scan.gone.insert(path);
-            }
+            skip(path, SkippedFile{stat, SkipKind::too_large, verified}, scan);
             continue;
         }
         // A direct watcher event can carry a same-size edit within one timestamp tick.
         const bool watched_path = std::ranges::binary_search(batch.interactive, path) ||
                                   std::ranges::binary_search(batch.background, path);
+        // The binary it was is not read again on every rescan — under git's
+        // racy-clean rule, as for an indexed file: a record made within the
+        // racy window of the mtime cannot tell a same-size rewrite apart.
+        const auto skipped = skipped_.find(path);
+        if (!watched_path && skipped != skipped_.end() && skipped->second.stat == stat &&
+            stat.mtime_ns + FileTable::racy_window_ns < skipped->second.verified_ns) {
+            continue;
+        }
         if (watched_path || !id || !table_.unchanged(*id, stat)) {
             paths.push_back(path);
             sizes.push_back(stat.size);
@@ -213,6 +239,13 @@ void Workspace::commit(const watch::Batch& batch) {
         }
         const std::string git_path = prefix_ + path;
         const FileStat& stat = scan.candidates.find(path)->second;
+        if (reads[i].content->binary) {
+            skip(path, SkippedFile{stat, SkipKind::binary, verified}, scan);
+            continue;
+        }
+        if (const auto it = skipped_.find(path); it != skipped_.end()) {
+            drop_skip(it);
+        }
         std::uint8_t flags = 0;
         if (depth_for_size(stat.size) == IndexDepth::file_only || reads[i].content->generated) {
             flags |= file_node_only;
@@ -255,6 +288,7 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
     }
     const std::optional<detail::PathInfo>& present = info.value();
     if (!present) {
+        forget_skipped(path);
         scan.gone.insert(path);
         for (const core::FileId id : table_.live_under(path + "/")) {
             scan.gone.insert(table_.path(id)); // a removed directory (backends that cannot tell)
@@ -270,6 +304,7 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
     const bool ignored = layer == nullptr || present->kind != detail::EntryKind::file ||
                          config_.ignores(layer, git_path, false) || !config_.wants_file(git_path);
     if (ignored) {
+        forget_skipped(path);
         scan.gone.insert(path);
         return;
     }
@@ -277,7 +312,25 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
 }
 
 void Workspace::walk_into(const std::string& dir, const IgnoreLayer* parent, Scan& scan) {
-    WalkResult result = walk(WalkSpec{root_, prefix_, dir, parent, &config_}, pool_, stop_);
+    // Watch, then list: a file created in between is listed or reported, never
+    // neither. The walk calls this from pool threads; the watcher has one owner.
+    std::mutex watching;
+    std::optional<std::string> over_limit;
+    const auto watch = [&](std::string_view listed) {
+        const std::scoped_lock lock(watching);
+        if (watcher_->add_directory(listed) == watch::AddResult::limit_reached && !over_limit) {
+            over_limit = std::string(listed);
+        }
+    };
+    WalkResult result = walk(WalkSpec{root_, prefix_, dir, parent, &config_, watch}, pool_, stop_);
+    if (over_limit && !status_.watch_limit_reached) {
+        status_.watch_limit_reached = true;
+        next_degraded_rescan_ = clock_.now() + degraded_rescan_interval;
+        degrade("watch limit reached at '" + *over_limit +
+                "' (raise fs.inotify.max_user_watches, or exclude directories in "
+                "ulsp.toml); rescanning every " +
+                std::to_string(degraded_rescan_interval.count()) + " s");
+    }
     throw_if_stopped(stop_); // a stopped walk is partial: what it missed is not gone
     for (auto& layer : result.owned_layers) {
         ignores_->adopt(std::move(layer));
@@ -285,10 +338,13 @@ void Workspace::walk_into(const std::string& dir, const IgnoreLayer* parent, Sca
     for (auto& [git_dir, layer] : result.layers) {
         ignores_->set_dir(std::move(git_dir), layer);
     }
-    watch_dirs(result.dirs);
     for (WalkedFile& file : result.files) {
         scan.candidates.insert_or_assign(std::move(file.path), file.stat);
     }
+    // `dir` is a directory now: a skip record at its own path is of a file
+    // that was replaced, and one below it stays only if the walk listed it.
+    forget_skipped(
+        dir.empty() ? std::string_view() : std::string_view(dir).substr(0, dir.size() - 1), &scan);
     for (const core::FileId id : table_.live_under(dir)) {
         if (!scan.candidates.contains(table_.path(id))) {
             scan.gone.insert(table_.path(id));
@@ -300,18 +356,46 @@ void Workspace::walk_into(const std::string& dir, const IgnoreLayer* parent, Sca
     report(std::move(result.problems));
 }
 
-void Workspace::watch_dirs(const std::vector<std::string>& dirs) {
-    for (const std::string& dir : dirs) {
-        if (watcher_->add_directory(dir) == watch::AddResult::limit_reached &&
-            !status_.watch_limit_reached) {
-            status_.watch_limit_reached = true;
-            next_degraded_rescan_ = clock_.now() + degraded_rescan_interval;
-            degrade("watch limit reached at '" + dir +
-                    "' (raise fs.inotify.max_user_watches, or exclude directories in "
-                    "ulsp.toml); rescanning every " +
-                    std::to_string(degraded_rescan_interval.count()) + " s");
-        }
+void Workspace::skip(const std::string& path, SkippedFile file, Scan& scan) {
+    if (const auto it = skipped_.find(path); it != skipped_.end()) {
+        drop_skip(it);
     }
+    ++(file.kind == SkipKind::binary ? status_.skipped_binary : status_.skipped_too_large);
+    skipped_.emplace(path, file);
+    if (table_.find(path)) {
+        scan.gone.insert(path); // it was indexed before it grew, or turned binary
+    }
+}
+
+Workspace::SkipMap::iterator Workspace::drop_skip(SkipMap::iterator it) {
+    --(it->second.kind == SkipKind::binary ? status_.skipped_binary : status_.skipped_too_large);
+    return skipped_.erase(it);
+}
+
+void Workspace::forget_skipped(std::string_view path, const Scan* seen) {
+    if (const auto it = skipped_.find(path); it != skipped_.end()) {
+        drop_skip(it); // gone, ignored, or a directory now
+    }
+    // "" is the workspace: every record is below it.
+    const std::string below = path.empty() ? std::string() : std::string(path) + "/";
+    for (auto it = skipped_.lower_bound(below);
+         it != skipped_.end() && it->first.starts_with(below);) {
+        it =
+            seen != nullptr && seen->candidates.contains(it->first) ? std::next(it) : drop_skip(it);
+    }
+}
+
+std::string_view Workspace::lost_events_advice() noexcept {
+#if defined(__linux__)
+    return "raise fs.inotify.max_queued_events, or exclude directories in ulsp.toml";
+#else
+    return "exclude directories in ulsp.toml so fewer are watched";
+#endif
+}
+
+void Workspace::lost_events(std::string what) {
+    ++status_.overflows;
+    degrade(std::move(what) + ". If it recurs: " + std::string(lost_events_advice()));
 }
 
 void Workspace::rebuild_ignores() {

@@ -77,9 +77,9 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"scopes.references[]", string, false, "A node type.", {}},
 
     {"imports", record, false, "Tier 2: import forms and how a spec resolves to a file.", {}},
-    {"imports.calls", list, false, "Callee names whose first string argument is an import spec, e.g. `require`.", {}},
+    {"imports.calls", list, false, "Callee names whose first string argument is an import spec, e.g. `require`. Validated only: nothing reads it yet; an `@import` capture in `tags` or `facts` is what extracts an import.", {}},
     {"imports.calls[]", string, false, "A callee name.", {}},
-    {"imports.nodes", list, false, "Node types holding an import spec in a string child, e.g. `import_statement`.", {}},
+    {"imports.nodes", list, false, "Node types holding an import spec in a string child, e.g. `import_statement`. Validated only: nothing reads it yet; an `@import` capture in `tags` or `facts` is what extracts an import.", {}},
     {"imports.nodes[]", string, false, "A node type.", {}},
     {"imports.wildcard", boolean, false, "An import brings every top-level name of its target into scope (Ruby `require`); default false.", {}},
     {"imports.resolvers", list, false, "Tried in order; the first that names an existing file wins. None: imports stay unresolved.", {}},

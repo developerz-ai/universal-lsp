@@ -38,6 +38,8 @@ enum FileFlag : std::uint8_t {
 struct Content {
     core::Hash128 hash;
     bool generated = false; // workspace/defaults.hpp `looks_generated`
+    /// `looks_binary`: not hashed (`hash` is zero) and never entered in a table.
+    bool binary = false;
 };
 
 /// One read of a file, or why it failed (it vanished, or is unreadable).

@@ -1,4 +1,4 @@
-# `ulsp self-update` (ADR 0016). The network suites talk only to a loopback
+# `ulsp update` (ADR 0016). The network suites talk only to a loopback
 # fixture server (fixture_server.hpp); nothing here reaches the internet.
 ulsp_add_test(engine_update_wire_test
     SOURCES http_wire_test.cpp
@@ -20,6 +20,10 @@ ulsp_add_test(engine_update_release_test
 
 ulsp_add_test(engine_update_local_test
     SOURCES local_test.cpp
+    LINK    ulsp::update)
+
+ulsp_add_test(engine_update_command_test
+    SOURCES command_test.cpp
     LINK    ulsp::update)
 
 ulsp_add_test(engine_update_flow_test

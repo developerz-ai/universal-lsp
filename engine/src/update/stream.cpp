@@ -23,7 +23,7 @@ namespace {
 
 core::IoError io_error(const Url& url, const std::string& problem) {
     return core::IoError("update::stream", url.host + ": " + problem,
-                         "check the network; retry `ulsp self-update`");
+                         "check the network; retry `ulsp update`");
 }
 
 std::string tls_message(int rc) {

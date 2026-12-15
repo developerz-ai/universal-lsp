@@ -9,6 +9,7 @@
 #ifndef ULSP_ENGINE_MCP_CODE_TOOLS_HPP
 #define ULSP_ENGINE_MCP_CODE_TOOLS_HPP
 
+#include "engine/index/structural.hpp"
 #include "engine/index/symbol_diff.hpp"
 #include "engine/mcp/server.hpp"
 #include "engine/mcp/tool_args.hpp"
@@ -85,6 +86,8 @@ struct StructuralParams {
     std::string lang;
     std::vector<std::string> paths;
     std::size_t limit = 50;
+    /// inside / has / not: which matches to keep. Empty: all of them.
+    indexer::StructuralRuleSpec rules;
 };
 
 render::Frame structural_search(const ToolEnv& env, const StructuralParams& params);

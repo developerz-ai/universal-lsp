@@ -20,6 +20,7 @@ Generator::Generator(const TypeRules& rules, std::string_view source, Solver& so
 }
 
 bool Generator::run(TSNode root) {
+    stack_base_ = stack_mark();
     index_language(ts_node_language(root));
     cursor_.emplace(root);
     if (!rules_.metatables.empty()) {
@@ -208,26 +209,7 @@ TermId Generator::named_type(std::string_view name, int depth) {
         if (pending == scopes_[i].pending_aliases.end()) {
             continue;
         }
-        const auto body = pending->second;
-        scopes_[i].pending_aliases.erase(pending);
-        // Unknown while it is read: a cycle (`type A = B; type B = A`) ends
-        // there. Read in the scope it was declared in, not the one using it.
-        scopes_[i].aliases.insert_or_assign(std::string(name), store_.unknown());
-        std::vector<Scope> inner(
-            std::make_move_iterator(scopes_.begin() + static_cast<long>(i) + 1),
-            std::make_move_iterator(scopes_.end()));
-        scopes_.resize(i + 1);
-        const auto cutoffs = annotation_cutoffs_;
-        const auto t = annotation(body, depth + 1);
-        scopes_.insert(scopes_.end(), std::make_move_iterator(inner.begin()),
-                       std::make_move_iterator(inner.end()));
-        if (annotation_cutoffs_ != cutoffs) {
-            scopes_[i].aliases.erase(std::string(name));
-            scopes_[i].pending_aliases.emplace(name, body);
-        } else {
-            scopes_[i].aliases.insert_or_assign(std::string(name), t);
-        }
-        return t;
+        return expand_alias(i, name, depth);
     }
     return kNoId;
 }
@@ -377,7 +359,7 @@ void Generator::hoist(TSNode block, int depth) {
 }
 
 void Generator::visit(TSNode n, int depth) {
-    if (depth > kMaxNodeDepth || cancelled()) {
+    if (too_deep(depth) || cancelled()) {
         return;
     }
     const auto* r = rule(n);

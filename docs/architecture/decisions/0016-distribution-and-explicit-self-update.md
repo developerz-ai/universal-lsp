@@ -3,6 +3,13 @@
 **Status:** Accepted
 **Date:** 2026-12-07
 
+> **Amended 2026-12-15: the verb is `ulsp update`.** Same command, same flags,
+> same guarantees; only the name a user types changed. Read every
+> `ulsp self-update` below as `ulsp update`. There is no alias: `ulsp self-update`
+> exits 2 with a one-line error naming the replacement. `ulsp plugin update`
+> ([0018](0018-plugins-from-forge-archives-pinned-by-content.md)) is a different
+> command and is unchanged. Current usage: [distribution.md](../../engine/distribution.md#ulsp-update).
+
 ## Context
 
 - A release ([releasing.md](../../engine/releasing.md)) is five static tarballs,

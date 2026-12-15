@@ -1,0 +1,22 @@
+ignored trail 
+kept trail
+ignored trimmed
+kept end
+ignored a*b
+kept axb
+ignored q?
+kept qx
+ignored sp ace
+ignored  lead
+kept lead
+ignored  quoted
+ignored mid#hash
+kept !bang
+ignored plainx
+kept end\
+ignored bs\
+kept bs\ 
+ignored tsp\ 
+kept tsp\
+ignored lit\x
+kept litx

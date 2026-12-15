@@ -49,6 +49,35 @@ std::string index_lines(const indexer::IndexSnapshot& snap,
     return out;
 }
 
+/// The watcher's health and what the walk left out, each with its reason:
+/// a degraded watch or a skipped file is never only a missing answer.
+std::string watch_lines(std::string_view kind, const WatchHealth& watch) {
+    std::string out =
+        "  watch: " + std::string(kind) + (watch.degraded ? ", degraded" : ", ok") + "\n";
+    if (watch.degraded) {
+        out += "  watch_problem: " + watch.reason + "\n";
+    }
+    out += "  skipped: " + std::to_string(watch.too_large + watch.binary) + " files (" +
+           std::to_string(watch.too_large) + " over the size limit, " +
+           std::to_string(watch.binary) + " binary), " + std::to_string(watch.symlinks_skipped) +
+           " symlinks, " + std::to_string(watch.unreadable) + " unreadable\n";
+    if (!watch.skipped.empty()) {
+        out += "  skipped_files:\n";
+        for (const auto& [path, reason] : watch.skipped) {
+            out += "    ";
+            out += path;
+            out += ": ";
+            out += reason;
+            out += '\n';
+        }
+        const std::size_t total = watch.too_large + watch.binary;
+        if (total > watch.skipped.size()) {
+            out += "    +" + std::to_string(total - watch.skipped.size()) + " more\n";
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 Session::Session(WorkspaceRegistry& registry, fs::path default_root, const ProcessInfo& process)
@@ -116,12 +145,12 @@ std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& 
         out += "  epoch: " + std::to_string(s.epoch) + "\n";
         out += "  reloads: " + std::to_string(s.reloads) + "\n";
         out += "  cache_dir: " + s.cache_dir + "\n";
-        out += "  watch: " + std::string(host->watch_kind()) + "\n";
+        out += watch_lines(host->watch_kind(), s.watch);
         if (!s.problem.empty()) {
             out += "  problem: " + s.problem + "\n";
         }
         if (const auto snap = host->latest()) {
-            out += index_lines(*snap, *registry.options().host.registry);
+            out += index_lines(*snap, languages(registry.options().host));
         }
     }
     return out;

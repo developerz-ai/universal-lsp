@@ -4,11 +4,13 @@ One directory per officially supported language, each a `plugin.lua` plus its
 query files, compiled into the binary. Community plugins live **outside** this
 repository by design — they need no approval and no place here.
 
-| Doc                          | For                                                                    |
-| ---------------------------- | ---------------------------------------------------------------------- |
-| [authoring.md](authoring.md) | writing a plugin for a new language, tier by tier                      |
-| [schema.md](schema.md)       | every `plugin.lua` key (generated from `engine/src/plugin/schema.cpp`) |
-| [languages.md](languages.md) | every shipped language and its level (generated from the registry)     |
+| Doc                                       | For                                                                                |
+| ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| [authoring.md](authoring.md)              | writing a plugin for a new language, tier by tier                                  |
+| [distribution.md](distribution.md)        | installing, pinning and publishing a community plugin (`ulsp plugin`, `ulsp.lock`) |
+| [schema.md](schema.md)                    | every `plugin.lua` key (generated from `engine/src/plugin/schema.cpp`)             |
+| [languages.md](languages.md)              | every shipped language and its level (generated from the registry)                 |
+| [examples/](examples/starlark/plugin.lua) | a community plugin outside `plugins/`, loaded by `plugins_community_test`          |
 
 ## Languages
 
@@ -22,10 +24,13 @@ declared, not implied: T1+tags or T2+T4
 ## Distribution
 
 - Official plugins are compiled in: no install step.
-- Community plugins are git repositories, **pinned to a full commit** in the
-  project's checked-in `ulsp.lock` ([authoring.md](authoring.md#distribution)).
-  When you add fetching from git, follow [authoring.md](authoring.md#distribution);
-  a community plugin loads from a local directory.
+- Community plugins are git repositories, installed with
+  `ulsp plugin install <git-url>[@<ref>]` and **pinned to a full commit and a
+  content hash** in the project's checked-in `ulsp.lock`
+  ([distribution.md](distribution.md)). As of 2026-12-14 the daemon still serves
+  the official plugins only: an installed plugin is validated and loads through
+  `plugin::load_locked_plugins`, and does not yet change an answer. A complete
+  example with its test: [authoring.md](authoring.md#a-community-plugin-end-to-end).
 - Because no plugin depends on an external tool, a project's tooling is fully
   reproducible from those pins alone.
 - A curated short-name index may come later, purely for discovery. It is not a

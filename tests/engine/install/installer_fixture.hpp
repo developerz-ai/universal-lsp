@@ -85,7 +85,7 @@ protected:
     ulsp::test::TempDir root_;
     Environment env_;
     fs::path records_;
-    LaunchCommand launch_{"/opt/ulsp/bin/ulsp", {"serve", "--mcp", "--no-daemon"}};
+    LaunchCommand launch_{"/opt/ulsp/bin/ulsp", {"serve", "--mcp"}};
 };
 
 } // namespace ulsp::test::install_fixture

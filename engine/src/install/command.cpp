@@ -28,7 +28,7 @@ std::string usage() {
            clients +
            " [--dry-run]\n"
            "\n"
-           "Registers ulsp's MCP server (`ulsp serve --mcp --no-daemon`) in the client's\n"
+           "Registers ulsp's MCP server (`ulsp serve --mcp`) in the client's\n"
            "user configuration, plus a short instructions block where the client reads one.\n"
            "--dry-run prints the diff and writes nothing. uninstall restores each file\n"
            "byte for byte if it is unchanged since install, else removes only ulsp's entry.\n"
@@ -98,7 +98,8 @@ core::Result<InstallCommand> parse_install_command(std::span<const std::string_v
 }
 
 LaunchCommand launch_command(const fs::path& executable) {
-    const std::vector<std::string> serve{"serve", "--mcp", "--no-daemon"};
+    // The shared daemon (ADR 0013): sessions on one workspace root share one index.
+    const std::vector<std::string> serve{"serve", "--mcp"};
     if (update::detect_manager(executable) == update::Manager::npm) {
         std::vector<std::string> args{"-y", "@developerz.ai/ulsp"};
         args.insert(args.end(), serve.begin(), serve.end());

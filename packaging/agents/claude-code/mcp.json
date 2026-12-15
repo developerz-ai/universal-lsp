@@ -2,7 +2,7 @@
   "mcpServers": {
     "ulsp": {
       "command": "ulsp",
-      "args": ["serve", "--mcp", "--no-daemon"]
+      "args": ["serve", "--mcp"]
     }
   }
 }

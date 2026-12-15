@@ -1,11 +1,12 @@
 ## outline
-L6 function shop_debug
+L7 function shop_debug
 
 ## facts
 language php
 def constant SHOP_DEBUG @3:1-3:28 name@3:9-3:19 sig="define('SHOP_DEBUG', false)"
-def function shop_debug @6:1-9:2 name@6:10-6:20 sig="function shop_debug(): bool"
+def function shop_debug @7:1-10:2 name@7:10-7:20 sig="function shop_debug(): bool"
 ref call define @3:1-3:7 in=SHOP_DEBUG
 ref call define @4:1-4:7
+ref call define @5:1-5:7
 
 ## edges

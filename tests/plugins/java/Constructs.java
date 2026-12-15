@@ -143,6 +143,16 @@ public class Constructs {
         }
     }
 
+    static int tone(Color color) {
+        final int RED = 1;
+        switch (color) {
+            case RED:
+                return RED;
+            default:
+                return 0;
+        }
+    }
+
     static String name(Object value) {
         return switch (value) {
             case Square square -> "square " + square.side();

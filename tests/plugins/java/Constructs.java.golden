@@ -38,14 +38,15 @@ L109 class Local
 L110 double twice
 L117 void run
 L136 int weight
-L146 String name
-L154 void main
-L159 interface Visitor
-L160 R visit
+L146 int tone
+L156 String name
+L164 void main
+L169 interface Visitor
+L170 R visit
 
 ## facts
 language java
-def class Constructs @10:1-157:2 name@10:14-10:24 vis=public sig="public class Constructs"
+def class Constructs @10:1-167:2 name@10:14-10:24 vis=public sig="public class Constructs"
   def field Constructs.LIMIT @11:5-11:39 name@11:29-11:34 vis=public mods=static,final sig="public static final int LIMIT = 8;"
   def field Constructs.counter @12:5-12:32 name@12:24-12:31 vis=private mods=static sig="private static int counter;"
   def field Constructs.repo @13:5-13:31 name@13:26-13:30 vis=protected mods=final type=Repo sig="protected final Repo repo;"
@@ -84,10 +85,11 @@ def class Constructs @10:1-157:2 name@10:14-10:24 vis=public sig="public class C
       def method Constructs.total.Local.twice @110:13-112:14 name@110:20-110:25 sig="double twice(double v)"
     def method Constructs.total.run @117:13-120:14 name@118:25-118:28 vis=public sig="@Override public void run()"
   def method Constructs.weight @136:5-144:6 name@136:16-136:22 mods=static sig="static int weight(int n)"
-  def method Constructs.name @146:5-152:6 name@146:19-146:23 mods=static sig="static String name(Object value)"
-  def method Constructs.main @154:5-156:6 name@154:24-154:28 vis=public mods=static sig="public static void main(String[] args)"
-def interface Visitor @159:1-161:2 name@159:11-159:18 sig="interface Visitor<R>"
-  def method Visitor.visit @160:5-160:37 name@160:7-160:12 sig="R visit(Constructs.Shape shape);"
+  def method Constructs.tone @146:5-154:6 name@146:16-146:20 mods=static sig="static int tone(Color color)"
+  def method Constructs.name @156:5-162:6 name@156:19-156:23 mods=static sig="static String name(Object value)"
+  def method Constructs.main @164:5-166:6 name@164:24-164:28 vis=public mods=static sig="public static void main(String[] args)"
+def interface Visitor @169:1-171:2 name@169:11-169:18 sig="interface Visitor<R>"
+  def method Visitor.visit @170:5-170:37 name@170:7-170:12 sig="R visit(Constructs.Shape shape);"
 ref import List @4:18-4:22 recv=java.util
 ref import abs @6:30-6:33 recv=java.lang.Math
 ref import Repo @8:26-8:30 recv=com.example.store
@@ -166,20 +168,21 @@ ref call stream @133:22-133:28 in=Constructs.total recv=items rtype=List
 ref call mapToDouble @133:31-133:42 in=Constructs.total recv=? rpath=List stream()
 ref read area @133:50-133:54 in=Constructs.total recv=Shape
 ref call sum @133:56-133:59 in=Constructs.total recv=? rpath=List stream() mapToDouble()
-ref type String @146:12-146:18 in=Constructs.name
-ref type Object @146:24-146:30 in=Constructs.name
-ref type Square @148:18-148:24 in=Constructs.name
-ref call side @148:54-148:58 in=Constructs.name recv=square
-ref type Circle @149:18-149:24 in=Constructs.name
-ref call valueOf @150:31-150:38 in=Constructs.name recv=String
-ref type String @154:29-154:35 in=Constructs.main
-ref call println @155:20-155:27 in=Constructs.main recv=System.out
-ref call name @155:28-155:32 in=Constructs.main
-ref call unit @155:39-155:43 in=Constructs.main recv=Shape
-ref type R @159:19-159:20 in=Visitor
-ref type R @160:5-160:6 in=Visitor.visit
-ref type Constructs @160:13-160:23 in=Visitor.visit
-ref type Shape @160:24-160:29 in=Visitor.visit recv=Constructs
+ref type Color @146:21-146:26 in=Constructs.tone
+ref type String @156:12-156:18 in=Constructs.name
+ref type Object @156:24-156:30 in=Constructs.name
+ref type Square @158:18-158:24 in=Constructs.name
+ref call side @158:54-158:58 in=Constructs.name recv=square
+ref type Circle @159:18-159:24 in=Constructs.name
+ref call valueOf @160:31-160:38 in=Constructs.name recv=String
+ref type String @164:29-164:35 in=Constructs.main
+ref call println @165:20-165:27 in=Constructs.main recv=System.out
+ref call name @165:28-165:32 in=Constructs.main
+ref call unit @165:39-165:43 in=Constructs.main recv=Shape
+ref type R @169:19-169:20 in=Visitor
+ref type R @170:5-170:6 in=Visitor.visit
+ref type Constructs @170:13-170:23 in=Visitor.visit
+ref type Shape @170:24-170:29 in=Visitor.visit recv=Constructs
 bind repo: Repo in=Constructs
 bind shapes: List in=Constructs
 bind repo: Repo in=Constructs.Constructs
@@ -194,6 +197,7 @@ bind add: BiFunction in=Constructs.total
 bind hook: Runnable in=Constructs.total
 bind item: Shape in=Constructs.total
 bind error: Error in=Constructs.total
+bind color: Color in=Constructs.tone
 bind value: Object in=Constructs.name
 bind square: Square in=Constructs.name
 bind shape: Constructs.Shape in=Visitor.visit
@@ -225,6 +229,7 @@ Constructs.java:Constructs.main -calls[resolved]-> Constructs.java:Constructs.Sh
 Constructs.java:Constructs.main -calls[resolved]-> Constructs.java:Constructs.name
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Circle
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Square
+Constructs.java:Constructs.tone -references[resolved]-> Constructs.java:Constructs.Color
 Constructs.java:Constructs.total -calls[heuristic]-> Constructs.java:Constructs.Shape.area
 Constructs.java:Constructs.total -calls[heuristic]-> Constructs.java:Constructs.total.Local.twice
 Constructs.java:Constructs.total -decorates[resolved]-> Constructs.java:Constructs.Audited

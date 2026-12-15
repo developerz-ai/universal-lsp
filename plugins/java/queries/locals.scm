@@ -43,7 +43,9 @@
 
 ; A name is a use where a value can stand. The name after a dot (`this.repo`,
 ; `items.sum()`) and a called method's name are members, never locals, and the
-; grammar gives them the node of any other name: the places are listed.
+; grammar gives them the node of any other name: the places are listed. A
+; `case RED:` label is not one: in a switch over an enum it is the member, and
+; only the selector's type tells that from a local constant `RED`.
 [
   (argument_list (identifier) @local.reference)
   (array_initializer (identifier) @local.reference)
@@ -54,7 +56,6 @@
   (parenthesized_expression (identifier) @local.reference)
   (return_statement (identifier) @local.reference)
   (string_interpolation (identifier) @local.reference)
-  (switch_label (identifier) @local.reference)
   (throw_statement (identifier) @local.reference)
   (update_expression (identifier) @local.reference)
   (yield_statement (identifier) @local.reference)

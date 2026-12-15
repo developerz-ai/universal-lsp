@@ -145,5 +145,47 @@ TEST(EngineInstallPluginTree, WritesWhatTheStoreReaderReadsBack) {
     EXPECT_EQ(content_hash(read_tree(dir.path() / "tree")), content_hash(files));
 }
 
+// Windows and macOS fold directory names as they fold file names: every
+// directory of every path is spelled one way, or the archive is refused.
+TEST(EngineInstallPluginTree, RefusesDirectoriesThatDifferOnlyByCase) {
+    EXPECT_EQ(error_of(top_with(
+                  test::entries({{"toy-1.0.0/Docs/a.txt", "x"}, {"toy-1.0.0/docs/b.txt", "y"}}))),
+              "directories 'Docs' and 'docs' differ only by letter case");
+    EXPECT_EQ(error_of(top_with(test::entries(
+                  {{"toy-1.0.0/queries/Deep/a.scm", "x"}, {"toy-1.0.0/queries/deep/b.scm", "y"}}))),
+              "directories 'queries/Deep' and 'queries/deep' differ only by letter case");
+    EXPECT_EQ(error_of(top_with(test::entries(
+                  {{"toy-1.0.0/Queries/tags.scm", "x"}, {"toy-1.0.0/queries", "y"}}))),
+              "file 'queries' and directory 'Queries' differ only by letter case");
+    // One spelling, many files: an ordinary tree.
+    const PluginTree tree =
+        read_plugin_archive(top_with(test::entries({{"toy-1.0.0/Docs/a.txt", "x"},
+                                                    {"toy-1.0.0/Docs/b.txt", "y"},
+                                                    {"toy-1.0.0/docs.md", ""}})));
+    EXPECT_EQ(tree.files.size(), 4U);
+}
+
+// A download cut short must never read as a smaller, valid plugin.
+TEST(EngineInstallPluginTree, RefusesAnArchiveCutAnywhereBeforeItsEndMarker) {
+    const std::string whole =
+        test::forge_tar(commit, {{"plugin.lua", "return {}\n"}, {"queries/tags.scm", "(x)\n"}});
+    ASSERT_EQ(read_plugin_archive(whole).files.size(), 2U);
+    const std::string incomplete =
+        "it ends without the end-of-archive marker: the download is incomplete";
+    // Between two entries, with plugin.lua already complete.
+    const std::size_t second = whole.find("toy-1.0.0/queries/tags.scm");
+    ASSERT_NE(second, std::string::npos);
+    EXPECT_EQ(error_of(whole.substr(0, second)), incomplete);
+    // Partway through the next header.
+    EXPECT_EQ(error_of(whole.substr(0, second + 200)), incomplete);
+    // After the last entry, the marker itself missing or cut.
+    EXPECT_EQ(error_of(whole.substr(0, whole.size() - 1024)), incomplete);
+    EXPECT_EQ(error_of(whole.substr(0, whole.size() - 1024 + 100)), incomplete);
+    // Inside the last entry's padding: its bytes are all there, its block is not.
+    EXPECT_EQ(error_of(whole.substr(0, second + 512 + 100)),
+              "an entry's padding runs past the end of the archive");
+    EXPECT_EQ(error_of(""), incomplete);
+}
+
 } // namespace
 } // namespace ulsp::install

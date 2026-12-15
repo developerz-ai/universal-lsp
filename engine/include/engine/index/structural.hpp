@@ -59,6 +59,9 @@ public:
     struct Binding {
         std::string name;
         std::string text;
+        /// The bound node's bytes in the searched text (`text` is a copy of them).
+        std::uint32_t start_byte = 0;
+        std::uint32_t end_byte = 0;
     };
 
     struct Match {
@@ -134,12 +137,16 @@ public:
     /// order, at most `limit`. "Within" is syntax ancestry, strict: a node is
     /// not inside itself, but it is inside an ancestor spanning the same bytes.
     /// Empty when `stop` fired: a rule that was cut short proves nothing, so
-    /// no match is returned unverified.
+    /// no match is returned unverified. Binding text is copied only for the
+    /// matches returned (nested matches bind overlapping text: copying it for
+    /// every candidate is quadratic in bytes); `copied`, when given, receives
+    /// the bytes of binding text copied.
     /// `text` is parsed once for the pattern and all rules, and not at all
     /// when `may_match` rules a match out.
     std::vector<StructuralPattern::Match> find(const StructuralPattern& pattern,
                                                std::string_view text, std::size_t limit,
-                                               const std::stop_token& stop) const;
+                                               const std::stop_token& stop,
+                                               std::size_t* copied = nullptr) const;
 
     /// `inside `…`; not has `…``: the rules as the answer shows them; "" when none.
     const std::string& describe() const noexcept { return description_; }

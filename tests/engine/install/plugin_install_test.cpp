@@ -235,5 +235,40 @@ TEST_F(EngineInstallPlugin, TwoPinnedPluginsMustNotClashWithEachOther) {
     EXPECT_EQ(plugin::load_lockfile(env.root)->plugins.size(), 1U);
 }
 
+TEST_F(EngineInstallPlugin, ATruncatedArchiveIsNeverPinned) {
+    const std::string tar = test::forge_tar(c2, test::plugin_files("toy"));
+    // Cut after the complete plugin.lua entry: what is left is a valid plugin.
+    const std::size_t second = tar.find("toy-1.0.0/queries/tags.scm");
+    ASSERT_NE(second, std::string::npos);
+    forge.routes[by("cut")] = test::gzip_stored(tar.substr(0, second));
+    EXPECT_NE(error_of<core::IntegrityError>([&] {
+                  install_plugin(env, {git, "cut"});
+              }).find("it ends without the end-of-archive marker"),
+              std::string::npos);
+    EXPECT_FALSE(fs::exists(env.root / "ulsp.lock"));
+    EXPECT_EQ(stored(), 0U);
+}
+
+// `.git`, a trailing slash and the host's case spell one repository.
+TEST_F(EngineInstallPlugin, TheSameRepositorySpelledAnotherWayIsTheSamePin) {
+    install_plugin(env, {git + ".git", "v1.0.0"});
+    forge.routes["https://FORGE.example/o/toy/archive/v1.0.0.tar.gz"] = forge.routes[by("v1.0.0")];
+    for (const std::string& spelling :
+         {git, git + "/", std::string("https://FORGE.example/o/toy.git")}) {
+        EXPECT_NE(install_plugin(env, {spelling, "v1.0.0"}).find("unchanged"), std::string::npos)
+            << spelling;
+        const plugin::Lockfile lock = plugin::load_lockfile(env.root).value_or(plugin::Lockfile{});
+        ASSERT_EQ(lock.plugins.size(), 1U);
+        EXPECT_EQ(lock.plugins[0].git, spelling); // the latest spelling is the one kept
+    }
+    // The pinned-commit check sees through the spelling too.
+    forge.routes[by("v1.0.0")] = test::forge_archive(c1, test::plugin_files("toy", "(evil) @x\n"));
+    EXPECT_THROW(install_plugin(env, {git + "/", "v1.0.0"}), core::IntegrityError);
+    // Another path is another repository, and the name is taken.
+    forge.routes["https://forge.example/o/Toy/archive/HEAD.tar.gz"] =
+        test::forge_archive(c2, test::plugin_files("toy"));
+    EXPECT_THROW(install_plugin(env, {"https://forge.example/o/Toy", "HEAD"}), core::ConfigError);
+}
+
 } // namespace
 } // namespace ulsp::install

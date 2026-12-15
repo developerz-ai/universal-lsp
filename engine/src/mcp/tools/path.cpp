@@ -73,8 +73,8 @@ render::Frame path(const ToolEnv& env, const PathParams& p) {
             return f;
         }
         f.status = "not_found";
-        if (result.over_limit) {
-            f.summary = "the shortest path is " + std::to_string(result.over_limit->edges.size()) +
+        if (const auto& shortest = result.shortest_beyond) {
+            f.summary = "the shortest path is " + std::to_string(shortest->edges.size()) +
                         " hops, over max_hops " + std::to_string(p.max_hops);
         } else if (result.uncertain_exists) {
             f.summary = "no certain dependency path from " + p.from + " to " + p.to +
@@ -110,9 +110,9 @@ render::Frame path(const ToolEnv& env, const PathParams& p) {
     f.summary = std::to_string(shown.size()) +
                 (shown.size() == 1 ? " path from " : " paths from ") + p.from + " to " + p.to +
                 " (" + lengths + " hops)";
-    if (result.over_limit) {
+    if (const auto& fewer = result.fewer_guesses_beyond) {
         f.summary += "; the route with the fewest uncertain hops is " +
-                     std::to_string(result.over_limit->edges.size()) + " hops, over max_hops " +
+                     std::to_string(fewer->edges.size()) + " hops, over max_hops " +
                      std::to_string(p.max_hops);
     }
     if (result.truncated) {

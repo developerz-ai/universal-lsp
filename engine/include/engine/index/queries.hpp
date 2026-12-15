@@ -149,16 +149,20 @@ struct PathsResult {
     /// best first: fewest uncertain hops, then fewest hops, then node order.
     /// At most `k`.
     std::vector<DependencyPath> paths;
-    /// The best path of all when it is longer than `max_hops` (so not in
-    /// `paths`): what dependency_path answers.
-    std::optional<DependencyPath> over_limit;
+    /// `paths` is empty and a route exists: the shortest one by hops (then by
+    /// uncertain hops), longer than `max_hops`.
+    std::optional<DependencyPath> shortest_beyond;
+    /// `paths` starts with a route that guesses: the route with the fewest
+    /// uncertain hops, when it is longer than `max_hops` (so not in `paths`).
+    std::optional<DependencyPath> fewer_guesses_beyond;
     /// As PathResult: no certain path, but one through uncertain edges.
     bool uncertain_exists = false;
     /// `stop` fired before the search for routes finished: `paths` holds what
     /// was proven so far, and an empty `paths` does not mean there is none.
     bool truncated = false;
     /// `stop` fired in a walk beyond the limit, after the routes were settled:
-    /// `over_limit` and `uncertain_exists` are unknown, `paths` is complete.
+    /// the `*_beyond` fields and `uncertain_exists` are unknown, `paths` is
+    /// complete.
     bool unexplained = false;
     /// Search labels queued by the bounded walks: the work they did.
     std::size_t labels = 0;
@@ -167,12 +171,12 @@ struct PathsResult {
 /// The `k` best dependency paths from `from` to `to` of at most `max_hops`
 /// hops (Yen's algorithm over dependency_path's rule and order). Two paths
 /// differ in at least one node; parallel edges between the same two nodes are
-/// one hop. For `k` > 1 the routes come from walks that stay within
-/// `max_hops` of their start; only then, when nothing fits or the best that
-/// fits guesses, an unbounded walk fills `over_limit` / `uncertain_exists`.
-/// `k` 1 is dependency_path's one unbounded walk, its answer in `paths` when
-/// it fits and in `over_limit` when it does not. Every walk polls `stop`
-/// (null never stops).
+/// one hop. The routes come from walks that stay within `max_hops` of their
+/// start; only then, when nothing fits or the best that fits guesses, an
+/// unbounded walk fills the `*_beyond` fields / `uncertain_exists`. `k` 1
+/// first takes dependency_path's one unbounded walk and answers with it when
+/// it fits (on certain edges also when it does not: nothing shorter exists).
+/// Every walk polls `stop` (null never stops).
 PathsResult dependency_paths(const IndexSnapshot& snap, std::uint32_t from, std::uint32_t to,
                              bool allow_heuristic, std::size_t k, std::uint32_t max_hops,
                              const std::function<bool()>& stop);

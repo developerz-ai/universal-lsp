@@ -78,7 +78,8 @@ content = "sha256:<64 hex>"
 - The table key is the plugin's own `name`. One name, one repository.
 - `git` is https (plain http only to a loopback host, as the HTTP client itself
   allows), with no credentials, query or fragment: the value is checked in. A
-  refused URL is never echoed with its userinfo or query.
+  refused URL is never echoed: at most its scheme and host, and only when the
+  text holds no `@` at all.
 - `content` is the sha256 of the listing `<sha256 of file>  <path>\n` over the
   files **of the extracted archive** in bytewise path order — what the forge
   exports, after `export-ignore`, not what a checkout holds. It is over the

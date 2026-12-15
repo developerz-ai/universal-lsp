@@ -35,10 +35,9 @@ TEST(EngineInstallPluginSource, SplitsTheRefOffTheUrl) {
 }
 
 TEST(EngineInstallPluginSource, RefusesWhatCannotBeCheckedIn) {
-    EXPECT_EQ(
-        error_of("git@github.com:o/r.git"),
-        "config error at ulsp plugin install: '<redacted>@github.com:o/r.git' is not a repository "
-        "URL (fix: write https://<host>/<owner>/<repo>, optionally followed by @<ref>)");
+    EXPECT_EQ(error_of("git@github.com:o/r.git"),
+              "config error at ulsp plugin install: '<redacted>' is not a repository "
+              "URL (fix: write https://<host>/<owner>/<repo>, optionally followed by @<ref>)");
     EXPECT_NE(error_of("https://github.com").find("is not a repository URL"), std::string::npos);
     EXPECT_NE(error_of("https://github.com/").find("is not a repository URL"), std::string::npos);
     for (const std::string_view argument :
@@ -69,6 +68,21 @@ TEST(EngineInstallPluginSource, ARefusedArgumentIsEchoedWithoutItsSecrets) {
         EXPECT_EQ(error.find("s3cret"), std::string::npos) << error;
         EXPECT_NE(error.find("<redacted>"), std::string::npos) << error;
     }
+}
+
+TEST(EngineInstallPluginSource, OneRepositoryHasOneKeyHoweverItsUrlIsSpelled) {
+    const std::string key = repository_key("https://github.com/o/toy");
+    EXPECT_EQ(key, "https://github.com/o/toy");
+    for (const std::string_view spelling :
+         {"https://github.com/o/toy.git", "https://github.com/o/toy/",
+          "https://github.com/o/toy.git/", "https://GitHub.COM/o/toy",
+          "HTTPS://github.com/o/toy.git"}) {
+        EXPECT_EQ(repository_key(spelling), key) << spelling;
+    }
+    // The path keeps its case and its port: those are other repositories.
+    EXPECT_NE(repository_key("https://github.com/O/toy"), key);
+    EXPECT_NE(repository_key("https://github.com/o/toy2"), key);
+    EXPECT_EQ(repository_key("http://LOCALHOST:8080/o/Toy.git"), "http://localhost:8080/o/Toy");
 }
 
 TEST(EngineInstallPluginSource, ArchiveUrlIsTheForgesOwnTarball) {

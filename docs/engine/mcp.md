@@ -227,16 +227,18 @@ path 2: 3 hops
    …
 ```
 
-Every route is at most `max_hops` long. With `k` > 1 the routes come from walks that
-stay within `max_hops` of their start (the first one and every deviation), so a
-deadline is spent on routes that can be shown. Two walks are **not** bounded by
-`max_hops`, and run only after the routes are settled, to explain the answer: when
-nothing fits, the one that finds the shortest route of any length (`the shortest path
-is N hops, over max_hops M`) or, on certain edges, whether a guessed route exists; and
-with `allow_heuristic`, when the best route that fits guesses, the one that looks for a
-longer route guessing less (`; the route with the fewest uncertain hops is N hops, over
-max_hops M`). `k: 1` is the single unbounded walk it always was, checked against
-`max_hops` afterwards.
+Every route is at most `max_hops` long, and the walks that look for routes stay within
+`max_hops` of their start (the first one and every deviation), so a deadline is spent
+on routes that can be shown. Two walks are **not** bounded by `max_hops`, and run only
+after the routes are settled, to explain the answer. When nothing fits: the shortest
+route of any length, counted in hops — with `allow_heuristic` that may be a guessed
+route, shorter than the certain one the answer's order prefers (`the shortest path is N
+hops, over max_hops M`) — or, on certain edges, whether a guessed route exists. And
+with `allow_heuristic`, when the best route that fits guesses: a longer route guessing
+less (`; the route with the fewest uncertain hops is N hops, over max_hops M`, `k` > 1).
+`k: 1` first takes the single unbounded walk it always did and answers with it when it
+fits; with `allow_heuristic`, when that route is too long, a guessed route that fits is
+shown instead of `not_found`.
 
 The summary accounts for every route asked for: `; no other path within M hops` when
 fewer than `k` fit. Every walk polls the deadline as it runs. A search for routes it

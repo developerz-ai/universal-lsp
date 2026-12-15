@@ -44,21 +44,41 @@ public:
     }
 
 private:
-    /// `<root>/.ulsp/` with the `.gitignore` every writer of that directory
-    /// leaves there (ADR 0014), so the lease is never committed.
+    /// `<root>/.ulsp/`, which must be a directory of the checkout itself: a
+    /// link there would have the lease, and the `.gitignore` below, written
+    /// into whatever it points at. The `.gitignore` (ADR 0014: `.ulsp/` is
+    /// never committed) is published through a handle on that directory,
+    /// without replacing or following anything already named so.
     static fs::path prepared(const PluginEnv& env) {
         const fs::path lease = plugin_lease_path(env);
+        const fs::path dir = lease.parent_path();
         std::error_code ec;
-        fs::create_directories(lease.parent_path(), ec);
-        if (ec) {
-            throw core::IoError(seam,
-                                "cannot create " + lease.parent_path().generic_string() + " (" +
-                                    ec.message() + ")",
-                                "the project root must be writable: ulsp.lock is written there");
+        if (!fs::exists(fs::symlink_status(dir, ec))) {
+            fs::create_directory(dir, ec);
+            if (ec) {
+                throw core::IoError(
+                    seam, "cannot create " + dir.generic_string() + " (" + ec.message() + ")",
+                    "the project root must be writable: ulsp.lock is written there");
+            }
         }
-        const fs::path ignore = lease.parent_path() / ".gitignore";
-        if (!fs::exists(fs::symlink_status(ignore, ec))) {
-            std::ofstream(ignore, std::ios::binary) << "*\n";
+        if (!fs::is_directory(fs::symlink_status(dir, ec))) {
+            throw core::ConfigError(seam,
+                                    dir.generic_string() +
+                                        " is a link or a file, not a directory of this project",
+                                    "ulsp keeps its lease there and follows no link to do it; "
+                                    "replace it with a real directory (or delete it)");
+        }
+        if (!fs::exists(fs::symlink_status(dir / ".gitignore", ec))) {
+            try {
+                const core::PrivateDir staging(dir, ".ignore-");
+                std::ofstream(staging.path() / ".gitignore", std::ios::binary) << "*\n";
+                staging.publish_new(".gitignore", ".gitignore");
+            } catch (const core::IoError&) {
+                // Another command published it meanwhile: then it is there.
+                if (!fs::exists(fs::symlink_status(dir / ".gitignore", ec))) {
+                    throw;
+                }
+            }
         }
         return lease;
     }
@@ -192,8 +212,10 @@ std::string install_plugin(const PluginEnv& env, const PluginSource& source) {
     Fetched fetched = fetch_tree(env, source.git, source.ref);
     // By repository first, whatever the manifest inside now calls itself: a
     // commit already pinned must still be the pinned bytes.
-    const auto same_git = std::find_if(lock.plugins.begin(), lock.plugins.end(),
-                                       [&](const LockedPlugin& p) { return p.git == source.git; });
+    const std::string repository = repository_key(source.git);
+    const auto same_git =
+        std::find_if(lock.plugins.begin(), lock.plugins.end(),
+                     [&](const LockedPlugin& p) { return repository_key(p.git) == repository; });
     if (same_git != lock.plugins.end() && same_git->commit == fetched.commit &&
         same_git->content != fetched.content) {
         throw other_bytes(*same_git, fetched.content);
@@ -211,7 +233,7 @@ std::string install_plugin(const PluginEnv& env, const PluginSource& source) {
     LockedPlugin pin{tree.name(), source.git, source.ref, tree.commit(), tree.content()};
     std::string was = "new";
     if (LockedPlugin* old = find(lock, pin.name)) {
-        if (old->git != source.git) {
+        if (repository_key(old->git) != repository) {
             throw core::ConfigError(
                 seam, "ulsp.lock already pins a plugin named '" + pin.name + "' from " + old->git,
                 "run `ulsp plugin remove " + pin.name + "` first if this repository replaces it");

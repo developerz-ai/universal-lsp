@@ -55,6 +55,16 @@ PluginSource parse_plugin_source(std::string_view argument) {
     return source;
 }
 
+std::string repository_key(std::string_view git) {
+    std::string key(repository(git));
+    const std::size_t scheme = key.find("://");
+    const std::size_t host_end = key.find('/', scheme == std::string::npos ? 0 : scheme + 3);
+    std::transform(
+        key.begin(), key.begin() + static_cast<std::ptrdiff_t>(std::min(host_end, key.size())),
+        key.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
+    return key;
+}
+
 std::string archive_url(std::string_view git, std::string_view ref) {
     const std::string_view repo = repository(git);
     const std::size_t host_at = repo.find("://") + 3;

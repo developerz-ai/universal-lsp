@@ -49,11 +49,19 @@ struct Detour {
     }
 };
 
-/// Dijkstra over (uncertain hops, hops), lexicographic; uncertain edges only
+/// What a walk minimises first; the other breaks ties.
+enum class Order : std::uint8_t {
+    guesses_first, // the answer: fewest uncertain hops, then fewest hops
+    hops_first,    // the shortest: fewest hops, then fewest uncertain hops
+};
+
+/// Dijkstra over (uncertain hops, hops), lexicographic in `order`; uncertain edges only
 /// when `allow_uncertain`. `halt.stopped` set: no answer, the walk was cut.
 std::optional<DependencyPath> best_path(const QueryGraph& g, std::uint32_t from, std::uint32_t to,
-                                        bool allow_uncertain, Halt& halt) {
-    using Cost = std::pair<std::uint32_t, std::uint32_t>; // uncertain hops, hops
+                                        bool allow_uncertain, Halt& halt,
+                                        Order order = Order::guesses_first) {
+    using Cost = std::pair<std::uint32_t, std::uint32_t>; // in `order`: what it minimises first
+    const bool hops_first = order == Order::hops_first;
     constexpr Cost unreached{std::numeric_limits<std::uint32_t>::max(),
                              std::numeric_limits<std::uint32_t>::max()};
     std::vector<Cost> cost(g.size(), unreached);
@@ -85,7 +93,9 @@ std::optional<DependencyPath> best_path(const QueryGraph& g, std::uint32_t from,
             if (!sure && !allow_uncertain) {
                 continue;
             }
-            const Cost next{c.first + (sure ? 0U : 1U), c.second + 1};
+            const std::uint32_t guess = sure ? 0U : 1U;
+            const Cost next = hops_first ? Cost{c.first + 1, c.second + guess}
+                                         : Cost{c.first + guess, c.second + 1};
             if (next < cost[e.node]) {
                 cost[e.node] = next;
                 prev[e.node] = n;
@@ -98,7 +108,7 @@ std::optional<DependencyPath> best_path(const QueryGraph& g, std::uint32_t from,
         return std::nullopt;
     }
     DependencyPath path;
-    path.uncertain = cost[to].first;
+    path.uncertain = hops_first ? cost[to].second : cost[to].first;
     for (std::uint32_t n = to; n != from; n = prev[n]) {
         path.nodes.push_back(n);
         path.edges.push_back(via[n]);
@@ -232,21 +242,30 @@ PathResult dependency_path(const IndexSnapshot& snap, std::uint32_t from, std::u
 
 namespace {
 
-/// Why nothing fits, or what the shown routes are not: walks beyond the hop
-/// limit, run only after the bounded search has answered. Cut by the stop,
-/// they leave `unexplained` and take nothing back.
+/// What lies beyond the hop limit, looked at only after the bounded search
+/// has answered. Nothing fits: the shortest route of any length, by hops —
+/// not the answer's order, which with guesses allowed prefers a longer route
+/// that guesses less. The best that fits guesses: the route that guesses
+/// least, when it is too long. Cut by the stop, it leaves `unexplained` and
+/// takes nothing back.
 void explain(const QueryGraph& g, std::uint32_t from, std::uint32_t to, bool allow_heuristic,
              std::uint32_t max_hops, const std::function<bool()>& stop, PathsResult& result) {
     Halt halt{&stop};
-    auto any = best_path(g, from, to, allow_heuristic, halt);
-    if (!halt.stopped && !any && !allow_heuristic && result.paths.empty()) {
-        result.uncertain_exists = best_path(g, from, to, true, halt).has_value();
+    if (result.paths.empty()) {
+        auto shortest = best_path(g, from, to, allow_heuristic, halt, Order::hops_first);
+        const bool guessed = !halt.stopped && !shortest && !allow_heuristic &&
+                             best_path(g, from, to, true, halt).has_value();
+        if (!halt.stopped) {
+            result.shortest_beyond = std::move(shortest);
+            result.uncertain_exists = guessed;
+        }
+    } else {
+        auto fewer = best_path(g, from, to, allow_heuristic, halt);
+        if (!halt.stopped && fewer && fewer->edges.size() > max_hops) {
+            result.fewer_guesses_beyond = std::move(fewer);
+        }
     }
-    if (halt.stopped) {
-        result.unexplained = true;
-    } else if (any && any->edges.size() > max_hops) {
-        result.over_limit = std::move(any);
-    }
+    result.unexplained = halt.stopped;
 }
 
 } // namespace
@@ -259,18 +278,27 @@ PathsResult dependency_paths(const IndexSnapshot& snap, std::uint32_t from, std:
     Halt halt{&stop};
     if (k <= 1) { // dependency_path's answer, cancellable
         auto best = best_path(g, from, to, allow_heuristic, halt);
-        if (!halt.stopped && !best && !allow_heuristic) {
-            result.uncertain_exists = best_path(g, from, to, true, halt).has_value();
+        const bool guessed = !halt.stopped && !best && !allow_heuristic &&
+                             best_path(g, from, to, true, halt).has_value();
+        if (halt.stopped) {
+            result.truncated = true;
+            return result;
         }
-        result.truncated = halt.stopped;
-        if (!halt.stopped && best) {
-            if (best->edges.size() > max_hops) {
-                result.over_limit = std::move(best);
-            } else {
-                result.paths.push_back(std::move(*best));
-            }
+        if (!best) {
+            result.uncertain_exists = guessed;
+            return result;
         }
-        return result;
+        if (best->edges.size() <= max_hops) {
+            result.paths.push_back(std::move(*best));
+            return result;
+        }
+        if (!allow_heuristic) {
+            // Certain edges only: the best path is the shortest, so none fits.
+            result.shortest_beyond = std::move(best);
+            return result;
+        }
+        // With guesses the best path guesses least and may be the longer one:
+        // a route that guesses more can still fit. Search for it, bounded.
     }
     // Routes first, and only within the limit: a deadline is spent on what
     // can be shown. What lies beyond is looked at afterwards (explain).

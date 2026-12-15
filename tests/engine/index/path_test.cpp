@@ -393,7 +393,7 @@ TEST_F(DependencyPath, TheBoundedSearchRunsBeforeAnyWalkBeyondTheLimit) {
     ASSERT_EQ(found.paths.size(), 1U);
     EXPECT_EQ(names(found.paths[0]), (std::vector<std::string>{"sure", "helper", "Alpha.fetch"}));
     EXPECT_TRUE(found.truncated) << "the second route was not searched";
-    EXPECT_FALSE(found.over_limit.has_value());
+    EXPECT_FALSE(found.fewer_guesses_beyond.has_value());
 
     // Nothing fits and the walk that would say why is cut: the routes are
     // settled (none), the explanation is not.
@@ -403,7 +403,7 @@ TEST_F(DependencyPath, TheBoundedSearchRunsBeforeAnyWalkBeyondTheLimit) {
     EXPECT_TRUE(none.paths.empty());
     EXPECT_FALSE(none.truncated);
     EXPECT_TRUE(none.unexplained);
-    EXPECT_FALSE(none.over_limit.has_value());
+    EXPECT_FALSE(none.shortest_beyond.has_value());
 }
 
 TEST_F(DependencyPath, KBestPathsStayWithinTheHopLimit) {
@@ -414,7 +414,7 @@ TEST_F(DependencyPath, KBestPathsStayWithinTheHopLimit) {
          std::vector<std::pair<std::uint32_t, std::size_t>>{{4, 3}, {3, 2}, {2, 1}}) {
         const auto found = indexer::dependency_paths(*snap_, from, to, false, 5, max_hops, nullptr);
         EXPECT_EQ(found.paths.size(), expected) << max_hops;
-        EXPECT_FALSE(found.over_limit.has_value()) << max_hops;
+        EXPECT_FALSE(found.shortest_beyond.has_value()) << max_hops;
         for (const auto& path : found.paths) {
             EXPECT_LE(path.edges.size(), max_hops);
         }
@@ -427,8 +427,8 @@ TEST_F(DependencyPath, KBestPathsStayWithinTheHopLimit) {
         return false;
     });
     EXPECT_TRUE(none.paths.empty());
-    ASSERT_TRUE(none.over_limit.has_value());
-    EXPECT_EQ(none.over_limit->edges.size(), 2U);
+    ASSERT_TRUE(none.shortest_beyond.has_value());
+    EXPECT_EQ(none.shortest_beyond->edges.size(), 2U);
     EXPECT_FALSE(none.truncated);
     EXPECT_FALSE(none.unexplained);
     EXPECT_EQ(polls, 2) << "the bounded walk, then the one that explains";
@@ -438,22 +438,42 @@ TEST_F(DependencyPath, KBestPathsStayWithinTheHopLimit) {
 // route that guesses more fits: `sure` reaches Alpha.fetch certainly in three
 // hops, and in two through `helper`'s candidate call.
 TEST_F(DependencyPath, KBestPathsFindAShorterGuessedRouteWhenTheBestIsOverTheLimit) {
-    const auto found =
-        indexer::dependency_paths(*snap_, node("sure"), node("Alpha.fetch"), true, 2, 2, nullptr);
-    ASSERT_TRUE(found.over_limit.has_value());
-    EXPECT_EQ(found.over_limit->edges.size(), 3U);
-    EXPECT_EQ(found.over_limit->uncertain, 0U);
-    ASSERT_GE(found.paths.size(), 1U);
-    EXPECT_EQ(names(found.paths[0]), (std::vector<std::string>{"sure", "helper", "Alpha.fetch"}));
-    EXPECT_EQ(found.paths[0].uncertain, 1U);
-    for (const auto& path : found.paths) {
-        EXPECT_LE(path.edges.size(), 2U);
+    const auto from = node("sure");
+    const auto to = node("Alpha.fetch");
+    for (const std::size_t k : {1U, 2U}) { // k = 1 too: its best path does not fit, a guess does
+        const auto found = indexer::dependency_paths(*snap_, from, to, true, k, 2, nullptr);
+        ASSERT_TRUE(found.fewer_guesses_beyond.has_value()) << k;
+        EXPECT_EQ(found.fewer_guesses_beyond->edges.size(), 3U) << k;
+        EXPECT_EQ(found.fewer_guesses_beyond->uncertain, 0U) << k;
+        EXPECT_FALSE(found.shortest_beyond.has_value()) << k;
+        ASSERT_GE(found.paths.size(), 1U) << k;
+        EXPECT_EQ(names(found.paths[0]),
+                  (std::vector<std::string>{"sure", "helper", "Alpha.fetch"}));
+        EXPECT_EQ(found.paths[0].uncertain, 1U) << k;
+        for (const auto& path : found.paths) {
+            EXPECT_LE(path.edges.size(), 2U);
+        }
     }
-    // k = 1 is dependency_path: its one answer, reported as over the limit.
-    const auto one =
-        indexer::dependency_paths(*snap_, node("sure"), node("Alpha.fetch"), true, 1, 2, nullptr);
-    EXPECT_TRUE(one.paths.empty());
-    EXPECT_TRUE(one.over_limit.has_value());
+}
+
+// Nothing fits in one hop. "The shortest" is the two-hop guessed route, not
+// the three-hop certain one the answer's order prefers (PR #288 review).
+TEST_F(DependencyPath, TheShortestRouteBeyondTheLimitIsCountedInHops) {
+    for (const std::size_t k : {1U, 2U}) {
+        const auto none = indexer::dependency_paths(*snap_, node("sure"), node("Alpha.fetch"), true,
+                                                    k, 1, nullptr);
+        EXPECT_TRUE(none.paths.empty()) << k;
+        ASSERT_TRUE(none.shortest_beyond.has_value()) << k;
+        EXPECT_EQ(names(*none.shortest_beyond),
+                  (std::vector<std::string>{"sure", "helper", "Alpha.fetch"}));
+        EXPECT_EQ(none.shortest_beyond->uncertain, 1U) << k;
+        EXPECT_FALSE(none.fewer_guesses_beyond.has_value()) << k;
+    }
+    // On certain edges alone the shortest is the certain route.
+    const auto certain =
+        indexer::dependency_paths(*snap_, node("sure"), node("Alpha.fetch"), false, 2, 1, nullptr);
+    ASSERT_TRUE(certain.shortest_beyond.has_value());
+    EXPECT_EQ(certain.shortest_beyond->edges.size(), 3U);
 }
 
 TEST_F(DependencyPath, NoPathAtAll) {

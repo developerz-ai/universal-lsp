@@ -59,11 +59,11 @@ std::string render_lockfile(const Lockfile& lock);
 /// credentials, query or fragment — the value is checked in.
 bool is_source_url(std::string_view url) noexcept;
 
-/// `text` for an error message: `user:password@` and any query or fragment
-/// replaced by `<redacted>`. When the text cannot be split without doubt —
-/// an `@` after the first `/`, `?` or `#` that may end a password rather than
-/// start a ref — nothing of it is returned but `<redacted>`. A refused URL is
-/// never echoed with its secrets.
+/// `text` for an error message, when `text` is a URL that was refused:
+/// `<scheme>://<host>/<redacted>` when the text starts with http(s)://, holds
+/// no `@` at all and has a dotted host name (or localhost, or an IPv6
+/// literal) — and `<redacted>` alone in every other case. Nothing else of a
+/// refused URL is ever echoed: not the port, path, query or fragment.
 std::string redacted_url(std::string_view text);
 
 /// Whether `ref` may be a plugin's `ref`: 1-255 letters, digits and `. _ - / +`,

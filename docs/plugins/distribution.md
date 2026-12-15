@@ -54,12 +54,15 @@ Only `install` and `update` use the network. `ulsp serve` never does.
 
    The second shape is GitHub's, Gitea's, Forgejo's and Codeberg's. Other forges,
    and private repositories, are not supported.
-2. Read the commit the archive was cut from out of its pax global header (what
+2. Require a complete archive: every entry whole, and the end-of-archive
+   marker present. A download cut short is refused, never read as a smaller
+   plugin. Then read the commit the archive was cut from out of its pax global header (what
    `git get-tar-commit-id` reads). An archive without one is accepted only when
    the ref is a full commit id.
 3. Refuse anything but regular files and directories: links, special files,
    paths that leave the tree, more than 2048 files or 64 MiB, and names some
-   filesystem cannot keep apart — two paths differing only by case, a trailing
+   filesystem cannot keep apart — two files or two directories differing only
+   by case (`Docs/a` beside `docs/b`), a trailing
    dot or space, a Windows device name (`NUL`, `aux.scm`, `COM¹`), any of
    `< > : " | ? * \`. Refused on every platform, so a pin means the same files
    everywhere.
@@ -86,16 +89,18 @@ One command at a time changes a project's `ulsp.lock`: a second one started
 meanwhile stops with `another ulsp plugin command is changing …` and changes
 nothing. The lease is `.ulsp/plugin.lease` in the project root, beside the
 lockfile, so it holds whatever cache directory each command uses; `.ulsp/`
-ignores itself in git.
+ignores itself in git. `.ulsp` must be a real directory of the project: a
+symlink or a file there is refused, and nothing is written through it.
 
-A repository is one pin. `install <git-url>` at a commit that is already
+A repository is one pin, however its URL is spelled: a trailing `/` or `.git`
+and the case of the host do not make another repository. `install <git-url>` at a commit that is already
 pinned refuses an archive whose files differ from the pinned ones, exactly as
 `update` does, and refuses a manifest that now carries another name — whatever
 that manifest calls itself. `remove` the old pin first to follow a rename.
 
-A URL that is refused is printed without its `user:password@` and query; one
-that cannot be split without doubt (an `@` that may end a password) is printed
-as `<redacted>` only.
+A URL that is refused is never echoed. The message shows
+`<scheme>://<host>/<redacted>` when the text starts with `http(s)://`, holds
+no `@` and has a dotted host name, and `<redacted>` alone in every other case.
 
 ## `ulsp.lock`
 

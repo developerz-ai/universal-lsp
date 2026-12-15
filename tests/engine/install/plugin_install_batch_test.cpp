@@ -239,5 +239,46 @@ TEST_F(EngineInstallPlugin, AnEditedDestinationRefusesTheBatchBeforeAnyTreeMoves
     EXPECT_EQ(lock_text(), before);
 }
 
+// The lease directory is the checkout's own, or nothing is written.
+TEST_F(EngineInstallPlugin, ALeaseDirectoryThatIsNotARealDirectoryIsRefused) {
+    const fs::path ulsp = env.root / ".ulsp";
+    std::ofstream(ulsp, std::ios::binary) << "a file\n";
+    forge.requests.clear();
+    const std::string as_file =
+        error_of<core::ConfigError>([&] { install_plugin(env, {git, "v1.0.0"}); });
+    EXPECT_NE(as_file.find(ulsp.generic_string() +
+                           " is a link or a file, not a directory of this project"),
+              std::string::npos)
+        << as_file;
+    EXPECT_TRUE(forge.requests.empty());
+    EXPECT_FALSE(fs::exists(env.root / "ulsp.lock"));
+    fs::remove(ulsp);
+
+#if !defined(_WIN32)
+    // A link to somewhere else: that directory gets no lease and no
+    // `.gitignore` hiding its files.
+    const fs::path elsewhere = dir.path() / "elsewhere";
+    fs::create_directories(elsewhere);
+    std::ofstream(elsewhere / "notes.txt", std::ios::binary) << "untracked\n";
+    fs::create_directory_symlink(elsewhere, ulsp);
+    for (const auto& run : std::vector<std::function<void()>>{
+             [&] { install_plugin(env, {git, "v1.0.0"}); }, [&] { restore_plugins(env); },
+             [&] { update_plugins(env, ""); }, [&] { remove_plugin(env, "toy"); }}) {
+        EXPECT_NE(error_of<core::ConfigError>(run).find("is a link or a file, not a directory"),
+                  std::string::npos);
+    }
+    EXPECT_FALSE(fs::exists(elsewhere / ".gitignore"));
+    EXPECT_FALSE(fs::exists(elsewhere / "plugin.lease"));
+    EXPECT_TRUE(forge.requests.empty());
+    fs::remove(ulsp);
+
+    // A `.gitignore` that is itself a link is left alone, not written through.
+    fs::create_directory(ulsp);
+    fs::create_symlink(elsewhere / "target", ulsp / ".gitignore");
+    install_plugin(env, {git, "v1.0.0"});
+    EXPECT_FALSE(fs::exists(elsewhere / "target"));
+#endif
+}
+
 } // namespace
 } // namespace ulsp::install

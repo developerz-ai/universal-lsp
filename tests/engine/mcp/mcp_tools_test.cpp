@@ -238,6 +238,40 @@ TEST_F(EngineMcpTools, PathListsAlternativesBestFirst) {
     EXPECT_TRUE(call("path", R"({"from":"kp_top","to":"kp_target","k":6})").is_error);
 }
 
+// "The shortest path" is counted in hops: with guesses allowed the answer
+// prefers the three-hop certain route, but the shortest is the two-hop guess
+// (PR #288 review). And a guessed route that fits is shown, also for k = 1.
+TEST_F(EngineMcpTools, PathNamesTheShortestRouteInHopsWhenNoneFits) {
+    write_file("pkg/kq.py", "class KqAlpha:\n    def kq_fetch(self):\n        return 1\n\n\n"
+                            "class KqBeta:\n    def kq_fetch(self):\n        return 2\n\n\n"
+                            "def kq_sure():\n    return kq_helper()\n\n\n"
+                            "def kq_helper():\n    return (KqAlpha() or None).kq_fetch()\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const std::string ends = R"("from":"kq_sure","to":"KqAlpha.kq_fetch","allow_heuristic":true)";
+    for (const std::string k : {"1", "2"}) {
+        const auto none = call("path", "{" + ends + R"(,"max_hops":1,"k":)" + k + "}");
+        EXPECT_NE(none.text.find("status: not_found\n"
+                                 "summary: the shortest path is 2 hops, over max_hops 1\n"),
+                  std::string::npos)
+            << k << "\n"
+            << none.text;
+    }
+    const auto certain = call("path", "{" + ends + "}");
+    EXPECT_NE(certain.text.find("summary: 3 hops from kq_sure to KqAlpha.kq_fetch\n"),
+              std::string::npos)
+        << certain.text;
+    const auto fits = call("path", "{" + ends + R"(,"max_hops":2})");
+    EXPECT_NE(fits.text.find("summary: 2 hops from kq_sure to KqAlpha.kq_fetch "
+                             "(1 over uncertain edges)\n"),
+              std::string::npos)
+        << fits.text;
+    const auto two = call("path", "{" + ends + R"(,"max_hops":2,"k":2})");
+    EXPECT_NE(two.text.find("; the route with the fewest uncertain hops is 3 hops, "
+                            "over max_hops 2"),
+              std::string::npos)
+        << two.text;
+}
+
 TEST_F(EngineMcpTools, StatusReportsTheIndex) {
     const auto r = call("status");
     EXPECT_FALSE(r.is_error) << r.text;

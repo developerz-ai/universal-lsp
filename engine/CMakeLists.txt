@@ -239,6 +239,7 @@ add_library(ulsp_index
     src/index/repo_map.cpp
     src/index/scip_import.cpp
     src/index/structural.cpp
+    src/index/structural_rules.cpp
     src/index/symbol_diff.cpp
     src/index/trace.cpp
     src/index/trace_parse.cpp

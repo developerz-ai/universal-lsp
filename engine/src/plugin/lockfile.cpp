@@ -110,39 +110,24 @@ bool is_ref_name(std::string_view ref) noexcept {
 }
 
 std::string redacted_url(std::string_view text) {
-    const std::string_view hidden = "<redacted>";
-    const std::size_t scheme = text.find("://");
-    const std::size_t start = scheme == std::string_view::npos ? 0 : scheme + 3;
-    const std::size_t end = std::min(text.find_first_of("/?#", start), text.size());
-    const std::string_view authority = text.substr(start, end - start);
-    const std::string_view rest = text.substr(end);
-    const std::size_t later_at = rest.find('@');
-    // A path is shown, a query or fragment never.
-    const auto shown = [&](std::string_view host) {
-        const std::size_t query = rest.find_first_of("?#");
-        std::string out(text.substr(0, start));
-        out.append(host).append(rest.substr(0, query));
-        return query == std::string_view::npos ? out : out.append("?").append(hidden);
-    };
-    if (const std::size_t at = authority.rfind('@'); at != std::string_view::npos) {
-        // user:password@host. A second '@' further on means the password may
-        // hold a '/', and what looks like the host is part of it.
-        return later_at == std::string_view::npos
-                   ? shown(std::string(hidden).append(authority.substr(at)))
-                   : std::string(hidden);
+    // No guessing which part is a credential. Scheme and host are kept only
+    // when nothing in the text could be one: no '@' anywhere, an http(s)
+    // scheme at the very start, and a dotted name (or localhost, or an IPv6
+    // literal) where the host belongs. Port, path, query and fragment never.
+    for (const std::string_view scheme : {"https://", "http://"}) {
+        if (!text.starts_with(scheme) || text.find('@') != std::string_view::npos) {
+            continue;
+        }
+        const std::string_view rest = text.substr(scheme.size());
+        const std::size_t end = std::min(rest.find_first_of("/?#"), rest.size());
+        const std::optional<std::string_view> host = host_of(rest.substr(0, end));
+        if (host.has_value() &&
+            (host->starts_with('[') || host->find('.') != std::string_view::npos ||
+             *host == "localhost")) {
+            return std::string(scheme).append(*host).append("/<redacted>");
+        }
     }
-    if (later_at == std::string_view::npos) {
-        return shown(authority);
-    }
-    // An '@' after the authority is `<url>@<ref>` — or the end of a password
-    // holding '/', '?' or '#', whose start then sits where the host should be.
-    // Shown only when that place holds what can only be a host.
-    const std::optional<std::string_view> host = host_of(authority);
-    const bool plain = scheme != std::string_view::npos && host.has_value() &&
-                       (host->starts_with('[') || host->find('.') != std::string_view::npos ||
-                        *host == "localhost") &&
-                       rest.find_first_of("?#") > later_at;
-    return plain ? shown(authority) : std::string(hidden);
+    return "<redacted>";
 }
 
 bool is_commit_id(std::string_view text) noexcept {

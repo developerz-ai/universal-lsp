@@ -54,12 +54,11 @@ TEST(EnginePluginLockfile, RefusesWhatCouldMoveOrMislead) {
               "rewrites it; a newer ulsp writes newer versions (format: "
               "engine/include/engine/plugin/lockfile.hpp))");
     EXPECT_NE(error_of("version = 3\n").find("version must be 2"), std::string::npos);
-    EXPECT_EQ(
-        error_of("version = 2\n" + entry("t", "git@github.com:x/t.git", sha1)),
-        "config error at ulsp.lock:3: git = \"<redacted>@github.com:x/t.git\" is not an https "
-        "URL "
-        "(fix: pin plugins by an https:// clone URL (format: "
-        "engine/include/engine/plugin/lockfile.hpp))");
+    EXPECT_EQ(error_of("version = 2\n" + entry("t", "git@github.com:x/t.git", sha1)),
+              "config error at ulsp.lock:3: git = \"<redacted>\" is not an https "
+              "URL "
+              "(fix: pin plugins by an https:// clone URL (format: "
+              "engine/include/engine/plugin/lockfile.hpp))");
     EXPECT_EQ(error_of("version = 2\n" + entry("t", "https://x/t.git", "v1.2.0")),
               "config error at ulsp.lock:5: commit = \"v1.2.0\" is not a full lowercase commit id "
               "(fix: write all 40 (or 64) hex digits; a tag or short hash can move (format: "
@@ -183,29 +182,42 @@ TEST(EnginePluginLockfile, Version1IsStillReadAsPinsWithoutAContentHash) {
 }
 
 TEST(EnginePluginLockfile, ARefusedUrlIsNeverEchoedWithItsSecrets) {
-    EXPECT_EQ(redacted_url("https://user:s3cret@github.com/o/r?token=abc#frag"),
-              "https://<redacted>@github.com/o/r?<redacted>");
-    EXPECT_EQ(redacted_url("tok3n@github.com:o/r.git"), "<redacted>@github.com:o/r.git");
-    EXPECT_EQ(redacted_url("https://github.com/o/r@v1.2.0"), "https://github.com/o/r@v1.2.0");
-    EXPECT_EQ(redacted_url("https://a@b@host/o/r"), "https://<redacted>@host/o/r");
-    EXPECT_EQ(redacted_url("https://user:pw@host"), "https://<redacted>@host");
-    EXPECT_EQ(redacted_url("http://127.0.0.1:8080/o/r@v1"), "http://127.0.0.1:8080/o/r@v1");
-    EXPECT_EQ(redacted_url("https://[::1]:9/o/r@v1?x=1"), "https://[::1]:9/o/r@v1?<redacted>");
-    // An '@' the text cannot place for certain: nothing of the input is shown.
+    // Scheme and host, when nothing in the text could be a credential...
+    EXPECT_EQ(redacted_url("https://github.com/o/r"), "https://github.com/<redacted>");
+    EXPECT_EQ(redacted_url("https://github.com/o/r?token=s3cret#frag"),
+              "https://github.com/<redacted>");
+    EXPECT_EQ(redacted_url("http://127.0.0.1:8080/o/r"), "http://127.0.0.1/<redacted>");
+    EXPECT_EQ(redacted_url("https://[::1]:9/o/r"), "https://[::1]/<redacted>");
+    EXPECT_EQ(redacted_url("http://localhost/x"), "http://localhost/<redacted>");
+    EXPECT_EQ(redacted_url("https://example.com"), "https://example.com/<redacted>");
+    // ...and nothing at all otherwise: no part of these is guessed to be safe.
     for (const std::string_view doubtful :
-         {"https://user:pa?ss@host.example/o/r", "https://user:pa/ss@host.example/o/r",
+         {"https://user:s3cret@github.com/o/r?token=abc#frag", "tok3n@github.com:o/r.git",
+          "https://github.com/o/r@v1.2.0", "https://a@b@host/o/r", "https://user:pw@host",
+          "https://user:pa?ss@host.example/o/r", "https://user:pa/ss@host.example/o/r",
           "https://user:pa#ss@host.example", "https://user:pa@ss/x@host.example/o/r",
           "https://to_ken/x@host.example/o/r", "https://token/x@host.example/o/r",
-          "https://host.example:pw/x@v1", "pa?ss@github.com:o/r.git", "host.example/o/r@v1"}) {
+          "https://host.example:pw/x@v1", "pa?ss@github.com:o/r.git", "host.example/o/r@v1",
+          // A password where the host belongs, its '@' lost entirely.
+          "https://user:s3cret/x", "https://user:12345/x", "https://s3cret/x", "https://to_ken/x",
+          // No scheme of its own, a token in the query, a scheme further in.
+          "github.com/o/r?token=s3cret&next=https://example.com/x", "ssh://github.com/o/r",
+          "HTTPS://github.com/o/r", ""}) {
         EXPECT_EQ(redacted_url(doubtful), "<redacted>") << doubtful;
+    }
+    for (const std::string_view rejected : {"https://user:s3cret/x", "https://user:12345/x@host",
+                                            "git.example/o?token=s3cret&u=https://x.example/"}) {
+        const std::string refused = error_of("version = 2\n" + entry("t", rejected, sha1));
+        EXPECT_EQ(refused.find("s3cret"), std::string::npos) << refused;
+        EXPECT_EQ(refused.find("12345"), std::string::npos) << refused;
+        EXPECT_NE(refused.find("git = \"<redacted>\" is not an https URL"), std::string::npos)
+            << refused;
     }
     const std::string error =
         error_of("version = 2\n" + entry("t", "https://user:s3cret@x/t.git?k=v", sha1));
     EXPECT_EQ(error.find("s3cret"), std::string::npos) << error;
     EXPECT_EQ(error.find("k=v"), std::string::npos) << error;
-    EXPECT_NE(error.find("git = \"https://<redacted>@x/t.git?<redacted>\" is not an https URL"),
-              std::string::npos)
-        << error;
+    EXPECT_NE(error.find("git = \"<redacted>\" is not an https URL"), std::string::npos) << error;
 }
 
 TEST(EnginePluginLockfile, AbsentLockfileIsNoLockfile) {

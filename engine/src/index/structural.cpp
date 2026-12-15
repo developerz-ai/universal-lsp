@@ -6,15 +6,11 @@
 
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
-#include "analysis/parse/ts_handles.hpp"
+#include "index/structural_compiled.hpp"
 
 #include <algorithm>
 #include <array>
-#include <limits>
 #include <map>
-#include <optional>
-#include <span>
-#include <unordered_map>
 
 namespace ulsp::indexer {
 namespace {
@@ -171,86 +167,6 @@ struct Generator {
 
 } // namespace
 
-struct StructuralPattern::Compiled {
-    std::unique_ptr<analysis::parse::CompiledQuery> query;
-    std::uint32_t match = analysis::parse::kNoCapture;
-
-    /// The matches under `root`, a tree of `text`, in document order.
-    std::vector<Match> collect(TSNode root, std::string_view text, std::size_t limit,
-                               const std::stop_token& stop) const {
-        std::vector<Match> out;
-        std::vector<TSNode> nodes; // of `out`
-        analysis::parse::RunOptions options;
-        options.stop = stop;
-        analysis::parse::run_query(
-            *query, root, text, options, [&](const analysis::parse::Match& m) {
-                if (out.size() >= limit) {
-                    return;
-                }
-                Match found;
-                for (const auto& c : m.captures) {
-                    if (c.id == match) {
-                        found.start_byte = ts_node_start_byte(c.node);
-                        found.end_byte = ts_node_end_byte(c.node);
-                        found.start_line = ts_node_start_point(c.node).row;
-                        found.end_line = ts_node_end_point(c.node).row;
-                        nodes.push_back(c.node);
-                        continue;
-                    }
-                    const std::string_view name = query->capture_name(c.id);
-                    if (!name.starts_with('_') && name.find("__") == std::string_view::npos) {
-                        found.bindings.push_back(
-                            {std::string(name), std::string(node_text(c.node, text))});
-                    }
-                }
-                out.push_back(std::move(found));
-            });
-        if (nodes.size() == out.size()) { // always: the query captures its match
-            set_depths(root, nodes, out, stop);
-        }
-        return out;
-    }
-
-    /// Each match's depth, in one walk of the tree down to the last matched
-    /// node — not a climb to the root per match, which is quadratic on deep
-    /// nesting.
-    static void set_depths(TSNode root, const std::vector<TSNode>& nodes, std::vector<Match>& out,
-                           const std::stop_token& stop) {
-        std::unordered_multimap<const void*, std::size_t> wanted;
-        for (std::size_t i = 0; i < nodes.size(); ++i) {
-            wanted.emplace(nodes[i].id, i);
-        }
-        std::size_t left = nodes.size();
-        std::size_t visited = 0;
-        std::uint32_t depth = 0;
-        analysis::parse::TreeCursor cursor(root);
-        while (left != 0) {
-            constexpr std::size_t every = 4096;
-            if (visited++ % every == 0 && stop.stop_requested()) {
-                return;
-            }
-            const TSNode at = ts_tree_cursor_current_node(cursor.get());
-            const auto [first, last] = wanted.equal_range(at.id);
-            for (auto it = first; it != last; ++it) {
-                if (ts_node_eq(nodes[it->second], at)) {
-                    out[it->second].depth = depth;
-                    --left;
-                }
-            }
-            if (ts_tree_cursor_goto_first_child(cursor.get())) {
-                ++depth;
-                continue;
-            }
-            while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
-                if (!ts_tree_cursor_goto_parent(cursor.get())) {
-                    return;
-                }
-                --depth;
-            }
-        }
-    }
-};
-
 StructuralPattern::StructuralPattern(const analysis::parse::Language& language,
                                      std::string_view pattern)
     : language_(language), compiled_(std::make_unique<Compiled>()) {
@@ -327,153 +243,8 @@ std::vector<StructuralPattern::Match> StructuralPattern::find(std::string_view t
     if (!tree) {
         return {};
     }
-    return compiled_->collect(ts_tree_root_node(tree.value().get()), text, limit, stop);
-}
-
-namespace {
-
-/// A rule's matches, indexed for "does one enclose / lie within this node" in
-/// O(log n). In one tree a span that contains another belongs to an ancestor,
-/// and nodes with equal spans are nested: depth tells which is the ancestor.
-class Spans {
-public:
-    explicit Spans(const std::vector<StructuralPattern::Match>& matches) {
-        spans_.reserve(matches.size());
-        for (const auto& m : matches) {
-            spans_.push_back({m.start_byte, m.end_byte, m.depth});
-        }
-        std::ranges::sort(spans_);
-        widest_before_.assign(spans_.size() + 1, 0);
-        for (std::size_t i = 0; i < spans_.size(); ++i) {
-            widest_before_[i + 1] = std::max(widest_before_[i], spans_[i].end);
-        }
-        narrowest_from_.assign(spans_.size() + 1, std::numeric_limits<std::uint32_t>::max());
-        for (std::size_t i = spans_.size(); i-- > 0;) {
-            narrowest_from_[i] = std::min(narrowest_from_[i + 1], spans_[i].end);
-        }
-    }
-
-    /// A strict ancestor of `m` is among the matches.
-    bool encloses(const StructuralPattern::Match& m) const {
-        const auto [first, last] = same_start(m);
-        return widest_before_[first] >= m.end_byte ||                  // starts earlier
-               (first != last && spans_[last - 1].end > m.end_byte) || // ends later
-               std::ranges::any_of(same_span(m), [&](const Span& s) { return s.depth < m.depth; });
-    }
-
-    /// A strict descendant of `m` is among the matches.
-    bool within(const StructuralPattern::Match& m) const {
-        const auto [first, last] = same_start(m);
-        return narrowest_from_[last] <= m.end_byte ||               // starts later
-               (first != last && spans_[first].end < m.end_byte) || // ends earlier
-               std::ranges::any_of(same_span(m), [&](const Span& s) { return s.depth > m.depth; });
-    }
-
-private:
-    struct Span {
-        std::uint32_t start = 0;
-        std::uint32_t end = 0;
-        std::uint32_t depth = 0;
-
-        friend auto operator<=>(const Span&, const Span&) = default;
-    };
-
-    std::pair<std::size_t, std::size_t> same_start(const StructuralPattern::Match& m) const {
-        const auto range = std::ranges::equal_range(spans_, m.start_byte, {}, &Span::start);
-        return {static_cast<std::size_t>(range.begin() - spans_.begin()),
-                static_cast<std::size_t>(range.end() - spans_.begin())};
-    }
-
-    /// The matches spanning exactly `m`'s bytes: `m` itself and nodes nested
-    /// with it, a handful at most.
-    std::span<const Span> same_span(const StructuralPattern::Match& m) const {
-        const auto range =
-            std::ranges::equal_range(spans_, std::pair(m.start_byte, m.end_byte), {},
-                                     [](const Span& s) { return std::pair(s.start, s.end); });
-        return {range.begin(), range.end()};
-    }
-
-    std::vector<Span> spans_;
-    std::vector<std::uint32_t> widest_before_;  // max end of spans_[0, i)
-    std::vector<std::uint32_t> narrowest_from_; // min end of spans_[i, n)
-};
-
-} // namespace
-
-void keep_related(std::vector<StructuralPattern::Match>& matches,
-                  const std::vector<StructuralPattern::Match>& others, Relation relation,
-                  bool negated, const std::stop_token& stop) {
-    const Spans index(others);
-    std::size_t polled = 0;
-    std::erase_if(matches, [&](const StructuralPattern::Match& m) {
-        constexpr std::size_t every = 4096;
-        if (polled++ % every == 0 && stop.stop_requested()) {
-            return true;
-        }
-        const bool holds = relation == Relation::inside ? index.encloses(m) : index.within(m);
-        return holds == negated;
-    });
-    if (stop.stop_requested()) {
-        matches.clear(); // cut short: nothing was verified
-    }
-}
-
-StructuralRules::StructuralRules(const analysis::parse::Language& language,
-                                 const StructuralRuleSpec& spec) {
-    const auto add = [&](std::string_view name, const std::string& pattern, bool within,
-                         bool negated) {
-        if (pattern.empty()) {
-            return;
-        }
-        try {
-            rules_.push_back(
-                {std::make_unique<StructuralPattern>(language, pattern), within, negated});
-        } catch (const PatternError& e) {
-            throw PatternError("rule `" + std::string(name) + "`: " + e.problem(), e.fix());
-        }
-        description_ +=
-            (description_.empty() ? "" : "; ") + std::string(name) + " `" + pattern + "`";
-    };
-    add("inside", spec.inside, true, false);
-    add("has", spec.has, false, false);
-    add("not inside", spec.not_inside, true, true);
-    add("not has", spec.not_has, false, true);
-}
-
-std::vector<StructuralPattern::Match> StructuralRules::find(const StructuralPattern& pattern,
-                                                            std::string_view text,
-                                                            std::size_t limit,
-                                                            const std::stop_token& stop) const {
-    // A rule that must match somewhere and cannot: nothing is kept.
-    if (!pattern.may_match(text) || std::ranges::any_of(rules_, [&](const Rule& rule) {
-            return !rule.negated && !rule.pattern->may_match(text);
-        })) {
-        return {};
-    }
-    auto tree = analysis::parse::parse({pattern.language_.ts_language(), text, nullptr, {}}, stop);
-    if (!tree) {
-        return {};
-    }
-    const TSNode root = ts_tree_root_node(tree.value().get());
-    constexpr auto all = std::numeric_limits<std::size_t>::max();
-    auto matches = pattern.compiled_->collect(root, text, rules_.empty() ? limit : all, stop);
-    for (const Rule& rule : rules_) {
-        if (matches.empty()) {
-            break;
-        }
-        if (!rule.pattern->may_match(text)) {
-            continue; // negated, and it matches nowhere: it holds for every match
-        }
-        keep_related(matches, rule.pattern->compiled_->collect(root, text, all, stop),
-                     rule.within ? Relation::inside : Relation::has, rule.negated, stop);
-    }
-    if (stop.stop_requested()) {
-        return {}; // a query or filter cut short verified nothing
-    }
-    if (matches.size() > limit) {
-        matches.resize(limit);
-    }
-    return matches;
+    return compiled_->collect(ts_tree_root_node(tree.value().get()), text, limit, stop,
+                              Compiled::Bindings::text);
 }
 
 } // namespace ulsp::indexer

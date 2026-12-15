@@ -198,6 +198,43 @@ TEST(EngineStructuralRules, DeepNestingKeepsEveryAncestorAndDescendant) {
     EXPECT_EQ(kept("foo($$$)", not_inside("foo($$$)"), text, 1).size(), 1U);
 }
 
+// Nested candidates bind overlapping text: 300 `foo` calls around one 200 KiB
+// string bind it 300 times over. Only the matches returned get their text
+// copied — counted in bytes, with `limit: 1` one binding, not 60 MiB of them.
+TEST(EngineStructuralRules, BindingTextIsCopiedOnlyForTheMatchesReturned) {
+    constexpr std::size_t deep = 300;
+    const std::string payload(200U * 1024U, 'x');
+    std::string text;
+    for (std::size_t i = 0; i < deep; ++i) {
+        text += "foo(";
+    }
+    text += "bar(\"" + payload + "\")" + std::string(deep, ')') + ";\n";
+    const StructuralPattern p(lang("typescript"), "foo($X)");
+    const ulsp::indexer::StructuralRules rules(lang("typescript"), has("bar($Y)"));
+
+    std::size_t copied = 0;
+    const auto one = rules.find(p, text, 1, std::stop_token{}, &copied);
+    ASSERT_EQ(one.size(), 1U);
+    ASSERT_EQ(one[0].bindings.size(), 1U);
+    EXPECT_EQ(one[0].bindings[0].name, "X");
+    EXPECT_EQ(one[0].bindings[0].text,
+              text.substr(one[0].bindings[0].start_byte,
+                          one[0].bindings[0].end_byte - one[0].bindings[0].start_byte));
+    EXPECT_GT(one[0].bindings[0].text.size(), payload.size());
+    EXPECT_EQ(copied, one[0].bindings[0].text.size());
+    EXPECT_LT(copied, text.size()) << "one binding of the one match returned";
+
+    const auto three = rules.find(p, text, 3, std::stop_token{}, &copied);
+    ASSERT_EQ(three.size(), 3U);
+    EXPECT_LT(copied, 3 * text.size());
+    EXPECT_GT(copied, 3 * payload.size());
+
+    // No rules: the limit already bounds what is collected.
+    const ulsp::indexer::StructuralRules none(lang("typescript"), StructuralRuleSpec{});
+    EXPECT_EQ(none.find(p, text, 2, std::stop_token{}, &copied).size(), 2U);
+    EXPECT_LT(copied, 2 * text.size());
+}
+
 // A search cut short answers nothing: a negated rule whose query did not run
 // would otherwise read as "no such node" and keep every match.
 TEST(EngineStructuralRules, AStoppedSearchReturnsNoUnverifiedMatch) {

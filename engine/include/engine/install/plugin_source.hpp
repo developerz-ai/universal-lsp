@@ -19,6 +19,12 @@ struct PluginSource {
 /// a ref name.
 PluginSource parse_plugin_source(std::string_view argument);
 
+/// The one spelling of a repository URL, for asking "is this the repository
+/// that pin names?": no trailing `/` or `.git`, scheme and host in lower case.
+/// `https://GitHub.com/o/toy.git/` and `https://github.com/o/toy` are one
+/// repository. The path keeps its case: forges differ on whether it matters.
+std::string repository_key(std::string_view git);
+
 /// The forge's gzip tarball of `ref`:
 ///   gitlab.com, gitlab.*   <repo>/-/archive/<ref>/<name>-<ref>.tar.gz
 ///   everything else        <repo>/archive/<ref>.tar.gz   (GitHub, Gitea, Forgejo, Codeberg)

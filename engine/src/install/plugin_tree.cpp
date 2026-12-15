@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <system_error>
@@ -147,6 +148,31 @@ std::string folded(std::string_view path) {
     return out;
 }
 
+/// Every directory of every path, spelled one way: `Docs/a` beside `docs/b`
+/// is two directories on Linux and one on Windows and macOS, where the tree
+/// written would no longer hash to its pin. A file and a directory that
+/// differ only by case collide the same way.
+void refuse_case_collisions(const std::vector<TreeFile>& files) {
+    std::map<std::string, std::string, std::less<>> spelled; // folded directory -> as written
+    for (const TreeFile& file : files) {
+        for (std::size_t slash = file.path.find('/'); slash != std::string::npos;
+             slash = file.path.find('/', slash + 1)) {
+            const std::string dir = file.path.substr(0, slash);
+            const auto [it, added] = spelled.try_emplace(folded(dir), dir);
+            if (!added && it->second != dir) {
+                throw broken("directories '" + it->second + "' and '" + dir +
+                             "' differ only by letter case");
+            }
+        }
+    }
+    for (const TreeFile& file : files) {
+        if (const auto it = spelled.find(folded(file.path)); it != spelled.end()) {
+            throw broken("file '" + file.path + "' and directory '" + it->second +
+                         "' differ only by letter case");
+        }
+    }
+}
+
 void sort_by_path(std::vector<TreeFile>& files) {
     std::sort(files.begin(), files.end(),
               [](const TreeFile& a, const TreeFile& b) { return a.path < b.path; });
@@ -159,11 +185,13 @@ PluginTree read_plugin_archive(std::string_view tar) {
     std::optional<std::string> top;
     std::optional<std::string> next_name; // from a preceding pax 'x' header
     std::set<std::string, std::less<>> seen;
+    bool ended = false;
     std::size_t at = 0;
     while (tar.size() - at >= kBlock) {
         const std::string_view block = tar.substr(at, kBlock);
         if (std::ranges::all_of(block, [](char c) { return c == '\0'; })) {
-            break; // end-of-archive marker
+            ended = true; // end-of-archive marker
+            break;
         }
         const std::optional<std::size_t> size = octal(field(block, 124, 12));
         if (!size) {
@@ -216,9 +244,18 @@ PluginTree read_plugin_archive(std::string_view tar) {
             }
         }
         const std::size_t padded = (*size + kBlock - 1) / kBlock * kBlock;
-        at = std::min(data + padded, tar.size());
+        if (padded > tar.size() - data) {
+            throw broken("an entry's padding runs past the end of the archive");
+        }
+        at = data + padded;
+    }
+    // A download cut between two entries looks like a smaller, valid archive
+    // unless the marker every tar ends with is asked for.
+    if (!ended) {
+        throw broken("it ends without the end-of-archive marker: the download is incomplete");
     }
     sort_by_path(tree.files);
+    refuse_case_collisions(tree.files);
     return tree;
 }
 

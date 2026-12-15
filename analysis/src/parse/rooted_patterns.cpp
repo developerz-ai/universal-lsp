@@ -60,6 +60,24 @@ public:
         return text_.substr(start, end - start);
     }
 
+    /// Past the parenthesised group or alternation that starts here; false
+    /// when none does, or it does not close.
+    bool skip_group() { return group(); }
+
+    /// Past a `@capture` that starts here; false when none does.
+    bool skip_capture() {
+        if (at_ >= text_.size() || text_[at_] != '@') {
+            return false;
+        }
+        for (++at_; at_ < text_.size() && in_capture_name(text_[at_]); ++at_) {
+        }
+        return true;
+    }
+
+    std::string_view rest() const { return text_.substr(at_); }
+
+    void skip(std::size_t bytes) { at_ += bytes; }
+
 private:
     bool string() {
         for (++at_; at_ < text_.size(); ++at_) {
@@ -104,18 +122,57 @@ private:
     std::size_t at_ = 0;
 };
 
-/// `(program ...` or `((program ...) (#predicate ...))`.
-bool starts_at(std::string_view pattern, std::string_view root_type) {
-    std::size_t at = 0;
-    while (at < pattern.size() && (pattern[at] == '(' || is_space(pattern[at]))) {
-        ++at;
-    }
-    if (at == 0 || !pattern.substr(at).starts_with(root_type)) {
+/// `text` opens a node of `root_type`: `(program` and then not more of a name.
+bool opens(std::string_view text, std::string_view root_type) {
+    if (!text.starts_with('(')) {
         return false;
     }
+    std::size_t at = 1;
+    while (at < text.size() && is_space(text[at])) {
+        ++at;
+    }
     const auto after = at + root_type.size();
-    return after < pattern.size() && (is_space(pattern[after]) || pattern[after] == '(' ||
-                                      pattern[after] == ')' || pattern[after] == '[');
+    return text.substr(at).starts_with(root_type) && after < text.size() &&
+           (is_space(text[after]) || text[after] == '(' || text[after] == ')' ||
+            text[after] == '[');
+}
+
+/// Nothing but `@captures` from here on: no quantifier, no further node.
+bool only_captures(Scanner& scanner) {
+    while (scanner.skip_trivia()) {
+        if (!scanner.skip_capture()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// A match of `pattern` has a node of `root_type` as its first node, always:
+/// `(program ...)`, or that in a group with captures and predicates and
+/// nothing else, `((program ...) @x (#eq? @x "y"))`. Not `((program)? (use))`
+/// or `(program ...)?`: without the optional root the rest still matches,
+/// anywhere, and a run kept at the root's depth would lose it.
+bool starts_at(std::string_view pattern, std::string_view root_type) {
+    Scanner scanner(pattern);
+    if (opens(pattern, root_type)) {
+        return scanner.skip_group() && only_captures(scanner);
+    }
+    scanner.skip(1);
+    if (!pattern.starts_with('(') || !scanner.skip_trivia() || !opens(scanner.rest(), root_type) ||
+        !scanner.skip_group()) {
+        return false;
+    }
+    while (scanner.skip_trivia()) {
+        const auto rest = scanner.rest();
+        if (rest.starts_with(')')) {
+            scanner.skip(1);
+            return only_captures(scanner);
+        }
+        if (!(rest.starts_with("(#") ? scanner.skip_group() : scanner.skip_capture())) {
+            return false; // a quantifier on the root, or a node beside it
+        }
+    }
+    return false;
 }
 
 } // namespace

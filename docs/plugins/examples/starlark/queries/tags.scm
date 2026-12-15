@@ -22,10 +22,12 @@
       left: (identifier) @name
       right: [(string) (integer) (list) (dictionary) (true) (false) (none)]) @definition.constant))
 
-; cc_library(name = "util", ...): a target, named by its `name` argument.
+; cc_library(name = "util", ...): a target, named by its `name` argument. In
+; MODULE.bazel and WORKSPACE a `name` is a module's, not a target's.
 (module
   (expression_statement
     (call
+      function: (_) @_rule (#not-any-of? @_rule "module" "bazel_dep" "workspace")
       arguments: (argument_list
         (keyword_argument
           name: (identifier) @_key (#eq? @_key "name")

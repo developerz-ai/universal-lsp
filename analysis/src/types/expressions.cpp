@@ -229,7 +229,14 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     TermId callee_type = kNoId;
     const bool counted = rules_.strict_arity && plain(arg_nodes);
     if (!ts_node_is_null(receiver)) {
-        const auto obj = expr(receiver, depth + 1);
+        // A receiver nothing in this file binds (`Repo.create()`, Repo from
+        // another file) is read as the class of that name: whether there is
+        // one, and what its member returns, is the resolver's to find.
+        const auto* rr = rule(receiver);
+        const bool unbound =
+            rr != nullptr && rr->role == Role::identifier && lookup(text(receiver)) == nullptr;
+        const auto obj =
+            unbound ? store_.nominal(store_.intern(text(receiver))) : expr(receiver, depth + 1);
         callee_type = read_member(obj, callee, n);
         if (counted) {
             checks_.method_calls.push_back(

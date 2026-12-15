@@ -166,6 +166,7 @@ TEST(TypesGo, ShadowsNeverReadTheOuterName) {
                              "\t\tnarrowed := v\n"
                              "\t\t_ = narrowed\n"
                              "\t}\n"
+                             "\tafterSwitch := v\n"
                              "\tg := func(z B) { param := z; _ = param }\n"
                              "\t_, _ = after, g\n"
                              "}\n";
@@ -173,7 +174,27 @@ TEST(TypesGo, ShadowsNeverReadTheOuterName) {
     EXPECT_EQ(test::type_at(in, text, "inner :="), "B");
     EXPECT_EQ(test::type_at(in, text, "after :="), "A");
     EXPECT_EQ(test::type_at(in, text, "narrowed :="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "v.(type)"), "Shape");       // the guard reads the parameter
+    EXPECT_EQ(test::type_at(in, text, "afterSwitch :="), "Shape"); // the alias ended
     EXPECT_EQ(test::type_at(in, text, "param :="), "B");
+}
+
+TEST(TypesGo, ARangesIterableIsReadBeforeItsNamesExist) {
+    const std::string text = "package p\n"
+                             "type Store struct{}\n"
+                             "func (s Store) All() []Store { return nil }\n"
+                             "func f(x Store) {\n"
+                             "\tfor _, x := range x.All() {\n"
+                             "\t\tinLoop := x\n"
+                             "\t\t_ = inLoop\n"
+                             "\t}\n"
+                             "\tafterLoop := x\n"
+                             "\t_ = afterLoop\n"
+                             "}\n";
+    const auto in = test::infer_text("go", text);
+    EXPECT_EQ(test::type_at(in, text, "x.All() {"), "Store"); // the parameter, not the loop's x
+    EXPECT_EQ(test::type_at(in, text, "inLoop :="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "afterLoop :="), "Store");
 }
 
 TEST(TypesGo, AStructKeyIsNeverReadAsAVariable) {

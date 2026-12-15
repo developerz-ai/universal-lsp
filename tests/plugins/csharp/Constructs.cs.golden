@@ -170,8 +170,6 @@ ref write side @92:67-92:71 in=Example.Shop.Square.Square recv=this
 ref type Square @96:28-96:34 in=Example.Shop.Square.Make
 ref type Square @98:30-98:36 in=Example.Shop.Square.CompareTo
 ref call CompareTo @98:53-98:62 in=Example.Shop.Square.CompareTo recv=side
-ref write side @100:69-100:73 in=Example.Shop.Square.Deconstruct
-ref write name @100:87-100:91 in=Example.Shop.Square.Deconstruct
 ref type IShape @105:43-105:49 in=Example.Shop.ShapeExtensions.Doubled
 ref call Area @105:66-105:70 in=Example.Shop.ShapeExtensions.Doubled recv=shape
 ref type T @107:23-107:24 in=Example.Shop.ShapeExtensions.Largest
@@ -189,11 +187,9 @@ ref type IShape @116:27-116:33 in=Example.Shop.Program.Total.Scaled
 ref call Area @116:50-116:54 in=Example.Shop.Program.Total.Scaled recv=shape
 ref type Mapper @119:13-119:19 in=Example.Shop.Program.Total
 ref type Func @120:13-120:17 in=Example.Shop.Program.Total
-ref write sum @124:17-124:20 in=Example.Shop.Program.Total
 ref call add @124:23-124:26 in=Example.Shop.Program.Total
 ref call twice @124:32-124:37 in=Example.Shop.Program.Total
 ref call Scaled @124:38-124:44 in=Example.Shop.Program.Total
-ref write sum @126:52-126:55 in=Example.Shop.Program.Total
 ref call Abs @126:59-126:62 in=Example.Shop.Program.Total
 ref call Doubled @126:72-126:79 in=Example.Shop.Program.Total recv=?
 ref call FirstOrDefault @127:31-127:45 in=Example.Shop.Program.Total recv=shapes
@@ -280,6 +276,5 @@ Constructs.cs:Example.Shop.Square -extends_candidate[heuristic of 2]-> Construct
 Constructs.cs:Example.Shop.Square -references[resolved]-> Constructs.cs:Example.Shop.Square
 Constructs.cs:Example.Shop.Square.CompareTo -calls_candidate[heuristic of 1]-> Constructs.cs:Example.Shop.Square.CompareTo
 Constructs.cs:Example.Shop.Square.CompareTo -references[resolved]-> Constructs.cs:Example.Shop.Square
-Constructs.cs:Example.Shop.Square.Deconstruct -writes[resolved]-> Constructs.cs:Example.Shop.Square.side
 Constructs.cs:Example.Shop.Square.Make -references[resolved]-> Constructs.cs:Example.Shop.Square
 Constructs.cs:Example.Shop.Square.Square -writes[resolved]-> Constructs.cs:Example.Shop.Square.side

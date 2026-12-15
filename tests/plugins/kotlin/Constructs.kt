@@ -146,3 +146,9 @@ fun compute(): Int = Base.create()
 fun main(args: Array<String>) {
     println(total(listOf(Square("a", 1.0))))
 }
+
+var field = 0
+
+fun reset() {
+    field = 1
+}

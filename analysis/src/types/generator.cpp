@@ -408,41 +408,11 @@ void Generator::visit(TSNode n, int depth) {
             comprehension(n, *r, depth);
             return;
         }
-        push_scope({});
-        for (const auto c : named(n)) {
-            if (!r->names.empty() && std::string_view(ts_node_type(c)) == r->names) {
-                declare_unknown(field(c, r->name), depth);
-            }
-        }
-        hoist(n, 0);
-        children(n, depth);
-        pop_scope();
+        scope(n, *r, depth);
         return;
-    case Role::declares: {
-        const auto target = field(n, r->name);
-        const auto note = field(n, r->annotation);
-        const auto* tr = rule(target);
-        // `for (Store each : all)`: the name has the type it is declared
-        // with, in a scope that ends with the statement.
-        const bool typed = !ts_node_is_null(note) && tr != nullptr && tr->role == Role::identifier;
-        if (typed) {
-            push_scope({});
-            bind_target(target, kNoId, annotation(note, depth + 1), true, false, depth + 1);
-        } else if (!ts_node_is_null(target)) {
-            declare_unknown(target, depth);
-        }
-        for (const auto c : named(n)) {
-            if (std::string_view(ts_node_type(c)) == r->names) {
-                declare_unknown(c, depth);
-            } else if (!ts_node_eq(c, target) && !ts_node_eq(c, note)) {
-                visit(c, depth + 1);
-            }
-        }
-        if (typed) {
-            pop_scope();
-        }
+    case Role::declares:
+        declares(n, *r, depth);
         return;
-    }
     case Role::annotation:
     case Role::parameter:
     case Role::field:

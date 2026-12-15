@@ -160,3 +160,7 @@ end
 Shop::Square.class_eval do
   def patched; end
 end
+
+class A::B::C::D; end
+module A::B::C::E; end
+class ::Rooted::Thing; end

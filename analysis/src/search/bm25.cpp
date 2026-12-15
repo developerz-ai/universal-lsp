@@ -51,6 +51,15 @@ std::vector<float>& accumulator(std::size_t rows) {
     return scores;
 }
 
+// A thread keeps its accumulator between queries up to this many rows (8 MB).
+// Past it the array goes back after each query: a worker that once searched
+// a ten-million-row workspace must not hold 40 MB for good.
+constexpr std::size_t kKeptRows = std::size_t{1} << 21U;
+
+// A symbol has a handful of distinct terms, found again by a scan. Past this
+// many (a path of hundreds of segments) they are found through a map.
+constexpr std::size_t kScannedTerms = 16;
+
 // A term's contribution depends on (frequency, length) only, and both are
 // small numbers: one division per distinct pair, not one per posting.
 class Contributions {
@@ -89,18 +98,29 @@ private:
 
 void Bm25Index::add(std::uint32_t row, const Bm25Doc& doc) {
     // (term slot, frequency): distinct, in first-seen order — the order new
-    // terms enter the index, and so the order they are saved in. A symbol
-    // has a handful, so finding one again is a scan.
+    // terms enter the index, and so the order they are saved in.
     std::vector<std::pair<std::uint32_t, std::uint16_t>> tf;
+    FlatMap<std::uint32_t, std::uint32_t> where; // slot -> index in tf, once tf is long
     std::uint16_t length = 0;
     auto bump = [&](std::uint32_t slot, std::uint16_t weight) {
-        const auto seen = std::ranges::find(tf, slot, [](const auto& e) { return e.first; });
-        if (seen == tf.end()) {
+        length = static_cast<std::uint16_t>(length + weight);
+        std::size_t at = tf.size();
+        if (tf.size() <= kScannedTerms) {
+            at = static_cast<std::size_t>(
+                std::ranges::find(tf, slot, [](const auto& e) { return e.first; }) - tf.begin());
+        } else {
+            if (where.empty()) {
+                for (std::uint32_t i = 0; i < tf.size(); ++i) {
+                    where.emplace(tf[i].first, i);
+                }
+            }
+            at = where.try_emplace(slot, static_cast<std::uint32_t>(tf.size())).first->second;
+        }
+        if (at == tf.size()) {
             tf.emplace_back(slot, weight);
         } else {
-            seen->second = static_cast<std::uint16_t>(seen->second + weight);
+            tf[at].second = static_cast<std::uint16_t>(tf[at].second + weight);
         }
-        length = static_cast<std::uint16_t>(length + weight);
     };
     auto slot_of = [&](std::string term) {
         auto it = postings_.find(term);
@@ -269,6 +289,9 @@ Bm25Index::Scores Bm25Index::score(std::span<const std::string> terms, std::size
             lists.push_back(&it->second);
         }
     }
+    if (lists.empty()) {
+        return out; // no term matched: nothing to add up, and no accumulator to size
+    }
     out.best.reserve(std::min(k, length_.size()));
     // Nothing below allocates: the accumulator is left all zero whatever happens.
     auto& total = accumulator(length_.size());
@@ -313,6 +336,9 @@ Bm25Index::Scores Bm25Index::score(std::span<const std::string> terms, std::size
         }
     }
     std::ranges::sort_heap(out.best, better);
+    if (total.size() > kKeptRows) {
+        total = {};
+    }
     return out;
 }
 

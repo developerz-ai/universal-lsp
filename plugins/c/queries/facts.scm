@@ -41,7 +41,8 @@
         (pointer_declarator declarator: (field_identifier) @name)))]) @definition.field
 
 ; File-level variables, declared (`extern int count;`) or defined, also under an
-; include guard (`#ifndef`) or `extern "C" { }`. A block's are locals.
+; include guard (`#ifndef`, and one conditional inside it) or `extern "C" { }`.
+; A block's are locals, also under a conditional of its own.
 (translation_unit
   (declaration
     declarator: [
@@ -54,18 +55,33 @@
           (pointer_declarator declarator: (identifier) @name)
           (pointer_declarator declarator: (array_declarator declarator: (identifier) @name))
           (array_declarator declarator: (identifier) @name)])]) @definition.variable)
-(preproc_ifdef
-  (declaration
-    declarator: [
-      (identifier) @name
-      (pointer_declarator declarator: (identifier) @name)
-      (array_declarator declarator: (identifier) @name)
-      (init_declarator
+(translation_unit
+  (preproc_ifdef
+    (declaration
+      declarator: [
+        (identifier) @name
+        (pointer_declarator declarator: (identifier) @name)
+        (array_declarator declarator: (identifier) @name)
+        (init_declarator
+          declarator: [
+            (identifier) @name
+            (pointer_declarator declarator: (identifier) @name)
+            (pointer_declarator declarator: (array_declarator declarator: (identifier) @name))
+            (array_declarator declarator: (identifier) @name)])]) @definition.variable))
+(translation_unit
+  (preproc_ifdef
+    (preproc_ifdef
+      (declaration
         declarator: [
           (identifier) @name
           (pointer_declarator declarator: (identifier) @name)
-          (pointer_declarator declarator: (array_declarator declarator: (identifier) @name))
-          (array_declarator declarator: (identifier) @name)])]) @definition.variable)
+          (array_declarator declarator: (identifier) @name)
+          (init_declarator
+            declarator: [
+              (identifier) @name
+              (pointer_declarator declarator: (identifier) @name)
+              (pointer_declarator declarator: (array_declarator declarator: (identifier) @name))
+              (array_declarator declarator: (identifier) @name)])]) @definition.variable)))
 (declaration_list
   (declaration
     declarator: [

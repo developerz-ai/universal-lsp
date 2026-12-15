@@ -152,29 +152,41 @@
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
     (parenthesized_expression)]) @definition.variable))
-  (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name !value) @definition.variable))])
+  (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name !value) @definition.variable))
+  (export_statement (variable_declaration (variable_declarator name: (identifier) @name value: [
+    (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
+    (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
+    (binary_expression) (unary_expression) (ternary_expression) (await_expression)
+    (parenthesized_expression)]) @definition.variable))
+  (export_statement (variable_declaration (variable_declarator name: (identifier) @name !value) @definition.variable))])
 ((program [
   (lexical_declaration "let" (variable_declarator name: (identifier) @name
     value: (call_expression function: (_) @_callee)) @definition.variable)
   (variable_declaration (variable_declarator name: (identifier) @name
-    value: (call_expression function: (_) @_callee)) @definition.variable)])
+    value: (call_expression function: (_) @_callee)) @definition.variable)
+  (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name
+    value: (call_expression function: (_) @_callee)) @definition.variable))
+  (export_statement (variable_declaration (variable_declarator name: (identifier) @name
+    value: (call_expression function: (_) @_callee)) @definition.variable))])
   (#not-eq? @_callee "require"))
-; `const { a, b: c } = load()`, `const [x, y] = pair` at the top level: each name
-; it binds. From `require` they are imports.
+; `const { a, b: c, ...rest } = load()`, `const [x, ...ys] = pair` at the top
+; level: each name it binds. From `require` they are imports.
 ((program [
   (lexical_declaration (variable_declarator
     name: [
       (object_pattern [
         (shorthand_property_identifier_pattern) @name
-        (pair_pattern value: (identifier) @name)])
-      (array_pattern (identifier) @name)]
+        (pair_pattern value: (identifier) @name)
+        (rest_pattern (identifier) @name)])
+      (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]
     value: (_) @_value) @definition.variable)
   (export_statement (lexical_declaration (variable_declarator
     name: [
       (object_pattern [
         (shorthand_property_identifier_pattern) @name
-        (pair_pattern value: (identifier) @name)])
-      (array_pattern (identifier) @name)]
+        (pair_pattern value: (identifier) @name)
+        (rest_pattern (identifier) @name)])
+      (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]
     value: (_) @_value) @definition.variable))])
   (#not-match? @_value "^require\\("))
 (lexical_declaration

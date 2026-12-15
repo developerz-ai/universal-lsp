@@ -1,7 +1,6 @@
-// Search quality on a labelled query set: every query in
-// fixtures/search/queries.tsv must put its expected symbol in the top 3 for at
-// least 90% of the set (camelCase fragments, typos, file.ts:Class.method,
-// natural-language questions). Misses are printed so a regression names itself.
+// Search quality on a labelled query set: every query in fixtures/search/queries.tsv must
+// put its expected symbol in the top 3 for at least 90% of the set (camelCase fragments,
+// typos, file.ts:Class.method, questions). Misses are printed: a regression names itself.
 #include "analysis/index/symbol_table.hpp"
 #include "analysis/rank/pagerank_job.hpp"
 #include "analysis/rank/score.hpp"
@@ -112,11 +111,8 @@ bool updating() {
     return v != nullptr && std::string_view(v) == "1";
 }
 
-// The whole ranking, not just "the right answer is in the top 3": the top ten
-// of every labelled query and of a few short and broad ones, in order, must
-// equal fixtures/search/golden_top10.tsv. A change to candidate generation,
-// scoring or tie-breaking shows up here as a diff to review; regenerate with
-// ULSP_UPDATE_GOLDEN=1.
+// The whole ranking: the top ten of every labelled query and of a few short and
+// broad ones must equal fixtures/search/golden_top10.tsv (ULSP_UPDATE_GOLDEN=1).
 TEST(SearchQuality, TopTenMatchesTheGoldenRanking) {
     const auto corpus = load_corpus();
     const search::SymbolSearch search(corpus->table);
@@ -150,10 +146,8 @@ TEST(SearchQuality, TopTenMatchesTheGoldenRanking) {
         << "ranking changed. If intended: ULSP_UPDATE_GOLDEN=1, review the diff.";
 }
 
-// The name scores the ranking multiplies, pinned one by one: every pattern
-// below against every name in the corpus must score what
-// fixtures/search/fuzzy_scores.tsv says (pattern, name, fuzzy, typo; `-` for
-// no match), to float precision. A faster matcher has to give these numbers.
+// Every pattern below against every name in the corpus must score what
+// fixtures/search/fuzzy_scores.tsv says (pattern, name, fuzzy, typo; `-`: no match).
 TEST(SearchQuality, FuzzyAndTypoScoresMatchTheGolden) {
     const auto corpus = load_corpus();
     auto text = [](std::optional<float> v) {
@@ -314,9 +308,7 @@ TEST(SearchQuality, TypoMatchEqualsTheFullMatrixDistance) {
     EXPECT_GT(forgiven, 200U);
 }
 
-// BM25 by hand on three symbols, then on the corpus: the best k are the head
-// of every matching row sorted (score, then row, descending), whatever k is,
-// and a query leaves nothing behind for the next one.
+// BM25 by hand, then on the corpus: the best k head every matching row sorted, any k.
 TEST(SearchQuality, Bm25ScoresTheFormulaAndKeepsTheBestK) {
     search::Bm25Index tiny;
     tiny.add(0, {.name = "loadConfig", .qualified_name = {}, .path = {}, .doc_head = {}});
@@ -334,6 +326,20 @@ TEST(SearchQuality, Bm25ScoresTheFormulaAndKeepsTheBestK) {
     EXPECT_EQ(by_hand.best[0].row, 1U) << "equal scores: the higher row first";
     EXPECT_EQ(by_hand.best[1].row, 0U);
     EXPECT_EQ(by_hand.max, expected);
+    const auto absent = tiny.score(std::vector<std::string>{"zzz"}, 10, every);
+    EXPECT_TRUE(absent.best.empty() && absent.max == 0 && absent.of == std::vector<float>(3));
+    // A path of 80 segments, 40 distinct: each counts twice, long path or not.
+    std::string path;
+    for (int i = 0; i < 80; ++i) {
+        path +=
+            std::string{static_cast<char>('a' + i % 40 / 8), static_cast<char>('a' + i % 8)} + "q/";
+    }
+    search::Bm25Index wide;
+    wide.add(0, {.name = "x", .qualified_name = {}, .path = path + "f.ts", .doc_head = "abq abq"});
+    wide.finish();
+    const auto twice = wide.score(std::vector<std::string>{"abq"}, 1, {});
+    // Twice in the path, twice in the doc; one document, so of average length.
+    EXPECT_EQ(twice.max, static_cast<float>(std::log(1.0 + 0.5 / 1.5) * 4 * 2.2 / (4 + 1.2)));
 
     const auto corpus = load_corpus();
     const auto& table = corpus->table;
@@ -373,8 +379,7 @@ TEST(SearchQuality, Bm25ScoresTheFormulaAndKeepsTheBestK) {
     }
 }
 
-// Nodes the graph cannot tell apart score bit for bit the same: consumers
-// break PageRank ties by path, which only works if ties stay ties.
+// Consumers break PageRank ties by path: indistinguishable nodes must tie exactly.
 TEST(SearchQuality, PageRankGivesIndistinguishableNodesIdenticalScores) {
     // Two copies of one shape: a <-> b, c -> b; nodes 0..2 and 3..5.
     rank::Csr csr;
@@ -391,8 +396,7 @@ TEST(SearchQuality, PageRankGivesIndistinguishableNodesIdenticalScores) {
     EXPECT_NEAR(r[0] + r[1] + r[2], 0.5, 1e-9);
 }
 
-// Search drops a candidate whose ceiling is under the worst hit it keeps:
-// the ceiling has to hold for every kind, provenance and path.
+// Search drops candidates on this ceiling: it must hold for every kind and path.
 TEST(SearchQuality, NoScoreExceedsItsCeiling) {
     std::mt19937 rng(12);
     std::uniform_real_distribution<float> unit(0.0F, 1.0F);
@@ -412,8 +416,7 @@ TEST(SearchQuality, NoScoreExceedsItsCeiling) {
     }
 }
 
-// A shorter answer is the head of a longer one: asking for fewer hits never
-// changes which come first.
+// Asking for fewer hits never changes which come first.
 TEST(SearchQuality, ASmallerLimitIsAPrefixOfALargerOne) {
     const auto corpus = load_corpus();
     const search::SymbolSearch search(corpus->table);
@@ -447,9 +450,7 @@ TEST(SearchQuality, IdenticalIndexesGiveIdenticalResults) {
     }
 }
 
-// What a cache persists (SymbolSearch::save) answers exactly as the index it
-// was saved from, saves back to the same bytes, refuses truncated inputs, and
-// stays compact: varint headers and skips, front-coded keys, no stored lengths.
+// A saved index answers as the built one, saves back the same, refuses cuts, stays compact.
 TEST(SearchQuality, ASavedIndexAnswersAsTheBuiltOne) {
     const auto corpus = load_corpus();
     const search::SymbolSearch built(corpus->table);

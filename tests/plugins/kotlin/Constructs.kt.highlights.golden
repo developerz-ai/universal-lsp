@@ -541,3 +541,12 @@
 147:19-147:25 function.defaultLibrary listOf
 147:26-147:32 function Square
 147:33-147:36 string "a"
+150:1-150:4 keyword var
+150:5-150:10 variable.defaultLibrary field
+150:11-150:12 operator =
+150:13-150:14 number 0
+152:1-152:4 keyword fun
+152:5-152:10 function reset
+153:5-153:10 variable.defaultLibrary field
+153:11-153:12 operator =
+153:13-153:14 number 1

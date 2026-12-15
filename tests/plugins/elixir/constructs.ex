@@ -131,3 +131,8 @@ defmodule Shop.Store do
     def kind?(unquote(kind)), do: true
   end
 end
+
+defmodule Shop.Lookup do
+  @callback fetch(key) :: key when key: term()
+  @macrocallback expand(ast) :: ast when ast: Macro.t()
+end

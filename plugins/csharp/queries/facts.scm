@@ -97,3 +97,6 @@
 ; `x is User` parses as a constant pattern; only a type of that name matches.
 (constant_pattern (identifier) @name) @reference.type
 (as_expression right: (identifier) @name) @reference.type
+
+; `side = this.side;` with a parameter or local `side` writes that, not the field.
+(assignment_expression left: (identifier) @reference.local)

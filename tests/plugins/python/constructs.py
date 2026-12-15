@@ -19,6 +19,7 @@ first, second = 1, 2
 T = TypeVar("T")
 Vector = list[float]
 type Matrix = list[Vector]
+type Box[T] = list[T]
 
 
 class Shape(Protocol):

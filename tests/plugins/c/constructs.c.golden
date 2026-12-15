@@ -36,6 +36,7 @@ L52 i
 L53 f
 L56 shop_count
 L57 shop_count
+L58 names
 L59 registry
 L60 PI
 L66 square_area
@@ -44,6 +45,7 @@ L74 compare
 L79 shape_new
 L94 total
 L104 main
+L116 traced
 
 ## facts
 language c
@@ -96,6 +98,8 @@ def function compare#1 @74:1-77:2 name@74:12-74:19 vis=file mods=static sig="sta
 def function shape_new @79:1-92:2 name@79:10-79:19 sig="shape_t* shape_new(id_t id, double side)"
 def function total @94:1-102:2 name@94:8-94:13 sig="double total(shape_t** shapes, size_t count)"
 def function main @104:1-110:2 name@104:5-104:9 sig="int main(int argc, char** argv)"
+def variable debug_level @113:1-113:21 name@113:5-113:16 sig="int debug_level = 1;"
+def function traced @116:1-122:2 name@116:5-116:11 sig="int traced(int value)"
 ref type point @18:16-18:21 in=point_t
 ref type point @31:12-31:17 in=point.next
 ref type id_t @35:5-35:9 in=shape_t.shape.id
@@ -123,6 +127,7 @@ ref type value @106:11-106:16 in=main
 ref type size_kind @107:5-107:14 in=main
 ref call printf @108:5-108:11 in=main
 ref call store_open @109:12-109:22 in=main
+ref write value @119:5-119:10 in=traced
 bind point_t: point in=point_t
 bind next: point in=point
 bind id: id_t in=shape_t.shape

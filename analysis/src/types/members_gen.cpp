@@ -19,6 +19,16 @@ TermId slot(Solver& solver, Sym klass, Sym member, bool is_static) {
     return fresh;
 }
 
+/// A declared field's slot. A static one (`static int n`) is one slot read
+/// both ways: `A.n` through the class, `n` and `a.n` through an instance.
+TermId field_slot(Solver& solver, Sym klass, Sym member, bool is_static) {
+    const auto s = slot(solver, klass, member, is_static);
+    if (is_static) {
+        solver.klass(klass).members.emplace(member, s);
+    }
+    return s;
+}
+
 /// A member's name as reads spell it: `run` for `run`, `'run'` and
 /// `['run']`; empty for a computed name (`[Symbol.iterator]`).
 std::string_view member_name(std::string_view spelled) {
@@ -71,18 +81,12 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         visit(m, depth);
         return;
     }
-    bool is_static = instance_parameters_ && r->role == Role::function && !takes_instance(m, *r);
+    const bool is_static =
+        (instance_parameters_ && r->role == Role::function && !takes_instance(m, *r)) ||
+        modified(m, r->modifier);
     std::string_view accessor;
     for (std::uint32_t i = 0; i < ts_node_child_count(m); ++i) {
         const auto c = ts_node_child(m, i);
-        is_static = is_static || (!r->modifier.empty() && text(c) == r->modifier);
-        if (!r->modifier.empty() && ts_node_is_named(c) && rule(c) == nullptr) {
-            // Java's `modifiers` node: the token sits one level down.
-            for (std::uint32_t k = 0; k < ts_node_child_count(c); ++k) {
-                const auto token = ts_node_child(c, k);
-                is_static = is_static || (!ts_node_is_named(token) && text(token) == r->modifier);
-            }
-        }
         if (!ts_node_is_named(c) && (text(c) == "get" || text(c) == "set")) {
             accessor = text(c); // `get size()`: reading `size` calls it
         }
@@ -212,6 +216,28 @@ void Generator::member_value(TermId slot, TSNode note, TSNode value, int depth) 
     }
 }
 
+bool Generator::modified(TSNode m, const std::string& modifier) const {
+    if (modifier.empty()) {
+        return false;
+    }
+    for (std::uint32_t i = 0; i < ts_node_child_count(m); ++i) {
+        const auto c = ts_node_child(m, i);
+        if (text(c) == modifier) {
+            return true;
+        }
+        if (!ts_node_is_named(c) || rule(c) != nullptr) {
+            continue;
+        }
+        for (std::uint32_t k = 0; k < ts_node_child_count(c); ++k) {
+            const auto token = ts_node_child(c, k);
+            if (!ts_node_is_named(token) && text(token) == modifier) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool Generator::takes_instance(TSNode m, const NodeRule& r) {
     return std::ranges::any_of(named(field(m, r.parameters)), [this](TSNode p) {
         const auto* pr = rule(p);
@@ -231,7 +257,8 @@ void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
         for (const auto d : declarators(m, *r)) {
             const auto name = field(d, rule(d)->name);
             if (const auto* nr = rule(name); nr != nullptr && nr->role == Role::identifier) {
-                declare(text(name), {.type = slot(solver_, klass, store_.intern(text(name)), false),
+                declare(text(name), {.type = field_slot(solver_, klass, store_.intern(text(name)),
+                                                        modified(m, r->modifier)),
                                      .annotated = true,
                                      .scheme = std::nullopt,
                                      .arity = kNoId});
@@ -322,7 +349,8 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
             if (nr == nullptr || nr->role != Role::identifier) {
                 continue;
             }
-            const auto s = slot(solver_, klass, store_.intern(text(name)), false);
+            const auto s =
+                field_slot(solver_, klass, store_.intern(text(name)), modified(m, r.modifier));
             member_value(s, note, field(d, dr->value), depth);
             site(name, SiteKind::name, s);
             site(name, SiteKind::def_type, s);

@@ -21,12 +21,3 @@
       (expression_list
         .
         value: [(table_constructor) (string) (number) (true) (false)]))) @item)
-
-(chunk
-  (assignment_statement
-    (variable_list
-      .
-      name: (_) @name)
-    (expression_list
-      .
-      value: [(table_constructor) (string) (number) (true) (false)])) @item)

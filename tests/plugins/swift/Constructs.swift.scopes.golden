@@ -24,7 +24,7 @@ source_file 1:1-188:1
     computed_property 72:28-72:38
     computed_property 74:19-77:6
     init_declaration 84:5-86:6
-      bind ratio @84:10 <- 85:14 85:22
+      bind ratio @84:10 <- 85:22
       function_body 84:25-86:6
     init_declaration 88:5-90:6
       function_body 88:25-90:6
@@ -40,7 +40,7 @@ source_file 1:1-188:1
     class_body 104:31-106:6
   class_body 109:41-125:2
     init_declaration 115:5-119:6
-      bind side @115:19 <- 116:14 116:21
+      bind side @115:19 <- 116:21
       function_body 115:33-119:6
     function_declaration 121:5-121:42
       function_body 121:27-121:42

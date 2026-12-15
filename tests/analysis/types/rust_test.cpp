@@ -157,6 +157,35 @@ TEST(TypesRust, PatternsShadowAndNeverReadTheOuterName) {
     EXPECT_EQ(test::type_at(in, text, "looped ="), "<none>");
 }
 
+TEST(TypesRust, APatternsNamesEndWhereThePatternDoes) {
+    const std::string text =
+        "struct A {}\nstruct B {}\n"
+        "fn f(opt: Option<B>, items: Vec<B>) {\n"
+        "    let x = A {};\n"
+        "    for x in items { let in_loop = x; }\n"
+        "    let after_for = x;\n"
+        "    if let Some(x) = opt { let in_if = x; }\n"
+        "    let after_if = x;\n"
+        "    while let Some(x) = next() { let in_while = x; }\n"
+        "    let after_while = x;\n"
+        "    match opt { Some(x) => { let in_arm = x; } None => { let other_arm = x; } }\n"
+        "    let after_match = x;\n"
+        "    for y in x.iter() { }\n"
+        "    if let Some(x) = x.get() { }\n"
+        "}\n";
+    const auto in = test::infer_text("rust", text);
+    for (const auto* name : {"in_loop =", "in_if =", "in_while =", "in_arm ="}) {
+        EXPECT_EQ(test::type_at(in, text, name), "<none>") << name;
+    }
+    for (const auto* name :
+         {"after_for =", "after_if =", "after_while =", "other_arm =", "after_match ="}) {
+        EXPECT_EQ(test::type_at(in, text, name), "A") << name;
+    }
+    // What is matched is read before the pattern's names exist.
+    EXPECT_EQ(test::type_at(in, text, "x.iter()"), "A");
+    EXPECT_EQ(test::type_at(in, text, "x.get()"), "A");
+}
+
 TEST(TypesRust, ModulesKeepSameNamedTypesApart) {
     const std::string text =
         "mod a { pub struct Store {} impl Store { pub fn get(&self) -> bool { true } } }\n"

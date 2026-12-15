@@ -21,4 +21,4 @@
 
 (type_alias_statement
   "type" @context
-  left: (type (identifier) @name)) @item
+  left: (type [(identifier) @name (generic_type . (identifier) @name)])) @item

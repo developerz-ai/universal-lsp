@@ -78,8 +78,16 @@ TermId Generator::annotation(TSNode n, int depth) {
         if (inner.empty() || rules_.array_type.empty()) {
             return store_.unknown();
         }
-        const std::vector<TermId> args{annotation(inner.front(), depth + 1)};
-        return store_.nominal(store_.intern(rules_.array_type), args);
+        // `Store[][]`: `arguments` names the field spelling the rank, one
+        // `[` per dimension; without it the array has one.
+        const auto rank =
+            std::max<std::ptrdiff_t>(1, std::ranges::count(text(field(n, r->arguments)), '['));
+        auto out = annotation(inner.front(), depth + 1);
+        for (std::ptrdiff_t i = 0; i < rank; ++i) {
+            const std::vector<TermId> args{out};
+            out = store_.nominal(store_.intern(rules_.array_type), args);
+        }
+        return out;
     }
     case AnnotationForm::union_: {
         if (!r->operators.empty() &&

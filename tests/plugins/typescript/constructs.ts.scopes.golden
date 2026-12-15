@@ -91,3 +91,11 @@ arrow_function 147:14-147:36
 method_definition 149:3-151:4
   statement_block 149:12-151:4
 arrow_function 152:10-152:23
+bind store @157:12
+bind skip @158:16
+bind others @158:25
+bind head @159:8
+bind tail @159:17
+method_definition 162:3-162:42
+  bind label @162:24
+  statement_block 162:40-162:42

@@ -152,3 +152,12 @@ const object = {
   arrow: () => renamed,
   [`computed`]: a,
 };
+
+export var count = 0;
+export let store = helper();
+export const { skip, ...others } = object;
+const [head, ...tail] = [first, third];
+
+class Labelled {
+  constructor(readonly label?: string) {}
+}

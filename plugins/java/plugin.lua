@@ -139,24 +139,39 @@ return {
       { node = "boolean_type", role = "annotation", form = "primitive" },
       { node = "void_type", role = "annotation", form = "primitive" },
       { node = "generic_type", role = "annotation", form = "generic" },
-      { node = "array_type", role = "annotation", form = "array" },
+      { node = "array_type", role = "annotation", form = "array", arguments = "dimensions" },
       -- `Store a = x, b;`: the type is the declaration's, each name a declarator.
       { node = "local_variable_declaration", role = "binding", names = "variable_declarator", annotation = "type" },
-      { node = "field_declaration", role = "binding", names = "variable_declarator", annotation = "type" },
+      {
+        node = "field_declaration",
+        role = "binding",
+        names = "variable_declarator",
+        annotation = "type",
+        modifier = "static",
+      },
       { node = "variable_declarator", role = "binding", name = "name", value = "value" },
       { node = "formal_parameter", role = "parameter", name = "name", annotation = "type" },
-      -- With `annotation`, a `declares` row is a scope of its own: the loop
-      -- variable has its declared type, and ends with the loop.
-      { node = "enhanced_for_statement", role = "declares", name = "name", annotation = "type" },
-      -- A pattern variable lives where its match is proven, a resource in
-      -- its `try` block only: flow the rows cannot follow, so no type.
+      -- The iterable (`value`) is read first; the loop variable has its
+      -- declared type in the `body`, and ends with it.
+      {
+        node = "enhanced_for_statement",
+        role = "declares",
+        name = "name",
+        annotation = "type",
+        value = "value",
+        body = "body",
+      },
+      -- A pattern variable lives where its match is proven: flow the rows
+      -- cannot follow, so no type. A resource has its declared type.
       { node = "instanceof_expression", role = "declares", name = "name" },
       { node = "type_pattern", role = "declares", names = "identifier" },
       { node = "record_pattern_component", role = "declares", names = "identifier" },
-      { node = "resource", role = "declares", name = "name" },
+      { node = "resource", role = "declares", name = "name", annotation = "type", value = "value" },
       { node = "catch_formal_parameter", role = "declares", name = "name" },
       { node = "catch_clause", role = "scope" },
-      { node = "try_with_resources_statement", role = "scope" },
+      -- The resources and the body: `catch` and `finally` come after `body`
+      -- and never see a resource.
+      { node = "try_with_resources_statement", role = "scope", body = "body" },
       {
         node = "method_declaration",
         role = "function",

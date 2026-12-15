@@ -1,4 +1,4 @@
-translation_unit 1:1-111:1
+translation_unit 1:1-123:1
   bind a @19:39 <- 63:32
   bind b @19:54 <- 63:47
   bind signal @20:28 <- 64:27
@@ -41,3 +41,8 @@ translation_unit 1:1-111:1
       bind fn @105:16 <- 108:42
       bind v @106:17 <- 107:22
       bind kind @107:15 <- 108:36
+  bind debug_level @113:5
+  function_definition 116:1-122:2
+    bind value @116:16 <- 119:5 121:12
+    compound_statement 116:23-122:2
+      bind count @118:9 <- 119:14

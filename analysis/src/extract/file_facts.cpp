@@ -81,7 +81,9 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
 core::Result<FileFacts> extract_from_tree(const parse::Language& language, const TSTree* tree,
                                           std::string_view bytes, const ExtractContext& context) {
     const TSNode root = ts_tree_root_node(tree);
-    const parse::ParentCache parents; // for every parse::parent_of() below, on this thread
+    // For every parse::parent_of() below, on this thread. Not const: they
+    // move its cursor, through the thread's pointer to it.
+    parse::ParentCache parents;
     detail::Collector collector(bytes, context.scratch);
     Status status;
     run_language(language, root, bytes, context, collector, status);

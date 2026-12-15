@@ -76,4 +76,9 @@ function global_helper()
   return socket and ok
 end
 
+local n = 0
+n = 1
+M.version = "2.0"
+LIMIT = 9
+
 return M

@@ -34,6 +34,9 @@ L106 def load
 L119 defp fetch
 L126 defp names
 L131 def kind?
+L135 defmodule Shop.Lookup
+L136 callback fetch
+L137 macrocallback expand
 
 ## facts
 language elixir
@@ -74,10 +77,13 @@ def module Shop.Store @54:1-133:4 name@54:11-54:21 sig="defmodule Shop.Store do"
   def function Shop.Store.fetch @119:3-124:6 name@119:8-119:13 vis=private sig="defp fetch(id) do"
   def function Shop.Store.names @126:3-126:65 name@126:8-126:13 vis=private sig="defp names, do: for(name <- @names, name != :circle, do: nam..."
   def function Shop.Store.kind? @131:5-131:39 name@131:9-131:14 sig="def kind?(unquote(kind)), do: true"
+def module Shop.Lookup @135:1-138:4 name@135:11-135:22 sig="defmodule Shop.Lookup do"
+  def function Shop.Lookup.fetch @136:3-136:47 name@136:13-136:18 sig="@callback fetch(key) :: key when key: term()"
+  def function Shop.Lookup.expand @137:3-137:56 name@137:18-137:24 sig="@macrocallback expand(ast) :: ast when ast: Macro.t()"
 ref inherit Shop.Area @21:9-21:18
 ref call get @30:57-30:60 in=Shop.Error.exception recv=Keyword
 ref call is_number @42:32-42:41 in=Shop.Macros.is_side
-ref inherit Shop.Shape @48:18-48:28 in=Shop.Macros.__using__
+ref type Shop.Shape @48:18-48:28 in=Shop.Macros.__using__
 ref import Shape @59:15-59:20 in=Shop.Store
 ref import Area @59:22-59:26 in=Shop.Store
 ref import Err @60:25-60:28 in=Shop.Store
@@ -114,7 +120,7 @@ import "Shop.Error" @60:3-60:28 names=Err
 import "Logger" @62:3-62:17
 
 ## edges
-constructs.ex:Shop.Macros.__using__ -extends[resolved]-> constructs.ex:Shop.Shape
+constructs.ex:Shop.Macros.__using__ -references[resolved]-> constructs.ex:Shop.Shape
 constructs.ex:Shop.Store -extends[resolved]-> constructs.ex:Shop.Shape
 constructs.ex:Shop.Store.fetch -references[resolved]-> constructs.ex:Shop.Store.Entry
 constructs.ex:Shop.Store.load -calls[name_unique]-> constructs.ex:Shop.Macros.unless_nil

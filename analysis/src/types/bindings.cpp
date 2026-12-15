@@ -250,4 +250,93 @@ void Generator::comprehension(TSNode n, const NodeRule& r, int depth) {
     pop_scope();
 }
 
+void Generator::scope(TSNode n, const NodeRule& r, int depth) {
+    // `value` is read before the scope opens (Go's `switch v := v.(type)`
+    // reads the outer `v`); with `body`, what follows the body is read after
+    // the scope closes (Java's `catch` and `finally` never see a resource).
+    const auto first = field(n, r.value);
+    const auto last = field(n, r.body);
+    const auto own = r.names.empty() ? field(n, r.name) : TSNode{};
+    if (!ts_node_is_null(first)) {
+        visit(first, depth + 1);
+    }
+    push_scope({});
+    if (!r.names.empty()) {
+        for (const auto c : named(n)) {
+            if (std::string_view(ts_node_type(c)) == r.names) {
+                declare_unknown(field(c, r.name), depth);
+            }
+        }
+    } else if (!ts_node_is_null(own)) {
+        declare_unknown(own, depth);
+    }
+    hoist(n, 0);
+    if (ts_node_is_null(first) && ts_node_is_null(last) && ts_node_is_null(own)) {
+        children(n, depth);
+        pop_scope();
+        return;
+    }
+    std::vector<TSNode> after;
+    bool inside = true;
+    for (const auto c : named(n)) {
+        if (ts_node_eq(c, first) || ts_node_eq(c, own)) {
+            continue;
+        }
+        if (inside) {
+            visit(c, depth + 1);
+        } else {
+            after.push_back(c);
+        }
+        inside = inside && !ts_node_eq(c, last);
+    }
+    pop_scope();
+    for (const auto c : after) {
+        visit(c, depth + 1);
+    }
+}
+
+void Generator::declares(TSNode n, const NodeRule& r, int depth) {
+    const auto target = field(n, r.name);
+    const auto note = field(n, r.annotation);
+    const auto value = field(n, r.value);
+    const auto body = field(n, r.body);
+    const auto listed = [&](TSNode c) { return std::string_view(ts_node_type(c)) == r.names; };
+    const auto part = [&](TSNode c) {
+        return ts_node_eq(c, target) || ts_node_eq(c, note) || ts_node_eq(c, value);
+    };
+    // `value` (a loop's iterable, a pattern's subject) is read before the
+    // names exist: `for (Store item : item)` reads the outer `item`.
+    if (!ts_node_is_null(value)) {
+        visit(value, depth + 1);
+    }
+    // With `body`, the names are in force there only, in a scope of its own;
+    // whatever else the node holds is read outside it.
+    const bool scoped = !ts_node_is_null(body);
+    if (scoped) {
+        for (const auto c : named(n)) {
+            if (!part(c) && !listed(c) && !ts_node_eq(c, body)) {
+                visit(c, depth + 1);
+            }
+        }
+        push_scope({});
+    }
+    const auto* tr = rule(target);
+    if (!ts_node_is_null(note) && tr != nullptr && tr->role == Role::identifier) {
+        // `for (Store each : all)`: the name has the type it is declared with.
+        bind_target(target, kNoId, annotation(note, depth + 1), true, false, depth + 1);
+    } else if (!ts_node_is_null(target)) {
+        declare_unknown(target, depth);
+    }
+    for (const auto c : named(n)) {
+        if (listed(c)) {
+            declare_unknown(c, depth);
+        } else if (scoped ? ts_node_eq(c, body) : !part(c)) {
+            visit(c, depth + 1);
+        }
+    }
+    if (scoped) {
+        pop_scope();
+    }
+}
+
 } // namespace ulsp::analysis::types::detail

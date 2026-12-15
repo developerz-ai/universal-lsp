@@ -62,6 +62,8 @@ L116 fun total
 L122 fun run
 L144 fun compute
 L146 fun main
+L150 var field
+L152 fun reset
 
 ## facts
 language kotlin
@@ -128,6 +130,8 @@ def function total @116:1-142:2 name@117:5-117:10 sig="@Audited(\"total\")"
   def method total.run @122:9-124:10 name@122:22-122:25 mods=override sig="override fun run() {"
 def function compute @144:1-144:35 name@144:5-144:12 sig="fun compute(): Int = Base.create()"
 def function main @146:1-148:2 name@146:5-146:9 sig="fun main(args: Array<String>) {"
+def variable field @150:1-150:14 name@150:5-150:10 sig="var field = 0"
+def function reset @152:1-154:2 name@152:5-152:10 sig="fun reset() {"
 ref type JvmName @2:7-2:14
 ref import Repo @6:26-6:30 recv=com.example.store
 ref import Row @7:36-7:39
@@ -250,6 +254,7 @@ ref call println @147:5-147:12 in=main
 ref call total @147:13-147:18 in=main
 ref call listOf @147:19-147:25 in=main
 ref call Square @147:26-147:32 in=main
+ref write field @153:5-153:10 in=reset
 bind @file: JvmName
 bind defaultName: String
 bind shared: Repo
@@ -319,6 +324,7 @@ Constructs.kt:lazyValue -calls[resolved]-> Constructs.kt:compute
 Constructs.kt:load -references[resolved]-> Constructs.kt:Id
 Constructs.kt:main -calls[resolved]-> Constructs.kt:Square
 Constructs.kt:main -calls[resolved]-> Constructs.kt:total
+Constructs.kt:reset -writes[resolved]-> Constructs.kt:field
 Constructs.kt:total -calls[heuristic]-> Constructs.kt:Shape.area
 Constructs.kt:total -calls_candidate[heuristic of 1]-> Constructs.kt:doubled
 Constructs.kt:total -decorates[resolved]-> Constructs.kt:Audited

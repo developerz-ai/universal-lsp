@@ -142,6 +142,53 @@ TEST(TypesJava, ATypeParameterIsNeverTheTypeOfItsName) {
     EXPECT_EQ(test::type_at(in, text, "concrete ="), "int");
 }
 
+TEST(TypesJava, ALoopsIterableIsReadBeforeItsVariableExists) {
+    const std::string text = "class Store { Store next() { return this; } }\n"
+                             "class A {\n"
+                             "  Store[] items;\n"
+                             "  void f() {\n"
+                             "    for (Store items : items) { var inLoop = items; }\n"
+                             "    var after = items;\n"
+                             "  }\n}\n";
+    const auto in = test::infer_text("java", text);
+    EXPECT_EQ(test::type_at(in, text, ": items)", 2), "Store[]"); // the field, not the variable
+    EXPECT_EQ(test::type_at(in, text, "inLoop ="), "Store");
+    EXPECT_EQ(test::type_at(in, text, "after ="), "Store[]");
+}
+
+TEST(TypesJava, AStaticFieldIsOneSlotReadThroughTheClassOrBare) {
+    const std::string text = "class Store {}\n"
+                             "class A {\n"
+                             "  static Store shared = new Store();\n"
+                             "  Store own;\n"
+                             "  void f(A other) {\n"
+                             "    var qualified = A.shared;\n"
+                             "    var bare = shared;\n"
+                             "    var viaInstance = other.shared;\n"
+                             "    var notStatic = A.own;\n"
+                             "  }\n}\n";
+    const auto in = test::infer_text("java", text);
+    EXPECT_EQ(test::type_at(in, text, "qualified ="), "Store");
+    EXPECT_EQ(test::type_at(in, text, "bare ="), "Store");
+    EXPECT_EQ(test::type_at(in, text, "viaInstance ="), "Store");
+    EXPECT_EQ(test::type_at(in, text, "notStatic ="), "<none>");
+}
+
+TEST(TypesJava, AnArrayKeepsItsRank) {
+    const std::string text = "class Store {}\n"
+                             "class A {\n"
+                             "  void f(Store[][] grid, Store[] line) {\n"
+                             "    var row = grid[0];\n"
+                             "    var cell = grid[0][1];\n"
+                             "    var one = line[0];\n"
+                             "  }\n}\n";
+    const auto in = test::infer_text("java", text);
+    EXPECT_EQ(test::type_at(in, text, "grid,"), "Store[][]");
+    EXPECT_EQ(test::type_at(in, text, "row ="), "Store[]");
+    EXPECT_EQ(test::type_at(in, text, "cell ="), "Store");
+    EXPECT_EQ(test::type_at(in, text, "one ="), "Store");
+}
+
 TEST(TypesJava, ParametersAndLocalsShadowFields) {
     const std::string text = "class Store {}\nclass Cache {}\n"
                              "class A {\n"
@@ -158,7 +205,7 @@ TEST(TypesJava, ParametersAndLocalsShadowFields) {
     EXPECT_EQ(test::type_at(in, text, "-> item", 3), "<none>");
 }
 
-TEST(TypesJava, ALoopVariableEndsWithItsLoopAndAResourceHasNoType) {
+TEST(TypesJava, ALoopVariableEndsWithItsLoopAndAResourceWithItsBody) {
     const std::string text = "class Store {}\nclass Cache {}\n"
                              "class A {\n"
                              "  Store item;\n"
@@ -179,9 +226,9 @@ TEST(TypesJava, ALoopVariableEndsWithItsLoopAndAResourceHasNoType) {
     EXPECT_EQ(test::type_at(in, text, "afterLoop ="), "Store");
     EXPECT_EQ(test::type_at(in, text, "counted ="), "Cache");
     EXPECT_EQ(test::type_at(in, text, "afterFor ="), "Store");
-    EXPECT_EQ(test::type_at(in, text, "held ="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "held ="), "Cache");
     EXPECT_EQ(test::type_at(in, text, "caught ="), "<none>");
-    EXPECT_EQ(test::type_at(in, text, "last ="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "last ="), "Store"); // the field: no resource here
     EXPECT_EQ(test::type_at(in, text, "afterTry ="), "Store");
 }
 

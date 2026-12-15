@@ -112,3 +112,8 @@ label: for (const item of rest) {
     console.error(error);
   }
 }
+
+export var count = 0;
+export let store = helper();
+export const { skip, ...others } = object;
+const [head, ...tail] = [first, third];

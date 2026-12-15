@@ -106,7 +106,7 @@ std::string java_get(const std::string& body) {
 TEST(BindingRegions, JavaBindingsEndWithTheirStatement) {
     // `resolved` where Tier 3 proves the receiver's type (a declared local, a
     // declared field read outside any pattern or resource); `heuristic` where
-    // only the binding region does (a resource, a catch or pattern variable).
+    // only the binding region does (a catch or pattern variable).
     const std::string field = "[heuristic]-> A.java:Mux.get\n";
     const std::string local = "[heuristic]-> A.java:Router.get\n";
     const std::string typed_field = "[resolved]-> A.java:Mux.get\n";
@@ -115,8 +115,9 @@ TEST(BindingRegions, JavaBindingsEndWithTheirStatement) {
     EXPECT_EQ(java_get("for (Router r = load(); ok(); ) { }"), typed_field);
     EXPECT_EQ(java_get("for (Router r = load(); ok(); )"), typed_local);
     EXPECT_EQ(java_get("try (Router r = load()) { }"), typed_field);
-    EXPECT_EQ(java_get("try (Router r = load()) { } finally { r.get(); }"), field + typed_field);
-    EXPECT_EQ(java_get("try (Router r = load()) { r.get(); } finally { }"), local + typed_field)
+    EXPECT_EQ(java_get("try (Router r = load()) { } finally { r.get(); }"), typed_field);
+    EXPECT_EQ(java_get("try (Router r = load()) { r.get(); } finally { }"),
+              typed_field + typed_local)
         << "the body sees the resource, what follows the field";
     EXPECT_EQ(java_get("if (o instanceof Router r) { } else"), field);
     EXPECT_EQ(java_get("if (o instanceof Router r) { }"), field);

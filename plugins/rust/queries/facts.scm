@@ -65,6 +65,18 @@
     (identifier) @import.name
     (scoped_identifier name: (identifier) @import.name)
     (use_as_clause alias: (identifier) @import.name)])) @import
+; `use std::collections::{self, HashMap}` binds `collections` too, also one
+; level of braces down.
+(use_declaration
+  argument: (scoped_use_list
+    path: [(identifier) @import.name (scoped_identifier name: (identifier) @import.name)]
+    list: (use_list (self)))) @import
+(use_declaration
+  argument: (scoped_use_list
+    list: (use_list
+      (scoped_use_list
+        path: [(identifier) @import.name (scoped_identifier name: (identifier) @import.name)]
+        list: (use_list (self)))))) @import
 (extern_crate_declaration name: (identifier) @import.source @import.name !alias) @import
 (extern_crate_declaration
   name: (identifier) @import.source

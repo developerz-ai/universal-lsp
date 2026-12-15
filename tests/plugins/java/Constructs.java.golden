@@ -94,7 +94,7 @@ ref type List @14:13-14:17 in=Constructs.extras
 ref type Shape @14:18-14:23 in=Constructs.extras
 ref write counter @17:9-17:16 in=Constructs
 ref write shapes @21:9-21:15 in=Constructs
-ref call of @21:23-21:25 in=Constructs recv=List
+ref call of @21:23-21:25 in=Constructs recv=List rtype=List
 ref type Repo @24:23-24:27 in=Constructs.Constructs
 ref write repo @25:14-25:18 in=Constructs.Constructs recv=this rtype=Constructs
 ref call requireNonNull @25:21-25:35 in=Constructs.Constructs
@@ -114,7 +114,7 @@ ref write radius @57:18-57:24 in=Constructs.Circle.Circle recv=this
 ref decorate Override @60:10-60:18 in=Constructs.Circle.area
 ref decorate Override @65:10-65:18 in=Constructs.Circle.compareTo
 ref type Circle @66:30-66:36 in=Constructs.Circle.compareTo
-ref call compare @67:27-67:34 in=Constructs.Circle.compareTo recv=Double
+ref call compare @67:27-67:34 in=Constructs.Circle.compareTo recv=Double rtype=Double
 ref inherit Supplier @71:34-71:42 in=Constructs.Color
 ref type String @71:43-71:49 in=Constructs.Color
 ref decorate Override @74:14-74:22 in=Constructs.Color.GREEN.get

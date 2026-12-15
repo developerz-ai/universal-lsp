@@ -114,6 +114,12 @@ private:
     void visit(TSNode n, int depth);
     void children(TSNode n, int depth);
     void comprehension(TSNode n, const NodeRule& r, int depth);
+    /// A `scope` row: `value` read before it opens, what follows `body` after
+    /// it closes, `name` (or each `names` child's) declared with no type.
+    void scope(TSNode n, const NodeRule& r, int depth);
+    /// A `declares` row: `value` read first; the names typed by `annotation`
+    /// or not at all; with `body`, in force there only.
+    void declares(TSNode n, const NodeRule& r, int depth);
     void hoist(TSNode block, int depth);
     Sym declare_nominal(TSNode name);
     /// `inherited`: the annotation a declaration gives each of its
@@ -146,6 +152,9 @@ private:
     bool wrapped_member(TSNode m, Sym klass, TermId self, int depth);
     /// A binding in a class body (Python `limit: int = 10`): a member.
     void class_binding(TSNode m, const NodeRule& r, Sym klass, int depth);
+    /// `m` carries the token `modifier`, directly or one level down in a
+    /// child no row describes (Java's `modifiers`).
+    bool modified(TSNode m, const std::string& modifier) const;
     /// Before a class's members are read: its declared fields, as names its
     /// methods read without `this` (Java), whatever the order they come in.
     void declare_fields(std::span<const TSNode> members, Sym klass);

@@ -5,6 +5,7 @@ use std::collections::{self, HashMap as Map};
 use std::fmt::*;
 use crate::store::{Repo, kinds::{Kind, Level as Lvl}};
 pub use self::shapes::Shape;
+use crate::geo::{circles::{self, Circle}};
 
 pub const LIMIT: usize = 8;
 static mut COUNTER: u32 = 0;
@@ -113,4 +114,10 @@ extern "C" {
 
 pub unsafe extern "C" fn exported(value: i32) -> i32 {
     abs(value)
+}
+
+pub fn pick(n: u32) -> u32 {
+    match n {
+        élément => élément,
+    }
 }

@@ -116,7 +116,7 @@ ref type Circle @75:31-75:37 in=Canvas.draw
 ref call area @76:19-76:23 in=Canvas.draw recv=found
 ref type Resource @78:14-78:22 in=Canvas.draw
 ref call open @78:34-78:38 in=Canvas.draw
-ref call read @79:22-79:26 in=Canvas.draw recv=resource
+ref call read @79:22-79:26 in=Canvas.draw recv=resource rtype=Resource
 ref type Square @82:18-82:24 in=Canvas.draw
 ref call area @82:42-82:46 in=Canvas.draw recv=square
 ref call paint @83:46-83:51 in=Canvas.draw

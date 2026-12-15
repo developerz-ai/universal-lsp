@@ -161,9 +161,14 @@ return {
       { node = "block", role = "scope" },
       { node = "mod_item", role = "scope" },
       { node = "return_expression", role = "return" },
-      { node = "for_expression", role = "declares", name = "pattern" },
-      { node = "let_condition", role = "declares", name = "pattern" },
-      { node = "match_arm", role = "declares", name = "pattern" },
+      -- A pattern's names have no type, and end where the pattern does: a
+      -- loop's with its body, an arm's with its value, an `if let`'s with
+      -- the `if`. What is matched is read before they exist.
+      { node = "for_expression", role = "declares", name = "pattern", value = "value", body = "body" },
+      { node = "let_condition", role = "declares", name = "pattern", value = "value" },
+      { node = "match_arm", role = "declares", name = "pattern", body = "value" },
+      { node = "if_expression", role = "scope" },
+      { node = "while_expression", role = "scope" },
       { node = "struct_item", role = "class", name = "name", body = "body", type_parameters = "type_parameters" },
       { node = "enum_item", role = "class", name = "name" },
       { node = "trait_item", role = "class", name = "name", body = "body", type_parameters = "type_parameters" },

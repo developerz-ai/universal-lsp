@@ -60,16 +60,27 @@
   operator: "@"
   operand: (call
     target: (identifier) @_a (#any-of? @_a "callback" "macrocallback")
-    (arguments
+    (arguments [
       (binary_operator
         left: (call target: (identifier) @name)
-        operator: "::")))) @definition.function
-; `@behaviour Pricer`: the module implements it.
-(unary_operator
-  operator: "@"
-  operand: (call
-    target: (identifier) @_b (#eq? @_b "behaviour")
-    (arguments (alias) @name))) @reference.inherit
+        operator: "::")
+      ; `@callback fetch(key) :: key when key: term()`
+      (binary_operator
+        left: (binary_operator
+          left: (call target: (identifier) @name)
+          operator: "::")
+        operator: "when")]))) @definition.function
+; `@behaviour Pricer` in a module's own body: the module implements it. Quoted
+; in a macro (`__using__`) it is the using module's, which is not known here:
+; a type reference, like any module named as a value.
+(call
+  target: (identifier) @_m (#eq? @_m "defmodule")
+  (do_block
+    (unary_operator
+      operator: "@"
+      operand: (call
+        target: (identifier) @_b (#eq? @_b "behaviour")
+        (arguments (alias) @name))) @reference.inherit))
 
 ; ExUnit: describe "..." do / test "..." do.
 (call

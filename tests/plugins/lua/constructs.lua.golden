@@ -1,9 +1,6 @@
 ## outline
-L7 LIMIT
 L8 local DEFAULT
 L10 local M
-L11 M.version
-L12 M.kinds
 L15 local Shape
 L18 function Shape.new
 L24 function Shape:area
@@ -15,6 +12,7 @@ L48 double
 L52 M.total
 L63 function M.nested.deep.save
 L70 function global_helper
+L79 local n
 
 ## facts
 language lua
@@ -35,6 +33,8 @@ def function double @48:7-50:4 name@48:7-48:13 vis=file sig="double = function(v
 def function M.total @52:1-61:4 name@52:3-52:8 sig="M.total = function(shapes)"
 def function M.nested.deep.save @63:1-68:4 name@63:24-63:28 sig="function M.nested.deep.save(shape)"
 def function global_helper @70:1-77:4 name@70:10-70:23 sig="function global_helper()"
+def variable n @79:7-79:12 name@79:7-79:8 vis=file sig="n = 0"
+def variable LIMIT#1 @82:1-82:10 name@82:1-82:6 sig="LIMIT = 9"
 ref import json @2:7-2:11
 ref call require @2:14-2:21
 ref import store @3:7-3:12
@@ -69,12 +69,14 @@ ref call put @65:16-65:19 in=M.nested.deep.save recv=store rcall=require
 ref call error @66:17-66:22 in=M.nested.deep.save
 ref write done @72:11-72:15 in=global_helper
 ref call total @72:20-72:25 in=global_helper recv=M
+ref write n @80:1-80:2
 bind self: Shape in=Square.new
 bind self: Shape in=Square.new
 import "json" @2:1-2:29 names=json
 import "shop.store" @3:1-3:35 names=store
 
 ## edges
+constructs.lua -writes[resolved]-> constructs.lua:n
 constructs.lua:M.total -calls[resolved]-> constructs.lua:double
 constructs.lua:M.total -calls[resolved]-> constructs.lua:helper
 constructs.lua:M.total -calls_candidate[heuristic of 1]-> constructs.lua:Shape.area

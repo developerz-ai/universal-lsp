@@ -7,9 +7,9 @@
 //
 // The `results` line is a hash per row of every hit (row and score bits) its
 // queries returned: two builds that print the same hashes answered identically, so a faster
-// algorithm can be told from a different one. The last rows time PageRank on
-// a synthetic graph of the same size, cold and warm-started after 1% of its
-// edges moved.
+// algorithm can be told from a different one. The last row times PageRank on
+// a synthetic graph of the same size twice, both runs cold: the graph as
+// built, then the graph with 1% of its edges moved.
 #include "analysis/index/symbol_table.hpp"
 #include "analysis/rank/pagerank_job.hpp"
 #include "analysis/search/symbol_search.hpp"
@@ -122,10 +122,12 @@ double ms_since(Clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
 }
 
-// Heap bytes in use (0 where the allocator does not say).
+// Heap bytes in use, mmap-backed blocks included: the index's flat arrays are
+// past the allocator's mmap threshold (0 where the allocator does not say).
 std::size_t heap_in_use() {
 #if defined(__GLIBC__)
-    return mallinfo2().uordblks;
+    const auto info = mallinfo2();
+    return info.uordblks + info.hblkhd;
 #else
     return 0;
 #endif

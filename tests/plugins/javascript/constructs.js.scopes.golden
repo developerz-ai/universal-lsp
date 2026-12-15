@@ -74,3 +74,8 @@ for_in_statement 108:8-114:2
     catch_clause 111:5-113:4
       bind error @111:12
       statement_block 111:19-113:4
+bind store @117:12
+bind skip @118:16
+bind others @118:25
+bind head @119:8
+bind tail @119:17

@@ -14,11 +14,14 @@
 
 namespace ulsp::analysis::test {
 
+/// Well-formed UTF-8 as Unicode defines it: every sequence the shortest
+/// encoding of a scalar value. Not a surrogate (ED A0 80), not an overlong form
+/// (C0 80, E0 80 80, F0 80 80 80), nothing above U+10FFFF (F4 90 80 80).
 inline bool valid_utf8(std::string_view s) {
     for (std::size_t i = 0; i < s.size();) {
         const auto lead = static_cast<unsigned char>(s[i]);
         const std::size_t length = lead < 0x80   ? 1
-                                   : lead < 0xC2 ? 0 // a continuation byte, or an overlong lead
+                                   : lead < 0xC2 ? 0
                                    : lead < 0xE0 ? 2
                                    : lead < 0xF0 ? 3
                                    : lead < 0xF5 ? 4
@@ -26,10 +29,20 @@ inline bool valid_utf8(std::string_view s) {
         if (length == 0 || i + length > s.size()) {
             return false;
         }
+        std::uint32_t scalar = length == 1 ? lead : lead & (0xFFU >> (length + 1));
         for (std::size_t k = 1; k < length; ++k) {
-            if ((static_cast<unsigned char>(s[i + k]) & 0xC0U) != 0x80U) {
+            const auto next = static_cast<unsigned char>(s[i + k]);
+            if ((next & 0xC0U) != 0x80U) {
                 return false;
             }
+            scalar = (scalar << 6U) | (next & 0x3FU);
+        }
+        const std::uint32_t smallest = length == 2   ? 0x80U
+                                       : length == 3 ? 0x800U
+                                       : length == 4 ? 0x10000U
+                                                     : 0U;
+        if (scalar < smallest || scalar > 0x10FFFF || (scalar >= 0xD800 && scalar <= 0xDFFF)) {
+            return false;
         }
         i += length;
     }

@@ -43,7 +43,6 @@ ref call Find @29:15-29:19 in=Shop.Web.UsersController.Show recv=fresh
 ref call Find @30:22-30:26 in=Shop.Web.UsersController.Show recv=_repo
 ref decorate HttpPost @33:6-33:14 in=Shop.Web.UsersController.Audit
 ref type User @34:23-34:27 in=Shop.Web.UsersController.Audit
-ref write count @37:9-37:14 in=Shop.Web.UsersController.Audit
 ref call Show @38:9-38:13 in=Shop.Web.UsersController.Audit
 ref type WebApplication @44:28-44:42 in=Shop.Web.Endpoints.Map
 ref call MapGet @46:13-46:19 in=Shop.Web.Endpoints.Map recv=app

@@ -58,4 +58,5 @@
         declarator: [
           (identifier) @name
           (pointer_declarator declarator: (identifier) @name)
+          (pointer_declarator declarator: (array_declarator declarator: (identifier) @name))
           (array_declarator declarator: (identifier) @name)])]) @item)

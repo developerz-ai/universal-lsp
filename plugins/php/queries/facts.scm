@@ -142,7 +142,6 @@
   operator: "instanceof"
   right: [(name) (qualified_name)] @name) @reference.type
 
-; `define('SHOP_DEBUG', false);` declares the constant its first argument names.
-(function_call_expression
-  function: (name) @_d (#eq? @_d "define")
-  arguments: (arguments . (argument (string (string_content) @name)))) @definition.constant
+; `define('SHOP_DEBUG', false);` declares no constant here: its name is global,
+; or in the namespace its string spells, never in the namespace around the
+; call, and a definition is owned by what is around it.

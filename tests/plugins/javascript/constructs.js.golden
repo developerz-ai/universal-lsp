@@ -23,6 +23,7 @@ L80 function Legacy
 L90 const lazy
 L91 const object
 L92 method
+L117 let store
 
 ## facts
 language javascript
@@ -31,6 +32,7 @@ def variable counter @14:5-14:16 name@14:5-14:12 sig="counter = 0"
 def variable hoisted @15:5-15:12 name@15:5-15:12 sig="hoisted"
 def variable a @16:7-16:44 name@16:9-16:10 mods=const sig="{ a, b: renamed, ...rest } = helper()"
 def variable renamed @16:7-16:44 name@16:15-16:22 mods=const sig="{ a, b: renamed, ...rest } = helper()"
+def variable rest @16:7-16:44 name@16:27-16:31 mods=const sig="{ a, b: renamed, ...rest } = helper()"
 def variable first @17:7-17:35 name@17:8-17:13 mods=const sig="[first, , third] = [1, 2, 3]"
 def variable third @17:7-17:35 name@17:17-17:22 mods=const sig="[first, , third] = [1, 2, 3]"
 def class Base @19:8-55:2 name@19:14-19:18 mods=export sig="class Base"
@@ -63,6 +65,12 @@ def function extra @101:1-101:43 name@101:16-101:21 sig="module.exports.extra = 
   def function extra.extra @101:24-101:43 name@101:33-101:38 sig="function extra()"
 def function other @102:1-102:42 name@102:9-102:14 sig="exports.other = () => res(join(\"a\", \"b\"))"
 def function iife @104:2-106:2 name@104:11-104:15 sig="function iife()"
+def variable count @116:12-116:21 name@116:12-116:17 mods=export sig="count = 0"
+def variable store @117:12-117:28 name@117:12-117:17 mods=export sig="store = helper()"
+def variable skip @118:14-118:42 name@118:16-118:20 mods=const,export sig="{ skip, ...others } = object"
+def variable others @118:14-118:42 name@118:25-118:31 mods=const,export sig="{ skip, ...others } = object"
+def variable head @119:7-119:39 name@119:8-119:12 mods=const sig="[head, ...tail] = [first, third]"
+def variable tail @119:7-119:39 name@119:17-119:21 mods=const sig="[head, ...tail] = [first, third]"
 ref import fs @2:8-2:10
 ref import path @3:13-3:17
 ref import Default @4:8-4:15
@@ -75,7 +83,7 @@ ref read require @10:16-10:23
 ref import join @11:9-11:13
 ref import res @11:24-11:27
 ref read require @11:32-11:39
-ref call helper @16:36-16:42 in=renamed
+ref call helper @16:36-16:42 in=rest
 ref read Base @25:5-25:9 in=Base
 ref instantiate this @41:16-41:20 in=Base.create
 ref call all @53:22-53:25 in=Base.rows recv=repo
@@ -106,6 +114,8 @@ ref write hoisted @105:3-105:10 in=iife
 ref read legacy @105:13-105:19 in=iife
 ref read console @112:5-112:12
 ref call error @112:13-112:18 recv=console
+ref call helper @117:20-117:26 in=store
+ref read object @118:36-118:42 in=others
 import "node:fs" @2:1-2:26 names=fs
 import "node:path" @3:1-3:35 names=path
 import "./helper.js" @4:1-4:62 names=Default,helper,Rec
@@ -124,6 +134,7 @@ constructs.js:Square -extends[resolved]-> constructs.js:Base
 constructs.js:create -reads[resolved]-> constructs.js:Legacy
 constructs.js:greet -reads[resolved]-> constructs.js:Legacy
 constructs.js:iife -writes[resolved]-> constructs.js:hoisted
+constructs.js:others -reads[resolved]-> constructs.js:object
 constructs.js:total -calls[resolved]-> constructs.js:total.add
 constructs.js:total -calls[resolved]-> constructs.js:total.double
 constructs.js:total -calls_candidate[heuristic of 1]-> constructs.js:Square.area

@@ -16,6 +16,7 @@ include 'config.php';
 
 const VERSION = '1.0';
 define('SHOP_DEBUG', false);
+define('Example\\Util\\QUALIFIED', 1);
 
 interface Shape extends \Stringable
 {
@@ -161,6 +162,8 @@ function total(array $shapes, float $scale = 1.0, Shape ...$extra): float
     [$head, $tail] = [first($extra), other($extra)];
     ['a' => $a, 'b' => $b] = helper();
     static $calls = 0;
+    $key = 'a';
+    [$key => $picked] = helper();
     global $registry;
     try {
         $anonymous = new class($sum) implements \Countable {

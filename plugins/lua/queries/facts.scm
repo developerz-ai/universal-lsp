@@ -77,21 +77,18 @@
       (expression_list . value: (function_call name: (identifier) @_f)))
     @definition.variable) @scope.file)
   (#eq? @_f "setmetatable"))
-(chunk
-  (assignment_statement
-    (variable_list . name: (identifier) @name)
-    (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
-  @definition.variable)
+; `LIMIT = 8` declares a global; `n = 1` after `local n = 0` writes the local.
 ((chunk
   (assignment_statement
     (variable_list . name: (identifier) @name)
     (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
-  @scope.file)
-  (#is? local))
-; `M.version = "1.0"`, `M.kinds = { ... }`: a field of the table.
+  @definition.variable)
+  (#is-not? local))
+; `M.version = "1.0"`, `M.kinds = { ... }`: a field of the table, declared by
+; the first assignment of the file.
 (chunk
   (assignment_statement
     (variable_list
       . name: (dot_index_expression table: (_) @qualifier field: (identifier) @name))
     (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
-  @definition.field)
+  @definition.field.member)

@@ -78,7 +78,7 @@ util_library(name = "util")
 sh_test(name = "util_test", srcs = ["util_test.sh"])
 )";
 
-extract::FileFacts extract_sample() {
+extract::FileFacts extract_sample(std::string_view sample = kSample) {
     const plugin::Plugin p = plugin::load_plugin_dir(starlark_dir, shipped());
     const auto& grammar = std::get<plugin::OfficialGrammar>(p.manifest.grammar);
     const plugin::LanguageSpec& spec = p.manifest.languages.at(0);
@@ -97,7 +97,7 @@ extract::FileFacts extract_sample() {
         .entrypoints = p.rules.entrypoints,
     });
     EXPECT_NE(language.highlights(), nullptr) << "highlights.scm compiles against " << grammar.id;
-    return extract::extract_file_facts(language, kSample, {}).value();
+    return extract::extract_file_facts(language, sample, {}).value();
 }
 
 TEST(CommunityPlugins, StarlarkExtractsDefinitionsImportsAndTests) {
@@ -130,6 +130,18 @@ TEST(CommunityPlugins, StarlarkExtractsDefinitionsImportsAndTests) {
 
     ASSERT_EQ(f.tests.size(), 1U);
     EXPECT_EQ(f.str(f.tests.name[0]), "util_test");
+}
+
+// MODULE.bazel: `name` names the module and its dependencies, no target.
+TEST(CommunityPlugins, StarlarkModuleDirectivesAreNoTargets) {
+    const extract::FileFacts f = extract_sample(R"(module(name = "shop", version = "1.0")
+
+bazel_dep(name = "rules_cc", version = "0.0.9")
+
+cc_library(name = "util")
+)");
+    ASSERT_EQ(f.defs.size(), 1U);
+    EXPECT_EQ(f.str(f.defs.qualified_name[0]), "util");
 }
 
 } // namespace

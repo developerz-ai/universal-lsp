@@ -1,48 +1,53 @@
-source_file 1:1-117:1
-  trait_item 35:1-44:2
-    function_signature_item 39:5-39:27
-    function_item 41:5-43:6
-      block 41:34-43:6
-  mod_item 46:1-56:2
-    mod_item 51:5-55:6
-      function_item 52:9-54:10
-        block 52:32-54:10
-  impl_item 58:1-65:2
-    function_item 62:5-64:6
-      block 62:27-64:6
-  impl_item 67:1-77:2
-    function_item 70:5-72:6
-      block 70:30-72:6
-    function_item 74:5-76:6
-      block 74:30-76:6
-  impl_item 79:1-86:2
-    function_item 83:5-85:6
-      block 83:26-85:6
-  function_item 88:1-98:2
-    bind items @88:32 <- 94:17
-    block 88:57-98:2
-      function_item 89:5-91:6
-        bind a @89:12 <- 90:9
-        bind b @89:20 <- 90:13
-        block 89:35-91:6
-      bind double @92:9 <- 95:24
-      closure_expression 92:18-92:34
-        bind v @92:19 <- 92:27
-      bind sum @93:13 <- 95:9 95:19 97:5
-      for_expression 94:5-96:6
-        bind item @94:9 <- 95:31
-        block 94:23-96:6
-  function_item 100:1-107:2
-    bind repo @100:19 <- 102:11
-    bind id @100:36 <- 101:27 102:21
-    block 100:61-107:2
-      bind kind @101:9 <- 104:17
-      match_arm 103:9-103:48
-        bind name @103:14 <- 103:41
-      match_arm 104:9-104:61
-      match_arm 105:9-105:22
-  function_signature_item 110:5-110:31
-    bind input @110:12
-  function_item 114:1-116:2
-    bind value @114:35 <- 115:9
-    block 114:54-116:2
+source_file 1:1-124:1
+  trait_item 36:1-45:2
+    function_signature_item 40:5-40:27
+    function_item 42:5-44:6
+      block 42:34-44:6
+  mod_item 47:1-57:2
+    mod_item 52:5-56:6
+      function_item 53:9-55:10
+        block 53:32-55:10
+  impl_item 59:1-66:2
+    function_item 63:5-65:6
+      block 63:27-65:6
+  impl_item 68:1-78:2
+    function_item 71:5-73:6
+      block 71:30-73:6
+    function_item 75:5-77:6
+      block 75:30-77:6
+  impl_item 80:1-87:2
+    function_item 84:5-86:6
+      block 84:26-86:6
+  function_item 89:1-99:2
+    bind items @89:32 <- 95:17
+    block 89:57-99:2
+      function_item 90:5-92:6
+        bind a @90:12 <- 91:9
+        bind b @90:20 <- 91:13
+        block 90:35-92:6
+      bind double @93:9 <- 96:24
+      closure_expression 93:18-93:34
+        bind v @93:19 <- 93:27
+      bind sum @94:13 <- 96:9 96:19 98:5
+      for_expression 95:5-97:6
+        bind item @95:9 <- 96:31
+        block 95:23-97:6
+  function_item 101:1-108:2
+    bind repo @101:19 <- 103:11
+    bind id @101:36 <- 102:27 103:21
+    block 101:61-108:2
+      bind kind @102:9 <- 105:17
+      match_arm 104:9-104:48
+        bind name @104:14 <- 104:41
+      match_arm 105:9-105:61
+      match_arm 106:9-106:22
+  function_signature_item 111:5-111:31
+    bind input @111:12
+  function_item 115:1-117:2
+    bind value @115:35 <- 116:9
+    block 115:54-117:2
+  function_item 119:1-123:2
+    bind n @119:13 <- 120:11
+    block 119:28-123:2
+      match_arm 121:9-121:32
+        bind élément @121:9 <- 121:22

@@ -1,4 +1,4 @@
-chunk 1:1-80:1
+chunk 1:1-85:1
   bind json @2:7 <- 64:19
   bind store @3:7 <- 65:10
   bind insert @4:7 <- 30:3
@@ -6,7 +6,7 @@ chunk 1:1-80:1
   bind ok @5:7 <- 76:21
   bind socket @5:11 <- 76:10
   bind DEFAULT @8:7 <- 29:29
-  bind M @10:7 <- 11:1 12:1 52:1 63:10 72:18 79:8
+  bind M @10:7 <- 11:1 12:1 52:1 63:10 72:18 81:1 84:8
   bind Shape @15:7 <- 16:1 16:17 18:10 19:33 24:10 28:10 34:45 37:16
   function_declaration 18:1-22:4
     bind side @18:20 <- 20:8 20:15
@@ -47,3 +47,4 @@ chunk 1:1-80:1
     bind global_helper @70:10
     repeat_statement 71:3-73:13
       bind done @72:11 <- 73:9
+  bind n @79:7 <- 80:1

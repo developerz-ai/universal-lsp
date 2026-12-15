@@ -108,3 +108,15 @@ int main(int argc, char** argv) {
     printf("%s %d %d\n", names[0], kind, fn != NULL);
     return store_open(argv[0]) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
+
+#ifdef DEBUG
+int debug_level = 1;
+#endif
+
+int traced(int value) {
+#ifdef DEBUG
+    int count = 0;
+    value += count;
+#endif
+    return value;
+}

@@ -5,6 +5,7 @@
 // from valid UTF-8, every row index backwards or absent), or cancelled where
 // tree-sitter itself needed longer. The sanitizer lane runs this suite too;
 // fuzz_extract is the open-ended version of it (nightly).
+#include "analysis/parse/parser_pool.hpp"
 #include "facts_invariants.hpp"
 #include "fixture_corpus.hpp"
 #include "support.hpp"
@@ -304,10 +305,60 @@ TEST_P(Robustness, NestedNamespacesAndModules) {
 
 // The file that found it: C++ recovers from 20 000 unclosed `function f() {`
 // with one ERROR node of 40 000 children, and asking tree-sitter for the
-// parent of each definition under it was 20 000 walks along them.
+// parent of each definition under it was 20 000 walks along them. Parsed
+// first, so the budget is the extractor's alone, and it has to finish: a
+// parse cut short by the deadline would never reach the parents.
 TEST(RobustnessCorpus, AWideErrorNodeDoesNotCostAWalkPerDefinition) {
-    expect_survives(test::language("cpp"), repeated("function f() {", 20'000));
-    expect_survives(test::language("javascript"), repeated("function f() {", 20'000));
+    const auto text = repeated("function f() {", 20'000);
+    const auto& language = test::language("cpp");
+    const auto tree = parse::parse({.language = language.ts_language(),
+                                    .bytes = text,
+                                    .old_tree = nullptr,
+                                    .included_ranges = {}},
+                                   {})
+                          .value();
+    const Deadline deadline(std::chrono::seconds{4});
+    const ulsp::core::ArenaScope scope;
+    const auto facts = extract::extract_from_tree(language, tree.get(), text,
+                                                  {.registry = nullptr,
+                                                   .stop = deadline.token(),
+                                                   .scratch = scope.resource(),
+                                                   .skip = kParseAnything});
+    ASSERT_TRUE(facts.has_value()) << "extraction from the tree did not finish in 4 s";
+    EXPECT_GT(facts.value().defs.size(), 1'000U) << "no definitions: no parent was asked for";
+    test::expect_well_formed(facts.value(), text);
+}
+
+// A class whose name cannot be given (its qualified name would pass the
+// longest one kept) takes what it holds with it: its method is not the
+// enclosing function's.
+TEST(RobustnessCorpus, WhatAnUnnamedDefinitionHoldsIsNotGivenToItsGrandparent) {
+    const std::string long_name(1'020, 'K');
+    const std::string text = "function outer() {\n  class " + long_name +
+                             " {\n    run() { return 1; }\n  }\n  function kept() {}\n}\n"
+                             "class Short { run() {} }\n";
+    const auto facts = test::extract("javascript", text);
+    std::vector<std::string> names;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        names.emplace_back(facts.str(facts.defs.qualified_name[d]));
+    }
+    std::ranges::sort(names);
+    EXPECT_EQ(names, (std::vector<std::string>{"Short", "Short.run", "outer", "outer.kept"}));
+}
+
+TEST(RobustnessCorpus, TheUtf8CheckTakesScalarValuesOnly) {
+    for (const std::string_view good : {"", "a", "caf\xC3\xA9", "\xE2\x82\xAC", "\xED\x9F\xBF",
+                                        "\xEE\x80\x80", "\xF0\x9F\x98\x80", "\xF4\x8F\xBF\xBF"}) {
+        EXPECT_TRUE(test::valid_utf8(good)) << good;
+    }
+    // A lone continuation, a truncated lead, overlong forms of every length, a
+    // surrogate, past U+10FFFF, bytes no encoding has.
+    for (const std::string_view bad :
+         {"\x80", "\xF0\x9F", "\xC0\x80", "\xC1\xBF", "\xE0\x80\x80", "\xE0\x9F\xBF",
+          "\xF0\x80\x80\x80", "\xF0\x8F\xBF\xBF", "\xED\xA0\x80", "\xED\xBF\xBF",
+          "\xF4\x90\x80\x80", "\xF5\x80\x80\x80", "\xFF", "a\xE2\x82"}) {
+        EXPECT_FALSE(test::valid_utf8(bad)) << "bytes of length " << bad.size();
+    }
 }
 
 // tree-sitter does not finish this one in a minute (debug build). With or

@@ -48,9 +48,19 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    the manifest and adds the new section to its changelog. Edit nothing in it:
    the next push to `main` regenerates it. To change what it says, fix the
    commit subject's source, a PR title, before merging that PR.
-3. **Merge it when `main` is what you want to ship**, with its CI green. Squash,
-   title untouched.
-4. **Nothing else.** `release-please.yml` runs on that merge, tags the merge
+3. **Approve its waiting CI if the PR is still blocked.** `Aggregate CI` can be
+   green on the head commit and the PR blocked all the same: GitHub holds the
+   `pull_request` runs of a bot-opened PR as `action_required`, and the
+   dispatched run's check does not join the PR's own checks (seen on #235, which
+   became mergeable only once the held run passed). Read the diff (version files,
+   manifest, changelog, nothing else), then press "Approve workflows to run" on
+   the PR, or `gh api -X POST repos/{owner}/{repo}/actions/runs/<id>/approve`.
+4. **Merge it when `main` is what you want to ship**, with its CI green. Squash,
+   title untouched. With both release PRs open, merge one and wait for
+   `release-please.yml` to refresh the other: they edit neighbouring lines of the
+   manifest, so the second conflicts until it is regenerated
+   (`always-update` in `release-please-config.json` is what makes that happen).
+5. **Nothing else.** `release-please.yml` runs on that merge, tags the merge
    commit, opens the tag's GitHub release as a **draft**, and dispatches
    `release.yml` (and, for the engine, `images.yml`) at the tag. `release.yml`
    builds, signs, attaches every asset to the draft, writes its body and
@@ -60,8 +70,8 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
 run's own `GITHUB_TOKEN`, which expires with the job. GitHub starts no workflow
 for a pull request or tag that token creates, so the workflow starts them
 itself with `gh workflow run`, GitHub's documented exception: `ci.yml` on the
-release PR's branch, so the required `Aggregate CI` check attaches to the PR's
-head commit, and `release.yml` at each new tag. `release.yml` refuses to run
+release PR's branch, so `Aggregate CI` runs on the PR's head commit (step 3 when
+the PR is blocked even so), and `release.yml` at each new tag. `release.yml` refuses to run
 from any ref that is not a `v*` or `graph-lite-v*` tag, and its `tag` input must
 name the same tag. npm publishes through trusted publishing (OIDC), not a token.
 A personal access token or an App key would expire or go stale and stop

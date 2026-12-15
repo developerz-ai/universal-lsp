@@ -82,6 +82,10 @@ render::Frame path(const ToolEnv& env, const PathParams& p) {
             f.next.push_back("path " + detail::json_args({{"from", render::quote(p.from)},
                                                           {"to", render::quote(p.to)},
                                                           {"allow_heuristic", "true"}}));
+        } else if (result.unexplained) {
+            f.summary = "no dependency path from " + p.from + " to " + p.to + " within " +
+                        std::to_string(p.max_hops) +
+                        " hops; deadline reached before a longer one was looked for";
         } else {
             f.summary = "no dependency path from " + p.from + " to " + p.to;
         }

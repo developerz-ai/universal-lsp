@@ -11,11 +11,15 @@
 //   3. check the resulting set of pins together with the official plugins
 //      (names, language ids, extensions); every other pin must be in the store
 //      and hash to its pin;
-//   4. stage the new ulsp.lock beside the old one;
-//   5. move the staged trees into the store;
-//   6. rename the staged lockfile over ulsp.lock.
-// If step 6 fails the store holds trees no lockfile names: harmless, and the
-// same command run again finds them there.
+//   4. hash every store directory a staged tree would land on, if it exists;
+//   5. stage the new ulsp.lock beside the old one;
+//   6. move the staged trees into the store, one rename each;
+//   7. rename the staged lockfile over ulsp.lock.
+// Steps 1-5 change nothing but staging directories. If a rename of step 6 or 7
+// fails (a full disk, a permission lost mid-command), ulsp.lock is the old one
+// and the store may hold the trees already moved: named by their content
+// hash, referenced by no lockfile, harmless, and found there by the same
+// command run again.
 //
 // Every function throws a `core::Error` naming the plugin and the fix:
 // `ConfigError` (usage, lockfile, a busy project), `IoError` (fetch, disk),
@@ -46,14 +50,18 @@ struct PluginEnv {
     plugin::LoadOptions options;
 };
 
-/// The file whose exclusive lock is the project's lease: in the store, named
-/// by the project root, so nothing is added to the checkout.
+/// The file whose exclusive lock is the project's lease:
+/// `<root>/.ulsp/plugin.lease`, beside the lockfile it guards, so two commands
+/// on one checkout contend on it whatever cache directory each runs with.
+/// `.ulsp/` ignores itself in git (ADR 0014).
 std::filesystem::path plugin_lease_path(const PluginEnv& env);
 
 /// Fetches `source`, validates it, stores it and pins it under its manifest's
 /// name; a plugin already pinned from the same URL is re-pinned to this ref.
-/// Refuses a commit that is already pinned with other content. Returns the
-/// line to print.
+/// A repository is one pin: its commit, if already pinned, must still serve
+/// the pinned content, and its manifest must still carry the pinned name —
+/// both checked by repository URL, not by what the fetched manifest calls
+/// itself. Returns the line to print.
 std::string install_plugin(const PluginEnv& env, const PluginSource& source);
 
 /// Makes the store hold every plugin ulsp.lock pins: fetches the missing ones

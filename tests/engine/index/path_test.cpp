@@ -79,12 +79,38 @@ constexpr const char* kAlternatives = "def kp_target():\n"
                                       "    kp_long()\n"
                                       "    return kp_longest()\n";
 
+// A chain longer than the stop's polling interval inside one walk, and a
+// fan: `kf_top` calls 30 `kf_mid_*`, each of which calls the same 30
+// `kf_leaf_*`, each of which calls `kf_sink` — 900 routes over 62 nodes.
+std::string chain_and_fan() {
+    constexpr int links = 1300;
+    std::string text = "def kc_" + std::to_string(links) + "():\n    return 0\n\n\n";
+    for (int i = links - 1; i >= 0; --i) {
+        text += "def kc_" + std::to_string(i) + "():\n    return kc_" + std::to_string(i + 1) +
+                "()\n\n\n";
+    }
+    constexpr int width = 30;
+    text += "def kf_sink():\n    return 0\n\n\n";
+    std::string leaves;
+    std::string mids;
+    for (int i = 0; i < width; ++i) {
+        text += "def kf_leaf_" + std::to_string(i) + "():\n    return kf_sink()\n\n\n";
+        leaves += "    kf_leaf_" + std::to_string(i) + "()\n";
+        mids += "    kf_mid_" + std::to_string(i) + "()\n";
+    }
+    for (int i = 0; i < width; ++i) {
+        text += "def kf_mid_" + std::to_string(i) + "():\n" + leaves + "\n\n";
+    }
+    return text + "def kf_top():\n" + mids;
+}
+
 class DependencyPath : public IndexFixture {
 protected:
     void SetUp() override {
         spit(repo() / "guesses/m.py", kGuesses);
         spit(repo() / "guesses/routes.py", kRoutes);
         spit(repo() / "guesses/alternatives.py", kAlternatives);
+        spit(repo() / "guesses/chain_and_fan.py", chain_and_fan());
         index_ = open();
         snap_ = index_->settle().snapshot;
     }
@@ -322,6 +348,64 @@ TEST_F(DependencyPath, KBestPathsStopWhenTold) {
     EXPECT_TRUE(later.truncated);
 }
 
+// One walk, 1300 hops from its target: the stop is polled inside it, not only
+// as it starts. A stop that fires on its second poll ends the walk before the
+// target — with polling at entry alone there is no second poll and the walk
+// finishes. Both walks: the unbounded one (k = 1) and the bounded one.
+TEST_F(DependencyPath, AWalkPollsTheStopWhileItRuns) {
+    for (const std::size_t k : {1U, 2U}) {
+        int polls = 0;
+        const auto cut = indexer::dependency_paths(*snap_, node("kc_0"), node("kc_1300"), false, k,
+                                                   5000, [&] { return ++polls > 1; });
+        EXPECT_TRUE(cut.paths.empty()) << k;
+        EXPECT_TRUE(cut.truncated) << k;
+        EXPECT_EQ(polls, 2) << k;
+        const auto whole = indexer::dependency_paths(*snap_, node("kc_0"), node("kc_1300"), false,
+                                                     k, 5000, nullptr);
+        ASSERT_EQ(whole.paths.size(), 1U) << k;
+        EXPECT_EQ(whole.paths[0].edges.size(), 1300U) << k;
+        EXPECT_FALSE(whole.truncated) << k;
+    }
+}
+
+// 900 equal routes through 62 nodes: a node reached again at the same hop
+// count and no better queues no second label. Without that the first walk
+// alone queues one label per (caller, target) pair — over 900.
+TEST_F(DependencyPath, EqualArrivalsQueueOneLabelPerNodeAndHopCount) {
+    const auto one = indexer::dependency_paths(*snap_, node("kf_top"), node("kf_sink"), false, 2, 3,
+                                               [] { return false; });
+    ASSERT_EQ(one.paths.size(), 2U);
+    EXPECT_EQ(one.paths[0].edges.size(), 3U);
+    EXPECT_EQ(one.paths[1].edges.size(), 3U);
+    // Four walks (the first, three spurs), each over at most 62 nodes.
+    EXPECT_LE(one.labels, 4U * 62U) << "labels queued";
+    EXPECT_GT(one.labels, 0U);
+}
+
+// With guesses allowed and a direct guessed route within the limit, the
+// bounded search answers before any walk beyond the limit: a deadline that
+// leaves time for one walk still shows the route (it used to be spent on the
+// unbounded search for the certain route, which cannot be shown).
+TEST_F(DependencyPath, TheBoundedSearchRunsBeforeAnyWalkBeyondTheLimit) {
+    int polls = 0;
+    const auto found = indexer::dependency_paths(*snap_, node("sure"), node("Alpha.fetch"), true, 2,
+                                                 2, [&] { return ++polls > 1; });
+    ASSERT_EQ(found.paths.size(), 1U);
+    EXPECT_EQ(names(found.paths[0]), (std::vector<std::string>{"sure", "helper", "Alpha.fetch"}));
+    EXPECT_TRUE(found.truncated) << "the second route was not searched";
+    EXPECT_FALSE(found.over_limit.has_value());
+
+    // Nothing fits and the walk that would say why is cut: the routes are
+    // settled (none), the explanation is not.
+    polls = 0;
+    const auto none = indexer::dependency_paths(*snap_, node("kp_top"), node("kp_target"), false, 2,
+                                                1, [&] { return ++polls > 1; });
+    EXPECT_TRUE(none.paths.empty());
+    EXPECT_FALSE(none.truncated);
+    EXPECT_TRUE(none.unexplained);
+    EXPECT_FALSE(none.over_limit.has_value());
+}
+
 TEST_F(DependencyPath, KBestPathsStayWithinTheHopLimit) {
     const auto from = node("kp_top");
     const auto to = node("kp_target");
@@ -335,8 +419,8 @@ TEST_F(DependencyPath, KBestPathsStayWithinTheHopLimit) {
             EXPECT_LE(path.edges.size(), max_hops);
         }
     }
-    // The best path does not fit: on certain edges nothing shorter exists, so
-    // no spur is searched — the stop would be polled again if one were.
+    // Nothing fits: one bounded walk says so, one walk beyond the limit says
+    // why — and no spur is searched.
     int polls = 0;
     const auto none = indexer::dependency_paths(*snap_, from, to, false, 5, 1, [&] {
         ++polls;
@@ -346,7 +430,8 @@ TEST_F(DependencyPath, KBestPathsStayWithinTheHopLimit) {
     ASSERT_TRUE(none.over_limit.has_value());
     EXPECT_EQ(none.over_limit->edges.size(), 2U);
     EXPECT_FALSE(none.truncated);
-    EXPECT_EQ(polls, 1) << "one walk: the unbounded first search";
+    EXPECT_FALSE(none.unexplained);
+    EXPECT_EQ(polls, 2) << "the bounded walk, then the one that explains";
 }
 
 // With guesses allowed the best path (fewest guesses) may be too long while a

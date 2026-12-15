@@ -71,16 +71,28 @@ std::optional<std::string> pax_value(std::string_view records, std::string_view 
     return std::nullopt;
 }
 
-/// CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension.
+/// A name Windows hands to a device whatever directory it is in: CON, PRN,
+/// AUX, NUL, CONIN$, CONOUT$, and COM/LPT followed by one digit or by one of
+/// the superscript digits ¹ ² ³ — with or without an extension, and with
+/// spaces before the dot.
 bool device_name(std::string_view part) {
     std::string stem(part.substr(0, part.find('.')));
+    while (!stem.empty() && stem.back() == ' ') {
+        stem.pop_back();
+    }
     std::transform(stem.begin(), stem.end(), stem.begin(),
                    [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
-    if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL") {
-        return true;
+    for (const std::string_view device : {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}) {
+        if (stem == device) {
+            return true;
+        }
     }
-    return stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) &&
-           stem[3] >= '1' && stem[3] <= '9';
+    if (!stem.starts_with("COM") && !stem.starts_with("LPT")) {
+        return false;
+    }
+    const std::string_view digit = std::string_view(stem).substr(3);
+    return (digit.size() == 1 && digit[0] >= '0' && digit[0] <= '9') || digit == "\xC2\xB9" ||
+           digit == "\xC2\xB2" || digit == "\xC2\xB3";
 }
 
 /// `name` below the archive's top-level directory, checked component by

@@ -227,14 +227,23 @@ path 2: 3 hops
    …
 ```
 
-Every route is at most `max_hops` long, and the search itself stays within `max_hops`
-of `from`: a route that could not be shown is never looked for. The summary accounts
-for every route asked for: `; no other path within M hops` when fewer than `k` fit,
-and — only with `allow_heuristic`, where the route with the fewest guessed hops can be
-longer than one that guesses more — `; the route with the fewest uncertain hops is N
-hops, over max_hops M`. Every graph walk polls the deadline: an answer it cut is
-`status: partial` with `retry_after`, also when no route was found yet — an unfinished
-search is never `not_found`. Certain edges only unless `allow_heuristic`, as for one
+Every route is at most `max_hops` long. With `k` > 1 the routes come from walks that
+stay within `max_hops` of their start (the first one and every deviation), so a
+deadline is spent on routes that can be shown. Two walks are **not** bounded by
+`max_hops`, and run only after the routes are settled, to explain the answer: when
+nothing fits, the one that finds the shortest route of any length (`the shortest path
+is N hops, over max_hops M`) or, on certain edges, whether a guessed route exists; and
+with `allow_heuristic`, when the best route that fits guesses, the one that looks for a
+longer route guessing less (`; the route with the fewest uncertain hops is N hops, over
+max_hops M`). `k: 1` is the single unbounded walk it always was, checked against
+`max_hops` afterwards.
+
+The summary accounts for every route asked for: `; no other path within M hops` when
+fewer than `k` fit. Every walk polls the deadline as it runs. A search for routes it
+cut is `status: partial` with `retry_after`, also when no route was found yet — an
+unfinished search is never `not_found`. A cut explaining walk takes nothing back: the
+routes shown stand, and a `not_found` then says `within M hops; deadline reached before
+a longer one was looked for`. Certain edges only unless `allow_heuristic`, as for one
 path. The CLI's `ulsp path` answers one path.
 
 ### `structural_search` rules

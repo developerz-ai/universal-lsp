@@ -117,12 +117,16 @@ changes nor breaks `ulsp serve` today. Wiring the daemon to it is future work.
 The hash is a small SHA-256 in `engine/src/plugin/`: the serving library still
 links no TLS library.
 
-**Changes are all-or-nothing and serialized.** A mutating command takes a
-per-project lease, stages and validates every tree it needs, checks the whole
-resulting set of pins together (every other pin must be in the store and match
-its hash), stages the new lockfile, and only then publishes trees and renames
-the lockfile. Installing a commit that is already pinned with other content is
-refused, as update refuses it.
+**Changes are all-or-nothing and serialized.** A mutating command takes the
+project's lease (`<root>/.ulsp/plugin.lease`, beside the lockfile, so it holds
+across cache directories), stages and validates every tree it needs, checks the
+whole resulting set of pins together (every other pin must be in the store and
+match its hash), hashes every store directory a new tree would land on, stages
+the new lockfile, and only then publishes trees and renames the lockfile. A
+failed rename in that last step leaves the old lockfile and, at worst,
+unreferenced trees in the store. A repository is one pin: installing a commit
+that is already pinned with other content, or under another manifest name, is
+refused by repository URL.
 
 **One-way doors named here:** the six `ulsp plugin` verbs and `--root`; the
 `ulsp.lock` file name, its version 1 and version 2 keys and the `content`

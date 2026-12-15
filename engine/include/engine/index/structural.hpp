@@ -97,6 +97,19 @@ private:
     std::unique_ptr<Compiled> compiled_;
 };
 
+/// How a match relates to another pattern's match, by syntax ancestry.
+enum class Relation : std::uint8_t {
+    inside, // the other is a strict ancestor of the match
+    has,    // the other is a strict descendant of the match
+};
+
+/// Keeps the `matches` that stand in `relation` to one of `others` (or to
+/// none, when `negated`); both lists are matches in one text. O((n + m) log m).
+/// Emptied when `stop` fired: a filter cut short verified nothing.
+void keep_related(std::vector<StructuralPattern::Match>& matches,
+                  const std::vector<StructuralPattern::Match>& others, Relation relation,
+                  bool negated, const std::stop_token& stop);
+
 /// Relational filters on a pattern's matches (ast-grep's `inside` / `has` /
 /// `not`). Each is itself a pattern of the same language; "" is no rule.
 /// Their metavariables are their own: `$X` in a rule does not bind the main

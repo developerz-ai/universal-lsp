@@ -42,8 +42,8 @@ struct KeywordFilter {
 /// `begin` (bytes): the lookahead set of that token's next parse state.
 /// nullopt wherever the tree cannot say — no token there, the cursor inside
 /// one, a token with no next state, a token no node shows may come next, or
-/// a token on an earlier line of a text with syntax errors — and the caller
-/// offers every keyword.
+/// a token on an earlier line with error recovery between it and the word at
+/// `begin` — and the caller offers every keyword.
 std::optional<KeywordFilter> keywords_accepted_at(const analysis::parse::Language& language,
                                                   TSNode root, std::string_view text,
                                                   std::uint32_t begin);

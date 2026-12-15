@@ -5,6 +5,7 @@
 #include "lsp/features.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <mutex>
 #include <set>
@@ -294,6 +295,26 @@ const KeywordTable& keyword_table(const analysis::parse::Language& language) {
     return it->second;
 }
 
+/// Whether an ERROR node overlaps bytes [from, to], or a MISSING token sits in them.
+bool recovered_within(TSNode root, std::uint32_t from, std::uint32_t to) {
+    analysis::parse::TreeCursor cursor(root);
+    for (;;) {
+        const TSNode node = cursor.node();
+        const bool near = ts_node_start_byte(node) <= to && ts_node_end_byte(node) >= from;
+        if (near && (ts_node_is_error(node) || ts_node_is_missing(node))) {
+            return true;
+        }
+        if (near && ts_node_has_error(node) && ts_tree_cursor_goto_first_child(cursor.get())) {
+            continue;
+        }
+        while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
+            if (!ts_tree_cursor_goto_parent(cursor.get())) {
+                return false;
+            }
+        }
+    }
+}
+
 } // namespace
 
 const std::vector<std::string>& grammar_keywords(const analysis::parse::Language& language) {
@@ -313,11 +334,18 @@ std::optional<KeywordFilter> keywords_accepted_at(const analysis::parse::Languag
     if (ts_node_child_count(leaf) > 0 || ts_node_end_byte(leaf) > begin) {
         return std::nullopt;
     }
-    // A cursor on a later line of a text that does not parse: the line above
-    // may only be unfinished (`int x = 1` with no `;`), and its state admits
-    // nothing that starts a statement. On one line the state is what the
-    // parser had before anything went wrong.
-    if (ts_node_has_error(root) && text.substr(last, begin - last).find('\n') != text.npos) {
+    // A cursor on a later line, with recovery between the token and the
+    // word being typed: the line above may only be unfinished (`int x = 1`
+    // with no `;`), and its state admits nothing that starts a statement. On
+    // one line the state is what the parser had before anything went wrong.
+    std::uint32_t word_end = begin;
+    while (word_end < text.size() &&
+           (std::isalnum(static_cast<unsigned char>(text[word_end])) != 0 ||
+            text[word_end] == '_' || text[word_end] == '$')) {
+        ++word_end;
+    }
+    if (text.substr(last, begin - last).find('\n') != text.npos &&
+        recovered_within(root, ts_node_start_byte(leaf), word_end)) {
         return std::nullopt;
     }
     const TSStateId state = ts_node_next_parse_state(leaf);

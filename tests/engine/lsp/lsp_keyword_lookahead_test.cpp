@@ -127,6 +127,13 @@ TEST_F(LspKeywordLookahead, ALaterLineOfATextThatParsesIsStillFiltered) {
     EXPECT_FALSE(has(offered, "return"));
 }
 
+TEST_F(LspKeywordLookahead, RecoveryInAnotherStatementDoesNotLiftTheFilter) {
+    const auto offered =
+        keywords("src/o.ts", "const x =\n  re|;\nfunction f() { return (1 + 2; }\n", "typescript");
+    EXPECT_TRUE(has(offered, "readonly"));
+    EXPECT_FALSE(has(offered, "return"));
+}
+
 // The spike (Python, TypeScript, C++): the lookahead set of the last token
 // before an ERROR node did not contain the token that fixes the file in any
 // of eleven broken fixtures. Recovery either swallows the statement from its

@@ -60,7 +60,7 @@ Only `install` and `update` use the network. `ulsp serve` never does.
 3. Refuse anything but regular files and directories: links, special files,
    paths that leave the tree, more than 2048 files or 64 MiB, and names some
    filesystem cannot keep apart — two paths differing only by case, a trailing
-   dot or space, a Windows device name (`NUL`, `aux.scm`), any of
+   dot or space, a Windows device name (`NUL`, `aux.scm`, `COM¹`), any of
    `< > : " | ? * \`. Refused on every platform, so a pin means the same files
    everywhere.
 4. Load the plugin exactly as the daemon would — schema, rules, grammar, every
@@ -69,20 +69,33 @@ Only `install` and `update` use the network. `ulsp serve` never does.
    plugins: two plugins may not claim one name, language id, file name or
    extension. Every other pin must already be in the store and match its hash;
    run `ulsp plugin install` first when one is missing.
-6. Stage the new `ulsp.lock`, move the files into the store, rename the
+6. Hash every store directory a new tree would land on, if one is already
+   there: an edited one refuses the whole command.
+7. Stage the new `ulsp.lock`, move the files into the store, rename the
    lockfile into place.
 
-A plugin refused at any step before the last changes neither the store nor the
-lockfile; that holds for every pin of a multi-pin `install` or `update` too. If
-the final rename fails, the store holds a tree no lockfile names: harmless, and
-running the command again finds it there.
+A plugin refused at any of steps 1 to 6 changes neither the store nor the
+lockfile; that holds for every pin of a multi-pin `install` or `update` too.
+Step 7 is one rename per tree and one for the lockfile. If one of them fails
+(a full disk, a permission lost mid-command), `ulsp.lock` is still the old
+file, and the store may hold the trees already moved: named by their content
+hash, referenced by no lockfile, harmless, and found there when the command
+runs again.
 
 One command at a time changes a project's `ulsp.lock`: a second one started
 meanwhile stops with `another ulsp plugin command is changing …` and changes
-nothing. `install <git-url>` at a commit that is already pinned refuses an
-archive whose files differ from the pinned ones, exactly as `update` does.
+nothing. The lease is `.ulsp/plugin.lease` in the project root, beside the
+lockfile, so it holds whatever cache directory each command uses; `.ulsp/`
+ignores itself in git.
 
-A URL that is refused is printed without its `user:password@` and query.
+A repository is one pin. `install <git-url>` at a commit that is already
+pinned refuses an archive whose files differ from the pinned ones, exactly as
+`update` does, and refuses a manifest that now carries another name — whatever
+that manifest calls itself. `remove` the old pin first to follow a rename.
+
+A URL that is refused is printed without its `user:password@` and query; one
+that cannot be split without doubt (an `@` that may end a password) is printed
+as `<redacted>` only.
 
 ## `ulsp.lock`
 

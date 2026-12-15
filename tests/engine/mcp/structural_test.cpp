@@ -175,6 +175,29 @@ TEST(EngineStructuralRules, ManyMatchesAgainstManyRuleMatches) {
     EXPECT_EQ(kept("foo($X)", not_has("bar($Y)"), text, 1), (std::vector<std::string>{"foo(1)"}));
 }
 
+// Depths come from one walk of the tree, not a climb to the root per match:
+// on calls nested 2000 deep each match is one level below the last, every
+// one has the innermost `bar` and all but the outermost are inside a `foo`.
+TEST(EngineStructuralRules, DeepNestingKeepsEveryAncestorAndDescendant) {
+    constexpr std::size_t deep = 2000;
+    std::string text;
+    for (std::size_t i = 0; i < deep; ++i) {
+        text += "foo(";
+    }
+    text += "bar()" + std::string(deep, ')') + ";\n";
+    const StructuralPattern p(lang("typescript"), "foo($$$)");
+    const auto all = p.find(text, 100000, std::stop_token{});
+    ASSERT_EQ(all.size(), deep);
+    for (std::size_t i = 1; i < all.size(); ++i) {
+        EXPECT_EQ(all[i].depth - all[i - 1].depth, all[1].depth - all[0].depth) << i;
+        EXPECT_GT(all[i].depth, all[i - 1].depth) << i;
+    }
+    EXPECT_EQ(kept("foo($$$)", has("bar()"), text, 100000).size(), deep);
+    EXPECT_TRUE(kept("foo($$$)", not_has("bar()"), text, 100000).empty());
+    EXPECT_EQ(kept("foo($$$)", inside("foo($$$)"), text, 100000).size(), deep - 1);
+    EXPECT_EQ(kept("foo($$$)", not_inside("foo($$$)"), text, 1).size(), 1U);
+}
+
 // A search cut short answers nothing: a negated rule whose query did not run
 // would otherwise read as "no such node" and keep every match.
 TEST(EngineStructuralRules, AStoppedSearchReturnsNoUnverifiedMatch) {

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 
 namespace ulsp::plugin {
 namespace {
@@ -43,6 +44,32 @@ bool lower_hex(std::string_view s) {
                        [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
 }
 
+/// The host of `host[:port]` — letters, digits, `.` and `-`, or a bracketed
+/// IPv6 literal, then an optional all-digit port — or nothing when the text
+/// is anything else: `user:password`, for one.
+std::optional<std::string_view> host_of(std::string_view authority) noexcept {
+    std::string_view host = authority.substr(0, authority.find(':'));
+    if (authority.starts_with('[')) {
+        const std::size_t close = authority.find(']');
+        if (close == std::string_view::npos) {
+            return std::nullopt;
+        }
+        host = authority.substr(0, close + 1);
+    } else if (host.empty() || !std::all_of(host.begin(), host.end(), [](char c) {
+                   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                          (c >= '0' && c <= '9') || c == '.' || c == '-';
+               })) {
+        return std::nullopt;
+    }
+    const std::string_view port = authority.substr(host.size());
+    if (!port.empty() &&
+        (port.front() != ':' || port.size() == 1 ||
+         !std::all_of(port.begin() + 1, port.end(), [](char c) { return c >= '0' && c <= '9'; }))) {
+        return std::nullopt;
+    }
+    return host;
+}
+
 } // namespace
 
 bool is_source_url(std::string_view url) noexcept {
@@ -54,20 +81,19 @@ bool is_source_url(std::string_view url) noexcept {
         })) {
         return false;
     }
+    // What sits where the host belongs must be a host: `user:password` there
+    // (its '@' swallowed by a '/' in the password) would be checked in.
+    const std::size_t start = url.find("://") == std::string_view::npos ? 0 : url.find("://") + 3;
+    const std::optional<std::string_view> host =
+        host_of(url.substr(start, url.find('/', start) - start));
+    if (!host.has_value()) {
+        return false;
+    }
     if (url.starts_with("https://")) {
-        return url.size() > 8 && url[8] != '/';
+        return true;
     }
-    if (url.starts_with("http://")) {
-        const std::string_view rest = url.substr(7);
-        for (const std::string_view host : {"localhost", "127.0.0.1", "[::1]"}) {
-            const std::string_view after = rest.substr(std::min(host.size(), rest.size()));
-            if (rest.starts_with(host) &&
-                (after.empty() || after.front() == ':' || after.front() == '/')) {
-                return true;
-            }
-        }
-    }
-    return false;
+    return url.starts_with("http://") &&
+           (*host == "localhost" || *host == "127.0.0.1" || *host == "[::1]");
 }
 
 bool is_ref_name(std::string_view ref) noexcept {
@@ -84,20 +110,39 @@ bool is_ref_name(std::string_view ref) noexcept {
 }
 
 std::string redacted_url(std::string_view text) {
-    const std::size_t query = text.find_first_of("?#");
-    std::string out(text.substr(0, query));
-    if (query != std::string_view::npos) {
-        out += "?<redacted>";
+    const std::string_view hidden = "<redacted>";
+    const std::size_t scheme = text.find("://");
+    const std::size_t start = scheme == std::string_view::npos ? 0 : scheme + 3;
+    const std::size_t end = std::min(text.find_first_of("/?#", start), text.size());
+    const std::string_view authority = text.substr(start, end - start);
+    const std::string_view rest = text.substr(end);
+    const std::size_t later_at = rest.find('@');
+    // A path is shown, a query or fragment never.
+    const auto shown = [&](std::string_view host) {
+        const std::size_t query = rest.find_first_of("?#");
+        std::string out(text.substr(0, start));
+        out.append(host).append(rest.substr(0, query));
+        return query == std::string_view::npos ? out : out.append("?").append(hidden);
+    };
+    if (const std::size_t at = authority.rfind('@'); at != std::string_view::npos) {
+        // user:password@host. A second '@' further on means the password may
+        // hold a '/', and what looks like the host is part of it.
+        return later_at == std::string_view::npos
+                   ? shown(std::string(hidden).append(authority.substr(at)))
+                   : std::string(hidden);
     }
-    const std::size_t scheme = out.find("://");
-    const std::size_t start = scheme == std::string::npos ? 0 : scheme + 3;
-    const std::size_t slash = out.find('/', start);
-    // The last '@' of the authority: everything before it is user:password.
-    const std::size_t at = out.rfind('@', slash == std::string::npos ? out.size() : slash);
-    if (at != std::string::npos && at >= start) {
-        out.replace(start, at - start, "<redacted>");
+    if (later_at == std::string_view::npos) {
+        return shown(authority);
     }
-    return out;
+    // An '@' after the authority is `<url>@<ref>` — or the end of a password
+    // holding '/', '?' or '#', whose start then sits where the host should be.
+    // Shown only when that place holds what can only be a host.
+    const std::optional<std::string_view> host = host_of(authority);
+    const bool plain = scheme != std::string_view::npos && host.has_value() &&
+                       (host->starts_with('[') || host->find('.') != std::string_view::npos ||
+                        *host == "localhost") &&
+                       rest.find_first_of("?#") > later_at;
+    return plain ? shown(authority) : std::string(hidden);
 }
 
 bool is_commit_id(std::string_view text) noexcept {

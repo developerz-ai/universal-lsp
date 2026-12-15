@@ -60,7 +60,11 @@ TEST(EngineInstallPluginSource, ARefusedArgumentIsEchoedWithoutItsSecrets) {
     for (const std::string_view argument :
          {"https://user:s3cret@github.com/o/r", "https://github.com/o/r?token=s3cret",
           "https://s3cret@github.com/o/r@v1", "https://github.com/o/r@v1?token=s3cret",
-          "s3cret@github.com:o/r.git", "https://user:s3cret@github.com"}) {
+          "s3cret@github.com:o/r.git", "https://user:s3cret@github.com",
+          // A password holding ? / # or @ moves the delimiter a parser would look for.
+          "https://user:s3?cret@github.com/o/r", "https://user:s3cret/x@github.com/o/r",
+          "https://user:s3#cret@github.com/o/r", "https://user:s3@cret/x@github.com/o/r",
+          "https://s3_cret/x@github.com/o/r", "s3?cret@github.com:o/r.git"}) {
         const std::string error = error_of(argument);
         EXPECT_EQ(error.find("s3cret"), std::string::npos) << error;
         EXPECT_NE(error.find("<redacted>"), std::string::npos) << error;

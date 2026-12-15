@@ -107,8 +107,9 @@ int main(int argc, char** argv) {
     }
 
     // The rule's cost alone: both arms skip the same files (the prefilter),
-    // run the rule's query only when the pattern matched, and filter. They
-    // differ in one thing: a parse per pattern (before) or one for both.
+    // run the rule's query only when the pattern matched, and filter with the
+    // same indexed filter (keep_related). They differ in one thing: a parse
+    // per pattern (before) or one for both.
     ulsp::indexer::StructuralRuleSpec spec;
     spec.inside = inside;
     const StructuralPattern rule(*language, inside);
@@ -120,18 +121,13 @@ int main(int argc, char** argv) {
             if (!pattern.may_match(text) || !rule.may_match(text)) {
                 continue;
             }
-            const auto found = pattern.find(text, all, {});
-            if (found.empty()) {
+            auto found_here = pattern.find(text, all, {});
+            if (found_here.empty()) {
                 continue;
             }
-            const auto outer = rule.find(text, all, {});
-            kept_per_rule +=
-                static_cast<std::size_t>(std::ranges::count_if(found, [&](const auto& m) {
-                    return std::ranges::any_of(outer, [&](const auto& o) {
-                        return o.start_byte <= m.start_byte && m.end_byte <= o.end_byte &&
-                               o.depth < m.depth;
-                    });
-                }));
+            ulsp::indexer::keep_related(found_here, rule.find(text, all, {}),
+                                        ulsp::indexer::Relation::inside, false, {});
+            kept_per_rule += found_here.size();
         }
     });
     std::size_t kept = 0;

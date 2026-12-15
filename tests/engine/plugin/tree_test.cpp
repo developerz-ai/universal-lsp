@@ -128,5 +128,34 @@ TEST(EnginePluginTree, AStoredTreeHoldsNoLinks) {
 }
 #endif
 
+// One line of the listing per file: a path that holds a newline could spell a
+// second file's line, and two different trees would hash alike.
+TEST(EnginePluginTree, APathWithAControlCharacterIsNeverHashed) {
+    EXPECT_THROW((void)content_hash({{"a\nb", "x"}}), core::IntegrityError);
+    // The forgery itself: one file whose name spells a second file's line.
+    const std::string forged = "a\n" + sha256_hex("y") + "  b";
+    EXPECT_THROW((void)content_hash({{forged, "x"}}), core::IntegrityError);
+    EXPECT_THROW((void)content_hash({{"tab\there", ""}}), core::IntegrityError);
+    EXPECT_THROW((void)content_hash({{std::string("nul\0", 4), ""}}), core::IntegrityError);
+    EXPECT_THROW((void)content_hash({{"del\x7F", ""}}), core::IntegrityError);
+}
+
+#if !defined(_WIN32)
+TEST(EnginePluginTree, AStoredFileNameWithANewlineIsNotATree) {
+    const test::TempDir dir;
+    write(dir.path() / "tree" / "plugin.lua", "x");
+    write(dir.path() / "tree" / "a\nb", "y");
+    EXPECT_EQ(error_of(dir.path() / "tree"),
+              (dir.path() / "tree").generic_string() +
+                  " holds a file whose name has a control character");
+    // In a directory name as well.
+    fs::remove(dir.path() / "tree" / "a\nb");
+    write(dir.path() / "tree" / "q\nr" / "tags.scm", "y");
+    EXPECT_EQ(error_of(dir.path() / "tree"),
+              (dir.path() / "tree").generic_string() +
+                  " holds a file whose name has a control character");
+}
+#endif
+
 } // namespace
 } // namespace ulsp::plugin

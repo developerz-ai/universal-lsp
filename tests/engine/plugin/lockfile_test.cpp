@@ -100,7 +100,10 @@ TEST(EnginePluginLockfile, PlainHttpIsForThisMachineOnly) {
     }
     for (const std::string_view url :
          {"http://example.com/o/r", "http://127.0.0.1.evil.example/o/r", "http://localhostx/o",
-          "https://", "https://x/a b", "file:///tmp/r"}) {
+          "https://", "https://x/a b", "file:///tmp/r",
+          // Not a host where the host belongs: a password that swallowed its '@'.
+          "https://user:s3cret/x", "https://to_ken/x", "https://host:/x", "https://host:80a/x",
+          "https://[::1/x", "http://localhost:pw/x"}) {
         EXPECT_NE(error_of("version = 2\n" + entry("t", url, sha1)).find("is not an https URL"),
                   std::string::npos)
             << url;
@@ -186,6 +189,16 @@ TEST(EnginePluginLockfile, ARefusedUrlIsNeverEchoedWithItsSecrets) {
     EXPECT_EQ(redacted_url("https://github.com/o/r@v1.2.0"), "https://github.com/o/r@v1.2.0");
     EXPECT_EQ(redacted_url("https://a@b@host/o/r"), "https://<redacted>@host/o/r");
     EXPECT_EQ(redacted_url("https://user:pw@host"), "https://<redacted>@host");
+    EXPECT_EQ(redacted_url("http://127.0.0.1:8080/o/r@v1"), "http://127.0.0.1:8080/o/r@v1");
+    EXPECT_EQ(redacted_url("https://[::1]:9/o/r@v1?x=1"), "https://[::1]:9/o/r@v1?<redacted>");
+    // An '@' the text cannot place for certain: nothing of the input is shown.
+    for (const std::string_view doubtful :
+         {"https://user:pa?ss@host.example/o/r", "https://user:pa/ss@host.example/o/r",
+          "https://user:pa#ss@host.example", "https://user:pa@ss/x@host.example/o/r",
+          "https://to_ken/x@host.example/o/r", "https://token/x@host.example/o/r",
+          "https://host.example:pw/x@v1", "pa?ss@github.com:o/r.git", "host.example/o/r@v1"}) {
+        EXPECT_EQ(redacted_url(doubtful), "<redacted>") << doubtful;
+    }
     const std::string error =
         error_of("version = 2\n" + entry("t", "https://user:s3cret@x/t.git?k=v", sha1));
     EXPECT_EQ(error.find("s3cret"), std::string::npos) << error;

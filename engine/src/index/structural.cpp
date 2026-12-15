@@ -6,6 +6,7 @@
 
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "analysis/parse/ts_handles.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,6 +14,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <unordered_map>
 
 namespace ulsp::indexer {
 namespace {
@@ -177,6 +179,7 @@ struct StructuralPattern::Compiled {
     std::vector<Match> collect(TSNode root, std::string_view text, std::size_t limit,
                                const std::stop_token& stop) const {
         std::vector<Match> out;
+        std::vector<TSNode> nodes; // of `out`
         analysis::parse::RunOptions options;
         options.stop = stop;
         analysis::parse::run_query(
@@ -191,10 +194,7 @@ struct StructuralPattern::Compiled {
                         found.end_byte = ts_node_end_byte(c.node);
                         found.start_line = ts_node_start_point(c.node).row;
                         found.end_line = ts_node_end_point(c.node).row;
-                        for (TSNode up = ts_node_parent(c.node); !ts_node_is_null(up);
-                             up = ts_node_parent(up)) {
-                            ++found.depth;
-                        }
+                        nodes.push_back(c.node);
                         continue;
                     }
                     const std::string_view name = query->capture_name(c.id);
@@ -205,7 +205,49 @@ struct StructuralPattern::Compiled {
                 }
                 out.push_back(std::move(found));
             });
+        if (nodes.size() == out.size()) { // always: the query captures its match
+            set_depths(root, nodes, out, stop);
+        }
         return out;
+    }
+
+    /// Each match's depth, in one walk of the tree down to the last matched
+    /// node — not a climb to the root per match, which is quadratic on deep
+    /// nesting.
+    static void set_depths(TSNode root, const std::vector<TSNode>& nodes, std::vector<Match>& out,
+                           const std::stop_token& stop) {
+        std::unordered_multimap<const void*, std::size_t> wanted;
+        for (std::size_t i = 0; i < nodes.size(); ++i) {
+            wanted.emplace(nodes[i].id, i);
+        }
+        std::size_t left = nodes.size();
+        std::size_t visited = 0;
+        std::uint32_t depth = 0;
+        analysis::parse::TreeCursor cursor(root);
+        while (left != 0) {
+            constexpr std::size_t every = 4096;
+            if (visited++ % every == 0 && stop.stop_requested()) {
+                return;
+            }
+            const TSNode at = ts_tree_cursor_current_node(cursor.get());
+            const auto [first, last] = wanted.equal_range(at.id);
+            for (auto it = first; it != last; ++it) {
+                if (ts_node_eq(nodes[it->second], at)) {
+                    out[it->second].depth = depth;
+                    --left;
+                }
+            }
+            if (ts_tree_cursor_goto_first_child(cursor.get())) {
+                ++depth;
+                continue;
+            }
+            while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
+                if (!ts_tree_cursor_goto_parent(cursor.get())) {
+                    return;
+                }
+                --depth;
+            }
+        }
     }
 };
 
@@ -358,6 +400,24 @@ private:
 
 } // namespace
 
+void keep_related(std::vector<StructuralPattern::Match>& matches,
+                  const std::vector<StructuralPattern::Match>& others, Relation relation,
+                  bool negated, const std::stop_token& stop) {
+    const Spans index(others);
+    std::size_t polled = 0;
+    std::erase_if(matches, [&](const StructuralPattern::Match& m) {
+        constexpr std::size_t every = 4096;
+        if (polled++ % every == 0 && stop.stop_requested()) {
+            return true;
+        }
+        const bool holds = relation == Relation::inside ? index.encloses(m) : index.within(m);
+        return holds == negated;
+    });
+    if (stop.stop_requested()) {
+        matches.clear(); // cut short: nothing was verified
+    }
+}
+
 StructuralRules::StructuralRules(const analysis::parse::Language& language,
                                  const StructuralRuleSpec& spec) {
     const auto add = [&](std::string_view name, const std::string& pattern, bool within,
@@ -404,16 +464,8 @@ std::vector<StructuralPattern::Match> StructuralRules::find(const StructuralPatt
         if (!rule.pattern->may_match(text)) {
             continue; // negated, and it matches nowhere: it holds for every match
         }
-        const Spans others(rule.pattern->compiled_->collect(root, text, all, stop));
-        std::size_t polled = 0;
-        std::erase_if(matches, [&](const StructuralPattern::Match& m) {
-            constexpr std::size_t every = 4096;
-            if (polled++ % every == 0 && stop.stop_requested()) {
-                return true; // answered empty below
-            }
-            const bool holds = rule.within ? others.encloses(m) : others.within(m);
-            return holds == rule.negated;
-        });
+        keep_related(matches, rule.pattern->compiled_->collect(root, text, all, stop),
+                     rule.within ? Relation::inside : Relation::has, rule.negated, stop);
     }
     if (stop.stop_requested()) {
         return {}; // a query or filter cut short verified nothing

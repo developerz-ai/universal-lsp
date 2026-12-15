@@ -1,13 +1,12 @@
 #include "engine/install/plugin_install.hpp"
 
-#include "engine/core/hash.hpp"
 #include "engine/core/private_dir.hpp"
 #include "engine/install/plugin_tree.hpp"
 #include "engine/plugin/lockfile.hpp"
 #include "engine/plugin/registry.hpp"
 #include "engine/plugin/store.hpp"
-#include "engine/update/archive.hpp"
 #include "install/config_lease.hpp"
+#include "install/plugin_stage.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -27,42 +26,43 @@ using plugin::Lockfile;
 
 constexpr const char* seam = "ulsp plugin";
 
-std::string short_id(std::string_view commit) {
-    return std::string(commit.substr(0, 12));
-}
-
-void replace_all(std::string& text, std::string_view from, std::string_view to) {
-    for (std::size_t at = text.find(from); at != std::string::npos;
-         at = text.find(from, at + to.size())) {
-        text.replace(at, from.size(), to);
-    }
-}
-
-const fs::path& created(const fs::path& dir) {
-    if (const std::error_code ec = core::create_private_directories(dir)) {
-        throw core::IoError(seam,
-                            "cannot create " + dir.generic_string() + " (" + ec.message() + ")",
-                            "check the permissions of the cache directory");
-    }
-    return dir;
-}
-
 /// One mutating command per project at a time: two that read the same
-/// ulsp.lock would each write it back without the other's pin.
+/// ulsp.lock would each write it back without the other's pin. The lease is a
+/// file beside the lockfile, so every writer of that lockfile contends on it
+/// whatever cache directory it runs with.
 class Lease {
 public:
-    explicit Lease(const PluginEnv& env)
-        : lease_(created(plugin_lease_path(env).parent_path()) / plugin_lease_path(env).filename(),
-                 ConfigLease::Mode::client) {
+    explicit Lease(const PluginEnv& env) : lease_(prepared(env), ConfigLease::Mode::client) {
         if (!lease_.valid()) {
             throw core::ConfigError(seam,
                                     "another `ulsp plugin` command is changing " +
-                                        (env.root / "ulsp.lock").generic_string(),
+                                        (env.root / "ulsp.lock").generic_string() + " (its lease " +
+                                        plugin_lease_path(env).generic_string() +
+                                        " is held, or cannot be opened)",
                                     "wait for it to finish, then run this again");
         }
     }
 
 private:
+    /// `<root>/.ulsp/` with the `.gitignore` every writer of that directory
+    /// leaves there (ADR 0014), so the lease is never committed.
+    static fs::path prepared(const PluginEnv& env) {
+        const fs::path lease = plugin_lease_path(env);
+        std::error_code ec;
+        fs::create_directories(lease.parent_path(), ec);
+        if (ec) {
+            throw core::IoError(seam,
+                                "cannot create " + lease.parent_path().generic_string() + " (" +
+                                    ec.message() + ")",
+                                "the project root must be writable: ulsp.lock is written there");
+        }
+        const fs::path ignore = lease.parent_path() / ".gitignore";
+        if (!fs::exists(fs::symlink_status(ignore, ec))) {
+            std::ofstream(ignore, std::ios::binary) << "*\n";
+        }
+        return lease;
+    }
+
     ConfigLease lease_;
 };
 
@@ -127,139 +127,6 @@ private:
     core::PrivateDir staging_;
 };
 
-struct Fetched {
-    std::string commit;
-    std::string content;
-    std::vector<TreeFile> files;
-};
-
-/// The forge's archive of `ref`, with the commit it was cut from.
-Fetched fetch_tree(const PluginEnv& env, const std::string& git, const std::string& ref) {
-    const std::string url = archive_url(git, ref);
-    core::Result<std::string> body = env.fetch(url);
-    if (!body) {
-        throw core::IoError(seam, "cannot fetch " + url + ": " + body.error().problem(),
-                            body.error().fix());
-    }
-    core::Result<std::string> tar = update::gunzip(body.value(), max_tree_bytes);
-    if (!tar) {
-        throw core::IntegrityError(seam, url + " is not a gzip tarball: " + tar.error().problem(),
-                                   "check that the URL names a repository on a supported forge "
-                                   "(docs/plugins/distribution.md)");
-    }
-    PluginTree tree = read_plugin_archive(tar.value());
-    const bool by_commit = plugin::is_commit_id(ref);
-    if (tree.commit.empty() && by_commit) {
-        tree.commit = ref;
-    }
-    if (!plugin::is_commit_id(tree.commit)) {
-        throw core::IntegrityError(seam, url + " does not say which commit it was cut from",
-                                   "this forge's archives carry no commit id; pin a full commit: "
-                                   "`ulsp plugin install " +
-                                       git + "@<40 hex digits>`");
-    }
-    if (by_commit && tree.commit != ref) {
-        throw core::IntegrityError(seam,
-                                   url + " was cut from commit " + tree.commit + ", not " + ref,
-                                   "the forge answered with another commit; do not install it");
-    }
-    std::string content = content_hash(tree.files);
-    return {std::move(tree.commit), std::move(content), std::move(tree.files)};
-}
-
-void verify_stored(const fs::path& dir, const std::string& content) {
-    if (const std::string actual = content_hash(read_tree(dir)); actual != content) {
-        throw core::IntegrityError(seam,
-                                   "the plugin store's " + dir.generic_string() + " holds " +
-                                       actual + ", not the " + content + " it is named for",
-                                   "it was edited after install; delete that directory and run "
-                                   "`ulsp plugin install`");
-    }
-}
-
-/// A fetched tree in a staging directory of the store, loaded the way the
-/// daemon will load it. Leaves the store untouched unless `publish` runs.
-class Staged {
-public:
-    Staged(const PluginEnv& env, std::string origin, Fetched fetched)
-        : origin_(std::move(origin)), fetched_(std::move(fetched)),
-          staging_(created(env.store), ".stage-"), tree_(staging_.path() / "tree") {
-        if (std::none_of(fetched_.files.begin(), fetched_.files.end(),
-                         [](const TreeFile& f) { return f.path == "plugin.lua"; })) {
-            throw core::PluginError(origin_, "the repository has no plugin.lua at its root",
-                                    "a plugin repository is one plugin directory "
-                                    "(docs/plugins/distribution.md)");
-        }
-        write_tree(tree_, fetched_.files);
-        // What reached the disk is what gets pinned: a filesystem that merged
-        // two of the archive's names would otherwise publish a tree that can
-        // never hash to its pin again.
-        if (content_hash(read_tree(tree_)) != fetched_.content) {
-            throw core::IntegrityError(seam,
-                                       origin_ + ": the files written to " +
-                                           tree_.generic_string() + " are not the archive's files",
-                                       "this filesystem cannot hold the plugin's file names "
-                                       "apart; report the plugin's file list");
-        }
-        try {
-            report_ = plugin::check_plugin_dir(tree_, env.options);
-            plugin_ = plugin::load_plugin_dir(tree_, env.options);
-        } catch (const core::PluginError& e) {
-            // Name the source, not a staging directory that is about to vanish.
-            std::string where = e.seam();
-            std::string problem = e.problem();
-            replace_all(where, tree_.generic_string(), origin_);
-            replace_all(problem, tree_.generic_string(), origin_);
-            throw core::PluginError(where, problem, e.fix());
-        }
-        plugin_->origin = origin_;
-    }
-
-    const std::string& name() const noexcept { return report_.name; }
-
-    const std::string& version() const noexcept { return report_.version; }
-
-    const std::string& commit() const noexcept { return fetched_.commit; }
-
-    const std::string& content() const noexcept { return fetched_.content; }
-
-    const plugin::Plugin& plugin() const {
-        if (!plugin_.has_value()) {
-            throw core::PluginError(origin_, "the staged plugin was read before it was loaded",
-                                    "load() the staged tree before asking for its plugin");
-        }
-        return *plugin_;
-    }
-
-    /// Moves the tree into `store` in one rename; one already there must be the same bytes.
-    void publish(const fs::path& store) const {
-        const fs::path dest = store / fetched_.content.substr(fetched_.content.find(':') + 1);
-        std::error_code ec;
-        if (!fs::exists(fs::symlink_status(dest, ec))) {
-            fs::rename(tree_, dest, ec);
-            if (!ec) {
-                return;
-            }
-            std::error_code again;
-            if (!fs::exists(fs::symlink_status(dest, again))) { // else: published meanwhile
-                throw core::IoError(seam,
-                                    "cannot move the plugin into " + dest.generic_string() + " (" +
-                                        ec.message() + ")",
-                                    "check the permissions of the plugin store");
-            }
-        }
-        verify_stored(dest, fetched_.content);
-    }
-
-private:
-    std::string origin_;
-    Fetched fetched_;
-    core::PrivateDir staging_;
-    fs::path tree_;
-    plugin::CheckReport report_;
-    std::optional<plugin::Plugin> plugin_;
-};
-
 using StagedList = std::vector<std::unique_ptr<Staged>>;
 
 /// Loads the whole set `lock` would pin — each staged tree as staged, every
@@ -281,6 +148,11 @@ void check_together(const PluginEnv& env, const Lockfile& lock, const StagedList
 /// Steps 4-6 of plugin_install.hpp: stage the lockfile, publish, rename.
 void commit(const PluginEnv& env, const Lockfile& lock, const StagedList& staged,
             bool write_lockfile) {
+    // Every destination that already exists is hashed before the first tree
+    // moves: an edited store entry refuses the whole command, not its tail.
+    for (const auto& tree : staged) {
+        tree->check_destination(env.store);
+    }
     std::optional<LockWrite> next;
     if (write_lockfile) {
         next.emplace(env.root, lock);
@@ -305,15 +177,7 @@ core::IntegrityError other_bytes(const LockedPlugin& pin, const std::string& ser
 } // namespace
 
 fs::path plugin_lease_path(const PluginEnv& env) {
-    std::error_code ec;
-    const fs::path root = fs::weakly_canonical(env.root, ec);
-    constexpr std::string_view digits = "0123456789abcdef";
-    std::uint64_t hash = core::hash64((ec ? env.root : root).generic_string());
-    std::string name(16, '0');
-    for (std::size_t i = 16; i-- > 0; hash >>= 4U) {
-        name[i] = digits[hash & 0xFU];
-    }
-    return env.store / ".locks" / name;
+    return env.root / ".ulsp" / "plugin.lease";
 }
 
 std::string install_plugin(const PluginEnv& env, const PluginSource& source) {
@@ -322,9 +186,24 @@ std::string install_plugin(const PluginEnv& env, const PluginSource& source) {
     refuse_unmigrated(lock);
     StagedList staged;
     Fetched fetched = fetch_tree(env, source.git, source.ref);
+    // By repository first, whatever the manifest inside now calls itself: a
+    // commit already pinned must still be the pinned bytes.
+    const auto same_git = std::find_if(lock.plugins.begin(), lock.plugins.end(),
+                                       [&](const LockedPlugin& p) { return p.git == source.git; });
+    if (same_git != lock.plugins.end() && same_git->commit == fetched.commit &&
+        same_git->content != fetched.content) {
+        throw other_bytes(*same_git, fetched.content);
+    }
     const std::string origin = source.git + "@" + short_id(fetched.commit);
     staged.push_back(std::make_unique<Staged>(env, origin, std::move(fetched)));
     const Staged& tree = *staged.front();
+    if (same_git != lock.plugins.end() && same_git->name != tree.name()) {
+        throw core::PluginError(origin,
+                                "the plugin is now named '" + tree.name() +
+                                    "', ulsp.lock pins this repository as '" + same_git->name + "'",
+                                "one repository is one pin: run `ulsp plugin remove " +
+                                    same_git->name + "` first, then install it under its new name");
+    }
     LockedPlugin pin{tree.name(), source.git, source.ref, tree.commit(), tree.content()};
     std::string was = "new";
     if (LockedPlugin* old = find(lock, pin.name)) {
@@ -332,9 +211,6 @@ std::string install_plugin(const PluginEnv& env, const PluginSource& source) {
             throw core::ConfigError(
                 seam, "ulsp.lock already pins a plugin named '" + pin.name + "' from " + old->git,
                 "run `ulsp plugin remove " + pin.name + "` first if this repository replaces it");
-        }
-        if (old->commit == pin.commit && old->content != pin.content) {
-            throw other_bytes(*old, pin.content);
         }
         was = old->commit == pin.commit ? "unchanged" : "was " + short_id(old->commit);
         *old = pin;

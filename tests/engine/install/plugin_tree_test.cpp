@@ -114,7 +114,10 @@ TEST(EngineInstallPluginTree, TheHashIsOverTheFilesNotTheArchive) {
 // the pin must mean the same files on Linux, macOS and Windows.
 TEST(EngineInstallPluginTree, RefusesNamesWindowsWouldFoldOntoAnotherFile) {
     for (const std::string name :
-         {"README.", "docs./x", "trailing ", "NUL", "aux.scm", "queries/COM1.scm", "lpt9", "con"}) {
+         {"README.", "docs./x", "trailing ", "NUL", "aux.scm", "queries/COM1.scm", "lpt9", "con",
+          "COM0", "nul .txt", "CONIN$", "conout$.log",
+          // COM and LPT followed by a superscript one, two or three are devices too.
+          "COM\xC2\xB9", "lpt\xC2\xB2.txt", "queries/com\xC2\xB3"}) {
         const std::string error = error_of(top_with(test::entries({{"toy-1.0.0/" + name, "x"}})));
         EXPECT_NE(error.find("has a name Windows cannot store"), std::string::npos)
             << name << ": " << error;
@@ -126,9 +129,12 @@ TEST(EngineInstallPluginTree, RefusesNamesWindowsWouldFoldOntoAnotherFile) {
             << name;
     }
     // Near misses are ordinary names.
-    const PluginTree tree = read_plugin_archive(top_with(test::entries(
-        {{"toy-1.0.0/.gitignore", ""}, {"toy-1.0.0/console.scm", ""}, {"toy-1.0.0/com10", ""}})));
-    EXPECT_EQ(tree.files.size(), 4U);
+    const PluginTree tree = read_plugin_archive(top_with(
+        test::entries({{"toy-1.0.0/.gitignore", ""},
+                       {"toy-1.0.0/console.scm", ""},
+                       {"toy-1.0.0/com10", ""},
+                       {"toy-1.0.0/COM\xE2\x81\xB4", ""}}))); // superscript four names no device
+    EXPECT_EQ(tree.files.size(), 5U);
 }
 
 TEST(EngineInstallPluginTree, WritesWhatTheStoreReaderReadsBack) {

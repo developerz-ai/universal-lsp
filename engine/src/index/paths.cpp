@@ -1,7 +1,8 @@
 // Dependency paths over the snapshot's graph: the best one (Dijkstra over
 // uncertain hops, then hops) and the k best loopless ones within a hop limit
-// (Yen's deviations, each a walk that never leaves the limit's neighbourhood
-// and polls for cancellation). Certain edges only unless asked: a guess never
+// (a bounded first walk, then Yen's deviations: none leaves the limit's
+// neighbourhood, each polls for cancellation; walks beyond the limit only
+// explain the answer, afterwards). Certain edges only unless asked: a guess never
 // silently routes.
 #include "engine/index/queries.hpp"
 
@@ -11,6 +12,7 @@
 #include <queue>
 #include <span>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -117,12 +119,29 @@ struct Scratch {
     /// The fewest hops among the labels settled at a node.
     std::vector<std::uint32_t> fewest;
     std::vector<std::uint32_t> touched;
+    /// The fewest uncertain hops queued per (node, hops): a second arrival
+    /// that is no better queues nothing, so a node many callers share costs
+    /// one label per hop count, not one per caller.
+    std::unordered_map<std::uint64_t, std::uint32_t> queued;
+    /// Labels queued, all walks of the answer.
+    std::size_t labels = 0;
+
+    /// True when a label of `uncertain` at (`node`, `hops`) is worth queueing.
+    bool improves(std::uint32_t node, std::uint32_t hops, std::uint32_t uncertain) {
+        const auto [it, fresh] = queued.try_emplace((std::uint64_t{node} << 32U) | hops, uncertain);
+        if (!fresh && it->second <= uncertain) {
+            return false;
+        }
+        it->second = uncertain;
+        return true;
+    }
 
     void reset() {
         for (const auto n : touched) {
             fewest[n] = unreached;
         }
         touched.clear();
+        queued.clear();
     }
 };
 
@@ -185,6 +204,10 @@ std::optional<DependencyPath> bounded_path(const QueryGraph& g, std::uint32_t fr
                 continue;
             }
             const Cost next{c.first + (sure ? 0U : 1U), c.second + 1};
+            if (!scratch.improves(e.node, next.second, next.first)) {
+                continue;
+            }
+            ++scratch.labels;
             labels.push_back({next, e.node, at, e});
             queue.emplace(next, e.node, static_cast<std::uint32_t>(labels.size() - 1));
         }
@@ -207,37 +230,63 @@ PathResult dependency_path(const IndexSnapshot& snap, std::uint32_t from, std::u
     return result;
 }
 
+namespace {
+
+/// Why nothing fits, or what the shown routes are not: walks beyond the hop
+/// limit, run only after the bounded search has answered. Cut by the stop,
+/// they leave `unexplained` and take nothing back.
+void explain(const QueryGraph& g, std::uint32_t from, std::uint32_t to, bool allow_heuristic,
+             std::uint32_t max_hops, const std::function<bool()>& stop, PathsResult& result) {
+    Halt halt{&stop};
+    auto any = best_path(g, from, to, allow_heuristic, halt);
+    if (!halt.stopped && !any && !allow_heuristic && result.paths.empty()) {
+        result.uncertain_exists = best_path(g, from, to, true, halt).has_value();
+    }
+    if (halt.stopped) {
+        result.unexplained = true;
+    } else if (any && any->edges.size() > max_hops) {
+        result.over_limit = std::move(any);
+    }
+}
+
+} // namespace
+
 PathsResult dependency_paths(const IndexSnapshot& snap, std::uint32_t from, std::uint32_t to,
                              bool allow_heuristic, std::size_t k, std::uint32_t max_hops,
                              const std::function<bool()>& stop) {
     const QueryGraph& g = snap.graph();
     PathsResult result;
     Halt halt{&stop};
+    if (k <= 1) { // dependency_path's answer, cancellable
+        auto best = best_path(g, from, to, allow_heuristic, halt);
+        if (!halt.stopped && !best && !allow_heuristic) {
+            result.uncertain_exists = best_path(g, from, to, true, halt).has_value();
+        }
+        result.truncated = halt.stopped;
+        if (!halt.stopped && best) {
+            if (best->edges.size() > max_hops) {
+                result.over_limit = std::move(best);
+            } else {
+                result.paths.push_back(std::move(*best));
+            }
+        }
+        return result;
+    }
+    // Routes first, and only within the limit: a deadline is spent on what
+    // can be shown. What lies beyond is looked at afterwards (explain).
+    Scratch scratch(g.size());
     const auto cut = [&] {
         result.truncated = halt.stopped;
+        result.labels = scratch.labels;
         return halt.stopped;
     };
-    auto first = best_path(g, from, to, allow_heuristic, halt);
+    auto first = bounded_path(g, from, to, allow_heuristic, max_hops, {}, scratch, halt);
     if (cut()) {
         return result;
     }
     if (!first) {
-        result.uncertain_exists =
-            !allow_heuristic && best_path(g, from, to, true, halt).has_value();
-        cut();
+        explain(g, from, to, allow_heuristic, max_hops, stop, result);
         return result;
-    }
-    Scratch scratch(g.size());
-    if (first->edges.size() > max_hops) {
-        // Over the limit. On certain edges alone the best path is the
-        // shortest, so none fits; with guesses a route that guesses more may.
-        result.over_limit = std::exchange(first, std::nullopt);
-        if (k > 1 && allow_heuristic) {
-            first = bounded_path(g, from, to, true, max_hops, {}, scratch, halt);
-        }
-        if (cut() || !first) {
-            return result;
-        }
     }
     result.paths.push_back(std::move(*first));
     const auto better = [](const DependencyPath& a, const DependencyPath& b) {
@@ -296,6 +345,11 @@ PathsResult dependency_paths(const IndexSnapshot& snap, std::uint32_t from, std:
         }
         result.paths.push_back(std::move(*best));
         pool.erase(best);
+    }
+    cut();
+    if (result.paths.front().uncertain != 0) {
+        // The best that fits guesses: a route that guesses less may be longer.
+        explain(g, from, to, allow_heuristic, max_hops, stop, result);
     }
     return result;
 }

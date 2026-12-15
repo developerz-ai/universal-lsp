@@ -23,12 +23,15 @@ inline constexpr std::size_t max_tree_bytes = std::size_t{64} << 20U;
 
 /// `sha256:<hex>` of the listing `<sha256 of bytes>  <path>\n` over `files`,
 /// which must be sorted by path, bytewise: the `content` of a ulsp.lock entry.
+/// Throws `IntegrityError` for a path holding a control character: a newline
+/// in a path could spell another file's line of the listing.
 std::string content_hash(const std::vector<TreeFile>& files);
 
 /// The regular files under `dir`, sorted by path. Throws `IntegrityError`
 /// naming `dir` and the fix when it is not a directory, holds a link or a
-/// special file, exceeds the limits above (checked before a file is read), or
-/// cannot be read: nothing `ulsp plugin install` wrote.
+/// special file or a file name with a control character, exceeds the limits
+/// above (checked before a file is read), or cannot be read: nothing
+/// `ulsp plugin install` wrote.
 std::vector<TreeFile> read_tree(const std::filesystem::path& dir);
 
 } // namespace ulsp::plugin

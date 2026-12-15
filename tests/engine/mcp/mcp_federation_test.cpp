@@ -48,7 +48,15 @@ protected:
     fs::path app() const { return scratch_.path() / "app"; }
 
     static std::string args(const fs::path& root, const std::string& rest) {
-        return "{" + rest + R"(,"projectPath":")" + root.string() + "\"}";
+        // A Windows path carries backslashes: escape them, as JSON requires.
+        std::string path;
+        for (const char c : root.string()) {
+            if (c == '\\' || c == '"') {
+                path += '\\';
+            }
+            path += c;
+        }
+        return "{" + rest + R"(,"projectPath":")" + path + "\"}";
     }
 
     /// The federated section of `text`: from its heading to the blank line.

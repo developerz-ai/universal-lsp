@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -201,13 +202,34 @@ TEST(EngineGitignoreGolden, MatchesGitCheckIgnoreOnEveryFixture) {
         }
 
         // The walk must agree: it prunes ignored directories instead of asking per path.
+        // On a case-insensitive filesystem (Windows, default macOS) two queries that
+        // differ only by case are one file on disk, so the walk can see only one of
+        // them; the matcher above still checks both.
+        const bool folds_case = [&] {
+            write(repo / "CaseProbe", "");
+            const bool folds = fs::exists(repo / "caseprobe");
+            fs::remove(repo / "CaseProbe");
+            return folds;
+        }();
+        const auto shares_a_file = [&](const std::string& query) {
+            const auto lower = [](std::string text) {
+                std::transform(text.begin(), text.end(), text.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                return text;
+            };
+            return folds_case && std::any_of(golden.queries.begin(), golden.queries.end(),
+                                             [&](const auto& other) {
+                                                 return other != query &&
+                                                        lower(other) == lower(query);
+                                             });
+        };
         const Config config;
         const auto layout = find_git_layout(repo);
         IgnoreTree tree;
         const IgnoreLayer* top = load_base_layers(tree, layout.value(), GitEnv{home, {}});
         const WalkResult walked = walk(WalkSpec{repo, "", "", top, &config}, pool);
         for (const std::string& query : golden.queries) {
-            if (unrepresentable(query)) {
+            if (unrepresentable(query) || shares_a_file(query)) {
                 continue;
             }
             const bool is_dir = query.ends_with('/');

@@ -74,7 +74,9 @@ class Cursor(_IdIterator):
     _next_name = "graph_lite_cursor_next"
 
     def __init__(self, graph, kind, node=0):
-        expect(graph, Handle, "graph")
+        from .graph import Graph  # graph.py imports this module
+
+        expect(graph, Graph, "graph")
         out = ctypes.c_void_p()
         status = call("graph_lite_cursor_open", graph, kind, node, byref(out))
         check(status, "graph_lite_cursor_open")

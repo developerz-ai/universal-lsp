@@ -148,6 +148,17 @@ _library_path = None
 _load_lock = threading.Lock()
 
 
+def _reset_load_lock_in_child():
+    # A fork taken while another thread held the lock would leave the child
+    # with a lock nobody can release; the child has only the forking thread.
+    global _load_lock
+    _load_lock = threading.Lock()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_load_lock_in_child)
+
+
 def _default_name():
     if sys.platform == "darwin":
         return "libgraph-lite.dylib"

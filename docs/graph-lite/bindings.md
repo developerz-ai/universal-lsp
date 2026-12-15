@@ -77,9 +77,12 @@ Python, Ruby and JavaScript load at first use, in this order:
    `libgraph-lite.dylib` or `graph-lite.dll`.
 
 Only an explicit path (1 or 2) is resolved to a file. The fallback name is
-handed to the platform loader untouched, so a same-named file in the working
-directory is never picked up by accident: the loader's search does not look
-there.
+handed to the platform loader untouched, so the bindings themselves never look
+in the working directory. The platform's own rules still apply to that search:
+on Linux an empty entry in `LD_LIBRARY_PATH` (a leading, trailing or doubled
+`:`) means the working directory; on Windows the DLL search order can reach the
+working directory when earlier locations miss. Where that matters, give the
+library's full path (1 or 2): it is the only way to pin the file loaded.
 
 Every entry point is bound at load. A library that lacks one — an older build —
 fails right there with an error naming the fix, never later at the first call

@@ -15,7 +15,7 @@ import threading
 import unittest
 
 import graph_lite as gl
-from graph_lite import Graph
+from graph_lite import Graph, _abi, _walks
 
 
 @contextlib.contextmanager
@@ -150,6 +150,27 @@ class OwnershipTest(unittest.TestCase):
                     g.k_hop_count([node], filter=wrong)
             with self.assertRaises(TypeError):
                 gl.Cursor(g._lease.pointer, gl.CursorKind.NODES)
+            with gl.Filter() as wrong:
+                opened = []
+                real_call = _walks.call
+                _walks.call = lambda name, *args: opened.append(name) or real_call(name, *args)
+                try:
+                    with self.assertRaises(TypeError):
+                        gl.Cursor(wrong, gl.CursorKind.NODES)
+                finally:
+                    _walks.call = real_call
+            self.assertEqual(opened, [], "a Filter reached the native cursor open")
+
+
+@unittest.skipUnless(hasattr(os, "fork"), "fork is POSIX")
+class ForkTest(unittest.TestCase):
+    def test_a_child_forked_while_the_load_lock_is_held_can_take_it(self):
+        with _abi._load_lock:
+            pid = os.fork()
+            if pid == 0:  # the child: one thread, the lock must be free
+                os._exit(0 if _abi._load_lock.acquire(blocking=False) else 1)
+        _, status = os.waitpid(pid, 0)
+        self.assertEqual(os.waitstatus_to_exitcode(status), 0, "the child inherited a held lock")
 
 
 class SizeQueryTest(unittest.TestCase):

@@ -2,6 +2,7 @@
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_CSHARP_RECORDS_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_CSHARP_RECORDS_HPP
 
+#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
 
@@ -46,8 +47,8 @@ inline bool declares(TSNode type, std::string_view name, std::string_view source
 inline bool lacks(TSNode record, std::string_view base, std::string_view name,
                   std::string_view source) {
     bool found = false;
-    for (auto scope = ts_node_parent(record); !ts_node_is_null(scope);
-         scope = ts_node_parent(scope)) {
+    for (auto scope = parse::parent_of(record); !ts_node_is_null(scope);
+         scope = parse::parent_of(scope)) {
         parse::TreeCursor cursor(scope);
         for (bool more = ts_tree_cursor_goto_first_child(cursor.get()); more;
              more = ts_tree_cursor_goto_next_sibling(cursor.get())) {
@@ -81,7 +82,7 @@ inline bool record_property_elsewhere(TSNode parameter, TSNode name, std::string
     if (std::string_view(ts_node_type(parameter)) != "parameter") {
         return false;
     }
-    const auto record = ts_node_parent(ts_node_parent(parameter));
+    const auto record = parse::parent_of(parse::parent_of(parameter));
     if (ts_node_is_null(record) || std::string_view(ts_node_type(record)) != "record_declaration") {
         return false;
     }

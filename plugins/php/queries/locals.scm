@@ -14,6 +14,9 @@
 (variadic_parameter name: (variable_name) @local.definition)
 (catch_clause name: (variable_name) @local.definition)
 (assignment_expression left: (variable_name) @local.definition)
+; `[$head, $tail] = pair();`, `['a' => $a] = row();`, `static $calls = 0;`
+(assignment_expression left: (list_literal (variable_name) @local.definition))
+(static_variable_declaration name: (variable_name) @local.definition)
 (foreach_statement (pair (variable_name) @local.definition))
 ; `foreach (items() as $item)`: the target follows the iterable, whatever it is.
 (foreach_statement (_) . (variable_name) @local.definition)

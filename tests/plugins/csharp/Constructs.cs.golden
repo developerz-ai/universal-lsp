@@ -1,0 +1,285 @@
+## outline
+L11 namespace Example.Shop
+L13 delegate Mapper
+L15 enum Color
+L17 Red
+L18 Green
+L21 enum Options
+L22 None
+L22 Filled
+L24 interface IShape
+L26 Name
+L27 Area
+L28 Describe
+L29 Sides
+L32 record Point
+L34 record Size
+L36 Area
+L39 struct Meters
+L41 Value
+L42 operator +
+L46 class Base
+L48 Limit
+L49 counter
+L50 repo
+L51 cache
+L52 event Changed
+L53 event Saved
+L55 Label
+L56 Size
+L57 this
+L59 Base
+L61 Base
+L65 Make
+L67 With
+L69 Dispose
+L71 OnChanged
+L73 class Cursor
+L75 Current
+L79 class Base
+L81 OnChanged
+L84 class Square
+L86 side
+L87 Sides
+L88 Name
+L90 Square
+L92 Square
+L94 Area
+L96 Make
+L98 CompareTo
+L100 Deconstruct
+L103 class ShapeExtensions
+L105 Doubled
+L107 Largest
+L111 class Program
+L113 Total
+L116 Scaled
+L117 Twice
+L147 LoadAsync
+L156 Main
+L160 namespace Example.Shop.Models
+L162 class Hidden
+
+## facts
+language csharp
+def module Example.Shop @11:1-158:2 name@11:11-11:23 sig="namespace Example.Shop"
+  def type Example.Shop.Mapper @13:5-13:49 name@13:28-13:34 vis=public sig="public delegate double Mapper(double value);"
+  def type Example.Shop.Color @15:5-19:6 name@15:17-15:22 vis=public sig="public enum Color : byte"
+    def constant Example.Shop.Color.Red @17:9-17:12 name@17:9-17:12 sig="Red"
+    def constant Example.Shop.Color.Green @18:9-18:18 name@18:9-18:14 sig="Green = 2"
+  def type Example.Shop.Options @21:5-22:49 name@22:17-22:24 vis=public sig="[Flags] public enum Options"
+    def constant Example.Shop.Options.None @22:27-22:35 name@22:27-22:31 sig="None = 0"
+    def constant Example.Shop.Options.Filled @22:37-22:47 name@22:37-22:43 sig="Filled = 1"
+  def interface Example.Shop.IShape @24:5-30:6 name@24:22-24:28 vis=public sig="public interface IShape"
+    def field Example.Shop.IShape.Name @26:9-26:29 name@26:16-26:20 sig="string Name { get; }"
+    def method Example.Shop.IShape.Area @27:9-27:23 name@27:16-27:20 sig="double Area();"
+    def method Example.Shop.IShape.Describe @28:9-28:48 name@28:16-28:24 sig="string Describe()"
+    def field Example.Shop.IShape.Sides @29:9-29:43 name@29:29-29:34 mods=static,abstract sig="static abstract int Sides { get; }"
+  def class Example.Shop.Point @32:5-32:45 name@32:19-32:24 vis=public sig="public record Point(double X, double Y);"
+    def field Example.Shop.Point.X @32:25-32:33 name@32:32-32:33 sig="double X"
+    def field Example.Shop.Point.Y @32:35-32:43 name@32:42-32:43 sig="double Y"
+  def class Example.Shop.Size @34:5-37:6 name@34:26-34:30 vis=public sig="public record struct Size(double Width, double Height)"
+    def field Example.Shop.Size.Width @34:31-34:43 name@34:38-34:43 sig="double Width"
+    def field Example.Shop.Size.Height @34:45-34:58 name@34:52-34:58 sig="double Height"
+    def field Example.Shop.Size.Area @36:9-36:46 name@36:23-36:27 vis=public sig="public double Area => Width * Height;"
+  def type Example.Shop.Meters @39:5-44:6 name@39:28-39:34 vis=public mods=readonly sig="public readonly struct Meters"
+    def field Example.Shop.Meters.Value @41:9-41:43 name@41:23-41:28 vis=public sig="public double Value { get; init; }"
+    def method Example.Shop.Meters.+ @42:9-42:100 name@42:39-42:40 vis=public mods=static sig="public static Meters operator +(Meters a, Meters b)"
+  def class Example.Shop.Base @46:5-77:6 name@46:35-46:39 vis=public mods=abstract sig="public abstract partial class Base<T> : IDisposable where T :..."
+    def field Example.Shop.Base.Limit @48:9-48:36 name@48:26-48:31 vis=public mods=const sig="public const int Limit = 8;"
+    def field Example.Shop.Base.counter @49:9-49:36 name@49:28-49:35 vis=private mods=static sig="private static int counter;"
+    def field Example.Shop.Base.repo @50:9-50:38 name@50:33-50:37 vis=protected mods=readonly sig="protected readonly Repo repo;"
+    def field Example.Shop.Base.cache @51:9-51:60 name@51:46-51:51 vis=private mods=readonly sig="private readonly Dictionary<long, T> cache = new();"
+    def field Example.Shop.Base.Changed @52:9-52:55 name@52:47-52:54 vis=public sig="public event EventHandler<EventArgs>? Changed;"
+    def field Example.Shop.Base.Saved @53:9-53:57 name@53:29-53:34 vis=public sig="public event Action Saved { add { } remove { } }"
+    def field Example.Shop.Base.Label @55:9-55:56 name@55:23-55:28 vis=public sig="public string Label { get; private set; } = \"\";"
+    def field Example.Shop.Base.Size @56:9-56:40 name@56:20-56:24 vis=public sig="public int Size => cache.Count;"
+    def method Example.Shop.Base.this @57:9-57:45 name@57:18-57:22 vis=public sig="public T this[long id] => cache[id];"
+    def method Example.Shop.Base.Base @59:9-59:39 name@59:16-59:20 mods=static sig="static Base()"
+    def method Example.Shop.Base.Base#1 @61:9-61:55 name@61:19-61:23 vis=protected sig="protected Base(Repo repo)"
+    def method Example.Shop.Base.Make @65:9-65:48 name@65:30-65:34 vis=protected mods=abstract sig="protected abstract T Make(double size);"
+    def method Example.Shop.Base.With @67:9-67:88 name@67:26-67:30 vis=public mods=virtual sig="public virtual R With<R>(Func<T, R> mapper) where R : class"
+    def method Example.Shop.Base.Dispose @69:9-69:61 name@69:21-69:28 vis=public sig="public void Dispose()"
+    def method Example.Shop.Base.OnChanged @71:9-71:34 name@71:22-71:31 sig="partial void OnChanged();"
+    def class Example.Shop.Base.Cursor @73:9-76:10 name@73:22-73:28 vis=public sig="public class Cursor"
+      def field Example.Shop.Base.Cursor.Current @75:13-75:31 name@75:23-75:30 vis=public sig="public T? Current;"
+  def class Example.Shop.Base#1 @79:5-82:6 name@79:35-79:39 vis=public mods=abstract sig="public abstract partial class Base<T>"
+    def method Example.Shop.Base.OnChanged#1 @81:9-81:77 name@81:22-81:31 sig="partial void OnChanged()"
+  def class Example.Shop.Square @84:5-101:6 name@84:25-84:31 vis=public mods=final sig="public sealed class Square : Base<Square>, IShape, IComparab..."
+    def field Example.Shop.Square.side @86:9-86:38 name@86:33-86:37 vis=private mods=readonly sig="private readonly double side;"
+    def field Example.Shop.Square.Sides @87:9-87:38 name@87:27-87:32 vis=public mods=static sig="public static int Sides => 4;"
+    def field Example.Shop.Square.Name @88:9-88:48 name@88:23-88:27 vis=public sig="public string Name { get; } = \"square\";"
+    def method Example.Shop.Square.Square @90:9-90:45 name@90:16-90:22 vis=public sig="public Square() : this(null!, 1)"
+    def method Example.Shop.Square.Square#1 @92:9-92:81 name@92:16-92:22 vis=public sig="public Square(Repo repo, double side) : base(repo)"
+    def method Example.Shop.Square.Area @94:9-94:45 name@94:23-94:27 vis=public sig="public double Area()"
+    def method Example.Shop.Square.Make @96:9-96:72 name@96:35-96:39 vis=protected mods=override sig="protected override Square Make(double size)"
+    def method Example.Shop.Square.CompareTo @98:9-98:76 name@98:20-98:29 vis=public sig="public int CompareTo(Square? other)"
+    def method Example.Shop.Square.Deconstruct @100:9-100:101 name@100:21-100:32 vis=public sig="public void Deconstruct(out double side, out string name)"
+  def class Example.Shop.ShapeExtensions @103:5-109:6 name@103:25-103:40 vis=public mods=static sig="public static class ShapeExtensions"
+    def method Example.Shop.ShapeExtensions.Doubled @105:9-105:77 name@105:30-105:37 vis=public mods=static sig="public static double Doubled(this IShape shape)"
+    def method Example.Shop.ShapeExtensions.Largest @107:9-108:41 name@107:26-107:33 vis=public mods=static sig="public static T? Largest<T>(this IEnumerable<T> shapes) wher..."
+  def class Example.Shop.Program @111:5-157:6 name@111:25-111:32 vis=public mods=static sig="public static class Program"
+    def method Example.Shop.Program.Total @113:9-145:10 name@114:30-114:35 vis=public mods=static sig="[Obsolete(\"use TotalAsync\")] public static double Total(IR..."
+      def function Example.Shop.Program.Total.Scaled @116:13-116:65 name@116:20-116:26 sig="double Scaled(IShape shape)"
+      def function Example.Shop.Program.Total.Twice @117:13-117:52 name@117:27-117:32 mods=static sig="static double Twice(double v)"
+    def method Example.Shop.Program.LoadAsync @147:9-154:10 name@147:40-147:49 vis=public mods=static,async sig="public static async Task<Row?> LoadAsync(Repo repo, long id)"
+    def method Example.Shop.Program.Main @156:9-156:100 name@156:28-156:32 vis=public mods=static sig="public static void Main(string[] args)"
+def module Example.Shop.Models @160:1-163:1 name@160:11-160:30 sig="namespace Example.Shop.Models;"
+  def class Example.Shop.Models.Hidden @162:1-162:22 name@162:12-162:18 sig="file class Hidden"
+ref import Row @5:7-5:10
+ref decorate CLSCompliant @9:12-9:24
+ref decorate Flags @21:6-21:11 in=Example.Shop.Options
+ref call Area @28:39-28:43 in=Example.Shop.IShape.Describe
+ref type Meters @42:23-42:29 in=Example.Shop.Meters.+
+ref type Meters @42:41-42:47 in=Example.Shop.Meters.+
+ref type Meters @42:51-42:57 in=Example.Shop.Meters.+
+ref write Value @42:72-42:77 in=Example.Shop.Meters.+
+ref type Meters @43:48-43:54 in=Example.Shop.Meters
+ref inherit IDisposable @46:45-46:56 in=Example.Shop.Base
+ref type T @46:63-46:64 in=Example.Shop.Base
+ref type IShape @46:67-46:73 in=Example.Shop.Base
+ref type Repo @50:28-50:32 in=Example.Shop.Base.repo
+ref type Dictionary @51:26-51:36 in=Example.Shop.Base.cache
+ref type T @51:43-51:44 in=Example.Shop.Base.cache
+ref type EventHandler @52:22-52:34 in=Example.Shop.Base.Changed
+ref type EventArgs @52:35-52:44 in=Example.Shop.Base.Changed
+ref type Action @53:22-53:28 in=Example.Shop.Base.Saved
+ref type T @57:16-57:17 in=Example.Shop.Base.this
+ref write counter @59:25-59:32 in=Example.Shop.Base.Base
+ref type Repo @61:24-61:28 in=Example.Shop.Base.Base
+ref write repo @61:43-61:47 in=Example.Shop.Base.Base recv=this
+ref call Dispose @63:19-63:26 in=Example.Shop.Base
+ref type T @65:28-65:29 in=Example.Shop.Base.Make
+ref type R @67:24-67:25 in=Example.Shop.Base.With
+ref type Func @67:34-67:38 in=Example.Shop.Base.With
+ref type T @67:39-67:40 in=Example.Shop.Base.With
+ref type R @67:42-67:43 in=Example.Shop.Base.With
+ref type R @67:59-67:60 in=Example.Shop.Base.With
+ref call mapper @67:72-67:78 in=Example.Shop.Base.With
+ref call Make @67:79-67:83 in=Example.Shop.Base.With
+ref call SuppressFinalize @69:36-69:52 in=Example.Shop.Base.Dispose recv=GC
+ref type T @75:20-75:21 in=Example.Shop.Base.Cursor.Current
+ref call Invoke @81:45-81:51 in=Example.Shop.Base.OnChanged recv=Changed
+ref inherit Base @84:34-84:38 in=Example.Shop.Square
+ref type Square @84:39-84:45 in=Example.Shop.Square
+ref inherit IShape @84:48-84:54 in=Example.Shop.Square
+ref inherit IComparable @84:56-84:67 in=Example.Shop.Square
+ref type Square @84:68-84:74 in=Example.Shop.Square
+ref type Repo @92:23-92:27 in=Example.Shop.Square.Square
+ref write side @92:67-92:71 in=Example.Shop.Square.Square recv=this
+ref type Square @96:28-96:34 in=Example.Shop.Square.Make
+ref type Square @98:30-98:36 in=Example.Shop.Square.CompareTo
+ref call CompareTo @98:53-98:62 in=Example.Shop.Square.CompareTo recv=side
+ref write side @100:69-100:73 in=Example.Shop.Square.Deconstruct
+ref write name @100:87-100:91 in=Example.Shop.Square.Deconstruct
+ref type IShape @105:43-105:49 in=Example.Shop.ShapeExtensions.Doubled
+ref call Area @105:66-105:70 in=Example.Shop.ShapeExtensions.Doubled recv=shape
+ref type T @107:23-107:24 in=Example.Shop.ShapeExtensions.Largest
+ref type IEnumerable @107:42-107:53 in=Example.Shop.ShapeExtensions.Largest
+ref type T @107:54-107:55 in=Example.Shop.ShapeExtensions.Largest
+ref type T @107:71-107:72 in=Example.Shop.ShapeExtensions.Largest
+ref type IShape @107:75-107:81 in=Example.Shop.ShapeExtensions.Largest
+ref call MaxBy @108:20-108:25 in=Example.Shop.ShapeExtensions.Largest recv=shapes
+ref call Area @108:33-108:37 in=Example.Shop.ShapeExtensions.Largest recv=s
+ref decorate Obsolete @113:10-113:18 in=Example.Shop.Program.Total
+ref type IReadOnlyList @114:36-114:49 in=Example.Shop.Program.Total
+ref type IShape @114:50-114:56 in=Example.Shop.Program.Total
+ref type IShape @114:93-114:99 in=Example.Shop.Program.Total
+ref type IShape @116:27-116:33 in=Example.Shop.Program.Total.Scaled
+ref call Area @116:50-116:54 in=Example.Shop.Program.Total.Scaled recv=shape
+ref type Mapper @119:13-119:19 in=Example.Shop.Program.Total
+ref type Func @120:13-120:17 in=Example.Shop.Program.Total
+ref write sum @124:17-124:20 in=Example.Shop.Program.Total
+ref call add @124:23-124:26 in=Example.Shop.Program.Total
+ref call twice @124:32-124:37 in=Example.Shop.Program.Total
+ref call Scaled @124:38-124:44 in=Example.Shop.Program.Total
+ref write sum @126:52-126:55 in=Example.Shop.Program.Total
+ref call Abs @126:59-126:62 in=Example.Shop.Program.Total
+ref call Doubled @126:72-126:79 in=Example.Shop.Program.Total recv=?
+ref call FirstOrDefault @127:31-127:45 in=Example.Shop.Program.Total recv=shapes
+ref type Square @129:17-129:23 in=Example.Shop.Program.Total
+ref call Describe @131:36-131:44 in=Example.Shop.Program.Total recv=other
+ref instantiate Session @135:41-135:48 in=Example.Shop.Program.Total
+ref call Save @136:25-136:29 in=Example.Shop.Program.Total recv=session
+ref type InvalidOperationException @138:20-138:45 in=Example.Shop.Program.Total
+ref instantiate ApplicationException @140:27-140:47 in=Example.Shop.Program.Total
+ref instantiate Square @142:33-142:39 in=Example.Shop.Program.Total
+ref call Area @143:50-143:54 in=Example.Shop.Program.Total recv=s
+ref call Sum @144:27-144:30 in=Example.Shop.Program.Total recv=shapes
+ref call Area @144:38-144:42 in=Example.Shop.Program.Total recv=s
+ref call Count @144:60-144:65 in=Example.Shop.Program.Total recv=query
+ref type Task @147:29-147:33 in=Example.Shop.Program.LoadAsync
+ref type Row @147:34-147:37 in=Example.Shop.Program.LoadAsync
+ref type Repo @147:50-147:54 in=Example.Shop.Program.LoadAsync
+ref call All @149:44-149:47 in=Example.Shop.Program.LoadAsync recv=repo
+ref call WriteLine @156:59-156:68 in=Example.Shop.Program.Main recv=Console
+ref call Total @156:69-156:74 in=Example.Shop.Program.Main
+ref instantiate Square @156:87-156:93 in=Example.Shop.Program.Main
+bind a: Meters in=Example.Shop.Meters.+
+bind b: Meters in=Example.Shop.Meters.+
+bind m: Meters in=Example.Shop.Meters
+bind T: IShape in=Example.Shop.Base
+bind repo: Repo in=Example.Shop.Base
+bind cache: Dictionary in=Example.Shop.Base
+bind Changed: EventHandler in=Example.Shop.Base
+bind this: T in=Example.Shop.Base.this
+bind repo: Repo in=Example.Shop.Base.Base
+bind repo: Repo in=Example.Shop.Base
+bind mapper: Func in=Example.Shop.Base.With
+bind Current: T in=Example.Shop.Base.Cursor
+bind repo: Repo in=Example.Shop.Square.Square
+bind other: Square in=Example.Shop.Square.CompareTo
+bind shape: IShape in=Example.Shop.ShapeExtensions.Doubled
+bind shapes: IEnumerable in=Example.Shop.ShapeExtensions.Largest
+bind T: IShape in=Example.Shop.ShapeExtensions.Largest
+bind shapes: IReadOnlyList in=Example.Shop.Program.Total
+bind shape: IShape in=Example.Shop.Program.Total.Scaled
+bind twice: Mapper in=Example.Shop.Program.Total
+bind add: Func in=Example.Shop.Program.Total
+bind session: Session in=Example.Shop.Program.Total
+bind error: InvalidOperationException in=Example.Shop.Program.Total
+bind repo: Repo in=Example.Shop.Program.LoadAsync
+import "System" @2:1-2:14
+import "System.Collections.Generic" @3:1-3:34
+import "System.Math" @4:1-4:26
+import "Example.Store.Record" @5:1-5:34 names=Row
+import "Example.Store" @6:1-6:21
+import "System.Linq" @7:1-7:26
+
+## edges
+Constructs.cs:Example.Shop.Base -calls[resolved]-> Constructs.cs:Example.Shop.Base.Dispose
+Constructs.cs:Example.Shop.Base -references[resolved]-> Constructs.cs:Example.Shop.IShape
+Constructs.cs:Example.Shop.Base.Base -writes[resolved]-> Constructs.cs:Example.Shop.Base.counter
+Constructs.cs:Example.Shop.Base.Base -writes[resolved]-> Constructs.cs:Example.Shop.Base.repo
+Constructs.cs:Example.Shop.Base.With -calls[resolved]-> Constructs.cs:Example.Shop.Base.Make
+Constructs.cs:Example.Shop.IShape.Describe -calls[resolved]-> Constructs.cs:Example.Shop.IShape.Area
+Constructs.cs:Example.Shop.Meters -references[resolved]-> Constructs.cs:Example.Shop.Meters
+Constructs.cs:Example.Shop.Meters.+ -references[resolved]-> Constructs.cs:Example.Shop.Meters
+Constructs.cs:Example.Shop.Meters.+ -writes[resolved]-> Constructs.cs:Example.Shop.Meters.Value
+Constructs.cs:Example.Shop.Program.Main -calls[resolved]-> Constructs.cs:Example.Shop.Program.Total
+Constructs.cs:Example.Shop.Program.Main -instantiates[resolved]-> Constructs.cs:Example.Shop.Square
+Constructs.cs:Example.Shop.Program.Total -calls[resolved]-> Constructs.cs:Example.Shop.Program.Total.Scaled
+Constructs.cs:Example.Shop.Program.Total -calls_candidate[heuristic of 1]-> Constructs.cs:Example.Shop.IShape.Describe
+Constructs.cs:Example.Shop.Program.Total -calls_candidate[heuristic of 1]-> Constructs.cs:Example.Shop.ShapeExtensions.Doubled
+Constructs.cs:Example.Shop.Program.Total -calls_candidate[heuristic of 2]-> Constructs.cs:Example.Shop.IShape.Area
+Constructs.cs:Example.Shop.Program.Total -calls_candidate[heuristic of 2]-> Constructs.cs:Example.Shop.Square.Area
+Constructs.cs:Example.Shop.Program.Total -instantiates[resolved]-> Constructs.cs:Example.Shop.Square
+Constructs.cs:Example.Shop.Program.Total -references[resolved]-> Constructs.cs:Example.Shop.IShape
+Constructs.cs:Example.Shop.Program.Total -references[resolved]-> Constructs.cs:Example.Shop.Mapper
+Constructs.cs:Example.Shop.Program.Total -references[resolved]-> Constructs.cs:Example.Shop.Square
+Constructs.cs:Example.Shop.Program.Total.Scaled -calls[heuristic]-> Constructs.cs:Example.Shop.IShape.Area
+Constructs.cs:Example.Shop.Program.Total.Scaled -references[resolved]-> Constructs.cs:Example.Shop.IShape
+Constructs.cs:Example.Shop.ShapeExtensions.Doubled -calls[heuristic]-> Constructs.cs:Example.Shop.IShape.Area
+Constructs.cs:Example.Shop.ShapeExtensions.Doubled -references[resolved]-> Constructs.cs:Example.Shop.IShape
+Constructs.cs:Example.Shop.ShapeExtensions.Largest -calls_candidate[heuristic of 2]-> Constructs.cs:Example.Shop.IShape.Area
+Constructs.cs:Example.Shop.ShapeExtensions.Largest -calls_candidate[heuristic of 2]-> Constructs.cs:Example.Shop.Square.Area
+Constructs.cs:Example.Shop.ShapeExtensions.Largest -references[resolved]-> Constructs.cs:Example.Shop.IShape
+Constructs.cs:Example.Shop.Square -extends[resolved]-> Constructs.cs:Example.Shop.IShape
+Constructs.cs:Example.Shop.Square -extends_candidate[heuristic of 2]-> Constructs.cs:Example.Shop.Base
+Constructs.cs:Example.Shop.Square -extends_candidate[heuristic of 2]-> Constructs.cs:Example.Shop.Base
+Constructs.cs:Example.Shop.Square -references[resolved]-> Constructs.cs:Example.Shop.Square
+Constructs.cs:Example.Shop.Square.CompareTo -calls_candidate[heuristic of 1]-> Constructs.cs:Example.Shop.Square.CompareTo
+Constructs.cs:Example.Shop.Square.CompareTo -references[resolved]-> Constructs.cs:Example.Shop.Square
+Constructs.cs:Example.Shop.Square.Deconstruct -writes[resolved]-> Constructs.cs:Example.Shop.Square.side
+Constructs.cs:Example.Shop.Square.Make -references[resolved]-> Constructs.cs:Example.Shop.Square
+Constructs.cs:Example.Shop.Square.Square -writes[resolved]-> Constructs.cs:Example.Shop.Square.side

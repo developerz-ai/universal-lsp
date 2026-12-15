@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -34,64 +36,115 @@ bool digit(char c) {
     return c >= '0' && c <= '9';
 }
 
+// a-z -> 0..25, 0-9 -> 26..35: a normalized character's slot.
+unsigned slot(char c) {
+    return static_cast<unsigned>(digit(c) ? 26 + (c - '0') : c - 'a');
+}
+
+// The head of a name: its first kMaxName normalized characters, and for
+// match() where each letter occurs and which positions start a segment, as
+// bit sets over those positions.
 struct Word {
-    std::array<char, kMaxName> chars{};
-    std::array<bool, kMaxName> head{};
+    std::array<char, kMaxName> chars;
     std::size_t size = 0;
+    /// Normalized length of the whole name, past the head too.
+    std::size_t full = 0;
+    std::uint64_t heads = 0;
+    std::array<std::uint64_t, 36> at{};
 };
 
-Word shape(std::string_view name) {
-    Word w;
+// `positions` off: the normalized spelling only (what typo() compares).
+void shape(std::string_view name, Word& w, bool positions) {
     char prev = 0;
-    for (std::size_t i = 0; i < name.size() && w.size < kMaxName; ++i) {
+    for (std::size_t i = 0; i < name.size(); ++i) {
         const char c = name[i];
         if (!(lower(c) || upper(c) || digit(c))) {
             prev = 0;
             continue;
         }
-        w.head.at(w.size) = prev == 0 || (upper(c) && lower(prev)) || digit(c) != digit(prev) ||
-                            (upper(c) && upper(prev) && i + 1 < name.size() && lower(name[i + 1]));
-        w.chars.at(w.size) = upper(c) ? static_cast<char>(c - 'A' + 'a') : c;
+        ++w.full;
+        if (w.size == kMaxName) {
+            if (!positions) {
+                continue; // only the length is still wanted
+            }
+            break;
+        }
+        const char low = upper(c) ? static_cast<char>(c - 'A' + 'a') : c;
+        if (positions) {
+            const bool head =
+                prev == 0 || (upper(c) && lower(prev)) || digit(c) != digit(prev) ||
+                (upper(c) && upper(prev) && i + 1 < name.size() && lower(name[i + 1]));
+            w.heads |= std::uint64_t{head ? 1U : 0U} << w.size;
+            w.at[slot(low)] |= std::uint64_t{1} << w.size;
+        }
+        w.chars[w.size] = low;
         ++w.size;
         prev = c;
     }
-    return w;
 }
 
-// Optimal-string-alignment distance, i.e. Damerau-Levenshtein with adjacent
-// transpositions.
-std::size_t edit_distance(std::string_view a, std::string_view b) {
-    a = a.substr(0, kMaxName);
-    b = b.substr(0, kMaxName);
-    std::array<std::size_t, kMaxName + 1> prev2{};
-    std::array<std::size_t, kMaxName + 1> prev{};
-    std::array<std::size_t, kMaxName + 1> cur{};
+// Optimal-string-alignment distance (Damerau-Levenshtein with adjacent
+// transpositions) of `a` to each prefix of `b`, where it is at most `k`:
+// out[j] is the distance to b[0, j), or k + 1 for anything larger. Only the
+// band |i - j| <= k is filled — an alignment that leaves it costs more than k.
+void banded_distances(std::string_view a, std::string_view b, std::size_t k,
+                      std::array<std::uint8_t, kMaxName + 2>& out) {
+    const auto inf = static_cast<std::uint8_t>(k + 1);
+    std::array<std::uint8_t, kMaxName + 2> rows[3];
+    auto* prev2 = &rows[0];
+    auto* prev = &rows[1];
+    auto* cur = &rows[2];
     for (std::size_t j = 0; j <= b.size(); ++j) {
-        prev[j] = j;
+        (*prev)[j] = static_cast<std::uint8_t>(std::min<std::size_t>(j, inf));
     }
     for (std::size_t i = 1; i <= a.size(); ++i) {
-        cur[0] = i;
-        for (std::size_t j = 1; j <= b.size(); ++j) {
-            const std::size_t cost = a[i - 1] == b[j - 1] ? 0 : 1;
-            cur[j] = std::min({prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost});
-            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
-                cur[j] = std::min(cur[j], prev2[j - 2] + 1);
-            }
+        const std::size_t lo = i > k ? i - k : 0;
+        const std::size_t hi = std::min(b.size(), i + k);
+        if (lo > hi) {
+            out.fill(inf); // every prefix of b is more than k shorter
+            return;
         }
-        std::swap(prev2, prev);
-        std::swap(prev, cur);
+        if (lo == 0) {
+            (*cur)[0] = static_cast<std::uint8_t>(std::min<std::size_t>(i, inf));
+        } else {
+            (*cur)[lo - 1] = inf;
+        }
+        for (std::size_t j = std::max<std::size_t>(lo, 1); j <= hi; ++j) {
+            const unsigned cost = a[i - 1] == b[j - 1] ? 0 : 1;
+            unsigned v = std::min({(*prev)[j] + 1U, (*cur)[j - 1] + 1U, (*prev)[j - 1] + cost});
+            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                v = std::min(v, (*prev2)[j - 2] + 1U);
+            }
+            (*cur)[j] = static_cast<std::uint8_t>(std::min<unsigned>(v, inf));
+        }
+        if (hi < b.size()) {
+            (*cur)[hi + 1] = inf;
+        }
+        auto* recycled = prev2;
+        prev2 = prev;
+        prev = cur;
+        cur = recycled;
     }
-    return prev[b.size()];
+    out.fill(inf);
+    const std::size_t lo = a.size() > k ? a.size() - k : 0;
+    for (std::size_t j = lo; j <= std::min(b.size(), a.size() + k); ++j) {
+        out[j] = (*prev)[j];
+    }
 }
 
 } // namespace
 
-std::optional<float> fuzzy_match(std::string_view pattern, std::string_view name) {
-    std::string p = normalize(pattern);
-    if (p.size() > kMaxPattern) {
-        p.resize(kMaxPattern);
-    }
-    const auto w = shape(name);
+FuzzyPattern::FuzzyPattern(std::string_view pattern) : norm_(normalize(pattern)) {}
+
+// The table of the textbook DP — best score with pattern char i matched at
+// name[j] — is almost all "no match": only the positions where the name has
+// that very letter can hold a score. Each row is kept as the list of those
+// positions, read off the letter's bit set, and a row is built by one walk
+// along the previous row's list. The scores are the dense table's, bit for bit.
+std::optional<float> FuzzyPattern::match(std::string_view name) const {
+    const auto p = std::string_view(norm_).substr(0, kMaxPattern);
+    Word w;
+    shape(name, w, true);
     const auto m = p.size();
     const auto n = w.size;
     if (m == 0 || m > n) {
@@ -100,38 +153,56 @@ std::optional<float> fuzzy_match(std::string_view pattern, std::string_view name
     if (m == n && std::equal(p.begin(), p.end(), w.chars.begin())) {
         return 1.0F;
     }
-    // row[j]: best score with the current pattern char matched at name[j].
-    std::array<float, kMaxName> prev{};
-    std::array<float, kMaxName> row{};
-    prev.fill(kNegative);
-    for (std::size_t j = 0; j < n; ++j) {
-        if (w.chars.at(j) == p[0]) {
-            prev.at(j) = kBase + (w.head.at(j) ? kHeadBonus : 0.0F) + (j == 0 ? kStartBonus : 0.0F);
-        }
+
+    struct Cell {
+        std::uint8_t at = 0;
+        float score = 0;
+    };
+
+    std::array<Cell, kMaxName> rows[2];
+    auto* prev = &rows[0];
+    auto* row = &rows[1];
+    std::size_t prev_size = 0;
+    // Pattern char i can only sit in name[i, i + n - m]: before it there is
+    // no room for the chars matched so far, after it none for the rest.
+    const auto window = ~std::uint64_t{0} >> (63 - (n - m));
+    for (auto bits = w.at[slot(p[0])] & window; bits != 0; bits &= bits - 1) {
+        const auto j = static_cast<unsigned>(std::countr_zero(bits));
+        const bool head = ((w.heads >> j) & 1U) != 0;
+        (*prev)[prev_size++] = {static_cast<std::uint8_t>(j),
+                                kBase + (head ? kHeadBonus : 0.0F) + (j == 0 ? kStartBonus : 0.0F)};
     }
-    for (std::size_t i = 1; i < m; ++i) {
-        row.fill(kNegative);
-        float best_before = kNegative; // max prev[k] for k < j - 1
-        for (std::size_t j = i; j < n; ++j) {
-            if (j >= 2) {
-                best_before = std::max(best_before, prev.at(j - 2));
+    for (std::size_t i = 1; i < m && prev_size != 0; ++i) {
+        std::size_t size = 0;
+        std::size_t k = 0;
+        float best_before = kNegative; // max of the previous row before j - 1
+        for (auto bits = (w.at[slot(p[i])] >> i) & window; bits != 0; bits &= bits - 1) {
+            const auto j = static_cast<unsigned>(i) + static_cast<unsigned>(std::countr_zero(bits));
+            for (; k < prev_size && (*prev)[k].at + 2U <= j; ++k) {
+                best_before = std::max(best_before, (*prev)[k].score);
             }
-            if (w.chars.at(j) != p[i]) {
-                continue;
+            const bool head = ((w.heads >> j) & 1U) != 0;
+            const float here = kBase + (head ? kHeadBonus : 0.0F);
+            float best = kNegative;
+            if (k < prev_size && (*prev)[k].at + 1U == j) {
+                best = (*prev)[k].score + here + kConsecutiveBonus;
             }
-            const float here = kBase + (w.head.at(j) ? kHeadBonus : 0.0F);
-            const float consecutive = prev.at(j - 1) + here + kConsecutiveBonus;
-            const float jump = best_before + here - (w.head.at(j) ? 0.0F : kGapPenalty);
-            row.at(j) = std::max(consecutive, jump);
+            if (best_before > kNegative) {
+                best = std::max(best, best_before + here - (head ? 0.0F : kGapPenalty));
+            }
+            if (best > kNegative) {
+                (*row)[size++] = {static_cast<std::uint8_t>(j), best};
+            }
         }
-        prev = row;
+        std::swap(prev, row);
+        prev_size = size;
+    }
+    if (prev_size == 0) {
+        return std::nullopt; // not a subsequence
     }
     float raw = kNegative;
-    for (std::size_t j = 0; j < n; ++j) {
-        raw = std::max(raw, prev.at(j));
-    }
-    if (raw <= kNegative / 2) {
-        return std::nullopt;
+    for (std::size_t k = 0; k < prev_size; ++k) {
+        raw = std::max(raw, (*prev)[k].score);
     }
     const auto mf = static_cast<float>(m);
     const float ideal = mf * (kBase + kConsecutiveBonus) + kHeadBonus + kStartBonus;
@@ -140,27 +211,38 @@ std::optional<float> fuzzy_match(std::string_view pattern, std::string_view name
     return std::min(0.99F, quality * coverage);
 }
 
-std::optional<float> typo_match(std::string_view pattern, std::string_view name) {
-    const auto p = normalize(pattern);
-    const auto w = normalize(name);
-    if (p.size() < 4 || w.empty()) {
+std::optional<float> FuzzyPattern::typo(std::string_view name) const {
+    Word w;
+    shape(name, w, false);
+    if (norm_.size() < 4 || w.size == 0) {
         return std::nullopt;
     }
-    const std::size_t allowed = p.size() >= 8 ? 2 : 1;
-    std::size_t best = edit_distance(p, w);
+    const std::size_t allowed = norm_.size() >= 8 ? 2 : 1;
+    const auto p = std::string_view(norm_).substr(0, kMaxName);
+    std::array<std::uint8_t, kMaxName + 2> distance;
+    banded_distances(p, std::string_view(w.chars.data(), w.size), allowed, distance);
+    std::size_t best = distance[w.size];
     // A typo inside the leading part of a longer name: `parseConfg` -> parseConfigFile.
-    for (const auto len : {p.size() - 1, p.size(), p.size() + 1}) {
-        if (len < w.size()) {
-            best = std::min(best, edit_distance(p, std::string_view(w).substr(0, len)));
+    for (const auto len : {norm_.size() - 1, norm_.size(), norm_.size() + 1}) {
+        if (len < w.full) {
+            best = std::min<std::size_t>(best, distance[std::min(len, kMaxName)]);
         }
     }
     if (best > allowed) {
         return std::nullopt;
     }
-    const auto pf = static_cast<float>(p.size());
+    const auto pf = static_cast<float>(norm_.size());
     const float similarity = 1.0F - static_cast<float>(best) / (pf + 1.0F);
-    const float coverage = 0.6F + 0.4F * std::min(1.0F, pf / static_cast<float>(w.size()));
+    const float coverage = 0.6F + 0.4F * std::min(1.0F, pf / static_cast<float>(w.full));
     return 0.8F * similarity * coverage;
+}
+
+std::optional<float> fuzzy_match(std::string_view pattern, std::string_view name) {
+    return FuzzyPattern(pattern).match(name);
+}
+
+std::optional<float> typo_match(std::string_view pattern, std::string_view name) {
+    return FuzzyPattern(pattern).typo(name);
 }
 
 } // namespace ulsp::analysis::search

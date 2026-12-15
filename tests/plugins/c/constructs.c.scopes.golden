@@ -1,0 +1,43 @@
+translation_unit 1:1-111:1
+  bind a @19:39 <- 63:32
+  bind b @19:54 <- 63:47
+  bind signal @20:28 <- 64:27
+  bind self @47:40
+  bind shop_count @56:12 <- 57:5 87:5
+  bind shop_count @57:5
+  bind PI @60:14
+  bind shape @62:34
+  bind a @63:32
+  bind b @63:47
+  bind signal @64:27
+  function_definition 66:1-68:2
+    bind self @66:54 <- 67:19
+    compound_statement 66:60-68:2
+  function_definition 70:1-72:2
+    bind shape @70:34 <- 71:12 71:26 71:38
+    compound_statement 70:41-72:2
+  function_definition 74:1-77:2
+    bind a @74:32 <- 75:27
+    bind b @74:47 <- 75:39
+    compound_statement 74:50-77:2
+      bind left @75:20 <- 76:18
+      bind right @75:31 <- 76:29
+  function_definition 79:1-92:2
+    bind id @79:25 <- 83:17 90:32
+    bind side @79:36 <- 84:24
+    compound_statement 79:42-92:2
+      bind shape @80:14 <- 80:40 81:10 83:5 84:5 85:5 86:5 88:12
+  function_definition 94:1-102:2
+    bind count @94:39 <- 96:19 97:28
+    compound_statement 94:46-102:2
+      bind sum @95:12 <- 99:9 101:12
+      for_statement 97:5-100:6
+        bind i @97:17 <- 97:24 97:35 99:34
+        compound_statement 97:40-100:6
+          bind origin @98:22 <- 99:40
+  function_definition 104:1-110:2
+    bind argc @104:14 <- 106:27
+    compound_statement 104:33-110:2
+      bind fn @105:16 <- 108:42
+      bind v @106:17 <- 107:22
+      bind kind @107:15 <- 108:36

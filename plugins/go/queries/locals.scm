@@ -17,6 +17,8 @@
 (short_var_declaration left: (expression_list (identifier) @local.definition))
 (var_spec name: (identifier) @local.definition)
 (range_clause left: (expression_list (identifier) @local.definition))
+; `switch v := x.(type) {`
+(type_switch_statement alias: (expression_list (identifier) @local.definition))
 (const_spec name: (identifier) @local.definition)
 
 (identifier) @local.reference

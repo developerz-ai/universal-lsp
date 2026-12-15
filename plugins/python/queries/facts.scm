@@ -11,6 +11,17 @@
 (class_definition
   name: (identifier) @name
   body: (block . (expression_statement (string) @doc))) @definition.class
+; Class attributes, dataclass fields and enum members: `side: float`, `RED = 1`.
+(class_definition
+  body: (block (expression_statement (assignment left: (identifier) @name) @definition.field)))
+; `self.label = ...` declares no field here: a member written in a method takes
+; the type hint of a parameter of its name out of the method and into the class
+; (`def __init__(self, name: str): self.name = name`), where sibling methods
+; would read it. Pinned by tests/plugins/python/attributes.py.
+; `type Matrix = list[Vector]` (3.12).
+(type_alias_statement left: (type . (identifier) @name .)) @definition.type
+(type_alias_statement
+  left: (type (generic_type . (identifier) @name))) @definition.type
 (import_statement name: (dotted_name) @import.source @import.name) @import
 (import_statement
   name: (aliased_import name: (dotted_name) @import.source alias: (identifier) @import.name)) @import
@@ -20,6 +31,13 @@
 (import_from_statement name: (aliased_import alias: (identifier) @import.name)) @import
 (class_definition superclasses: (argument_list (identifier) @name)) @reference.inherit
 (class_definition superclasses: (argument_list (attribute attribute: (identifier) @name))) @reference.inherit
+; `class Stack(Generic[T])`, `class Repo(abc.Mapping[str, Row])`.
+(class_definition
+  superclasses: (argument_list
+    (subscript
+      value: [(identifier) @name (attribute attribute: (identifier) @name)]))) @reference.inherit
+; `case Square(side=side):` names the class.
+(class_pattern (dotted_name (identifier) @name .)) @reference.type
 (decorator (identifier) @name) @reference.decorate
 (decorator (attribute attribute: (identifier) @name)) @reference.decorate
 (decorator (call function: (identifier) @name)) @reference.decorate

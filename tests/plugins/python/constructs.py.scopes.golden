@@ -1,0 +1,101 @@
+module 1:1-112:1
+  bind osp @5:19 <- 88:15
+  bind dataclass @7:25 <- 28:2
+  bind field @7:36 <- 34:23
+  bind Generic @8:20 <- 65:13
+  bind Protocol @8:29 <- 24:13
+  bind TypeVar @8:39 <- 19:5
+  bind overload @8:48 <- 72:6 74:6
+  bind sibling @9:15 <- 88:61
+  bind up @10:26
+  bind Repo @11:20 <- 60:32
+  bind Row @11:36 <- 60:41
+  bind __all__ @14:1
+  bind LIMIT @16:1
+  bind DEFAULT_NAME @17:1 <- 33:17
+  bind first @18:1
+  bind second @18:8
+  bind T @19:1 <- 65:21 67:26 73:34 75:41
+  bind Vector @20:1 <- 21:20
+  class_definition 24:1-25:33
+    bind Shape @24:7
+    function_definition 25:5-25:33
+      bind area @25:9
+      bind self @25:14
+  class_definition 29:1-62:43
+    bind Square @29:7 <- 57:29 58:16
+    bind side @32:5 <- 46:21
+    bind name @33:5 <- 41:27
+    bind tags @34:5
+    bind count @35:5
+    class_definition 37:5-38:28
+      bind Meta @37:11
+      bind ordering @38:9
+    function_definition 40:5-42:43
+      bind __post_init__ @40:9
+      bind self @40:23 <- 41:9 41:22 42:9
+    function_definition 45:5-46:28
+      bind area @45:9
+      bind self @45:14 <- 46:16
+    function_definition 49:5-50:36
+      bind area @49:9
+      bind self @49:14
+      bind value @49:20 <- 50:30
+    function_definition 53:5-54:24
+      bind unit @53:9
+      bind cls @53:14 <- 54:16
+    function_definition 57:5-58:35
+      bind parse @57:9
+      bind text @57:15 <- 58:29
+    function_definition 60:5-62:43
+      bind save @60:15
+      bind self @60:20 <- 62:38
+      bind repo @60:26 <- 61:20
+      bind session @61:38 <- 61:25 62:26
+  class_definition 65:1-77:33
+    bind Stack @65:7
+    function_definition 66:5-67:33
+      bind __init__ @66:9
+      bind self @66:18 <- 67:9
+    function_definition 69:5-70:31
+      bind __len__ @69:9
+      bind self @69:17 <- 70:20
+    function_definition 73:5-73:40
+      bind get @73:9
+      bind self @73:13
+      bind index @73:19
+    function_definition 75:5-75:48
+      bind get @75:9
+      bind self @75:13
+      bind index @75:19
+    function_definition 76:5-77:33
+      bind get @76:9
+      bind self @76:13 <- 77:16
+      bind index @76:19 <- 77:27
+  function_definition 80:1-93:52
+    bind total @80:5
+    bind shapes @80:11 <- 86:33
+    bind extra @80:33 <- 87:35
+    bind scale @80:47 <- 82:18 83:31
+    bind options @80:69
+    function_definition 81:5-83:36
+      bind scaled @81:9
+      bind shape @81:16 <- 83:16
+    bind double @85:5 <- 91:16
+    lambda 85:14-85:29
+      bind v @85:21 <- 85:24
+    bind areas @86:5 <- 89:19 91:27
+    list_comprehension 86:13-86:57
+      bind s @86:28 <- 86:21 86:43
+    bind by_name @87:5
+    dictionary_comprehension 87:15-87:41
+      bind s @87:30 <- 87:16 87:24
+    bind handle @88:53 <- 89:26
+    bind error @92:39 <- 93:47
+  function_definition 96:1-107:23
+    bind walk @96:5 <- 99:22
+    bind node @96:10 <- 98:35 101:11
+    bind index @98:9
+    bind child @98:16 <- 99:27
+    bind found @99:13 <- 100:19
+    bind LIMIT @107:13 <- 97:12

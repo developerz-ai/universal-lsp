@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <tuple>
 
 namespace ulsp::analysis::rank {
 namespace {
@@ -42,28 +41,42 @@ std::vector<double> pagerank(const Csr& csr, std::span<const double> teleport,
         }
     }
     std::vector<double> rank = restart;
-    std::vector<double> next(n);
+    std::vector<double> pushed(n);
+    std::vector<std::uint32_t> dangling_nodes;
+    for (std::uint32_t v = 0; v < n; ++v) {
+        if (csr.out_weight[v] == 0) {
+            dangling_nodes.push_back(v);
+        }
+    }
     const double d = options.damping;
     for (std::uint32_t it = 0; it < options.max_iterations; ++it) {
         // Mass on nodes with no out-edges restarts like the surfer does.
         double dangling = 0;
-        for (std::uint32_t v = 0; v < n; ++v) {
-            if (csr.out_weight[v] == 0) {
-                dangling += rank[v];
+        for (const auto v : dangling_nodes) {
+            dangling += rank[v];
+        }
+        // Nodes in ascending order: a target adds up what it receives in
+        // source order, the same on every run.
+        std::ranges::fill(pushed, 0.0);
+        for (std::uint32_t u = 0; u < n; ++u) {
+            const auto first = csr.out_offsets[u];
+            const auto last = csr.out_offsets[u + 1];
+            if (first == last) {
+                continue;
+            }
+            // One division per node, not one per edge.
+            const double share = rank[u] / static_cast<double>(csr.out_weight[u]);
+            for (auto e = first; e < last; ++e) {
+                pushed[csr.targets[e]] += share * static_cast<double>(csr.weights[e]);
             }
         }
+        const double base = 1 - d + d * dangling;
         double delta = 0;
         for (std::uint32_t v = 0; v < n; ++v) {
-            double pulled = 0;
-            for (auto e = csr.in_offsets[v]; e < csr.in_offsets[v + 1]; ++e) {
-                const auto u = csr.sources[e];
-                pulled += rank[u] * static_cast<double>(csr.weights[e]) /
-                          static_cast<double>(csr.out_weight[u]);
-            }
-            next[v] = (1 - d + d * dangling) * restart[v] + d * pulled;
-            delta += std::abs(next[v] - rank[v]);
+            const double next = base * restart[v] + d * pushed[v];
+            delta += std::abs(next - rank[v]);
+            rank[v] = next;
         }
-        rank.swap(next);
         if (delta < options.tolerance) {
             break;
         }
@@ -86,30 +99,38 @@ Csr PageRankJob::build(const graph::CodeGraph& g, std::vector<graph::GraphId>& i
             ids.push_back(node);
         }
     }
-    std::vector<std::tuple<std::uint32_t, std::uint32_t, float>> edges;
-    for (std::uint32_t u = 0; u < ids.size(); ++u) {
+
+    // Sorted per node, never all at once: see Csr.
+    const auto n = static_cast<std::uint32_t>(ids.size());
+
+    struct Out {
+        std::uint32_t to = 0;
+        float weight = 0;
+    };
+
+    std::vector<Out> out;
+    Csr csr;
+    csr.out_offsets.assign(n + 1, 0);
+    csr.out_weight.assign(n, 0);
+    for (std::uint32_t u = 0; u < n; ++u) {
+        out.clear();
         for (const auto e : sink.out_edges(ids[u])) {
             const auto ends = sink.edge(e);
             if (!ranked(ends.kind)) {
                 continue;
             }
             const auto c = ends.candidates;
-            edges.emplace_back(dense.at(ends.to), u, c == 0 ? 1.0F : 1.0F / static_cast<float>(c));
+            out.push_back({dense.at(ends.to), c == 0 ? 1.0F : 1.0F / static_cast<float>(c)});
         }
-    }
-    std::ranges::sort(edges);
-    Csr csr;
-    const auto n = static_cast<std::uint32_t>(ids.size());
-    csr.in_offsets.assign(n + 1, 0);
-    csr.out_weight.assign(n, 0);
-    for (const auto& [to, from, w] : edges) {
-        ++csr.in_offsets[to + 1];
-        csr.sources.push_back(from);
-        csr.weights.push_back(w);
-        csr.out_weight[from] += w;
-    }
-    for (std::uint32_t v = 0; v < n; ++v) {
-        csr.in_offsets[v + 1] += csr.in_offsets[v];
+        std::ranges::sort(out, [](const Out& a, const Out& b) {
+            return a.to != b.to ? a.to < b.to : a.weight < b.weight;
+        });
+        for (const auto& edge : out) {
+            csr.targets.push_back(edge.to);
+            csr.weights.push_back(edge.weight);
+            csr.out_weight[u] += edge.weight;
+        }
+        csr.out_offsets[u + 1] = static_cast<std::uint32_t>(csr.targets.size());
     }
     return csr;
 }
@@ -124,6 +145,7 @@ bool PageRankJob::update(const graph::CodeGraph& g) {
     const auto csr = build(g, ids);
     const auto rank = pagerank(csr, {});
     scores_.clear();
+    scores_.reserve(ids.size());
     for (std::size_t i = 0; i < ids.size(); ++i) {
         scores_[ids[i]] = static_cast<float>(rank[i]);
     }
@@ -154,9 +176,10 @@ FlatMap<graph::GraphId, float>
 PageRankJob::personalized(const graph::CodeGraph& g, std::span<const graph::GraphId> seeds) const {
     std::vector<graph::GraphId> ids;
     const auto csr = build(g, ids);
+    const FlatSet<graph::GraphId> seeded(seeds.begin(), seeds.end());
     std::vector<double> teleport(ids.size(), 0.0);
     for (std::size_t i = 0; i < ids.size(); ++i) {
-        if (std::ranges::find(seeds, ids[i]) != seeds.end()) {
+        if (seeded.contains(ids[i])) {
             teleport[i] = 1.0;
         }
     }

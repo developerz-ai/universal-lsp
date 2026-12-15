@@ -1,0 +1,66 @@
+program 1:1-194:1
+  declaration_list 21:1-27:2
+    method_declaration 24:5-24:35
+    method_declaration 26:5-26:43
+  declaration_list 30:1-46:2
+    method_declaration 34:5-38:6
+    method_declaration 40:5-40:44
+    method_declaration 42:5-45:6
+  declaration_list 49:1-54:2
+    method_declaration 50:5-53:6
+      bind $factor @50:33
+  method_declaration 63:5-69:6
+  method_declaration 71:5-74:6
+  declaration_list 85:1-87:2
+    method_declaration 86:5-86:71
+      bind $value @86:56
+  declaration_list 90:1-125:2
+    method_declaration 103:5-107:6
+      bind $repo @103:57
+      bind $name @103:71 <- 105:23
+      bind $size @103:99
+    method_declaration 109:5-109:59
+      bind $size @109:44
+    method_declaration 111:5-114:6
+    method_declaration 116:5-119:6
+      bind $key @116:34 <- 118:29
+    method_declaration 121:5-124:6
+      bind $mapper @121:41 <- 123:16
+  declaration_list 128:1-148:2
+    method_declaration 129:5-132:6
+      bind $repo @129:38 <- 131:29
+      bind $side @129:59
+    method_declaration 134:5-137:6
+    method_declaration 139:5-142:6
+    method_declaration 144:5-147:6
+      bind $size @144:35 <- 146:38
+  function_definition 150:1-182:2
+    bind $shapes @151:22 <- 158:14 181:60
+    bind $scale @151:37 <- 154:44 155:42
+    bind $extra @151:60 <- 161:29 161:44
+    bind $double @153:5 <- 154:53 155:16
+    arrow_function 153:15-153:44
+      bind $v @153:24 <- 153:38
+    bind $scaled @154:5 <- 159:17
+    anonymous_function 154:15-156:6
+      bind $shape @154:31 <- 155:24
+    bind $sum @157:5 <- 159:9 166:32 174:9 181:72
+    bind $index @158:25 <- 159:35
+    bind $shape @158:35 <- 159:25
+    bind $head @161:6 <- 180:13
+    bind $tail @161:13
+    bind $a @162:13
+    bind $b @162:24
+    bind $calls @163:12 <- 178:9
+    bind $anonymous @166:9 <- 174:23
+    declaration_list 166:60-173:10
+      method_declaration 167:13-167:63
+        bind $sum @167:55
+      method_declaration 169:13-172:14
+    bind $error @175:53 <- 176:49
+    bind $kind @180:5
+    arrow_function 181:32-181:58
+      bind $s @181:41 <- 181:48
+  function_definition 184:1-187:2
+    bind $items @184:28 <- 186:12
+  function_definition 190:5-190:33

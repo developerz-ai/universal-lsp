@@ -64,12 +64,47 @@ void PrefixIndex::load(BytesIn& in, std::size_t table_rows) {
     }
 }
 
+// Sorted on the key's first eight bytes as one big-endian integer, the bytes
+// themselves only between keys that share them: most comparisons never leave
+// the array being sorted. Then rows that share a key share its bytes, as in a
+// loaded index.
 void PrefixIndex::finish() {
-    std::ranges::sort(entries_, [this](const Entry& a, const Entry& b) {
-        const auto ka = key(a);
-        const auto kb = key(b);
-        return ka != kb ? ka < kb : a.row < b.row;
+    struct Keyed {
+        std::uint64_t head = 0;
+        Entry entry;
+    };
+
+    std::vector<Keyed> keyed;
+    keyed.reserve(entries_.size());
+    for (const auto& e : entries_) {
+        std::uint64_t head = 0;
+        const auto k = key(e);
+        for (std::size_t i = 0; i < 8; ++i) {
+            head = (head << 8U) | (i < k.size() ? static_cast<std::uint8_t>(k[i]) : 0U);
+        }
+        keyed.push_back({head, e});
+    }
+    std::ranges::sort(keyed, [this](const Keyed& a, const Keyed& b) {
+        if (a.head != b.head) {
+            return a.head < b.head;
+        }
+        const auto ka = key(a.entry);
+        const auto kb = key(b.entry);
+        return ka != kb ? ka < kb : a.entry.row < b.entry.row;
     });
+    std::string buffer;
+    std::string_view previous;
+    for (std::size_t i = 0; i < keyed.size(); ++i) {
+        const auto k = key(keyed[i].entry);
+        if (i == 0 || k != previous) {
+            buffer += k;
+        }
+        previous = k;
+        entries_[i] = {static_cast<std::uint32_t>(buffer.size() - k.size()),
+                       static_cast<std::uint32_t>(k.size()), keyed[i].entry.row};
+    }
+    buffer.shrink_to_fit();
+    buffer_ = std::move(buffer);
 }
 
 std::vector<std::uint32_t> PrefixIndex::exact(std::string_view name) const {

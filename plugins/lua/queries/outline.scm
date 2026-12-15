@@ -10,3 +10,23 @@
   (expression_list
     .
     value: (function_definition))) @item
+
+(chunk
+  (variable_declaration
+    "local" @context
+    (assignment_statement
+      (variable_list
+        .
+        name: (identifier) @name)
+      (expression_list
+        .
+        value: [(table_constructor) (string) (number) (true) (false)]))) @item)
+
+(chunk
+  (assignment_statement
+    (variable_list
+      .
+      name: (_) @name)
+    (expression_list
+      .
+      value: [(table_constructor) (string) (number) (true) (false)])) @item)

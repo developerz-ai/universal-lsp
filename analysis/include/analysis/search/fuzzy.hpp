@@ -7,20 +7,37 @@
 // skipped stretch costs. Normalized to [0, 1].
 //
 // typo(): bounded Damerau-Levenshtein on the normalized spellings, for the
-// query that is not a subsequence at all (`Circel`, `parseConfg`).
+// query that is not a subsequence at all (`Circel`, `parseConfg`). Only the
+// diagonal band an allowed edit can reach is filled.
+//
+// One query token meets thousands of candidate names: FuzzyPattern normalizes
+// it once, and neither match allocates.
 #ifndef ULSP_ANALYSIS_SEARCH_FUZZY_HPP
 #define ULSP_ANALYSIS_SEARCH_FUZZY_HPP
 
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace ulsp::analysis::search {
 
-/// Score of `pattern` against `name`; nullopt when it is not a subsequence.
-std::optional<float> fuzzy_match(std::string_view pattern, std::string_view name);
+class FuzzyPattern {
+public:
+    explicit FuzzyPattern(std::string_view pattern);
 
-/// Similarity when the edit distance is small (<= 1, or <= 2 for 8+ chars);
-/// nullopt otherwise.
+    /// Score against `name`; nullopt when the pattern is not a subsequence.
+    std::optional<float> match(std::string_view name) const;
+    /// Similarity when the edit distance is small (<= 1, or <= 2 for 8+
+    /// chars); nullopt otherwise.
+    std::optional<float> typo(std::string_view name) const;
+
+private:
+    std::string norm_;
+};
+
+/// FuzzyPattern(pattern).match(name), for a single pair.
+std::optional<float> fuzzy_match(std::string_view pattern, std::string_view name);
+/// FuzzyPattern(pattern).typo(name), for a single pair.
 std::optional<float> typo_match(std::string_view pattern, std::string_view name);
 
 } // namespace ulsp::analysis::search

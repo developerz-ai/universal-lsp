@@ -5,8 +5,11 @@
 // `parseConfig`. One- and two-character tokens cover short queries.
 //
 // Postings are sorted row ids, delta + varint coded in blocks of 128 with a
-// skip entry per block; intersection decodes the shortest list and gallops
-// the others through their skips.
+// skip entry per block. They are coded as rows are added (no raw row lists),
+// and a finished index is six flat arrays — tokens ascending, every list's
+// skips and bytes end to end — so a token costs 20 bytes, not two heap blocks.
+// Intersection is a leapfrog join, shortest list leading: each list gallops
+// through its skips, decodes a block at a time, and the join stops at `limit`.
 #ifndef ULSP_ANALYSIS_SEARCH_TRIGRAM_HPP
 #define ULSP_ANALYSIS_SEARCH_TRIGRAM_HPP
 
@@ -14,6 +17,7 @@
 #include "analysis/support/strings.hpp"
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -50,18 +54,37 @@ private:
         std::uint32_t offset = 0;
     };
 
-    struct Postings {
+    /// One token's list while rows are still being added.
+    struct Building {
         std::vector<std::uint8_t> bytes;
         std::vector<Skip> skips;
+        std::uint32_t count = 0;
+        std::uint32_t last = 0;
+    };
+
+    /// One token's finished list: a view into skips_ and bytes_.
+    struct List {
+        const Skip* skips = nullptr;
+        const std::uint8_t* bytes = nullptr;
         std::uint32_t count = 0;
     };
 
     class Cursor;
 
-    const Postings* find(std::uint32_t token) const;
+    /// The token's list; count 0 when no name has it.
+    List find(std::uint32_t token) const;
+    /// Tokens must be appended in ascending order.
+    void append(std::uint32_t token, std::uint32_t count, std::span<const Skip> skips,
+                std::string_view bytes);
 
-    FlatMap<std::uint32_t, std::vector<std::uint32_t>> raw_;
-    FlatMap<std::uint32_t, Postings> postings_;
+    FlatMap<std::uint32_t, Building> building_;
+    std::vector<std::uint32_t> tokens_;
+    std::vector<std::uint32_t> counts_;
+    /// Where token i's skips and bytes start; one more entry than tokens.
+    std::vector<std::uint32_t> skip_at_{0};
+    std::vector<std::uint64_t> byte_at_{0};
+    std::vector<Skip> skips_;
+    std::vector<std::uint8_t> bytes_;
     bool finished_ = false;
 };
 

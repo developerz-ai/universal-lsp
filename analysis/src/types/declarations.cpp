@@ -10,6 +10,10 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
         (void)expr(n, depth);
         return;
     }
+    if (const auto receiver = field(n, r.object); !ts_node_is_null(receiver)) {
+        receiver_method(n, r, receiver, depth);
+        return;
+    }
     TermId result = kNoId;
     const auto* nr = rule(name);
     if (nr != nullptr && nr->role == Role::member) {
@@ -71,18 +75,25 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
     bool first = true;
     for (const auto c : named(list)) {
         const auto* r = rule(c);
-        const auto p = store_.fresh_var(solver_.level());
-        out.push_back(p);
-        TSNode name = c;
         const bool structured = r != nullptr && r->role == Role::parameter;
-        if (structured) {
-            if (r->name.empty()) {
+        if (structured && r->method) {
+            continue; // the instance itself (Rust `&self`): no argument binds it
+        }
+        // `a, b int`: one parameter per name, each of the type.
+        auto names = structured ? fields(c, r->name) : std::vector<TSNode>{};
+        if (names.size() < 2) {
+            TSNode name = c;
+            if (structured && r->name.empty()) {
                 const auto all = named(c);
                 name = all.empty() ? TSNode{} : all.front(); // Python `x: int`
-            } else {
+            } else if (structured) {
                 name = field(c, r->name);
             }
+            names.assign(1, name);
         }
+        const auto p = store_.fresh_var(solver_.level());
+        out.push_back(p);
+        const auto name = names.front();
         if (std::exchange(first, false) && receiver != kNoId) {
             // A method's `self`: the instance, never an argument a call passes.
             equal(p, receiver, c, "self");
@@ -112,21 +123,27 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
                     equal(p, v, value, "default");
                 }
             }
-            const auto* nr = rule(name);
-            if (nr != nullptr && nr->role == Role::identifier) {
-                declare(text(name), {.type = p,
-                                     .annotated = annotated != kNoId,
-                                     .scheme = std::nullopt,
-                                     .arity = kNoId});
-                site(name, SiteKind::name, p);
-            } else if (!ts_node_is_null(name)) {
-                declare_unknown(name, depth);
-                arity.known = false; // `...rest`, `*args`, `this`: not one positional
-            }
             const bool optional = r->optional || !ts_node_is_null(field(c, r->value));
-            ++arity.max;
-            arity.min += optional ? 0U : 1U;
-            arity.known = arity.known && (optional || arity.min == arity.max);
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                const auto each = names[i];
+                if (i > 0) {
+                    out.push_back(annotated == kNoId ? store_.unknown() : annotated);
+                }
+                const auto* nr = rule(each);
+                if (nr != nullptr && nr->role == Role::identifier) {
+                    declare(text(each), {.type = out.back(),
+                                         .annotated = annotated != kNoId,
+                                         .scheme = std::nullopt,
+                                         .arity = kNoId});
+                    site(each, SiteKind::name, out.back());
+                } else if (!ts_node_is_null(each)) {
+                    declare_unknown(each, depth);
+                    arity.known = false; // `...rest`, `*args`, `this`: not one positional
+                }
+                ++arity.max;
+                arity.min += optional ? 0U : 1U;
+                arity.known = arity.known && (optional || arity.min == arity.max);
+            }
             continue;
         }
         if (r != nullptr && r->role == Role::identifier) {
@@ -237,6 +254,12 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         if (!ts_node_is_named(c)) {
             is_async = is_async || text(c) == "async";
             generator = generator || text(c) == "*";
+        } else if (rule(c) == nullptr && !ts_node_eq(c, field(n, r.body))) {
+            // Rust's `function_modifiers`: the token sits one level down.
+            for (std::uint32_t k = 0; k < ts_node_child_count(c); ++k) {
+                const auto token = ts_node_child(c, k);
+                is_async = is_async || (!ts_node_is_named(token) && text(token) == "async");
+            }
         }
     }
     const auto body = field(n, r.body);
@@ -286,7 +309,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
 
 bool Generator::alias(TSNode n, const NodeRule& r) {
     const auto body = field(n, r.body);
-    if (annotation_rule(body) == nullptr) {
+    if (!r.field.empty() || annotation_rule(body) == nullptr) {
         return false; // an object type: members, read like a class body
     }
     const auto name = std::string(text(field(n, r.name)));
@@ -408,7 +431,27 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     }
     auto& info = solver_.klass(sym);
     const auto self = store_.nominal(sym, info.params);
-    for (const auto m : named(field(n, r.body))) {
+    if (instance_parameters_) {
+        // Rust's `Self`: the type in an annotation, the class in `Self::new()`.
+        scopes_.back().type_params.insert_or_assign("Self", self);
+        declare("Self", {.type = store_.statics(sym),
+                         .annotated = true,
+                         .scheme = std::nullopt,
+                         .arity = kNoId});
+    }
+    auto body = field(n, r.body);
+    if (!r.field.empty() && !ts_node_is_null(body) && ts_node_type(body) != r.field) {
+        // Go `struct { ... }`: the members sit in a list under the body.
+        for (const auto c : named(body)) {
+            if (ts_node_type(c) == r.field) {
+                body = c;
+                break;
+            }
+        }
+    }
+    const auto members = named(body);
+    declare_fields(members, sym);
+    for (const auto m : members) {
         class_member(m, sym, self, depth + 1);
     }
     pop_scope();

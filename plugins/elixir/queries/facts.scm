@@ -46,6 +46,31 @@
     target: (identifier) @_a
       (#any-of? @_a "spec" "callback" "macrocallback" "type" "typep" "opaque"))) @reference.skip
 
+; What a typespec declares: `@type t :: ...`, `@typep state(a) :: ...`, and the
+; functions a behaviour asks for: `@callback area(t()) :: float()`.
+(unary_operator
+  operator: "@"
+  operand: (call
+    target: (identifier) @_a (#any-of? @_a "type" "typep" "opaque")
+    (arguments
+      (binary_operator
+        left: [(identifier) @name (call target: (identifier) @name)]
+        operator: "::")))) @definition.type
+(unary_operator
+  operator: "@"
+  operand: (call
+    target: (identifier) @_a (#any-of? @_a "callback" "macrocallback")
+    (arguments
+      (binary_operator
+        left: (call target: (identifier) @name)
+        operator: "::")))) @definition.function
+; `@behaviour Pricer`: the module implements it.
+(unary_operator
+  operator: "@"
+  operand: (call
+    target: (identifier) @_b (#eq? @_b "behaviour")
+    (arguments (alias) @name))) @reference.inherit
+
 ; ExUnit: describe "..." do / test "..." do.
 (call
   target: (identifier) @_k (#eq? @_k "describe")

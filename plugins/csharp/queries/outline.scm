@@ -60,3 +60,10 @@
 (event_declaration
   "event" @context
   name: (identifier) @name) @item
+
+(indexer_declaration
+  "this" @name) @item
+
+(operator_declaration
+  "operator" @context
+  operator: _ @name) @item

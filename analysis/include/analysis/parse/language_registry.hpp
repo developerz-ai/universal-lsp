@@ -66,11 +66,27 @@ struct LanguageSpec {
 class Queries {
 public:
     /// tags.scm, then the rules' facts query, as one query: what a run costs
-    /// is mostly the walk over the tree, so the two share one.
+    /// is mostly the walk over the tree, so the two share one. Without the
+    /// patterns of rooted().
     const CompiledQuery& extraction() const { return compiled_->extraction; }
 
     /// Whether `pattern` of extraction() is the facts query's, not tags.scm's.
     bool from_rules(std::uint32_t pattern) const { return pattern >= compiled_->first_fact; }
+
+    /// The patterns of tags.scm and the facts query that start at the tree's
+    /// root node (parse/rooted_patterns.hpp), to run with max_start_depth 0;
+    /// nullptr when the language has none.
+    const CompiledQuery* rooted() const { return opt(compiled_->rooted); }
+
+    bool rooted_from_rules(std::uint32_t pattern) const {
+        return pattern >= compiled_->rooted_first_fact;
+    }
+
+    /// The pattern of extraction() that matches every node of the root's type
+    /// and nothing else (kNoCapture without rooted()). A match that is not the
+    /// tree's root says the type also occurs below it — an error recovery put
+    /// it there — and rooted() must then run without a depth limit.
+    std::uint32_t root_sentinel() const { return compiled_->root_sentinel; }
 
     /// The locals query when tags or facts use `#is? local`; nullptr otherwise,
     /// so a language pays for scope analysis only when a predicate reads it.
@@ -88,6 +104,9 @@ private:
 
         CompiledQuery extraction;
         std::uint32_t first_fact = 0;
+        std::optional<CompiledQuery> rooted;
+        std::uint32_t rooted_first_fact = 0;
+        std::uint32_t root_sentinel = kNoCapture;
         std::optional<CompiledQuery> locals;
         std::optional<CompiledQuery> injections;
         bool locals_used = false;
@@ -136,6 +155,12 @@ public:
     std::uint64_t extractor_version() const noexcept { return extractor_version_; }
 
 private:
+    /// tags.scm and the facts query as the queries a file is run through.
+    static std::shared_ptr<Queries::Compiled> compile_extraction(const TSLanguage* lang,
+                                                                 const std::string& tags,
+                                                                 const std::string& facts,
+                                                                 const std::string& id);
+
     LanguageSpec spec_;
     std::uint64_t extractor_version_ = 0;
     mutable std::mutex mutex_;

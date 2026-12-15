@@ -27,6 +27,10 @@
 ] @local.scope
 
 (parameter name: (identifier) @local.definition)
+; `params Shape[] rest`: the grammar puts its name on the list itself.
+(parameter_list name: (identifier) @local.definition)
+; `var (side, name) = square;`
+(tuple_pattern name: (identifier) @local.definition)
 (local_declaration_statement
   (variable_declaration (variable_declarator name: (identifier) @local.definition)))
 (for_statement

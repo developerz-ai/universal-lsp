@@ -19,6 +19,11 @@ namespace ulsp::analysis::extract::detail {
 
 /// Template arguments as part of a name: however they were wrapped, one text. A string or
 /// character literal stays as written.
+/// A definition whose qualified name would be longer is not one: each level of
+/// nesting repeats every name above it, so 20 000 nested functions (280 KB of
+/// text) had 400 MB of names. No code is nested a kilobyte of names deep.
+static constexpr std::size_t kLongestQualifiedName = 1024;
+
 static std::string one_line(std::string_view text) {
     std::string out;
     char quote = '\0';   // of the literal being read
@@ -159,6 +164,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 full += ts_node_is_null(d.arguments)
                             ? std::string{}
                             : one_line(parse::node_text(d.arguments, source_));
+                if (full.size() > kLongestQualifiedName) {
+                    return; // see kLongestQualifiedName
+                }
                 qualified = intern(full);
             }
             const auto key = key_of(qualified, d.kind);

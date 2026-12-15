@@ -23,7 +23,7 @@ ref type Shape @27:17-27:22 in=describe
 ref type string @27:24-27:30 in=describe
 ref call ToUpper @28:14-28:21 in=describe recv=str
 ref call Sprintf @29:13-29:20 in=describe recv=fmt
-ref call Area @29:38-29:42 in=describe recv=s
+ref call Area @29:38-29:42 in=describe recv=s rtype=Shape
 ref type T @32:30-32:31 in=TestDescribe recv=testing
 ref instantiate Circle @33:19-33:25 in=TestDescribe
 ref call describe @34:2-34:10 in=TestDescribe

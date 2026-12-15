@@ -24,6 +24,9 @@
 (for_statement left: (identifier) @local.definition)
 (for_in_clause left: (identifier) @local.definition)
 (with_item value: (as_pattern alias: (as_pattern_target (identifier) @local.definition)))
+; `except ValueError as error:` and `if (found := walk(child)) is not None:`
+(except_clause (as_pattern alias: (as_pattern_target (identifier) @local.definition)))
+(named_expression name: (identifier) @local.definition)
 (function_definition name: (identifier) @local.definition)
 (class_definition name: (identifier) @local.definition)
 (import_from_statement name: (dotted_name (identifier) @local.definition))

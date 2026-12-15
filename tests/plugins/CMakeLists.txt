@@ -20,3 +20,12 @@ ulsp_add_test(plugins_languages_doc_test
     LINK    ulsp::engine ulsp::analysis)
 target_compile_definitions(plugins_languages_doc_test PRIVATE
     ULSP_LANGUAGES_DOC="${PROJECT_SOURCE_DIR}/docs/plugins/languages.md")
+
+# plugins_community_test: the example community plugins under
+# docs/plugins/examples/ load from a directory, beside the official ones, and
+# extract through their own rules.
+ulsp_add_test(plugins_community_test
+    SOURCES community_plugins_test.cpp
+    LINK    ulsp::engine ulsp::analysis)
+target_compile_definitions(plugins_community_test PRIVATE
+    ULSP_PLUGIN_EXAMPLES="${PROJECT_SOURCE_DIR}/docs/plugins/examples")

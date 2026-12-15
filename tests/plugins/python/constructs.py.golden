@@ -1,0 +1,203 @@
+## outline
+L14 __all__
+L16 LIMIT
+L17 DEFAULT_NAME
+L19 T
+L20 Vector
+L21 type Matrix
+L24 class Shape
+L25 def area
+L29 class Square
+L32 side
+L33 name
+L34 tags
+L35 count
+L37 class Meta
+L38 ordering
+L40 def __post_init__
+L45 def area
+L49 def area
+L53 def unit
+L57 def parse
+L60 async def save
+L65 class Stack
+L66 def __init__
+L69 def __len__
+L73 def get
+L75 def get
+L76 def get
+L80 def total
+L81 def scaled
+L96 def walk
+
+## facts
+language python
+def constant __all__ @14:1-14:39 name@14:1-14:8 type=list sig="__all__ = [\"Shape\", \"Square\", \"total\"]"
+def constant LIMIT @16:1-16:10 name@16:1-16:6 sig="LIMIT = 8"
+def constant DEFAULT_NAME @17:1-17:28 name@17:1-17:13 sig="DEFAULT_NAME: str = \"shape\""
+def constant T @19:1-19:17 name@19:1-19:2 sig="T = TypeVar(\"T\")"
+def constant Vector @20:1-20:21 name@20:1-20:7 sig="Vector = list[float]"
+def type Matrix @21:1-21:27 name@21:6-21:12 sig="type Matrix = list[Vector]"
+def class Shape @24:1-25:33 name@24:7-24:12 sig="class Shape(Protocol):"
+  def method Shape.area @25:5-25:33 name@25:9-25:13 sig="def area(self) -> float:"
+def class Square @29:1-62:43 name@29:7-29:13 sig="class Square:" doc="\"\"\"A square.\"\"\""
+  def field Square.side @32:5-32:16 name@32:5-32:9 sig="side: float"
+  def field Square.name @33:5-33:29 name@33:5-33:9 sig="name: str = DEFAULT_NAME"
+  def field Square.tags @34:5-34:50 name@34:5-34:9 type=list sig="tags: list[str] = field(default_factory=list)"
+  def field Square.count @35:5-35:14 name@35:5-35:10 sig="count = 0"
+  def class Square.Meta @37:5-38:28 name@37:11-37:15 sig="class Meta:"
+    def field Square.Meta.ordering @38:9-38:28 name@38:9-38:17 type=list sig="ordering = [\"side\"]"
+  def method Square.__post_init__ @40:5-42:43 name@40:9-40:22 sig="def __post_init__(self) -> None:"
+  def method Square.area @45:5-46:28 name@45:9-45:13 sig="def area(self) -> float:"
+  def method Square.area#1 @49:5-50:36 name@49:9-49:13 sig="def area(self, value: float) -> None:"
+  def method Square.unit @53:5-54:24 name@53:9-53:13 sig="def unit(cls) -> \"Square\":"
+  def method Square.parse @57:5-58:35 name@57:9-57:14 mods=static sig="def parse(text: str) -> Square:"
+  def method Square.save @60:5-62:43 name@60:15-60:19 mods=async type=Coroutine sig="async def save(self, repo: Repo) -> Row:"
+def class Stack @65:1-77:33 name@65:7-65:12 sig="class Stack(Generic[T], collections.abc.Sized):"
+  def method Stack.__init__ @66:5-67:33 name@66:9-66:17 sig="def __init__(self) -> None:"
+  def method Stack.__len__ @69:5-70:31 name@69:9-69:16 sig="def __len__(self) -> int:"
+  def method Stack.get @73:5-73:40 name@73:9-73:12 sig="def get(self, index: int) -> T:"
+  def method Stack.get#1 @75:5-75:48 name@75:9-75:12 sig="def get(self, index: slice) -> list[T]:"
+  def method Stack.get#2 @76:5-77:33 name@76:9-76:12 sig="def get(self, index):"
+def function total @80:1-93:52 name@80:5-80:10 sig="def total(shapes: list[Shape], *extra: Shape, scale: float =..."
+  def function total.scaled @81:5-83:36 name@81:9-81:15 sig="def scaled(shape: Shape) -> float:"
+def function walk @96:1-107:23 name@96:5-96:9 sig="def walk(node):"
+param Shape.area self @581-585 keyword
+param Square.__post_init__ self @839-843 keyword
+param Square.area self @964-968 keyword
+param Square.area self @1039-1043 keyword
+param Square.area value @1045-1050 keyword
+param Square.unit cls @1135-1138 keyword
+param Square.parse text @1210-1214 keyword
+param Square.save self @1287-1291 keyword
+param Square.save repo @1293-1297 keyword
+param Stack.__init__ self @1469-1473 keyword
+param Stack.__len__ self @1534-1538 keyword
+param Stack.get self @1606-1610 keyword
+param Stack.get index @1612-1617 keyword
+param Stack.get self @1660-1664 keyword
+param Stack.get index @1666-1671 keyword
+param Stack.get self @1708-1712 keyword
+param Stack.get index @1714-1719 keyword
+param total shapes @1767-1773 keyword
+param total extra @1789-1794
+param total scale @1803-1808 keyword
+param total options @1825-1832
+param total.scaled shape @1859-1864 keyword
+param walk node @2330-2334 keyword
+ref import os @4:8-4:10
+ref import osp @5:19-5:22
+ref import collections.abc @6:8-6:23
+ref import json @6:25-6:29
+ref import dataclass @7:25-7:34
+ref import field @7:36-7:41
+ref import Generic @8:20-8:27
+ref import Protocol @8:29-8:37
+ref import TypeVar @8:39-8:46
+ref import overload @8:48-8:56
+ref import sibling @9:15-9:22
+ref import up @10:26-10:28
+ref import Repo @11:20-11:24
+ref import Row @11:36-11:39
+ref import * @12:20-12:21
+ref type str @17:15-17:18 in=DEFAULT_NAME
+ref call TypeVar @19:5-19:12 in=T
+ref type Vector @21:20-21:26 in=Matrix
+ref inherit Protocol @24:13-24:21 in=Shape
+ref type float @25:23-25:28 in=Shape.area
+ref decorate dataclass @28:2-28:11
+ref read frozen @28:12-28:18
+ref type float @32:11-32:16 in=Square.side
+ref type str @33:11-33:14 in=Square.name
+ref type str @34:16-34:19 in=Square.tags
+ref call field @34:23-34:28 in=Square.tags
+ref read default_factory @34:29-34:44 in=Square.tags
+ref read list @34:45-34:49 in=Square.tags
+ref call upper @41:32-41:37 in=Square.__post_init__ recv=name
+ref type str @42:27-42:30 in=Square.__post_init__
+ref type float @42:32-42:37 in=Square.__post_init__
+ref decorate property @44:6-44:14 in=Square
+ref type float @45:23-45:28 in=Square.area
+ref decorate setter @48:11-48:17 in=Square recv=@area
+ref type float @49:27-49:32 in=Square.area
+ref call AttributeError @50:15-50:29 in=Square.area
+ref decorate classmethod @52:6-52:17 in=Square
+ref call cls @54:16-54:19 in=Square.unit
+ref decorate staticmethod @56:6-56:18 in=Square
+ref type str @57:21-57:24 in=Square.parse
+ref type Square @57:29-57:35 in=Square.parse
+ref call Square @58:16-58:22 in=Square.parse
+ref call float @58:23-58:28 in=Square.parse
+ref type Repo @60:32-60:36 in=Square.save
+ref type Row @60:41-60:44 in=Square.save
+ref call session @61:25-61:32 in=Square.save recv=repo rtype=Repo
+ref call add @62:34-62:37 in=Square.save recv=session
+ref inherit Generic @65:13-65:20 in=Stack
+ref inherit Sized @65:41-65:46 in=Stack recv=collections.abc
+ref type T @67:26-67:27 in=Stack.__init__
+ref type int @69:26-69:29 in=Stack.__len__
+ref call len @70:16-70:19 in=Stack.__len__
+ref decorate overload @72:6-72:14 in=Stack
+ref type int @73:26-73:29 in=Stack.get
+ref type T @73:34-73:35 in=Stack.get
+ref decorate overload @74:6-74:14 in=Stack
+ref type slice @75:26-75:31 in=Stack.get
+ref type T @75:41-75:42 in=Stack.get
+ref type Shape @80:24-80:29 in=total
+ref type Shape @80:40-80:45 in=total
+ref type float @80:54-80:59 in=total
+ref type float @80:81-80:86 in=total
+ref type Shape @81:23-81:28 in=total.scaled
+ref type float @81:33-81:38 in=total.scaled
+ref call area @83:22-83:26 in=total.scaled recv=shape
+ref write double @85:5-85:11 in=total
+ref write areas @86:5-86:10 in=total
+ref call scaled @86:14-86:20 in=total
+ref write by_name @87:5-87:12 in=total
+ref call open @88:10-88:14 in=total
+ref call join @88:19-88:23 in=total recv=osp
+ref call getcwd @88:27-88:33 in=total recv=os
+ref call lock @88:69-88:73 in=total recv=sibling
+ref call dump @89:14-89:18 in=total recv=json
+ref call double @91:16-91:22 in=total
+ref call sum @91:23-91:26 in=total
+ref call RuntimeError @93:15-93:27 in=total
+ref call enumerate @98:25-98:34 in=walk
+ref call walk @99:22-99:26 in=walk
+ref type Square @102:14-102:20 in=walk
+ref call print @111:5-111:10
+ref call total @111:11-111:16
+ref call unit @111:25-111:29 recv=Square
+bind DEFAULT_NAME: str
+bind T: TypeVar
+bind side: float in=Square
+bind name: str in=Square
+bind value: float in=Square.area
+bind text: str in=Square.parse
+bind repo: Repo in=Square.save
+bind index: int in=Stack.get
+bind index: slice in=Stack.get
+bind extra: Shape in=total
+bind scale: float in=total
+bind shape: Shape in=total.scaled
+import "os" @4:1-4:10 names=os
+import "os.path" @5:1-5:22 names=osp
+import "collections.abc" @6:1-6:29 names=collections.abc,json
+import "dataclasses" @7:1-7:41 names=dataclass,field
+import "typing" @8:1-8:56 names=Generic,Protocol,TypeVar,overload
+import "." @9:1-9:22 names=sibling
+import ".." @10:1-10:28 names=up
+import ".store" @11:1-11:39 names=Repo,Row
+import ".kinds" @12:1-12:21 names=*
+
+## edges
+constructs.py -calls[resolved]-> constructs.py:Square.unit
+constructs.py -calls[resolved]-> constructs.py:total
+constructs.py:Square.parse -calls[resolved]-> constructs.py:Square
+constructs.py:Square.parse -references[resolved]-> constructs.py:Square
+constructs.py:total -calls[resolved]-> constructs.py:total.scaled
+constructs.py:total -references[resolved]-> constructs.py:Shape
+constructs.py:total.scaled -calls[heuristic]-> constructs.py:Shape.area
+constructs.py:total.scaled -references[resolved]-> constructs.py:Shape
+constructs.py:walk -calls[resolved]-> constructs.py:walk
+constructs.py:walk -references[resolved]-> constructs.py:Square

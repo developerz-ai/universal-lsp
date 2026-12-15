@@ -48,9 +48,11 @@
 (annotation
   (constructor_invocation (user_type (type_identifier) @name))) @reference.decorate
 ; Only the assigned name is written: `status = x`, `this.status = x`. In
-; `other.status = x`, `other` is read.
-(assignment
+; `other.status = x`, `other` is read. A setter's `field` is the property's own
+; storage, not a name.
+((assignment
   (directly_assignable_expression . (simple_identifier) @name .)) @reference.write
+  (#not-eq? @name "field"))
 (assignment
   (directly_assignable_expression
     (navigation_suffix (simple_identifier) @name) .)) @reference.write

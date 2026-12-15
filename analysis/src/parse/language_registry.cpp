@@ -3,6 +3,7 @@
 #include "analysis/extract/rules_from_plugin.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/official_plugins.hpp"
+#include "analysis/parse/rooted_patterns.hpp"
 #include "analysis/types/rules.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
@@ -20,7 +21,7 @@ namespace {
 
 /// Bump when extraction logic changes what FileFacts it produces for the same
 /// input: every cached FileFacts keyed by the old value becomes unreachable.
-constexpr std::string_view kExtractorRevision = "filefacts-25";
+constexpr std::string_view kExtractorRevision = "filefacts-26";
 
 /// Where a shebang or a modeline can sit.
 constexpr std::size_t head_bytes = 4096;
@@ -261,12 +262,35 @@ std::string modeline_name(std::string_view head) {
     return {};
 }
 
-CompiledQuery compile_extraction(const TSLanguage* lang, const std::string& tags,
-                                 const std::string& facts, const std::string& id) {
+} // namespace
+
+// tags.scm and the facts query, each divided by where its patterns can start,
+// compiled as the two queries a file is run through.
+std::shared_ptr<Queries::Compiled> Language::compile_extraction(const TSLanguage* lang,
+                                                                const std::string& tags,
+                                                                const std::string& facts,
+                                                                const std::string& id) {
     try {
-        CompiledQuery both(lang, tags + '\n' + facts, id + " extraction query");
-        validate_vocabulary(both);
-        return both;
+        const auto root = root_node_type(lang);
+        const auto tag_parts = split_rooted_patterns(tags, root);
+        const auto fact_parts = split_rooted_patterns(facts, root);
+        const bool divided = !tag_parts.rooted.empty() || !fact_parts.rooted.empty();
+        std::string anywhere = tag_parts.anywhere + '\n' + fact_parts.anywhere;
+        if (divided) {
+            anywhere += "\n(" + root + ") @_root\n";
+        }
+        auto c = std::make_shared<Queries::Compiled>(
+            CompiledQuery(lang, anywhere, id + " extraction query"));
+        validate_vocabulary(c->extraction);
+        c->first_fact = c->extraction.first_pattern_from(tag_parts.anywhere.size());
+        if (divided) {
+            c->root_sentinel = c->extraction.pattern_count() - 1;
+            c->rooted.emplace(lang, tag_parts.rooted + '\n' + fact_parts.rooted,
+                              id + " extraction query, patterns at the root");
+            validate_vocabulary(*c->rooted);
+            c->rooted_first_fact = c->rooted->first_pattern_from(tag_parts.rooted.size());
+        }
+        return c;
     } catch (const core::ConfigError&) {
         // Name the file and the offset in it: one of the two fails alone.
         validate_vocabulary(CompiledQuery(lang, tags, id + " tags.scm"));
@@ -274,8 +298,6 @@ CompiledQuery compile_extraction(const TSLanguage* lang, const std::string& tags
         throw;
     }
 }
-
-} // namespace
 
 Language::Language(LanguageSpec spec) : spec_(std::move(spec)) {
     if (spec_.grammar == nullptr || spec_.grammar->language == nullptr) {
@@ -291,12 +313,12 @@ Queries Language::queries() const {
         const auto id = std::string(this->id());
         const auto* lang = ts_language();
         const std::string tags(tags_source(spec_));
-        auto c = std::make_shared<Queries::Compiled>(
-            compile_extraction(lang, tags, std::string(spec_.rules.facts_query.view()), id));
-        c->first_fact = c->extraction.first_pattern_from(tags.size());
-        c->locals_used = c->extraction.uses_locals();
-        if (spec_.rules.locals_query.empty() &&
-            c->extraction.capture_id("reference.local") != kNoCapture) {
+        auto c = compile_extraction(lang, tags, std::string(spec_.rules.facts_query.view()), id);
+        const bool local_uses =
+            c->extraction.capture_id("reference.local") != kNoCapture ||
+            (c->rooted && c->rooted->capture_id("reference.local") != kNoCapture);
+        c->locals_used = c->extraction.uses_locals() || (c->rooted && c->rooted->uses_locals());
+        if (spec_.rules.locals_query.empty() && local_uses) {
             throw core::ConfigError("parse::Language",
                                     id + " facts query: @reference.local without a locals query",
                                     "set queries.locals: it says what a local is");

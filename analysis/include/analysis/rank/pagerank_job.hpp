@@ -3,8 +3,19 @@
 // run; personalized PageRank on demand (context packs seed it from the
 // symbols an agent is looking at).
 //
-// Pull iteration over a CSR of in-edges built from the graph. Candidate edges
-// count 1/candidates each, so an ambiguous call spreads one vote, not K.
+// Push iteration over a CSR of out-edges built from the graph: each node
+// hands its share to its targets. The targets of most edges are the few
+// symbols everything calls, so the writes stay in cache where a pull over
+// in-edges would read a random source per edge. Candidate edges count
+// 1/candidates each, so an ambiguous call spreads one vote, not K.
+//
+// Every run starts from the restart vector, never from the last run's
+// scores. Measured on a 1M-node graph with 1% of its edges moved, a warm
+// start saves 3 iterations of 17 and leaves a quarter of the stored scores
+// different from a cold run of the same graph: scores would depend on the
+// edits that led to a graph, not on the graph, and nodes the graph cannot
+// tell apart would stop tying exactly (consumers break ties by path).
+//
 // When graph-lite ships graph_lite_pagerank (plan slice 05), the CSR build and
 // iteration here are replaced by that call.
 #ifndef ULSP_ANALYSIS_RANK_PAGERANK_JOB_HPP
@@ -19,16 +30,18 @@
 
 namespace ulsp::analysis::rank {
 
-/// In-edge CSR: in_offsets[v] .. in_offsets[v + 1] index sources/weights.
+/// Out-edge CSR: out_offsets[u] .. out_offsets[u + 1] index targets/weights.
+/// A node's edges are sorted by (target, weight): what a node receives is
+/// then summed in one order whatever order its edges were added in.
 struct Csr {
-    std::vector<std::uint32_t> in_offsets;
-    std::vector<std::uint32_t> sources;
+    std::vector<std::uint32_t> out_offsets;
+    std::vector<std::uint32_t> targets;
     std::vector<float> weights;
     /// Sum of out-edge weights per node (the divisor of its vote).
     std::vector<float> out_weight;
 
     std::uint32_t nodes() const noexcept {
-        return in_offsets.empty() ? 0 : static_cast<std::uint32_t>(in_offsets.size() - 1);
+        return out_offsets.empty() ? 0 : static_cast<std::uint32_t>(out_offsets.size() - 1);
     }
 };
 

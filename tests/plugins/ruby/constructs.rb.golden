@@ -1,0 +1,211 @@
+## outline
+L10 LIMIT
+L13 module Shop
+L14 VERSION
+L15 Point
+L16 def distance
+L20 Money
+L22 class Error
+L23 class NotFound
+L24 def initialize
+L29 module Area
+L30 def self . included
+L34 module ClassMethods
+L35 def sides
+L41 def area
+L46 class Shape
+L62 DEFAULT
+L64 class << self
+L67 def build
+L73 def reset!
+L78 def self . parse
+L82 def initialize
+L88 def area
+L90 def <=>
+L94 def []
+L98 def scale!
+L103 def square?
+L109 def secret
+L115 def helper
+L122 def inline_private
+L127 class Square
+L130 def area
+L135 class Store::Nested::Deep
+L137 def self . total
+L150 def helper_fn
+L155 def top_level
+L161 def patched
+
+## facts
+language ruby
+def constant LIMIT @10:1-10:10 name@10:1-10:6 sig="LIMIT = 8"
+def variable $verbose @11:1-11:17 name@11:1-11:9 sig="$verbose = false"
+def module Shop @13:1-153:4 name@13:8-13:12 sig="module Shop"
+  def constant Shop::VERSION @14:3-14:18 name@14:3-14:10 sig="VERSION = \"1.0\""
+  def class Shop::Point @15:3-19:6 name@15:3-15:8 sig="Point = Struct.new(:x, :y) do"
+    def method Shop::Point::distance @16:5-18:8 name@16:9-16:17 sig="def distance"
+  def class Shop::Money @20:3-20:41 name@20:3-20:8 sig="Money = Data.define(:cents, :currency)"
+  def class Shop::Error @22:3-22:35 name@22:9-22:14 sig="class Error < StandardError; end"
+  def class Shop::NotFound @23:3-27:6 name@23:9-23:17 sig="class NotFound < Error"
+    def method Shop::NotFound::initialize @24:5-26:8 name@24:9-24:19 sig="def initialize(id)"
+  def module Shop::Area @29:3-44:6 name@29:10-29:14 sig="module Area"
+    def method Shop::Area::included @30:5-32:8 name@30:14-30:22 mods=static sig="def self.included(base)"
+    def module Shop::Area::ClassMethods @34:5-39:8 name@34:12-34:24 sig="module ClassMethods"
+      def method Shop::Area::ClassMethods::sides @35:7-38:10 name@35:11-35:16 sig="def sides(count = nil)"
+      def field Shop::Area::ClassMethods::@sides @36:9-36:23 name@36:9-36:15 sig="@sides = count"
+    def method Shop::Area::area @41:5-43:8 name@41:9-41:13 sig="def area"
+  def class Shop::Shape @46:3-125:6 name@46:9-46:14 sig="class Shape"
+    def method Shop::Shape::side @52:17-52:22 name@52:18-52:22 sig=":side"
+    def method Shop::Shape::label= @53:17-53:23 name@53:18-53:23 sig=":label"
+    def method Shop::Shape::name @54:19-54:24 name@54:20-54:24 sig=":name"
+    def method Shop::Shape::name= @54:19-54:24 name@54:20-54:24 sig=":name"
+    def method Shop::Shape::tags @54:26-54:31 name@54:27-54:31 sig=":tags"
+    def method Shop::Shape::tags= @54:26-54:31 name@54:27-54:31 sig=":tags"
+    def method Shop::Shape::length @57:5-57:32 name@57:19-57:25 sig="alias_method :length, :size"
+    def method Shop::Shape::count @58:5-58:21 name@58:11-58:16 sig="alias count size"
+    def field Shop::Shape::@@registry @60:5-60:20 name@60:5-60:15 sig="@@registry = {}"
+    def field Shop::Shape::@instances @61:5-61:19 name@61:5-61:15 sig="@instances = 0"
+    def constant Shop::Shape::DEFAULT @62:5-62:21 name@62:5-62:12 sig="DEFAULT = new(1)"
+    def method Shop::Shape::instances @65:21-65:31 name@65:22-65:31 sig=":instances"
+    def method Shop::Shape::instances= @65:21-65:31 name@65:22-65:31 sig=":instances"
+    def method Shop::Shape::build @67:7-69:10 name@67:11-67:16 mods=static sig="def build(*args, **options, &block)"
+    def method Shop::Shape::reset! @73:7-75:10 name@73:11-73:17 mods=static sig="def reset!"
+    def method Shop::Shape::parse @78:5-80:8 name@78:14-78:19 mods=static sig="def self.parse(text)"
+    def method Shop::Shape::initialize @82:5-86:8 name@82:9-82:19 sig="def initialize(side, name: \"shape\")"
+    def field Shop::Shape::@side @83:7-83:19 name@83:7-83:12 sig="@side = side"
+    def field Shop::Shape::@name @84:7-84:19 name@84:7-84:12 sig="@name = name"
+    def field Shop::Shape::@tags @85:7-85:17 name@85:7-85:12 sig="@tags = []"
+    def method Shop::Shape::area @88:5-88:23 name@88:9-88:13 sig="def area ="
+    def method Shop::Shape::<=> @90:5-92:8 name@90:9-90:12 sig="def <=>(other)"
+    def method Shop::Shape::[] @94:5-96:8 name@94:9-94:11 sig="def [](index)"
+    def method Shop::Shape::scale! @98:5-101:8 name@98:9-98:15 sig="def scale!(factor)"
+    def method Shop::Shape::square? @103:5-105:8 name@103:9-103:16 sig="def square?"
+    def method Shop::Shape::secret @109:5-111:8 name@109:9-109:15 sig="def secret"
+    def method Shop::Shape::helper @115:5-120:8 name@115:9-115:15 sig="def helper(value)"
+    def method Shop::Shape::inline_private @122:13-122:36 name@122:17-122:31 sig="def inline_private; end"
+    def method Shop::Shape::dynamic @124:5-124:42 name@124:20-124:27 sig="define_method(:dynamic) { |arg| arg }"
+  def class Shop::Square @127:3-133:6 name@127:9-127:15 sig="class Square < Shape"
+    def method Shop::Square::area @130:5-132:8 name@130:9-130:13 sig="def area"
+  def class Shop::Store::Nested::Deep @135:3-135:49 name@135:24-135:28 sig="class Store::Nested::Deep < ::Shop::Shape; end"
+  def method Shop::total @137:3-146:6 name@137:12-137:17 mods=static sig="def self.total(shapes)"
+  def method Shop::helper_fn @150:3-152:6 name@150:7-150:16 mods=static sig="def helper_fn(text)"
+def method top_level @155:1-158:4 name@155:5-155:14 sig="def top_level(first, second = 2, *rest, key:, opt: nil, **ot..."
+def method patched @161:3-161:19 name@161:7-161:14 sig="def patched; end"
+ref call require @4:1-4:8 recv=takes
+ref call require_relative @5:1-5:17
+ref call require_relative @6:1-6:17
+ref call load @7:1-7:5
+ref call autoload @8:1-8:9
+ref instantiate Struct @15:11-15:17 in=Shop::Point
+ref call new @15:18-15:21 in=Shop::Point recv=Struct
+ref constant Math @17:7-17:11 in=Shop::Point::distance
+ref call sqrt @17:12-17:16 in=Shop::Point::distance recv=Math
+ref call x @17:17-17:18 in=Shop::Point::distance
+ref call y @17:24-17:25 in=Shop::Point::distance
+ref constant Data @20:11-20:15 in=Shop::Money
+ref call define @20:16-20:22 in=Shop::Money recv=Data
+ref inherit StandardError @22:17-22:30 in=Shop::Error
+ref inherit Error @23:20-23:25 in=Shop::NotFound
+ref call extend @31:12-31:18 in=Shop::Area::included recv=base
+ref inherit ClassMethods @31:19-31:31
+ref read @sides @37:9-37:15 in=Shop::Area::ClassMethods::sides
+ref call raise @42:7-42:12 in=Shop::Area::area
+ref constant NotImplementedError @42:13-42:32 in=Shop::Area::area
+ref call include @47:5-47:12 in=Shop::Shape
+ref inherit Area @47:13-47:17 in=Shop::Shape
+ref call include @48:5-48:12 in=Shop::Shape
+ref inherit Comparable @48:13-48:23 in=Shop::Shape
+ref call extend @49:5-49:11 in=Shop::Shape
+ref inherit Forwardable @49:12-49:23 in=Shop::Shape
+ref call prepend @50:5-50:12 in=Shop::Shape
+ref inherit Logging @50:13-50:20 in=Shop::Shape
+ref call attr_reader @52:5-52:16 in=Shop::Shape
+ref call attr_writer @53:5-53:16 in=Shop::Shape
+ref call attr_accessor @54:5-54:18 in=Shop::Shape
+ref call def_delegators @56:5-56:19 in=Shop::Shape
+ref call alias_method @57:5-57:17 in=Shop::Shape::length
+ref call size @58:17-58:21 in=Shop::Shape::count
+ref call new @62:15-62:18 in=Shop::Shape::DEFAULT
+ref call attr_accessor @65:7-65:20 in=Shop::Shape
+ref call new @68:9-68:12 in=Shop::Shape::build
+ref call tap @68:20-68:23 in=Shop::Shape::build recv=?
+ref call private @71:7-71:14 in=Shop::Shape
+ref call new @79:7-79:10 in=Shop::Shape::parse
+ref call Float @79:11-79:16 in=Shop::Shape::parse
+ref call side @88:16-88:20 in=Shop::Shape::area
+ref call area @91:7-91:11 in=Shop::Shape::<=>
+ref call area @91:22-91:26 in=Shop::Shape::<=> recv=other
+ref read @tags @95:7-95:12 in=Shop::Shape::[]
+ref call protected @107:5-107:14 in=Shop::Shape
+ref read @@registry @110:7-110:17 in=Shop::Shape::secret
+ref call name @110:18-110:22 in=Shop::Shape::secret
+ref call private @113:5-113:12 in=Shop::Shape
+ref write double @116:7-116:13 in=Shop::Shape::helper
+ref write triple @117:7-117:13 in=Shop::Shape::helper
+ref call lambda @117:16-117:22 in=Shop::Shape::helper
+ref write adder @118:7-118:12 in=Shop::Shape::helper
+ref call proc @118:15-118:19 in=Shop::Shape::helper
+ref call sum @119:24-119:27 in=Shop::Shape::helper recv=?
+ref call call @119:38-119:42 in=Shop::Shape::helper recv=fn
+ref call call @119:60-119:64 in=Shop::Shape::helper recv=adder
+ref call private @122:5-122:12 in=Shop::Shape
+ref call public @123:5-123:11 in=Shop::Shape
+ref call define_method @124:5-124:18 in=Shop::Shape::dynamic
+ref inherit Shape @127:18-127:23 in=Shop::Square
+ref call sides @128:5-128:10 in=Shop::Square
+ref constant Store @135:9-135:14 in=Shop::Store::Nested::Deep
+ref constant Nested @135:16-135:22 in=Shop::Store::Nested::Deep recv=Store
+ref constant Shop @135:33-135:37 in=Shop::Store::Nested::Deep recv=?
+ref inherit Shape @135:39-135:44 in=Shop::Store::Nested::Deep recv=?
+ref call each_with_index @138:12-138:27 in=Shop::total recv=shapes
+ref call map @138:28-138:31 in=Shop::total recv=shapes.each_with_index
+ref call area @139:13-139:17 in=Shop::total recv=shape
+ref constant NotFound @140:12-140:20 in=Shop::total
+ref call warn @141:7-141:11 in=Shop::total
+ref call message @141:18-141:25 in=Shop::total recv=error
+ref call sum @145:9-145:12 in=Shop::total recv=end
+ref call module_function @148:3-148:18 in=Shop
+ref constant JSON @151:5-151:9 in=Shop::helper_fn
+ref call parse @151:10-151:15 in=Shop::helper_fn recv=JSON
+ref call block_given? @156:18-156:30 in=top_level
+ref constant Shop @157:3-157:7 in=top_level
+ref instantiate Shape @157:9-157:14 in=top_level recv=Shop
+ref call new @157:15-157:18 in=top_level recv=Shop::Shape
+ref call then @157:26-157:30 in=top_level recv=?
+ref call area @157:36-157:40 in=top_level recv=_1
+ref constant Shop @160:1-160:5
+ref constant Square @160:7-160:13 recv=Shop
+ref call class_eval @160:14-160:24 recv=Shop::Square
+bind Point: Struct in=Shop::Point
+bind Point: Struct in=Shop::Point
+import "json" @4:1-4:15
+import "store/repo" @5:1-5:30
+import "./kinds" @6:1-6:27
+import "tasks/shop.rake" @7:1-7:23
+
+## edges
+constructs.rb -references[name_unique]-> constructs.rb:Shop::Area::ClassMethods
+constructs.rb -references[resolved]-> constructs.rb:Shop
+constructs.rb -references[resolved]-> constructs.rb:Shop::Square
+constructs.rb:Shop::Area::ClassMethods::sides -reads[resolved]-> constructs.rb:Shop::Area::ClassMethods::@sides
+constructs.rb:Shop::NotFound -extends[resolved]-> constructs.rb:Shop::Error
+constructs.rb:Shop::Shape -extends[resolved]-> constructs.rb:Shop::Area
+constructs.rb:Shop::Shape::<=> -calls[resolved]-> constructs.rb:Shop::Shape::area
+constructs.rb:Shop::Shape::<=> -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Area::area
+constructs.rb:Shop::Shape::<=> -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Shape::area
+constructs.rb:Shop::Shape::<=> -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Square::area
+constructs.rb:Shop::Shape::[] -reads[resolved]-> constructs.rb:Shop::Shape::@tags
+constructs.rb:Shop::Shape::area -calls[resolved]-> constructs.rb:Shop::Shape::side
+constructs.rb:Shop::Shape::secret -calls[resolved]-> constructs.rb:Shop::Shape::name
+constructs.rb:Shop::Shape::secret -reads[resolved]-> constructs.rb:Shop::Shape::@@registry
+constructs.rb:Shop::Square -extends[resolved]-> constructs.rb:Shop::Shape
+constructs.rb:Shop::helper_fn -calls_candidate[heuristic of 1]-> constructs.rb:Shop::Shape::parse
+constructs.rb:Shop::total -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Area::area
+constructs.rb:Shop::total -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Shape::area
+constructs.rb:Shop::total -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Square::area
+constructs.rb:Shop::total -references[resolved]-> constructs.rb:Shop::NotFound
+constructs.rb:top_level -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Area::area
+constructs.rb:top_level -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Shape::area
+constructs.rb:top_level -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Square::area
+constructs.rb:top_level -instantiates[resolved]-> constructs.rb:Shop::Shape
+constructs.rb:top_level -references[resolved]-> constructs.rb:Shop

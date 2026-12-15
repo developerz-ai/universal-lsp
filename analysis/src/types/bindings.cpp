@@ -2,6 +2,8 @@
 // nothing known (patterns, loop variables).
 #include "generator.hpp"
 
+#include <algorithm>
+
 namespace ulsp::analysis::types::detail {
 
 void Generator::declare_unknown(TSNode pattern, int depth) {
@@ -25,7 +27,21 @@ void Generator::declare_unknown(TSNode pattern, int depth) {
     }
 }
 
-void Generator::binding(TSNode n, const NodeRule& r, int depth) {
+std::vector<TSNode> Generator::declarators(TSNode n, const NodeRule& r) {
+    std::vector<TSNode> out;
+    if (r.names.empty() || !r.values.empty()) {
+        return out;
+    }
+    for (const auto c : named(n)) {
+        const auto* cr = rule(c);
+        if (ts_node_type(c) == r.names && cr != nullptr && cr->role == Role::binding) {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+void Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherited) {
     const auto under_local = [&] {
         const auto parent = ts_node_parent(n); // a walk down from the root
         return !ts_node_is_null(parent) && ts_node_type(parent) == r.local_under;
@@ -34,6 +50,18 @@ void Generator::binding(TSNode n, const NodeRule& r, int depth) {
     // An assignment to a name nothing declared: a global with `local_under`
     // (Lua), else a name of the current scope (Python's function locals).
     const bool global = !r.local_under.empty();
+    if (const auto each = declarators(n, r); !each.empty()) {
+        // `Store a = x, b;`: one type, a declarator per name. An opaque type
+        // (`var`) is no annotation: the value's type is the name's.
+        const auto note = field(n, r.annotation);
+        const bool opaque = std::ranges::find(rules_.opaque, text(note)) != rules_.opaque.end();
+        const auto type =
+            ts_node_is_null(note) || opaque ? store_.unknown() : annotation(note, depth + 1);
+        for (const auto c : each) {
+            binding(c, *rule(c), depth + 1, opaque ? kNoId : type);
+        }
+        return;
+    }
     if (!r.names.empty()) {
         TSNode names{};
         TSNode values{};
@@ -58,8 +86,19 @@ void Generator::binding(TSNode n, const NodeRule& r, int depth) {
     }
     const auto target = field(n, r.name);
     const auto note = field(n, r.annotation);
-    const auto annotated = ts_node_is_null(note) ? kNoId : annotation(note, depth + 1);
+    const auto annotated = inherited != kNoId      ? inherited
+                           : ts_node_is_null(note) ? kNoId
+                                                   : annotation(note, depth + 1);
     const auto value = field(n, r.value);
+    if (const auto all = fields(n, r.name); all.size() > 1) {
+        // `var a, b Store`: each name has the type; values are not paired.
+        (void)expr(value, depth + 1);
+        for (const auto name : all) {
+            bind_target(name, kNoId, annotated == kNoId ? store_.unknown() : annotated, declares,
+                        global, depth + 1);
+        }
+        return;
+    }
     if (ts_node_is_null(value)) {
         bind_target(target, kNoId, annotated, declares, global, depth + 1);
         return;
@@ -163,6 +202,49 @@ void Generator::bind_target(TSNode target, TermId value, TermId annotated, bool 
     // A pattern (destructuring, `a, b = ...`): its names, declared or
     // assigned, have no known type from here on.
     declare_unknown(target, depth);
+}
+
+void Generator::comprehension(TSNode n, const NodeRule& r, int depth) {
+    const auto body = field(n, "body");
+    const auto clauses = named(n);
+    const auto loop = [&](TSNode clause) {
+        return std::string_view(ts_node_type(clause)) == r.names;
+    };
+    const auto iterable = [&](TSNode clause) {
+        const auto target = field(clause, r.name);
+        for (const auto part : named(clause)) {
+            if (!ts_node_eq(part, target)) {
+                visit(part, depth + 2);
+            }
+        }
+    };
+    const auto first = std::ranges::find_if(clauses, loop);
+    if (first == clauses.end()) {
+        visit(body, depth + 1);
+        return;
+    }
+
+    // Only the first iterable runs outside the scope. Even later loop targets
+    // shadow outer names throughout the entire comprehension scope.
+    iterable(*first);
+    push_scope({});
+    for (const auto clause : clauses) {
+        if (loop(clause)) {
+            declare_unknown(field(clause, r.name), depth + 1);
+        }
+    }
+    for (const auto clause : clauses) {
+        if (ts_node_eq(clause, *first) || ts_node_eq(clause, body)) {
+            continue;
+        }
+        if (loop(clause)) {
+            iterable(clause);
+        } else {
+            visit(clause, depth + 1);
+        }
+    }
+    visit(body, depth + 1);
+    pop_scope();
 }
 
 } // namespace ulsp::analysis::types::detail

@@ -12,3 +12,13 @@
   (expression_statement
     (assignment
       left: (identifier) @name) @item))
+
+(class_definition
+  body: (block
+    (expression_statement
+      (assignment
+        left: (identifier) @name) @item)))
+
+(type_alias_statement
+  "type" @context
+  left: (type (identifier) @name)) @item

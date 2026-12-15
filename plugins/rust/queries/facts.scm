@@ -2,9 +2,43 @@
 ; analysis/include/analysis/extract/rules.hpp).
 
 (mod_item body: (declaration_list (function_item name: (identifier) @name) @definition.function))
+; What an impl block declares is the type's: `impl Pair<T>`, `impl Area for
+; shapes::Shape` (the path as written, which is the type's qualified name when
+; the type is in this file).
 (impl_item
-  type: [(type_identifier) @qualifier (generic_type type: (type_identifier) @qualifier)]
-  body: (declaration_list (function_item name: (identifier) @name) @definition.method))
+  type: [
+    (type_identifier) @qualifier
+    (scoped_type_identifier) @qualifier
+    (generic_type type: [(type_identifier) (scoped_type_identifier)] @qualifier)]
+  body: (declaration_list [
+    (function_item name: (identifier) @name) @definition.method
+    (const_item name: (identifier) @name) @definition.constant
+    (type_item name: (type_identifier) @name) @definition.class]))
+; A trait's required methods and associated types; an `extern` block's functions.
+(trait_item
+  body: (declaration_list [
+    (function_signature_item name: (identifier) @name) @definition.method
+    (associated_type name: (type_identifier) @name) @definition.type]))
+(foreign_mod_item
+  body: (declaration_list (function_signature_item name: (identifier) @name) @definition.function))
+(enum_variant name: (identifier) @name) @definition.constant
+; `impl Area for Shape`: Shape is the one that implements. `trait Solid: Area`.
+(impl_item
+  trait: [
+    (type_identifier) @name
+    (scoped_type_identifier name: (type_identifier) @name)
+    (generic_type type: [
+      (type_identifier) @name
+      (scoped_type_identifier name: (type_identifier) @name)])]
+  type: [
+    (type_identifier) @qualifier
+    (scoped_type_identifier) @qualifier
+    (generic_type type: [(type_identifier) (scoped_type_identifier)] @qualifier)]) @reference.inherit
+(trait_item
+  bounds: (trait_bounds [
+    (type_identifier) @name
+    (scoped_type_identifier name: (type_identifier) @name)
+    (generic_type type: (type_identifier) @name)])) @reference.inherit
 (const_item name: (identifier) @name) @definition.constant
 (static_item name: (identifier) @name) @definition.constant
 (field_declaration name: (field_identifier) @name) @definition.field
@@ -15,7 +49,35 @@
 (use_declaration argument: (scoped_use_list list: (use_list (identifier) @import.name))) @import
 (use_declaration
   argument: (scoped_use_list list: (use_list (scoped_identifier name: (identifier) @import.name)))) @import
+; `use a::{B as C}`, and one more level of braces: `use a::{b::{C, D as E}}`.
+(use_declaration
+  argument: (scoped_use_list list: (use_list (use_as_clause alias: (identifier) @import.name)))) @import
+(use_declaration
+  argument: (scoped_use_list
+    list: (use_list
+      (scoped_use_list
+        list: (use_list [
+          (identifier) @import.name
+          (scoped_identifier name: (identifier) @import.name)
+          (use_as_clause alias: (identifier) @import.name)]))))) @import
+(use_declaration
+  argument: (use_list [
+    (identifier) @import.name
+    (scoped_identifier name: (identifier) @import.name)
+    (use_as_clause alias: (identifier) @import.name)])) @import
+(extern_crate_declaration name: (identifier) @import.source @import.name !alias) @import
+(extern_crate_declaration
+  name: (identifier) @import.source
+  alias: (identifier) @import.name) @import
 (call_expression function: (scoped_identifier name: (identifier) @name)) @reference.call
+; `parse::<u32>(text)`, `Vec::<u8>::with_capacity(8)`, `iter.collect::<Vec<_>>()`.
+(call_expression
+  function: (generic_function
+    function: [
+      (identifier) @name
+      (scoped_identifier name: (identifier) @name)
+      (field_expression field: (field_identifier) @name)])) @reference.call
+(macro_invocation macro: (scoped_identifier name: (identifier) @name)) @reference.call
 (struct_expression name: (type_identifier) @name) @reference.instantiate
 (attribute_item (attribute (identifier) @name)) @reference.decorate
 (assignment_expression left: (identifier) @name) @reference.write

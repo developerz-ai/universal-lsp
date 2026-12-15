@@ -6,6 +6,31 @@
     (parameter_declaration
       type: [(type_identifier) @qualifier (pointer_type (type_identifier) @qualifier)]))
   name: (field_identifier) @name) @definition.method
+; `func (s *Stack[T]) Push(item T)`: a generic type's method.
+(method_declaration
+  receiver: (parameter_list
+    (parameter_declaration
+      type: [
+        (generic_type type: (type_identifier) @qualifier)
+        (pointer_type (generic_type type: (type_identifier) @qualifier))]))
+  name: (field_identifier) @name) @definition.method
+(type_alias name: (type_identifier) @name) @definition.type
+; Embedding: an interface has the methods of the interfaces it lists, and a
+; struct those of the types it embeds (`Base`, `*Base`, `pkg.Base`).
+(interface_type (type_elem . (type_identifier) @name .)) @reference.inherit
+(interface_type (type_elem . (qualified_type name: (type_identifier) @name) .)) @reference.inherit
+(field_declaration
+  !name
+  type: [
+    (type_identifier) @name
+    (qualified_type name: (type_identifier) @name)
+    (generic_type type: (type_identifier) @name)]) @reference.inherit
+(field_declaration
+  !name
+  "*"
+  type: [
+    (type_identifier) @name
+    (qualified_type name: (type_identifier) @name)]) @reference.inherit
 (type_spec type: (interface_type (method_elem name: (field_identifier) @name) @definition.method))
 ; `_` names nothing: `var _ Router = &Mux{}` is an assertion.
 ((source_file (const_declaration (const_spec name: (identifier) @name) @definition.constant))
@@ -18,6 +43,10 @@
 (import_spec path: (_) @import.source) @import
 (import_spec name: (_) @import.name path: (_) @import.source) @import
 (composite_literal type: (type_identifier) @name) @reference.instantiate
+(composite_literal
+  type: [
+    (qualified_type name: (type_identifier) @name)
+    (generic_type type: (type_identifier) @name)]) @reference.instantiate
 (assignment_statement left: (expression_list (identifier) @name)) @reference.write
 
 ; go test: TestX, BenchmarkX, FuzzX, ExampleX.

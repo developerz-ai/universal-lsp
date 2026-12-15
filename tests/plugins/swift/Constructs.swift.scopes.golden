@@ -1,0 +1,103 @@
+source_file 1:1-188:1
+  protocol_body 11:52-18:2
+    bind factor @16:28
+    init_declaration 17:5-17:23
+      bind side @17:10
+  class_body 20:17-26:2
+    computed_property 21:23-21:50
+    function_declaration 23:5-25:6
+      function_body 23:30-25:6
+  enum_class_body 28:23-40:2
+    computed_property 36:22-39:6
+      if_statement 37:9-37:46
+  enum_class_body 42:34-44:2
+  class_body 46:24-58:2
+    function_declaration 51:5-53:6
+      bind lhs @51:20 <- 52:18 52:36
+      bind rhs @51:32 <- 52:26 52:44
+      function_body 51:53-53:6
+    subscript_declaration 55:5-57:6
+      bind index @55:15 <- 56:9
+      computed_property 55:37-57:6
+  class_body 61:16-63:2
+  class_body 65:27-107:2
+    computed_property 72:28-72:38
+    computed_property 74:19-77:6
+    init_declaration 84:5-86:6
+      bind ratio @84:10 <- 85:14 85:22
+      function_body 84:25-86:6
+    init_declaration 88:5-90:6
+      function_body 88:25-90:6
+    deinit_declaration 92:5-94:6
+      function_body 92:12-94:6
+    function_declaration 96:5-96:35
+      function_body 96:30-96:35
+    function_declaration 98:5-98:39
+      function_body 98:32-98:39
+    function_declaration 100:5-102:6
+      bind mapper @100:26 <- 101:26
+      function_body 100:66-102:6
+    class_body 104:31-106:6
+  class_body 109:41-125:2
+    init_declaration 115:5-119:6
+      bind side @115:19 <- 116:14 116:21
+      function_body 115:33-119:6
+    function_declaration 121:5-121:42
+      function_body 121:27-121:42
+    function_declaration 122:5-122:37
+      bind factor @122:19
+      function_body 122:35-122:37
+    function_declaration 123:5-123:49
+      function_body 123:39-123:49
+    computed_property 124:29-124:37
+  class_body 127:30-129:2
+    function_declaration 128:5-128:77
+      bind lhs @128:20 <- 128:56
+      bind rhs @128:33 <- 128:67
+      function_body 128:54-128:77
+  class_body 131:38-133:2
+    function_declaration 132:5-132:70
+      function_body 132:32-132:70
+        lambda_literal 132:43-132:68
+  class_body 135:16-141:2
+    function_declaration 138:5-140:6
+      bind shape @138:16 <- 139:23
+      function_body 138:35-140:6
+  function_declaration 143:1-147:2
+    bind repo @143:11 <- 144:31 145:27
+    bind id @143:23 <- 144:41 145:37
+    function_body 143:55-147:2
+      bind row @144:15 <- 146:12
+      bind first @145:10
+      bind second @145:17
+  function_declaration 149:1-174:2
+    bind shapes @149:14 <- 154:27 158:12 173:12
+    bind extra @149:35 <- 157:5
+    bind scale @149:56 <- 150:64
+    function_body 149:87-174:2
+      function_declaration 150:5-150:71
+        bind shape @150:19 <- 150:49
+        function_body 150:47-150:71
+      bind double @152:9 <- 155:16
+      lambda_literal 152:34-152:48
+        bind v @152:36 <- 152:41
+      bind sum @153:9 <- 155:9 157:21 160:9 167:22 173:52
+      for_statement 154:5-156:6
+        bind index @154:10 <- 155:47
+        bind shape @154:17 <- 155:30
+      lambda_literal 157:19-157:47
+      switch_entry 159:5-161:5
+        bind square @159:14 <- 160:16
+      switch_entry 161:5-162:14
+      switch_entry 163:5-165:5
+        lambda_literal 164:15-164:31
+      do_statement 166:5-172:6
+        catch_block 168:7-170:6
+          bind error @168:17 <- 169:15
+        catch_block 170:7-172:6
+      lambda_literal 173:23-173:36
+  function_declaration 179:1-179:20
+    function_body 179:18-179:20
+  class_body 183:12-187:2
+    function_declaration 184:5-186:6
+      function_body 184:24-186:6

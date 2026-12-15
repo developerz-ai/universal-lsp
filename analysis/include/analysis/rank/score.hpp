@@ -34,6 +34,12 @@ struct Features {
 float kind_prior(graph::NodeKind kind) noexcept;
 float proximity(std::string_view focus, std::string_view path) noexcept;
 float score(const Features& f) noexcept;
+/// The most score() can give a symbol with this name score, BM25 score and
+/// PageRank, whatever its kind, provenance and path (`focused`: a focus path
+/// was given). Search turns a candidate away on this bound before reading
+/// the rest of its row; score() must never exceed it.
+float score_ceiling(float name, float bm25, float pagerank, std::uint32_t symbol_count,
+                    bool focused) noexcept;
 
 } // namespace ulsp::analysis::rank
 

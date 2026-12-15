@@ -1,5 +1,6 @@
 #include "def_attributes.hpp"
 
+#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
 
@@ -30,9 +31,9 @@ bool ruby_singleton(TSNode def) {
     if (type != "method") {
         return type == "singleton_method";
     }
-    auto around = ts_node_parent(def);
+    auto around = parse::parent_of(def);
     if (!ts_node_is_null(around) && std::string_view(ts_node_type(around)) == "body_statement") {
-        around = ts_node_parent(around);
+        around = parse::parent_of(around);
     }
     return !ts_node_is_null(around) && std::string_view(ts_node_type(around)) == "singleton_class";
 }
@@ -116,8 +117,8 @@ HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
     HeadAttributes out;
     if (!rules.keywords.empty()) {
         scan_head(def, ts_node_start_byte(name), source, rules, out);
-        for (TSNode wrapper = ts_node_parent(def); !ts_node_is_null(wrapper);
-             wrapper = ts_node_parent(wrapper)) {
+        for (TSNode wrapper = parse::parent_of(def); !ts_node_is_null(wrapper);
+             wrapper = parse::parent_of(wrapper)) {
             const std::string_view type = ts_node_type(wrapper);
             if (std::ranges::find(rules.wrappers, type) == rules.wrappers.end()) {
                 break;
@@ -214,7 +215,7 @@ Range section_range(TSNode node) {
         sibling = ts_node_next_named_sibling(sibling);
     }
     if (ts_node_is_null(sibling)) {
-        const auto parent = ts_node_parent(node);
+        const auto parent = parse::parent_of(node);
         range.bytes.end = ts_node_end_byte(parent);
         const auto point = ts_node_end_point(parent);
         range.end_line = point.row;

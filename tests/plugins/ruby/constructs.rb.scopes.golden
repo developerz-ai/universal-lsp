@@ -1,0 +1,74 @@
+module 13:1-153:4
+  do_block 15:30-19:6
+    method 16:5-18:8
+  class 22:3-22:35
+  class 23:3-27:6
+    method 24:5-26:8
+      bind id @24:20
+  module 29:3-44:6
+    singleton_method 30:5-32:8
+      bind base @30:23
+    module 34:5-39:8
+      method 35:7-38:10
+        bind count @35:17
+    method 41:5-43:8
+  class 46:3-125:6
+    method 67:7-69:10
+      bind args @67:18
+      bind options @67:26
+      bind block @67:36
+    method 73:7-75:10
+    singleton_method 78:5-80:8
+      bind text @78:20
+    method 82:5-86:8
+      bind side @82:20
+      bind name @82:26
+    method 88:5-88:23
+    method 90:5-92:8
+      bind other @90:13
+    method 94:5-96:8
+      bind index @94:12
+    method 98:5-101:8
+      bind factor @98:16
+    method 103:5-105:8
+    method 109:5-111:8
+    method 115:5-120:8
+      bind value @115:16
+      bind double @116:7
+      lambda 116:16-116:31
+        bind v @116:19
+        block 116:22-116:31
+      bind triple @117:7
+      block 117:23-117:36
+        bind v @117:26
+      bind adder @118:7
+      block 118:20-118:36
+        bind a @118:23
+        bind b @118:26
+      block 119:28-119:51
+        bind fn @119:31
+    method 122:13-122:36
+    block 124:29-124:42
+      bind arg @124:32
+  class 127:3-133:6
+    method 130:5-132:8
+  class 135:3-135:49
+  singleton_method 137:3-146:6
+    bind shapes @137:18
+    do_block 138:32-145:8
+      bind shape @138:36
+      bind index @138:43
+      bind error @140:24
+  method 150:3-152:6
+    bind text @150:17
+method 155:1-158:4
+  bind first @155:15
+  bind second @155:22
+  bind rest @155:35
+  bind key @155:41
+  bind opt @155:47
+  bind others @155:59
+  bind block @155:68
+  block 157:31-157:42
+do_block 160:25-162:4
+  method 161:3-161:19

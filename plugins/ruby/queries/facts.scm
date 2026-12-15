@@ -120,6 +120,26 @@
   ])) @definition.method
   (#strip! @name "^:"))
 
+; `alias_method :length, :size` defines the method `length`.
+((call
+  !receiver
+  method: (identifier) @_m (#eq? @_m "alias_method")
+  arguments: (argument_list . (simple_symbol) @name)) @definition.method
+  (#strip! @name "^:"))
+
+; `class Admin::UsersController`: the path before the name is its owner.
+(class
+  name: (scope_resolution
+    scope: [(constant) (scope_resolution scope: (constant) name: (constant))] @qualifier
+    name: (constant) @name)) @definition.class
+(module
+  name: (scope_resolution
+    scope: [(constant) (scope_resolution scope: (constant) name: (constant))] @qualifier
+    name: (constant) @name)) @definition.module
+
+; `$verbose = false` at the top of a file declares the global.
+(program (assignment left: (global_variable) @name) @definition.variable)
+
 ; `attr_accessor :realm` defines the method `realm`.
 ((call
   !receiver

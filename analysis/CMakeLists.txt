@@ -44,8 +44,10 @@ add_library(ulsp_analysis STATIC
     src/parse/language_registry.cpp
     src/parse/locals.cpp
     src/parse/lua_pattern.cpp
+    src/parse/parent_cache.cpp
     src/parse/parser_pool.cpp
     src/parse/query_runner.cpp
+    src/parse/rooted_patterns.cpp
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
     src/resolve/cpp_declarations.cpp
@@ -90,6 +92,7 @@ add_library(ulsp_analysis STATIC
     src/search/trigram.cpp
     src/support/strings.cpp
     src/types/annotate.cpp
+    src/types/annotations.cpp
     src/types/bindings.cpp
     src/types/conflicts.cpp
     src/types/declarations.cpp

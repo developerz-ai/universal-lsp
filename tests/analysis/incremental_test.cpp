@@ -1,6 +1,7 @@
-// Property: after any edit script, the incrementally reparsed tree equals a
-// fresh parse of the same text — and the debug-build cross-check never had to
-// step in. Plus the full-reparse cadence and edit validation.
+// Property: after any edit script, the document's tree equals a fresh parse of
+// the same text — and the debug-build cross-check never had to step in. Plus
+// the full-reparse cadence, the reparse of a tree with an error, and edit
+// validation. incremental_facts_test holds the same for every language.
 #include "analysis/parse/interactive_tree.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "support.hpp"
@@ -43,6 +44,7 @@ void expect_matches_fresh(const InteractiveTree& doc, const TSLanguage* language
 
 TEST(Incremental, RandomEditScriptsMatchAFreshParse) {
     const auto* language = test::language("javascript").ts_language();
+    int incremental = 0;
     for (std::uint32_t seed = 1; seed <= 20; ++seed) {
         SCOPED_TRACE("seed " + std::to_string(seed));
         std::mt19937 rng(seed);
@@ -61,11 +63,30 @@ TEST(Incremental, RandomEditScriptsMatchAFreshParse) {
                 {.begin = begin, .end = insert ? begin : begin + span, .replacement = replacement},
                 {});
             ASSERT_TRUE(kind.has_value());
-            EXPECT_EQ(kind.value(), ReparseKind::incremental);
+            // Only an error-free tree is taken from the incremental path.
+            EXPECT_EQ(kind.value() == ReparseKind::incremental,
+                      !ts_node_has_error(ts_tree_root_node(doc.tree())));
+            incremental += kind.value() == ReparseKind::incremental ? 1 : 0;
         }
         expect_matches_fresh(doc, language);
         EXPECT_EQ(doc.divergences(), 0U);
     }
+    EXPECT_GT(incremental, 0) << "no script kept the text parseable: nothing incremental ran";
+}
+
+TEST(Incremental, ATreeWithAnErrorIsParsedFromTheTextAlone) {
+    const auto* language = test::language("javascript").ts_language();
+    auto doc = InteractiveTree::open(language, "let a = 1;\n", {}, 1000).value();
+    // Breaks the text: the tree would carry an ERROR, so it is not incremental.
+    EXPECT_EQ(doc.apply({.begin = 0, .end = 0, .replacement = "function ( {\n"}, {}).value(),
+              ReparseKind::full);
+    EXPECT_TRUE(ts_node_has_error(ts_tree_root_node(doc.tree())));
+    EXPECT_EQ(doc.edits_since_full(), 0U);
+    // Mends it: error-free again, and incremental.
+    EXPECT_EQ(doc.apply({.begin = 0, .end = 13, .replacement = ""}, {}).value(),
+              ReparseKind::incremental);
+    EXPECT_EQ(doc.text(), "let a = 1;\n");
+    expect_matches_fresh(doc, language);
 }
 
 TEST(Incremental, FullReparseEveryNEditsAndOnSave) {

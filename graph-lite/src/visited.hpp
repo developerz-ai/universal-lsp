@@ -65,6 +65,11 @@ public:
         return fresh;
     }
 
+    // The presence bitmap, one bit per node slot, once the set is flat; null
+    // while the small table still answers. A walk's inner loop tests and sets
+    // these itself (set use only: a bit set here carries no value).
+    [[nodiscard]] uint64_t* flat_bits() noexcept { return flat_ ? bits_.data() : nullptr; }
+
     // Bytes held, for tests and accounting.
     [[nodiscard]] uint64_t memory_bytes() const noexcept;
 

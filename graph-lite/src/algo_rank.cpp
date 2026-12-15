@@ -11,7 +11,10 @@
 #include "graph-lite.h"
 
 #include "algo_support.hpp"
+#include "huge_pages.hpp"
+#include "prefetch.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -73,24 +76,42 @@ inline double share_of(const Subgraph& graph, uint32_t v, double rank, double& d
 // later nodes of this round still read v's current one; ranks are updated in
 // place, since only v reads its own. A sum runs in ascending edge-id order
 // (subgraph.cpp), the same in every storage state of one graph.
+//
+// The pulls are the cost: one read of `share` per edge, at a neighbour that is
+// anywhere. The incoming lists lie back to back, so the share an edge will
+// read kAhead entries from now is known already and asked for here; the sums
+// themselves are unchanged.
 void iterate(const Subgraph& graph, const Teleport& tele, double damping, uint32_t max_iterations,
              double tolerance, std::vector<double>& rank) {
+    constexpr size_t kAhead = 48; // edges; far enough for a miss, near enough to stay in cache
     const uint32_t n = graph.size();
-    std::vector<double> share(n);
-    std::vector<double> next_share(n);
-    rank.resize(n);
+    std::vector<double> share;
+    std::vector<double> next_share;
+    resize_huge(share, n);
+    resize_huge(next_share, n);
+    resize_huge(rank, n);
     for (uint32_t v = 0; v < n; ++v)
         rank[v] = tele.at(v);
     double dangling = 0;
     for (uint32_t v = 0; v < n; ++v)
         share[v] = share_of(graph, v, rank[v], dangling);
+    const uint32_t* const sources = graph.in_nbr.data();
+    const size_t edges = graph.in_nbr.size();
+    const size_t hinted = edges > kAhead ? edges - kAhead : 0; // entries with one kAhead on
     for (uint32_t round = 0; round < max_iterations; ++round) {
         double change = 0;
         double next_dangling = 0;
+        const double* const from = share.data();
         for (uint32_t v = 0; v < n; ++v) {
             double pulled = 0;
-            for (const uint32_t u : graph.in(v))
-                pulled += share[u];
+            size_t at = graph.in_off[v];
+            const size_t end = graph.in_off[v + 1];
+            for (const size_t near = std::min(end, hinted); at < near; ++at) {
+                prefetch(from + sources[at + kAhead]);
+                pulled += from[sources[at]];
+            }
+            for (; at < end; ++at)
+                pulled += from[sources[at]];
             const double t = tele.at(v);
             const double ranked = (1.0 - damping) * t + damping * (pulled + dangling * t);
             change += std::fabs(ranked - rank[v]);

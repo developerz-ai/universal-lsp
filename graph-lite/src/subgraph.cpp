@@ -1,5 +1,7 @@
 #include "subgraph.hpp"
 
+#include "huge_pages.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <new>
@@ -139,13 +141,14 @@ void lists(const Store& store, const CompiledFilter& filter, Subgraph& graph,
             off.assign(size_t{1}, 0);
         else
             off.assign(base_off.begin(), base_off.end());
+        reserve_huge(nbr, base_nbr.size());
         nbr.assign(base_nbr.begin(), base_nbr.end());
         return;
     }
     off.assign(static_cast<size_t>(graph.size()) + 1, 0);
     nbr.clear();
     try {
-        nbr.reserve(provable_room(store, filter, graph));
+        reserve_huge(nbr, provable_room(store, filter, graph));
         fill<Out>(store, filter, graph, off, nbr);
     } catch (const std::bad_alloc&) {
         // Room to grow was refused; the copy itself may still fit. Count it, and

@@ -4,6 +4,7 @@
 // batch's surviving fresh entities are merged by id into rows, then the same
 // counting-sort builder compaction uses turns them into CSR. Built aside,
 // committed by moves, like a compaction: all or nothing.
+#include "huge_pages.hpp"
 #include "store.hpp"
 
 #include <algorithm>
@@ -116,8 +117,8 @@ BulkBuild Store::build_bulk(BulkRows&& rows) const {
     const FreshOrder fresh(rows.node_ids, rows.node_state);
     next.node_remap.assign(node_slots(), kNoIndex);
     out.fresh_node.assign(rows.node_ids.size(), kNoIndex);
-    seg.node_ids.reserve(kept.size() + fresh.size());
-    seg.node_tags.reserve(kept.size() + fresh.size());
+    reserve_huge(seg.node_ids, kept.size() + fresh.size());
+    reserve_huge(seg.node_tags, kept.size() + fresh.size());
     Codes node_codes(node_tags_, next.node_tags);
     for (size_t a = 0, b = 0; a < kept.size() || b < fresh.size();) {
         const auto dense = static_cast<uint32_t>(seg.node_ids.size());
@@ -164,7 +165,7 @@ BulkBuild Store::build_bulk(BulkRows&& rows) const {
         throw CapacityError("graph-lite: bulk build exceeds the edge slot limit");
     // The usual bulk load: the recorded rows are the new base's rows.
     const bool rows_final = endpoints_final && kept_edges.empty() && fresh_edges.identity();
-    seg.edge_tags.reserve(edges);
+    reserve_huge(seg.edge_tags, edges);
     Codes edge_codes(edge_tags_, next.edge_tags);
     if (rows_final) {
         for (const uint64_t tag : rows.edge_tags)
@@ -174,9 +175,9 @@ BulkBuild Store::build_bulk(BulkRows&& rows) const {
         seg.edge_to = std::move(rows.edge_to);
     } else {
         out.fresh_edge.assign(rows.edge_ids.size(), kNoIndex);
-        seg.edge_ids.reserve(edges);
-        seg.edge_from.reserve(edges);
-        seg.edge_to.reserve(edges);
+        reserve_huge(seg.edge_ids, edges);
+        reserve_huge(seg.edge_from, edges);
+        reserve_huge(seg.edge_to, edges);
         for (size_t a = 0, b = 0; a < kept_edges.size() || b < fresh_edges.size();) {
             const auto dense = static_cast<uint32_t>(seg.edge_ids.size());
             if (b == fresh_edges.size() ||

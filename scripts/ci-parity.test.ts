@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { PORTABILITY_RUNNERS } from './lib/affected.ts';
+import { selection, shardArgv } from './lib/asan-shards.ts';
 import { GATE_STEPS, stepCommand } from './lib/gate.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { PINNED_CLANG_FORMAT, PINNED_CLANG_TIDY } from './lib/prereqs.ts';
@@ -50,12 +51,41 @@ const TIDY_COMMAND = 'bun run scripts/tidy.ts "$TIDY_SCOPE" --shard "$SHARD"';
 /** The detect job's step that sizes the tidy job's matrix. */
 const TIDY_PLAN_COMMAND = 'bun run scripts/tidy.ts "$TIDY_SCOPE" --plan';
 const TIDY_SCOPE = '$' + "{{ github.event_name == 'pull_request' && '--changed' || '--all' }}";
+/**
+ * Gate steps CI runs through the ASan shard driver, which appends a shard's
+ * targets or test filter to the gate's own argv (scripts/lib/asan-shards.ts).
+ */
+const SHARDED: Record<string, string> = {
+  'asan-build': 'bun run scripts/asan-shard.ts build "$SHARD"',
+  'asan-test': 'CTEST_PARALLEL_LEVEL="$(nproc)" bun run scripts/asan-shard.ts test "$SHARD"',
+};
 
 describe('CI parity', () => {
   it('CI runs every local gate command, starting with the frozen dependency install', () => {
     expect(GATE_STEPS[0]?.argv.join(' ')).toBe('bun install --frozen-lockfile');
-    const missing = GATE_STEPS.filter((s) => !ci.includes(stepCommand(s))).map(stepCommand);
-    expect(missing).toEqual([]);
+    const missing = GATE_STEPS.filter((s) => !(s.id in SHARDED) && !ci.includes(stepCommand(s)));
+    expect(missing.map(stepCommand)).toEqual([]);
+  });
+
+  it('CI runs the ASan build and suite through the shard driver, which runs the gate argv', () => {
+    // The two commands are not in ci.yml as text: a shard builds and runs a part
+    // of them. So hold both ends: the job runs the driver, unconditionally, and
+    // the driver's commands for the one-shard plan are the gate's, word for word.
+    const steps = ciJobs.sanitizers?.steps ?? [];
+    for (const [id, command] of Object.entries(SHARDED)) {
+      const step = steps.find((s) => s.run === command);
+      expect({ id, found: step !== undefined, if: step?.if }).toEqual({ id, found: true });
+    }
+    const gate = (id: string) => GATE_STEPS.find((s) => s.id === id)?.argv;
+    expect(Object.keys(SHARDED).map(gate)).not.toContain(undefined);
+    expect(shardArgv(selection([['a_test']], { index: 1, total: 1 }))).toEqual({
+      build: gate('asan-build') as string[],
+      test: gate('asan-test') as string[],
+    });
+    const driver = steps.findIndex((s) => s.run === SHARDED['asan-build']);
+    const configure = steps.findIndex((s) => s.run === 'cmake --preset asan');
+    expect(configure).toBeGreaterThan(-1);
+    expect(configure).toBeLessThan(driver);
   });
 
   it('CI pins runners deliberately', () => {

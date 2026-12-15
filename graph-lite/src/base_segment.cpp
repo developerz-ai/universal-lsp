@@ -1,5 +1,8 @@
 #include "base_segment.hpp"
 
+#include "huge_pages.hpp"
+#include "prefetch.hpp"
+
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
@@ -12,20 +15,49 @@ namespace {
 // offsets[k + 1] counts the members of bucket k, then a prefix sum turns the
 // counts into starts. Size buckets + 1.
 std::vector<uint64_t> bucket_offsets(std::span<const uint32_t> keys, uint32_t buckets) {
-    std::vector<uint64_t> offsets(static_cast<size_t>(buckets) + 1, 0);
-    for (const uint32_t key : keys)
-        ++offsets[static_cast<size_t>(key) + 1];
+    std::vector<uint64_t> offsets;
+    assign_huge(offsets, static_cast<size_t>(buckets) + 1, 0);
+    // The bucket of the next key is anywhere among them: the count kAhead keys
+    // on is asked for while this one is added.
+    constexpr size_t kAhead = 32;
+    const size_t hinted = keys.size() > kAhead ? keys.size() - kAhead : 0;
+    for (size_t i = 0; i < hinted; ++i) {
+        prefetch_write(&offsets[static_cast<size_t>(keys[i + kAhead]) + 1]);
+        ++offsets[static_cast<size_t>(keys[i]) + 1];
+    }
+    for (size_t i = hinted; i < keys.size(); ++i)
+        ++offsets[static_cast<size_t>(keys[i]) + 1];
     for (size_t k = 1; k < offsets.size(); ++k)
         offsets[k] += offsets[k - 1];
     return offsets;
 }
+
+// A u32 array whose every cell is about to be written: allocated without the
+// zero fill a vector would give it first, and on large pages when it is large.
+struct Cells {
+    std::unique_ptr<uint32_t[]> data;
+    size_t size = 0;
+
+    void allocate(size_t count) {
+        if (count == 0)
+            return; // nothing to hold: nothing asked for
+        data = std::make_unique_for_overwrite<uint32_t[]>(count);
+        size = count;
+        advise_huge(data.get(), count * sizeof(uint32_t));
+    }
+
+    [[nodiscard]] uint32_t& operator[](size_t at) noexcept { return data[at]; }
+
+    [[nodiscard]] std::span<const uint32_t> view() const noexcept { return {data.get(), size}; }
+};
 
 // Second counting-sort pass: element i lands at the next free cell of bucket
 // keys[i]. Visiting i ascending keeps every bucket ascending. Cursors are
 // u32 — a segment holds at most kMaxSlots elements — so the randomly written
 // cursor array is half the size of the offsets.
 std::vector<uint32_t> scatter(std::span<const uint32_t> keys, std::span<const uint64_t> offsets) {
-    std::vector<uint32_t> members(keys.size());
+    std::vector<uint32_t> members;
+    resize_huge(members, keys.size());
     std::vector<uint32_t> cursor(offsets.begin(), offsets.end() - 1);
     for (size_t i = 0; i < keys.size(); ++i)
         members[cursor[keys[i]]++] = static_cast<uint32_t>(i);
@@ -50,19 +82,18 @@ constexpr size_t kBlockEdges = size_t{1} << 20;
 // its rows go home at once. Both passes are stable, so the order inside a slice
 // is the same either way.
 void fill_direction(std::span<const uint32_t> owner, std::span<const uint32_t> other,
-                    uint32_t node_count, std::vector<uint64_t>& off, std::vector<uint32_t>& nbr,
-                    std::vector<uint32_t>& edge) {
+                    uint32_t node_count, std::vector<uint64_t>& off, Cells& nbr, Cells& edge) {
     const size_t edges = owner.size();
     off = bucket_offsets(owner, node_count);
-    nbr.resize(edges);
-    edge.resize(edges);
+    nbr.allocate(edges); // a counting sort fills every cell, once
+    edge.allocate(edges);
     std::vector<uint32_t> cursor(off.begin(), off.end() - 1);
     const auto place = [&](uint32_t from, uint32_t to, uint32_t e) noexcept {
         const uint32_t at = cursor[from]++;
         nbr[at] = to;
         edge[at] = e;
     };
-    if (node_count < kBlockedFrom) {
+    if (node_count < kBlockedFrom || edges == 0) { // no edge: no block scratch to size
         for (size_t e = 0; e < edges; ++e)
             place(owner[e], other[e], static_cast<uint32_t>(e));
         return;
@@ -114,7 +145,8 @@ void fill_direction(std::span<const uint32_t> owner, std::span<const uint32_t> o
 struct OwnedArrays {
     SegmentRows rows;
     std::vector<uint64_t> out_off, in_off, node_posting_off, edge_posting_off;
-    std::vector<uint32_t> out_nbr, out_edge, in_nbr, in_edge, node_members, edge_members;
+    Cells out_nbr, out_edge, in_nbr, in_edge;
+    std::vector<uint32_t> node_members, edge_members;
 };
 
 } // namespace
@@ -144,10 +176,10 @@ BaseSegment build_base_segment(SegmentRows&& rows, uint32_t node_tag_codes,
     segment.node_tags = a.rows.node_tags;
     segment.out_off = a.out_off;
     segment.in_off = a.in_off;
-    segment.out_nbr = a.out_nbr;
-    segment.out_edge = a.out_edge;
-    segment.in_nbr = a.in_nbr;
-    segment.in_edge = a.in_edge;
+    segment.out_nbr = a.out_nbr.view();
+    segment.out_edge = a.out_edge.view();
+    segment.in_nbr = a.in_nbr.view();
+    segment.in_edge = a.in_edge.view();
     segment.edge_ids = a.rows.edge_ids;
     segment.edge_from = a.rows.edge_from;
     segment.edge_to = a.rows.edge_to;

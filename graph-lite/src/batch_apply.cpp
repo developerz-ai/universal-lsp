@@ -15,6 +15,7 @@
 #include "batch.hpp"
 #include "coordination.hpp"
 #include "fresh_index.hpp"
+#include "huge_pages.hpp"
 #include "store.hpp"
 
 #include <algorithm>
@@ -34,26 +35,21 @@ public:
         : graph_(graph), store_(graph.store), batch_(batch), coord_(coord) {}
 
     graph_lite_status validate(uint64_t* error_op) {
-        size_t nodes = 0;
-        size_t edges = 0;
-        size_t sets = 0;
-        for (const BatchOp& op : batch_.ops) {
-            nodes += op.type == OpType::add_node;
-            edges += op.type == OpType::add_edge;
-            sets += op.type == OpType::set;
-        }
+        const size_t nodes = batch_.node_adds;
+        const size_t edges = batch_.edge_adds;
+        const size_t sets = batch_.sets;
         if (nodes > kMaxSlots || edges > kMaxSlots) // a fresh entity is numbered by a u32
             throw CapacityError("graph-lite: batch adds more than the slot limit");
         fresh_nodes_ = FreshIndex(nodes);
         fresh_edges_ = FreshIndex(edges);
-        rows_.node_ids.reserve(nodes);
-        rows_.node_tags.reserve(nodes);
-        rows_.node_state.reserve(nodes);
-        rows_.edge_ids.reserve(edges);
-        rows_.edge_from.reserve(edges);
-        rows_.edge_to.reserve(edges);
-        rows_.edge_tags.reserve(edges);
-        rows_.edge_state.reserve(edges);
+        reserve_huge(rows_.node_ids, nodes);
+        reserve_huge(rows_.node_tags, nodes);
+        reserve_huge(rows_.node_state, nodes);
+        reserve_huge(rows_.edge_ids, edges);
+        reserve_huge(rows_.edge_from, edges);
+        reserve_huge(rows_.edge_to, edges);
+        reserve_huge(rows_.edge_tags, edges);
+        reserve_huge(rows_.edge_state, edges);
         owners_.reserve(sets);
         for (size_t i = 0; i < batch_.ops.size(); ++i) {
             const graph_lite_status status = step(batch_.ops[i]);
@@ -63,6 +59,10 @@ public:
                 return status;
             }
         }
+        // The counts kept while recording are what was reserved: a batch whose
+        // counts and operations disagree would grow these where it must not.
+        assert(rows_.node_ids.size() == nodes && rows_.edge_ids.size() == edges &&
+               owners_.size() == sets && "a batch counts its operations as it records them");
         return GRAPH_LITE_OK;
     }
 
@@ -92,7 +92,8 @@ public:
                 properties.erase_owner(GRAPH_LITE_EDGE, edge);
         properties.adopt(properties.remapped(built.next.node_remap, built.next.base->node_count(),
                                              built.next.edge_remap, built.next.base->edge_count()));
-        for (size_t i = 0, set = 0; i < batch_.ops.size(); ++i) {
+        // A batch that writes no property is not read again to learn that.
+        for (size_t i = 0, set = 0; set < owners_.size(); ++i) {
             const BatchOp& op = batch_.ops[i];
             if (op.type != OpType::set)
                 continue;

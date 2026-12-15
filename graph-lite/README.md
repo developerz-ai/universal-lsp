@@ -40,9 +40,10 @@ cmake --build build
 Or vendor the directory and `add_subdirectory(graph-lite)` — it configures both
 ways, and the standalone path is verified on every change.
 
-The resulting shared artifact is the C ABI for foreign runtimes. Runnable Ruby,
-Bun, and Python ABI probes live in [`../bindings/`](../bindings/); they are
-reference examples, not supported packages or wrapper libraries.
+The resulting shared artifact is the C ABI for foreign runtimes. Tested wrappers
+for Python, Ruby, JavaScript (Bun) and Rust live in [`../bindings/`](../bindings/),
+each bound to every exported function (a guard checks it). They are not yet
+published to a package registry.
 
 ## Call it
 

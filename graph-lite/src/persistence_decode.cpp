@@ -4,12 +4,16 @@
 // valid checksums gets no further than a damaged one. Only then does the base
 // segment point into the image. Nothing is published until every check
 // passed: a failure cannot return a partial graph.
+#include "huge_pages.hpp"
 #include "persistence.hpp"
+#include "persistence_edge_ends.hpp"
+#include "prefetch.hpp"
 #include "store.hpp"
 
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <new>
 #include <span>
 #include <unordered_map>
 #include <utility>
@@ -118,7 +122,8 @@ private:
     graph_lite_status ascending_ids(Kind kind, uint64_t next, size_t next_offset);
     graph_lite_status below(Kind kind, uint64_t limit);
     graph_lite_status first_use_order(Kind codes, Kind values);
-    graph_lite_status adjacency(Kind off, Kind nbr, Kind edge, Kind owner, Kind other);
+
+    graph_lite_status adjacency(Kind off, Kind nbr, Kind edge, const EdgeEnds& ends);
     graph_lite_status postings(Kind off, Kind members, Kind codes, uint64_t buckets);
     graph_lite_status tag_table(Kind kind, TagTable* table);
     graph_lite_status text(uint64_t offset, size_t field, const char** out);
@@ -180,16 +185,21 @@ graph_lite_status Decoder::below(Kind kind, uint64_t limit) {
             return corrupt(where(kind, i));
 }
 
-// A CSR direction is exactly the counting sort of the edges by `owner`:
-// offsets start at 0, never decrease and end at E; each slice lists edges
-// owned by its node in strictly ascending order with the matching neighbor.
-// Every edge then appears at most once, and E entries means exactly once.
-graph_lite_status Decoder::adjacency(Kind off, Kind nbr, Kind edge, Kind owner, Kind other) {
+// A CSR direction is exactly the counting sort of the edges by owner: offsets
+// start at 0, never decrease and end at E; each slice lists edges owned by its
+// node in strictly ascending order with the matching neighbor. Every edge then
+// appears at most once, and E entries means exactly once.
+//
+// The owner and the other end of a listed edge are read at an edge that is
+// anywhere, for every entry of both directions: most of a load's time when
+// each waits for memory in the image's two arrays. The load's copy holds both
+// side by side, so an entry costs one such read, and the entries lie back to
+// back, so the one kAhead on is asked for here.
+graph_lite_status Decoder::adjacency(Kind off, Kind nbr, Kind edge, const EdgeEnds& ends) {
+    constexpr uint64_t kAhead = 48;
     const auto offsets = array<uint64_t>(off);
     const auto neighbors = array<uint32_t>(nbr);
     const auto edges = array<uint32_t>(edge);
-    const auto owners = array<uint32_t>(owner);
-    const auto others = array<uint32_t>(other);
     if (offsets.empty())
         return GRAPH_LITE_OK; // no nodes, so no edges (counts checked)
     if (offsets[0] != 0)
@@ -200,10 +210,13 @@ graph_lite_status Decoder::adjacency(Kind off, Kind nbr, Kind edge, Kind owner, 
         if (end < begin || end > edges.size())
             return corrupt(where(off, node + 1));
         for (uint64_t p = begin; p < end; ++p) {
+            // Unchecked yet: a hint must stay in range.
+            if (p + kAhead < edges.size() && edges[p + kAhead] < ends.size())
+                ends.expect(edges[p + kAhead]);
             const uint32_t e = edges[p];
-            if (e >= owners.size() || owners[e] != node || (p > begin && e <= edges[p - 1]))
+            if (e >= ends.size() || ends.owner_of(e) != node || (p > begin && e <= edges[p - 1]))
                 return corrupt(where(edge, p));
-            if (neighbors[p] != others[e])
+            if (neighbors[p] != ends.other_of(e))
                 return corrupt(where(nbr, p));
         }
     }
@@ -267,10 +280,23 @@ graph_lite_status Decoder::check_base() {
     GRAPH_LITE_CHECK(first_use_order(Kind::EdgeTags, Kind::EdgeTagValues));
     GRAPH_LITE_CHECK(below(Kind::EdgeFrom, nodes));
     GRAPH_LITE_CHECK(below(Kind::EdgeTo, nodes));
+    // Both ends of every edge, side by side in memory of the load's own: 8
+    // bytes an edge until the two directions are checked, then released. It
+    // buys speed only: a load whose copy would pass kEdgeEndCopyLimit, or that
+    // is refused it, checks against the image's own arrays, as slowly as that
+    // is, and never fails for want of it.
+    const auto from = array<uint32_t>(Kind::EdgeFrom);
+    const auto to = array<uint32_t>(Kind::EdgeTo);
+    const bool copied = from.size() <= kEdgeEndCopyLimit / sizeof(Ends);
+    const std::unique_ptr<Ends[]> ends(copied ? new (std::nothrow) Ends[from.size()] : nullptr);
+    if (ends) {
+        advise_huge(ends.get(), from.size() * sizeof(Ends));
+        for (size_t e = 0; e < from.size(); ++e)
+            ends[e] = Ends{{from[e], to[e]}};
+    }
     GRAPH_LITE_CHECK(
-        adjacency(Kind::OutOff, Kind::OutNbr, Kind::OutEdge, Kind::EdgeFrom, Kind::EdgeTo));
-    GRAPH_LITE_CHECK(
-        adjacency(Kind::InOff, Kind::InNbr, Kind::InEdge, Kind::EdgeTo, Kind::EdgeFrom));
+        adjacency(Kind::OutOff, Kind::OutNbr, Kind::OutEdge, {ends.get(), from, to, 0}));
+    GRAPH_LITE_CHECK(adjacency(Kind::InOff, Kind::InNbr, Kind::InEdge, {ends.get(), to, from, 1}));
     GRAPH_LITE_CHECK(
         postings(Kind::NodePostingOff, Kind::NodePostingMembers, Kind::NodeTags, node_codes));
     GRAPH_LITE_CHECK(

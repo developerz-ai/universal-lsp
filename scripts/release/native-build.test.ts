@@ -26,6 +26,7 @@ describe('native release build', () => {
     });
     expect(parseArgs(['--graph-lite'])).toEqual({ kind: 'graph-lite' });
     expect(parseArgs(['--windows-dev'])).toEqual({ kind: 'windows-dev' });
+    expect(parseArgs(['--macos-dev'])).toEqual({ kind: 'macos-dev' });
     expect(() => parseArgs(['--target', 'linux-x64'])).toThrow(/'linux-x64': expected one of/);
     expect(() => parseArgs([])).toThrow(/got: nothing/);
     expect(() => parseArgs(['--target'])).toThrow(/usage/);

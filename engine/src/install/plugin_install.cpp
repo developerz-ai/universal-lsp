@@ -223,7 +223,13 @@ public:
 
     const std::string& content() const noexcept { return fetched_.content; }
 
-    const plugin::Plugin& plugin() const { return plugin_.value(); }
+    const plugin::Plugin& plugin() const {
+        if (!plugin_.has_value()) {
+            throw core::PluginError(origin_, "the staged plugin was read before it was loaded",
+                                    "load() the staged tree before asking for its plugin");
+        }
+        return *plugin_;
+    }
 
     /// Moves the tree into `store` in one rename; one already there must be the same bytes.
     void publish(const fs::path& store) const {

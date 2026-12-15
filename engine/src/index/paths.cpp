@@ -11,6 +11,7 @@
 #include <queue>
 #include <span>
 #include <tuple>
+#include <utility>
 
 namespace ulsp::indexer {
 
@@ -230,8 +231,7 @@ PathsResult dependency_paths(const IndexSnapshot& snap, std::uint32_t from, std:
     if (first->edges.size() > max_hops) {
         // Over the limit. On certain edges alone the best path is the
         // shortest, so none fits; with guesses a route that guesses more may.
-        result.over_limit = std::move(first);
-        first.reset();
+        result.over_limit = std::exchange(first, std::nullopt);
         if (k > 1 && allow_heuristic) {
             first = bounded_path(g, from, to, true, max_hops, {}, scratch, halt);
         }

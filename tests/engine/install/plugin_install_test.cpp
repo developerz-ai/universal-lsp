@@ -227,7 +227,7 @@ TEST_F(EngineInstallPlugin, AStoreEntryEditedAfterInstallIsReportedNotTrusted) {
     install_plugin(env, {git, "v1.0.0"});
     const fs::path stored_dir =
         plugin::store_dir(env.store, pin("v1.0.0", c1, test::plugin_files("toy")));
-    std::ofstream(stored_dir / "queries" / "tags.scm") << "(edited)\n";
+    std::ofstream(stored_dir / "queries" / "tags.scm", std::ios::binary) << "(edited)\n";
     EXPECT_EQ(list_plugins(env),
               "toy  v1.0.0  111111111111  modified  https://forge.example/o/toy\n");
     EXPECT_NE(error_of<core::IntegrityError>([&] {
@@ -394,7 +394,7 @@ TEST_F(EngineInstallPlugin, RestoreChecksTheNameOfATreeAlreadyInTheStore) {
     // The same tree, pinned under a name its manifest does not carry.
     plugin::LockedPlugin renamed = pin("v1.0.0", c1, test::plugin_files("toy"));
     renamed.name = "tyo";
-    std::ofstream(env.root / "ulsp.lock") << plugin::render_lockfile({{renamed}});
+    std::ofstream(env.root / "ulsp.lock", std::ios::binary) << plugin::render_lockfile({{renamed}});
     EXPECT_NE(error_of<core::PluginError>([&] {
                   restore_plugins(env);
               }).find("[plugin.tyo] holds a plugin named 'toy'"),
@@ -442,7 +442,7 @@ TEST_F(EngineInstallPlugin, UpdateValidatesEveryPinBeforeItPublishesAny) {
 TEST_F(EngineInstallPlugin, AVersion1LockfileIsMigratedByFetchingItsCommits) {
     const std::string v1 =
         "version = 1\n\n[plugin.toy]\ngit = \"" + git + "\"\ncommit = \"" + c1 + "\"\n";
-    std::ofstream(env.root / "ulsp.lock") << v1;
+    std::ofstream(env.root / "ulsp.lock", std::ios::binary) << v1;
     EXPECT_EQ(list_plugins(env), "toy  " + c1 + "  111111111111  unmigrated  " + git + "\n");
     for (const auto& run : std::vector<std::function<void()>>{
              [&] { install_plugin(env, {git, "v1.0.0"}); }, [&] { update_plugins(env, ""); },
@@ -468,7 +468,7 @@ TEST_F(EngineInstallPlugin, AStoreEntryReplacedByAFileIsAnErrorNotACrash) {
     const fs::path stored_dir =
         plugin::store_dir(env.store, pin("v1.0.0", c1, test::plugin_files("toy")));
     fs::remove_all(stored_dir);
-    std::ofstream(stored_dir) << "not a directory\n";
+    std::ofstream(stored_dir, std::ios::binary) << "not a directory\n";
     EXPECT_EQ(list_plugins(env),
               "toy  v1.0.0  111111111111  modified  https://forge.example/o/toy\n");
     EXPECT_NE(

@@ -28,9 +28,9 @@ struct Project {
     Project(const std::string& name, const std::string& manifest_name)
         : content(content_hash({{"plugin.lua", test::manifest(manifest_name)}})) {
         fs::create_directories(root());
-        std::ofstream(root() / "ulsp.lock") << lock_of(name, content);
+        std::ofstream(root() / "ulsp.lock", std::ios::binary) << lock_of(name, content);
         fs::create_directories(stored());
-        std::ofstream(stored() / "plugin.lua") << test::manifest(manifest_name);
+        std::ofstream(stored() / "plugin.lua", std::ios::binary) << test::manifest(manifest_name);
     }
 
     fs::path root() const { return scratch.path() / "project"; }
@@ -91,7 +91,8 @@ TEST(EnginePluginStore, APinTheStoreLacksNamesTheCommandThatFetchesIt) {
 // Bytes that are not the pinned ones never reach the Lua loader, however valid.
 TEST(EnginePluginStore, AnEditedStoreIsRefusedBeforeItsManifestIsRead) {
     const Project project("toy", "toy");
-    std::ofstream(project.stored() / "plugin.lua") << test::manifest("toy", "  -- edited\n");
+    std::ofstream(project.stored() / "plugin.lua", std::ios::binary)
+        << test::manifest("toy", "  -- edited\n");
     const std::string error = error_of<core::IntegrityError>(project);
     EXPECT_NE(error.find("plugin 'toy': the plugin store's " + project.stored().generic_string() +
                          " holds sha256:"),
@@ -101,9 +102,9 @@ TEST(EnginePluginStore, AnEditedStoreIsRefusedBeforeItsManifestIsRead) {
     EXPECT_NE(error.find("delete that directory and run `ulsp plugin install`"), std::string::npos);
 
     // An added file changes the hash as well.
-    std::ofstream(project.stored() / "plugin.lua") << test::manifest("toy");
+    std::ofstream(project.stored() / "plugin.lua", std::ios::binary) << test::manifest("toy");
     EXPECT_EQ(load_locked_plugins(project.root(), project.store(), test::options()).size(), 1U);
-    std::ofstream(project.stored() / "extra.scm") << "(x)\n";
+    std::ofstream(project.stored() / "extra.scm", std::ios::binary) << "(x)\n";
     EXPECT_THROW((void)load_locked_plugins(project.root(), project.store(), test::options()),
                  core::IntegrityError);
 }
@@ -111,7 +112,7 @@ TEST(EnginePluginStore, AnEditedStoreIsRefusedBeforeItsManifestIsRead) {
 TEST(EnginePluginStore, AStoreEntryThatIsNotADirectoryIsAnIntegrityError) {
     const Project project("toy", "toy");
     fs::remove_all(project.stored());
-    std::ofstream(project.stored()) << "not a directory\n";
+    std::ofstream(project.stored(), std::ios::binary) << "not a directory\n";
     EXPECT_NE(error_of<core::IntegrityError>(project).find("is not a directory"),
               std::string::npos);
 }
@@ -119,19 +120,19 @@ TEST(EnginePluginStore, AStoreEntryThatIsNotADirectoryIsAnIntegrityError) {
 TEST(EnginePluginStore, AStoredPluginGoesThroughTheSameValidationAsAnyOther) {
     const test::TempDir dir;
     const std::string invalid = "return { name = \"toy\" }\n";
-    std::ofstream(dir.path() / "ulsp.lock")
+    std::ofstream(dir.path() / "ulsp.lock", std::ios::binary)
         << lock_of("toy", content_hash({{"plugin.lua", invalid}}));
     const fs::path stored =
         dir.path() / "store" / content_hash({{"plugin.lua", invalid}}).substr(7);
     fs::create_directories(stored);
-    std::ofstream(stored / "plugin.lua") << invalid;
+    std::ofstream(stored / "plugin.lua", std::ios::binary) << invalid;
     EXPECT_THROW((void)load_locked_plugins(dir.path(), dir.path() / "store", test::options()),
                  core::PluginError);
 }
 
 TEST(EnginePluginStore, AVersion1PinIsNotLoadedUntilItIsMigrated) {
     const Project project("toy", "toy");
-    std::ofstream(project.root() / "ulsp.lock")
+    std::ofstream(project.root() / "ulsp.lock", std::ios::binary)
         << "version = 1\n[plugin.toy]\ngit = \"https://example.com/toy\"\ncommit = \""
         << std::string(40, '1') << "\"\n";
     const std::string error = error_of(project);
@@ -155,9 +156,10 @@ TEST(EnginePluginStore, AnInstalledPluginCannotShadowAnOfficialOne) {
                                "  languages = { { id = \"toy\", extensions = { \".lua\" } } },\n"
                                "  grammar = { official = \"lua\" } }\n";
     const std::string content = content_hash({{"plugin.lua", shadow}});
-    std::ofstream(dir.path() / "ulsp.lock") << lock_of("toy", content);
+    std::ofstream(dir.path() / "ulsp.lock", std::ios::binary) << lock_of("toy", content);
     fs::create_directories(dir.path() / "store" / content.substr(7));
-    std::ofstream(dir.path() / "store" / content.substr(7) / "plugin.lua") << shadow;
+    std::ofstream(dir.path() / "store" / content.substr(7) / "plugin.lua", std::ios::binary)
+        << shadow;
     std::vector<Plugin> all = load_official_plugins(test::options());
     for (Plugin& plugin : load_locked_plugins(dir.path(), dir.path() / "store", test::options())) {
         all.push_back(std::move(plugin));

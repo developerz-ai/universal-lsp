@@ -384,6 +384,57 @@ describe('the checked-in baseline', () => {
       expect(b.certain.adjusted).toBeGreaterThanOrEqual(b.certain.raw);
     }
   });
+
+  // Nightly QA scored all 17 javapoet documents against 2,000 references and
+  // printed this entry, but the row was left null: Score failed with "no
+  // baseline". An unrecorded Java row must fail this guard again.
+  it('records the measured javapoet run, so the Java nightly has a baseline to gate against', async () => {
+    const base = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<string, unknown>;
+    const java = base.javapoet as Baseline | null;
+    expect(java).not.toBeNull();
+    expect(java!.refs).toBe(2000);
+    expect(java!.coverage).toBeUndefined();
+    for (const part of ['definitions', 'references'] as const)
+      for (const m of ['recall', 'precision'] as const)
+        expect(Number.isFinite(java![part][m])).toBe(true);
+    for (const m of ['raw', 'adjusted'] as const)
+      expect(Number.isFinite(java!.certain[m])).toBe(true);
+    expect(java).toEqual({
+      refs: 2000,
+      definitions: { recall: 0.982, precision: 0.97 },
+      references: { recall: 0.911, precision: 0.925 },
+      certain: { raw: 0.99, adjusted: 0.99 },
+    });
+  });
+
+  // Nightly QA scored ripgrep against 2,000 references and printed this entry,
+  // but the row was left null: Score failed with "no baseline". An unrecorded
+  // Rust row must fail this guard again.
+  it('records the measured ripgrep run, so the Rust nightly has a baseline to gate against', async () => {
+    const base = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<string, unknown>;
+    const rust = base.ripgrep as Baseline | null;
+    expect(rust).not.toBeNull();
+    expect(rust!.refs).toBe(2000);
+    expect(rust!.coverage).toEqual({
+      omitted: ['crates/globset/src/serde_impl.rs'],
+      extra: [],
+    });
+    for (const part of ['definitions', 'references'] as const)
+      for (const m of ['recall', 'precision'] as const)
+        expect(Number.isFinite(rust![part][m])).toBe(true);
+    for (const m of ['raw', 'adjusted'] as const)
+      expect(Number.isFinite(rust!.certain[m])).toBe(true);
+    expect(rust).toEqual({
+      refs: 2000,
+      coverage: {
+        omitted: ['crates/globset/src/serde_impl.rs'],
+        extra: [],
+      },
+      definitions: { recall: 0.79, precision: 0.973 },
+      references: { recall: 0.82, precision: 0.891 },
+      certain: { raw: 0.988, adjusted: 0.988 },
+    });
+  });
 });
 
 describe('answerLocations', () => {

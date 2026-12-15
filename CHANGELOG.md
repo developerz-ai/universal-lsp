@@ -10,6 +10,64 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0](https://github.com/developerz-ai/universal-lsp/compare/v0.2.1...v0.3.0) (2026-12-15)
+
+
+### Features
+
+* answers follow each language's own name rules, with plugin colours and cheaper queries ([#247](https://github.com/developerz-ai/universal-lsp/issues/247)) ([a08983f](https://github.com/developerz-ai/universal-lsp/commit/a08983fc29c81ac918fde9fc0ba4f77b53505ab2))
+* **extract:** Preserve declaration-time binding for C++ using declarations ([#240](https://github.com/developerz-ai/universal-lsp/issues/240)) ([1efd381](https://github.com/developerz-ai/universal-lsp/commit/1efd38119cbd75b4fe6216208149c882162b4d08))
+* finish CLI and agent power features (F4-F15, check-layers, install --hooks, exports, history) ([#150](https://github.com/developerz-ai/universal-lsp/issues/150)) ([d69df18](https://github.com/developerz-ai/universal-lsp/commit/d69df18fe85679e51904f8dd545c9f87b27bdd5f))
+* plugin install, MCP depth, lookahead completion, hardened watching, lazy languages ([#288](https://github.com/developerz-ai/universal-lsp/issues/288)) ([9236832](https://github.com/developerz-ai/universal-lsp/commit/9236832ee7fc96ed001d30af5aed315fae5b2e37))
+* **portability:** add native Windows daemon and verify GCC 13 Release ([#170](https://github.com/developerz-ai/universal-lsp/issues/170)) ([be28fa1](https://github.com/developerz-ai/universal-lsp/commit/be28fa18d375dd290d57fc6f7a18ce10292e390e)), closes [#163](https://github.com/developerz-ai/universal-lsp/issues/163)
+* receiver rules (P1.5) live in plugins; a chain's tail is never its receiver ([#142](https://github.com/developerz-ai/universal-lsp/issues/142)) ([23e2e4d](https://github.com/developerz-ai/universal-lsp/commit/23e2e4d6287cee84abefb0f801615da1afb19de1))
+* **resolve:** bring Kotlin, Swift, Elixir, C#, Java and PHP to Tier 2 ([#148](https://github.com/developerz-ai/universal-lsp/issues/148)) ([fb5c8da](https://github.com/developerz-ai/universal-lsp/commit/fb5c8da9437503425ab485b4a1a9b29e4356c69f))
+* robust parsing, faster search, Go/Java/Rust types, deeper language rules ([#287](https://github.com/developerz-ai/universal-lsp/issues/287)) ([3571deb](https://github.com/developerz-ai/universal-lsp/commit/3571deb92d74b2ef3701ae392ae47766a7139dfc))
+* **types:** Tier 3 depth — generics, interfaces, cross-file members, Python, diagnostics, SCIP precision ([674df53](https://github.com/developerz-ai/universal-lsp/commit/674df53b36ee469aaea323c7d6bada3085a74679))
+
+
+### Bug Fixes
+
+* add format version marker and language field to checkpoint records ([#167](https://github.com/developerz-ai/universal-lsp/issues/167)) ([4b0420b](https://github.com/developerz-ai/universal-lsp/commit/4b0420bd620b5512c5691759ce88cdfe1e5f445f))
+* **cache:** publish workspace markers from the opened checkout ([#172](https://github.com/developerz-ai/universal-lsp/issues/172)) ([7356998](https://github.com/developerz-ai/universal-lsp/commit/73569985f934f51625f99f34ab107e45b2dd3eea)), closes [#171](https://github.com/developerz-ai/universal-lsp/issues/171)
+* capture cancellation latency baseline at stop request ([#190](https://github.com/developerz-ai/universal-lsp/issues/190)) ([7007d15](https://github.com/developerz-ai/universal-lsp/commit/7007d15d947633703809868b841b0c31d392a8df))
+* correct sanitizer budget detection in latency test to use __has_feature() ([#191](https://github.com/developerz-ai/universal-lsp/issues/191)) ([a6a6e25](https://github.com/developerz-ai/universal-lsp/commit/a6a6e25397906791f5a908cf062b9ac7e5993c8d))
+* **dev:** make parallel agent worktrees share build caches safely ([#180](https://github.com/developerz-ai/universal-lsp/issues/180)) ([ad2f7a1](https://github.com/developerz-ai/universal-lsp/commit/ad2f7a19dc936d6441992868c695cd6813e5325d))
+* Fix the daemon readiness test and GCC 13 Release build ([#181](https://github.com/developerz-ai/universal-lsp/issues/181)) ([0d0eb97](https://github.com/developerz-ai/universal-lsp/commit/0d0eb977e26f13fa6d066a1d7957c5cccab10f9f))
+* **gate:** Size gate concurrency to the available memory ([#220](https://github.com/developerz-ai/universal-lsp/issues/220)) ([37b198a](https://github.com/developerz-ai/universal-lsp/commit/37b198aced8ee9eab78351202701d4d72a3418fd))
+* **gate:** size gate workers by memory and probe linker relr support ([#225](https://github.com/developerz-ai/universal-lsp/issues/225)) ([3027309](https://github.com/developerz-ai/universal-lsp/commit/3027309a2a1b5db2682127a14af958732652ca92))
+* impact/relations follow certain edges by default; qualified C++ names resolve through the namespace path ([#161](https://github.com/developerz-ai/universal-lsp/issues/161)) ([db9d121](https://github.com/developerz-ai/universal-lsp/commit/db9d121eae65d276d118efa92ecb5e7a58100b9c))
+* install clang in setup and serialise the LSP latency test ([#205](https://github.com/developerz-ai/universal-lsp/issues/205)) ([56991f8](https://github.com/developerz-ai/universal-lsp/commit/56991f8662675559f48d8d7d7f9d95a055f60f4c))
+* install with private groups, and never lose or half-write a user's files ([#246](https://github.com/developerz-ai/universal-lsp/issues/246)) ([7201ae7](https://github.com/developerz-ai/universal-lsp/commit/7201ae73b41179d9fd7e05410f77bafbc9341680))
+* **lsp:** resolve Python definitions and keyword arguments correctly ([#159](https://github.com/developerz-ai/universal-lsp/issues/159)) ([81880df](https://github.com/developerz-ai/universal-lsp/commit/81880df80ba8432b0e1e647a17ab160326f227b3))
+* pay off review debt of [#139](https://github.com/developerz-ai/universal-lsp/issues/139), [#144](https://github.com/developerz-ai/universal-lsp/issues/144) and [#142](https://github.com/developerz-ai/universal-lsp/issues/142) ([#155](https://github.com/developerz-ai/universal-lsp/issues/155)) ([f9a050e](https://github.com/developerz-ai/universal-lsp/commit/f9a050e44d9bc82844810c42c6f9754fc00d9bf7))
+* **query:** correct truncated flag for heuristic impact after merge ([#169](https://github.com/developerz-ai/universal-lsp/issues/169)) ([9da8d23](https://github.com/developerz-ai/universal-lsp/commit/9da8d23ec62e0f12fb504bb419fe6b228e48c6cf))
+* record Java SCIP baseline so the nightly gate passes ([#280](https://github.com/developerz-ai/universal-lsp/issues/280)) ([cc6c962](https://github.com/developerz-ai/universal-lsp/commit/cc6c9627fbced51e27f595cba26c0e39fb1700a1))
+* record Rust SCIP baseline so nightly gate passes ([#285](https://github.com/developerz-ai/universal-lsp/issues/285)) ([71d0c52](https://github.com/developerz-ai/universal-lsp/commit/71d0c521edfabfc9335e1be0e17aefeb73229237))
+* **resolve:** Correct C++ namespace type resolution and qualified symbol lookup ([#215](https://github.com/developerz-ai/universal-lsp/issues/215)) ([cc2cbc2](https://github.com/developerz-ai/universal-lsp/commit/cc2cbc29e06fcba64e3dc0bdcba418cd402c7afb))
+* **resolve:** honor same-file C++ using directives for parameter types ([#179](https://github.com/developerz-ai/universal-lsp/issues/179)) ([63b93ee](https://github.com/developerz-ai/universal-lsp/commit/63b93eee4b3fad98f91263e3a0653bbe36917547))
+* **resolve:** Prevent unsafe C++ include closures from certifying the wrong type ([#229](https://github.com/developerz-ai/universal-lsp/issues/229)) ([0cb4c9e](https://github.com/developerz-ai/universal-lsp/commit/0cb4c9e5078d4b766ff922b4693332287799b450))
+* **resolve:** resolve C++ namespace aliases in lookups ([#223](https://github.com/developerz-ai/universal-lsp/issues/223)) ([8654fca](https://github.com/developerz-ai/universal-lsp/commit/8654fca67fbe2684988cce681e7e4b5a191fb8f0))
+* **resolve:** resolve global-scope C++ refs through included headers ([#219](https://github.com/developerz-ai/universal-lsp/issues/219)) ([0a06be3](https://github.com/developerz-ai/universal-lsp/commit/0a06be37892712fc51611fe69efd42f29dcf8cea))
+* **resolve:** Resolve header-local C++ callables within the including translation unit ([#265](https://github.com/developerz-ai/universal-lsp/issues/265)) ([cc58100](https://github.com/developerz-ai/universal-lsp/commit/cc581006c71e1a9c40beda3c318ba5788e1ac676))
+* **resolve:** respect C++ internal linkage across include visibility ([#147](https://github.com/developerz-ai/universal-lsp/issues/147)) ([425be33](https://github.com/developerz-ai/universal-lsp/commit/425be335906539f097c118f0e6f4fbcf1d894f99)), closes [#135](https://github.com/developerz-ai/universal-lsp/issues/135)
+* restore Nightly QA — prototyped grammar scanners, clang asan, baseline-graded smoke ([#139](https://github.com/developerz-ai/universal-lsp/issues/139)) ([0ff058f](https://github.com/developerz-ai/universal-lsp/commit/0ff058f7d3ff05a1f9d4364b5916db89f5f60dbd))
+* stop per-edit checkpoints and purge idle heaps so a long session's RSS stays flat ([#132](https://github.com/developerz-ai/universal-lsp/issues/132)) ([2f74352](https://github.com/developerz-ai/universal-lsp/commit/2f7435268028299988525300f9707d88db342b92))
+* stop segfault in Lua unterminated-token robustness extraction ([#293](https://github.com/developerz-ai/universal-lsp/issues/293)) ([e430a04](https://github.com/developerz-ai/universal-lsp/commit/e430a04e0ef600bfcde94ba17d71699b15c30baf))
+* **test:** split persistence truncation sweep to fit clang CI time budget ([#168](https://github.com/developerz-ai/universal-lsp/issues/168)) ([b7e6461](https://github.com/developerz-ai/universal-lsp/commit/b7e64617c9502f6a8aee3a78ae446f7ca33d1415))
+
+
+### Performance
+
+* **cache:** reduce warm index memory and persisted graph size ([#173](https://github.com/developerz-ai/universal-lsp/issues/173)) ([53135e7](https://github.com/developerz-ai/universal-lsp/commit/53135e739a444fb07b48494d58b684cb83648b26))
+* **ci:** clang-tidy result cache + TSan-safe concurrency waits ([#158](https://github.com/developerz-ai/universal-lsp/issues/158)) ([3da618f](https://github.com/developerz-ai/universal-lsp/commit/3da618f0ac5d42129a9613049283f733c9cf7f15))
+* faster graph-lite walks and ranks, tested language bindings, CI in ~3 min ([#286](https://github.com/developerz-ai/universal-lsp/issues/286)) ([56fa470](https://github.com/developerz-ai/universal-lsp/commit/56fa470ba477202f010847415fb7f2d763d45b44))
+* finish engine cache, daemon isolation and perf gates (plan 101 slices 12, 16, 23) ([#145](https://github.com/developerz-ai/universal-lsp/issues/145)) ([67e8a63](https://github.com/developerz-ai/universal-lsp/commit/67e8a63657dfd7745792efbfe6e481d9f8474f98))
+* **graph-lite:** faster walks, batches and PageRank; one owner per OS resource ([#241](https://github.com/developerz-ai/universal-lsp/issues/241)) ([f893749](https://github.com/developerz-ai/universal-lsp/commit/f893749f62d44c9594b5442c7cff69d7131e6e6d))
+* **python:** keep parameters out of the symbol table; re-pin the django bench ([#230](https://github.com/developerz-ai/universal-lsp/issues/230)) ([12cd233](https://github.com/developerz-ai/universal-lsp/commit/12cd2335332a448324098a74b8a5da3c90ddea00))
+* queries compile two to six times faster, and the tests with them ([#253](https://github.com/developerz-ai/universal-lsp/issues/253)) ([59028a9](https://github.com/developerz-ai/universal-lsp/commit/59028a91b7fd96f8a0c13ae2e24ff0d66e7e2c0b))
+* **tests:** fast suite on every core — -O2 vendored code, per-language TEST_P, sized inputs, sleep + time-budget guards ([#149](https://github.com/developerz-ai/universal-lsp/issues/149)) ([b706a41](https://github.com/developerz-ai/universal-lsp/commit/b706a417c82fabe99f69dc379331c696c221fc19))
+
 ## [0.2.1](https://github.com/developerz-ai/universal-lsp/compare/v0.2.0...v0.2.1) (2026-12-08)
 
 

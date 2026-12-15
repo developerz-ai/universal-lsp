@@ -3,7 +3,8 @@
 // solver only sees terms and constraints.
 //
 // Recursion follows the tree and is capped at kMaxNodeDepth: a deeper
-// subtree is unknown, so no input overflows the stack.
+// subtree is unknown, so no input overflows the stack. Expression walks have a
+// tighter cap, kMaxExprDepth: expr -> call -> expr costs two frames per node.
 #ifndef ULSP_ANALYSIS_SRC_TYPES_GENERATOR_HPP
 #define ULSP_ANALYSIS_SRC_TYPES_GENERATOR_HPP
 
@@ -16,6 +17,11 @@
 namespace ulsp::analysis::types::detail {
 
 inline constexpr int kMaxNodeDepth = 200;
+
+// expr -> call -> expr spends two frames per tree node with heap vectors live.
+// kMaxNodeDepth=200 segfaulted at ~110 nested Lua calls on a 1 MiB Windows
+// worker stack, so cap expressions well below that, past normal nesting.
+inline constexpr int kMaxExprDepth = 64;
 
 /// How many arguments a declared function takes. `known` is false when the
 /// count is not certain: a rest or keyword-only parameter, a second

@@ -1,0 +1,76 @@
+#include "engine/plugin/tree.hpp"
+
+#include "engine/core/error.hpp"
+#include "engine/core/mapped_file.hpp"
+#include "engine/plugin/sha256.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <system_error>
+
+namespace ulsp::plugin {
+namespace fs = std::filesystem;
+
+namespace {
+
+core::IntegrityError not_a_tree(const fs::path& dir, const std::string& problem) {
+    return core::IntegrityError("plugin::read_tree", dir.generic_string() + " " + problem,
+                                "nothing `ulsp plugin install` wrote; delete " +
+                                    dir.generic_string() + " and run `ulsp plugin install`");
+}
+
+} // namespace
+
+std::string content_hash(const std::vector<TreeFile>& files) {
+    std::string listing;
+    for (const TreeFile& file : files) {
+        listing.append(sha256_hex(file.bytes)).append("  ").append(file.path).append("\n");
+    }
+    return "sha256:" + sha256_hex(listing);
+}
+
+std::vector<TreeFile> read_tree(const fs::path& dir) {
+    std::error_code ec;
+    if (!fs::is_directory(fs::symlink_status(dir, ec))) {
+        throw not_a_tree(dir, "is not a directory");
+    }
+    std::vector<TreeFile> files;
+    std::uintmax_t total = 0;
+    fs::recursive_directory_iterator it(dir, ec);
+    for (const fs::recursive_directory_iterator end; !ec && it != end; it.increment(ec)) {
+        const fs::file_status status = it->symlink_status(ec);
+        if (ec) {
+            break;
+        }
+        if (fs::is_directory(status)) {
+            continue;
+        }
+        if (!fs::is_regular_file(status)) {
+            throw not_a_tree(dir, "holds a link or a special file, " +
+                                      it->path().lexically_relative(dir).generic_string());
+        }
+        const std::uintmax_t size = it->file_size(ec);
+        if (ec) {
+            break;
+        }
+        total += size;
+        if (files.size() == max_tree_files || total > max_tree_bytes) {
+            throw not_a_tree(dir, "holds more than " + std::to_string(max_tree_files) +
+                                      " files or " + std::to_string(max_tree_bytes) + " bytes");
+        }
+        core::Result<core::MappedFile> file = core::MappedFile::open(it->path());
+        if (!file) {
+            throw not_a_tree(dir, "cannot be read: " + file.error().problem());
+        }
+        files.push_back({it->path().lexically_relative(dir).generic_string(),
+                         std::string(file.value().view())});
+    }
+    if (ec) {
+        throw not_a_tree(dir, "cannot be listed (" + ec.message() + ")");
+    }
+    std::sort(files.begin(), files.end(),
+              [](const TreeFile& a, const TreeFile& b) { return a.path < b.path; });
+    return files;
+}
+
+} // namespace ulsp::plugin

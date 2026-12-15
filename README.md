@@ -76,9 +76,17 @@ ulsp install --client claude    # or codex, cursor, opencode, zed, vscode; --dry
 ulsp update                     # verified (minisign + sha256), atomic; --rollback undoes it
 ```
 
-`ulsp serve` never touches the network; `update` is the only command that
-does, and only when you run it. Channels, update policy, verification and
-rollback: [docs/engine/distribution.md](docs/engine/distribution.md). How a
+A binary from 0.2.1 or earlier spells that verb `ulsp self-update`: use the old
+spelling once to get onto a newer release, and again after a `--rollback` that
+lands on such a binary.
+
+`ulsp serve` and the daemon never touch the network. Three things do, each only
+because you asked: `ulsp update`; `ulsp plugin install` and `ulsp plugin update`,
+which fetch plugin archives ([docs/engine/cli.md](docs/engine/cli.md)); and the
+update notice, off until `ulsp update --notice on`, which then checks GitHub at
+most once a day after an interactive command such as `ulsp --version`. Channels,
+update policy, verification and rollback:
+[docs/engine/distribution.md](docs/engine/distribution.md). How a
 release is cut and signed: [docs/engine/releasing.md](docs/engine/releasing.md).
 
 ## What it answers

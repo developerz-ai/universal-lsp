@@ -72,10 +72,11 @@ TEST(EngineInstallPluginTree, RefusesEverythingThatIsNotAFileInsideTheTree) {
               "entry 'other/plugin.lua' is outside the archive's top-level directory "
               "'toy-1.0.0/'");
     EXPECT_EQ(error_of(top_with(test::entries({{"toy-1.0.0/a\\b", "x"}}))),
-              "entry 'toy-1.0.0/a\\b' has a backslash, a colon or a control character in its "
+              "entry 'toy-1.0.0/a\\b' has a control character or one of \\ : < > \" | ? * in its "
               "path");
     EXPECT_EQ(error_of(top_with(test::entries({{"toy-1.0.0/C:x", "x"}}))),
-              "entry 'toy-1.0.0/C:x' has a backslash, a colon or a control character in its path");
+              "entry 'toy-1.0.0/C:x' has a control character or one of \\ : < > \" | ? * in its "
+              "path");
     EXPECT_EQ(error_of(test::entries({{"plugin.lua", "x"}}) + test::end_of_archive()),
               "file 'plugin.lua' is not inside a top-level directory");
     EXPECT_EQ(error_of(top_with(test::entries({{"toy-1.0.0/Plugin.lua", "x"}}))),
@@ -98,17 +99,9 @@ TEST(EngineInstallPluginTree, RefusesAMalformedOrOversizedArchive) {
     EXPECT_EQ(error_of(test::forge_tar(commit, many)), "it holds more than 2048 files");
 }
 
-// The lockfile's `content` is a persisted contract: this value moves only with
-// a lockfile version.
-TEST(EngineInstallPluginTree, ContentHashIsTheSha256OfTheSortedSha256Listing) {
+TEST(EngineInstallPluginTree, TheHashIsOverTheFilesNotTheArchive) {
     const std::vector<TreeFile> files{{"plugin.lua", "return {}\n"}, {"queries/tags.scm", "(x)\n"}};
-    EXPECT_EQ(content_hash(files),
-              "sha256:69f770c920f1a893e148401dea622aa529d759f618e6dc954b8a841f33f10008");
-    EXPECT_NE(content_hash({{"plugin.lua", "return {}\n"}, {"queries/tags.scm", "(y)\n"}}),
-              content_hash(files));
-    EXPECT_NE(content_hash({{"plugin.lua", "return {}\n"}, {"queries/tags2.scm", "(x)\n"}}),
-              content_hash(files));
-    // The archive's framing is not part of it: same files, another top directory.
+    // Same files, another order in the tar, another top directory.
     EXPECT_EQ(content_hash(read_plugin_archive(test::forge_tar(commit,
                                                                {{"queries/tags.scm", "(x)\n"},
                                                                 {"plugin.lua", "return {}\n"}},
@@ -117,27 +110,34 @@ TEST(EngineInstallPluginTree, ContentHashIsTheSha256OfTheSortedSha256Listing) {
               content_hash(files));
 }
 
-TEST(EngineInstallPluginTree, WritesAndReadsBackTheSameTree) {
+// Names two filesystems would not keep apart are refused on every platform:
+// the pin must mean the same files on Linux, macOS and Windows.
+TEST(EngineInstallPluginTree, RefusesNamesWindowsWouldFoldOntoAnotherFile) {
+    for (const std::string name :
+         {"README.", "docs./x", "trailing ", "NUL", "aux.scm", "queries/COM1.scm", "lpt9", "con"}) {
+        const std::string error = error_of(top_with(test::entries({{"toy-1.0.0/" + name, "x"}})));
+        EXPECT_NE(error.find("has a name Windows cannot store"), std::string::npos)
+            << name << ": " << error;
+    }
+    for (const std::string name : {"a<b", "a>b", "a|b", "a?b", "a*b", "a\"b"}) {
+        EXPECT_NE(error_of(top_with(test::entries({{"toy-1.0.0/" + name, "x"}})))
+                      .find("has a control character or one of"),
+                  std::string::npos)
+            << name;
+    }
+    // Near misses are ordinary names.
+    const PluginTree tree = read_plugin_archive(top_with(test::entries(
+        {{"toy-1.0.0/.gitignore", ""}, {"toy-1.0.0/console.scm", ""}, {"toy-1.0.0/com10", ""}})));
+    EXPECT_EQ(tree.files.size(), 4U);
+}
+
+TEST(EngineInstallPluginTree, WritesWhatTheStoreReaderReadsBack) {
     const test::TempDir dir;
     const std::vector<TreeFile> files{{"plugin.lua", std::string("a\0b\r\n", 5)},
                                       {"queries/deep/tags.scm", ""}};
     write_tree(dir.path() / "tree", files);
-    const std::vector<TreeFile> back = read_tree(dir.path() / "tree");
-    ASSERT_EQ(back.size(), 2U);
-    EXPECT_EQ(back[0].path, "plugin.lua");
-    EXPECT_EQ(back[0].bytes, files[0].bytes);
-    EXPECT_EQ(back[1].path, "queries/deep/tags.scm");
-    EXPECT_EQ(content_hash(back), content_hash(files));
+    EXPECT_EQ(content_hash(read_tree(dir.path() / "tree")), content_hash(files));
 }
-
-#if !defined(_WIN32)
-TEST(EngineInstallPluginTree, AStoredTreeHoldsNoLinks) {
-    const test::TempDir dir;
-    write_tree(dir.path() / "tree", {{"plugin.lua", "x"}});
-    fs::create_symlink("plugin.lua", dir.path() / "tree" / "alias.lua");
-    EXPECT_THROW((void)read_tree(dir.path() / "tree"), core::IntegrityError);
-}
-#endif
 
 } // namespace
 } // namespace ulsp::install

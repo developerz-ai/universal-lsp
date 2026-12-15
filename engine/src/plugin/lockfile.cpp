@@ -83,6 +83,23 @@ bool is_ref_name(std::string_view ref) noexcept {
     });
 }
 
+std::string redacted_url(std::string_view text) {
+    const std::size_t query = text.find_first_of("?#");
+    std::string out(text.substr(0, query));
+    if (query != std::string_view::npos) {
+        out += "?<redacted>";
+    }
+    const std::size_t scheme = out.find("://");
+    const std::size_t start = scheme == std::string::npos ? 0 : scheme + 3;
+    const std::size_t slash = out.find('/', start);
+    // The last '@' of the authority: everything before it is user:password.
+    const std::size_t at = out.rfind('@', slash == std::string::npos ? out.size() : slash);
+    if (at != std::string::npos && at >= start) {
+        out.replace(start, at - start, "<redacted>");
+    }
+    return out;
+}
+
 bool is_commit_id(std::string_view text) noexcept {
     return (text.size() == 40 || text.size() == 64) && lower_hex(text);
 }
@@ -92,10 +109,14 @@ Lockfile parse_lockfile(std::string_view text, std::string_view source) {
     const workspace::toml::Table& root = doc.at("");
     const workspace::toml::Entry* version = root.find("version");
     if (version == nullptr || !std::holds_alternative<std::int64_t>(version->value) ||
-        std::get<std::int64_t>(version->value) != 1) {
-        fail(source, version == nullptr ? 1 : version->line, "version must be 1",
-             "start the file with `version = 1`; a newer ulsp writes newer versions");
+        (std::get<std::int64_t>(version->value) != 1 &&
+         std::get<std::int64_t>(version->value) != 2)) {
+        fail(source, version == nullptr ? 1 : version->line, "version must be 2",
+             "start the file with `version = 2`; version 1 (git and commit only) is still read "
+             "and `ulsp plugin install` rewrites it; a newer ulsp writes newer versions");
     }
+    // Version 1 pinned a commit and nothing to check the bytes by.
+    const bool legacy = std::get<std::int64_t>(version->value) == 1;
     for (const auto& [key, entry] : root.entries) {
         if (key != "version") {
             fail(source, entry.line, "unknown top-level key '" + key + "'",
@@ -113,27 +134,37 @@ Lockfile parse_lockfile(std::string_view text, std::string_view source) {
                  "each plugin is one [plugin.<name>] table");
         }
         for (const auto& [key, entry] : table.entries) {
-            if (std::find(keys.begin(), keys.end(), key) == keys.end()) {
+            const bool known = legacy ? key == "git" || key == "commit"
+                                      : std::find(keys.begin(), keys.end(), key) != keys.end();
+            if (!known) {
                 fail(source, entry.line,
                      std::string("unknown key '")
                          .append(key)
                          .append("' in [")
                          .append(name)
                          .append("]"),
-                     "a plugin entry has exactly git, ref, commit and content");
+                     legacy ? "a version 1 entry has exactly git and commit; `ulsp plugin "
+                              "install` rewrites the file as version 2"
+                            : "a plugin entry has exactly git, ref, commit and content");
             }
         }
         LockedPlugin plugin{.name = name.substr(table_prefix.size()),
                             .git = text_key(table, name, "git", source),
-                            .ref = text_key(table, name, "ref", source),
+                            .ref = {},
                             .commit = text_key(table, name, "commit", source),
-                            .content = text_key(table, name, "content", source)};
+                            .content = {}};
+        if (legacy) {
+            plugin.ref = plugin.commit;
+        } else {
+            plugin.ref = text_key(table, name, "ref", source);
+            plugin.content = text_key(table, name, "content", source);
+        }
         if (!is_source_url(plugin.git)) {
             fail(source, table.find("git")->line,
-                 "git = \"" + plugin.git + "\" is not an https URL",
+                 "git = \"" + redacted_url(plugin.git) + "\" is not an https URL",
                  "pin plugins by an https:// clone URL");
         }
-        if (!is_ref_name(plugin.ref)) {
+        if (!legacy && !is_ref_name(plugin.ref)) {
             fail(source, table.find("ref")->line,
                  "ref = \"" + plugin.ref + "\" is not a tag, branch or commit name",
                  "use letters, digits and . _ - / + only");
@@ -143,9 +174,10 @@ Lockfile parse_lockfile(std::string_view text, std::string_view source) {
                  "commit = \"" + plugin.commit + "\" is not a full lowercase commit id",
                  "write all 40 (or 64) hex digits; a tag or short hash can move");
         }
-        if (!plugin.content.starts_with(content_prefix) ||
-            plugin.content.size() != content_prefix.size() + 64 ||
-            !lower_hex(std::string_view(plugin.content).substr(content_prefix.size()))) {
+        if (!legacy &&
+            (!plugin.content.starts_with(content_prefix) ||
+             plugin.content.size() != content_prefix.size() + 64 ||
+             !lower_hex(std::string_view(plugin.content).substr(content_prefix.size())))) {
             fail(source, table.find("content")->line,
                  "content = \"" + plugin.content + "\" is not sha256:<64 lowercase hex digits>",
                  "run `ulsp plugin install <git-url>` to write the entry; do not edit the hash");
@@ -164,7 +196,7 @@ std::string render_lockfile(const Lockfile& lock) {
     std::sort(sorted.begin(), sorted.end(),
               [](const LockedPlugin* a, const LockedPlugin* b) { return a->name < b->name; });
     std::string out = "# Written by `ulsp plugin install`. Check it in; do not edit by hand.\n"
-                      "version = 1\n";
+                      "version = 2\n";
     for (const LockedPlugin* plugin : sorted) {
         out += "\n[plugin." + plugin->name + "]\ngit = \"" + plugin->git + "\"\nref = \"" +
                plugin->ref + "\"\ncommit = \"" + plugin->commit + "\"\ncontent = \"" +

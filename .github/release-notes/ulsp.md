@@ -27,6 +27,8 @@ ulsp update --version {{version}}    # exactly this one
 ulsp update --rollback               # swap back to the binary it replaced
 ```
 
+Upgrading from 0.2.1 or earlier: that binary spells the verb `ulsp self-update` and does not know `ulsp update`, so run `ulsp self-update` once; from then on it is `ulsp update`. The same holds after `ulsp update --rollback` puts a 0.2.1-or-earlier binary back: update it again with `ulsp self-update`.
+
 `ulsp update` verifies the minisign signature of `SHA256SUMS` against the key compiled into your binary, then the tarball's sha256, then replaces the binary atomically. A binary owned by a package manager (npm, Homebrew, Scoop, winget, deb/rpm) prints that manager's upgrade command instead.
 
 ## Verify

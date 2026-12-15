@@ -160,8 +160,16 @@ TermId Generator::expand_alias(std::size_t scope, std::string_view name, int dep
                 break;
             }
         }
-        if (!next) {
+        // A name the chain already went through closes a cycle (`type Loop =
+        // Loop`): it ends here, and every link is kept as unknown below.
+        const bool cyclic = next && std::ranges::any_of(chain, [&](const Link& link) {
+                                return link.scope == *next && link.name == target;
+                            });
+        if (!next || cyclic) {
             break;
+        }
+        if (cancelled()) { // each hop spends a step of the file's budget
+            return store_.unknown();
         }
         if (chain.size() >= kMaxAliasHops) {
             // Every link stays pending: a shorter chain into this one still

@@ -24,6 +24,8 @@ ulsp_add_test(engine_install_plugin_test
     SOURCES plugin_install_test.cpp
     LINK    ulsp::install ulsp::update vendor::mbedtls vendor::monocypher vendor::tinf)
 
+target_include_directories(engine_install_plugin_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
 ulsp_add_test(engine_install_plugin_command_test
     SOURCES plugin_command_test.cpp
     LINK    ulsp::install ulsp::update vendor::mbedtls vendor::monocypher vendor::tinf

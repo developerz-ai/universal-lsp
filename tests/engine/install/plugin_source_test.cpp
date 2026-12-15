@@ -35,9 +35,10 @@ TEST(EngineInstallPluginSource, SplitsTheRefOffTheUrl) {
 }
 
 TEST(EngineInstallPluginSource, RefusesWhatCannotBeCheckedIn) {
-    EXPECT_EQ(error_of("git@github.com:o/r.git"),
-              "config error at ulsp plugin install: 'git@github.com:o/r.git' is not a repository "
-              "URL (fix: write https://<host>/<owner>/<repo>, optionally followed by @<ref>)");
+    EXPECT_EQ(
+        error_of("git@github.com:o/r.git"),
+        "config error at ulsp plugin install: '<redacted>@github.com:o/r.git' is not a repository "
+        "URL (fix: write https://<host>/<owner>/<repo>, optionally followed by @<ref>)");
     EXPECT_NE(error_of("https://github.com").find("is not a repository URL"), std::string::npos);
     EXPECT_NE(error_of("https://github.com/").find("is not a repository URL"), std::string::npos);
     for (const std::string_view argument :
@@ -50,8 +51,19 @@ TEST(EngineInstallPluginSource, RefusesWhatCannotBeCheckedIn) {
     for (const std::string_view argument :
          {"https://github.com/o/r@", "https://github.com/o/r@v1 x", "https://github.com/o/r@../x",
           "https://github.com/o/r@a@b", "https://github.com/o/r@-x"}) {
-        EXPECT_NE(error_of(argument).find("which is not a ref name"), std::string::npos)
+        EXPECT_NE(error_of(argument).find("names a ref that is not a ref name"), std::string::npos)
             << argument;
+    }
+}
+
+TEST(EngineInstallPluginSource, ARefusedArgumentIsEchoedWithoutItsSecrets) {
+    for (const std::string_view argument :
+         {"https://user:s3cret@github.com/o/r", "https://github.com/o/r?token=s3cret",
+          "https://s3cret@github.com/o/r@v1", "https://github.com/o/r@v1?token=s3cret",
+          "s3cret@github.com:o/r.git", "https://user:s3cret@github.com"}) {
+        const std::string error = error_of(argument);
+        EXPECT_EQ(error.find("s3cret"), std::string::npos) << error;
+        EXPECT_NE(error.find("<redacted>"), std::string::npos) << error;
     }
 }
 

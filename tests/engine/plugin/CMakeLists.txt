@@ -41,3 +41,7 @@ ulsp_add_test(engine_plugin_lockfile_test
 ulsp_add_test(engine_plugin_store_test
     SOURCES store_test.cpp
     LINK    ulsp::engine)
+
+ulsp_add_test(engine_plugin_tree_test
+    SOURCES tree_test.cpp
+    LINK    ulsp::engine)

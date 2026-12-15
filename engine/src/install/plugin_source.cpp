@@ -10,8 +10,9 @@ namespace {
 
 core::ConfigError bad_source(std::string_view argument, const std::string& problem,
                              const std::string& fix) {
-    return core::ConfigError("ulsp plugin install", "'" + std::string(argument) + "' " + problem,
-                             fix);
+    // Never the argument as typed: a refused URL may carry a token.
+    return core::ConfigError("ulsp plugin install",
+                             "'" + plugin::redacted_url(argument) + "' " + problem, fix);
 }
 
 /// `git` without a trailing `/` or `.git`.
@@ -48,7 +49,7 @@ PluginSource parse_plugin_source(std::string_view argument) {
                          "checked in, and a private repository is not supported");
     }
     if (!plugin::is_ref_name(source.ref)) {
-        throw bad_source(argument, "names the ref '" + source.ref + "', which is not a ref name",
+        throw bad_source(argument, "names a ref that is not a ref name",
                          "write a tag, a branch or a full commit id after the @");
     }
     return source;

@@ -31,6 +31,11 @@ struct FakeKernel {
         queued.push_back({watch::WatchEvent::Kind::subtree, std::move(p)});
     }
 
+    /// FSEvents' MustScanSubDirs for a directory below the root.
+    void lost_subtree(std::string p) {
+        queued.push_back({watch::WatchEvent::Kind::subtree, std::move(p), true});
+    }
+
     void overflow() { queued.push_back({watch::WatchEvent::Kind::overflow, {}}); }
 };
 

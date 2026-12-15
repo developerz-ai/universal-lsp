@@ -173,6 +173,10 @@ std::optional<int> run_plugin_command(std::span<const std::string_view> args) {
     } catch (const core::Error& e) {
         std::cerr << "ulsp: " << e.what() << '\n';
         return e.code() == core::ErrorCode::config ? 2 : 1;
+    } catch (const fs::filesystem_error& e) {
+        std::cerr << "ulsp: io error at ulsp plugin: " << e.what()
+                  << " (fix: check the permissions of the project root and the plugin store)\n";
+        return 1;
     }
 }
 

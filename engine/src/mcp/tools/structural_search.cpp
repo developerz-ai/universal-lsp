@@ -66,6 +66,12 @@ render::Frame structural_search(const ToolEnv& env, const StructuralParams& para
         }
         const auto found =
             rules.find(pattern, src.text(), params.limit - matches, env.deadline.stop());
+        if (env.deadline.stop().stop_requested()) {
+            // Cut mid-file: a rule query that did not finish proves no absence,
+            // so this file's matches are not answered.
+            partial = true;
+            break;
+        }
         if (found.empty()) {
             continue;
         }

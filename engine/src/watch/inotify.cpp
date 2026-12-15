@@ -117,6 +117,16 @@ private:
             return; // a subdirectory: its parent reported the entry change
         }
         std::string path = it->second + std::string(name);
+        if ((event.mask & IN_ISDIR) != 0 && is_vcs_state_dir(path)) {
+            // `git init` after startup, or `.git/info` created or replaced: the
+            // old watch (if any) died with the old directory. Watch again, and
+            // rescan — what was written there before this watch is not reported.
+            for (const std::string_view dir : vcs_state_dirs) {
+                static_cast<void>(add_directory(dir));
+            }
+            out.push_back({WatchEvent::Kind::subtree, {}});
+            return;
+        }
         if (in_vcs_dir(path)) {
             if (vcs_rewrites_tree(path)) {
                 out.push_back({WatchEvent::Kind::subtree, {}});

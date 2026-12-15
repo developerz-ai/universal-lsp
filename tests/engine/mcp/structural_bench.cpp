@@ -106,19 +106,32 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    // The rule's cost alone, so the prefilter is out of both sides: every
-    // file is parsed, once per pattern (before) or once in all (after).
+    // The rule's cost alone: both arms skip the same files (the prefilter),
+    // run the rule's query only when the pattern matched, and filter. They
+    // differ in one thing: a parse per pattern (before) or one for both.
     ulsp::indexer::StructuralRuleSpec spec;
     spec.inside = inside;
     const StructuralPattern rule(*language, inside);
     const ulsp::indexer::StructuralRules rules(*language, spec);
-    std::size_t candidates = 0;
+    std::size_t kept_per_rule = 0;
     const double per_rule = best_ms(rounds, [&] {
-        candidates = 0;
+        kept_per_rule = 0;
         for (const auto& text : texts) {
-            if (pattern.may_match(text) && rule.may_match(text)) {
-                candidates += pattern.find(text, all, {}).size() + rule.find(text, all, {}).size();
+            if (!pattern.may_match(text) || !rule.may_match(text)) {
+                continue;
             }
+            const auto found = pattern.find(text, all, {});
+            if (found.empty()) {
+                continue;
+            }
+            const auto outer = rule.find(text, all, {});
+            kept_per_rule +=
+                static_cast<std::size_t>(std::ranges::count_if(found, [&](const auto& m) {
+                    return std::ranges::any_of(outer, [&](const auto& o) {
+                        return o.start_byte <= m.start_byte && m.end_byte <= o.end_byte &&
+                               o.depth < m.depth;
+                    });
+                }));
         }
     });
     std::size_t kept = 0;
@@ -128,9 +141,12 @@ int main(int argc, char** argv) {
             kept += rules.find(pattern, text, all, {}).size();
         }
     });
+    if (kept != kept_per_rule) {
+        std::cerr << "the two arms disagree: " << kept_per_rule << " and " << kept << " kept\n";
+        return 1;
+    }
     std::cout << "rule inside `" << inside << "`\n"
-              << "one parse per pattern:   " << per_rule << " ms (" << candidates
-              << " pattern and rule matches)\n"
+              << "one parse per pattern:   " << per_rule << " ms, " << kept_per_rule << " kept\n"
               << "one parse for all:       " << once << " ms, " << kept << " kept ("
               << per_rule / once << "x)\n";
     return 0;

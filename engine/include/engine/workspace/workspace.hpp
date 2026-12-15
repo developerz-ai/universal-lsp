@@ -49,6 +49,9 @@ enum class SkipKind : std::uint8_t {
 struct SkippedFile {
     FileStat stat; // as last seen: an unchanged binary is not read again
     SkipKind kind = SkipKind::too_large;
+    /// Wall time taken before the stat above, as FileTable keeps it: a record
+    /// made within the racy window of the file's mtime proves nothing.
+    std::int64_t verified_ns = 0;
 };
 
 /// "5.2 MiB is over the 4 MiB index limit" / "binary (a NUL byte in its first 8000 bytes)".
@@ -76,6 +79,9 @@ public:
     /// Rescan cadence while the watch limit is exhausted.
     static constexpr std::chrono::seconds degraded_rescan_interval{30};
     static constexpr std::size_t max_problems = 256;
+    /// What to change when the watcher loses events, for this platform's
+    /// backend: only inotify has a queue limit to raise.
+    static std::string_view lost_events_advice() noexcept;
 
     /// Throws `ConfigError` for an invalid `ulsp.toml` or a broken `.git`
     /// file, `IoError` when the root cannot be opened.
@@ -133,10 +139,14 @@ private:
     void rebuild_ignores();
     void walk_into(const std::string& dir, const IgnoreLayer* parent, Scan& scan);
     void check_path(const std::string& path, Scan& scan);
-    void skip(const std::string& path, const FileStat& stat, SkipKind kind, Scan& scan);
+    void skip(const std::string& path, SkippedFile file, Scan& scan);
     /// Drops the skip records at `path` and below `path + "/"`; of those below a
     /// directory, the ones `seen` still lists stay.
     void forget_skipped(std::string_view path, const Scan* seen = nullptr);
+    using SkipMap = std::map<std::string, SkippedFile, std::less<>>;
+    /// Every erase goes through here, so the status counts never need a recount.
+    SkipMap::iterator drop_skip(SkipMap::iterator it);
+    void lost_events(std::string what);
     void degrade(std::string reason);
     void report(std::vector<WalkProblem> problems);
     std::int64_t wall_ns() const;
@@ -157,7 +167,7 @@ private:
     EpochLog log_;
     core::FileGenerations generations_;
     std::set<std::string, std::less<>> interactive_;
-    std::map<std::string, SkippedFile, std::less<>> skipped_;
+    SkipMap skipped_;
     WorkspaceStatus status_;
     std::optional<std::chrono::steady_clock::time_point> next_degraded_rescan_;
     std::vector<watch::WatchEvent> events_; // reused poll buffer

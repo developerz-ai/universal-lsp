@@ -48,7 +48,10 @@
 
 ## Consequences
 
-- Slice 10 closes on precision and recall targets alone.
+- This removes P2 from slice 10's scope and nothing else. Every other "Done
+  when" line of the slice still has to hold before it closes: P1 and P1.5 for
+  the deep languages, certain-edge precision ≥ 0.95 with recall reported per
+  language, and a single-file edit re-resolving only its dependents.
 - A reference of the shape above stays a candidate edge or unresolved: unknown,
   not wrong.
 - The miss taxonomy is not built by this ADR. Until it exists the trigger

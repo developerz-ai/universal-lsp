@@ -463,7 +463,7 @@ Start with the everyday subset and expand. An unsupported construct degrades to
   `ulsp.toml` and written by `ulsp plugin install`:
 
   ```toml
-  version = 1
+  version = 2
 
   [plugin.toy-lang]
   git = "https://example.com/o/toy-lang"
@@ -472,8 +472,12 @@ Start with the everyday subset and expand. An unsupported construct degrades to
   content = "sha256:<64 hex>"
   ```
 
-  `commit` is a full commit id; `content` is a hash of the plugin's files that
-  every later fetch must match.
+  `commit` is a full commit id; `content` is a hash of the files the forge
+  exports for it. Fetching an existing pin again (a fresh clone, a cleared
+  store) must reproduce that hash; an explicit `ulsp plugin update` or
+  `install <url>@<ref>` that resolves a new commit writes a new pin with its own
+  hash. A `version = 1` file (`git` and `commit` only) is migrated by
+  `ulsp plugin install`: [distribution.md](distribution.md#ulsplock).
 
 ## Bringing your own grammar
 

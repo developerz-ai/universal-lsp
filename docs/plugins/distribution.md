@@ -7,12 +7,15 @@ Decision record: [ADR 0018](../architecture/decisions/0018-plugins-from-forge-ar
 
 Official plugins are compiled into the binary and are never installed or pinned.
 
-> Status, as of 2026-12-14: install, update, remove, list, check, the lockfile
-> and the store ship, and `plugin::load_locked_plugins` loads a project's pins
-> from the store with the same validation as any plugin. The daemon's language
-> registry is still built from the official plugins only
+> Status, as of 2026-12-14: everything on this page is in builds that contain
+> this change; no release carries it yet, so a published `ulsp` binary has no
+> `ulsp plugin` command. In such a build install, update, remove, list, check,
+> the lockfile and the store work, and `plugin::load_locked_plugins` loads a
+> project's pins from the store, verified against their hashes. The daemon's
+> language registry is still built from the official plugins only
 > (`analysis::parse::LanguageRegistry::builtin`): a pinned plugin is fetched,
-> validated and loadable, and does not yet change an answer of `ulsp serve`.
+> validated and loadable, and neither changes nor breaks an answer of
+> `ulsp serve`.
 
 ## Commands
 
@@ -21,7 +24,7 @@ ulsp plugin install <git-url>[@<ref>]   fetch, validate, pin in ulsp.lock
 ulsp plugin install                     fetch what ulsp.lock pins and this machine lacks
 ulsp plugin update [<name>]             resolve the pinned refs again
 ulsp plugin remove <name>               unpin
-ulsp plugin list                        name, ref, commit, installed | missing | modified
+ulsp plugin list                        name, ref, commit, installed | missing | modified | unmigrated
 ulsp plugin check <dir>                 validate a plugin directory as the daemon loads it
 ```
 
@@ -55,13 +58,31 @@ Only `install` and `update` use the network. `ulsp serve` never does.
    `git get-tar-commit-id` reads). An archive without one is accepted only when
    the ref is a full commit id.
 3. Refuse anything but regular files and directories: links, special files,
-   paths that leave the tree, two paths differing only by case, more than 2048
-   files or 64 MiB.
+   paths that leave the tree, more than 2048 files or 64 MiB, and names some
+   filesystem cannot keep apart — two paths differing only by case, a trailing
+   dot or space, a Windows device name (`NUL`, `aux.scm`), any of
+   `< > : " | ? * \`. Refused on every platform, so a pin means the same files
+   everywhere.
 4. Load the plugin exactly as the daemon would — schema, rules, grammar, every
-   callback — and check it beside the official plugins and the project's other
-   pins: two plugins may not claim one name, language id, file name or extension.
-5. Move the files into the store and write `ulsp.lock`. A plugin refused at any
-   step changes neither.
+   callback.
+5. Check the project's whole new set of pins together with the official
+   plugins: two plugins may not claim one name, language id, file name or
+   extension. Every other pin must already be in the store and match its hash;
+   run `ulsp plugin install` first when one is missing.
+6. Stage the new `ulsp.lock`, move the files into the store, rename the
+   lockfile into place.
+
+A plugin refused at any step before the last changes neither the store nor the
+lockfile; that holds for every pin of a multi-pin `install` or `update` too. If
+the final rename fails, the store holds a tree no lockfile names: harmless, and
+running the command again finds it there.
+
+One command at a time changes a project's `ulsp.lock`: a second one started
+meanwhile stops with `another ulsp plugin command is changing …` and changes
+nothing. `install <git-url>` at a commit that is already pinned refuses an
+archive whose files differ from the pinned ones, exactly as `update` does.
+
+A URL that is refused is printed without its `user:password@` and query.
 
 ## `ulsp.lock`
 
@@ -69,7 +90,7 @@ At the project root, beside `ulsp.toml`. Check it in; do not edit it by hand.
 
 ```toml
 # Written by `ulsp plugin install`. Check it in; do not edit by hand.
-version = 1
+version = 2
 
 [plugin.toy-lang]
 git = "https://example.com/o/toy-lang"
@@ -78,22 +99,44 @@ commit = "0123456789abcdef0123456789abcdef01234567"
 content = "sha256:5f0c…"
 ```
 
-| Key       | Meaning                                                                     |
-| --------- | --------------------------------------------------------------------------- |
-| table key | the plugin's `name` from its `plugin.lua`                                   |
-| `git`     | the repository URL as given to `install`                                    |
-| `ref`     | what was asked for; `update` resolves it again                              |
-| `commit`  | the full commit id the ref named at install                                 |
-| `content` | `sha256:` + the hash of the plugin's files (below); what a fetch must match |
+| Key       | Meaning                                                                                 |
+| --------- | --------------------------------------------------------------------------------------- |
+| table key | the plugin's `name` from its `plugin.lua`                                               |
+| `git`     | the repository URL as given to `install`                                                |
+| `ref`     | what was asked for; `update` resolves it again                                          |
+| `commit`  | the full commit id the ref named at install                                             |
+| `content` | `sha256:` + the hash of the exported files (below); what a fetch of this pin must match |
 
 Any other key, a short commit, or a missing key is a `config error` naming the
 line. The format is a contract: `version` changes only with a migration.
 
-**The content hash.** List the repository's files in bytewise path order, one
-line each: `<sha256 of the file's bytes, hex>`, two spaces, the `/`-separated
-path, `\n`. `content` is the sha256 of that listing. It is taken over the files,
-not the tarball, so it does not change when a forge re-compresses its archives,
-and it does change when a tag is moved or a commit's archive is altered.
+**The content hash.** Its input is the tree extracted from the forge's archive
+of the commit — what `git archive` exports, so files marked `export-ignore` are
+not in it and `export-subst` is applied. It is not a hash of a checkout. List
+those files in bytewise path order, one line each: `<sha256 of the file's
+bytes, hex>`, two spaces, the `/`-separated path, `\n`. `content` is the sha256
+of that listing. To reproduce one by hand, hash the output of
+`git archive <commit>`, not the working tree.
+
+`commit` and `content` detect different things:
+
+- `commit` detects a ref that moved: `update` sees a new commit id.
+- `content` detects exported files that changed: a fetch of an existing pin
+  whose files differ is refused.
+- A tag moved to another commit that exports the same files, byte for byte,
+  changes `commit` and leaves `content` as it was.
+- The hash is over the files, not the tarball, so a forge re-compressing its
+  archives changes neither.
+
+**Version 1.** Before `ulsp plugin` existed this page's predecessor documented
+`version = 1` with `git` and `commit` only. Such a file is still read, but its
+pins have nothing to check bytes against, so nothing loads them and `list`
+shows them as `unmigrated`. To recover them at their original commits, run
+`ulsp plugin install` with no URL once: it fetches each pin at exactly its
+`commit`, records the content hash of what the forge served, and rewrites the
+file as version 2 with `ref` set to the commit id. Until then `install <url>`,
+`update` and `remove` refuse to rewrite the file. A pin whose repository no
+longer serves that commit cannot be migrated: delete its table.
 
 ## The store, and working offline
 
@@ -108,11 +151,19 @@ per content hash, shared by every project that pins the same bytes.
   `already installed`, and loading reads the lockfile and the store only.
 - CI without egress: cache the `plugins` directory, or run
   `ulsp plugin install` in a step that has network access.
-- A pin the store lacks is a `plugin error` naming `ulsp plugin install`. It is
-  never fetched on demand.
+- Loading hashes each stored plugin against its pin first and builds the plugin
+  from the bytes it hashed. A pin the store lacks is a `plugin error` naming
+  `ulsp plugin install`; one whose files were edited is an `integrity error`.
+  Neither is fetched or repaired on demand. (These are errors of
+  `plugin::load_locked_plugins`; `ulsp serve` does not call it yet.)
 - `ulsp plugin list` re-hashes each stored plugin and prints `modified` for one
   edited after install. Delete its directory and install again.
-- Deleting the whole `plugins` directory is always safe.
+- The store is a cache only as long as each forge still serves each pinned
+  commit with the pinned files. Before deleting the `plugins` directory, check
+  that (`ulsp plugin install` in a scratch `XDG_CACHE_HOME` refetches and
+  verifies every pin) or keep a backup: for a repository that was deleted,
+  rewritten or made private, the stored tree is the only copy that still
+  matches the lockfile.
 
 ## Publishing a plugin
 

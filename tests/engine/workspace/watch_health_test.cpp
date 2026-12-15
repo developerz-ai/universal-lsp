@@ -130,14 +130,21 @@ TEST_F(WatchHealthTest, LostEventsAreLoggedOnceAndShownWithTheReasonAndTheFix) {
 
     const std::string text = status(registry);
     EXPECT_NE(text.find("  watch: injected, degraded\n"), std::string::npos) << text;
+    const std::string advice(workspace::Workspace::lost_events_advice());
     EXPECT_NE(text.find("  watch_problem: watcher lost events (queue overflow); rescanned the "
-                        "workspace. If it recurs, raise fs.inotify.max_queued_events or exclude "
-                        "directories in ulsp.toml\n"),
+                        "workspace. If it recurs: " +
+                        advice + "\n"),
               std::string::npos)
         << text;
     EXPECT_EQ(warnings(), 1U) << log_text();
     EXPECT_NE(log_text().find("\"level\":\"warn\""), std::string::npos) << log_text();
-    EXPECT_NE(log_text().find("max_queued_events"), std::string::npos) << log_text();
+    EXPECT_NE(log_text().find(advice), std::string::npos) << log_text();
+    EXPECT_NE(advice.find("exclude directories in ulsp.toml"), std::string::npos);
+#if defined(__linux__)
+    EXPECT_NE(advice.find("fs.inotify.max_queued_events"), std::string::npos);
+#else
+    EXPECT_EQ(advice.find("inotify"), std::string::npos) << "a Linux sysctl fixes no other backend";
+#endif
 
     // Degraded is sticky; a second overflow with the same reason is not a second warning.
     overflow_ = true;

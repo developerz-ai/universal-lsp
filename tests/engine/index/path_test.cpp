@@ -249,7 +249,7 @@ TEST_F(DependencyPath, RelationsCountGuessedEdgesWithoutListingThem) {
 TEST_F(DependencyPath, KBestPathsAreLooplessDistinctAndBestFirst) {
     const auto from = node("kp_top");
     const auto to = node("kp_target");
-    const auto found = indexer::dependency_paths(*snap_, from, to, false, 5, nullptr);
+    const auto found = indexer::dependency_paths(*snap_, from, to, false, 5, 12, nullptr);
     ASSERT_EQ(found.paths.size(), 3U); // asked for five: there are three
     EXPECT_FALSE(found.truncated);
     EXPECT_EQ(names(found.paths[0]), (std::vector<std::string>{"kp_top", "kp_short", "kp_target"}));
@@ -268,12 +268,12 @@ TEST_F(DependencyPath, KBestPathsAreLooplessDistinctAndBestFirst) {
         }
     }
 
-    const auto two = indexer::dependency_paths(*snap_, from, to, false, 2, nullptr);
+    const auto two = indexer::dependency_paths(*snap_, from, to, false, 2, 12, nullptr);
     ASSERT_EQ(two.paths.size(), 2U);
     EXPECT_EQ(two.paths[1].nodes, found.paths[1].nodes) << "k is a prefix of a larger k";
 
     // k = 1 is dependency_path.
-    const auto one = indexer::dependency_paths(*snap_, from, to, false, 1, nullptr);
+    const auto one = indexer::dependency_paths(*snap_, from, to, false, 1, 12, nullptr);
     const auto single = indexer::dependency_path(*snap_, from, to, false);
     ASSERT_EQ(one.paths.size(), 1U);
     ASSERT_TRUE(single.path.has_value());
@@ -281,14 +281,14 @@ TEST_F(DependencyPath, KBestPathsAreLooplessDistinctAndBestFirst) {
 }
 
 TEST_F(DependencyPath, KBestPathsKeepTheCertainRule) {
-    const auto refused =
-        indexer::dependency_paths(*snap_, node("guess"), node("Alpha.fetch"), false, 3, nullptr);
+    const auto refused = indexer::dependency_paths(*snap_, node("guess"), node("Alpha.fetch"),
+                                                   false, 3, 12, nullptr);
     EXPECT_TRUE(refused.paths.empty());
     EXPECT_TRUE(refused.uncertain_exists);
 
     // Allowed, the certain route still comes first and the guess after it.
     const auto found =
-        indexer::dependency_paths(*snap_, node("sure"), node("Alpha.fetch"), true, 5, nullptr);
+        indexer::dependency_paths(*snap_, node("sure"), node("Alpha.fetch"), true, 5, 12, nullptr);
     ASSERT_GE(found.paths.size(), 2U);
     EXPECT_EQ(found.paths[0].uncertain, 0U);
     EXPECT_EQ(names(found.paths[0]),
@@ -307,10 +307,68 @@ TEST_F(DependencyPath, KBestPathsKeepTheCertainRule) {
 }
 
 TEST_F(DependencyPath, KBestPathsStopWhenTold) {
-    const auto found = indexer::dependency_paths(*snap_, node("kp_top"), node("kp_target"), false,
-                                                 3, [] { return true; });
-    EXPECT_EQ(found.paths.size(), 1U); // the best one is always answered
-    EXPECT_TRUE(found.truncated);
+    // The stop is polled inside every walk, the first included: a search cut
+    // before it proved anything answers nothing, and says it was cut.
+    const auto at_once = indexer::dependency_paths(*snap_, node("kp_top"), node("kp_target"), false,
+                                                   3, 12, [] { return true; });
+    EXPECT_TRUE(at_once.paths.empty());
+    EXPECT_TRUE(at_once.truncated);
+
+    // Cut after the first walk: the best path is kept, the rest is unknown.
+    int polls = 0;
+    const auto later = indexer::dependency_paths(*snap_, node("kp_top"), node("kp_target"), false,
+                                                 3, 12, [&] { return ++polls > 1; });
+    EXPECT_EQ(later.paths.size(), 1U);
+    EXPECT_TRUE(later.truncated);
+}
+
+TEST_F(DependencyPath, KBestPathsStayWithinTheHopLimit) {
+    const auto from = node("kp_top");
+    const auto to = node("kp_target");
+    // Three routes of 2, 3 and 4 hops: the limit cuts the list, never a route.
+    for (const auto& [max_hops, expected] :
+         std::vector<std::pair<std::uint32_t, std::size_t>>{{4, 3}, {3, 2}, {2, 1}}) {
+        const auto found = indexer::dependency_paths(*snap_, from, to, false, 5, max_hops, nullptr);
+        EXPECT_EQ(found.paths.size(), expected) << max_hops;
+        EXPECT_FALSE(found.over_limit.has_value()) << max_hops;
+        for (const auto& path : found.paths) {
+            EXPECT_LE(path.edges.size(), max_hops);
+        }
+    }
+    // The best path does not fit: on certain edges nothing shorter exists, so
+    // no spur is searched — the stop would be polled again if one were.
+    int polls = 0;
+    const auto none = indexer::dependency_paths(*snap_, from, to, false, 5, 1, [&] {
+        ++polls;
+        return false;
+    });
+    EXPECT_TRUE(none.paths.empty());
+    ASSERT_TRUE(none.over_limit.has_value());
+    EXPECT_EQ(none.over_limit->edges.size(), 2U);
+    EXPECT_FALSE(none.truncated);
+    EXPECT_EQ(polls, 1) << "one walk: the unbounded first search";
+}
+
+// With guesses allowed the best path (fewest guesses) may be too long while a
+// route that guesses more fits: `sure` reaches Alpha.fetch certainly in three
+// hops, and in two through `helper`'s candidate call.
+TEST_F(DependencyPath, KBestPathsFindAShorterGuessedRouteWhenTheBestIsOverTheLimit) {
+    const auto found =
+        indexer::dependency_paths(*snap_, node("sure"), node("Alpha.fetch"), true, 2, 2, nullptr);
+    ASSERT_TRUE(found.over_limit.has_value());
+    EXPECT_EQ(found.over_limit->edges.size(), 3U);
+    EXPECT_EQ(found.over_limit->uncertain, 0U);
+    ASSERT_GE(found.paths.size(), 1U);
+    EXPECT_EQ(names(found.paths[0]), (std::vector<std::string>{"sure", "helper", "Alpha.fetch"}));
+    EXPECT_EQ(found.paths[0].uncertain, 1U);
+    for (const auto& path : found.paths) {
+        EXPECT_LE(path.edges.size(), 2U);
+    }
+    // k = 1 is dependency_path: its one answer, reported as over the limit.
+    const auto one =
+        indexer::dependency_paths(*snap_, node("sure"), node("Alpha.fetch"), true, 1, 2, nullptr);
+    EXPECT_TRUE(one.paths.empty());
+    EXPECT_TRUE(one.over_limit.has_value());
 }
 
 TEST_F(DependencyPath, NoPathAtAll) {

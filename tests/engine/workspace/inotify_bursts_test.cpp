@@ -167,6 +167,34 @@ TEST(EngineInotifyBursts, AnEditedInfoExcludeReDecidesWhatIsIgnored) {
     EXPECT_TRUE(ws.files().find("a.gen"));
 }
 
+// `.git/info` is not always there at startup (a bare-bones clone, a repository
+// made by a tool), and git may replace it. Its watch is taken when it appears.
+TEST(EngineInotifyBursts, AnInfoDirectoryCreatedLaterIsWatchedFromThenOn) {
+    RealTime fx;
+    fx.file(".git/HEAD", "ref: refs/heads/main\n"); // no .git/info yet
+    fx.file("a.c", "int a;");
+    fx.file("a.gen", "generated");
+    Workspace ws = fx.open();
+    ASSERT_TRUE(ws.files().find("a.gen"));
+
+    // Created and written before anyone polls: the rescan reads the rules.
+    fx.file(".git/info/exclude", "*.gen\n");
+    EXPECT_EQ(ws.settle().changed, (std::vector<std::string>{"a.gen"}));
+
+    // A later edit arrives through the watch taken then.
+    fx.file(".git/info/exclude", "");
+    EXPECT_EQ(ws.settle().changed, (std::vector<std::string>{"a.gen"}));
+    EXPECT_TRUE(ws.files().find("a.gen"));
+
+    // Replaced: the old watch died with the old directory.
+    fs::remove_all(fx.at(".git/info"));
+    static_cast<void>(ws.settle());
+    fx.file(".git/info/exclude", "*.gen\n");
+    EXPECT_EQ(ws.settle().changed, (std::vector<std::string>{"a.gen"}));
+    fx.file(".git/info/exclude", "*.c\n");
+    EXPECT_EQ(ws.settle().changed, (std::vector<std::string>{"a.c", "a.gen"}));
+}
+
 TEST(EngineInotifyBursts, AnAtomicSaveIsOneChangeToTheRealFile) {
     RealTime fx;
     fx.file("a.c", "int a;");

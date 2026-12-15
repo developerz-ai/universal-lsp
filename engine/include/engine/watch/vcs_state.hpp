@@ -22,6 +22,17 @@ namespace ulsp::watch {
 /// backend has to watch there (workspace-relative, trailing '/').
 inline constexpr std::string_view vcs_state_dirs[] = {".git/", ".git/info/"};
 
+/// `path` (a directory, no trailing '/') is one of `vcs_state_dirs`: when it
+/// appears after startup or is replaced, its watch has to be taken again.
+constexpr bool is_vcs_state_dir(std::string_view path) noexcept {
+    for (const std::string_view dir : vcs_state_dirs) {
+        if (dir.substr(0, dir.size() - 1) == path) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// `path` is inside the workspace root's `.git/` directory.
 constexpr bool in_vcs_dir(std::string_view path) noexcept {
     return path.starts_with(".git/");

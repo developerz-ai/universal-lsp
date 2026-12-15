@@ -58,19 +58,23 @@ render::Frame path(const ToolEnv& env, const PathParams& p) {
     }
     const auto result =
         indexer::dependency_paths(snap, snap.row_node(*a), snap.row_node(*b), p.allow_heuristic,
-                                  p.k, [&] { return env.deadline.passed(); });
-    // Best first by uncertain hops, then hops: with allow_heuristic a later
-    // path may be shorter than an earlier one, so each is checked on its own.
-    std::vector<const indexer::DependencyPath*> shown;
-    for (const auto& found : result.paths) {
-        if (found.edges.size() <= p.max_hops) {
-            shown.push_back(&found);
-        }
-    }
+                                  p.k, p.max_hops, [&] { return env.deadline.passed(); });
+    const auto cut_short = [&] {
+        f.status = "partial";
+        f.retry_after_s = 1;
+    };
+    const auto& shown = result.paths;
     if (shown.empty()) {
+        if (result.truncated) {
+            // The search did not finish: nothing found is not "there is none".
+            cut_short();
+            f.summary = "deadline reached before a path from " + p.from + " to " + p.to +
+                        " within " + std::to_string(p.max_hops) + " hops was found or ruled out";
+            return f;
+        }
         f.status = "not_found";
-        if (!result.paths.empty()) {
-            f.summary = "the shortest path is " + std::to_string(result.paths[0].edges.size()) +
+        if (result.over_limit) {
+            f.summary = "the shortest path is " + std::to_string(result.over_limit->edges.size()) +
                         " hops, over max_hops " + std::to_string(p.max_hops);
         } else if (result.uncertain_exists) {
             f.summary = "no certain dependency path from " + p.from + " to " + p.to +
@@ -87,32 +91,31 @@ render::Frame path(const ToolEnv& env, const PathParams& p) {
     }
     detail::SourceCache sources(snap, env.root);
     if (p.k == 1) {
-        f.body = chain(snap, sources, *shown[0]);
-        f.summary = std::to_string(shown[0]->edges.size()) + " hops from " + p.from + " to " +
-                    p.to + uncertain_note(*shown[0]);
+        f.body = chain(snap, sources, shown[0]);
+        f.summary = std::to_string(shown[0].edges.size()) + " hops from " + p.from + " to " + p.to +
+                    uncertain_note(shown[0]);
         return f;
     }
     std::string lengths;
     for (std::size_t i = 0; i < shown.size(); ++i) {
         f.body += (i == 0 ? "" : "\n") + ("path " + std::to_string(i + 1)) + ": " +
-                  std::to_string(shown[i]->edges.size()) + " hops" + uncertain_note(*shown[i]) +
-                  "\n" + chain(snap, sources, *shown[i]);
-        lengths += (i == 0 ? "" : ", ") + std::to_string(shown[i]->edges.size());
+                  std::to_string(shown[i].edges.size()) + " hops" + uncertain_note(shown[i]) +
+                  "\n" + chain(snap, sources, shown[i]);
+        lengths += (i == 0 ? "" : ", ") + std::to_string(shown[i].edges.size());
     }
-    const std::size_t over = result.paths.size() - shown.size();
     f.summary = std::to_string(shown.size()) +
                 (shown.size() == 1 ? " path from " : " paths from ") + p.from + " to " + p.to +
                 " (" + lengths + " hops)";
-    if (over != 0) {
-        f.summary +=
-            "; " + std::to_string(over) + " more over max_hops " + std::to_string(p.max_hops);
+    if (result.over_limit) {
+        f.summary += "; the route with the fewest uncertain hops is " +
+                     std::to_string(result.over_limit->edges.size()) + " hops, over max_hops " +
+                     std::to_string(p.max_hops);
     }
     if (result.truncated) {
-        f.status = "partial";
-        f.retry_after_s = 1;
+        cut_short();
         f.summary += "; deadline reached before " + std::to_string(p.k) + " were found";
-    } else if (result.paths.size() < p.k) {
-        f.summary += "; no other path";
+    } else if (shown.size() < p.k) {
+        f.summary += "; no other path within " + std::to_string(p.max_hops) + " hops";
     }
     return f;
 }

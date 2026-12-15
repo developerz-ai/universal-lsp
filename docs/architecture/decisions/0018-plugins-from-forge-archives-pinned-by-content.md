@@ -62,11 +62,11 @@ commit is read from the archive's pax global header. An archive without one is
 accepted only when the ref already is a full commit id; a commit-id ref whose
 archive names another commit is refused.
 
-**The lockfile is `ulsp.lock`, version 1, at the workspace root** (TOML subset,
+**The lockfile is `ulsp.lock`, version 2, at the workspace root** (TOML subset,
 `engine/include/engine/plugin/lockfile.hpp`):
 
 ```toml
-version = 1
+version = 2
 
 [plugin.toy-lang]
 git = "https://example.com/o/toy-lang"
@@ -77,14 +77,21 @@ content = "sha256:<64 hex>"
 
 - The table key is the plugin's own `name`. One name, one repository.
 - `git` is https (plain http only to a loopback host, as the HTTP client itself
-  allows), with no credentials, query or fragment: the value is checked in.
+  allows), with no credentials, query or fragment: the value is checked in. A
+  refused URL is never echoed with its userinfo or query.
 - `content` is the sha256 of the listing `<sha256 of file>  <path>\n` over the
-  repository's files in bytewise path order. It is over the extracted files, so
-  it survives a forge re-compressing its archives, and it is what makes a
-  moved or rewritten ref detectable.
-- Version 1 previously held `git` and `commit` only. Nothing wrote it and no
-  serving path read it, so `ref` and `content` join version 1 as required keys
-  instead of opening a version 2.
+  files **of the extracted archive** in bytewise path order — what the forge
+  exports, after `export-ignore`, not what a checkout holds. It is over the
+  extracted files, so it survives a forge re-compressing its archives.
+- The two pins answer different questions. `commit` says which commit a ref
+  named, so a moved ref is seen as a new commit. `content` says which files were
+  exported, so a commit whose archive changes is seen as other bytes. A tag
+  moved to a commit that exports identical files changes `commit` only.
+- **Version 1** (`git` and `commit` only, documented before any tool wrote it)
+  is still read. Its pins carry no content hash, so nothing loads them and no
+  command but the migration rewrites the file: `ulsp plugin install` with no
+  URL fetches each pin at its exact commit, records the hash of what the forge
+  served, and writes version 2 with `ref` set to the commit id.
 
 **The plugin store is `<cache base>/plugins/<content hex>/`** (cache base as in
 [0014](0014-engine-cache-location-and-index-marker.md)), content-addressed and
@@ -99,15 +106,27 @@ plugin, which refuses a clash of names, language ids, file names or
 extensions. The archive reader refuses links, special files, paths that leave
 the tree, paths differing only by case, more than 2048 files or 64 MiB.
 
-**Startup is offline.** `plugin::load_locked_plugins(root, store, options)`
-lives in `ulsp_engine`, reads only the lockfile and the store, and throws a
-`PluginError` naming `ulsp plugin install` when a pin is not in the store.
-It does not re-hash the store on each start: the store is the user's own 0700
-cache, and `ulsp plugin list` / `ulsp plugin install` re-hash on request and
-report `modified`.
+**Loading is offline and verified.** `plugin::load_locked_plugins(root, store,
+options)` lives in `ulsp_engine` and reads only the lockfile and the store. For
+each pin it hashes the stored tree against `content` and builds the plugin from
+the very bytes it hashed; a tree that does not match is an `IntegrityError`, a
+pin the store lacks is a `PluginError` naming `ulsp plugin install`. Both are
+errors of that function's callers. The daemon is not one yet: its language
+registry is built from the official plugins only, so a pinned plugin neither
+changes nor breaks `ulsp serve` today. Wiring the daemon to it is future work.
+The hash is a small SHA-256 in `engine/src/plugin/`: the serving library still
+links no TLS library.
+
+**Changes are all-or-nothing and serialized.** A mutating command takes a
+per-project lease, stages and validates every tree it needs, checks the whole
+resulting set of pins together (every other pin must be in the store and match
+its hash), stages the new lockfile, and only then publishes trees and renames
+the lockfile. Installing a commit that is already pinned with other content is
+refused, as update refuses it.
 
 **One-way doors named here:** the six `ulsp plugin` verbs and `--root`; the
-`ulsp.lock` file name, its version 1 keys and the `content` definition. The
+`ulsp.lock` file name, its version 1 and version 2 keys and the `content`
+definition. The
 store layout is not a contract.
 
 ## Consequences
@@ -116,8 +135,8 @@ store layout is not a contract.
   untrusted input is a ustar/pax reader that keeps only regular files.
 - A project is reproducible from `ulsp.lock` plus either network access once
   (`ulsp plugin install`) or a pre-filled store (CI caches `~/.cache/ulsp/plugins`).
-  `ulsp serve` in a sandbox with zero egress loads the same bytes or fails
-  naming the command.
+  A caller of `load_locked_plugins` in a sandbox with zero egress loads the
+  same bytes or fails naming the command.
 - Trust is trust-on-first-use of the forge over TLS, then the content hash. There
   is no author signature: a compromised forge at first install is not detected.
 - Only forges with one of the two URL shapes work. Bitbucket and bare
@@ -126,9 +145,13 @@ store layout is not a contract.
 - A forge whose archives omit the pax commit id supports commit-id pins only.
 - `export-ignore` and `export-subst` attributes shape the archive, so the
   pinned content is the archive's tree, not necessarily the commit's.
-- Unreferenced store entries are never collected automatically; they are small,
-  and deleting the `plugins` directory is always safe (`ulsp plugin install`
-  refills it).
+- Unreferenced store entries are never collected automatically; they are small.
+  The store is a cache only while the forge still serves each pinned commit
+  with the pinned files: for a pin whose repository is gone or rewritten, the
+  stored tree is the last copy.
+- File names Windows cannot keep apart (a trailing dot or space, device names,
+  `< > : " | ? *`) are refused on every platform, so a pin means the same files
+  everywhere.
 - A plugin repository is exactly one plugin with `plugin.lua` at its root.
 
 ## Alternatives rejected
@@ -152,7 +175,11 @@ store layout is not a contract.
   every plugin update becomes a source diff in the user's project, and spec §8
   asks for a lockfile-like manifest. A user can still check a plugin directory in
   and `ulsp plugin check` it.
-- **Re-hashing the store at every startup.** Costs a sha256 implementation inside
-  the serving library and time on every start, to defend a directory only its
-  owner can write.
+- **Trusting the store without re-hashing it.** Cheaper, and the store is the
+  user's own 0700 directory — but then the lockfile pins what was fetched, not
+  what runs. A stored plugin is hashed before every load.
+- **Linking mbedTLS into the serving library for its SHA-256.** 0016 keeps TLS
+  out of `ulsp_engine`; one hash function does not need a TLS library.
+- **Opening version 1 in place for the new keys.** A hand-written version 1
+  file would fail as "missing `ref`" while claiming a supported version.
 - **A registry or short-name index.** Spec §8 defers it; a URL is enough.

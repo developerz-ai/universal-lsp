@@ -1,8 +1,6 @@
 #include "engine/install/plugin_tree.hpp"
 
 #include "engine/core/error.hpp"
-#include "engine/core/mapped_file.hpp"
-#include "engine/update/verify.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -73,6 +71,18 @@ std::optional<std::string> pax_value(std::string_view records, std::string_view 
     return std::nullopt;
 }
 
+/// CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension.
+bool device_name(std::string_view part) {
+    std::string stem(part.substr(0, part.find('.')));
+    std::transform(stem.begin(), stem.end(), stem.begin(),
+                   [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
+    if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL") {
+        return true;
+    }
+    return stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) &&
+           stem[3] >= '1' && stem[3] <= '9';
+}
+
 /// `name` below the archive's top-level directory, checked component by
 /// component; empty for the top-level directory itself.
 std::string below_top(std::string_view name, std::optional<std::string>& top) {
@@ -89,8 +99,9 @@ std::string below_top(std::string_view name, std::optional<std::string>& top) {
         throw refuse("is not a relative path");
     }
     for (const char c : name) {
-        if (static_cast<unsigned char>(c) < 0x20 || c == '\\' || c == ':' || c == 0x7F) {
-            throw refuse("has a backslash, a colon or a control character in its path");
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F ||
+            std::string_view("\\:<>\"|?*").find(c) != std::string_view::npos) {
+            throw refuse("has a control character or one of \\ : < > \" | ? * in its path");
         }
     }
     std::size_t start = 0;
@@ -99,6 +110,11 @@ std::string below_top(std::string_view name, std::optional<std::string>& top) {
         const std::string_view part = name.substr(start, end - start);
         if (part.empty() || part == "." || part == "..") {
             throw refuse("leaves the plugin's directory");
+        }
+        // Windows drops a trailing dot or space and answers to device names:
+        // such a file would land on another one, or on no file at all.
+        if (part.back() == '.' || part.back() == ' ' || device_name(part)) {
+            throw refuse("has a name Windows cannot store ('" + std::string(part) + "')");
         }
         start = end + 1;
     }
@@ -194,14 +210,6 @@ PluginTree read_plugin_archive(std::string_view tar) {
     return tree;
 }
 
-std::string content_hash(const std::vector<TreeFile>& files) {
-    std::string listing;
-    for (const TreeFile& file : files) {
-        listing.append(update::sha256_hex(file.bytes)).append("  ").append(file.path).append("\n");
-    }
-    return "sha256:" + update::sha256_hex(listing);
-}
-
 void write_tree(const fs::path& dir, const std::vector<TreeFile>& files) {
     for (const TreeFile& file : files) {
         const fs::path path = dir / fs::path(file.path);
@@ -215,27 +223,6 @@ void write_tree(const fs::path& dir, const std::vector<TreeFile>& files) {
                                 "check the disk space and permissions of the plugin store");
         }
     }
-}
-
-std::vector<TreeFile> read_tree(const fs::path& dir) {
-    std::vector<TreeFile> files;
-    for (const fs::directory_entry& entry : fs::recursive_directory_iterator(dir)) {
-        const fs::file_status status = entry.symlink_status();
-        if (fs::is_directory(status)) {
-            continue;
-        }
-        if (!fs::is_regular_file(status)) {
-            throw core::IntegrityError("install::read_tree",
-                                       entry.path().generic_string() +
-                                           " is a link or a special file",
-                                       "nothing ulsp wrote; delete " + dir.generic_string() +
-                                           " and run `ulsp plugin install`");
-        }
-        files.push_back({entry.path().lexically_relative(dir).generic_string(),
-                         std::string(core::MappedFile::open(entry.path()).value().view())});
-    }
-    sort_by_path(files);
-    return files;
 }
 
 } // namespace ulsp::install

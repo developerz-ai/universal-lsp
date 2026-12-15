@@ -33,7 +33,7 @@ std::string error_of(const std::string& text) {
 
 TEST(EnginePluginLockfile, ParsesPinnedPluginsSortedByName) {
     const Lockfile lock = parse_lockfile(
-        "version = 1\n\n" + entry("zig-extra", "https://example.com/z.git", sha1) + "\n" +
+        "version = 2\n\n" + entry("zig-extra", "https://example.com/z.git", sha1) + "\n" +
             entry("toy-lang", "https://example.com/toy-lang.git", std::string(64, 'a')),
         "ulsp.lock");
     ASSERT_EQ(lock.plugins.size(), 2U);
@@ -44,36 +44,40 @@ TEST(EnginePluginLockfile, ParsesPinnedPluginsSortedByName) {
 }
 
 TEST(EnginePluginLockfile, EmptyLockHasNoPlugins) {
-    EXPECT_TRUE(parse_lockfile("version = 1\n", "ulsp.lock").plugins.empty());
+    EXPECT_TRUE(parse_lockfile("version = 2\n", "ulsp.lock").plugins.empty());
 }
 
 TEST(EnginePluginLockfile, RefusesWhatCouldMoveOrMislead) {
     EXPECT_EQ(error_of(entry("t", "https://x/t.git", sha1)),
-              "config error at ulsp.lock:1: version must be 1 (fix: start the file with `version "
-              "= 1`; a newer ulsp writes newer versions (format: "
+              "config error at ulsp.lock:1: version must be 2 (fix: start the file with `version "
+              "= 2`; version 1 (git and commit only) is still read and `ulsp plugin install` "
+              "rewrites it; a newer ulsp writes newer versions (format: "
               "engine/include/engine/plugin/lockfile.hpp))");
-    EXPECT_EQ(error_of("version = 1\n" + entry("t", "git@github.com:x/t.git", sha1)),
-              "config error at ulsp.lock:3: git = \"git@github.com:x/t.git\" is not an https URL "
-              "(fix: pin plugins by an https:// clone URL (format: "
-              "engine/include/engine/plugin/lockfile.hpp))");
-    EXPECT_EQ(error_of("version = 1\n" + entry("t", "https://x/t.git", "v1.2.0")),
+    EXPECT_NE(error_of("version = 3\n").find("version must be 2"), std::string::npos);
+    EXPECT_EQ(
+        error_of("version = 2\n" + entry("t", "git@github.com:x/t.git", sha1)),
+        "config error at ulsp.lock:3: git = \"<redacted>@github.com:x/t.git\" is not an https "
+        "URL "
+        "(fix: pin plugins by an https:// clone URL (format: "
+        "engine/include/engine/plugin/lockfile.hpp))");
+    EXPECT_EQ(error_of("version = 2\n" + entry("t", "https://x/t.git", "v1.2.0")),
               "config error at ulsp.lock:5: commit = \"v1.2.0\" is not a full lowercase commit id "
               "(fix: write all 40 (or 64) hex digits; a tag or short hash can move (format: "
               "engine/include/engine/plugin/lockfile.hpp))");
-    EXPECT_NE(error_of("version = 1\n" + entry("t", "https://x/t.git", sha1) + "tag = \"v1\"\n")
+    EXPECT_NE(error_of("version = 2\n" + entry("t", "https://x/t.git", sha1) + "tag = \"v1\"\n")
                   .find("unknown key 'tag' in [plugin.t]"),
               std::string::npos);
-    EXPECT_NE(error_of("version = 1\n[plugins.t]\n").find("unknown table [plugins.t]"),
+    EXPECT_NE(error_of("version = 2\n[plugins.t]\n").find("unknown table [plugins.t]"),
               std::string::npos);
-    EXPECT_NE(error_of("version = 1\n[plugin.t]\ngit = \"https://x/t.git\"\n")
-                  .find("[plugin.t] has no ref"),
+    EXPECT_NE(error_of("version = 2\n[plugin.t]\ngit = \"https://x/t.git\"\n")
+                  .find("[plugin.t] has no commit"),
               std::string::npos);
-    EXPECT_NE(error_of("version = 1\nname = \"x\"\n").find("unknown top-level key 'name'"),
+    EXPECT_NE(error_of("version = 2\nname = \"x\"\n").find("unknown top-level key 'name'"),
               std::string::npos);
 }
 
 TEST(EnginePluginLockfile, RefusesAContentHashOrRefItCannotCheck) {
-    const std::string good = "version = 1\n" + entry("t", "https://x/t.git", sha1);
+    const std::string good = "version = 2\n" + entry("t", "https://x/t.git", sha1);
     EXPECT_EQ(error_of(with(good, "sha256:", "md5:")),
               "config error at ulsp.lock:6: content = \"md5:" + std::string(64, 'c') +
                   "\" is not sha256:<64 lowercase hex digits> (fix: run `ulsp plugin install "
@@ -91,13 +95,13 @@ TEST(EnginePluginLockfile, PlainHttpIsForThisMachineOnly) {
     for (const std::string_view url :
          {"http://127.0.0.1:8080/o/r", "http://localhost/o/r", "http://[::1]:9/o/r"}) {
         EXPECT_EQ(
-            parse_lockfile("version = 1\n" + entry("t", url, sha1), "ulsp.lock").plugins.at(0).git,
+            parse_lockfile("version = 2\n" + entry("t", url, sha1), "ulsp.lock").plugins.at(0).git,
             url);
     }
     for (const std::string_view url :
          {"http://example.com/o/r", "http://127.0.0.1.evil.example/o/r", "http://localhostx/o",
           "https://", "https://x/a b", "file:///tmp/r"}) {
-        EXPECT_NE(error_of("version = 1\n" + entry("t", url, sha1)).find("is not an https URL"),
+        EXPECT_NE(error_of("version = 2\n" + entry("t", url, sha1)).find("is not an https URL"),
                   std::string::npos)
             << url;
     }
@@ -117,7 +121,7 @@ TEST(EnginePluginLockfile, RendersWhatItParsesSortedAndStable) {
                             .content = "sha256:" + std::string(64, 'd')});
     const std::string text = render_lockfile(lock);
     EXPECT_EQ(text, "# Written by `ulsp plugin install`. Check it in; do not edit by hand.\n"
-                    "version = 1\n"
+                    "version = 2\n"
                     "\n[plugin.toy-lang]\n"
                     "git = \"https://example.com/toy-lang\"\n"
                     "ref = \"v1.2.0\"\n"
@@ -140,7 +144,7 @@ TEST(EnginePluginLockfile, RendersWhatItParsesSortedAndStable) {
     EXPECT_EQ(back.plugins[0].ref, "v1.2.0");
     EXPECT_EQ(render_lockfile(back), text);
     EXPECT_EQ(render_lockfile({}), "# Written by `ulsp plugin install`. Check it in; do not edit "
-                                   "by hand.\nversion = 1\n");
+                                   "by hand.\nversion = 2\n");
 }
 
 TEST(EnginePluginLockfile, RefusesToRenderWhatWouldNotReadBack) {
@@ -153,10 +157,48 @@ TEST(EnginePluginLockfile, RefusesToRenderWhatWouldNotReadBack) {
     EXPECT_THROW((void)render_lockfile(lock), core::ConfigError);
 }
 
+// The format this repository documented before `ulsp plugin install` existed.
+TEST(EnginePluginLockfile, Version1IsStillReadAsPinsWithoutAContentHash) {
+    const std::string v1 = "version = 1\n\n[plugin.toy-lang]\ngit = "
+                           "\"https://example.com/toy-lang.git\"\ncommit = \"" +
+                           std::string(sha1) + "\"\n";
+    const Lockfile lock = parse_lockfile(v1, "ulsp.lock");
+    ASSERT_EQ(lock.plugins.size(), 1U);
+    EXPECT_EQ(lock.plugins[0].name, "toy-lang");
+    EXPECT_EQ(lock.plugins[0].commit, sha1);
+    EXPECT_EQ(lock.plugins[0].ref, sha1); // a commit pin: `update` never moves it
+    EXPECT_TRUE(lock.plugins[0].content.empty());
+    // Nothing writes a pin it cannot check: migration fills `content` first.
+    EXPECT_THROW((void)render_lockfile(lock), core::ConfigError);
+    // Version 1 has its own two keys, and version 2 still needs all four.
+    EXPECT_NE(error_of(v1 + "ref = \"v1\"\n").find("a version 1 entry has exactly git and commit"),
+              std::string::npos);
+    EXPECT_NE(error_of("version = 2\n[plugin.t]\ngit = \"https://x/t\"\ncommit = \"" +
+                       std::string(sha1) + "\"\n")
+                  .find("[plugin.t] has no ref"),
+              std::string::npos);
+}
+
+TEST(EnginePluginLockfile, ARefusedUrlIsNeverEchoedWithItsSecrets) {
+    EXPECT_EQ(redacted_url("https://user:s3cret@github.com/o/r?token=abc#frag"),
+              "https://<redacted>@github.com/o/r?<redacted>");
+    EXPECT_EQ(redacted_url("tok3n@github.com:o/r.git"), "<redacted>@github.com:o/r.git");
+    EXPECT_EQ(redacted_url("https://github.com/o/r@v1.2.0"), "https://github.com/o/r@v1.2.0");
+    EXPECT_EQ(redacted_url("https://a@b@host/o/r"), "https://<redacted>@host/o/r");
+    EXPECT_EQ(redacted_url("https://user:pw@host"), "https://<redacted>@host");
+    const std::string error =
+        error_of("version = 2\n" + entry("t", "https://user:s3cret@x/t.git?k=v", sha1));
+    EXPECT_EQ(error.find("s3cret"), std::string::npos) << error;
+    EXPECT_EQ(error.find("k=v"), std::string::npos) << error;
+    EXPECT_NE(error.find("git = \"https://<redacted>@x/t.git?<redacted>\" is not an https URL"),
+              std::string::npos)
+        << error;
+}
+
 TEST(EnginePluginLockfile, AbsentLockfileIsNoLockfile) {
     const test::TempDir dir;
     EXPECT_FALSE(load_lockfile(dir.path()).has_value());
-    dir.write("ulsp.lock", "version = 1\n" + entry("t", "https://x/t.git", sha1));
+    dir.write("ulsp.lock", "version = 2\n" + entry("t", "https://x/t.git", sha1));
     const auto lock = load_lockfile(dir.path());
     ASSERT_TRUE(lock.has_value());
     EXPECT_EQ(lock->plugins.at(0).name, "t");

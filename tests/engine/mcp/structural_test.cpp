@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <stop_token>
+#include <tuple>
 
 namespace {
 
@@ -141,6 +142,52 @@ TEST(EngineStructuralRules, EveryRuleMustHoldAndANodeIsNotInsideItself) {
     EXPECT_EQ(kept("foo($X)", inside("foo($Y)"), "foo(foo(1));\n"), (V{"foo(1)"}));
 }
 
+// A call that is a whole statement spans the statement's bytes: only syntax
+// ancestry tells the two apart (PR #288 review). Without a semicolon the
+// TypeScript statement `foo()` and its call are byte-for-byte the same span.
+TEST(EngineStructuralRules, InsideIsAncestryNotADifferenceOfSpans) {
+    using V = std::vector<std::string>;
+    EXPECT_EQ(kept("foo()", inside("foo();"), "foo()\n"), (V{"foo()"}));
+    EXPECT_TRUE(kept("foo()", not_inside("foo();"), "foo()\n").empty());
+    // The statement has the call; the call does not have itself.
+    EXPECT_EQ(kept("foo();", has("foo()"), "foo()\n"), (V{"foo()"}));
+    EXPECT_TRUE(kept("foo()", has("foo()"), "foo()\n").empty());
+    EXPECT_TRUE(kept("foo()", inside("foo()"), "foo()\n").empty());
+}
+
+// Rule matches are indexed, not scanned per match: the answers on a file of
+// many matches and many rule matches are those of the nested cases above.
+TEST(EngineStructuralRules, ManyMatchesAgainstManyRuleMatches) {
+    std::string text;
+    for (int i = 0; i < 3000; ++i) {
+        text += "foo(1);\n";
+    }
+    text += "foo(bar(2));\n";
+    for (int i = 0; i < 3000; ++i) {
+        text += "bar(1);\n";
+    }
+    EXPECT_EQ(kept("foo($X)", not_has("bar($Y)"), text, 100000).size(), 3000U);
+    EXPECT_EQ(kept("foo($X)", has("bar($Y)"), text, 100000),
+              (std::vector<std::string>{"foo(bar(2))"}));
+    EXPECT_EQ(kept("bar($X)", inside("foo($Y)"), text, 100000),
+              (std::vector<std::string>{"bar(2)"}));
+    EXPECT_EQ(kept("bar($X)", not_inside("foo($Y)"), text, 100000).size(), 3000U);
+    EXPECT_EQ(kept("foo($X)", not_has("bar($Y)"), text, 1), (std::vector<std::string>{"foo(1)"}));
+}
+
+// A search cut short answers nothing: a negated rule whose query did not run
+// would otherwise read as "no such node" and keep every match.
+TEST(EngineStructuralRules, AStoppedSearchReturnsNoUnverifiedMatch) {
+    std::stop_source stop;
+    stop.request_stop();
+    const StructuralPattern p(lang("typescript"), "foo($X)");
+    for (const auto& spec : {not_has("bar($Y)"), not_inside("class $C { $$$ }"), has("bar($Y)"),
+                             StructuralRuleSpec{}}) {
+        const ulsp::indexer::StructuralRules rules(lang("typescript"), spec);
+        EXPECT_TRUE(rules.find(p, kNested, 100, stop.get_token()).empty()) << rules.describe();
+    }
+}
+
 TEST(EngineStructuralRules, TheLimitCountsKeptMatchesAndNoRulesKeepsAll) {
     using V = std::vector<std::string>;
     EXPECT_EQ(kept("foo($X)", not_inside("function $F() { $$$ }"), kNested, 2),
@@ -228,14 +275,15 @@ TEST(EngineStructuralPrefilter, TheLiteralsAreTheLeafTextsTheQueryCompares) {
 // (the slots rotating): compiling a pattern is the cost, so the reference
 // compiles each rule once and the pairs are not repeated per slot.
 TEST(EngineStructuralRules, OneParseAnswersWhatAParsePerRuleDid) {
-    using Ranges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
+    using Node = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>; // start, end, depth
+    using Ranges = std::vector<Node>;
     const std::vector<std::string> rules{"class $C { $$$ }", "bar($Y)", "function $F() { $$$ }",
                                          "absent($Z)", "foo($Y)"};
     const std::vector<std::string_view> texts{kNested, "foo(foo(bar(1)));\n", "bar(2);\n", ""};
     const auto ranges = [](const std::vector<StructuralPattern::Match>& matches) {
         Ranges out;
         for (const auto& m : matches) {
-            out.emplace_back(m.start_byte, m.end_byte);
+            out.emplace_back(m.start_byte, m.end_byte, m.depth);
         }
         return out;
     };
@@ -265,10 +313,11 @@ TEST(EngineStructuralRules, OneParseAnswersWhatAParsePerRuleDid) {
                                      {&StructuralRuleSpec::not_has, false, true}}};
     const auto filter = [&](Ranges& kept, std::size_t rule, const Slot& slot, std::size_t text) {
         std::erase_if(kept, [&](const auto& m) {
-            const bool holds = std::ranges::any_of(others[rule][text], [&](const auto& o) {
-                const auto& outer = slot.within ? o : m;
-                const auto& inner = slot.within ? m : o;
-                return outer.first <= inner.first && inner.second <= outer.second && outer != inner;
+            const bool holds = std::ranges::any_of(others[rule][text], [&](const Node& o) {
+                const auto& [outer_start, outer_end, outer_depth] = slot.within ? o : m;
+                const auto& [inner_start, inner_end, inner_depth] = slot.within ? m : o;
+                return outer_start <= inner_start && inner_end <= outer_end &&
+                       outer_depth < inner_depth; // an ancestor, whatever the spans
             });
             return holds == slot.negated;
         });

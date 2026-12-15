@@ -220,12 +220,17 @@ TEST_F(EngineMcpTools, PathListsAlternativesBestFirst) {
     ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
     golden("tools/path_k.txt", "path", R"({"from":"kp_top","to":"kp_target","k":3})");
 
-    // max_hops drops the longer one and says so; k = 1 keeps its layout.
+    // max_hops bounds every route; k = 1 keeps its layout.
     const auto capped = call("path", R"({"from":"kp_top","to":"kp_target","k":2,"max_hops":2})");
     EXPECT_NE(capped.text.find("summary: 1 path from kp_top to kp_target (2 hops); "
-                               "1 more over max_hops 2\n"),
+                               "no other path within 2 hops\n"),
               std::string::npos)
         << capped.text;
+    const auto none = call("path", R"({"from":"kp_top","to":"kp_target","k":2,"max_hops":1})");
+    EXPECT_NE(none.text.find("status: not_found\n"
+                             "summary: the shortest path is 2 hops, over max_hops 1\n"),
+              std::string::npos)
+        << none.text;
     const auto one = call("path", R"({"from":"kp_top","to":"kp_target"})");
     EXPECT_NE(one.text.find("summary: 2 hops from kp_top to kp_target\n"), std::string::npos)
         << one.text;

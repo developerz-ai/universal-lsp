@@ -1,9 +1,12 @@
 // Dependency paths over the snapshot's graph: the best one (Dijkstra over
-// uncertain hops, then hops) and the k best loopless ones (Yen's deviations
-// from it). Certain edges only unless asked: a guess never silently routes.
+// uncertain hops, then hops) and the k best loopless ones within a hop limit
+// (Yen's deviations, each a walk that never leaves the limit's neighbourhood
+// and polls for cancellation). Certain edges only unless asked: a guess never
+// silently routes.
 #include "engine/index/queries.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <limits>
 #include <queue>
 #include <span>
@@ -14,6 +17,22 @@ namespace ulsp::indexer {
 using analysis::graph::EdgeKind;
 
 namespace {
+
+/// Polls `stop` at the start of a walk and every `every` steps of it.
+struct Halt {
+    const std::function<bool()>* stop = nullptr;
+    std::size_t steps = 0;
+    bool stopped = false;
+
+    static constexpr std::size_t every = 1024;
+
+    bool poll() {
+        if (stop != nullptr && *stop && steps++ % every == 0 && (*stop)()) {
+            stopped = true;
+        }
+        return stopped;
+    }
+};
 
 /// What a spur search (Yen) may not use: these first hops out of `from`, and
 /// the `blocked` nodes anywhere.
@@ -28,9 +47,9 @@ struct Detour {
 };
 
 /// Dijkstra over (uncertain hops, hops), lexicographic; uncertain edges only
-/// when `allow_uncertain`.
+/// when `allow_uncertain`. `halt.stopped` set: no answer, the walk was cut.
 std::optional<DependencyPath> best_path(const QueryGraph& g, std::uint32_t from, std::uint32_t to,
-                                        bool allow_uncertain, const Detour& detour = {}) {
+                                        bool allow_uncertain, Halt& halt) {
     using Cost = std::pair<std::uint32_t, std::uint32_t>; // uncertain hops, hops
     constexpr Cost unreached{std::numeric_limits<std::uint32_t>::max(),
                              std::numeric_limits<std::uint32_t>::max()};
@@ -39,9 +58,13 @@ std::optional<DependencyPath> best_path(const QueryGraph& g, std::uint32_t from,
     std::vector<QueryEdge> via(g.size());
     using Item = std::pair<Cost, std::uint32_t>;
     std::priority_queue<Item, std::vector<Item>, std::greater<>> queue;
+    halt.steps = 0; // every walk polls as it starts
     cost[from] = {0, 0};
     queue.push({cost[from], from});
     while (!queue.empty()) {
+        if (halt.poll()) {
+            return std::nullopt;
+        }
         const auto [c, n] = queue.top();
         queue.pop();
         if (c != cost[n]) {
@@ -56,7 +79,7 @@ std::optional<DependencyPath> best_path(const QueryGraph& g, std::uint32_t from,
                 continue;
             }
             const bool sure = certain(e);
-            if ((!sure && !allow_uncertain) || detour.bars(from, n, e.node)) {
+            if (!sure && !allow_uncertain) {
                 continue;
             }
             const Cost next{c.first + (sure ? 0U : 1U), c.second + 1};
@@ -83,28 +106,138 @@ std::optional<DependencyPath> best_path(const QueryGraph& g, std::uint32_t from,
     return path;
 }
 
+/// Per-node state of bounded_path, reused across the spur searches of one
+/// answer: only the entries a search touched are reset.
+struct Scratch {
+    explicit Scratch(std::size_t nodes) : fewest(nodes, unreached) {}
+
+    static constexpr std::uint32_t unreached = std::numeric_limits<std::uint32_t>::max();
+
+    /// The fewest hops among the labels settled at a node.
+    std::vector<std::uint32_t> fewest;
+    std::vector<std::uint32_t> touched;
+
+    void reset() {
+        for (const auto n : touched) {
+            fewest[n] = unreached;
+        }
+        touched.clear();
+    }
+};
+
+/// best_path within `max_hops` hops and `detour`, exactly: the path with the
+/// fewest uncertain hops among those that fit, then the shortest. A node may
+/// be settled more than once — by a label with more uncertain hops but fewer
+/// hops than every earlier one, the only kind that can still finish in time —
+/// so the walk never leaves the `max_hops` neighbourhood of `from`.
+std::optional<DependencyPath> bounded_path(const QueryGraph& g, std::uint32_t from,
+                                           std::uint32_t to, bool allow_uncertain,
+                                           std::uint32_t max_hops, const Detour& detour,
+                                           Scratch& scratch, Halt& halt) {
+    using Cost = std::pair<std::uint32_t, std::uint32_t>; // uncertain hops, hops
+
+    struct Label {
+        Cost cost;
+        std::uint32_t node = 0;
+        std::uint32_t prev = 0; // label index
+        QueryEdge via;
+    };
+
+    std::vector<Label> labels{{{0, 0}, from, 0, {}}};
+    using Item = std::tuple<Cost, std::uint32_t, std::uint32_t>; // cost, node, label
+    std::priority_queue<Item, std::vector<Item>, std::greater<>> queue;
+    queue.emplace(Cost{0, 0}, from, 0U);
+    halt.steps = 0; // every walk polls as it starts
+    std::optional<DependencyPath> found;
+    while (!queue.empty() && !halt.poll()) {
+        const auto [c, n, at] = queue.top();
+        queue.pop();
+        if (c.second >= scratch.fewest[n]) {
+            continue; // an earlier label got here with no more guesses and no more hops
+        }
+        if (scratch.fewest[n] == Scratch::unreached) {
+            scratch.touched.push_back(n);
+        }
+        scratch.fewest[n] = c.second;
+        if (n == to) {
+            found.emplace();
+            found->uncertain = c.first;
+            for (std::uint32_t l = at; l != 0; l = labels[l].prev) {
+                found->nodes.push_back(labels[l].node);
+                found->edges.push_back(labels[l].via);
+            }
+            found->nodes.push_back(from);
+            std::reverse(found->nodes.begin(), found->nodes.end());
+            std::reverse(found->edges.begin(), found->edges.end());
+            break;
+        }
+        if (c.second == max_hops) {
+            continue;
+        }
+        for (const QueryEdge& e : g.out(n)) {
+            if (e.kind == EdgeKind::co_changes) {
+                continue;
+            }
+            const bool sure = certain(e);
+            if ((!sure && !allow_uncertain) || detour.bars(from, n, e.node) ||
+                c.second + 1 >= scratch.fewest[e.node]) {
+                continue;
+            }
+            const Cost next{c.first + (sure ? 0U : 1U), c.second + 1};
+            labels.push_back({next, e.node, at, e});
+            queue.emplace(next, e.node, static_cast<std::uint32_t>(labels.size() - 1));
+        }
+    }
+    scratch.reset();
+    return halt.stopped ? std::nullopt : found;
+}
+
 } // namespace
 
 PathResult dependency_path(const IndexSnapshot& snap, std::uint32_t from, std::uint32_t to,
                            bool allow_heuristic) {
     const QueryGraph& g = snap.graph();
     PathResult result;
-    result.path = best_path(g, from, to, allow_heuristic);
+    Halt never;
+    result.path = best_path(g, from, to, allow_heuristic, never);
     if (!result.path && !allow_heuristic) {
-        result.uncertain_exists = best_path(g, from, to, true).has_value();
+        result.uncertain_exists = best_path(g, from, to, true, never).has_value();
     }
     return result;
 }
 
 PathsResult dependency_paths(const IndexSnapshot& snap, std::uint32_t from, std::uint32_t to,
-                             bool allow_heuristic, std::size_t k,
+                             bool allow_heuristic, std::size_t k, std::uint32_t max_hops,
                              const std::function<bool()>& stop) {
     const QueryGraph& g = snap.graph();
     PathsResult result;
-    auto first = best_path(g, from, to, allow_heuristic);
-    if (!first) {
-        result.uncertain_exists = !allow_heuristic && best_path(g, from, to, true).has_value();
+    Halt halt{&stop};
+    const auto cut = [&] {
+        result.truncated = halt.stopped;
+        return halt.stopped;
+    };
+    auto first = best_path(g, from, to, allow_heuristic, halt);
+    if (cut()) {
         return result;
+    }
+    if (!first) {
+        result.uncertain_exists =
+            !allow_heuristic && best_path(g, from, to, true, halt).has_value();
+        cut();
+        return result;
+    }
+    Scratch scratch(g.size());
+    if (first->edges.size() > max_hops) {
+        // Over the limit. On certain edges alone the best path is the
+        // shortest, so none fits; with guesses a route that guesses more may.
+        result.over_limit = std::move(first);
+        first.reset();
+        if (k > 1 && allow_heuristic) {
+            first = bounded_path(g, from, to, true, max_hops, {}, scratch, halt);
+        }
+        if (cut() || !first) {
+            return result;
+        }
     }
     result.paths.push_back(std::move(*first));
     const auto better = [](const DependencyPath& a, const DependencyPath& b) {
@@ -119,12 +252,9 @@ PathsResult dependency_paths(const IndexSnapshot& snap, std::uint32_t from, std:
     while (result.paths.size() < k) {
         const DependencyPath last = result.paths.back();
         // Deviate from `last` at each of its nodes: keep its start up to the
-        // spur, leave the spur by a hop no returned path with that start took.
+        // spur, leave the spur by a hop no returned path with that start took,
+        // and finish within the hops the start left over.
         for (std::size_t j = 0; j + 1 < last.nodes.size(); ++j) {
-            if (stop && stop()) {
-                result.truncated = true;
-                return result;
-            }
             if (j != 0) {
                 blocked[last.nodes[j - 1]] = true; // loopless: never back into the start
             }
@@ -136,7 +266,12 @@ PathsResult dependency_paths(const IndexSnapshot& snap, std::uint32_t from, std:
                     banned.push_back(p.nodes[j + 1]);
                 }
             }
-            const auto tail = best_path(g, last.nodes[j], to, allow_heuristic, {banned, &blocked});
+            const auto tail = bounded_path(g, last.nodes[j], to, allow_heuristic,
+                                           max_hops - static_cast<std::uint32_t>(j),
+                                           {banned, &blocked}, scratch, halt);
+            if (cut()) {
+                return result;
+            }
             if (!tail) {
                 continue;
             }

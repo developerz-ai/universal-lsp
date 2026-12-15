@@ -216,7 +216,7 @@ index gives the same list. `k: 2` is always a prefix of `k: 3`. Each route is he
 unheaded layout.
 
 ```text
-summary: 2 paths from kp_top to kp_target (2, 3 hops); no other path
+summary: 2 paths from kp_top to kp_target (2, 3 hops); no other path within 6 hops
 
 path 1: 2 hops
    function kp_top (pkg/kpaths.py:13) #…
@@ -227,12 +227,15 @@ path 2: 3 hops
    …
 ```
 
-The summary accounts for every route asked for: `; no other path` when fewer than `k`
-exist, `; N more over max_hops M` for routes found but longer than `max_hops` (with
-`allow_heuristic` a route with more guessed hops can be shorter than a better one, so
-each is checked on its own), and `status: partial` with `retry_after` when the
-deadline ended the search first. Certain edges only unless `allow_heuristic`, as for
-one path. The CLI's `ulsp path` answers one path.
+Every route is at most `max_hops` long, and the search itself stays within `max_hops`
+of `from`: a route that could not be shown is never looked for. The summary accounts
+for every route asked for: `; no other path within M hops` when fewer than `k` fit,
+and — only with `allow_heuristic`, where the route with the fewest guessed hops can be
+longer than one that guesses more — `; the route with the fewest uncertain hops is N
+hops, over max_hops M`. Every graph walk polls the deadline: an answer it cut is
+`status: partial` with `retry_after`, also when no route was found yet — an unfinished
+search is never `not_found`. Certain edges only unless `allow_heuristic`, as for one
+path. The CLI's `ulsp path` answers one path.
 
 ### `structural_search` rules
 
@@ -247,8 +250,11 @@ main pattern's `$X`):
 | `not.inside` | no match of the rule's pattern encloses it    |
 | `not.has`    | no match of the rule's pattern lies within it |
 
-"Within" is strict: a node is neither inside itself nor has itself. `limit` counts
-kept matches. The answer repeats the rules under the query (`rules: inside `…`; not
+"Within" is syntax ancestry, strict: a node is neither inside itself nor has itself,
+but a call that is a whole statement is inside that statement even where the two span
+the same bytes. `limit` counts kept matches. A file whose search was cancelled midway
+is not answered (a rule that did not finish proves no absence): the answer is
+`partial`. The answer repeats the rules under the query (`rules: inside `…`; not
 has `…``); a rule that does not parse is `isError` naming the rule.
 
 ```json
@@ -308,7 +314,7 @@ rule with one parse per pattern against one parse for all. On this repository,
 | ---------------------------------------------------------- | ------- | ------ |
 | `ts_node_child_count($N);` over 636 `.cpp` files (5.1 MiB) | 4065 ms | 152 ms |
 | `console.log($$$)` over 299 `.ts` files (1.4 MiB)          | 665 ms  | 139 ms |
-| the same, `inside: function $F($$$) { $$$ }` (48 files)    | 291 ms  | 184 ms |
+| the same, `inside: function $F($$$) { $$$ }` (49 files)    | 259 ms  | 185 ms |
 
 ## Adding a tool
 

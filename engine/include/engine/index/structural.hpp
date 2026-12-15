@@ -66,6 +66,9 @@ public:
         std::uint32_t end_byte = 0;
         std::uint32_t start_line = 0; // 0-based
         std::uint32_t end_line = 0;
+        /// The matched node's ancestors: tells a node from an ancestor that
+        /// spans the same bytes (`foo()` and the statement that is only it).
+        std::uint32_t depth = 0;
         std::vector<Binding> bindings;
     };
 
@@ -115,7 +118,10 @@ public:
     StructuralRules(const analysis::parse::Language& language, const StructuralRuleSpec& spec);
 
     /// `pattern`'s matches in `text` that satisfy every rule, in document
-    /// order, at most `limit`. "Within" is strict: a node is not inside itself.
+    /// order, at most `limit`. "Within" is syntax ancestry, strict: a node is
+    /// not inside itself, but it is inside an ancestor spanning the same bytes.
+    /// Empty when `stop` fired: a rule that was cut short proves nothing, so
+    /// no match is returned unverified.
     /// `text` is parsed once for the pattern and all rules, and not at all
     /// when `may_match` rules a match out.
     std::vector<StructuralPattern::Match> find(const StructuralPattern& pattern,

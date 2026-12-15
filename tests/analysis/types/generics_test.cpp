@@ -210,10 +210,12 @@ TEST(TypesInterfaces, AliasExpansionHasABoundedDepth) {
 }
 
 TEST(TypesInterfaces, AliasExpansionIsCappedInHopsNotInStack) {
-    // The cap is a count of aliases (kMaxAliasHops = 200), so the answer at
-    // the edge is the same whatever a stack frame weighs on this compiler:
-    // 200 aliases read, 201 do not, and the order they are asked in, or a
-    // failed longer read before, changes nothing.
+    // The cap counts the aliases not read yet that one name leads through
+    // (kMaxAliasHops = 200), so the answer at the edge is the same whatever a
+    // stack frame weighs on this compiler: 200 read, 201 do not. An alias
+    // already read is one hop, so what was asked before does change the
+    // answer: Alias60 is unknown at `over`, and `number` at `again`, once
+    // `edge` has read Alias61.
     std::string text;
     for (int i = 0; i < 260; ++i) {
         text += "type Alias" + std::to_string(i) + " = Alias" + std::to_string(i + 1) + ";\n";
@@ -226,9 +228,54 @@ TEST(TypesInterfaces, AliasExpansionIsCappedInHopsNotInStack) {
     const auto in = test::infer_text("typescript", text);
     EXPECT_EQ(test::type_at(in, text, "over:"), "<none>");
     EXPECT_EQ(test::type_at(in, text, "edge:"), "number");
-    // Alias61 and all after it are known now: Alias60 is one hop from them.
     EXPECT_EQ(test::type_at(in, text, "again:"), "number");
     EXPECT_EQ(test::type_at(in, text, "wrapped:"), "number[]");
+}
+
+TEST(TypesInterfaces, ACyclicAliasIsReadOnceAndKeptUnknown) {
+    // Each use of a cyclic alias is one lookup, not a walk to the hop cap: 600
+    // uses fit a budget that 600 walks of 200 hops (120,000 steps) would not,
+    // so the binding after them is still typed.
+    std::string text = "type Loop = Loop;\ntype A = B;\ntype B = C;\ntype C = A;\n";
+    for (int i = 0; i < 300; ++i) {
+        text += "const l" + std::to_string(i) + ": Loop = 1;\n";
+        text += "const c" + std::to_string(i) + ": B = 1;\n";
+    }
+    text += "const last = 1;\n";
+    const auto in = test::infer_text("typescript", text, 40'000);
+    EXPECT_EQ(test::type_at(in, text, "l0:"), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "l299:"), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "c0:"), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "c299:"), "<none>");
+    EXPECT_FALSE(in.types->exhausted());
+    EXPECT_EQ(test::type_at(in, text, "last ="), "number");
+}
+
+TEST(TypesInterfaces, AnAliasChainSpendsTheFilesBudget) {
+    // A hop is a step of the file's budget, never free work: the same file
+    // needs at least a hundred steps more when its one annotation leads
+    // through 150 aliases than when it names `number`.
+    std::string aliases;
+    for (int i = 0; i < 150; ++i) {
+        aliases += "type Alias" + std::to_string(i) + " = Alias" + std::to_string(i + 1) + ";\n";
+    }
+    aliases += "type Alias150 = number;\n";
+    const auto least = [](const std::string& text) {
+        std::uint64_t low = 1;
+        std::uint64_t high = 1'000'000;
+        while (low < high) {
+            const auto mid = low + ((high - low) / 2);
+            if (test::infer_text("typescript", text, mid).types->exhausted()) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        return low;
+    };
+    const auto chained = aliases + "const x: Alias0 = 1;\n";
+    EXPECT_EQ(test::type_at(test::infer_text("typescript", chained), chained, "x:"), "number");
+    EXPECT_GE(least(chained), least(aliases + "const x: number = 1;\n") + 100);
 }
 
 TEST(TypesInterfaces, AnAsyncFunctionAdoptsTheReturnedPromise) {

@@ -294,21 +294,6 @@ const KeywordTable& keyword_table(const analysis::parse::Language& language) {
     return it->second;
 }
 
-/// Whether the parser inserted a MISSING token right after `leaf`, at or before `begin`.
-bool missing_follows(TSNode leaf, std::uint32_t begin) {
-    for (TSNode node = leaf; !ts_node_is_null(node); node = ts_node_parent(node)) {
-        TSNode next = ts_node_next_sibling(node);
-        if (ts_node_is_null(next)) {
-            continue;
-        }
-        while (ts_node_child_count(next) > 0) {
-            next = ts_node_child(next, 0);
-        }
-        return ts_node_is_missing(next) && ts_node_start_byte(next) <= begin;
-    }
-    return false;
-}
-
 } // namespace
 
 const std::vector<std::string>& grammar_keywords(const analysis::parse::Language& language) {
@@ -325,8 +310,14 @@ std::optional<KeywordFilter> keywords_accepted_at(const analysis::parse::Languag
     const auto at = static_cast<std::uint32_t>(last);
     const TSNode leaf = ts_node_descendant_for_byte_range(root, at, at + 1);
     // Not a token (text a node keeps to itself), or one the cursor is inside.
-    if (ts_node_child_count(leaf) > 0 || ts_node_end_byte(leaf) > begin ||
-        missing_follows(leaf, begin)) {
+    if (ts_node_child_count(leaf) > 0 || ts_node_end_byte(leaf) > begin) {
+        return std::nullopt;
+    }
+    // A cursor on a later line of a text that does not parse: the line above
+    // may only be unfinished (`int x = 1` with no `;`), and its state admits
+    // nothing that starts a statement. On one line the state is what the
+    // parser had before anything went wrong.
+    if (ts_node_has_error(root) && text.substr(last, begin - last).find('\n') != text.npos) {
         return std::nullopt;
     }
     const TSStateId state = ts_node_next_parse_state(leaf);

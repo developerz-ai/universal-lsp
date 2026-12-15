@@ -120,8 +120,12 @@ ulsp update --dry-run          # download and verify, replace nothing
 ulsp update --rollback         # swap back; run again to undo the rollback
 ```
 
-This verb was `ulsp self-update` until 2026-12-15. There is no alias: the old
-spelling exits 2 with "`self-update` is now `ulsp update`" and runs nothing.
+This verb was `ulsp self-update` in 0.2.1 and earlier, and the "Update with"
+column above means that spelling for such a binary: it does not know
+`ulsp update`, so upgrade it with `ulsp self-update` once. A `--rollback` that
+puts a 0.2.1-or-earlier binary back brings the old spelling back with it. Newer
+binaries have no alias: `ulsp self-update` exits 2 with "`self-update` is now
+`ulsp update`" and runs nothing.
 `ulsp plugin update` is a different command: it resolves the refs pinned in
 `ulsp.lock` again, never the binary.
 

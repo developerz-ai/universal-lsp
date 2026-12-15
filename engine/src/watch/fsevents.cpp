@@ -103,8 +103,9 @@ private:
         }
         const bool is_dir = (flags & kFSEventStreamEventFlagItemIsDir) != 0;
         if ((flags & lost_events) != 0) {
-            pending_.push_back(rel.empty() ? WatchEvent{WatchEvent::Kind::overflow, {}}
-                                           : WatchEvent{WatchEvent::Kind::subtree, rel + "/"});
+            pending_.push_back(rel.empty()
+                                   ? WatchEvent{WatchEvent::Kind::overflow, {}}
+                                   : WatchEvent{WatchEvent::Kind::subtree, rel + "/", true});
             return;
         }
         if (rel.empty()) {

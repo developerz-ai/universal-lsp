@@ -145,21 +145,28 @@ PathResult dependency_path(const IndexSnapshot& snap, std::uint32_t from, std::u
                            bool allow_heuristic);
 
 struct PathsResult {
-    /// Loopless paths with distinct node sequences, best first: fewest
-    /// uncertain hops, then fewest hops, then node order. At most `k`.
+    /// Loopless paths of at most `max_hops` hops with distinct node sequences,
+    /// best first: fewest uncertain hops, then fewest hops, then node order.
+    /// At most `k`.
     std::vector<DependencyPath> paths;
+    /// The best path of all when it is longer than `max_hops` (so not in
+    /// `paths`): what dependency_path answers.
+    std::optional<DependencyPath> over_limit;
     /// As PathResult: no certain path, but one through uncertain edges.
     bool uncertain_exists = false;
-    /// `stop` fired before `k` paths were found: more may exist.
+    /// `stop` fired before the search finished: `paths` holds what was proven
+    /// so far, and an empty `paths` does not mean there is none.
     bool truncated = false;
 };
 
-/// The `k` best dependency paths from `from` to `to` (Yen's algorithm over
-/// dependency_path's rule and order). Two paths differ in at least one node;
-/// parallel edges between the same two nodes are one hop. `stop` is polled
-/// between searches (each one walk of the graph); null never stops.
+/// The `k` best dependency paths from `from` to `to` of at most `max_hops`
+/// hops (Yen's algorithm over dependency_path's rule and order). Two paths
+/// differ in at least one node; parallel edges between the same two nodes are
+/// one hop. Every walk after the first stays within `max_hops` of its start,
+/// and each polls `stop` (null never stops). `k` 1: dependency_path's answer,
+/// in `paths` when it fits and in `over_limit` when it does not.
 PathsResult dependency_paths(const IndexSnapshot& snap, std::uint32_t from, std::uint32_t to,
-                             bool allow_heuristic, std::size_t k,
+                             bool allow_heuristic, std::size_t k, std::uint32_t max_hops,
                              const std::function<bool()>& stop);
 
 /// Import cycles: strongly connected sets of files over `imports` edges

@@ -121,6 +121,82 @@ TEST(EngineWorkspaceAudit, ARescanKeepsTheRecordsOfFilesStillThere) {
     EXPECT_EQ(ws.files().live_count(), 1U);
 }
 
+// The record of a binary is trusted like a table row, by git's racy-clean rule:
+// made within the racy window of the file's mtime, an identical stat proves
+// nothing. Here the binary becomes same-size text inside one timestamp tick
+// and its own event is lost — only the overflow's rescan can find it.
+TEST(EngineWorkspaceAudit, ARacySkipRecordIsReadAgainAfterLostEvents) {
+    const ulsp::test::TempDir dir;
+    ulsp::core::BackgroundPool pool{2};
+    FakeKernel kernel;
+    dir.write("a.dat", binary_bytes);
+    ulsp::core::FakeClock clock; // "now": the record is as young as the file
+    clock.advance(std::chrono::system_clock::now().time_since_epoch());
+    Workspace ws(dir.path(), pool, clock, ulsp::test::fake_watcher(kernel),
+                 GitEnv{dir.path() / "no-home", {}});
+    ASSERT_EQ(skipped_paths(ws), (std::vector<std::string>{"a.dat"}));
+
+    const auto mtime = fs::last_write_time(dir.path() / "a.dat");
+    dir.write("a.dat", std::string(binary_bytes.size(), 't'));
+    fs::last_write_time(dir.path() / "a.dat", mtime);
+    kernel.overflow();
+    EXPECT_EQ(ws.settle().changed, (std::vector<std::string>{"a.dat"}));
+    EXPECT_TRUE(ws.files().find("a.dat"));
+    EXPECT_TRUE(ws.skipped().empty());
+    EXPECT_EQ(ws.status().skipped_binary, 0U);
+}
+
+TEST(EngineWorkspaceAudit, ASkippedFileReplacedByADirectoryLeavesNoRecord) {
+    Fixture fx;
+    fx.file("thing", binary_bytes);
+    fx.file("other/blob", binary_bytes);
+    Workspace ws = fx.open();
+    ASSERT_EQ(ws.status().skipped_binary, 2U);
+
+    fs::remove(fx.dir.path() / "thing");
+    fx.file("thing/a.c", "int a;");
+    fx.kernel.path("thing"); // backends that cannot tell a directory from a file
+    EXPECT_EQ(ws.settle().changed, (std::vector<std::string>{"thing/a.c"}));
+    EXPECT_EQ(skipped_paths(ws), (std::vector<std::string>{"other/blob"}));
+    EXPECT_EQ(ws.status().skipped_binary, 1U);
+
+    fs::remove(fx.dir.path() / "other" / "blob");
+    fx.file("other/blob/b.c", "int b;");
+    fx.kernel.subtree("other/blob/");
+    static_cast<void>(ws.settle());
+    EXPECT_TRUE(ws.skipped().empty());
+    EXPECT_EQ(ws.status().skipped_binary, 0U);
+}
+
+// FSEvents reports events it dropped below a directory as a rescan of that
+// directory. It is rescanned, and it is not healthy.
+TEST(EngineWorkspaceAudit, EventsLostBelowADirectoryAreDegradedNotOnlyRescanned) {
+    Fixture fx;
+    fx.file("src/a.c", "int a;");
+    Workspace ws = fx.open();
+    fx.file("src/missed.c", "int missed;");
+    fx.kernel.lost_subtree("src/");
+    EXPECT_EQ(ws.settle().changed, (std::vector<std::string>{"src/missed.c"}));
+    EXPECT_EQ(ws.status().watch, WorkspaceStatus::Watch::degraded);
+    EXPECT_EQ(ws.status().overflows, 1U);
+    EXPECT_EQ(ws.status().full_rescans, 1U) << "only the directory named, not the workspace";
+    EXPECT_NE(ws.status().degraded_reason.find("lost events under 'src/'"), std::string::npos)
+        << ws.status().degraded_reason;
+    EXPECT_TRUE(ws.status().degraded_reason.ends_with(Workspace::lost_events_advice()));
+#if !defined(__linux__)
+    EXPECT_EQ(ws.status().degraded_reason.find("inotify"), std::string::npos)
+        << "a Linux sysctl cannot fix this backend";
+#endif
+
+    // A directory that merely appeared is an ordinary rescan.
+    Fixture healthy;
+    Workspace other = healthy.open();
+    healthy.file("new/a.c", "int a;");
+    healthy.kernel.subtree("new/");
+    static_cast<void>(other.settle());
+    EXPECT_EQ(other.status().watch, WorkspaceStatus::Watch::ok);
+}
+
 TEST(EngineWorkspaceAudit, AnEditorsSwapAndBackupFilesAreNeverIndexed) {
     Fixture fx;
     fx.file("a.c", "int a;");

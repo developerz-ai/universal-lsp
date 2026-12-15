@@ -34,8 +34,10 @@ add_library(ulsp_engine
     src/plugin/sandbox.cpp
     src/plugin/schema.cpp
     src/plugin/schema_rows.cpp
+    src/plugin/sha256.cpp
     src/plugin/store.cpp
     src/plugin/table_readers.cpp
+    src/plugin/tree.cpp
     src/rpc/dispatcher.cpp
     src/rpc/envelope.cpp
     src/rpc/json.cpp

@@ -1,6 +1,6 @@
 {
   "corpus": "ripgrep",
-  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; cache ratio and live MB/MLOC re-pinned on a shared 16-core Linux host, 2026-12-09; binary_mb re-pinned from perf.yml run 49055956062 on main, 2026-12-13: #150 adds SQLite, the inline Markdown grammar and the agent features; cache_mb and cache_growth_mb re-pinned from perf.yml on main at c591dd8, 2026-12-13: #173 compressed the cache and only the ratio was re-pinned",
+  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; cache ratio and live MB/MLOC re-pinned on a shared 16-core Linux host, 2026-12-09; binary_mb re-pinned from perf.yml run 49055956062 on main, 2026-12-13: #150 adds SQLite, the inline Markdown grammar and the agent features; cache_mb and cache_growth_mb re-pinned from perf.yml on main at c591dd8, 2026-12-13: #173 compressed the cache and only the ratio was re-pinned; cold_init_rss_mb re-pinned 85.5 -> 96 from perf.yml on PR 287, 2026-12-15: deeper extraction (~12k more definitions on django, Tier 3 type columns) raises the cold-index peak; four runs on the branch read 91.9-101.5 (runner noise about +-5)",
   "metrics": {
     "cache_mb": {
       "value": 1.47,
@@ -19,7 +19,7 @@
       "better": "lower"
     },
     "cold_init_rss_mb": {
-      "value": 85.5,
+      "value": 96,
       "tolerance": 0.15,
       "better": "lower"
     },

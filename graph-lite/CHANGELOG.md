@@ -8,6 +8,19 @@ commit subjects that touched `graph-lite/` since the previous release; do not
 edit one by hand.
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.1...graph-lite-v0.2.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **gate:** size gate workers by memory and probe linker relr support ([#225](https://github.com/developerz-ai/universal-lsp/issues/225)) ([3027309](https://github.com/developerz-ai/universal-lsp/commit/3027309a2a1b5db2682127a14af958732652ca92))
+
+
+### Performance
+
+* faster graph-lite walks and ranks, tested language bindings, CI in ~3 min ([#286](https://github.com/developerz-ai/universal-lsp/issues/286)) ([56fa470](https://github.com/developerz-ai/universal-lsp/commit/56fa470ba477202f010847415fb7f2d763d45b44))
+* **graph-lite:** faster walks, batches and PageRank; one owner per OS resource ([#241](https://github.com/developerz-ai/universal-lsp/issues/241)) ([f893749](https://github.com/developerz-ai/universal-lsp/commit/f893749f62d44c9594b5442c7cff69d7131e6e6d))
+
 ## [0.2.1](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.0...graph-lite-v0.2.1) (2026-12-09)
 
 

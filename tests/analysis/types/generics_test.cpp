@@ -209,6 +209,28 @@ TEST(TypesInterfaces, AliasExpansionHasABoundedDepth) {
     EXPECT_EQ(test::type_at(in, text, "near:"), "number");
 }
 
+TEST(TypesInterfaces, AliasExpansionIsCappedInHopsNotInStack) {
+    // The cap is a count of aliases (kMaxAliasHops = 200), so the answer at
+    // the edge is the same whatever a stack frame weighs on this compiler:
+    // 200 aliases read, 201 do not, and the order they are asked in, or a
+    // failed longer read before, changes nothing.
+    std::string text;
+    for (int i = 0; i < 260; ++i) {
+        text += "type Alias" + std::to_string(i) + " = Alias" + std::to_string(i + 1) + ";\n";
+    }
+    text += "type Alias260 = number;\n"
+            "const over: Alias60 = 1;\n"
+            "const edge: Alias61 = 1;\n"
+            "const again: Alias60 = 1;\n"
+            "const wrapped: Array<Alias100> = [];\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "over:"), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "edge:"), "number");
+    // Alias61 and all after it are known now: Alias60 is one hop from them.
+    EXPECT_EQ(test::type_at(in, text, "again:"), "number");
+    EXPECT_EQ(test::type_at(in, text, "wrapped:"), "number[]");
+}
+
 TEST(TypesInterfaces, AnAsyncFunctionAdoptsTheReturnedPromise) {
     const std::string text = "async function load() { return 1; }\n"
                              "async function forward() { return load(); }\n"

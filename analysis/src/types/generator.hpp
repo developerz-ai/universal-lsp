@@ -28,7 +28,10 @@ inline constexpr int kMaxNodeDepth = 200;
 // Above what kMaxNodeDepth levels cost where frames are small (230 KiB, GCC
 // unoptimised), so the levels decide there as before; under what the smallest
 // thread stack leaves (512 KiB, macOS; 1 MiB, Windows).
-inline constexpr std::uintptr_t kMaxWalkStack = 256U * 1024U;
+inline constexpr std::uintptr_t kMaxWalkStack = std::uintptr_t{256} * 1024;
+// How many aliases one name may lead through (`type A = B; type B = C; ...`):
+// counted in a loop, so the same on every compiler.
+inline constexpr std::size_t kMaxAliasHops = 200;
 
 /// Where the stack is now, as a number: the frame of the caller.
 inline std::uintptr_t stack_mark() noexcept {
@@ -238,6 +241,8 @@ private:
     Binding* lookup(std::string_view name);
     /// The innermost parameter or alias, read on first use, or kNoId.
     TermId named_type(std::string_view name, int depth);
+    /// The alias `name`, declared in scope `scope` and not read yet: its type.
+    TermId expand_alias(std::size_t scope, std::string_view name, int depth);
     void return_value(TermId value, TSNode n);
     bool yields(TSNode body);
     void declare(std::string_view name, Binding b);

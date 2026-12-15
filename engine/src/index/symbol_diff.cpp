@@ -170,9 +170,11 @@ std::vector<MovedPair> pair_moves(const std::vector<SymbolDelta>& deltas) {
     for (std::size_t i = 0; i < deltas.size(); ++i) {
         const auto& d = deltas[i];
         const auto change = d.change();
-        if (change == SymbolChangeKind::removed) {
+        // change() is removed only with a before and added only with an after;
+        // the optionals are checked again so that is not taken on trust.
+        if (change == SymbolChangeKind::removed && d.before.has_value()) {
             by_text[{d.kind, d.before->body}].removed.push_back(i);
-        } else if (change == SymbolChangeKind::added) {
+        } else if (change == SymbolChangeKind::added && d.after.has_value()) {
             by_text[{d.kind, d.after->body}].added.push_back(i);
         }
     }

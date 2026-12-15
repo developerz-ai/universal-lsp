@@ -490,16 +490,16 @@ changed is how the same facts are held. `perf` preset, this box (8 cores, shared
 builds running: only sizes and anonymous memory are comparable, wall times are not),
 `bench/index_bench.ts` as `perf.yml` runs it, main (56fa470) / #287 before / after:
 
-| Metric                         |  main | #287 before |     after | Pinned (CI) | Bound          |
-| ------------------------------ | ----: | ----------: | --------: | ----------: | -------------- |
-| django `cache_mb`              | 19.84 |       22.19 | **20.27** |       19.88 | ±5%: ≤ 20.87   |
-| django `cache_ratio`           | 0.450 |       0.503 | **0.460** |       0.451 | ≤ 0.5          |
-| django `live_anon_mb_per_mloc` | 147.6 |       162.2 | **141.6** |       145.7 | ≤ 150          |
-| django `live_anon_mb`          |  72.4 |        79.6 |  **69.5** |        71.5 |                |
-| ripgrep `cache_ratio`          | 0.489 |       0.504 | **0.463** |       0.487 | ≤ 0.5          |
-| ripgrep `cache_mb`             |  1.48 |        1.53 |  **1.40** |        1.47 |                |
-| ripgrep `answers_anon_mb`      |   2.1 |         2.3 |   **2.1** |         1.9 | ±20%: ≤ 2.28   |
-| ripgrep `live_anon_mb_per_mloc`| 119.1 |       120.4 | **107.1** |       120.8 | ≤ 150          |
+| Metric                          |  main | #287 before |     after | Pinned (CI) | Bound        |
+| ------------------------------- | ----: | ----------: | --------: | ----------: | ------------ |
+| django `cache_mb`               | 19.84 |       22.19 | **20.27** |       19.88 | ±5%: ≤ 20.87 |
+| django `cache_ratio`            | 0.450 |       0.503 | **0.460** |       0.451 | ≤ 0.5        |
+| django `live_anon_mb_per_mloc`  | 147.6 |       162.2 | **141.6** |       145.7 | ≤ 150        |
+| django `live_anon_mb`           |  72.4 |        79.6 |  **69.5** |        71.5 |              |
+| ripgrep `cache_ratio`           | 0.489 |       0.504 | **0.463** |       0.487 | ≤ 0.5        |
+| ripgrep `cache_mb`              |  1.48 |        1.53 |  **1.40** |        1.47 |              |
+| ripgrep `answers_anon_mb`       |   2.1 |         2.3 |   **2.1** |         1.9 | ±20%: ≤ 2.28 |
+| ripgrep `live_anon_mb_per_mloc` | 119.1 |       120.4 | **107.1** |       120.8 | ≤ 150        |
 
 CI read the failing five as 22.33 MB, 0.507, 161.3, 0.504 and 2.3: this box tracks the
 runner to within 1% on sizes and 0.5–1.5% high on django's live memory.
@@ -520,16 +520,16 @@ index summed per section, and `heaptrack` of `engine_settle_bench` stopped at th
 
 What changed:
 
-| Change                                                                                                    | django disk | django live heap |
-| --------------------------------------------------------------------------------------------------------- | ----------: | ---------------: |
-| VIEW has no body and signature hash columns: a FACTS entry's digests hold them; the symbol diff reads those | −0.94 MB    |                  |
-| index.ulix's FILES, RECORDS and KEYWORD_TARGETS are cold blocks (every path twice, a content hash twice)  | −0.66 MB    |                  |
-| cold blocks at Zstandard level 3 instead of 1 (FACTS −2.7%, SEARCH + RESOLVE −4.4%)                       | −0.31 MB    |                  |
-| `analysis::StringPool`: bytes behind a length in chunks + a set of ids, not a `std::string` and a map entry |           | −4.1 MB          |
-| `resolve::QualifiedNames`: a name's one definition inline in the table, a heap block only for more        |             | −1.6 MB          |
-| `graph::Materializer`: symbol key hashes as a column beside `defs`, the map built for the file being synced |           | −2.1 MB          |
-| `resolve::ResolvedEdge`: 16 bytes, not 20 (the candidate count is 16 bits, the edge tag's own limit)      |             | −1.1 MB          |
-| built-in type rules held as saved bytes, built per language on its first file                             |             | −0.2 MB (fixed)  |
+| Change                                                                                                      | django disk | django live heap |
+| ----------------------------------------------------------------------------------------------------------- | ----------: | ---------------: |
+| VIEW has no body and signature hash columns: a FACTS entry's digests hold them; the symbol diff reads those |    −0.94 MB |                  |
+| index.ulix's FILES, RECORDS and KEYWORD_TARGETS are cold blocks (every path twice, a content hash twice)    |    −0.66 MB |                  |
+| cold blocks at Zstandard level 3 instead of 1 (FACTS −2.7%, SEARCH + RESOLVE −4.4%)                         |    −0.31 MB |                  |
+| `analysis::StringPool`: bytes behind a length in chunks + a set of ids, not a `std::string` and a map entry |             |          −4.1 MB |
+| `resolve::QualifiedNames`: a name's one definition inline in the table, a heap block only for more          |             |          −1.6 MB |
+| `graph::Materializer`: symbol key hashes as a column beside `defs`, the map built for the file being synced |             |          −2.1 MB |
+| `resolve::ResolvedEdge`: 16 bytes, not 20 (the candidate count is 16 bits, the edge tag's own limit)        |             |          −1.1 MB |
+| built-in type rules held as saved bytes, built per language on its first file                               |             |  −0.2 MB (fixed) |
 
 `ulix_format` is 19: older caches rebuild. Guards: `engine_cache_test`
 (`AFirstCheckpointStaysWithinItsSizeBudget` re-pinned down to the measured sizes,

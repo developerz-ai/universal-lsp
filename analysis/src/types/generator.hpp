@@ -114,9 +114,30 @@ private:
     void visit(TSNode n, int depth);
     void children(TSNode n, int depth);
     void comprehension(TSNode n, const NodeRule& r, int depth);
+    /// A `scope` row: `value` read before it opens, what follows `body` after
+    /// it closes, `name` (or each `names` child's) declared with no type.
+    void scope(TSNode n, const NodeRule& r, int depth);
+    /// A `declares` row: `value` read first; the names typed by `annotation`
+    /// or not at all; with `body`, in force there only.
+    void declares(TSNode n, const NodeRule& r, int depth);
     void hoist(TSNode block, int depth);
     Sym declare_nominal(TSNode name);
-    void binding(TSNode n, const NodeRule& r, int depth);
+    /// `inherited`: the annotation a declaration gives each of its
+    /// declarators (Java `Store a, b;`), or kNoId.
+    void binding(TSNode n, const NodeRule& r, int depth, TermId inherited = kNoId);
+
+    /// More named children than one name and the `others` beside it (the
+    /// annotation, the value) account for: the `name` field may hold several
+    /// names. Counted, never walked: the usual node costs nothing.
+    bool holds_several(TSNode n, const NodeRule& r, std::uint32_t others) const {
+        return !r.name.empty() && ts_node_named_child_count(n) > 1U + others;
+    }
+
+    /// The children of `n` in field `name`, in order (Go `a, b int`).
+    std::vector<TSNode> fields(TSNode n, const std::string& name) const;
+    /// The children of `n` of type `names` that a `binding` row reads: the
+    /// declarators of a declaration, or none.
+    std::vector<TSNode> declarators(TSNode n, const NodeRule& r);
     /// `global`: a new name an assignment binds is a global, not a local.
     void bind_target(TSNode target, TermId value, TermId annotated, bool declare, bool global,
                      int depth);
@@ -131,6 +152,16 @@ private:
     bool wrapped_member(TSNode m, Sym klass, TermId self, int depth);
     /// A binding in a class body (Python `limit: int = 10`): a member.
     void class_binding(TSNode m, const NodeRule& r, Sym klass, int depth);
+    /// `m` carries the token `modifier`, directly or one level down in a
+    /// child no row describes (Java's `modifiers`).
+    bool modified(TSNode m, const std::string& modifier) const;
+    /// Before a class's members are read: its declared fields, as names its
+    /// methods read without `this` (Java), whatever the order they come in.
+    void declare_fields(std::span<const TSNode> members, Sym klass);
+    /// `func (s *Store) Get()`: a method declared outside its type (Go).
+    void receiver_method(TSNode n, const NodeRule& r, TSNode receiver, int depth);
+    /// The function takes the instance as a parameter of its own (Rust `&self`).
+    bool takes_instance(TSNode m, const NodeRule& r);
     /// A member `slot` declared with an annotation `note` and a `value`.
     void member_value(TermId slot, TSNode note, TSNode value, int depth);
     /// `constructor(private repo: Repo)`: `repo` is a member too.
@@ -152,6 +183,8 @@ private:
     /// The primitive a literal is: the row its prefix picks, else the default.
     std::string_view literal(TSNode n) const;
     TermId member(TSNode n, const NodeRule& r, int depth, TermId* object);
+    /// `obj.property`, read at `at`: the member's type.
+    TermId read_member(TermId obj, TSNode property, TSNode at);
     TermId call(TSNode n, const NodeRule& r, int depth);
     TermId construct(TSNode n, const NodeRule& r, int depth);
     TermId record(TSNode n, const NodeRule& r, int depth);
@@ -209,6 +242,11 @@ private:
     /// The arity of the function `function()` generated last.
     Arity last_arity_;
     bool cancelled_ = false;
+    /// Some `parameter` row is the instance (`method`): a class function
+    /// without one is static, and `Self` names the class.
+    bool instance_parameters_ = false;
+    /// Some `binding` row reads declarators (`names` without `values`).
+    bool declarator_rows_ = false;
     std::uint32_t visited_ = 0;
 
     StringMap<std::vector<const NodeRule*>> by_node_;

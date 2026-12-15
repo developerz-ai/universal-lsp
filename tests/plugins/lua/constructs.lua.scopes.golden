@@ -1,0 +1,50 @@
+chunk 1:1-85:1
+  bind json @2:7 <- 64:19
+  bind store @3:7 <- 65:10
+  bind insert @4:7 <- 30:3
+  bind concat @4:15 <- 31:10
+  bind ok @5:7 <- 76:21
+  bind socket @5:11 <- 76:10
+  bind DEFAULT @8:7 <- 29:29
+  bind M @10:7 <- 11:1 12:1 52:1 63:10 72:18 81:1 84:8
+  bind Shape @15:7 <- 16:1 16:17 18:10 19:33 24:10 28:10 34:45 37:16
+  function_declaration 18:1-22:4
+    bind side @18:20 <- 20:8 20:15
+    bind self @19:9 <- 20:3 21:10
+  function_declaration 24:1-26:4
+  function_declaration 28:1-32:4
+    bind prefix @28:25 <- 29:19
+    bind parts @29:9 <- 30:10 31:17
+  bind Square @34:7 <- 36:10 38:41
+  function_declaration 36:1-39:4
+    bind side @36:21 <- 37:26
+    bind self @37:9 <- 38:23
+  function_declaration 41:1-46:4
+    bind helper @41:16
+    bind a @41:23 <- 43:16
+    bind b @41:26 <- 45:16
+    function_declaration 42:3-44:6
+      bind inner @42:18
+      bind x @42:24 <- 43:12
+  bind double @48:7 <- 55:17
+  function_definition 48:16-50:4
+    bind v @48:25 <- 49:10
+  function_definition 52:11-61:4
+    bind shapes @52:20 <- 54:30
+    bind sum @53:9 <- 55:5 55:11 58:5 58:18 60:10
+    for_statement 54:3-56:6
+      bind index @54:7
+      bind shape @54:14 <- 55:24
+    for_statement 57:3-59:6
+      bind i @57:7 <- 58:23
+  function_declaration 63:1-68:4
+    bind shape @63:29 <- 64:40
+    bind encoded @64:9 <- 65:20
+    function_definition 65:29-67:6
+      bind err @65:38 <- 66:8 66:23
+      if_statement 66:5-66:31
+  function_declaration 70:1-77:4
+    bind global_helper @70:10
+    repeat_statement 71:3-73:13
+      bind done @72:11 <- 73:9
+  bind n @79:7 <- 80:1

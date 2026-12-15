@@ -2,10 +2,15 @@
 // full reparse runs every `full_reparse_every` edits and on save.
 //
 // Why the full reparse: an incremental tree-sitter reparse is not guaranteed
-// to equal a fresh parse of the same text (spurious ERROR nodes survive edits;
-// CLAUDE.md, preventive rules). Debug builds also parse fresh after every
-// incremental reparse and compare; a difference adopts the fresh tree and
-// counts a divergence, which the property test asserts never happens.
+// to equal a fresh parse of the same text (CLAUDE.md, preventive rules). Where
+// the two differ, it is in how they recovered from an error — reproduced in 13
+// of 16 languages by incremental_facts_test — so a reparse whose tree holds an
+// error is done again from the text alone and reports ReparseKind::full: a
+// broken file costs a whole parse per edit, and what is extracted from a text
+// never depends on the edits that led to it. Debug builds also parse fresh
+// after every error-free incremental reparse and compare; a difference adopts
+// the fresh tree and counts a divergence, which the property tests assert
+// never happens. The cadence is the net under both.
 //
 // Owned by the document's sticky worker; not thread-safe. Another thread gets
 // its own tree via copy_tree() (ts_tree_copy is cheap and thread-safe).

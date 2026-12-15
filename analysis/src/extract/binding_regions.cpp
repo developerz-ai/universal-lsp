@@ -1,5 +1,6 @@
 // Where a typed name is visible inside its function: `r Router` of a closure
 // says nothing about the `r` outside it.
+#include "analysis/parse/parent_cache.hpp"
 #include "bindings.hpp"
 
 #include <algorithm>
@@ -77,7 +78,7 @@ bool jumps(TSNode statement) {
 }
 
 bool in_block(TSNode statement) {
-    const std::string_view type = ts_node_type(ts_node_parent(statement));
+    const std::string_view type = ts_node_type(parse::parent_of(statement));
     return type == "block" || type == "constructor_body" || type == "switch_block_statement_group";
 }
 
@@ -91,8 +92,8 @@ Declared pattern_regions(TSNode instance, Span block) {
     bool direct = true;
     Span proven = bytes_of(instance);
     auto node = instance;
-    auto up = ts_node_parent(node);
-    for (; !ts_node_is_null(up); node = up, up = ts_node_parent(up)) {
+    auto up = parse::parent_of(node);
+    for (; !ts_node_is_null(up); node = up, up = parse::parent_of(up)) {
         const std::string_view type = ts_node_type(up);
         const auto sign = field(up, "operator");
         const std::string_view op = ts_node_is_null(sign) ? "" : ts_node_type(sign);

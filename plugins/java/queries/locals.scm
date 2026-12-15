@@ -41,4 +41,45 @@
 (type_pattern (identifier) @local.definition .)
 (record_pattern_component (identifier) @local.definition .)
 
-(identifier) @local.reference
+; A name is a use where a value can stand. The name after a dot (`this.repo`,
+; `items.sum()`) and a called method's name are members, never locals, and the
+; grammar gives them the node of any other name: the places are listed. A
+; `case RED:` label is not one: in a switch over an enum it is the member, and
+; only the selector's type tells that from a local constant `RED`.
+[
+  (argument_list (identifier) @local.reference)
+  (array_initializer (identifier) @local.reference)
+  (assert_statement (identifier) @local.reference)
+  (dimensions_expr (identifier) @local.reference)
+  (expression_statement (identifier) @local.reference)
+  (guard (identifier) @local.reference)
+  (parenthesized_expression (identifier) @local.reference)
+  (return_statement (identifier) @local.reference)
+  (string_interpolation (identifier) @local.reference)
+  (throw_statement (identifier) @local.reference)
+  (update_expression (identifier) @local.reference)
+  (yield_statement (identifier) @local.reference)
+  (method_reference . (identifier) @local.reference)
+  (array_access array: (identifier) @local.reference)
+  (array_access index: (identifier) @local.reference)
+  (assignment_expression left: (identifier) @local.reference)
+  (assignment_expression right: (identifier) @local.reference)
+  (binary_expression left: (identifier) @local.reference)
+  (binary_expression right: (identifier) @local.reference)
+  (cast_expression value: (identifier) @local.reference)
+  (element_value_pair value: (identifier) @local.reference)
+  (enhanced_for_statement value: (identifier) @local.reference)
+  (explicit_constructor_invocation object: (identifier) @local.reference)
+  (field_access object: (identifier) @local.reference)
+  (for_statement condition: (identifier) @local.reference)
+  (instanceof_expression left: (identifier) @local.reference)
+  (lambda_expression body: (identifier) @local.reference)
+  (method_invocation object: (identifier) @local.reference)
+  (resource value: (identifier) @local.reference)
+  (resource . (identifier) @local.reference .)
+  (ternary_expression condition: (identifier) @local.reference)
+  (ternary_expression consequence: (identifier) @local.reference)
+  (ternary_expression alternative: (identifier) @local.reference)
+  (unary_expression operand: (identifier) @local.reference)
+  (variable_declarator value: (identifier) @local.reference)
+]

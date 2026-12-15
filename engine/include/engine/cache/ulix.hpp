@@ -28,10 +28,14 @@
 
 namespace ulsp::cache {
 
+/// 19: index.ulix's FILES, RECORDS and KEYWORD_TARGETS are cold blocks
+/// (engine/cache/cold_block.hpp), as FACTS entries, SEARCH and RESOLVE were;
+/// VIEW has no body and signature hash columns (a FACTS entry's digests hold
+/// them).
 /// 18: the C++ scope columns of FACTS entries, plus the namespace alias columns
 /// that #223 added without a bump. A format 16 or 17 cache may therefore hold
 /// either layout; nothing but this number tells them apart.
-inline constexpr std::uint32_t ulix_format = 18;
+inline constexpr std::uint32_t ulix_format = 19;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

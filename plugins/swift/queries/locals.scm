@@ -45,4 +45,6 @@
 (statements
   (property_declaration name: (pattern bound_identifier: (simple_identifier) @local.definition)))
 
-(simple_identifier) @local.reference
+; In `self.ratio = ratio` the name after the dot is a member, never a local.
+((simple_identifier) @local.reference
+  (#not-has-ancestor? @local.reference navigation_suffix))

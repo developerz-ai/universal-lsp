@@ -34,7 +34,7 @@ Sections:
 | FACTS              | the facts segments this checkpoint names, with their keys                                 | answers                     |
 | RECORDS            | path → facts key, graph node ids                                                          | answers                     |
 | KEYWORD_TARGETS    | Python keyword-label reference rows, each with its callee's node id and parameter row     | navigation                  |
-| VIEW (30 sections) | the read model: symbol table columns, strings, row/node maps, query-graph adjacency       | answers, **zero-copy mmap** |
+| VIEW (28 sections) | the read model: symbol table columns, strings, row/node maps, query-graph adjacency       | answers, **zero-copy mmap** |
 | SEARCH             | the search index (trigram, prefix, BM25 postings) of exactly that read model              | `search`, `symbol`          |
 | RESOLVE            | per source file: import resolutions, resolved edges, consulted names, import stems        | going live (integrating)    |
 | PACKS              | the packs, and every packed section's chunks                                              | every open                  |
@@ -44,10 +44,17 @@ column delta + varint encoded: `engine/cache/column_codec.hpp`; RESOLVE's column
 and RECORDS' node ids too). An empty string reference is one byte, a one-line range
 implies its end column, a reference's context, receiver typing and path flag share a
 byte. SEARCH stores BM25 postings as row gaps and prefix keys as shared prefixes.
-Facts bodies, SEARCH and RESOLVE use independent Zstandard frames when they shrink.
-Their payloads decode when a query or the resolver needs them. VIEW remains mapped
-directly from its 8-byte-aligned pack chunks. A format change bumps `ulix_format`
-and rebuilds old caches.
+Facts bodies, SEARCH, RESOLVE and index.ulix's FILES, RECORDS and KEYWORD_TARGETS are
+cold blocks (`engine/cache/cold_block.hpp`): one Zstandard frame each (level 3) when
+it shrinks them. FILES and RECORDS spell every path, and RECORDS a content hash twice:
+a third of their size as a frame. Their payloads decode when an open, a query or the
+resolver needs them. VIEW remains mapped directly from its 8-byte-aligned pack chunks.
+A format change bumps `ulix_format` and rebuilds old caches.
+
+**Stored once.** A definition's body and signature hashes are in its file's FACTS
+entry (the digests), not in VIEW columns as well: the symbol diff is their one reader
+and decodes the digests of the files it compares (`engine_cache_test
+…ASymbolDiffAfterAWarmStartReadsTheHashesFromTheFilesDigests`). 16 bytes a symbol.
 
 VIEW stores the graph as one CSR offset array and one packed edge array per direction.
 Each edge array records its byte width and candidate bit count. A reader maps both

@@ -2,6 +2,8 @@
 // nothing known (patterns, loop variables).
 #include "generator.hpp"
 
+#include <algorithm>
+
 namespace ulsp::analysis::types::detail {
 
 void Generator::declare_unknown(TSNode pattern, int depth) {
@@ -25,7 +27,21 @@ void Generator::declare_unknown(TSNode pattern, int depth) {
     }
 }
 
-void Generator::binding(TSNode n, const NodeRule& r, int depth) {
+std::vector<TSNode> Generator::declarators(TSNode n, const NodeRule& r) {
+    std::vector<TSNode> out;
+    if (!declarator_rows_ || r.names.empty() || !r.values.empty()) {
+        return out;
+    }
+    for (const auto c : named(n)) {
+        const auto* cr = rule(c);
+        if (ts_node_type(c) == r.names && cr != nullptr && cr->role == Role::binding) {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+void Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherited) {
     const auto under_local = [&] {
         const auto parent = ts_node_parent(n); // a walk down from the root
         return !ts_node_is_null(parent) && ts_node_type(parent) == r.local_under;
@@ -34,6 +50,18 @@ void Generator::binding(TSNode n, const NodeRule& r, int depth) {
     // An assignment to a name nothing declared: a global with `local_under`
     // (Lua), else a name of the current scope (Python's function locals).
     const bool global = !r.local_under.empty();
+    if (const auto each = declarators(n, r); !each.empty()) {
+        // `Store a = x, b;`: one type, a declarator per name. An opaque type
+        // (`var`) is no annotation: the value's type is the name's.
+        const auto note = field(n, r.annotation);
+        const bool opaque = std::ranges::find(rules_.opaque, text(note)) != rules_.opaque.end();
+        const auto type =
+            ts_node_is_null(note) || opaque ? store_.unknown() : annotation(note, depth + 1);
+        for (const auto c : each) {
+            binding(c, *rule(c), depth + 1, opaque ? kNoId : type);
+        }
+        return;
+    }
     if (!r.names.empty()) {
         TSNode names{};
         TSNode values{};
@@ -58,8 +86,22 @@ void Generator::binding(TSNode n, const NodeRule& r, int depth) {
     }
     const auto target = field(n, r.name);
     const auto note = field(n, r.annotation);
-    const auto annotated = ts_node_is_null(note) ? kNoId : annotation(note, depth + 1);
+    const auto annotated = inherited != kNoId      ? inherited
+                           : ts_node_is_null(note) ? kNoId
+                                                   : annotation(note, depth + 1);
     const auto value = field(n, r.value);
+    const std::uint32_t beside =
+        (ts_node_is_null(note) ? 0U : 1U) + (ts_node_is_null(value) ? 0U : 1U);
+    if (const auto all = holds_several(n, r, beside) ? fields(n, r.name) : std::vector<TSNode>{};
+        all.size() > 1) {
+        // `var a, b Store`: each name has the type; values are not paired.
+        (void)expr(value, depth + 1);
+        for (const auto name : all) {
+            bind_target(name, kNoId, annotated == kNoId ? store_.unknown() : annotated, declares,
+                        global, depth + 1);
+        }
+        return;
+    }
     if (ts_node_is_null(value)) {
         bind_target(target, kNoId, annotated, declares, global, depth + 1);
         return;
@@ -163,6 +205,144 @@ void Generator::bind_target(TSNode target, TermId value, TermId annotated, bool 
     // A pattern (destructuring, `a, b = ...`): its names, declared or
     // assigned, have no known type from here on.
     declare_unknown(target, depth);
+}
+
+void Generator::comprehension(TSNode n, const NodeRule& r, int depth) {
+    const auto body = field(n, "body");
+    const auto clauses = named(n);
+    const auto loop = [&](TSNode clause) {
+        return std::string_view(ts_node_type(clause)) == r.names;
+    };
+    const auto iterable = [&](TSNode clause) {
+        const auto target = field(clause, r.name);
+        for (const auto part : named(clause)) {
+            if (!ts_node_eq(part, target)) {
+                visit(part, depth + 2);
+            }
+        }
+    };
+    const auto first = std::ranges::find_if(clauses, loop);
+    if (first == clauses.end()) {
+        visit(body, depth + 1);
+        return;
+    }
+
+    // Only the first iterable runs outside the scope. Even later loop targets
+    // shadow outer names throughout the entire comprehension scope.
+    iterable(*first);
+    push_scope({});
+    for (const auto clause : clauses) {
+        if (loop(clause)) {
+            declare_unknown(field(clause, r.name), depth + 1);
+        }
+    }
+    for (const auto clause : clauses) {
+        if (ts_node_eq(clause, *first) || ts_node_eq(clause, body)) {
+            continue;
+        }
+        if (loop(clause)) {
+            iterable(clause);
+        } else {
+            visit(clause, depth + 1);
+        }
+    }
+    visit(body, depth + 1);
+    pop_scope();
+}
+
+void Generator::scope(TSNode n, const NodeRule& r, int depth) {
+    // The node's own `name` is declared once `value` has been read: Go's
+    // `switch v := v.(type)` reads the outer `v`, and after an initializer
+    // (`switch v := make(); x := v.(type)`) the one it bound. With `body`,
+    // what follows the body is read after the scope closes (Java's `catch`
+    // and `finally` never see a resource).
+    const auto value = field(n, r.value);
+    const auto last = field(n, r.body);
+    const auto own = r.names.empty() ? field(n, r.name) : TSNode{};
+    push_scope({});
+    if (!r.names.empty()) {
+        for (const auto c : named(n)) {
+            if (std::string_view(ts_node_type(c)) == r.names) {
+                declare_unknown(field(c, r.name), depth);
+            }
+        }
+    }
+    hoist(n, 0);
+    if (ts_node_is_null(last) && ts_node_is_null(own)) {
+        children(n, depth);
+        pop_scope();
+        return;
+    }
+    bool pending = !ts_node_is_null(own);
+    if (pending && ts_node_is_null(value)) {
+        declare_unknown(own, depth);
+        pending = false;
+    }
+    std::vector<TSNode> after;
+    bool inside = true;
+    for (const auto c : named(n)) {
+        if (ts_node_eq(c, own)) {
+            continue;
+        }
+        if (inside) {
+            visit(c, depth + 1);
+        } else {
+            after.push_back(c);
+        }
+        if (pending && ts_node_eq(c, value)) {
+            declare_unknown(own, depth);
+            pending = false;
+        }
+        inside = inside && !ts_node_eq(c, last);
+    }
+    pop_scope();
+    for (const auto c : after) {
+        visit(c, depth + 1);
+    }
+}
+
+void Generator::declares(TSNode n, const NodeRule& r, int depth) {
+    const auto target = field(n, r.name);
+    const auto note = field(n, r.annotation);
+    const auto value = field(n, r.value);
+    const auto body = field(n, r.body);
+    const auto listed = [&](TSNode c) { return std::string_view(ts_node_type(c)) == r.names; };
+    const auto part = [&](TSNode c) {
+        return ts_node_eq(c, target) || ts_node_eq(c, note) || ts_node_eq(c, value);
+    };
+    // `value` (a loop's iterable, a pattern's subject) is read before the
+    // names exist: `for (Store item : item)` reads the outer `item`.
+    if (!ts_node_is_null(value)) {
+        visit(value, depth + 1);
+    }
+    // With `body`, the names are in force there only, in a scope of its own;
+    // whatever else the node holds is read outside it.
+    const bool scoped = !ts_node_is_null(body);
+    if (scoped) {
+        for (const auto c : named(n)) {
+            if (!part(c) && !listed(c) && !ts_node_eq(c, body)) {
+                visit(c, depth + 1);
+            }
+        }
+        push_scope({});
+    }
+    const auto* tr = rule(target);
+    if (!ts_node_is_null(note) && tr != nullptr && tr->role == Role::identifier) {
+        // `for (Store each : all)`: the name has the type it is declared with.
+        bind_target(target, kNoId, annotation(note, depth + 1), true, false, depth + 1);
+    } else if (!ts_node_is_null(target)) {
+        declare_unknown(target, depth);
+    }
+    for (const auto c : named(n)) {
+        if (listed(c)) {
+            declare_unknown(c, depth);
+        } else if (scoped ? ts_node_eq(c, body) : !part(c)) {
+            visit(c, depth + 1);
+        }
+    }
+    if (scoped) {
+        pop_scope();
+    }
 }
 
 } // namespace ulsp::analysis::types::detail

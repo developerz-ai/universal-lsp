@@ -110,4 +110,117 @@ return {
     { kind = "env_var", calls = { "System.getenv" } },
     -- `@Table(name = "users")` is an annotation, matched in facts.scm.
   },
+
+  -- Tier 3: the declared types of locals, fields, parameters and results;
+  -- `var` from its value; `new`; members through `this` and, for a field
+  -- this class declares, without it; static members through the class.
+  -- Overloads, inherited or interface members from another file, anonymous
+  -- classes, wildcards and bounded type parameters are unknown.
+  types = {
+    style = "typescript",
+    opaque = { "var" },
+    primitives = { "String" },
+    array_type = "Array",
+    nodes = {
+      { node = "decimal_integer_literal", role = "literal", type = "long", modifier = "l" },
+      { node = "decimal_integer_literal", role = "literal", type = "int" },
+      { node = "decimal_floating_point_literal", role = "literal", type = "float", modifier = "f" },
+      { node = "decimal_floating_point_literal", role = "literal", type = "double" },
+      { node = "string_literal", role = "literal", type = "String" },
+      { node = "character_literal", role = "literal", type = "char" },
+      { node = "true", role = "literal", type = "boolean" },
+      { node = "false", role = "literal", type = "boolean" },
+      { node = "identifier", role = "identifier" },
+      -- A class's name: the type in an annotation, the class in `new Store()`.
+      { node = "type_identifier", role = "identifier" },
+      { node = "type_identifier", role = "annotation", form = "named" },
+      { node = "integral_type", role = "annotation", form = "primitive" },
+      { node = "floating_point_type", role = "annotation", form = "primitive" },
+      { node = "boolean_type", role = "annotation", form = "primitive" },
+      { node = "void_type", role = "annotation", form = "primitive" },
+      { node = "generic_type", role = "annotation", form = "generic" },
+      { node = "array_type", role = "annotation", form = "array", arguments = "dimensions" },
+      -- `Store a = x, b;`: the type is the declaration's, each name a declarator.
+      { node = "local_variable_declaration", role = "binding", names = "variable_declarator", annotation = "type" },
+      {
+        node = "field_declaration",
+        role = "binding",
+        names = "variable_declarator",
+        annotation = "type",
+        modifier = "static",
+      },
+      { node = "variable_declarator", role = "binding", name = "name", value = "value" },
+      { node = "formal_parameter", role = "parameter", name = "name", annotation = "type" },
+      -- The iterable (`value`) is read first; the loop variable has its
+      -- declared type in the `body`, and ends with it.
+      {
+        node = "enhanced_for_statement",
+        role = "declares",
+        name = "name",
+        annotation = "type",
+        value = "value",
+        body = "body",
+      },
+      -- A pattern variable lives where its match is proven: flow the rows
+      -- cannot follow, so no type. A resource has its declared type.
+      { node = "instanceof_expression", role = "declares", name = "name" },
+      { node = "type_pattern", role = "declares", names = "identifier" },
+      { node = "record_pattern_component", role = "declares", names = "identifier" },
+      { node = "resource", role = "declares", name = "name", annotation = "type", value = "value" },
+      { node = "catch_formal_parameter", role = "declares", name = "name" },
+      { node = "catch_clause", role = "scope" },
+      -- The resources and the body: `catch` and `finally` come after `body`
+      -- and never see a resource.
+      { node = "try_with_resources_statement", role = "scope", body = "body" },
+      {
+        node = "method_declaration",
+        role = "function",
+        name = "name",
+        parameters = "parameters",
+        result = "type",
+        body = "body",
+        type_parameters = "type_parameters",
+        modifier = "static",
+      },
+      { node = "constructor_declaration", role = "function", name = "name", parameters = "parameters", body = "body" },
+      { node = "lambda_expression", role = "function", parameters = "parameters", body = "body" },
+      { node = "block", role = "scope" },
+      { node = "constructor_body", role = "scope" },
+      { node = "for_statement", role = "scope" },
+      { node = "return_statement", role = "return" },
+      {
+        node = "class_declaration",
+        role = "class",
+        name = "name",
+        body = "body",
+        extends = "superclass",
+        type_parameters = "type_parameters",
+      },
+      {
+        node = "interface_declaration",
+        role = "class",
+        name = "name",
+        body = "body",
+        extends = "extends_interfaces",
+        type_parameters = "type_parameters",
+      },
+      { node = "enum_declaration", role = "class", name = "name", body = "body" },
+      { node = "record_declaration", role = "class", name = "name", body = "body" },
+      { node = "this", role = "self" },
+      { node = "field_access", role = "member", object = "object", property = "field" },
+      -- `a.b(x)` is one node: `object` the receiver, `property` the method.
+      { node = "method_invocation", role = "call", object = "object", property = "name", arguments = "arguments" },
+      { node = "object_creation_expression", role = "construct", callee = "type", arguments = "arguments" },
+      { node = "cast_expression", role = "cast", annotation = "type", value = "value" },
+      { node = "parenthesized_expression", role = "transparent" },
+      { node = "array_access", role = "index", object = "array" },
+      {
+        node = "binary_expression",
+        role = "operator",
+        field = "operator",
+        operators = { "==", "!=", "<", "<=", ">", ">=", "&&", "||" },
+        type = "boolean",
+      },
+    },
+  },
 }

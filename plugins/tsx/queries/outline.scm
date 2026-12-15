@@ -67,3 +67,10 @@
 (call_expression
   function: (identifier) @context (#any-of? @context "describe" "suite" "context" "it" "test" "specify")
   arguments: (arguments . (string (string_fragment) @name))) @item
+
+(enum_body
+  name: (property_identifier) @name @item)
+
+(enum_body
+  (enum_assignment
+    name: (property_identifier) @name) @item)

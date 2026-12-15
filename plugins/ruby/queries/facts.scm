@@ -120,6 +120,43 @@
   ])) @definition.method
   (#strip! @name "^:"))
 
+; `alias_method :length, :size` defines the method `length`.
+((call
+  !receiver
+  method: (identifier) @_m (#eq? @_m "alias_method")
+  arguments: (argument_list . (simple_symbol) @name)) @definition.method
+  (#strip! @name "^:"))
+
+; `class Admin::UsersController`, `class A::B::C::D`: the path before the name
+; is its owner.
+((class
+  name: (scope_resolution scope: (_) @qualifier name: (constant) @name)) @definition.class
+  (#not-match? @qualifier "^::"))
+((module
+  name: (scope_resolution scope: (_) @qualifier name: (constant) @name)) @definition.module
+  (#not-match? @qualifier "^::"))
+; `class ::Rooted::Thing`, `class ::A::B::Thing`: owned by the path from the
+; root, whatever module the line is written in.
+(class
+  name: (scope_resolution
+    scope: [
+      (scope_resolution !scope name: (constant) @qualifier.absolute)
+      (scope_resolution
+        scope: (scope_resolution !scope name: (constant) @qualifier.absolute)
+        name: (constant) @qualifier)]
+    name: (constant) @name)) @definition.class
+(module
+  name: (scope_resolution
+    scope: [
+      (scope_resolution !scope name: (constant) @qualifier.absolute)
+      (scope_resolution
+        scope: (scope_resolution !scope name: (constant) @qualifier.absolute)
+        name: (constant) @qualifier)]
+    name: (constant) @name)) @definition.module
+
+; `$verbose = false` at the top of a file declares the global.
+(program (assignment left: (global_variable) @name) @definition.variable)
+
 ; `attr_accessor :realm` defines the method `realm`.
 ((call
   !receiver

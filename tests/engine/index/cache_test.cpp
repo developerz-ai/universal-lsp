@@ -1,14 +1,17 @@
 // The engine cache's failure modes: a crash at every checkpoint step, a
 // corrupt or foreign checkpoint, a plugin/grammar version bump. The rule
 // under test: never a wrong answer — the previous checkpoint, or a rebuild.
+#include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/cache/ulix.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "engine/index/symbol_diff.hpp"
 #include "index_fixture.hpp"
 
 #include <cstring>
+#include <map>
 #include <memory>
 #include <stdexcept>
 
@@ -116,7 +119,9 @@ TEST_F(CacheTest, AnOldCheckpointIsRejectedBeforeReadingRecords) {
         EXPECT_TRUE(has_python);
 
         const auto file = cache::UlixFile::open(index_path);
-        cache::ByteReader records(file.require(5, "RECORDS"), "RECORDS fixture");
+        std::string scratch;
+        cache::ByteReader records(cache::decode_cold_block(file.require(5, "RECORDS"), scratch),
+                                  "RECORDS fixture");
         EXPECT_EQ(records.u8(), 1U);
         ASSERT_EQ(records.u32(), loaded.state.records.size());
         for (const auto& record : loaded.state.records) {
@@ -298,9 +303,51 @@ TEST_F(CacheTest, AFirstCheckpointStaysWithinItsSizeBudget) {
                 static_cast<unsigned long long>(w.facts_bytes),
                 static_cast<unsigned long long>(w.pack_bytes),
                 static_cast<unsigned long long>(w.index_bytes));
-    EXPECT_LT(w.facts_bytes, 2'650U);
-    EXPECT_LT(w.pack_bytes, 5'300U);
-    EXPECT_LT(w.index_bytes, 4'550U);
+    EXPECT_LT(w.facts_bytes, 2'450U);
+    EXPECT_LT(w.pack_bytes, 3'600U);
+    EXPECT_LT(w.index_bytes, 3'770U);
+}
+
+// FILES and RECORDS repeat every path, and RECORDS a content hash twice: a
+// third of their size once compressed (0.64 MB of django's 22 MB cache).
+TEST_F(CacheTest, TheFileTableAndRecordsAreStoredAsColdBlocks) {
+    for (int i = 0; i < 40; ++i) {
+        spit(repo() / ("go/pkg/handlers/handler_" + std::to_string(i) + ".go"),
+             "package handlers\n\nfunc Handle" + std::to_string(i) + "() {}\n");
+    }
+    first_checkpoint();
+    const auto file = cache::UlixFile::open(cache() / cache::index_file);
+    for (const auto& [id, name] : {std::pair{3U, "FILES"}, std::pair{5U, "RECORDS"}}) {
+        const auto stored = file.require(id, name);
+        std::string scratch;
+        const auto decoded = cache::decode_cold_block(stored, scratch);
+        EXPECT_EQ(stored.front(), 1) << name << " is not a Zstandard frame";
+        EXPECT_LT(stored.size() * 2, decoded.size()) << name;
+    }
+    auto reopened = open();
+    reopened->load_answers();
+    EXPECT_EQ(reopened->load_report().source, LoadReport::Source::own);
+    EXPECT_EQ(indexer::resolve_symbol(*reopened->snapshot(), "Handle39").size(), 1U);
+}
+
+// The read model carries no body or signature hash: the symbol diff takes
+// them from the file's digests, which a warm start leaves encoded.
+TEST_F(CacheTest, ASymbolDiffAfterAWarmStartReadsTheHashesFromTheFilesDigests) {
+    spit(repo() / "go/diffed.go", "package main\n\nfunc body_changes() int { return 1 }\n\n"
+                                  "func signature_changes(a int) {}\n\nfunc stays() {}\n");
+    first_checkpoint();
+    auto index = open();
+    index->load_answers();
+    const auto before = index->snapshot();
+    spit(repo() / "go/diffed.go", "package main\n\nfunc body_changes() int { return 2 }\n\n"
+                                  "func signature_changes(a int, b int) {}\n\nfunc stays() {}\n");
+    const auto after = index->settle().snapshot;
+    std::map<std::string, std::string> changes;
+    for (const auto& d : indexer::symbol_diff(*before, *after)) {
+        changes.emplace(d.name, indexer::to_string(*d.change()));
+    }
+    EXPECT_EQ(changes, (std::map<std::string, std::string>{{"body_changes", "body"},
+                                                           {"signature_changes", "signature"}}));
 }
 
 TEST_F(CacheTest, KeywordTargetsSurviveWarmLoadAndRefreshWhenTheCalleeChanges) {

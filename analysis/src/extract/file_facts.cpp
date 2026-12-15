@@ -2,6 +2,7 @@
 
 #include "analysis/parse/injections.hpp"
 #include "analysis/parse/locals.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/types/annotate.hpp"
 #include "code_spans.hpp"
@@ -52,9 +53,24 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
     const auto& query = queries.extraction();
     const auto roles = detail::roles_for(query, context.scratch);
     options.match_limit = 2 * rules.match_limit; // tags.scm's matches and the facts query's
+    // The root's type below the root: only an error recovery puts it there.
+    bool root_type_nested = false;
     status.fold(parse::run_query(query, root, source, options, [&](const parse::Match& m) {
+        if (m.pattern == queries.root_sentinel()) {
+            root_type_nested = root_type_nested || !ts_node_eq(m.captures.front().node, root);
+            return;
+        }
         out.add(query, m, roles, rules, queries.from_rules(m.pattern));
     }));
+    if (const auto* rooted = queries.rooted(); rooted != nullptr && !status.cancelled) {
+        const auto rooted_roles = detail::roles_for(*rooted, context.scratch);
+        if (!root_type_nested) {
+            options.max_start_depth = 0;
+        }
+        status.fold(parse::run_query(*rooted, root, source, options, [&](const parse::Match& m) {
+            out.add(*rooted, m, rooted_roles, rules, queries.rooted_from_rules(m.pattern));
+        }));
+    }
     if (locals) {
         out.find_locals(*locals);
     }
@@ -65,6 +81,9 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
 core::Result<FileFacts> extract_from_tree(const parse::Language& language, const TSTree* tree,
                                           std::string_view bytes, const ExtractContext& context) {
     const TSNode root = ts_tree_root_node(tree);
+    // For every parse::parent_of() below, on this thread. Not const: they
+    // move its cursor, through the thread's pointer to it.
+    parse::ParentCache parents;
     detail::Collector collector(bytes, context.scratch);
     Status status;
     run_language(language, root, bytes, context, collector, status);

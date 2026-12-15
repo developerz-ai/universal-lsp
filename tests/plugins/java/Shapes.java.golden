@@ -54,11 +54,11 @@ def class Point @26:1-36:2 name@26:8-26:13 sig="record Point(int x, int y)"
   def field Point.y @26:21-26:26 name@26:25-26:26 sig="int y"
   def method Point.Point @27:5-29:6 name@27:5-27:10 sig="Point"
   def method Point.check @31:5-31:36 name@31:17-31:22 mods=static sig="static void check(int value)"
-  def method Point.origin @33:5-35:6 name@33:18-33:24 mods=static sig="static Point origin()"
+  def method Point.origin @33:5-35:6 name@33:18-33:24 mods=static type=Point sig="static Point origin()"
 def class Store @38:1-40:2 name@38:7-38:12 sig="class Store<T>"
   def method Store.put @39:5-39:24 name@39:10-39:13 sig="void put(T item)"
 def class Circle @42:1-57:2 name@43:13-43:19 mods=final sig="@Audited(\"shape\") final class Circle implements Shape"
-  def field Circle.store @44:5-44:32 name@44:26-44:31 vis=private sig="private Store<Point> store;"
+  def field Circle.store @44:5-44:32 name@44:26-44:31 vis=private type=Store sig="private Store<Point> store;"
   def method Circle.Circle @46:5-48:6 name@46:5-46:11 sig="Circle(Store<Point> store)"
   def method Circle.area @50:5-52:6 name@50:19-50:23 vis=public sig="public double area()"
   def method Circle.compareTo @54:5-56:6 name@54:16-54:25 vis=public sig="public int compareTo(Shape other)"
@@ -66,7 +66,7 @@ def class Square @59:1-67:2 name@59:13-59:19 mods=final sig="final class Square 
   def method Square.area @60:5-62:6 name@60:19-60:23 vis=public sig="public double area()"
   def method Square.compareTo @64:5-66:6 name@64:16-64:25 vis=public sig="public int compareTo(Shape other)"
 def class Canvas @69:1-102:2 name@69:7-69:13 sig="class Canvas"
-  def field Canvas.shapes @70:5-70:58 name@70:31-70:37 vis=private mods=final sig="private final List<Shape> shapes = new ArrayList<>();"
+  def field Canvas.shapes @70:5-70:58 name@70:31-70:37 vis=private mods=final type=List sig="private final List<Shape> shapes = new ArrayList<>();"
   def method Canvas.draw @72:5-89:6 name@72:10-72:14 sig="void draw(Object target)"
   def method Canvas.paintOne @91:5-91:42 name@91:18-91:26 vis=private sig="private void paintOne(Shape shape)"
   def method Canvas.paint @93:5-93:45 name@93:18-93:23 vis=private sig="private void paint(int left, int top)"
@@ -98,7 +98,7 @@ ref type Store @44:13-44:18 in=Circle.store
 ref type Point @44:19-44:24 in=Circle.store
 ref type Store @46:12-46:17 in=Circle.Circle
 ref type Point @46:18-46:23 in=Circle.Circle
-ref write store @47:14-47:19 in=Circle.Circle recv=this
+ref write store @47:14-47:19 in=Circle.Circle recv=this rtype=Circle
 ref type Shape @54:26-54:31 in=Circle.compareTo
 ref inherit Store @59:28-59:33 in=Square
 ref type Shape @59:34-59:39 in=Square
@@ -111,19 +111,19 @@ ref type Object @72:15-72:21 in=Canvas.draw
 ref instantiate Circle @73:26-73:32 in=Canvas.draw
 ref instantiate Store @73:37-73:42 in=Canvas.draw
 ref type Point @73:43-73:48 in=Canvas.draw
-ref call area @74:16-74:20 in=Canvas.draw recv=circle
+ref call area @74:16-74:20 in=Canvas.draw recv=circle rtype=Circle
 ref type Circle @75:31-75:37 in=Canvas.draw
 ref call area @76:19-76:23 in=Canvas.draw recv=found
 ref type Resource @78:14-78:22 in=Canvas.draw
 ref call open @78:34-78:38 in=Canvas.draw
-ref call read @79:22-79:26 in=Canvas.draw recv=resource
+ref call read @79:22-79:26 in=Canvas.draw recv=resource rtype=Resource
 ref type Square @82:18-82:24 in=Canvas.draw
 ref call area @82:42-82:46 in=Canvas.draw recv=square
 ref call paint @83:46-83:51 in=Canvas.draw
-ref call forEach @86:16-86:23 in=Canvas.draw recv=shapes
+ref call forEach @86:16-86:23 in=Canvas.draw recv=shapes rtype=List
 ref read paintOne @86:30-86:38 in=Canvas.draw recv=this
-ref call stream @87:16-87:22 in=Canvas.draw recv=shapes
-ref call map @87:25-87:28 in=Canvas.draw recv=?
+ref call stream @87:16-87:22 in=Canvas.draw recv=shapes rtype=List
+ref call map @87:25-87:28 in=Canvas.draw recv=? rpath=List stream()
 ref read area @87:37-87:41 in=Canvas.draw recv=Circle
 ref call run @88:16-88:19 in=Canvas.draw recv=Canvas
 ref instantiate Canvas @88:20-88:26 in=Canvas.draw
@@ -162,6 +162,7 @@ Shapes.java:Canvas.draw -calls[heuristic]-> Shapes.java:Circle.area
 Shapes.java:Canvas.draw -calls[heuristic]-> Shapes.java:Square.area
 Shapes.java:Canvas.draw -calls[resolved]-> Shapes.java:Canvas.paint
 Shapes.java:Canvas.draw -calls[resolved]-> Shapes.java:Canvas.run
+Shapes.java:Canvas.draw -calls[resolved]-> Shapes.java:Circle.area
 Shapes.java:Canvas.draw -instantiates[resolved]-> Shapes.java:Canvas
 Shapes.java:Canvas.draw -instantiates[resolved]-> Shapes.java:Circle
 Shapes.java:Canvas.draw -instantiates[resolved]-> Shapes.java:Store

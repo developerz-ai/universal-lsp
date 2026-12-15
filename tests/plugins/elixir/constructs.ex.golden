@@ -1,0 +1,132 @@
+## outline
+L2 defmodule Shop.Shape
+L4 callback area
+L5 callback name
+L7 type t
+L8 typep internal
+L9 opaque token
+L14 defprotocol Shop.Area
+L17 def area
+L18 def scale
+L21 defimpl Shop.Area
+L22 def area
+L23 def scale
+L26 defmodule Shop.Error
+L30 def exception
+L33 defmodule Shop.Macros
+L34 defmacro unless_nil
+L40 defmacrop private_macro
+L42 defguard is_side
+L43 defguardp is_small
+L45 defmacro __using__
+L54 defmodule Shop.Store
+L69 defmodule Entry
+L74 defdelegate size
+L75 defdelegate fetch!
+L77 def start_link
+L80 def init
+L85 def handle_call
+L89 def handle_call
+L92 def total
+L93 def total
+L95 def total
+L106 def load
+L119 defp fetch
+L126 defp names
+L131 def kind?
+L135 defmodule Shop.Lookup
+L136 callback fetch
+L137 macrocallback expand
+
+## facts
+language elixir
+def module Shop.Shape @2:1-12:4 name@2:11-2:21 sig="defmodule Shop.Shape do"
+  def function Shop.Shape.area @4:3-4:33 name@4:13-4:17 sig="@callback area(t()) :: float()"
+  def function Shop.Shape.name @5:3-5:33 name@5:13-5:17 sig="@callback name() :: String.t()"
+  def type Shop.Shape.t @7:3-7:58 name@7:9-7:10 sig="@type t :: %__MODULE__{side: float(), name: String.t()}"
+  def type Shop.Shape.internal @8:3-8:32 name@8:10-8:18 sig="@typep internal :: {:ok, t()}"
+  def type Shop.Shape.token @9:3-9:31 name@9:11-9:16 sig="@opaque token :: reference()"
+def interface Shop.Area @14:1-19:4 name@14:13-14:22 sig="defprotocol Shop.Area do"
+  def function Shop.Area.area @17:3-17:18 name@17:7-17:11 sig="def area(shape)"
+  def function Shop.Area.scale @18:3-18:27 name@18:7-18:12 sig="def scale(shape, factor)"
+def function Shop.Area.Shop.Shape.area @22:3-22:43 name@22:7-22:11 sig="def area(%{side: side}), do: side * side"
+def function Shop.Area.Shop.Shape.scale @23:3-23:69 name@23:7-23:12 sig="def scale(shape, factor), do: %{shape | side: shape.side * f..."
+def module Shop.Error @26:1-31:4 name@26:11-26:21 sig="defmodule Shop.Error do"
+  def function Shop.Error.exception @30:3-30:77 name@30:7-30:16 sig="def exception(opts), do: %__MODULE__{message: Keyword.get(op..."
+def module Shop.Macros @33:1-52:4 name@33:11-33:22 sig="defmodule Shop.Macros do"
+  def macro Shop.Macros.unless_nil @34:3-38:6 name@34:12-34:22 sig="defmacro unless_nil(value, do: block) do"
+  def macro Shop.Macros.private_macro @40:3-40:36 name@40:13-40:26 vis=private sig="defmacrop private_macro(x), do: x"
+  def macro Shop.Macros.is_side @42:3-42:63 name@42:12-42:19 sig="defguard is_side(value) when is_number(value) and value >= 0"
+  def macro Shop.Macros.is_small @43:3-43:44 name@43:13-43:21 vis=private sig="defguardp is_small(value) when value < 10"
+  def macro Shop.Macros.__using__ @45:3-51:6 name@45:12-45:21 sig="defmacro __using__(opts) do"
+    def constant Shop.Macros.__using__.limit @49:7-49:40 name@49:8-49:13 sig="@limit unquote(opts[:limit] || 8)"
+def module Shop.Store @54:1-133:4 name@54:11-54:21 sig="defmodule Shop.Store do"
+  def constant Shop.Store.limit @65:3-65:11 name@65:4-65:9 sig="@limit 8"
+  def constant Shop.Store.names @66:3-66:28 name@66:4-66:9 sig="@names ~w(square circle)a"
+  def module Shop.Store.Entry @69:3-72:6 name@69:13-69:18 sig="defmodule Entry do"
+  def function Shop.Store.size @74:3-74:35 name@74:15-74:19 sig="defdelegate size(store), to: Map"
+  def function Shop.Store.fetch! @75:3-75:54 name@75:15-75:21 sig="defdelegate fetch!(store, id), to: Map, as: :fetch!"
+  def function Shop.Store.start_link @77:3-77:91 name@77:7-77:17 sig="def start_link(opts \\\\ []), do: GenServer.start_link(__MOD..."
+  def function Shop.Store.init @80:3-82:6 name@80:7-80:11 sig="def init(opts) do"
+  def function Shop.Store.handle_call @85:3-87:6 name@85:7-85:18 sig="def handle_call({:get, id}, _from, state) when is_integer(id..."
+  def function Shop.Store.handle_call#1 @89:3-89:66 name@89:7-89:18 sig="def handle_call(:all, _from, state), do: {:reply, state, sta..."
+  def function Shop.Store.total @92:3-92:32 name@92:7-92:12 sig="def total(shapes, opts \\\\ [])"
+  def function Shop.Store.total#1 @93:3-93:32 name@93:7-93:12 sig="def total([], _opts), do: 0.0"
+  def function Shop.Store.total#2 @95:3-104:6 name@95:7-95:12 sig="def total(shapes, opts) when is_list(shapes) do"
+  def function Shop.Store.load @106:3-117:6 name@106:7-106:11 sig="def load(id) do"
+  def function Shop.Store.fetch @119:3-124:6 name@119:8-119:13 vis=private sig="defp fetch(id) do"
+  def function Shop.Store.names @126:3-126:65 name@126:8-126:13 vis=private sig="defp names, do: for(name <- @names, name != :circle, do: nam..."
+  def function Shop.Store.kind? @131:5-131:39 name@131:9-131:14 sig="def kind?(unquote(kind)), do: true"
+def module Shop.Lookup @135:1-138:4 name@135:11-135:22 sig="defmodule Shop.Lookup do"
+  def function Shop.Lookup.fetch @136:3-136:47 name@136:13-136:18 sig="@callback fetch(key) :: key when key: term()"
+  def function Shop.Lookup.expand @137:3-137:56 name@137:18-137:24 sig="@macrocallback expand(ast) :: ast when ast: Macro.t()"
+ref inherit Shop.Area @21:9-21:18
+ref call get @30:57-30:60 in=Shop.Error.exception recv=Keyword
+ref call is_number @42:32-42:41 in=Shop.Macros.is_side
+ref type Shop.Shape @48:18-48:28 in=Shop.Macros.__using__
+ref import Shape @59:15-59:20 in=Shop.Store
+ref import Area @59:22-59:26 in=Shop.Store
+ref import Err @60:25-60:28 in=Shop.Store
+ref inherit Shop.Shape @64:14-64:24 in=Shop.Store
+ref read Map @74:32-74:35 in=Shop.Store.size
+ref read Map @75:38-75:41 in=Shop.Store.fetch!
+ref call start_link @77:45-77:55 in=Shop.Store.start_link recv=GenServer
+ref type GenServer @79:9-79:18 in=Shop.Store
+ref call new @81:15-81:18 in=Shop.Store.init recv=Map
+ref call is_integer @85:50-85:60 in=Shop.Store.handle_call
+ref call get @86:18-86:21 in=Shop.Store.handle_call recv=Map
+ref call is_list @95:32-95:39 in=Shop.Store.total
+ref call get @96:21-96:24 in=Shop.Store.total recv=Keyword
+ref call map @101:13-101:16 in=Shop.Store.total recv=Enum
+ref call area @101:23-101:27 in=Shop.Store.total recv=Area
+ref call map @102:13-102:16 in=Shop.Store.total recv=Enum
+ref call reduce @103:13-103:19 in=Shop.Store.total recv=Enum
+ref call fetch @107:26-107:31 in=Shop.Store.load
+ref type Entry @108:11-108:16 in=Shop.Store.load
+ref call unless_nil @109:7-109:17 in=Shop.Store.load
+ref call info @110:16-110:20 in=Shop.Store.load recv=Logger
+ref type Err @113:23-113:26 in=Shop.Store.load
+ref call call @120:20-120:24 in=Shop.Store.fetch recv=GenServer
+ref type Entry @122:8-122:13 in=Shop.Store.fetch
+ref read names @126:32-126:37 in=Shop.Store.names
+import "Shop.Macros" @47:7-47:25
+import "GenServer" @55:3-55:37
+import "Shop.Macros" @56:3-56:28
+import "Shop.Macros" @57:3-57:44
+import "Enum" @58:3-58:32
+import "Shop.Shape" @59:15-59:20 names=Shape
+import "Shop.Area" @59:22-59:26 names=Area
+import "Shop.Error" @60:3-60:28 names=Err
+import "Logger" @62:3-62:17
+
+## edges
+constructs.ex:Shop.Macros.__using__ -references[resolved]-> constructs.ex:Shop.Shape
+constructs.ex:Shop.Store -extends[resolved]-> constructs.ex:Shop.Shape
+constructs.ex:Shop.Store.fetch -references[resolved]-> constructs.ex:Shop.Store.Entry
+constructs.ex:Shop.Store.load -calls[name_unique]-> constructs.ex:Shop.Macros.unless_nil
+constructs.ex:Shop.Store.load -calls[resolved]-> constructs.ex:Shop.Store.fetch
+constructs.ex:Shop.Store.load -references[resolved]-> constructs.ex:Shop.Error
+constructs.ex:Shop.Store.load -references[resolved]-> constructs.ex:Shop.Store.Entry
+constructs.ex:Shop.Store.names -reads_candidate[heuristic of 2]-> constructs.ex:Shop.Store.names
+constructs.ex:Shop.Store.names -reads_candidate[heuristic of 2]-> constructs.ex:Shop.Store.names
+constructs.ex:Shop.Store.total -calls[resolved]-> constructs.ex:Shop.Area.area

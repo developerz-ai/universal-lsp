@@ -2,6 +2,7 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_KEYWORD_OWNER_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "collector.hpp"
@@ -70,8 +71,8 @@ inline void add_parameters(FileFacts& f, std::pmr::vector<RawParam>& params, Int
 /// An identifier directly returned from a function is a parameter read only
 /// if that exact function declares it. A nested expression has its own rules.
 inline TSNode direct_parameter_read(TSNode name, std::string_view source) {
-    const auto body = ts_node_parent(ts_node_parent(name));
-    const auto function = ts_node_parent(body);
+    const auto body = parse::parent_of(parse::parent_of(name));
+    const auto function = parse::parent_of(body);
     if (ts_node_is_null(function) ||
         std::string_view(ts_node_type(function)) != "function_definition") {
         return {};
@@ -101,13 +102,13 @@ inline TSNode direct_parameter_read(TSNode name, std::string_view source) {
 inline void
 record_keyword_owner(Refs& refs, TSNode name,
                      const std::pmr::unordered_map<std::uint64_t, std::uint32_t>& calls) {
-    const auto parent = ts_node_parent(name);
+    const auto parent = parse::parent_of(name);
     if (ts_node_is_null(parent) || std::string_view(ts_node_type(parent)) != "keyword_argument" ||
         !ts_node_eq(name, ts_node_child_by_field_name(parent, "name", 4))) {
         return;
     }
     auto owner = kNone;
-    const auto call = ts_node_parent(ts_node_parent(parent));
+    const auto call = parse::parent_of(parse::parent_of(parent));
     if (!ts_node_is_null(call) && std::string_view(ts_node_type(call)) == "call") {
         auto callee = ts_node_child_by_field_name(call, "function", 8);
         if (!ts_node_is_null(callee) && std::string_view(ts_node_type(callee)) == "attribute") {

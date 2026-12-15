@@ -12,6 +12,52 @@
 (function_definition
   declarator: (pointer_declarator declarator: (function_declarator declarator: (identifier) @name))) @definition.function
 
+; Macros, enumerators and the typedefs whose name is inside a declarator:
+; `typedef int (*compare_fn)(int);`, `typedef void handler_t(int);`,
+; `typedef struct node *node_ptr;`, `typedef int vec3[3];`.
+(preproc_def name: (identifier) @name) @definition.macro
+(preproc_function_def name: (identifier) @name) @definition.macro
+(enumerator name: (identifier) @name) @definition.constant
+(type_definition
+  declarator: [
+    (pointer_declarator declarator: (type_identifier) @name)
+    (pointer_declarator declarator: (pointer_declarator declarator: (type_identifier) @name))
+    (array_declarator declarator: (type_identifier) @name)
+    (function_declarator declarator: (type_identifier) @name)
+    (function_declarator
+      declarator: (parenthesized_declarator
+        (pointer_declarator declarator: (type_identifier) @name)))]) @definition.type
+
+; Members: `double x, y;`, `struct point *next;`, `char name[32];`,
+; `double (*area)(const struct shape *self);`.
+(field_declaration
+  declarator: [
+    (field_identifier) @name
+    (pointer_declarator declarator: (field_identifier) @name)
+    (pointer_declarator declarator: (pointer_declarator declarator: (field_identifier) @name))
+    (array_declarator declarator: (field_identifier) @name)
+    (function_declarator
+      declarator: (parenthesized_declarator
+        (pointer_declarator declarator: (field_identifier) @name)))]) @definition.field
+
+; File-level variables, declared (`extern int count;`) or defined, under any
+; nesting of conditionals and `extern "C" { }`. One in a function is a local,
+; also under a conditional of its own (and K&R parameter declarations are none).
+((declaration
+  declarator: [
+    (identifier) @name
+    (pointer_declarator declarator: (identifier) @name)
+    (array_declarator declarator: (identifier) @name)
+    (init_declarator
+      declarator: [
+        (identifier) @name
+        (pointer_declarator declarator: (identifier) @name)
+        (pointer_declarator declarator: (array_declarator declarator: (identifier) @name))
+        (array_declarator declarator: (identifier) @name)])]) @definition.variable
+  (#not-has-ancestor? @definition.variable function_definition compound_statement))
+; A `static` variable or prototype is this file's alone, as a function is.
+(declaration (storage_class_specifier) @_static (#eq? @_static "static")) @scope.file
+
 ; A `static` function has internal linkage: no other file can mean it.
 (function_definition (storage_class_specifier) @_static (#eq? @_static "static")) @scope.file
 

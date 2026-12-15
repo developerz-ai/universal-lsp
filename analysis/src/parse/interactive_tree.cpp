@@ -120,6 +120,22 @@ core::Result<ReparseKind> InteractiveTree::reparse(bool full, const std::stop_to
         return core::fail(cancelled());
     }
     TreeHandle next = std::move(parsed).value();
+    // Where an incremental reparse differs from a fresh one, it is in how it
+    // recovered from an error (incremental_facts_test: every divergence over
+    // 38 000 random edits in 16 languages had one). So a tree with an error in
+    // it is never taken from the incremental path: what is extracted from a
+    // file must not depend on the edits that led to its text.
+    if (!full && ts_node_has_error(ts_tree_root_node(next.get()))) {
+        auto fresh = parse(
+            {.language = language_, .bytes = text_, .old_tree = nullptr, .included_ranges = {}},
+            stop);
+        if (!fresh) {
+            needs_full_ = true;
+            return core::fail(cancelled());
+        }
+        next = std::move(fresh).value();
+        full = true;
+    }
 #if !defined(NDEBUG)
     if (!full) {
         auto fresh = parse(

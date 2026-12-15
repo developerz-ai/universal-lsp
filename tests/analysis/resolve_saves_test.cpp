@@ -96,10 +96,10 @@ TEST(Saves, MovingTheEndOfAClosurePastAUseResolves) {
     const std::string head = "package p\ntype A struct{}\nfunc (A) Run() {}\ntype B struct{}\n"
                              "func (B) Run() {}\nfunc use(s A) {\n\tfunc() {\n\t\ts := B{}\n";
     Saves project({{"a.go", head + "\t}()\n\ts.Run()\n\t//x\n}\n"}});
-    EXPECT_NE(project.edges().find("a.go:use -calls[heuristic]-> a.go:A.Run"), std::string::npos)
+    EXPECT_NE(project.edges().find("a.go:use -calls[resolved]-> a.go:A.Run"), std::string::npos)
         << project.edges();
     EXPECT_EQ(project.save("a.go", head + "\t//x\n\ts.Run()\n\t}()\n}\n"), 1U);
-    EXPECT_NE(project.edges().find("a.go:use -calls[heuristic]-> a.go:B.Run"), std::string::npos)
+    EXPECT_NE(project.edges().find("a.go:use -calls[resolved]-> a.go:B.Run"), std::string::npos)
         << project.edges();
 }
 

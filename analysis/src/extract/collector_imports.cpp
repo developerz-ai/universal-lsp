@@ -1,5 +1,6 @@
 // The import rows of a file: one per statement, its spec and bound names
 // gathered from every match on it.
+#include "analysis/parse/parent_cache.hpp"
 #include "collector.hpp"
 #include "def_attributes.hpp"
 #include "interner.hpp"
@@ -17,7 +18,7 @@ namespace {
 std::uint32_t block_end(TSNode node) {
     constexpr std::array<std::string_view, 6> blocks{"do_block",     "else_block",  "after_block",
                                                      "rescue_block", "catch_block", "stab_clause"};
-    for (auto up = ts_node_parent(node); !ts_node_is_null(up); up = ts_node_parent(up)) {
+    for (auto up = parse::parent_of(node); !ts_node_is_null(up); up = parse::parent_of(up)) {
         if (std::ranges::find(blocks, ts_node_type(up)) != blocks.end()) {
             return ts_node_end_byte(up);
         }
@@ -34,9 +35,9 @@ std::string group_joint(std::string_view text, TSNode prefix, TSNode source) {
         return std::string_view(ts_node_type(node)) == "{" ||
                (!ts_node_is_null(first) && std::string_view(ts_node_type(first)) == "{");
     };
-    auto around = ts_node_parent(source);
+    auto around = parse::parent_of(source);
     while (!ts_node_is_null(around) && ts_node_start_byte(around) >= end) {
-        around = ts_node_parent(around);
+        around = parse::parent_of(around);
     }
     std::string joint;
     for (std::uint32_t i = 0; i < ts_node_child_count(around); ++i) {

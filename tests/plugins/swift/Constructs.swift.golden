@@ -1,0 +1,343 @@
+## outline
+L6 let limit
+L7 var counter
+L8 typealias Id
+L9 typealias Mapper
+L11 protocol Shape
+L12 associatedtype Unit
+L13 var name
+L14 var sides
+L15 func area
+L16 func scale
+L17 init
+L20 extension Shape
+L21 var label
+L23 func doubled
+L28 enum Event
+L29 case started
+L30 case moved
+L31 case named
+L32 case chained
+L34 let initial
+L36 var isMove
+L42 enum Color
+L43 case green
+L43 case red
+L46 struct Point
+L47 var x
+L48 var y
+L49 let zero
+L55 subscript
+L60 struct Clamped
+L62 var wrappedValue
+L65 class Base
+L66 var cache
+L67 var label
+L68 var total
+L69 var parent
+L70 var ratio
+L71 var count
+L72 var kind
+L74 var size
+L79 var observed
+L84 init
+L88 init
+L92 deinit
+L96 func compute
+L98 func make
+L100 func with
+L104 struct Options
+L105 let rawValue
+L109 class Square
+L110 typealias Unit
+L111 let sides
+L112 let name
+L113 let side
+L115 init
+L121 func area
+L122 func scale
+L123 func compute
+L124 var description
+L127 extension Square
+L131 extension Array
+L132 func largest
+L135 actor Registry
+L136 var shapes
+L138 func add
+L143 func load
+L149 func total
+L179 func debugOnly
+L182 struct App
+L184 func main
+
+## facts
+language swift
+def variable limit @6:1-6:14 name@6:5-6:10 sig="let limit = 8"
+def variable counter @7:1-7:16 name@7:5-7:12 sig="var counter = 0"
+def type Id @8:1-8:21 name@8:11-8:13 sig="typealias Id = Int64"
+def type Mapper @9:1-9:31 name@9:11-9:17 sig="typealias Mapper<T> = (T) -> T"
+def interface Shape @11:1-18:2 name@11:10-11:15 sig="protocol Shape: AnyObject, CustomStringConvertible"
+  def type Shape.Unit @12:5-12:24 name@12:20-12:24 sig="associatedtype Unit"
+  def field Shape.name @13:5-13:29 name@13:9-13:13 sig="var name: String { get }"
+  def field Shape.sides @14:5-14:34 name@14:16-14:21 mods=static sig="static var sides: Int { get }"
+  def method Shape.area @15:5-15:26 name@15:10-15:14 sig="func area() -> Double"
+  def method Shape.scale @16:5-16:43 name@16:19-16:24 sig="mutating func scale(by factor: Double)"
+  def method Shape.init @17:5-17:23 name@17:5-17:9 sig="init(side: Double)"
+def field Shape.label @21:5-21:50 name@21:9-21:14 sig="var label: String { \"\\(name):\\(Self.sides)\" }"
+def method Shape.doubled @23:5-25:6 name@23:10-23:17 sig="func doubled() -> Double"
+def type Event @28:1-40:2 name@28:6-28:11 sig="enum Event: Equatable"
+  def constant Event.started @29:5-29:17 name@29:10-29:17 sig="case started"
+  def constant Event.moved @30:5-30:31 name@30:10-30:15 sig="case moved(x: Int, y: Int)"
+  def constant Event.named @31:5-31:23 name@31:10-31:15 sig="case named(String)"
+  def constant Event.chained @32:5-32:33 name@32:19-32:26 sig="indirect case chained(Event)"
+  def field Event.initial @34:5-34:39 name@34:16-34:23 mods=static sig="static let initial = Event.started"
+  def field Event.isMove @36:5-39:6 name@36:9-36:15 sig="var isMove: Bool {"
+def type Color @42:1-44:2 name@42:6-42:11 sig="enum Color: String, CaseIterable"
+  def constant Color.red @43:5-43:32 name@43:10-43:13 sig="case red = \"r\", green = \"g\""
+  def constant Color.green @43:5-43:32 name@43:21-43:26 sig="case red = \"r\", green = \"g\""
+def type Point @46:1-58:2 name@46:8-46:13 sig="struct Point: Hashable"
+  def field Point.x @47:5-47:16 name@47:9-47:10 sig="var x = 0.0"
+  def field Point.y @48:5-48:16 name@48:9-48:10 sig="var y = 0.0"
+  def field Point.zero @49:5-49:30 name@49:16-49:20 mods=static sig="static let zero = Point()"
+  def method Point.subscript @55:5-57:6 name@55:5-55:14 sig="subscript(index: Int) -> Double {"
+def type Clamped @60:1-63:2 name@61:8-61:15 sig="@propertyWrapper struct Clamped"
+  def field Clamped.wrappedValue @62:5-62:29 name@62:9-62:21 sig="var wrappedValue: Double"
+def class Base @65:1-107:2 name@65:12-65:16 vis=public sig="open class Base<T: Shape>"
+  def field Base.cache @66:5-66:37 name@66:17-66:22 vis=private sig="private var cache: [Id: T] = [:]"
+  def field Base.label @67:5-67:39 name@67:29-67:34 vis=private sig="public private(set) var label = \"\""
+  def field Base.total @68:5-68:39 name@68:14-68:19 sig="lazy var total: Double = compute()"
+  def field Base.parent @69:5-69:27 name@69:14-69:20 sig="weak var parent: Base?"
+  def field Base.ratio @70:5-70:31 name@70:18-70:23 sig="@Clamped var ratio: Double"
+  def field Base.count @71:5-71:25 name@71:16-71:21 mods=static sig="static var count = 0"
+  def field Base.kind @72:5-72:38 name@72:15-72:19 sig="class var kind: String { \"base\" }"
+  def field Base.size @74:5-77:6 name@74:9-74:13 sig="var size: Int {"
+  def field Base.observed @79:5-82:6 name@79:9-79:17 sig="var observed = 0 {"
+  def method Base.init @84:5-86:6 name@84:5-84:9 sig="init(ratio: Double)"
+  def method Base.init#1 @88:5-90:6 name@88:17-88:21 sig="convenience init?()"
+  def method Base.deinit @92:5-94:6 name@92:5-92:11 sig="deinit"
+  def method Base.compute @96:5-96:35 name@96:10-96:17 sig="func compute() -> Double"
+  def method Base.make @98:5-98:39 name@98:16-98:20 sig="class func make() -> Base?"
+  def method Base.with @100:5-102:6 name@100:16-100:20 mods=final sig="final func with<R>(_ mapper: (T) throws -> R) rethrows -> R?"
+  def type Base.Options @104:5-106:6 name@104:12-104:19 sig="struct Options: OptionSet"
+    def field Base.Options.rawValue @105:9-105:26 name@105:13-105:21 sig="let rawValue: Int"
+def class Square @109:1-125:2 name@109:13-109:19 mods=final sig="final class Square: Base<Square>, Shape"
+  def type Square.Unit @110:5-110:28 name@110:15-110:19 sig="typealias Unit = Double"
+  def field Square.sides @111:5-111:25 name@111:16-111:21 mods=static sig="static let sides = 4"
+  def field Square.name @112:5-112:21 name@112:9-112:13 sig="let name: String"
+  def field Square.side @113:5-113:29 name@113:17-113:21 vis=private sig="private let side: Double"
+  def method Square.init @115:5-119:6 name@115:14-115:18 sig="required init(side: Double)"
+  def method Square.area @121:5-121:42 name@121:10-121:14 sig="func area() -> Double"
+  def method Square.scale @122:5-122:37 name@122:10-122:15 sig="func scale(by factor: Double)"
+  def method Square.compute @123:5-123:49 name@123:19-123:26 mods=override sig="override func compute() -> Double"
+  def field Square.description @124:5-124:37 name@124:9-124:20 sig="var description: String { name }"
+def method Array.largest @132:5-132:70 name@132:10-132:17 sig="func largest() -> Element?"
+def class Registry @135:1-141:2 name@135:7-135:15 sig="actor Registry"
+  def field Registry.shapes @136:5-136:41 name@136:17-136:23 vis=private sig="private var shapes: [any Shape] = []"
+  def method Registry.add @138:5-140:6 name@138:10-138:13 sig="func add(_ shape: some Shape)"
+def function load @143:1-147:2 name@143:6-143:10 sig="func load(repo: Repo, id: Id) async throws -> Record?"
+def function total @149:1-174:2 name@149:6-149:11 sig="func total(_ shapes: [any Shape], extra: any Shape..., scale..."
+def function debugOnly @179:1-179:20 name@179:6-179:15 sig="func debugOnly()"
+def type App @182:1-187:2 name@183:8-183:11 sig="@main struct App"
+  def method App.main @184:5-186:6 name@184:17-184:21 mods=static sig="static func main()"
+ref decorate testable @4:2-4:10
+ref import Kinds @4:18-4:23
+ref type Int64 @8:16-8:21 in=Id
+ref type T @9:24-9:25 in=Mapper
+ref type T @9:30-9:31 in=Mapper
+ref inherit AnyObject @11:17-11:26 in=Shape
+ref inherit CustomStringConvertible @11:28-11:51 in=Shape
+ref type String @13:15-13:21 in=Shape.name
+ref type Int @14:23-14:26 in=Shape.sides
+ref type Double @15:20-15:26 in=Shape.area
+ref type Double @16:36-16:42 in=Shape.scale
+ref type Double @17:16-17:22 in=Shape.init
+ref type Shape @20:11-20:16
+ref type String @21:16-21:22 in=Shape.label
+ref type Double @23:23-23:29 in=Shape.doubled
+ref call area @24:9-24:13 in=Shape.doubled
+ref inherit Equatable @28:13-28:22 in=Event
+ref type Int @30:19-30:22 in=Event.moved
+ref type Int @30:27-30:30 in=Event.moved
+ref type String @31:16-31:22 in=Event.named
+ref type Event @32:27-32:32 in=Event.chained
+ref type Bool @36:17-36:21 in=Event.isMove
+ref inherit String @42:13-42:19 in=Color
+ref inherit CaseIterable @42:21-42:33 in=Color
+ref inherit Hashable @46:15-46:23 in=Point
+ref call Point @49:23-49:28 in=Point.zero
+ref type Point @51:25-51:30 in=Point
+ref type Point @51:37-51:42 in=Point
+ref type Point @51:47-51:52 in=Point
+ref call Point @52:9-52:14 in=Point
+ref type Int @55:22-55:25 in=Point.subscript
+ref type Double @55:30-55:36 in=Point.subscript
+ref decorate propertyWrapper @60:2-60:17 in=Clamped
+ref type Double @62:23-62:29 in=Clamped.wrappedValue
+ref type Shape @65:20-65:25 in=Base
+ref type Id @66:25-66:27 in=Base.cache
+ref type T @66:29-66:30 in=Base.cache
+ref type Double @68:21-68:27 in=Base.total
+ref call compute @68:30-68:37 in=Base.total
+ref type Base @69:22-69:26 in=Base.parent
+ref decorate Clamped @70:6-70:13 in=Base.ratio
+ref type Double @70:25-70:31 in=Base.ratio
+ref type String @72:21-72:27 in=Base.kind
+ref type Int @74:15-74:18 in=Base.size
+ref write counter @76:15-76:22 in=Base.size
+ref write counter @80:19-80:26 in=Base.observed
+ref write counter @81:18-81:25 in=Base.observed
+ref type Double @84:17-84:23 in=Base.init
+ref write ratio @85:14-85:19 in=Base.init recv=self
+ref type Double @96:23-96:29 in=Base.compute
+ref type Base @98:26-98:30 in=Base.make
+ref type T @100:35-100:36 in=Base.with
+ref type R @100:48-100:49 in=Base.with
+ref type R @100:63-100:64 in=Base.with
+ref call map @101:22-101:25 in=Base.with recv=?
+ref inherit OptionSet @104:21-104:30 in=Base.Options
+ref type Int @105:23-105:26 in=Base.Options.rawValue
+ref inherit Base @109:21-109:25 in=Square
+ref type Square @109:26-109:32 in=Square
+ref inherit Shape @109:35-109:40 in=Square
+ref type Double @110:22-110:28 in=Square.Unit
+ref type String @112:15-112:21 in=Square.name
+ref type Double @113:23-113:29 in=Square.side
+ref type Double @115:25-115:31 in=Square.init
+ref write side @116:14-116:18 in=Square.init recv=self
+ref write name @117:14-117:18 in=Square.init recv=self
+ref call init @118:15-118:19 in=Square.init recv=super
+ref type Double @121:20-121:26 in=Square.area
+ref type Double @122:27-122:33 in=Square.scale
+ref type Double @123:32-123:38 in=Square.compute
+ref call area @123:41-123:45 in=Square.compute
+ref type String @124:22-124:28 in=Square.description
+ref type Square @127:11-127:17
+ref inherit Comparable @127:19-127:29 in=Square
+ref type Square @128:25-128:31
+ref type Square @128:38-128:44
+ref type Bool @128:49-128:53
+ref type Array @131:11-131:16
+ref type Shape @131:32-131:37
+ref type Element @132:23-132:30 in=Array.largest
+ref call max @132:39-132:42 in=Array.largest recv=self
+ref call area @132:48-132:52 in=Array.largest recv=$0
+ref call area @132:60-132:64 in=Array.largest recv=$1
+ref type Shape @136:30-136:35 in=Registry.shapes
+ref type Shape @138:28-138:33 in=Registry.add
+ref call append @139:16-139:22 in=Registry.add recv=shapes
+ref type Repo @143:17-143:21 in=load
+ref type Id @143:27-143:29 in=load
+ref type Record @143:47-143:53 in=load
+ref call find @144:36-144:40 in=load recv=repo
+ref call pair @145:32-145:36 in=load recv=repo
+ref type Shape @149:27-149:32 in=total
+ref type Shape @149:46-149:51 in=total
+ref type Double @149:63-149:69 in=total
+ref type Double @149:80-149:86 in=total
+ref type Shape @150:30-150:35 in=total
+ref type Double @150:40-150:46 in=total
+ref call area @150:55-150:59 in=total recv=shape
+ref type Mapper @152:17-152:23 in=total
+ref type Double @152:24-152:30 in=total
+ref call enumerated @154:34-154:44 in=total recv=shapes
+ref write sum @155:9-155:12 in=total
+ref call double @155:16-155:22 in=total
+ref call scaled @155:23-155:29 in=total
+ref call forEach @157:11-157:18 in=total recv=extra
+ref write sum @157:21-157:24 in=total
+ref call abs @157:28-157:31 in=total
+ref call doubled @157:35-157:42 in=total recv=$0
+ref type Square @159:24-159:30 in=total
+ref write sum @160:9-160:12 in=total
+ref call area @160:23-160:27 in=total recv=square
+ref call defer @164:9-164:14 in=total
+ref write counter @164:17-164:24 in=total
+ref call validate @167:13-167:21 in=total
+ref type ShapeError @168:26-168:36 in=total
+ref call print @169:9-169:14 in=total
+ref call print @171:9-171:14 in=total
+ref call map @173:19-173:22 in=total recv=shapes
+ref call area @173:28-173:32 in=total recv=$0
+ref call reduce @173:37-173:43 in=total recv=?
+ref decorate main @182:2-182:6 in=App
+ref call print @185:9-185:14 in=App.main
+ref call total @185:15-185:20 in=App.main
+ref call Square @185:22-185:28 in=App.main
+bind name: String in=Shape
+bind sides: Int in=Shape
+bind factor: Double in=Shape.scale
+bind side: Double in=Shape.init
+bind label: String in=Shape
+bind x: Int in=Event
+bind y: Int in=Event
+bind isMove: Bool in=Event
+bind zero: Point in=Point
+bind lhs: Point in=Point
+bind rhs: Point in=Point
+bind index: Int in=Point.subscript
+bind wrappedValue: Double in=Clamped
+bind T: Shape in=Base
+bind Id: T in=Base
+bind total: Double in=Base
+bind parent: Base in=Base
+bind ratio: Double in=Base
+bind kind: String in=Base
+bind size: Int in=Base
+bind ratio: Double in=Base.init
+bind ratio: Double in=Base
+bind rawValue: Int in=Base.Options
+bind name: String in=Square
+bind side: Double in=Square
+bind side: Double in=Square.init
+bind side: Double in=Square
+bind factor: Double in=Square.scale
+bind description: String in=Square
+bind lhs: Square
+bind rhs: Square
+bind Element: Shape
+bind repo: Repo in=load
+bind id: Id in=load
+bind scale: Double in=total
+bind double: Mapper in=total
+import "Foundation" @2:1-2:18
+import "Store.Record" @3:1-3:27
+import "Kinds" @4:1-4:23 names=Kinds
+
+## edges
+Constructs.swift -references[resolved]-> Constructs.swift:Shape
+Constructs.swift -references[resolved]-> Constructs.swift:Square
+Constructs.swift:App.main -calls[resolved]-> Constructs.swift:Square
+Constructs.swift:App.main -calls[resolved]-> Constructs.swift:total
+Constructs.swift:Array.largest -calls_candidate[heuristic of 2]-> Constructs.swift:Shape.area
+Constructs.swift:Array.largest -calls_candidate[heuristic of 2]-> Constructs.swift:Square.area
+Constructs.swift:Base -references[resolved]-> Constructs.swift:Shape
+Constructs.swift:Base.cache -references[resolved]-> Constructs.swift:Id
+Constructs.swift:Base.init -writes[resolved]-> Constructs.swift:Base.ratio
+Constructs.swift:Base.make -references[resolved]-> Constructs.swift:Base
+Constructs.swift:Base.observed -writes[resolved]-> Constructs.swift:counter
+Constructs.swift:Base.parent -references[resolved]-> Constructs.swift:Base
+Constructs.swift:Base.size -writes[resolved]-> Constructs.swift:counter
+Constructs.swift:Base.total -calls[resolved]-> Constructs.swift:Base.compute
+Constructs.swift:Event.chained -references[resolved]-> Constructs.swift:Event
+Constructs.swift:Point -calls[resolved]-> Constructs.swift:Point
+Constructs.swift:Point -references[resolved]-> Constructs.swift:Point
+Constructs.swift:Point.zero -calls[resolved]-> Constructs.swift:Point
+Constructs.swift:Registry.add -references[resolved]-> Constructs.swift:Shape
+Constructs.swift:Registry.shapes -references[resolved]-> Constructs.swift:Shape
+Constructs.swift:Shape.doubled -calls[resolved]-> Constructs.swift:Shape.area
+Constructs.swift:Square -extends[resolved]-> Constructs.swift:Base
+Constructs.swift:Square -extends[resolved]-> Constructs.swift:Shape
+Constructs.swift:Square -references[resolved]-> Constructs.swift:Square
+Constructs.swift:Square.compute -calls[resolved]-> Constructs.swift:Square.area
+Constructs.swift:Square.init -calls_candidate[heuristic of 2]-> Constructs.swift:Base.init
+Constructs.swift:Square.init -calls_candidate[heuristic of 2]-> Constructs.swift:Base.init
+Constructs.swift:Square.init -writes[resolved]-> Constructs.swift:Square.name
+Constructs.swift:Square.init -writes[resolved]-> Constructs.swift:Square.side
+Constructs.swift:load -references[resolved]-> Constructs.swift:Id
+Constructs.swift:total -calls_candidate[heuristic of 1]-> Constructs.swift:Shape.doubled
+Constructs.swift:total -calls_candidate[heuristic of 2]-> Constructs.swift:Shape.area
+Constructs.swift:total -calls_candidate[heuristic of 2]-> Constructs.swift:Square.area
+Constructs.swift:total -references[resolved]-> Constructs.swift:Mapper
+Constructs.swift:total -references[resolved]-> Constructs.swift:Shape
+Constructs.swift:total -references[resolved]-> Constructs.swift:Square
+Constructs.swift:total -writes[resolved]-> Constructs.swift:counter

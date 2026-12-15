@@ -104,23 +104,29 @@ std::string java_get(const std::string& body) {
 }
 
 TEST(BindingRegions, JavaBindingsEndWithTheirStatement) {
+    // `resolved` where Tier 3 proves the receiver's type (a declared local, a
+    // declared field read outside any pattern or resource); `heuristic` where
+    // only the binding region does (a catch or pattern variable).
     const std::string field = "[heuristic]-> A.java:Mux.get\n";
     const std::string local = "[heuristic]-> A.java:Router.get\n";
-    EXPECT_EQ(java_get(""), field);
-    EXPECT_EQ(java_get("for (Router r = load(); ok(); ) { }"), field);
-    EXPECT_EQ(java_get("for (Router r = load(); ok(); )"), local);
-    EXPECT_EQ(java_get("try (Router r = load()) { }"), field);
-    EXPECT_EQ(java_get("try (Router r = load()) { } finally { r.get(); }"), field);
-    EXPECT_EQ(java_get("try (Router r = load()) { r.get(); } finally { }"), field + local)
+    const std::string typed_field = "[resolved]-> A.java:Mux.get\n";
+    const std::string typed_local = "[resolved]-> A.java:Router.get\n";
+    EXPECT_EQ(java_get(""), typed_field);
+    EXPECT_EQ(java_get("for (Router r = load(); ok(); ) { }"), typed_field);
+    EXPECT_EQ(java_get("for (Router r = load(); ok(); )"), typed_local);
+    EXPECT_EQ(java_get("try (Router r = load()) { }"), typed_field);
+    EXPECT_EQ(java_get("try (Router r = load()) { } finally { r.get(); }"), typed_field);
+    EXPECT_EQ(java_get("try (Router r = load()) { r.get(); } finally { }"),
+              typed_field + typed_local)
         << "the body sees the resource, what follows the field";
     EXPECT_EQ(java_get("if (o instanceof Router r) { } else"), field);
     EXPECT_EQ(java_get("if (o instanceof Router r) { }"), field);
     EXPECT_EQ(java_get("if (o instanceof Router r)"), local);
     EXPECT_EQ(java_get("if (!(o instanceof Router r)) { return; }"), local);
     EXPECT_EQ(java_get("switch (o) { case Router r -> { } default -> { } }"), field);
-    EXPECT_EQ(java_get("Router r = load();"), local);
-    EXPECT_EQ(java_get("try { } catch (Router r) { }"), field);
-    EXPECT_EQ(java_get("try { } catch (Router r) { r.get(); }"), field + local);
+    EXPECT_EQ(java_get("Router r = load();"), typed_local);
+    EXPECT_EQ(java_get("try { } catch (Router r) { }"), typed_field);
+    EXPECT_EQ(java_get("try { } catch (Router r) { r.get(); }"), local + typed_field);
 }
 
 TEST(BindingRegions, AJavaPatternTypesOnlyWhatItsMatchProves) {

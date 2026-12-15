@@ -1,0 +1,63 @@
+source_file 1:1-122:1
+  bind Limit @14:7
+  bind Small @17:2
+  bind Large @18:2
+  bind hidden @19:2 <- 120:12
+  bind Default @22:5
+  bind count @25:2 <- 72:2
+  bind Verbose @26:2 <- 120:2
+  bind factor @46:8
+  bind ctx @59:13
+  function_declaration 66:1-68:2
+    bind name @66:10 <- 67:35
+    block 66:29-68:2
+  method_declaration 70:1-73:2
+    bind s @70:7 <- 71:2
+    bind id @70:20 <- 71:10
+    bind shape @70:27 <- 71:16
+    block 70:40-73:2
+  method_declaration 75:1-81:2
+    bind s @75:7 <- 77:23
+    bind total @75:24 <- 76:27 80:9
+    block 75:39-81:2
+      bind add @76:2 <- 78:3
+      func_literal 76:9-76:39
+        bind v @76:14 <- 76:36
+        block 76:25-76:39
+      for_statement 77:2-79:3
+        bind _ @77:6
+        bind item @77:9 <- 78:11
+        block 77:31-79:3
+  method_declaration 83:1-83:59
+    block 83:29-83:59
+  method_declaration 85:1-87:2
+    bind s @85:7 <- 86:2 86:19
+    bind item @85:25 <- 86:28
+    block 85:33-87:2
+  function_declaration 89:1-95:2
+    bind in @89:20 <- 90:26 91:20
+    bind f @89:28 <- 92:21
+    block 89:45-95:2
+      bind out @90:2 <- 92:3 92:16 94:9
+      for_statement 91:2-93:3
+        bind _ @91:6
+        bind v @91:9 <- 92:23
+        block 91:23-93:3
+  function_declaration 97:1-102:2
+    bind values @97:20 <- 98:20
+    bind sum @97:34 <- 99:3
+    block 97:41-102:2
+      for_statement 98:2-100:3
+        bind _ @98:6
+        bind v @98:9 <- 99:10
+        block 98:27-100:3
+  method_declaration 104:1-117:2
+    bind s @104:7 <- 106:5 107:18
+    bind ctx @104:20 <- 106:12 116:20
+    block 104:47-117:2
+      type_switch_statement 107:2-112:3
+        bind shape @107:9 <- 109:7
+      bind p @113:2 <- 115:13
+      bind stack @114:2 <- 115:2
+  function_declaration 119:1-121:2
+    block 119:13-121:2

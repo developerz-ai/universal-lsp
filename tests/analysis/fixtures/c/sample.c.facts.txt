@@ -1,7 +1,12 @@
 language c
 def type Point @5:1-8:9 name@8:3-8:8 sig="typedef struct Point {"
   def class Point.Point @5:9-8:2 name@5:16-5:21 sig="struct Point"
+    def field Point.Point.x @6:5-6:11 name@6:9-6:10 sig="int x;"
+    def field Point.Point.y @7:5-7:11 name@7:9-7:10 sig="int y;"
 def type Color @10:1-10:26 name@10:6-10:11 sig="enum Color"
+  def constant Color.RED @10:14-10:17 name@10:14-10:17 sig="RED"
+  def constant Color.GREEN @10:19-10:24 name@10:19-10:24 sig="GREEN"
+def variable counter @12:1-12:20 name@12:12-12:19 vis=file mods=static sig="static int counter;"
 def function add @15:1-18:2 name@15:12-15:15 vis=file mods=static sig="static int add(int a, int b)"
 def function main @20:1-24:2 name@20:5-20:9 sig="int main(void)"
 ref write counter @16:5-16:12 in=add

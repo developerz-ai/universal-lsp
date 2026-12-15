@@ -267,7 +267,7 @@ TEST(Resolve, AVariableChainsTailIsNotALocalBinding) {
                               "}\n"}});
     EXPECT_FALSE(has_edge(g, "A.java:A.f -calls[heuristic]-> A.java:Cache.find"))
         << test::reference_edges(g);
-    EXPECT_TRUE(has_edge(g, "A.java:A.g -calls[heuristic]-> A.java:Repo.find"))
+    EXPECT_TRUE(has_edge(g, "A.java:A.g -calls[resolved]-> A.java:Repo.find"))
         << test::reference_edges(g);
 }
 

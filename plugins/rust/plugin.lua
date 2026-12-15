@@ -108,4 +108,102 @@ return {
     -- `env!("X")` / `option_env!("X")` are macros, matched in facts.scm.
     { kind = "env_var", calls = { "std::env::var", "env::var", "std::env::var_os", "env::var_os" } },
   },
+
+  -- Tier 3: annotated `let`s, parameters, results and struct fields; struct
+  -- expressions; methods and associated functions of the `impl`s in the
+  -- file, `Self` and `self` included. A reference reads as what it refers to.
+  -- Number literals (their type follows their use), `?`, macros, patterns,
+  -- trait objects, bounded generics and a block's tail value are unknown.
+  types = {
+    style = "typescript",
+    nodes = {
+      { node = "string_literal", role = "literal", type = "str" },
+      { node = "raw_string_literal", role = "literal", type = "str" },
+      { node = "boolean_literal", role = "literal", type = "bool" },
+      { node = "char_literal", role = "literal", type = "char" },
+      { node = "identifier", role = "identifier" },
+      -- A type's name: the type in an annotation, the type itself in `Store { .. }`.
+      { node = "type_identifier", role = "identifier" },
+      { node = "type_identifier", role = "annotation", form = "named" },
+      { node = "primitive_type", role = "annotation", form = "primitive" },
+      { node = "reference_type", role = "annotation", form = "wrapper", annotation = "type" },
+      { node = "generic_type", role = "annotation", form = "generic", name = "type", arguments = "type_arguments" },
+      { node = "let_declaration", role = "binding", name = "pattern", annotation = "type", value = "value" },
+      { node = "parameter", role = "parameter", name = "pattern", annotation = "type" },
+      -- `method`: the instance itself. A function of an `impl` without it
+      -- is an associated function, read through the type (`Store::new`).
+      { node = "self_parameter", role = "parameter", method = true },
+      { node = "self", role = "self" },
+      {
+        node = "function_item",
+        role = "function",
+        name = "name",
+        parameters = "parameters",
+        result = "return_type",
+        body = "body",
+        type_parameters = "type_parameters",
+      },
+      {
+        node = "function_signature_item",
+        role = "function",
+        name = "name",
+        parameters = "parameters",
+        result = "return_type",
+        type_parameters = "type_parameters",
+      },
+      {
+        node = "closure_expression",
+        role = "function",
+        parameters = "parameters",
+        result = "return_type",
+        body = "body",
+      },
+      { node = "block", role = "scope" },
+      { node = "mod_item", role = "scope" },
+      { node = "return_expression", role = "return" },
+      -- A pattern's names have no type, and end where the pattern does: a
+      -- loop's with its body, an arm's with its value, an `if let`'s with
+      -- the `if`. What is matched is read before they exist.
+      { node = "for_expression", role = "declares", name = "pattern", value = "value", body = "body" },
+      { node = "let_condition", role = "declares", name = "pattern", value = "value" },
+      { node = "match_arm", role = "declares", name = "pattern", body = "value" },
+      -- `body`: an `if let`'s names end with the branch they matched for;
+      -- `else` comes after it and reads the outer ones.
+      { node = "if_expression", role = "scope", body = "consequence" },
+      { node = "while_expression", role = "scope" },
+      { node = "struct_item", role = "class", name = "name", body = "body", type_parameters = "type_parameters" },
+      { node = "enum_item", role = "class", name = "name" },
+      { node = "trait_item", role = "class", name = "name", body = "body", type_parameters = "type_parameters" },
+      {
+        node = "impl_item",
+        role = "class",
+        name = "type",
+        body = "body",
+        type_parameters = "type_parameters",
+      },
+      { node = "field_declaration", role = "field", name = "name", annotation = "type" },
+      { node = "field_expression", role = "member", object = "value", property = "field" },
+      { node = "scoped_identifier", role = "member", object = "path", property = "name" },
+      { node = "call_expression", role = "call", callee = "function", arguments = "arguments" },
+      { node = "struct_expression", role = "construct", callee = "name", arguments = "body" },
+      {
+        node = "field_initializer_list",
+        role = "record",
+        field = "field_initializer",
+        key = "field",
+        value = "value",
+        shorthand = "shorthand_field_initializer",
+      },
+      { node = "reference_expression", role = "transparent" },
+      { node = "parenthesized_expression", role = "transparent" },
+      { node = "type_cast_expression", role = "cast", annotation = "type", value = "value" },
+      {
+        node = "binary_expression",
+        role = "operator",
+        field = "operator",
+        operators = { "==", "!=", "<", "<=", ">", ">=", "&&", "||" },
+        type = "bool",
+      },
+    },
+  },
 }

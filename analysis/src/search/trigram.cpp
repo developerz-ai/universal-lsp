@@ -1,15 +1,16 @@
 #include "analysis/search/trigram.hpp"
 
 #include "engine/core/error.hpp"
+#include "trigram_cursor.hpp"
 
 #include <algorithm>
 #include <array>
-#include <bit>
+#include <memory_resource>
+#include <string>
 
 namespace ulsp::analysis::search {
 namespace {
 
-constexpr std::uint32_t kBlock = 128;
 // Token kinds in the top byte: a short token never equals a trigram.
 constexpr std::uint32_t kUnigram = 1U << 24U;
 constexpr std::uint32_t kBigram = 2U << 24U;
@@ -32,13 +33,18 @@ std::uint32_t pack(char a, char b, char c) {
 }
 
 // Normalized (lowercase alnum) spelling and which positions start a segment.
+// The strings live in a caller's stack arena: indexing a million names must
+// not be a million trips to the heap.
 struct Shape {
-    std::string norm;
-    std::vector<bool> head;
+    explicit Shape(std::pmr::memory_resource* arena) : norm(arena), head(arena) {}
+
+    std::pmr::string norm;
+    std::pmr::vector<std::uint8_t> head;
 };
 
-Shape shape(std::string_view name) {
-    Shape s;
+void shape(std::string_view name, Shape& s) {
+    s.norm.reserve(name.size());
+    s.head.reserve(name.size());
     char prev = 0;
     for (std::size_t i = 0; i < name.size(); ++i) {
         const char c = name[i];
@@ -49,10 +55,15 @@ Shape shape(std::string_view name) {
         const bool starts = prev == 0 || (upper(c) && lower(prev)) || (digit(c) != digit(prev)) ||
                             (upper(c) && upper(prev) && i + 1 < name.size() && lower(name[i + 1]));
         s.norm += upper(c) ? static_cast<char>(c - 'A' + 'a') : c;
-        s.head.push_back(starts);
+        s.head.push_back(starts ? 1 : 0);
         prev = c;
     }
-    return s;
+}
+
+void sort_unique(std::pmr::vector<std::uint32_t>& tokens) {
+    std::ranges::sort(tokens);
+    const auto dup = std::ranges::unique(tokens);
+    tokens.erase(dup.begin(), dup.end());
 }
 
 void put_varint(std::vector<std::uint8_t>& out, std::uint32_t v) {
@@ -63,82 +74,21 @@ void put_varint(std::vector<std::uint8_t>& out, std::uint32_t v) {
     out.push_back(static_cast<std::uint8_t>(v));
 }
 
-std::uint32_t get_varint(const std::vector<std::uint8_t>& in, std::uint32_t& at) {
-    std::uint32_t v = 0;
-    for (unsigned shift = 0;; shift += 7) {
-        const auto b = in[at++];
-        v |= std::uint32_t{b & 0x7FU} << shift;
-        if ((b & 0x80U) == 0) {
-            return v;
-        }
-    }
-}
-
-} // namespace
-
-// Walks one coded list in row order; advance() gallops by binary search over
-// the block skips before decoding inside a block.
-class TrigramIndex::Cursor {
-public:
-    explicit Cursor(const Postings& p) : p_(p) { load_block(0); }
-
-    bool valid() const noexcept { return index_ < p_.count; }
-
-    std::uint32_t value() const noexcept { return value_; }
-
-    void next() {
-        ++index_;
-        if (!valid()) {
-            return;
-        }
-        if (index_ % kBlock == 0) {
-            load_block(index_ / kBlock);
-        } else {
-            value_ += get_varint(p_.bytes, offset_);
-        }
-    }
-
-    void advance(std::uint32_t target) {
-        if (!valid() || value_ >= target) {
-            return;
-        }
-        const auto block = index_ / kBlock;
-        const auto it =
-            std::upper_bound(p_.skips.begin() + block + 1, p_.skips.end(), target,
-                             [](std::uint32_t t, const Skip& s) { return t < s.first; });
-        const auto target_block = static_cast<std::uint32_t>(it - p_.skips.begin()) - 1;
-        if (target_block > block) {
-            load_block(target_block);
-        }
-        while (valid() && value_ < target) {
-            next();
-        }
-    }
-
-private:
-    void load_block(std::uint32_t b) {
-        index_ = b * kBlock;
-        value_ = p_.skips[b].first;
-        offset_ = p_.skips[b].offset;
-    }
-
-    const Postings& p_;
-    std::uint32_t index_ = 0;
-    std::uint32_t value_ = 0;
-    std::uint32_t offset_ = 0;
-};
-
-std::vector<std::uint32_t> TrigramIndex::name_tokens(std::string_view name) {
-    const auto s = shape(name);
+// The name's tokens as add() indexes them, in no order and with repeats:
+// add() takes a row once per token anyway, and sorting sixty tokens per name
+// was a fifth of building the index.
+void tokens_of_name(std::string_view name, std::pmr::memory_resource* arena,
+                    std::pmr::vector<std::uint32_t>& out) {
+    Shape s(arena);
+    shape(name, s);
     const auto n = s.norm.size();
-    std::vector<std::uint32_t> out;
     if (n == 0) {
-        return out;
+        return;
     }
     // next head after each position
-    std::vector<std::size_t> next_head(n + 1, n);
+    std::pmr::vector<std::size_t> next_head(n + 1, n, arena);
     for (std::size_t i = n; i-- > 0;) {
-        next_head[i] = i + 1 < n && s.head[i + 1] ? i + 1 : next_head[i + 1];
+        next_head[i] = i + 1 < n && s.head[i + 1] != 0 ? i + 1 : next_head[i + 1];
     }
     auto successors = [&](std::size_t i) {
         std::array<std::size_t, 2> next{n, n};
@@ -150,6 +100,7 @@ std::vector<std::uint32_t> TrigramIndex::name_tokens(std::string_view name) {
         }
         return next;
     };
+    out.reserve(4 * n + 3);
     for (std::size_t i = 0; i < n; ++i) {
         for (const auto j : successors(i)) {
             if (j >= n) {
@@ -169,16 +120,29 @@ std::vector<std::uint32_t> TrigramIndex::name_tokens(std::string_view name) {
     if (const auto h = next_head[0]; h < n) {
         out.push_back(kBigram | pack(0, s.norm[0], s.norm[h]));
     }
-    std::ranges::sort(out);
-    const auto dup = std::ranges::unique(out);
-    out.erase(dup.begin(), dup.end());
-    return out;
+}
+
+// Room for the scratch of a name of ~75 characters; longer ones spill to the heap.
+constexpr std::size_t kScratchBytes = 2048;
+
+} // namespace
+
+std::vector<std::uint32_t> TrigramIndex::name_tokens(std::string_view name) {
+    std::array<std::byte, kScratchBytes> stack;
+    std::pmr::monotonic_buffer_resource arena(stack.data(), stack.size());
+    std::pmr::vector<std::uint32_t> tokens(&arena);
+    tokens_of_name(name, &arena, tokens);
+    sort_unique(tokens);
+    return {tokens.begin(), tokens.end()};
 }
 
 std::vector<std::uint32_t> TrigramIndex::query_tokens(std::string_view query) {
-    const auto s = shape(query);
+    std::array<std::byte, kScratchBytes> stack;
+    std::pmr::monotonic_buffer_resource arena(stack.data(), stack.size());
+    Shape s(&arena);
+    shape(query, s);
     const auto& q = s.norm;
-    std::vector<std::uint32_t> out;
+    std::pmr::vector<std::uint32_t> out(&arena);
     if (q.size() == 1) {
         out.push_back(kUnigram | pack(0, 0, q[0]));
     } else if (q.size() == 2) {
@@ -187,10 +151,8 @@ std::vector<std::uint32_t> TrigramIndex::query_tokens(std::string_view query) {
     for (std::size_t i = 0; i + 2 < q.size(); ++i) {
         out.push_back(pack(q[i], q[i + 1], q[i + 2]));
     }
-    std::ranges::sort(out);
-    const auto dup = std::ranges::unique(out);
-    out.erase(dup.begin(), dup.end());
-    return out;
+    sort_unique(out);
+    return {out.begin(), out.end()};
 }
 
 void TrigramIndex::add(std::uint32_t row, std::string_view name) {
@@ -198,70 +160,111 @@ void TrigramIndex::add(std::uint32_t row, std::string_view name) {
         throw core::InvariantError("search::TrigramIndex::add", "index already finished",
                                    "build a new index; a finished one is immutable");
     }
-    for (const auto t : name_tokens(name)) {
-        auto& list = raw_[t];
-        if (list.empty() || list.back() < row) {
-            list.push_back(row);
+    std::array<std::byte, kScratchBytes> stack;
+    std::pmr::monotonic_buffer_resource arena(stack.data(), stack.size());
+    std::pmr::vector<std::uint32_t> tokens(&arena);
+    tokens_of_name(name, &arena, tokens);
+    for (const auto t : tokens) {
+        auto& list = building_[t];
+        if (list.count != 0 && list.last >= row) {
+            continue; // rows come in increasing order; the same row twice counts once
         }
+        if (list.count % kBlock == 0) {
+            list.skips.push_back({row, static_cast<std::uint32_t>(list.bytes.size())});
+        } else {
+            put_varint(list.bytes, row - list.last);
+        }
+        list.last = row;
+        ++list.count;
     }
+}
+
+void TrigramIndex::append(std::uint32_t token, std::uint32_t count, std::span<const Skip> skips,
+                          std::string_view bytes) {
+    tokens_.push_back(token);
+    counts_.push_back(count);
+    skips_.insert(skips_.end(), skips.begin(), skips.end());
+    bytes_.insert(bytes_.end(), bytes.begin(), bytes.end());
+    skip_at_.push_back(static_cast<std::uint32_t>(skips_.size()));
+    byte_at_.push_back(bytes_.size());
 }
 
 void TrigramIndex::finish() {
-    for (auto& [token, rows] : raw_) {
-        Postings p;
-        p.count = static_cast<std::uint32_t>(rows.size());
-        for (std::size_t i = 0; i < rows.size(); ++i) {
-            if (i % kBlock == 0) {
-                p.skips.push_back({rows[i], static_cast<std::uint32_t>(p.bytes.size())});
-            } else {
-                put_varint(p.bytes, rows[i] - rows[i - 1]);
-            }
-        }
-        p.bytes.shrink_to_fit();
-        postings_.emplace(token, std::move(p));
+    std::vector<std::uint32_t> tokens;
+    tokens.reserve(building_.size());
+    std::size_t skips = 0;
+    std::size_t bytes = 0;
+    for (const auto& [token, list] : building_) {
+        tokens.push_back(token);
+        skips += list.skips.size();
+        bytes += list.bytes.size();
     }
-    raw_ = {};
+    std::ranges::sort(tokens);
+    tokens_.reserve(tokens.size());
+    counts_.reserve(tokens.size());
+    skip_at_.reserve(tokens.size() + 1);
+    byte_at_.reserve(tokens.size() + 1);
+    skips_.reserve(skips);
+    bytes_.reserve(bytes);
+    for (const auto token : tokens) {
+        auto& list = building_.at(token);
+        append(token, list.count, list.skips,
+               {reinterpret_cast<const char*>(list.bytes.data()), list.bytes.size()});
+        list = {}; // the arenas grow as the lists go: the peak is one copy, not two
+    }
+    building_ = {};
     finished_ = true;
 }
 
-const TrigramIndex::Postings* TrigramIndex::find(std::uint32_t token) const {
-    const auto it = postings_.find(token);
-    return it == postings_.end() ? nullptr : &it->second;
+TrigramIndex::List TrigramIndex::find(std::uint32_t token) const {
+    const auto it = std::ranges::lower_bound(tokens_, token);
+    if (it == tokens_.end() || *it != token) {
+        return {};
+    }
+    const auto i = static_cast<std::size_t>(it - tokens_.begin());
+    return {skips_.data() + skip_at_[i], bytes_.data() + byte_at_[i], counts_[i]};
 }
 
 std::vector<std::uint32_t> TrigramIndex::all_of(std::string_view query, std::size_t limit) const {
-    std::vector<const Postings*> lists;
+    std::vector<List> lists;
     for (const auto t : query_tokens(query)) {
-        const auto* p = find(t);
-        if (p == nullptr) {
+        const auto list = find(t);
+        if (list.count == 0) {
             return {};
         }
-        lists.push_back(p);
+        lists.push_back(list);
     }
-    if (lists.empty()) {
+    if (lists.empty() || limit == 0) {
         return {};
     }
-    std::ranges::sort(lists, {}, [](const Postings* p) { return p->count; });
+    std::ranges::sort(lists, {}, [](const List& l) { return l.count; });
+    std::vector<Cursor> cursors(lists.begin(), lists.end());
+    // Leapfrog: the shortest list proposes a row, every other list advances
+    // to it; the first that overshoots sends the leader forward to its row.
+    auto& lead = cursors.front();
     std::vector<std::uint32_t> out;
-    for (Cursor c(*lists.front()); c.valid(); c.next()) {
-        out.push_back(c.value());
-    }
-    for (std::size_t l = 1; l < lists.size() && !out.empty(); ++l) {
-        Cursor c(*lists[l]);
-        std::size_t kept = 0;
-        for (const auto row : out) {
+    while (lead.valid()) {
+        const auto row = lead.value();
+        bool everywhere = true;
+        for (std::size_t i = 1; i < cursors.size(); ++i) {
+            auto& c = cursors[i];
             c.advance(row);
             if (!c.valid()) {
+                return out;
+            }
+            if (c.value() != row) {
+                lead.advance(c.value());
+                everywhere = false;
                 break;
             }
-            if (c.value() == row) {
-                out[kept++] = row;
-            }
         }
-        out.resize(kept);
-    }
-    if (out.size() > limit) {
-        out.resize(limit);
+        if (everywhere) {
+            out.push_back(row);
+            if (out.size() == limit) {
+                break;
+            }
+            lead.next();
+        }
     }
     return out;
 }
@@ -273,17 +276,16 @@ std::vector<std::uint32_t> TrigramIndex::some_of(std::string_view query, std::si
     std::vector<std::uint8_t> shared(rows, 0);
     std::vector<std::uint32_t> out;
     for (const auto t : query_tokens(query)) {
-        const auto* p = find(t);
-        if (p == nullptr) {
-            continue;
-        }
-        for (Cursor c(*p); c.valid(); c.next()) {
-            auto& n = shared[c.value()];
-            if (n < 255) {
-                ++n;
-            }
-            if (n == min_shared) {
-                out.push_back(c.value());
+        const auto list = find(t);
+        for (Cursor c(list); c.valid(); c.next_block()) {
+            for (const auto row : c.rest()) {
+                auto& n = shared[row];
+                if (n < 255) {
+                    ++n;
+                }
+                if (n == min_shared) {
+                    out.push_back(row);
+                }
             }
         }
     }
@@ -318,34 +320,32 @@ void TrigramIndex::save(BytesOut& out) const {
         throw core::InvariantError("search::TrigramIndex::save", "the index is not finished",
                                    "finish() before saving");
     }
-    std::vector<std::uint32_t> tokens;
-    tokens.reserve(postings_.size());
-    for (const auto& [token, p] : postings_) {
-        tokens.push_back(token);
-    }
-    std::ranges::sort(tokens);
-    out.varint(tokens.size());
+    out.varint(tokens_.size());
     std::uint32_t previous = 0;
-    for (const auto token : tokens) {
-        const auto& p = postings_.at(token);
-        out.varint(token - previous);
-        previous = token;
-        out.varint(p.count);
-        for (std::size_t b = 0; b < p.skips.size(); ++b) {
-            out.varint(p.skips[b].first - (b == 0 ? 0 : p.skips[b - 1].first));
+    for (std::size_t i = 0; i < tokens_.size(); ++i) {
+        out.varint(tokens_[i] - previous);
+        previous = tokens_[i];
+        out.varint(counts_[i]);
+        const std::span skips(skips_.data() + skip_at_[i], skip_at_[i + 1] - skip_at_[i]);
+        for (std::size_t b = 0; b < skips.size(); ++b) {
+            out.varint(skips[b].first - (b == 0 ? 0 : skips[b - 1].first));
             if (b != 0) {
-                out.varint(p.skips[b].offset - p.skips[b - 1].offset);
+                out.varint(skips[b].offset - skips[b - 1].offset);
             }
         }
-        out.str(std::string_view(reinterpret_cast<const char*>(p.bytes.data()), p.bytes.size()));
+        out.str({reinterpret_cast<const char*>(bytes_.data()) + byte_at_[i],
+                 static_cast<std::size_t>(byte_at_[i + 1] - byte_at_[i])});
     }
 }
 
 void TrigramIndex::load(BytesIn& in, std::size_t table_rows) {
-    raw_.clear();
-    postings_.clear();
+    *this = TrigramIndex{};
     const auto tokens = in.count(4);
-    postings_.reserve(tokens);
+    tokens_.reserve(tokens);
+    counts_.reserve(tokens);
+    skip_at_.reserve(tokens + 1);
+    byte_at_.reserve(tokens + 1);
+    std::vector<Skip> skips;
     std::uint64_t token = 0;
     for (std::uint64_t t = 0; t < tokens; ++t) {
         const auto gap = in.varint();
@@ -356,10 +356,8 @@ void TrigramIndex::load(BytesIn& in, std::size_t table_rows) {
                     std::to_string(count) + " rows");
         }
         token += gap;
-        Postings p;
-        p.count = static_cast<std::uint32_t>(count);
         const auto blocks = (count + kBlock - 1) / kBlock;
-        p.skips.resize(blocks);
+        skips.resize(blocks);
         std::uint64_t first = 0;
         std::uint64_t offset = 0;
         for (std::uint64_t b = 0; b < blocks; ++b) {
@@ -373,48 +371,58 @@ void TrigramIndex::load(BytesIn& in, std::size_t table_rows) {
             if (first >= table_rows) {
                 in.fail("a trigram skip points past the symbol table");
             }
-            p.skips[b] = {static_cast<std::uint32_t>(first), static_cast<std::uint32_t>(offset)};
+            skips[b] = {static_cast<std::uint32_t>(first), static_cast<std::uint32_t>(offset)};
         }
         const auto bytes = in.str();
         if (offset > bytes.size()) {
             in.fail("a trigram skip points past its postings");
         }
+        // Every block must hold exactly its rows' gaps: ascending rows inside
+        // the table, each gap in its shortest coding, no byte left over. The
+        // cursor then decodes these bytes with no checks at all.
         std::uint64_t last = 0;
-        for (std::size_t b = 0; b < p.skips.size(); ++b) {
-            const auto& skip = p.skips[b];
-            if (b != 0 && skip.first <= last) {
+        for (std::size_t b = 0; b < skips.size(); ++b) {
+            if (b != 0 && skips[b].first <= last) {
                 in.fail("trigram posting rows are out of order");
             }
-            last = skip.first;
-            const auto end = b + 1 == p.skips.size() ? bytes.size() : p.skips[b + 1].offset;
-            BytesIn gaps(bytes.substr(skip.offset, end - skip.offset), "search::trigram postings");
+            last = skips[b].first;
+            const auto* p = reinterpret_cast<const std::uint8_t*>(bytes.data()) + skips[b].offset;
+            const auto* end = reinterpret_cast<const std::uint8_t*>(bytes.data()) +
+                              (b + 1 == skips.size() ? bytes.size() : skips[b + 1].offset);
             const auto rows = std::min<std::uint64_t>(kBlock, count - b * kBlock);
-            std::size_t encoded_size = 0;
             for (std::uint64_t row = 1; row < rows; ++row) {
-                const auto delta = gaps.varint();
-                if (delta == 0 || delta > 0xffffffffU - last || delta >= table_rows - last) {
-                    gaps.fail("trigram posting row is out of order or past the symbol table");
+                // A gap inside the table fits 32 bits: five bytes at most.
+                std::uint64_t delta = 0;
+                std::uint8_t byte = 0x80U;
+                for (unsigned shift = 0; shift < 35 && (byte & 0x80U) != 0; shift += 7) {
+                    if (p == end) {
+                        in.fail("trigram posting gaps are truncated");
+                    }
+                    byte = *p++;
+                    delta |= std::uint64_t{byte & 0x7fU} << shift;
+                }
+                // A last byte of zero is a gap of zero or a longer coding than needed.
+                if ((byte & 0x80U) != 0 || byte == 0 || delta > 0xffffffffU - last ||
+                    delta >= table_rows - last) {
+                    in.fail("trigram posting row is out of order, past the symbol table or not "
+                            "minimally encoded");
                 }
                 last += delta;
-                encoded_size += static_cast<std::size_t>((std::bit_width(delta) + 6) / 7);
             }
-            gaps.expect_done();
-            if (encoded_size != end - skip.offset) {
-                gaps.fail("trigram posting gaps are not minimally encoded");
+            if (p != end) {
+                in.fail("trailing bytes after a block of trigram postings");
             }
         }
-        p.bytes.assign(bytes.begin(), bytes.end());
-        postings_.emplace(static_cast<std::uint32_t>(token), std::move(p));
+        append(static_cast<std::uint32_t>(token), static_cast<std::uint32_t>(count), skips, bytes);
     }
     finished_ = true;
 }
 
 std::size_t TrigramIndex::memory_bytes() const noexcept {
-    std::size_t total = 0;
-    for (const auto& [t, p] : postings_) {
-        total += p.bytes.capacity() + p.skips.capacity() * sizeof(Skip) + sizeof(p);
-    }
-    return total;
+    return tokens_.capacity() * sizeof(std::uint32_t) + counts_.capacity() * sizeof(std::uint32_t) +
+           skip_at_.capacity() * sizeof(std::uint32_t) +
+           byte_at_.capacity() * sizeof(std::uint64_t) + skips_.capacity() * sizeof(Skip) +
+           bytes_.capacity();
 }
 
 } // namespace ulsp::analysis::search

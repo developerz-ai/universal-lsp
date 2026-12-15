@@ -1,0 +1,76 @@
+source 1:1-139:1
+  do_block 2:22-12:4
+  do_block 14:23-19:4
+    call 17:3-17:18
+      bind shape @17:12
+    call 18:3-18:27
+      bind shape @18:13
+      bind factor @18:20
+  do_block 21:36-24:4
+    call 22:3-22:43
+    call 23:3-23:69
+      bind shape @23:13 <- 23:35 23:49
+      bind factor @23:20 <- 23:62
+  do_block 26:22-31:4
+    call 30:3-30:77
+      bind opts @30:17 <- 30:61
+  do_block 33:23-52:4
+    call 34:3-38:6
+      bind value @34:23 <- 36:18
+      do_block 34:41-38:6
+        do_block 35:11-37:8
+    call 40:3-40:36
+      bind x @40:27 <- 40:35
+    call 45:3-51:6
+      bind opts @45:22 <- 49:22
+      do_block 45:28-51:6
+        do_block 46:11-50:8
+  do_block 54:22-133:4
+    do_block 69:19-72:6
+    call 77:3-77:91
+    call 80:3-82:6
+      bind opts @80:12 <- 81:19
+      do_block 80:18-82:6
+    call 85:3-87:6
+      bind _from @85:31
+      bind state @85:38 <- 86:22 86:34
+      do_block 85:65-87:6
+    call 89:3-89:66
+      bind _from @89:25
+      bind state @89:32 <- 89:53 89:60
+    call 92:3-92:32
+      bind shapes @92:13
+    call 93:3-93:32
+      bind _opts @93:17
+    call 95:3-104:6
+      bind shapes @95:13 <- 95:40 100:5
+      bind opts @95:21 <- 96:25
+      do_block 95:48-104:6
+        bind scale @96:5 <- 102:44
+        bind double @97:5 <- 102:28
+        anonymous_function 97:14-97:31
+          stab_clause 97:17-97:27
+            bind v @97:17 <- 97:22
+        bind add @98:5 <- 103:25
+        anonymous_function 102:17-102:53
+          stab_clause 102:20-102:49
+            bind area @102:20 <- 102:36
+    call 106:3-117:6
+      bind id @106:12 <- 107:32 110:31
+      do_block 106:16-117:6
+        do_block 108:40-114:8
+          do_block 109:24-111:10
+          stab_clause 113:7-114:1
+        stab_clause 116:5-117:1
+    call 119:3-124:6
+      bind id @119:14 <- 120:44
+      do_block 119:18-124:6
+        do_block 120:49-123:8
+          stab_clause 121:7-121:20
+          stab_clause 122:7-123:1
+    call 126:3-126:65
+    call 128:3-128:38
+      bind arg @128:25 <- 128:35
+    do_block 130:34-132:6
+      call 131:5-131:39
+  do_block 135:23-138:4

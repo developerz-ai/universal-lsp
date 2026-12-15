@@ -28,9 +28,9 @@ enum Section : std::uint8_t {
     end_line,
     parent,
     node_id,
-    body_xxh3,
-    sig_xxh3,
-    doc_sid,
+    // 47 and 48 were the body and signature hash columns until ulix format 19:
+    // a FACTS entry's digests hold them, and the symbol diff reads those.
+    doc_sid = 49,
     pr_score,
     flags,
     row_file,
@@ -131,8 +131,6 @@ void add_view(PackWriter& out, const indexer::ReadModel& model) {
     add_column(out, end_line, t.end_line);
     add_column(out, parent, t.parent);
     add_column(out, node_id, t.node_id);
-    add_column(out, body_xxh3, t.body_xxh3);
-    add_column(out, sig_xxh3, t.sig_xxh3);
     add_column(out, doc_sid, t.doc_sid);
     add_column(out, pr_score, t.pr_score);
     add_column(out, flags, t.flags);
@@ -175,8 +173,6 @@ std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& mapping, 
         t.end_line = column<std::uint32_t>(f, end_line, "VIEW end_line", keep);
         t.parent = column<analysis::index::Row>(f, parent, "VIEW parent", keep);
         t.node_id = column<std::uint64_t>(f, node_id, "VIEW node_id", keep);
-        t.body_xxh3 = column<std::uint64_t>(f, body_xxh3, "VIEW body", keep);
-        t.sig_xxh3 = column<std::uint64_t>(f, sig_xxh3, "VIEW sig", keep);
         t.doc_sid = column<analysis::Sid>(f, doc_sid, "VIEW doc", keep);
         t.pr_score = column<float>(f, pr_score, "VIEW pagerank", keep);
         t.flags = column<std::uint8_t>(f, flags, "VIEW flags", keep);
@@ -199,9 +195,8 @@ std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& mapping, 
 
 void verify_symbols(const CheckpointFile& checkpoint) {
     checkpoint.verify_sections({strings_offsets, strings_blob, languages, file_rows, name_sid,
-                                qname_sid,       kind,         lang,      file,      start_byte,
-                                end_byte,        start_line,   end_line,  parent,    node_id,
-                                body_xxh3,       sig_xxh3,     doc_sid,   pr_score,  flags});
+                                qname_sid, kind, lang, file, start_byte, end_byte, start_line,
+                                end_line, parent, node_id, doc_sid, pr_score, flags});
 }
 
 std::shared_ptr<const indexer::ReadModel>

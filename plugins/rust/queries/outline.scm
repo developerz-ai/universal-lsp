@@ -12,6 +12,15 @@
 (enum_variant
   name: (_) @name) @item
 
+(union_item
+  (visibility_modifier)? @context
+  "union" @context
+  name: (_) @name) @item
+
+(associated_type
+  "type" @context
+  name: (_) @name) @item
+
 (impl_item
   "impl" @context
   trait: (_)? @name

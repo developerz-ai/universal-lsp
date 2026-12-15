@@ -27,27 +27,29 @@ include, rather than in `engine/core/handles.hpp`.
 
 ## Layout
 
-| Path                                  | Job                                                                                                               |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `parse/parser_pool`                   | One `TSParser` + `TSQueryCursor` per thread; the stop_token is checked in tree-sitter's progress callback         |
-| `parse/language_registry`             | Language = grammar + `ExtractionRules`; detection (override → extension → shebang → modeline); lazy query compile |
-| `parse/query_runner` · `locals`       | Predicates/directives tree-sitter leaves to the host; match limit ⇒ `partial`; `#is-not? local`                   |
-| `parse/injections`                    | Embedded languages; guest trees parse the host text over included ranges, so offsets are host offsets             |
-| `parse/interactive_tree`              | Open-document tree: incremental reparse, full reparse every 50 edits and on save, debug-build cross-check         |
-| `extract/file_facts` · `collector`    | `(bytes, language) → FileFacts`, struct-of-arrays, arena scratch                                                  |
-| `extract/rules` · `rules_from_plugin` | What a language adds to `tags.scm`, compiled from its plugin (`plugins/<lang>/`); no per-language C++ data        |
-| `extract/symbol_key`                  | ADR 0009 key, no range; `#xxxxxx` handles                                                                         |
-| `extract/facts_cache`                 | `(content XXH3-128, extractor version)` → FileFacts, LRU                                                          |
-| `extract/skip_policy`                 | > 1 MiB, minified or binary ⇒ `unparsed` with a reason                                                            |
-| `extract/lexical_hints`               | Receivers (`x` in `x.m()`) and type bindings (`x = new Foo()`, `x: Foo`, `Foo x`) read off the bytes              |
-| `graph/vocabulary`                    | Node/edge kinds → fixed graph-lite tags; provenance values                                                        |
-| `graph/graph_sink`                    | The only graph-lite caller: RAII handle, one write bracket per file                                               |
-| `graph/materializer`                  | FileFacts ⇒ nodes diffed by symbol key; resolved edges ⇒ edges diffed per owning file                             |
-| `graph/code_graph`                    | resolver + materializer + sink, driven by upsert / remove / settle                                                |
-| `resolve/*`                           | P1 imports, qualified names, lookup, P1.5 receivers, reverse names, synthesized test edges                        |
-| `index/symbol_table` · `interval`     | SoA columns per definition; `file:line` → innermost enclosing definition                                          |
-| `search/*` · `rank/*`                 | Query parsing, trigram + prefix + fuzzy + BM25 candidates, one scoring formula, PageRank                          |
-| `types/*`                             | Tier 3: rule tables, constraint generation, the solver, hover/inlay answers, FileFacts annotation                 |
+| Path                                  | Job                                                                                                                          |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `parse/parser_pool`                   | One `TSParser` + `TSQueryCursor` per thread; the stop_token is checked in tree-sitter's progress callback                    |
+| `parse/language_registry`             | Language = grammar + `ExtractionRules`; detection (override → extension → shebang → modeline); lazy query compile            |
+| `parse/query_runner` · `locals`       | Predicates/directives tree-sitter leaves to the host; match limit ⇒ `partial`; `#is-not? local`                              |
+| `parse/injections`                    | Embedded languages; guest trees parse the host text over included ranges, so offsets are host offsets                        |
+| `parse/interactive_tree`              | Open-document tree: incremental reparse of error-free text, full reparse of a tree with an error, every 50 edits and on save |
+| `parse/rooted_patterns`               | Query patterns that start at the tree's root, divided off to run with the cursor kept at the root's depth                    |
+| `parse/parent_cache`                  | A node's parent off a cursor that stays where the last question left it, not a walk from the root                            |
+| `extract/file_facts` · `collector`    | `(bytes, language) → FileFacts`, struct-of-arrays, arena scratch                                                             |
+| `extract/rules` · `rules_from_plugin` | What a language adds to `tags.scm`, compiled from its plugin (`plugins/<lang>/`); no per-language C++ data                   |
+| `extract/symbol_key`                  | ADR 0009 key, no range; `#xxxxxx` handles                                                                                    |
+| `extract/facts_cache`                 | `(content XXH3-128, extractor version)` → FileFacts, LRU                                                                     |
+| `extract/skip_policy`                 | > 1 MiB, minified or binary ⇒ `unparsed` with a reason                                                                       |
+| `extract/lexical_hints`               | Receivers (`x` in `x.m()`) and type bindings (`x = new Foo()`, `x: Foo`, `Foo x`) read off the bytes                         |
+| `graph/vocabulary`                    | Node/edge kinds → fixed graph-lite tags; provenance values                                                                   |
+| `graph/graph_sink`                    | The only graph-lite caller: RAII handle, one write bracket per file                                                          |
+| `graph/materializer`                  | FileFacts ⇒ nodes diffed by symbol key; resolved edges ⇒ edges diffed per owning file                                        |
+| `graph/code_graph`                    | resolver + materializer + sink, driven by upsert / remove / settle                                                           |
+| `resolve/*`                           | P1 imports, qualified names, lookup, P1.5 receivers, reverse names, synthesized test edges                                   |
+| `index/symbol_table` · `interval`     | SoA columns per definition; `file:line` → innermost enclosing definition                                                     |
+| `search/*` · `rank/*`                 | Query parsing, trigram + prefix + fuzzy + BM25 candidates, one scoring formula, PageRank                                     |
+| `types/*`                             | Tier 3: rule tables, constraint generation, the solver, hover/inlay answers, FileFacts annotation                            |
 
 ## Extraction rules
 
@@ -63,6 +65,131 @@ receivers, Rust `impl` types, C++ `Foo::`). Goldens:
 Known gaps: Go imports bind no name unless
 aliased; doc comments are found only where `tags.scm` (or the rules) anchor them;
 Vue/Svelte/ERB injections wait for their grammars.
+
+## What a file costs, and the nets under it
+
+Measured by `tests/analysis/extract_bench.cpp` (`build/perf/tests/analysis/analysis_extract_bench
+[megabytes] [language ...]`): each language's golden fixture repeated to 0.9 MiB, CPU time of
+one thread, best of 5, MB/s per core. `--only=parse|tags|rules` runs one column, for
+callgrind.
+
+| Language   | parse | tags-only | with rules |
+| ---------- | ----: | --------: | ---------: |
+| typescript |  2.51 |      1.07 |       0.71 |
+| tsx        |  2.55 |      1.13 |       0.67 |
+| javascript |  2.45 |      1.33 |       0.71 |
+| python     |  2.67 |      1.13 |       0.91 |
+| go         |  2.60 |      1.20 |       1.00 |
+| rust       |  2.81 |      1.31 |       1.09 |
+| c          |  1.77 |      1.16 |       0.89 |
+| cpp        |  1.47 |      0.92 |       0.82 |
+| java       |  3.39 |      1.48 |       1.30 |
+| ruby       |  1.77 |      0.79 |       0.57 |
+| csharp     |  1.42 |      0.92 |       0.37 |
+| php        |  2.44 |      1.28 |       1.24 |
+| kotlin     |  0.49 |      0.40 |       0.40 |
+| swift      |  0.69 |      0.50 |       0.50 |
+| elixir     |  1.48 |      0.96 |       0.77 |
+
+2026-12-14, `perf` preset (Release), an 8-core dev box shared with other builds — the
+absolute numbers are low for it; the ratios between columns are what to read. `tags-only`
+is the plugin's `tags.scm` without its facts query, and still runs Tier 3 where the
+language has type rules. Lua is left out: its fixture repeated is not Lua (a second
+`return` at top level), and tree-sitter's recovery from that is what the row would time
+(0.05 MB/s).
+
+Instruction counts are the stable comparison (callgrind, TypeScript, 0.15 MiB, one
+extraction, parse included):
+
+|                                   | before | after |
+| --------------------------------- | -----: | ----: |
+| the parse                         |  230 M | 230 M |
+| with rules                        | 1004 M | 849 M |
+| — tree-sitter's cursor, all walks |  596 M | 445 M |
+| — the locals walk among them      |  175 M | 175 M |
+| — Tier 3 (`types::infer`)         |   88 M |  91 M |
+| — `Collector::finalize`           |   57 M |  55 M |
+
+**The 5 MB/s/core target (plan 101 slice 09) is not met, and extraction cannot meet it
+alone**: tree-sitter's parse is under 5 MB/s for every grammar here before a single query
+runs, and each query is one more walk of the tree by tree-sitter's cursor, which costs
+about what the parse does. With rules, a TypeScript file is walked three times after it is
+parsed (locals, tags + facts, Tier 3). What this layer controls is how many walks there
+are and what they drag along:
+
+- **One walk per query, and rooted patterns apart.** `tags.scm` and `facts.scm` compile into
+  one query, so they share a walk. Patterns that start at the root —
+  `(program (lexical_declaration ...))`, a top-level constant — are compiled into a second
+  query and run with `max_start_depth = 0` (`parse/rooted_patterns`): tree-sitter keeps a
+  state per alternative of such a pattern alive for the whole file and steps over every one
+  at every node, which was a third of a TypeScript extraction. The first query carries one
+  sentinel pattern, `(<root type>) @_root`; a match that is not the root (error recovery put
+  the type deeper) lifts the depth limit for that file. `rooted_patterns_test` holds the two
+  runs to the matches of the undivided query, in every language that has such patterns.
+- **Parents off a cursor.** `ts_node_parent` walks from the root, so asking for the parent of
+  every definition was quadratic in a file's depth or width: 20 000 unclosed `function f() {`
+  took minutes in C++. `parse::parent_of` answers from a cursor left on the last node asked
+  about (`parent_cache_test`: the same parent, in any order of asking).
+- **References sorted on integers.** The order is computed once per reference instead of six
+  calls into the tree per comparison.
+- **Bounded names.** A receiver chain longer than 768 bytes is `?`, and a definition whose
+  qualified name would pass 1 KiB is not emitted: every level of `a.a.a…` or of nested
+  definitions repeats all the levels above it, and 8 KB of `a.` made 31 MB of facts.
+- Per thread: one `TSParser`, one `TSQueryCursor`, a job arena for the scratch; names are
+  interned into the facts' string table as views of the source.
+
+### Incremental reparse
+
+An incremental reparse is not guaranteed to equal a fresh parse of the same text.
+`incremental_facts_test` reproduces it: over random edit scripts on the golden fixtures,
+38 of 38 400 edits (13 of 16 languages) left a tree that a fresh parse does not give, and
+half of those extracted different facts. Every one had an error in both trees — the two
+parses recovered from the error differently — and equal trees never extracted different
+facts. So `InteractiveTree`:
+
+1. takes a tree from the incremental path only when it holds no error; text that does not
+   parse is parsed again from the text alone (`ReparseKind::full`) — a broken file costs a
+   whole parse per edit, and what the index stores for a text never depends on the edits
+   that led to it (`engine/index/recent_trees` extracts from these trees);
+2. reparses in full every 50 edits and on save, whatever the tree looked like;
+3. in debug builds, compares every error-free incremental tree with a fresh parse and counts
+   a divergence (the suites assert zero).
+
+The test pins both halves: the raw path must still diverge (zero would mean the pinned
+tree-sitter no longer does, and rule 1 could be relaxed), and a divergence with an
+error-free tree fails it (rule 1 would no longer be enough).
+
+### Hostile input
+
+`robustness_test` runs every compiled-in language over empty and one-byte files, bytes that
+are not UTF-8, astral-plane characters anywhere, CRLF and CR, 20 000-deep nesting, 200 KB
+lines, unterminated tokens, truncations and seeded byte mutations of the fixtures. Each
+case must come back within its budget plus a grace, with well-formed facts — every range
+inside the text, every string inside the table and valid UTF-8 when the text is, every row
+index backwards or absent, facts no larger than a multiple of the file — or cancelled.
+
+Cancelled is a legitimate answer: tree-sitter's error recovery is superlinear on some
+inputs (20 000 unclosed `def f():` blocks, 200 KB, run for more than a minute in C++,
+JavaScript, TypeScript, Go, Rust, Java, C#, Bash and Lua in a debug build). Nothing in this
+layer can make such a parse finish; the stop token is checked inside the parse and the query
+cursor and both return when asked. The extractor's own passes after them are not
+cancellable, which is why the suite also bounds how long after the stop request a case may
+return. **Nothing gives a file a time budget by itself**: the caller's stop token is the only
+limit (see Gaps). `fuzz_extract` is the open-ended version (nightly, ASan + UBSan).
+
+### Gaps
+
+- **Throughput**: 5 MB/s/core needs fewer walks than one per query, or a cheaper cursor;
+  neither is in this layer's reach today. The locals query is a walk of its own (a fifth of
+  a TypeScript extraction) and Tier 3 another. `csharp` with rules is 2.5 times its
+  tags-only cost, the widest gap in the table; not looked into.
+- **No time budget per file.** A file tree-sitter cannot recover from in reasonable time
+  occupies its worker until the job's stop token fires. The skip policy catches what is
+  long-lined; 200 KB of unclosed blocks on short lines it does not.
+- **`Collector::finalize` is not cancellable.** It is linear now (the suite bounds it), but a
+  stop requested during it is noticed only after.
+- The sanitizer lanes have not run the three new suites yet (no `asan` tree on the box that
+  wrote them).
 
 ## Resolution (slice 10)
 

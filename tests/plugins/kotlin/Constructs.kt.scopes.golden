@@ -1,0 +1,110 @@
+source_file 1:1-155:1
+  setter 14:5-14:16
+  lambda_literal 16:23-16:36
+  class_declaration 20:1-25:2
+    class_body 20:17-25:2
+      getter 22:20-22:29
+      function_declaration 23:5-23:23
+      function_declaration 24:5-24:47
+  class_declaration 27:1-31:2
+    class_body 27:20-31:2
+      object_declaration 28:5-28:29
+      class_declaration 29:5-29:55
+        bind x @29:26
+        bind y @29:38
+      class_declaration 30:5-30:44
+        bind name @30:21
+  class_declaration 33:1-33:31
+  class_declaration 35:1-46:2
+    bind code @35:22 <- 41:32
+    enum_class_body 35:36-46:2
+      enum_entry 36:5-36:13
+      enum_entry 37:5-39:6
+        class_body 37:16-39:6
+          function_declaration 38:9-38:39
+      function_declaration 41:5-41:36
+      companion_object 43:5-45:6
+        class_body 43:22-45:6
+          function_declaration 44:9-44:75
+            bind code @44:19 <- 44:61 44:69
+            lambda_literal 44:56-44:75
+  class_declaration 48:1-48:49
+    bind value @48:30
+  class_declaration 50:1-51:38
+    bind value @51:24
+  class_declaration 53:1-82:2
+    bind repo @53:46
+    bind size @53:58 <- 60:9 60:16
+    class_body 53:69-82:2
+      getter 56:9-56:34
+      setter 57:9-59:10
+      anonymous_initializer 62:5-64:6
+      secondary_constructor 66:5-66:44
+        bind repo @66:17 <- 66:36
+      function_declaration 68:5-68:49
+        bind size @68:33
+      function_declaration 70:5-70:73
+        bind mapper @70:33 <- 70:56
+      class_declaration 72:5-74:6
+        class_body 72:24-74:6
+          function_declaration 73:9-73:34
+      companion_object 76:5-81:6
+        class_body 76:30-81:6
+          function_declaration 79:9-80:34
+  class_declaration 84:1-92:2
+    bind name @84:27 <- 89:47
+    bind side @84:53 <- 85:27 85:34 87:50 87:71 89:53 89:66 91:46 91:60
+    class_body 84:95-92:2
+      function_declaration 85:5-85:38
+      function_declaration 87:5-87:76
+        bind other @87:28 <- 87:65
+      function_declaration 89:5-89:71
+        bind other @89:23 <- 89:60
+      function_declaration 91:5-91:64
+        bind other @91:20 <- 91:54
+  class_body 94:35-100:2
+    function_declaration 97:5-97:46
+      bind shape @97:13 <- 97:40
+    function_declaration 99:5-99:48
+  function_declaration 102:1-102:41
+  getter 105:5-105:27
+  function_declaration 107:1-107:60
+  function_declaration 109:1-112:2
+    bind repo @109:18 <- 110:27 111:12
+    bind id @109:30 <- 110:37 111:22
+    bind first @110:10 <- 111:29
+    bind second @110:17
+  function_declaration 114:1-114:73
+    bind n @114:23 <- 114:42 114:67
+    control_structure_body 114:50-114:51
+    control_structure_body 114:57-114:73
+  function_declaration 116:1-142:2
+    bind shapes @117:11 <- 127:28 131:33 141:12
+    bind extra @117:39 <- 130:5
+    bind scale @117:53 <- 118:47
+    function_declaration 118:5-118:52
+      bind shape @118:16 <- 118:32
+    bind double @120:9 <- 128:16
+    lambda_literal 120:18-120:40
+      bind v @120:20 <- 120:33
+    bind hook @121:9 <- 137:9
+    class_body 121:34-125:6
+      function_declaration 122:9-124:10
+    bind sum @126:9 <- 128:9 130:21 141:40
+    for_statement 127:5-129:6
+      bind index @127:11 <- 128:40
+      bind shape @127:18 <- 128:30
+      control_structure_body 127:48-129:6
+    lambda_literal 130:19-130:47
+    bind kind @131:9 <- 139:17
+    when_expression 131:16-135:6
+      bind head @131:26 <- 134:17
+      control_structure_body 132:22-132:30
+      control_structure_body 133:17-133:23
+      control_structure_body 134:17-134:27
+    catch_block 138:7-140:6
+      bind error @138:14
+  function_declaration 144:1-144:35
+  function_declaration 146:1-148:2
+    bind args @146:10
+  function_declaration 152:1-154:2

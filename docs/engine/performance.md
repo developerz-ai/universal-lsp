@@ -10,20 +10,20 @@ Numeric targets for spec §13. Pinned 2026-12-07 by
 - The codegraph column is dz fleet evidence as of 2026-12-07, the comparison point
   for the cutover — not a target.
 
-| Metric                                     | Target                                                          | codegraph (dz evidence)            |
-| ------------------------------------------ | --------------------------------------------------------------- | ---------------------------------- |
-| Full index, 1M LOC mixed, warm page cache  | ≤ 8 s (stretch 5 s)                                             | 598 s for 19k files                |
-| Warm restart → first answer                | ≤ 250 ms                                                        | mount 6.1 s, first explore 7.9 s   |
-| No-op sync                                 | ≤ 200 ms                                                        | 4.8 s                              |
-| Single save → settled (excluding debounce) | p50 ≤ 20 ms, p99 ≤ 100 ms                                       | 0.3–4 s                            |
-| `explore` end-to-end                       | p99 ≤ 300 ms                                                    | p50 ~26 s fleet (includes sync)    |
-| `relations` / `impact` depth 5             | p99 ≤ 50 ms                                                     | —                                  |
-| Symbol search, 1M symbols                  | exact ≤ 0.5 ms, fuzzy p99 ≤ 5 ms                                | —                                  |
-| Daemon anon RSS per 1M-LOC workspace       | ≤ 150 MB                                                        | 288 MB + 50 MB watchdog per root   |
-| On-disk index                              | ≤ 0.5× source size                                              | 305 MB at 1.1k files; ~3.8 KB/node |
-| Binary + grammars                          | ≤ 100 MB, static, single file (ADR 0011 cap, ratchet down)      | 281 MB extracted (vendored Node)   |
-| graph-lite bulk build / BFS / PageRank     | ≥ 20M edges/s/thread; ≥ 150M edges/s/core; 1M/5M 20 it ≤ 300 ms | —                                  |
-| graph-lite footprint                       | ≤ 32 B/node, ≤ 48 B/edge                                        | 623 / 166 (graph-lite today)       |
+| Metric                                     | Target                                                          | codegraph (dz evidence)                                 |
+| ------------------------------------------ | --------------------------------------------------------------- | ------------------------------------------------------- |
+| Full index, 1M LOC mixed, warm page cache  | ≤ 8 s (stretch 5 s)                                             | 598 s for 19k files                                     |
+| Warm restart → first answer                | ≤ 250 ms                                                        | mount 6.1 s, first explore 7.9 s                        |
+| No-op sync                                 | ≤ 200 ms                                                        | 4.8 s                                                   |
+| Single save → settled (excluding debounce) | p50 ≤ 20 ms, p99 ≤ 100 ms                                       | 0.3–4 s                                                 |
+| `explore` end-to-end                       | p99 ≤ 300 ms                                                    | p50 ~26 s fleet (includes sync)                         |
+| `relations` / `impact` depth 5             | p99 ≤ 50 ms                                                     | —                                                       |
+| Symbol search, 1M symbols                  | exact ≤ 0.5 ms, fuzzy p99 ≤ 5 ms                                | —                                                       |
+| Daemon anon RSS per 1M-LOC workspace       | ≤ 150 MB                                                        | 288 MB + 50 MB watchdog per root                        |
+| On-disk index                              | ≤ 0.5× source size                                              | 305 MB at 1.1k files; ~3.8 KB/node                      |
+| Binary + grammars                          | ≤ 100 MB, static, single file (ADR 0011 cap, ratchet down)      | 281 MB extracted (vendored Node)                        |
+| graph-lite bulk build / BFS / PageRank     | ≥ 20M edges/s/thread; ≥ 150M edges/s/core; 1M/5M 20 it ≤ 300 ms | —                                                       |
+| graph-lite footprint                       | ≤ 32 B/node, ≤ 48 B/edge                                        | 197 / 53 (CSR, [benchmark](../graph-lite/benchmark.md)) |
 
 ## Gates
 
@@ -389,3 +389,172 @@ instructions before the review fixes and 63.407G after (+0.03%). The spread is t
 8,000 target sat inside the metric's own ±50% band (9,205), so main's 0cb4c9e failed it at
 8,609 on eastus2. 10,000 clears the slowest runner measured; the ±50% tolerance still
 catches a real regression.
+
+## Measured: lazy loading, startup and idle memory (2026-12-14)
+
+What a process pays before it has anything to parse. `bench` preset (`build/bench/ulsp`),
+this box (8 cores, shared, load average 11–13 during the runs: wall times are a trend, the
+instruction counts are exact). Wall times are 15 fresh processes each, spawn included,
+median (minimum); the before and after binaries were run alternately, twice. Instructions
+are `valgrind --tool=callgrind` on one process.
+
+| Metric                                                  | Before              | After             | Change        |
+| ------------------------------------------------------- | ------------------- | ----------------- | ------------- |
+| MCP runner, spawn → `initialize` reply                  | 21.7–27.7 ms (18.0) | **7.9 ms (5.3)**  | −14 to −20 ms |
+| MCP runner, instructions before the first read of stdin | 54.99 M             | **4.29 M**        | −92%          |
+| MCP runner, anon RSS after `initialize`                 | 8.6 MB (20.9 total) | **4.6 MB** (13.3) | −4.0 MB       |
+| LSP runner, spawn → `initialize` reply                  | 24.4–27.3 ms (18.7) | 28.1 ms (20.8)    | none¹         |
+| process floor (`ulsp --version`)                        | 6.9 ms (3.5)        | —                 |               |
+| fresh-process CLI `search`, 60 files, 1 language        | 37.4–40.9 ms (25.4) | 39.0 ms (28.9)    | none²         |
+| fresh-process CLI `search`, 60 files, 15 languages      | 40.8–45.3 ms (26.4) | noise³            | none²         |
+| serving runner after one answer, 1 language, anon RSS   | 16.7–16.9 MB        | 15.1–16.7 MB      | within noise  |
+| serving runner after one answer, 15 languages, anon RSS | 17.6–18.2 MB        | 16.1–16.4 MB      | within noise  |
+
+¹ The LSP `initialize` reply names a tier per language (`lsp::Service::tiers`), which
+reads every language's rules. ² A CLI verb opens an index, and opening one needs the
+registry (`cli::Session::options`). ³ 48.7–85.7 ms across the two runs, beside another
+agent's test suite; the before rows are the usable ones.
+
+The workspaces: `tests/analysis/fixtures/<language>/sample.*`, 60 copies of the Python one
+against 4 copies each of 15 languages. One language and fifteen cost the same to within
+1–1.5 MB: a language's queries compile when its first file is parsed
+(`parse::Language::queries`) and its grammar's parse tables are demand-paged `.rodata`, so
+a registered language that no file uses holds no compiled state. Both were already so.
+
+What moved it:
+
+- **The language registry is built by the first workspace that loads**
+  (`session::languages`, `HostOptions::registry == nullptr`), not by the process that
+  hosts it. `LanguageRegistry::builtin()` runs all 53 official plugins' Lua — parse, run in
+  a fresh sandbox each, schema validation, rule compilation — and was 50.7 M of the 55.0 M
+  instructions a runner executed before reading its first request. A daemon nobody has
+  opened a workspace in, and an MCP session that has only shaken hands, never build it;
+  going to rest drops compiled queries only when it was built (`session::drop_queries`). A
+  plugin that does not load is a `PluginError` naming the plugin and the key, thrown to
+  the request whose workspace is loading and again to the next one — never a registry
+  with a language missing. Guard: `engine_lazy_languages_test`.
+
+Where a warm fresh-process `search` goes (this repository's `engine analysis graph-lite
+tests scripts docs plugins`, 1,617 files, 20,674 symbols, 7.8 MB cache; 144.2 M
+instructions before, 67 ms wall under load):
+
+| Part                                                               | Instructions | Share |
+| ------------------------------------------------------------------ | -----------: | ----: |
+| `LanguageRegistry::builtin()` (all official plugins)               |       50.7 M | 35.1% |
+| search index decode on the first search (trigram, BM25, prefix)    |       46.7 M | 32.4% |
+| `CheckpointReader::load` (records, facts headers, view adoption)   |       20.9 M | 14.5% |
+| — of it, the eager checksums (`verify_packs` + the index sections) |        5.6 M |  3.9% |
+| reconcile (stat walk, config, git layout)                          |        6.6 M |  4.5% |
+
+Inside the plugin load: Lua parsing 13.8 M, running the chunk and reading its tables
+back 12 M, schema validation 8–11 M, a fresh sandboxed state per plugin 7.8 M, rule
+compilation 2.7 M. About 0.9 M per plugin, whichever languages the repository holds.
+
+Looked at and left alone, with the reason:
+
+- **Checksums stay eager.** Verifying every pack before a byte is trusted is 3.9% of a
+  warm query and what makes a corrupt cache a rebuild instead of a wrong answer
+  ([cache.md](cache.md)); a lazy check would move that failure into the middle of an
+  answer.
+- **The warm open already defers what the format lets it**: columns and adjacency are
+  adopted from the mapping, facts bodies and resolutions decode on first use, the search
+  index on the first search.
+- **Workspace state is already per-request and evicted**: a host reads nothing until its
+  first request, and is evicted after the grace period or over the memory budget
+  ([daemon.md](daemon.md), "Resource footprint").
+- **`analysis::grammars()`** calls 63 entry points that each return a constant pointer:
+  not measurable.
+
+Still open:
+
+- **Per-language plugin loading.** The 35% above is paid for 53 plugins when a repository
+  uses one to ten. Loading one plugin on a language's first file needs what no layer has
+  today: the detection tables (extensions, file names, shebangs, aliases) and the LSP tier
+  of every language without running its Lua — a generated table, checked against the
+  plugins by a test — then `parse::Language` loading its rules on first use, a
+  per-plugin entry point beside `plugin::load_official_plugins`, and a checkpoint that
+  records extractor versions only for the languages it holds
+  (`workspace_checkpoint.cpp` records all of them, which forces all). Expected: about
+  −45 M instructions on a single-language warm CLI query, and the LSP `initialize`
+  matching MCP's.
+- **One Lua state for the whole official load** instead of 53 sandboxes: −7.8 M (16% of
+  the load) with no change of shape.
+
+## Measured: deeper extraction back inside the cache and memory targets (2026-12-15)
+
+#287 extracts more: Python class attributes are definitions (django: 46,223 → 58,454
+symbol rows), Go, Java and Rust get Tier 3 types, Rust gets impl and trait members. Every
+row costs disk (VIEW columns, strings, search postings, facts) and committer memory, and
+the indexer gate failed on five metrics. No fact was dropped to get them back; what
+changed is how the same facts are held. `perf` preset, this box (8 cores, shared, other
+builds running: only sizes and anonymous memory are comparable, wall times are not),
+`bench/index_bench.ts` as `perf.yml` runs it, main (56fa470) / #287 before / after:
+
+| Metric                          |  main | #287 before |     after | Pinned (CI) | Bound        |
+| ------------------------------- | ----: | ----------: | --------: | ----------: | ------------ |
+| django `cache_mb`               | 19.84 |       22.19 | **20.27** |       19.88 | ±5%: ≤ 20.87 |
+| django `cache_ratio`            | 0.450 |       0.503 | **0.460** |       0.451 | ≤ 0.5        |
+| django `live_anon_mb_per_mloc`  | 147.6 |       162.2 | **141.6** |       145.7 | ≤ 150        |
+| django `live_anon_mb`           |  72.4 |        79.6 |  **69.5** |        71.5 |              |
+| ripgrep `cache_ratio`           | 0.489 |       0.504 | **0.463** |       0.487 | ≤ 0.5        |
+| ripgrep `cache_mb`              |  1.48 |        1.53 |  **1.40** |        1.47 |              |
+| ripgrep `answers_anon_mb`       |   2.1 |         2.3 |   **2.1** |         1.9 | ±20%: ≤ 2.28 |
+| ripgrep `live_anon_mb_per_mloc` | 119.1 |       120.4 | **107.1** |       120.8 | ≤ 150        |
+
+CI read the failing five as 22.33 MB, 0.507, 161.3, 0.504 and 2.3: this box tracks the
+runner to within 1% on sizes and 0.5–1.5% high on django's live memory.
+
+Where the growth was (django; the cache's section table and PACKS
+index summed per section, and `heaptrack` of `engine_settle_bench` stopped at the
+`live_anon` sample):
+
+- **Disk, +2.35 MB**: 12,231 more rows at ~110 bytes of VIEW columns each (+1.35 MB),
+  their strings (+0.44 MB), SEARCH (+0.30 MB), FACTS (+0.30 MB).
+- **Committer heap, 70.5 → 76.7 MB**: every part that is per definition — the resolver's
+  string pool and name tables, the materializer's node maps, the graph, the decoded
+  surfaces.
+- **ripgrep `answers_anon_mb`** is not per corpus at all: +0.25 MB on a one-file
+  workspace. The built-in type rules of every language were built for good when the
+  registry hashed them into the extractor versions (134 KB → 233 KB of heap with Go, Java
+  and Rust; a `NodeRule` is 22 strings).
+
+What changed:
+
+| Change                                                                                                      | django disk | django live heap |
+| ----------------------------------------------------------------------------------------------------------- | ----------: | ---------------: |
+| VIEW has no body and signature hash columns: a FACTS entry's digests hold them; the symbol diff reads those |    −0.94 MB |                  |
+| index.ulix's FILES, RECORDS and KEYWORD_TARGETS are cold blocks (every path twice, a content hash twice)    |    −0.66 MB |                  |
+| cold blocks at Zstandard level 3 instead of 1 (FACTS −2.7%, SEARCH + RESOLVE −4.4%)                         |    −0.31 MB |                  |
+| `analysis::StringPool`: bytes behind a length in chunks + a set of ids, not a `std::string` and a map entry |             |          −4.1 MB |
+| `resolve::QualifiedNames`: a name's one definition inline in the table, a heap block only for more          |             |          −1.6 MB |
+| `graph::Materializer`: symbol key hashes as a column beside `defs`, the map built for the file being synced |             |          −2.1 MB |
+| `resolve::ResolvedEdge`: 16 bytes, not 20 (the candidate count is 16 bits, the edge tag's own limit)        |             |          −1.1 MB |
+| built-in type rules held as saved bytes, built per language on its first file                               |             |  −0.2 MB (fixed) |
+
+`ulix_format` is 19: older caches rebuild. Guards: `engine_cache_test`
+(`AFirstCheckpointStaysWithinItsSizeBudget` re-pinned down to the measured sizes,
+`TheFileTableAndRecordsAreStoredAsColdBlocks`,
+`ASymbolDiffAfterAWarmStartReadsTheHashesFromTheFilesDigests`), `analysis_symbol_key_test`
+(`StringPool.AStringCostsItsBytesAndABoundedOverhead`), `analysis_types_solver_test`
+(`TypeRulesStorage…`: the registry builds no language's rules), and `static_assert`s on
+`NameEntry`, `NameEntries` and `ResolvedEdge`.
+
+Zstandard levels on django's blocks, one thread: FACTS (2,346 frames, 11.9 MB raw) 6.07 MB
+at level 1, 5.91 at 3, 5.78 at 5, 5.75 at 9, 5.59 at 19 (8.5 s); SEARCH + RESOLVE 3.21 /
+3.06 / 2.99 / 2.90 / 2.74 MB. Level 3 costs a tenth more time than 1; past it each 2%
+costs three times as much, and SEARCH is re-encoded by every checkpoint.
+
+The micro kernels do not move: `search_build` −0.03%, `search_query` +0.24%,
+`types_python` +0.04% instructions and +6 of 89,023 allocations (local toolchain, before
+and after).
+
+Still open, by size on django's 20.3 MB:
+
+- **Qualified names are stored whole** (1.64 MB of the 3.1 MB string blob): each is its
+  parent's qualified name, the separator and its own name. Deriving them needs
+  `SymbolTable::qualified_name` to return an owned string.
+- **A dictionary for FACTS frames**: the per-file frames average 2.6 KB and share
+  nothing; a trained 110 KB dictionary takes level 3 from 5.91 to 5.39 MB on django and
+  costs more than it saves on ripgrep (0.41 → 0.45 MB with the dictionary).
+- **`VIEW.node_id`** (8 bytes a row) equals `graph_ids[row_node[row]]`; dropping it from
+  the file means rebuilding it in the heap on every open.

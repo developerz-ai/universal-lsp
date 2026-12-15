@@ -392,6 +392,26 @@ TEST(Resolve, QualifiedCppCallsSeeInternalHelpersInUpperCaseHeaders) {
         << test::reference_edges(g);
 }
 
+TEST(Resolve, HeaderLocalCppCallableReachOnlyFromIncludingTranslationUnit) {
+    const std::string header = "namespace detail { static int helper() { return 1; } }\n";
+    CodeGraph g;
+    test::load(g, {{"box.hpp", header},
+                   {"wrap.hpp", "#include \"box.hpp\"\n"},
+                   {"use.cpp", "#include \"wrap.hpp\"\n"
+                               "int run() { return detail::helper(); }\n"},
+                   {"hidden.cpp", "int run() { return detail::helper(); }\n"}});
+
+    EXPECT_TRUE(has_edge(g, "use.cpp:run -calls[resolved]-> box.hpp:detail::helper"))
+        << test::reference_edges(g);
+    EXPECT_EQ(test::reference_edges(g).find("hidden.cpp:run -calls"), std::string::npos)
+        << test::reference_edges(g);
+
+    test::feed(g, "box.hpp", "namespace detail { static int other() { return 2; } }\n");
+    g.settle();
+    EXPECT_EQ(test::reference_edges(g).find("use.cpp:run -calls"), std::string::npos)
+        << test::reference_edges(g);
+}
+
 // Internal linkage is part of a definition's surface: hiding one in an
 // anonymous namespace re-resolves its callers in other files.
 TEST(Resolve, MovingADefinitionIntoAnAnonymousNamespaceCutsOtherFilesEdges) {

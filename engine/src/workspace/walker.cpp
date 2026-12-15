@@ -100,6 +100,9 @@ private:
     }
 
     void visit(const DirTask& task, DirBatch& batch) {
+        if (spec_.before_list) {
+            spec_.before_list(task.rel);
+        }
         auto reader = DirReader::open(root_, task.rel);
         if (!reader) {
             batch.problems.push_back({task.rel, reader.error().problem()});

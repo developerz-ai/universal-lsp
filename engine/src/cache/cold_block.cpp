@@ -13,6 +13,9 @@ namespace {
 constexpr unsigned char raw = 0;
 constexpr unsigned char zstd = 1;
 constexpr std::size_t min_block = 128;
+// 3 is 3-5% smaller than 1 on a cache's blocks for a tenth more time; the levels past it
+// buy 2% more for three times as much (docs/engine/performance.md, 2026-12-15).
+constexpr int level = 3;
 constexpr auto max_size = std::numeric_limits<std::uint32_t>::max();
 constexpr std::uint64_t max_expansion = 1024;
 
@@ -26,7 +29,8 @@ std::string encode_cold_block(std::string_view bytes) {
     if (bytes.size() >= min_block && bytes.size() <= max_size) {
         const auto capacity = ZSTD_compressBound(bytes.size());
         std::string block(1 + capacity, static_cast<char>(zstd));
-        const auto size = ZSTD_compress(block.data() + 1, capacity, bytes.data(), bytes.size(), 1);
+        const auto size =
+            ZSTD_compress(block.data() + 1, capacity, bytes.data(), bytes.size(), level);
         if (ZSTD_isError(size)) {
             throw core::InvariantError("cache::encode_cold_block", ZSTD_getErrorName(size),
                                        "rebuild with the pinned Zstandard library");

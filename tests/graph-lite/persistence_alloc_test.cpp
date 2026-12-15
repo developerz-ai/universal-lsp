@@ -7,6 +7,8 @@
 #include "alloc_probe.hpp"
 #include "graph_dump.hpp"
 #include "model_test_support.h"
+#include "persistence_edge_ends.hpp"
+#include "persistence_image.h"
 #include "persistence_temp_file.h"
 
 #include <gtest/gtest.h>
@@ -148,6 +150,87 @@ TEST(GraphLitePersistenceAlloc, CorruptLoadReleasesTheFile) {
         EXPECT_EQ(raw, nullptr);
         EXPECT_EQ(Held(file.path), held) << "byte " << damaged;
         EXPECT_TRUE(writable_again(file.path)) << "byte " << damaged;
+    }
+}
+
+// The load's copy of every edge's two ends (8 bytes an edge) buys speed, not
+// correctness. Refused, or never asked for because it would pass the cap, the
+// same file loads to the same graph, and a damaged list is refused at the same
+// element, checked against the file's own arrays.
+TEST(GraphLitePersistenceAlloc, LoadDoesNotNeedItsEdgeEndCopy) {
+    using graph_lite::internal::kEdgeEndCopyLimit;
+    constexpr size_t kEdges = 30000;
+    constexpr size_t kCopyBytes = 8 * kEdges;
+    ASSERT_EQ(kEdgeEndCopyLimit, size_t{64} << 20) << "the cap the library ships with";
+    GraphPtr graph = make_graph();
+    Ids nodes;
+    for (int i = 0; i < 50; ++i)
+        nodes.push_back(add_node(graph.get(), static_cast<graph_lite_tag>(i % 3)));
+    for (size_t e = 0; e < kEdges; ++e)
+        (void)add_edge(graph.get(), nodes[e * 7 % 50], nodes[e * 13 % 50], e % 2);
+    const TempFile file("graph.bin");
+    ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+
+    struct Loaded {
+        graph_lite_status status = GRAPH_LITE_ERR_IO;
+        uint64_t offset = 0;
+        size_t bytes = 0; // requested and granted
+        GraphPtr graph;
+    };
+
+    enum class Copy { granted, refused, over_the_cap, at_the_cap };
+
+    const auto load = [&](Copy copy, const std::string& path) {
+        Loaded out;
+        graph_lite_graph* raw = nullptr;
+        const size_t shipped = kEdgeEndCopyLimit;
+        if (copy == Copy::over_the_cap)
+            kEdgeEndCopyLimit = kCopyBytes - 1;
+        if (copy == Copy::at_the_cap)
+            kEdgeEndCopyLimit = kCopyBytes;
+        {
+            // Nothing else a load of this file asks for comes near the copy.
+            const AllocProbe::Ceiling ceiling(copy == Copy::refused ? kCopyBytes / 4
+                                                                    : SIZE_MAX / 2);
+            const AllocProbe::Tally tally;
+            out.status = graph_lite_load(path.c_str(), &raw, &out.offset);
+            out.bytes = tally.total();
+        }
+        kEdgeEndCopyLimit = shipped;
+        out.graph.reset(raw);
+        return out;
+    };
+
+    const Loaded with = load(Copy::granted, file.path);
+    ASSERT_EQ(with.status, GRAPH_LITE_OK);
+    EXPECT_GE(with.bytes, kCopyBytes) << "the copy was never asked for: nothing is tested";
+    EXPECT_GE(load(Copy::at_the_cap, file.path).bytes, kCopyBytes)
+        << "a copy of exactly the cap is taken";
+    for (const Copy copy : {Copy::refused, Copy::over_the_cap}) {
+        const Loaded without = load(copy, file.path);
+        ASSERT_EQ(without.status, GRAPH_LITE_OK) << "the load failed for want of its scratch";
+        EXPECT_LT(without.bytes, kCopyBytes) << "the copy was made all the same";
+        EXPECT_EQ(dump(without.graph.get(), {}), dump(graph.get(), {}));
+    }
+
+    // Damaged copies go to another file: `with` still maps this one, and
+    // Windows refuses to rewrite a mapped file.
+    const v2::Bytes original = v2::read_file(file.path);
+    const TempFile damaged("damaged.bin");
+    for (const uint32_t kind : {v2::kOutNbr, v2::kInNbr, v2::kOutEdge, v2::kInEdge}) {
+        v2::Image image = v2::parse(original);
+        v2::Section& list = image.at(kind);
+        list.set32(kEdges / 2, list.u32(kEdges / 2) + 1); // another node, or another edge
+        v2::write_file(damaged.path, v2::build(image));
+        const Loaded plain = load(Copy::granted, damaged.path);
+        EXPECT_EQ(plain.status, GRAPH_LITE_ERR_CORRUPT) << "section " << kind;
+        EXPECT_EQ(plain.offset, v2::offset_of(original, kind) + 4 * (kEdges / 2))
+            << "section " << kind;
+        for (const Copy copy : {Copy::refused, Copy::over_the_cap}) {
+            const Loaded without = load(copy, damaged.path);
+            EXPECT_EQ(without.status, GRAPH_LITE_ERR_CORRUPT) << "section " << kind;
+            EXPECT_EQ(without.offset, plain.offset) << "section " << kind;
+        }
     }
 }
 

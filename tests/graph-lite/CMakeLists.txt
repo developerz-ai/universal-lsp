@@ -24,8 +24,9 @@ add_library(graph_lite_internal STATIC ${graph_lite_internal_sources})
 target_include_directories(graph_lite_internal PUBLIC
     ${CMAKE_SOURCE_DIR}/graph-lite/include ${CMAKE_SOURCE_DIR}/graph-lite/src)
 # GRAPH_LITE_TEST_SLOT_LIMIT: kMaxSlots is a variable here, never in the library.
+# GRAPH_LITE_TEST_EDGE_END_COPY_LIMIT: likewise the cap on a load's edge-end copy.
 target_compile_definitions(graph_lite_internal PUBLIC
-    GRAPH_LITE_STATIC GRAPH_LITE_TEST_SLOT_LIMIT PRIVATE
+    GRAPH_LITE_STATIC GRAPH_LITE_TEST_SLOT_LIMIT GRAPH_LITE_TEST_EDGE_END_COPY_LIMIT PRIVATE
     ${graph_lite_version_definitions})
 target_link_libraries(graph_lite_internal PRIVATE graph_lite_xxhash ulsp_warnings ulsp_sanitizers)
 if(WIN32)
@@ -53,7 +54,7 @@ endif()
 # source once, under the library's own flags, instead of linting it twice.
 set_target_properties(graph_lite_internal PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
 ulsp_add_test(graph_lite_store_csr_test
-    SOURCES store_csr_test.cpp store_csr_builders_test.cpp
+    SOURCES store_csr_test.cpp store_csr_builders_test.cpp huge_pages_test.cpp
     LINK    graph_lite_internal
     GTEST_MAIN ${graph_lite_internal_gtest})
 
@@ -128,7 +129,7 @@ target_compile_definitions(graph_lite_persistence_load_test PRIVATE
 # outlives a refused call.
 ulsp_add_test(graph_lite_persistence_alloc_test
     SOURCES persistence_alloc_test.cpp
-    LINK    graph_lite_internal
+    LINK    graph_lite_internal graph_lite_xxhash
     GTEST_MAIN ${graph_lite_internal_gtest})
 
 if(NOT WIN32)

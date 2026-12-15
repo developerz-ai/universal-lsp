@@ -13,10 +13,14 @@ Generator::Generator(const TypeRules& rules, std::string_view source, Solver& so
       checks_(checks), stop_(stop) {
     for (const auto& r : rules.nodes) {
         by_node_[r.node].push_back(&r);
+        instance_parameters_ = instance_parameters_ || (r.role == Role::parameter && r.method);
+        declarator_rows_ =
+            declarator_rows_ || (r.role == Role::binding && !r.names.empty() && r.values.empty());
     }
 }
 
 bool Generator::run(TSNode root) {
+    stack_base_ = stack_mark();
     index_language(ts_node_language(root));
     cursor_.emplace(root);
     if (!rules_.metatables.empty()) {
@@ -94,6 +98,21 @@ TSNode Generator::field(TSNode n, const std::string& name) const {
     }
     const auto id = fields_.find(std::string_view(name));
     return id == fields_.end() ? TSNode{} : ts_node_child_by_field_id(n, id->second);
+}
+
+std::vector<TSNode> Generator::fields(TSNode n, const std::string& name) const {
+    std::vector<TSNode> out;
+    if (name.empty() || ts_node_is_null(n)) {
+        return out;
+    }
+    const auto count = ts_node_child_count(n);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const char* held = ts_node_field_name_for_child(n, i);
+        if (held != nullptr && held == name && ts_node_is_named(ts_node_child(n, i))) {
+            out.push_back(ts_node_child(n, i));
+        }
+    }
+    return out;
 }
 
 std::vector<TSNode> Generator::named(TSNode n) {
@@ -190,26 +209,7 @@ TermId Generator::named_type(std::string_view name, int depth) {
         if (pending == scopes_[i].pending_aliases.end()) {
             continue;
         }
-        const auto body = pending->second;
-        scopes_[i].pending_aliases.erase(pending);
-        // Unknown while it is read: a cycle (`type A = B; type B = A`) ends
-        // there. Read in the scope it was declared in, not the one using it.
-        scopes_[i].aliases.insert_or_assign(std::string(name), store_.unknown());
-        std::vector<Scope> inner(
-            std::make_move_iterator(scopes_.begin() + static_cast<long>(i) + 1),
-            std::make_move_iterator(scopes_.end()));
-        scopes_.resize(i + 1);
-        const auto cutoffs = annotation_cutoffs_;
-        const auto t = annotation(body, depth + 1);
-        scopes_.insert(scopes_.end(), std::make_move_iterator(inner.begin()),
-                       std::make_move_iterator(inner.end()));
-        if (annotation_cutoffs_ != cutoffs) {
-            scopes_[i].aliases.erase(std::string(name));
-            scopes_[i].pending_aliases.emplace(name, body);
-        } else {
-            scopes_[i].aliases.insert_or_assign(std::string(name), t);
-        }
-        return t;
+        return expand_alias(i, name, depth);
     }
     return kNoId;
 }
@@ -223,23 +223,30 @@ std::vector<TermId> Generator::push_scope(TSNode type_params, std::span<const Te
     std::vector<TermId> out;
     const auto parameters = named(type_params);
     for (const auto p : parameters) {
-        const auto name = field(p, "name");
+        // The names: the `name` field (Go holds several: `[K, V any]`), else
+        // the first named child (Java `T extends Shape`), else the node.
+        const auto children = named(p);
+        auto names = fields(p, "name");
+        if (names.empty()) {
+            names.push_back(children.empty() ? p : children.front());
+        }
         // A default still permits explicit substitution. Preserve the
         // variable unless a real constraint bounds it.
         const auto fallback = field(p, "value");
-        const auto children = named(p);
-        const bool bounded = !ts_node_is_null(name) && std::ranges::any_of(children, [&](TSNode c) {
-            return !ts_node_eq(c, name) && !ts_node_eq(c, fallback);
+        const bool bounded = std::ranges::any_of(children, [&](TSNode c) {
+            return !ts_node_eq(c, fallback) &&
+                   std::ranges::none_of(names, [&](TSNode n) { return ts_node_eq(c, n); });
         });
-        auto t = store_.unknown();
-        if (canonical.size() == parameters.size()) {
-            t = canonical[out.size()];
-        } else if (!bounded) {
-            t = store_.fresh_var(solver_.level());
+        for (const auto name : names) {
+            auto t = store_.unknown();
+            if (canonical.size() == parameters.size() && out.size() < canonical.size()) {
+                t = canonical[out.size()];
+            } else if (!bounded) {
+                t = store_.fresh_var(solver_.level());
+            }
+            scopes_.back().type_params.insert_or_assign(std::string(text(name)), t);
+            out.push_back(t);
         }
-        scopes_.back().type_params.insert_or_assign(
-            std::string(text(ts_node_is_null(name) ? p : name)), t);
-        out.push_back(t);
     }
     return out;
 }
@@ -332,6 +339,9 @@ void Generator::hoist(TSNode block, int depth) {
         if (ts_node_is_null(name) || (nr != nullptr && nr->role == Role::member)) {
             continue;
         }
+        if (r->role == Role::function && !ts_node_is_null(field(c, r->object))) {
+            continue; // a method of its receiver's type, no name of this scope
+        }
         if (r->role == Role::function && !scopes_.back().names.contains(text(name))) {
             // One level deeper than here: the function's own variables are
             // generalized when its body is done (named_function).
@@ -348,51 +358,8 @@ void Generator::hoist(TSNode block, int depth) {
     }
 }
 
-void Generator::comprehension(TSNode n, const NodeRule& r, int depth) {
-    const auto body = field(n, "body");
-    const auto clauses = named(n);
-    const auto loop = [&](TSNode clause) {
-        return std::string_view(ts_node_type(clause)) == r.names;
-    };
-    const auto iterable = [&](TSNode clause) {
-        const auto target = field(clause, r.name);
-        for (const auto part : named(clause)) {
-            if (!ts_node_eq(part, target)) {
-                visit(part, depth + 2);
-            }
-        }
-    };
-    const auto first = std::ranges::find_if(clauses, loop);
-    if (first == clauses.end()) {
-        visit(body, depth + 1);
-        return;
-    }
-
-    // Only the first iterable runs outside the scope. Even later loop targets
-    // shadow outer names throughout the entire comprehension scope.
-    iterable(*first);
-    push_scope({});
-    for (const auto clause : clauses) {
-        if (loop(clause)) {
-            declare_unknown(field(clause, r.name), depth + 1);
-        }
-    }
-    for (const auto clause : clauses) {
-        if (ts_node_eq(clause, *first) || ts_node_eq(clause, body)) {
-            continue;
-        }
-        if (loop(clause)) {
-            iterable(clause);
-        } else {
-            visit(clause, depth + 1);
-        }
-    }
-    visit(body, depth + 1);
-    pop_scope();
-}
-
 void Generator::visit(TSNode n, int depth) {
-    if (depth > kMaxNodeDepth || cancelled()) {
+    if (too_deep(depth) || cancelled()) {
         return;
     }
     const auto* r = rule(n);
@@ -423,30 +390,11 @@ void Generator::visit(TSNode n, int depth) {
             comprehension(n, *r, depth);
             return;
         }
-        push_scope({});
-        for (const auto c : named(n)) {
-            if (!r->names.empty() && std::string_view(ts_node_type(c)) == r->names) {
-                declare_unknown(field(c, r->name), depth);
-            }
-        }
-        hoist(n, 0);
-        children(n, depth);
-        pop_scope();
+        scope(n, *r, depth);
         return;
-    case Role::declares: {
-        const auto target = field(n, r->name);
-        if (!ts_node_is_null(target)) {
-            declare_unknown(target, depth);
-        }
-        for (const auto c : named(n)) {
-            if (std::string_view(ts_node_type(c)) == r->names) {
-                declare_unknown(c, depth);
-            } else if (!ts_node_eq(c, target)) {
-                visit(c, depth + 1);
-            }
-        }
+    case Role::declares:
+        declares(n, *r, depth);
         return;
-    }
     case Role::annotation:
     case Role::parameter:
     case Role::field:

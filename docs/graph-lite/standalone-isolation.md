@@ -43,7 +43,7 @@ Test suites (as of 2026-12-07, `tests/graph-lite/CMakeLists.txt`): `graph_lite_v
 
 ### Doc cross-references (read-only, not build dependencies)
 
-- `graph-lite/README.md` → `../docs/architecture/decisions/0004-graph-lite-c-abi.md` (ABI rationale), `../bindings/` (reference Ruby/Bun/Python ABI probes, not supported packages)
+- `graph-lite/README.md` → `../docs/architecture/decisions/0004-graph-lite-c-abi.md` (ABI rationale), `../bindings/` (Python, Ruby, JavaScript and Rust wrappers over the C ABI)
 - `graph-lite/CLAUDE.md` → `../docs/architecture/graph-lite-boundary.md` (boundary enforcement reasoning)
 - `docs/graph-lite/persistence.md` — persistence format, referenced from `graph-lite/CLAUDE.md`
 

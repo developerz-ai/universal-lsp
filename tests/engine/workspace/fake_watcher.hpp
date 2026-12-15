@@ -7,9 +7,11 @@
 #include "engine/watch/watcher.hpp"
 
 #include <cstddef>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::test {
@@ -20,11 +22,18 @@ struct FakeKernel {
     std::vector<std::string> watched;
     std::size_t watch_limit = std::numeric_limits<std::size_t>::max();
     std::size_t flushes = 0;
+    /// Runs as a directory's watch starts: what another process does in that instant.
+    std::function<void(std::string_view dir)> on_watch;
 
     void path(std::string p) { queued.push_back({watch::WatchEvent::Kind::path, std::move(p)}); }
 
     void subtree(std::string p) {
         queued.push_back({watch::WatchEvent::Kind::subtree, std::move(p)});
+    }
+
+    /// FSEvents' MustScanSubDirs for a directory below the root.
+    void lost_subtree(std::string p) {
+        queued.push_back({watch::WatchEvent::Kind::subtree, std::move(p), true});
     }
 
     void overflow() { queued.push_back({watch::WatchEvent::Kind::overflow, {}}); }
@@ -39,6 +48,9 @@ public:
             return watch::AddResult::limit_reached;
         }
         kernel_.watched.emplace_back(dir);
+        if (kernel_.on_watch) {
+            kernel_.on_watch(dir);
+        }
         return watch::AddResult::ok;
     }
 

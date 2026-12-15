@@ -52,11 +52,15 @@ struct ResolvedEdge {
     SymRef to;
     graph::EdgeKind kind = graph::EdgeKind::calls;
     graph::Provenance provenance = graph::Provenance::resolved;
-    /// Candidate count for a `*_candidate` edge; 0 on a certain edge.
-    std::uint32_t candidates = 0;
+    /// Candidate count for a `*_candidate` edge (at most kCandidateCap); 0 on
+    /// a certain edge.
+    std::uint16_t candidates = 0;
 
     friend constexpr bool operator==(const ResolvedEdge&, const ResolvedEdge&) noexcept = default;
 };
+
+static_assert(sizeof(ResolvedEdge) == 16,
+              "a workspace holds one per edge for as long as it is live: 16 bytes, not 20");
 
 /// What one import statement resolved to.
 struct ImportResolution {

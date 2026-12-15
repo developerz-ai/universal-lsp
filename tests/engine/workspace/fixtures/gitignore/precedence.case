@@ -1,0 +1,25 @@
+# The sources stack: core.excludesFile < info/exclude < .gitignore < a deeper .gitignore.
+# A quoted config value with a comment after it; '!' in a higher source undoes a lower one.
+=== file .git/config
+[core]
+	excludesFile = "~/quoted ignore" ; a comment
+=== file HOME/quoted ignore
+*.glob
+!keep.glob
+=== file .git/info/exclude
+*.inf
+keep.glob
+!back.inf
+=== file .gitignore
+!x.inf
+=== file sub/.gitignore
+!*.glob
+=== query
+a.glob
+keep.glob
+a.inf
+back.inf
+x.inf
+sub/a.glob
+sub/keep.glob
+sub/a.inf

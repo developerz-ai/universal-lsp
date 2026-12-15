@@ -40,3 +40,23 @@
 
 (field_declaration
   declarator: (field_identifier) @name) @item
+
+(field_declaration
+  declarator: [
+    (pointer_declarator declarator: (field_identifier) @name)
+    (array_declarator declarator: (field_identifier) @name)
+    (function_declarator
+      declarator: (parenthesized_declarator
+        (pointer_declarator declarator: (field_identifier) @name)))]) @item
+
+(translation_unit
+  (declaration
+    declarator: [
+      (identifier) @name
+      (array_declarator declarator: (identifier) @name)
+      (init_declarator
+        declarator: [
+          (identifier) @name
+          (pointer_declarator declarator: (identifier) @name)
+          (pointer_declarator declarator: (array_declarator declarator: (identifier) @name))
+          (array_declarator declarator: (identifier) @name)])]) @item)

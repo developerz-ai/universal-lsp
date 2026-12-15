@@ -34,7 +34,10 @@ add_library(ulsp_engine
     src/plugin/sandbox.cpp
     src/plugin/schema.cpp
     src/plugin/schema_rows.cpp
+    src/plugin/sha256.cpp
+    src/plugin/store.cpp
     src/plugin/table_readers.cpp
+    src/plugin/tree.cpp
     src/rpc/dispatcher.cpp
     src/rpc/envelope.cpp
     src/rpc/json.cpp
@@ -108,7 +111,7 @@ execute_process(
     COMMAND_ERROR_IS_FATAL ANY)
 target_include_directories(ulsp_engine PRIVATE "${_plugin_gen}")
 
-# `ulsp self-update` (ADR 0016): the only code in the product that touches the
+# `ulsp update` (ADR 0016): the only code in the product that touches the
 # network. Its own library, linked into the `ulsp` executable's command dispatch
 # and never into ulsp_engine — every serving path runs from ulsp_engine, so a
 # serving process cannot reach TLS even by accident. scripts/lint/no-network.ts
@@ -149,6 +152,8 @@ file(CONFIGURE OUTPUT "${_plugin_gen}/release_key.inc"
 target_include_directories(ulsp_update PRIVATE "${_plugin_gen}")
 
 # `ulsp install --client` / `uninstall`: MCP client configuration. No network.
+# `ulsp plugin install|update` (ADR 0018): fetches plugin archives through
+# ulsp_update's HTTP client, the one place that may; never part of ulsp_engine.
 add_library(ulsp_install
     src/install/clients.cpp
     src/install/command.cpp
@@ -157,6 +162,11 @@ add_library(ulsp_install
     src/install/installer.cpp
     src/install/json_edit.cpp
     src/install/json_scan.cpp
+    src/install/plugin_command.cpp
+    src/install/plugin_install.cpp
+    src/install/plugin_source.cpp
+    src/install/plugin_stage.cpp
+    src/install/plugin_tree.cpp
     src/install/text_block.cpp)
 add_library(ulsp::install ALIAS ulsp_install)
 target_include_directories(ulsp_install
@@ -164,7 +174,7 @@ target_include_directories(ulsp_install
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ulsp_install
     PUBLIC  ulsp::engine
-    PRIVATE ulsp_warnings ulsp_sanitizers ulsp::update)
+    PRIVATE ulsp_warnings ulsp_sanitizers ulsp::update ulsp::index)
 
 # ulsp_index — the integration core over engine + analysis: the per-workspace
 # indexer (index/), its persistent cache (cache/), the answer renderers MCP
@@ -218,6 +228,7 @@ add_library(ulsp_index
     src/index/index_snapshot.cpp
     src/index/index_stats.cpp
     src/index/live_index.cpp
+    src/index/paths.cpp
     src/index/queries.cpp
     src/index/read_model.cpp
     src/index/recent_trees.cpp
@@ -228,6 +239,7 @@ add_library(ulsp_index
     src/index/repo_map.cpp
     src/index/scip_import.cpp
     src/index/structural.cpp
+    src/index/structural_rules.cpp
     src/index/symbol_diff.cpp
     src/index/trace.cpp
     src/index/trace_parse.cpp

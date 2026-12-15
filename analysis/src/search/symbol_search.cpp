@@ -3,8 +3,10 @@
 #include "analysis/rank/score.hpp"
 #include "analysis/search/fuzzy.hpp"
 #include "analysis/search/query_parse.hpp"
+#include "engine/core/error.hpp"
 
 #include <algorithm>
+#include <string>
 
 namespace ulsp::analysis::search {
 namespace {
@@ -80,6 +82,7 @@ std::string SymbolSearch::save() const {
 }
 
 void SymbolSearch::name_candidates(std::string_view token, FlatMap<index::Row, float>& out) const {
+    const FuzzyPattern pattern(token);
     std::size_t strong = 0;
     auto consider = [&](index::Row r, float s) {
         if (table_.live(r)) {
@@ -91,12 +94,12 @@ void SymbolSearch::name_candidates(std::string_view token, FlatMap<index::Row, f
         consider(r, 1.0F);
     }
     for (const auto r : prefix_.prefix(token, 64)) {
-        consider(r, fuzzy_match(token, table_.name(r)).value_or(0.9F));
+        consider(r, pattern.match(table_.name(r)).value_or(0.9F));
     }
     const auto norm = normalize(token);
     if (norm.size() >= 2) {
         for (const auto r : trigrams_.all_of(token, kMaxFuzzyCandidates)) {
-            if (const auto s = fuzzy_match(token, table_.name(r))) {
+            if (const auto s = pattern.match(table_.name(r))) {
                 consider(r, *s);
             }
         }
@@ -112,7 +115,7 @@ void SymbolSearch::name_candidates(std::string_view token, FlatMap<index::Row, f
     const auto min_shared = trigrams > broken ? trigrams - broken : std::size_t{1};
     for (const auto r : trigrams_.some_of(
              token, min_shared, static_cast<std::uint32_t>(table_.size()), kMaxTypoCandidates)) {
-        if (const auto s = typo_match(token, table_.name(r))) {
+        if (const auto s = pattern.typo(table_.name(r))) {
             consider(r, *s);
         }
     }
@@ -128,25 +131,14 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
     // code-shaped query that already hit by name does not pay for it.
     const auto strong =
         std::ranges::count_if(names, [](const auto& e) { return e.second >= 0.5F; });
-    const auto bm = q.question || strong == 0 ? bm25_.score(q.terms) : FlatMap<index::Row, float>{};
-    float max_bm = 0;
-    std::vector<std::pair<float, index::Row>> by_bm;
-    for (const auto& [r, s] : bm) {
-        max_bm = std::max(max_bm, s);
-        by_bm.emplace_back(s, r);
-    }
-    if (by_bm.size() > kMaxBm25Candidates) {
-        std::ranges::partial_sort(by_bm, by_bm.begin() + kMaxBm25Candidates, std::greater<>{});
-        by_bm.resize(kMaxBm25Candidates);
-    }
-    FlatSet<index::Row> candidates;
+    std::vector<index::Row> named;
+    named.reserve(names.size());
     for (const auto& [r, s] : names) {
-        candidates.insert(r);
+        named.push_back(r);
     }
-    for (const auto& [s, r] : by_bm) {
-        if (table_.live(r)) {
-            candidates.insert(r);
-        }
+    Bm25Index::Scores bm;
+    if (q.question || strong == 0) {
+        bm = bm25_.score(q.terms, kMaxBm25Candidates, named);
     }
     const bool wants_tests =
         std::ranges::any_of(q.terms, [](const std::string& t) { return t.starts_with("test"); });
@@ -155,17 +147,34 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
     for (const auto& s : q.qualified) {
         qualified.push_back(dotted(s));
     }
+    // The best `limit` so far, the worst of them on top. A candidate is
+    // first held against the ceiling of its score (name, BM25 and PageRank
+    // are at hand; kind, path and qualified name are three more columns to
+    // read) and turned away when even that cannot displace the worst kept.
+    const auto better = [](const Hit& a, const Hit& b) {
+        return a.score != b.score ? a.score > b.score : a.row < b.row;
+    };
     std::vector<Hit> hits;
-    for (const auto r : candidates) {
+    if (options.limit == 0) {
+        return hits;
+    }
+    hits.reserve(std::min(options.limit, names.size() + bm.best.size()));
+    const float most_boost = (qualified.empty() ? 1.0F : 2.0F) * (q.path.empty() ? 1.0F : 2.0F);
+    // `name` and `bm25` are the row's raw scores, 0 for the one it does not have.
+    auto score_row = [&](index::Row r, float name, float bm25) {
         rank::Features f;
-        if (const auto it = names.find(r); it != names.end()) {
-            f.name = it->second;
-        }
-        if (const auto it = bm.find(r); it != bm.end() && max_bm > 0) {
-            f.bm25 = it->second / max_bm;
+        f.name = name;
+        if (bm25 > 0 && bm.max > 0) {
+            f.bm25 = bm25 / bm.max;
         }
         f.pagerank = table_.pr_score[r];
         f.symbol_count = static_cast<std::uint32_t>(table_.size());
+        const float ceiling = rank::score_ceiling(f.name, f.bm25, f.pagerank, f.symbol_count,
+                                                  !options.focus_path.empty()) *
+                              most_boost;
+        if (hits.size() == options.limit && ceiling < hits.front().score) {
+            return;
+        }
         f.proximity = rank::proximity(options.focus_path, table_.path(r));
         f.kind = table_.kind[r];
         f.deprioritized =
@@ -182,17 +191,37 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
             const auto p = table_.path(r);
             boost *= p.ends_with(q.path) || p.find(q.path) != std::string_view::npos ? 2.0F : 0.4F;
         }
-        const float s = rank::score(f) * boost;
-        if (s > 0) {
-            hits.push_back({r, s});
+        const Hit hit{r, rank::score(f) * boost};
+        if (hit.score > ceiling) {
+            throw core::InvariantError(
+                "search::SymbolSearch::search",
+                "row " + std::to_string(r) + " scores " + std::to_string(hit.score) +
+                    ", above its ceiling " + std::to_string(ceiling),
+                "rank::score_ceiling must bound rank::score: change them together");
+        }
+        if (hit.score <= 0) {
+            return;
+        }
+        if (hits.size() < options.limit) {
+            hits.push_back(hit);
+            std::ranges::push_heap(hits, better);
+        } else if (better(hit, hits.front())) {
+            std::ranges::pop_heap(hits, better);
+            hits.back() = hit;
+            std::ranges::push_heap(hits, better);
+        }
+    };
+    std::size_t at = 0; // names iterates in the order `named` was filled
+    for (const auto& [r, s] : names) {
+        score_row(r, s, bm.of.empty() ? 0.0F : bm.of[at]);
+        ++at;
+    }
+    for (const auto& hit : bm.best) {
+        if (table_.live(hit.row) && !names.contains(hit.row)) {
+            score_row(hit.row, 0.0F, hit.score);
         }
     }
-    std::ranges::sort(hits, [](const Hit& a, const Hit& b) {
-        return a.score != b.score ? a.score > b.score : a.row < b.row;
-    });
-    if (hits.size() > options.limit) {
-        hits.resize(options.limit);
-    }
+    std::ranges::sort_heap(hits, better);
     return hits;
 }
 

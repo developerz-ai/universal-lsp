@@ -4,6 +4,11 @@
   (type_spec
     name: (_) @name)) @item
 
+(type_declaration
+  "type" @context
+  (type_alias
+    name: (_) @name)) @item
+
 (function_declaration
   "func" @context
   name: (identifier) @name) @item

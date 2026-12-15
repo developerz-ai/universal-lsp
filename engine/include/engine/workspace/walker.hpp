@@ -20,9 +20,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -57,6 +59,11 @@ struct WalkSpec {
     /// `.gitignore` is read by the walk. Must outlive the walk.
     const IgnoreLayer* layer = nullptr;
     const Config* config = nullptr;
+    /// Called with each directory (workspace-relative, trailing '/') BEFORE it
+    /// is listed, on pool threads and possibly several at once. The workspace
+    /// starts the directory's watch here: watch, then list, so a file created
+    /// in between is either listed or reported, never neither.
+    std::function<void(std::string_view dir)> before_list = {};
 };
 
 struct WalkResult {

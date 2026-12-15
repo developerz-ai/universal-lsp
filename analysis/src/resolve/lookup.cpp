@@ -237,6 +237,7 @@ bool Lookup::reachable(const NameEntry& e) {
     const auto& there = rec(e.ref.file);
     // A header's internal-linkage definitions belong to whoever includes it.
     return there.header && e.family == self_.family &&
+           cpp().unit().first(e.ref.file, 0).has_value() &&
            cpp().visible(e.ref.file, there.surface().defs.name_range[e.ref.def].bytes.end, at_);
 }
 

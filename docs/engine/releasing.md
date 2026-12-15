@@ -4,7 +4,7 @@ How a version of `ulsp` or of graph-lite gets versioned, built, signed and
 published, and how a consumer checks what they downloaded. Three workflows do the
 work; nobody bumps a version, pushes a tag or builds a release by hand. The
 channels users install from (install script, npm, Homebrew, Scoop, winget,
-deb/rpm) and `ulsp self-update` are in [distribution.md](distribution.md).
+deb/rpm) and `ulsp update` are in [distribution.md](distribution.md).
 
 | Workflow                                                           | Runs on                                                 | Does                                                               |
 | ------------------------------------------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -68,7 +68,7 @@ A personal access token or an App key would expire or go stale and stop
 releases with nobody noticing until a release is due; nothing here can.
 
 A draft is invisible to `releases/latest/download/…`, to `install.sh` and to
-`ulsp self-update`, so nobody sees a release without its binaries and signature.
+`ulsp update`, so nobody sees a release without its binaries and signature.
 If `release.yml` fails, the draft stays a draft and nothing is public. A
 transient failure (a runner, a registry): re-run the failed jobs; the tag and the
 draft are still there. A release run that never started (the dispatch failed):
@@ -96,7 +96,7 @@ names the line, rather than open a second release PR for the same version.
 ### Prereleases
 
 `publish` marks a `vX.Y.Z-<anything>` tag as a prerelease and never as "latest";
-`ulsp self-update --channel beta` is what reads those. **No prerelease can be cut
+`ulsp update --channel beta` is what reads those. **No prerelease can be cut
 yet:** `version-check.ts` requires `X.Y.Z` exactly, and CMake's
 `project(VERSION)` cannot hold a suffix. Making `-rc.N` releasable means carrying
 the suffix in `ULSP_VERSION_STRING` only; that is its own change, with its own
@@ -163,7 +163,8 @@ ad-hoc re-sign), then `ulsp --version` and the grammar smoke. `nightly.yml`'s
 off Linux is a red nightly, never a failed tag. To rehearse before a tag:
 `gh workflow run nightly.yml --ref <branch>`. On a PR, ci.yml's `portability`
 job builds graph-lite standalone on `macos-15` and `windows-2025` whenever the
-diff reaches graph-lite.
+diff reaches graph-lite. The nightly's `macos` job also builds the dev preset on `macos-15` and runs
+the whole engine suite there (`native-build.ts --macos-dev`).
 
 Windows builds with the **clang bundled in Visual Studio** (`VC\Tools\Llvm\x64\bin`,
 found by `vswhere`), never a standalone LLVM. The MSVC STL refuses any clang older
@@ -211,10 +212,9 @@ docker build -f docker/release.Dockerfile --target artifact -o out .   # out/uls
 docker build -f docker/release.Dockerfile -t ulsp . && docker/smoke.sh ulsp
 ```
 
-> **Verified so far:** `linux-x64`, built and smoke-tested locally. `linux-arm64`
-> uses the same Dockerfile on an arm64 runner and has not run yet. The macOS and
-> Windows cells have never run: if one fails on the first tag, it fails its own
-> cell loudly and nothing is published. Fix the build; do not drop the target.
+> **Verified:** every cell built and published for `v0.2.1` (2026-12-08); its
+> release carries the linux, darwin and windows archives. A cell that fails on a
+> tag fails loudly and nothing is published. Fix the build; do not drop the target.
 
 ## Release assets
 
@@ -249,7 +249,7 @@ mkdir -p ~/.local && tar -xzf "ulsp-$target.tar.gz" -C ~/.local --strip-componen
 ```
 
 The checksum proves the download is intact. To prove `SHA256SUMS` itself is
-signed by the release key (what `ulsp self-update` checks):
+signed by the release key (what `ulsp update` checks):
 
 ```bash
 curl -fsSLO "$base/SHA256SUMS.minisig"

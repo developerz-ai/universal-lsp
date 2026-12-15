@@ -326,6 +326,40 @@ TEST(StoreBounds, WalkWorkingSetFollowsTheWalk) {
     EXPECT_EQ(count, 3u);
 }
 
+// A walk's queue grows for nodes it keeps, never for an edge back to a node
+// already met. Here the queue is exactly full when the first such edge is
+// read: 8192 nodes, all met from the first, each with one edge back to it.
+// Growing for that edge would double the queue, 64 KiB more than the walk
+// below may ask for in all.
+TEST(StoreBounds, WalkQueueDoesNotGrowForAnEdgeItRefuses) {
+    constexpr size_t kNodes = 8192;
+    GraphPtr g = make_graph();
+    Ids nodes;
+    for (size_t i = 0; i < kNodes; ++i)
+        nodes.push_back(add_node(g.get()));
+    for (size_t i = 1; i < kNodes; ++i)
+        (void)add_edge(g.get(), nodes[0], nodes[i]);
+    for (size_t i = 1; i < kNodes; ++i)
+        (void)add_edge(g.get(), nodes[i], nodes[0]);
+    g->compact();
+
+    graph_lite_traversal* walk = nullptr;
+    const size_t bytes = bytes_of([&] {
+        EXPECT_EQ(graph_lite_traversal_open(g.get(), nodes[0], GRAPH_LITE_WALK_BREADTH_FIRST,
+                                            GRAPH_LITE_WALK_FORWARD, 0, 0, 0, 0, UINT64_MAX,
+                                            UINT64_MAX, &walk),
+                  GRAPH_LITE_OK);
+    });
+    Ids seen;
+    for (graph_lite_id id = 0; graph_lite_traversal_next(walk, &id) == GRAPH_LITE_OK;)
+        seen.push_back(id);
+    graph_lite_traversal_destroy(walk);
+    EXPECT_EQ(seen, nodes);
+    // The queue's doublings up to 8192 entries (64 KiB in all), the 8-byte ids
+    // of the answer (64 KiB), the visited set (a table, then 1 KiB of bits).
+    EXPECT_LT(bytes, size_t{160} * 1024) << "the queue grew past the nodes it holds";
+}
+
 // What is left of a reservation after a batch consumed ids from it costs its
 // ranges, never the size of the batch: a bulk build that consumed every
 // reserved id (a warm start rebuilding millions of edges) kept a buffer of

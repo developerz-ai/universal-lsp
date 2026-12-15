@@ -1,6 +1,7 @@
 // Exact and prefix name lookup: rows sorted by normalized name (lowercase
 // alphanumerics, so `parse_config`, `parseConfig` and `ParseConfig` meet),
-// binary-searched. The names live in one buffer, not one string per row.
+// binary-searched. The names live in one buffer, not one string per row, and
+// rows that share a name share its bytes.
 //
 // Front-coding (plan slice 11) pays off past ~32 MB of names; at 1M symbols
 // the plain buffer is ~15 MB, so it is not done.

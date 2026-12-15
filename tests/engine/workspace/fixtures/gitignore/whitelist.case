@@ -1,0 +1,21 @@
+# The whitelist idiom: ignore everything, then bring back directories and chosen files.
+=== file .gitignore
+*
+!*/
+!*.c
+!/Makefile
+=== file lib/.gitignore
+!*.h
+gen.c
+=== query
+a.c
+a.o
+Makefile
+sub/Makefile
+sub/a.c
+sub/a.o
+sub/
+lib/a.h
+lib/gen.c
+lib/deep/b.h
+lib/deep/b.o

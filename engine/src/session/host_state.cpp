@@ -3,8 +3,13 @@
 // the work it does are workspace_host.cpp.
 #include "engine/session/workspace_host.hpp"
 
+#include <atomic>
+
 namespace ulsp::session {
 namespace {
+
+/// Set once LanguageRegistry::builtin() has returned in this process.
+std::atomic<bool> builtin_languages_built{false};
 
 std::int64_t ticks(std::chrono::steady_clock::time_point t) noexcept {
     return t.time_since_epoch().count();
@@ -42,6 +47,23 @@ std::string_view to_string(CacheRole role) noexcept {
     return "none";
 }
 
+const analysis::parse::LanguageRegistry& languages(const HostOptions& options) {
+    if (options.registry != nullptr) {
+        return *options.registry;
+    }
+    const auto& builtin = analysis::parse::LanguageRegistry::builtin();
+    builtin_languages_built.store(true);
+    return builtin;
+}
+
+void drop_queries(const HostOptions& options) noexcept {
+    if (options.registry != nullptr) {
+        options.registry->drop_queries();
+    } else if (builtin_languages_built.load()) {
+        analysis::parse::LanguageRegistry::builtin().drop_queries(); // built: cannot throw
+    }
+}
+
 void WorkspaceHost::touch() noexcept {
     last_used_ns_.store(ticks(options_.clock->now()));
 }
@@ -71,6 +93,27 @@ HostStatus WorkspaceHost::status() const {
     out.sessions = sessions_.load();
     out.memory_bytes = memory_.load();
     out.last_used = last_used();
+    return out;
+}
+
+WatchHealth watch_health_of(const workspace::Workspace* ws) {
+    WatchHealth out;
+    if (ws == nullptr) {
+        return out;
+    }
+    const workspace::WorkspaceStatus& status = ws->status();
+    out.degraded = status.watch == workspace::WorkspaceStatus::Watch::degraded;
+    out.reason = status.degraded_reason;
+    out.too_large = status.skipped_too_large;
+    out.binary = status.skipped_binary;
+    out.symlinks_skipped = status.symlinks_skipped;
+    out.unreadable = status.problems.size();
+    for (const auto& [path, file] : ws->skipped()) {
+        if (out.skipped.size() == WatchHealth::listed) {
+            break;
+        }
+        out.skipped.emplace_back(path, workspace::skip_reason(file));
+    }
     return out;
 }
 

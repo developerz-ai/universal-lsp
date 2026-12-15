@@ -4,6 +4,7 @@
 #include "analysis/index/symbol_table.hpp"
 #include "analysis/resolve/resolver.hpp"
 #include "engine/core/arena.hpp"
+#include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/workspace/defaults.hpp"
@@ -36,15 +37,22 @@ analysis::extract::SkipPolicy skip_policy_for(const analysis::parse::Language& l
     return policy;
 }
 
-/// The digest columns add_file computes from text, read back from a one-file table.
+/// What a definition's text says: its doc head as add_file reads it from a
+/// one-file table, and the hashes of its whole range and of its signature.
 std::vector<DefDigest> digest(const std::string& path, const FileFacts& facts,
                               std::string_view text) {
     analysis::index::SymbolTable table;
     table.add_file(path, facts, text, {});
+    const auto hash = [text](analysis::extract::Span s) {
+        return core::hash64(s.empty() || s.end > text.size()
+                                ? std::string_view{}
+                                : text.substr(s.begin, s.end - s.begin));
+    };
     std::vector<DefDigest> out;
     out.reserve(table.size());
     for (analysis::index::Row r = 0; r < table.size(); ++r) {
-        out.push_back({std::string(table.doc_head(r)), table.body_xxh3[r], table.sig_xxh3[r]});
+        out.push_back({std::string(table.doc_head(r)), hash(facts.defs.range[r].bytes),
+                       hash(facts.defs.signature[r])});
     }
     return out;
 }

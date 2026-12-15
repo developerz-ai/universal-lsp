@@ -28,7 +28,7 @@ below (fetched at configure time, not committed), and below (SQLite, export only
 | Lua 5.4 (PUC)                                       | MIT                      | engine                                                              |
 | Asio standalone (not Boost)                         | BSL-1.0                  | engine, daemon                                                      |
 | mimalloc                                            | MIT                      | daemon and cli binaries only                                        |
-| mbedTLS 3.6 LTS (0016)                              | Apache-2.0               | `ulsp_update` only (`self-update`), never `ulsp_engine`             |
+| mbedTLS 3.6 LTS (0016)                              | Apache-2.0               | `ulsp_update` only (`ulsp update`), never `ulsp_engine`             |
 | Monocypher (0016)                                   | BSD-2-Clause / CC0-1.0   | `ulsp_update` only                                                  |
 | tinf (0016)                                         | Zlib                     | `ulsp_update` only                                                  |
 | SQLite amalgamation (amendment below)               | blessing (public domain) | `ulsp export --sqlite` only (`engine/src/export/`)                  |

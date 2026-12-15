@@ -1,4 +1,4 @@
-// The HTTP/1.1 wire format for `ulsp self-update`'s one GET client (ADR 0016):
+// The HTTP/1.1 wire format for `ulsp update`'s one GET client (ADR 0016):
 // URL parsing, request encoding, response-head parsing and chunked decoding.
 // Pure functions over bytes, so every malformed shape is a unit test, not a
 // socket test.

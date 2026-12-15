@@ -31,6 +31,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -92,29 +93,40 @@ std::string outline(const parse::Language& language, std::string_view source) {
                                     .included_ranges = {}},
                                    {})
                           .value();
+    // `#is? local` in an outline reads the plugin's own locals query.
+    const TSNode root = ts_tree_root_node(tree.get());
+    const auto& locals_text = official(language.id()).manifest.query(plugin::QueryKind::locals);
+    std::optional<parse::CompiledQuery> locals_query;
+    std::optional<parse::LocalsIndex> locals;
+    if (!locals_text.empty()) {
+        parse::RunResult built;
+        locals_query.emplace(language.ts_language(), locals_text, "locals.scm");
+        locals.emplace(parse::LocalsIndex::build(*locals_query, root, source, {}, built));
+    }
+    parse::RunOptions options;
+    options.locals = locals ? &*locals : nullptr;
     std::set<std::tuple<std::uint32_t, std::uint32_t, std::string>> items;
-    (void)parse::run_query(
-        query, ts_tree_root_node(tree.get()), source, {}, [&](const parse::Match& m) {
-            TSNode item{};
-            std::string context;
-            std::string name;
-            for (const auto& c : m.captures) {
-                const auto capture = query.capture_name(c.id);
-                const auto text_of = std::string(parse::node_text(c.node, source));
-                if (capture == "item") {
-                    item = c.node;
-                } else if (capture == "context") {
-                    context += text_of + " ";
-                } else if (capture == "name") {
-                    name += (name.empty() ? "" : " ") + text_of;
-                }
+    (void)parse::run_query(query, root, source, options, [&](const parse::Match& m) {
+        TSNode item{};
+        std::string context;
+        std::string name;
+        for (const auto& c : m.captures) {
+            const auto capture = query.capture_name(c.id);
+            const auto text_of = std::string(parse::node_text(c.node, source));
+            if (capture == "item") {
+                item = c.node;
+            } else if (capture == "context") {
+                context += text_of + " ";
+            } else if (capture == "name") {
+                name += (name.empty() ? "" : " ") + text_of;
             }
-            if (!ts_node_is_null(item)) {
-                items.emplace(ts_node_start_byte(item), ~ts_node_end_byte(item),
-                              "L" + std::to_string(ts_node_start_point(item).row + 1) + " " +
-                                  context + name);
-            }
-        });
+        }
+        if (!ts_node_is_null(item)) {
+            items.emplace(ts_node_start_byte(item), ~ts_node_end_byte(item),
+                          "L" + std::to_string(ts_node_start_point(item).row + 1) + " " + context +
+                              name);
+        }
+    });
     std::string out;
     for (const auto& [begin, end, line] : items) {
         out += line + '\n';

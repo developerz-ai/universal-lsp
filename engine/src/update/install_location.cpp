@@ -105,7 +105,7 @@ Manager detect_manager(const std::filesystem::path& executable) {
 std::string_view manager_update_command(Manager manager) noexcept {
     switch (manager) {
     case Manager::none:
-        return "ulsp self-update";
+        return "ulsp update";
     case Manager::npm:
         return "npm install -g @developerz.ai/ulsp@latest (or use npx -y @developerz.ai/ulsp)";
     case Manager::homebrew:
@@ -117,7 +117,7 @@ std::string_view manager_update_command(Manager manager) noexcept {
     case Manager::system_package:
         return "your distribution's package manager (apt upgrade ulsp / dnf upgrade ulsp)";
     }
-    return "ulsp self-update";
+    return "ulsp update";
 }
 
 std::string_view to_string(Manager manager) noexcept {

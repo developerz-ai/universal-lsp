@@ -5,6 +5,12 @@
 //
 // Statistics (document frequency, average length) are per index, i.e. per
 // workspace build.
+//
+// A term's postings are (row gap, frequency) varint pairs, in memory exactly
+// as they are saved: rows of one file are neighbours, so a path segment's
+// list is a run of one-byte gaps. A query adds each term's contributions
+// into one float per row (a per-thread array, kept between queries), then
+// keeps the best k in a bounded heap: no map of every matching row.
 #ifndef ULSP_ANALYSIS_SEARCH_BM25_HPP
 #define ULSP_ANALYSIS_SEARCH_BM25_HPP
 
@@ -32,21 +38,51 @@ public:
     void add(std::uint32_t row, const Bm25Doc& doc);
     void finish();
 
-    /// row -> score for rows matching any term; terms as query_parse produced them.
-    FlatMap<std::uint32_t, float> score(std::span<const std::string> terms) const;
+    struct Hit {
+        std::uint32_t row = 0;
+        float score = 0;
+    };
+
+    struct Scores {
+        /// The k best rows, best first; equal scores, higher row first.
+        std::vector<Hit> best;
+        /// The score of each row asked for, in the order asked (0: no term matches).
+        std::vector<float> of;
+        /// The best score over every row.
+        float max = 0;
+    };
+
+    /// Scores the rows matching any term, as query_parse produced them:
+    /// the `k` best, and whatever each of `rows` scored.
+    Scores score(std::span<const std::string> terms, std::size_t k,
+                 std::span<const std::uint32_t> rows) const;
+
+    /// Bytes of score array the calling thread holds between queries.
+    static std::size_t scratch_bytes() noexcept;
 
     /// The index as bytes, and back (what a cache persists).
     void save(BytesOut& out) const;
     void load(BytesIn& in, std::size_t table_rows);
 
 private:
-    struct Posting {
-        std::uint32_t row = 0;
-        std::uint16_t tf = 0;
+    struct List {
+        /// (row gap, frequency) varint pairs; the first gap is the row.
+        std::vector<std::uint8_t> bytes;
+        std::uint32_t count = 0;
+        std::uint32_t last = 0;
     };
 
-    StringMap<std::vector<Posting>> postings_;
+    /// Derives what scoring needs from lengths: their sum, and the length
+    /// part of the BM25 denominator for every length there is.
+    void freeze();
+
+    StringMap<List> postings_;
+    /// The path of the last document added and its terms' slots in postings_.
+    std::string path_;
+    std::vector<std::uint32_t> path_terms_;
     std::vector<std::uint16_t> length_;
+    /// k1 * (1 - b + b * length / average), by document length.
+    std::vector<double> length_norm_;
     double total_length_ = 0;
     std::uint32_t docs_ = 0;
 };

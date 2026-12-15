@@ -83,6 +83,45 @@ TEST_F(EngineMcpAgent, ChangesSinceNextPageKeepsItsOriginalEpoch) {
     EXPECT_EQ(second.text.find("later"), std::string::npos) << second.text;
 }
 
+// A definition cut from one file and pasted into another is one `moved` line,
+// not a removal and an addition; a rename is still both (the hashed text has
+// the name in it), and both keep their own handles (ADR 0009).
+TEST_F(EngineMcpAgent, ChangesSincePairsADefinitionMovedToAnotherFile) {
+    const std::string helper = "def carried(x):\n    return x + 41\n";
+    write_file("pkg/old_home.py",
+               "def stays():\n    return 0\n\n\n" + helper + "\n\ndef old_name():\n    return 7\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto before = epoch();
+    const auto old_handle = call("search", R"({"query":"carried"})").text;
+
+    write_file("pkg/old_home.py", "def stays():\n    return 0\n\n\n"
+                                  "def new_name():\n    return 7\n");
+    write_file("pkg/new_home.py", "import os\n\n\n" + helper);
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto r = call("changes_since", R"({"epoch":)" + std::to_string(before) + "}");
+    ASSERT_FALSE(r.is_error) << r.text;
+    EXPECT_NE(r.text.find("summary: 3 definitions changed since epoch " + std::to_string(before) +
+                          ": 1 added, 1 removed, 0 signature, 0 body, 1 moved\n"),
+              std::string::npos)
+        << r.text;
+    const auto moved =
+        r.text.find("moved  function carried (pkg/old_home.py:5 → pkg/new_home.py:4) #");
+    ASSERT_NE(moved, std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("added  function new_name (pkg/old_home.py:5) #"), std::string::npos)
+        << r.text;
+    EXPECT_NE(r.text.find("removed  function old_name (pkg/old_home.py:"), std::string::npos)
+        << r.text;
+    EXPECT_EQ(r.text.find("removed  function carried"), std::string::npos) << r.text;
+    EXPECT_EQ(r.text.find("added  function carried"), std::string::npos) << r.text;
+
+    // The move is a report: the handle is the new key's, not the old one's.
+    const auto at = moved + std::string("moved  function carried (pkg/old_home.py:5 → "
+                                        "pkg/new_home.py:4) ")
+                                .size();
+    const auto new_handle = r.text.substr(at, r.text.find('\n', at) - at);
+    EXPECT_EQ(old_handle.find(new_handle), std::string::npos) << old_handle << "\n" << r.text;
+}
+
 TEST_F(EngineMcpAgent, TraceToSymbols) {
     const auto r = call("trace_to_symbols",
                         R"({"trace":"Traceback (most recent call last):\n)"

@@ -198,7 +198,7 @@ void ReadModel::apply(const ReadModelChange& change) {
         for (std::uint32_t d = 0; d < defs; ++d) {
             const Row row = first + d;
             const DefDigest& dg = ex.digests()[d];
-            table.set_text_digest(row, dg.doc_head, dg.body, dg.signature);
+            table.set_text_digest(row, dg.doc_head);
             table.pr_score.set(row, change.pagerank ? change.pagerank(now->def_nodes[d]) : 0.0F);
             const auto node = graph.place(now->def_nodes[d], {index, row});
             sources.insert(node);

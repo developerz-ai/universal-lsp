@@ -1,0 +1,21 @@
+# Nothing under an excluded directory comes back, whether a '!' line or a nested
+# .gitignore asks; `dir/*` excludes the children instead, so those can.
+=== file .gitignore
+logs/
+!logs/keep.log
+tmp/*
+!tmp/keep/
+cache
+!cache/keep.txt
+=== file logs/.gitignore
+!*.log
+=== query
+logs/
+logs/a.log
+logs/keep.log
+tmp/a
+tmp/keep/
+tmp/keep/file.c
+cache/
+cache/keep.txt
+x/cache

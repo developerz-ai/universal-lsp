@@ -13,7 +13,8 @@ namespace {
 
 namespace fs = std::filesystem;
 
-bool in_named_class(std::string_view name, char c) {
+/// nullopt for a name that is no POSIX class: git matches nothing with it.
+std::optional<bool> in_named_class(std::string_view name, char c) {
     const auto u = static_cast<unsigned char>(c);
     if (name == "alnum") {
         return std::isalnum(u) != 0;
@@ -51,7 +52,7 @@ bool in_named_class(std::string_view name, char c) {
     if (name == "xdigit") {
         return std::isxdigit(u) != 0;
     }
-    return false;
+    return std::nullopt;
 }
 
 enum class Bracket : std::uint8_t { match, no_match, malformed };
@@ -81,7 +82,11 @@ Bracket match_bracket(std::string_view p, std::size_t& pi, char c) {
             if (end == std::string_view::npos) {
                 return Bracket::malformed;
             }
-            matched = matched || in_named_class(p.substr(pi + 2, end - (pi + 2)), c);
+            const auto in_class = in_named_class(p.substr(pi + 2, end - (pi + 2)), c);
+            if (!in_class) {
+                return Bracket::malformed;
+            }
+            matched = matched || *in_class;
             pi = end + 2;
             continue;
         }
@@ -103,7 +108,9 @@ Bracket match_bracket(std::string_view p, std::size_t& pi, char c) {
                 hi = p[pi++];
             }
         }
-        matched = matched || (c >= lo && c <= hi);
+        // git tests the first character as a literal before it sees the '-':
+        // a reversed range like `[z-a]` still matches 'z'.
+        matched = matched || c == lo || (c >= lo && c <= hi);
     }
     return matched != negate ? Bracket::match : Bracket::no_match;
 }
@@ -123,16 +130,20 @@ Wild match_from(std::string_view p, std::size_t pi, std::string_view t, std::siz
     while (pi < p.size()) {
         const char c = p[pi];
         if (c == '*') {
-            const bool globstar = pi + 1 < p.size() && p[pi + 1] == '*' &&
-                                  (pi == 0 || p[pi - 1] == '/') &&
-                                  (pi + 2 == p.size() || p[pi + 2] == '/');
+            const std::size_t run = pi;
+            while (pi < p.size() && p[pi] == '*') {
+                ++pi;
+            }
+            // Two OR MORE stars that are a whole path segment (`a/***/b` too).
+            const bool globstar = pi - run >= 2 && (run == 0 || p[run - 1] == '/') &&
+                                  (pi == p.size() || p[pi] == '/');
             if (globstar) {
-                if (pi + 2 == p.size()) {
+                if (pi == p.size()) {
                     return Wild::match;
                 }
                 // "**/": zero or more whole directories.
                 for (std::size_t j = ti; j != std::string_view::npos;) {
-                    const Wild rest = match_from(p, pi + 3, t, j);
+                    const Wild rest = match_from(p, pi + 1, t, j);
                     if (rest == Wild::match || rest == Wild::out_of_text) {
                         return rest;
                     }
@@ -140,9 +151,6 @@ Wild match_from(std::string_view p, std::size_t pi, std::string_view t, std::siz
                     j = slash == std::string_view::npos ? slash : slash + 1;
                 }
                 return Wild::out_of_text;
-            }
-            while (pi < p.size() && p[pi] == '*') {
-                ++pi;
             }
             if (pi == p.size()) {
                 return t.find('/', ti) == std::string_view::npos ? Wild::match
@@ -175,9 +183,10 @@ Wild match_from(std::string_view p, std::size_t pi, std::string_view t, std::siz
             }
             ++ti;
             continue;
-        } else if (c == '\\' && pi + 1 < p.size()) {
+        } else if (c == '\\') {
+            // A backslash that ends the pattern quotes nothing: never a match.
             ++pi;
-            if (p[pi] != t[ti]) {
+            if (pi == p.size() || p[pi] != t[ti]) {
                 return Wild::no_match;
             }
         } else if (c != t[ti]) {
@@ -240,6 +249,27 @@ std::string config_value(std::string_view raw) {
     return out;
 }
 
+/// git's trim_trailing_spaces: a backslash quotes the character after it, so
+/// only a final run of spaces that no backslash quotes is dropped — `a\ ` keeps
+/// its space, `a\\ ` (a quoted backslash, then a space) loses it.
+std::string_view trim_trailing_spaces(std::string_view line) {
+    std::size_t first_space = std::string_view::npos;
+    for (std::size_t i = 0; i < line.size(); ++i) {
+        if (line[i] == ' ') {
+            first_space = first_space == std::string_view::npos ? i : first_space;
+            continue;
+        }
+        if (line[i] == '\\') {
+            ++i;
+            if (i == line.size()) {
+                return line;
+            }
+        }
+        first_space = std::string_view::npos;
+    }
+    return line.substr(0, first_space);
+}
+
 std::string read_or_empty(const fs::path& path) {
     return path.empty() ? std::string() : read_text_if_exists(path).value_or(std::string());
 }
@@ -257,10 +287,7 @@ std::optional<PathPattern> PathPattern::parse(std::string_view line, std::string
     if (line.empty() || line.front() == '#') {
         return std::nullopt;
     }
-    // Trailing spaces go, unless escaped with a backslash.
-    while (line.ends_with(' ') && !(line.size() >= 2 && line[line.size() - 2] == '\\')) {
-        line.remove_suffix(1);
-    }
+    line = trim_trailing_spaces(line);
     PathPattern pattern;
     if (line.starts_with('!')) {
         pattern.negated_ = true;

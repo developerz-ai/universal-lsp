@@ -7,6 +7,7 @@
 
 #include "file_record.hpp"
 
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -15,12 +16,38 @@ namespace ulsp::analysis::resolve {
 struct NameEntry {
     SymRef ref;
     extract::DefKind kind = extract::DefKind::function;
-    Sid family = 0;
     /// Not nested in a function or method: visible beyond its own body.
     bool global = false;
     /// Internal linkage (Visibility::file): no other file's lookup lands on it.
     bool file_local = false;
+    Sid family = 0;
 };
+
+/// The definitions under one name, in the order they were added. Most names
+/// have one — nearly every qualified name does — and it is held in the table
+/// itself: a vector per name paid a heap block for each (6.5 MB live on
+/// django, a third of it those blocks).
+class NameEntries {
+public:
+    explicit NameEntries(const NameEntry& first) : one_(first) {}
+
+    void add(const NameEntry& entry);
+    /// Drops `file`'s entries. True when none is left: the caller drops the name.
+    bool erase_file(FileId file);
+
+    /// Valid until the table that holds this changes.
+    std::span<const NameEntry> entries() const noexcept {
+        return more_ ? std::span<const NameEntry>(*more_) : std::span<const NameEntry>(&one_, 1);
+    }
+
+private:
+    NameEntry one_;
+    /// Every entry, once there are two.
+    std::unique_ptr<std::vector<NameEntry>> more_;
+};
+
+static_assert(sizeof(NameEntry) == 16 && sizeof(NameEntries) == 24,
+              "one table slot per name, no padding: these are the resolver's largest tables");
 
 class QualifiedNames {
 public:
@@ -37,8 +64,8 @@ public:
     bool is_namespace(Sid qname) const;
 
 private:
-    FlatMap<Sid, std::vector<NameEntry>> names_;
-    FlatMap<Sid, std::vector<NameEntry>> qnames_;
+    FlatMap<Sid, NameEntries> names_;
+    FlatMap<Sid, NameEntries> qnames_;
     FlatMap<Sid, std::vector<FileId>> packages_;
     FlatMap<Sid, std::vector<SymRef>> included_;
 };

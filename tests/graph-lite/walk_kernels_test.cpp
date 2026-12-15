@@ -225,7 +225,8 @@ Walked reference_walk(const graph_lite_graph* g, graph_lite_id start, bool rever
 }
 
 // Order and the partial flag, node for node, in every combination of storage
-// state, direction, filter and limit. 6000 slots: large enough that the walk
+// state (a base under an overlay, a compacted base of consecutive ids, one whose
+// ids have gaps), direction, filter and limit. 6000 slots: large enough that the walk
 // leaves its small visited set.
 TEST(GraphLiteKernels, BreadthFirstWalkMatchesReference) {
     GraphPtr overlay = random_graph(91, 6000, 14000); // a base, then an overlay
@@ -235,12 +236,18 @@ TEST(GraphLiteKernels, BreadthFirstWalkMatchesReference) {
     ASSERT_EQ(graph_lite_compact(compacted.get()), GRAPH_LITE_OK);
     ASSERT_EQ(graph_lite_set_int(compacted.get(), GRAPH_LITE_NODE, 1, "installed", 1),
               GRAPH_LITE_OK);
+    // A compacted base whose ids have gaps: no node is named by its position.
+    GraphPtr gapped = random_graph(93, 6000, 14000);
+    for (graph_lite_id id = 50; id < 6000; id += 13)
+        ASSERT_EQ(graph_lite_remove_node(gapped.get(), id), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_compact(gapped.get()), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_set_int(gapped.get(), GRAPH_LITE_NODE, 1, "installed", 1), GRAPH_LITE_OK);
 
     struct Limits {
         uint64_t depth, results;
     };
 
-    for (const graph_lite_graph* g : {overlay.get(), compacted.get()})
+    for (const graph_lite_graph* g : {overlay.get(), compacted.get(), gapped.get()})
         for (const bool reverse : {false, true})
             for (const auto& [nodes, edges] :
                  std::vector<std::pair<std::set<graph_lite_tag>, std::set<graph_lite_tag>>>{
@@ -262,10 +269,51 @@ TEST(GraphLiteKernels, BreadthFirstWalkMatchesReference) {
                     got.ids = walk(t);
                     const Walked want =
                         reference_walk(g, 5, reverse, nodes, edges, limits.depth, limits.results);
-                    EXPECT_TRUE(got == want)
-                        << (g == overlay.get() ? "overlay" : "compacted") << " reverse " << reverse
-                        << " depth " << limits.depth << " results " << limits.results;
+                    EXPECT_TRUE(got == want) << (g == overlay.get()  ? "overlay"
+                                                 : g == gapped.get() ? "gapped"
+                                                                     : "compacted")
+                                             << " reverse " << reverse << " depth " << limits.depth
+                                             << " results " << limits.results;
                 }
+}
+
+// One node whose list is longer than the walk writes in one go, most of it
+// parallel edges to nodes already met: the unfiltered step keeps each node once,
+// in list order, across the parts it takes the list in.
+TEST(GraphLiteKernels, LongListOfParallelEdgesIsWalkedInOrder) {
+    constexpr uint64_t kNodes = 7000; // past 4096 slots: the walk leaves its small set
+    constexpr uint64_t kFan = 300;    // met before the hub: the set is a bitmap by then
+    constexpr uint64_t kHubEdges = 10000;
+    GraphPtr g = make_graph();
+    graph_lite_id nodes = 0, edges = 0;
+    ASSERT_EQ(graph_lite_reserve_node_ids(g.get(), kNodes, &nodes), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_reserve_edge_ids(g.get(), 2 * kFan + kHubEdges, &edges), GRAPH_LITE_OK);
+    graph_lite_batch* b = nullptr;
+    ASSERT_EQ(graph_lite_batch_create(&b), GRAPH_LITE_OK);
+    for (uint64_t i = 0; i < kNodes; ++i)
+        ASSERT_EQ(graph_lite_batch_add_node(b, nodes + i, 1), GRAPH_LITE_OK);
+    const graph_lite_id origin = nodes, hub = nodes + 1;
+    graph_lite_id next_edge = edges;
+    for (uint64_t i = 0; i < kFan; ++i) {
+        ASSERT_EQ(graph_lite_batch_add_edge(b, next_edge++, origin, nodes + 2 + i, 1),
+                  GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_batch_add_edge(b, next_edge++, nodes + 2 + i, hub, 1), GRAPH_LITE_OK);
+    }
+    for (uint64_t i = 0; i < kHubEdges; ++i) // every third edge reaches a node not met yet
+        ASSERT_EQ(graph_lite_batch_add_edge(b, next_edge++, hub,
+                                            nodes + (i % 3 == 0 ? 2 + kFan + i / 3 : 2 + i % 7), 1),
+                  GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_apply(g.get(), b, nullptr), GRAPH_LITE_OK);
+    graph_lite_batch_destroy(b);
+    graph_lite_traversal* t = nullptr;
+    ASSERT_EQ(graph_lite_traversal_open(g.get(), origin, GRAPH_LITE_WALK_BREADTH_FIRST,
+                                        GRAPH_LITE_WALK_FORWARD, 0, 0, 0, 0, UINT64_MAX, UINT64_MAX,
+                                        &t),
+              GRAPH_LITE_OK);
+    const Ids got = walk(t);
+    const Walked want = reference_walk(g.get(), origin, false, {}, {}, UINT64_MAX, UINT64_MAX);
+    EXPECT_EQ(got, want.ids);
+    EXPECT_EQ(got.size(), 2 + kFan + (kHubEdges + 2) / 3);
 }
 
 // A result-limited walk on a large graph takes the small visited set; its

@@ -8,13 +8,15 @@ language svelte
 def interface Order @5:3-8:4 name@5:13-5:18 sig="interface Order"
   def field Order.id @6:5-6:15 name@6:5-6:7 sig="id: number"
   def field Order.cents @7:5-7:18 name@7:5-7:10 sig="cents: number"
+def variable orders @10:14-10:34 name@10:14-10:20 mods=export sig="orders: Order[] = []"
+def variable filter @11:7-11:18 name@11:7-11:13 sig="filter = \"\""
 def function clearFilter @15:3-17:4 name@15:12-15:23 sig="function clearFilter(): void"
 def section orders @20:1-20:41 name@20:14-20:20 sig="<section id=\"orders\" class=\"order-list\">"
 def class order-list @34:4-34:14 name@34:4-34:14 sig="order-list"
 def class total @38:4-38:9 name@38:4-38:9 sig="total"
 ref import OrderRow @2:10-2:18
 ref import formatTotal @3:12-3:23
-ref type Order @10:22-10:27
+ref type Order @10:22-10:27 in=orders
 ref write total @13:6-13:11
 ref call reduce @13:21-13:27 recv=orders
 ref write filter @16:5-16:11 in=clearFilter
@@ -30,5 +32,8 @@ import "./money" @3:3-3:41 names=formatTotal
 
 ## edges
 OrderList.svelte -reads[resolved]-> OrderList.svelte:clearFilter
+OrderList.svelte -reads[resolved]-> OrderList.svelte:filter
+OrderList.svelte -reads[resolved]-> OrderList.svelte:orders
 OrderList.svelte -reads[resolved]-> OrderList.svelte:total
-OrderList.svelte -references[resolved]-> OrderList.svelte:Order
+OrderList.svelte:clearFilter -writes[resolved]-> OrderList.svelte:filter
+OrderList.svelte:orders -references[resolved]-> OrderList.svelte:Order

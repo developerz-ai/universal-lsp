@@ -114,8 +114,6 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
         end_line.push_back(d.range[i].end_line);
         parent.push_back(d.parent[i] == extract::kNone ? kNoRow : first + d.parent[i]);
         node_id.push_back(nodes.empty() ? 0 : nodes[i]);
-        body_xxh3.push_back(core::hash64(slice(text, d.range[i].bytes)));
-        sig_xxh3.push_back(core::hash64(slice(text, d.signature[i])));
         doc_sid.push_back(strings.intern(doc_head_of(slice(text, d.doc[i]))));
         pr_score.push_back(0.0F);
         const bool exported = (d.modifiers[i] & extract::modifier::exported) != 0 ||
@@ -140,16 +138,13 @@ void SymbolTable::remove_file(std::string_view path) {
     by_file_.erase(it);
 }
 
-void SymbolTable::set_text_digest(Row r, std::string_view doc_head, std::uint64_t body,
-                                  std::uint64_t signature) {
+void SymbolTable::set_text_digest(Row r, std::string_view doc_head) {
     if (r >= size()) {
         throw core::InvariantError("index::SymbolTable::set_text_digest",
                                    "row " + std::to_string(r) + " of " + std::to_string(size()),
                                    "digest only rows add_file created");
     }
     doc_sid.set(r, strings_->intern(doc_head));
-    body_xxh3.set(r, body);
-    sig_xxh3.set(r, signature);
 }
 
 extract::SymbolKey SymbolTable::key(Row r) const {
@@ -197,8 +192,8 @@ void SymbolTable::restore(std::shared_ptr<core::StringStore> strings,
     const auto rows = size();
     const std::array sizes{qname_sid.size(),  kind.size(),     lang.size(),       file.size(),
                            start_byte.size(), end_byte.size(), start_line.size(), end_line.size(),
-                           parent.size(),     node_id.size(),  body_xxh3.size(),  sig_xxh3.size(),
-                           doc_sid.size(),    pr_score.size(), flags.size()};
+                           parent.size(),     node_id.size(),  doc_sid.size(),    pr_score.size(),
+                           flags.size()};
     for (const auto n : sizes) {
         if (n != rows) {
             throw core::InvariantError("index::SymbolTable::restore",

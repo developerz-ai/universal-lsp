@@ -23,6 +23,105 @@ time and the median of the per-round ratios:
 taskset -c 2 graph-lite/bench/compare.sh 9 baseline/graph_lite_algo_bench changed/graph_lite_algo_bench
 ```
 
+## Memory-bound passes: A/B against 0.2.1 (2026-12-14)
+
+Plan 101's open targets again, on a different box from every table below: an
+8-vCPU AMD EPYC guest, 24 GiB, 512 KiB of L2 a core and 8 MiB of L3, GCC 16.0.1,
+transparent huge pages in `madvise` mode, load average 2–3 from other builds.
+Memory here is several times slower than on those boxes — a scattered read that
+nothing asked for ahead costs about 17 ns, a 4 KiB page fault 2–6 µs — so no
+absolute below compares with an absolute further down. Both sides were built
+here the same way (standalone, RelWithDebInfo) and run alternately, pinned to
+one core, seven rounds (`compare.sh`); the columns are each side's fastest time
+and the median of the per-round ratios.
+
+| row (1M nodes / 5M edges)    |  0.2.1 min ms |    now min ms | median ratio | rate now       | target         | met? |
+| ---------------------------- | ------------: | ------------: | -----------: | -------------- | -------------- | ---- |
+| `batch_record`               |         470.5 |         419.0 |         0.81 | 11.9 M edges/s | —              |      |
+| `batch_apply_bulk`           |         719.9 |         460.3 |         0.64 | 10.9 M edges/s | ≥ 20 M edges/s | no   |
+| `bfs_traversal`              |         126.6 |          64.2 |         0.53 | 77 M edges/s   | ≥ 150 M        | no   |
+| `bfs_traversal_compacted`    |         104.5 |          38.2 |         0.36 | 130 M edges/s  | ≥ 150 M        | no   |
+| `pagerank_20_iterations`     |        1574.8 |         630.5 |         0.40 |                | ≤ 300 ms       | no   |
+| `pagerank_20_compacted`      |        1442.6 |         576.5 |         0.40 |                | ≤ 300 ms       | no   |
+| `compact_build`              |         682.3 |         589.1 |         0.85 |                | —              |      |
+| `reach_direction_optimizing` |         247.5 |         224.1 |         0.92 |                | —              |      |
+| `scc` / `wcc`                | 836.4 / 368.1 | 795.5 / 382.3 |  0.93 / 1.01 |                | —              |      |
+| `label_propagation_10`       |        2061.2 |        2130.2 |         1.05 |                | —              |      |
+| warm load (232 MB file)      |         360.4 |         245.3 |         0.68 |                | ≤ 60 ms        | no   |
+
+Store rows (`graph_lite_bench`, 100k nodes / 500k edges), against 0.2.1 and
+against the run-and-gap store the first table of this page measured
+(`b223a29`, rebuilt here):
+
+| scenario       | run-and-gap ms | 0.2.1 ms | now ms | now against run-and-gap |
+| -------------- | -------------: | -------: | -----: | ----------------------: |
+| `bulk_insert`  |          650.0 |    294.2 |  297.2 |                    2.2× |
+| `bulk_batch`   |             —¹ |    103.7 |   88.1 |                    7.4× |
+| `forward_walk` |          127.6 |     61.7 |   59.7 |                    2.1× |
+| `reverse_walk` |          125.4 |     59.7 |   59.3 |                    2.1× |
+| `churn`        |         1304.9 |    203.1 |  199.9 |                    6.5× |
+
+¹ That store had no batches; the ratio is its `bulk_insert` against one batch.
+
+None of the five targets is met on this box. Bulk insert is 2.2× per call and
+7.4× through one batch against a target of 10×.
+
+What moved the rows:
+
+- **Scattered reads are asked for ahead** wherever the address is known early.
+  PageRank's pulls run along incoming lists that lie back to back, so the share
+  an edge reads 48 entries from now is already named: that alone took the row
+  from ~1700 ms to ~1100 ms. The CSR builder's counting pass does the same with
+  its counters, and the load's adjacency check with its edge rows. The sums, the
+  counts and the checks are the ones they were.
+- **A breadth-first walk asks for both ends of what it will read.** The lookahead
+  fetched the first of a node's two offsets and the first line of its slice; one
+  node in eight has its offsets on two lines and about every third slice of five
+  neighbours crosses one, and each of those waited for memory. Where nothing can refuse a neighbour
+  but having been met, the step now writes it to the queue first and keeps it if
+  its bit was clear — no branch an edge. A base of consecutive ids names its
+  nodes by arithmetic at the end instead of one read each.
+- **Large arrays on large pages** (`src/huge_pages.hpp`): with the hint off, the
+  same build measured PageRank at ~1140 ms against ~600, the compacted walk at
+  ~77 ms against ~45, and the bulk apply at ~570 ms against ~450.
+- **Bulk apply reads its batch twice less.** A batch counts its adds and writes
+  as it records them (one pass over 240 MB of operations gone), a batch with no
+  property write is not scanned for one (another), and the CSR arrays are no
+  longer zero-filled before the counting sort writes every cell.
+- **Load** checks both directions against one array of each edge's two ends,
+  copied side by side (8 B an edge, released before the load returns): one
+  scattered read an entry instead of two. That check is still about 160 ms of
+  the 245; the rest is sequential — checksums ~27 ms, the other checks ~65 ms,
+  rank bitmaps ~13 ms.
+  The copy is capped at 64 MiB (8M edges): the bench file's is 40 MB, so the
+  row above is the copied path. Past the cap a load checks against the file's
+  own arrays, hinted ahead all the same; the same file with the cap forced to
+  zero loads in 332 ms against 373 (0.88 of 0.2.1, five rounds) — what a larger
+  file pays an edge.
+
+What is left, by row:
+
+- **Bulk apply** (460 ms): validation ~175 ms — it reads 240 MB of recorded
+  operations and writes 125 MB of rows — and the CSR ~250 ms, most of it the two
+  passes that move every edge to its block and then home. 20 M edges/s is 250 ms:
+  not reachable here without recording a batch as columns, so that validation
+  stops copying what it reads.
+- **Per-call insert** (297 ms): by instruction count (callgrind) about half is
+  rebuilding the base each time the overlay doubles the graph, the rest some 590
+  instructions an edge spread over the write lock, two id lookups, interning and
+  the overlay records. No single hot spot; 10× per call would be a different
+  write path, not a tuning.
+- **BFS**: the compacted row is within 15% of the target. The uncompacted one
+  pays a hash probe a node to learn that the overlay never touched it.
+- **PageRank** (577–630 ms): 100 M reads of an 8 MB array, at 5–6 ns each with
+  the hint ahead. A measured loop doing nothing else takes ~440 ms here. Passing
+  300 ms means summing in an order that keeps the reads in cache, which changes
+  the order — and so the bits — of every sum.
+- **Warm load** (245 ms): the 105 ms of sequential work alone is over the 60 ms
+  target on this box. The lever that removes work rather than reordering it is
+  persisting the rank bitmaps and the edge-end pairs, which is a format change
+  and was not made.
+
 ## v2 finish: A/B against 0.2.0 (2026-12-08)
 
 The last levers of plan 101's graph-lite slices, measured against the 0.2.0 line

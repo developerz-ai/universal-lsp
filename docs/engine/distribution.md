@@ -23,14 +23,14 @@ manage software; the channel decides how you update.
 
 | Channel         | Install                                                                                               | Update                                |
 | --------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| install script  | `curl -fsSL https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.sh \| sh` | `ulsp self-update`                    |
-| PowerShell      | `irm https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.ps1 \| iex`      | `ulsp self-update`                    |
+| install script  | `curl -fsSL https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.sh \| sh` | `ulsp update`                         |
+| PowerShell      | `irm https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.ps1 \| iex`      | `ulsp update`                         |
 | npm / npx       | `npx -y @developerz.ai/ulsp serve --mcp --no-daemon` or `npm i -g @developerz.ai/ulsp`                | `npm i -g @developerz.ai/ulsp@latest` |
 | Homebrew        | `brew install developerz-ai/tap/ulsp`                                                                 | `brew upgrade ulsp`                   |
 | Scoop           | `scoop install https://github.com/developerz-ai/universal-lsp/releases/latest/download/ulsp.json`     | `scoop update ulsp`                   |
 | winget          | `winget install --manifest <dir with the three DeveloperzAI.ulsp*.yaml release assets>`               | `winget upgrade DeveloperzAI.ulsp`    |
 | deb / rpm       | download `ulsp_<ver>_<arch>.deb` / `ulsp-<ver>-1.<arch>.rpm` from the release, install with apt/dnf   | the distro package manager            |
-| tarball by hand | [releasing.md § Install and verify](releasing.md#install-and-verify)                                  | `ulsp self-update`                    |
+| tarball by hand | [releasing.md § Install and verify](releasing.md#install-and-verify)                                  | `ulsp update`                         |
 | container       | `docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp:vX.Y.Z`     | a new tag                             |
 
 - **install.sh** (POSIX sh) detects `linux-x64`, `linux-arm64`, `darwin-arm64`,
@@ -109,16 +109,25 @@ editor changes.
   a client's configuration directory with your umask, as the client would, and
   changes the mode of no directory that exists.
 
-## `ulsp self-update`
+## `ulsp update`
 
 ```bash
-ulsp self-update --check            # is there a newer release? changes nothing
-ulsp self-update                    # newest stable release
-ulsp self-update --channel beta     # include prereleases
-ulsp self-update --version 0.2.1    # exactly that one (downgrades allowed)
-ulsp self-update --dry-run          # download and verify, replace nothing
-ulsp self-update --rollback         # swap back; run again to undo the rollback
+ulsp update --check            # is there a newer release? changes nothing
+ulsp update                    # newest stable release
+ulsp update --channel beta     # include prereleases
+ulsp update --version 0.2.1    # exactly that one (downgrades allowed)
+ulsp update --dry-run          # download and verify, replace nothing
+ulsp update --rollback         # swap back; run again to undo the rollback
 ```
+
+This verb was `ulsp self-update` in 0.2.1 and earlier, and the "Update with"
+column above means that spelling for such a binary: it does not know
+`ulsp update`, so upgrade it with `ulsp self-update` once. A `--rollback` that
+puts a 0.2.1-or-earlier binary back brings the old spelling back with it. Newer
+binaries have no alias: `ulsp self-update` exits 2 with "`self-update` is now
+`ulsp update`" and runs nothing.
+`ulsp plugin update` is a different command: it resolves the refs pinned in
+`ulsp.lock` again, never the binary.
 
 What it does, refusing at the first failure and leaving the installed binary
 untouched:
@@ -145,7 +154,7 @@ binary, and the version handshake (ADR 0013) drains the old daemon and respawns.
 
 ### The update notice
 
-Off by default. `ulsp self-update --notice on` turns on a one-line stderr notice
+Off by default. `ulsp update --notice on` turns on a one-line stderr notice
 ("vX.Y.Z is available") after interactive commands (`--version`, `help`,
 `install`, `uninstall`). It never runs from `serve`, never when stderr is not a
 terminal, never when `CI`, `DO_NOT_TRACK` or `ULSP_NO_UPDATE_CHECK` is set, and at

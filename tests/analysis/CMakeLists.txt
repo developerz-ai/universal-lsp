@@ -50,7 +50,7 @@ ulsp_add_test(analysis_parse_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_symbol_key_test
-    SOURCES symbol_key_test.cpp facts_cache_test.cpp skip_policy_test.cpp
+    SOURCES symbol_key_test.cpp facts_cache_test.cpp skip_policy_test.cpp string_pool_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_resolve_golden_test
@@ -107,6 +107,8 @@ endforeach()
 ulsp_add_test(analysis_types_solver_test
     SOURCES types/solver_test.cpp types/solver_conflict_test.cpp types/infer_test.cpp
             types/generics_test.cpp types/python_test.cpp types/diagnostics_test.cpp
+            types/go_test.cpp types/java_test.cpp types/rust_test.cpp
+            types/rules_storage_test.cpp types_inference_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_types_golden_test
@@ -133,6 +135,28 @@ target_link_libraries(analysis_types_precision PRIVATE ulsp::analysis GTest::gte
 ulsp_add_test(analysis_incremental_test
     SOURCES incremental_test.cpp
     LINK    ulsp::analysis)
+
+# Every fixture language: the raw incremental path against a fresh parse, by
+# what is extracted; then the full-reparse net (cadence and save).
+ulsp_add_test(analysis_incremental_facts_test
+    SOURCES incremental_facts_test.cpp
+    LINK    ulsp::analysis)
+
+# Hostile input for every compiled-in language: malformed, deeply nested, not
+# UTF-8, CRLF, astral-plane, truncated, mutated. No crash, well-formed facts.
+ulsp_add_test(analysis_robustness_test
+    SOURCES robustness_test.cpp facts_bounds_test.cpp
+    LINK    ulsp::analysis)
+# Patterns that start at the root run apart from the rest: same matches.
+# and a node's parent comes off a cursor instead of a walk from the root: same parent.
+ulsp_add_test(analysis_rooted_patterns_test
+    SOURCES rooted_patterns_test.cpp parent_cache_test.cpp
+    LINK    ulsp::analysis)
+foreach(_suite analysis_incremental_facts_test analysis_robustness_test
+        analysis_rooted_patterns_test)
+    target_compile_definitions(${_suite} PRIVATE
+        ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+endforeach()
 
 # Compiling queries on many workers at once: the tsan lane's subject.
 ulsp_add_test(analysis_query_concurrency_test

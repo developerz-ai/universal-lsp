@@ -33,11 +33,30 @@ std::uint32_t Collector::extended_type(const FileFacts& f, TSNode owner, TSNode 
 
 void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers,
                          Rows& rows) {
-    std::ranges::sort(refs_, [](const RawRef& a, const RawRef& b) {
-        return std::make_tuple(ts_node_start_byte(a.name), ts_node_end_byte(a.name), a.also,
-                               -ref_context_rank(a.context), ts_node_is_null(a.owner), a.unnamed) <
-               std::make_tuple(ts_node_start_byte(b.name), ts_node_end_byte(b.name), b.also,
-                               -ref_context_rank(b.context), ts_node_is_null(b.owner), b.unnamed);
+    // Document order, then the most specific context of a name first. The
+    // order is computed once per reference: comparing through the nodes costs
+    // six calls into the tree per comparison, and the sort was most of finalize.
+    struct Slot {
+        std::uint64_t span; // span_key: start, then end
+        std::uint32_t rank; // also, context (most specific first), unowned, unnamed
+        std::uint32_t index;
+    };
+
+    std::pmr::vector<Slot> order(scratch_);
+    order.reserve(refs_.size());
+    for (std::uint32_t i = 0; i < refs_.size(); ++i) {
+        const RawRef& r = refs_[i];
+        // ref_context_rank is a small non-negative number: eight bits hold it.
+        const auto less_specific =
+            static_cast<std::uint32_t>(0xFF - ref_context_rank(r.context)) & 0xFFU;
+        order.push_back({span_key(r.name),
+                         (std::uint32_t{r.also} << 16U) | (less_specific << 2U) |
+                             (std::uint32_t{ts_node_is_null(r.owner)} << 1U) |
+                             std::uint32_t{r.unnamed},
+                         i});
+    }
+    std::ranges::sort(order, [](const Slot& a, const Slot& b) {
+        return std::tie(a.span, a.rank, a.index) < std::tie(b.span, b.rank, b.index);
     });
     const bool python = f.language == "python";
     std::pmr::vector<std::uint32_t> stack(scratch_);
@@ -50,8 +69,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     std::uint32_t next_def = 0;
     std::pair previous{~std::uint64_t{0}, false};
     std::pmr::unordered_map<std::uint64_t, std::uint32_t> call_refs(scratch_);
-    for (const auto& r : refs_) {
-        const auto key = span_key(r.name);
+    for (const auto& slot : order) {
+        const RawRef& r = refs_[slot.index];
+        const auto key = slot.span;
         if (std::pair{key, r.also} == previous || rows.by_name_span.contains(key) ||
             hidden_.contains(key)) {
             continue;

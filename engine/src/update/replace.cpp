@@ -154,7 +154,7 @@ core::Result<std::monostate> rollback_binary(const fs::path& target) {
     if (!fs::is_regular_file(previous, error)) {
         return core::fail(core::ConfigError(
             "update::rollback", "no previous binary at " + previous.string(),
-            "rollback restores the binary a self-update replaced; there has been no update "
+            "rollback restores the binary `ulsp update` replaced; there has been no update "
             "from this location yet"));
     }
     const fs::path swap = sibling(target, ".ulsp.swap-" + pid_suffix());

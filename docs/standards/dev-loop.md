@@ -100,14 +100,14 @@ and the gate and CI keep saving to a real file system.
 Budgets, not rituals: every check has to earn its seconds, and a loop that runs
 over its budget is a bug to fix, not a cost to absorb.
 
-| Loop                                      | Budget                     | What keeps it there                                                             |
-| ----------------------------------------- | -------------------------- | ------------------------------------------------------------------------------- |
-| Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache; low RAM: `bin/dev build dev-lite`, `ctest --preset dev-lite -R <regex>` |
-| `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build                                        |
-| `bin/check --changed`                     | ≤ 30 s                     | scoped build + tests of the affected subsystems                                 |
-| Full `bin/check`                          | ≤ 3 min local, ≤ 5 min CI  | TSan and fuzzing stay out of it (`bin/dev tsan`, the `fuzz` preset)             |
-| Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                             |
-| A pull request's CI                       | p50 ≤ 3 min, p95 ≤ 5 min   | one compiler cell (clang), ccache restored from `main`, gcc cell on main        |
+| Loop                                      | Budget                     | What keeps it there                                                                |
+| ----------------------------------------- | -------------------------- | ---------------------------------------------------------------------------------- |
+| Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache; low RAM: `bin/dev build dev-lite`, `ctest --preset dev-lite -R <regex>`    |
+| `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build                                           |
+| `bin/check --changed`                     | ≤ 30 s                     | scoped build + tests of the affected subsystems                                    |
+| Full `bin/check`                          | ≤ 3 min local, ≤ 5 min CI  | TSan and fuzzing stay out of it (`bin/dev tsan`, the `fuzz` preset)                |
+| Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                                |
+| A pull request's CI                       | p50 ≤ 3 min, p95 ≤ 5 min   | every lane ≤ 2.5 min warm: see [What makes CI fast here](#what-makes-ci-fast-here) |
 
 `bin/dev doctor --timings` runs the first three loops and judges each against
 the number in this table (it reads the table, so edit budgets here). The rest are
@@ -161,8 +161,29 @@ the instructions each function runs, under callgrind.
 
 ## What makes CI fast here
 
-The PR critical path is the ASan + UBSan lane. Three things keep it short; each
-has a guard in `scripts/`.
+A pull request's required check is `detect` (~15 s), then every lane at once,
+then the aggregate: 3 minutes means no lane over ~2.5. Measured on warm PR run
+49279038442 (6.9 min, a two-file change) and what each lane is expected to take
+since the 2026-12-14 rework. **The "after" column is arithmetic over that run's
+step times, not yet a measured run**: read the next 20 PR runs before trusting it.
+
+| Lane                  | Before (measured)               | After (expected) | What changed                                                     |
+| --------------------- | ------------------------------- | ---------------- | ---------------------------------------------------------------- |
+| Detect                | 16 s                            | 16 s             | —                                                                |
+| Format + guards       | 41 s                            | ~45 s            | —                                                                |
+| Build + test (clang)  | 191 s: build 37, tests 127      | ~140 s           | 2 shards of `ctest -I`                                           |
+| ASan + UBSan          | 368 s x 2: links 102, tests 239 | ~150-160 s x 6   | a shard owns whole test binaries and links only those            |
+| Release build smoke   | 62 s                            | 62 s             | —                                                                |
+| clang-tidy            | 77 s (1 shard)                  | 77 s             | —                                                                |
+| Portability (Windows) | 382 s: build ~110, tests ~200   | not on this PR   | on a PR only for Windows or graph-lite code; every build on main |
+| **Run, wall clock**   | **6.9 min**                     | **~3.0-3.2 min** |                                                                  |
+
+A change that misses the ccache (a widely included header, a build-config file)
+still compiles everything in every lane: run 49229595205 took 16.3 min, with
+348 s of dev build, 401 s of ASan build per shard and six tidy shards of 7-11
+min. Nothing here shortens that compile; the p95 target is not met by this work.
+
+Each of these has a guard in `scripts/`.
 
 - **ccache sized above one full build.** Every build job restores the newest
   `main` archive (only a push to `main` saves). A cap below one build evicts
@@ -170,11 +191,31 @@ has a guard in `scripts/`.
   100-113% full and ASan hit 2-16%. `scripts/ci-shards.test.ts` holds each job's
   `CCACHE_MAXSIZE` above its measured build, and the statistics step warns on any
   eviction.
-- **The ASan suite is sharded**, two jobs of `ctest -I I,,2` (see
-  [testing.md](testing.md)).
+- **The ASan suite is sharded by test binary**, six jobs (see
+  [testing.md](testing.md)). With a warm ccache an ASan build is link time, 240
+  sanitized executables in ~100 s; a `ctest -I` shard linked all of them to run
+  a slice. `scripts/lib/asan-shards.ts` gives each shard whole binaries,
+  balanced by `scripts/lib/asan-costs.json`; shard 1 builds the whole tree and
+  runs whatever no other shard owns. When the shards' Test steps drift more
+  than a minute apart: `gh run view <id> --log | bun run scripts/asan-costs.ts`.
+  The costliest suite, `analysis_resolve_test`, is a sixth of the suite's test
+  time by itself: a seventh shard would not shorten the longest one. Splitting
+  that suite would.
+- **The dev suite is two shards** of `ctest --preset dev -I I,,2`, each
+  building the whole tree (unsanitized links are 37 s).
+- **The Windows cell is not on every PR.** It is 6-12 minutes (run
+  49229595205: 758 s). `detect` plans it on a pull request only when the diff
+  names a Windows source (`WINDOWS_SOURCE` in `scripts/lib/affected.ts`, held
+  against every `if(WIN32)` source by `scripts/ci-portability.test.ts`) or
+  reaches graph-lite; main, the merge queue and a manual run build and test
+  Windows for every build. The cost: a Windows break in shared code (an
+  `#ifdef _WIN32` inside a common file) now shows on the push to `main`, not on
+  the PR. A release waits for that run, so it cannot ship.
 - **A job budget.** The org's free plan runs 20 jobs at once across every PR
-  and release: a PR run is held to ~13 jobs, 11 at its peak. A shard added
-  shortens one PR and queues every other.
+  and release. An ordinary PR run is 13-14 jobs (11-12 at its peak), each under
+  3 minutes; the widest (every tidy shard, both portability cells) is 20, 18 at
+  its peak, where it was 15 and 13. `scripts/ci-shards.test.ts` holds both. A
+  shard added shortens one PR and queues every other.
 - **clang-tidy shards are balanced by cost**, not file count: `detect` plans up
   to six from `scripts/lib/tidy-costs.json`. When the shards' clang-tidy steps
   drift more than a minute or two apart, refresh the table from two or more full

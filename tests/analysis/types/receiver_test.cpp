@@ -42,7 +42,8 @@ TEST_P(TypedProject, ResolvesToTheGoldenEdges) {
         << ": resolved edges changed. If intended: `bin/dev golden`, review the diff.";
 }
 
-INSTANTIATE_TEST_SUITE_P(Languages, TypedProject, ::testing::Values("typescript", "lua", "python"),
+INSTANTIATE_TEST_SUITE_P(Languages, TypedProject,
+                         ::testing::Values("typescript", "lua", "python", "go", "java", "rust"),
                          [](const auto& param_info) { return param_info.param; });
 
 TEST(TypedReceivers, TypeScriptUpgradesCandidatesAndLosesNothing) {
@@ -58,6 +59,92 @@ TEST(TypedReceivers, TypeScriptUpgradesCandidatesAndLosesNothing) {
     EXPECT_EQ(p.heuristic_to_resolved, 3U) << p.report();
     EXPECT_EQ(p.lost_certain, 0U) << p.report();
     EXPECT_GE(p.typed_receivers, 5U) << p.report();
+}
+
+TEST(TypedReceivers, GoJavaAndRustGainCertainEdgesAndLoseNone) {
+    // Each project chains through a member of a type from another file
+    // (`repo.find(..).get(..)`, a factory's result, a field): edges Tier 2
+    // leaves as candidates over Store/Cache. Not one Tier 2 certain edge is
+    // lost, and the unknown receiver in each stays a candidate set (golden).
+    for (const std::string language : {"go", "java", "rust"}) {
+        const auto p = test::measure(test::read_tree(project(language)));
+        std::cout << "[ gain ] types/projects/" << language << ": " << p.report() << '\n';
+        EXPECT_GE(p.candidate_to_certain + p.unresolved_to_certain, 2U)
+            << language << ": " << p.report();
+        EXPECT_EQ(p.lost_certain, 0U) << language << ": " << p.report();
+        EXPECT_GE(p.typed_receivers, 2U) << language << ": " << p.report();
+    }
+}
+
+TEST(TypedReceivers, ATypeParameterNamedLikeARealClassTypesNoReceiver) {
+    // Each project declares a real class `T` with `run`, and a second class
+    // with `run` so the name alone decides nothing. A receiver whose type is
+    // the type parameter `T` is unknown to Tier 3: no `resolved` edge reaches
+    // the class `T`, and in Rust no edge at all.
+    //
+    // KNOWN BAD, pinned: in Java and Go the resolver's Tier 2 declaration
+    // binding (`receivers.declarations`, analysis/src/resolve) reads `T x` as
+    // the class T and emits the `heuristic` edges below. They are wrong, and
+    // not Tier 3's: the fix is for that binding to skip a name the enclosing
+    // declaration lists as a type parameter. When it lands these lists empty.
+    const auto certain_to = [](const std::map<std::string, std::string>& files,
+                               std::string_view target) {
+        graph::CodeGraph g(test::kFixtureRoot);
+        test::load(g, files);
+        const auto edges = test::reference_edges(g);
+        std::string found;
+        for (std::size_t at = 0; at < edges.size();) {
+            const auto end = std::min(edges.find('\n', at), edges.size());
+            const auto line = edges.substr(at, end - at);
+            if (line.ends_with(target) && line.find("-calls[") != std::string::npos) {
+                found += line + "\n";
+            }
+            at = end + 1;
+        }
+        return found;
+    };
+    EXPECT_EQ(
+        certain_to(
+            {{"src/shop/T.java", "package shop;\npublic class T { public void run() {} }\n"},
+             {"src/shop/Shape.java",
+              "package shop;\npublic class Shape { public void run() {} }\n"},
+             {"src/shop/App.java",
+              "package shop;\n"
+              "class Box<T extends Shape> { T held; void use(T x) { x.run(); held.run(); } }\n"
+              "class App {\n"
+              "  <T extends Shape> void bounded(T x) { x.run(); }\n"
+              "  <T> void free(T x) { x.run(); }\n"
+              "}\n"}},
+            "T.java:T.run"),
+        "src/shop/App.java:App.bounded -calls[heuristic]-> src/shop/T.java:T.run\n"
+        "src/shop/App.java:App.free -calls[heuristic]-> src/shop/T.java:T.run\n"
+        "src/shop/App.java:Box.use -calls[heuristic]-> src/shop/T.java:T.run\n");
+    EXPECT_EQ(certain_to({{"go.mod", "module example.com/shop\n\ngo 1.22\n"},
+                          {"shop/t.go", "package shop\n\ntype T struct{}\n\nfunc (T) Run() {}\n"},
+                          {"shop/other.go",
+                           "package shop\n\ntype Other struct{}\n\nfunc (Other) Run() {}\n"},
+                          {"shop/app.go", "package shop\n\ntype Runner interface{ Run() }\n"
+                                          "type Box[T Runner] struct{ held T }\n"
+                                          "func (b *Box[T]) Use(x T) { x.Run(); b.held.Run() }\n"
+                                          "func Bounded[T Runner](x T) { x.Run() }\n"
+                                          "func Two[K, T any](x T) { x.Run() }\n"}},
+                         "t.go:T.Run"),
+              "shop/app.go:Bounded -calls[heuristic]-> shop/t.go:T.Run\n"
+              "shop/app.go:Box.Use -calls[heuristic]-> shop/t.go:T.Run\n"
+              "shop/app.go:Two -calls[heuristic]-> shop/t.go:T.Run\n");
+    EXPECT_EQ(
+        certain_to({{"src/t.rs", "pub struct T {}\nimpl T { pub fn run(&self) {} }\n"},
+                    {"src/other.rs", "pub struct Other {}\nimpl Other { pub fn run(&self) {} }\n"},
+                    {"src/main.rs",
+                     "mod other;\nmod t;\n"
+                     "trait Shape { fn run(&self); }\n"
+                     "struct Bx<T: Shape> { held: T }\n"
+                     "impl<T> Bx<T> { fn use_it(&self, x: T) { x.run(); self.held.run(); } }\n"
+                     "fn bounded<T: Shape>(x: T) { x.run(); }\n"
+                     "fn free<T>(x: T) where T: Shape { x.run(); }\n"
+                     "fn main() {}\n"}},
+                   "t.rs:T::run"),
+        "");
 }
 
 TEST(TypedReceivers, EveryTier3EdgeIsConfirmedBySCIP) {

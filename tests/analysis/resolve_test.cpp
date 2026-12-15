@@ -267,7 +267,7 @@ TEST(Resolve, AVariableChainsTailIsNotALocalBinding) {
                               "}\n"}});
     EXPECT_FALSE(has_edge(g, "A.java:A.f -calls[heuristic]-> A.java:Cache.find"))
         << test::reference_edges(g);
-    EXPECT_TRUE(has_edge(g, "A.java:A.g -calls[heuristic]-> A.java:Repo.find"))
+    EXPECT_TRUE(has_edge(g, "A.java:A.g -calls[resolved]-> A.java:Repo.find"))
         << test::reference_edges(g);
 }
 
@@ -389,6 +389,26 @@ TEST(Resolve, QualifiedCppCallsSeeInternalHelpersInUpperCaseHeaders) {
                    {"main.cpp", "#include \"internal.HPP\"\n"
                                 "int run() { return detail::helper(); }\n"}});
     EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> internal.HPP:detail::helper"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, HeaderLocalCppCallableReachOnlyFromIncludingTranslationUnit) {
+    const std::string header = "namespace detail { static int helper() { return 1; } }\n";
+    CodeGraph g;
+    test::load(g, {{"box.hpp", header},
+                   {"wrap.hpp", "#include \"box.hpp\"\n"},
+                   {"use.cpp", "#include \"wrap.hpp\"\n"
+                               "int run() { return detail::helper(); }\n"},
+                   {"hidden.cpp", "int run() { return detail::helper(); }\n"}});
+
+    EXPECT_TRUE(has_edge(g, "use.cpp:run -calls[resolved]-> box.hpp:detail::helper"))
+        << test::reference_edges(g);
+    EXPECT_EQ(test::reference_edges(g).find("hidden.cpp:run -calls"), std::string::npos)
+        << test::reference_edges(g);
+
+    test::feed(g, "box.hpp", "namespace detail { static int other() { return 2; } }\n");
+    g.settle();
+    EXPECT_EQ(test::reference_edges(g).find("use.cpp:run -calls"), std::string::npos)
         << test::reference_edges(g);
 }
 

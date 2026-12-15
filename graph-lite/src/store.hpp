@@ -42,6 +42,7 @@
 #include "delta.hpp"
 #include "id_rank.hpp"
 #include "intern.hpp"
+#include "store_parts.hpp"
 #include "visit.hpp"
 
 #include <algorithm>
@@ -54,50 +55,6 @@
 #include <vector>
 
 namespace graph_lite::internal {
-
-// A dense index space ran out: more than kMaxSlots nodes or edges between two
-// compactions. Maps to OUT_OF_MEMORY at the C seam, like any refusal to grow.
-class CapacityError : public std::length_error {
-public:
-    using std::length_error::length_error;
-};
-
-// Dense indices are u32 with kNoIndex reserved. The internal test build may
-// lower the limit: reaching the real one takes billions of entities.
-#ifdef GRAPH_LITE_TEST_SLOT_LIMIT
-inline uint32_t kMaxSlots = kNoIndex - 1;
-#else
-inline constexpr uint32_t kMaxSlots = kNoIndex - 1;
-#endif
-
-// An id counter that reaches this value is spent: the value itself is never
-// issued, so the counter saturates instead of wrapping to the invalid id 0, and
-// a saved counter always stays above every id it issued. An add on a spent
-// counter is OUT_OF_MEMORY, like an exhausted slot space.
-inline constexpr uint64_t kSpentId = UINT64_MAX;
-
-// Everything a compaction builds before it commits; adopt() moves it in.
-struct Compaction {
-    std::shared_ptr<const BaseSegment> base;
-    TagTable node_tags;
-    TagTable edge_tags;
-    IdRank node_rank;
-    IdRank edge_rank;
-    LiveBits node_live;
-    LiveBits edge_live;
-    std::vector<uint32_t> node_remap; // old dense -> new dense, kNoIndex if dead
-    std::vector<uint32_t> edge_remap;
-};
-
-// The base of an empty store, shared by every one of them: a fresh Store
-// allocates nothing.
-[[nodiscard]] const std::shared_ptr<const BaseSegment>& empty_base() noexcept;
-
-struct BulkBuild {
-    Compaction next;                  // remaps cover the current slots
-    std::vector<uint32_t> fresh_node; // fresh node k -> new dense, kNoIndex if dead
-    std::vector<uint32_t> fresh_edge; // likewise; empty when fresh edge k is new dense k
-};
 
 class Store {
 public:
@@ -298,6 +255,20 @@ public:
     void for_each_adjacent(uint32_t node, Fn&& fn) const
         noexcept(noexcept(fn(uint32_t{}, uint32_t{}))) {
         walk<Out>(node, delta_.lists(node), fn);
+    }
+
+    // The node's whole adjacency when one array holds it: a base node no
+    // overlay edge or removal touched, whose slice is therefore all live.
+    // False for any other node; for_each_adjacent answers for those.
+    template <bool Out>
+    [[nodiscard]] bool whole_slice(uint32_t node, std::span<const uint32_t>& out) const noexcept {
+        if (node >= base_->node_count() || delta_.lists(node) != nullptr)
+            return false;
+        const auto& off = Out ? base_->out_off : base_->in_off;
+        out = (Out ? base_->out_nbr : base_->in_nbr)
+                  .subspan(static_cast<size_t>(off[node]),
+                           static_cast<size_t>(off[node + 1] - off[node]));
+        return true;
     }
 
     // --- compaction (store_compact.cpp) -------------------------------------

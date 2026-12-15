@@ -1,0 +1,216 @@
+## outline
+L8 #define SHOP_LIMIT
+L10 namespace shop
+L12 using Id
+L20 enum Color
+L20 Red
+L20 Green
+L22 enum Legacy
+L22 kOld
+L22 kNew
+L25 concept HasArea
+L29 struct Point
+L30 x
+L31 y
+L32 operator==
+L34 operator+
+L37 class Shape
+L39 Shape
+L41 Shape
+L43 ~Shape
+L44 Shape
+L46 area
+L47 scale
+L51 count
+L57 struct Options
+L58 filled
+L60 enum Kind
+L60 Plain
+L60 Fancy
+L61 using Ptr
+L64 name_
+L67 count_
+L68 cache_
+L71 class Square
+L75 Square
+L77 area
+L79 scale
+L82 side_
+L86 class Stack
+L88 push
+L92 pop
+L95 items_
+L99 Stack<T, N>::pop
+L106 class Stack<bool>
+L109 using Pile
+L113 Shape::scale
+L115 Square::scale
+L119 operator<
+L124 total
+L133 namespace detail
+L134 namespace v1
+L135 helper
+L142 hidden
+L149 make
+L161 shop_main
+
+## facts
+language cpp
+def module shop @10:1-159:2 name@10:11-10:15 sig="namespace shop"
+  def type shop::Id @12:1-12:26 name@12:7-12:9 sig="using Id = unsigned long;"
+  def type shop::Ids @13:1-13:29 name@13:25-13:28 sig="typedef std::vector<Id> Ids;"
+  def type shop::Color @20:1-20:48 name@20:12-20:17 sig="enum class Color : unsigned char"
+    def constant shop::Color::Red @20:36-20:39 name@20:36-20:39 sig="Red"
+    def constant shop::Color::Green @20:41-20:46 name@20:41-20:46 sig="Green"
+  def type shop::Legacy @22:1-22:27 name@22:6-22:12 sig="enum Legacy"
+    def constant shop::Legacy::kOld @22:15-22:19 name@22:15-22:19 sig="kOld"
+    def constant shop::Legacy::kNew @22:21-22:25 name@22:21-22:25 sig="kNew"
+  def type shop::HasArea @25:1-27:3 name@25:9-25:16 sig="concept HasArea = requires(const T& t) {"
+  def class shop::Point @29:1-35:2 name@29:8-29:13 sig="struct Point"
+  def class shop::Shape @37:1-69:2 name@37:7-37:12 sig="class Shape"
+    def function shop::Shape::Shape @39:5-39:23 name@39:5-39:10 sig="Shape() = default;"
+    def function shop::Shape::Shape#1 @41:5-41:60 name@41:14-41:19 sig="explicit Shape(string name) : name_(std::move(name))"
+    def function shop::Shape::Shape#2 @44:5-44:34 name@44:5-44:10 sig="Shape(const Shape&) = delete;"
+    def function shop::Shape::area @46:20-46:32 name@46:20-46:24 sig="area() const"
+    def function shop::Shape::scale @47:18-47:38 name@47:18-47:23 sig="scale(double factor)"
+    def function shop::Shape::name @49:19-49:40 name@49:19-49:23 sig="name() const noexcept"
+    def method shop::Shape::count @51:5-51:42 name@51:16-51:21 mods=static sig="static int count()"
+    def class shop::Shape::Options @57:5-59:6 name@57:12-57:19 sig="struct Options"
+    def type shop::Shape::Kind @60:5-60:37 name@60:16-60:20 sig="enum class Kind"
+      def constant shop::Shape::Kind::Plain @60:23-60:28 name@60:23-60:28 sig="Plain"
+      def constant shop::Shape::Kind::Fancy @60:30-60:35 name@60:30-60:35 sig="Fancy"
+    def type shop::Shape::Ptr @61:5-61:40 name@61:11-61:14 sig="using Ptr = std::unique_ptr<Shape>;"
+  def class shop::Square @71:1-83:2 name@71:7-71:13 sig="class Square final : public Shape, private Point"
+    def function shop::Square::Square @75:5-75:58 name@75:5-75:11 sig="Square(double side) : Shape(\"square\"), side_(side)"
+    def method shop::Square::area @77:5-77:59 name@77:12-77:16 sig="double area() const override"
+    def function shop::Square::scale @79:10-79:39 name@79:10-79:15 sig="scale(double factor) override"
+  def class shop::Stack @86:1-96:2 name@86:7-86:12 sig="class Stack"
+    def method shop::Stack::push @88:5-88:61 name@88:10-88:14 sig="void push(T item)"
+    def function shop::Stack::convert @91:7-91:22 name@91:7-91:14 sig="convert() const"
+    def function shop::Stack::pop @92:7-92:12 name@92:7-92:10 sig="pop()"
+  def method shop::Stack<T, N>::pop @99:1-103:2 name@99:16-99:19 sig="T Stack<T, N>::pop()"
+  def class shop::Stack<bool> @106:1-106:21 name@106:7-106:12 sig="class Stack<bool>"
+  def type shop::Pile @109:1-109:26 name@109:7-109:11 sig="using Pile = Stack<T, 8>;"
+  def method shop::Shape::scale @113:1-113:29 name@113:13-113:18 sig="void Shape::scale(double)"
+  def method shop::Square::scale @115:1-117:2 name@115:14-115:19 sig="void Square::scale(double factor)"
+  def function shop::total @124:1-131:2 name@124:8-124:13 sig="double total(const std::vector<T>& shapes)"
+  def module shop::detail @133:1-139:2 name@133:11-133:17 sig="namespace detail"
+    def module shop::detail::v1 @134:1-138:2 name@134:18-134:20 sig="inline namespace v1"
+      def function shop::detail::v1::helper @135:1-137:2 name@135:5-135:11 sig="int helper(int value)"
+  def function shop::hidden @142:1-144:2 name@142:5-142:11 vis=file sig="int hidden()"
+  def function shop::make @149:1-157:2 name@149:6-149:10 sig="auto make(double side) -> Shape::Ptr"
+def function shop_main @161:12-163:2 name@161:16-161:25 vis=global sig="int shop_main(int argc, char** argv)"
+ref type vector @13:14-13:20 in=shop::Ids recv=std
+ref type Id @13:21-13:23 in=shop::Ids
+ref read SHOP_LIMIT @17:31-17:41 in=shop
+ref type T @25:34-25:35 in=shop::HasArea
+ref call area @26:9-26:13 in=shop::HasArea recv=t
+ref type convertible_to @26:26-26:40 in=shop::HasArea recv=?
+ref type Point @32:27-32:32 in=shop::Point
+ref type Point @34:5-34:10 in=shop::Point
+ref type Point @34:27-34:32 in=shop::Point
+ref type string @41:20-41:26 in=shop::Shape::Shape
+ref call move @41:46-41:50 in=shop::Shape::Shape recv=std
+ref type Shape @44:17-44:22 in=shop::Shape::Shape
+ref type string @49:11-49:17 in=shop::Shape
+ref read name_ @49:50-49:55 in=shop::Shape
+ref read count_ @51:33-51:39 in=shop::Shape::count
+ref type Shape @53:33-53:38 in=shop::Shape
+ref type Shape @53:49-53:54 in=shop::Shape
+ref call empty @55:52-55:57 in=shop::Shape recv=name_
+ref type unique_ptr @61:22-61:32 in=shop::Shape::Ptr recv=std
+ref type Shape @61:33-61:38 in=shop::Shape::Ptr
+ref type string @64:5-64:11 in=shop::Shape
+ref inherit Shape @71:29-71:34 in=shop::Square
+ref inherit Point @71:44-71:49 in=shop::Square
+ref type size_t @85:28-85:34 in=shop recv=std
+ref type T @88:15-88:16 in=shop::Stack::push
+ref call push_back @88:32-88:41 in=shop::Stack::push recv=items_
+ref call move @88:47-88:51 in=shop::Stack::push recv=std
+ref type U @91:5-91:6 in=shop::Stack
+ref type T @92:5-92:6 in=shop::Stack
+ref type vector @95:10-95:16 in=shop::Stack recv=std
+ref type T @95:17-95:18 in=shop::Stack
+ref type size_t @98:28-98:34 in=shop recv=std
+ref type T @99:1-99:2 in=shop::Stack<T, N>::pop
+ref type Stack @99:3-99:8 in=shop::Stack<T, N>::pop
+ref type T @99:9-99:10 in=shop::Stack<T, N>::pop
+ref type N @99:12-99:13 in=shop::Stack<T, N>::pop
+ref type T @100:5-100:6 in=shop::Stack<T, N>::pop
+ref call back @100:21-100:25 in=shop::Stack<T, N>::pop recv=items_
+ref call pop_back @101:12-101:20 in=shop::Stack<T, N>::pop recv=items_
+ref type Stack @109:14-109:19 in=shop::Pile
+ref type T @109:20-109:21 in=shop::Pile
+ref write side_ @116:5-116:10 in=shop::Square::scale
+ref type Shape @119:22-119:27 in=shop
+ref type Shape @119:38-119:43 in=shop
+ref call area @120:14-120:18 in=shop recv=a
+ref call area @120:25-120:29 in=shop recv=b
+ref type HasArea @123:11-123:18 in=shop
+ref type vector @124:25-124:31 in=shop::total recv=std
+ref type T @124:32-124:33 in=shop::total
+ref write sum @128:9-128:12 in=shop::total
+ref call add @128:15-128:18 in=shop::total
+ref call area @128:30-128:34 in=shop::total recv=shape
+ref call helper @143:20-143:26 in=shop::hidden recv=detail
+ref type Ptr @149:34-149:37 in=shop::make recv=?
+ref type Square @150:36-150:42 in=shop::make
+ref call open @151:30-151:34 in=shop::make recv=store
+ref write counter @152:9-152:16 in=shop::make
+ref call hidden @152:20-152:26 in=shop::make
+ref type Stack @154:5-154:10 in=shop::make
+ref type Point @154:11-154:16 in=shop::make
+ref call push @155:12-155:16 in=shop::make recv=points
+ref type Point @155:17-155:22 in=shop::make
+ref type Point @155:31-155:36 in=shop::make
+ref call make @162:35-162:39 in=shop_main recv=shop
+ref call area @162:47-162:51 in=shop_main recv=?
+bind Ids: std::vector in=shop::Ids
+bind t: T in=shop::HasArea
+bind other: Point in=shop::Point
+bind name: string in=shop::Shape::Shape
+bind a: Shape in=shop::Shape
+bind b: Shape in=shop::Shape
+bind name_: string in=shop::Shape
+bind N: std::size_t in=shop
+bind item: T in=shop::Stack::push
+bind items_: std::vector in=shop::Stack
+bind item: T in=shop::Stack<T, N>::pop
+bind a: Shape in=shop
+bind b: Shape in=shop
+bind shapes: std::vector in=shop::total
+bind points: Stack in=shop::make
+import "shop/store.hpp" @2:1-3:1
+import "memory" @4:1-5:1
+import "string" @5:1-6:1
+import "vector" @6:1-7:1
+using std::string @246-264
+using enum Legacy @410-436
+using Shape::Shape @1511-1530
+using namespace std::literals @265-295
+namespace fs = store::files @2819-2847
+
+## edges
+constructs.cpp:shop -calls[heuristic]-> constructs.cpp:shop::Shape::area
+constructs.cpp:shop -references[resolved]-> constructs.cpp:shop::HasArea
+constructs.cpp:shop -references[resolved]-> constructs.cpp:shop::Shape
+constructs.cpp:shop::Ids -references_candidate[heuristic of 1]-> constructs.cpp:shop::Id
+constructs.cpp:shop::Pile -references[resolved]-> constructs.cpp:shop::Stack
+constructs.cpp:shop::Point -references[resolved]-> constructs.cpp:shop::Point
+constructs.cpp:shop::Shape -references[resolved]-> constructs.cpp:shop::Shape
+constructs.cpp:shop::Shape::Ptr -references[resolved]-> constructs.cpp:shop::Shape
+constructs.cpp:shop::Shape::Shape -references[resolved]-> constructs.cpp:shop::Shape
+constructs.cpp:shop::Square -extends[resolved]-> constructs.cpp:shop::Point
+constructs.cpp:shop::Square -extends[resolved]-> constructs.cpp:shop::Shape
+constructs.cpp:shop::Stack<T, N>::pop -references[resolved]-> constructs.cpp:shop::Stack
+constructs.cpp:shop::hidden -calls[resolved]-> constructs.cpp:shop::detail::v1::helper
+constructs.cpp:shop::make -calls[heuristic]-> constructs.cpp:shop::Stack::push
+constructs.cpp:shop::make -calls[resolved]-> constructs.cpp:shop::hidden
+constructs.cpp:shop::make -references[resolved]-> constructs.cpp:shop::Point
+constructs.cpp:shop::make -references[resolved]-> constructs.cpp:shop::Square
+constructs.cpp:shop::make -references[resolved]-> constructs.cpp:shop::Stack
+constructs.cpp:shop::total -calls_candidate[heuristic of 2]-> constructs.cpp:shop::Shape::area
+constructs.cpp:shop::total -calls_candidate[heuristic of 2]-> constructs.cpp:shop::Square::area
+constructs.cpp:shop_main -calls[resolved]-> constructs.cpp:shop::make
+constructs.cpp:shop_main -calls_candidate[heuristic of 2]-> constructs.cpp:shop::Shape::area
+constructs.cpp:shop_main -calls_candidate[heuristic of 2]-> constructs.cpp:shop::Square::area

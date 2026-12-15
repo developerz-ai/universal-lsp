@@ -1,10 +1,12 @@
 ## outline
+L6 local M
 L8 function secret
 L12 function M.render
 L16 function M:show
 
 ## facts
 language lua
+def variable M @6:7-6:13 name@6:7-6:8 vis=file sig="M = {}"
 def function secret @8:1-10:4 name@8:16-8:22 vis=private sig="local function secret()"
 def function M.render @12:1-14:4 name@12:12-12:18 sig="function M.render(name)"
 def method M.show @16:1-18:4 name@16:12-16:16 sig="function M:show(id)"
@@ -14,7 +16,6 @@ ref import util @2:7-2:11
 ref call require @2:14-2:21
 ref write app @4:7-4:10
 ref call Application @4:19-4:30 recv=lapis rcall=require
-ref write M @6:7-6:8
 ref call getenv @9:13-9:19 in=secret recv=os
 ref call escape @13:15-13:21 in=M.render recv=util rcall=require
 ref call secret @13:31-13:37 in=M.render

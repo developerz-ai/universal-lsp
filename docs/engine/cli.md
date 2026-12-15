@@ -137,6 +137,18 @@ kind, keyed by path or symbol handle (so it survives line shifts).
 median of `search` and `explore` answers, in a throwaway cache: the user's index is not
 touched.
 
+## Plugins
+
+| Command                                            | Does                                                                                                    |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `ulsp plugin install [<git-url>[@<ref>]] [--root]` | Fetches the forge archive, validates it, pins commit + content hash in `ulsp.lock`. No URL: fetch pins. |
+| `ulsp plugin update` / `remove` / `list`           | Re-pin, unpin, or list pins with their store state (`modified` when the stored tree no longer hashes).  |
+| `ulsp plugin check <dir>`                          | Validates a plugin directory against the schema and the official set, without installing it.            |
+
+Fetching is the CLI's job only: the daemon never fetches. Design and lockfile format:
+[ADR 0018](../architecture/decisions/0018-plugins-from-forge-archives-pinned-by-content.md),
+[distribution](../plugins/distribution.md).
+
 ## Cache
 
 | Command                                                      | Does                                                                                                                             |

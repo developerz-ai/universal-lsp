@@ -1,0 +1,262 @@
+## outline
+L14 const LIMIT
+L15 let counter
+L20 enum Color
+L21 Red
+L22 Green
+L25 enum Flags
+L26 None
+L29 type Id
+L30 type Mapper
+L32 interface Shape
+L33 name
+L34 side
+L35 area
+L36 scale
+L41 interface Named
+L42 label
+L45 abstract class Base
+L46 count
+L47 name
+L48 label
+L49 #secret
+L50 cache
+L51 side
+L54 constructor
+L58 area
+L60 get secret
+L64 set secret
+L68 create
+L72 scale
+L73 scale
+L74 scale
+L78 handler
+L82 async rows
+L87 class Square
+L88 area
+L95 function total
+L96 function add
+L103 const load
+L108 function ids
+L112 namespace Geometry
+L114 function circle
+L117 namespace Inner
+L118 class Point
+L123 interface Repo
+L124 extra
+L129 interface Window
+L130 shop
+L137 function assertShape
+L139 class Decorated
+L141 field
+L144 method
+L147 const lazy
+L148 const object
+L149 method
+L157 let store
+L161 class Labelled
+L162 constructor
+
+## facts
+language typescript
+def constant LIMIT @14:14-14:23 name@14:14-14:19 mods=const,export sig="LIMIT = 8"
+def variable counter @15:5-15:16 name@15:5-15:12 sig="counter = 0"
+def variable legacy @16:5-16:31 name@16:5-16:11 sig="legacy: string | undefined"
+def variable a @17:7-17:44 name@17:9-17:10 mods=const sig="{ a, b: renamed, ...rest } = helper()"
+def variable renamed @17:7-17:44 name@17:15-17:22 mods=const sig="{ a, b: renamed, ...rest } = helper()"
+def variable rest @17:7-17:44 name@17:27-17:31 mods=const sig="{ a, b: renamed, ...rest } = helper()"
+def variable first @18:7-18:35 name@18:8-18:13 mods=const sig="[first, , third] = [1, 2, 3]"
+def variable third @18:7-18:35 name@18:17-18:22 mods=const sig="[first, , third] = [1, 2, 3]"
+def type Color @20:8-23:2 name@20:13-20:18 mods=export sig="enum Color"
+  def constant Color.Red @21:3-21:6 name@21:3-21:6 sig="Red"
+  def constant Color.Green @22:3-22:18 name@22:3-22:8 sig="Green = \"green\""
+def type Flags @25:9-27:2 name@25:20-25:25 mods=const sig="const enum Flags"
+  def constant Flags.None @26:3-26:11 name@26:3-26:7 sig="None = 0"
+def type Id @29:8-29:34 name@29:13-29:15 mods=export sig="type Id = string | number;"
+def type Mapper @30:1-30:41 name@30:6-30:12 sig="type Mapper<T, U = T> = (value: T) => U;"
+def interface Shape @32:8-39:2 name@32:18-32:23 mods=export sig="interface Shape"
+  def field Shape.name @33:3-33:24 name@33:12-33:16 mods=readonly sig="readonly name: string"
+  def field Shape.side @34:3-34:16 name@34:3-34:7 sig="side?: number"
+  def method Shape.area @35:3-35:17 name@35:3-35:7 sig="area(): number"
+  def method Shape.scale @36:3-36:31 name@36:3-36:8 type=Shape sig="scale(factor: number): Shape"
+def interface Named @41:1-43:2 name@41:11-41:16 sig="interface Named extends Shape, Rec"
+  def field Named.label @42:3-42:16 name@42:3-42:8 sig="label: string"
+def class Base @45:8-85:2 name@45:23-45:27 mods=abstract,export sig="abstract class Base<T extends Shape = Shape> implements Name..."
+  def field Base.count @46:3-46:19 name@46:10-46:15 mods=static sig="static count = 0"
+  def field Base.name @47:3-47:33 name@47:12-47:16 mods=readonly sig="readonly name: string = \"base\""
+  def field Base.label @48:3-48:13 name@48:3-48:8 sig="label = \"\""
+  def field Base.#secret @49:3-49:14 name@49:3-49:10 sig="#secret = 1"
+  def field Base.cache @50:3-50:29 name@50:11-50:16 vis=private type=Map sig="private cache?: Map<Id, T>"
+  def field Base.side @51:3-51:23 name@51:11-51:15 sig="declare side: number"
+  def field Base.repo @54:15-54:44 name@54:34-54:38 vis=protected mods=readonly sig="protected readonly repo: Repo"
+  def field Base.kind @54:46-54:63 name@54:53-54:57 vis=public sig="public kind: Kind"
+  def method Base.area @58:3-58:26 name@58:12-58:16 mods=abstract sig="abstract area(): number"
+  def method Base.secret @60:3-62:4 name@60:7-60:13 sig="get secret(): number"
+  def method Base.secret#1 @64:3-66:4 name@64:7-64:13 sig="set secret(value: number)"
+  def method Base.create @68:3-70:4 name@68:10-68:16 mods=static sig="static create<S extends Shape>(this: new () => S): S"
+  def method Base.scale @72:3-72:31 name@72:3-72:8 type=Shape sig="scale(factor: number): Shape"
+  def method Base.scale#1 @73:3-73:31 name@73:3-73:8 type=Shape sig="scale(factor: string): Shape"
+  def method Base.scale#2 @74:3-76:4 name@74:3-74:8 type=Shape sig="scale(factor: number | string): Shape"
+  def field Base.handler @78:3-80:4 name@78:3-78:10 sig="handler = (event: Event): void =>"
+  def method Base.rows @82:3-84:4 name@82:10-82:14 mods=async type=AsyncGenerator sig="async *rows(): AsyncGenerator<Row>"
+def class Square @87:16-91:2 name@87:22-87:28 mods=export sig="class Square extends Base"
+  def method Square.area @88:3-90:4 name@88:3-88:7 sig="area(): number"
+def function total @93:8-93:48 name@93:17-93:22 mods=export sig="function total(shapes: Shape[]): number;"
+def function total#1 @94:8-94:51 name@94:17-94:22 mods=export sig="function total(...shapes: Shape[]): number;"
+def function total#2 @95:8-101:2 name@95:17-95:22 mods=export sig="function total(...shapes: any[]): number"
+  def function total.add @96:3-98:4 name@96:12-96:15 sig="function add(a: number, b: number): number"
+  def function total.double @99:9-99:46 name@99:9-99:15 mods=const type=Mapper sig="double: Mapper<number> = (v) =>"
+def function load @103:14-106:2 name@103:14-103:18 mods=const,export type=Promise sig="load = async function named(id: Id): Promise<Row | undefined..."
+  def function load.named @103:21-106:2 name@103:36-103:41 mods=async sig="async function named(id: Id): Promise<Row | undefined>"
+def function ids @108:8-110:2 name@108:18-108:21 mods=export type=Generator sig="function* ids(): Generator<Id>"
+def module Geometry @112:8-120:2 name@112:18-112:26 mods=export sig="namespace Geometry"
+  def variable Geometry.PI @113:16-113:25 name@113:16-113:18 mods=const,export sig="PI = 3.14"
+  def function Geometry.circle @114:10-116:4 name@114:19-114:25 mods=export sig="function circle(r: number): number"
+  def module Geometry.Inner @117:10-119:4 name@117:20-117:25 mods=export sig="namespace Inner"
+    def class Geometry.Inner.Point @118:12-118:26 name@118:18-118:23 mods=export sig="class Point"
+def interface Repo @123:3-125:4 name@123:13-123:17 sig="interface Repo"
+  def method Repo.extra @124:5-124:18 name@124:5-124:10 sig="extra(): void"
+def interface Window @129:3-131:4 name@129:13-129:19 vis=global sig="interface Window"
+  def field Window.shop @130:5-130:17 name@130:5-130:9 vis=global type=Square sig="shop: Square"
+def function trackEvent @132:3-132:43 name@132:12-132:22 vis=global sig="function trackEvent(name: string): void;"
+def function external @135:9-135:50 name@135:18-135:26 sig="function external(input: string): number;"
+def function assertShape @137:1-137:64 name@137:10-137:21 sig="function assertShape(value: unknown): asserts value is Shape"
+def class Decorated @139:1-145:2 name@140:7-140:16 sig="@sealed class Decorated"
+  def field Decorated.field @141:3-141:26 name@141:17-141:22 sig="@observable() field = 1"
+  def method Decorated.method @144:3-144:40 name@144:3-144:9 sig="method(@inject(\"x\") param: string)"
+def function lazy @147:7-147:36 name@147:7-147:11 mods=const sig="lazy = () =>"
+def constant object @148:7-154:2 name@148:7-148:13 mods=const sig="object = {"
+  def method object.method @149:3-151:4 name@149:3-149:9 sig="method()"
+  def function object.arrow @152:3-152:23 name@152:3-152:8 sig="arrow: () =>"
+def variable count @156:12-156:21 name@156:12-156:17 mods=export sig="count = 0"
+def variable store @157:12-157:28 name@157:12-157:17 mods=export sig="store = helper()"
+def variable skip @158:14-158:42 name@158:16-158:20 mods=const,export sig="{ skip, ...others } = object"
+def variable others @158:14-158:42 name@158:25-158:31 mods=const,export sig="{ skip, ...others } = object"
+def variable head @159:7-159:39 name@159:8-159:12 mods=const sig="[head, ...tail] = [first, third]"
+def variable tail @159:7-159:39 name@159:17-159:21 mods=const sig="[head, ...tail] = [first, third]"
+def class Labelled @161:1-163:2 name@161:7-161:15 sig="class Labelled"
+  def field Labelled.label @162:15-162:38 name@162:24-162:29 mods=readonly sig="readonly label?: string"
+ref import fs @2:8-2:10
+ref import path @3:13-3:17
+ref import Repo @4:10-4:14
+ref import Row @4:21-4:24
+ref import Rec @4:36-4:39
+ref import Kind @5:15-5:19
+ref import Default @6:8-6:15
+ref import helper @6:19-6:25
+ref import json @7:8-7:12
+ref import kinds @10:13-10:18
+ref read helper @11:10-11:16
+ref read Repo @11:26-11:30
+ref read Row @12:15-12:18
+ref call helper @17:36-17:42 in=rest
+ref type T @30:13-30:14 in=Mapper
+ref type U @30:16-30:17 in=Mapper
+ref type T @30:20-30:21 in=Mapper
+ref type T @30:33-30:34 in=Mapper
+ref type U @30:39-30:40 in=Mapper
+ref type Shape @36:26-36:31 in=Shape.scale
+ref type Shape @37:23-37:28 in=Shape
+ref inherit Shape @41:25-41:30 in=Named
+ref inherit Rec @41:32-41:35 in=Named
+ref type T @45:28-45:29 in=Base
+ref type Shape @45:38-45:43 in=Base
+ref type Shape @45:46-45:51 in=Base
+ref inherit Named @45:64-45:69 in=Base
+ref type Map @50:19-50:22 in=Base.cache
+ref type Id @50:23-50:25 in=Base.cache
+ref type T @50:27-50:28 in=Base.cache
+ref type Repo @54:40-54:44 in=Base
+ref type Kind @54:59-54:63 in=Base
+ref read Base @55:5-55:9 in=Base
+ref type S @68:17-68:18 in=Base.create
+ref type Shape @68:27-68:32 in=Base.create
+ref type S @68:50-68:51 in=Base.create
+ref type S @68:54-68:55 in=Base.create
+ref instantiate this @69:16-69:20 in=Base.create
+ref type Shape @72:26-72:31 in=Base.scale
+ref type Shape @73:26-73:31 in=Base.scale
+ref type Shape @74:35-74:40 in=Base.scale
+ref type Event @78:21-78:26 in=Base.handler
+ref type AsyncGenerator @82:18-82:32 in=Base.rows
+ref type Row @82:33-82:36 in=Base.rows
+ref call all @83:22-83:25 in=Base.rows recv=repo rtype=Repo
+ref inherit Base @87:37-87:41 in=Square
+ref type Shape @93:31-93:36 in=total
+ref type Shape @94:34-94:39 in=total
+ref type Mapper @99:17-99:23 in=total.double
+ref call flat @100:17-100:21 in=total recv=shapes
+ref call reduce @100:24-100:30 in=total recv=?
+ref call add @100:43-100:46 in=total
+ref call double @100:52-100:58 in=total
+ref call area @100:61-100:65 in=total recv=s
+ref type Id @103:46-103:48 in=load.named
+ref type Promise @103:51-103:58 in=load.named
+ref type Row @103:59-103:62 in=load.named
+ref read path @104:16-104:20 in=load.named
+ref call join @104:21-104:25 in=load.named recv=path
+ref read __dirname @104:26-104:35 in=load.named
+ref read JSON @105:10-105:14 in=load.named
+ref call parse @105:15-105:20 in=load.named recv=JSON
+ref read fs @105:21-105:23 in=load.named
+ref call readFileSync @105:24-105:36 in=load.named recv=fs
+ref type Row @105:55-105:58 in=load.named
+ref type Generator @108:25-108:34 in=ids
+ref type Id @108:35-108:37 in=ids
+ref read PI @115:12-115:14 in=Geometry.circle
+ref type Square @130:11-130:17 in=Window.shop
+ref type Shape @137:56-137:61 in=assertShape
+ref decorate sealed @139:2-139:8 in=Decorated
+ref decorate observable @141:4-141:14 in=Decorated.field
+ref decorate bound @143:4-143:9 in=Decorated
+ref decorate inject @144:11-144:17 in=Decorated.method
+ref call helper @157:20-157:26 in=store
+ref read object @158:36-158:42 in=others
+bind value: T in=Mapper
+bind cache: Map in=Base
+bind repo: Repo in=Base
+bind kind: Kind in=Base
+bind event: Event in=Base
+bind double: Mapper in=total.double
+bind id: Id in=load.named
+bind shop: Square in=Window
+import "node:fs" @2:1-2:26 names=fs
+import "node:path" @3:1-3:35 names=path
+import "./store" @4:1-4:57 names=Repo,Row,Rec
+import "./kinds" @5:1-5:37 names=Kind
+import "./helper" @6:1-6:44 names=Default,helper
+import "./data.json" @7:1-7:38 names=json
+import "./side-effect" @8:1-8:24
+reexport "./shapes" @9:1-9:26
+reexport "./kinds" @10:1-10:34 names=kinds
+import "./lazy" @147:20-147:36
+
+## edges
+constructs.ts -reads[resolved]-> constructs.ts:Repo
+constructs.ts:Base -extends[resolved]-> constructs.ts:Named
+constructs.ts:Base -reads[resolved]-> constructs.ts:Base
+constructs.ts:Base -references[resolved]-> constructs.ts:Repo
+constructs.ts:Base -references[resolved]-> constructs.ts:Shape
+constructs.ts:Base.cache -references[resolved]-> constructs.ts:Id
+constructs.ts:Base.create -references[resolved]-> constructs.ts:Shape
+constructs.ts:Base.scale -references[resolved]-> constructs.ts:Shape
+constructs.ts:Base.scale -references[resolved]-> constructs.ts:Shape
+constructs.ts:Base.scale -references[resolved]-> constructs.ts:Shape
+constructs.ts:Geometry.circle -reads[resolved]-> constructs.ts:Geometry.PI
+constructs.ts:Named -extends[resolved]-> constructs.ts:Shape
+constructs.ts:Shape -references[resolved]-> constructs.ts:Shape
+constructs.ts:Shape.scale -references[resolved]-> constructs.ts:Shape
+constructs.ts:Square -extends[resolved]-> constructs.ts:Base
+constructs.ts:Window.shop -references[resolved]-> constructs.ts:Square
+constructs.ts:assertShape -references[resolved]-> constructs.ts:Shape
+constructs.ts:ids -references[resolved]-> constructs.ts:Id
+constructs.ts:load.named -references[resolved]-> constructs.ts:Id
+constructs.ts:others -reads[resolved]-> constructs.ts:object
+constructs.ts:total -calls[resolved]-> constructs.ts:total.add
+constructs.ts:total -calls[resolved]-> constructs.ts:total.double
+constructs.ts:total -calls_candidate[heuristic of 3]-> constructs.ts:Base.area
+constructs.ts:total -calls_candidate[heuristic of 3]-> constructs.ts:Shape.area
+constructs.ts:total -calls_candidate[heuristic of 3]-> constructs.ts:Square.area
+constructs.ts:total -references[resolved]-> constructs.ts:Shape
+constructs.ts:total -references[resolved]-> constructs.ts:Shape
+constructs.ts:total.double -references[resolved]-> constructs.ts:Mapper

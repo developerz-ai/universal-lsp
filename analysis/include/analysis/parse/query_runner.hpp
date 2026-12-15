@@ -100,6 +100,10 @@ public:
 
     std::string_view capture_name(std::uint32_t id) const { return capture_names_.at(id); }
 
+    std::uint32_t pattern_count() const noexcept {
+        return static_cast<std::uint32_t>(patterns_.size());
+    }
+
     /// The capture's id, or kNoCapture when the query has no such capture.
     std::uint32_t capture_id(std::string_view name) const noexcept;
 
@@ -164,6 +168,9 @@ struct RunOptions {
     /// Only matches of nodes that overlap bytes [from, to), each whole.
     std::uint32_t from = 0;
     std::uint32_t to = std::numeric_limits<std::uint32_t>::max();
+    /// No pattern starts deeper than this below `root` (0: at `root` only), and
+    /// the cursor does not walk where none can match.
+    std::uint32_t max_start_depth = std::numeric_limits<std::uint32_t>::max();
 };
 
 struct RunResult {

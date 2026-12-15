@@ -6,6 +6,7 @@
 
 #include "graph-lite.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -30,6 +31,11 @@ struct BatchOp {
 
 struct graph_lite_batch {
     std::vector<graph_lite::internal::BatchOp> ops;
+    // How many of each ops holds, kept as they are recorded: apply sizes its
+    // rows from these instead of reading every op once more to count.
+    size_t node_adds = 0;
+    size_t edge_adds = 0;
+    size_t sets = 0;
     std::vector<std::string> keys;
     std::unordered_map<std::string, uint32_t> key_index;
     std::vector<char> texts; // NUL-terminated string values, back to back

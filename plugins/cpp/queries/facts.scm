@@ -61,6 +61,10 @@
 (base_class_clause (qualified_identifier
   name: (qualified_identifier name: (type_identifier) @name))) @reference.inherit
 (enumerator name: (identifier) @name) @definition.constant
+; `using Id = unsigned long;`, `template <typename T> using Pile = Stack<T, 8>;`
+; and concepts.
+(alias_declaration name: (type_identifier) @name) @definition.type
+(concept_definition name: (identifier) @name) @definition.type
 (init_declarator value: (identifier) @name) @reference.read
 (return_statement (identifier) @name) @reference.read
 ; Using statements, namespace aliases and namespace-scope `static` are read off

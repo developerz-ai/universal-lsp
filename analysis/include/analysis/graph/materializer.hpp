@@ -105,7 +105,10 @@ private:
     struct FileNodes {
         GraphId file = 0;
         std::vector<GraphId> defs;
-        ankerl::unordered_dense::map<core::Hash128, GraphId, KeyHash> by_key;
+        /// Each definition's symbol key hash, in defs order. Not a map of
+        /// key to node: every file holds one, and only a file being synced
+        /// looks a key up (sync_nodes builds the map for that one diff).
+        std::vector<core::Hash128> keys;
     };
 
     EdgeKey key_of(const FileNodes& fn, const resolve::ResolvedEdge& e) const;

@@ -11,11 +11,16 @@ The engine reads the table once, validates it strictly, and compiles it to nativ
 structs. Lua is not consulted per syntax node. It runs only for the callbacks a
 plugin declares for irregular cases.
 
-> Status: loading, validation, budgets, the sandbox and the registry ship, and
-> the official plugins drive extraction: analysis builds every language's
-> `ExtractionRules` from its plugin (`rules_from_plugin`), with no per-language
-> C++ data. Graph consumers of `test_markers`, `entrypoints`, `frameworks` and
-> `string_literals` land with later plan 101 slices.
+> Status, as of 2026-12: loading, validation, budgets, the sandbox and the
+> registry ship, and the official plugins drive extraction: analysis builds every
+> language's `ExtractionRules` from its plugin (`rules_from_plugin`), with no
+> per-language C++ data. Which keys the engine reads at run time and which it
+> only validates: [What the engine reads](#what-the-engine-reads). The daemon
+> serves the official plugins only. A community plugin installs from its git
+> repository and is pinned in `ulsp.lock` ([distribution.md](distribution.md));
+> it loads through the library
+> ([A community plugin, end to end](#a-community-plugin-end-to-end)) and does
+> not yet change an answer of `ulsp serve`.
 
 ## What a plugin may never do
 
@@ -67,9 +72,10 @@ return {
 }
 ```
 
-Then check it the way the daemon loads it (`ulsp plugin check <dir>`; the library
-function is `plugin::check_plugin_dir`). An error names the file, the key and the
-fix:
+Then check it the way the daemon loads it: `ulsp plugin check <dir>`
+(`plugin::check_plugin_dir`, `engine/include/engine/plugin/registry.hpp`; from a test,
+as [`tests/plugins/community_plugins_test.cpp`](../../tests/plugins/community_plugins_test.cpp)
+does). An error names the file, the key and the fix:
 
 ```
 plugin error at plugins/toml/plugin.lua: key 'languages[1].extensions[1]' is "toml",
@@ -78,13 +84,15 @@ not an extension (fix: write it with the leading dot, e.g. ".toml")
 
 ## Identity, files and grammar
 
-| Key         | Rule                                                                                                                         |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `name`      | `[a-z][a-z0-9_-]*`, unique among loaded plugins.                                                                             |
-| `version`   | The plugin's own `MAJOR.MINOR.PATCH`.                                                                                        |
-| `engine`    | `">=MAJOR.MINOR"`. A plugin needing a newer engine is refused, never half-loaded.                                            |
-| `languages` | One entry per language id. Each needs at least one of `extensions` (with the dot), `filenames`, `shebangs`.                  |
-| `grammar`   | `{ official = "<id>" }` for a grammar compiled into the engine. See [Bringing your own grammar](#bringing-your-own-grammar). |
+| Key                   | Rule                                                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `name`                | `[a-z][a-z0-9_-]*`, at most 64 characters, unique among loaded plugins.                                                      |
+| `version`             | The plugin's own `MAJOR.MINOR.PATCH`.                                                                                        |
+| `engine`              | `">=MAJOR.MINOR"`. A plugin needing a newer engine is refused, never half-loaded.                                            |
+| `description`         | Optional. One line, shown by `status`.                                                                                       |
+| `languages`           | One entry per language id. Each needs at least one of `extensions` (with the dot), `filenames`, `shebangs`.                  |
+| `languages[].aliases` | Other names for the language: editor modelines (`ft=py`), Markdown fence info strings, injection names.                      |
+| `grammar`             | `{ official = "<id>" }` for a grammar compiled into the engine. See [Bringing your own grammar](#bringing-your-own-grammar). |
 
 Two plugins claiming the same plugin name, language id, extension or file name is
 an error naming both. File selection: exact file name first, then the longest
@@ -110,19 +118,24 @@ grammar reads both halves. `[languages]` in `ulsp.toml` overrides the answer.
 ## Tier 1: queries
 
 `queries` maps a kind to a `.scm` file relative to the plugin dir, or to inline
-query text. Capture names follow the Zed/Helix conventions, so existing query files
-port as they are.
+query text: a value ending in `.scm` is a path, anything else holding `(` or `@` is
+query text (`engine/src/plugin/manifest.cpp` `read_query`). Capture names follow
+the Zed/Helix conventions, so existing query files port as they are.
 
-| Kind          | Drives                                 | Key captures                                                      |
-| ------------- | -------------------------------------- | ----------------------------------------------------------------- |
-| `tags`        | definitions, references, symbol search | `@definition.<kind>`, `@reference.<kind>`, `@name`                |
-| `locals`      | scopes in query form                   | `@local.scope`, `@local.definition`, `@local.reference`           |
-| `highlights`  | semantic tokens                        | `@keyword`, `@function`, ...                                      |
-| `folds`       | folding ranges                         | `@fold`                                                           |
-| `outline`     | document symbols                       | `@item`, `@name`, `@context`                                      |
-| `injections`  | embedded languages                     | `@injection.content`, `@injection.language`                       |
-| `textobjects` | function/class/parameter selections    | `@function.outer`, `@class.inner`, ...                            |
-| `facts`       | FileFacts beyond `tags`                | `@import`, `@test`, `@literal.<kind>`, `@qualifier`, `@name.path` |
+| Kind          | Drives                                                              | Key captures                                                      |
+| ------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `tags`        | definitions, references, symbol search                              | `@definition.<kind>`, `@reference.<kind>`, `@name`                |
+| `locals`      | scopes in query form                                                | `@local.scope`, `@local.definition`, `@local.reference`           |
+| `highlights`  | semantic tokens                                                     | `@keyword`, `@function`, ...                                      |
+| `folds`       | compiled and checked; folding ranges come from the tree (see below) | `@fold`                                                           |
+| `outline`     | compiled and checked; `plugins_golden_test` prints it               | `@item`, `@name`, `@context`                                      |
+| `injections`  | embedded languages                                                  | `@injection.content`, `@injection.language`                       |
+| `textobjects` | compiled and checked                                                | `@function.outer`, `@class.inner`, ...                            |
+| `facts`       | FileFacts beyond `tags`                                             | `@import`, `@test`, `@literal.<kind>`, `@qualifier`, `@name.path` |
+
+As of 2026-12 the LSP builds `documentSymbol` from the extracted definitions and
+`foldingRange` from the syntax tree (`engine/src/lsp/syntax.cpp`), not from
+`outline` or `folds`; ship them anyway, editors that read query files reuse them.
 
 A query path must stay inside the plugin dir: no absolute path, no `..`. Official
 plugins have every query compiled against their grammar in `plugins_official_test`.
@@ -216,6 +229,7 @@ How a definition reads, beyond its node:
 ```lua
 extraction = {
   qualifier = "::",                                   -- joins Outer::inner; default "."
+  setter_suffix = "=",                                -- `x.level = v` calls `level=` (Ruby); default: no call
   keywords = {                                        -- tokens before the name
     { token = "pub", visibility = "public" },
     { token = "async", modifiers = { "async" } },
@@ -233,7 +247,7 @@ extraction = {
 scopes = {
   scopes = { "chunk", "do_statement", "function_declaration", "function_definition" },
   definitions = {
-    { node = "function_declaration", kind = "function" },        -- name field defaults to "name"
+    { node = "function_declaration", kind = "function" },        -- `name = "<field>"`; default "name"
     { node = "for_numeric_clause", kind = "variable" },
   },
   references = { "identifier" },
@@ -241,14 +255,18 @@ scopes = {
 ```
 
 `kind` is one of the node kinds of the code graph (`function`, `method`, `class`,
-`variable`, ... — [schema.md](schema.md#scopes)). The `locals` query states the
-same facts in query form; ship it either way, it is what editors reuse.
+`variable`, ... — [schema.md](schema.md#scopes)). As of 2026-12 extraction reads
+scopes from the `locals` query, not from this table; the table is validated against
+the grammar (`plugins_official_test`) and is what sets a language's level to T2 in
+[languages.md](languages.md). Ship both.
 
 ### `imports`
 
-`calls` lists callees whose first string argument is an import spec (`require`);
-`nodes` lists node types holding a spec in a string child (`import_statement`).
-`resolvers` turn a spec into a file, tried in order; the first root of the
+What extracts an import is an `@import` capture (with `@import.source` and
+`@import.name`) in `tags` or `facts`. `calls` (callees whose first string argument
+is a spec, `require`) and `nodes` (node types holding a spec, `import_statement`)
+are validated but, as of 2026-12, read by no extraction code: they document the
+forms, the query implements them. `resolvers` turn a spec into a file, tried in order; the first root of the
 first resolver with an existing candidate wins, with every candidate that exists
 under it. A suffix the spec already ends with is not appended again
 (`require "x.rb"`). `wildcard = true` says an import brings every top-level name
@@ -282,7 +300,11 @@ imports = {
 ```
 
 A convention no table expresses gets a callback
-([`tests/engine/plugin/fixtures/toy-lang`](../../tests/engine/plugin/fixtures/toy-lang/plugin.lua)):
+([`tests/engine/plugin/fixtures/toy-lang`](../../tests/engine/plugin/fixtures/toy-lang/plugin.lua)).
+As of 2026-12 a callback loads, validates and runs through `Registry::call`, but
+import resolution refuses it (`analysis/src/resolve/imports.cpp`, "resolution runs
+no Lua yet"): a shipped plugin declares `relative`/`rooted`/`module` only, or no
+resolvers, leaving the import recorded and unresolved.
 
 ```lua
 { kind = "callback", fn = function(spec, importing_file)
@@ -301,7 +323,8 @@ member access, `new Foo(` constructions and `x: Foo` annotations only.
 receivers = {
   member_access = { "arrow" },     -- also `obj->m` (C, C++, PHP); "colon": `obj:m` (Lua)
   constructions = { "type_call" }, -- `x = Foo(...)` binds x: Foo (Python, Kotlin, Swift);
-                                   -- "literal" `Foo{...}`, "new_method" `Foo.new`
+                                   -- "literal" `Foo{...}`, "any_case_literal" `foo{...}`,
+                                   -- "new_method" `Foo.new`
   declarations = "type_name",      -- `Foo x` (Java, C#); "name_type": `x Foo` (Go)
   implicit_self = true,            -- a bare `m()` in a class may be `this.m()`
   directory_package = true,        -- a directory's files share one namespace (Go, JVM)
@@ -355,8 +378,17 @@ string_literals = {
 },
 ```
 
-These feed the graph's `tests`, reachability, route-to-handler and cross-language
-`mentions` edges. Argument positions count from 1, as Lua does.
+Argument positions count from 1, as Lua does. What reads them, as of 2026-12:
+
+| Table             | Read by                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `entrypoints`     | `map --mode architecture` and `unreferenced` (`engine/src/index/architecture.cpp`)                                              |
+| `test_markers`    | validated only; tests come from `@test` / `@test.suite` captures in `facts`                                                     |
+| `frameworks`      | validated, and `plugins_official_test` requires `@literal.route` in `facts` when `routes` is set; routes come from that capture |
+| `string_literals` | validated, and `plugins_official_test` requires the matching `@literal.<kind>` in `facts`; mentions come from that capture      |
+
+Declare the table and write the capture: the table says what the language has, the
+capture is what extracts it.
 
 ## Completion
 
@@ -371,8 +403,9 @@ Snippet bodies use LSP snippet syntax.
 
 ## Callbacks
 
-A callback is a Lua function in a place [schema.md](schema.md) allows one (today:
-`imports.resolvers[].fn`). Rules:
+A callback is a Lua function in a place [schema.md](schema.md) allows one (as of
+2026-12: `imports.resolvers[].fn`, which resolution does not run yet; see
+[`imports`](#imports)). Rules:
 
 - **Pure.** Same input, same output. No I/O, no globals carried between calls.
 - **Small.** An escape hatch for an irregular construct. If most of a language is
@@ -419,21 +452,32 @@ Start with the everyday subset and expand. An unsupported construct degrades to
 
 - **Official plugins** live in `plugins/<dir>/` and are compiled into the binary
   (`cmake/EmbedPlugins.cmake`): no install step, no plugin file read at runtime.
-- **Community plugins** live in their own git repositories. Until git install
-  lands (plan 101 slice 21 decides the transport), one loads from a local
-  directory.
+- **Community plugins** live in their own git repositories.
+  `ulsp plugin install <git-url>[@<ref>]` fetches one, validates it and pins it;
+  commands, lockfile and offline use: [distribution.md](distribution.md).
+  As of 2026-12-14 the daemon's language registry is still built from the
+  official plugins only (`analysis/src/parse/language_registry.cpp`,
+  `LanguageRegistry::builtin`): an installed plugin loads through
+  `plugin::load_locked_plugins` and does not yet change an answer.
 - **`ulsp.lock`** pins a project's community plugins, checked in beside
-  `ulsp.toml`:
+  `ulsp.toml` and written by `ulsp plugin install`:
 
   ```toml
-  version = 1
+  version = 2
 
   [plugin.toy-lang]
-  git = "https://example.com/toy-lang.git"
+  git = "https://example.com/o/toy-lang"
+  ref = "v1.2.0"
   commit = "0123456789abcdef0123456789abcdef01234567"
+  content = "sha256:<64 hex>"
   ```
 
-  Full commit ids only: a tag or a short hash can move.
+  `commit` is a full commit id; `content` is a hash of the files the forge
+  exports for it. Fetching an existing pin again (a fresh clone, a cleared
+  store) must reproduce that hash; an explicit `ulsp plugin update` or
+  `install <url>@<ref>` that resolves a new commit writes a new pin with its own
+  hash. A `version = 1` file (`git` and `commit` only) is migrated by
+  `ulsp plugin install`: [distribution.md](distribution.md#ulsplock).
 
 ## Bringing your own grammar
 
@@ -498,13 +542,42 @@ Rules of thumb:
 - Diagnostics are opt-in and certain-only: `strict_arity` (a call's count
   outside what the function declares) and `closed_classes` (a member a class
   and every base lack; `object_members` lists what every instance has).
-- `plugins/lua`, `plugins/typescript` (and `tsx`) and `plugins/python` are the
-  worked examples. The golden dumps under `tests/analysis/types/fixtures/` show
-  what each produces.
+- `plugins/lua`, `plugins/typescript` (and `tsx`), `plugins/python`,
+  `plugins/go`, `plugins/java` and `plugins/rust` are the worked examples. The
+  golden dumps under `tests/analysis/types/fixtures/` show what each produces,
+  and `tests/analysis/types/<language>_test.cpp` what each leaves unknown.
+
+Shapes the statically typed languages needed, each spelled with the keys above:
+
+| Shape                                           | Row                                                                                                                                                                                                                           |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Store a = x, b;` (Java)                        | A `binding` row on the declaration with `annotation` and `names` = the declarator's node type, plus a `binding` row on the declarator (`name`, `value`). An `opaque` type (`var`) is no annotation: the value types the name. |
+| The same in a class body                        | Each declarator is a member, and a name the class's methods read without `this`, wherever in the body it is declared.                                                                                                         |
+| `a, b int`, `var x, y Store` (Go)               | Nothing to add: a `parameter` or `binding` whose `name` field holds several names gives each the type.                                                                                                                        |
+| `a.b(x)` as one node (Java `method_invocation`) | A `call` row with `object` and `property` instead of `callee`. Without a receiver it is a bare call.                                                                                                                          |
+| `func (s *Store) Get()` (Go)                    | A `function` row with `object` = the receiver's field: a member of the receiver's type when this file declares that type; the receiver name is the instance.                                                                  |
+| `struct { ... }` under a `type` (Go)            | A `class` row with `field` = the member list's node type. Such a row is never an alias: `type Celsius float64` is a type of its own.                                                                                          |
+| `&self` (Rust)                                  | A `parameter` row with `method = true`: the instance, bound by no argument. In such a language a class function without one is static (`Store::new`), and `Self` names the class.                                             |
+| `static` inside a `modifiers` node (Java)       | `modifier = "static"` as usual: the token is also looked for one level down, in a child no row describes.                                                                                                                     |
+| `(Store) s`, `&mut T`: parts not in child order | A `cast` row with `annotation` and `value` fields; a `wrapper` annotation row with `annotation` = the field holding the type.                                                                                                 |
+| `Store{name: n}`, `Store { name }` (Go, Rust)   | The `construct` row's `arguments` names the literal body; give that body a `record` row and its keys are never read as variables.                                                                                             |
+| `for (Store each : all)` (Java)                 | A `declares` row with `annotation`: the name has the declared type instead of none, in a scope that ends with the node.                                                                                                       |
+| `&x` but not `<-ch` (Go `unary_expression`)     | A `transparent` row with `field` and `operators`: only those operators give the operand's type.                                                                                                                               |
+
+What a typed language must leave unknown, because saying more would be a guess:
+a literal whose type follows its use (Rust `1`, a Go untyped constant), a
+member a class of the file does not declare (a base, a trait or an `impl` in
+another file may), anything read through a container the rules do not model
+(maps, channels, `Option`, `Result`). Two deliberate approximations, both
+pinned by tests: a pointer or reference reads as what it points to (`*Store`
+and `&Store` have `Store`'s methods), and a Go multi-value result reads as its
+first value (`s, err := New()` types `s`; the hover of `New` shows that one
+result). Hovers are spelled in the `style` the table names; there is no Go,
+Java or Rust spelling yet, so those three use `typescript`'s.
 
 ## Testing a plugin
 
-- `plugin::check_plugin_dir` (`ulsp plugin check`) for the load itself.
+- `ulsp plugin check <dir>` (`plugin::check_plugin_dir`) for the load itself.
 - `plugins_official_test`: every query of every official plugin compiles
   against its grammar; every `string_literals` kind and every framework with
   `routes` has its `@literal.<kind>` capture in `facts.scm`; `typescript` and
@@ -522,3 +595,55 @@ Rules of thumb:
   `ULSP_REGENERATE=1 ctest --preset dev -R plugins_languages_doc`.
 - `analysis_file_facts_golden_test` and `analysis_resolve_golden_test` pin the
   same plugins over the analysis fixtures (multi-file resolution included).
+
+## What the engine reads
+
+As of 2026-12. Every key is validated at load; this is which ones change an answer.
+
+| Key                                                                               | Read by                                                                                         |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `languages`                                                                       | file detection (`analysis/src/parse/language_registry.cpp`)                                     |
+| `queries.tags`, `facts`, `locals`, `injections`                                   | extraction (`analysis/src/extract/rules_from_plugin.cpp`)                                       |
+| `queries.highlights`                                                              | semantic tokens (`engine/src/lsp/highlight.cpp`)                                                |
+| `extraction`, `receivers`                                                         | extraction and resolution (`rules_from_plugin.cpp`, `analysis/src/resolve/records.cpp`)         |
+| `imports.resolvers` (not `callback`), `imports.wildcard`                          | import resolution (`analysis/src/resolve/imports.cpp`)                                          |
+| `entrypoints`                                                                     | `engine/src/index/architecture.cpp`                                                             |
+| `completion`                                                                      | LSP completion (`engine/src/lsp/assist.cpp`)                                                    |
+| `types`                                                                           | Tier 3 (`analysis/src/types/rules.cpp`)                                                         |
+| `queries.folds`, `outline`, `textobjects`; `scopes`                               | checked against the grammar by `plugins_official_test`; `scopes` sets the level in languages.md |
+| `imports.calls`, `imports.nodes`, `test_markers`, `frameworks`, `string_literals` | validated; the matching `facts` capture is what extracts                                        |
+
+## A community plugin, end to end
+
+[`examples/starlark/`](examples/starlark/plugin.lua) is a complete plugin written
+the way a third party would: outside `plugins/`, for a language the official set
+does not have (Starlark: Bazel `BUILD` files and `.bzl` extensions).
+
+| File                                                                 | Shows                                                                                                                                                      |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`plugin.lua`](examples/starlark/plugin.lua)                         | a new language id on a grammar the engine ships (`python`), `.bazel` + exact file names, `aliases`, `name_visibility`, `unseen_names`, completion snippets |
+| [`queries/tags.scm`](examples/starlark/queries/tags.scm)             | `def` functions, `x = rule(...)` as a function, module constants, targets named by their `name = "..."` argument                                           |
+| [`queries/facts.scm`](examples/starlark/queries/facts.scm)           | `load()` as `@import` with `@import.source` and every bound `@import.name`; `*_test` targets as `@test`                                                    |
+| [`queries/highlights.scm`](examples/starlark/queries/highlights.scm) | an authored highlights file: generic patterns first, the last pattern on a node wins                                                                       |
+
+Its test,
+[`tests/plugins/community_plugins_test.cpp`](../../tests/plugins/community_plugins_test.cpp)
+(`plugins_community_test`), is the template for your own:
+
+1. `plugin::check_plugin_dir(dir, options)` — the daemon's load, callbacks pinned.
+2. `plugin::Registry` over `load_official_plugins` plus yours — proves no
+   extension, file name or language id collides with an official plugin.
+3. `parse::Language` built from `analysis::find_grammar` and
+   `extract::rules_from_plugin`, then `extract::extract_file_facts` on a sample —
+   proves your queries compile against the grammar and extract what you meant.
+
+Two limits a community plugin meets, as of 2026-12:
+
+- **Grammar.** Only `grammar = { official = "<id>" }` loads; pick a grammar the
+  engine ships whose syntax covers your language (Starlark rides Python's).
+  [Bringing your own grammar](#bringing-your-own-grammar) is refused at load.
+- **Imports.** A Bazel label (`//pkg:defs.bzl`) maps to a file by package layout,
+  which no `relative`/`rooted`/`module` resolver states, and callback resolvers do
+  not run at resolution ([`imports`](#imports)). The example declares no
+  resolvers: its imports are recorded, bound names and all, and left unresolved —
+  unknown, never guessed.

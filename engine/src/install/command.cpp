@@ -1,6 +1,7 @@
 #include "engine/install/command.hpp"
 
 #include "engine/install/installer.hpp"
+#include "engine/install/plugin_command.hpp"
 #include "engine/update/install_location.hpp"
 #include "engine/update/notice.hpp"
 
@@ -107,6 +108,9 @@ LaunchCommand launch_command(const fs::path& executable) {
 }
 
 std::optional<int> run_install_command(std::span<const std::string_view> args) {
+    if (!args.empty() && args.front() == "plugin") {
+        return run_plugin_command(args);
+    }
     if (args.empty() || (args.front() != "install" && args.front() != "uninstall")) {
         return std::nullopt;
     }

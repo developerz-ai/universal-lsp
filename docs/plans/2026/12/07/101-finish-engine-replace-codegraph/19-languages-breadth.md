@@ -29,6 +29,15 @@ Target: ≥ 45 languages/formats at T1+tags at launch (codegraph has ~31 grammar
 codebase-memory-mcp claims 164 with shallow depth). Every row needs a vendoring
 license pass (06 guard) and a grammar size within budget.
 
+## Not shipped: EJS, OCaml `.mli` (checked 2026-12-14)
+
+Neither is a plugin-only change; each needs a grammar row first.
+
+| Language   | Grammar on disk                                                                                        | Blocker                                                                                                                                                                                                                                                                   | When you add it                                                                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| EJS        | `grammar-erb` (tree-sitter-embedded-template), compiled once as id `erb`                               | An official plugin's language id must equal its grammar id (`analysis/src/parse/language_registry.cpp`, `served`), and one manifest row per symbol: a second `ejs` row with `tree_sitter_embedded_template` would compile the same parser twice (`cmake/Grammars.cmake`). | give one compiled grammar two ids in `analysis/src/grammars/`, then `plugins/ejs/` with injections into `javascript` (the ERB plugin's `queries/injections.scm` is the shape)       |
+| OCaml .mli | `grammar-ocaml`'s archive holds `grammars/interface/src` (`tree_sitter_ocaml_interface`), not compiled | `third_party/manifest.json` row `grammar-ocaml` lists only the `ocaml` language                                                                                                                                                                                           | add an `ocaml_interface` language to that row (its `tags` from the archive's queries), then `plugins/ocaml_interface/`, a sample under `tests/plugins/`, and the id in `kLanguages` |
+
 ## Cross-language "mentions" (research idea #31, scoped)
 
 String literals declared by plugins (HTTP routes, env var names, SQL table names,

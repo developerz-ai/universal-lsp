@@ -1,0 +1,23 @@
+2:1-2:55 comment // A file with no namespace: what it defines is global
+3:1-3:7 function define
+3:8-3:9 string '
+3:9-3:19 string SHOP_DEBUG
+3:19-3:20 string '
+3:22-3:27 variable.readonly.defaultLibrary false
+4:1-4:7 function define
+4:8-4:9 string '
+4:9-4:31 string Example\Util\QUALIFIED
+4:31-4:32 string '
+4:34-4:35 number 1
+5:1-5:7 function define
+5:15-5:16 string '
+5:16-5:19 string red
+5:19-5:20 string '
+5:37-5:38 string '
+5:38-5:43 string COLOR
+5:43-5:44 string '
+7:1-7:9 keyword function
+7:10-7:20 function shop_debug
+7:24-7:28 type.defaultLibrary bool
+9:5-9:11 keyword return
+9:12-9:22 variable.readonly SHOP_DEBUG

@@ -8,6 +8,7 @@
 #if defined(_WIN32)
 #include "engine/core/error.hpp"
 #include "engine/core/handles.hpp"
+#include "engine/watch/vcs_state.hpp"
 #include "engine/watch/watcher.hpp"
 
 #ifndef NOMINMAX
@@ -17,7 +18,9 @@
 
 #include <cstddef>
 #include <cstring>
+#include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace ulsp::watch {
@@ -110,8 +113,12 @@ private:
             std::memcpy(&info, base + offset, sizeof info - sizeof info.FileName);
             const auto* name = reinterpret_cast<const wchar_t*>(
                 base + offset + offsetof(FILE_NOTIFY_INFORMATION, FileName));
-            out.push_back(
-                {WatchEvent::Kind::path, utf8_path(name, info.FileNameLength / sizeof(wchar_t))});
+            std::string path = utf8_path(name, info.FileNameLength / sizeof(wchar_t));
+            if (!in_vcs_dir(path)) {
+                out.push_back({WatchEvent::Kind::path, std::move(path)});
+            } else if (vcs_rewrites_tree(path)) {
+                out.push_back({WatchEvent::Kind::subtree, {}});
+            }
             if (info.NextEntryOffset == 0) {
                 break;
             }

@@ -40,7 +40,21 @@ paths (Yen).
   4096-slot pages of `u32` values allocated when a value first lands in each. Bytes
   follow the walk, never the graph's size.
 - **Lookahead.** A breadth-first walk knows the nodes it will expand next, so it
-  prefetches their offsets and slices a few queue entries ahead (`src/prefetch.hpp`).
+  prefetches their offsets and slices a few queue entries ahead (`src/prefetch.hpp`)
+  — both ends of each: a node's two offsets straddle a cache line one time in
+  eight, and a slice of five neighbours crosses one about one time in three. PageRank does the
+  same along its incoming lists: the share an edge will read a few dozen entries
+  from now is already known.
+- **Unfiltered breadth-first step.** Where nothing can refuse a candidate but
+  having been met — no filter, no limit — and one array holds the node's whole
+  adjacency, each neighbour is written to the queue first and kept only if its
+  visited bit was clear: no branch per edge. Every other case takes the general
+  step; the order is the same.
+- **Large pages** (`src/huge_pages.hpp`). Arrays of 4 MiB and more — a base being
+  built, a batch's rows, an algorithm's copies and state, a walk's queue — are
+  asked for on 2 MiB pages where the system offers them (Linux transparent huge
+  pages, `madvise`). A hint only: without it everything reads the same, slower
+  where page faults and TLB misses were the cost.
 - **Direction-optimizing BFS** (Beamer et al.): top-down while the frontier is
   small, bottom-up — each unvisited node scans its parents for one in the
   frontier — once the frontier's edges exceed 1/14 of the unexplored ones; back to

@@ -48,19 +48,20 @@ class SymbolTable {
 public:
     SymbolTable();
 
-    /// Appends `facts`' definitions. `text` (may be empty) feeds the body and
-    /// signature hashes and the doc head; `nodes` (may be empty) is the graph
+    /// Appends `facts`' definitions. `text` (may be empty) feeds the doc
+    /// head; `nodes` (may be empty) is the graph
     /// node of each definition, in defs order. Replaces an earlier add of
     /// the same path.
     void add_file(std::string_view path, const extract::FileFacts& facts, std::string_view text,
                   std::span<const std::uint64_t> nodes);
     void remove_file(std::string_view path);
 
-    /// Sets the columns add_file derives from the file's text (doc head, body
-    /// and signature hashes) for a row added without it: the engine cache
-    /// restores a table from FileFacts and these, never re-reading sources.
-    void set_text_digest(Row r, std::string_view doc_head, std::uint64_t body,
-                         std::uint64_t signature);
+    /// Sets the column add_file derives from the file's text (the doc head)
+    /// for a row added without it: the engine cache restores a table from
+    /// FileFacts and this, never re-reading sources. A definition's body and
+    /// signature hashes are not columns: the one reader (the symbol diff)
+    /// takes them from the file's digests, where the cache already has them.
+    void set_text_digest(Row r, std::string_view doc_head);
 
     std::size_t size() const noexcept { return name_sid.size(); }
 
@@ -121,8 +122,6 @@ public:
     /// The enclosing definition's row, or kNoRow.
     core::CowArray<Row> parent;
     core::CowArray<std::uint64_t> node_id;
-    core::CowArray<std::uint64_t> body_xxh3;
-    core::CowArray<std::uint64_t> sig_xxh3;
     core::CowArray<Sid> doc_sid;
     core::CowArray<float> pr_score;
     core::CowArray<std::uint8_t> flags;

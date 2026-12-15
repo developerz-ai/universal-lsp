@@ -21,7 +21,7 @@ program 1:1-115:1
       block 39:22-39:24
   class_body 43:37-57:2
     constructor_declaration 46:5-48:6
-      bind store @46:25 <- 47:14 47:22
+      bind store @46:25 <- 47:22
     method_declaration 50:5-52:6
       block 50:26-52:6
     method_declaration 54:5-56:6

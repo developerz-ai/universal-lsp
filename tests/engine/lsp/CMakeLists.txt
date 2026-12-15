@@ -11,7 +11,7 @@ ulsp_add_test(engine_lsp_uri_test
 # through a real LspServer and dispatcher.
 set(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
 foreach(suite header_language navigation syntax positions incremental cancel multiroot replay types type_imports
-        semantic_tokens)
+        semantic_tokens keyword_lookahead)
     ulsp_add_test(engine_lsp_${suite}_test
         SOURCES lsp_${suite}_test.cpp
         LINK    ulsp::index

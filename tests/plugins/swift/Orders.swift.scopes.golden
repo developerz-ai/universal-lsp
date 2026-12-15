@@ -5,7 +5,7 @@ source_file 1:1-57:1
   class_body 13:13-16:2
   class_body 18:13-34:2
     init_declaration 23:5-25:6
-      bind customer @23:10 <- 24:14 24:25
+      bind customer @23:10 <- 24:25
       function_body 23:28-25:6
     function_declaration 27:5-29:6
       bind line @27:16 <- 28:22

@@ -10,7 +10,9 @@ interface Job {
     env?: Record<string, string>;
     with?: Record<string, unknown>;
   }>;
-  strategy?: { matrix?: { include?: Array<{ target?: string; repo?: string }> } };
+  strategy?: {
+    matrix?: { include?: Array<{ target?: string; repo?: string; runner?: string }> };
+  };
 }
 
 const jobsOf = (yaml: string) => (Bun.YAML.parse(yaml) as { jobs: Record<string, Job> }).jobs;
@@ -23,6 +25,7 @@ const jobsOf = (yaml: string) => (Bun.YAML.parse(yaml) as { jobs: Record<string,
  */
 const nightly = await Bun.file(`${REPO_ROOT}/.github/workflows/nightly.yml`).text();
 const nightlyJobs = nightly.slice(nightly.indexOf('\njobs:\n'));
+const release = await Bun.file(`${REPO_ROOT}/.github/workflows/release.yml`).text();
 const corpus = (await Bun.file(`${REPO_ROOT}/tests/corpus/manifest.json`).json()) as {
   repos: Array<{ name: string; nightly?: boolean; scip?: unknown }>;
 };
@@ -135,16 +138,29 @@ describe('nightly QA parity', () => {
 
   it('runs on the pinned runner, with a timeout on every job', () => {
     const runners = [...nightly.matchAll(/runs-on:\s*(\S+)/g)].map((m) => m[1]);
-    expect([...new Set(runners)]).toEqual(['ubuntu-latest', '$' + '{{']);
-    // Only the release-build job leaves Linux; release-parity.test.ts holds its
-    // matrix equal to release.yml's.
+    expect([...new Set(runners)]).toEqual(['ubuntu-latest', '$' + '{{', 'macos-15']);
+    // Two jobs leave Linux: the release builds (release-parity.test.ts holds their
+    // matrix equal to release.yml's) and the engine suite on macOS, below.
     const offLinux = Object.entries(jobsOf(nightly))
       .filter(([, job]) => job['runs-on'] !== 'ubuntu-latest')
       .map(([id]) => id);
-    expect(offLinux).toEqual(['native']);
+    expect(offLinux).toEqual(['native', 'macos']);
     const jobs = [...nightlyJobs.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)];
     expect(jobs.length).toBeGreaterThan(0);
     expect([...nightlyJobs.matchAll(/^ {4}timeout-minutes:/gm)].length).toBe(jobs.length);
+  });
+
+  it("runs the engine's suite on macOS, on the release's own arm64 runner", () => {
+    // No other lane runs a test on macOS: the darwin release builds compile no
+    // suite, and ci.yml's macOS cell builds graph-lite alone. Without this job
+    // the FSEvents backend is code that has only ever been compiled.
+    const job = jobsOf(nightly).macos;
+    const cells = jobsOf(release).native?.strategy?.matrix?.include ?? [];
+    expect(cells.find((cell) => cell.target === 'darwin-arm64')?.runner).toBe(job?.['runs-on']);
+    // The driver builds the dev preset and runs all of ctest (native-build.ts).
+    expect(commands(job).at(-1)).toBe('bun run scripts/release/native-build.ts --macos-dev');
+    expect(job?.steps.filter((step) => 'if' in step)).toEqual([]);
+    expect(job?.needs).toBeUndefined();
   });
 
   it('pins every action by commit SHA', () => {

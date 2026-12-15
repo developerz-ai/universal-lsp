@@ -92,9 +92,11 @@ function generate(name: string): void {
     }
   }
   const asked = golden.queries.map((q) => q.replace(/\/$/, ''));
+  // -z: NUL-separated both ways. Without it git C-quotes a path holding a
+  // backslash or a non-ASCII byte, and the quoted form matches no query.
   const ignored = new Set(
-    git(root, env, ['check-ignore', '--no-index', '--stdin'], `${asked.join('\n')}\n`)
-      .split('\n')
+    git(root, env, ['check-ignore', '--no-index', '--stdin', '-z'], `${asked.join('\0')}\0`)
+      .split('\0')
       .filter(Boolean),
   );
   const lines = golden.queries.map(

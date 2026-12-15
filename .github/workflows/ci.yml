@@ -25,6 +25,13 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# BUDGET: a pull request's required check in 3 minutes when the ccache is warm.
+# That is `detect` (~15 s), then every lane at once, then the aggregate, so no
+# lane may pass ~2.5 minutes: the dev suite runs as 2 shards, the ASan suite as
+# 6 shards that each link only the test binaries they run, and the Windows cell
+# joins a pull request only for a diff that names Windows or graph-lite code
+# (scripts/lib/affected.ts). docs/standards/dev-loop.md has the measurements.
+#
 # RUNNERS: ubuntu-latest, everywhere, deliberately — except the `portability`
 # job, which uses the release's macOS and Windows labels.
 #
@@ -158,8 +165,12 @@ jobs:
           PUBLIC_TREE_PRIVATE_WORDS_REQUIRED: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.actor != 'dependabot[bot]' && '1' || '' }}
         run: bun test scripts/ --parallel=4 --timeout 60000
 
+  # SHARDED: the dev suite is ~490 s of test time, 127 s on one 4-core runner
+  # after a 37 s warm build. Two shards, each building the whole tree (the links
+  # are cheap unsanitized) and running every 2nd test: `ctest -I <shard>,,2`.
+  # DEV_SHARDS is the stride; scripts/ci-shards.test.ts holds it to the matrix.
   build:
-    name: Build + test (${{ matrix.compiler }})
+    name: Build + test (${{ matrix.compiler }} ${{ matrix.shard }}/2)
     needs: detect
     if: needs.detect.outputs.build_needed == 'true'
     runs-on: ubuntu-latest
@@ -173,7 +184,9 @@ jobs:
         # cell joins in the merge queue, on main and on a manual run, so a
         # gcc-only break is caught before or at the merge, not a week later.
         compiler: ${{ fromJSON(github.event_name == 'pull_request' && '["clang"]' || '["clang", "gcc"]') }}
+        shard: [1, 2]
     env:
+      DEV_SHARDS: 2
       CC: ${{ matrix.compiler }}
       CXX: ${{ matrix.compiler == 'gcc' && 'g++' || 'clang++' }}
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
@@ -184,7 +197,7 @@ jobs:
           persist-credentials: false
       # ccache is picked up by cmake/BuildSpeed.cmake once it is on PATH.
       # The packages this job shares with the sanitizer job, as cached
-      # .debs (scripts/ci/apt-install.sh). The gcc cell saves them, as it does `deps`.
+      # .debs (scripts/ci/apt-install.sh). The gcc cell's first shard saves them, as it does `deps`.
       - id: image
         name: Runner image version
         run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
@@ -197,7 +210,7 @@ jobs:
         env:
           CACHED: ${{ steps.apt.outputs.cache-hit }}
         run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-build" ninja-build ccache mold
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true' && matrix.compiler == 'gcc'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true' && matrix.compiler == 'gcc' && matrix.shard == 1
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/apt-build
@@ -245,9 +258,11 @@ jobs:
       - name: Test
         # One worker per core: the test presets leave `jobs` unset (see
         # scripts/lib/presets.test.ts), and unset means serial.
-        run: CTEST_PARALLEL_LEVEL="$(nproc)" ctest --preset dev
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: CTEST_PARALLEL_LEVEL="$(nproc)" ctest --preset dev -I "$SHARD,,$DEV_SHARDS"
       # No test over the per-test budget: one slow test bounds the parallel
-      # suite. Reads the run above (scripts/lib/test-budget.ts).
+      # suite. Reads the run above, so this shard's tests (scripts/lib/test-budget.ts).
       - name: Per-test time budget
         run: bun run scripts/test-budget.ts
       - name: ccache statistics
@@ -260,12 +275,13 @@ jobs:
             echo "::warning::ccache evicted objects during this build ($cleanups cleanups): the restored archive plus this build no longer fit CCACHE_MAXSIZE, so restored objects were evicted before they could hit and the saved archive is partial. Fix: raise this job's CCACHE_MAXSIZE (scripts/ci-shards.test.ts holds the floors)."
           fi
       # One cell saves the shared entry: two saving the same key race for it.
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.compiler == 'gcc' && steps.deps.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.compiler == 'gcc' && matrix.shard == 1 && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: ${{ steps.deps.outputs.cache-primary-key }}
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
+      # One shard per compiler saves: both built the same objects.
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/ccache
@@ -275,13 +291,17 @@ jobs:
   # hot paths are arena/pmr allocation and CSR indices, where a use-after-free
   # reads as a wrong answer rather than a crash.
   #
-  # SHARDED: the suite is ~2300 s of test time under the sanitizers, 11 minutes
-  # on one 4-core runner after the build. Two shards, not more: each is a runner
-  # slot another run queues for (the job budget is at the tidy job). Every shard
-  # builds the whole tree from the warm ccache — no shard waits on another job,
-  # and a build break shows in all of them — then runs every Nth test: `ctest -I <shard>,,<shards>`. The
-  # matrix is 1..N and N is `strategy.job-total`, so the shards run every test
-  # exactly once (scripts/ci-shards.test.ts holds that shape).
+  # SHARDED BY TEST BINARY: the suite is ~1800 s of test time under the
+  # sanitizers, and with a warm ccache the build is all link time: 240 sanitized
+  # executables, ~100 s. As two `ctest -I` shards each job linked all of them to
+  # run half the tests, and took 6 minutes. Now a shard owns whole test binaries
+  # (scripts/lib/asan-shards.ts, balanced by scripts/lib/asan-costs.json), links
+  # only those and runs their tests. Shard 1 builds the whole tree, as the local
+  # gate does, and runs every test no other shard owns — so a test the plan does
+  # not know still runs. Before its tests a shard checks that every suite it owns
+  # registered one (scripts/ci-shards.test.ts holds the shape). Six, because the
+  # costliest suite alone (analysis_resolve_test) is a sixth of the total: more
+  # shards would not shorten the longest. The job budget is at the tidy job.
   sanitizers:
     name: ASan + UBSan (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: detect
@@ -291,8 +311,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
+      SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_MAXSIZE: 1G
     steps:
@@ -333,15 +354,14 @@ jobs:
       # Reads build/asan/compile_commands.json; fails here (CI) when it is absent.
       - name: Compile commands keep -fsanitize=function
         run: bun run scripts/sanitizer-commands.ts
+      # `cmake --build --preset asan`, with this shard's targets (all of them for shard 1).
       - name: Build
-        run: cmake --build --preset asan
+        run: bun run scripts/asan-shard.ts build "$SHARD"
       - name: Test
-        # One worker per core: the test presets leave `jobs` unset (see
-        # scripts/lib/presets.test.ts), and unset means serial.
-        env:
-          SHARD: ${{ matrix.shard }}
-          SHARDS: ${{ strategy.job-total }}
-        run: CTEST_PARALLEL_LEVEL="$(nproc)" ctest --preset asan -I "$SHARD,,$SHARDS"
+        # `ctest --preset asan`, filtered to this shard. One worker per core: the
+        # test presets leave `jobs` unset (see scripts/lib/presets.test.ts), and
+        # unset means serial.
+        run: CTEST_PARALLEL_LEVEL="$(nproc)" bun run scripts/asan-shard.ts test "$SHARD"
       - name: ccache statistics
         id: ccache-stats
         run: |
@@ -351,7 +371,7 @@ jobs:
           if [ "$cleanups" != '0' ]; then
             echo "::warning::ccache evicted objects during this build ($cleanups cleanups): the restored archive plus this build no longer fit CCACHE_MAXSIZE, so restored objects were evicted before they could hit and the saved archive is partial. Fix: raise this job's CCACHE_MAXSIZE (scripts/ci-shards.test.ts holds the floors)."
           fi
-      # One shard saves: they all built the same objects.
+      # Shard 1 saves: it alone built every object.
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && strategy.job-index == 0 && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -426,6 +446,11 @@ jobs:
         run: cmake -S graph-lite -B build/graph-lite-standalone -G Ninja -DCMAKE_BUILD_TYPE=Debug
       - name: Build graph-lite standalone
         run: cmake --build build/graph-lite-standalone
+      # Every binding (bindings/) against the standalone shared library. The
+      # runner image carries python3, ruby, bun and cargo; run.sh fails, never
+      # skips, when one is missing.
+      - name: Language bindings
+        run: GRAPH_LITE_LIBRARY="$PWD/build/graph-lite-standalone/libgraph-lite.so" tests/graph-lite/bindings/run.sh
       # The low-RAM preset compiles at -Og, which inlines by its own rules.
       - name: Configure dev-lite
         run: cmake --preset dev-lite
@@ -446,9 +471,12 @@ jobs:
           path: .cache/ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
-  # Keep the existing two portability slots for graph-lite changes, with the
-  # standalone build on both hosts. Windows also tests the full engine when
-  # a build is affected. Both use the release's compiler.
+  # Two portability slots for graph-lite changes, with the standalone build on
+  # both hosts. Windows also builds and tests the full engine: on main, in the
+  # merge queue and by hand for every build, on a pull request only when the
+  # diff names Windows or graph-lite code (`detect` decides: portabilityRunners
+  # in scripts/lib/affected.ts). Both use the release's compiler. The macOS
+  # engine suite runs nightly (nightly.yml `macos`).
   portability:
     name: Portability (${{ matrix.runner }})
     needs: detect
@@ -527,10 +555,12 @@ jobs:
   # base); main, the merge queue and a manual run lint everything.
   #
   # JOB BUDGET: the org's free plan runs 20 jobs at once across every PR and
-  # release, so a PR run is held to ~15 jobs (detect, guards, build, release,
-  # 2 ASan shards, 2 portability cells, at most 6 tidy shards, the aggregate)
-  # and 13 at its peak.
-  # More shards shorten one PR and queue every other.
+  # release. A PR run is detect, guards, 2 dev shards, release, 6 ASan shards,
+  # the tidy shards its diff needs (1-2 for a change to a few sources, at most
+  # 6) and the aggregate: 13-14 jobs for an ordinary change and 11-12 at its
+  # peak, each done inside 3 minutes. The widest change (every tidy shard and
+  # both portability cells) is 20 jobs, 18 at its peak, held by
+  # scripts/ci-shards.test.ts. More shards shorten one PR and queue every other.
   #
   # A full run is ~9 000 s of per-file clang-tidy time, ~37 minutes on one
   # 4-core runner. `detect` plans the shards (at most 6, ~1 600 s each) and each

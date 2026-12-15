@@ -1,4 +1,4 @@
-# mbedTLS 3.6 LTS — TLS for `ulsp self-update` only (ADR 0016). Apache-2.0.
+# mbedTLS 3.6 LTS — TLS for `ulsp update` only (ADR 0016). Apache-2.0.
 # Linked into ulsp_update and nothing else: the serving library never links TLS.
 #
 # Upstream's default configuration (include/mbedtls/mbedtls_config.h), unchanged:

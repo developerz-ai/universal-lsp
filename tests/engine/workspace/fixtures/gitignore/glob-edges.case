@@ -1,0 +1,46 @@
+# `**` that is not a whole path segment is a plain `*`; star runs; `?` and `*` never cross '/'.
+=== file .gitignore
+a**b
+**c.x
+d/**e
+f/***/g
+h/**/**/i
+/**/top.txt
+*/mid.txt
+doc/**/*.md
+j?k
+***.q
+p/***
+=== query
+ab
+axyb
+a/b
+sub/axb
+c.x
+zc.x
+z/c.x
+d/e
+d/xe
+d/x/e
+f/g
+f/x/g
+f/x/y/g
+h/i
+h/x/i
+h/x/y/i
+top.txt
+s/top.txt
+mid.txt
+s/mid.txt
+s/t/mid.txt
+doc/a.md
+doc/x/y/a.md
+doc.md
+other/doc/a.md
+j/k
+jxk
+a.q
+sub/t.q
+p/f
+p/a/b/f
+p/

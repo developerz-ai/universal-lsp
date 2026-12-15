@@ -1,0 +1,18 @@
+# ~/.gitconfig beats $XDG_CONFIG_HOME/git/config; section and key names are
+# case-insensitive; once core.excludesFile is set the XDG default file is not read.
+=== file HOME/.config/git/config
+[core]
+	excludesfile = ~/from-xdg
+=== file HOME/.gitconfig
+[CORE]
+	ExcludesFile = ~/from-home
+=== file HOME/from-xdg
+*.xdg
+=== file HOME/from-home
+*.home
+=== file HOME/.config/git/ignore
+*.dflt
+=== query
+a.xdg
+a.home
+a.dflt

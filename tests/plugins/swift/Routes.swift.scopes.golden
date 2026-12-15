@@ -6,7 +6,7 @@ source_file 1:1-46:1
   class_body 10:13-12:2
   class_body 14:28-32:2
     init_declaration 17:5-19:6
-      bind repo @17:10 <- 18:14 18:21
+      bind repo @17:10 <- 18:21
       function_body 17:26-19:6
     function_declaration 21:5-25:6
       bind id @21:17 <- 23:24 24:26

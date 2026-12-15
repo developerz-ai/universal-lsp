@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -98,6 +99,16 @@ std::map<std::string, bool> parse_expected(const fs::path& file) {
     return out;
 }
 
+/// A file name Windows reads as a path: nothing to create, nothing to compare.
+bool unrepresentable(const std::string& query) {
+#if defined(_WIN32)
+    return query.find('\\') != std::string::npos;
+#else
+    static_cast<void>(query);
+    return false;
+#endif
+}
+
 void write(const fs::path& path, const std::string& content) {
     fs::create_directories(path.parent_path());
     std::ofstream(path, std::ios::binary) << content;
@@ -168,6 +179,9 @@ TEST(EngineGitignoreGolden, MatchesGitCheckIgnoreOnEveryFixture) {
             write(path.starts_with("HOME/") ? home / path.substr(5) : repo / path, content);
         }
         for (const std::string& query : golden.queries) {
+            if (unrepresentable(query)) {
+                continue;
+            }
             if (query.ends_with('/')) {
                 fs::create_directories(repo / query);
             } else if (!fs::exists(repo / query)) {
@@ -177,6 +191,9 @@ TEST(EngineGitignoreGolden, MatchesGitCheckIgnoreOnEveryFixture) {
 
         Golden matcher(repo, home);
         for (const std::string& query : golden.queries) {
+            if (unrepresentable(query)) {
+                continue;
+            }
             const bool is_dir = query.ends_with('/');
             const std::string path = is_dir ? query.substr(0, query.size() - 1) : query;
             const bool ours = matcher.layer_for(parent_of(path))->ignored_path(path, is_dir);
@@ -185,12 +202,36 @@ TEST(EngineGitignoreGolden, MatchesGitCheckIgnoreOnEveryFixture) {
         }
 
         // The walk must agree: it prunes ignored directories instead of asking per path.
+        // On a case-insensitive filesystem (Windows, default macOS) two queries that
+        // differ only by case are one file on disk, so the walk can see only one of
+        // them; the matcher above still checks both.
+        const bool folds_case = [&] {
+            write(repo / "CaseProbe", "");
+            const bool folds = fs::exists(repo / "caseprobe");
+            fs::remove(repo / "CaseProbe");
+            return folds;
+        }();
+        const auto shares_a_file = [&](const std::string& query) {
+            const auto lower = [](std::string text) {
+                std::transform(text.begin(), text.end(), text.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                return text;
+            };
+            return folds_case && std::any_of(golden.queries.begin(), golden.queries.end(),
+                                             [&](const auto& other) {
+                                                 return other != query &&
+                                                        lower(other) == lower(query);
+                                             });
+        };
         const Config config;
         const auto layout = find_git_layout(repo);
         IgnoreTree tree;
         const IgnoreLayer* top = load_base_layers(tree, layout.value(), GitEnv{home, {}});
         const WalkResult walked = walk(WalkSpec{repo, "", "", top, &config}, pool);
         for (const std::string& query : golden.queries) {
+            if (unrepresentable(query) || shares_a_file(query)) {
+                continue;
+            }
             const bool is_dir = query.ends_with('/');
             const bool found =
                 is_dir

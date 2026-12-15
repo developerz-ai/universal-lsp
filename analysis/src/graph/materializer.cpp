@@ -92,20 +92,27 @@ resolve::MovedRows Materializer::sync_nodes(FileId file, std::string_view path,
     }
     owners_.replace(file, &facts);
     const auto keys = extract::symbol_keys(path, facts);
-    decltype(fn.by_key) next;
+    ankerl::unordered_dense::map<core::Hash128, GraphId, KeyHash> before_by_key;
+    before_by_key.reserve(fn.keys.size());
+    for (std::size_t d = 0; d < fn.keys.size(); ++d) {
+        before_by_key.emplace(fn.keys[d], fn.defs[d]);
+    }
+    ankerl::unordered_dense::set<core::Hash128, KeyHash> taken;
+    taken.reserve(keys.size());
+    std::vector<core::Hash128> hashes(keys.size());
     std::vector<GraphId> defs(keys.size());
     for (std::uint32_t d = 0; d < keys.size(); ++d) {
         const auto h = keys[d].hash();
         GraphId id = 0;
-        if (const auto old = fn.by_key.find(h); old != fn.by_key.end()) {
+        if (const auto old = before_by_key.find(h); old != before_by_key.end()) {
             id = old->second;
-            fn.by_key.erase(old);
+            before_by_key.erase(old);
             ++stats_.nodes_kept;
         } else {
             id = sink_.add_node(kind_of(facts, d), Provenance::resolved);
             ++stats_.nodes_added;
         }
-        if (!next.emplace(h, id).second) {
+        if (!taken.insert(h).second) {
             throw core::InvariantError("graph::Materializer::sync_nodes",
                                        "two definitions in '" + std::string(path) +
                                            "' share the key '" + keys[d].canonical() + "'",
@@ -113,11 +120,12 @@ resolve::MovedRows Materializer::sync_nodes(FileId file, std::string_view path,
         }
         owner_[id] = {file, d};
         defs[d] = id;
+        hashes[d] = h;
     }
-    for (const auto& [key, id] : fn.by_key) {
+    for (const auto& [key, id] : before_by_key) {
         remove_node(id, file);
     }
-    fn.by_key = std::move(next);
+    fn.keys = std::move(hashes);
     const auto before = std::exchange(fn.defs, std::move(defs));
     write.commit();
     return moved_rows(file, before);
@@ -170,8 +178,6 @@ void Materializer::settle_kinds() {
         remove_node(old, ref.file);
         cut_.insert(ref.file);
         fn.defs[ref.def] = id;
-        std::ranges::find(fn.by_key, old, [](const auto& entry) { return entry.second; })->second =
-            id;
         owner_[id] = ref;
         write.commit();
     }
@@ -234,9 +240,10 @@ void Materializer::restore_nodes(FileId file, std::string_view path,
     owner_[file_node] = {file, extract::kNone};
     const auto keys = extract::symbol_keys(path, facts);
     fn.defs.assign(def_nodes.begin(), def_nodes.end());
+    fn.keys.reserve(keys.size());
     for (std::uint32_t d = 0; d < keys.size(); ++d) {
         restored_.emplace_back(def_nodes[d], node_kind(facts.defs.kind[d]));
-        fn.by_key.emplace(keys[d].hash(), def_nodes[d]);
+        fn.keys.push_back(keys[d].hash());
         owner_[def_nodes[d]] = {file, d};
     }
 }

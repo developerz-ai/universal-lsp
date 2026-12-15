@@ -138,6 +138,24 @@ TEST_F(EngineMcpConformance, APassedDeadlineAnswersPartialWithRetryAfter) {
     }
 }
 
+// A path search the deadline cut before it found or ruled out a route is
+// `partial`, never `not_found`: with guesses allowed and the best route over
+// max_hops, a shorter guessed one may be a walk away (PR #288 review).
+TEST_F(EngineMcpConformance, APathSearchCutByTheDeadlineIsPartialNotNotFound) {
+    start(true, std::chrono::milliseconds{0});
+    for (const std::string args : {
+             R"({"from":"restart","to":"defaults","k":2,"max_hops":2,"allow_heuristic":true})",
+             R"({"from":"restart","to":"defaults","k":2})",
+             R"({"from":"restart","to":"defaults"})",
+         }) {
+        const auto r = call("path", args);
+        EXPECT_FALSE(r.is_error) << r.text;
+        EXPECT_TRUE(r.text.starts_with("status: partial\n")) << args << "\n" << r.text;
+        EXPECT_NE(r.text.find("\nretry_after: 1s\n"), std::string::npos) << r.text;
+        EXPECT_EQ(r.text.find("not_found"), std::string::npos) << r.text;
+    }
+}
+
 // dz contract #3: a cold workspace out of time has nothing the call needs, so
 // "no symbol matches" would be a lie. Whether the empty first snapshot is
 // published before the deadline is a race, and both outcomes are honest:

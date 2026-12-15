@@ -3,6 +3,7 @@ L5 #define MAX_CLIENTS
 L7 typedef config
 L7 struct config
 L8 port
+L9 host
 L12 enum mode
 L12 MODE_DEV
 L12 MODE_PROD
@@ -12,9 +13,14 @@ L25 main
 
 ## facts
 language c
+def macro MAX_CLIENTS @5:1-6:1 name@5:9-5:20 sig="#define MAX_CLIENTS 64"
 def type config @7:1-10:10 name@10:3-10:9 sig="typedef struct config {"
   def class config.config @7:9-10:2 name@7:16-7:22 sig="struct config"
+    def field config.config.port @8:5-8:14 name@8:9-8:13 sig="int port;"
+    def field config.config.host @9:5-9:22 name@9:17-9:21 mods=const sig="const char* host;"
 def type mode @12:1-12:34 name@12:6-12:10 sig="enum mode"
+  def constant mode.MODE_DEV @12:13-12:21 name@12:13-12:21 sig="MODE_DEV"
+  def constant mode.MODE_PROD @12:23-12:32 name@12:23-12:32 sig="MODE_PROD"
 def function parse_port @14:1-16:2 name@14:12-14:22 vis=file mods=static sig="static int parse_port(const char* text)"
 def function load_config @18:1-23:2 name@18:8-18:19 sig="config load_config(void)"
 def function main @25:1-28:2 name@25:5-25:9 sig="int main(int argc, char** argv)"

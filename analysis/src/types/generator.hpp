@@ -2,20 +2,51 @@
 // its type rule (rules.hpp). Scopes and let-generalization live here; the
 // solver only sees terms and constraints.
 //
-// Recursion follows the tree and is capped at kMaxNodeDepth: a deeper
-// subtree is unknown, so no input overflows the stack.
+// Recursion follows the tree and is capped twice: at kMaxNodeDepth levels
+// (kMaxExprDepth for expressions, which spend two frames per node: expr ->
+// call -> expr), and at kMaxWalkStack bytes of stack below where the walk
+// began. A deeper subtree is unknown. The level caps make the answer the same
+// on every compiler; the byte cap is what guarantees no input overflows the
+// stack, since a level costs whatever frame size the compiler gives it.
 #ifndef ULSP_ANALYSIS_SRC_TYPES_GENERATOR_HPP
 #define ULSP_ANALYSIS_SRC_TYPES_GENERATOR_HPP
 
 #include "analysis/parse/ts_handles.hpp"
 #include "analysis/types/infer.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string>
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#endif
 
 namespace ulsp::analysis::types::detail {
 
 inline constexpr int kMaxNodeDepth = 200;
+// Above what kMaxNodeDepth levels cost where frames are small (230 KiB, GCC
+// unoptimised), so the levels decide there as before; under what the smallest
+// thread stack leaves (512 KiB, macOS; 1 MiB, Windows).
+inline constexpr std::uintptr_t kMaxWalkStack = std::uintptr_t{256} * 1024;
+// How many aliases one name may lead through (`type A = B; type B = C; ...`):
+// counted in a loop, so the same on every compiler.
+inline constexpr std::size_t kMaxAliasHops = 200;
+
+/// Where the stack is now, as a number: the frame of the caller.
+inline std::uintptr_t stack_mark() noexcept {
+#if defined(_MSC_VER) && !defined(__clang__)
+    return reinterpret_cast<std::uintptr_t>(_AddressOfReturnAddress());
+#else
+    return reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0));
+#endif
+}
+
+// `expr` -> `call` -> `expr` costs two frames per tree node, with vectors and
+// strings live on them. At kMaxNodeDepth that chain segfaulted at depth ~110
+// on a 1 MiB Windows worker stack. 64 bounds the chain safely while staying
+// well past ordinary source nesting; other walks keep the 200-node budget.
+inline constexpr int kMaxExprDepth = 64;
 
 /// How many arguments a declared function takes. `known` is false when the
 /// count is not certain: a rest or keyword-only parameter, a second
@@ -114,9 +145,30 @@ private:
     void visit(TSNode n, int depth);
     void children(TSNode n, int depth);
     void comprehension(TSNode n, const NodeRule& r, int depth);
+    /// A `scope` row: `value` read before it opens, what follows `body` after
+    /// it closes, `name` (or each `names` child's) declared with no type.
+    void scope(TSNode n, const NodeRule& r, int depth);
+    /// A `declares` row: `value` read first; the names typed by `annotation`
+    /// or not at all; with `body`, in force there only.
+    void declares(TSNode n, const NodeRule& r, int depth);
     void hoist(TSNode block, int depth);
     Sym declare_nominal(TSNode name);
-    void binding(TSNode n, const NodeRule& r, int depth);
+    /// `inherited`: the annotation a declaration gives each of its
+    /// declarators (Java `Store a, b;`), or kNoId.
+    void binding(TSNode n, const NodeRule& r, int depth, TermId inherited = kNoId);
+
+    /// More named children than one name and the `others` beside it (the
+    /// annotation, the value) account for: the `name` field may hold several
+    /// names. Counted, never walked: the usual node costs nothing.
+    bool holds_several(TSNode n, const NodeRule& r, std::uint32_t others) const {
+        return !r.name.empty() && ts_node_named_child_count(n) > 1U + others;
+    }
+
+    /// The children of `n` in field `name`, in order (Go `a, b int`).
+    std::vector<TSNode> fields(TSNode n, const std::string& name) const;
+    /// The children of `n` of type `names` that a `binding` row reads: the
+    /// declarators of a declaration, or none.
+    std::vector<TSNode> declarators(TSNode n, const NodeRule& r);
     /// `global`: a new name an assignment binds is a global, not a local.
     void bind_target(TSNode target, TermId value, TermId annotated, bool declare, bool global,
                      int depth);
@@ -131,6 +183,16 @@ private:
     bool wrapped_member(TSNode m, Sym klass, TermId self, int depth);
     /// A binding in a class body (Python `limit: int = 10`): a member.
     void class_binding(TSNode m, const NodeRule& r, Sym klass, int depth);
+    /// `m` carries the token `modifier`, directly or one level down in a
+    /// child no row describes (Java's `modifiers`).
+    bool modified(TSNode m, const std::string& modifier) const;
+    /// Before a class's members are read: its declared fields, as names its
+    /// methods read without `this` (Java), whatever the order they come in.
+    void declare_fields(std::span<const TSNode> members, Sym klass);
+    /// `func (s *Store) Get()`: a method declared outside its type (Go).
+    void receiver_method(TSNode n, const NodeRule& r, TSNode receiver, int depth);
+    /// The function takes the instance as a parameter of its own (Rust `&self`).
+    bool takes_instance(TSNode m, const NodeRule& r);
     /// A member `slot` declared with an annotation `note` and a `value`.
     void member_value(TermId slot, TSNode note, TSNode value, int depth);
     /// `constructor(private repo: Repo)`: `repo` is a member too.
@@ -152,6 +214,8 @@ private:
     /// The primitive a literal is: the row its prefix picks, else the default.
     std::string_view literal(TSNode n) const;
     TermId member(TSNode n, const NodeRule& r, int depth, TermId* object);
+    /// `obj.property`, read at `at`: the member's type.
+    TermId read_member(TermId obj, TSNode property, TSNode at);
     TermId call(TSNode n, const NodeRule& r, int depth);
     TermId construct(TSNode n, const NodeRule& r, int depth);
     TermId record(TSNode n, const NodeRule& r, int depth);
@@ -183,6 +247,8 @@ private:
     Binding* lookup(std::string_view name);
     /// The innermost parameter or alias, read on first use, or kNoId.
     TermId named_type(std::string_view name, int depth);
+    /// The alias `name`, declared in scope `scope` and not read yet: its type.
+    TermId expand_alias(std::size_t scope, std::string_view name, int depth);
     void return_value(TermId value, TSNode n);
     bool yields(TSNode body);
     void declare(std::string_view name, Binding b);
@@ -192,6 +258,15 @@ private:
     void pop_scope() { scopes_.pop_back(); }
 
     bool cancelled();
+
+    /// The walk may not go a level further: `depth` is past the cap, or the
+    /// stack used since run() is (whichever way the stack grows).
+    bool too_deep(int depth) const noexcept {
+        const auto here = stack_mark();
+        const auto used = here < stack_base_ ? stack_base_ - here : here - stack_base_;
+        return depth > kMaxNodeDepth || used > kMaxWalkStack;
+    }
+
     /// The type `self` has in `function T:m()`: the class instance when `T`
     /// is a metatable class, else `T` itself.
     TermId self_of(TSNode object, TermId object_type);
@@ -209,6 +284,12 @@ private:
     /// The arity of the function `function()` generated last.
     Arity last_arity_;
     bool cancelled_ = false;
+    std::uintptr_t stack_base_ = 0; // stack_mark() of run()
+    /// Some `parameter` row is the instance (`method`): a class function
+    /// without one is static, and `Self` names the class.
+    bool instance_parameters_ = false;
+    /// Some `binding` row reads declarators (`names` without `values`).
+    bool declarator_rows_ = false;
     std::uint32_t visited_ = 0;
 
     StringMap<std::vector<const NodeRule*>> by_node_;

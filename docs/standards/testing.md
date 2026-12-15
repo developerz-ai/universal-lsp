@@ -42,11 +42,20 @@ The `asan` preset pins clang: only clang has `-fsanitize=function`, which catche
 callback called through an incompatible function type (a grammar scanner did, #121).
 GCC still builds and tests every PR's `release` tree and the `dev` matrix on main.
 
-In CI the ASan suite is split across two jobs, `ASan + UBSan (I/2)`: each
-builds the whole tree from the warm ccache and runs every second test
-(`ctest --preset asan -I I,,2`), so together they run every test once. To rerun
-one red shard locally: `bin/dev asan` builds, then `ctest --preset asan -I 2,,2`.
-`scripts/ci-shards.test.ts` checks the shards still cover the whole suite.
+In CI the ASan suite is split across six jobs, `ASan + UBSan (I/6)`, by test
+binary (`scripts/lib/asan-shards.ts`): a shard builds the suites it owns and
+runs their tests (`ctest --preset asan -R '^(<suites>)\.'`). Shard 1 builds the
+whole tree, as `bin/dev asan` does, and runs every test no other shard owns, by
+exclusion, so a test the plan does not know (a bare `add_test`, a new suite)
+still runs. Before its tests a shard lists them and fails if a suite it owns
+registered none. `bun run scripts/asan-shard.ts plan 6` prints which suites
+each shard owns once `build/asan` is configured. To rerun a red shard locally,
+run its failing suite: `bin/dev asan '^analysis_resolve_test\.'`.
+`scripts/lib/asan-shards.test.ts` checks, against ctest itself, that the shards
+select every test exactly once.
+
+The dev suite runs as two jobs, `Build + test (clang I/2)`, each every second
+test: `ctest --preset dev -I I,,2` (`scripts/ci-shards.test.ts`).
 
 ## Rules
 
@@ -100,6 +109,8 @@ Each layer has one home, cheapest first:
 | Soak (`bin/qa soak 10`)                                                | `nightly.yml`                                                  | nightly                                    |
 | TSan over the `concurrency`-labelled suites                            | `nightly.yml`, `tsan` preset (`bin/dev tsan <regex>` locally)  | nightly                                    |
 | SCIP ground truth (`bin/qa scip <repo>`), 7 languages, each gated      | `nightly.yml`, release build                                   | nightly                                    |
+| The whole suite on macOS (`native-build.ts --macos-dev`)               | `nightly.yml` `macos`, `dev` preset on `macos-15`              | nightly                                    |
+| The whole suite on Windows (`native-build.ts --windows-dev`)           | `ci.yml` `portability`, `dev` preset on `windows-2025`         | main; a PR that names Windows code         |
 | Smoke on any repo, MCP session, codegraph differential, sandbox, evals | `bin/qa …` on a dev box ([docs/engine/qa.md](../engine/qa.md)) | before a perf/behaviour PR, before cutover |
 
 Nothing under `bin/qa` is a PR gate: it needs the network, docker, codegraph or a

@@ -19,7 +19,10 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <sstream>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -35,7 +38,13 @@ using test::field;
 /// seconds measured nothing more and cost 25 s of every run.
 constexpr auto quiet_window = 2500ms;
 #if !ULSP_TEST_SANITIZED // only unsanitized builds check it (see its uses)
-constexpr std::uint64_t anon_budget = std::uint64_t{8} << 20;
+// Owner decision 2026-12-15: at rest under ~16 MiB is acceptable; the property
+// that matters is that it does not grow (RestingMemoryDoesNotGrow...).
+constexpr std::uint64_t anon_budget = std::uint64_t{16} << 20;
+/// What the load-and-evict cycles may add to the at-rest heap. Measured, the
+/// figure after each cycle stays within 0.3 MiB of the first; a leak of 256 KiB
+/// a cycle or more crosses this.
+constexpr std::uint64_t growth_slack = std::uint64_t{1} << 20;
 #endif
 /// The I/O thread — plus, under ThreadSanitizer, the runtime's own background
 /// thread, started with the process's first thread and never stopped.
@@ -93,6 +102,39 @@ void quiet() {
 
 class DaemonIdleTest : public test::DaemonWorld {
 protected:
+    /// One file per language, so a session there compiles every one's queries.
+    fs::path make_polyglot_repo() const {
+        const fs::path poly = repo("poly");
+        const std::vector<std::pair<std::string, std::string>> files{
+            {"a.c", "int c1(void) { return 1; }\n"},    {"b.cpp", "int cc1() { return 1; }\n"},
+            {"c.js", "function js1() { return 1; }\n"}, {"d.ts", "function ts1() { return 1; }\n"},
+            {"e.tsx", "const T = () => <div/>;\n"},     {"f.py", "def py1():\n    return 1\n"},
+            {"g.lua", "local function l1() end\n"},     {"h.rb", "def rb1\n  1\nend\n"},
+            {"i.rs", "fn rs1() -> i32 { 1 }\n"},        {"j.go", "package p\nfunc go1() {}\n"},
+            {"K.java", "class K { void j1() {} }\n"},   {"l.json", "{\"a\": 1}\n"},
+            {"m.sh", "sh1() {\n  echo 1\n}\n"},         {"n.md", "# Title\n"}};
+        for (const auto& [name, text] : files) {
+            test::write_file(poly / name, text);
+        }
+        return poly;
+    }
+
+    /// A session settles `root` and leaves; returns once the daemon is at rest
+    /// again, with its anonymous RSS then. nullopt: it never came to rest.
+    std::optional<std::uint64_t> load_and_evict(const fs::path& root, pid_t pid) const {
+        {
+            auto session = mcp(root);
+            EXPECT_TRUE(test::settled(session.client->settle()));
+            session.process->close_input();
+            EXPECT_EQ(session.process->wait(), 0);
+        }
+        if (!test::wait_until([&] { return at_rest(stats()); })) {
+            return std::nullopt;
+        }
+        const auto footprint = daemon::read_footprint(proc(pid));
+        return footprint ? std::optional(footprint->anon_rss) : std::nullopt;
+    }
+
     std::string stats() const {
         const auto p = ulsp({"daemon", "stats"}, home());
         std::string text;
@@ -164,31 +206,43 @@ TEST_F(DaemonIdleTest, FreshAndAfterEvictionTheDaemonIsOneBlockedThreadWithASmal
     // the process-wide LanguageRegistry::builtin() (8.5 MiB with 4 workers,
     // ~17 MiB with 16, pinning the heap pages of whichever worker parsed
     // first): going at rest drops them, so the budget is the same as above.
-    const fs::path poly = repo("poly");
-    const std::vector<std::pair<std::string, std::string>> files{
-        {"a.c", "int c1(void) { return 1; }\n"},    {"b.cpp", "int cc1() { return 1; }\n"},
-        {"c.js", "function js1() { return 1; }\n"}, {"d.ts", "function ts1() { return 1; }\n"},
-        {"e.tsx", "const T = () => <div/>;\n"},     {"f.py", "def py1():\n    return 1\n"},
-        {"g.lua", "local function l1() end\n"},     {"h.rb", "def rb1\n  1\nend\n"},
-        {"i.rs", "fn rs1() -> i32 { 1 }\n"},        {"j.go", "package p\nfunc go1() {}\n"},
-        {"K.java", "class K { void j1() {} }\n"},   {"l.json", "{\"a\": 1}\n"},
-        {"m.sh", "sh1() {\n  echo 1\n}\n"},         {"n.md", "# Title\n"}};
-    for (const auto& [name, text] : files) {
-        test::write_file(poly / name, text);
-    }
-    {
-        auto session = mcp(poly);
-        EXPECT_TRUE(test::settled(session.client->settle()));
-        session.process->close_input();
-        EXPECT_EQ(session.process->wait(), 0);
-    }
-    ASSERT_TRUE(test::wait_until([&] { return at_rest(stats()); }));
-    const auto every_language = daemon::read_footprint(proc(pid));
+    const auto every_language = load_and_evict(make_polyglot_repo(), pid);
     ASSERT_TRUE(every_language);
 #if !ULSP_TEST_SANITIZED
-    EXPECT_LE(every_language->anon_rss, anon_budget);
+    EXPECT_LE(*every_language, anon_budget);
 #endif
-    RecordProperty("every_language_anon_kib", std::to_string(every_language->anon_rss / 1024));
+    RecordProperty("every_language_anon_kib", std::to_string(*every_language / 1024));
+}
+
+// The budget above bounds one visit; this bounds what a visit leaves behind.
+// A workspace that is loaded and evicted again and again must cost the resting
+// daemon nothing more each time: anything kept per load (a registry entry, a
+// log, a cache that is never dropped) shows as a slope here long before it
+// reaches the budget.
+TEST_F(DaemonIdleTest, RestingMemoryDoesNotGrowAcrossLoadAndEvictCycles) {
+    extra_env_["ULSP_WORKSPACE_GRACE_MS"] = "50";
+    extra_env_["ULSP_DAEMON_IDLE_EXIT_MS"] = "0";
+    const fs::path poly = make_polyglot_repo();
+    auto daemon_process = ulsp({"daemon", "run"}, home());
+    ASSERT_TRUE(test::wait_until([&] { return fs::exists(socket()); }));
+    const pid_t pid = daemon_process->pid();
+
+    // The first visit builds what the process keeps for good (the language
+    // registry) and writes the cache: every later one is the same warm reload.
+    constexpr int cycles = 5;
+    std::vector<std::uint64_t> resting;
+    for (int cycle = 0; cycle < cycles; ++cycle) {
+        const auto anon = load_and_evict(poly, pid);
+        ASSERT_TRUE(anon) << "cycle " << cycle << ": never came to rest";
+        resting.push_back(*anon);
+        RecordProperty("cycle_" + std::to_string(cycle) + "_anon_kib",
+                       std::to_string(*anon / 1024));
+    }
+#if !ULSP_TEST_SANITIZED
+    EXPECT_LE(resting.back(), resting.front() + growth_slack)
+        << "the resting heap grew over " << cycles << " load-and-evict cycles";
+    EXPECT_LE(resting.back(), anon_budget);
+#endif
 }
 
 /// A listening socket at `path`, as systemd's ulsp.socket would hold it.

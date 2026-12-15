@@ -8,6 +8,9 @@ namespace {
 
 constexpr float kNameFloor = 0.15F;
 constexpr float kPenalty = 0.6F;
+constexpr float kSameFile = 1.5F;
+// Room for the rounding of score()'s seven multiplications.
+constexpr float kCeilingSlack = 1.0001F;
 
 std::string_view dirname(std::string_view p) {
     const auto slash = p.rfind('/');
@@ -56,7 +59,7 @@ float proximity(std::string_view focus, std::string_view path) noexcept {
         return 1.0F;
     }
     if (focus == path) {
-        return 1.5F;
+        return kSameFile;
     }
     return dirname(focus) == dirname(path) ? 1.25F : 1.0F;
 }
@@ -69,6 +72,16 @@ float score(const Features& f) noexcept {
                                                                               : 0.85F;
     return name * kind_prior(f.kind) * (1.0F + pr) * f.proximity * (1.0F + f.bm25) * provenance *
            (f.deprioritized ? kPenalty : 1.0F);
+}
+
+// score() with every factor the row would have to be read for at its
+// largest: kind prior, provenance and the path penalty 1, proximity the
+// same file's.
+float score_ceiling(float name_score, float bm25, float pagerank, std::uint32_t symbol_count,
+                    bool focused) noexcept {
+    const float name = bm25 > 0 ? std::max(name_score, kNameFloor) : name_score;
+    const float pr = std::log1p(pagerank * static_cast<float>(symbol_count));
+    return name * (1.0F + pr) * (focused ? kSameFile : 1.0F) * (1.0F + bm25) * kCeilingSlack;
 }
 
 } // namespace ulsp::analysis::rank

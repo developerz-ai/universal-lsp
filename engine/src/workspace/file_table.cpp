@@ -24,6 +24,9 @@ ContentRead read_one(const std::filesystem::path& file) {
         return {std::nullopt, mapped.error().problem()};
     }
     const std::string_view bytes = mapped.value().view();
+    if (looks_binary(bytes)) {
+        return {Content{{}, false, true}, {}};
+    }
     return {Content{core::hash128(bytes), looks_generated(bytes)}, {}};
 }
 

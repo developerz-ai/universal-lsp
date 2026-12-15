@@ -59,3 +59,36 @@
 
 ; A local of the name is what is called, not a function elsewhere.
 (function_call name: (identifier) @reference.local)
+
+; A file's own tables and constants: `local M = {}`, `LIMIT = 8`,
+; `local Square = setmetatable({}, Shape)`. Only at the top of the file and only
+; a value that says what the name is; `local insert = table.insert` is another
+; name for something else, and `require` is an import.
+(chunk
+  (variable_declaration
+    (assignment_statement
+      (variable_list . name: (identifier) @name)
+      (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
+    @definition.variable) @scope.file)
+((chunk
+  (variable_declaration
+    (assignment_statement
+      (variable_list . name: (identifier) @name)
+      (expression_list . value: (function_call name: (identifier) @_f)))
+    @definition.variable) @scope.file)
+  (#eq? @_f "setmetatable"))
+; `LIMIT = 8` declares a global; `n = 1` after `local n = 0` writes the local.
+((chunk
+  (assignment_statement
+    (variable_list . name: (identifier) @name)
+    (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
+  @definition.variable)
+  (#is-not? local))
+; `M.version = "1.0"`, `M.kinds = { ... }`: a field of the table, declared by
+; the first assignment of the file.
+(chunk
+  (assignment_statement
+    (variable_list
+      . name: (dot_index_expression table: (_) @qualifier field: (identifier) @name))
+    (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
+  @definition.field.member)

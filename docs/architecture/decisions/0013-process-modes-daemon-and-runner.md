@@ -26,7 +26,7 @@
   only allowlisted one in the no-subprocess guard. It spawns this same binary,
   never another tool ([0003](0003-no-external-language-servers.md)).
 - **No networking code in the binary** — amended by 0016: none outside the explicit
-  `ulsp self-update` command, which no serving path links. Local socket / named pipe only; a guard
+  `ulsp update` command (named `self-update` when 0016 was written), which no serving path links. Local socket / named pipe only; a guard
   flags socket APIs outside `engine/src/daemon/socket`.
 - **No telemetry.** Nothing to opt out of.
 - Same engine, same answers in both modes; mode changes lifecycle and transport only.

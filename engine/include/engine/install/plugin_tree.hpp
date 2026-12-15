@@ -33,7 +33,9 @@ struct PluginTree {
 /// naming the entry for anything but regular files and directories, a path
 /// that leaves the tree, a name some filesystem cannot keep apart from another
 /// (letter case, a trailing dot or space, a Windows device name or reserved
-/// character), more than `max_tree_files` files, or a malformed archive.
+/// character), a path over 1024 bytes or 32 directories deep, more than
+/// `max_tree_files` files, or an archive that is malformed or does not end
+/// with both zero blocks of its end marker.
 PluginTree read_plugin_archive(std::string_view tar);
 
 /// Writes `files` under `dir` (created). Throws `IoError` naming the file.

@@ -404,6 +404,17 @@ TEST_F(DependencyPath, TheBoundedSearchRunsBeforeAnyWalkBeyondTheLimit) {
     EXPECT_FALSE(none.truncated);
     EXPECT_TRUE(none.unexplained);
     EXPECT_FALSE(none.shortest_beyond.has_value());
+
+    // k = 1: the certain walk finds nothing, and only the probe for a guessed
+    // route is cut. No path is the answer; what is unknown is the explanation.
+    polls = 0;
+    const auto probe = indexer::dependency_paths(*snap_, node("guess"), node("Alpha.fetch"), false,
+                                                 1, 6, [&] { return ++polls > 1; });
+    EXPECT_TRUE(probe.paths.empty());
+    EXPECT_FALSE(probe.truncated) << "the search for a certain path finished";
+    EXPECT_TRUE(probe.unexplained);
+    EXPECT_FALSE(probe.uncertain_exists);
+    EXPECT_EQ(polls, 2);
 }
 
 TEST_F(DependencyPath, KBestPathsStayWithinTheHopLimit) {

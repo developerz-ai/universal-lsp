@@ -252,7 +252,6 @@ TEST_F(EngineInstallPlugin, ATruncatedArchiveIsNeverPinned) {
 // `.git`, a trailing slash and the host's case spell one repository.
 TEST_F(EngineInstallPlugin, TheSameRepositorySpelledAnotherWayIsTheSamePin) {
     install_plugin(env, {git + ".git", "v1.0.0"});
-    forge.routes["https://FORGE.example/o/toy/archive/v1.0.0.tar.gz"] = forge.routes[by("v1.0.0")];
     for (const std::string& spelling :
          {git, git + "/", std::string("https://FORGE.example/o/toy.git")}) {
         EXPECT_NE(install_plugin(env, {spelling, "v1.0.0"}).find("unchanged"), std::string::npos)

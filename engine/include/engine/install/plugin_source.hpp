@@ -28,7 +28,8 @@ std::string repository_key(std::string_view git);
 /// The forge's gzip tarball of `ref`:
 ///   gitlab.com, gitlab.*   <repo>/-/archive/<ref>/<name>-<ref>.tar.gz
 ///   everything else        <repo>/archive/<ref>.tar.gz   (GitHub, Gitea, Forgejo, Codeberg)
-/// where <repo> is `git` without a trailing `/` or `.git`.
+/// where <repo> is `repository_key(git)`: the host is matched, and sent, in
+/// lower case.
 std::string archive_url(std::string_view git, std::string_view ref);
 
 } // namespace ulsp::install

@@ -66,9 +66,12 @@ std::string repository_key(std::string_view git) {
 }
 
 std::string archive_url(std::string_view git, std::string_view ref) {
-    const std::string_view repo = repository(git);
+    // The key, not the URL as typed: `GitLab.com` is gitlab.com here as it is
+    // when two pins are compared.
+    const std::string repo = repository_key(git);
     const std::size_t host_at = repo.find("://") + 3;
-    const std::string_view host = repo.substr(host_at, repo.find_first_of(":/", host_at) - host_at);
+    const std::string_view host =
+        std::string_view(repo).substr(host_at, repo.find_first_of(":/", host_at) - host_at);
     std::string url(repo);
     if (host == "gitlab.com" || host.starts_with("gitlab.")) {
         std::string flat(ref);

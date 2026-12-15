@@ -278,14 +278,19 @@ PathsResult dependency_paths(const IndexSnapshot& snap, std::uint32_t from, std:
     Halt halt{&stop};
     if (k <= 1) { // dependency_path's answer, cancellable
         auto best = best_path(g, from, to, allow_heuristic, halt);
-        const bool guessed = !halt.stopped && !best && !allow_heuristic &&
-                             best_path(g, from, to, true, halt).has_value();
         if (halt.stopped) {
             result.truncated = true;
             return result;
         }
         if (!best) {
-            result.uncertain_exists = guessed;
+            // The answer is settled: no path. Whether a guessed one exists is
+            // an explanation, and a cut there takes nothing back.
+            if (!allow_heuristic) {
+                Halt probe{&stop};
+                const bool guessed = best_path(g, from, to, true, probe).has_value();
+                result.unexplained = probe.stopped;
+                result.uncertain_exists = !probe.stopped && guessed;
+            }
             return result;
         }
         if (best->edges.size() <= max_hops) {

@@ -96,6 +96,13 @@ TEST(EngineInstallPluginSource, ArchiveUrlIsTheForgesOwnTarball) {
               "http://127.0.0.1:8080/o/toy/archive/" + std::string(40, 'a') + ".tar.gz");
     EXPECT_EQ(archive_url("https://gitlab.com/group/sub/toy.git", "feature/x"),
               "https://gitlab.com/group/sub/toy/-/archive/feature/x/toy-feature-x.tar.gz");
+    // Hosts are matched as `repository_key` spells them, whatever case was typed.
+    EXPECT_EQ(archive_url("https://GitLab.com/group/toy.git", "v1"),
+              "https://gitlab.com/group/toy/-/archive/v1/toy-v1.tar.gz");
+    EXPECT_EQ(archive_url("https://GITLAB.Example.org/o/Toy/", "v1"),
+              "https://gitlab.example.org/o/Toy/-/archive/v1/Toy-v1.tar.gz");
+    EXPECT_EQ(archive_url("https://GitHub.com/o/Toy", "v1"),
+              "https://github.com/o/Toy/archive/v1.tar.gz");
     EXPECT_EQ(archive_url("https://gitlab.example.org/o/toy", "v1"),
               "https://gitlab.example.org/o/toy/-/archive/v1/toy-v1.tar.gz");
 }

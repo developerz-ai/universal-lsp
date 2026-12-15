@@ -184,7 +184,46 @@ TEST(EngineInstallPluginTree, RefusesAnArchiveCutAnywhereBeforeItsEndMarker) {
     // Inside the last entry's padding: its bytes are all there, its block is not.
     EXPECT_EQ(error_of(whole.substr(0, second + 512 + 100)),
               "an entry's padding runs past the end of the archive");
+    // Between the marker's two zero blocks: one block alone ends nothing.
+    EXPECT_EQ(error_of(whole.substr(0, whole.size() - 512)), incomplete);
+    EXPECT_EQ(error_of(whole.substr(0, whole.size() - 1)), incomplete);
+    // A second block that is there but not zero is no marker either.
+    std::string dirty = whole;
+    dirty.back() = 'x';
+    EXPECT_EQ(error_of(dirty), incomplete);
     EXPECT_EQ(error_of(""), incomplete);
+}
+
+// A PAX header can name a path of any length: it is refused by its size and
+// depth before any per-directory work, and never echoed.
+TEST(EngineInstallPluginTree, RefusesAPathTooLongOrTooDeepBeforeWalkingIt) {
+    const std::string bounded = "an entry's path is longer than 1024 bytes or deeper than 32 "
+                                "directories";
+    const auto with_pax_path = [](const std::string& path) {
+        return test::entries({{"toy-1.0.0/plugin.lua", "x"}}) +
+               test::entries({{"PaxHeader", test::pax_record("path", path)}}, 'x') +
+               test::entries({{"toy-1.0.0/short", "y"}}) + test::end_of_archive();
+    };
+    std::string deep = "toy-1.0.0";
+    for (int i = 0; i < 20000; ++i) {
+        deep += "/d";
+    }
+    EXPECT_EQ(error_of(with_pax_path(deep + "/f")), bounded);
+    EXPECT_EQ(error_of(with_pax_path("toy-1.0.0/" + std::string(1100, 'n'))), bounded);
+    // 33 separators under 1024 bytes: depth alone refuses it.
+    std::string thirty_three = "toy-1.0.0";
+    for (int i = 0; i < 33; ++i) {
+        thirty_three += "/d";
+    }
+    EXPECT_EQ(error_of(with_pax_path(thirty_three)), bounded);
+    // At the limits it is an ordinary path.
+    std::string allowed = "toy-1.0.0";
+    for (int i = 0; i < 31; ++i) {
+        allowed += "/d";
+    }
+    const PluginTree tree = read_plugin_archive(with_pax_path(allowed + "/f"));
+    ASSERT_EQ(tree.files.size(), 2U);
+    EXPECT_EQ(tree.files[0].path, allowed.substr(10) + "/f");
 }
 
 } // namespace

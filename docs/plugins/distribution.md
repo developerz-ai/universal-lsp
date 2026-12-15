@@ -54,13 +54,14 @@ Only `install` and `update` use the network. `ulsp serve` never does.
 
    The second shape is GitHub's, Gitea's, Forgejo's and Codeberg's. Other forges,
    and private repositories, are not supported.
-2. Require a complete archive: every entry whole, and the end-of-archive
-   marker present. A download cut short is refused, never read as a smaller
+2. Require a complete archive: every entry whole, and both zero blocks of the
+   end-of-archive marker present. A download cut short is refused, never read as a smaller
    plugin. Then read the commit the archive was cut from out of its pax global header (what
    `git get-tar-commit-id` reads). An archive without one is accepted only when
    the ref is a full commit id.
 3. Refuse anything but regular files and directories: links, special files,
-   paths that leave the tree, more than 2048 files or 64 MiB, and names some
+   paths that leave the tree, a path over 1024 bytes or 32 directories deep,
+   more than 2048 files or 64 MiB, and names some
    filesystem cannot keep apart — two files or two directories differing only
    by case (`Docs/a` beside `docs/b`), a trailing
    dot or space, a Windows device name (`NUL`, `aux.scm`, `COM¹`), any of

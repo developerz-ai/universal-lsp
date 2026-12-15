@@ -82,6 +82,11 @@ render::Frame path(const ToolEnv& env, const PathParams& p) {
             f.next.push_back("path " + detail::json_args({{"from", render::quote(p.from)},
                                                           {"to", render::quote(p.to)},
                                                           {"allow_heuristic", "true"}}));
+        } else if (result.unexplained && p.k == 1 && !p.allow_heuristic) {
+            // One unbounded walk over certain edges finished; only the probe
+            // for a guessed route was cut.
+            f.summary = "no certain dependency path from " + p.from + " to " + p.to +
+                        "; deadline reached before guessed routes were looked for";
         } else if (result.unexplained) {
             f.summary = "no dependency path from " + p.from + " to " + p.to + " within " +
                         std::to_string(p.max_hops) +

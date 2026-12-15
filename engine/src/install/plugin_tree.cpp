@@ -17,6 +17,10 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr std::size_t kBlock = 512;
+/// Per entry, top-level directory included. Far above any plugin layout, far
+/// below what makes the per-directory collision pass expensive.
+constexpr std::size_t max_path_bytes = 1024;
+constexpr std::size_t max_path_depth = 32;
 
 core::IntegrityError broken(const std::string& problem) {
     return core::IntegrityError("install::read_plugin_archive", problem,
@@ -108,6 +112,13 @@ std::string below_top(std::string_view name, std::optional<std::string>& top) {
     const auto refuse = [&](const std::string& why) {
         return broken("entry '" + std::string(name) + "' " + why);
     };
+    // Before anything is done per component or per prefix: a path a plugin has
+    // no use for is not walked, copied or echoed.
+    if (name.size() > max_path_bytes ||
+        static_cast<std::size_t>(std::count(name.begin(), name.end(), '/')) > max_path_depth) {
+        throw broken("an entry's path is longer than " + std::to_string(max_path_bytes) +
+                     " bytes or deeper than " + std::to_string(max_path_depth) + " directories");
+    }
     if (name.empty() || name.front() == '/') {
         throw refuse("is not a relative path");
     }
@@ -190,7 +201,11 @@ PluginTree read_plugin_archive(std::string_view tar) {
     while (tar.size() - at >= kBlock) {
         const std::string_view block = tar.substr(at, kBlock);
         if (std::ranges::all_of(block, [](char c) { return c == '\0'; })) {
-            ended = true; // end-of-archive marker
+            // The end-of-archive marker is two zero blocks: one alone is a
+            // download cut inside the marker.
+            ended = tar.size() - at >= 2 * kBlock &&
+                    std::ranges::all_of(tar.substr(at + kBlock, kBlock),
+                                        [](char c) { return c == '\0'; });
             break;
         }
         const std::optional<std::size_t> size = octal(field(block, 124, 12));

@@ -245,7 +245,9 @@ fewer than `k` fit. Every walk polls the deadline as it runs. A search for route
 cut is `status: partial` with `retry_after`, also when no route was found yet — an
 unfinished search is never `not_found`. A cut explaining walk takes nothing back: the
 routes shown stand, and a `not_found` then says `within M hops; deadline reached before
-a longer one was looked for`. Certain edges only unless `allow_heuristic`, as for one
+a longer one was looked for` — or, for `k: 1` on certain edges, where the one walk
+finished and only the probe for a guessed route was cut, `no certain dependency path
+…; deadline reached before guessed routes were looked for`. Certain edges only unless `allow_heuristic`, as for one
 path. The CLI's `ulsp path` answers one path.
 
 ### `structural_search` rules

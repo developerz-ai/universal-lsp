@@ -2,12 +2,12 @@
 // its type rule (rules.hpp). Scopes and let-generalization live here; the
 // solver only sees terms and constraints.
 //
-// Recursion follows the tree and is capped twice: at kMaxNodeDepth levels,
-// and at kMaxWalkStack bytes of stack below where the walk began. A deeper
-// subtree is unknown, so no input overflows the stack — which the count of
-// levels alone did not hold: a level is two or three frames of whatever size
-// the compiler gives them, and 200 of them were past Windows' 1 MiB stack in a
-// debug build (5 000 chained calls in Lua, `""""...`).
+// Recursion follows the tree and is capped twice: at kMaxNodeDepth levels
+// (kMaxExprDepth for expressions, which spend two frames per node: expr ->
+// call -> expr), and at kMaxWalkStack bytes of stack below where the walk
+// began. A deeper subtree is unknown. The level caps make the answer the same
+// on every compiler; the byte cap is what guarantees no input overflows the
+// stack, since a level costs whatever frame size the compiler gives it.
 #ifndef ULSP_ANALYSIS_SRC_TYPES_GENERATOR_HPP
 #define ULSP_ANALYSIS_SRC_TYPES_GENERATOR_HPP
 
@@ -41,6 +41,12 @@ inline std::uintptr_t stack_mark() noexcept {
     return reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0));
 #endif
 }
+
+// `expr` -> `call` -> `expr` costs two frames per tree node, with vectors and
+// strings live on them. At kMaxNodeDepth that chain segfaulted at depth ~110
+// on a 1 MiB Windows worker stack. 64 bounds the chain safely while staying
+// well past ordinary source nesting; other walks keep the 200-node budget.
+inline constexpr int kMaxExprDepth = 64;
 
 /// How many arguments a declared function takes. `known` is false when the
 /// count is not certain: a rest or keyword-only parameter, a second

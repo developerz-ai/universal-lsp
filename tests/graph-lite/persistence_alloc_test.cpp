@@ -174,36 +174,39 @@ TEST(GraphLitePersistenceAlloc, LoadDoesNotNeedItsEdgeEndCopy) {
         GraphPtr graph;
     };
 
-    const auto load = [&](bool refuse_copy) {
+    const auto load = [](const std::string& path, bool refuse_copy) {
         Loaded out;
         graph_lite_graph* raw = nullptr;
         {
             // Nothing else a load of this file asks for comes near the copy.
             const AllocProbe::Ceiling ceiling(refuse_copy ? kCopyBytes / 4 : SIZE_MAX / 2);
             const AllocProbe::Tally tally;
-            out.status = graph_lite_load(file.path.c_str(), &raw, &out.offset);
+            out.status = graph_lite_load(path.c_str(), &raw, &out.offset);
             out.bytes = tally.total();
         }
         out.graph.reset(raw);
         return out;
     };
 
-    const Loaded with = load(false);
-    const Loaded without = load(true);
+    const Loaded with = load(file.path, false);
+    const Loaded without = load(file.path, true);
     ASSERT_EQ(with.status, GRAPH_LITE_OK);
     ASSERT_EQ(without.status, GRAPH_LITE_OK) << "the load failed for want of its scratch";
     EXPECT_GE(with.bytes, kCopyBytes) << "the copy was never asked for: nothing was refused";
     EXPECT_LT(without.bytes, kCopyBytes) << "the copy was granted under the ceiling";
     EXPECT_EQ(dump(without.graph.get(), {}), dump(graph.get(), {}));
 
+    // Damaged copies go to another file: `with` and `without` still map this
+    // one, and Windows refuses to rewrite a mapped file.
     const v2::Bytes original = v2::read_file(file.path);
+    const TempFile damaged("damaged.bin");
     for (const uint32_t kind : {v2::kOutNbr, v2::kInNbr, v2::kOutEdge, v2::kInEdge}) {
         v2::Image image = v2::parse(original);
         v2::Section& list = image.at(kind);
         list.set32(kEdges / 2, list.u32(kEdges / 2) + 1); // another node, or another edge
-        v2::write_file(file.path, v2::build(image));
-        const Loaded plain = load(false);
-        const Loaded refused = load(true);
+        v2::write_file(damaged.path, v2::build(image));
+        const Loaded plain = load(damaged.path, false);
+        const Loaded refused = load(damaged.path, true);
         EXPECT_EQ(plain.status, GRAPH_LITE_ERR_CORRUPT) << "section " << kind;
         EXPECT_EQ(refused.status, GRAPH_LITE_ERR_CORRUPT) << "section " << kind;
         EXPECT_EQ(refused.offset, plain.offset) << "section " << kind;

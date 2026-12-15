@@ -80,20 +80,23 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
             continue; // the instance itself (Rust `&self`): no argument binds it
         }
         // `a, b int`: one parameter per name, each of the type.
-        auto names = structured ? fields(c, r->name) : std::vector<TSNode>{};
-        if (names.size() < 2) {
-            TSNode name = c;
-            if (structured && r->name.empty()) {
-                const auto all = named(c);
-                name = all.empty() ? TSNode{} : all.front(); // Python `x: int`
-            } else if (structured) {
-                name = field(c, r->name);
+        TSNode name = c;
+        std::vector<TSNode> several;
+        if (structured && r->name.empty()) {
+            const auto all = named(c);
+            name = all.empty() ? TSNode{} : all.front(); // Python `x: int`
+        } else if (structured) {
+            name = field(c, r->name);
+            // At most an annotation and a default sit beside one name.
+            if (holds_several(c, *r,
+                              (r->annotation.empty() ? 0U : 1U) + (r->value.empty() ? 0U : 1U))) {
+                several = fields(c, r->name);
             }
-            names.assign(1, name);
         }
+        const std::span<const TSNode> names =
+            several.size() > 1 ? std::span<const TSNode>(several) : std::span(&name, 1);
         const auto p = store_.fresh_var(solver_.level());
         out.push_back(p);
-        const auto name = names.front();
         if (std::exchange(first, false) && receiver != kNoId) {
             // A method's `self`: the instance, never an argument a call passes.
             equal(p, receiver, c, "self");
@@ -249,13 +252,16 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     const bool annotated = !ts_node_is_null(note);
     bool is_async = false;
     bool generator = false;
+    // Modifiers come before the function's keyword: only a named child
+    // ahead of the first token can hold one (Rust's `function_modifiers`).
+    bool leading = true;
     for (std::uint32_t i = 0; i < ts_node_child_count(n); ++i) {
         const auto c = ts_node_child(n, i);
         if (!ts_node_is_named(c)) {
+            leading = false;
             is_async = is_async || text(c) == "async";
             generator = generator || text(c) == "*";
-        } else if (rule(c) == nullptr && !ts_node_eq(c, field(n, r.body))) {
-            // Rust's `function_modifiers`: the token sits one level down.
+        } else if (leading && rule(c) == nullptr) {
             for (std::uint32_t k = 0; k < ts_node_child_count(c); ++k) {
                 const auto token = ts_node_child(c, k);
                 is_async = is_async || (!ts_node_is_named(token) && text(token) == "async");

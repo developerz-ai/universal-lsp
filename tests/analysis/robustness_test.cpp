@@ -137,7 +137,8 @@ protected:
     static std::string_view sample() { return sample_for(language()); }
 };
 
-std::vector<std::string> every_language() {
+// The name scripts/lib/suites.ts knows a list of language ids by.
+std::vector<std::string> builtin_ids() {
     std::vector<std::string> ids;
     for (const auto& language : parse::LanguageRegistry::builtin().languages()) {
         ids.emplace_back(language->id());
@@ -145,7 +146,7 @@ std::vector<std::string> every_language() {
     return ids;
 }
 
-INSTANTIATE_TEST_SUITE_P(Languages, Robustness, ::testing::ValuesIn(every_language()),
+INSTANTIATE_TEST_SUITE_P(Languages, Robustness, ::testing::ValuesIn(builtin_ids()),
                          [](const auto& param_info) { return param_info.param; });
 
 TEST(RobustnessCorpus, EveryFixtureLanguageIsCompiledIn) {

@@ -14,6 +14,8 @@ Generator::Generator(const TypeRules& rules, std::string_view source, Solver& so
     for (const auto& r : rules.nodes) {
         by_node_[r.node].push_back(&r);
         instance_parameters_ = instance_parameters_ || (r.role == Role::parameter && r.method);
+        declarator_rows_ =
+            declarator_rows_ || (r.role == Role::binding && !r.names.empty() && r.values.empty());
     }
 }
 

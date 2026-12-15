@@ -29,7 +29,7 @@ void Generator::declare_unknown(TSNode pattern, int depth) {
 
 std::vector<TSNode> Generator::declarators(TSNode n, const NodeRule& r) {
     std::vector<TSNode> out;
-    if (r.names.empty() || !r.values.empty()) {
+    if (!declarator_rows_ || r.names.empty() || !r.values.empty()) {
         return out;
     }
     for (const auto c : named(n)) {
@@ -90,7 +90,10 @@ void Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherited
                            : ts_node_is_null(note) ? kNoId
                                                    : annotation(note, depth + 1);
     const auto value = field(n, r.value);
-    if (const auto all = fields(n, r.name); all.size() > 1) {
+    const std::uint32_t beside =
+        (ts_node_is_null(note) ? 0U : 1U) + (ts_node_is_null(value) ? 0U : 1U);
+    if (const auto all = holds_several(n, r, beside) ? fields(n, r.name) : std::vector<TSNode>{};
+        all.size() > 1) {
         // `var a, b Store`: each name has the type; values are not paired.
         (void)expr(value, depth + 1);
         for (const auto name : all) {

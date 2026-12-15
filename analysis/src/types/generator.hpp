@@ -119,6 +119,14 @@ private:
     /// `inherited`: the annotation a declaration gives each of its
     /// declarators (Java `Store a, b;`), or kNoId.
     void binding(TSNode n, const NodeRule& r, int depth, TermId inherited = kNoId);
+
+    /// More named children than one name and the `others` beside it (the
+    /// annotation, the value) account for: the `name` field may hold several
+    /// names. Counted, never walked: the usual node costs nothing.
+    bool holds_several(TSNode n, const NodeRule& r, std::uint32_t others) const {
+        return !r.name.empty() && ts_node_named_child_count(n) > 1U + others;
+    }
+
     /// The children of `n` in field `name`, in order (Go `a, b int`).
     std::vector<TSNode> fields(TSNode n, const std::string& name) const;
     /// The children of `n` of type `names` that a `binding` row reads: the
@@ -228,6 +236,8 @@ private:
     /// Some `parameter` row is the instance (`method`): a class function
     /// without one is static, and `Self` names the class.
     bool instance_parameters_ = false;
+    /// Some `binding` row reads declarators (`names` without `values`).
+    bool declarator_rows_ = false;
     std::uint32_t visited_ = 0;
 
     StringMap<std::vector<const NodeRule*>> by_node_;

@@ -138,7 +138,7 @@ Receiver chained(std::string_view s, std::uint32_t begin, std::string_view name,
     bool all_capitalized = capitalized(name);
     for (;;) {
         // Or a chain longer than code has: each use would carry all before it.
-        if (owner.empty() || owner.data() - s.data() + 8 * kReach < end) {
+        if (owner.empty() || owner.data() - s.data() + 8LL * kReach < end) {
             return {.text = "?", .path = path};
         }
         all_capitalized = all_capitalized && capitalized(owner) && s[access] == '.';

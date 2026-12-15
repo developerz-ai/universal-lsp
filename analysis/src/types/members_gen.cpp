@@ -220,6 +220,9 @@ bool Generator::takes_instance(TSNode m, const NodeRule& r) {
 }
 
 void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
+    if (!declarator_rows_) {
+        return;
+    }
     for (const auto m : members) {
         const auto* r = rule(m);
         if (r == nullptr || r->role != Role::binding) {

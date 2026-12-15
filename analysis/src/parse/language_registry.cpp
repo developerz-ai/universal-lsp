@@ -285,10 +285,11 @@ std::shared_ptr<Queries::Compiled> Language::compile_extraction(const TSLanguage
         c->first_fact = c->extraction.first_pattern_from(tag_parts.anywhere.size());
         if (divided) {
             c->root_sentinel = c->extraction.pattern_count() - 1;
-            c->rooted.emplace(lang, tag_parts.rooted + '\n' + fact_parts.rooted,
-                              id + " extraction query, patterns at the root");
-            validate_vocabulary(*c->rooted);
-            c->rooted_first_fact = c->rooted->first_pattern_from(tag_parts.rooted.size());
+            const auto& rooted =
+                c->rooted.emplace(lang, tag_parts.rooted + '\n' + fact_parts.rooted,
+                                  id + " extraction query, patterns at the root");
+            validate_vocabulary(rooted);
+            c->rooted_first_fact = rooted.first_pattern_from(tag_parts.rooted.size());
         }
         return c;
     } catch (const core::ConfigError&) {
@@ -314,10 +315,12 @@ Queries Language::queries() const {
         const auto* lang = ts_language();
         const std::string tags(tags_source(spec_));
         auto c = compile_extraction(lang, tags, std::string(spec_.rules.facts_query.view()), id);
-        const bool local_uses =
-            c->extraction.capture_id("reference.local") != kNoCapture ||
-            (c->rooted && c->rooted->capture_id("reference.local") != kNoCapture);
-        c->locals_used = c->extraction.uses_locals() || (c->rooted && c->rooted->uses_locals());
+        bool local_uses = c->extraction.capture_id("reference.local") != kNoCapture;
+        c->locals_used = c->extraction.uses_locals();
+        if (const std::optional<CompiledQuery>& rooted = c->rooted; rooted.has_value()) {
+            local_uses = local_uses || rooted->capture_id("reference.local") != kNoCapture;
+            c->locals_used = c->locals_used || rooted->uses_locals();
+        }
         if (spec_.rules.locals_query.empty() && local_uses) {
             throw core::ConfigError("parse::Language",
                                     id + " facts query: @reference.local without a locals query",

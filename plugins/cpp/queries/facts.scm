@@ -7,6 +7,8 @@
 ; call_expression is still the call node the resolver walks up to.
 (call_expression
   function: (template_function name: (identifier) @name) @reference.call)
+; Direct identifier arguments are reads, whether the callee has template arguments or not.
+(call_expression arguments: (argument_list (identifier) @reference.read))
 ; A bound expression reads the name; it is not a declaration.
 (array_declarator size: (identifier) @reference.read)
 ; `if (b) int x = 0;` has no brace: tree-sitter's recovery makes `int` an ERROR

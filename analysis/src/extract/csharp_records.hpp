@@ -46,7 +46,7 @@ inline bool declares(TSNode type, std::string_view name, std::string_view source
 /// property is there. `unknown`: the base is here but incomplete, or not here
 /// at all (it may live in another file). A record with a base of its own, or in
 /// parts, proves nothing either.
-enum class BaseProperty { no, yes, unknown };
+enum class BaseProperty : std::uint8_t { no, yes, unknown };
 
 inline BaseProperty base_property(TSNode record, std::string_view base, std::string_view name,
                                   std::string_view source) {

@@ -269,6 +269,18 @@ TEST(FileFacts, CppTemplateCallAndArrayBoundAreReferences) {
     EXPECT_EQ(names(extract::RefContext::read), (std::vector<std::string_view>{"n", "x"}));
 }
 
+TEST(FileFacts, CppCallArgumentsReadGlobalsButNotLocals) {
+    const auto f = extract("cpp", "int global; void run(int local) { f(global, local); "
+                                  "f<0>(global, local); }\n");
+    std::vector<std::string_view> reads;
+    for (std::uint32_t r = 0; r < f.refs.size(); ++r) {
+        if (f.refs.context[r] == extract::RefContext::read) {
+            reads.push_back(f.str(f.refs.name[r]));
+        }
+    }
+    EXPECT_EQ(reads, (std::vector<std::string_view>{"global", "global"}));
+}
+
 TEST(FileFacts, CppUnbracedArmDeclarationDoesNotWriteOuterVariable) {
     const auto f = extract("cpp", "void g(bool b) { int x = 0; if (b) int x = 0; }\n");
     for (std::uint32_t r = 0; r < f.refs.size(); ++r) {

@@ -177,20 +177,18 @@ void expect_ranges_agree(const Language& language, const std::string& source) {
     }
 }
 
-// The injection scan is given the request's byte range, not the whole file.
-// A query matching only outside the range contributes no guests, so the range
-// answers from the host alone; the whole-file answer still has the guest.
+// An injection outside the requested range must not paint that range.
 TEST(Highlight, ARangeDoesNotRunQueriesOverTheWholeFile) {
     auto spec = LanguageRegistry::builtin().find("json")->spec();
     spec.rules.injections_query =
-        R"(((array) @injection.content (#set! injection.language "python")))";
+        R"(((array) @injection.content (#set! injection.language "javascript")))";
     spec.highlights = "(number) @number";
     const Language language(spec);
     const std::string source = R"({"a": 1, "far": [true]})";
 
-    ASSERT_EQ(painted(language, source), (Lines{"number 1", "constant.builtin true"}));
-    // [5, 8) covers `1` only. The array's capture starts at byte 20, so a
-    // range-scoped injection query has no match to report.
+    ASSERT_EQ(painted(language, source),
+              (Lines{"number 1", "variable.readonly.defaultLibrary true"}));
+    // [5, 8) covers `1` only, outside the array's capture.
     EXPECT_EQ(painted(language, source, 5, 8), (Lines{"number 1"}));
 }
 

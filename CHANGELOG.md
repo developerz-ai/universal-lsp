@@ -10,6 +10,20 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0](https://github.com/developerz-ai/universal-lsp/compare/v0.3.0...v0.4.0) (2026-12-16)
+
+
+### Features
+
+* **daemon:** unload a workspace nobody used for an hour, sessions attached or not ([#314](https://github.com/developerz-ai/universal-lsp/issues/314)) ([455c7ee](https://github.com/developerz-ai/universal-lsp/commit/455c7eea6395d966f415e39d835e1008712c9738))
+* **install:** register clients with the shared daemon ([#302](https://github.com/developerz-ai/universal-lsp/issues/302)) ([56da8b0](https://github.com/developerz-ai/universal-lsp/commit/56da8b0168c1b18ab494b0505764122e7e97e4b5))
+
+
+### Bug Fixes
+
+* **cpp:** a function declared in a header and defined elsewhere is one symbol ([#312](https://github.com/developerz-ai/universal-lsp/issues/312)) ([30962a5](https://github.com/developerz-ai/universal-lsp/commit/30962a5d3fc9694a4f0c20fc7578f80fa34b327d))
+* **qa:** re-pin ripgrep smoke RSS after runner image change ([#311](https://github.com/developerz-ai/universal-lsp/issues/311)) ([a3288af](https://github.com/developerz-ai/universal-lsp/commit/a3288af4cb1510653ac5fd84ee02ff6f276d9972))
+
 ## [0.3.0](https://github.com/developerz-ai/universal-lsp/compare/v0.2.1...v0.3.0) (2026-12-15)
 
 

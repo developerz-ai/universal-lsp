@@ -330,8 +330,7 @@ Sym Generator::declare_nominal(TSNode name) {
         return store_.intern(
             type_path(spelling, owners_.empty() ? std::string_view{} : owners_.back()));
     }
-    const bool lexical_types = rules_.style == Style::typescript || rules_.style == Style::python;
-    if (!lexical_types || scopes_.size() == 1) {
+    if (rules_.style == Style::lua || scopes_.size() == 1) {
         return store_.intern(spelling);
     }
     auto& declarations = scopes_.back().nominals;

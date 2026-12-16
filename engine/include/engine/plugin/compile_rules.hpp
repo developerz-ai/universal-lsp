@@ -188,8 +188,8 @@ inline constexpr std::array<std::string_view, 25> type_role_names{
 inline constexpr std::array<std::string_view, 7> type_form_names{
     "wrapper", "primitive", "named", "generic", "array", "union", "literal"};
 
-inline constexpr std::array<std::string_view, 4> type_style_names{"typescript", "lua", "python",
-                                                                  "ruby"};
+inline constexpr std::array<std::string_view, 9> type_style_names{
+    "typescript", "lua", "python", "ruby", "go", "java", "rust", "csharp", "kotlin"};
 
 /// One `types.nodes[]` row, as written; empty strings are absent keys.
 struct TypeNodeRule {

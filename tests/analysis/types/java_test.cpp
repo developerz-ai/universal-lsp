@@ -279,4 +279,13 @@ TEST(TypesJava, ALoopVariableEndsWithItsLoopAndAResourceWithItsBody) {
     EXPECT_EQ(test::type_at(in, text, "afterTry ="), "Store");
 }
 
+TEST(TypesJava, HoverIsSpelledAsTheLanguageIs) {
+    const std::string text = "class Store { String get(String key) { return key; } }\n"
+                             "class App { Store[] all(int n) { return null; } }\n";
+    const auto in = test::infer_text("java", text);
+    EXPECT_EQ(test::type_at(in, text, "Store {"), "Class<Store>");
+    EXPECT_EQ(test::type_at(in, text, "get("), "(String) -> String");
+    EXPECT_EQ(test::type_at(in, text, "all("), "(int) -> Store[]");
+}
+
 } // namespace

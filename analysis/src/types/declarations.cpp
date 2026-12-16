@@ -404,7 +404,7 @@ void Generator::bases(TSNode n, const NodeRule& r, Sym sym, int depth) {
                         base = field(base, gr->name);
                     }
                     if (!ts_node_is_null(base)) {
-                        if (applied == kNoId && rules_.style == Style::typescript) {
+                        if (applied == kNoId && rules_.style != Style::python) {
                             applied = named_type(text(base), 0);
                         }
                         const auto nominal =

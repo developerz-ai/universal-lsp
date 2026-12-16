@@ -98,14 +98,14 @@ enum class AnnotationForm : std::uint8_t {
     literal,
 };
 
-enum class Style : std::uint8_t { typescript, lua, python, ruby };
+enum class Style : std::uint8_t { typescript, lua, python, ruby, go, java, rust, csharp, kotlin };
 
 // The plugin schema spells roles, forms and styles; these enums follow its
 // name tables' order.
 static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::branch) + 1);
 static_assert(plugin::type_form_names.size() ==
               static_cast<std::size_t>(AnnotationForm::literal) + 1);
-static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::ruby) + 1);
+static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::kotlin) + 1);
 
 struct NodeRule {
     std::string node;

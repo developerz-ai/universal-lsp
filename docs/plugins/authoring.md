@@ -598,8 +598,7 @@ first value (`s, err := New()` types `s`; the hover of `New` shows that one
 result). Ruby adds two: a subclass that overrides a method or assigns an
 inherited field is not looked for, so a type is what the class itself gives, and
 a block is taken to run on the `self` around it unless `rebinds_self` or a class
-body says otherwise. Hovers are spelled in the `style` the table names; there is no Go,
-Java or Rust spelling yet, so those three use `typescript`'s.
+body says otherwise. Hovers are spelled in the `style` the table names.
 
 ## Testing a plugin
 

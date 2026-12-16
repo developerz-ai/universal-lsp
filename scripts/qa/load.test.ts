@@ -1,13 +1,23 @@
 import { describe, expect, it } from 'bun:test';
 
-import { defines, type LoadMeasure, loadChecks, pathOf, perRepo, sourceOf } from './load.ts';
+import {
+  defines,
+  type LoadMeasure,
+  loadChecks,
+  pathOf,
+  perRepo,
+  questions,
+  sourceOf,
+} from './load.ts';
 
 const measure = (o: Partial<LoadMeasure> = {}): LoadMeasure => ({
+  repos: ['a'],
   samples: [{ repo: 'a', ms: 5, warm: true }],
   stale: [],
   errors: [],
   kills: 1,
   pids: [7, 7],
+  lastPid: 7,
   memory: [],
   ...o,
 });
@@ -22,14 +32,35 @@ describe('load verdicts', () => {
   });
 
   it('fails a daemon that died and was spawned again, or never ran', () => {
-    expect(failed(measure({ pids: [7, 8] }))).toEqual(['one daemon for the whole run']);
-    expect(failed(measure({ pids: [] }))).toEqual(['one daemon for the whole run']);
+    expect(failed(measure({ pids: [7, 8], lastPid: 8 }))).toEqual(['one daemon for the whole run']);
+    expect(failed(measure({ pids: [], lastPid: null }))).toEqual(['one daemon for the whole run']);
+  });
+
+  it('fails a daemon that was gone at the end', () => {
+    expect(failed(measure({ lastPid: null }))).toEqual(['one daemon for the whole run']);
+  });
+
+  it('fails a repository that never got an answer, however many others did', () => {
+    const m = measure({ repos: ['a', 'b'] });
+    expect(failed(m)).toEqual(['every repository served']);
+    expect(loadChecks(m).find((c) => c.verdict === 'fail')?.detail).toBe('1: b');
+  });
+
+  it('fails a run in which no session was killed', () => {
+    expect(failed(measure({ kills: 0 }))).toEqual(['sessions killed mid-request']);
   });
 
   it('fails a stale answer, a lost call and a run nobody answered', () => {
     expect(failed(measure({ stale: ['a: x'] }))).toEqual(['no stale answer']);
     expect(failed(measure({ errors: ['a: lost'] }))).toEqual(['every call answered']);
     expect(failed(measure({ samples: [] }))).toEqual(['every repository served']);
+  });
+});
+
+describe('questions after a burst of writes', () => {
+  it('ask for every function written, the last one first', () => {
+    expect(questions(['w0', 'w1', 'w2'], 'known')).toEqual(['w2', 'w1', 'w0']);
+    expect(questions([], 'known')).toEqual(['known']);
   });
 });
 

@@ -42,12 +42,16 @@ export interface Sample {
 }
 
 export interface LoadMeasure {
+  /** Every repository of the run, answered or not. */
+  repos: string[];
   samples: Sample[];
   /** Answers that missed a function written before the question. */
   stale: string[];
   errors: string[];
   kills: number;
   pids: number[];
+  /** The daemon's once every agent was done; null when none answered. */
+  lastPid: number | null;
   memory: Array<{ atS: number } & Memory>;
 }
 
@@ -103,25 +107,32 @@ export function loadChecks(m: LoadMeasure): Check[] {
   const some = (list: string[], otherwise: string) =>
     list.length ? `${list.length}: ${list.slice(0, 3).join('; ')}` : otherwise;
   const pids = [...new Set(m.pids)];
-  const silent = perRepo(m.samples, () => true).filter((r) => r.calls === 0);
+  const served = new Set(m.samples.map((s) => s.repo));
+  const silent = m.repos.filter((r) => !served.has(r));
   return [
-    add('one daemon for the whole run', pids.length === 1, `pid ${pids.join(', ') || 'none'}`),
+    add(
+      'one daemon for the whole run',
+      pids.length === 1 && m.lastPid === pids[0],
+      `pid ${pids.join(', ') || 'none'}, at the end ${m.lastPid ?? 'none'}`,
+    ),
     add('every call answered', m.errors.length === 0, some(m.errors, `${m.samples.length} calls`)),
     add('no stale answer', m.stale.length === 0, some(m.stale, 'every written function found')),
     add(
       'every repository served',
-      m.samples.length > 0 && silent.length === 0,
-      some(
-        silent.map((r) => r.repo),
-        `${m.kills} sessions killed mid-request`,
-      ),
+      m.repos.length > 0 && silent.length === 0,
+      some(silent, `${m.repos.length} repositories`),
     ),
+    add('sessions killed mid-request', m.kills > 0, `${m.kills} kills`),
   ];
 }
 
 /** Pure: does an answer show the function? A search that missed repeats the bare name. */
 export const defines = (text: string, name: string) =>
   new RegExp(`\\bfunction ${name}\\b`).test(text);
+
+/** Pure: what an agent asks after its writes — the last one first, the freshest. */
+export const questions = (written: string[], known: string): string[] =>
+  written.length ? written.toReversed() : [known];
 
 interface Repo {
   id: number;
@@ -163,7 +174,16 @@ export async function loadMain(args: string[]): Promise<number> {
   step(`generating ${repoCount} repositories`);
   const repos = Array.from({ length: repoCount }, (_, id) => generate(scratch.dir, id));
 
-  const m: LoadMeasure = { samples: [], stale: [], errors: [], kills: 0, pids: [], memory: [] };
+  const m: LoadMeasure = {
+    repos: repos.map((r) => r.name),
+    samples: [],
+    stale: [],
+    errors: [],
+    kills: 0,
+    pids: [],
+    lastPid: null,
+    memory: [],
+  };
   const started = performance.now();
   const deadline = started + minutes * 60_000;
   const live = new Map<McpClient, { asking: boolean }>();
@@ -182,6 +202,29 @@ export async function loadMain(args: string[]): Promise<number> {
     return c;
   };
 
+  /** Asks for one function; false when the session was killed under the question. */
+  const asked = async (c: McpClient, repo: Repo, tool: string, ask: string): Promise<boolean> => {
+    const session = live.get(c);
+    if (session) session.asking = true;
+    const r = await c.request(
+      'tools/call',
+      { name: tool, arguments: { query: ask } },
+      LOAD.callTimeoutMs,
+    );
+    if (session) session.asking = false;
+    c.received.length = 0;
+    if (!live.has(c)) return false;
+    const result = resultOf(r.msg);
+    const text = result === null ? '' : textOf(result);
+    if (result === null || /^status: error$/m.test(text)) {
+      m.errors.push(`${repo.name}: ${tool} ${ask}: ${text.slice(0, 160) || 'no answer'}`);
+      return true;
+    }
+    m.samples.push({ repo: repo.name, ms: r.ms, warm: /pending 0 files/.test(text) });
+    if (!defines(text, ask)) m.stale.push(`${repo.name}: ${ask}`);
+    return true;
+  };
+
   const agent = async (repo: Repo, n: number) => {
     let c = await open(repo);
     for (let turn = 0; performance.now() < deadline; turn++) {
@@ -196,29 +239,11 @@ export async function loadMain(args: string[]): Promise<number> {
         }
       }
       const known = `r${repo.id}f${Math.floor(rand() * repo.files)}a`;
-      const ask = names.at(-1) ?? known;
       const tool = names.length || turn % 3 === 1 ? 'search' : 'explore';
-      const session = live.get(c);
-      if (session) session.asking = true;
-      const r = await c.request(
-        'tools/call',
-        { name: tool, arguments: { query: ask } },
-        LOAD.callTimeoutMs,
-      );
-      if (session) session.asking = false;
-      c.received.length = 0;
-      if (!live.has(c)) {
-        c = await open(repo); // this session was killed: the agent comes back
-        continue;
+      for (const ask of questions(names, known)) {
+        // A session that was killed: the agent comes back and asks again.
+        while (!(await asked(c, repo, tool, ask))) c = await open(repo);
       }
-      const result = resultOf(r.msg);
-      const text = result === null ? '' : textOf(result);
-      if (result === null || /^status: error$/m.test(text)) {
-        m.errors.push(`${repo.name}: ${tool} ${ask}: ${text.slice(0, 160) || 'no answer'}`);
-        continue;
-      }
-      m.samples.push({ repo: repo.name, ms: r.ms, warm: /pending 0 files/.test(text) });
-      if (!defines(text, ask)) m.stale.push(`${repo.name}: ${ask}`);
       if (!repo.busy) await Bun.sleep(rand() * LOAD.thinkMs);
     }
     live.delete(c);
@@ -226,10 +251,12 @@ export async function loadMain(args: string[]): Promise<number> {
   };
 
   let pid = 0;
-  const readPid = async () => {
+  const readPid = async (): Promise<number | null> => {
     const seen = /^pid: (\d+)$/m.exec((await daemon('stats')).stdout);
-    if (seen) m.pids.push(Number(seen[1]));
+    const now = seen ? Number(seen[1]) : null;
+    if (now !== null) m.pids.push(now);
     pid = m.pids.at(-1) ?? 0;
+    return now;
   };
   const sampler = setInterval(() => {
     const mem = pid ? memoryOf(pid) : null;
@@ -250,7 +277,7 @@ export async function loadMain(args: string[]): Promise<number> {
   step(`${minutes} min: ${repos.length} repositories × ${agents} agents, all cold`);
   try {
     await Promise.all(repos.flatMap((r) => Array.from({ length: agents }, (_, n) => agent(r, n))));
-    await readPid();
+    m.lastPid = await readPid();
   } finally {
     clearInterval(sampler);
     clearInterval(killer);

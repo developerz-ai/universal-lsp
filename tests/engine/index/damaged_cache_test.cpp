@@ -69,7 +69,7 @@ TEST_F(DamagedCacheTest, AQueryMeetsItAndTheNextRequestStartsOver) {
     EXPECT_EQ(index->discards(), 1U);
     const auto emptied = index->snapshot();
     EXPECT_TRUE(emptied->files().empty());
-    EXPECT_EQ(emptied->status().pending.size(), held->files().size()) << "it says what is missing";
+    EXPECT_EQ(emptied->status().pending, held->files().size()) << "it says what is missing";
     EXPECT_GT(emptied->status().epoch, held->status().epoch);
     expect_fresh(*index->settle().snapshot);
     EXPECT_THROW(read_every_file(*held), cache::CacheRejected) << "an old answer stays what it was";
@@ -87,6 +87,54 @@ TEST_F(DamagedCacheTest, NoProcessOpensItTwice) {
     auto next = open();
     EXPECT_EQ(next->load_report().source, indexer::LoadReport::Source::none);
     expect_fresh(*next->settle().snapshot);
+}
+
+// `ulsp sync` beside a daemon: both write. What one of them found undecodable is the
+// checkpoint it opened, not the good one the other has put in its place since.
+TEST_F(DamagedCacheTest, WhatAnotherWriterPublishedSinceStays) {
+    damaged_checkpoint(cache());
+    auto first = open();
+    first->load_answers();
+    {
+        auto second = open();
+        second->load_answers();
+        EXPECT_THROW(read_every_file(*second->snapshot()), cache::CacheRejected);
+        second->settle();
+        EXPECT_EQ(second->discards(), 1U);
+    } // checkpoints as it closes
+    const auto published = cache::read_meta(cache()).sequence;
+    EXPECT_THROW(read_every_file(*first->snapshot()), cache::CacheRejected);
+    first->catch_up();
+    ASSERT_EQ(first->discards(), 1U);
+    ASSERT_TRUE(fs::exists(cache() / cache::index_file)) << "the second writer's is gone";
+    EXPECT_EQ(cache::read_meta(cache()).sequence, published);
+    auto next = open();
+    next->load_answers();
+    EXPECT_EQ(next->load_report().source, indexer::LoadReport::Source::own);
+    EXPECT_NO_THROW(read_every_file(*next->snapshot()));
+    // The first writer carries on from source, over the other's checkpoint.
+    expect_fresh(*first->settle().snapshot);
+    ASSERT_TRUE(first->checkpoint().has_value());
+    EXPECT_GT(cache::read_meta(cache()).sequence, published);
+}
+
+TEST_F(DamagedCacheTest, OnlyTheCheckpointThatIsMeantIsDiscarded) {
+    auto index = open();
+    index->settle();
+    ASSERT_TRUE(index->checkpoint().has_value());
+    const auto older = index->last_written().fingerprint;
+    EXPECT_EQ(cache::CheckpointReader(cache()).fingerprint(), older) << "written and read alike";
+    spit(repo() / "go/later.go", "package main\n\nfunc later() {}\n");
+    index = open(); // no watcher here: its walk finds the file
+    index->settle();
+    ASSERT_TRUE(index->checkpoint().has_value());
+    const auto newer = index->last_written().fingerprint;
+
+    cache::discard_checkpoint(cache(), older);
+    EXPECT_EQ(cache::CheckpointReader(cache()).fingerprint(), newer);
+    cache::discard_checkpoint(cache(), newer);
+    EXPECT_FALSE(fs::exists(cache() / cache::index_file));
+    EXPECT_NO_THROW(cache::discard_checkpoint(cache(), newer)) << "gone already";
 }
 
 TEST_F(DamagedCacheTest, AnOverlayBaseIsDroppedWithIt) {

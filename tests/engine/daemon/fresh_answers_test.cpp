@@ -70,7 +70,7 @@ TEST_F(FreshAnswersTest, ARequestRightAfterABurstOfWritesSeesEveryFile) {
         ASSERT_FALSE(answer.timed_out);
         EXPECT_EQ(found(*answer.snapshot, files), files);
         EXPECT_TRUE(indexer::resolve_symbol(*answer.snapshot, "alphaFn19").empty());
-        EXPECT_TRUE(answer.snapshot->status().pending.empty());
+        EXPECT_EQ(answer.snapshot->status().pending, 0U);
     }
 }
 
@@ -89,7 +89,7 @@ TEST_F(FreshAnswersTest, AfterAHugeBurstItSeesWhatItAskedForAndSaysWhatIsLeft) {
     const auto answer = lease.host().prepare({{}, "freshFn73"}, {}, deadline);
     ASSERT_FALSE(answer.timed_out);
     EXPECT_FALSE(indexer::resolve_symbol(*answer.snapshot, "freshFn73").empty());
-    EXPECT_GT(answer.snapshot->status().pending.size(), 50U);
+    EXPECT_GT(answer.snapshot->status().pending, 50U);
     EXPECT_EQ(lease.host().state(), session::HostState::indexing);
 }
 

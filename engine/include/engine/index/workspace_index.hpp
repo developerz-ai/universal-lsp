@@ -213,6 +213,9 @@ public:
 
     std::uint64_t checkpoint_sequence() const noexcept { return sequence_; }
 
+    /// The files `snapshot()->status().pending` counts. The owner's thread only.
+    const std::set<std::string, std::less<>>& pending() const noexcept { return pending_; }
+
     /// Nothing pending: every change on disk is integrated.
     bool complete() const noexcept;
 
@@ -231,17 +234,16 @@ private:
     /// Publishes the current status; rebuilds the snapshot body only when
     /// `rebuilt` (files were integrated), else shares the published one.
     void publish(bool rebuilt);
-    std::vector<std::string> pending_paths() const;
+    /// Adds what the workspace saw change since the last call to the pending files.
+    void absorb();
     FactsLookup lookup() const;
     /// `only`: integrate just these of the pending files; the rest stay pending.
     /// All or nothing: what it throws leaves every file it took pending.
     SettleReport integrate(const std::set<std::string, std::less<>>* only = nullptr);
     SettleReport integrate_pending(const std::set<std::string, std::less<>>* only);
     /// Takes the files to integrate (`only`, as above) out of the pending ones.
-    std::set<std::string, std::less<>> take_pending(const workspace::SettleResult& since,
-                                                    const std::set<std::string, std::less<>>* only);
-    SettleReport integrate_files(const std::set<std::string, std::less<>>& paths,
-                                 workspace::Epoch upto);
+    std::set<std::string, std::less<>> take_pending(const std::set<std::string, std::less<>>* only);
+    SettleReport integrate_files(const std::set<std::string, std::less<>>& paths);
     /// Nothing the opened cache said is used from here on: back to an empty index
     /// with every file pending. The overlay base goes too unless `keep_base`.
     void discard_cache(const std::string& why, bool keep_base = false);
@@ -268,9 +270,13 @@ private:
     LiveIndex live_;
     std::uint64_t epoch_ = 0;
     std::uint64_t sequence_ = 0;
-    workspace::Epoch integrated_{0};
-    /// Paths to (re-)extract regardless of the workspace's change log.
-    std::set<std::string, std::less<>> forced_;
+    /// The workspace epoch up to which its changes are in `pending_`.
+    workspace::Epoch absorbed_{0};
+    /// Files to integrate, sorted. The one such set: a chunk takes its own paths out
+    /// and leaves the rest where it is.
+    std::set<std::string, std::less<>> pending_;
+    /// The checkpoint on disk this index was opened from or wrote last.
+    std::optional<core::Hash128> own_checkpoint_;
     bool dirty_ = false;
     /// Facts of a checkpoint whose view could not be used, for reuse by content.
     cache::FactsMap reuse_;

@@ -130,8 +130,7 @@ ToolSpec changes_since_tool(const ToolContext& ctx) {
                     }
                     const auto now =
                         until ? static_cast<std::uint64_t>(*until) : env.snap->status().epoch;
-                    if (const auto pending = env.snap->status().pending.size();
-                        !until && pending != 0) {
+                    if (const auto pending = env.snap->status().pending; !until && pending != 0) {
                         // A partial snapshot is no endpoint: its edits land in the
                         // next complete epoch, and would read as "no change" now.
                         render::Frame f;

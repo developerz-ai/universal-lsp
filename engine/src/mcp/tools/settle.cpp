@@ -73,7 +73,7 @@ ToolSpec settle_tool(const ToolContext& ctx) {
                     render::Frame f;
                     const auto& now = env.snap->status();
                     if (epoch && now.epoch >= static_cast<std::uint64_t>(*epoch) &&
-                        now.pending.empty() && now.reconciled) {
+                        now.pending == 0 && now.reconciled) {
                         f.summary = "already at epoch " + std::to_string(now.epoch);
                         return f;
                     }

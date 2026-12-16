@@ -79,27 +79,24 @@ WorkspaceHost::SettleStep WorkspaceHost::settle_step(bool first, bool has_slot) 
     if (first) {
         index.catch_up();
     }
-    std::vector<std::string> files = index.snapshot()->status().pending;
-    const auto is_bulk = [this](std::size_t n) { return n > options_.integrate_all_below; };
+    const auto is_bulk = [&] { return index.pending().size() > options_.integrate_all_below; };
     const std::uint64_t discards = index.discards();
-    if (is_bulk(files.size())) {
+    if (is_bulk()) {
         if (!has_slot && !slot_) {
             publish_status();
             return {nullptr, true};
         }
-        files = prioritize(files, focus_);
-        files.resize(std::min(files.size(), options_.max_chunk));
-        index.integrate_first(PathSet(files.begin(), files.end()));
+        index.integrate_first(order_.next(index.pending(), options_.max_chunk));
         if (options_.slots->wanted()) {
             slot_.reset(); // requests take turns, a chunk each
         }
         publish_status();
-        return {nullptr, !slot_ && is_bulk(index.snapshot()->status().pending.size())};
+        return {nullptr, !slot_ && is_bulk()};
     }
-    index.integrate_first(PathSet(files.begin(), files.end()));
+    index.integrate_first(PathSet(index.pending()));
     if (discards != index.discards()) { // a cache dropped on the way: all is pending again
         publish_status();
-        return {nullptr, !slot_ && is_bulk(index.snapshot()->status().pending.size())};
+        return {nullptr, !slot_ && is_bulk()};
     }
     slot_.reset();
     if (loaded_->role() == CacheRole::writer) {
@@ -243,7 +240,7 @@ void WorkspaceHost::unload() {
     close_index();
     loaded_.reset();
     slot_.reset();
-    focus_.clear();
+    order_.focus({});
     if (sessions() == 0) {
         interactive_.clear(); // a client that died closed nothing
     }
@@ -297,12 +294,11 @@ indexer::SnapshotPtr WorkspaceHost::demand(const Demand& demand, const std::stop
 indexer::SnapshotPtr WorkspaceHost::integrate_for(const Demand& demand,
                                                   const std::stop_token& stop) {
     auto& index = *loaded_->index;
-    const auto pending = index.snapshot()->status().pending;
-    if (pending.empty()) {
+    if (index.pending().empty()) {
         return index.snapshot();
     }
-    if (pending.size() <= options_.integrate_all_below) {
-        index.integrate_first(PathSet(pending.begin(), pending.end())); // cheaper than choosing
+    if (index.pending().size() <= options_.integrate_all_below) {
+        index.integrate_first(PathSet(index.pending())); // cheaper than choosing
         publish_status();
         return index.snapshot();
     }
@@ -310,17 +306,17 @@ indexer::SnapshotPtr WorkspaceHost::integrate_for(const Demand& demand,
         publish_status();
         return index.snapshot();
     }
-    const PathSet waiting(pending.begin(), pending.end());
     const auto integrate = [&](const PathSet& files) {
         PathSet wanted;
         std::ranges::copy_if(files, std::inserter(wanted, wanted.end()),
-                             [&](const std::string& p) { return waiting.contains(p); });
+                             [&](const std::string& p) { return index.pending().contains(p); });
         if (!wanted.empty()) {
             index.integrate_first(wanted);
         }
     };
     // Seeds come from the pending files only: an integrated file already answers
     // through the index, and the content scan shrinks as indexing proceeds.
+    const std::vector<std::string> pending(index.pending().begin(), index.pending().end());
     const PathSet seed = select_seed(pending, root_, demand, options_.demand, *loaded_->pool, stop);
     const auto& live = live_paths();
     integrate(seed);
@@ -337,7 +333,7 @@ indexer::SnapshotPtr WorkspaceHost::integrate_for(const Demand& demand,
         all.insert(next.begin(), next.end());
         frontier = std::move(next);
     }
-    focus_ = std::move(all);
+    order_.focus(std::move(all));
     publish_status();
     return index.snapshot();
 }
@@ -372,15 +368,11 @@ bool WorkspaceHost::background_step() {
             }
             // Its cache was no good to this process: no checkpoint to wait for.
         }
-        const auto pending = index.snapshot()->status().pending;
-        if (!pending.empty()) {
+        if (const auto& pending = index.pending(); !pending.empty()) {
             if (!may_index(pending.size())) {
                 return false; // enough workspaces index: ask again at the next tick
             }
-            const auto ordered = prioritize(pending, focus_);
-            const PathSet chunk(ordered.begin(),
-                                ordered.begin() +
-                                    static_cast<std::ptrdiff_t>(std::min(chunk_, ordered.size())));
+            const PathSet chunk = order_.next(pending, chunk_);
             // Open through publication, closed on a throw too.
             const IntegrationSpan span(integrations_begun_, integrations_finished_);
             index.integrate_first(chunk);
@@ -418,7 +410,7 @@ void WorkspaceHost::publish_status(std::string problem) {
         const auto& index = *loaded_->index;
         snap = index.snapshot();
         next.files_done = snap->files().size();
-        next.files_pending = snap->status().pending.size();
+        next.files_pending = snap->status().pending;
         next.epoch = index.epoch();
         next.complete = index.complete();
         next.role = loaded_->role();

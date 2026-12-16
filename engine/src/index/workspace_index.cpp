@@ -180,6 +180,7 @@ void WorkspaceIndex::open_head(std::unique_ptr<cache::CheckpointReader> reader,
     cache_complete_ = source == LoadReport::Source::own && !needs_body_;
     if (source == LoadReport::Source::own) {
         last_checkpoint_ = options_.clock->now();
+        own_checkpoint_ = reader->fingerprint();
     }
     body_ = std::move(reader);
 }
@@ -258,28 +259,38 @@ void WorkspaceIndex::reconcile() {
     publish(false);
 }
 
-std::vector<std::string> WorkspaceIndex::pending_paths() const {
-    std::set<std::string> pending(forced_.begin(), forced_.end());
-    if (ws_) {
-        for (auto& path : ws_->settle(integrated_).changed) {
-            pending.insert(std::move(path));
+void WorkspaceIndex::absorb() {
+    if (!ws_) {
+        return;
+    }
+    workspace::SettleResult since = ws_->settle(absorbed_);
+    absorbed_ = since.epoch;
+    for (std::string& path : since.changed) {
+        pending_.insert(std::move(path));
+    }
+    if (!since.complete) { // older than the change log: compare everything
+        for (const auto& stored : ws_->files().stored()) {
+            pending_.insert(stored.path);
+        }
+        for (const auto& record : live_.records()) {
+            pending_.insert(record->path);
         }
     }
-    return {pending.begin(), pending.end()};
 }
 
 void WorkspaceIndex::publish(bool rebuilt) {
-    IndexStatus status{epoch_, pending_paths(), ws_ != nullptr,
+    absorb();
+    IndexStatus status{epoch_, pending_.size(), ws_ != nullptr,
                        ws_ ? ws_->files().live_count() : 0};
     if (!rebuilt) {
-        published_.publish(IndexSnapshot::restatus(*published_.acquire(), std::move(status)));
+        published_.publish(IndexSnapshot::restatus(*published_.acquire(), status));
         return;
     }
     on_committer([&] { published_.publish(live_.publish(status, published_.acquire().get())); });
 }
 
 bool WorkspaceIndex::complete() const noexcept {
-    return ws_ != nullptr && forced_.empty() && ws_->epoch() == integrated_;
+    return ws_ != nullptr && pending_.empty() && ws_->epoch() == absorbed_;
 }
 
 SettleReport WorkspaceIndex::settle() {
@@ -290,7 +301,7 @@ SettleReport WorkspaceIndex::settle() {
 void WorkspaceIndex::pump(std::chrono::milliseconds max_wait) {
     reconcile();
     ws_->pump(max_wait);
-    if (ws_->epoch() != integrated_ || !forced_.empty()) {
+    if (!complete()) {
         integrate();
     }
 }

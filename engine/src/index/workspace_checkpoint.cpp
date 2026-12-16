@@ -28,10 +28,10 @@ void WorkspaceIndex::queue_unfinished(const ReadModel& model) {
         gone.erase(file.path);
         const auto at = model.file_index(file.path);
         if (!at || model.records[*at]->content != file.hash) {
-            forced_.insert(file.path);
+            pending_.insert(file.path);
         }
     }
-    forced_.merge(gone); // deleted before the checkpoint, its record not dropped yet
+    pending_.merge(gone); // deleted before the checkpoint, its record not dropped yet
 }
 
 void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
@@ -63,7 +63,7 @@ void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
             }
         }
         for (const auto& stored : ws_ ? ws_->files().stored() : seed_.stored()) {
-            forced_.insert(stored.path);
+            pending_.insert(stored.path);
         }
         load_.stale_files = loaded.missing_facts.size();
         dirty_ = true;
@@ -79,12 +79,13 @@ void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
     }
     LiveIndex live(root_.string());
     live.adopt(loaded.state.model, std::move(loaded.resolutions), loaded.state.meta.node_end);
-    forced_.insert(stale.begin(), stale.end());
+    pending_.insert(stale.begin(), stale.end());
     if (!loaded.state.meta.complete) {
         queue_unfinished(*loaded.state.model);
     }
+    absorb();
     auto first = live.publish(
-        {epoch_, pending_paths(), ws_ != nullptr, ws_ ? ws_->files().live_count() : 0}, nullptr);
+        {epoch_, pending_.size(), ws_ != nullptr, ws_ ? ws_->files().live_count() : 0}, nullptr);
     on_committer([&] { live_ = std::move(live); });
     published_.publish(std::move(first));
     load_.stale_files = stale.size();
@@ -166,6 +167,7 @@ std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
     packs_ = written.packs;
     last_written_ = written;
     sequence_ = written.sequence;
+    own_checkpoint_ = written.fingerprint;
     dirty_ = false;
     last_checkpoint_ = options_.clock->now();
     cache_complete_ = written_complete;

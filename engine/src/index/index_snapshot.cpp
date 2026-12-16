@@ -74,7 +74,7 @@ std::shared_ptr<const IndexSnapshot> IndexSnapshot::make(std::shared_ptr<const R
                                    "publish a model, an empty one for an empty index");
     }
     auto snap = std::make_shared<IndexSnapshot>();
-    snap->status_ = std::move(status);
+    snap->status_ = status;
     auto body = std::make_shared<Body>();
     body->model = std::move(model);
     if (previous != nullptr && previous->model().lineage == body->model->lineage) {
@@ -97,7 +97,7 @@ std::shared_ptr<const IndexSnapshot> IndexSnapshot::make(std::shared_ptr<const R
 std::shared_ptr<const IndexSnapshot> IndexSnapshot::restatus(const IndexSnapshot& from,
                                                              IndexStatus status) {
     auto snap = std::make_shared<IndexSnapshot>();
-    snap->status_ = std::move(status);
+    snap->status_ = status;
     snap->body_ = from.body_;
     return snap;
 }

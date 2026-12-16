@@ -258,7 +258,7 @@ TEST_F(SharedSlotsTest, WithEverySlotBusyAWorkspaceStillAnswersAndWaitsToIndexTh
 
     const auto answer = big.host().prepare({{}, "alphaFn77"}, {}, deadline);
     EXPECT_TRUE(finds(answer, "alphaFn77"));
-    EXPECT_GT(answer.snapshot->status().pending.size(), 0U);
+    EXPECT_GT(answer.snapshot->status().pending, 0U);
     EXPECT_FALSE(small.host().settle({}, deadline).timed_out) << "a small one needs no slot";
     // Every further request is a pass of the host's loop: background was tried.
     for (int i = 0; i < 5; ++i) {

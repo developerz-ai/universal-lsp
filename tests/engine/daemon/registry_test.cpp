@@ -72,12 +72,12 @@ TEST_F(RegistryTest, AColdRepoAnswersFromDemandBeforeItIsFullyIndexedThenSettles
     EXPECT_FALSE(first.timed_out);
     EXPECT_TRUE(finds(*first.snapshot, "alphaFn250"));
     EXPECT_TRUE(finds(*first.snapshot, "alphaFn249")) << "its import is integrated too";
-    EXPECT_GT(first.snapshot->status().pending.size(), 0U) << "answered before the full index";
+    EXPECT_GT(first.snapshot->status().pending, 0U) << "answered before the full index";
     EXPECT_LT(first.snapshot->files().size(), 400U);
 
     const auto settled = host.settle({}, deadline);
     ASSERT_FALSE(settled.timed_out);
-    EXPECT_EQ(settled.snapshot->status().pending.size(), 0U);
+    EXPECT_EQ(settled.snapshot->status().pending, 0U);
     EXPECT_EQ(settled.snapshot->files().size(), 401U); // + package.json
     EXPECT_EQ(host.state(), HostState::warm);
     EXPECT_EQ(host.status().role, session::CacheRole::writer);
@@ -127,7 +127,7 @@ TEST_F(RegistryTest, OverBudgetTheLeastRecentlyUsedEvictsAndReloadsWarmFromTheCa
     const auto took = std::chrono::steady_clock::now() - start;
     ASSERT_TRUE(reloaded.snapshot);
     EXPECT_TRUE(finds(*reloaded.snapshot, "alphaFn59"));
-    EXPECT_EQ(reloaded.snapshot->status().pending.size(), 0U) << "warm: nothing to re-index";
+    EXPECT_EQ(reloaded.snapshot->status().pending, 0U) << "warm: nothing to re-index";
     EXPECT_EQ(ta.host().state(), HostState::warm);
     RecordProperty(
         "reload_ms",

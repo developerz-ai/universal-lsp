@@ -28,7 +28,7 @@ void ChangeLog::clear() {
 }
 
 void ChangeLog::record(const indexer::SnapshotPtr& after) {
-    if (!after || !after->status().pending.empty()) {
+    if (!after || after->status().pending != 0) {
         return; // partial: the next complete snapshot is diffed against the last complete one
     }
     const std::uint64_t epoch = after->status().epoch;

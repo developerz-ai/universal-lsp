@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <stop_token>
-#include <system_error>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -40,18 +39,19 @@ void WorkspaceIndex::discard_cache(const std::string& why, bool keep_base) {
     seed_ = {};
     if (ws_) {
         for (const auto& stored : ws_->files().stored()) {
-            forced_.insert(stored.path);
+            pending_.insert(stored.path);
         }
     }
-    if (options_.cache_dir && options_.write_cache) {
+    if (own_checkpoint_ && options_.cache_dir && options_.write_cache) {
         // Now, not with the next checkpoint: a process that ends before it must
         // not leave this one to be opened again.
-        std::error_code ec;
-        std::filesystem::remove(*options_.cache_dir / cache::index_file, ec);
-        if (ec) {
-            log(core::LogLevel::warn, "cannot remove the discarded index: " + ec.message());
+        try {
+            cache::discard_checkpoint(*options_.cache_dir, *own_checkpoint_);
+        } catch (const core::IoError& e) {
+            log(core::LogLevel::warn, "the discarded index stays on disk: " + e.problem());
         }
     }
+    own_checkpoint_.reset();
     if (answered) {
         ++epoch_;
         publish(true);
@@ -76,46 +76,33 @@ SettleReport WorkspaceIndex::integrate(const PathSet* only) {
 
 SettleReport WorkspaceIndex::integrate_pending(const PathSet* only) {
     if (needs_body_) {
-        load_answers(); // may queue stale files into forced_
+        load_answers(); // may queue stale files
     }
-    const workspace::SettleResult since = ws_->settle(integrated_);
-    if (!since.changed.empty() || !since.complete || !forced_.empty()) {
+    absorb();
+    if (!pending_.empty()) {
         load_answers(); // integrating needs the records and the resolutions
     }
-    const PathSet paths = take_pending(since, only);
+    PathSet paths = take_pending(only);
     try {
-        return integrate_files(paths, since.epoch);
+        return integrate_files(paths);
     } catch (...) {
-        forced_.insert(paths.begin(), paths.end());
+        pending_.merge(paths);
         throw;
     }
 }
 
-PathSet WorkspaceIndex::take_pending(const workspace::SettleResult& since, const PathSet* only) {
-    PathSet paths = std::move(forced_);
-    forced_.clear();
-    paths.insert(since.changed.begin(), since.changed.end());
-    if (!since.complete) { // older than the change log: compare everything
-        for (const auto& stored : ws_->files().stored()) {
-            paths.insert(stored.path);
-        }
-        for (const auto& record : live_.records()) {
-            paths.insert(record->path);
-        }
+PathSet WorkspaceIndex::take_pending(const PathSet* only) {
+    if (only == nullptr) {
+        return std::exchange(pending_, {});
     }
-    if (only != nullptr) { // demand: the rest stays pending, integrated later
-        for (auto it = paths.begin(); it != paths.end();) {
-            if (only->contains(*it)) {
-                ++it;
-            } else {
-                forced_.insert(paths.extract(it++));
-            }
-        }
+    PathSet paths; // demand: the rest stays pending, integrated later
+    for (const std::string& path : *only) {
+        paths.insert(pending_.extract(path));
     }
     return paths;
 }
 
-SettleReport WorkspaceIndex::integrate_files(const PathSet& paths, workspace::Epoch upto) {
+SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
     const workspace::FileTable& table = ws_->files();
     std::vector<ExtractRequest> requests;
     std::vector<core::JobTicket> tickets;
@@ -174,11 +161,11 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths, workspace::Ep
             if (ws_->generations().is_current(tickets[i])) {
                 upserts.push_back(std::move(outcome.record));
             } else {
-                forced_.insert(path); // superseded mid-flight: integrate the newer bytes later
+                pending_.insert(path); // superseded mid-flight: integrate the newer bytes later
             }
             break;
         case ExtractOutcome::Kind::cancelled:
-            forced_.insert(path);
+            pending_.insert(path);
             break;
         case ExtractOutcome::Kind::no_language:
         case ExtractOutcome::Kind::vanished:
@@ -198,7 +185,6 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths, workspace::Ep
     for (const std::string& problem : report.apply.problems) {
         log(core::LogLevel::warn, problem);
     }
-    integrated_ = upto;
     if (report.changed != 0) {
         ++epoch_;
         dirty_ = true;

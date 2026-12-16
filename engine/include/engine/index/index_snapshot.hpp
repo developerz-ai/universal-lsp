@@ -34,8 +34,10 @@ namespace ulsp::indexer {
 /// Carried by every answer: how far the snapshot is from the disk.
 struct IndexStatus {
     std::uint64_t epoch = 0;
-    /// Files known changed on disk and not integrated yet.
-    std::vector<std::string> pending;
+    /// How many files are known changed on disk and not integrated yet. Their names:
+    /// WorkspaceIndex::pending(). A copy in every snapshot would cost each chunk of a
+    /// cold index the whole backlog.
+    std::size_t pending = 0;
     /// The disk was walked and compared with this snapshot. False right after
     /// a warm start, until the stat reconcile finished.
     bool reconciled = false;

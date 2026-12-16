@@ -74,7 +74,7 @@ TEST_F(DamagedCacheTest, AnEditRebuildsThatProjectAndTheOtherNeverNotices) {
     test::write_file(repo("a") / "src/new.ts", "export function freshOne(): void {}\n");
     const auto after = a.host().settle({}, deadline);
     ASSERT_FALSE(after.timed_out);
-    EXPECT_TRUE(after.snapshot->status().pending.empty());
+    EXPECT_EQ(after.snapshot->status().pending, 0U);
     EXPECT_EQ(after.snapshot->files().size(), 32U);
     EXPECT_TRUE(finds(after.snapshot, "renamedFn"));
     EXPECT_TRUE(finds(after.snapshot, "freshOne"));
@@ -101,7 +101,7 @@ TEST_F(DamagedCacheTest, AQuestionRebuildsItForTheNextOne) {
     const auto next = a.host().settle({}, deadline);
     ASSERT_FALSE(next.timed_out);
     EXPECT_EQ(next.snapshot->files().size(), 31U);
-    EXPECT_TRUE(next.snapshot->status().pending.empty());
+    EXPECT_EQ(next.snapshot->status().pending, 0U);
     EXPECT_NO_THROW(decode_all(next.snapshot));
     EXPECT_TRUE(finds(next.snapshot, "alphaFn3"));
 }

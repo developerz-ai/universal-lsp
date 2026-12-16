@@ -190,7 +190,7 @@ TEST_F(OffloadTest, TheNextRequestAnswersWithWhatChangedOnDiskMeanwhile) {
     EXPECT_TRUE(finds(after.snapshot, "renamedFn"));
     EXPECT_FALSE(finds(after.snapshot, "alphaFn4"));
     EXPECT_FALSE(finds(after.snapshot, "alphaFn0"));
-    EXPECT_TRUE(after.snapshot->status().pending.empty());
+    EXPECT_EQ(after.snapshot->status().pending, 0U);
     // Handles from before: the same symbol, or nothing — never another one.
     const auto rows = indexer::resolve_symbol(*after.snapshot, kept);
     ASSERT_EQ(rows.size(), 1U);

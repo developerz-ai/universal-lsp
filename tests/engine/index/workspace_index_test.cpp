@@ -90,7 +90,7 @@ TEST_F(IndexFixture, ColdIndexResolvesAcrossFilesAndLanguages) {
     EXPECT_EQ(report.changed, 10U); // 9 sources + README (markdown)
     EXPECT_GT(report.parsed, 0U);
     EXPECT_TRUE(snap.status().reconciled);
-    EXPECT_TRUE(snap.status().pending.empty());
+    EXPECT_EQ(snap.status().pending, 0U);
     const std::string e = edges(snap);
     EXPECT_NE(e.find("src/main.ts:main -calls-> src/config.ts:parseConfig"), std::string::npos)
         << e;
@@ -245,11 +245,12 @@ TEST_F(IndexFixture, WarmStartReportsPendingFilesUntilSettled) {
     spit(repo() / "pkg/extra.py", "def extra():\n    return 2\n");
     auto warm = open();
     warm->reconcile();
-    EXPECT_EQ(warm->snapshot()->status().pending, std::vector<std::string>{"pkg/extra.py"});
+    EXPECT_EQ(warm->snapshot()->status().pending, 1U);
+    EXPECT_TRUE(warm->pending().contains("pkg/extra.py"));
     EXPECT_TRUE(indexer::resolve_symbol(*warm->snapshot(), "extra").empty());
     const auto report = warm->settle();
     EXPECT_EQ(report.changed, 1U);
-    EXPECT_TRUE(report.snapshot->status().pending.empty());
+    EXPECT_EQ(report.snapshot->status().pending, 0U);
     EXPECT_EQ(indexer::resolve_symbol(*report.snapshot, "extra").size(), 1U);
 }
 
@@ -448,7 +449,7 @@ TEST_F(IndexFixture, AStopDuringExtractionSkipsWhatIsQueuedAndKeepsEveryFilePend
     auto index = open(std::move(o));
     index->reconcile();
     const auto pending = index->snapshot()->status().pending;
-    ASSERT_GT(pending.size(), pool_.size());
+    ASSERT_GT(pending, pool_.size());
     EXPECT_THROW(static_cast<void>(index->settle()), core::Cancelled);
     EXPECT_LE(started.load(), pool_.size()) << "only what was already running may run";
     EXPECT_FALSE(index->complete());
@@ -475,7 +476,7 @@ TEST_F(IndexFixture, AnIndexStoppedPartWayIsCompletedByTheNextOne) {
     next->reconcile();
     next->load_answers();
     EXPECT_FALSE(next->complete());
-    EXPECT_FALSE(next->snapshot()->status().pending.empty());
+    EXPECT_NE(next->snapshot()->status().pending, 0U);
     const auto resumed = next->settle();
     EXPECT_TRUE(next->complete());
     EXPECT_EQ(resumed.parsed + 1, resumed.snapshot->files().size()) << "all but log.ts";

@@ -6,7 +6,7 @@ namespace ulsp::render {
 
 std::string freshness(const indexer::IndexStatus& status) {
     std::string out = "epoch " + std::to_string(status.epoch) + " · pending " +
-                      std::to_string(status.pending.size()) + " files";
+                      std::to_string(status.pending) + " files";
     if (!status.reconciled) {
         out += " · not reconciled with the disk yet";
     }

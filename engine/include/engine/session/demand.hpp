@@ -69,6 +69,22 @@ PathSet import_neighbours(std::span<const std::string> live_paths,
 /// directory prefix with any of `focus` first, then by path.
 std::vector<std::string> prioritize(std::span<const std::string> pending, const PathSet& focus);
 
+/// Hands the pending files out in that order, a chunk at a time. They are ordered
+/// once per focus, not once per chunk: what turns up meanwhile comes after them.
+class BulkOrder {
+public:
+    /// Orders by this from the next chunk on.
+    void focus(PathSet files);
+
+    /// At most `n` (> 0) files of `pending`: none only when it is empty.
+    PathSet next(const PathSet& pending, std::size_t n);
+
+private:
+    PathSet focus_;
+    std::vector<std::string> ordered_;
+    std::size_t at_ = 0; // ordered_[0, at_) was handed out
+};
+
 } // namespace ulsp::session
 
 #endif // ULSP_ENGINE_SESSION_DEMAND_HPP

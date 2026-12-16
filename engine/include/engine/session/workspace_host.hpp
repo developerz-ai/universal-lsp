@@ -387,7 +387,8 @@ private:
     /// The background's, held from chunk to chunk. The host thread never waits for
     /// one: a `settle` does that on its client's thread and keeps the slot there.
     std::optional<IndexSlots::Slot> slot_;
-    PathSet focus_;
+    /// What the bulk work takes next; its focus is what the last request was about.
+    BulkOrder order_;
     /// The files clients have open: told to every index this host opens.
     PathSet interactive_;
     /// The lowest epoch the next index may start from (IndexOptions::min_epoch).

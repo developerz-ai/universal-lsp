@@ -75,10 +75,10 @@ std::string rules_bytes(const analysis::extract::ExtractionRules& r, std::string
 /// said where it goes.
 std::string type_bytes(const plugin::TypeRuleTables& tables) {
     const auto& [style, nodes, metatables, nullish, opaque, array_type, promise_type, primitives,
-                 optional_type, union_type, closed_classes, object_members, strict_arity,
-                 nested_types, open_classes, agreeing_writes, self_calls, constructor,
+                 optional_type, union_type, object_members, nested_types, constructor,
                  class_factories, visibility_calls, attributes, never, returns_receiver,
-                 rebinds_self, static_receivers, bare_members, self_name, properties_apart] =
+                 rebinds_self, self_name, closed_classes, strict_arity, open_classes,
+                 agreeing_writes, self_calls, static_receivers, bare_members, properties_apart] =
         tables;
     std::string out = style;
     for (const auto& rule : nodes) {

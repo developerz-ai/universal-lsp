@@ -251,13 +251,8 @@ struct TypeRuleTables {
     std::vector<std::string> primitives;
     std::string optional_type;
     std::string union_type;
-    bool closed_classes = false;
     std::vector<std::string> object_members;
-    bool strict_arity = false;
     std::string nested_types;
-    bool open_classes = false;
-    bool agreeing_writes = false;
-    bool self_calls = false;
     std::string constructor;
     std::vector<std::string> class_factories;
     std::vector<std::string> visibility_calls;
@@ -266,11 +261,16 @@ struct TypeRuleTables {
     std::vector<std::string> returns_receiver;
     /// Members whose block runs on another `self` (Ruby `instance_eval`).
     std::vector<std::string> rebinds_self;
+    std::string self_name;
+    bool closed_classes = false;
+    bool strict_arity = false;
+    bool open_classes = false;
+    bool agreeing_writes = false;
+    bool self_calls = false;
     /// `Repo.Create()` with `Repo` named nowhere in the file: a type of another.
     bool static_receivers = false;
     /// A class's methods read its fields and properties without `this`.
     bool bare_members = false;
-    std::string self_name;
     bool properties_apart = false;
 };
 

@@ -274,6 +274,8 @@ private:
     bool background_step();
     void ensure_loaded();
     void open_index();
+    /// Queues an unload that happens if `still` holds when its turn comes.
+    std::future<void> post_eviction(std::function<bool(const WorkspaceHost&)> still);
     /// Drops the index, checkpointed first when this process writes.
     void close_index();
     void unload();
@@ -293,9 +295,9 @@ private:
     std::atomic<std::size_t> sessions_{0};
     std::atomic<std::uint64_t> memory_{0};
     std::atomic<std::uint64_t> unloads_{0};
-    /// The host thread is dropping the heap, or about to decide it: a use that
-    /// comes now has to ask for a reload (`wake`).
-    std::atomic<bool> unloading_{false};
+    /// Evictions queued or under way: a use that comes now has to ask for a
+    /// reload (`wake`).
+    std::atomic<std::uint32_t> evictions_{0};
 
     /// Counts one background integration as begun for its lifetime.
     class IntegrationSpan {

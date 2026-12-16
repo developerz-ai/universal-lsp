@@ -67,9 +67,9 @@ void WorkspaceHost::load() {
 
 void WorkspaceHost::wake() {
     touch();
-    // `unloading_` first: an unload ends by making the state `evicted`.
-    if (unloading_.load() || state() == HostState::evicted) {
-        load(); // runs after an unload under way
+    // `evictions_` first: an eviction ends with the state `evicted`.
+    if (evictions_.load() != 0 || state() == HostState::evicted) {
+        load(); // runs after the evictions queued or under way
     }
 }
 
@@ -98,22 +98,23 @@ void WorkspaceHost::set_interactive(const std::string& path, bool interactive) {
 }
 
 std::future<void> WorkspaceHost::evict() {
-    return post([this](const std::stop_token& /*host_stop*/) {
-        unloading_.store(true);
-        unload();
-        unloading_.store(false);
-    });
+    return post_eviction([](const WorkspaceHost& /*host*/) { return true; });
 }
 
 std::future<void>
 WorkspaceHost::evict_unless_used_since(std::chrono::steady_clock::time_point seen) {
-    return post([this, seen](const std::stop_token& /*host_stop*/) {
-        // Announced before the look: a use that comes after it sees `unloading_`.
-        unloading_.store(true);
-        if (last_used() <= seen) {
+    return post_eviction([seen](const WorkspaceHost& host) { return host.last_used() <= seen; });
+}
+
+std::future<void> WorkspaceHost::post_eviction(std::function<bool(const WorkspaceHost&)> still) {
+    evictions_.fetch_add(1); // before it is queued: `wake` queues its reload behind it
+    // Counted until the task is gone, run or not.
+    std::shared_ptr<void> counted(nullptr, [this](void*) { evictions_.fetch_sub(1); });
+    return post([this, still = std::move(still),
+                 counted = std::move(counted)](const std::stop_token& /*host_stop*/) {
+        if (still(*this)) {
             unload();
         }
-        unloading_.store(false);
     });
 }
 

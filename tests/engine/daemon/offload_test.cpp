@@ -260,6 +260,22 @@ TEST_F(OffloadTest, AnEditDuringTheUnloadReloads) {
     EXPECT_TRUE(test::wait_until([&] { return loads_.load() == 2 && a.host().loaded(); }));
 }
 
+// Evicted for memory while the host was busy: the edit comes before the eviction
+// starts, and still brings the workspace back after it.
+TEST_F(OffloadTest, AnEditBehindAQueuedEvictionReloads) {
+    test::make_chain_repo(repo("a"), "alpha", 5);
+    session::WorkspaceRegistry registry(options());
+    const session::Lease a = registry.acquire(repo("a"));
+    ASSERT_FALSE(a.host().settle({}, deadline).timed_out);
+    gate_->close();
+    ASSERT_TRUE(gate_->holds());
+    auto evicted = a.host().evict();
+    a.host().wake();
+    gate_->open();
+    ASSERT_EQ(evicted.wait_for(deadline), std::future_status::ready);
+    EXPECT_TRUE(test::wait_until([&] { return loads_.load() == 2 && a.host().loaded(); }));
+}
+
 // A reload slower than the answer deadline: no answer before the disk is walked
 // (MCP: retry), then the cached state marked as cut short (MCP: `partial`,
 // mcp_conformance_test.cpp), then the caught-up one.

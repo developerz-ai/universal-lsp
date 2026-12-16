@@ -1,60 +1,12 @@
 #include "lexical_hints.hpp"
 
+#include "text_scan.hpp"
+
 #include <algorithm>
 #include <array>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
-
-// Bound on how far a hint looks: hints are about adjacent tokens, and an
-// unbounded scan over a minified line would be quadratic in the line length.
-constexpr std::uint32_t kReach = 96;
-
-bool ident(char c) {
-    const auto u = static_cast<unsigned char>(c);
-    return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') || c == '_' ||
-           c == '$' || u >= 0x80;
-}
-
-bool space(char c) {
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
-}
-
-bool inline_space(char c) {
-    return c == ' ' || c == '\t';
-}
-
-std::uint32_t skip_back(std::string_view s, std::uint32_t i, bool (*pred)(char)) {
-    const std::uint32_t floor = i > kReach ? i - kReach : 0;
-    while (i > floor && pred(s[i - 1])) {
-        --i;
-    }
-    return i;
-}
-
-std::uint32_t skip_fwd(std::string_view s, std::uint32_t i, bool (*pred)(char)) {
-    const auto limit = static_cast<std::uint32_t>(std::min<std::size_t>(s.size(), i + kReach));
-    while (i < limit && pred(s[i])) {
-        ++i;
-    }
-    return i;
-}
-
-// Identifier ending at `end`, `@`/`@@` sigils included (Ruby instance variables).
-std::string_view ident_ending_at(std::string_view s, std::uint32_t end) {
-    auto i = skip_back(s, end, ident);
-    while (i > 0 && s[i - 1] == '@') {
-        --i;
-    }
-    const auto text = s.substr(i, end - i);
-    return text.empty() || (text.front() >= '0' && text.front() <= '9') ? std::string_view{} : text;
-}
-
-std::string_view ident_starting_at(std::string_view s, std::uint32_t begin) {
-    const auto end = skip_fwd(s, begin, ident);
-    const auto text = s.substr(begin, end - begin);
-    return text.empty() || (text.front() >= '0' && text.front() <= '9') ? std::string_view{} : text;
-}
 
 bool is_keyword(std::string_view word) {
     constexpr std::array kWords{
@@ -113,6 +65,22 @@ bool self_word(std::string_view w) {
     return w == "this" || w == "self" || w == "$this" || w == "@";
 }
 
+/// Whether the C++ `::` at `at` follows nothing it could qualify: it starts at
+/// the global namespace. After a space stands an operator or a keyword, or
+/// else a name (`a ::f()`), of which nothing is said.
+bool starts_global(std::string_view s, std::uint32_t at) {
+    const auto before = skip_back(s, at, space);
+    const auto word = ident_ending_at(s, before);
+    if (word.empty()) {
+        return before == 0 || (s[before - 1] != '>' && s[before - 1] != ')');
+    }
+    constexpr std::array keywords{
+        std::string_view{"return"},    std::string_view{"case"},     std::string_view{"else"},
+        std::string_view{"do"},        std::string_view{"throw"},    std::string_view{"new"},
+        std::string_view{"co_return"}, std::string_view{"co_await"}, std::string_view{"co_yield"}};
+    return before < at && std::ranges::find(keywords, word) != keywords.end();
+}
+
 bool capitalized(std::string_view w) {
     return !w.empty() && w.front() >= 'A' && w.front() <= 'Z';
 }
@@ -130,11 +98,17 @@ Receiver chained(std::string_view s, std::uint32_t begin, std::string_view name,
     if (access == begin) {
         return {.text = name, .path = path};
     }
+    const auto end = static_cast<std::uint32_t>(begin + name.size());
+    const auto global = [&] {
+        return syntax.global && s[access] == ':' && starts_global(s, access);
+    };
+    if (path && global()) {
+        return {.text = s.substr(access, end - access), .path = true};
+    }
     auto owner = ident_ending_at(s, skip_back(s, access, space));
     if (self_word(owner)) {
         return {.text = name, .path = path};
     }
-    const auto end = static_cast<std::uint32_t>(begin + name.size());
     bool all_capitalized = capitalized(name);
     for (;;) {
         // Or a chain longer than code has: each use would carry all before it.
@@ -150,6 +124,9 @@ Receiver chained(std::string_view s, std::uint32_t begin, std::string_view name,
                 return {.text = "?", .path = path};
             }
             return {.text = text, .path = path || all_capitalized};
+        }
+        if (path && global()) {
+            return {.text = s.substr(access, end - access), .path = true};
         }
         owner = ident_ending_at(s, skip_back(s, access, space));
     }
@@ -244,6 +221,9 @@ Receiver receiver_before(std::string_view source, std::uint32_t at, MemberSyntax
         i -= 1;
     } else {
         return {};
+    }
+    if (syntax.global && path && starts_global(source, i)) {
+        return {.text = source.substr(i, 2), .path = true};
     }
     i = skip_back(source, i, space);
     if (i == 0) {

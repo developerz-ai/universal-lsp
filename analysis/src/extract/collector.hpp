@@ -88,6 +88,9 @@ public:
     /// variable in `locals`, the index of their tree.
     void find_locals(const parse::LocalsIndex& locals);
 
+    /// Notes the type parameters the tree of `root` declares (type_parameters.cpp).
+    void find_type_parameters(TSNode root, std::string_view language);
+
     /// `receivers`: the host language's, for receivers and bindings.
     FileFacts finalize(std::string language, const ReceiverRules& receivers) &&;
 
@@ -99,6 +102,8 @@ private:
     void add_defs(FileFacts& f, Interner& intern, Rows& rows) const;
     // collector_refs.cpp
     void add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers, Rows& rows);
+    /// `name` at `at` is a type parameter of a declaration around it.
+    bool type_parameter(std::string_view name, TSNode at) const;
     std::uint32_t extended_type(const FileFacts& f, TSNode owner, TSNode more) const;
     // collector_imports.cpp
     std::string import_spec(TSNode prefix, TSNode source) const;
@@ -188,6 +193,9 @@ private:
     std::pmr::vector<Span> skips_;                  // `@reference.skip`: nothing in them is a use
     std::pmr::vector<TSNode> maybe_local_;          // `@reference.local`
     std::pmr::unordered_set<std::uint64_t> hidden_; // span_key of those that are one
+
+    /// Name -> the declarations that have a type parameter of that name.
+    std::pmr::unordered_map<std::string_view, std::pmr::vector<Span>> type_parameters_;
 
     struct {
         std::size_t defs = 0;

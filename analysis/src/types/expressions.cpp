@@ -184,6 +184,16 @@ TermId Generator::read_member(TermId obj, TSNode property, TSNode at) {
     return out;
 }
 
+TermId Generator::member_elsewhere(TSNode object, TSNode property) {
+    const auto* r = ts_node_is_null(object) ? nullptr : rule(object);
+    if (r == nullptr || r->role != Role::identifier || ts_node_is_null(property) ||
+        lookup(text(object)) != nullptr || named_type(text(object), 0) != kNoId) {
+        return kNoId;
+    }
+    return store_.foreign(store_.intern(text(property)),
+                          store_.nominal(store_.intern(text(object))));
+}
+
 TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     // `a.b(x)` spelled as one node (Java, Ruby): `property` names the member,
     // `object` the receiver; without a receiver the call is a bare one.
@@ -229,11 +239,11 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     TermId callee_type = kNoId;
     const bool counted = rules_.strict_arity && plain(arg_nodes);
     if (!ts_node_is_null(receiver)) {
-        // A receiver nothing in this file binds (`Repo.create()`) is unknown:
-        // a class, a statically imported or an inherited field — only the
-        // resolver, which sees imports and bases, can tell which.
         const auto obj = expr(receiver, depth + 1);
         callee_type = read_member(obj, callee, n);
+        if (const auto elsewhere = member_elsewhere(receiver, callee); elsewhere != kNoId) {
+            callee_type = elsewhere;
+        }
         if (counted) {
             checks_.method_calls.push_back(
                 {.receiver = obj,
@@ -244,6 +254,11 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     } else if (cr != nullptr && cr->role == Role::member) {
         TermId obj = kNoId;
         callee_type = member(callee, *cr, depth + 1, &obj);
+        if (const auto elsewhere =
+                member_elsewhere(field(callee, cr->object), field(callee, cr->property));
+            elsewhere != kNoId) {
+            callee_type = elsewhere;
+        }
         if (cr->method) {
             args.push_back(obj); // `a:b(x)` is `a.b(a, x)`
         } else if (counted) {

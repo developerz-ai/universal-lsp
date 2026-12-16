@@ -60,6 +60,14 @@
           (identifier) @import.name
           (scoped_identifier name: (identifier) @import.name)
           (use_as_clause alias: (identifier) @import.name)]))))) @import
+; `use crate::{a::B, {C, D}}`: braces that add no path.
+(use_declaration
+  argument: (scoped_use_list
+    list: (use_list
+      (use_list [
+        (identifier) @import.name
+        (scoped_identifier name: (identifier) @import.name)
+        (use_as_clause alias: (identifier) @import.name)])))) @import
 (use_declaration
   argument: (use_list [
     (identifier) @import.name

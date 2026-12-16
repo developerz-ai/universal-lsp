@@ -88,7 +88,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         r.def_qname.push_back(ws.strings.intern(r.surface().str(defs.qualified_name[d])));
         r.def_type.push_back(ws.strings.intern(r.surface().str(defs.type[d])));
         by_name.emplace_back(name, d);
-        if (defs.parent[d] == kNone) {
+        if (defs.parent[d] == kNone && !rust_associated(r, d)) {
             exports.emplace_back(name, d);
         }
     }

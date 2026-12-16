@@ -44,7 +44,7 @@ ref read Deno @27:15-27:19 in=token
 ref call get @27:24-27:27 in=token recv=Deno.env
 ref read supabase @28:14-28:22 in=rows
 ref call from @28:23-28:27 in=rows recv=supabase
-ref call select @28:40-28:46 in=rows recv=?
+ref call select @28:40-28:46 in=rows recv=? rpath=supabase from()
 ref read test @30:1-30:5
 ref call only @30:6-30:10 recv=test
 bind repo: Repository in=UsersController

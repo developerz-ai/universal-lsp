@@ -76,7 +76,10 @@ TypeScript, Lua and Python, each from its plugin's `types` table
 - **Members of types from other files** are a path the resolver follows:
   `repo.find().get()` with `Repo` imported types `get`'s receiver as
   `Repo find()`, and each hop is a certain lookup of the member and its
-  `Defs::type` in the file declaring it — or the whole path is unknown.
+  `Defs::type` in the file declaring it — or the whole path is unknown. A
+  name this file neither binds nor declares may be such a type:
+  `Repo.create().find()` is the path `Repo create()`, unknown when the resolver
+  finds no class `Repo`.
 - **Python with annotations**: parameters, returns, assignments, `list[T]`,
   `Optional[T]`, `A | None`; a class called is an instance, `self` is the
   instance; a decorated member is unknown (a decorator may make it anything),

@@ -90,8 +90,6 @@ ref type Color @21:5-21:10 in=Color.next
 ref call check @28:9-28:14 in=Point.Point
 ref type Point @33:12-33:17 in=Point.origin
 ref instantiate Point @34:20-34:25 in=Point.origin
-ref type T @38:13-38:14 in=Store
-ref type T @39:14-39:15 in=Store.put
 ref decorate Audited @42:2-42:9 in=Circle
 ref inherit Shape @43:31-43:36 in=Circle
 ref type Store @44:13-44:18 in=Circle.store
@@ -134,7 +132,6 @@ ref decorate RequestMapping @100:6-100:20 in=Canvas.one
 ref type Object @107:18-107:24 in=Pair.same
 ref type Pair @108:33-108:37 in=Pair.same
 ref call holds @108:51-108:56 in=Pair.same recv=pair
-bind item: T in=Store.put
 bind store: Store in=Circle
 bind store: Store in=Circle.Circle
 bind store: Store in=Circle

@@ -22,6 +22,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -138,6 +139,10 @@ public:
 
     /// The bare-name chain (no receiver) for `name` seen from `enclosing`.
     Outcome by_name(std::string_view name, extract::RefContext context, std::uint32_t enclosing);
+
+    /// `alias S.Repo` after `alias Shop, as: S`: the files of `Shop.Repo`, set
+    /// in `imports`, this file's (imports_elixir.cpp).
+    void elixir_imports(std::vector<ImportResolution>& imports);
 
     /// A type name resolved to exactly one class-like definition, or nullopt.
     std::optional<SymRef> type_named(std::string_view name, std::uint32_t enclosing,
@@ -325,7 +330,25 @@ private:
 
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
 
-    Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context);
+    Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context,
+                            std::uint32_t enclosing);
+    // rust_names.cpp
+    /// The imports binding `name`; in Rust those of the innermost scope that
+    /// has one, kept in `held`.
+    std::span<const std::uint32_t> imports_in_view(Sid name, std::uint32_t enclosing,
+                                                   std::vector<std::uint32_t>& held) const;
+    // imports_rust.cpp
+    /// Import `row`; of `use a::{b, c::D}` the one path that binds `bound`, in `held`.
+    const ImportResolution& import_of(std::uint32_t row, std::string_view bound,
+                                      ImportResolution& held) const;
+    // rust_names.cpp
+    /// `found` as `receiver::m` without the members of another file's type that
+    /// is only called as this file's `receiver` is.
+    Outcome rust_own_type(std::string_view receiver, Outcome found) const;
+    /// What a `use` in a function around `enclosing` binds `name` to, when no
+    /// item further in is called that.
+    Outcome rust_use(Sid name, std::string_view text, extract::RefContext context,
+                     std::uint32_t enclosing);
 
     /// A workspace-table entry this file may land on: not another file's
     /// internal-linkage definition, unless it is a header this file includes.

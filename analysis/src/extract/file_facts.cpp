@@ -75,6 +75,9 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
     if (locals) {
         out.find_locals(*locals);
     }
+    if (!status.cancelled) {
+        out.find_type_parameters(root, language.id());
+    }
 }
 
 } // namespace

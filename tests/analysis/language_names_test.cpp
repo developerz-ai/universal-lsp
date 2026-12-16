@@ -168,6 +168,29 @@ TEST(ElixirNames, AnAliasIsReadThroughTheOnesBeforeIt) {
     expect(found, "u.ex:V.three -calls[resolved]-> c.ex:Shop.Repo.Cache.get");
 }
 
+TEST(ElixirNames, AnAliasReadThroughAnotherGivesTheFileImportToo) {
+    const auto user = [](const char* top) {
+        return "defmodule U do\n" + std::string(top) + "  def go(), do: Repo.get()\nend\n";
+    };
+    const auto whole = edges({{"repo.ex", kRepo}, {"u.ex", user("  alias Shop.Repo\n")}});
+    const std::string chain = user("  alias Shop, as: S\n  alias S.Repo\n");
+    expect(whole, "u.ex -imports[resolved]-> repo.ex");
+    EXPECT_EQ(edges({{"repo.ex", kRepo}, {"u.ex", chain}}), whole);
+    // `import` of an aliased name, and the module coming later.
+    const std::string imported =
+        "defmodule U do\n  alias Shop.Repo\n  import Repo\n  def go(), do: 1\nend\n";
+    graph::CodeGraph g;
+    test::load(g, {{"u.ex", chain}, {"v.ex", imported}});
+    test::feed(g, "repo.ex", kRepo);
+    g.settle();
+    const auto found = test::reference_edges(g);
+    expect(found, "u.ex -imports[resolved]-> repo.ex");
+    expect(found, "v.ex -imports[resolved]-> repo.ex");
+    g.remove("repo.ex");
+    g.settle();
+    EXPECT_EQ(test::reference_edges(g), "");
+}
+
 TEST(ElixirNames, APrivateFunctionHasNoRemoteCaller) {
     const std::string repo = "defmodule Shop.Repo do\n  def open(), do: secret()\n  def";
     const std::string rest = " secret(), do: 1\nend\n";
@@ -254,6 +277,39 @@ TEST(PhpNames, AMethodMadeFinalElsewhereIsKnown) {
 }
 
 // ---- Java, Kotlin
+
+TEST(JavaNames, ACaseLabelIsTheSelectorsEnumMember) {
+    const auto found =
+        edges({{"a/Color.java", "package a;\npublic enum Color { RED, GREEN }\n"},
+               {"a/Light.java", "package a;\npublic enum Light { RED, AMBER }\n"},
+               {"a/Use.java", "package a;\nclass Use {\n  static final int MAX = 1;\n"
+                              "  void k(Color c) { switch (c) { case RED: break; default: } }\n"
+                              "  int m(Light c) { return switch (c) { case RED, AMBER -> 1; }; }\n"
+                              "  void n() { switch (next()) { case RED: } }\n"
+                              "  void o(int i) { switch (i) { case MAX: } } }\n"}});
+    expect(found, "a/Use.java:Use.k -reads[heuristic]-> a/Color.java:Color.RED");
+    expect(found, "a/Use.java:Use.m -reads[heuristic]-> a/Light.java:Light.RED");
+    expect(found, "a/Use.java:Use.m -reads[heuristic]-> a/Light.java:Light.AMBER");
+    EXPECT_EQ(found.find("Use.k -reads[heuristic]-> a/Light.java"), std::string::npos);
+    EXPECT_EQ(found.find("Use.n -reads[resolved]"), std::string::npos) << found;
+    EXPECT_EQ(found.find("Use.n -reads[heuristic]->"), std::string::npos) << found;
+}
+
+TEST(JavaNames, AFactoryOfAClassFromAnotherFileGivesItsType) {
+    const Files lib{{"a/Repo.java",
+                     "package a;\npublic class Repo { static Repo create() { return null; }\n"
+                     "  void find() {} }\n"},
+                    {"a/Other.java", "package a;\npublic class Other { void find() {} }\n"}};
+    auto files = lib;
+    files["a/Use.java"] = "package a;\nclass Use { void h() { var r = Repo.create(); r.find(); }\n"
+                          "  void g() { Repo.create().find(); }\n"
+                          "  void f() { var r = Missing.create(); r.find(); } }\n";
+    const auto found = edges(files);
+    expect(found, "a/Use.java:Use.h -calls[resolved]-> a/Repo.java:Repo.find");
+    expect(found, "a/Use.java:Use.g -calls[resolved]-> a/Repo.java:Repo.find");
+    EXPECT_EQ(found.find("Other.find\n"), found.find("Other.find\n", found.find("Use.f"))) << found;
+    EXPECT_EQ(found.find("Use.f -calls[resolved]"), std::string::npos) << found;
+}
 
 TEST(JavaNames, APrivateMethodIsNotInherited) {
     const std::string util = "package p;\npublic class Util { public static void g() {} }\n";

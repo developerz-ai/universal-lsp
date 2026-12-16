@@ -25,6 +25,10 @@ using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, bool, bool, std::strin
 
 std::vector<Entry> entries(const FileRecord& r);
 
+/// Rust: an item of an `impl` or a trait. No bare name and no module path
+/// reaches it, only its type's (`Self::Error`, `Line::new`).
+bool rust_associated(const FileRecord& r, std::uint32_t def);
+
 FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
                         std::string_view path);
 

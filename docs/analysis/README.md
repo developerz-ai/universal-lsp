@@ -223,7 +223,8 @@ files and rewrites only their edges.
   ≤ 8 deep; a barrel's own definition shadows what it re-exports); Python
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
   by `from . import x`; Rust crate root + `mod` files + `self`/`super`/`crate`
-  (inline `mod {}` aware); Go `go.mod` module path → package directory (no
+  (inline `mod {}` aware), each path of `use a::{b, c::{D, E as F}}` on its own
+  (`resolve/imports_rust.cpp`); Go `go.mod` module path → package directory (no
   `_test.go`); Java package path → class file, `.*` → directory, a Kotlin
   `a.b.X` → a Kotlin or Java file declaring that qualified name. The resolver
   probes package directories and class owners under the importer's
@@ -253,7 +254,8 @@ files and rewrites only their edges.
   enclosing namespaces outward with the using-directives in effect, then
   argument-dependent lookup. It sees one translation unit in the order the
   preprocessor reads it (`resolve/translation_unit.hpp`), up to the reference.
-  Aliases and using statements are resolved where they are declared. A local
+  Aliases and using statements are resolved where they are declared. `::f()`
+  starts at the global namespace. A local
   variable, template parameter or type alias hides what is further out and
   binds to nothing indexed (`FileFacts::cpp`). Evidence that cannot decide — a
   macro of the name, a statement inside `#if`, an include closure past
@@ -285,7 +287,13 @@ files and rewrites only their edges.
   calls `level=`.
 - **Elixir modules** (`resolve/imports_elixir.cpp`) are named whole: an `alias`, or a nested
   `defmodule`, expands the first segment from where it stands to the end of its block; `import`,
-  `require` and `use` give no short name. `String` is never `Shop.Orders.String`.
+  `require` and `use` give no short name. `String` is never `Shop.Orders.String`. The file-level
+  import edge of `alias S.Repo` goes where `Shop.Repo` is, after `alias Shop, as: S`.
+- **Type parameters** (`extract/type_parameters.cpp`): inside `class Box<T>` the name `T` is no
+  reference and types no receiver, whatever type `T` the workspace has; `T::new()` stays unknown.
+  C++ templates are its own lookup's.
+- **Java case labels**: `case RED:` is read as a member of the variable switched over. A selector
+  that is any other expression gives candidates.
 - **Swift modules** (`resolve/imports_swift.cpp`) are SwiftPM targets, `Sources/<Target>/` or
   `Tests/<Target>/` of a package; one package inside another is told by its `Package.swift`. No
   manifest is read for dependencies, so what another package declares is only a candidate, and an
@@ -294,6 +302,11 @@ files and rewrites only their edges.
   from prose and table cells once, at extraction. "Docs that name X" and docs
   drift answer from them; no query parses Markdown.
 - **Python parameters** are `FileFacts::params`, not definitions: no symbol
+- **Rust bare names** (`resolve/rust_names.cpp`) never reach an item of an `impl` or a trait
+  (`type Error`, `fn default`): only a path does, `Self::Error`, `Line::default`. A module is one
+  file's, so another file's `tests::Result` is not this one's `Result`. A `use` inside a function
+  holds in that function and hides the item around it; two of one name in one function give
+  candidates, since which block each stands in is not recorded.
   row, no graph node, no search postings (as definitions they cost django +40%
   live memory and +45% cache). A keyword label `f(tags=1)` binds the parameter
   when its call resolves, with proof, to one callee declaring a keyword-eligible

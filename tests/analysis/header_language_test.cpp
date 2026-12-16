@@ -19,6 +19,13 @@ std::string_view header(std::string_view text, const parse::DetectOverrides& ove
     return lang == nullptr ? "<none>" : lang->id();
 }
 
+TEST(HeaderLanguage, ATemplatedBaseIsCpp) {
+    for (const std::string_view text : {"struct D : Base<T> {\n};\n", "class D : Base<T> {};\n",
+                                        "struct D : ns::Base<int> {};\n"}) {
+        EXPECT_EQ(header(text), "cpp") << text;
+    }
+}
+
 TEST(HeaderLanguage, ConstructsOnlyCppHasMakeItCpp) {
     for (const std::string_view text :
          {"namespace a {\n}\n", "namespace a::b { int f(); }\n", "inline namespace v1 {\n}\n",

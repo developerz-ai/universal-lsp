@@ -129,14 +129,8 @@ ref write code @83:18-83:22 in=Constructs.Color.Color recv=this
 ref type String @86:16-86:22 in=Constructs.Color.get
 ref decorate Retention @91:6-91:15 in=Constructs.Audited
 ref type String @93:9-93:15 in=Constructs.Audited.value
-ref type T @98:39-98:40 in=Constructs.Base
 ref type Shape @98:49-98:54 in=Constructs.Base
-ref type T @99:28-99:29 in=Constructs.Base.make
-ref type R @101:17-101:18 in=Constructs.Base.with
-ref type R @101:20-101:21 in=Constructs.Base.with
 ref type Function @101:27-101:35 in=Constructs.Base.with
-ref type T @101:44-101:45 in=Constructs.Base.with
-ref type R @101:57-101:58 in=Constructs.Base.with
 ref call apply @102:27-102:32 in=Constructs.Base.with recv=mapper rtype=Function
 ref call make @102:33-102:37 in=Constructs.Base.with
 ref decorate Audited @106:6-106:13 in=Constructs.total
@@ -168,7 +162,9 @@ ref call stream @133:22-133:28 in=Constructs.total recv=items rtype=List
 ref call mapToDouble @133:31-133:42 in=Constructs.total recv=? rpath=List stream()
 ref read area @133:50-133:54 in=Constructs.total recv=Shape
 ref call sum @133:56-133:59 in=Constructs.total recv=? rpath=List stream() mapToDouble()
+ref read ON @139:18-139:20 in=Constructs.weight recv=n
 ref type Color @146:21-146:26 in=Constructs.tone
+ref read RED @149:18-149:21 in=Constructs.tone recv=color
 ref type String @156:12-156:18 in=Constructs.name
 ref type Object @156:24-156:30 in=Constructs.name
 ref type Square @158:18-158:24 in=Constructs.name
@@ -179,8 +175,6 @@ ref type String @164:29-164:35 in=Constructs.main
 ref call println @165:20-165:27 in=Constructs.main recv=System.out
 ref call name @165:28-165:32 in=Constructs.main
 ref call unit @165:39-165:43 in=Constructs.main recv=Shape
-ref type R @169:19-169:20 in=Visitor
-ref type R @170:5-170:6 in=Visitor.visit
 ref type Constructs @170:13-170:23 in=Visitor.visit
 ref type Shape @170:24-170:29 in=Visitor.visit recv=Constructs
 bind repo: Repo in=Constructs
@@ -229,6 +223,7 @@ Constructs.java:Constructs.main -calls[resolved]-> Constructs.java:Constructs.Sh
 Constructs.java:Constructs.main -calls[resolved]-> Constructs.java:Constructs.name
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Circle
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Square
+Constructs.java:Constructs.tone -reads[heuristic]-> Constructs.java:Constructs.Color.RED
 Constructs.java:Constructs.tone -references[resolved]-> Constructs.java:Constructs.Color
 Constructs.java:Constructs.total -calls[heuristic]-> Constructs.java:Constructs.Shape.area
 Constructs.java:Constructs.total -calls[heuristic]-> Constructs.java:Constructs.total.Local.twice

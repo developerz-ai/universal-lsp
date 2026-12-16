@@ -89,6 +89,38 @@ std::string Lookup::elixir_module(std::string_view text, std::uint32_t enclosing
     return whole + std::string(rest);
 }
 
+void Lookup::elixir_imports(std::vector<ImportResolution>& imports) {
+    if (self_.language != "elixir") {
+        return;
+    }
+    const auto here = at_;
+    for (std::uint32_t row = 0; row < imports.size(); ++row) {
+        const auto spec = facts_.str(facts_.imports.spec[row]);
+        at_ = facts_.imports.range[row].bytes.begin;
+        auto around = extract::kNone;
+        for (std::uint32_t d = 0; d < facts_.defs.size(); ++d) { // the innermost comes last
+            const auto& bytes = facts_.defs.range[d].bytes;
+            if (bytes.begin > at_) {
+                break;
+            }
+            if (module_kind(facts_.defs.kind[d]) && at_ < bytes.end) {
+                around = d;
+            }
+        }
+        const auto whole = elixir_module(spec, around);
+        if (whole == spec) {
+            continue;
+        }
+        consult(whole); // as watch_import does
+        consult(std::string_view(whole).substr(whole.rfind('.') + 1));
+        const auto meant = detail::resolve_elixir(
+            {.language = self_.language, .importer = {}, .spec = whole, .bound = {}}, ws_);
+        imports[row].targets = meant.targets;
+        imports[row].external = meant.external;
+    }
+    at_ = here;
+}
+
 Outcome Lookup::elixir_named(const std::string& qualified, RefContext context) {
     consult(qualified); // as watch_import does
     consult(std::string_view(qualified).substr(qualified.rfind('.') + 1));

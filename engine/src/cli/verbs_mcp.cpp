@@ -76,9 +76,18 @@ Answer path_alternatives(Session& s) {
                          "name a symbol between the two to see routes through it");
     }
     p.allow_heuristic = s.args().has("--allow-heuristic");
-    // Exit 1 is "no path", a proven verdict: the search is never cut short.
+    // Exit 1 is "no path", a proven verdict: the search gets a day, and one
+    // that still found nothing by then is neither a 1 nor a 0.
     return answer(
-        s, [&](const mcp::ToolEnv& env) { return mcp::path(env, p); }, std::chrono::hours(24));
+        s,
+        [&](const mcp::ToolEnv& env) {
+            render::Frame frame = mcp::path(env, p);
+            if (frame.status == "partial" && frame.body.empty()) {
+                throw VerbFailure(Exit::internal, frame.summary, "name a symbol between the two");
+            }
+            return frame;
+        },
+        std::chrono::hours(24));
 }
 
 Answer verb_explore(Session& s) {

@@ -184,6 +184,7 @@ void Bm25Index::save(BytesOut& out) const {
 }
 
 void Bm25Index::load(BytesIn& in, std::size_t table_rows) {
+    table_rows = row_limit(table_rows);
     postings_.clear();
     const auto terms = in.count(2);
     postings_.reserve(terms);

@@ -54,20 +54,20 @@ Every question verb takes `--json`; those without a `[path]` operand also take `
 (default: the current directory). `cycles`, `check-layers` and `check-docs` take the workspace as
 that positional `[path]`.
 
-| Command                                         | Answers                                                                                                                                                          |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ulsp search <words...> [--limit N]`            | Ranked symbols for names, qualified names or a plain question.                                                                                                   |
-| `ulsp symbol <spec> [--limit N]`                | Where it is: kind, `path:start-end`, handle, signature, doc, edge counts, PageRank.                                                                              |
-| `ulsp relations <spec>`                         | Incoming and outgoing edges by kind; JSON `callers` / `callees` are call edges only.                                                                             |
-| `ulsp impact <spec...> \| --diff <file\|->`     | Reverse dependency walk: dependents by depth, files, tests. `--depth` (3), `--limit`.                                                                            |
-| `ulsp path <from> <to> [--allow-heuristic]`     | Shortest path over certain edges, each hop's edge and provenance; exit 1 if none.                                                                                |
-| `ulsp path <from> <to> --k N`                   | The MCP `path` answer instead: up to N (1-5) routes of at most 6 hops, best first, with the source line of every hop; JSON `data.text` holds it. Exit 1 if none. |
-| `ulsp affected [files...] [--stdin] [--diff f]` | Test files affected, one per line (CI test selection). Nothing else on stdout.                                                                                   |
-| `ulsp cycles [path]`                            | Import cycles; exit 1 when there are any.                                                                                                                        |
-| `ulsp check-layers [path]`                      | Certain dependencies that break `ulsp.toml` `[layers.*]` ([config.md](config.md#layers)); exit 1 when any, exit 2 when no layer is declared.                     |
-| `ulsp check-docs [path]`                        | Code spans in Markdown prose and tables, shaped like `Store.fetch`, that name no definition or indexed file; exit 1 when any.                                    |
-| `ulsp trace [file\|-]`                          | `trace_to_symbols`: each frame of a stack trace (stdin by default) in this workspace, its enclosing definition and callers.                                      |
-| `ulsp changes --since <dir>`                    | Definitions added, removed, or changed in signature or body since a `ulsp index snapshot <dir>`; a moved definition is no change.                                |
+| Command                                         | Answers                                                                                                                                                                                 |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ulsp search <words...> [--limit N]`            | Ranked symbols for names, qualified names or a plain question.                                                                                                                          |
+| `ulsp symbol <spec> [--limit N]`                | Where it is: kind, `path:start-end`, handle, signature, doc, edge counts, PageRank.                                                                                                     |
+| `ulsp relations <spec>`                         | Incoming and outgoing edges by kind; JSON `callers` / `callees` are call edges only.                                                                                                    |
+| `ulsp impact <spec...> \| --diff <file\|->`     | Reverse dependency walk: dependents by depth, files, tests. `--depth` (3), `--limit`.                                                                                                   |
+| `ulsp path <from> <to> [--allow-heuristic]`     | Shortest path over certain edges, each hop's edge and provenance; exit 1 if none.                                                                                                       |
+| `ulsp path <from> <to> --k N`                   | The MCP `path` answer instead: up to N (1-5) routes of at most 6 hops, best first, with each hop's source line while the file is as indexed; JSON `data.text` holds it. Exit 1 if none. |
+| `ulsp affected [files...] [--stdin] [--diff f]` | Test files affected, one per line (CI test selection). Nothing else on stdout.                                                                                                          |
+| `ulsp cycles [path]`                            | Import cycles; exit 1 when there are any.                                                                                                                                               |
+| `ulsp check-layers [path]`                      | Certain dependencies that break `ulsp.toml` `[layers.*]` ([config.md](config.md#layers)); exit 1 when any, exit 2 when no layer is declared.                                            |
+| `ulsp check-docs [path]`                        | Code spans in Markdown prose and tables, shaped like `Store.fetch`, that name no definition or indexed file; exit 1 when any.                                                           |
+| `ulsp trace [file\|-]`                          | `trace_to_symbols`: each frame of a stack trace (stdin by default) in this workspace, its enclosing definition and callers.                                                             |
+| `ulsp changes --since <dir>`                    | Definitions added, removed, or changed in signature or body since a `ulsp index snapshot <dir>`; a moved definition is no change.                                                       |
 
 A symbol spec is a handle (`#a1b2c3`, ADR 0009), `path:Qualified.name`, `Qualified.name`
 (`A::b` and `A#b` accepted) or a bare name. Lookups never guess: an unknown spec is

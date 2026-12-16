@@ -43,6 +43,15 @@ BytesIn saved_for(const index::SymbolTable& table, std::string_view saved) {
     return in;
 }
 
+/// Every live row has one name: with fewer, a lookup would find nothing and call it an answer.
+void load_names(PrefixIndex& names, BytesIn& in, const index::SymbolTable& table) {
+    names.load(in, table.size());
+    if (names.size() != table.live_count()) {
+        in.fail(std::to_string(names.size()) + " names saved for " +
+                std::to_string(table.live_count()) + " symbols");
+    }
+}
+
 void keep_best(FlatMap<index::Row, float>& m, index::Row r, float s) {
     auto [it, inserted] = m.try_emplace(r, s);
     if (!inserted && it->second < s) {
@@ -73,7 +82,7 @@ SymbolSearch::SymbolSearch(const index::SymbolTable& table, std::string_view sav
     : table_(table) {
     BytesIn in = saved_for(table, saved);
     trigrams_.load(in, table.size());
-    prefix_.load(in, table.size());
+    load_names(prefix_, in, table);
     bm25_.load(in, table.size());
     in.expect_done();
 }
@@ -82,7 +91,7 @@ PrefixIndex SymbolSearch::saved_names(const index::SymbolTable& table, std::stri
     BytesIn in = saved_for(table, saved);
     TrigramIndex::skip(in);
     PrefixIndex names;
-    names.load(in, table.size());
+    load_names(names, in, table);
     return names;
 }
 

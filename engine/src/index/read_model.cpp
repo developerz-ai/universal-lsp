@@ -140,7 +140,7 @@ void ReadModel::apply(const ReadModelChange& change) {
     // ---- 2. nodes whose out-edges change (sources), the targets of those
     // edges, old and new (affected), nodes that die (gone). Most of a saved
     // file's nodes keep their edges, and a target such as a test framework's
-    // `expect` has an in-edge per use: it is read only when one of them moved.
+    // `expect` has an in-edge per use: it is read only when a caller's own edges changed.
     analysis::FlatSet<std::uint32_t> sources;
     analysis::FlatSet<std::uint32_t> affected;
     analysis::FlatSet<std::uint32_t> gone;

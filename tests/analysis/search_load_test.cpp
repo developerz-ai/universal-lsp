@@ -3,8 +3,11 @@
 // it can. Here against a plain decoder, one value at a time: generated lists,
 // their tails at every length, and the same bytes damaged.
 #include "analysis/search/bm25.hpp"
+#include "analysis/search/prefix.hpp"
+#include "analysis/search/symbol_search.hpp"
 #include "analysis/search/trigram.hpp"
 #include "analysis/support/bytes.hpp"
+#include "project.hpp"
 
 #include <gtest/gtest.h>
 
@@ -322,6 +325,63 @@ TEST(SearchLoad, ALoadedBm25IndexScoresAsTheBuiltOne) {
     EXPECT_EQ(got.of, want.of);
     EXPECT_EQ(got.max, want.max);
     EXPECT_GT(want.max, 0.0F);
+}
+
+// Rows are 32 bits wherever a query reads them.
+TEST(SearchLoad, ATrigramRowPast32BitsIsRefusedWhateverTheTableHolds) {
+    constexpr std::size_t table_rows = std::size_t{1} << 33U;
+    const auto bytes = [](std::uint32_t step) {
+        BytesOut gap;
+        gap.varint(step);
+        TrigramList list;
+        list.rows = {0xfffffff0U, 0};
+        list.offsets = {0};
+        return saved(list, gap.take());
+    };
+    EXPECT_TRUE(loaded(bytes(0x0f), table_rows));
+    EXPECT_FALSE(loaded(bytes(0x10), table_rows));
+    EXPECT_FALSE(loaded(bytes(0x100), table_rows));
+}
+
+// However much of the previous key an entry says it shares, an equal key is
+// kept once: a few saved bytes each must not become a copy each.
+TEST(SearchLoad, EqualPrefixKeysShareTheirBytes) {
+    const std::string key(1000, 'a');
+    constexpr std::uint32_t entries = 2000;
+    BytesOut out;
+    out.varint(entries);
+    out.varint(0);
+    out.str(key);
+    out.varint(0);
+    for (std::uint32_t row = 1; row < entries; ++row) {
+        out.varint(key.size() - 1);
+        out.str("a");
+        out.varint(row);
+    }
+    const auto bytes = out.take();
+    BytesIn in(bytes, "test prefixes");
+    search::PrefixIndex index;
+    index.load(in, entries);
+    EXPECT_EQ(index.exact(key).size(), entries);
+    EXPECT_LT(index.memory_bytes(), 100'000U);
+}
+
+// The names are read without the rest, so they alone must show that they are
+// not all there: a lookup that finds nothing would look like an answer.
+TEST(SearchLoad, SavedNamesMustCoverEveryLiveRow) {
+    const index::SymbolTable empty;
+    const auto nothing = search::SymbolSearch(empty).save();
+    EXPECT_EQ(search::SymbolSearch::saved_names(empty, nothing).size(), 0U);
+
+    index::SymbolTable table;
+    table.add_file("a.py", test::extract("python", "def f():\n    pass\n"), "", {});
+    ASSERT_EQ(table.live_count(), 1U);
+    BytesOut size;
+    size.pod(static_cast<std::uint64_t>(table.size()));
+    const auto short_of_one = size.take() + nothing.substr(sizeof(std::uint64_t));
+    EXPECT_THROW(search::SymbolSearch::saved_names(table, short_of_one),
+                 ulsp::core::InvariantError);
+    EXPECT_THROW(search::SymbolSearch(table, short_of_one), ulsp::core::InvariantError);
 }
 
 } // namespace

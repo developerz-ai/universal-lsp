@@ -257,7 +257,8 @@ routes shown stand, and a `not_found` then says `within M hops; deadline reached
 a longer one was looked for` — or, for `k: 1` on certain edges, where the one walk
 finished and only the probe for a guessed route was cut, `no certain dependency path
 …; deadline reached before guessed routes were looked for`. Certain edges only unless `allow_heuristic`, as for one
-path. The CLI's `ulsp path` answers one path.
+path. The CLI's `ulsp path` answers one path, and
+with `--k N` this.
 
 ### `structural_search` rules
 

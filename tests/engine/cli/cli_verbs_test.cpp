@@ -6,6 +6,8 @@
 #include "engine/core/path_encoding.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 
 namespace ulsp::test {
 namespace {
@@ -303,6 +305,33 @@ TEST_F(CliVerbs, PathWithKIsTheMcpAnswer) {
     EXPECT_EQ(refused.exit, Exit::usage);
     EXPECT_NE(refused.err.find("--k is at most 5, got 6"), std::string::npos) << refused.err;
     EXPECT_EQ(run({"path", "kp_top", "kp_target", "--k", "0"}).exit, Exit::usage);
+}
+
+/// A day passes between any two readings.
+class DayPerReading final : public core::Clock {
+public:
+    std::chrono::steady_clock::time_point now() const noexcept override {
+        return std::chrono::steady_clock::time_point{std::chrono::hours(24) * ++readings_};
+    }
+
+    std::chrono::system_clock::time_point wall_now() const noexcept override {
+        return std::chrono::system_clock::now();
+    }
+
+private:
+    mutable std::atomic<int> readings_ = 0;
+};
+
+// Out of time with no route: neither "there is one" nor "there is none".
+TEST_F(CliVerbs, APathSearchCutShortIsNoVerdict) {
+    const DayPerReading clock;
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    const cli::CliEnv env{repo(), cache_env(), in, out, err, clock};
+    const std::vector<std::string_view> args{"path", "defaults", "main", "--k", "3"};
+    EXPECT_EQ(cli::run(args, env), Exit::internal) << out.str();
+    EXPECT_NE(err.str().find("was found or ruled out"), std::string::npos) << err.str();
 }
 
 TEST_F(CliVerbs, StatusStrictIsTheFreshnessVerdict) {

@@ -4,10 +4,17 @@
 #ifndef ULSP_ANALYSIS_SRC_SEARCH_POSTING_BYTES_HPP
 #define ULSP_ANALYSIS_SRC_SEARCH_POSTING_BYTES_HPP
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 
 namespace ulsp::analysis::search {
+
+/// One past the last row of a table of `rows` that a query can name: rows are 32 bits.
+constexpr std::size_t row_limit(std::size_t rows) {
+    return std::min(rows, std::size_t{1} << 32U);
+}
 
 /// Reads one LEB128 value into `v` and moves `p` past it. False when it is
 /// truncated, over five bytes (no 32-bit value needs more), or longer than

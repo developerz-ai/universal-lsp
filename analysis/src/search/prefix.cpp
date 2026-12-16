@@ -52,7 +52,7 @@ void PrefixIndex::load(BytesIn& in, std::size_t table_rows) {
         }
         const auto length = shared + rest.size();
         Entry entry{previous.offset, previous.length, static_cast<std::uint32_t>(row)};
-        if (length != previous.length || !rest.empty()) { // another key than the previous one
+        if (i == 0 || rest != key(previous).substr(shared)) { // another key than the previous one
             if (buffer_.size() + length > 0xffffffffU) {
                 in.fail("prefix index exceeds the 32-bit string buffer");
             }

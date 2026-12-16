@@ -358,6 +358,7 @@ void TrigramIndex::skip(BytesIn& in) {
 
 void TrigramIndex::load(BytesIn& in, std::size_t table_rows) {
     *this = TrigramIndex{};
+    table_rows = row_limit(table_rows);
     const auto tokens = in.count(4);
     tokens_.reserve(tokens);
     counts_.reserve(tokens);

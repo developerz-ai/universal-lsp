@@ -39,8 +39,8 @@ is expensive.
 
 ## Tier 3 today (plan 101 slice 20)
 
-TypeScript, Lua, Python, Go, Java, Rust, Ruby and C#, each from its plugin's
-`types` table (`plugins/<language>/plugin.lua`). The engine lives in
+TypeScript, Lua, Python, Go, Java, Rust, Ruby, C# and Kotlin, each from its
+plugin's `types` table (`plugins/<language>/plugin.lua`). The engine lives in
 `analysis/src/types/` ([analysis README](../analysis/README.md#types-tier-3)):
 
 - **Terms** are hash-consed in a per-file arena; type variables are union-find

@@ -162,8 +162,8 @@ TEST(BindingRegions, AKotlinCatchParameterEndsWithItsBlock) {
     const auto found = edges("a.kt", types + "class A { val r: Mux = load()\n fun use() {\n"
                                              "  try { work() } catch (r: Router) { }\n  r.get()\n"
                                              " }\n}\n");
-    EXPECT_EQ(found.find("calls[heuristic]-> a.kt:Router"), std::string::npos) << found;
-    EXPECT_NE(found.find("calls[heuristic]-> a.kt:Mux.get"), std::string::npos) << found;
+    EXPECT_EQ(found.find("-> a.kt:Router.get"), std::string::npos) << found;
+    EXPECT_NE(found.find("calls[resolved]-> a.kt:Mux.get"), std::string::npos) << found;
 }
 
 TEST(BindingRegions, AVarIsTheWholeFunctions) {

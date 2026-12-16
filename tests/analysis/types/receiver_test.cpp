@@ -44,7 +44,7 @@ TEST_P(TypedProject, ResolvesToTheGoldenEdges) {
 
 INSTANTIATE_TEST_SUITE_P(Languages, TypedProject,
                          ::testing::Values("typescript", "lua", "python", "go", "java", "rust",
-                                           "ruby", "csharp"),
+                                           "ruby", "csharp", "kotlin"),
                          [](const auto& param_info) { return param_info.param; });
 
 TEST(TypedReceivers, TypeScriptUpgradesCandidatesAndLosesNothing) {
@@ -92,6 +92,14 @@ TEST(TypedReceivers, CSharpGainsCertainEdgesOverTier2) {
     std::cout << "[ gain ] types/projects/csharp: " << p.report() << '\n';
     EXPECT_EQ(p.candidate_to_certain, 9U) << p.report();
     EXPECT_EQ(p.heuristic_to_resolved, 4U) << p.report();
+    EXPECT_EQ(p.lost_certain, 0U) << p.report();
+}
+
+TEST(TypedReceivers, KotlinGainsCertainEdgesOverTier2) {
+    const auto p = test::measure(test::read_tree(project("kotlin")));
+    std::cout << "[ gain ] types/projects/kotlin: " << p.report() << '\n';
+    EXPECT_EQ(p.candidate_to_certain, 4U) << p.report();
+    EXPECT_EQ(p.heuristic_to_resolved, 6U) << p.report();
     EXPECT_EQ(p.lost_certain, 0U) << p.report();
 }
 

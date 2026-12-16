@@ -402,8 +402,9 @@ void Generator::declares(TSNode n, const NodeRule& r, int depth) {
         visit(value, depth + 1);
     }
     // With `body`, the names are in force there only, in a scope of its own;
-    // whatever else the node holds is read outside it.
-    const bool scoped = !ts_node_is_null(body);
+    // whatever else the node holds is read outside it. An empty body may be no
+    // node at all (Kotlin `catch (e: E) { }`): the names still end here.
+    const bool scoped = !r.body.empty();
     if (scoped) {
         for (const auto c : named(n)) {
             if (!part(c) && !listed(c) && !ts_node_eq(c, body)) {

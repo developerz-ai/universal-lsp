@@ -28,7 +28,8 @@ std::vector<fs::path> fixtures() {
     for (const auto& e : fs::recursive_directory_iterator(ULSP_TYPES_FIXTURES)) {
         const auto ext = e.path().extension();
         const bool source = ext == ".ts" || ext == ".lua" || ext == ".py" || ext == ".go" ||
-                            ext == ".java" || ext == ".rs" || ext == ".rb" || ext == ".cs";
+                            ext == ".java" || ext == ".rs" || ext == ".rb" || ext == ".cs" ||
+                            ext == ".kt";
         if (e.is_regular_file() && source) {
             out.push_back(e.path());
         }

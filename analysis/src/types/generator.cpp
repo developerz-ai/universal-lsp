@@ -197,11 +197,14 @@ std::vector<TermId> Generator::push_scope(TSNode type_params, std::span<const Te
     const auto parameters = named(type_params);
     for (const auto p : parameters) {
         // The names: the `name` field (Go holds several: `[K, V any]`), else
-        // the first named child (Java `T extends Shape`), else the node.
+        // the first named child the rules know (Java `T extends Shape`, Kotlin
+        // `reified T`), else the node.
         const auto children = named(p);
         auto names = fields(p, "name");
         if (names.empty()) {
-            names.push_back(children.empty() ? p : children.front());
+            const auto known =
+                std::ranges::find_if(children, [this](TSNode c) { return rule(c) != nullptr; });
+            names.push_back(known != children.end() ? *known : children.empty() ? p : children[0]);
         }
         // A default still permits explicit substitution. Preserve the
         // variable unless a real constraint bounds it.

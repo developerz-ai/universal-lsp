@@ -321,7 +321,7 @@ TEST(Resolve, KotlinQualifiedReceiverDoesNotUseTheImportedShortName) {
         has_edge(g, "src/app/App.kt:exact -calls[heuristic]-> src/acme/Shape.kt:Shape.area"))
         << ::testing::PrintToString(edges);
     EXPECT_TRUE(
-        has_edge(g, "src/app/App.kt:short -calls[heuristic]-> src/other/Shape.kt:Shape.area"))
+        has_edge(g, "src/app/App.kt:short -calls[resolved]-> src/other/Shape.kt:Shape.area"))
         << ::testing::PrintToString(edges);
     for (const auto& edge : edges) {
         if (edge.starts_with("src/app/App.kt:exact -calls")) {

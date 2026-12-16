@@ -1,9 +1,9 @@
 src/main/kotlin/com/acme/App.kt -imports[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt
 src/main/kotlin/com/acme/App.kt:describe -calls[heuristic]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape.area
-src/main/kotlin/com/acme/App.kt:main -calls[heuristic]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.area
 src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/App.kt:describe
 src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/Helper.kt:assist
 src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle
+src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.area
 src/main/kotlin/com/acme/shapes/Circle.kt:Circle -extends[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
 src/main/kotlin/com/acme/shapes/Circle.kt:Circle.area -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.scale
 src/main/kotlin/com/acme/store/ShapeStore.kt -imports[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt
@@ -12,11 +12,11 @@ src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore -extends[resolved]-> src
 src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore -extends[resolved]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore
 src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore -references[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
 src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore.inner -references[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
-src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore.save -calls[heuristic]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.scale
 src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore.save -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle
+src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore.save -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.scale
 src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore.save -calls[resolved]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore.audit
-src/main/kotlin/com/acme/store/ShapeStore.kt:fill -calls[heuristic]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore.audit
 src/main/kotlin/com/acme/store/ShapeStore.kt:fill -calls[resolved]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore
+src/main/kotlin/com/acme/store/ShapeStore.kt:fill -calls[resolved]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore.audit
 src/main/kotlin/com/acme/store/ShapeStore.kt:fill -references[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
 src/main/kotlin/com/acme/store/ShapeStore.kt:refill -calls[resolved]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore
 src/main/kotlin/com/acme/store/ShapeStore.kt:refill -calls[resolved]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore.audit

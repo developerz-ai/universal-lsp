@@ -5,8 +5,8 @@ def class Base @10:1-10:16 name@10:12-10:16 sig="open class Base"
 def class Circle @12:1-22:2 name@12:7-12:13 sig="class Circle(private val radius: Double) : Base(), Shape {"
   def field Circle.radius @12:14-12:40 name@12:26-12:32 vis=private sig="private val radius: Double"
   def method Circle.area @13:5-13:55 name@13:18-13:22 mods=override sig="override fun area(): Double = PI * radius * radius"
-  def method Circle.many @16:9-20:10 name@16:13-16:17 sig="fun many(): List<Shape> {"
-def function largest @24:1-32:2 name@24:5-24:12 sig="fun largest(shapes: List<Shape>): Shape? {"
+  def method Circle.many @16:9-20:10 name@16:13-16:17 type=List sig="fun many(): List<Shape> {"
+def function largest @24:1-32:2 name@24:5-24:12 type=Shape sig="fun largest(shapes: List<Shape>): Shape? {"
 def class CircleTest @34:1-40:2 name@34:7-34:17 sig="class CircleTest {"
   def method CircleTest.areaIsPositive @35:5-39:6 name@36:9-36:23 sig="@Test"
 ref import ArrayList @3:18-3:27 recv=java.util
@@ -27,12 +27,12 @@ ref type Shape @24:26-24:31 in=largest
 ref type Shape @24:35-24:40 in=largest
 ref type Shape @25:15-25:20 in=largest
 ref call area @27:31-27:35 in=largest recv=s
-ref call area @27:45-27:49 in=largest recv=best
+ref call area @27:45-27:49 in=largest recv=best rtype=Shape
 ref write best @28:13-28:17 in=largest
 ref decorate Test @35:6-35:10 in=CircleTest.areaIsPositive
 ref call Circle @37:17-37:23 in=CircleTest.areaIsPositive
 ref call check @38:9-38:14 in=CircleTest.areaIsPositive
-ref call area @38:17-38:21 in=CircleTest.areaIsPositive recv=c
+ref call area @38:17-38:21 in=CircleTest.areaIsPositive recv=c rtype=Circle
 bind radius: Double in=Circle
 bind out: ArrayList in=Circle.many
 bind shapes: List in=largest

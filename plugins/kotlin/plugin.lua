@@ -117,4 +117,131 @@ return {
     { kind = "env_var", calls = { "System.getenv" } },
     -- @Table(name = "users") and Exposed's Table("users"): matched in facts.scm.
   },
+
+  -- Tier 3. Declared types, a property's or local's from its value, members
+  -- through them in other files too, `companion object` members, `apply`.
+  -- Unknown: what a generic function or a collection gives, a smart cast, a
+  -- `by` delegate, a getter's type when only its body says it, and, in a
+  -- lambda whose `this` is another object, what may be that object's.
+  types = {
+    style = "kotlin",
+    nullish = { "null" },
+    primitives = { "Int", "Long", "Double", "String", "Char", "Boolean", "Unit" },
+    array_type = "Array",
+    open_classes = true,
+    static_receivers = true,
+    bare_members = true,
+    returns_receiver = { "apply", "also" },
+    rebinds_self = {
+      "apply", "run", "with", "buildString", "buildList", "buildMap", "buildSet", "sequence", "iterator",
+      "flow", "channelFlow", "callbackFlow", "launch", "async", "runBlocking", "coroutineScope",
+      "supervisorScope", "withContext", "runTest",
+    },
+    nodes = {
+      { node = "integer_literal", role = "literal", type = "Int" },
+      { node = "long_literal", role = "literal", type = "Long" },
+      { node = "real_literal", role = "literal", type = "Float", modifier = "f" },
+      { node = "real_literal", role = "literal", type = "Double" },
+      { node = "string_literal", role = "literal", type = "String" },
+      { node = "character_literal", role = "literal", type = "Char" },
+      { node = "boolean_literal", role = "literal", type = "Boolean" },
+      { node = "null_literal", role = "literal", type = "null" },
+      { node = "simple_identifier", role = "identifier" },
+      { node = "type_identifier", role = "identifier" },
+      -- One node for `Repo`, `Box<Repo>` and `shop.data.Repo` (not read).
+      { node = "user_type", role = "annotation", form = "generic", name = "type_identifier", arguments = "type_arguments" },
+      { node = "type_projection", role = "annotation", form = "wrapper" },
+      { node = "nullable_type", role = "annotation", form = "wrapper" },
+      { node = "parenthesized_type", role = "annotation", form = "wrapper" },
+
+      {
+        node = "property_declaration",
+        role = "binding",
+        name = "variable_declaration/simple_identifier",
+        annotation = "variable_declaration/:",
+        value = "=",
+      },
+      { node = "when_subject", role = "binding", name = "variable_declaration/simple_identifier", value = "=" },
+      { node = "multi_variable_declaration", role = "declares", names = "variable_declaration" },
+      -- A lambda's parameter; elsewhere its parent's row reads it.
+      { node = "variable_declaration", role = "parameter", name = "simple_identifier", annotation = ":" },
+      { node = "parameter", role = "parameter", name = "simple_identifier", annotation = ":" },
+      { node = "class_parameter", role = "parameter", name = "simple_identifier", annotation = ":" },
+      {
+        node = "for_statement",
+        role = "declares",
+        name = "variable_declaration/simple_identifier",
+        names = "multi_variable_declaration",
+        annotation = "variable_declaration/:",
+        value = "in",
+        body = "control_structure_body",
+      },
+      { node = "catch_block", role = "declares", name = "simple_identifier", annotation = ":", body = "statements" },
+
+      {
+        node = "function_declaration",
+        role = "function",
+        object = "receiver",
+        name = "simple_identifier",
+        parameters = "function_value_parameters",
+        result = ":",
+        body = "function_body",
+        type_parameters = "type_parameters",
+      },
+      {
+        node = "anonymous_function",
+        role = "function",
+        parameters = "function_value_parameters",
+        result = ":",
+        body = "function_body",
+      },
+      { node = "secondary_constructor", role = "function", parameters = "function_value_parameters", body = "statements" },
+      { node = "lambda_literal", role = "function", parameters = "lambda_parameters", body = "statements" },
+      { node = "function_body", role = "scope", value = "=" },
+      { node = "anonymous_initializer", role = "scope" },
+      { node = "getter", role = "scope" },
+      { node = "setter", role = "scope" },
+      { node = "jump_expression", role = "return", operators = { "return" } },
+      -- A block's value is its last line, and its names end with it.
+      { node = "statements", role = "sequence", block = true },
+      { node = "control_structure_body", role = "sequence", block = true },
+      { node = "if_expression", role = "branch", alternatives = { "consequence", "alternative" } },
+      { node = "when_expression", role = "branch", alternatives = { "when_entry" }, block = true },
+      { node = "when_entry", role = "branch", alternatives = { "control_structure_body" } },
+      { node = "try_expression", role = "branch", alternatives = { "statements", "catch_block" } },
+      { node = "elvis_expression", role = "branch", alternatives = { "*", "?:" } },
+
+      {
+        node = "class_declaration",
+        role = "class",
+        name = "type_identifier",
+        -- `class App(val repo: Repo)`: a `val` or `var` is a property.
+        parameters = "primary_constructor",
+        names = "binding_pattern_kind",
+        body = "class_body",
+        extends = "delegation_specifier",
+        type_parameters = "type_parameters",
+      },
+      { node = "object_declaration", role = "class", name = "type_identifier", body = "class_body" },
+      { node = "companion_object", role = "class" },
+      { node = "object_literal", role = "class" },
+
+      { node = "this_expression", role = "self" },
+      {
+        node = "navigation_expression",
+        role = "member",
+        object = "*",
+        property = "navigation_suffix/simple_identifier",
+      },
+      { node = "call_expression", role = "call", callee = "*", arguments = "call_suffix/value_arguments" },
+      { node = "indexing_expression", role = "index", object = "*" },
+      { node = "postfix_expression", role = "transparent" },
+      { node = "parenthesized_expression", role = "transparent" },
+      { node = "as_expression", role = "cast", annotation = "user_type", value = "*" },
+      { node = "comparison_expression", role = "operator", type = "Boolean" },
+      { node = "equality_expression", role = "operator", type = "Boolean" },
+      { node = "conjunction_expression", role = "operator", type = "Boolean" },
+      { node = "disjunction_expression", role = "operator", type = "Boolean" },
+    },
+  },
 }

@@ -291,6 +291,11 @@ TEST(TypesJava, OverloadsThatDisagreeSayNothingOfTheFieldsTheyReturn) {
     EXPECT_EQ(test::type_at(in, text, "c ="), "<none>");
 }
 
+TEST(TypesJava, AnAnnotatedTypeParameterIsStillOne) {
+    const std::string text = "class Box<@Tag T> { T held; void f() { var x = held; } }\n";
+    EXPECT_EQ(test::type_at(test::infer_text("java", text), text, "x ="), "<none>");
+}
+
 TEST(TypesJava, HoverIsSpelledAsTheLanguageIs) {
     const std::string text = "class Store { String get(String key) { return key; } }\n"
                              "class App { Store[] all(int n) { return null; } }\n";

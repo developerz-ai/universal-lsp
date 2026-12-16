@@ -122,7 +122,7 @@ TEST_F(AgentPacks, ClaudeCodeHookIsTheFailOpenVerbOnGrepAndGlob) {
     EXPECT_LE(timeout, 5);
 }
 
-TEST_F(AgentPacks, McpServerEntriesRunTheRunner) {
+TEST_F(AgentPacks, McpServerEntriesUseTheSharedDaemon) {
     const auto doc = rpc::JsonDoc::parse(slurp(packs() / "claude-code/mcp.json"));
     const auto server = doc.root().require("mcpServers").require("ulsp");
     EXPECT_EQ(server.require("command").as_string(), "ulsp");
@@ -130,7 +130,7 @@ TEST_F(AgentPacks, McpServerEntriesRunTheRunner) {
     for (const auto& a : server.require("args").elements()) {
         args.emplace_back(a.as_string());
     }
-    EXPECT_EQ(args, (std::vector<std::string>{"serve", "--mcp", "--no-daemon"}));
+    EXPECT_EQ(args, (std::vector<std::string>{"serve", "--mcp"}));
     // A strict parse: a duplicate table or key is an error, not a pass.
     const auto codex =
         workspace::toml::parse(slurp(packs() / "codex/config.toml"), "codex/config.toml");

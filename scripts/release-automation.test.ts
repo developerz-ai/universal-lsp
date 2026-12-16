@@ -41,6 +41,7 @@ interface ReleaseConfig {
   'bump-minor-pre-major': boolean;
   draft: boolean;
   'force-tag-creation': boolean;
+  'always-update': boolean;
   'changelog-sections': Section[];
   packages: Record<string, { 'exclude-paths'?: string[]; 'release-as'?: string }>;
 }
@@ -112,6 +113,13 @@ describe('release PR workflow', () => {
 });
 
 describe('release-please config', () => {
+  it('refreshes every open release PR on each push', () => {
+    // Both PRs edit neighbouring manifest lines, so merging one conflicts the
+    // other. Without this, release-please leaves a PR whose notes did not change
+    // as it was, and the second release cannot be merged.
+    expect(config['always-update']).toBe(true);
+  });
+
   it('opens a draft with its tag, one PR per product', () => {
     // draft: the release is invisible until release.yml has attached every asset.
     // force-tag-creation: GitHub creates a draft's tag only on publish, and

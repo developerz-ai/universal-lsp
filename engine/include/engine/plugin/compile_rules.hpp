@@ -179,16 +179,17 @@ struct ExtractionTable {
 
 /// Tier 3 roles, annotation forms and hover styles, as plugin.lua spells
 /// them; analysis/types/rules.hpp gives each its meaning, in this order.
-inline constexpr std::array<std::string_view, 23> type_role_names{
-    "literal", "annotation", "binding",     "parameter", "function", "member",
-    "call",    "construct",  "operator",    "record",    "table",    "class",
-    "field",   "return",     "transparent", "cast",      "await",    "array",
-    "index",   "identifier", "self",        "scope",     "declares"};
+inline constexpr std::array<std::string_view, 25> type_role_names{
+    "literal",     "annotation", "binding",  "parameter", "function", "member",     "call",
+    "construct",   "operator",   "record",   "table",     "class",    "field",      "return",
+    "transparent", "cast",       "await",    "array",     "index",    "identifier", "self",
+    "scope",       "declares",   "sequence", "branch"};
 
 inline constexpr std::array<std::string_view, 7> type_form_names{
     "wrapper", "primitive", "named", "generic", "array", "union", "literal"};
 
-inline constexpr std::array<std::string_view, 3> type_style_names{"typescript", "lua", "python"};
+inline constexpr std::array<std::string_view, 4> type_style_names{"typescript", "lua", "python",
+                                                                  "ruby"};
 
 /// One `types.nodes[]` row, as written; empty strings are absent keys.
 struct TypeNodeRule {
@@ -216,14 +217,25 @@ struct TypeNodeRule {
     std::string extends;
     std::string modifier;
     std::vector<std::string> operators;
+    std::vector<std::string> alternatives;
     bool assign = false;
     bool optional = false;
     bool method = false;
+    bool isolated = false;
+    bool constant = false;
+    bool mixin = false;
 };
 
 struct TypeMetatableRule {
     std::string call;
     std::uint32_t argument = 2; // 1-based
+};
+
+struct TypeAttributeRule {
+    std::string call;
+    std::string prefix;
+    bool reads = false;
+    bool writes = false;
 };
 
 struct TypeRuleTables {
@@ -240,6 +252,18 @@ struct TypeRuleTables {
     bool closed_classes = false;
     std::vector<std::string> object_members;
     bool strict_arity = false;
+    std::string nested_types;
+    bool open_classes = false;
+    bool agreeing_writes = false;
+    bool self_calls = false;
+    std::string constructor;
+    std::vector<std::string> class_factories;
+    std::vector<std::string> visibility_calls;
+    std::vector<TypeAttributeRule> attributes;
+    std::vector<std::string> never;
+    std::vector<std::string> returns_receiver;
+    /// Members whose block runs on another `self` (Ruby `instance_eval`).
+    std::vector<std::string> rebinds_self;
 };
 
 struct Rules {

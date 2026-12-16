@@ -1,5 +1,5 @@
-app.rb -calls[heuristic]-> lib/shapes/circle.rb:Shapes::Circle::area
 app.rb -calls[resolved]-> lib/shapes.rb:Shapes::default
+app.rb -calls[resolved]-> lib/shapes/circle.rb:Shapes::Circle::area
 app.rb -imports[resolved]-> lib/shapes.rb
 app.rb -instantiates[resolved]-> lib/shapes/circle.rb:Shapes::Circle
 app.rb -references[resolved]-> lib/shapes.rb:Shapes
@@ -21,7 +21,7 @@ lib/shapes/gauge.rb:Shapes::Gauge::full? -calls[resolved]-> lib/shapes/gauge.rb:
 lib/shapes/gauge.rb:Shapes::Gauge::full? -references[resolved]-> lib/shapes/gauge.rb:Shapes::Gauge::MAX
 lib/shapes/gauge.rb:Shapes::Gauge::level -reads[resolved]-> lib/shapes/gauge.rb:Shapes::Gauge::@level
 lib/shapes/gauge.rb:Shapes::Gauge::read -calls[resolved]-> lib/shapes/gauge.rb:Shapes::Gauge::level
-lib/shapes/gauge.rb:Shapes::Gauge::read -calls_candidate[heuristic of 1]-> lib/shapes/gauge.rb:Shapes::Reading::rounded
+lib/shapes/gauge.rb:Shapes::Gauge::read -calls[resolved]-> lib/shapes/gauge.rb:Shapes::Reading::rounded
 lib/shapes/gauge.rb:Shapes::Gauge::read -instantiates[resolved]-> lib/shapes/gauge.rb:Shapes::Reading
 lib/traits.rb:Traits::Crate -extends[resolved]-> lib/traits.rb:Traits::Costs
 lib/traits.rb:Traits::Crate -extends[resolved]-> lib/traits.rb:Traits::Priced

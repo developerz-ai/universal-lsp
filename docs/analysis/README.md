@@ -444,10 +444,11 @@ has the design; the files:
 | Path                                               | Job                                                                                     |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `types/term`                                       | Hash-consed terms, union-find variables with levels, per-file arena                     |
-| `types/solver` · `members`                         | Worklist unification, occurs check, budget; waiting member/call/await/index constraints |
-| `types/rules`                                      | One row per node type, from each plugin's `types` (lua, typescript, tsx, python)        |
+| `types/solver` · `members` · `calls`               | Worklist unification, occurs check, budget; waiting member/call/await/index constraints |
+| `types/rules`                                      | One row per node type, from each plugin's `types`                                       |
 | `types/generator` · `declarations` · `expressions` | The tree walk: scopes, hoisting, let-generalization, classes, metatables, generics      |
 | `types/bindings` · `members_gen`                   | Declarations and assignments; class members (Python bodies, parameter properties)       |
+| `types/values` · `self_calls`                      | Bodies as values, names every write agrees on; bare calls, open class bodies (Ruby)     |
 | `types/diagnostics`                                | Certain-only diagnostics: arity, a member a closed class lacks                          |
 | `types/infer` · `render`                           | `FileTypes`: typed sites, hover (`at`), inlay hints, diagnostics, the golden dump       |
 | `types/annotate`                                   | Receiver and definition types into FileFacts, for the resolver                          |

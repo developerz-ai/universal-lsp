@@ -1,5 +1,5 @@
 // Types spelled for people: TypeScript's syntax for TypeScript, LuaLS's for
-// Lua, Python's annotations for Python. Unknown is spelled `unknown` in all;
+// Lua, Python's annotations for Python, RBS for Ruby. Unknown is spelled `unknown` in all;
 // past a nesting depth, `…`.
 #include "analysis/types/infer.hpp"
 
@@ -61,11 +61,18 @@ private:
             if (py) {
                 return "type[" + std::string(store_.name(term.name)) + "]";
             }
+            if (style_ == Style::ruby) {
+                return "singleton(" + std::string(store_.display_name(term.name)) + ")";
+            }
             return (ts ? "typeof " : "") + std::string(store_.display_name(term.name));
         case TermKind::nominal:
             return nominal(t, depth);
         case TermKind::function: {
             const auto args = store_.args(t);
+            if (style_ == Style::ruby) {
+                // RBS's "any arguments": a method's parameters have no type here.
+                return "(?) -> " + spell(args.back(), depth + 1);
+            }
             std::string out = ts || py ? "(" : "fun(";
             for (std::size_t i = 0; i + 1 < args.size() && !exhausted_; ++i) {
                 out += (i == 0 ? "" : ", ") + spell(args[i], depth + 1);
@@ -184,7 +191,7 @@ std::string FileTypes::render(TermId type) const {
     return Renderer(store_, solver_, rules_).render(type);
 }
 
-std::string_view FileTypes::nominal_name(TermId type) const {
+std::string FileTypes::nominal_name(TermId type) const {
     if (exhausted()) {
         return {};
     }
@@ -210,9 +217,36 @@ std::string_view FileTypes::nominal_name(TermId type) const {
         type = kept;
     }
     const auto& t = store_.term(type);
+    return t.kind == TermKind::nominal ? path_name(t.name) : std::string{};
+}
+
+std::string FileTypes::path_name(Sym name) const {
+    name = solver_.is_self(name) ? solver_.real(name) : name;
+    if (store_.written_in(name) != kNoId) {
+        return std::string(store_.display_name(name)); // `readable` says where it means this type
+    }
     // Persisted receiver facts do not carry a local type's lexical identity.
-    return t.kind == TermKind::nominal && !store_.is_scoped(t.name) ? store_.name(t.name)
-                                                                    : std::string_view{};
+    if (store_.is_scoped(name)) {
+        return {};
+    }
+    const auto path = store_.name(name);
+    const bool rooted = rules_.nested_types != "::" || path.starts_with("::");
+    return (rooted ? "" : "::") + std::string(path);
+}
+
+bool FileTypes::is_self(TermId type) const {
+    const auto& t = store_.term(store_.shallow_const(type));
+    return !exhausted() && t.kind == TermKind::nominal && solver_.is_self(t.name);
+}
+
+bool FileTypes::readable(const Site& site) const {
+    auto type = store_.shallow_const(site.type);
+    while (store_.term(type).kind == TermKind::foreign) {
+        type = store_.shallow_const(store_.args(type)[0]);
+    }
+    const auto& t = store_.term(type);
+    const auto from = t.kind == TermKind::nominal ? store_.written_in(t.name) : kNoId;
+    return from == kNoId || from == site.nesting;
 }
 
 std::string FileTypes::foreign_path(TermId type) const {
@@ -225,11 +259,14 @@ std::string FileTypes::foreign_path(TermId type) const {
          type = store_.shallow_const(store_.args(type)[0])) {
         steps.push_back(store_.name(store_.term(type).name));
     }
+    if (steps.front() == kClassItself) {
+        return {}; // a class, not an instance: its name says it already
+    }
     std::string out;
     if (const auto& base = store_.term(type); base.kind == TermKind::external) {
         out = std::string(store_.name(base.name)) + "()";
     } else if (base.kind == TermKind::nominal) {
-        out = store_.name(base.name);
+        out = path_name(base.name);
     } else {
         return {};
     }

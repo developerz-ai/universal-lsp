@@ -15,6 +15,29 @@
 #include <utility>
 
 namespace ulsp::analysis::extract::detail {
+namespace {
+
+// Where `name` starts, or where the line comments just before it do: one that
+// ends `the store.` is no member access.
+std::uint32_t before_comments(TSNode name, std::string_view source) {
+    auto at = ts_node_start_byte(name);
+    for (;;) {
+        const auto last = source.substr(0, at).find_last_not_of(" \t\r\n");
+        if (last == std::string_view::npos ||
+            std::string_view(".:>").find(source[last]) == std::string_view::npos ||
+            source.substr(last, at - last).find('\n') == std::string_view::npos) {
+            return at;
+        }
+        const auto end = static_cast<std::uint32_t>(last);
+        const auto node = ts_node_descendant_for_byte_range(ts_tree_root_node(name.tree), end, end);
+        if (!ts_node_is_extra(node) || ts_node_start_byte(node) >= at) {
+            return at;
+        }
+        at = ts_node_start_byte(node);
+    }
+}
+
+} // namespace
 
 // The type in this file an `extension Outer.Inner: Base` gives its base to.
 std::uint32_t Collector::extended_type(const FileFacts& f, TSNode owner, TSNode more) const {
@@ -117,7 +140,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto selector = java && r.context == RefContext::read
                                   ? java_case_selector(r.name, source_)
                                   : std::nullopt;
-        const auto receiver = selector ? *selector : receiver_before(source_, at, syntax);
+        const auto receiver =
+            selector ? *selector
+                     : receiver_before(source_, before_comments(r.name, source_), syntax);
         if (r.context == RefContext::type && receiver.text.empty() &&
             type_parameter(parse::node_text(r.name, source_), r.name)) {
             continue;

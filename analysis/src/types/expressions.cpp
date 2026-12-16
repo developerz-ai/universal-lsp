@@ -7,7 +7,11 @@
 namespace ulsp::analysis::types::detail {
 
 TermId Generator::expr(TSNode n, int depth) {
-    if (ts_node_is_null(n) || depth > kMaxExprDepth || too_deep(depth) || cancelled()) {
+    if (ts_node_is_null(n)) {
+        return store_.unknown();
+    }
+    if (depth > kMaxExprDepth || too_deep(depth) || cancelled()) {
+        incomplete_ = true;
         return store_.unknown();
     }
     const auto* r = rule(n);
@@ -101,8 +105,11 @@ TermId Generator::expr(TSNode n, int depth) {
         return store_.nominal(store_.intern(rules_.array_type), args);
     }
     case Role::binding:
-        binding(n, *r, depth);
-        return store_.unknown();
+        return binding(n, *r, depth);
+    case Role::sequence:
+        return sequence(n, *r, depth);
+    case Role::branch:
+        return branch(n, *r, depth);
     case Role::class_:
         klass(n, *r, depth);
         return store_.unknown();
@@ -150,8 +157,14 @@ std::string_view Generator::literal(TSNode n) const {
 }
 
 TermId Generator::identifier(TSNode n) {
+    if (rule(n)->constant) {
+        return constant(n);
+    }
     auto* b = lookup(text(n));
     if (b == nullptr) {
+        if (rules_.self_calls) {
+            return self_call(n, {});
+        }
         return store_.unknown(); // imported or global: the resolver's business
     }
     site(n, SiteKind::name, b->type);
@@ -159,6 +172,14 @@ TermId Generator::identifier(TSNode n) {
 }
 
 TermId Generator::member(TSNode n, const NodeRule& r, int depth, TermId* object) {
+    if (r.object.empty()) { // Ruby `@store`: a variable of `self`
+        const auto variable = own_variable(n);
+        if (variable == kNoId) {
+            return store_.unknown();
+        }
+        site(n, SiteKind::name, variable);
+        return variable;
+    }
     const auto object_node = field(n, r.object);
     const auto obj = expr(object_node, depth + 1);
     if (object != nullptr) {
@@ -195,6 +216,9 @@ TermId Generator::member_elsewhere(TSNode object, TSNode property) {
 }
 
 TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
+    if (rules_.self_calls) {
+        return message(n, r, depth);
+    }
     // `a.b(x)` spelled as one node (Java, Ruby): `property` names the member,
     // `object` the receiver; without a receiver the call is a bare one.
     const bool one_node = !r.property.empty();
@@ -337,11 +361,21 @@ TermId Generator::operation(TSNode n, int depth) {
             operators.push_back(text(ts_node_child(n, i)));
         }
     }
+    const NodeRule* sides = nullptr; // `a || b`: one of the two
+    for (const auto* r : rows) {
+        if (r->role == Role::operator_ && !r->alternatives.empty() && operators.size() == 1 &&
+            std::ranges::find(r->operators, operators.front()) != r->operators.end()) {
+            sides = r;
+        }
+    }
+    if (sides != nullptr) {
+        return branch(n, *sides, depth);
+    }
     for (const auto c : named(n)) {
         (void)expr(c, depth + 1);
     }
     for (const auto* r : rows) {
-        if (r->role == Role::operator_ &&
+        if (r->role == Role::operator_ && r->alternatives.empty() &&
             (r->operators.empty() ||
              (!operators.empty() && std::ranges::all_of(operators, [&](std::string_view op) {
                  return std::ranges::find(r->operators, op) != r->operators.end();

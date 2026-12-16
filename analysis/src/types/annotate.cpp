@@ -16,6 +16,9 @@ void annotate(const FileTypes& types, extract::FileFacts& facts) {
     FlatMap<std::uint64_t, const Site*> receivers;
     FlatMap<std::uint64_t, const Site*> defs;
     for (const auto& s : types.sites()) {
+        if (!types.readable(s)) {
+            continue;
+        }
         if (s.kind == SiteKind::receiver) {
             receivers.emplace(key(s.span), &s);
         } else if (s.kind == SiteKind::def_type) {
@@ -59,7 +62,10 @@ void annotate(const FileTypes& types, extract::FileFacts& facts) {
         if (it == defs.end()) {
             continue;
         }
-        if (const auto name = types.nominal_name(it->second->type); !name.empty()) {
+        // A constant is made once, by the class whose body writes it.
+        if (types.is_self(it->second->type) && d.kind[i] != extract::DefKind::constant) {
+            d.type[i] = add(extract::kSelfType);
+        } else if (const auto name = types.nominal_name(it->second->type); !name.empty()) {
             d.type[i] = add(name);
         }
     }

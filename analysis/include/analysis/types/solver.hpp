@@ -67,6 +67,10 @@ struct Builtins {
     bool javascript_await = false;
     bool python_mro = false;
     Sym then = kNoId;
+    /// A member the file does not show is looked for in other files.
+    bool open_classes = false;
+    /// The method that makes an instance of a class (Ruby `new`), or kNoId.
+    Sym constructor = kNoId;
 };
 
 class Solver {
@@ -81,6 +85,27 @@ public:
     /// `result` = `new callee<args...>()`, the args being type arguments.
     std::uint32_t add_call(TermId callee, std::span<const TermId> args, TermId result,
                            const Provenance& why, ConstraintKind kind = ConstraintKind::call);
+
+    /// Queues `result` = the one type all of `values` have.
+    std::uint32_t agree(std::span<const TermId> values, TermId result, const Provenance& why);
+
+    /// The class `name` itself, not in this file: its members are its own.
+    TermId foreign_class(Sym name);
+
+    /// A call through a receiver: a result that is `self` is that receiver.
+    void called_on(std::uint32_t call, TermId receiver) { receivers_.emplace(call, receiver); }
+
+    /// The type `self` has in `klass`'s own methods: an instance of it or of
+    /// a class below it, so what a method returning it gives is its receiver.
+    Sym self_type(Sym klass);
+
+    /// The class a `self` type stands for; any other name is itself.
+    Sym real(Sym name) const {
+        const auto it = self_types_.find(name);
+        return it == self_types_.end() ? name : it->second;
+    }
+
+    bool is_self(Sym name) const { return self_types_.contains(name); }
 
     /// Resolve bindings already equated during a walk without deciding member
     /// reads or calls before the rest of the class declarations are known.
@@ -192,6 +217,9 @@ private:
     bool read_member(const Constraint& c, std::uint32_t index);
     bool write_member(const Constraint& c, std::uint32_t index);
     bool decide_call(const Constraint& c, std::uint32_t index);
+    bool decide_agree(const Constraint& c, std::uint32_t index);
+    /// The `self` a method returned, seen from the call's receiver.
+    TermId seen_from(std::uint32_t call, TermId result);
     /// An instance of `klass`, with `c`'s type arguments when it has them all.
     TermId instance(Sym klass, const Constraint& c);
     /// `member` of a type from another file; unknown past a few hops.
@@ -232,6 +260,10 @@ private:
     std::vector<TypeError> errors_;
 
     FlatMap<Sym, ClassInfo> classes_;
+    /// Self type -> its class.
+    FlatMap<Sym, Sym> self_types_;
+    /// Call constraint -> its receiver.
+    FlatMap<std::uint32_t, TermId> receivers_;
     std::vector<std::vector<VarId>> method_params_;
     std::vector<FlatMap<Sym, TermId>> tables_;
     FlatMap<TermId, TermId> zonked_;

@@ -39,8 +39,8 @@ is expensive.
 
 ## Tier 3 today (plan 101 slice 20)
 
-TypeScript, Lua and Python, each from its plugin's `types` table
-(`plugins/{typescript,tsx,lua,python}/plugin.lua`). The engine lives in
+TypeScript, Lua, Python, Go, Java, Rust and Ruby, each from its plugin's
+`types` table (`plugins/<language>/plugin.lua`). The engine lives in
 `analysis/src/types/` ([analysis README](../analysis/README.md#types-tier-3)):
 
 - **Terms** are hash-consed in a per-file arena; type variables are union-find
@@ -84,6 +84,12 @@ TypeScript, Lua and Python, each from its plugin's `types` table
   `Optional[T]`, `A | None`; a class called is an instance, `self` is the
   instance; a decorated member is unknown (a decorator may make it anything),
   a name assigned two types is unknown.
+- **Ruby, with nothing declared**: a method returns its last expression, and a
+  local, an instance variable or a constant has a type when every value written
+  to it agrees. A parameter, an attribute anyone may write, a redefined method
+  and `self` in a module are unknown. `self` as a result is the object the
+  method is called on, so `Child.build` is a `Child`. What is not looked for is
+  in [authoring](../plugins/authoring.md): a subclass that overrides the method.
 - **Diagnostics, only when certain**: a call passing a count the declaration
   cannot take (TypeScript, Python; not Lua, where a missing argument is nil),
   and a member a class and all its bases lack (TypeScript; a base from another

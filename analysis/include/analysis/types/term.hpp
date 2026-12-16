@@ -22,10 +22,12 @@
 //   foreign   "the member `name` of the argument", a type from another file
 //             (a nominal this file does not declare, an external, a foreign):
 //             `name` is `m` for the member's value, `m()` for what calling
-//             it returns. The resolver follows the path across files.
+//             it returns, and kClassItself for the class the argument names
+//             (its static members). The resolver follows the path across files.
 #ifndef ULSP_ANALYSIS_TYPES_TERM_HPP
 #define ULSP_ANALYSIS_TYPES_TERM_HPP
 
+#include "analysis/extract/file_facts.hpp"
 #include "analysis/support/strings.hpp"
 
 #include <cstdint>
@@ -43,6 +45,10 @@ using VarId = std::uint32_t;
 using Sym = std::uint32_t;
 
 inline constexpr std::uint32_t kNoId = std::numeric_limits<std::uint32_t>::max();
+
+using extract::kClassItself;
+/// The primitive a call that does not return has (`raise`).
+inline constexpr std::string_view kNever = "never";
 
 enum class TermKind : std::uint8_t {
     unknown,
@@ -99,6 +105,16 @@ public:
 
     bool is_scoped(Sym sym) const { return scoped_names_.contains(sym); }
 
+    /// `spelling` as written in `nesting`: one name per place it is looked up
+    /// from, since another place may mean another type by it.
+    Sym name_in(std::string_view spelling, Sym nesting);
+
+    /// The nesting `sym` was written in, or kNoId when that does not matter.
+    Sym written_in(Sym sym) const {
+        const auto it = written_in_.find(sym);
+        return it == written_in_.end() ? kNoId : it->second;
+    }
+
     TermId unknown() const noexcept { return 0; }
 
     TermId prim(std::string_view name);
@@ -150,6 +166,7 @@ private:
     std::pmr::monotonic_buffer_resource arena_;
     StringPool names_;
     FlatMap<Sym, Sym> scoped_names_;
+    FlatMap<Sym, Sym> written_in_;
     std::pmr::vector<Term> terms_{&arena_};
     std::pmr::vector<TermId> args_{&arena_};
     std::pmr::vector<Sym> labels_{&arena_};

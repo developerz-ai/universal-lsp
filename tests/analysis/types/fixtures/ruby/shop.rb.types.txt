@@ -1,0 +1,74 @@
+types ruby
+2:8-2:12 name Shop: singleton(Shop)
+3:3-3:8 name Price: singleton(Shop::Price)
+5:9-5:14 name Store: singleton(Shop::Store)
+6:9-6:12 name get: (?) -> unknown
+8:9-8:14 name where: (?) -> Shop::Store
+8:9-8:14 def where: Shop::Store  <- return@9:7
+13:9-13:13 name Repo: singleton(Shop::Repo)
+14:18-14:23 def store: Shop::Store  <- member.write@21:7
+16:14-16:19 name build: (?) -> Shop::Repo
+16:14-16:19 def build: Shop::Repo  <- return@17:7
+20:9-20:19 name initialize: (?) -> Integer
+20:9-20:19 def initialize: Integer  <- return@21:7
+21:7-21:13 name @store: Shop::Store  <- member.write@21:7
+21:7-21:13 def @store: Shop::Store  <- member.write@21:7
+21:16-21:21 name Store: singleton(Shop::Store)
+21:22-21:25 receiver new: singleton(Shop::Store)
+22:7-22:12 name @hits: Integer  <- member.write@22:7
+22:7-22:12 def @hits: Integer  <- member.write@22:7
+25:9-25:14 name cache: (?) -> Shop::Store
+25:9-25:14 def cache: Shop::Store  <- return@26:7
+26:7-26:13 name @cache: Shop::Store  <- member.write@26:7
+26:7-26:13 def @cache: Shop::Store  <- member.write@26:7
+26:18-26:23 name Store: singleton(Shop::Store)
+26:24-26:27 receiver new: singleton(Shop::Store)
+29:9-29:13 name find: (?) -> Shop::Store
+29:9-29:13 def find: Shop::Store  <- return@31:7
+31:14-31:19 name store: Shop::Store  <- call@31:14 member.write@21:7
+34:9-34:14 name cache: Shop::Store  <- call@34:9 return@26:7
+36:9-36:15 name @store: Shop::Store  <- member.write@21:7
+36:16-36:21 member where: (?) -> Shop::Store  <- member@36:9 class.method@8:9
+36:16-36:21 receiver where: Shop::Store  <- member.write@21:7
+41:9-41:12 name App: singleton(Shop::App)
+42:5-42:10 name LIMIT: Integer  <- assignment@42:5
+42:5-42:10 def LIMIT: Integer  <- assignment@42:5
+42:5-42:10 declared LIMIT: Integer  <- assignment@42:5
+44:9-44:12 name run: (?) -> unknown
+44:30-44:35 name Store: singleton(Shop::Store)
+44:36-44:39 receiver new: singleton(Shop::Store)
+45:7-45:11 name repo: Shop::Repo  <- assignment@45:7
+45:7-45:11 def repo: Shop::Repo  <- assignment@45:7
+45:7-45:11 declared repo: Shop::Repo  <- assignment@45:7
+45:14-45:18 name Repo: singleton(Shop::Repo)
+45:19-45:24 member build: (?) -> Shop::Repo  <- member@45:14 class.method@16:14
+45:19-45:24 receiver build: singleton(Shop::Repo)
+46:7-46:12 name found: Shop::Store  <- assignment@46:7
+46:7-46:12 def found: Shop::Store  <- assignment@46:7
+46:7-46:12 declared found: Shop::Store  <- assignment@46:7
+46:15-46:19 name repo: Shop::Repo  <- assignment@45:7
+46:20-46:24 member find: (?) -> Shop::Store  <- member@46:15 class.method@29:9
+46:20-46:24 receiver find: Shop::Repo  <- assignment@45:7
+47:7-47:12 name again: Shop::Store  <- assignment@47:7
+47:7-47:12 def again: Shop::Store  <- assignment@47:7
+47:7-47:12 declared again: Shop::Store  <- assignment@47:7
+47:15-47:20 name found: Shop::Store  <- assignment@46:7
+47:21-47:26 member where: (?) -> Shop::Store  <- member@47:15 class.method@8:9
+47:21-47:26 receiver where: Shop::Store  <- assignment@46:7
+47:30-47:35 member where: (?) -> Shop::Store  <- member@47:15 class.method@8:9
+47:30-47:35 receiver where: Shop::Store  <- call@47:15
+48:7-48:12 name price: Shop::Price  <- assignment@48:7
+48:7-48:12 def price: Shop::Price  <- assignment@48:7
+48:7-48:12 declared price: Shop::Price  <- assignment@48:7
+48:15-48:20 name Price: singleton(Shop::Price)
+48:21-48:24 receiver new: singleton(Shop::Price)
+48:25-48:30 name LIMIT: Integer  <- assignment@42:5
+49:7-49:13 name picked: Shop::Store  <- assignment@49:7
+49:7-49:13 def picked: Shop::Store  <- assignment@49:7
+49:7-49:13 declared picked: Shop::Store  <- assignment@49:7
+49:36-49:41 name again: Shop::Store  <- assignment@47:7
+50:7-50:13 name picked: Shop::Store  <- assignment@49:7
+50:14-50:17 member get: (?) -> unknown  <- member@50:7 class.method@6:9
+50:14-50:17 receiver get: Shop::Store  <- assignment@49:7
+51:15-51:20 name found: Shop::Store  <- assignment@46:7
+53:8-53:13 name price: Shop::Price  <- assignment@48:7

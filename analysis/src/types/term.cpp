@@ -34,6 +34,12 @@ Sym TypeStore::scoped_name(std::string_view spelling, std::uint32_t declaration)
     return scoped;
 }
 
+Sym TypeStore::name_in(std::string_view spelling, Sym nesting) {
+    const auto scoped = scoped_name(spelling, nesting);
+    written_in_.insert_or_assign(scoped, nesting);
+    return scoped;
+}
+
 std::string_view TypeStore::display_name(Sym sym) const {
     const auto scoped = scoped_names_.find(sym);
     return name(scoped == scoped_names_.end() ? sym : scoped->second);

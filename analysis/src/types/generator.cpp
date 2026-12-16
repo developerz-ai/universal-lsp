@@ -26,10 +26,15 @@ bool Generator::run(TSNode root) {
     if (!rules_.metatables.empty()) {
         find_metatable_classes(root);
     }
+    if (!rules_.nested_types.empty()) {
+        nesting_ = store_.intern("");
+        find_declared_types(root);
+    }
     push_scope({});
     hoist(root, 0);
     children(root, 0);
     pop_scope();
+    close_slots();
     if (!cancelled_) {
         solver_.finish();
     }
@@ -150,6 +155,9 @@ std::vector<TSNode> Generator::named(TSNode n) {
 }
 
 Provenance Generator::why(TSNode n, std::string_view rule) const {
+    if (ts_node_is_null(n)) {
+        return {.span = {}, .line = 0, .column = 0, .rule = rule};
+    }
     const auto p = ts_node_start_point(n);
     return {.span = {.begin = ts_node_start_byte(n), .end = ts_node_end_byte(n)},
             .line = p.row,
@@ -178,17 +186,24 @@ void Generator::flows(TermId a, TermId b, TSNode at, std::string_view rule) {
 }
 
 void Generator::site(TSNode n, SiteKind kind, TermId type) {
+    if (ts_node_is_null(n)) {
+        return; // a name that error recovery left out
+    }
     sites_.push_back({.span = {.begin = ts_node_start_byte(n), .end = ts_node_end_byte(n)},
                       .kind = kind,
                       .origin = type,
-                      .type = type});
+                      .type = type,
+                      .nesting = nesting_});
 }
 
 Generator::Binding* Generator::lookup(std::string_view name) {
+    bool isolated = false;
     for (auto s = scopes_.rbegin(); s != scopes_.rend(); ++s) {
-        if (const auto it = s->names.find(name); it != s->names.end()) {
+        if (const auto it = s->names.find(name);
+            it != s->names.end() && (!isolated || it->second.constant)) {
             return &it->second;
         }
+        isolated = isolated || s->isolated;
     }
     return nullptr;
 }
@@ -311,6 +326,10 @@ void Generator::children(TSNode n, int depth) {
 
 Sym Generator::declare_nominal(TSNode name) {
     const auto spelling = text(name);
+    if (!rules_.nested_types.empty()) {
+        return store_.intern(
+            type_path(spelling, owners_.empty() ? std::string_view{} : owners_.back()));
+    }
     const bool lexical_types = rules_.style == Style::typescript || rules_.style == Style::python;
     if (!lexical_types || scopes_.size() == 1) {
         return store_.intern(spelling);
@@ -325,8 +344,8 @@ Sym Generator::declare_nominal(TSNode name) {
 }
 
 void Generator::hoist(TSNode block, int depth) {
-    if (depth > 2) {
-        return;
+    if (depth > 2 || rules_.self_calls) {
+        return; // methods and constants are no names of a scope there
     }
     for (const auto c : named(block)) {
         const auto* r = rule(c);
@@ -360,6 +379,7 @@ void Generator::hoist(TSNode block, int depth) {
 
 void Generator::visit(TSNode n, int depth) {
     if (too_deep(depth) || cancelled()) {
+        incomplete_ = true;
         return;
     }
     const auto* r = rule(n);
@@ -369,7 +389,11 @@ void Generator::visit(TSNode n, int depth) {
     }
     switch (r->role) {
     case Role::binding:
-        binding(n, *r, depth);
+        (void)binding(n, *r, depth);
+        return;
+    case Role::sequence:
+    case Role::branch:
+        children(n, depth); // a statement: nothing reads its value
         return;
     case Role::function:
         named_function(n, *r, depth);
@@ -378,7 +402,20 @@ void Generator::visit(TSNode n, int depth) {
         klass(n, *r, depth);
         return;
     case Role::return_: {
-        const auto values = named(n);
+        auto values = named(n);
+        if (values.size() == 1 && !r->arguments.empty() &&
+            ts_node_type(values.front()) == r->arguments) {
+            values = named(values.front());
+            if (values.size() > 1) { // Ruby `return a, b`: an array
+                for (const auto part : values) {
+                    (void)expr(part, depth + 1);
+                }
+                if (!fns_.empty()) {
+                    return_value(store_.unknown(), n);
+                }
+                return;
+            }
+        }
         const auto v = values.empty() ? kNoId : expr(values.front(), depth + 1);
         if (v != kNoId && !fns_.empty()) {
             return_value(v, n);

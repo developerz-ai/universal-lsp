@@ -67,9 +67,9 @@ void WorkspaceHost::load() {
 
 void WorkspaceHost::wake() {
     touch();
-    // `evictions_` first: an eviction ends with the state `evicted`.
-    if (evictions_.load() != 0 || state() == HostState::evicted) {
-        load(); // runs after the evictions queued or under way
+    wakes_.fetch_add(1); // an eviction queued or under way reloads after itself
+    if (state() == HostState::evicted) {
+        load();
     }
 }
 
@@ -107,13 +107,16 @@ WorkspaceHost::evict_unless_used_since(std::chrono::steady_clock::time_point see
 }
 
 std::future<void> WorkspaceHost::post_eviction(std::function<bool(const WorkspaceHost&)> still) {
-    evictions_.fetch_add(1); // before it is queued: `wake` queues its reload behind it
-    // Counted until the task is gone, run or not.
-    std::shared_ptr<void> counted(nullptr, [this](void*) { evictions_.fetch_sub(1); });
     return post([this, still = std::move(still),
-                 counted = std::move(counted)](const std::stop_token& /*host_stop*/) {
-        if (still(*this)) {
-            unload();
+                 wakes = wakes_.load()](const std::stop_token& /*host_stop*/) {
+        if (!still(*this)) {
+            return;
+        }
+        unload();
+        // `wake` counts, then looks at the state; this set the state, then looks
+        // at the count: whichever order they ran in, one of them reloads.
+        if (wakes_.load() != wakes) {
+            load();
         }
     });
 }

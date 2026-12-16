@@ -295,9 +295,9 @@ private:
     std::atomic<std::size_t> sessions_{0};
     std::atomic<std::uint64_t> memory_{0};
     std::atomic<std::uint64_t> unloads_{0};
-    /// Evictions queued or under way: a use that comes now has to ask for a
-    /// reload (`wake`).
-    std::atomic<std::uint32_t> evictions_{0};
+    /// Calls of `wake`: an eviction that finds more than when it was asked for
+    /// has unloaded a workspace someone works in.
+    std::atomic<std::uint64_t> wakes_{0};
 
     /// Counts one background integration as begun for its lifetime.
     class IntegrationSpan {

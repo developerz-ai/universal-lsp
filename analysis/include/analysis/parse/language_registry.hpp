@@ -208,7 +208,7 @@ public:
     explicit LanguageRegistry(std::vector<LanguageSpec> specs);
 
     /// The official languages, each loaded by `load` on its first use.
-    explicit LanguageRegistry(OfficialLoader load);
+    static LanguageRegistry official(OfficialLoader load);
 
     /// Every compiled-in grammar with its official plugin's rules and detection.
     /// Loads no plugin: each Language does that on its own first use.

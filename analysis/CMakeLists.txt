@@ -135,7 +135,10 @@ target_link_libraries(ulsp_language_table
 set(_generated "${CMAKE_CURRENT_BINARY_DIR}/generated")
 add_custom_command(
     OUTPUT "${_generated}/language_table.inc"
-    COMMAND ulsp_language_table "${_generated}/grammars.spec" "${_generated}/language_table.inc"
+    # Named relative to where it runs: on Windows `main` gets its arguments in the
+    # active code page, which may not spell the build directory.
+    COMMAND ulsp_language_table grammars.spec language_table.inc
+    WORKING_DIRECTORY "${_generated}"
     DEPENDS ulsp_language_table "${_generated}/grammars.spec"
     COMMENT "Reading the official plugins into language_table.inc"
     VERBATIM)

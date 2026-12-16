@@ -341,10 +341,12 @@ LanguageRegistry::LanguageRegistry(std::vector<LanguageSpec> specs) {
     }
 }
 
-LanguageRegistry::LanguageRegistry(OfficialLoader load) {
+LanguageRegistry LanguageRegistry::official(OfficialLoader load) {
+    LanguageRegistry registry(std::vector<LanguageSpec>{});
     for (const auto& row : official_rows()) {
-        add(std::make_unique<Language>(row, load), row);
+        registry.add(std::make_unique<Language>(row, load), row);
     }
+    return registry;
 }
 
 LanguageRegistry::LanguageRegistry() {

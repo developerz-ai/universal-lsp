@@ -276,6 +276,29 @@ TEST(Resolve, AVariableChainsTailIsNotALocalBinding) {
 // other's calls. Unknown, not the first one's type.
 TEST(Resolve, SameScopeBindingsThatDisagreeTypeNothing) {
     CodeGraph g;
+    test::load(g, {{"a.swift", "class Repo { func find() {} }\n"
+                               "class Cache { func find() {} }\n"
+                               "class A {\n"
+                               "  func m() {\n"
+                               "    var repo: Repo = open()\n"
+                               "    repo = Cache()\n"
+                               "    repo.find()\n"
+                               "  }\n"
+                               "}\n"}});
+    for (const auto* line : {"a.swift:A.m -calls[heuristic]-> a.swift:Repo.find",
+                             "a.swift:A.m -calls[heuristic]-> a.swift:Cache.find"}) {
+        EXPECT_FALSE(has_edge(g, line)) << test::reference_edges(g);
+    }
+    // The calls survive, untyped: both finds stay candidates.
+    for (const auto* line : {"a.swift:A.m -calls_candidate[heuristic of 2]-> a.swift:Repo.find",
+                             "a.swift:A.m -calls_candidate[heuristic of 2]-> a.swift:Cache.find"}) {
+        EXPECT_TRUE(has_edge(g, line)) << test::reference_edges(g);
+    }
+}
+
+// A declared type outranks what is assigned: C# would refuse the Cache.
+TEST(Resolve, ADeclaredTypeOutranksAnAssignedOne) {
+    CodeGraph g;
     test::load(g, {{"A.cs", "class Repo { public void Find() {} }\n"
                             "class Cache { public void Find() {} }\n"
                             "class A {\n"
@@ -285,15 +308,9 @@ TEST(Resolve, SameScopeBindingsThatDisagreeTypeNothing) {
                             "    repo.Find();\n"
                             "  }\n"
                             "}\n"}});
-    for (const auto* line : {"A.cs:A.M -calls[heuristic]-> A.cs:Repo.Find",
-                             "A.cs:A.M -calls[heuristic]-> A.cs:Cache.Find"}) {
-        EXPECT_FALSE(has_edge(g, line)) << test::reference_edges(g);
-    }
-    // The calls survive, untyped: both Finds stay candidates.
-    for (const auto* line : {"A.cs:A.M -calls_candidate[heuristic of 2]-> A.cs:Repo.Find",
-                             "A.cs:A.M -calls_candidate[heuristic of 2]-> A.cs:Cache.Find"}) {
-        EXPECT_TRUE(has_edge(g, line)) << test::reference_edges(g);
-    }
+    EXPECT_TRUE(has_edge(g, "A.cs:A.M -calls[resolved]-> A.cs:Repo.Find"))
+        << test::reference_edges(g);
+    EXPECT_EQ(test::reference_edges(g).find("Cache.Find"), std::string::npos);
 }
 
 TEST(Resolve, MalformedBuildFileIsAConfigErrorAndIsIgnored) {

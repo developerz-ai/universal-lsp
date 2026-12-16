@@ -82,8 +82,8 @@ TEST(BindingRegions, EachClosuresParameterIsItsOwn) {
     const auto found = edges("A.cs", types + "class A {\n  void M() {\n"
                                              "    Run((Repo repo) => repo.Find());\n"
                                              "    Run((Cache repo) => repo.Only());\n  }\n}\n");
-    EXPECT_NE(found.find("-calls[heuristic]-> A.cs:Repo.Find\n"), std::string::npos) << found;
-    EXPECT_NE(found.find("-calls[heuristic]-> A.cs:Cache.Only\n"), std::string::npos) << found;
+    EXPECT_NE(found.find("-calls[resolved]-> A.cs:Repo.Find\n"), std::string::npos) << found;
+    EXPECT_NE(found.find("-calls[resolved]-> A.cs:Cache.Only\n"), std::string::npos) << found;
     EXPECT_EQ(found.find("A.cs:Cache.Find"), std::string::npos) << found;
     EXPECT_EQ(found.find("A.cs:Repo.Only"), std::string::npos) << found;
 }

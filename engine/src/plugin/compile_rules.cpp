@@ -287,6 +287,8 @@ TypeRuleTables types(const Table& table, std::string_view source) {
     out.never = strings_at(table, "never");
     out.returns_receiver = strings_at(table, "returns_receiver");
     out.rebinds_self = strings_at(table, "rebinds_self");
+    out.static_receivers = flag_at(table, "static_receivers");
+    out.bare_members = flag_at(table, "bare_members");
     for (const Table* a : tables_at(table, "attributes")) {
         out.attributes.push_back({.call = text_at(*a, "call"),
                                   .prefix = text_at(*a, "prefix"),
@@ -326,7 +328,8 @@ TypeRuleTables types(const Table& table, std::string_view source) {
                           .method = flag_at(n, "method"),
                           .isolated = flag_at(n, "isolated"),
                           .constant = flag_at(n, "constant"),
-                          .mixin = flag_at(n, "mixin")};
+                          .mixin = flag_at(n, "mixin"),
+                          .block = flag_at(n, "block")};
         for (std::size_t k = 0; k < i; ++k) {
             const auto& other = out.nodes[k];
             const bool operators = (other.role == "operator" && rule.role == "operator") ||

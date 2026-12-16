@@ -1,0 +1,71 @@
+Data/Cache.cs:Shop.Data.Cache.Open -instantiates[resolved]-> Data/Cache.cs:Shop.Data.Cache
+Data/Cache.cs:Shop.Data.Cache.Open -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
+Data/Cache.cs:Shop.Data.Cache.Where -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
+Data/Repo.cs:Shop.Data.Repo -extends[resolved]-> Data/RepoExtras.cs:Shop.Data.RepoBase
+Data/Repo.cs:Shop.Data.Repo.Cache -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
+Data/Repo.cs:Shop.Data.Repo.Create -instantiates[resolved]-> Data/Repo.cs:Shop.Data.Repo
+Data/Repo.cs:Shop.Data.Repo.Create -instantiates[resolved]-> Data/Store.cs:Shop.Data.Store
+Data/Repo.cs:Shop.Data.Repo.Create -references[resolved]-> Data/Repo.cs:Shop.Data.Repo
+Data/Repo.cs:Shop.Data.Repo.Find -calls[resolved]-> Data/Cache.cs:Shop.Data.Cache.Put
+Data/Repo.cs:Shop.Data.Repo.Find -calls[resolved]-> Data/Store.cs:Shop.Data.Store.Put
+Data/Repo.cs:Shop.Data.Repo.Find -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Data/Repo.cs:Shop.Data.Repo.FindAsync -calls[resolved]-> Data/Repo.cs:Shop.Data.Repo.LoadAsync
+Data/Repo.cs:Shop.Data.Repo.FindAsync -calls_candidate[heuristic of 2]-> Data/Cache.cs:Shop.Data.Cache.Put
+Data/Repo.cs:Shop.Data.Repo.FindAsync -calls_candidate[heuristic of 2]-> Data/Store.cs:Shop.Data.Store.Put
+Data/Repo.cs:Shop.Data.Repo.FindAsync -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Data/Repo.cs:Shop.Data.Repo.LoadAsync -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Data/Repo.cs:Shop.Data.Repo.Pick -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
+Data/Repo.cs:Shop.Data.Repo.Pick -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Data/Repo.cs:Shop.Data.Repo.Primary -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Data/Repo.cs:Shop.Data.Repo.Repo -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Data/Repo.cs:Shop.Data.Repo.Repo -writes[resolved]-> Data/Repo.cs:Shop.Data.Repo._store
+Data/Repo.cs:Shop.Data.Repo.Spare -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
+Data/Repo.cs:Shop.Data.Repo._spare -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
+Data/Repo.cs:Shop.Data.Repo._store -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Data/RepoExtras.cs:Shop.Data.RepoBase.Shared -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Data/RepoExtras.cs:Shop.Data.Stats.Hits -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Data/Stats.cs:Shop.Data.Stats.Misses -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
+Data/Store.cs:Shop.Data.Store.Open -instantiates[resolved]-> Data/Store.cs:Shop.Data.Store
+Data/Store.cs:Shop.Data.Store.Open -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Data/Store.cs:Shop.Data.Store.Where -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Services/Report.cs -imports[resolved]-> Data/Cache.cs
+Services/Report.cs -imports[resolved]-> Data/Repo.cs
+Services/Report.cs -imports[resolved]-> Data/RepoExtras.cs
+Services/Report.cs -imports[resolved]-> Data/Stats.cs
+Services/Report.cs -imports[resolved]-> Data/Store.cs
+Services/Report.cs:Shop.Services.IReport.Run -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Services/Report.cs:Shop.Services.Report -extends[resolved]-> Services/Report.cs:Shop.Services.IReport
+Services/Report.cs:Shop.Services.Report.Both -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
+Services/Report.cs:Shop.Services.Report.Both -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Services/Report.cs:Shop.Services.Report.Run -calls[resolved]-> Data/Cache.cs:Shop.Data.Cache.Get
+Services/Report.cs:Shop.Services.Report.Run -calls[resolved]-> Data/Cache.cs:Shop.Data.Cache.Open
+Services/Report.cs:Shop.Services.Report.Run -calls[resolved]-> Data/Cache.cs:Shop.Data.Cache.Put
+Services/Report.cs:Shop.Services.Report.Run -calls[resolved]-> Data/Repo.cs:Shop.Data.Repo.Create
+Services/Report.cs:Shop.Services.Report.Run -calls[resolved]-> Data/Repo.cs:Shop.Data.Repo.Find
+Services/Report.cs:Shop.Services.Report.Run -calls[resolved]-> Data/Repo.cs:Shop.Data.Repo.Spare
+Services/Report.cs:Shop.Services.Report.Run -calls[resolved]-> Data/Store.cs:Shop.Data.Store.Get
+Services/Report.cs:Shop.Services.Report.Run -calls[resolved]-> Data/Store.cs:Shop.Data.Store.Put
+Services/Report.cs:Shop.Services.Report.Run -calls[resolved]-> Data/Store.cs:Shop.Data.Store.Where
+Services/Report.cs:Shop.Services.Report.Run -calls_candidate[heuristic of 2]-> Data/Cache.cs:Shop.Data.Cache.Get
+Services/Report.cs:Shop.Services.Report.Run -calls_candidate[heuristic of 2]-> Data/Store.cs:Shop.Data.Store.Get
+Services/Report.cs:Shop.Services.Report.Run -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Services/Report.cs:Shop.Services.Report.Shapes -calls[resolved]-> Data/Cache.cs:Shop.Data.Cache.Get
+Services/Report.cs:Shop.Services.Report.Shapes -calls[resolved]-> Data/Cache.cs:Shop.Data.Cache.Put
+Services/Report.cs:Shop.Services.Report.Shapes -calls[resolved]-> Data/Store.cs:Shop.Data.Store.Get
+Services/Report.cs:Shop.Services.Report.Shapes -calls[resolved]-> Data/Store.cs:Shop.Data.Store.Put
+Services/Report.cs:Shop.Services.Report.Shapes -calls[resolved]-> Services/Report.cs:Shop.Services.Report.Both
+Services/Report.cs:Shop.Services.Report.Shapes -calls_candidate[heuristic of 2]-> Data/Cache.cs:Shop.Data.Cache.Put
+Services/Report.cs:Shop.Services.Report.Shapes -calls_candidate[heuristic of 2]-> Data/Store.cs:Shop.Data.Store.Put
+Services/Report.cs:Shop.Services.Report.Shapes -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
+Services/Report.cs:Shop.Services.Report.Shapes -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Services/Report.cs:Shop.Services.Report.Unproven -calls[resolved]-> Data/Repo.cs:Shop.Data.Repo.Create
+Services/Report.cs:Shop.Services.Report.Unproven -calls_candidate[heuristic of 1]-> Data/Stats.cs:Shop.Data.Stats.Misses
+Services/Report.cs:Shop.Services.Report.Unproven -calls_candidate[heuristic of 2]-> Data/Cache.cs:Shop.Data.Cache.Put
+Services/Report.cs:Shop.Services.Report.Unproven -calls_candidate[heuristic of 2]-> Data/Repo.cs:Shop.Data.Repo.Pick
+Services/Report.cs:Shop.Services.Report.Unproven -calls_candidate[heuristic of 2]-> Data/Repo.cs:Shop.Data.Repo.Pick
+Services/Report.cs:Shop.Services.Report.Unproven -calls_candidate[heuristic of 2]-> Data/Store.cs:Shop.Data.Store.Put
+Services/Report.cs:Shop.Services.Report.Unproven -instantiates_candidate[heuristic of 2]-> Data/RepoExtras.cs:Shop.Data.Stats
+Services/Report.cs:Shop.Services.Report.Unproven -instantiates_candidate[heuristic of 2]-> Data/Stats.cs:Shop.Data.Stats
+Services/Report.cs:Shop.Services.Report.Unproven -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
+Services/Report.cs:Shop.Services.Report._repo -calls[resolved]-> Data/Repo.cs:Shop.Data.Repo.Create
+Services/Report.cs:Shop.Services.Report._repo -references[resolved]-> Data/Repo.cs:Shop.Data.Repo

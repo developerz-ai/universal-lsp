@@ -44,7 +44,7 @@ TEST_P(TypedProject, ResolvesToTheGoldenEdges) {
 
 INSTANTIATE_TEST_SUITE_P(Languages, TypedProject,
                          ::testing::Values("typescript", "lua", "python", "go", "java", "rust",
-                                           "ruby"),
+                                           "ruby", "csharp"),
                          [](const auto& param_info) { return param_info.param; });
 
 TEST(TypedReceivers, TypeScriptUpgradesCandidatesAndLosesNothing) {
@@ -84,6 +84,14 @@ TEST(TypedReceivers, RubyGainsCertainEdgesWithNoDeclaredType) {
     std::cout << "[ gain ] types/projects/ruby: " << p.report() << '\n';
     EXPECT_EQ(p.candidate_to_certain, 10U) << p.report();
     EXPECT_EQ(p.heuristic_to_resolved, 2U) << p.report();
+    EXPECT_EQ(p.lost_certain, 0U) << p.report();
+}
+
+TEST(TypedReceivers, CSharpGainsCertainEdgesOverTier2) {
+    const auto p = test::measure(test::read_tree(project("csharp")));
+    std::cout << "[ gain ] types/projects/csharp: " << p.report() << '\n';
+    EXPECT_EQ(p.candidate_to_certain, 9U) << p.report();
+    EXPECT_EQ(p.heuristic_to_resolved, 4U) << p.report();
     EXPECT_EQ(p.lost_certain, 0U) << p.report();
 }
 

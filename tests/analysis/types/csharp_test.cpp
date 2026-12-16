@@ -1,0 +1,135 @@
+// C# (plugins/csharp/plugin.lua `types`): declared types of locals, fields,
+// properties, parameters and results, `var`, `new`, members with and without
+// `this` — and what must stay unknown: overloads, `dynamic`, `object`, a
+// lambda's parameter, a name two patterns declare.
+#include "support.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using namespace ulsp::analysis;
+
+const std::string kStore = "class Store {\n"
+                           "  public string Get(string key) => key;\n"
+                           "  public Store Next() { return this; }\n"
+                           "  public static Store Open() => new Store();\n"
+                           "}\n"
+                           "class Cache { public string Get(string key) => key; }\n";
+
+/// The type of `needle` in a method of a class with a few members.
+std::string in_method(const std::string& body, std::string_view needle, std::size_t shift = 0) {
+    const std::string source = kStore +
+                               "class Repo {\n"
+                               "  Store _store; Cache _cache = new(), _spare;\n"
+                               "  public Store Main { get; set; }\n"
+                               "  public Cache Side => _cache;\n"
+                               "  public static Repo Create() => new Repo();\n"
+                               "  public Store Find(string id) => _store;\n"
+                               "  public Store Pick(int id) => _store;\n"
+                               "  public Cache Pick(string id) => _cache;\n"
+                               "  void F(Store given, Store[] all, object any, dynamic dyn) {\n" +
+                               body + "\n  }\n}\n";
+    return test::type_at(test::infer_text("csharp", source), source, needle, shift);
+}
+
+/// The type column extraction stores for the definition `name`.
+std::string stored(std::string_view text, std::string_view name) {
+    const auto f = test::extract("csharp", text);
+    for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
+        if (f.str(f.defs.qualified_name[d]) == name) {
+            return std::string(f.str(f.defs.type[d]));
+        }
+    }
+    return "<no definition>";
+}
+
+TEST(TypesCSharp, ALocalHasItsDeclaredOrItsValuesType) {
+    EXPECT_EQ(in_method("var x = given;", "x ="), "Store");
+    EXPECT_EQ(in_method("Store x = null;", "x ="), "Store");
+    EXPECT_EQ(in_method("Store? x = null; var y = x;", "y ="), "Store");
+    EXPECT_EQ(in_method("Store x = null, y = null; var z = y;", "z ="), "Store");
+    EXPECT_EQ(in_method("var x = new Store();", "x ="), "Store");
+    EXPECT_EQ(in_method("Store x = new(); var y = x;", "y ="), "Store");
+    EXPECT_EQ(in_method("var x = all[0];", "x ="), "Store");
+    EXPECT_EQ(in_method("var x = (Cache)any;", "x ="), "Cache");
+    EXPECT_EQ(in_method("var x = given.Next()?.Next();", "x ="), "Store");
+    EXPECT_EQ(in_method("var x = given.Next()!.Next();", "x ="), "Store");
+    EXPECT_EQ(in_method("var x = Store.Open();", "x ="), "Store");
+}
+
+TEST(TypesCSharp, AMemberIsReadWithAndWithoutThis) {
+    EXPECT_EQ(in_method("var x = _store;", "x ="), "Store");
+    EXPECT_EQ(in_method("var x = this._store;", "x ="), "Store");
+    EXPECT_EQ(in_method("var x = _spare;", "x ="), "Cache") << "the second of one declaration";
+    EXPECT_EQ(in_method("var x = Main;", "x ="), "Store");
+    EXPECT_EQ(in_method("var x = Side;", "x ="), "Cache");
+    EXPECT_EQ(in_method("var x = this.Find(\"a\");", "x ="), "Store");
+    EXPECT_EQ(in_method("var x = Repo.Create().Find(\"a\");", "x ="), "Store");
+    EXPECT_EQ(in_method("var _store = new Cache(); var x = _store;", "x ="), "Cache")
+        << "a local hides the field";
+    EXPECT_EQ(in_method("var x = any is Cache _store ? _store : null;", "x ="), "Cache")
+        << "so does a pattern's name";
+}
+
+TEST(TypesCSharp, WhatNothingProvesIsUnknown) {
+    EXPECT_EQ(in_method("var x = Pick(\"a\");", "x ="), "<none>") << "overloads";
+    EXPECT_EQ(in_method("var x = this.Pick(\"a\");", "x ="), "<none>") << "overloads";
+    EXPECT_EQ(in_method("var x = dyn.Next();", "x ="), "<none>");
+    EXPECT_EQ(in_method("dynamic x = given; var y = x;", "y ="), "dynamic");
+    EXPECT_EQ(in_method("object x = given; var y = x.Next();", "y ="), "<none>");
+    EXPECT_EQ(in_method("var (x, y) = Both();", "x,"), "<none>");
+    EXPECT_EQ(in_method("System.Action<Cache> a = _store => { var x = _store; };", "x ="), "<none>")
+        << "a lambda's parameter hides the field";
+    EXPECT_EQ(in_method("var q = from _store in all select _store; foreach (var _cache in all) "
+                        "{ var x = _cache; }",
+                        "x ="),
+              "<none>");
+}
+
+TEST(TypesCSharp, ANameEachSwitchSectionDeclaresIsThatSections) {
+    const std::string body = "switch (any) {\n"
+                             "  case Store one: var a = one; break;\n"
+                             "  case Cache other: var b = other; break;\n"
+                             "}\n";
+    EXPECT_EQ(in_method(body, "a ="), "Store");
+    EXPECT_EQ(in_method(body, "b ="), "Cache");
+}
+
+TEST(TypesCSharp, ATypesNameWrittenAsAMemberIsTheMember) {
+    const std::string text = kStore + "class A {\n  public Store Cache => null;\n"
+                                      "  void F() { var x = Cache; var y = Cache.Next(); }\n}\n";
+    const auto in = test::infer_text("csharp", text);
+    EXPECT_EQ(test::type_at(in, text, "x ="), "Store");
+    EXPECT_EQ(test::type_at(in, text, "y ="), "Store");
+}
+
+TEST(TypesCSharp, ARecordsParametersAreItsProperties) {
+    const std::string text = kStore + "record Order(Store From, int Count);\n"
+                                      "class A { void F(Order o) { var x = o.From; } }\n";
+    EXPECT_EQ(test::type_at(test::infer_text("csharp", text), text, "x ="), "Store");
+}
+
+TEST(TypesCSharp, WhatIsStoredForOtherFiles) {
+    const std::string text =
+        kStore + "class Box<T> { public T Value; public Store Made; public T Give() => Value; }\n"
+                 "class A {\n  Cache _c;\n  public Store P { get; }\n"
+                 "  public Cache F() => _c;\n"
+                 "  public async System.Threading.Tasks.Task<Store> G() => null;\n"
+                 "  public void H() { }\n}\n";
+    EXPECT_EQ(stored(text, "A._c"), "Cache");
+    EXPECT_EQ(stored(text, "A.P"), "Store");
+    EXPECT_EQ(stored(text, "A.F"), "Cache");
+    EXPECT_EQ(stored(text, "Box.Made"), "Store");
+    EXPECT_EQ(stored(text, "Box.Value"), "") << "a type parameter is no class";
+    EXPECT_EQ(stored(text, "Box.Give"), "");
+}
+
+TEST(TypesCSharp, HoverIsSpelledAsTheLanguageIs) {
+    const std::string text = kStore + "class A { Store[] All(int n) => null; }\n";
+    const auto in = test::infer_text("csharp", text);
+    EXPECT_EQ(test::type_at(in, text, "Get(string"), "(string) => string");
+    EXPECT_EQ(test::type_at(in, text, "All(int"), "(int) => Store[]");
+}
+
+} // namespace

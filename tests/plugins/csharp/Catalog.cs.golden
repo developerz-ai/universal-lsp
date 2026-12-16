@@ -33,16 +33,16 @@ def module Shop.Catalog @4:1-98:1 name@4:11-4:23 sig="namespace Shop.Catalog;"
   def class Shop.Catalog.Item @15:1-16:53 name@16:15-16:19 vis=public sig="[Table(\"items\")]"
     def field Shop.Catalog.Item.Sku @16:28-16:38 name@16:35-16:38 sig="string Sku"
   def class Shop.Catalog.Store @18:1-42:2 name@18:14-18:19 vis=public sig="public class Store : IStore<Item>, Shop.Catalog.IAudited"
-    def field Shop.Catalog.Store._items @20:5-20:58 name@20:29-20:35 vis=private mods=readonly sig="private readonly Item[] _items = Array.Empty<Item>();"
-    def field Shop.Catalog.Store.Changed @22:5-22:40 name@22:32-22:39 vis=public sig="public event EventHandler? Changed;"
+    def field Shop.Catalog.Store._items @20:5-20:58 name@20:29-20:35 vis=private mods=readonly type=Array sig="private readonly Item[] _items = Array.Empty<Item>();"
+    def field Shop.Catalog.Store.Changed @22:5-22:40 name@22:32-22:39 vis=public type=EventHandler sig="public event EventHandler? Changed;"
     def field Shop.Catalog.Store.Sold @24:5-28:6 name@24:23-24:27 vis=public sig="public event Sold Sold"
-    def method Shop.Catalog.Store.Find @30:5-30:45 name@30:18-30:22 vis=public sig="public Item? Find(int id)"
+    def method Shop.Catalog.Store.Find @30:5-30:45 name@30:18-30:22 vis=public type=Item sig="public Item? Find(int id)"
     def method Shop.Catalog.Store.Cast @32:5-41:6 name@32:30-32:34 vis=public sig="public Shop.Catalog.Item Cast(object value)"
   def interface Shop.Catalog.IAudited @44:1-46:2 name@44:18-44:26 vis=public sig="public interface IAudited"
   def class Shop.Catalog.Checkout @48:1-72:2 name@48:14-48:22 vis=public sig="public class Checkout"
-    def field Shop.Catalog.Checkout._store @50:5-50:36 name@50:29-50:35 vis=private mods=readonly sig="private readonly Store? _store;"
+    def field Shop.Catalog.Checkout._store @50:5-50:36 name@50:29-50:35 vis=private mods=readonly type=Store sig="private readonly Store? _store;"
     def method Shop.Catalog.Checkout.Run @52:5-71:6 name@52:17-52:20 vis=public sig="public void Run(Store? store)"
-      def function Shop.Catalog.Checkout.Run.Build @58:9-58:51 name@58:14-58:19 sig="Item Build(int id)"
+      def function Shop.Catalog.Checkout.Run.Build @58:9-58:51 name@58:14-58:19 type=Item sig="Item Build(int id)"
   def class Shop.Catalog.CatalogException @74:1-76:2 name@74:14-74:30 vis=public sig="public class CatalogException : Exception"
   def class Shop.Catalog.Schema @78:1-87:2 name@78:21-78:27 vis=public mods=static sig="public static class Schema"
     def method Shop.Catalog.Schema.Configure @80:5-86:6 name@80:24-80:33 vis=public mods=static sig="public static void Configure(ModelBuilder builder, WebApplic..."
@@ -68,14 +68,14 @@ ref type Item @39:30-39:34 in=Shop.Catalog.Store.Cast
 ref type Item @40:17-40:21 in=Shop.Catalog.Store.Cast
 ref type Store @50:22-50:27 in=Shop.Catalog.Checkout._store
 ref type Store @52:21-52:26 in=Shop.Catalog.Checkout.Run
-ref call Find @54:17-54:21 in=Shop.Catalog.Checkout.Run recv=_store
-ref call Cast @55:16-55:20 in=Shop.Catalog.Checkout.Run recv=store
+ref call Find @54:17-54:21 in=Shop.Catalog.Checkout.Run recv=_store rtype=Store
+ref call Cast @55:16-55:20 in=Shop.Catalog.Checkout.Run recv=store rtype=Store
 ref call Build @55:21-55:26 in=Shop.Catalog.Checkout.Run
 ref instantiate Item @56:37-56:41 in=Shop.Catalog.Checkout.Run recv=Shop.Catalog
 ref type Item @58:9-58:13 in=Shop.Catalog.Checkout.Run.Build
 ref instantiate Item @58:35-58:39 in=Shop.Catalog.Checkout.Run.Build
 ref type Item @62:22-62:26 in=Shop.Catalog.Checkout.Run
-ref call All @62:41-62:44 in=Shop.Catalog.Checkout.Run recv=store
+ref call All @62:41-62:44 in=Shop.Catalog.Checkout.Run recv=store rtype=Store
 ref call Parse @64:17-64:22 in=Shop.Catalog.Checkout.Run
 ref type CatalogException @67:16-67:32 in=Shop.Catalog.Checkout.Run
 ref inherit Exception @74:33-74:42 in=Shop.Catalog.CatalogException
@@ -83,14 +83,14 @@ ref type ModelBuilder @80:34-80:46 in=Shop.Catalog.Schema.Configure
 ref type WebApplication @80:56-80:70 in=Shop.Catalog.Schema.Configure
 ref call Entity @82:17-82:23 in=Shop.Catalog.Schema.Configure recv=builder
 ref type Item @82:24-82:28 in=Shop.Catalog.Schema.Configure
-ref call ToTable @82:32-82:39 in=Shop.Catalog.Schema.Configure recv=?
-ref call MapGroup @83:25-83:33 in=Shop.Catalog.Schema.Configure recv=app
-ref call MapGet @84:15-84:21 in=Shop.Catalog.Schema.Configure recv=group
-ref call Map @85:13-85:16 in=Shop.Catalog.Schema.Configure recv=app
+ref call ToTable @82:32-82:39 in=Shop.Catalog.Schema.Configure recv=? rpath=ModelBuilder Entity<Item>()
+ref call MapGroup @83:25-83:33 in=Shop.Catalog.Schema.Configure recv=app rtype=WebApplication
+ref call MapGet @84:15-84:21 in=Shop.Catalog.Schema.Configure recv=group rpath=WebApplication MapGroup()
+ref call Map @85:13-85:16 in=Shop.Catalog.Schema.Configure recv=app rtype=WebApplication
 ref decorate TestClass @89:2-89:11 in=Shop.Catalog.CatalogTests
 ref decorate DataTestMethod @92:6-92:20 in=Shop.Catalog.CatalogTests.FindsAnItem
 ref instantiate Store @95:13-95:18 in=Shop.Catalog.CatalogTests.FindsAnItem
-ref call Find @95:21-95:25 in=Shop.Catalog.CatalogTests.FindsAnItem recv=Store
+ref call Find @95:21-95:25 in=Shop.Catalog.CatalogTests.FindsAnItem recv=Store rtype=Store
 bind item: Item in=Shop.Catalog.Sold
 bind Changed: EventHandler in=Shop.Catalog.Store
 bind item: Item in=Shop.Catalog.Store.Cast
@@ -111,9 +111,9 @@ literal route "/legacy" @85:17-85:26
 ## edges
 Catalog.cs:Shop.Catalog.CatalogTests.FindsAnItem -calls[resolved]-> Catalog.cs:Shop.Catalog.Store.Find
 Catalog.cs:Shop.Catalog.CatalogTests.FindsAnItem -instantiates[resolved]-> Catalog.cs:Shop.Catalog.Store
-Catalog.cs:Shop.Catalog.Checkout.Run -calls[heuristic]-> Catalog.cs:Shop.Catalog.Store.Cast
-Catalog.cs:Shop.Catalog.Checkout.Run -calls[heuristic]-> Catalog.cs:Shop.Catalog.Store.Find
 Catalog.cs:Shop.Catalog.Checkout.Run -calls[resolved]-> Catalog.cs:Shop.Catalog.Checkout.Run.Build
+Catalog.cs:Shop.Catalog.Checkout.Run -calls[resolved]-> Catalog.cs:Shop.Catalog.Store.Cast
+Catalog.cs:Shop.Catalog.Checkout.Run -calls[resolved]-> Catalog.cs:Shop.Catalog.Store.Find
 Catalog.cs:Shop.Catalog.Checkout.Run -instantiates[resolved]-> Catalog.cs:Shop.Catalog.Item
 Catalog.cs:Shop.Catalog.Checkout.Run -references[resolved]-> Catalog.cs:Shop.Catalog.CatalogException
 Catalog.cs:Shop.Catalog.Checkout.Run -references[resolved]-> Catalog.cs:Shop.Catalog.Item

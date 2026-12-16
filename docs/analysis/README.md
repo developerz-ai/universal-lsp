@@ -446,6 +446,7 @@ has the design; the files:
 | `types/term`                                       | Hash-consed terms, union-find variables with levels, per-file arena                     |
 | `types/solver` · `members` · `calls`               | Worklist unification, occurs check, budget; waiting member/call/await/index constraints |
 | `types/rules`                                      | One row per node type, from each plugin's `types`                                       |
+| `types/parts`                                      | What a row's `name`, `value`, ... select: a field, or a path of child types and tokens  |
 | `types/generator` · `declarations` · `expressions` | The tree walk: scopes, hoisting, let-generalization, classes, metatables, generics      |
 | `types/bindings` · `members_gen`                   | Declarations and assignments; class members (Python bodies, parameter properties)       |
 | `types/values` · `self_calls`                      | Bodies as values, names every write agrees on; bare calls, open class bodies (Ruby)     |

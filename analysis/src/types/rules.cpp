@@ -45,6 +45,8 @@ TypeRules from_plugin(const plugin::TypeRuleTables& tables) {
     out.never = tables.never;
     out.returns_receiver = tables.returns_receiver;
     out.rebinds_self = tables.rebinds_self;
+    out.static_receivers = tables.static_receivers;
+    out.bare_members = tables.bare_members;
     for (const auto& a : tables.attributes) {
         out.attributes.push_back(
             {.call = a.call, .prefix = a.prefix, .reads = a.reads, .writes = a.writes});
@@ -85,7 +87,8 @@ TypeRules from_plugin(const plugin::TypeRuleTables& tables) {
                              .method = n.method,
                              .isolated = n.isolated,
                              .constant = n.constant,
-                             .mixin = n.mixin});
+                             .mixin = n.mixin,
+                             .block = n.block});
     }
     return out;
 }
@@ -116,7 +119,8 @@ std::string fingerprint(const TypeRules& rules) {
             add(alternative);
         }
         add(std::to_string((n.assign ? 1 : 0) | (n.optional ? 2 : 0) | (n.method ? 4 : 0) |
-                           (n.isolated ? 8 : 0) | (n.constant ? 16 : 0) | (n.mixin ? 32 : 0)));
+                           (n.isolated ? 8 : 0) | (n.constant ? 16 : 0) | (n.mixin ? 32 : 0) |
+                           (n.block ? 64 : 0)));
     }
     for (const auto& m : rules.metatables) {
         add(m.call);
@@ -139,7 +143,8 @@ std::string fingerprint(const TypeRules& rules) {
     add(rules.nested_types);
     add(rules.constructor);
     add(std::to_string((rules.open_classes ? 1 : 0) | (rules.agreeing_writes ? 2 : 0) |
-                       (rules.self_calls ? 4 : 0)));
+                       (rules.self_calls ? 4 : 0) | (rules.static_receivers ? 8 : 0) |
+                       (rules.bare_members ? 16 : 0)));
     for (const auto& a : rules.attributes) {
         add(a.call);
         add(a.prefix);

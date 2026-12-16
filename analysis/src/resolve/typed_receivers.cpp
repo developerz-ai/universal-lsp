@@ -69,8 +69,10 @@ std::optional<Lookup::TypeIn> Lookup::step(const TypeIn& in, std::string_view me
         return std::nullopt;
     }
     // `Repo.build` is no method of a Repo, and `repo.find` none of the class.
+    // Kotlin calls nothing but a companion's or an object's member on a name.
     if (const bool shared = rec(target.file).is_static(target.def);
-        in.itself ? !shared : shared && rec(in.file).language == "ruby") {
+        in.itself ? !shared && rec(in.file).language != "kotlin"
+                  : shared && rec(in.file).language == "ruby") {
         return std::nullopt;
     }
     const auto kind = rec(target.file).surface().defs.kind[target.def];

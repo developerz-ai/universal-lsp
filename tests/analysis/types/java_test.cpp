@@ -279,6 +279,18 @@ TEST(TypesJava, ALoopVariableEndsWithItsLoopAndAResourceWithItsBody) {
     EXPECT_EQ(test::type_at(in, text, "afterTry ="), "Store");
 }
 
+TEST(TypesJava, OverloadsThatDisagreeSayNothingOfTheFieldsTheyReturn) {
+    const std::string text = "class Store {}\nclass Cache {}\n"
+                             "class Repo {\n  Store store; Cache cache;\n"
+                             "  Store pick(int id) { return store; }\n"
+                             "  Cache pick(String id) { return cache; }\n"
+                             "  void f() { var a = store; var b = cache; var c = pick(1); }\n}\n";
+    const auto in = test::infer_text("java", text);
+    EXPECT_EQ(test::type_at(in, text, "a ="), "Store");
+    EXPECT_EQ(test::type_at(in, text, "b ="), "Cache");
+    EXPECT_EQ(test::type_at(in, text, "c ="), "<none>");
+}
+
 TEST(TypesJava, HoverIsSpelledAsTheLanguageIs) {
     const std::string text = "class Store { String get(String key) { return key; } }\n"
                              "class App { Store[] all(int n) { return null; } }\n";

@@ -46,6 +46,7 @@ done
 
 # A row one side printed and the other did not is said, never dropped: fewer
 # pairs than rounds is noted beside the ratio, none at all fails the script.
+# The awk macOS ships reads a bare `?:` in a print list as a syntax error.
 touch "$out/rows"
 awk -v rounds="$rounds" '
   { row = $3; ms = $4 + 0; at[$1, $2, row] = ms
@@ -62,7 +63,7 @@ awk -v rounds="$rounds" '
       for (j = 2; j <= n; ++j)
         for (k = j; k > 1 && ratio[k] < ratio[k - 1]; --k) { t = ratio[k]; ratio[k] = ratio[k - 1]; ratio[k - 1] = t }
       median = n % 2 ? ratio[(n + 1) / 2] : (ratio[n / 2] + ratio[n / 2 + 1]) / 2
-      printf "%-28s %12.1f %12.1f %16.2f%s\n", row, best["a", row], best["b", row], median, n < rounds ? "  (" n " of " rounds " rounds)" : ""
+      printf "%-28s %12.1f %12.1f %16.2f%s\n", row, best["a", row], best["b", row], median, (n < rounds ? "  (" n " of " rounds " rounds)" : "")
     }
     exit failed
   }' "$out/rows"

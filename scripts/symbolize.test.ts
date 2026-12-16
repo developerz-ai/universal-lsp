@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'bun:test';
+import { cpSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { run } from './lib/cmd.ts';
+import { scratchDir } from './lib/scratch.ts';
+import { buildId } from './lib/symbols.ts';
+import { parseCrashes, symbolize } from './symbolize.ts';
+
+const SOURCE = `
+__attribute__((noinline)) int crashed_here(volatile int *p) {
+  return *p;
+}
+int main(int argc, char **argv) { return argc > 5 ? crashed_here((int *)argv) : 0; }
+`;
+
+async function must(argv: string[], cwd: string): Promise<string> {
+  const result = await run(argv, cwd);
+  if (result.code !== 0) throw new Error(`${argv.join(' ')}: ${result.stderr}`);
+  return result.stdout;
+}
+
+/** A program split the way docker/release.Dockerfile splits `ulsp`. */
+async function build(dir: string, extra: string[] = []) {
+  await Bun.write(join(dir, 'prog.c'), SOURCE);
+  const flags = ['-O2', '-g', '-Wl,--build-id=sha1', ...extra];
+  await must(['cc', ...flags, 'prog.c', '-o', 'prog'], dir);
+  const symbols = await must(['nm', 'prog'], dir);
+  const address = /^([0-9a-f]+) \w crashed_here$/m.exec(symbols)?.[1] as string;
+  await must(['objcopy', '--only-keep-debug', 'prog', 'ulsp.debug'], dir);
+  await must(['strip', '--strip-all', 'prog'], dir);
+  return {
+    address: `0x${BigInt(`0x${address}`).toString(16)}`,
+    id: buildId(new Uint8Array(await Bun.file(join(dir, 'prog')).arrayBuffer())),
+    debug: join(dir, 'ulsp.debug'),
+  };
+}
+
+const crashText = (id: string, address: string) =>
+  `ulsp crash 1\nversion: 1.2.3\ncommit: unknown\nbuild: ${id}\nplatform: linux-x64\n` +
+  `signal: SIGSEGV (11)\nframes:\n  ${address}\n  outside\nend\n`;
+
+describe.if(process.platform === 'linux')('symbolize', () => {
+  it('names the function, file and line of a stripped binary, from its separate symbols', async () => {
+    using scratch = scratchDir('symbolize-');
+    const built = await build(scratch.dir);
+    expect(built.id).toMatch(/^[0-9a-f]{40}$/);
+    const [crash] = parseCrashes(crashText(built.id, built.address));
+    const lines = await symbolize(crash as never, built.debug);
+    expect(lines[0]).toBe(`ulsp 1.2.3 linux-x64, build ${built.id}`);
+    expect(lines.at(-2)).toMatch(/^#0 {3}crashed_here {2}.*prog\.c:[23]$/);
+    expect(lines.at(-1)).toBe('#1   (outside ulsp)');
+  });
+
+  it('reads the symbols out of a release debug archive', async () => {
+    using scratch = scratchDir('symbolize-');
+    const built = await build(scratch.dir);
+    const name = 'ulsp-linux-x64-debug';
+    mkdirSync(join(scratch.dir, name));
+    cpSync(built.debug, join(scratch.dir, name, 'ulsp.debug'));
+    await must(['tar', '-czf', `${name}.tar.gz`, name], scratch.dir);
+    const [crash] = parseCrashes(crashText(built.id, built.address));
+    const lines = await symbolize(crash as never, join(scratch.dir, `${name}.tar.gz`));
+    expect(lines.join('\n')).toContain('crashed_here');
+  });
+
+  it('refuses the symbols of another build, naming both', async () => {
+    using scratch = scratchDir('symbolize-');
+    mkdirSync(join(scratch.dir, 'other'));
+    const built = await build(scratch.dir);
+    const other = await build(join(scratch.dir, 'other'), ['-DOTHER', '-O1']);
+    const [crash] = parseCrashes(crashText(built.id, built.address));
+    const refused = symbolize(crash as never, other.debug);
+    await expect(refused).rejects.toThrow(/another build/);
+    await expect(refused).rejects.toThrow(new RegExp(`${built.id}[^]*${other.id}`));
+  });
+});
+
+describe('parseCrashes', () => {
+  it('finds every crash of a report, and nothing in its other sections', () => {
+    const block = crashText('ab'.repeat(20), '0x10')
+      .replace('ulsp crash 1\n', '')
+      .replace('end\n', '');
+    const report = `# ulsp report\n\n## Build\n\n- version: 9.9.9\n\n## Crashes\n\n\`\`\`text\n${block}\`\`\`\n\n\`\`\`text\n${block}\`\`\`\n`;
+    const crashes = parseCrashes(report);
+    expect(crashes.map((c) => c.fields.version)).toEqual(['1.2.3', '1.2.3']);
+    expect(crashes[0]?.frames).toEqual(['0x10', null]);
+  });
+
+  // The text came from a public issue.
+  it.each([
+    ['version', '1.2.3/../../evil'],
+    ['platform', 'linux-x64; rm'],
+    ['build', 'unknown'],
+  ])('a %s that could not be ours goes into no URL and no command', async (field, value) => {
+    const [crash] = parseCrashes(crashText('ab'.repeat(20), '0x10'));
+    (crash as { fields: Record<string, string> }).fields[field] = value;
+    await expect(symbolize(crash as never)).rejects.toThrow(`no usable ${field}`);
+  });
+});

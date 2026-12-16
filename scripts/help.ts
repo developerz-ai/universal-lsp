@@ -25,6 +25,10 @@ export const CATALOG: Array<[string, string]> = [
     'bun run scripts/fixtures/gitignore-golden.ts',
     'regenerate gitignore golden expectations with real git (dev-time)',
   ],
+  [
+    'bun run scripts/symbolize.ts <report or crash file> [--debug <path>]',
+    "the functions and lines of a user's crash, from the release's debug archive",
+  ],
   ['bun run scripts/changed.ts', 'print the affected-subsystem JSON (CI reads the same function)'],
   [
     'bun run scripts/release/version-check.ts --tag <tag>',

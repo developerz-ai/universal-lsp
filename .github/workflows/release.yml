@@ -129,7 +129,9 @@ jobs:
           bun-version-file: .bun-version
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the static binary
-        run: docker buildx build -f docker/release.Dockerfile --target artifact --output type=local,dest=out .
+        env:
+          ULSP_COMMIT: ${{ github.sha }}
+        run: docker buildx build -f docker/release.Dockerfile --build-arg ULSP_COMMIT --target artifact --output type=local,dest=out .
       - name: Binary matches the tag
         env:
           REF_NAME: ${{ github.ref_name }}

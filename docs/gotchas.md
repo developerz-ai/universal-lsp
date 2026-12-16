@@ -110,5 +110,6 @@ no local build and no CI suite shows it. 0.4.1 and before lost the whole daemon 
 undecodable cache entry this way.
 **Fix:** `core::Once` (`engine/include/engine/core/once.hpp`); `scripts/lint/no-call-once.ts`
 bans the other. For any other C function that calls back into C++, catch inside the
-callback. To see the stack: the release's `*-debug.tar.gz` in gdb as `symbol-file`.
+callback. To see the stack: `bun run scripts/symbolize.ts <crash file>`
+([crash-reports.md](engine/crash-reports.md)).
 _(2026-12)_

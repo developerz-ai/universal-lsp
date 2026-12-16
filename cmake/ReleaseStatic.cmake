@@ -33,6 +33,9 @@ if(ULSP_RELEASE_STATIC)
         # Fully static. The release build links musl (docker/release.Dockerfile), so
         # the binary runs on any distro and in a `scratch` container.
         add_link_options(-static)
+        # What ties a crash file to ulsp.debug (scripts/symbolize.ts). Not every
+        # clang asks its linker for one.
+        add_link_options("LINKER:--build-id=sha1")
     elseif(WIN32)
         set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
     endif()

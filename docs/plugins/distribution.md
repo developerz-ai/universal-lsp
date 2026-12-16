@@ -184,6 +184,35 @@ per content hash, shared by every project that pins the same bytes.
   rewritten or made private, the stored tree is the only copy that still
   matches the lockfile.
 
+## What serving an installed plugin still needs
+
+As of 2026-12-16 `ulsp serve` answers from the official plugins only. Loading is not what
+is missing (`plugin::load_locked_plugins`); these are, and they only work together — a
+part of them would give an answer that is wrong without saying so:
+
+1. **A language id of its own.** `parse::Language::id()` is its grammar's id, and the
+   build refuses an official plugin whose ids differ. A Starlark plugin on the Python
+   grammar would be registered, indexed and cached as `python`. The id must come from
+   the plugin, and both ids into the extractor version, with the bytes hashed for the
+   official languages unchanged (`parse/extractor_version.hpp`).
+2. **The workspace's registry everywhere a language is looked up.** The index takes one
+   as a parameter, but below and beside it code asks the process-wide
+   `LanguageRegistry::builtin()` by id: import resolution (`resolve/imports.cpp`,
+   `resolve/records.cpp`), type rules (`types::builtin_type_rules`), completion, the MCP
+   tools `map`, `structural_search` and the write tools, semantic tokens, the CLI. A
+   plugin's language missing there is not an error: its imports resolve to nothing.
+3. **Detection per folder in the LSP session.** `lsp::Documents` is built with one
+   registry before any folder is known, and one session may open two projects with
+   different `ulsp.lock` files.
+4. **A registry that can be replaced.** `ulsp.lock` changes under a running daemon, and
+   open documents and kept trees hold a bare `const Language*`. Reloading the workspace
+   with a new registry needs the old one to outlive them.
+5. **A cache that notices a new language.** A warm start compares the versions of the
+   languages the checkpoint recorded. Files a newly installed plugin claims are already
+   in the file table with an unchanged hash and no language: nothing extracts them.
+6. **Callbacks.** Nothing in the daemon calls `plugin::Registry::call`, so a plugin whose
+   resolvers are functions would load and resolve nothing.
+
 ## Publishing a plugin
 
 - One repository, one plugin, `plugin.lua` at the root.

@@ -83,14 +83,19 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
     const auto* lr = rule(list);
     const bool one = lr != nullptr && lr->role == Role::identifier; // C# `x => x`
     std::vector<TSNode> defaults; // Kotlin's are beside the parameters, not in them
-    const bool flat = rules_.bare_members && !one && !ts_node_is_null(list);
-    for (std::uint32_t i = 1; flat && i < ts_node_child_count(list); ++i) {
-        if (std::string_view(ts_node_type(ts_node_child(list, i - 1))) == "=") {
-            defaults.push_back(ts_node_child(list, i));
+    if (rules_.bare_members && !one) {
+        bool value = false;
+        for (const auto& c : all(list)) {
+            if (value) {
+                defaults.push_back(c.node);
+            }
+            value = std::string_view(ts_node_type(c.node)) == "=";
         }
     }
+    auto next_default = defaults.begin(); // both lists are in source order
     for (const auto c : one ? std::vector<TSNode>{list} : named(list)) {
-        if (std::ranges::any_of(defaults, [c](TSNode d) { return ts_node_eq(c, d); })) {
+        if (next_default != defaults.end() && ts_node_eq(c, *next_default)) {
+            ++next_default;
             (void)expr(c, depth + 1);
             arity.known = false;
             continue;
@@ -167,7 +172,7 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
                                          .arity = kNoId});
                     site(each, SiteKind::name, type);
                 } else if (!ts_node_is_null(each)) {
-                    declare_unknown(each, depth);
+                    declare_unknown(each);
                     arity.known = false; // `...rest`, `*args`, `this`: not one positional
                 }
                 ++arity.max;
@@ -186,7 +191,7 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
         }
         // A rest or destructuring parameter, a keyword-only marker: its names
         // have no known type, and the count is not certain.
-        declare_unknown(c, depth);
+        declare_unknown(c);
         equal(p, store_.unknown(), c, "parameter");
         arity.known = false;
     }
@@ -276,7 +281,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         const auto* cr = rule(c);
         if (cr != nullptr && cr->role == Role::identifier && !ts_node_eq(c, field(n, r.name)) &&
             !ts_node_eq(c, field(n, r.body))) {
-            declare_unknown(c, depth);
+            declare_unknown(c);
             ++counted.min;
             ++counted.max;
         }

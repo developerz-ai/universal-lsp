@@ -77,13 +77,10 @@ TermId Generator::branch(TSNode n, const NodeRule& r, int depth) {
     if (!r.value.empty() && ts_node_is_null(field(n, r.alternatives.front()))) {
         placed.push_back(field(n, r.value)); // PHP `$a ?: $b`
     }
-    const auto count = ts_node_child_count(n);
-    for (std::uint32_t i = 0; i < count; ++i) {
-        const auto c = ts_node_child(n, i);
+    for (const auto& [c, held] : all(n)) {
         if (!ts_node_is_named(c)) {
             continue;
         }
-        const char* held = ts_node_field_name_for_child(n, i);
         const bool taken = std::ranges::any_of(r.alternatives,
                                                [&](const std::string& name) {
                                                    return (held != nullptr && name == held) ||
@@ -149,7 +146,7 @@ void Generator::overwrite_unknown(TSNode pattern, int depth) {
         if (auto* existing = lookup(text(pattern)); existing != nullptr) {
             write(existing->type, store_.unknown(), pattern, "assignment");
         } else {
-            declare_unknown(pattern, depth);
+            declare_unknown(pattern);
         }
         return;
     }

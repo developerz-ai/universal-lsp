@@ -189,7 +189,7 @@ private:
     }
 
     /// The children of `n` in field `name`, in order (Go `a, b int`).
-    std::vector<TSNode> fields(TSNode n, const std::string& name) const;
+    std::vector<TSNode> fields(TSNode n, const std::string& name);
     /// `path` in a grammar with no such field: steps joined by `/`, each a
     /// field, a child node's type, or a token for what follows it.
     TSNode part(TSNode n, std::string_view path) const;
@@ -213,7 +213,7 @@ private:
     /// The type the target holds, with `agreeing_writes`; else kNoId.
     TermId bind_target(TSNode target, TermId value, TermId annotated, bool declare, bool global,
                        int depth);
-    void declare_unknown(TSNode pattern, int depth);
+    void declare_unknown(TSNode pattern);
     void named_function(TSNode n, const NodeRule& r, int depth);
     TermId function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result,
                     bool method = false);
@@ -327,6 +327,16 @@ private:
     std::string_view text(TSNode n) const;
     TSNode field(TSNode n, const std::string& name) const;
     std::vector<TSNode> named(TSNode n);
+
+    /// A child, with the field it is in (nullptr: none).
+    struct Child {
+        TSNode node;
+        const char* field = nullptr;
+    };
+
+    /// Every child of `n`, tokens included. ts_node_child(n, i) counts from the
+    /// first one each time: a loop over it reads a wide node once per pair.
+    std::vector<Child> all(TSNode n);
     Provenance why(TSNode n, std::string_view rule) const;
     void equal(TermId a, TermId b, TSNode at, std::string_view rule);
     void flows(TermId a, TermId b, TSNode at, std::string_view rule);
@@ -385,7 +395,9 @@ private:
     /// Indexed by TSSymbol.
     std::vector<Rows> by_symbol_;
     StringMap<TSFieldId> fields_;
-    /// named()'s, reset per call: one allocation per file.
+    /// The one named() and all() step with: one allocation per file. A caller
+    /// must not keep it across another call of theirs.
+    parse::TreeCursor& cursor();
     std::optional<parse::TreeCursor> cursor_;
     StringMap<bool> metatable_classes_;
     /// Path -> type, with TypeRules::nested_types; the paths around the walk.

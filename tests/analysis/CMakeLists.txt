@@ -127,7 +127,7 @@ ulsp_add_test(analysis_types_solver_test
             types/generics_test.cpp types/python_test.cpp types/diagnostics_test.cpp
             types/go_test.cpp types/java_test.cpp types/rust_test.cpp types/ruby_test.cpp
             types/csharp_test.cpp types/kotlin_test.cpp types/php_test.cpp
-            types/builtin_rules_test.cpp types_inference_test.cpp
+            types/limits_test.cpp types/builtin_rules_test.cpp types_inference_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_types_golden_test

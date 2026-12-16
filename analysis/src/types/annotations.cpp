@@ -90,11 +90,8 @@ TermId Generator::annotation(TSNode n, int depth) {
         // `[` token per dimension (a `[` in a comment is none); without it
         // the array has one.
         std::ptrdiff_t rank = 0;
-        const auto dimensions = field(n, r->arguments);
-        for (std::uint32_t i = 0;
-             !ts_node_is_null(dimensions) && i < ts_node_child_count(dimensions); ++i) {
-            const auto token = ts_node_child(dimensions, i);
-            rank += !ts_node_is_named(token) && text(token) == "[" ? 1 : 0;
+        for (const auto& token : all(field(n, r->arguments))) {
+            rank += !ts_node_is_named(token.node) && text(token.node) == "[" ? 1 : 0;
         }
         rank = std::max<std::ptrdiff_t>(1, rank);
         auto out = annotation(inner.front(), depth + 1);

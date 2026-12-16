@@ -6,22 +6,28 @@
 
 namespace ulsp::analysis::types::detail {
 
-void Generator::declare_unknown(TSNode pattern, int depth) {
-    if (too_deep(depth) || cancelled()) {
-        return;
+void Generator::declare_unknown(TSNode pattern) {
+    // Iterative: a name too deep to declare would be read as an outer one's.
+    std::vector<TSNode> pending;
+    if (!ts_node_is_null(pattern)) {
+        pending.push_back(pattern);
     }
-    const std::string_view type = ts_node_type(pattern);
-    const auto* r = rule(pattern);
-    const bool name = r != nullptr && r->role == Role::identifier;
-    if (name || (type.find("identifier") != std::string_view::npos &&
-                 ts_node_named_child_count(pattern) == 0)) {
-        declare(
-            text(pattern),
-            {.type = store_.unknown(), .annotated = true, .scheme = std::nullopt, .arity = kNoId});
-        return;
-    }
-    for (const auto c : named(pattern)) {
-        declare_unknown(c, depth + 1);
+    while (!pending.empty() && !cancelled()) {
+        const auto n = pending.back();
+        pending.pop_back();
+        const std::string_view type = ts_node_type(n);
+        const auto* r = rule(n);
+        const bool name = r != nullptr && r->role == Role::identifier;
+        if (name || (type.find("identifier") != std::string_view::npos &&
+                     ts_node_named_child_count(n) == 0)) {
+            declare(text(n), {.type = store_.unknown(),
+                              .annotated = true,
+                              .scheme = std::nullopt,
+                              .arity = kNoId});
+            continue;
+        }
+        const auto inner = named(n);
+        pending.insert(pending.end(), inner.rbegin(), inner.rend());
     }
 }
 
@@ -279,7 +285,7 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
     }
     // A pattern (destructuring, `a, b = ...`): its names, declared or
     // assigned, have no known type from here on.
-    declare_unknown(target, depth);
+    declare_unknown(target);
     return kNoId;
 }
 
@@ -309,7 +315,7 @@ void Generator::comprehension(TSNode n, const NodeRule& r, int depth) {
     push_scope({});
     for (const auto clause : clauses) {
         if (loop(clause)) {
-            declare_unknown(field(clause, r.name), depth + 1);
+            declare_unknown(field(clause, r.name));
         }
     }
     for (const auto clause : clauses) {
@@ -344,7 +350,7 @@ void Generator::scope(TSNode n, const NodeRule& r, int depth) {
     if (!r.names.empty()) {
         for (const auto c : named(n)) {
             if (std::string_view(ts_node_type(c)) == r.names) {
-                declare_unknown(field(c, r.name), depth);
+                declare_unknown(field(c, r.name));
             }
         }
     }
@@ -359,7 +365,7 @@ void Generator::scope(TSNode n, const NodeRule& r, int depth) {
     }
     bool pending = !ts_node_is_null(own);
     if (pending && ts_node_is_null(value)) {
-        declare_unknown(own, depth);
+        declare_unknown(own);
         pending = false;
     }
     std::vector<TSNode> after;
@@ -374,7 +380,7 @@ void Generator::scope(TSNode n, const NodeRule& r, int depth) {
             after.push_back(c);
         }
         if (pending && ts_node_eq(c, value)) {
-            declare_unknown(own, depth);
+            declare_unknown(own);
             pending = false;
         }
         inside = inside && !ts_node_eq(c, last);
@@ -430,11 +436,11 @@ void Generator::declares(TSNode n, const NodeRule& r, int depth) {
         // `for (Store each : all)`: the name has the type it is declared with.
         (void)bind_target(target, kNoId, annotation(note, depth + 1), true, false, depth + 1);
     } else if (!ts_node_is_null(target)) {
-        declare_unknown(target, depth);
+        declare_unknown(target);
     }
     for (const auto c : named(n)) {
         if (listed(c)) {
-            declare_unknown(c, depth);
+            declare_unknown(c);
         } else if (scoped ? ts_node_eq(c, body) : !part(c)) {
             visit(c, depth + 1);
         }

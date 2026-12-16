@@ -23,8 +23,8 @@ constexpr analysis::index::Row max_name_delta = 8192;
 /// this model's table; empty when there is none or it does not fit
 /// (checksummed, yet another table's: rebuilt).
 template <class Read>
-auto from_saved_search(const ReadModel& m, Read&& read)
-    -> std::optional<decltype(read(m.table, std::string_view{}))> {
+auto from_saved_search(const ReadModel& m,
+                       Read&& read) -> std::optional<decltype(read(m.table, std::string_view{}))> {
     if (m.saved_search.empty()) {
         return std::nullopt;
     }

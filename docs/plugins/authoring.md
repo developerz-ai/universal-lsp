@@ -550,8 +550,8 @@ Rules of thumb:
   outside what the function declares) and `closed_classes` (a member a class
   and every base lack; `object_members` lists what every instance has).
 - `plugins/lua`, `plugins/typescript` (and `tsx`), `plugins/python`,
-  `plugins/go`, `plugins/java`, `plugins/rust`, `plugins/ruby` and
-  `plugins/csharp` are the worked examples. The
+  `plugins/go`, `plugins/java`, `plugins/rust`, `plugins/ruby`, `plugins/csharp`
+  and `plugins/kotlin` are the worked examples. The
   golden dumps under `tests/analysis/types/fixtures/` show what each produces,
   and `tests/analysis/types/<language>_test.cpp` what each leaves unknown.
 
@@ -576,14 +576,17 @@ Where a grammar names no field (C# in places, Kotlin nearly everywhere), any key
 that takes a field also takes a path of steps joined by `/`. A step is a field,
 a child's node type, a token meaning the child after it, or `*` for the first
 named child: `names = "variable_declaration/variable_declarator"`,
-`value = "="`, `callee = "*"`. Other shapes C# needed:
+`value = "="`, `callee = "*"`. Other shapes C# and Kotlin needed:
 
-| Shape                                  | Key                                                                                                                                                                         |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Repo.Create()` of another file's type | `static_receivers`: the resolver must find the type and a static member of it, else the receiver is unknown.                                                                |
-| `_store` for `this._store`             | `bare_members`: a class's fields and properties are names its methods see, wherever in the body they are declared. A local, a parameter or a lambda's parameter hides them. |
-| `record Price(Store From)`             | `parameters` on the `class` row: the header's parameters are members. `names` limits them to those holding that child.                                                      |
-| `async Task<Store> F()`                | `promise_type = "Task"`: `await` gives the `Store`.                                                                                                                         |
+| Shape                                     | Key                                                                                                                                                                                                                                           |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Repo.Create()` of another file's type    | `static_receivers`: the resolver must find the type and a static member of it, else the receiver is unknown.                                                                                                                                  |
+| `_store` for `this._store`                | `bare_members`: a class's fields and properties are names its methods see, wherever in the body they are declared. A local, a parameter or a lambda's parameter hides them.                                                                   |
+| `record Price(Store From)`                | `parameters` on the `class` row: the header's parameters are members. `names` limits them to those holding that child.                                                                                                                        |
+| `async Task<Store> F()`                   | `promise_type = "Task"`: `await` gives the `Store`.                                                                                                                                                                                           |
+| A block's last line is its value (Kotlin) | `sequence` and `branch` rows with `block = true`: the names declared in it end with it.                                                                                                                                                       |
+| `repo.apply { put() }` (Kotlin)           | `arguments = "call_suffix/value_arguments"`: what else the suffix holds is a trailing lambda. `returns_receiver` gives the receiver back; in a lambda given to a `rebinds_self` call no bare name is read as a member of the class around it. |
+| `fun Store.twice()` (Kotlin)              | `object` on the `function` row: `this` is a `Store`, and the function is no member of the class it is written in.                                                                                                                             |
 
 Shapes a language that declares no types needs (Ruby):
 

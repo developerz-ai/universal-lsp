@@ -12,12 +12,12 @@ L30 fun module
 ## facts
 language kotlin
 def class UserRepo @7:1-9:2 name@7:7-7:15 sig="class UserRepo {"
-  def method UserRepo.find @8:5-8:40 name@8:9-8:13 sig="fun find(id: Long): User = User(id)"
+  def method UserRepo.find @8:5-8:40 name@8:9-8:13 type=User sig="fun find(id: Long): User = User(id)"
 def class User @11:1-11:30 name@11:12-11:16 sig="data class User(val id: Long)"
   def field User.id @11:17-11:29 name@11:21-11:23 sig="val id: Long"
 def class UserController @13:1-28:2 name@15:7-15:21 sig="@RestController"
-  def field UserController.repo @15:22-15:48 name@15:34-15:38 vis=private sig="private val repo: UserRepo"
-  def method UserController.show @16:5-21:6 name@17:9-17:13 sig="@GetMapping(\"/{id}\")"
+  def field UserController.repo @15:22-15:48 name@15:34-15:38 vis=private type=UserRepo sig="private val repo: UserRepo"
+  def method UserController.show @16:5-21:6 name@17:9-17:13 type=User sig="@GetMapping(\"/{id}\")"
   def method UserController.audit @23:5-27:6 name@23:9-23:14 sig="fun audit(user: User) {"
 def function module @30:1-37:2 name@30:17-30:23 sig="fun Application.module() {"
 ref import Application @3:35-3:46 recv=io.ktor.server.application
@@ -33,8 +33,8 @@ ref decorate GetMapping @16:6-16:16 in=UserController.show
 ref type Long @17:18-17:22 in=UserController.show
 ref type User @17:25-17:29 in=UserController.show
 ref call UserRepo @18:21-18:29 in=UserController.show
-ref call find @19:15-19:19 in=UserController.show recv=fresh
-ref call find @20:21-20:25 in=UserController.show recv=repo
+ref call find @19:15-19:19 in=UserController.show recv=fresh rtype=UserRepo
+ref call find @20:21-20:25 in=UserController.show recv=repo rtype=UserRepo
 ref type User @23:21-23:25 in=UserController.audit
 ref write count @25:9-25:14 in=UserController.audit
 ref call show @26:9-26:13 in=UserController.audit
@@ -47,7 +47,7 @@ ref call post @34:13-34:17 in=module
 ref call respond @34:35-34:42 in=module recv=call
 ref call UserController @34:43-34:57 in=module
 ref call UserRepo @34:58-34:66 in=module
-ref call show @34:70-34:74 in=module recv=UserController
+ref call show @34:70-34:74 in=module recv=UserController rtype=UserController
 bind id: Long in=UserRepo.find
 bind id: Long in=User
 bind repo: UserRepo in=UserController
@@ -67,8 +67,8 @@ literal route "/users" @34:18-34:26
 Routes.kt:UserController.audit -calls[resolved]-> Routes.kt:UserController.show
 Routes.kt:UserController.audit -references[resolved]-> Routes.kt:User
 Routes.kt:UserController.repo -references[resolved]-> Routes.kt:UserRepo
-Routes.kt:UserController.show -calls[heuristic]-> Routes.kt:UserRepo.find
 Routes.kt:UserController.show -calls[resolved]-> Routes.kt:UserRepo
+Routes.kt:UserController.show -calls[resolved]-> Routes.kt:UserRepo.find
 Routes.kt:UserController.show -references[resolved]-> Routes.kt:User
 Routes.kt:UserRepo.find -calls[resolved]-> Routes.kt:User
 Routes.kt:UserRepo.find -references[resolved]-> Routes.kt:User

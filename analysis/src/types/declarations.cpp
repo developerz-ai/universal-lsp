@@ -83,7 +83,8 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
     const auto* lr = rule(list);
     const bool one = lr != nullptr && lr->role == Role::identifier; // C# `x => x`
     std::vector<TSNode> defaults; // Kotlin's are beside the parameters, not in them
-    for (std::uint32_t i = 1; !one && rules_.bare_members && i < ts_node_child_count(list); ++i) {
+    const bool flat = rules_.bare_members && !one && !ts_node_is_null(list);
+    for (std::uint32_t i = 1; flat && i < ts_node_child_count(list); ++i) {
         if (std::string_view(ts_node_type(ts_node_child(list, i - 1))) == "=") {
             defaults.push_back(ts_node_child(list, i));
         }

@@ -70,7 +70,7 @@ language kotlin
 def variable LIMIT @11:1-11:20 name@11:11-11:16 mods=const sig="const val LIMIT = 8"
 def variable defaultName @12:1-12:34 name@12:5-12:16 sig="val defaultName: String = \"shape\""
 def variable counter @13:1-13:16 name@13:5-13:12 sig="var counter = 0"
-def variable shared @15:1-15:26 name@15:14-15:20 sig="lateinit var shared: Repo"
+def variable shared @15:1-15:26 name@15:14-15:20 type=Repo sig="lateinit var shared: Repo"
 def variable lazyValue @16:1-16:36 name@16:5-16:14 sig="val lazyValue by lazy { compute() }"
 def type Id @17:1-17:20 name@17:11-17:13 sig="typealias Id = Long"
 def type Mapper @18:1-18:31 name@18:11-18:17 sig="typealias Mapper<T> = (T) -> T"
@@ -99,7 +99,7 @@ def class Audited @48:1-48:49 name@48:18-48:25 sig="annotation class Audited(val
 def class Meters @50:1-51:38 name@51:13-51:19 sig="@JvmInline"
   def field Meters.value @51:20-51:37 name@51:24-51:29 sig="val value: Double"
 def class Base @53:1-82:2 name@53:16-53:20 mods=abstract sig="abstract class Base<T : Shape>(protected val repo: Repo, siz..."
-  def field Base.repo @53:32-53:56 name@53:46-53:50 vis=protected sig="protected val repo: Repo"
+  def field Base.repo @53:32-53:56 name@53:46-53:50 vis=protected type=Repo sig="protected val repo: Repo"
   def field Base.cache @54:5-54:46 name@54:17-54:22 vis=private sig="private val cache = mutableMapOf<Id, T>()"
   def field Base.label @55:5-55:27 name@55:9-55:14 sig="var label: String = \"\""
   def field Base.size @60:5-60:24 name@60:9-60:13 sig="val size = size * 2"
@@ -115,7 +115,7 @@ def class Square @84:1-92:2 name@84:7-84:13 sig="class Square(override val name:
   def field Square.side @84:41-84:65 name@84:53-84:57 vis=private sig="private val side: Double"
   def method Square.area @85:5-85:38 name@85:18-85:22 mods=override sig="override fun area() = side * side"
   def method Square.compareTo @87:5-87:76 name@87:18-87:27 mods=override sig="override fun compareTo(other: Square): Int = side.compareTo(..."
-  def method Square.plus @89:5-89:71 name@89:18-89:22 sig="operator fun plus(other: Square) = Square(name, side + other..."
+  def method Square.plus @89:5-89:71 name@89:18-89:22 type=Square sig="operator fun plus(other: Square) = Square(name, side + other..."
   def method Square.fits @91:5-91:64 name@91:15-91:19 sig="infix fun fits(other: Square): Boolean = side <= other.side"
 def module Registry @94:1-100:2 name@94:8-94:16 sig="object Registry : Iterable<Shape> {"
   def field Registry.shapes @95:5-95:48 name@95:17-95:23 vis=private sig="private val shapes = mutableListOf<Shape>()"
@@ -124,7 +124,7 @@ def module Registry @94:1-100:2 name@94:8-94:16 sig="object Registry : Iterable<
 def function doubled @102:1-102:41 name@102:11-102:18 sig="fun Shape.doubled(): Double = area() * 2"
 def variable label @104:1-104:24 name@104:11-104:16 sig="val Shape.label: String"
 def function largest @107:1-107:60 name@107:33-107:40 sig="fun <T : Comparable<T>> List<T>.largest(): T? = maxOrNull()"
-def function load @109:1-112:2 name@109:13-109:17 mods=async sig="suspend fun load(repo: Repo, id: Id): Row? {"
+def function load @109:1-112:2 name@109:13-109:17 mods=async type=Row sig="suspend fun load(repo: Repo, id: Id): Row? {"
 def function countdown @114:1-114:73 name@114:13-114:22 sig="tailrec fun countdown(n: Int): Int = if (n <= 0) 0 else coun..."
 def function total @116:1-142:2 name@117:5-117:10 sig="@Audited(\"total\")"
   def method total.run @122:9-124:10 name@122:22-122:25 mods=override sig="override fun run() {"
@@ -191,8 +191,8 @@ ref type Shape @94:28-94:33 in=Registry
 ref call mutableListOf @95:26-95:39 in=Registry.shapes
 ref type Shape @95:40-95:45 in=Registry.shapes
 ref type Shape @97:20-97:25 in=Registry.add
-ref call add @97:36-97:39 in=Registry.add recv=shapes
-ref call iterator @99:38-99:46 in=Registry.iterator recv=shapes
+ref call add @97:36-97:39 in=Registry.add recv=shapes rcall=mutableListOf
+ref call iterator @99:38-99:46 in=Registry.iterator recv=shapes rcall=mutableListOf
 ref type Shape @102:5-102:10 in=doubled
 ref type Double @102:22-102:28 in=doubled
 ref call area @102:31-102:35 in=doubled
@@ -204,8 +204,8 @@ ref call maxOrNull @107:49-107:58 in=largest
 ref type Repo @109:24-109:28 in=load
 ref type Id @109:34-109:36 in=load
 ref type Row @109:39-109:42 in=load
-ref call pair @110:32-110:36 in=load recv=repo
-ref call find @111:17-111:21 in=load recv=repo
+ref call pair @110:32-110:36 in=load recv=repo rtype=Repo
+ref call find @111:17-111:21 in=load recv=repo rtype=Repo
 ref type Row @111:39-111:42 in=load
 ref type Int @114:26-114:29 in=countdown
 ref type Int @114:32-114:35 in=countdown
@@ -217,23 +217,23 @@ ref type Shape @117:46-117:51 in=total
 ref type Double @117:60-117:66 in=total
 ref type Double @117:75-117:81 in=total
 ref type Shape @118:23-118:28 in=total
-ref call area @118:38-118:42 in=total recv=shape
+ref call area @118:38-118:42 in=total recv=shape rtype=Shape
 ref type Double @120:23-120:29 in=total
 ref inherit Runnable @121:25-121:33 in=total
-ref call withIndex @127:35-127:44 in=total recv=shapes
+ref call withIndex @127:35-127:44 in=total recv=shapes rtype=List
 ref write sum @128:9-128:12 in=total
 ref call double @128:16-128:22 in=total
 ref call scaled @128:23-128:29 in=total
-ref call forEach @130:11-130:18 in=total recv=extra
+ref call forEach @130:11-130:18 in=total recv=extra rtype=Shape
 ref write sum @130:21-130:24 in=total
 ref call abs @130:28-130:31 in=total
 ref call doubled @130:35-130:42 in=total recv=it
-ref call firstOrNull @131:40-131:51 in=total recv=shapes
+ref call firstOrNull @131:40-131:51 in=total recv=shapes rtype=List
 ref type Square @132:12-132:18 in=total
 ref call run @137:14-137:17 in=total recv=hook
 ref type IllegalStateException @138:21-138:42 in=total
 ref call println @139:9-139:16 in=total
-ref call sumOf @141:19-141:24 in=total recv=shapes
+ref call sumOf @141:19-141:24 in=total recv=shapes rtype=List
 ref read area @141:32-141:36 in=total recv=Shape
 ref type Int @144:16-144:19 in=compute
 ref call create @144:27-144:33 in=compute recv=Base
@@ -314,7 +314,7 @@ Constructs.kt:load -references[resolved]-> Constructs.kt:Id
 Constructs.kt:main -calls[resolved]-> Constructs.kt:Square
 Constructs.kt:main -calls[resolved]-> Constructs.kt:total
 Constructs.kt:reset -writes[resolved]-> Constructs.kt:field
-Constructs.kt:total -calls[heuristic]-> Constructs.kt:Shape.area
+Constructs.kt:total -calls[resolved]-> Constructs.kt:Shape.area
 Constructs.kt:total -calls_candidate[heuristic of 1]-> Constructs.kt:doubled
 Constructs.kt:total -decorates[resolved]-> Constructs.kt:Audited
 Constructs.kt:total -reads[resolved]-> Constructs.kt:Shape.area

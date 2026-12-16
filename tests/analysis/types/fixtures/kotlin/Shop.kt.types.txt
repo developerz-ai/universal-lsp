@@ -1,0 +1,103 @@
+types kotlin
+3:7-3:12 name Store: Store
+3:17-3:21 name name: String
+3:17-3:21 def name: String
+4:9-4:12 name get: (String) -> String
+4:9-4:12 def get: String  <- result@4:27
+4:13-4:16 name key: String  <- parameter@4:18
+4:36-4:39 name key: String  <- parameter@4:18
+6:9-6:14 name where: (String) -> Store
+6:9-6:14 def where: Store  <- result@6:29
+6:15-6:18 name key: String  <- parameter@6:20
+9:13-9:17 name open: (String) -> Store  <- function@9:13
+9:13-9:17 def open: Store  <- result@9:33
+9:18-9:22 name path: String  <- parameter@9:24
+9:41-9:46 name Store: Store
+9:47-9:51 name path: String  <- parameter@9:24
+13:7-13:11 name Repo: Repo
+13:16-13:23 name primary: Store
+13:16-13:23 def primary: Store
+14:9-14:13 name held: Store  <- class.field@14:16 call@14:16
+14:9-14:13 def held: Store  <- class.field@14:16 call@14:16
+14:16-14:21 name Store: Store
+15:9-15:14 name limit: Int  <- member@43:17 class.field@15:16
+15:9-15:14 def limit: Int  <- member@43:17 class.field@15:16
+17:9-17:13 name find: (String) -> Store
+17:9-17:13 def find: Store  <- result@17:27
+17:14-17:16 name id: String  <- parameter@17:18
+17:40-17:42 name id: String  <- parameter@17:18
+17:51-17:58 name primary: Store
+17:64-17:68 name held: Store  <- class.field@14:16 call@14:16
+19:9-19:13 name copy: () -> Repo
+19:9-19:13 def copy: Repo  <- return@19:18 call@19:18
+19:18-19:22 name Repo: Repo
+19:23-19:30 name primary: Store
+19:32-19:36 name held: Store  <- class.field@14:16 call@14:16
+22:11-22:16 name twice: () -> Store
+22:11-22:16 def twice: Store  <- result@22:20
+23:9-23:13 name self: Store  <- binding@23:9
+23:9-23:13 def self: Store  <- binding@23:9
+23:9-23:13 declared self: Store  <- binding@23:9
+24:12-24:16 name self: Store  <- binding@23:9
+24:17-24:22 member where: (String) -> Store  <- member@24:12 class.method@6:9
+24:17-24:22 receiver where: Store  <- binding@23:9
+27:5-27:8 name run: (Repo, List<Store>, Any) -> unknown  <- function@27:5
+27:9-27:13 name repo: Repo  <- parameter@27:15
+27:21-27:24 name all: List<Store>  <- parameter@27:26
+27:39-27:42 name any: Any  <- parameter@27:44
+28:9-28:14 name found: Store  <- binding@28:9 branch@28:17
+28:9-28:14 def found: Store  <- binding@28:9 branch@28:17
+28:9-28:14 declared found: Store  <- binding@28:9 branch@28:17
+28:17-28:21 name repo: Repo  <- parameter@27:15
+28:22-28:26 member find: (String) -> Store  <- member@28:17 class.method@17:9
+28:22-28:26 receiver find: Repo  <- parameter@27:15
+29:9-29:14 name again: Store  <- binding@29:9 call@29:17 result@6:29
+29:9-29:14 def again: Store  <- binding@29:9 call@29:17 result@6:29
+29:9-29:14 declared again: Store  <- binding@29:9 call@29:17 result@6:29
+29:17-29:22 name found: Store  <- binding@28:9 branch@28:17
+29:23-29:28 member where: (String) -> Store  <- member@29:17 class.method@6:9
+29:23-29:28 receiver where: Store  <- binding@28:9 branch@28:17
+29:34-29:39 member where: (String) -> Store  <- member@29:17 class.method@6:9
+29:34-29:39 receiver where: Store  <- call@29:17 result@6:29
+30:9-30:13 name sure: Store  <- binding@30:9 call@30:16 result@17:27
+30:9-30:13 def sure: Store  <- binding@30:9 call@30:16 result@17:27
+30:9-30:13 declared sure: Store  <- binding@30:9 call@30:16 result@17:27
+30:16-30:20 name repo: Repo  <- parameter@27:15
+30:21-30:25 member find: (String) -> Store  <- member@30:16 class.method@17:9
+30:21-30:25 receiver find: Repo  <- parameter@27:15
+31:18-31:23 name Store: Store
+31:24-31:28 receiver open: Store
+32:9-32:15 name filled: Store  <- binding@32:9 call@32:18
+32:9-32:15 def filled: Store  <- binding@32:9 call@32:18
+32:9-32:15 declared filled: Store  <- binding@32:9 call@32:18
+32:18-32:23 name Store: Store
+32:29-32:34 receiver apply: Store  <- call@32:18
+33:9-33:15 name picked: Store  <- binding@33:9 branch@33:18
+33:9-33:15 def picked: Store  <- binding@33:9 branch@33:18
+33:9-33:15 declared picked: Store  <- binding@33:9 branch@33:18
+33:24-33:27 name any: Any  <- parameter@27:44
+34:22-34:26 name sure: Store  <- binding@30:9 call@30:16 result@17:27
+35:17-35:22 name again: Store  <- binding@29:9 call@29:17 result@6:29
+37:21-37:24 name any: Any  <- parameter@27:44
+37:31-37:35 name repo: Repo  <- parameter@27:15
+37:41-37:47 name picked: Store  <- binding@33:9 branch@33:18
+38:10-38:14 name each: Store  <- annotation@38:10
+38:10-38:14 def each: Store  <- annotation@38:10
+38:25-38:28 name all: List<Store>  <- parameter@27:26
+39:9-39:13 name each: Store  <- annotation@38:10
+39:14-39:17 member get: (String) -> String  <- member@39:9 class.method@4:9
+39:14-39:17 receiver get: Store  <- annotation@38:10
+41:5-41:8 name all: List<Store>  <- parameter@27:26
+41:9-41:16 receiver forEach: List<Store>  <- parameter@27:26
+42:5-42:8 name all: List<Store>  <- parameter@27:26
+42:9-42:16 receiver forEach: List<Store>  <- parameter@27:26
+42:19-42:23 name item: Store  <- parameter@42:25
+42:34-42:38 name item: Store  <- parameter@42:25
+42:39-42:42 member get: (String) -> String  <- member@42:34 class.method@4:9
+42:39-42:42 receiver get: Store  <- parameter@42:25
+43:9-43:14 name count: Int  <- binding@43:9 class.field@15:16
+43:9-43:14 def count: Int  <- binding@43:9 class.field@15:16
+43:9-43:14 declared count: Int  <- binding@43:9 class.field@15:16
+43:17-43:21 name repo: Repo  <- parameter@27:15
+43:22-43:27 member limit: Int  <- class.field@15:16
+43:22-43:27 receiver limit: Repo  <- parameter@27:15

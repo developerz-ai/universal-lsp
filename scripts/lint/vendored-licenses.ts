@@ -1,7 +1,9 @@
 /**
  * Every third-party row in third_party/manifest.json is shippable: pinned by
  * content, under a license we may ship inside a static binary, with its license
- * file named inside the archive — and no third-party code is committed.
+ * file named inside the archive — and no fetched third-party code is committed.
+ * The manifest's `authored` list names committed files we wrote ourselves: an
+ * example plugin a consumer copies, not an upstream archive with a sha256.
  *
  * WHY THIS IS MECHANICAL: the build compiles someone else's code into a binary we
  * distribute. A row with no sha256 silently changes code when upstream re-uploads;
@@ -29,6 +31,27 @@ import {
 export const name = 'vendored-licenses';
 export const describe =
   'every third_party/manifest.json row is sha256-pinned, allowlisted, license-located; nothing vendored is committed';
+
+/**
+ * Committed files we wrote, declared in the manifest. They live under
+ * `third_party/` to show integrators the real load path, but have no upstream
+ * archive or sha256: pinning them would be a lie. A file is only allowed here
+ * while it exists and stays inside `third_party/`.
+ */
+function authoredProblems(root: string, manifest: { authored?: unknown }): string[] {
+  const authored = manifest.authored;
+  if (authored === undefined) return [];
+  if (!Array.isArray(authored) || authored.some((f) => typeof f !== 'string'))
+    return ['`authored` must be a list of repo-relative file paths.'];
+  const problems: string[] = [];
+  for (const file of authored as string[]) {
+    if (!file.startsWith('third_party/') || file.split('/').includes('..'))
+      problems.push(`authored file "${file}" must stay inside third_party/.`);
+    else if (!existsSync(join(root, file)))
+      problems.push(`authored file "${file}" does not exist; remove it from the manifest.`);
+  }
+  return problems;
+}
 
 const GUARD = 'Guard: scripts/lint/vendored-licenses.ts';
 
@@ -69,6 +92,8 @@ export async function run(root: string = REPO_ROOT, tracked?: string[]): Promise
   }
 
   const findings: Finding[] = [];
+  for (const problem of authoredProblems(root, manifest)) findings.push(at(problem));
+  const authored = new Set(Array.isArray(manifest.authored) ? (manifest.authored as string[]) : []);
   const rows = new Set(manifest.dependencies.map((d) => d.name));
   const seen = new Set<string>();
   const allowed: readonly string[] = SPDX_ALLOWLIST;
@@ -102,7 +127,7 @@ export async function run(root: string = REPO_ROOT, tracked?: string[]): Promise
   }
 
   const committed = (tracked ?? (await trackedFiles(['third_party/']))).filter(
-    (file) => file !== MANIFEST,
+    (file) => file !== MANIFEST && !authored.has(file),
   );
   for (const file of committed) {
     findings.push({

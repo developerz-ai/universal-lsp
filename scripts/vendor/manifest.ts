@@ -54,6 +54,8 @@ export interface Dependency {
 
 export interface Manifest {
   comment?: string;
+  /** Files we wrote under third_party/, e.g. a worked example plugin: not fetched code. */
+  authored?: string[];
   dependencies: Dependency[];
 }
 

@@ -10,9 +10,11 @@
 compile_commands.json
 
 # Third-party code is fetched at configure time (cmake/ThirdParty.cmake), never
-# committed; only its pin list is tracked.
+# committed; only its pin list and the authored example plugin are tracked.
 /third_party/*
 !/third_party/manifest.json
+!/third_party/example_plugin/
+!/third_party/example_plugin/plugin.lua
 
 # Agent + tooling scratch — disposable by definition, never commit
 /tmp/

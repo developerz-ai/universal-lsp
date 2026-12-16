@@ -135,6 +135,9 @@ core::Result<ReparseKind> InteractiveTree::reparse(bool full, const std::stop_to
         }
         next = std::move(fresh).value();
         full = true;
+        // A diverged incremental tree is replaced by a full parse: it is a new
+        // baseline, not an edit on the old one.
+        needs_full_ = false;
     }
 #if !defined(NDEBUG)
     if (!full) {
@@ -148,6 +151,9 @@ core::Result<ReparseKind> InteractiveTree::reparse(bool full, const std::stop_to
         if (!trees_equal(ts_tree_root_node(next.get()), ts_tree_root_node(fresh.value().get()))) {
             ++divergences_;
             next = std::move(fresh).value();
+            // Recovery is a full parse; do not carry the incremental counter
+            // over to the tree that replaced the diverged one.
+            full = true;
         }
     }
 #endif

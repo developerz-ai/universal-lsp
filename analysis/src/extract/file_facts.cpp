@@ -85,6 +85,12 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     // For every parse::parent_of() below, on this thread. Not const: they
     // move its cursor, through the thread's pointer to it.
     parse::ParentCache parents;
+    if (context.reparse_kind == parse::ReparseKind::full) {
+        parents.reset_on_full_parse(tree);
+    } else if (context.full_parse_snapshot != nullptr) {
+        parents.reset_on_full_parse(context.full_parse_snapshot);
+        parents.set_incremental(true);
+    }
     detail::Collector collector(bytes, context.scratch);
     Status status;
     run_language(language, root, bytes, context, collector, status);
@@ -120,6 +126,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     if (status.cancelled || context.stop.stop_requested()) {
         return core::fail(cancelled());
     }
+    context.diverged = parents.has_diverged();
     FileFacts facts =
         std::move(collector).finalize(std::string(language.id()), language.rules().receivers);
     facts.partial = status.partial;

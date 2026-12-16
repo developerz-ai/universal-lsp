@@ -2,8 +2,9 @@
 -- docs/plugins/authoring.md; every key: docs/plugins/schema.md.
 --
 -- Import resolution is native (analysis/src/resolve: the module path from
--- go.mod, a package is its directory), so `imports` declares the import
--- form only.
+-- go.mod, a package is its directory), so `imports` declares the import form
+-- only: every Go import is a string path in `import_spec`, optionally with an
+-- alias, `.` or `_` name. The `@import` capture in facts.scm is the extractor.
 return {
   name = "go",
   version = "0.1.0",
@@ -42,6 +43,9 @@ return {
     references = { "identifier", "type_identifier", "field_identifier", "package_identifier" },
   },
 
+  -- `import_spec` is the node holding the string path. It covers plain,
+  -- aliased, dot and blank imports; facts.scm's @import captures read its
+  -- optional name and path. Import resolution itself is native.
   imports = { nodes = { "import_spec" } },
 
   receivers = {
@@ -61,20 +65,52 @@ return {
     functions = { "main", "init" },
   },
 
+  -- Route discovery is not tied to one alias or one framework. The rules
+  -- name conventional callees of net/http, Gin/Echo and Chi; an unrecognised
+  -- call is left alone, never guessed to be a route. Each route string is in
+  -- one framework only, so a call is never claimed twice.
   frameworks = {
-    -- mux.HandleFunc("/users/{id}", show)
-    { name = "net/http", routes = { { calls = { "http.HandleFunc", "http.Handle", "mux.HandleFunc", "mux.Handle" } } } },
-    -- r.GET("/users/:id", show)
+    -- mux.HandleFunc("/users/{id}", show); Go 1.22 method patterns.
+    {
+      name = "net/http",
+      routes = {
+        { calls = { "http.HandleFunc", "mux.HandleFunc", "router.HandleFunc",
+                    "r.HandleFunc", "s.HandleFunc", "srv.HandleFunc" } },
+        { calls = { "http.Handle", "mux.Handle", "router.Handle", "r.Handle" } },
+      },
+    },
+    -- Gin: r.GET("/users/:id", show), r.Group("/api"), r.Any(...).
+    -- Echo: e.GET("/users/:id", show), g.Group(...).
+    -- Chi: r.Get("/users/{id}", show), r.Route(...), r.Mount(...).
     {
       name = "gin",
       detect = { "go.mod" },
       routes = {
-        { calls = { "r.GET", "router.GET", "g.GET", "api.GET" }, method = "GET" },
-        { calls = { "r.POST", "router.POST", "g.POST", "api.POST" }, method = "POST" },
-        { calls = { "r.PUT", "router.PUT", "g.PUT", "api.PUT" }, method = "PUT" },
-        { calls = { "r.PATCH", "router.PATCH", "g.PATCH", "api.PATCH" }, method = "PATCH" },
-        { calls = { "r.DELETE", "router.DELETE", "g.DELETE", "api.DELETE" }, method = "DELETE" },
-        { calls = { "r.Any", "router.Any", "r.Group", "router.Group" } },
+        { calls = { "r.GET", "router.GET", "g.GET", "api.GET", "e.GET", "eng.GET" }, method = "GET" },
+        { calls = { "r.POST", "router.POST", "g.POST", "api.POST", "e.POST", "eng.POST" }, method = "POST" },
+        { calls = { "r.PUT", "router.PUT", "g.PUT", "api.PUT", "e.PUT", "eng.PUT" }, method = "PUT" },
+        { calls = { "r.PATCH", "router.PATCH", "g.PATCH", "api.PATCH", "e.PATCH", "eng.PATCH" }, method = "PATCH" },
+        { calls = { "r.DELETE", "router.DELETE", "g.DELETE", "api.DELETE", "e.DELETE", "eng.DELETE" }, method = "DELETE" },
+        { calls = { "r.Any", "router.Any", "g.Any", "e.Any", "eng.Any" } },
+        -- `Group` is shared by Gin (`/api`), Echo and Chi's `r.Group`.
+        { calls = { "r.Group", "router.Group", "g.Group", "api.Group",
+                    "e.Group", "eng.Group" } },
+      },
+    },
+    -- Chi uses title-case HTTP methods and `Route`/`Mount` for subtrees.
+    {
+      name = "chi",
+      detect = { "go.mod" },
+      routes = {
+        { calls = { "r.Get", "router.Get", "mux.Get", "chi.Get" }, method = "GET" },
+        { calls = { "r.Post", "router.Post", "mux.Post", "chi.Post" }, method = "POST" },
+        { calls = { "r.Put", "router.Put", "mux.Put", "chi.Put" }, method = "PUT" },
+        { calls = { "r.Patch", "router.Patch", "mux.Patch", "chi.Patch" }, method = "PATCH" },
+        { calls = { "r.Delete", "router.Delete", "mux.Delete", "chi.Delete" }, method = "DELETE" },
+        -- `Route`/`Mount` are Chi's subtree calls, not Gin's. Wildcard
+        -- `Any` and `HandleFunc` are not duplicated here either.
+        { calls = { "r.Route", "router.Route", "mux.Route",
+                    "r.Mount", "router.Mount", "mux.Mount" } },
       },
     },
   },
@@ -160,6 +196,9 @@ return {
         type_parameters = "type_parameters",
       },
       -- `object`: the receiver, whose type the method is a member of.
+      -- Go methods cannot declare their own type parameters, but naming the
+      -- field keeps the function rule identical to a generic function's; a
+      -- missing field binds nothing.
       {
         node = "method_declaration",
         role = "function",
@@ -168,6 +207,7 @@ return {
         parameters = "parameters",
         result = "result",
         body = "body",
+        type_parameters = "type_parameters",
       },
       { node = "method_elem", role = "function", name = "name", parameters = "parameters", result = "result" },
       { node = "func_literal", role = "function", parameters = "parameters", result = "result", body = "body" },

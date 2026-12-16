@@ -90,12 +90,20 @@ const analysis::extract::FileFacts& DocView::facts(const std::stop_token& stop) 
         analysis::extract::ExtractContext context;
         context.registry = registry_;
         context.stop = stop;
+        // A DocView is a snapshot; its tree copy is also the full parse to
+        // compare a later incremental tree against.
+        context.reparse_kind = analysis::parse::ReparseKind::full;
+        context.full_parse_snapshot = mine.get();
         auto extracted =
             analysis::extract::extract_from_tree(*language_, mine.get(), text_, context);
         if (!extracted) {
             raise(extracted.error()); // the once-flag stays unset: the next caller retries
         }
         facts_ = std::move(extracted).value();
+        // An extraction over a copied tree can still spot divergence from the
+        // full snapshot. Ask the owner (if any) to discard the incremental
+        // history so the next edit/save reparses from the text alone.
+        notify_divergence(context.diverged);
     });
     return facts_;
 }
@@ -148,6 +156,22 @@ const Language* Documents::detect(const std::optional<fs::path>& path,
     return language_id.empty() ? nullptr : registry_.find_by_name(language_id);
 }
 
+void Documents::watch_divergence(const ViewPtr& view, const std::shared_ptr<Live>& live) {
+    // A published view must not keep its Live entry alive; a callback fired
+    // after close must not touch a released tree.
+    std::weak_ptr<Live> token = live;
+    view->set_divergence_callback([token] {
+        // InteractiveTree is lane-confined: LSP dispatch routes every handler
+        // for this URI to one sticky worker, and facts() extraction runs there
+        // too, so forcing the flag from this callback stays on that lane.
+        // The weak token keeps a published view from extending the entry's
+        // lifetime or touching a tree after close.
+        if (std::shared_ptr<Live> owner = token.lock(); owner && owner->tree) {
+            owner->tree->force_full_reparse();
+        }
+    });
+}
+
 ViewPtr Documents::relabel(Live& live, std::int64_t version, std::string_view text) {
     const ViewPtr& previous = live.view;
     const Language* language = detect(previous->path(), live.override_id, live.language_id, text);
@@ -159,6 +183,7 @@ ViewPtr Documents::relabel(Live& live, std::int64_t version, std::string_view te
     auto view = std::make_shared<const DocView>(
         previous->uri(), previous->path(), live.tree ? language : nullptr, version, std::move(copy),
         live.tree ? live.tree->copy_tree() : TreeHandle{}, registry_);
+    watch_divergence(view, live.shared_from_this());
     const std::scoped_lock lock(mutex_);
     live.view = view;
     return view;
@@ -170,6 +195,7 @@ ViewPtr Documents::publish(Live& live, std::int64_t version) {
     auto view = std::make_shared<const DocView>(
         previous->uri(), previous->path(), previous->language(), version, std::move(text),
         live.tree ? live.tree->copy_tree() : TreeHandle{}, registry_);
+    watch_divergence(view, live.shared_from_this());
     const std::scoped_lock lock(mutex_);
     live.view = view;
     return view;
@@ -194,10 +220,11 @@ ViewPtr Documents::open(std::string_view uri, std::string_view language_id, std:
     const Language* language = detect(path, override_id, language_id, text);
     std::optional<InteractiveTree> tree = parse_open(language, text);
     TreeHandle copy = tree ? tree->copy_tree() : TreeHandle{};
-    auto entry = std::make_unique<Live>();
+    auto entry = std::make_shared<Live>();
     entry->view = std::make_shared<const DocView>(std::string(uri), std::move(path),
                                                   tree ? language : nullptr, version,
                                                   std::string(text), std::move(copy), registry_);
+    watch_divergence(entry->view, entry);
     entry->tree = std::move(tree);
     entry->language_id = language_id;
     entry->override_id = override_id;

@@ -112,8 +112,12 @@ return {
   -- Tier 3: annotated `let`s, parameters, results and struct fields; struct
   -- expressions; methods and associated functions of the `impl`s in the
   -- file, `Self` and `self` included. A reference reads as what it refers to.
+  -- Generic parameters are variables: the engine's `type_parameters` pass
+  -- binds their names in a declaration's scope. Bounds, lifetimes and const
+  -- parameters are not types: they have no annotation row, so they degrade
+  -- to unknown rather than resolving to a nominal of the same spelling.
   -- Number literals (their type follows their use), `?`, macros, patterns,
-  -- trait objects, bounded generics and a block's tail value are unknown.
+  -- trait objects and a block's tail value stay unknown.
   types = {
     style = "typescript",
     nodes = {
@@ -125,9 +129,19 @@ return {
       -- A type's name: the type in an annotation, the type itself in `Store { .. }`.
       { node = "type_identifier", role = "identifier" },
       { node = "type_identifier", role = "annotation", form = "named" },
+      -- `T` in `<T: Trait>`: resolve it to the variable bound by the
+      -- declaration, never to an unrelated nominal of the same spelling.
+      { node = "type_parameter", role = "annotation", form = "named", name = "name" },
       { node = "primitive_type", role = "annotation", form = "primitive" },
       { node = "reference_type", role = "annotation", form = "wrapper", annotation = "type" },
+      -- Lifetimes (elided, named and higher-ranked) and const generics may
+      -- appear in `type_arguments` and `type_parameters`, but they are not
+      -- types. No rows means unknown, not a same-named type.
+      -- A trait bound is a constraint on a variable, not its type. Reading
+      -- `dyn Trait` / `impl Trait` as `Trait` would claim a concrete type.
       { node = "generic_type", role = "annotation", form = "generic", name = "type", arguments = "type_arguments" },
+      { node = "scoped_type_identifier", role = "annotation", form = "named", name = "name" },
+      { node = "associated_type", role = "annotation", form = "named", name = "name" },
       { node = "let_declaration", role = "binding", name = "pattern", annotation = "type", value = "value" },
       { node = "parameter", role = "parameter", name = "pattern", annotation = "type" },
       -- `method`: the instance itself. A function of an `impl` without it
@@ -151,6 +165,14 @@ return {
         result = "return_type",
         type_parameters = "type_parameters",
       },
+      -- A lifetime parameter is not a type parameter: the engine's
+      -- `type_parameters` pass reads every named child of the field, so
+      -- `fn f<'a, T>` would bind `'a` as a type alongside `T`. It has no
+      -- type row here: a lifetime use resolves to unknown, not to a type.
+      -- The `type_parameter` annotation row above still gives `T` its
+      -- variable inside bounded and unbounded generic declarations.
+      -- Trait method signatures are functions too: their bodies see `self`
+      -- and the trait's parameters.
       {
         node = "closure_expression",
         role = "function",
@@ -172,8 +194,10 @@ return {
       { node = "if_expression", role = "scope", body = "consequence" },
       { node = "while_expression", role = "scope" },
       { node = "struct_item", role = "class", name = "name", body = "body", type_parameters = "type_parameters" },
-      { node = "enum_item", role = "class", name = "name" },
+      { node = "enum_item", role = "class", name = "name", type_parameters = "type_parameters" },
       { node = "trait_item", role = "class", name = "name", body = "body", type_parameters = "type_parameters" },
+      -- `impl<T> Bx<T>` binds `T` for its methods; the impl's members stay
+      -- members of the concrete type in the `type` field.
       {
         node = "impl_item",
         role = "class",

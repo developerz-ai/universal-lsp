@@ -221,10 +221,26 @@ void Generator::declare(std::string_view name, Binding b) {
 std::vector<TermId> Generator::push_scope(TSNode type_params, std::span<const TermId> canonical) {
     scopes_.emplace_back();
     std::vector<TermId> out;
-    const auto parameters = named(type_params);
+    const auto all_parameters = named(type_params);
+    // Rust's `type_parameters` also holds lifetimes, const parameters and
+    // attributes: binding those as types would let `'a` or `N` shadow a real
+    // type. Only a `type_parameter` declares a variable. Others keep the
+    // language-agnostic fallback for grammars without a wrapper node.
+    std::vector<TSNode> parameters;
+    for (const auto p : all_parameters) {
+        const std::string_view kind = ts_node_type(p);
+        if (kind == "lifetime_parameter" || kind == "const_parameter" || kind == "attribute_item" ||
+            kind == "metavariable") {
+            continue;
+        }
+        parameters.push_back(p);
+    }
     for (const auto p : parameters) {
-        // The names: the `name` field (Go holds several: `[K, V any]`), else
-        // the first named child (Java `T extends Shape`), else the node.
+        // The names: the `name` field (Go holds several: `[K, V any]`),
+        // Rust's type parameter wrapper has a `name` field holding a
+        // `type_identifier`. Reading the wrapper's own text would bind `T: Foo`
+        // instead of `T`. Else the first named child (Java `T extends Shape`),
+        // else the node.
         const auto children = named(p);
         auto names = fields(p, "name");
         if (names.empty()) {

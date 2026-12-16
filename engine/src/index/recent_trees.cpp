@@ -72,13 +72,31 @@ RecentTrees::Extraction RecentTrees::extract(const std::string& path,
     if (analysis::extract::classify(bytes, context.skip) != analysis::extract::SkipReason::none) {
         return {analysis::extract::extract_file_facts(language, bytes, context), false};
     }
+    analysis::extract::ExtractContext extraction_context = context;
     bool incremental = false;
+    // Full-parse snapshot borrowed by ExtractContext::full_parse_snapshot.
+    // It must outlive extract_from_tree(), which compares parent chains against
+    // it; a local inside the `if` below would dangle when extraction runs.
+    analysis::parse::TreeHandle snapshot;
     if (held) {
+        // Only a tree from a full parse may seed the divergence snapshot.
+        // An incremental tree is itself suspect: comparing against it would
+        // report drift from drift. Skipping it means the next full parse
+        // (every N edits, or on save) refreshes the baseline.
+        const bool clean_baseline = held->tree.edits_since_full() == 0;
+        if (clean_baseline) {
+            snapshot = held->tree.copy_tree();
+        }
         auto reparsed = held->tree.apply(edit_between(held->tree.text(), bytes), context.stop);
         if (!reparsed) {
             return {core::fail(cancelled()), false};
         }
         incremental = reparsed.value() == analysis::parse::ReparseKind::incremental;
+        // With no clean full parse to compare against, skip divergence checks
+        // rather than passing a stale or empty snapshot down to extraction.
+        if (incremental && clean_baseline) {
+            extraction_context.full_parse_snapshot = snapshot.get();
+        }
     } else {
         auto opened =
             InteractiveTree::open(language.ts_language(), std::string(bytes), context.stop);
@@ -87,9 +105,14 @@ RecentTrees::Extraction RecentTrees::extract(const std::string& path,
         }
         held.emplace(Entry{&language, std::move(opened).value(), 0});
     }
-    Extraction out{
-        analysis::extract::extract_from_tree(language, held->tree.tree(), bytes, context),
-        incremental};
+    extraction_context.reparse_kind = incremental ? analysis::parse::ReparseKind::incremental
+                                                  : analysis::parse::ReparseKind::full;
+    Extraction out{analysis::extract::extract_from_tree(language, held->tree.tree(), bytes,
+                                                        extraction_context),
+                   incremental};
+    if (extraction_context.diverged) {
+        held->tree.force_full_reparse();
+    }
     if (bytes.size() <= max_bytes_) {
         const std::scoped_lock lock(mutex_);
         held->used = ++clock_;

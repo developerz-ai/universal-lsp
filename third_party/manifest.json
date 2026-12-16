@@ -1,5 +1,8 @@
 {
-  "comment": "Single source of truth for third-party code. Nothing listed here is committed: cmake/ThirdParty.cmake fetches each archive at configure time into CPM_SOURCE_CACHE and verifies its sha256. Checked by scripts/lint/vendored-licenses.ts, read by cmake/Grammars.cmake and scripts/release/sbom.ts. license and src are relative to the archive root; a query path @<row>/<path> lies inside that row's archive, any other is repo-relative.",
+  "comment": "Single source of truth for third-party code. Nothing in dependencies is committed: cmake/ThirdParty.cmake fetches each archive at configure time into CPM_SOURCE_CACHE and verifies its sha256. authored lists files we wrote under third_party/ (a worked example, not fetched code). Checked by scripts/lint/vendored-licenses.ts, read by cmake/Grammars.cmake and scripts/release/sbom.ts. license and src are relative to the archive root; a query path @<row>/<path> lies inside that row's archive, any other is repo-relative.",
+  "authored": [
+    "third_party/example_plugin/plugin.lua"
+  ],
   "dependencies": [
     {
       "name": "tree-sitter",

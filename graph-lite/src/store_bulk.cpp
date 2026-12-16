@@ -55,9 +55,10 @@ private:
     void materialize() {
         if (!identity_)
             return;
-        order_.resize(size_);
+        order_.clear();
+        order_.reserve(size_);
         for (size_t k = 0; k < size_; ++k)
-            order_[k] = static_cast<uint32_t>(k);
+            order_.push_back(static_cast<uint32_t>(k));
         identity_ = false;
     }
 

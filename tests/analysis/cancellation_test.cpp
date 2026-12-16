@@ -134,7 +134,11 @@ void expect_prompt_abort(Work work) {
         const auto outcome = future.get();
         EXPECT_TRUE(outcome.cancelled) << "the work finished before it noticed the stop request";
         const auto verdict = classify_stop_budget(before, after, outcome.returned);
-        if (verdict == StopBudget::uncertain && attempt + 1 < max_attempts) {
+        // A loaded runner can deschedule this thread between the bracket
+        // samples and the worker's return, making a prompt abort look slow.
+        // Retry that case too; a persistent slow verdict still fails below.
+        if ((verdict == StopBudget::uncertain || verdict == StopBudget::slow) &&
+            attempt + 1 < max_attempts) {
             continue;
         }
         EXPECT_EQ(verdict, StopBudget::within)

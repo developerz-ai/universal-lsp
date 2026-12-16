@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { fixture } from '../lib/fixture.ts';
 import { REPO_ROOT } from '../lib/git.ts';
-import { type Dependency, loadManifest } from '../vendor/manifest.ts';
+import { type Dependency, loadManifest, MANIFEST as VENDOR_MANIFEST } from '../vendor/manifest.ts';
 import { run } from './vendored-licenses.ts';
 
 const COMMIT = 'a'.repeat(40);
@@ -24,8 +24,16 @@ function row(over: Partial<Dependency> = {}): Dependency {
 
 const MANIFEST = 'third_party/manifest.json';
 
-async function check(rows: Dependency[], files: Record<string, string> = {}, tracked = [MANIFEST]) {
-  const fx = await fixture({ [MANIFEST]: JSON.stringify({ dependencies: rows }), ...files });
+async function check(
+  rows: Dependency[],
+  files: Record<string, string> = {},
+  tracked = [MANIFEST],
+  authored?: string[],
+) {
+  const fx = await fixture({
+    [MANIFEST]: JSON.stringify({ dependencies: rows, authored }),
+    ...files,
+  });
   try {
     return await run(fx.root, tracked);
   } finally {
@@ -122,6 +130,41 @@ describe('vendored-licenses', () => {
   it('flags committed third-party files, but not the manifest', async () => {
     const findings = await check([row()], {}, [MANIFEST, 'third_party/demo/demo.h']);
     expect(findings.map((f) => f.file)).toEqual(['third_party/demo/demo.h']);
+  });
+
+  it('accepts authored example files declared in the manifest', async () => {
+    const authored = 'third_party/example_plugin/plugin.lua';
+    const files = { [authored]: 'return {}\n' };
+    expect(await check([row()], files, [MANIFEST, authored], [authored])).toEqual([]);
+    // An undeclared file is still fetched code with no pin: the guard must not
+    // quietly learn to allow every file under third_party/.
+    const findings = await check([row()], files, [MANIFEST, authored]);
+    expect(findings.map((f) => f.file)).toEqual([authored]);
+  });
+
+  it('rejects authored entries that are missing or outside third_party/', async () => {
+    const missing = await check([row()], {}, [MANIFEST], ['third_party/nowhere/x.lua']);
+    expect(missing).toHaveLength(1);
+    expect(missing[0]?.message).toContain('does not exist');
+
+    const outside = await check(
+      [row()],
+      { 'plugin.lua': 'return {}\n' },
+      [MANIFEST],
+      ['plugin.lua'],
+    );
+    expect(outside).toHaveLength(1);
+    expect(outside[0]?.message).toContain('inside third_party/');
+
+    const malformed = await check([row()], {}, [MANIFEST], [123 as unknown as string]);
+    expect(malformed[0]?.message).toContain('list of repo-relative file paths');
+  });
+
+  it('declares the real example plugin as authored, not vendored', async () => {
+    const manifest = await loadManifest(REPO_ROOT);
+    expect(manifest.authored).toContain('third_party/example_plugin/plugin.lua');
+    expect(manifest.dependencies.some((d) => d.name === 'example_plugin')).toBe(false);
+    expect(VENDOR_MANIFEST).toBe(MANIFEST);
   });
 
   it('passes the real tree, which pins something', async () => {

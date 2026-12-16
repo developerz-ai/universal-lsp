@@ -13,6 +13,7 @@
 
 #include "analysis/extract/skip_policy.hpp"
 #include "analysis/extract/vocabulary.hpp"
+#include "analysis/parse/interactive_tree.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/support/on_demand.hpp"
 #include "engine/core/error.hpp"
@@ -396,6 +397,17 @@ struct FileFacts {
 };
 
 struct ExtractContext {
+    /// How the tree being extracted was parsed. Set by callers that own an
+    /// InteractiveTree so the parent cache can check an incremental tree
+    /// against the full-parse snapshot and report divergence below.
+    parse::ReparseKind reparse_kind = parse::ReparseKind::full;
+    /// A full parse of the same text, kept alive for the duration of the call.
+    /// Required for divergence detection on an incremental tree.
+    TSTree* full_parse_snapshot = nullptr;
+    /// Set to true by extract_from_tree() when the incremental tree diverges
+    /// from `full_parse_snapshot`. The caller must then force a full reparse;
+    /// the facts from this tree are still valid.
+    mutable bool diverged = false;
     /// Resolves injected languages; injections are skipped when null.
     const parse::LanguageRegistry* registry = nullptr;
     std::stop_token stop;

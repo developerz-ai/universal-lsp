@@ -69,6 +69,10 @@ public:
     /// Debug builds: incremental reparses that differed from a fresh parse.
     std::uint32_t divergences() const noexcept { return divergences_; }
 
+    /// Extraction found that this incremental tree disagrees with the
+    /// full-parse snapshot. The next apply/save reparses in full.
+    void force_full_reparse() noexcept { needs_full_ = true; }
+
 private:
     InteractiveTree(const TSLanguage* language, std::string text, std::uint32_t every);
 

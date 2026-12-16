@@ -29,3 +29,11 @@ ulsp_add_test(plugins_community_test
     LINK    ulsp::engine ulsp::analysis)
 target_compile_definitions(plugins_community_test PRIVATE
     ULSP_PLUGIN_EXAMPLES="${PROJECT_SOURCE_DIR}/docs/plugins/examples")
+
+# plugins_third_party_test: a plugin kept outside the official tree and the
+# docs examples, loaded from third_party/ exactly as an integrator would.
+ulsp_add_test(plugins_third_party_test
+    SOURCES third_party_plugin_test.cpp
+    LINK    ulsp::engine ulsp::analysis)
+target_compile_definitions(plugins_third_party_test PRIVATE
+    ULSP_THIRD_PARTY_PLUGIN="${PROJECT_SOURCE_DIR}/third_party/example_plugin")

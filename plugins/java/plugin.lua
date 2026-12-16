@@ -60,7 +60,10 @@ return {
   imports = { nodes = { "import_declaration" } },
 
   receivers = {
+    -- Java has no free functions: `a.b()` is a member of `a`, never a call to
+    -- a bare `b` in another file, even when `a`'s type is not yet known.
     declarations = "type_name", implicit_self = true, directory_package = true, unseen_names = "package",
+    members_only = true,
   },
 
   -- JUnit 4/5, TestNG.
@@ -84,9 +87,18 @@ return {
         { calls = { "PutMapping" }, method = "PUT" },
         { calls = { "PatchMapping" }, method = "PATCH" },
         { calls = { "DeleteMapping" }, method = "DELETE" },
+        -- Annotation processing: the stereotype on the class declares the
+        -- base path, the mapping on the handler the method path. Both are
+        -- literal captures in facts.scm; the same handler may be reached by
+        -- @GetMapping and by @RequestMapping.
         { calls = { "RequestMapping" } },
       },
     },
+    -- JAX-RS: @Path("/users") on the class and @Path("/{id}") on the
+    -- handler. facts.scm captures the string of both; the HTTP verb
+    -- annotations (@GET, @POST, ...) carry no route literal, so they are not
+    -- declared as routes here (a route with no literal is not resolvable).
+    { name = "jax-rs", routes = { { calls = { "Path" } } } },
   },
 
   completion = {
@@ -115,12 +127,17 @@ return {
   -- `var` from its value; `new`; members through `this` and, for a field
   -- this class declares, without it; static members through the class.
   -- Overloads, inherited or interface members from another file, anonymous
-  -- classes, wildcards and bounded type parameters are unknown.
+  -- classes and wildcard bounds are unknown. Type parameters are variables
+  -- in the class/method scope that declares them: a method may return its
+  -- own `T`, and `new Box<Store>()` binds the explicit arguments.
   types = {
     style = "typescript",
     opaque = { "var" },
-    primitives = { "String" },
+    primitives = { "String", "int", "long", "short", "byte", "char", "float", "double", "boolean" },
     array_type = "Array",
+    -- `Optional<T>` flows the value type through a union with null.
+    nullish = { "null" },
+    optional_type = "Optional",
     nodes = {
       { node = "decimal_integer_literal", role = "literal", type = "long", modifier = "l" },
       { node = "decimal_integer_literal", role = "literal", type = "int" },
@@ -133,11 +150,23 @@ return {
       { node = "identifier", role = "identifier" },
       -- A class's name: the type in an annotation, the class in `new Store()`.
       { node = "type_identifier", role = "identifier" },
+      -- An identifier in a type position is a nominal type unless it is a
+      -- type variable bound by the enclosing declaration; the engine reads
+      -- `type_parameters` on `class`/`function` to tell the two apart.
       { node = "type_identifier", role = "annotation", form = "named" },
+      -- Qualified types (`java.util.List`) and type variables (`T` in
+      -- `class Box<T>`) are handled by the engine's class/function
+      -- `type_parameters` above, which binds `T` in its declaring scope.
+      -- A `scoped_type_identifier` has no `name` field, and `text()` of one is
+      -- the whole qualified path, so declaring a `named` row would bind the
+      -- wrong symbol. Bounded wildcards (`? extends T`) are unknown too:
+      -- no row: degrade to unknown, never wrong.
       { node = "integral_type", role = "annotation", form = "primitive" },
       { node = "floating_point_type", role = "annotation", form = "primitive" },
       { node = "boolean_type", role = "annotation", form = "primitive" },
       { node = "void_type", role = "annotation", form = "primitive" },
+      -- `null_literal` has no row: a bare `null` is unknown, and the null arm
+      -- a member read through `Optional<T>` keeps comes from `nullish` above.
       { node = "generic_type", role = "annotation", form = "generic" },
       { node = "array_type", role = "annotation", form = "array", arguments = "dimensions" },
       -- `Store a = x, b;`: the type is the declaration's, each name a declarator.
@@ -151,6 +180,10 @@ return {
       },
       { node = "variable_declarator", role = "binding", name = "name", value = "value" },
       { node = "formal_parameter", role = "parameter", name = "name", annotation = "type" },
+      -- `String... names` and an explicit `Outer this` receiver have no `@type`
+      -- or `@name` fields in the grammar: their type child is an unnamed
+      -- `type_identifier`. No row: degrade to unknown, never invent an arity.
+      -- The `type_identifier` identifier rule still binds the declared name.
       -- The iterable (`value`) is read first; the loop variable has its
       -- declared type in the `body`, and ends with it.
       {
@@ -210,6 +243,9 @@ return {
       { node = "field_access", role = "member", object = "object", property = "field" },
       -- `a.b(x)` is one node: `object` the receiver, `property` the method.
       { node = "method_invocation", role = "call", object = "object", property = "name", arguments = "arguments" },
+      -- `new Box<Store>()`: the explicit arguments live on the `generic_type`
+      -- child, annotated by the `generic_type` row above; the creation node
+      -- itself has no `type_arguments` field, so none is declared here.
       { node = "object_creation_expression", role = "construct", callee = "type", arguments = "arguments" },
       { node = "cast_expression", role = "cast", annotation = "type", value = "value" },
       { node = "parenthesized_expression", role = "transparent" },

@@ -195,24 +195,11 @@ struct TypeRules {
     /// `Optional[T]`: T or the first nullish type; `Union[A, B]`: A | B.
     std::string optional_type;
     std::string union_type;
-    /// Classes declare every instance member: reading one a class and its
-    /// bases lack is a diagnostic (TypeScript; not Python, not Lua).
-    bool closed_classes = false;
     /// Members every instance has (`toString`): never a diagnostic.
     std::vector<std::string> object_members;
-    /// A call passes exactly what the declaration takes (TypeScript, Python;
-    /// not Lua, where a missing argument is nil): a count outside it is a
-    /// diagnostic.
-    bool strict_arity = false;
     /// What joins a nested type's name to its owner's; empty: a type is its
     /// own name alone.
     std::string nested_types;
-    /// A member a class of this file does not show may be in another file.
-    bool open_classes = false;
-    /// A name has a type only when every value given to it has that type.
-    bool agreeing_writes = false;
-    /// A bare name no local binds is a call on `self`.
-    bool self_calls = false;
     /// The method of a class that makes an instance of it (`new`).
     std::string constructor;
     /// `Point = Struct.new(:x)` declares a class.
@@ -226,12 +213,25 @@ struct TypeRules {
     std::vector<std::string> returns_receiver;
     /// Members whose block runs on another `self` (Ruby `instance_eval`).
     std::vector<std::string> rebinds_self;
+    /// The variable that is the instance (PHP `$this`).
+    std::string self_name;
+    /// Classes declare every instance member: reading one a class and its
+    /// bases lack is a diagnostic (TypeScript; not Python, not Lua).
+    bool closed_classes = false;
+    /// A call passes exactly what the declaration takes (TypeScript, Python;
+    /// not Lua, where a missing argument is nil): a count outside it is a
+    /// diagnostic.
+    bool strict_arity = false;
+    /// A member a class of this file does not show may be in another file.
+    bool open_classes = false;
+    /// A name has a type only when every value given to it has that type.
+    bool agreeing_writes = false;
+    /// A bare name no local binds is a call on `self`.
+    bool self_calls = false;
     /// `Repo.Create()` with `Repo` named nowhere in the file: a type of another.
     bool static_receivers = false;
     /// A class's methods read its fields and properties without `this`.
     bool bare_members = false;
-    /// The variable that is the instance (PHP `$this`).
-    std::string self_name;
     /// A property and a method may share a name (PHP).
     bool properties_apart = false;
 

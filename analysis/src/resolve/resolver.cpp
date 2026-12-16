@@ -389,16 +389,17 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
         if (!kind) {
             continue;
         }
+        const auto edge = *kind;
         const auto o = lookup.resolve(r);
         const auto from = facts.refs.enclosing[r];
         switch (o.kind) {
         case Outcome::Kind::resolved:
-            edges.push_back({from, o.targets.front(), *kind, o.provenance, 0});
+            edges.push_back({from, o.targets.front(), edge, o.provenance, 0});
             break;
         case Outcome::Kind::candidates: {
             const auto count = candidate_count(o.count);
             for (const auto t : o.targets) {
-                edges.push_back({from, t, graph::candidate_of(*kind), o.provenance, count});
+                edges.push_back({from, t, graph::candidate_of(edge), o.provenance, count});
             }
             break;
         }

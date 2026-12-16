@@ -77,7 +77,7 @@ std::string standard(Text type, Text step) {
     if (arguments.empty()) {
         return {};
     }
-    const std::string first(arguments.front());
+    std::string first(arguments.front());
     const bool pointer = one_of(name, kPointers) && !first.ends_with(']');
     const bool indexed = one_of(name, kIndexed);
     if (pointer && step == "*") {

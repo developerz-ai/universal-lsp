@@ -306,6 +306,21 @@ std::optional<PathPattern> PathPattern::parse(std::string_view line, std::string
     }
     pattern.base_ = std::string(base);
     pattern.glob_ = std::string(line);
+    constexpr std::string_view special = "*?[]\\";
+    const std::size_t first = line.find_first_of(special);
+    pattern.head_ = std::string(line.substr(0, first));
+    if (first == std::string_view::npos) {
+        pattern.rest_ = Rest::literal;
+        return pattern;
+    }
+    const std::size_t last = line.find_last_of(special);
+    std::string_view tail = line.substr(last + 1);
+    if (last == 0 && line[0] == '*' && tail.find('/') == std::string_view::npos) {
+        pattern.rest_ = Rest::star;
+    } else if (tail.starts_with('/')) {
+        tail.remove_prefix(1); // "**/x" also matches "x": the slash is not in every match
+    }
+    pattern.tail_ = std::string(tail);
     return pattern;
 }
 
@@ -314,7 +329,19 @@ bool PathPattern::matches(std::string_view path, bool is_dir) const {
         return false;
     }
     const std::string_view rel = path.substr(base_.size());
-    return wildmatch(glob_, anchored_ ? rel : basename(rel));
+    const std::string_view text = anchored_ ? rel : basename(rel);
+    if (!text.starts_with(head_) || !text.ends_with(tail_)) {
+        return false;
+    }
+    switch (rest_) {
+    case Rest::literal:
+        return text.size() == head_.size();
+    case Rest::star:
+        return text.substr(0, text.size() - tail_.size()).find('/') == std::string_view::npos;
+    case Rest::glob:
+        break;
+    }
+    return wildmatch(glob_, text);
 }
 
 bool PathPattern::covers(std::string_view path) const {

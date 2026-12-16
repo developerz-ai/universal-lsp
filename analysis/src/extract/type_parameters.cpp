@@ -1,5 +1,6 @@
 // Declared type parameters (`class Box<T>`, `func F[T any]`): inside their
 // declaration the name is no type of the workspace, whatever has it there.
+#include "analysis/parse/ts_handles.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 
@@ -112,22 +113,21 @@ void Collector::find_type_parameters(TSNode root, std::string_view language) {
         }
         return false;
     };
-    TSTreeCursor cursor = ts_tree_cursor_new(root);
+    parse::TreeCursor cursor(root);
     for (bool more = true; more;) {
-        const auto node = ts_tree_cursor_current_node(&cursor);
-        if (visit(node) && ts_tree_cursor_goto_first_child(&cursor)) {
+        const auto node = ts_tree_cursor_current_node(cursor.get());
+        if (visit(node) && ts_tree_cursor_goto_first_child(cursor.get())) {
             around.push_back(node);
             continue;
         }
-        while (!ts_tree_cursor_goto_next_sibling(&cursor)) {
-            more = ts_tree_cursor_goto_parent(&cursor);
+        while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
+            more = ts_tree_cursor_goto_parent(cursor.get());
             if (!more) {
                 break;
             }
             around.pop_back();
         }
     }
-    ts_tree_cursor_delete(&cursor);
 }
 
 bool Collector::type_parameter(std::string_view name, TSNode at) const {

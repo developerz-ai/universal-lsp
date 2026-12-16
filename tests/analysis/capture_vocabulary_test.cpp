@@ -196,18 +196,46 @@ TEST(PhpReceivers, ABareCallIsNeverAMethod) {
         << found;
 }
 
-TEST(PhpReceivers, AVariableWrittenTwiceIsStillBoundToItsNew) {
-    // KNOWN BAD, pinned: Tier 3 gives `$s` no type here, and the resolver's
-    // Tier 2 binding then takes the one `new` among its writes. The edge is
-    // `heuristic`, never `resolved`; when that binding asks for writes that
-    // agree, no edge is left.
+// Only writes that agree give a name a type (`agreeing_writes`): the one `new`
+// among them says nothing once something unknown is written too.
+TEST(AgreeingWrites, AnUntypedWriteLeavesTheNameUntyped) {
+    const auto edges = [](const std::string& file, const std::string& text) {
+        graph::CodeGraph g;
+        test::load(g, {{file, text}});
+        return test::reference_edges(g);
+    };
+    const std::string php = "<?php\nclass Store { function get() {} }\n"
+                            "class Cache { function get() {} }\n";
+    auto found =
+        edges("a.php", php + "function f($any) { $s = new Cache(); $s = $any; $s->get(); }\n");
+    EXPECT_EQ(found.find("f -calls["), std::string::npos) << found;
+    const std::string ruby = "class Store\n  def get; end\nend\nclass Cache\n  def get; end\nend\n";
+    found = edges("a.rb", ruby + "def f(any)\n  s = Cache.new\n  s = any\n  s.get\nend\n");
+    EXPECT_EQ(found.find("f -calls["), std::string::npos) << found;
+    // A declared type holds whatever is written.
+    found = edges("a.php", php + "class P { private Cache $c;\n"
+                                 "  function set($any) { $this->c = $any; }\n"
+                                 "  function go() { $this->c->get(); } }\n");
+    EXPECT_NE(found.find("P::go -calls[resolved]-> a.php:Cache::get"), std::string::npos) << found;
+}
+
+// Known bad, and certain: Tier 3 of Python and Lua types a name from the writes
+// it can read and passes over the one it cannot. `agreeing_writes` would say
+// "unknown" here, and takes a path their `self.x = ...` and `f = lambda` have no
+// rules for yet.
+TEST(AgreeingWrites, PythonAndLuaStillTypeANameWithAnUntypedWrite) {
     graph::CodeGraph g;
-    test::load(g, {{"a.php", "<?php\nclass Store { function get() {} }\n"
-                             "class Cache { function get() {} }\n"
-                             "function f($any) { $s = new Cache(); $s = $any; $s->get(); }\n"}});
+    test::load(g, {{"a.py", "class Store:\n    def get(self): ...\nclass Cache:\n"
+                            "    def get(self): ...\ndef f(any):\n    s = Cache()\n"
+                            "    s = any\n    s.get()\n"},
+                   {"b.lua", "local Cache = {}\nCache.__index = Cache\n"
+                             "function Cache.new() return setmetatable({}, Cache) end\n"
+                             "function Cache:get() end\n"
+                             "local function f(any)\n  local s = Cache.new()\n  s = any\n"
+                             "  s:get()\nend\n"}});
     const auto found = test::reference_edges(g);
-    EXPECT_NE(found.find("f -calls[heuristic]-> a.php:Cache::get"), std::string::npos) << found;
-    EXPECT_EQ(found.find("f -calls[resolved]"), std::string::npos) << found;
+    EXPECT_NE(found.find("a.py:f -calls[resolved]-> a.py:Cache.get"), std::string::npos) << found;
+    EXPECT_NE(found.find("b.lua:f -calls[resolved]-> b.lua:Cache.get"), std::string::npos) << found;
 }
 
 TEST(PhpReceivers, ATypedPropertyTypesThisArrow) {

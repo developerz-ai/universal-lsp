@@ -185,6 +185,9 @@ struct ReceiverRules {
     /// A value's member (`x.f`, `x->f`) is never a free function (C, C++).
     bool members_only = false;
     UnseenNames unseen_names = UnseenNames::candidates;
+    /// The `types` table's key: a name has a type only when every value given
+    /// to it has that type (types::TypeRules::agreeing_writes).
+    bool agreeing_writes = false;
 };
 
 struct ExtractionRules {

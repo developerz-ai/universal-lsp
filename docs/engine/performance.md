@@ -475,18 +475,18 @@ other builds running (load 15–19): instructions are callgrind's, the least of 
 for the runners); wall time is the least of 40 processes, spawn included; allocations are
 memcheck's totals.
 
-| Metric                                                     |  Before |       After | Change |
-| ---------------------------------------------------------- | ------: | ----------: | -----: |
-| warm CLI `search`, this repository, instructions           | 179.9 M | **123.6 M** |   −31% |
-| — wall, least                                              | 59.7 ms | **45.7 ms** |        |
-| — heap blocks allocated                                    |  93,726 |  **43,348** |   −54% |
-| — peak RSS                                                 | 31.5 MB | **30.1 MB** |        |
-| warm CLI `search`, 60 Python files, instructions           |  64.0 M |   **7.6 M** |   −88% |
-| — wall, least                                              | 35.8 ms | **14.9 ms** |        |
-| — heap blocks allocated                                    |  52,411 |   **2,040** |   −96% |
-| — peak RSS                                                 | 17.4 MB | **16.2 MB** |        |
-| LSP runner, start to `initialize` answered, instructions   |  62.2 M |   **5.3 M** |   −91% |
-| MCP runner, start to `initialize` answered, instructions   |   4.3 M |       4.3 M |   none |
+| Metric                                                   |  Before |       After | Change |
+| -------------------------------------------------------- | ------: | ----------: | -----: |
+| warm CLI `search`, this repository, instructions         | 179.9 M | **123.6 M** |   −31% |
+| — wall, least                                            | 59.7 ms | **45.7 ms** |        |
+| — heap blocks allocated                                  |  93,726 |  **43,348** |   −54% |
+| — peak RSS                                               | 31.5 MB | **30.1 MB** |        |
+| warm CLI `search`, 60 Python files, instructions         |  64.0 M |   **7.6 M** |   −88% |
+| — wall, least                                            | 35.8 ms | **14.9 ms** |        |
+| — heap blocks allocated                                  |  52,411 |   **2,040** |   −96% |
+| — peak RSS                                               | 17.4 MB | **16.2 MB** |        |
+| LSP runner, start to `initialize` answered, instructions |  62.2 M |   **5.3 M** |   −91% |
+| MCP runner, start to `initialize` answered, instructions |   4.3 M |       4.3 M |   none |
 
 Every language's extractor version is the same before and after (`ulsp doctor` of both
 binaries compared), so no cache is extracted again. Guards: `engine_lazy_languages_test`

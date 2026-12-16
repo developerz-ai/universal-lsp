@@ -8,27 +8,23 @@ name: Images
 # Tags on `ulsp` mean three different things, deliberately kept apart:
 #
 #   src-<build hash>   identity: the content of everything the Dockerfile bakes in
-#   sha-<commit>       traceability: which image a commit resolves to
-#   vX.Y.Z             a release
-#   latest             the channel: the newest main commit whose CI run is green
+#   vX.Y.Z             a release (`sha-<commit>` names the same image by its commit)
+#   latest             the channel: the newest stable release
 #
-# BUILD? is "does an image with this build hash exist", never "did this commit
-# change it": a failed build is retried by the next run, and a commit that changes
-# none of the image's inputs costs a manifest copy instead of a compile.
-# PROMOTE? is a separate question, asked by every run that can answer it.
+# `ulsp` is built at a release and nowhere else: every engine merge changes its inputs, so
+# an image per merge was two cold static builds that nobody pulled. BUILD? is still "does an
+# image with this build hash exist", never "did this commit change it": a failed build is
+# retried by the next run.
 
 on:
+  # The toolchain image, when its Dockerfile changes.
   push:
     branches: [main]
+    paths:
+      - docker/ci.Dockerfile
   # A release: release-please.yml dispatches this at each new vX.Y.Z tag, since a
   # tag created with GITHUB_TOKEN fires no push event. `plan` ignores any other ref.
   workflow_dispatch:
-  # CI finishing is the other moment `latest` may become promotable. The image
-  # build and the CI run race; whichever ends last finds both conditions true.
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
 
 # Nothing is granted here. `packages: write` appears only on the jobs that push.
 permissions:
@@ -77,10 +73,14 @@ jobs:
           needs_build() {
             if docker buildx imagetools inspect "$1" >/dev/null 2>&1; then echo false; else echo true; fi
           }
+          ulsp_build=false
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            ulsp_build=$(needs_build "$registry/ulsp:src-$ulsp_hash")
+          fi
           {
             echo "registry=$registry"
             echo "ulsp_hash=$ulsp_hash"
-            echo "ulsp_build=$(needs_build "$registry/ulsp:src-$ulsp_hash")"
+            echo "ulsp_build=$ulsp_build"
             echo "ci_hash=$ci_hash"
             echo "ci_build=$(needs_build "$registry/ulsp-ci:$ci_hash")"
           } | tee -a "$GITHUB_OUTPUT"
@@ -165,9 +165,9 @@ jobs:
   publish:
     name: Publish ulsp tags
     needs: [plan, build]
-    # Runs when the build succeeded, or was skipped because the image exists.
+    # At a tag, when the build succeeded or was skipped because the image exists.
     if: >-
-      ${{ !cancelled() && needs.plan.result == 'success' && (
+      ${{ !cancelled() && github.ref_type == 'tag' && needs.plan.result == 'success' && (
         needs.build.result == 'success' ||
         (needs.build.result == 'skipped' && needs.plan.outputs.ulsp_build == 'false')
       ) }}
@@ -190,88 +190,65 @@ jobs:
       - name: Join the architectures under the build hash
         if: env.BUILT == 'true'
         run: docker buildx imagetools create -t "$IMAGE:src-$HASH" "$IMAGE:src-$HASH-amd64" "$IMAGE:src-$HASH-arm64"
-      - name: Tag the commit, and the release on a version tag
+      - name: Tag the release and its commit
         run: |
           set -euo pipefail
-          tags=(-t "$IMAGE:sha-$GITHUB_SHA")
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            # The image is found by content, so prove it is this version before
-            # it carries the version's name.
-            version=$(docker run --rm --network none --entrypoint /ulsp "$IMAGE:src-$HASH" --version)
-            if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-              echo "::error::the image prints $version but the tag is $GITHUB_REF_NAME; bump the engine version before tagging"
-              exit 1
-            fi
-            tags+=(-t "$IMAGE:$GITHUB_REF_NAME")
+          # The image is found by content, so prove it is this version before
+          # it carries the version's name.
+          version=$(docker run --rm --network none --entrypoint /ulsp "$IMAGE:src-$HASH" --version)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::the image prints $version but the tag is $GITHUB_REF_NAME; bump the engine version before tagging"
+            exit 1
           fi
-          docker buildx imagetools create "${tags[@]}" "$IMAGE:src-$HASH"
+          docker buildx imagetools create \
+            -t "$IMAGE:sha-$GITHUB_SHA" -t "$IMAGE:$GITHUB_REF_NAME" "$IMAGE:src-$HASH"
 
-  # Moves `latest` to the tip of main's image once the tip's own CI verdict is
-  # green. Written so that ANY run holding the lock does the right thing: runs do
-  # not arrive here in commit order, and the group's single pending slot goes to
-  # whichever arrived last. An older run promotes the tip, never itself.
+  # Moves `latest` to the newest stable release, once CI is green on it. Never "to this
+  # run's tag": a release re-run by hand must not take the channel back to an old version.
   promote:
     name: Promote latest
     needs: publish
-    if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/main' && (
-        (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push') ||
-        (github.event_name == 'push' && needs.publish.result == 'success')
-      ) }}
+    if: ${{ !cancelled() && needs.publish.result == 'success' && !contains(github.ref_name, '-') }}
     concurrency:
       group: promote-ulsp-latest
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 70
     permissions:
       contents: read
-      actions: read
+      checks: read
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # ci-passed.ts reads the commits under the tag
           persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Move latest to the tip's verified image
+      # The verdict release.yml waits for too: an image is no more than what it was built from.
+      - name: CI passed on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun run scripts/release/ci-passed.ts --sha "$GITHUB_SHA" --timeout-min 60
+      - name: Move latest to the newest stable release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ulsp"
-          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-
-          # A tag existing proves a build, not a verdict. Only the tip's own green
-          # aggregate job makes it promotable, and only from ci.yml's push run on
-          # main: a check that merely shares the name proves nothing.
-          run=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-            -f head_sha="$tip" -f event=push -f branch=main --jq '.workflow_runs[0].id // empty')
-          verdict=""
-          if [ -n "$run" ]; then
-            # Every page, every attempt; the newest attempt's aggregate decides.
-            verdict=$(gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
-              -f filter=all -f per_page=100 \
-              --jq '.jobs[] | select(.name == "Aggregate CI") | [.run_attempt, .conclusion // "pending"] | @tsv' \
-              | sort -n | tail -1 | cut -f2)
-          fi
-          verdict=${verdict:-pending}
-          if [ "$verdict" != success ]; then
-            echo "::notice::tip $tip: Aggregate CI is $verdict. Not promotable; the CI run's completion promotes it when it is green."
+          newest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq '.[].name' |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          if [ "$newest" != "$GITHUB_REF_NAME" ]; then
+            echo "::notice::$GITHUB_REF_NAME is not the newest stable release ($newest is): latest stays."
             exit 0
           fi
-
-          # CI can finish before the image is tagged. The image's own run reaches
-          # this job after it publishes, and promotes then.
-          if ! docker buildx imagetools inspect "$image:sha-$tip" >/dev/null 2>&1; then
-            echo "::notice::tip $tip is green but $image:sha-$tip is not published yet; its Images run promotes it."
-            exit 0
-          fi
-
-          # Green and published: any failure from here is real and fails the job.
-          docker/smoke.sh "$image:sha-$tip"
-          docker buildx imagetools create -t "$image:latest" "$image:sha-$tip"
-          echo "::notice::latest -> $image:sha-$tip"
+          docker/smoke.sh "$image:$GITHUB_REF_NAME"
+          docker buildx imagetools create -t "$image:latest" "$image:$GITHUB_REF_NAME"
+          echo "::notice::latest -> $image:$GITHUB_REF_NAME"

@@ -25,7 +25,7 @@
       "commit": "bb8c2a64981d3e806575a445115f29eddf014c77",
       "sha256": "fdfffd0339cb92ba374f971021ad70c90490e075c26a9ca9d8ec42723c084ef4",
       "languages": ["python"],
-      "nightly": true,
+      "deep": true,
       "scip": {
         "indexer": "@sourcegraph/scip-python@0.6.8",
         "scope": "fastapi",
@@ -60,7 +60,7 @@
       "commit": "4649aa9700619f94cf9c66876e9549d83420e16c",
       "sha256": "0e815611527b663310e024ea73e0672c8f6a4fa277207037affad1d8905f515c",
       "languages": ["rust"],
-      "nightly": true,
+      "deep": true,
       "scip": {
         "indexer": "rust-analyzer@2026-12-07",
         "runsProjectBuild": true,

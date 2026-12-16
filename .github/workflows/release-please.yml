@@ -117,3 +117,16 @@ jobs:
             }
             echo "started images.yml at ${ULSP_TAG}"
           fi
+      # The benches of the tagged engine: every micro kernel, and the macro numbers the
+      # release trend is made of. Reports beside the release, which does not wait for them.
+      - name: The benches at each new engine tag
+        if: env.ULSP_TAG != ''
+        run: |
+          set -euo pipefail
+          for bench in micro.yml perf.yml; do
+            gh workflow run "$bench" --ref "$ULSP_TAG" || {
+              echo "::error::${ULSP_TAG} has no ${bench} run. Start it by hand: gh workflow run ${bench} --ref ${ULSP_TAG}"
+              exit 1
+            }
+            echo "started ${bench} at ${ULSP_TAG}"
+          done

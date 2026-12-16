@@ -1,23 +1,21 @@
 name: Perf
 
-# The macro perf gate (docs/engine/performance.md §Gates): the indexer bench on
-# the pinned corpus, compared with bench/baselines/<corpus>.json. On main and
-# nightly, not on ordinary PRs — runner noise is what the per-metric tolerance
-# absorbs, and a PR gate on noisy numbers teaches agents to re-run until green.
-# A PR that changes the gate itself (a baseline, the bench, this file) runs it,
-# so a re-pin is proven on the runner before it lands.
+# The macro perf gate (docs/engine/performance.md §Gates): the indexer bench on the pinned
+# corpora, compared with bench/baselines/<corpus>.json. Once per engine release: merging a
+# release PR makes release-please.yml dispatch it at the tag. Not on every push to main (two
+# cold optimised builds per merge, on numbers a shared runner moves by 10%), and not on an
+# ordinary PR: a PR gate on noisy numbers teaches agents to re-run until green. What gates
+# every PR is deterministic: micro.yml's instruction counts and ci.yml's query cost.
+# A PR that changes the gate itself (a baseline, the bench, this file) runs it, so a re-pin is
+# proven on the runner before it lands. On demand: gh workflow run perf.yml --ref <branch>.
 # The JSON and the table land as an artifact and in the run summary: the trend.
 
 on:
-  push:
-    branches: [main]
   pull_request:
     paths:
       - bench/**
       - scripts/perf/**
       - .github/workflows/perf.yml
-  schedule:
-    - cron: '41 4 * * *'
   workflow_dispatch:
 
 permissions:
@@ -34,24 +32,12 @@ env:
 
 jobs:
   indexer:
-    name: Indexer bench (${{ matrix.corpus }})
+    name: Indexer bench
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - corpus: ripgrep
-            edit: crates/searcher/src/searcher/mod.rs
-            query: Searcher
-            # Synthetic 1M symbols, corpus-independent: one cell runs it.
-            search_bench: build/perf/tests/analysis/analysis_search_bench
-          # ~0.5M LOC: large enough that the per-1M-LOC memory metric is not
-          # the process's fixed cost.
-          - corpus: django
-            edit: django/db/models/query.py
-            query: QuerySet
-            search_bench: ''
+    env:
+      # One build, both corpora: the build is most of the job.
+      CORPORA: ripgrep django
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,52 +53,60 @@ jobs:
           key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
       - name: Build (perf preset)
         run: cmake --preset perf && cmake --build --preset perf
-      - name: Fetch the pinned corpus (sha256-checked)
-        env:
-          CORPUS: ${{ matrix.corpus }}
-        run: bin/qa corpus fetch "$CORPUS"
+      - name: Fetch the pinned corpora (sha256-checked)
+        run: |
+          read -ra corpora <<< "$CORPORA"
+          bin/qa corpus fetch "${corpora[@]}"
       - name: Bench
-        env:
-          CORPUS: ${{ matrix.corpus }}
-          EDIT: ${{ matrix.edit }}
-          QUERY: ${{ matrix.query }}
-          SEARCH_BENCH: ${{ matrix.search_bench }}
         run: |
           mkdir -p tmp/perf
-          root="$(bun -e 'import { resolveTarget } from "./scripts/qa/corpus.ts"; console.log((await resolveTarget(process.env.CORPUS)).root)')"
-          search=()
-          if [ -n "$SEARCH_BENCH" ]; then search=(--search-bench "$SEARCH_BENCH"); fi
-          bun run bench/index_bench.ts "$root" --name "$CORPUS" --ulsp build/perf/ulsp \
-            --settle-bench build/perf/tests/engine/index/engine_settle_bench \
-            --mcp-bench build/perf/tests/engine/mcp/engine_mcp_bench "${search[@]}" \
-            --edit "$EDIT" --query "$QUERY" --runs 5 --json "tmp/perf/$CORPUS.json"
-      # The dashboard: this run beside the last two weeks of main. Alerts at
-      # ±10% from their median, as warnings; the gate below is what fails.
-      - name: Trend against earlier runs on main
+          bench() {
+            local corpus="$1" edit="$2" query="$3" root
+            shift 3
+            root="$(CORPUS="$corpus" bun -e 'import { resolveTarget } from "./scripts/qa/corpus.ts"; console.log((await resolveTarget(process.env.CORPUS)).root)')"
+            bun run bench/index_bench.ts "$root" --name "$corpus" --ulsp build/perf/ulsp \
+              --settle-bench build/perf/tests/engine/index/engine_settle_bench \
+              --mcp-bench build/perf/tests/engine/mcp/engine_mcp_bench "$@" \
+              --edit "$edit" --query "$query" --runs 5 --json "tmp/perf/$corpus.json"
+          }
+          # Synthetic 1M symbols, corpus-independent: one corpus runs the search bench.
+          bench ripgrep crates/searcher/src/searcher/mod.rs Searcher \
+            --search-bench build/perf/tests/analysis/analysis_search_bench
+          # ~0.5M LOC: large enough that the per-1M-LOC memory metric is not the
+          # process's fixed cost.
+          bench django django/db/models/query.py QuerySet
+      # The dashboard: this release beside the last ones. Alerts at ±10% from their
+      # median, as warnings; the gate below is what fails.
+      - name: Trend against earlier releases
         if: github.event_name != 'pull_request'
         env:
-          CORPUS: ${{ matrix.corpus }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           mkdir -p tmp/history
-          # Pushes and the nightly only: a fork PR whose branch is named main matches --branch.
-          gh run list -R "$REPO" --workflow perf.yml --branch main --status success --limit 40 \
-            --json databaseId,createdAt,headSha,event \
-            -q '[.[] | select(.event != "pull_request")][:14][] | "\(.databaseId) \(.createdAt)_\(.headSha[0:9])"' |
+          # Runs at an engine tag only: a run by hand on a branch is not history.
+          gh run list -R "$REPO" --workflow perf.yml --event workflow_dispatch --status success --limit 40 \
+            --json databaseId,createdAt,headSha,headBranch \
+            -q '[.[] | select(.headBranch | test("^v[0-9]"))][:14][] | "\(.databaseId) \(.createdAt)_\(.headSha[0:9])"' |
             while read -r id run; do
-              gh run download "$id" -R "$REPO" -n "perf-$CORPUS" -D "tmp/history/$run" ||
-                echo "::notice::run $id has no perf-$CORPUS artifact (expired or failed before upload)"
+              gh run download "$id" -R "$REPO" -n perf -D "tmp/history/$run" ||
+                echo "::notice::run $id has no perf artifact (expired or failed before upload)"
             done
-          bun run scripts/perf/trend.ts "tmp/perf/$CORPUS.json" tmp/history "tmp/perf/$CORPUS-trend.json"
-      - name: Compare with the baseline
-        env:
-          CORPUS: ${{ matrix.corpus }}
-        run: bun run scripts/perf/gate.ts "tmp/perf/$CORPUS.json" "bench/baselines/$CORPUS.json"
+          for corpus in $CORPORA; do
+            bun run scripts/perf/trend.ts "tmp/perf/$corpus.json" tmp/history "tmp/perf/$corpus-trend.json"
+          done
+      - name: Compare with the baselines
+        run: |
+          status=0
+          for corpus in $CORPORA; do
+            bun run scripts/perf/gate.ts "tmp/perf/$corpus.json" "bench/baselines/$corpus.json" || status=1
+          done
+          exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: perf-${{ matrix.corpus }}
+          name: perf
           path: tmp/perf/
-          retention-days: 30
+          # Releases can be weeks apart, and the trend reads earlier ones.
+          retention-days: 90
           if-no-files-found: warn

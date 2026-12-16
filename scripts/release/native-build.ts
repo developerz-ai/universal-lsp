@@ -1,9 +1,8 @@
 #!/usr/bin/env bun
 /**
- * The macOS and Windows release build, defined once. release.yml's `native` job
- * runs it to ship; nightly.yml's `native` job runs it, unchanged, so a
- * portability break shows up the morning after it merges rather than at a tag.
- * scripts/release-parity.test.ts holds the two jobs equal.
+ * The macOS and Windows builds, defined once. release.yml's `native` job runs `--target` to
+ * ship, and its `macos` job the engine's suite before anything is signed; ci.yml's
+ * `portability` job runs the rest on a pull request or on main.
  *
  *   bun run scripts/release/native-build.ts --target darwin-arm64|darwin-x64|windows-x64
  *   bun run scripts/release/native-build.ts --graph-lite | --windows-dev | --macos-dev
@@ -17,8 +16,8 @@
  * lane's cheap portability check (ci.yml `portability`).
  *
  * `--windows-dev` and `--macos-dev` build the `dev` preset with that toolchain
- * and run the whole suite: the engine's tests off Linux (ci.yml `portability`
- * on Windows, nightly.yml `macos`).
+ * and run the whole suite: the engine's tests off Linux (ci.yml `portability`, and
+ * release.yml `macos`).
  *
  * WINDOWS TOOLCHAIN: the clang that ships inside the Visual Studio install the
  * build links against, never a separately installed LLVM. The MSVC STL refuses a
@@ -213,8 +212,7 @@ async function buildTarget(target: NativeTarget): Promise<void> {
   await stream(['cmake', '--build', '--preset', 'release-static'], env);
   const staged = await stage(target, env);
 
-  // Byte-exact, as the release checks it: a Windows text-mode "\r\n" fails here, nightly,
-  // not at the tag.
+  // Byte-exact, as the release checks it: a Windows text-mode "\r\n" fails here.
   await stream(['bun', 'run', 'scripts/release/version-check.ts', '--binary', staged.binary], env);
   await stream(['bun', 'run', 'scripts/grammar-smoke.ts', staged.binary], env);
 
@@ -269,7 +267,7 @@ async function macosDev(): Promise<void> {
   }
   const env = { ...(await toolchain()), CTEST_PARALLEL_LEVEL: String(availableParallelism()) };
   await stream(['cmake', '--preset', 'dev'], env);
-  // -k 0: this lane runs once a night, so one run names every file that does not compile.
+  // -k 0: the runner is dear, so one run names every file that does not compile.
   await stream(['cmake', '--build', '--preset', 'dev', '--', '-k', '0'], env);
   await stream(['ctest', '--preset', 'dev'], env);
 }

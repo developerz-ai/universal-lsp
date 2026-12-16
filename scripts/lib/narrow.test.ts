@@ -19,7 +19,7 @@ describe('repoPaths', () => {
 
 const tests = new Map([
   ['scripts/lib/pool.test.ts', "import { runPool } from './pool.ts';"],
-  ['scripts/ci-parity.test.ts', 'Bun.file(".github/workflows/nightly.yml")'],
+  ['scripts/ci-parity.test.ts', 'Bun.file(".github/workflows/perf.yml")'],
   ['scripts/qa/triage.test.ts', 'readdirSync(TRIAGE_DIR)'],
   ['scripts/dz-cutover.test.ts', "const DOC = 'docs/engine/dz-cutover.md';"],
 ]);
@@ -33,7 +33,7 @@ describe('scriptTestsFor', () => {
   it('picks a given test, the sibling test of a given script, and tests that name a given file', () => {
     expect(
       scriptTestsFor(
-        ['scripts/lib/pool.ts', 'scripts/dz-cutover.test.ts', '.github/workflows/nightly.yml'],
+        ['scripts/lib/pool.ts', 'scripts/dz-cutover.test.ts', '.github/workflows/perf.yml'],
         tests,
       ),
     ).toEqual([

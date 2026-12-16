@@ -59,7 +59,7 @@ async function coldInits(ctx: Ctx, n: number): Promise<Call[]> {
   return calls;
 }
 
-/** Where a corpus's smoke baseline lives; `the pinned manifest` test holds every nightly row to one. */
+/** Where a corpus's smoke baseline lives; `the pinned manifest` test holds every deep row to one. */
 export const smokeBaselineFile = (repo: string) =>
   join(REPO_ROOT, 'bench', 'baselines', 'smoke', `${repo}.json`);
 

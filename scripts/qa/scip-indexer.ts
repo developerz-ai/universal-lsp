@@ -1,6 +1,6 @@
 /**
  * Running the indexer a manifest row pins (`scip`, tests/corpus/manifest.json) for
- * `bin/qa scip`. DEV-TIME / NIGHTLY ONLY, never a build or runtime dependency.
+ * `bin/qa scip`. DEV-TIME ONLY, never a build or runtime dependency.
  *
  * An npm indexer comes from the checked-in lockfile (tests/corpus/scip/npm, every
  * transitive package by integrity hash, no install scripts); any other is downloaded

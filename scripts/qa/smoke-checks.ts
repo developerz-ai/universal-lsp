@@ -54,7 +54,8 @@ export const smokeCorpus = (repo: string, pin: string) => `${repo} ${pin}`;
  */
 export function parseSmokeBaseline(raw: unknown, file: string, corpus: string): Baseline {
   const b = parseBaseline(raw, file);
-  const fix = 're-measure on the nightly runner and re-pin in a PR that says why';
+  const fix =
+    're-measure with `bin/check --deep` on an idle machine and re-pin in a PR that says why';
   if (b.corpus !== corpus) {
     throw new SmokeBaselineError(
       `${file}: pinned for "${b.corpus}", the run is "${corpus}" — the corpus pin moved; ${fix}`,

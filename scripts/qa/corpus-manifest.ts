@@ -4,7 +4,7 @@
  *   - fetched: `url` + `tag` + `commit` + `sha256` of GitHub's tarball at that commit
  *   - local:   `local` — a read-only sibling checkout, path relative to the main checkout
  *   - self:    this repository's working tree
- * Fetched only by `bin/qa corpus fetch` (dev / nightly), never by a build or at runtime.
+ * Fetched only by `bin/qa corpus fetch` (dev / `bin/check --deep`), never by a build or at runtime.
  */
 import { REPO_ROOT } from './lib/paths.ts';
 import { QaError } from './lib/stats.ts';
@@ -23,8 +23,8 @@ export interface CorpusRepo {
   subdir?: string;
   /** Languages the repo is chosen to exercise (documentation, and the report's column). */
   languages: string[];
-  /** Run by the nightly workflow. */
-  nightly?: boolean;
+  /** Smoked by `bin/check --deep` (scripts/lib/deep.ts). */
+  deep?: boolean;
   /** The SCIP indexer `bin/qa scip` grounds accuracy on. */
   scip?: ScipSpec;
 }
@@ -50,7 +50,7 @@ export interface ScipSpec {
   encoding?: 'utf-8' | 'utf-16' | 'utf-32';
   /** C/C++: the flags `{compdb}` compiles every source in scope with. */
   compileFlags?: string[];
-  /** The indexer executes the project's own build scripts: nightly only. */
+  /** The indexer executes the project's own build scripts: only behind --allow-project-build. */
   runsProjectBuild?: boolean;
 }
 
@@ -110,7 +110,7 @@ function rowErrors(r: Json, at: string, pinning: boolean): string[] {
   const errors: string[] = [];
   if (!matches(NAME, r.name)) errors.push(`${at}: name must match ${NAME}`);
   if (!isFlag(r.self)) errors.push(`${at}: self must be true or false`);
-  if (!isFlag(r.nightly)) errors.push(`${at}: nightly must be true or false`);
+  if (!isFlag(r.deep)) errors.push(`${at}: deep must be true or false`);
   const shapes = [r.url !== undefined, r.local !== undefined, r.self === true].filter(Boolean);
   if (shapes.length !== 1) errors.push(`${at}: exactly one of url / local / self`);
   if (!isStrings(r.languages)) errors.push(`${at}: list the languages it exercises, as strings`);
@@ -131,8 +131,7 @@ function rowErrors(r: Json, at: string, pinning: boolean): string[] {
   if (r.subdir !== undefined && !matches(/^(?!.*\.\.)[^/]/, r.subdir)) {
     errors.push(`${at}: subdir must be a relative path inside the repo`);
   }
-  if (r.nightly === true && r.url === undefined)
-    errors.push(`${at}: only fetched rows can run nightly`);
+  if (r.deep === true && r.url === undefined) errors.push(`${at}: deep needs a fetched row`);
   if (r.scip !== undefined) {
     if (isObject(r.scip)) errors.push(...scipErrors(r.scip).map((e) => `${at}: scip.${e}`));
     else errors.push(`${at}: scip must be an object`);

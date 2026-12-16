@@ -6,6 +6,7 @@ import { Glob } from 'bun';
  *   bin/check --files <paths>   after each edit      format + guards on those files
  *   bin/check --changed         after a slice        the affected subsystems only
  *   bin/check                   once, before push    everything, sanitizers included
+ *   bin/check --deep            before a release     fuzz, soak, TSan, SCIP, corpus smoke
  *
  * Do NOT reflexively run the full gate: it configures five build trees (dev, dev-lite,
  * graph-lite standalone, release, asan) and runs the suite twice, once under
@@ -19,6 +20,7 @@ import { computeAffected } from './lib/affected.ts';
 import { createCheckLog } from './lib/check-log.ts';
 import { cli, usageExit } from './lib/cli.ts';
 import { run, shellWord } from './lib/cmd.ts';
+import { DEEP_STEPS } from './lib/deep.ts';
 import { CUTOVER_DOC } from './lib/dz-cutover.ts';
 import { GATE_STEPS, type GateStep, stepCommand } from './lib/gate.ts';
 import { changedFiles, REPO_ROOT } from './lib/git.ts';
@@ -28,8 +30,8 @@ import { narrowToFiles, repoPaths } from './lib/narrow.ts';
 import { lockTree, type TreeLock } from './lib/tree-lock.ts';
 import { unfetchedGrammars } from './lint/grammar-array-aliasing.ts';
 
-const USAGE = 'bin/check [--changed | --files <paths>... | --fast] [--from <step>]';
-const STEP_IDS = GATE_STEPS.map(({ id }) => id);
+const USAGE = 'bin/check [--changed | --files <paths>... | --fast | --deep] [--from <step>]';
+const STEP_IDS = [...GATE_STEPS, ...DEEP_STEPS].map(({ id }) => id);
 const {
   args: given,
   switches,
@@ -41,14 +43,17 @@ const {
     '--changed  after a slice: the affected subsystems\n' +
     '--fast  everything but the release and sanitizer builds\n' +
     'no flag  once, before push: everything\n' +
+    '--deep  before a release, beside the gate: what no workflow runs (hours)\n' +
     `--from  go on after a failed step was fixed; never a full gate. Steps:\n  ${STEP_IDS.join(' ')}`,
-  switches: ['--changed', '--files', '--fast'],
+  switches: ['--changed', '--files', '--fast', '--deep'],
   valued: ['--from'],
   args: [0, Number.POSITIVE_INFINITY],
 });
 const narrowed = switches.has('--files');
 const scoped = switches.has('--changed');
+const deep = switches.has('--deep');
 if (narrowed && scoped) usageExit('--files and --changed together', USAGE);
+if (deep && switches.size > 1) usageExit('--deep beside another tier', USAGE);
 if (narrowed !== given.length > 0)
   usageExit(narrowed ? '--files needs at least one path' : `'${given[0]}' without --files`, USAGE);
 const fast = switches.has('--fast') || scoped || narrowed;
@@ -61,8 +66,10 @@ const budget = budgetLine(plan, process.env);
 // bin/check cds to the checkout root; BIN_CHECK_CWD is where it was typed.
 const files = repoPaths(given, REPO_ROOT, process.env.BIN_CHECK_CWD ?? REPO_ROOT);
 
-let steps: GateStep[] = GATE_STEPS.filter((s) => (fast ? s.scope !== 'full' : true));
-let selection = 'full gate';
+let steps: GateStep[] = deep
+  ? DEEP_STEPS
+  : GATE_STEPS.filter((s) => (fast ? s.scope !== 'full' : true));
+let selection = deep ? 'deep run (not the gate)' : 'full gate';
 
 if (narrowed) {
   selection = `files: ${files.join(' ')}`;
@@ -172,7 +179,10 @@ for (const s of steps) {
 const total = dim(`${((Date.now() - started) / 1000).toFixed(1)}s`);
 const slowest = spent.sort(([a], [b]) => b - a).slice(0, 3);
 console.log(dim(`slowest: ${slowest.map(([secs, label]) => `${label} ${secs}s`).join(', ')}`));
-if (from === undefined) {
+if (from === undefined && deep) {
+  ok(`deep run green ${total} ${dim(log.path)}`);
+  log.write('deep run green');
+} else if (from === undefined) {
   ok(`gate green ${total} ${dim(log.path)}`);
   log.write('gate green');
 } else {

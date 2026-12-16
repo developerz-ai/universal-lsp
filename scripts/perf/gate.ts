@@ -3,8 +3,8 @@
  * The perf gate (docs/engine/performance.md §Gates): compares a bench result
  * (bench/index_bench.ts --json) with its committed baseline
  * (bench/baselines/<corpus>.json) and fails on a regression past a metric's
- * tolerance. Runs on main and nightly, never on a PR: macro numbers carry
- * runner noise, which is what the per-metric tolerance absorbs.
+ * tolerance. Runs at each engine release, and on a PR only when it changes the
+ * gate itself: macro numbers carry runner noise, which is what the per-metric tolerance absorbs.
  *
  *   bun run scripts/perf/gate.ts <result.json> <baseline.json>
  *
@@ -181,7 +181,7 @@ async function main(argv: string[]): Promise<number> {
   if (failed(rows)) {
     console.error(
       `perf gate: a metric regressed past its tolerance or its target, or is missing, against ${baselineFile}. ` +
-        'Find the commit (the nightly trend), fix it, or re-pin in a PR that says why.',
+        'Find the commit (the release trend), fix it, or re-pin in a PR that says why.',
     );
     return 1;
   }

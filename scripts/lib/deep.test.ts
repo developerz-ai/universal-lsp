@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'bun:test';
+
+import { DEEP_STEPS, FUZZ_SECONDS, SCIP_REPOS, SMOKE_REPOS } from './deep.ts';
+import { fuzzTargets, fuzzTargetsIn } from './fuzz.ts';
+import { GATE_STEPS, stepCommand } from './gate.ts';
+import { REPO_ROOT } from './git.ts';
+
+/**
+ * `bin/check --deep` is the only place these checks run. A corpus row, a fuzz target or a
+ * label the run does not reach is one that reports nothing, which is what green looks like.
+ */
+const corpus = (await Bun.file(`${REPO_ROOT}/tests/corpus/manifest.json`).json()) as {
+  repos: Array<{ name: string; deep?: boolean; scip?: { runsProjectBuild?: boolean } }>;
+};
+const commands = DEEP_STEPS.map(stepCommand);
+const at = (command: string) => {
+  const index = commands.indexOf(command);
+  expect({ command, found: index >= 0 }).toEqual({ command, found: true });
+  return index;
+};
+
+describe('the deep run', () => {
+  it('smokes exactly the manifest rows flagged deep, on the release build, after fetching them', () => {
+    const flagged = corpus.repos.filter((r) => r.deep).map((r) => r.name);
+    expect(flagged.length).toBeGreaterThanOrEqual(2);
+    expect([...SMOKE_REPOS].sort()).toEqual(flagged.sort());
+    const smoke = at(`env ULSP_BIN=build/release/ulsp bin/qa smoke ${SMOKE_REPOS.join(' ')}`);
+    const fetch = commands.findIndex((c) => c.startsWith('bin/qa corpus fetch '));
+    for (const repo of [...SMOKE_REPOS, ...SCIP_REPOS])
+      expect(commands[fetch]?.split(' ')).toContain(repo);
+    expect(fetch).toBeLessThan(smoke);
+    expect(at('cmake --build --preset release --target ulsp')).toBeLessThan(smoke);
+  });
+
+  it('scores exactly the manifest rows that pin a SCIP indexer', () => {
+    const pinned = corpus.repos.filter((r) => r.scip);
+    expect(pinned.length).toBeGreaterThan(0);
+    const scored = commands.flatMap((c) => / bin\/qa scip (\S+)/.exec(c)?.[1] ?? []);
+    expect(scored.sort()).toEqual(pinned.map((r) => r.name).sort());
+    // The one flag that lets a corpus run its own build scripts goes to the row that needs it.
+    const allowed = commands.filter((c) => c.includes('--allow-project-build'));
+    expect(allowed.map((c) => / bin\/qa scip (\S+)/.exec(c)?.[1])).toEqual(
+      pinned.filter((r) => r.scip?.runsProjectBuild).map((r) => r.name),
+    );
+  });
+
+  it('soaks, and runs the concurrency suites under the tsan preset, whole', () => {
+    at('env ULSP_BIN=build/release/ulsp bin/qa soak 10 --repo universal-lsp');
+    const order = [
+      'cmake --preset tsan',
+      'cmake --build --preset tsan',
+      'ctest --preset tsan -L concurrency',
+    ].map(at);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it('fuzzes every target the build defines for half an hour, through the fuzz preset', async () => {
+    at(`bin/dev fuzz all ${FUZZ_SECONDS}`);
+    expect(FUZZ_SECONDS).toBe(1800);
+    expect(fuzzTargets()).toEqual(
+      [
+        ...['fuzz_extract', 'fuzz_gitignore', 'fuzz_hook_pattern', 'fuzz_jsonrpc', 'fuzz_load'],
+        ...['fuzz_position', 'fuzz_roundtrip', 'fuzz_types'],
+      ].sort(),
+    );
+    // Every file that links libFuzzer is one the list is read from.
+    const linked = [...new Bun.Glob('tests/**/CMakeLists.txt').scanSync({ cwd: REPO_ROOT })];
+    const texts = await Promise.all(linked.map((f) => Bun.file(`${REPO_ROOT}/${f}`).text()));
+    expect(texts.flatMap(fuzzTargetsIn).sort()).toEqual(fuzzTargets());
+    const presets = (await Bun.file(`${REPO_ROOT}/CMakePresets.json`).json()) as {
+      configurePresets: Array<{ name: string; cacheVariables?: Record<string, string> }>;
+    };
+    const vars = presets.configurePresets.find((p) => p.name === 'fuzz')?.cacheVariables;
+    expect(vars).toMatchObject({ ULSP_BUILD_TESTS: 'ON', ULSP_BUILD_FUZZ: 'ON' });
+  });
+
+  it('reads targets named one by one or in a loop, and none that is commented out', () => {
+    expect(
+      fuzzTargetsIn(
+        '  add_executable(fuzz_b b.cpp)\n# add_executable(fuzz_c c.cpp)\nforeach(target fuzz_a fuzz_d)\n',
+      ),
+    ).toEqual(['fuzz_a', 'fuzz_b', 'fuzz_d']);
+  });
+
+  it('shares no step id with the gate, so --from names one step', () => {
+    const ids = [...GATE_STEPS, ...DEEP_STEPS].map(({ id }) => id);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+  });
+});

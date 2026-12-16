@@ -35,10 +35,9 @@ env:
   CPM_SOURCE_CACHE: ~/.cache/CPM
 
 # RUNNERS: ubuntu-latest for everything except the builds that need the target's
-# own OS or CPU. The macOS and Windows minutes are paid per release, per night
-# (nightly.yml rehearses `native`) and by ci.yml's graph-lite portability cells
-# — never for the engine build on a PR. The label set is pinned by
-# scripts/release-parity.test.ts; docs/engine/releasing.md is the runbook.
+# own OS or CPU. The macOS and Windows minutes are paid per release and by ci.yml's
+# portability cells. The label set is pinned by scripts/release-parity.test.ts;
+# docs/engine/releasing.md is the runbook.
 
 jobs:
   verify:
@@ -73,6 +72,8 @@ jobs:
           echo "releasing ${TAG}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # ci-passed.ts reads the commits under the tag.
+          fetch-depth: 0
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -84,11 +85,10 @@ jobs:
         env:
           REF_NAME: ${{ github.ref_name }}
         run: bun run scripts/release/version-check.ts --tag "$REF_NAME"
-      # The tagged commit is a release PR's squash on main, and ci.yml's push run
-      # already graded it: the required "Aggregate CI" check, ASan included. A tag
-      # is not exempt from that gate, so this waits for its verdict and refuses a
-      # red one. Re-running the whole gate here on one runner outlasted the job's
-      # timeout and proved nothing CI had not (scripts/release/ci-passed.ts).
+      # The tagged commit is a release PR's squash on main: a version bump, for which ci.yml
+      # runs the guards alone. So this asks for the required "Aggregate CI" check of that
+      # commit and of every one under it down to the last that CI built and tested, ASan
+      # included, and refuses a red one (scripts/release/ci-passed.ts).
       - name: CI passed on the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -166,11 +166,9 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      # The whole build, defined once in scripts/release/native-build.ts and run
-      # unchanged by nightly.yml's `native` job, so a portability break is a red
-      # nightly, not a failed release. Builds, stages symbols, smokes the binary
-      # and exports BINARY and DEBUG. Windows builds with the clang bundled in
-      # Visual Studio: the MSVC STL refuses an older standalone LLVM (STL1000).
+      # The whole build, defined once in scripts/release/native-build.ts. Builds, stages
+      # symbols, smokes the binary and exports BINARY and DEBUG. Windows builds with the
+      # clang bundled in Visual Studio: the MSVC STL refuses an older standalone LLVM (STL1000).
       - name: Build and smoke
         shell: bash
         env:
@@ -195,6 +193,28 @@ jobs:
           name: dist-${{ matrix.target }}
           path: dist/*.tar.gz
           if-no-files-found: error
+
+  # The engine's whole suite on macOS, before anything is signed: ci.yml runs it only for a
+  # change that names code macOS runs differently, so this is where every other one meets
+  # the FSEvents watcher and Apple's linker.
+  macos:
+    name: Engine tests (macOS)
+    needs: verify
+    if: startsWith(github.ref_name, 'v')
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Build and test
+        run: |
+          set -euo pipefail
+          command -v ninja >/dev/null || brew install ninja
+          bun run scripts/release/native-build.ts --macos-dev
 
   # The library ships as sources plus its header, not as a binary: embedders
   # compile it into their own build with their own flags. A prebuilt .a would
@@ -372,7 +392,7 @@ jobs:
   # release without that signature is not made.
   sign:
     name: Checksums, signature, provenance
-    needs: [verify, linux, native, graph-lite, sbom, windows-zip, linux-packages, installers]
+    needs: [verify, linux, native, macos, graph-lite, sbom, windows-zip, linux-packages, installers]
     # Skipped needs are expected (each tag kind skips the other's jobs); a failed
     # or cancelled one stops the release, and the gate must have passed itself.
     if: ${{ !failure() && !cancelled() && needs.verify.result == 'success' }}

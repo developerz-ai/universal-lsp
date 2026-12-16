@@ -17,6 +17,7 @@ import { Glob } from 'bun';
  * known-failing state.
  */
 import { computeAffected } from './lib/affected.ts';
+import { ccacheEnv } from './lib/ccache-size.ts';
 import { createCheckLog } from './lib/check-log.ts';
 import { cli, usageExit } from './lib/cli.ts';
 import { run, shellWord } from './lib/cmd.ts';
@@ -24,7 +25,7 @@ import { DEEP_STEPS } from './lib/deep.ts';
 import { CUTOVER_DOC } from './lib/dz-cutover.ts';
 import { GATE_STEPS, type GateStep, stepCommand } from './lib/gate.ts';
 import { changedFiles, REPO_ROOT } from './lib/git.ts';
-import { dim, fail, ok, step } from './lib/log.ts';
+import { dim, fail, ok, step, warn } from './lib/log.ts';
 import { budgetLine, planEnv, planWorkers } from './lib/mem-budget.ts';
 import { narrowToFiles, repoPaths } from './lib/narrow.ts';
 import { lockTree, type TreeLock } from './lib/tree-lock.ts';
@@ -60,7 +61,7 @@ const fast = switches.has('--fast') || scoped || narrowed;
 
 // Workers sized from the memory this box may use; a level the caller set wins.
 const plan = planWorkers();
-Object.assign(process.env, planEnv(plan));
+Object.assign(process.env, planEnv(plan), await ccacheEnv());
 const budget = budgetLine(plan, process.env);
 
 // bin/check cds to the checkout root; BIN_CHECK_CWD is where it was typed.
@@ -137,9 +138,18 @@ const goOn = (id: string) =>
   ]);
 const started = Date.now();
 const spent: Array<[seconds: number, label: string]> = [];
+/** Steps this machine cannot run, named again in the verdict: nobody scrolls up past a green. */
+const notRun: string[] = [];
 let held: TreeLock | undefined;
 let holding: string | undefined;
 for (const s of steps) {
+  if (s.tool !== undefined && Bun.which(s.tool.bin) === null) {
+    const why = `${s.label}: ${s.tool.bin} is not installed. Fix: ${s.tool.fix}`;
+    warn(`NOT RUN: ${why}`);
+    log.write(`\n== ${stepCommand(s)} (NOT RUN: ${s.tool.bin} is not installed)`);
+    notRun.push(why);
+    continue;
+  }
   // Held from the configure to the last test: a build in between would replace the
   // binaries under ctest.
   if (s.tree !== holding) {
@@ -179,6 +189,7 @@ for (const s of steps) {
 const total = dim(`${((Date.now() - started) / 1000).toFixed(1)}s`);
 const slowest = spent.sort(([a], [b]) => b - a).slice(0, 3);
 console.log(dim(`slowest: ${slowest.map(([secs, label]) => `${label} ${secs}s`).join(', ')}`));
+if (notRun.length > 0) warn(`NOT RUN here, so only CI will tell:\n   ${notRun.join('\n   ')}`);
 if (from === undefined && deep) {
   ok(`deep run green ${total} ${dim(log.path)}`);
   log.write('deep run green');
@@ -187,7 +198,9 @@ if (from === undefined && deep) {
   log.write('gate green');
 } else {
   // The steps before it ran on another tree, before the fix: nothing here proves they pass.
-  const verdict = `green from '${from}' on; NOT a gate: run bin/check before you push`;
+  const verdict = deep
+    ? `green from '${from}' on; NOT the whole deep run`
+    : `green from '${from}' on; NOT a gate: run bin/check before you push`;
   ok(`${verdict} ${total} ${dim(log.path)}`);
   log.write(verdict);
 }

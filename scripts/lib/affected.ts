@@ -142,6 +142,7 @@ export const BUILD_LANE_SCRIPTS = [
   'scripts/lib/test-budget.ts',
   'scripts/lib/tree-lock.ts',
   'scripts/lib/pool.ts',
+  'scripts/lib/prereqs.ts',
   'scripts/lib/verified-tree.ts',
   'scripts/perf/query-growth.ts',
   'scripts/release/native-build.ts',

@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -44,10 +45,10 @@ Function volatile nothing = nullptr;
 
 [[gnu::noinline]] void crash_here(std::string_view how) {
     if (how == "null") {
-        *reinterpret_cast<volatile int*>(bad_address) = 1;
+        *std::bit_cast<volatile int*>(std::uintptr_t{bad_address}) = 1;
     } else if (how == "memcpy") {
         std::array<char, 8192> to{};
-        std::memcpy(to.data(), reinterpret_cast<const void*>(bad_address), length);
+        std::memcpy(to.data(), std::bit_cast<const void*>(std::uintptr_t{bad_address}), length);
         std::printf("%d", to[0]);
     } else if (how == "call-null") {
         nothing();
@@ -65,7 +66,7 @@ Function volatile nothing = nullptr;
         for (volatile std::uintptr_t* slot = &here; slot < &here + 256; ++slot) {
             *slot = 0x4141414141414141;
         }
-        *reinterpret_cast<volatile int*>(bad_address) = 1;
+        *std::bit_cast<volatile int*>(std::uintptr_t{bad_address}) = 1;
     } else if (how == "overflow") {
         overflow_the_stack(0);
     } else if (how == "no-descriptors") {
@@ -73,7 +74,7 @@ Function volatile nothing = nullptr;
         ::setrlimit(RLIMIT_NOFILE, &limit);
         while (::open("/dev/null", O_RDONLY) >= 0) {
         }
-        *reinterpret_cast<volatile int*>(bad_address) = 1;
+        *std::bit_cast<volatile int*>(std::uintptr_t{bad_address}) = 1;
     }
     asm volatile(""); // not a tail call: this frame stays on the stack
 }

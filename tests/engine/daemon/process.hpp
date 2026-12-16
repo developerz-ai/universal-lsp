@@ -28,6 +28,8 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 #if !defined(__APPLE__)
@@ -35,6 +37,44 @@ extern char** environ;
 #endif
 
 namespace ulsp::test {
+
+class ProcessPipe {
+public:
+    ProcessPipe() {
+        if (::pipe(fds_.data()) != 0) {
+            throw std::system_error(errno, std::system_category(), "pipe");
+        }
+        for (int fd : fds_) {
+            const int flags = ::fcntl(fd, F_GETFD);
+            if (flags < 0 || ::fcntl(fd, F_SETFD, flags | FD_CLOEXEC) < 0) {
+                const int saved = errno;
+                ::close(fds_[0]);
+                ::close(fds_[1]);
+                throw std::system_error(saved, std::system_category(), "fcntl FD_CLOEXEC");
+            }
+        }
+    }
+
+    ~ProcessPipe() {
+        for (int fd : fds_) {
+            if (fd >= 0) {
+                ::close(fd);
+            }
+        }
+    }
+
+    ProcessPipe(const ProcessPipe&) = delete;
+    ProcessPipe& operator=(const ProcessPipe&) = delete;
+    ProcessPipe(ProcessPipe&&) = delete;
+    ProcessPipe& operator=(ProcessPipe&&) = delete;
+
+    int operator[](std::size_t end) const { return fds_[end]; }
+
+    int release(std::size_t end) { return std::exchange(fds_[end], -1); }
+
+private:
+    std::array<int, 2> fds_{-1, -1};
+};
 
 class ProcessTransport {
 public:
@@ -79,23 +119,15 @@ public:
             argv.push_back(a.data());
         }
         argv.push_back(nullptr);
-        std::array<int, 2> in{};
-        std::array<int, 2> out{};
         // pipe2 is Linux-only. pipe + F_SETFD/FD_CLOEXEC is portable and
         // marks both ends close-on-exec before the fork below.
-        const auto cloexec = [](int* fds) {
-            for (int i = 0; i < 2; ++i) {
-                const int flags = ::fcntl(fds[i], F_GETFD);
-                EXPECT_GE(flags, 0);
-                EXPECT_EQ(::fcntl(fds[i], F_SETFD, flags | FD_CLOEXEC), 0);
-            }
-        };
-        EXPECT_EQ(::pipe(in.data()), 0);
-        cloexec(in.data());
-        EXPECT_EQ(::pipe(out.data()), 0);
-        cloexec(out.data());
+        ProcessPipe in;
+        ProcessPipe out;
         const std::string dir = cwd.string();
         pid_ = ::fork();
+        if (pid_ < 0) {
+            throw std::system_error(errno, std::system_category(), "fork");
+        }
         if (pid_ == 0) {
             ::dup2(in[0], 0);
             ::dup2(out[1], 1);
@@ -105,10 +137,8 @@ public:
             ::execve(argv[0], argv.data(), envp.data());
             ::_exit(127);
         }
-        ::close(in[0]);
-        ::close(out[1]);
-        in_ = in[1];
-        out_ = out[0];
+        in_ = in.release(1);
+        out_ = out.release(0);
     }
 
     ~ProcessTransport() {

@@ -79,6 +79,10 @@ public:
 
     TypeStore& store() noexcept { return store_; }
 
+    /// What a read of one of its members is a read of: the one member of a
+    /// union that is not null-like, `t` itself when it is no union.
+    TermId subject(TermId t);
+
     /// Queues a constraint; returns its index in the log.
     std::uint32_t add(Constraint constraint);
     /// Queues a call: `result` = `callee(args...)`; with `construct`,
@@ -88,6 +92,9 @@ public:
 
     /// Queues `result` = the one type all of `values` have.
     std::uint32_t agree(std::span<const TermId> values, TermId result, const Provenance& why);
+    /// A `narrow` constraint; `value` is read by Narrow::through only.
+    std::uint32_t narrow(TermId from, Narrow part, TermId result, const Provenance& why,
+                         TermId value = kNoId);
 
     /// The class `name` itself, not in this file: its members are its own.
     TermId foreign_class(Sym name);
@@ -171,7 +178,17 @@ public:
     Sym member_owner(Sym klass, Sym member, bool statics);
 
     /// `t` resolved, with null-like members dropped from a union.
-    TermId subject(TermId t);
+    /// The members of a union that are null-like, or that are not.
+    struct Parts {
+        std::vector<TermId> null_like;
+        std::vector<TermId> rest;
+        /// A member has no shape yet.
+        bool open = false;
+    };
+
+    Parts parts(TermId t);
+    bool null_like(TermId t) const;
+    bool null_like_or_never(TermId t) const;
 
     /// The constraints that shaped `t`'s variable, nearest first, at most `limit`.
     std::vector<std::uint32_t> explain(TermId t, std::size_t limit = 8) const;
@@ -223,6 +240,7 @@ private:
     bool write_member(const Constraint& c, std::uint32_t index);
     bool decide_call(const Constraint& c, std::uint32_t index);
     bool decide_agree(const Constraint& c, std::uint32_t index);
+    bool decide_narrow(const Constraint& c, std::uint32_t index);
     /// The `self` a method returned, seen from the call's receiver.
     TermId seen_from(std::uint32_t call, TermId result);
     /// An instance of `klass`, with `c`'s type arguments when it has them all.

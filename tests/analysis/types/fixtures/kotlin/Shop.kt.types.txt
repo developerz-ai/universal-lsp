@@ -22,8 +22,8 @@ types kotlin
 14:16-14:21 name Store: Store
 15:9-15:14 name limit: Int  <- member@43:17 class.field@15:16
 15:9-15:14 def limit: Int  <- member@43:17 class.field@15:16
-17:9-17:13 name find: (String) -> Store
-17:9-17:13 def find: Store  <- result@17:27
+17:9-17:13 name find: (String) -> Store?
+17:9-17:13 def find: Store?  <- result@17:27
 17:14-17:16 name id: String  <- parameter@17:18
 17:40-17:42 name id: String  <- parameter@17:18
 17:51-17:58 name primary: Store
@@ -49,7 +49,7 @@ types kotlin
 28:9-28:14 def found: Store  <- binding@28:9 branch@28:17
 28:9-28:14 declared found: Store  <- binding@28:9 branch@28:17
 28:17-28:21 name repo: Repo  <- parameter@27:15
-28:22-28:26 member find: (String) -> Store  <- member@28:17 class.method@17:9
+28:22-28:26 member find: (String) -> Store?  <- member@28:17 class.method@17:9
 28:22-28:26 receiver find: Repo  <- parameter@27:15
 29:9-29:14 name again: Store  <- binding@29:9 call@29:17 result@6:29
 29:9-29:14 def again: Store  <- binding@29:9 call@29:17 result@6:29
@@ -59,11 +59,11 @@ types kotlin
 29:23-29:28 receiver where: Store  <- binding@28:9 branch@28:17
 29:34-29:39 member where: (String) -> Store  <- member@29:17 class.method@6:9
 29:34-29:39 receiver where: Store  <- call@29:17 result@6:29
-30:9-30:13 name sure: Store  <- binding@30:9 call@30:16 result@17:27
-30:9-30:13 def sure: Store  <- binding@30:9 call@30:16 result@17:27
-30:9-30:13 declared sure: Store  <- binding@30:9 call@30:16 result@17:27
+30:9-30:13 name sure: Store  <- binding@30:9 present@30:16
+30:9-30:13 def sure: Store  <- binding@30:9 present@30:16
+30:9-30:13 declared sure: Store  <- binding@30:9 present@30:16
 30:16-30:20 name repo: Repo  <- parameter@27:15
-30:21-30:25 member find: (String) -> Store  <- member@30:16 class.method@17:9
+30:21-30:25 member find: (String) -> Store?  <- member@30:16 class.method@17:9
 30:21-30:25 receiver find: Repo  <- parameter@27:15
 31:18-31:23 name Store: Store
 31:24-31:28 receiver open: Store
@@ -76,7 +76,7 @@ types kotlin
 33:9-33:15 def picked: Store  <- binding@33:9 branch@33:18
 33:9-33:15 declared picked: Store  <- binding@33:9 branch@33:18
 33:24-33:27 name any: Any  <- parameter@27:44
-34:22-34:26 name sure: Store  <- binding@30:9 call@30:16 result@17:27
+34:22-34:26 name sure: Store  <- binding@30:9 present@30:16
 35:17-35:22 name again: Store  <- binding@29:9 call@29:17 result@6:29
 37:21-37:24 name any: Any  <- parameter@27:44
 37:31-37:35 name repo: Repo  <- parameter@27:15

@@ -151,7 +151,7 @@ return {
       -- One node for `Repo`, `Box<Repo>` and `shop.data.Repo` (not read).
       { node = "user_type", role = "annotation", form = "generic", name = "type_identifier", arguments = "type_arguments" },
       { node = "type_projection", role = "annotation", form = "wrapper" },
-      { node = "nullable_type", role = "annotation", form = "wrapper" },
+      { node = "nullable_type", role = "annotation", form = "optional" },
       { node = "parenthesized_type", role = "annotation", form = "wrapper" },
 
       {
@@ -209,7 +209,7 @@ return {
       { node = "when_expression", role = "branch", alternatives = { "when_entry" }, block = true },
       { node = "when_entry", role = "branch", alternatives = { "control_structure_body" } },
       { node = "try_expression", role = "branch", alternatives = { "statements", "catch_block" } },
-      { node = "elvis_expression", role = "branch", alternatives = { "*", "?:" } },
+      { node = "elvis_expression", role = "branch", alternatives = { "*", "?:" }, present = "*" },
 
       {
         node = "class_declaration",
@@ -232,12 +232,22 @@ return {
         role = "member",
         object = "*",
         property = "navigation_suffix/simple_identifier",
+        optional = true,
+        field = "navigation_suffix",
+        operators = { "?." },
       },
       { node = "call_expression", role = "call", callee = "*", arguments = "call_suffix/value_arguments" },
       { node = "indexing_expression", role = "index", object = "*" },
-      { node = "postfix_expression", role = "transparent" },
+      { node = "postfix_expression", role = "transparent", present = "!!" },
       { node = "parenthesized_expression", role = "transparent" },
-      { node = "as_expression", role = "cast", annotation = "user_type", value = "*" },
+      {
+        node = "as_expression",
+        role = "cast",
+        annotation = "user_type",
+        value = "*",
+        optional = true,
+        operators = { "as?" },
+      },
       { node = "comparison_expression", role = "operator", type = "Boolean" },
       { node = "equality_expression", role = "operator", type = "Boolean" },
       { node = "conjunction_expression", role = "operator", type = "Boolean" },

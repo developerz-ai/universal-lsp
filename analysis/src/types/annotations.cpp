@@ -35,6 +35,11 @@ TermId Generator::annotation(TSNode n, int depth) {
             return annotation(field(n, r->annotation), depth + 1); // Rust `&mut T`: its `type`
         }
         return inner.empty() ? store_.unknown() : annotation(inner.front(), depth + 1);
+    case AnnotationForm::optional: {
+        const auto held = r->annotation.empty() ? (inner.empty() ? TSNode{} : inner.front())
+                                                : field(n, r->annotation);
+        return or_null(annotation(held, depth + 1));
+    }
     case AnnotationForm::primitive: {
         const auto name = text(n);
         if (std::ranges::find(rules_.opaque, name) != rules_.opaque.end()) {
@@ -73,8 +78,7 @@ TermId Generator::annotation(TSNode n, int depth) {
         }
         if (!rules_.optional_type.empty() && spelled == rules_.optional_type && args.size() == 1 &&
             !rules_.nullish.empty()) {
-            args.push_back(store_.prim(rules_.nullish.front()));
-            return store_.union_of(args);
+            return or_null(args.front());
         }
         const auto base = by_text(spelled);
         if (store_.term(base).kind != TermKind::nominal) {

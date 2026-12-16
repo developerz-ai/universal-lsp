@@ -62,13 +62,15 @@ TermId Generator::expr(TSNode n, int depth) {
         for (std::size_t i = 1; i < inner.size(); ++i) {
             (void)expr(inner[i], depth + 1); // Lua `return a, b`: only `a` is the value
         }
-        return inner.empty() ? store_.unknown() : expr(inner.front(), depth + 1);
+        const auto held = inner.empty() ? store_.unknown() : expr(inner.front(), depth + 1);
+        return r->present.empty() ? held : narrowed(held, Narrow::present, n, "present");
     }
     case Role::cast: {
         if (!r->annotation.empty()) {
             // The type first, the value last (Java `(Store) s`): named fields.
             (void)expr(field(n, r->value), depth + 1);
-            return annotation(field(n, r->annotation), depth + 1);
+            const auto type = annotation(field(n, r->annotation), depth + 1);
+            return optional(n, *r) ? or_null(type) : type;
         }
         const auto inner = named(n);
         if (inner.size() < 2) {
@@ -174,7 +176,34 @@ TermId Generator::member(TSNode n, const NodeRule& r, int depth, TermId* object)
     if (object != nullptr) {
         *object = obj;
     }
-    return read_member(obj, field(n, r.property), n, true);
+    return read_through(n, r, obj, read_member(obj, field(n, r.property), n, true));
+}
+
+TermId Generator::narrowed(TermId type, Narrow part, TSNode n, std::string_view rule) {
+    const auto out = store_.fresh_var(solver_.level());
+    solver_.narrow(type, part, out, why(n, rule));
+    return out;
+}
+
+bool Generator::optional(TSNode n, const NodeRule& r) {
+    if (!r.optional || r.operators.empty()) {
+        return r.optional;
+    }
+    return std::ranges::any_of(all(r.field.empty() ? n : field(n, r.field)), [&](const Child& c) {
+        return std::ranges::find(r.operators, ts_node_type(c.node)) != r.operators.end();
+    });
+}
+
+TermId Generator::read_through(TSNode n, const NodeRule& r, TermId object, TermId type) {
+    const auto before = through_.find(object);
+    if (before == through_.end() && !optional(n, r)) {
+        return type;
+    }
+    const auto from = before == through_.end() ? object : before->second;
+    const auto out = store_.fresh_var(solver_.level());
+    solver_.narrow(from, Narrow::through, out, why(n, "member.optional"), type);
+    through_.insert_or_assign(out, from);
+    return out;
 }
 
 TermId Generator::receiver(TSNode n, int depth) {
@@ -274,7 +303,8 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     }
     std::vector<TermId> args;
     TermId callee_type = kNoId;
-    TermId on = kNoId; // whose method a name beside its receiver is
+    TermId on = kNoId;      // whose method a name beside its receiver is
+    TermId through = kNoId; // what may have been null: the receiver, or the member called
     const bool counted = rules_.strict_arity && plain(arg_nodes);
     if (!ts_node_is_null(receiver)) {
         // A receiver nothing in this file binds (`Repo.create()`) is unknown:
@@ -282,6 +312,7 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         // resolver, which sees imports and bases, can tell which.
         on = this->receiver(receiver, depth + 1);
         callee_type = read_member(on, callee, n);
+        through = on;
         if (counted) {
             checks_.method_calls.push_back(
                 {.receiver = on,
@@ -292,6 +323,7 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     } else if (cr != nullptr && cr->role == Role::member) {
         TermId obj = kNoId;
         callee_type = member(callee, *cr, depth + 1, &obj);
+        through = callee_type;
         if (lambda && arg_nodes.empty() &&
             std::ranges::find(rules_.returns_receiver, called) != rules_.returns_receiver.end()) {
             return obj; // Kotlin `repo.apply { ... }`
@@ -338,7 +370,7 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     if (on != kNoId) {
         solver_.called_on(made, on);
     }
-    return out;
+    return through == kNoId ? out : read_through(n, r, through, out);
 }
 
 bool Generator::trailing(TSNode n, const NodeRule& r, std::string_view callee, int depth) {

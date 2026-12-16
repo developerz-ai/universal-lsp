@@ -162,7 +162,7 @@ return {
       { node = "identifier", role = "annotation", form = "named" },
       { node = "predefined_type", role = "annotation", form = "primitive" },
       { node = "implicit_type", role = "annotation", form = "primitive" },
-      { node = "nullable_type", role = "annotation", form = "wrapper", annotation = "type" },
+      { node = "nullable_type", role = "annotation", form = "optional", annotation = "type" },
       { node = "array_type", role = "annotation", form = "array", arguments = "rank" },
       { node = "generic_name", role = "annotation", form = "generic", name = "identifier", arguments = "type_argument_list" },
 
@@ -286,6 +286,7 @@ return {
         role = "member",
         object = "condition",
         property = "member_binding_expression/name",
+        optional = true,
       },
       { node = "invocation_expression", role = "call", callee = "function", arguments = "arguments" },
       {
@@ -298,9 +299,9 @@ return {
       { node = "initializer_expression", role = "record", field = "assignment_expression", key = "left", value = "right" },
       { node = "element_access_expression", role = "index", object = "expression" },
       { node = "await_expression", role = "await" },
-      { node = "postfix_unary_expression", role = "transparent" },
+      { node = "postfix_unary_expression", role = "transparent", present = "!" },
       { node = "cast_expression", role = "cast", annotation = "type", value = "value" },
-      { node = "as_expression", role = "cast", annotation = "right", value = "left" },
+      { node = "as_expression", role = "cast", annotation = "right", value = "left", optional = true },
       { node = "parenthesized_expression", role = "transparent" },
       { node = "conditional_expression", role = "branch", alternatives = { "consequence", "alternative" } },
       {
@@ -309,6 +310,7 @@ return {
         field = "operator",
         operators = { "??" },
         alternatives = { "left", "right" },
+        present = "left",
       },
       {
         node = "binary_expression",

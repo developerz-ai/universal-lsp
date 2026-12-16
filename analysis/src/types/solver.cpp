@@ -48,6 +48,21 @@ std::uint32_t Solver::agree(std::span<const TermId> values, TermId result, const
     return add_call(result, values, result, why, ConstraintKind::agree);
 }
 
+std::uint32_t Solver::narrow(TermId from, Narrow part, TermId result, const Provenance& why,
+                             TermId value) {
+    Constraint c{.kind = ConstraintKind::narrow,
+                 .a = from,
+                 .b = result,
+                 .member = static_cast<Sym>(part),
+                 .first = static_cast<std::uint32_t>(call_args_.size()),
+                 .count = value == kNoId ? 0U : 1U,
+                 .why = why};
+    if (value != kNoId) {
+        call_args_.push_back(value);
+    }
+    return add(c);
+}
+
 Sym Solver::self_type(Sym klass) {
     const auto name = store_.scoped_name(store_.name(klass), kNoId);
     self_types_.insert_or_assign(name, klass);
@@ -335,6 +350,8 @@ bool Solver::try_waiting(std::uint32_t index) {
         return decide_call(c, index);
     case ConstraintKind::agree:
         return decide_agree(c, index);
+    case ConstraintKind::narrow:
+        return decide_narrow(c, index);
     }
     return true;
 }

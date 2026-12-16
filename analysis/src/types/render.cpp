@@ -21,6 +21,8 @@ struct Spelling {
     /// Around an array's element; both empty: spelled like any generic type.
     std::string_view array_open, array_close;
     std::string_view arguments_open, arguments_close;
+    /// After a type that may be null; empty: spelled like any union.
+    std::string_view optional = "";
 };
 
 constexpr Spelling spelling(Style style) {
@@ -41,8 +43,9 @@ constexpr Spelling spelling(Style style) {
     case Style::rust:
         return {"", "", "fn(", ") -> ", "", "", "<", ">"};
     case Style::csharp:
-        return {"", "", "(", ") => ", "", "[]", "<", ">"};
+        return {"", "", "(", ") => ", "", "[]", "<", ">", "?"};
     case Style::kotlin:
+        return {"", "", "(", ") -> ", "", "", "<", ">", "?"};
     case Style::php:
         return {"", "", "(", ") -> ", "", "", "<", ">"};
     }
@@ -158,6 +161,13 @@ private:
                 parts.emplace_back(null_like, std::move(part));
             }
             std::ranges::sort(parts);
+            if (parts.size() == 2 && parts.back().first && !how_.optional.empty()) {
+                const auto& held = parts.front().second;
+                return (held.find(' ') != std::string::npos && !held.ends_with('>')
+                            ? "(" + held + ")"
+                            : held) +
+                       std::string(how_.optional);
+            }
             std::string out;
             for (const auto& p : parts) {
                 out += (out.empty() ? "" : " | ") + p.second;
@@ -223,32 +233,32 @@ std::string FileTypes::render(TermId type) const {
     return Renderer(store_, solver_, rules_).render(type);
 }
 
+TermId FileTypes::present(TermId type) const {
+    type = store_.shallow_const(type);
+    if (store_.term(type).kind != TermKind::union_) {
+        return type;
+    }
+    TermId kept = kNoId;
+    for (const auto m : store_.args(type)) {
+        const auto s = store_.shallow_const(m);
+        const auto& t = store_.term(s);
+        if (t.kind == TermKind::prim &&
+            std::ranges::find(rules_.nullish, store_.name(t.name)) != rules_.nullish.end()) {
+            continue;
+        }
+        if (kept != kNoId) {
+            return type;
+        }
+        kept = s;
+    }
+    return kept == kNoId ? type : kept;
+}
+
 std::string FileTypes::nominal_name(TermId type) const {
     if (exhausted()) {
         return {};
     }
-    type = store_.shallow_const(type);
-    if (store_.term(type).kind == TermKind::union_) {
-        // `Store | undefined`: a member access goes to the one non-null-like member.
-        TermId kept = kNoId;
-        for (const auto m : store_.args(type)) {
-            const auto s = store_.shallow_const(m);
-            const auto& t = store_.term(s);
-            if (t.kind == TermKind::prim &&
-                std::ranges::find(rules_.nullish, store_.name(t.name)) != rules_.nullish.end()) {
-                continue;
-            }
-            if (kept != kNoId) {
-                return {};
-            }
-            kept = s;
-        }
-        if (kept == kNoId) {
-            return {};
-        }
-        type = kept;
-    }
-    const auto& t = store_.term(type);
+    const auto& t = store_.term(present(type));
     return t.kind == TermKind::nominal ? path_name(t.name) : std::string{};
 }
 
@@ -267,12 +277,12 @@ std::string FileTypes::path_name(Sym name) const {
 }
 
 bool FileTypes::is_self(TermId type) const {
-    const auto& t = store_.term(store_.shallow_const(type));
+    const auto& t = store_.term(present(type));
     return !exhausted() && t.kind == TermKind::nominal && solver_.is_self(t.name);
 }
 
 bool FileTypes::readable(const Site& site) const {
-    auto type = store_.shallow_const(site.type);
+    auto type = present(site.type);
     while (store_.term(type).kind == TermKind::foreign) {
         type = store_.shallow_const(store_.args(type)[0]);
     }

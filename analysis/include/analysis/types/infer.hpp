@@ -135,6 +135,9 @@ private:
                                             const InferOptions&);
 
     std::vector<Reason> explain(TermId origin) const;
+    /// `type` without its null-like members, when one other is left: what a
+    /// member read goes to (`Store | undefined`).
+    TermId present(TermId type) const;
     /// A type's name as the resolver looks it up; empty when it cannot. A type
     /// of this file in a language that names types by path is spelled from the
     /// root (`::Shop::Store`): a nearer one may have the same name.

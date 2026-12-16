@@ -10,6 +10,11 @@ TermId Generator::nil() {
     return rules_.nullish.empty() ? store_.unknown() : store_.prim(rules_.nullish.front());
 }
 
+TermId Generator::or_null(TermId type) {
+    const std::vector<TermId> both{type, nil()};
+    return store_.union_of(both);
+}
+
 TermId Generator::agreed(std::span<const TermId> values, TSNode at, std::string_view rule) {
     if (values.size() == 1) {
         return values.front();
@@ -69,14 +74,17 @@ TermId Generator::sequence(TSNode n, const NodeRule& r, int depth) {
 TermId Generator::branch(TSNode n, const NodeRule& r, int depth) {
     std::vector<TermId> values;
     std::vector<TSNode> placed; // parts with neither a field nor a type of their own
+    auto tested = field(n, r.present);
     for (const auto& name : r.alternatives) {
         if (name.find_first_of("*?:=") != std::string::npos) {
             placed.push_back(part(n, name));
         }
     }
     if (!r.value.empty() && ts_node_is_null(field(n, r.alternatives.front()))) {
-        placed.push_back(field(n, r.value)); // PHP `$a ?: $b`
+        tested = field(n, r.value); // PHP `$a ?: $b`: the condition, when it is something
+        placed.push_back(tested);
     }
+    const auto excluded = field(n, r.absent);
     for (const auto& [c, held] : all(n)) {
         if (!ts_node_is_named(c)) {
             continue;
@@ -88,7 +96,13 @@ TermId Generator::branch(TSNode n, const NodeRule& r, int depth) {
                                                }) ||
                            std::ranges::any_of(placed, [c](TSNode p) { return ts_node_eq(p, c); });
         if (taken) {
-            values.push_back(value(c, depth + 1));
+            auto v = value(c, depth + 1);
+            if (ts_node_eq(c, tested)) {
+                v = narrowed(v, Narrow::present, c, "present");
+            } else if (ts_node_eq(c, excluded)) {
+                v = narrowed(v, Narrow::absent, c, "absent");
+            }
+            values.push_back(v);
         } else {
             visit(c, depth + 1); // a condition: before or between the branches
         }

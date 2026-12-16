@@ -10,6 +10,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifdef __APPLE__
+#include <membership.h>
+#include <sys/acl.h>
+#endif
+
 #include <cstdlib>
 #include <filesystem>
 #include <stdexcept>
@@ -70,6 +75,9 @@ mode_t mode_of(const std::string& path) {
 }
 } // namespace
 
+#ifndef __APPLE__
+// Not on macOS, which makes no group of one: every account it creates has the
+// primary group `staff`, so the same directory is open to them all (next test).
 TEST(GraphLitePermissions, SavesIntoDirectoryCreatedUnderUmask0002) {
     const ScopedUmask mask(0002);
     TempDirectory root;
@@ -88,6 +96,53 @@ TEST(GraphLitePermissions, SavesIntoDirectoryCreatedUnderUmask0002) {
     EXPECT_EQ(graph_lite_node_count(loaded), 2u);
     graph_lite_graph_destroy(loaded);
 }
+#else
+TEST(GraphLitePermissions, RefusesDirectoryWritableByTheSharedPrimaryGroup) {
+    constexpr gid_t staff = 20;
+    if (::getegid() != staff)
+        GTEST_SKIP() << "the caller's primary group is not the one every account gets";
+    const ScopedUmask mask(0002);
+    TempDirectory root;
+    const std::string directory = make_child(root);
+    ASSERT_EQ(::chown(directory.c_str(), static_cast<uid_t>(-1), staff), 0);
+    ASSERT_EQ(mode_of(directory), 0775u);
+    const std::string path = directory + "/snapshot.bin";
+    GraphPtr graph = one_node();
+    EXPECT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_ERR_IO);
+    EXPECT_TRUE(std::filesystem::is_empty(directory));
+    // Closed to the group, it takes the save and its replacement.
+    ASSERT_EQ(::chmod(directory.c_str(), 0755), 0);
+    ASSERT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_OK);
+    EXPECT_EQ(mode_of(path), 0600u);
+    ASSERT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_OK);
+}
+
+// The mode says owner-only and the list says otherwise; a replacement would
+// drop the list. An unreadable file is asked about like any other.
+TEST(GraphLitePermissions, RefusesToReplaceAFileWithAnExtendedAcl) {
+    TempDirectory root;
+    const std::string path = root.path + "/snapshot.bin";
+    GraphPtr graph = one_node();
+    ASSERT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_OK);
+    uuid_t group{};
+    ASSERT_EQ(::mbr_gid_to_uuid(::getegid(), group), 0);
+    acl_t acl = ::acl_init(1);
+    ASSERT_NE(acl, nullptr);
+    acl_entry_t entry{};
+    acl_permset_t permissions{};
+    EXPECT_EQ(::acl_create_entry(&acl, &entry), 0);
+    EXPECT_EQ(::acl_set_tag_type(entry, ACL_EXTENDED_ALLOW), 0);
+    EXPECT_EQ(::acl_set_qualifier(entry, group), 0);
+    EXPECT_EQ(::acl_get_permset(entry, &permissions), 0);
+    EXPECT_EQ(::acl_add_perm(permissions, ACL_READ_DATA), 0);
+    EXPECT_EQ(::acl_set_file(path.c_str(), ACL_TYPE_EXTENDED, acl), 0);
+    ::acl_free(acl);
+    for (const mode_t mode : {mode_t{0600}, mode_t{0000}}) {
+        ASSERT_EQ(::chmod(path.c_str(), mode), 0);
+        EXPECT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_ERR_IO) << mode;
+    }
+}
+#endif
 
 TEST(GraphLitePermissions, RefusesWorldWritableDirectory) {
     const ScopedUmask mask(0002);

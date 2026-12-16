@@ -115,6 +115,31 @@ int no_extended_acl(int fd) {
 #endif
 }
 
+#ifdef __APPLE__
+// The same for the entry at `path`, found to be `expected`. Never opened: its
+// owner may have left it unreadable, and lstatx_np asks only for attributes.
+// One call answers for both the ACL and the identity, so a path that has come
+// to lead elsewhere is refused rather than read.
+int no_extended_acl(const char* path, const struct stat& expected) {
+    const Filesec security(::filesec_init());
+    if (!security)
+        return errno;
+
+    struct stat found {};
+
+    if (::lstatx_np(path, &found, security.get()) != 0)
+        return errno;
+    if (found.st_dev != expected.st_dev || found.st_ino != expected.st_ino)
+        return EPERM;
+    acl_t raw = nullptr;
+    if (::filesec_get_property(security.get(), FILESEC_ACL, &raw) == 0) {
+        const Acl acl(raw);
+        return EPERM;
+    }
+    return errno == ENOENT ? 0 : errno;
+}
+#endif
+
 // The private directory a save writes in, and the file inside it. Dying takes
 // both away, whatever step the save stopped at; every error is read before the
 // cleanup runs, so it is the one the caller sees.
@@ -248,8 +273,10 @@ int open_staging(int parent, const std::string& target, std::optional<Staging>& 
 }
 
 // Whether `name` exists, and that replacing it with the staged file keeps its
-// permissions: the caller's own regular file, open to nobody else.
-int match_destination(int directory, const char* name, int file, bool* existing) {
+// permissions: the caller's own regular file, open to nobody else. `path` is
+// the save's own name for the same entry.
+int match_destination(int directory, const char* name, [[maybe_unused]] const char* path, int file,
+                      bool* existing) {
     struct stat destination {};
 
     *existing = ::fstatat(directory, name, &destination, AT_SYMLINK_NOFOLLOW) == 0;
@@ -259,13 +286,8 @@ int match_destination(int directory, const char* name, int file, bool* existing)
         (destination.st_mode & 0077) != 0)
         return EPERM;
 #ifdef __APPLE__
-    {
-        const Fd old(::openat(directory, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
-        if (!old)
-            return errno;
-        if (const int error = no_extended_acl(old.get()); error != 0)
-            return error;
-    }
+    if (const int error = no_extended_acl(path, destination); error != 0)
+        return error;
 #endif
     return ::fchmod(file, destination.st_mode & 0600) == 0 ? 0 : errno;
 }
@@ -456,7 +478,7 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
 #endif
     bool existing = false;
     if (const int error =
-            match_destination(directory.get(), name.c_str(), staging->file(), &existing);
+            match_destination(directory.get(), name.c_str(), path, staging->file(), &existing);
         error != 0)
         return error;
     if (const int error = write_all(staging->file(), bytes); error != 0)

@@ -74,6 +74,9 @@ struct ToolEnv {
     /// The workspace's cache directory: piped-in history lives under it
     /// (index/history.hpp). Empty: no history.
     std::filesystem::path cache_dir;
+    /// What the workspace last answered from before this call took in the disk
+    /// (`settle` says what changed since). Null: nothing yet, or outside MCP.
+    indexer::SnapshotPtr before = nullptr;
 
     render::BudgetTier tier() const noexcept { return render::tier_for(snap->files().size()); }
 };

@@ -31,18 +31,21 @@ indexer::SnapshotPtr Folder::snapshot_unasked(const std::stop_token& stop) const
 
 indexer::SnapshotPtr
 Folder::published_or(const std::function<session::Answerable()>& prepare) const {
-    if (auto published = host->latest()) {
-        return published;
-    }
-    if (host->state() == session::HostState::cold) {
+    const session::HostState state = host->state();
+    if (state == session::HostState::cold) {
         return nullptr; // the first load
+    }
+    if (state == session::HostState::indexing) {
+        if (auto published = host->latest()) {
+            return published; // what is indexed so far, rather than waiting for a chunk
+        }
     }
     try {
         return prepare().snapshot;
     } catch (const core::Cancelled&) {
         throw;
     } catch (const core::Error&) {
-        return nullptr; // the host logged it and ulsp/status shows it as the problem
+        return host->latest(); // the host logged it and ulsp/status shows it as the problem
     }
 }
 

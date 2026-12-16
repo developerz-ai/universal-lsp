@@ -31,8 +31,8 @@ TEST(EngineConfig, DefaultsExcludeDependencyAndBuildDirectories) {
     EXPECT_EQ(config.excluded("build", false), std::nullopt) << "dir-only: a file named build";
     EXPECT_EQ(config.excluded("src", true), std::nullopt);
     EXPECT_TRUE(config.wants_file("src/a.c"));
-    EXPECT_EQ(config.debounce().quiet.count(), 150);
-    EXPECT_EQ(config.debounce().max_wait.count(), 1000);
+    EXPECT_EQ(config.debounce().quiet.count(), 2500);
+    EXPECT_EQ(config.debounce().max_wait.count(), 10'000);
 }
 
 TEST(EngineConfig, DefaultsExcludeWhatAnEditorLeavesBesideAFile) {
@@ -157,7 +157,7 @@ TEST(EngineConfig, InvalidConfigThrowsNamingLineKeyAndFix) {
 
 TEST(EngineConfig, LoadsUlspTomlOrLocalConfigButNotBoth) {
     const ulsp::test::TempDir dir;
-    EXPECT_EQ(Config::load(dir.path(), "").debounce().quiet.count(), 150) << "no file: defaults";
+    EXPECT_EQ(Config::load(dir.path(), "").debounce().quiet.count(), 2500) << "no file: defaults";
 
     dir.write("ulsp.toml", "[watch]\nquiet_ms = 10\n");
     EXPECT_EQ(Config::load(dir.path(), "").debounce().quiet.count(), 10);
@@ -168,6 +168,12 @@ TEST(EngineConfig, LoadsUlspTomlOrLocalConfigButNotBoth) {
 
     std::filesystem::remove(dir.path() / "ulsp.toml");
     EXPECT_EQ(Config::load(dir.path(), "").debounce().quiet.count(), 20);
+}
+
+TEST(EngineConfig, AFileThatOnlyCapsTheWaitKeepsWorking) {
+    const Config config = Config::parse("[watch]\nmax_wait_ms = 1000\n", "ulsp.toml", "");
+    EXPECT_EQ(config.debounce().max_wait.count(), 1000);
+    EXPECT_EQ(config.debounce().quiet.count(), 1000) << "the default gives way to the cap";
 }
 
 TEST(EngineConfig, LoadErrorsNameTheFile) {

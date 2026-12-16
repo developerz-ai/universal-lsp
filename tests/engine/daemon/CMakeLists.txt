@@ -33,6 +33,12 @@ ulsp_add_test(engine_daemon_offload_test
     LINK    ulsp::daemon
     LABELS  integration concurrency)
 
+# Answers hold every write made before the request, on the real watcher.
+ulsp_add_test(engine_daemon_fresh_answers_test
+    SOURCES fresh_answers_test.cpp
+    LINK    ulsp::daemon
+    LABELS  integration concurrency)
+
 # The cap on bulk indexing across workspaces (engine/session/index_slots.hpp).
 ulsp_add_test(engine_daemon_index_slots_test
     SOURCES index_slots_test.cpp

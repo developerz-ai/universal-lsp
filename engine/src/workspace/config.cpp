@@ -286,8 +286,11 @@ Config Config::parse(std::string_view toml_text, std::string_view source, std::s
         }
     }
     config.layers_ = read_layers(reader);
-    config.debounce_.quiet = window(reader, "quiet_ms", config.debounce_.quiet);
     config.debounce_.max_wait = window(reader, "max_wait_ms", config.debounce_.max_wait);
+    // A file that only caps the wait asks for nothing about the quiet period: its
+    // default gives way instead of making the file an error.
+    config.debounce_.quiet =
+        window(reader, "quiet_ms", std::min(config.debounce_.quiet, config.debounce_.max_wait));
     if (config.debounce_.max_wait < config.debounce_.quiet) {
         reader.error(reader.find("watch", "max_wait_ms") != nullptr
                          ? reader.line("watch", "max_wait_ms")

@@ -88,7 +88,7 @@ ToolSpec settle_tool(const ToolContext& ctx) {
                         f.next.push_back("settle " + detail::json_args({{"timeout_ms", "8000"}}));
                         return f;
                     }
-                    const auto d = delta(*env.snap, *after);
+                    const auto d = delta(env.before ? *env.before : *env.snap, *after);
                     f.summary = "epoch " + std::to_string(after->status().epoch) + ", " +
                                 std::to_string(d.changed.size()) + " files changed";
                     for (const auto& c : d.changed) {

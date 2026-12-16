@@ -69,7 +69,11 @@ has already passed on. So `Watcher::flush` on macOS writes a marker into a priva
 temporary directory the same stream watches, and waits for its event; after 2 s without
 it, the workspace is rescanned. Every `settle()` takes this path, not only a request.
 Each volume has an event log of its own, so a marker proves nothing about a checkout on
-another volume than `TMPDIR`: there every such call rescans.
+another volume than `TMPDIR`: there every such call rescans. So it does once the marker
+directory is gone from its path: a cleaner may have removed it, and in a shared `TMPDIR`
+anyone may have put something in its place, so it is never made again and a marker is
+only created beneath the descriptor opened at the start (`watch::MarkerDir`,
+`marker_dir_test.cpp`).
 
 A file is read twice: `workspace/` hashes it, `index/` parses it. A writer that truncates
 and rewrites can be caught in between. If it puts back the bytes that were hashed, its

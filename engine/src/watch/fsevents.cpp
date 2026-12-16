@@ -7,10 +7,10 @@
 #include "engine/core/error.hpp"
 #include "engine/watch/vcs_state.hpp"
 #include "engine/watch/watcher.hpp"
+#include "watch/marker_dir.hpp"
 
 #include <CoreServices/CoreServices.h>
 #include <dispatch/dispatch.h>
-#include <stdlib.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -19,7 +19,6 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
-#include <fstream>
 #include <mutex>
 #include <optional>
 #include <system_error>
@@ -50,34 +49,6 @@ std::optional<dev_t> volume_of(const std::string& path) {
     return ::stat(path.c_str(), &info) == 0 ? std::optional(info.st_dev) : std::nullopt;
 }
 
-/// A private directory beside no repository, removed with the watcher.
-class MarkerDir {
-public:
-    MarkerDir() {
-        std::string name = (std::filesystem::temp_directory_path() / "ulsp-watch-XXXXXX").string();
-        if (::mkdtemp(name.data()) == nullptr) {
-            throw core::IoError("watch::fsevents", "cannot create a directory like '" + name + "'",
-                                "check TMPDIR names a writable directory");
-        }
-        path_ = std::filesystem::canonical(name).string();
-    }
-
-    ~MarkerDir() {
-        std::error_code ignored;
-        std::filesystem::remove_all(path_, ignored);
-    }
-
-    MarkerDir(const MarkerDir&) = delete;
-    MarkerDir& operator=(const MarkerDir&) = delete;
-    MarkerDir(MarkerDir&&) = delete;
-    MarkerDir& operator=(MarkerDir&&) = delete;
-
-    const std::string& path() const noexcept { return path_; }
-
-private:
-    std::string path_;
-};
-
 class FsEventsWatcher final : public Watcher {
 public:
     explicit FsEventsWatcher(const std::filesystem::path& root) {
@@ -94,8 +65,7 @@ public:
         std::array<const void*, 2> watched{path, markers};
         CFArrayRef paths = CFArrayCreate(
             nullptr, watched.data(), static_cast<CFIndex>(watched.size()), &kCFTypeArrayCallBacks);
-        const auto volume = volume_of(root_);
-        ordered_ = volume.has_value() && volume == volume_of(markers_.path());
+        ordered_ = volume_of(root_) == markers_.volume();
         FSEventStreamContext context{0, this, nullptr, nullptr, nullptr};
         stream_ = FSEventStreamCreate(nullptr, &FsEventsWatcher::callback, &context, paths,
                                       kFSEventStreamEventIdSinceNow, latency_s,
@@ -143,10 +113,7 @@ public:
             return;
         }
         const std::uint64_t marker = ++last_marker_;
-        const auto file = std::filesystem::path(markers_.path()) / std::to_string(marker);
-        std::error_code ignored;
-        std::filesystem::create_directory(markers_.path(), ignored); // a cleaner of TMPDIR
-        const bool written = std::ofstream(file).put('.').flush().good();
+        const bool written = markers_.put(marker);
         const auto until = std::chrono::steady_clock::now() + marker_wait;
         bool seen = false;
         while (written && !seen && std::chrono::steady_clock::now() < until) {
@@ -154,8 +121,10 @@ public:
             std::unique_lock lock(mutex_);
             seen = arrived_.wait_for(lock, marker_retry, [&] { return seen_marker_ >= marker; });
         }
-        std::filesystem::remove(file, ignored);
-        if (!seen) {
+        if (written) {
+            markers_.remove(marker);
+        }
+        if (!seen) { // none came in time, or none could: the directory is gone
             rescan();
         }
     }
@@ -243,7 +212,7 @@ private:
         }
     }
 
-    MarkerDir markers_;
+    MarkerDir markers_{std::filesystem::temp_directory_path()};
     bool ordered_ = false;          // the marker directory is on the root's volume
     std::uint64_t last_marker_ = 0; // the owner's thread only
     std::uint64_t seen_marker_ = 0;

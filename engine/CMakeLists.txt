@@ -84,7 +84,8 @@ if(WIN32)
         src/workspace/dir_reader_win.cpp)
     target_link_libraries(ulsp_engine PRIVATE advapi32 bcrypt ntdll)
 elseif(APPLE)
-    target_sources(ulsp_engine PRIVATE src/watch/fsevents.cpp src/workspace/dir_reader_posix.cpp)
+    target_sources(ulsp_engine PRIVATE src/watch/fsevents.cpp src/watch/marker_dir.cpp
+        src/workspace/dir_reader_posix.cpp)
     target_link_libraries(ulsp_engine PRIVATE "-framework CoreServices")
     # core/heap.cpp references mimalloc's mi_collect weakly: null in a binary
     # that links no mimalloc (tests, sanitizer builds). ELF leaves an undefined
@@ -93,6 +94,8 @@ elseif(APPLE)
     target_link_options(ulsp_engine INTERFACE "LINKER:-U,_mi_collect")
 else()
     target_sources(ulsp_engine PRIVATE src/watch/inotify.cpp src/workspace/dir_reader_posix.cpp)
+    # Only FSEvents needs it; built and tested here too, where most changes are made.
+    target_sources(ulsp_engine PRIVATE src/watch/marker_dir.cpp)
 endif()
 
 target_include_directories(ulsp_engine

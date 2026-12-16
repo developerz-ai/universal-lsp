@@ -103,7 +103,9 @@ TEST(LocalStream, AFullStdoutPipeTimesOutWithItsReaderStillOpen) {
 #if !defined(_WIN32)
 // Out of descriptors for a moment, the accept fails while its client stays
 // queued. A listener that gave up there would leave a live daemon that holds
-// the instance lock and answers nobody.
+// the instance lock and answers nobody. macOS hangs up on that client instead
+// (XNU's accept closes the connection it has no descriptor for), so what can be
+// served there is the next one: the shim connects again when it is hung up on.
 TEST(LocalStream, AFailedAcceptIsRetriedAndTheWaitingClientServed) {
     const test::EndpointDir scratch;
     const auto path = scratch.path() / "daemon.sock";
@@ -124,6 +126,11 @@ TEST(LocalStream, AFailedAcceptIsRetriedAndTheWaitingClientServed) {
     io.run_one_for(std::chrono::seconds{10});
     ASSERT_EQ(::setrlimit(RLIMIT_NOFILE, &before), 0);
     EXPECT_FALSE(accepted);
+#if defined(__APPLE__)
+    EXPECT_FALSE(daemon::read_line(client->get(), 1)); // hung up on, not left waiting
+    const auto next = daemon::connect_local(path);
+    ASSERT_TRUE(next);
+#endif
 
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{10};
     while (!accepted && !io.stopped() && std::chrono::steady_clock::now() < until) {

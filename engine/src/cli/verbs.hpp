@@ -25,6 +25,8 @@ Answer verb_symbol(Session& s);
 Answer verb_relations(Session& s);
 Answer verb_impact(Session& s);
 Answer verb_path(Session& s);
+/// `path --k`: the MCP `path` answer (verbs_mcp.cpp).
+Answer path_alternatives(Session& s);
 Answer verb_affected(Session& s);
 Answer verb_cycles(Session& s);
 Answer verb_check_layers(Session& s);

@@ -280,6 +280,31 @@ TEST_F(CliVerbs, PathAndCycles) {
     EXPECT_EQ(run({"cycles"}).exit, Exit::ok);
 }
 
+TEST_F(CliVerbs, PathWithKIsTheMcpAnswer) {
+    spit(repo() / "pkg/kpaths.py", "def kp_target():\n    return 1\n\n\n"
+                                   "def kp_short():\n    return kp_target()\n\n\n"
+                                   "def kp_long():\n    return kp_short()\n\n\n"
+                                   "def kp_top():\n    kp_short()\n    return kp_long()\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto two = run({"path", "kp_top", "kp_target", "--k", "3"});
+    EXPECT_EQ(two.exit, Exit::ok) << two.err;
+    EXPECT_NE(two.out.find("2 paths from kp_top to kp_target (2, 3 hops); "
+                           "no other path within 6 hops"),
+              std::string::npos)
+        << two.out;
+    EXPECT_NE(two.out.find("path 1: 2 hops\n"), std::string::npos) << two.out;
+    EXPECT_NE(two.out.find("path 2: 3 hops\n"), std::string::npos) << two.out;
+    const auto json = run({"path", "kp_top", "kp_target", "--k", "3", "--json"}).json();
+    EXPECT_EQ(json.root().require("data").require("text").as_string(), two.out);
+
+    EXPECT_EQ(run({"path", "kp_target", "kp_top", "--k", "3"}).exit, Exit::verdict_false);
+    EXPECT_EQ(run({"path", "no_such_symbol", "kp_top", "--k", "3"}).exit, Exit::verdict_false);
+    const auto refused = run({"path", "kp_top", "kp_target", "--k", "6"});
+    EXPECT_EQ(refused.exit, Exit::usage);
+    EXPECT_NE(refused.err.find("--k is at most 5, got 6"), std::string::npos) << refused.err;
+    EXPECT_EQ(run({"path", "kp_top", "kp_target", "--k", "0"}).exit, Exit::usage);
+}
+
 TEST_F(CliVerbs, StatusStrictIsTheFreshnessVerdict) {
     EXPECT_EQ(run({"status", "--strict"}).exit, Exit::ok);
     spit(repo() / "go/more.go", "package main\n");

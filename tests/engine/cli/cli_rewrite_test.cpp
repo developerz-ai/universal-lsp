@@ -1,8 +1,13 @@
 // `ulsp sg --rewrite`, in-process: dry run and write, a rewrite that breaks the
 // syntax skipped per file, nothing written when a file cannot be replaced, and
-// a failure midway reported file by file.
+// a failure midway reported file by file. And plain `sg` with the relational
+// rules a rewrite does not take.
 #include "cli/verbs.hpp"
 #include "cli_fixture.hpp"
+
+#include <string_view>
+#include <tuple>
+#include <vector>
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
@@ -158,6 +163,50 @@ TEST_F(CliRewrite, SgRewriteDryRunThenWrite) {
     EXPECT_EQ(run({"sg", "log($X)", "--lang", "typescript", "--rewrite", "log($Y)"}).exit,
               Exit::usage);
     EXPECT_EQ(run({"sg", "log($X)", "--lang", "typescript", "--dry-run"}).exit, Exit::usage);
+}
+
+TEST_F(CliRewrite, SgRelationalRulesKeepWhatTheMcpToolKeeps) {
+    spit(repo() / "src/rel.ts", "class Box {\n"
+                                "  open() { return relCall(one); }\n"
+                                "}\n"
+                                "function loose() { return relCall(inner(two)); }\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto search = [&](std::vector<std::string_view> flags) {
+        std::vector<std::string_view> args{"sg", "relCall($X)", "--lang", "typescript"};
+        args.insert(args.end(), flags.begin(), flags.end());
+        return run(args);
+    };
+    const auto all = search({});
+    EXPECT_NE(all.out.find("relCall(one)"), std::string::npos) << all.out;
+    EXPECT_NE(all.out.find("relCall(inner(two))"), std::string::npos) << all.out;
+
+    for (const auto& [flag, rule, in_class] :
+         std::vector<std::tuple<std::string_view, std::string_view, bool>>{
+             {"--inside", "class $C { $$$ }", true},
+             {"--not-inside", "class $C { $$$ }", false},
+             {"--has", "inner($Y)", false},
+             {"--not-has", "inner($Y)", true}}) {
+        const auto r = search({flag, rule});
+        EXPECT_EQ(r.exit, Exit::ok) << r.err;
+        EXPECT_NE(r.out.find("rules: "), std::string::npos) << r.out;
+        EXPECT_EQ(r.out.find("relCall(one)") != std::string::npos, in_class) << flag << r.out;
+        EXPECT_EQ(r.out.find("relCall(inner(two))") != std::string::npos, !in_class)
+            << flag << r.out;
+    }
+    const auto both = search({"--inside", "class $C { $$$ }", "--has", "inner($Y)"});
+    EXPECT_EQ(both.out.find("relCall(one)"), std::string::npos) << both.out;
+
+    // A rule nothing would apply is refused, never dropped.
+    EXPECT_EQ(search({"--inside", ""}).exit, Exit::usage);
+    EXPECT_EQ(search({"--inside", "f((("}).exit, Exit::usage);
+    EXPECT_EQ(run({"sg", "f(((", "--lang", "typescript"}).exit, Exit::usage);
+    EXPECT_EQ(run({"sg", "f($X)", "--lang", "klingon"}).exit, Exit::usage);
+    EXPECT_EQ(search({"--inside", "class $C { $$$ }", "--rewrite", "x"}).exit, Exit::usage);
+    spit(scratch_.path() / "rel.toml",
+         "[rule.a]\nlang = \"typescript\"\npattern = \"relCall($X)\"\n");
+    EXPECT_EQ(
+        run({"sg", "--rules", (scratch_.path() / "rel.toml").string(), "--has", "inner($Y)"}).exit,
+        Exit::usage);
 }
 
 } // namespace

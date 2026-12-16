@@ -15,6 +15,10 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#if defined(__APPLE__)
+#include <crt_externs.h>
+#endif
+
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -26,7 +30,9 @@
 #include <string>
 #include <vector>
 
+#if !defined(__APPLE__)
 extern char** environ;
+#endif
 
 namespace ulsp::test {
 
@@ -37,7 +43,12 @@ public:
     ProcessTransport(const std::vector<std::string>& args, const std::filesystem::path& cwd,
                      const std::map<std::string, std::string>& env) {
         std::map<std::string, std::string> vars;
-        for (char** e = environ; *e != nullptr; ++e) {
+#if defined(__APPLE__)
+        char** system_env = *_NSGetEnviron();
+#else
+        char** system_env = environ;
+#endif
+        for (char** e = system_env; *e != nullptr; ++e) {
             const std::string kv(*e);
             const auto eq = kv.find('=');
             vars[kv.substr(0, eq)] = eq == std::string::npos ? "" : kv.substr(eq + 1);
@@ -70,8 +81,19 @@ public:
         argv.push_back(nullptr);
         std::array<int, 2> in{};
         std::array<int, 2> out{};
-        EXPECT_EQ(::pipe2(in.data(), O_CLOEXEC), 0);
-        EXPECT_EQ(::pipe2(out.data(), O_CLOEXEC), 0);
+        // pipe2 is Linux-only. pipe + F_SETFD/FD_CLOEXEC is portable and
+        // marks both ends close-on-exec before the fork below.
+        const auto cloexec = [](int* fds) {
+            for (int i = 0; i < 2; ++i) {
+                const int flags = ::fcntl(fds[i], F_GETFD);
+                EXPECT_GE(flags, 0);
+                EXPECT_EQ(::fcntl(fds[i], F_SETFD, flags | FD_CLOEXEC), 0);
+            }
+        };
+        EXPECT_EQ(::pipe(in.data()), 0);
+        cloexec(in.data());
+        EXPECT_EQ(::pipe(out.data()), 0);
+        cloexec(out.data());
         const std::string dir = cwd.string();
         pid_ = ::fork();
         if (pid_ == 0) {

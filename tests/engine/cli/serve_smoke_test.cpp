@@ -14,6 +14,9 @@
 #if defined(__linux__)
 #include <sys/syscall.h>
 #endif
+#if defined(__APPLE__)
+#include <crt_externs.h>
+#endif
 
 #include <algorithm>
 #include <cerrno>
@@ -41,8 +44,20 @@ struct Pipe {
     int fd[2]{-1, -1};
 
     Pipe() {
-        if (::pipe2(fd, O_CLOEXEC) != 0) {
-            throw std::system_error(errno, std::system_category(), "pipe2");
+        // pipe2 is Linux-only; pipe + F_SETFD/FD_CLOEXEC is the portable
+        // equivalent and closes the descriptors before any fork or exec.
+        if (::pipe(fd) != 0) {
+            throw std::system_error(errno, std::system_category(), "pipe");
+        }
+        for (int end : {0, 1}) {
+            const int flags = ::fcntl(fd[end], F_GETFD);
+            if (flags < 0 || ::fcntl(fd[end], F_SETFD, flags | FD_CLOEXEC) < 0) {
+                const int saved = errno;
+                ::close(fd[0]);
+                ::close(fd[1]);
+                fd[0] = fd[1] = -1;
+                throw std::system_error(saved, std::system_category(), "fcntl FD_CLOEXEC");
+            }
         }
     }
 
@@ -70,7 +85,12 @@ Outcome spawn(const std::vector<std::string>& argv, const fs::path& cwd,
               const std::vector<std::string>& env_extra, const std::string& input,
               std::chrono::seconds timeout) {
     std::vector<std::string> env_strings(env_extra);
-    for (char** e = environ; *e != nullptr; ++e) {
+#if defined(__APPLE__)
+    char** env = *_NSGetEnviron();
+#else
+    char** env = environ;
+#endif
+    for (char** e = env; *e != nullptr; ++e) {
         env_strings.emplace_back(*e);
     }
     std::vector<char*> envp;
@@ -400,7 +420,8 @@ TEST(ServeSmoke, McpRunnerExitsWhenItsParentDies) {
             struct sigaction ignore {};
 
             ignore.sa_handler = SIG_IGN;
-            ::sigemptyset(&ignore.sa_mask);
+            // macOS SDK defines sigemptyset as a macro, so it cannot be ::-qualified.
+            sigemptyset(&ignore.sa_mask);
             ::sigaction(SIGPIPE, &ignore, &previous);
         }
 

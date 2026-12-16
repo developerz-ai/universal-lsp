@@ -104,7 +104,7 @@ return {
   -- first value (`s, err := New()` types `s`). Maps, channels, embedded
   -- fields, generic receivers and untyped constants are unknown.
   types = {
-    style = "typescript",
+    style = "go",
     opaque = { "any" },
     primitives = {
       "bool", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32",

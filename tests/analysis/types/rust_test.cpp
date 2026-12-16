@@ -196,4 +196,14 @@ TEST(TypesRust, ModulesKeepSameNamedTypesApart) {
     EXPECT_EQ(test::type_at(in, text, "other ="), "<none>");
 }
 
+TEST(TypesRust, HoverIsSpelledAsTheLanguageIs) {
+    const std::string text = "struct Store;\n"
+                             "impl Store { fn get(&self, key: String) -> Store { Store } }\n"
+                             "fn all(n: i32) -> Vec<Store> { Vec::new() }\n";
+    const auto in = test::infer_text("rust", text);
+    EXPECT_EQ(test::type_at(in, text, "Store;"), "Store");
+    EXPECT_EQ(test::type_at(in, text, "get("), "fn(String) -> Store");
+    EXPECT_EQ(test::type_at(in, text, "all("), "fn(i32) -> Vec<Store>");
+}
+
 } // namespace

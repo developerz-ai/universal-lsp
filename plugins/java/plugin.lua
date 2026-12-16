@@ -117,7 +117,7 @@ return {
   -- Overloads, inherited or interface members from another file, anonymous
   -- classes, wildcards and bounded type parameters are unknown.
   types = {
-    style = "typescript",
+    style = "java",
     opaque = { "var" },
     primitives = { "String" },
     array_type = "Array",

@@ -1,6 +1,6 @@
-// Types spelled for people: TypeScript's syntax for TypeScript, LuaLS's for
-// Lua, Python's annotations for Python, RBS for Ruby. Unknown is spelled `unknown` in all;
-// past a nesting depth, `…`.
+// Types spelled for people, the way each language's own tools spell them
+// (LuaLS for Lua, RBS for Ruby). Unknown is spelled `unknown` in all; past a
+// nesting depth, `…`.
 #include "analysis/types/infer.hpp"
 
 #include <algorithm>
@@ -12,10 +12,48 @@ constexpr int kMaxRenderDepth = 8;
 constexpr std::size_t kMaxRenderBytes = 4096;
 constexpr std::size_t kNodeCost = 16;
 
+/// What a style puts around the parts of a type.
+struct Spelling {
+    /// A class itself, not an instance.
+    std::string_view statics_open, statics_close;
+    /// Before a function's parameters, and between them and its result.
+    std::string_view function_open, function_result;
+    /// Around an array's element; both empty: spelled like any generic type.
+    std::string_view array_open, array_close;
+    std::string_view arguments_open, arguments_close;
+};
+
+constexpr Spelling spelling(Style style) {
+    switch (style) {
+    case Style::typescript:
+        return {"typeof ", "", "(", ") => ", "", "[]", "<", ">"};
+    case Style::lua:
+        return {"", "", "fun(", "): ", "", "", "<", ">"};
+    case Style::python:
+        return {"type[", "]", "(", ") -> ", "", "", "[", "]"};
+    case Style::ruby:
+        // RBS's "any arguments": a method's parameters have no type here.
+        return {"singleton(", ")", "(?", ") -> ", "", "", "[", "]"};
+    case Style::go:
+        return {"", "", "func(", ") ", "[]", "", "[", "]"};
+    case Style::java:
+        return {"Class<", ">", "(", ") -> ", "", "[]", "<", ">"};
+    case Style::rust:
+        return {"", "", "fn(", ") -> ", "", "", "<", ">"};
+    case Style::csharp:
+        return {"", "", "(", ") => ", "", "[]", "<", ">"};
+    case Style::kotlin:
+        return {"", "", "(", ") -> ", "", "", "<", ">"};
+    }
+    return {};
+}
+
 class Renderer {
 public:
     Renderer(const TypeStore& store, const Solver& solver, const TypeRules& rules)
-        : store_(store), solver_(solver), style_(rules.style), nullish_(rules.nullish) {}
+        : store_(store), solver_(solver), ts_(rules.style == Style::typescript),
+          ruby_(rules.style == Style::ruby), how_(spelling(rules.style)), array_(rules.array_type),
+          nullish_(rules.nullish) {}
 
     std::string render(TermId type) {
         auto out = spell(type, 0);
@@ -47,8 +85,6 @@ private:
                 return {};
             }
         }
-        const bool ts = style_ == Style::typescript;
-        const bool py = style_ == Style::python;
         switch (term.kind) {
         case TermKind::unknown:
         case TermKind::var:
@@ -58,26 +94,17 @@ private:
         case TermKind::prim:
             return std::string(store_.name(term.name));
         case TermKind::statics:
-            if (py) {
-                return "type[" + std::string(store_.name(term.name)) + "]";
-            }
-            if (style_ == Style::ruby) {
-                return "singleton(" + std::string(store_.display_name(term.name)) + ")";
-            }
-            return (ts ? "typeof " : "") + std::string(store_.display_name(term.name));
+            return std::string(how_.statics_open) + std::string(store_.display_name(term.name)) +
+                   std::string(how_.statics_close);
         case TermKind::nominal:
             return nominal(t, depth);
         case TermKind::function: {
             const auto args = store_.args(t);
-            if (style_ == Style::ruby) {
-                // RBS's "any arguments": a method's parameters have no type here.
-                return "(?) -> " + spell(args.back(), depth + 1);
-            }
-            std::string out = ts || py ? "(" : "fun(";
-            for (std::size_t i = 0; i + 1 < args.size() && !exhausted_; ++i) {
+            std::string out(how_.function_open);
+            for (std::size_t i = 0; i + 1 < args.size() && !exhausted_ && !ruby_; ++i) {
                 out += (i == 0 ? "" : ", ") + spell(args[i], depth + 1);
             }
-            return out + (ts ? ") => " : py ? ") -> " : "): ") + spell(args.back(), depth + 1);
+            return out + std::string(how_.function_result) + spell(args.back(), depth + 1);
         }
         case TermKind::record: {
             const auto labels = store_.labels(t);
@@ -89,7 +116,7 @@ private:
                     return {};
                 }
                 out += std::string(i == 0 ? ""
-                                   : ts   ? "; "
+                                   : ts_  ? "; "
                                           : ", ") +
                        std::string(label) + ": " + spell(args[i], depth + 1);
             }
@@ -147,25 +174,29 @@ private:
         if (args.empty()) {
             return name;
         }
-        if (style_ == Style::typescript && args.size() == 1 && store_.name(term.name) == "Array") {
+        if (args.size() == 1 && store_.name(term.name) == array_ &&
+            !(how_.array_open.empty() && how_.array_close.empty())) {
             auto element = spell(args[0], depth + 1);
             const auto kind = store_.term(store_.shallow_const(args[0])).kind;
-            if (kind == TermKind::union_ || kind == TermKind::function) {
+            if (how_.array_open.empty() &&
+                (kind == TermKind::union_ || kind == TermKind::function)) {
                 element = "(" + element + ")";
             }
-            return element + "[]";
+            return std::string(how_.array_open) + element + std::string(how_.array_close);
         }
-        const bool py = style_ == Style::python;
-        std::string out = name + (py ? "[" : "<");
+        std::string out = name + std::string(how_.arguments_open);
         for (std::size_t i = 0; i < args.size() && !exhausted_; ++i) {
             out += (i == 0 ? "" : ", ") + spell(args[i], depth + 1);
         }
-        return out + (py ? "]" : ">");
+        return out + std::string(how_.arguments_close);
     }
 
     const TypeStore& store_;
     const Solver& solver_;
-    Style style_;
+    bool ts_;
+    bool ruby_;
+    Spelling how_;
+    const std::string& array_;
     const std::vector<std::string>& nullish_;
     /// Tables being rendered, outermost first.
     std::vector<std::uint32_t> open_tables_;

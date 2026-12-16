@@ -23,6 +23,8 @@ def class UserController @14:1-32:2 name@14:13-14:27 mods=final sig="final class
   def method UserController.show @21:5-25:6 name@21:10-21:14 sig="func show(_ id: Int) -> User"
   def method UserController.audit @27:5-31:6 name@27:10-27:15 sig="func audit(_ user: User)"
 def function routes @34:1-40:2 name@34:6-34:12 sig="func routes(_ app: Application) throws"
+  def route GET /health @36:12-36:38 name@36:13-36:21 sig="app.get(\"health\") { req in \"ok\" }"
+  def route GET /status @37:12-37:42 name@37:13-37:21 sig="app.get(\"status\", use: healthHandler)"
 def function showsAUser @42:1-45:2 name@42:12-42:22 sig="@Test func showsAUser()"
 ref type Int @5:21-5:24 in=UserRepo.find
 ref type User @5:29-5:33 in=UserRepo.find
@@ -44,6 +46,7 @@ ref call UserController @35:17-35:31 in=routes
 ref call UserRepo @35:38-35:46 in=routes
 ref call get @36:9-36:12 in=routes recv=app
 ref call get @37:9-37:12 in=routes recv=app
+ref call healthHandler @37:28-37:41 in=GET /status
 ref call post @38:9-38:13 in=routes recv=app
 ref call show @38:45-38:49 in=routes recv=users
 ref call get @39:9-39:12 in=routes recv=app
@@ -65,8 +68,6 @@ bind controller: UserController in=showsAUser
 import "Vapor" @1:1-1:13
 import "Testing" @2:1-2:15
 test test "showsAUser" @42:1-45:2 def=showsAUser
-literal route "health" @36:13-36:21
-literal route "status" @37:13-37:21
 
 ## edges
 Routes.swift:UserController.audit -calls[resolved]-> Routes.swift:UserController.show

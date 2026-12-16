@@ -16,23 +16,6 @@
                                                            "DataTestMethod")))
   name: (identifier) @name) @test
 
-; Routes. ASP.NET Core: [HttpGet("{id}")], [Route("api/users")];
-; minimal APIs: app.MapGet("/users/{id}", handler), on a MapGroup too.
-(attribute
-  name: (identifier) @_a
-    (#any-of? @_a "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "Route")
-  (attribute_argument_list . (attribute_argument (string_literal) @literal.route)))
-(invocation_expression
-  function: (member_access_expression
-    name: (identifier) @_m
-      (#any-of? @_m "MapGet" "MapPost" "MapPut" "MapPatch" "MapDelete" "MapGroup"))
-  arguments: (argument_list . (argument (string_literal) @literal.route)))
-(invocation_expression
-  function: (member_access_expression
-    expression: (identifier) @_app (#eq? @_app "app")
-    name: (identifier) @_m (#eq? @_m "Map"))
-  arguments: (argument_list . (argument (string_literal) @literal.route)))
-
 ; Environment variables: Environment.GetEnvironmentVariable("X").
 (invocation_expression
   function: (member_access_expression
@@ -100,3 +83,68 @@
 
 ; `side = this.side;` with a parameter or local `side` writes that, not the field.
 (assignment_expression left: (identifier) @reference.local)
+
+; Routes. ASP.NET Core: [HttpGet("{id}")] on an action, after its controller's
+; [Route("api/[controller]")]; a path that starts with `/` or `~/` stands alone.
+(method_declaration
+  (attribute_list
+    (attribute
+      name: (identifier) @route.method
+        (#any-of? @route.method "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")) @definition.route)) @route.handler
+(attribute
+  name: (identifier) @_a (#any-of? @_a "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")
+  (attribute_argument_list . (attribute_argument (string_literal) @route.path))) @route.part
+(attribute
+  name: (identifier) @_a (#any-of? @_a "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")
+  (attribute_argument_list
+    . (attribute_argument
+      (string_literal) @route.path.whole (#match? @route.path.whole "^.~?/")))) @route.part
+(method_declaration
+  (attribute_list
+    (attribute name: (identifier) @_v (#any-of? @_v "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")) @route.part)
+  (attribute_list
+    (attribute
+      name: (identifier) @_r (#eq? @_r "Route")
+      (attribute_argument_list . (attribute_argument (string_literal) @route.path)))))
+(method_declaration
+  (attribute_list
+    (attribute
+      name: (identifier) @_r (#eq? @_r "Route")
+      (attribute_argument_list . (attribute_argument (string_literal) @route.path))))
+  (attribute_list
+    (attribute name: (identifier) @_v (#any-of? @_v "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")) @route.part))
+(class_declaration
+  (attribute_list
+    (attribute
+      name: (identifier) @_r (#eq? @_r "Route")
+      (attribute_argument_list . (attribute_argument (string_literal) @route.path))))) @route.prefix
+; Minimal APIs: app.MapGet("/users/{id}", show), on a MapGroup("/users") too.
+(invocation_expression
+  function: (member_access_expression
+    expression: [(identifier) @route.on (_)]
+    name: (identifier) @route.method
+      (#any-of? @route.method "MapGet" "MapPost" "MapPut" "MapPatch" "MapDelete"))
+  arguments: (argument_list
+    . (argument (string_literal) @route.path)
+    . (argument
+      [
+        (identifier) @route.handler
+        (member_access_expression name: (identifier) @route.handler)
+        (lambda_expression)
+      ])) @definition.route)
+(variable_declarator
+  name: (identifier) @route.binds
+  (invocation_expression
+    function: (member_access_expression
+      expression: (identifier) @route.on
+      name: (identifier) @_g (#eq? @_g "MapGroup"))
+    arguments: (argument_list . (argument (string_literal) @route.path)))) @route.prefix
+(variable_declarator
+  name: (identifier) @route.binds
+  (invocation_expression
+    function: (member_access_expression
+      expression: (invocation_expression
+    function: (member_access_expression
+      expression: (identifier) @route.on
+      name: (identifier) @_g (#eq? @_g "MapGroup"))
+    arguments: (argument_list . (argument (string_literal) @route.path)))))) @route.prefix

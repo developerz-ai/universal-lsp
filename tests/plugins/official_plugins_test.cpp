@@ -128,8 +128,8 @@ bool has_capture(const std::string& query, std::string_view capture) {
 }
 
 // A table and the query that implements it are two spellings of one rule: a
-// `string_literals` kind or a framework's routes with no `@literal.<kind>`
-// capture in facts.scm would be a rule nothing extracts.
+// `string_literals` kind with no `@literal.<kind>` capture in facts.scm would be
+// a rule nothing extracts.
 TEST(PluginsOfficial, EveryDeclaredLiteralKindIsExtracted) {
     for (const plugin::Plugin& p : plugin::load_official_plugins(shipped())) {
         const auto& facts = p.manifest.query(plugin::QueryKind::facts);
@@ -139,10 +139,6 @@ TEST(PluginsOfficial, EveryDeclaredLiteralKindIsExtracted) {
                 << p.origin << ": string_literals declares " << kind
                 << " but queries/facts.scm has no @literal." << kind;
         }
-        const bool routes = std::ranges::any_of(
-            p.rules.frameworks, [](const plugin::FrameworkRules& f) { return !f.routes.empty(); });
-        EXPECT_EQ(routes, has_capture(facts, "literal.route"))
-            << p.origin << ": frameworks[].routes and @literal.route in facts.scm go together";
     }
 }
 

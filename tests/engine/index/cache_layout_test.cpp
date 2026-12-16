@@ -101,6 +101,7 @@ FileFacts sample_facts() {
 
     f.literals = {{label}, {{15, 5}}, {range}};
     f.tests = {{static_cast<TestKind>(1)}, {name}, {range}, {0}};
+    f.routes = {{0}, {kNone}, {qualified}, {name}, {1}};
     f.bindings = {{name}, {label}, {0}, {35}, {span}};
     f.code_spans = {{label}, {6}, {name}};
     f.macro_blocks = {scope};

@@ -400,6 +400,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
         }
     }
     synthesize_tests(ws, file, lookup, edges);
+    synthesize_routes(file, facts, lookup, edges);
     cpp_definition_edges(ws, file, consulted, edges);
 
     std::ranges::sort(edges, {}, edge_order);

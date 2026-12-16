@@ -379,6 +379,23 @@ struct CodeSpans {
     std::size_t size() const noexcept { return text.size(); }
 };
 
+/// Routes whose handler no reference names: the definition a route decorates,
+/// or an action spelled as a controller and a word (`users#show`).
+struct Routes {
+    /// The route's definition row.
+    std::vector<std::uint32_t> def;
+    /// The definition it decorates, or kNone.
+    std::vector<std::uint32_t> handler;
+    /// Else a type, as the language spells it (Ruby `::UsersController`), and
+    /// its method; no method: the type itself serves.
+    std::vector<StrRef> controller;
+    std::vector<StrRef> action;
+    /// 1 when the source names both; 0: a naming convention made them.
+    std::vector<std::uint8_t> exact;
+
+    std::size_t size() const noexcept { return def.size(); }
+};
+
 struct TestMarkers {
     std::vector<TestKind> kind;
     std::vector<StrRef> name;
@@ -405,6 +422,7 @@ struct FileFacts {
     OnDemand<CppFacts> cpp;
     Literals literals;
     TestMarkers tests;
+    Routes routes;
     Bindings bindings;
     CodeSpans code_spans;
     /// Rust: the blocks that call a macro where an item may stand, which may write any

@@ -68,6 +68,8 @@ inline auto string_columns(const analysis::extract::FileFacts& f) {
                       &f.literals.label,
                       &f.literals.value,
                       &f.tests.name,
+                      &f.routes.controller,
+                      &f.routes.action,
                       &f.bindings.name,
                       &f.bindings.type,
                       &f.code_spans.text,

@@ -6,6 +6,7 @@
 
 #include "analysis/extract/rules.hpp"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -25,6 +26,8 @@ enum class DefKind : std::uint8_t {
     field,
     /// A document section (Markdown heading).
     section,
+    /// What a web framework serves: `GET /users/:id`.
+    route,
 };
 
 enum class RefContext : std::uint8_t {
@@ -42,6 +45,11 @@ enum class RefContext : std::uint8_t {
 };
 
 enum class TestKind : std::uint8_t { test, suite };
+
+/// `@route.<part>`: what a route is made of (rules.hpp).
+inline constexpr std::array<std::string_view, 15> route_captures{
+    "part", "path",   "path.whole", "method", "handler", "on",     "controller", "action",
+    "only", "except", "prefix",     "binds",  "mounts",  "module", "rails"};
 
 std::string_view to_string(DefKind kind) noexcept;
 std::string_view to_string(RefContext context) noexcept;

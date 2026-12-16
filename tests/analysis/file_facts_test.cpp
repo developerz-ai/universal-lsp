@@ -365,13 +365,13 @@ TEST(FileFacts, PluginDeclaredLiteralsAreCollected) {
     rules.facts_query += R"scm(
 (call_expression
   function: (member_expression property: (property_identifier) @_m (#eq? @_m "mount"))
-  arguments: (arguments . (string) @literal.route))
+  arguments: (arguments . (string) @literal.topic))
 )scm";
     const auto registry = with_rules("javascript", rules);
     const auto f =
         extract("javascript", "app.mount('/users/:id', handler);\nother('/not');\n", registry);
     ASSERT_EQ(f.literals.size(), 1U);
-    EXPECT_EQ(f.str(f.literals.label[0]), "route");
+    EXPECT_EQ(f.str(f.literals.label[0]), "topic");
     EXPECT_EQ(f.str(f.literals.value[0]), "/users/:id");
     EXPECT_EQ(f.literals.range[0].start_col, 10U);
 }

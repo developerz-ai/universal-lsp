@@ -92,12 +92,6 @@ TEST(EnginePluginManifest, LuaRulesCompileToNativeStructs) {
 
     EXPECT_EQ(rules.test_markers.calls, (std::vector<std::string>{"describe", "it", "test"}));
     EXPECT_EQ(rules.entrypoints.files, (std::vector<std::string>{"main.lua", "bin/*.lua"}));
-    ASSERT_EQ(rules.frameworks.size(), 1U);
-    ASSERT_EQ(rules.frameworks[0].routes.size(), 3U);
-    EXPECT_EQ(rules.frameworks[0].routes[0].method, "GET");
-    EXPECT_EQ(rules.frameworks[0].routes[2].method, "ANY"); // the default
-    EXPECT_EQ(rules.frameworks[0].routes[2].path_argument, 1U);
-    EXPECT_EQ(rules.frameworks[0].routes[2].handler_argument, 2U);
     EXPECT_EQ(rules.completion.keywords.size(), 22U);
     EXPECT_EQ(rules.completion.snippets.front().label, "function");
     ASSERT_EQ(rules.string_literals.size(), 1U);

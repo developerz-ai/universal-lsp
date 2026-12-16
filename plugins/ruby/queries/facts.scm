@@ -214,12 +214,6 @@
   arguments: (argument_list . (string) @name)) @test
 ((method name: (identifier) @name) @test (#match? @name "^test_"))
 
-; Routes. config/routes.rb and Sinatra: get "/users/:id", to: "users#show".
-(call
-  !receiver
-  method: (identifier) @_verb (#any-of? @_verb "get" "post" "put" "patch" "delete" "match")
-  arguments: (argument_list . (string) @literal.route))
-
 ; Environment variables: ENV["X"], ENV.fetch("X").
 (element_reference
   object: (constant) @_env (#eq? @_env "ENV")
@@ -236,3 +230,20 @@
     receiver: (self)
     method: (identifier) @_t (#eq? @_t "table_name"))
   right: (string) @literal.sql_table)
+
+; Routes. Rails: what `routes.draw do ... end` says, read by Rails' own rules
+; (analysis/src/extract/rails_routes.cpp). Sinatra, Grape: get "/users/:id" do.
+(call
+  method: (identifier) @_d (#eq? @_d "draw")
+  block: (_) @route.rails)
+(call
+  !receiver
+  method: (identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")
+  arguments: (argument_list
+    . (string (string_content) @route.path (#match? @route.path "^/")))
+  block: (_) @definition.route)
+(call
+  !receiver
+  method: (identifier) @_n (#eq? @_n "namespace")
+  arguments: (argument_list . (string (string_content) @route.path (#match? @route.path "^/")))
+  block: (_) @route.prefix)

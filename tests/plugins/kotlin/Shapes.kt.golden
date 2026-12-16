@@ -56,7 +56,10 @@ def class Canvas @52:1-80:2 name@52:7-52:13 sig="class Canvas {"
   def method Canvas.draw @53:5-71:6 name@53:9-53:13 sig="fun draw(points: Map<Int, Int>, target: Any) {"
   def method Canvas.paint @73:5-73:41 name@73:17-73:22 vis=private sig="private fun paint(x: Int, y: Int) {}"
   def method Canvas.both @75:5-76:18 name@76:9-76:13 sig="@GetMapping(value = [\"/a\", \"/b\"])"
+  def route GET /a @75:5-75:38 name@75:26-75:30 sig="@GetMapping(value = [\"/a\", \"/b\"])"
+  def route GET /b @75:5-75:38 name@75:26-75:30 sig="@GetMapping(value = [\"/a\", \"/b\"])"
   def method Canvas.one @78:5-79:17 name@79:9-79:12 sig="@RequestMapping(\"/c\", method = [RequestMethod.GET])"
+  def route GET /c @78:5-78:56 name@78:21-78:25 sig="@RequestMapping(\"/c\", method = [RequestMethod.GET])"
 def function show @82:1-82:26 name@82:5-82:9 sig="fun show(shape: Shape) {}"
 ref import Unit @3:28-3:32
 ref type Int @8:16-8:19 in=Shape.sides
@@ -110,8 +113,9 @@ ref call forEach @70:18-70:25 in=Canvas.draw recv=? rcall=shapes
 ref read show @70:28-70:32 in=Canvas.draw recv=?
 ref type Int @73:26-73:29 in=Canvas.paint
 ref type Int @73:34-73:37 in=Canvas.paint
-ref decorate GetMapping @75:6-75:16 in=Canvas.both
-ref decorate RequestMapping @78:6-78:20 in=Canvas.one
+ref decorate GetMapping @75:6-75:16 in=GET /a
+ref decorate GetMapping @75:6-75:16 in=GET /b
+ref decorate RequestMapping @78:6-78:20 in=GET /c
 ref type Shape @82:17-82:22 in=show
 bind sides: Int in=Shape
 bind rgb: Int in=Color
@@ -133,9 +137,6 @@ bind shape: Shape in=show
 import "shop.units.Meter" @3:1-3:32 names=Unit
 literal sql_table "orders" @28:23-28:31
 literal sql_table "circles" @31:15-31:24
-literal route "/a" @75:26-75:30
-literal route "/b" @75:32-75:36
-literal route "/c" @78:21-78:25
 
 ## edges
 Shapes.kt:Cached -extends[resolved]-> Shapes.kt:Shape
@@ -158,4 +159,7 @@ Shapes.kt:Circle.relabel -references[resolved]-> Shapes.kt:Circle
 Shapes.kt:Circle.relabel -writes[heuristic]-> Shapes.kt:Circle.label
 Shapes.kt:Circle.relabel -writes[resolved]-> Shapes.kt:Circle.label
 Shapes.kt:Color.next -references[resolved]-> Shapes.kt:Color
+Shapes.kt:GET /a -calls[resolved]-> Shapes.kt:Canvas.both
+Shapes.kt:GET /b -calls[resolved]-> Shapes.kt:Canvas.both
+Shapes.kt:GET /c -calls[resolved]-> Shapes.kt:Canvas.one
 Shapes.kt:show -references[resolved]-> Shapes.kt:Shape

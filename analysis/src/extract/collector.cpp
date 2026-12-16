@@ -54,8 +54,9 @@ RefContext class_ref_context(TSNode node) {
 
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
-      imports_(scratch), tests_(scratch), literals_(scratch), skips_(scratch), other_self_(scratch),
-      maybe_local_(scratch), hidden_(scratch), file_scopes_(scratch), global_scopes_(scratch) {}
+      imports_(scratch), tests_(scratch), literals_(scratch), routes_(source), skips_(scratch),
+      other_self_(scratch), maybe_local_(scratch), hidden_(scratch), file_scopes_(scratch),
+      global_scopes_(scratch) {}
 
 void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
@@ -84,6 +85,15 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     for (const auto& c : match.captures) {
         const Role& role = roles[c.id];
         switch (role.kind) {
+        case RoleKind::route:
+            routes_.add(query, match);
+            for (const auto& handler : match.captures) { // `show` may be a parameter
+                if (query.capture_name(handler.id) == "route.handler" &&
+                    is_bare(handler.node, source_)) {
+                    maybe_local_.push_back(handler.node);
+                }
+            }
+            return;
         case RoleKind::name:
             name = c.node;
             name_at = query.strip_front(match.pattern, c.id, parse::node_text(name, source_));
@@ -235,11 +245,13 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     }
 
     Rows rows(scratch_);
+    find_routes();
     keep_defs(rows);
     add_defs(f, intern, rows);
     if (std::ranges::all_of(f.defs.block, [](Span s) { return s.empty(); })) {
         f.defs.block.clear(); // absent: no item is in a block
     }
+    link_routes(f, rows);
     mark_scopes(file_scopes_, Visibility::file, f.defs);
     mark_scopes(global_scopes_, Visibility::global, f.defs);
 

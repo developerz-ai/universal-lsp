@@ -266,7 +266,8 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(namespace_directives.name) + v(namespace_directives.statement) +
            v(namespace_directives.scope) + v(literals.label) + v(literals.value) +
            v(literals.range) + v(tests.kind) + v(tests.name) + v(tests.range) + v(tests.def) +
-           v(bindings.name) + v(bindings.type) + v(bindings.scope) +
+           v(routes.def) + v(routes.handler) + v(routes.controller) + v(routes.action) +
+           v(routes.exact) + v(bindings.name) + v(bindings.type) + v(bindings.scope) +
            v(namespace_directives.scope_kind) + v(namespace_aliases.name) +
            v(namespace_aliases.target) + v(namespace_aliases.statement) +
            v(namespace_aliases.scope) + v(namespace_aliases.scope_kind) + v(cpp->usings.path) +

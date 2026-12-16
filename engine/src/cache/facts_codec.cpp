@@ -212,6 +212,12 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, f.tests.range);
     columns::put_column(out, f.tests.def);
 
+    columns::put_column(out, f.routes.def);
+    columns::put_column(out, f.routes.handler);
+    columns::put_column(out, f.routes.controller);
+    columns::put_column(out, f.routes.action);
+    columns::put_column(out, f.routes.exact);
+
     columns::put_column(out, f.bindings.name);
     columns::put_column(out, f.bindings.type);
     columns::put_column(out, f.bindings.scope);
@@ -331,6 +337,15 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, f.tests.range, tests, "tests.range");
     read_column(in, f.tests.def, tests, "tests.def");
     detail::check_definitions(in, f.tests.def, defs, "a test's");
+
+    columns::get_column(in, f.routes.def);
+    const auto routes = f.routes.def.size();
+    read_column(in, f.routes.handler, routes, "routes.handler");
+    read_column(in, f.routes.controller, routes, "routes.controller");
+    read_column(in, f.routes.action, routes, "routes.action");
+    read_column(in, f.routes.exact, routes, "routes.exact");
+    detail::check_definitions(in, f.routes.def, defs, "a route's");
+    detail::check_definitions(in, f.routes.handler, defs, "a route's handler's");
 
     columns::get_column(in, f.bindings.name);
     const auto bindings = f.bindings.name.size();

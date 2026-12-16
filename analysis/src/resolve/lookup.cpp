@@ -104,7 +104,7 @@ bool accepts(RefContext context, DefKind kind) noexcept {
     case RefContext::write:
         return kind == DefKind::variable || kind == DefKind::field || kind == DefKind::constant;
     case RefContext::read:
-        return kind != DefKind::section && kind != DefKind::macro;
+        return kind != DefKind::section && kind != DefKind::macro && kind != DefKind::route;
     case RefContext::import:
         break;
     }

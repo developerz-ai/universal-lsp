@@ -295,6 +295,7 @@ std::int64_t completion_kind(DefKind kind) noexcept {
     case DefKind::field:
         return 5;
     case DefKind::section:
+    case DefKind::route:
         return 1;
     }
     return 1;

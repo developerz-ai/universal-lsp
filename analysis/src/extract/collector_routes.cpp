@@ -1,0 +1,130 @@
+// The definition rows of a file's routes (routes.hpp), and which function
+// serves each when no reference says so.
+#include "collector.hpp"
+#include "collector_nodes.hpp"
+#include "def_attributes.hpp"
+#include "interner.hpp"
+
+#include <utility>
+
+namespace ulsp::analysis::extract::detail {
+namespace {
+
+/// The source line a route starts on: `app.get("/users", show)`, whichever part
+/// of it the route encloses.
+Span line_of(TSNode node, std::string_view source) {
+    const auto at = ts_node_start_byte(node);
+    const auto before = source.rfind('\n', at == 0 ? 0 : at - 1);
+    auto begin = at == 0 || before == std::string_view::npos ? 0 : before + 1;
+    const auto end = std::min(source.find('\n', at), source.size());
+    const auto text = source.substr(begin, end - begin);
+    const auto first = text.find_first_not_of(" \t");
+    const auto last = text.find_last_not_of(" \t\r");
+    if (first == std::string_view::npos) {
+        return {at, at};
+    }
+    return {static_cast<std::uint32_t>(begin + first),
+            static_cast<std::uint32_t>(begin + last + 1)};
+}
+
+bool inside(TSNode outer, TSNode inner) {
+    return !ts_node_is_null(inner) && contains(span_of(outer), inner);
+}
+
+} // namespace
+
+void Collector::find_routes() {
+    if (routes_.empty()) {
+        return;
+    }
+    served_ = std::move(routes_).compose([&](std::string_view name) {
+        Span body;
+        bool several = false;
+        for (const auto& d : defs_) {
+            if ((d.kind == DefKind::function || d.kind == DefKind::method) &&
+                parse::node_text(d.name, source_) == name && span_of(d.node) != body) {
+                several = several || !body.empty();
+                body = span_of(d.node);
+            }
+        }
+        return several ? Span{} : body;
+    });
+    for (const auto& r : served_) {
+        RawDef d{};
+        d.kind = DefKind::route;
+        d.node = r.node;
+        // A name inside what the route encloses, for whoever asks where it is.
+        d.name = !r.paths.empty() && inside(r.node, r.paths.front()) ? r.paths.front() : r.node;
+        d.route = &r;
+        defs_.push_back(d);
+    }
+}
+
+void Collector::add_route(FileFacts& f, Interner& intern, Rows& rows, std::uint32_t i,
+                          std::uint32_t around) const {
+    const RawDef& d = *rows.kept[i];
+    auto& defs = f.defs;
+    const auto first = static_cast<std::uint32_t>(defs.size());
+    for (const auto& one : d.route->served) {
+        const auto name = intern(one.method + " " + one.path);
+        defs.kind.push_back(DefKind::route);
+        rows.def_nodes.push_back(d.node);
+        defs.name.push_back(name);
+        defs.qualified_name.push_back(name);
+        defs.range.push_back(rows.ranges[i]);
+        defs.name_range.push_back(range_of(d.name));
+        defs.signature.push_back(line_of(d.node, source_));
+        defs.doc.emplace_back();
+        defs.visibility.push_back(Visibility::unspecified);
+        defs.modifiers.push_back(0);
+        defs.parent.push_back(around);
+        defs.ordinal.push_back(rows.ordinals[definition_key(name, DefKind::route)]++);
+        defs.type.emplace_back();
+        if (f.language == "java") {
+            defs.static_parameters.emplace_back();
+        }
+        if (!one.controller.empty()) {
+            f.routes.def.push_back(static_cast<std::uint32_t>(defs.size() - 1));
+            f.routes.handler.push_back(kNone);
+            f.routes.controller.push_back(intern(one.controller));
+            f.routes.action.push_back(intern(one.action));
+            f.routes.exact.push_back(one.exact ? 1 : 0);
+        }
+    }
+    rows.emitted.push_back(first);
+    rows.emitted_count.push_back(static_cast<std::uint32_t>(defs.size()) - first);
+}
+
+void Collector::link_routes(FileFacts& f, const Rows& rows) {
+    for (std::uint32_t i = 0; i < rows.kept.size(); ++i) {
+        const auto* route = rows.kept[i]->route;
+        if (route == nullptr) {
+            continue;
+        }
+        auto handler = kNone;
+        for (const auto node : route->handlers) {
+            if (const auto it = rows.by_node_span.find(span_key(node));
+                it != rows.by_node_span.end()) {
+                handler = rows.emitted[it->second];
+            } else {
+                refs_.push_back({RefContext::call, node});
+            }
+        }
+        if (handler == kNone) {
+            continue;
+        }
+        for (std::uint32_t k = 0; k < rows.emitted_count[i]; ++k) {
+            const auto def = rows.emitted[i] + k;
+            if (handler < def) { // an annotation is written in its method: beside it, not in it
+                f.defs.parent[def] = f.defs.parent[handler];
+            }
+            f.routes.def.push_back(def);
+            f.routes.handler.push_back(handler);
+            f.routes.controller.emplace_back();
+            f.routes.action.emplace_back();
+            f.routes.exact.push_back(1);
+        }
+    }
+}
+
+} // namespace ulsp::analysis::extract::detail

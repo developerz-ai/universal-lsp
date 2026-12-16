@@ -21,7 +21,6 @@
 | `receivers`       | table         | no       | Tier 2 (P1.5): the spellings that type `x` in `x.m()` without Tier 3. Absent: `.` access, `new Foo(`, `x: Foo`.                        |
 | `test_markers`    | table         | no       | What makes a file or function a test.                                                                                                  |
 | `entrypoints`     | table         | no       | Where execution starts: roots for dead-code and reachability answers.                                                                  |
-| `frameworks`      | list of table | no       | Framework conventions that synthesize edges, e.g. route string to handler.                                                             |
 | `completion`      | table         | no       | Static completion sources.                                                                                                             |
 | `string_literals` | list of table | no       | String arguments worth linking across files and languages (`mentions` edges).                                                          |
 | `types`           | table         | no       | Tier 3: type rules, one row per node type (docs/plugins/authoring.md, Tier 3). A construct no row describes is unknown, never guessed. |
@@ -150,22 +149,6 @@ Where execution starts: roots for dead-code and reachability answers.
 | `entrypoints.files`     | list of string | no       | Globs over workspace-relative paths, e.g. `bin/*`. |
 | `entrypoints.functions` | list of string | no       | Function names that are entry points, e.g. `main`. |
 
-## `frameworks`
-
-Framework conventions that synthesize edges, e.g. route string to handler.
-
-| Key                                      | Type           | Required | Meaning                                                               |
-| ---------------------------------------- | -------------- | -------- | --------------------------------------------------------------------- |
-| `frameworks[]`                           | table          | no       | One framework.                                                        |
-| `frameworks[].name`                      | string         | yes      | Framework name, e.g. `lapis`.                                         |
-| `frameworks[].detect`                    | list of string | no       | File names at the workspace root that switch it on; empty: always on. |
-| `frameworks[].routes`                    | list of table  | no       | Calls that register a route.                                          |
-| `frameworks[].routes[]`                  | table          | no       | One route-registering call.                                           |
-| `frameworks[].routes[].calls`            | list of string | yes      | Callee names, e.g. `app:get`.                                         |
-| `frameworks[].routes[].method`           | string         | no       | HTTP method the call registers; default `ANY`.                        |
-| `frameworks[].routes[].path_argument`    | integer        | no       | 1-based argument holding the route string; default 1.                 |
-| `frameworks[].routes[].handler_argument` | integer        | no       | 1-based argument holding the handler; default 2.                      |
-
 ## `completion`
 
 Static completion sources.
@@ -183,12 +166,12 @@ Static completion sources.
 
 String arguments worth linking across files and languages (`mentions` edges).
 
-| Key                          | Type                                                                          | Required | Meaning                                         |
-| ---------------------------- | ----------------------------------------------------------------------------- | -------- | ----------------------------------------------- |
-| `string_literals[]`          | table                                                                         | no       | One literal source.                             |
-| `string_literals[].kind`     | string: one of `route`, `env_var`, `sql_table`, `topic`, `event`, `css_class` | yes      | What the string names.                          |
-| `string_literals[].calls`    | list of string                                                                | yes      | Callee names, e.g. `os.getenv`.                 |
-| `string_literals[].argument` | integer                                                                       | no       | 1-based argument holding the string; default 1. |
+| Key                          | Type                                                                 | Required | Meaning                                         |
+| ---------------------------- | -------------------------------------------------------------------- | -------- | ----------------------------------------------- |
+| `string_literals[]`          | table                                                                | no       | One literal source.                             |
+| `string_literals[].kind`     | string: one of `env_var`, `sql_table`, `topic`, `event`, `css_class` | yes      | What the string names.                          |
+| `string_literals[].calls`    | list of string                                                       | yes      | Callee names, e.g. `os.getenv`.                 |
+| `string_literals[].argument` | integer                                                              | no       | 1-based argument holding the string; default 1. |
 
 ## `types`
 

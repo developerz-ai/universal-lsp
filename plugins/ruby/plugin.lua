@@ -68,22 +68,6 @@ return {
     files = { "bin/*", "exe/*", "config.ru", "Rakefile", "config/routes.rb", "app/controllers/**/*.rb", "app/jobs/**/*.rb" },
   },
 
-  frameworks = {
-    -- config/routes.rb: get "/users/:id", to: "users#show"
-    {
-      name = "rails",
-      detect = { "config.ru", "Gemfile" },
-      routes = {
-        { calls = { "get" }, method = "GET" },
-        { calls = { "post" }, method = "POST" },
-        { calls = { "put" }, method = "PUT" },
-        { calls = { "patch" }, method = "PATCH" },
-        { calls = { "delete" }, method = "DELETE" },
-        { calls = { "match", "root" } },
-      },
-    },
-  },
-
   completion = {
     keywords = {
       "BEGIN", "END", "alias", "and", "begin", "break", "case", "class", "def", "defined?", "do",

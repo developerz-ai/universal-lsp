@@ -9,6 +9,7 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/locals.hpp"
 #include "analysis/support/scoped_rows.hpp"
+#include "routes.hpp"
 
 #include <cstddef>
 #include <memory_resource>
@@ -55,6 +56,7 @@ enum class RoleKind : std::uint8_t {
     file_scope,
     global_scope,
     other_self_scope,
+    route,
 };
 
 /// A declared parameter's name, its parameter list, and whether its shape can
@@ -101,6 +103,13 @@ private:
 
     // collector_defs.cpp
     void keep_defs(Rows& rows);
+    // collector_routes.cpp
+    void find_routes();
+    /// Emits the rows of `kept[i]`, a route; they are what `around` holds.
+    void add_route(FileFacts& f, Interner& intern, Rows& rows, std::uint32_t i,
+                   std::uint32_t around) const;
+    /// Once every definition has its row: which one each route decorates.
+    void link_routes(FileFacts& f, const Rows& rows);
     void add_defs(FileFacts& f, Interner& intern, Rows& rows) const;
     // collector_refs.cpp
     void add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers, Rows& rows);
@@ -126,9 +135,10 @@ private:
         bool section;      // @definition.module.section: following siblings are in the module
         bool member;       // @definition.<kind>.member: the class around owns it
         bool path = false; // a segment of @name.path: nested in the one before
-        std::uint32_t name_at = 0; // where the name starts in its node (`#strip! @name "^:"`)
-        bool setter = false;       // @definition.method.setter: the name gets `setter_suffix`
-        TSNode arguments{};        // @name.arguments: end the qualified name; may be null
+        std::uint32_t name_at = 0;       // where the name starts in its node (`#strip! @name "^:"`)
+        bool setter = false;             // @definition.method.setter: the name gets `setter_suffix`
+        TSNode arguments{};              // @name.arguments: end the qualified name; may be null
+        const RawRoute* route = nullptr; // what a definition of kind `route` is made from
     };
 
     struct RawRef {
@@ -171,7 +181,7 @@ private:
         explicit Rows(std::pmr::memory_resource* scratch)
             : by_name_span(scratch), by_node_span(scratch), kept(scratch), ranges(scratch),
               emitted(scratch), emitted_count(scratch), member_rows(scratch), def_nodes(scratch),
-              ref_nodes(scratch) {}
+              ref_nodes(scratch), ordinals(scratch) {}
 
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_name_span; // span_key -> `kept`
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_node_span;
@@ -182,8 +192,9 @@ private:
         std::pmr::vector<std::uint32_t> emitted; // per `kept`: its first row
         std::pmr::vector<std::uint32_t> emitted_count;
         std::pmr::vector<std::uint32_t> member_rows;
-        std::pmr::vector<TSNode> def_nodes; // per row
-        std::pmr::vector<TSNode> ref_nodes; // per row
+        std::pmr::vector<TSNode> def_nodes;                             // per row
+        std::pmr::vector<TSNode> ref_nodes;                             // per row
+        std::pmr::unordered_map<std::uint64_t, std::uint32_t> ordinals; // by definition_key
     };
 
     TSNode package_{};
@@ -195,6 +206,8 @@ private:
     std::pmr::vector<RawImportPiece> imports_;
     std::pmr::vector<RawTest> tests_;
     std::pmr::vector<RawLiteral> literals_;
+    Routes routes_;                        // what the matches say
+    std::vector<RawRoute> served_;         // the routes that makes
     std::pmr::vector<Span> skips_;         // `@reference.skip`: nothing in them is a use
     std::pmr::vector<Span> other_self_;    // `@scope.other_self`: `self` is not the class around
     std::pmr::vector<TSNode> maybe_local_; // `@reference.local`

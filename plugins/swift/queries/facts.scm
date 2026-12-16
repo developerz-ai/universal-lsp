@@ -22,22 +22,6 @@
   (modifiers (attribute (user_type (type_identifier) @_a (#eq? @_a "Test"))))
   name: (simple_identifier) @name) @test
 
-; Vapor accepts one path segment with a trailing closure or a final use: handler.
-(call_expression
-  (navigation_expression
-    target: (simple_identifier) @_r (#any-of? @_r "app" "routes" "router")
-    suffix: (navigation_suffix
-      suffix: (simple_identifier) @_v (#any-of? @_v "get" "post" "put" "patch" "delete")))
-  (call_suffix
-    [
-      (value_arguments "(" . (value_argument value: (line_string_literal) @literal.route) .)
-      (value_arguments
-        "(" . (value_argument value: (line_string_literal) @literal.route)
-        . (value_argument
-            name: (value_argument_label (simple_identifier) @_use (#eq? @_use "use")))
-        .)
-    ]))
-
 ; Environment variables: ProcessInfo.processInfo.environment["X"], getenv("X"),
 ; Vapor's Environment.get("X").
 (call_expression
@@ -57,3 +41,25 @@
   (simple_identifier) @_g (#eq? @_g "getenv")
   (call_suffix
     (value_arguments . (value_argument value: (line_string_literal) @literal.env_var))))
+
+; Routes. Vapor: app.get("health") { req in ... } or use: show. One path segment
+; only: app.get("users", ":id") spells the path in pieces.
+(call_expression
+  (navigation_expression
+    target: (simple_identifier) @_r (#any-of? @_r "app" "routes" "router")
+    suffix: (navigation_suffix
+      suffix: (simple_identifier) @route.method
+        (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")))
+  (call_suffix
+    [
+      (value_arguments "(" . (value_argument value: (line_string_literal) @route.path) .)
+      (value_arguments
+        "(" . (value_argument value: (line_string_literal) @route.path)
+        . (value_argument
+          name: (value_argument_label) @_u (#match? @_u "^use")
+          value: [
+            (simple_identifier) @route.handler
+            (navigation_expression
+              suffix: (navigation_suffix suffix: (simple_identifier) @route.handler))
+          ]) .)
+    ]) @definition.route)

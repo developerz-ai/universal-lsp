@@ -155,6 +155,10 @@ public:
     /// The bare-name chain (no receiver) for `name` seen from `enclosing`.
     Outcome by_name(std::string_view name, extract::RefContext context, std::uint32_t enclosing);
 
+    /// What serves a route given as a controller's name and its method (or, with
+    /// no `action`, the controller alone), seen from `enclosing` (routes.cpp).
+    Outcome action(std::string_view controller, std::string_view action, std::uint32_t enclosing);
+
     /// `alias S.Repo` after `alias Shop, as: S`: the files of `Shop.Repo`, set
     /// in `imports`, this file's (imports_elixir.cpp).
     void elixir_imports(std::vector<ImportResolution>& imports);

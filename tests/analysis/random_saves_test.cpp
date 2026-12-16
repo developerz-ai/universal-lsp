@@ -118,6 +118,35 @@ TEST(RandomSavesOfScopedImports, PhpLaterSeeds) {
     saves_leave_a_fresh_graph(kScopedPhp, 7);
 }
 
+// Routes and what serves them, each way an edge out of one is made: a name, a
+// closure, a decorated function, an action named by convention, and prefixes
+// from elsewhere in the file.
+TEST(RandomSavesOfRoutes, LeaveWhatAFreshGraphSays) {
+    const test::Project project{
+        {"config/routes.rb",
+         "Rails.application.routes.draw do\n  get 'about', to: 'pages#about'\n"
+         "  namespace :api do\n    resources :users, only: [:show]\n  end\nend\n"},
+        {"app/pages_controller.rb", "class PagesController\n  def about\n    load_page\n  end\n"
+                                    "  def load_page\n  end\nend\n"},
+        {"app/api/users_controller.rb",
+         "module Api\n  class UsersController\n    def show\n    end\n  end\nend\n"},
+        {"web/api.py", "from web.store import load\nrouter = APIRouter(prefix='/shop')\n\n\n"
+                       "@router.get('/{id}')\ndef show(id):\n    return load(id)\n\n\n"
+                       "def other():\n    pass\n"},
+        {"web/store.py", "def load(id):\n    return id\n"},
+        {"src/app.ts", "import { show } from './users';\nimport { auth } from './auth';\n"
+                       "const router = express.Router();\nrouter.get('/:id', auth, show);\n"
+                       "app.use('/users', router);\napp.post('/in', () => { show(); });\n"},
+        {"src/users.ts", "export function show() {}\nexport function list() {}\n"},
+        {"src/auth.ts", "export function auth() {}\n"}};
+    for (std::uint32_t seed = 1; seed <= 8; ++seed) {
+        test::RandomSaves saves(project, seed);
+        for (int edit = 0; edit < 60; ++edit) {
+            ASSERT_EQ(saves.step(), "") << "seed " << seed << ", edit " << edit;
+        }
+    }
+}
+
 std::vector<std::string> languages() {
     std::vector<std::string> out;
     for (const auto& entry : fs::directory_iterator(ULSP_ANALYSIS_FIXTURES)) {

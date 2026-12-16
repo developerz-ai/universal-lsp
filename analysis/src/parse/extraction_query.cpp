@@ -30,6 +30,9 @@ void validate_vocabulary(const CompiledQuery& q) {
         } else if (name.starts_with("reference.")) {
             ok = name == "reference.skip" || name == "reference.local" ||
                  extract::ref_context_from_capture(name.substr(10)).has_value();
+        } else if (name.starts_with("route.")) {
+            ok = std::ranges::find(extract::route_captures, name.substr(6)) !=
+                 extract::route_captures.end();
         } else if (name.starts_with("literal.")) {
             ok = std::ranges::find(plugin::literal_kind_names, name.substr(8)) !=
                  plugin::literal_kind_names.end();

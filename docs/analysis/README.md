@@ -412,8 +412,11 @@ files and rewrites only their edges.
 - **Synthesized**: test file → subject file by naming (`foo.test.ts`,
   `test_foo.py`, `FooTest.java`, `foo_test.go`, `foo_spec.rb`), preferring an
   imported subject; test function → subject function (`test_load` → `load`).
-  Only full pairs. Route → handler and emit → listen wait for plugin framework
-  rules (slice 17).
+  Only full pairs. A route's handler that no reference spells is linked here too
+  (`resolve/routes.cpp`): the function a decorator or an annotation is on
+  (`resolved`), and the action a string names by convention (`users#show`:
+  `heuristic`); every other handler is an ordinary reference in the route
+  ([Routes](../plugins/authoring.md#routes)). Emit → listen is not done.
 
 Goldens: `tests/analysis/fixtures/<language>/resolve/` is a small project;
 `_expected.edges` lists its edges (minus `contains`) with provenance, and

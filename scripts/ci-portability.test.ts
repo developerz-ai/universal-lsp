@@ -1,6 +1,8 @@
 import { expect, it } from 'bun:test';
 import {
   computeAffected,
+  MACOS_SOURCES,
+  macosEngine,
   PORTABILITY_RUNNERS,
   portabilityRunners,
   WINDOWS_SOURCE,
@@ -55,6 +57,8 @@ it('runs it on a pull request only when the diff names Windows or graph-lite cod
   ]);
   expect(cells(['engine/src/runner/windows_stdio.cpp'], true)).toEqual(['windows-2025']);
   expect(cells(['engine/src/watch/rdcw.cpp'], true)).toEqual(['windows-2025']);
+  // A file of Linux's own beside macOS's needs neither.
+  expect(cells(['engine/src/watch/inotify.cpp'], true)).toEqual([]);
   // graph-lite keeps both cells; a build-config change widens to every subsystem, so it does too.
   expect(cells(['graph-lite/src/model.cpp'], true)).toEqual([...PORTABILITY_RUNNERS]);
   expect(cells(['CMakePresets.json'], true)).toEqual([...PORTABILITY_RUNNERS]);
@@ -86,8 +90,41 @@ it('knows every source a CMake file compiles on Windows alone', async () => {
   expect(sources.filter((source) => cells([source], true).length === 0)).toEqual([]);
 });
 
-it('detect tells the planner whether the run is a pull request', async () => {
+it('detect tells the planner which event the run is for', async () => {
   // GITHUB_EVENT_NAME is set by Actions on every run; nothing in ci.yml passes it.
   const detector = await Bun.file(`${REPO_ROOT}/scripts/changed.ts`).text();
-  expect(detector).toContain("process.env.GITHUB_EVENT_NAME === 'pull_request'");
+  expect(detector).toContain('const event = GITHUB_EVENT_NAME as CiEvent;');
+});
+
+it('knows every file that names macOS, and every source a CMake file compiles there alone', async () => {
+  // One it misses would reach a release with no run of the suite on the code it changed.
+  const listed = (file: string) => macosEngine([file]);
+  const named: string[] = [];
+  for (const file of await trackedFiles([
+    'engine',
+    'graph-lite',
+    'analysis',
+    'daemon',
+    'cli',
+    'tests',
+  ])) {
+    if (!/\.(?:cpp|hpp|c|h)$/.test(file) || /^tests\/plugins\/|third_party\//.test(file)) continue;
+    if (/\b__APPLE__\b/.test(await Bun.file(`${REPO_ROOT}/${file}`).text())) named.push(file);
+  }
+  expect(named).toContain('engine/src/workspace/dir_reader_posix.cpp');
+  const engine = await Bun.file(`${REPO_ROOT}/engine/CMakeLists.txt`).text();
+  const apple = /^elseif\(APPLE\)\n([\s\S]*?)^else/m.exec(engine)?.[1] ?? '';
+  const built = [...apple.matchAll(/src\/[\w/]+\.cpp/g)].map(([source]) => `engine/${source}`);
+  expect(built).toContain('engine/src/watch/fsevents.cpp');
+  expect([...named, ...built].filter((file) => !listed(file))).toEqual([]);
+  // Each prefix still names something: a file that moved takes its entry with it.
+  const tree = await trackedFiles();
+  expect(MACOS_SOURCES.filter((path) => !tree.some((file) => file.startsWith(path)))).toEqual([]);
+});
+
+it('runs the engine suite in the macOS cell, only when the plan says so', () => {
+  const suite = ciJobs.portability?.steps.find((s) => s.run?.includes('--macos-dev'));
+  expect(suite?.if).toBe(
+    "matrix.runner == 'macos-15' && needs.detect.outputs.macos_engine == 'true'",
+  );
 });

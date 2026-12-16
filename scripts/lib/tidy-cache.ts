@@ -1,7 +1,8 @@
 /**
  * A content-addressed cache of clean clang-tidy results, so a file whose inputs
  * did not change is not linted again. One entry per linted file, under
- * TIDY_CACHE_DIR; CI restores it from the last push to main.
+ * TIDY_CACHE_DIR; CI restores it from the last push to main, then from the
+ * pull request's own last run (scripts/ci/handover.ts).
  *
  * An entry is a HIT only when every input clang-tidy read is byte-identical:
  *
@@ -234,6 +235,38 @@ export interface TidyCacheOptions {
   changedAt?: (path: string) => Promise<number | undefined>;
 }
 
+/**
+ * The files whose verdict `dir` cannot replay as far as the tree alone can tell: no entry, or
+ * an input in it that differs now. An ESTIMATE, made before anything is configured (the flags
+ * and the binary are not known yet), and used only to plan how many jobs share the work: what
+ * each file gets is decided by `TidyCache.lookup`. An input that is not on this machine, or not
+ * generated yet, says nothing.
+ */
+export async function likelyStale(
+  dir: string,
+  root: string,
+  files: readonly string[],
+  hash: HashFile,
+): Promise<string[]> {
+  const inTree = (path: string) =>
+    path.startsWith(`${root}${sep}`) && !path.startsWith(`${root}${sep}build${sep}`);
+  const stale: string[] = [];
+  for (const file of files) {
+    const stored = Bun.file(entryFile(dir, file));
+    const deps = (await stored.exists()) ? ((await stored.json()) as Partial<Entry>).deps : null;
+    let same = typeof deps === 'object' && deps !== null;
+    for (const [dep, digest] of Object.entries(deps ?? {})) {
+      const now = await hash(dep);
+      if (now === undefined ? inTree(dep) : now !== digest) same = false;
+      if (!same) break;
+    }
+    if (!same) stale.push(file);
+  }
+  return stale;
+}
+
+const entryFile = (dir: string, file: string) => `${dir}/${sha256(file).slice(0, 32)}.json`;
+
 export class TidyCache {
   private byName: Map<string, string[]> | undefined;
   /** Every file replayed this run, with the paths its verdict depends on. */
@@ -262,7 +295,7 @@ export class TidyCache {
   }
 
   private entryPath(file: string) {
-    return `${this.options.dir}/${sha256(file).slice(0, 32)}.json`;
+    return entryFile(this.options.dir, file);
   }
 
   /** The stored clean result when every input is unchanged; undefined on any difference. */

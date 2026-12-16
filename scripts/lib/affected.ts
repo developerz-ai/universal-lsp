@@ -25,12 +25,68 @@ export const PORTABILITY_RUNNERS = ['macos-15', 'windows-2025'] as const;
 export const WINDOWS_SOURCE = /(?:^|[/_.-])(?:win|win32|windows|rdcw)(?=[/_.-]|$)/;
 
 /**
+ * Code that behaves differently on macOS: what `__APPLE__` selects, and the parts built on
+ * what differs there (file events, sockets, ACLs, atomic replacement, inherited modes).
+ * Path prefixes. Guard: ci-portability.test.ts holds every file that names `__APPLE__`, and
+ * every source a CMake file adds under `if(APPLE)`, against it.
+ */
+export const MACOS_SOURCES = [
+  'engine/include/engine/core/private_',
+  'engine/include/engine/core/stdio.hpp',
+  'engine/include/engine/watch/',
+  'engine/src/cache/marker',
+  'engine/src/cache/usage.cpp',
+  'engine/src/core/private_',
+  'engine/src/core/stdio.cpp',
+  'engine/src/core/thread_pool.cpp',
+  'engine/src/daemon/service',
+  'engine/src/daemon/socket',
+  'engine/src/daemon/spawn',
+  'engine/src/edit/file_access_posix.hpp',
+  'engine/src/edit/staged_file_posix.hpp',
+  'engine/src/install/command.cpp',
+  'engine/src/install/config_file.hpp',
+  'engine/src/runner/parent_watch',
+  'engine/src/session/cache_writer.cpp',
+  'engine/src/update/install_location.cpp',
+  'engine/src/watch/',
+  'engine/src/workspace/dir_reader',
+  'graph-lite/src/mapped_file.cpp',
+  'graph-lite/src/owned.hpp',
+  'graph-lite/src/persistence_',
+  'packaging/launchd/',
+  'tests/analysis/robustness_test.cpp',
+  'tests/engine/cli/serve_smoke_test.cpp',
+  'tests/engine/core/private_dir_test.cpp',
+  'tests/engine/daemon/process.hpp',
+  'tests/engine/index/marker_',
+  'tests/graph-lite/persistence_permissions_test.cpp',
+];
+
+/**
+ * Does the change need the engine's suite run on macOS? ~15 minutes of the dearest runner, on
+ * every event only for a diff that names code macOS runs differently. A release runs it
+ * before it publishes, whatever changed (release.yml `macos`).
+ */
+export const macosEngine = (changedFiles: readonly string[]): boolean =>
+  changedFiles.some(
+    (file) =>
+      file === UNKNOWN_BASE ||
+      (MACOS_SOURCES.some((path) => file.startsWith(path)) &&
+        !WINDOWS_SOURCE.test(file) &&
+        !LINUX_SOURCE.test(file)),
+  );
+
+/** A source only the Linux build compiles, beside one of macOS's own. */
+const LINUX_SOURCE = /(?:^|[/_.-])(?:linux|inotify)(?=[/_.-]|$)/;
+
+/**
  * The macOS and Windows cells a run needs. A graph-lite change keeps both, on
- * every event: its persistence layer is per-OS code behind one ABI. Any other
- * build runs the Windows engine suite on main, in the merge queue and by hand —
- * and on a pull request only when the diff names a Windows source. The cell is
- * 6-12 minutes on its own (cold Windows compile, slow process start), so on
- * every PR it alone held the required check past its 3-minute budget; a break
+ * every event: its persistence layer is per-OS code behind one ABI. So does a change to
+ * code macOS runs differently (macosEngine). Any other build runs the Windows engine suite
+ * on main, in the merge queue and by hand — and on a pull request only when the diff names a
+ * Windows source. The cell is 6-12 minutes on its own (cold Windows compile, slow process
+ * start), so on every PR it alone held the required check past its 3-minute budget; a break
  * in shared code now shows on the push to main, which a release must be green on.
  */
 export function portabilityRunners(
@@ -38,10 +94,12 @@ export function portabilityRunners(
   changedFiles: readonly string[],
   pullRequest: boolean,
 ): string[] {
-  if (subsystems.includes('graph-lite')) return [...PORTABILITY_RUNNERS];
+  const [macos, windows] = PORTABILITY_RUNNERS;
+  if (subsystems.includes('graph-lite')) return [macos, windows];
   if (subsystems.length === 0) return [];
-  if (pullRequest && !changedFiles.some((file) => WINDOWS_SOURCE.test(file))) return [];
-  return [PORTABILITY_RUNNERS[1]];
+  const cells: string[] = macosEngine(changedFiles) ? [macos] : [];
+  if (!pullRequest || changedFiles.some((file) => WINDOWS_SOURCE.test(file))) cells.push(windows);
+  return cells;
 }
 
 /** Who must be re-verified when a subsystem changes. Dependencies flow one way. */
@@ -63,22 +121,28 @@ const DEPENDENTS: Record<Subsystem, Subsystem[]> = {
 export const BUILD_LANE_SCRIPTS = [
   'scripts/asan-shard.ts',
   'scripts/ci/apt-install.sh',
+  'scripts/ci/compile-objects.ts',
+  'scripts/ci/handover.ts',
   'scripts/changed.ts',
   'scripts/dz-cutover-inventory.ts',
   'scripts/grammar-smoke.ts',
   'scripts/lib/affected.ts',
   'scripts/lib/asan-shards.ts',
+  'scripts/lib/ci-plan.ts',
   'scripts/lib/cli.ts',
   'scripts/lib/cmd.ts',
+  'scripts/lib/donor-runs.ts',
   'scripts/lib/dz-cutover.ts',
   'scripts/lib/gate.ts',
   'scripts/lib/git.ts',
   'scripts/lib/log.ts',
+  'scripts/lib/release-only.ts',
   'scripts/lib/sanitizer-commands.ts',
   'scripts/lib/scratch.ts',
   'scripts/lib/test-budget.ts',
   'scripts/lib/tree-lock.ts',
   'scripts/lib/pool.ts',
+  'scripts/lib/verified-tree.ts',
   'scripts/perf/query-growth.ts',
   'scripts/release/native-build.ts',
   'scripts/sanitizer-commands.ts',

@@ -119,10 +119,11 @@ describe('the workflows that cache .debs', () => {
             "github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true'",
           );
           // A matrix job saves from one cell: the others would race it for the key.
-          if (id === 'build')
-            expect(save.if).toEndWith("&& matrix.compiler == 'gcc' && matrix.shard == 1");
+          if (id === 'build') expect(save.if).toEndWith("&& matrix.compiler == 'gcc'");
           if (id === 'tidy') expect(save.if).toEndWith('&& strategy.job-index == 0');
-          saves.push(name);
+          // The same entry as the release job's, on the pushes that skip that job.
+          if (id === 'fill') expect(save.if).toEndWith("&& matrix.cache == 'release'");
+          else saves.push(name);
         }
       }
     }

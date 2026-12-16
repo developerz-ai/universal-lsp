@@ -5,11 +5,13 @@ import { REPO_ROOT } from './git.ts';
 import { PINNED_CLANG_TIDY } from './prereqs.ts';
 import { importClosure, relativeImports } from './script-imports.ts';
 import {
+  enforcedChecks,
   lintSources,
   parseTidyArgs,
   parseTidyCosts,
   parseTidyLog,
   planShards,
+  runCosts,
   shardFiles,
   TIDY_DRIVER,
   TidyUsageError,
@@ -217,7 +219,7 @@ describe('tidyScope', () => {
     'scripts/ci-parity.test.ts',
     'scripts/vendor/sync.ts',
     'bin/check',
-    '.github/workflows/nightly.yml',
+    '.github/workflows/micro.yml',
     '.github/dependabot.yml',
     '.claude/skills/check/SKILL.md',
     'package.json',
@@ -279,28 +281,28 @@ describe('shards', () => {
   it('plans by measured cost: no job for nothing, one per budget, at most six', () => {
     expect(planShards([], flat(1).costs)).toEqual([]);
     expect(planShards(flat(1).files, flat(1).costs)).toEqual(['1/1']);
-    // 160 x 10 s is exactly one budget; one more file needs a second shard.
-    expect(planShards(flat(160).files, flat(160).costs)).toHaveLength(1);
-    expect(planShards(flat(161).files, flat(161).costs)).toEqual(['1/2', '2/2']);
+    // 100 x 10 s is exactly one budget; one more file needs a second shard.
+    expect(planShards(flat(100).files, flat(100).costs)).toHaveLength(1);
+    expect(planShards(flat(101).files, flat(101).costs)).toEqual(['1/2', '2/2']);
     expect(planShards(flat(5000).files, flat(5000).costs)).toHaveLength(6);
     // Never more jobs than files, however slow each one is.
     expect(planShards(flat(3, 5000).files, flat(3, 5000).costs)).toEqual(['1/3', '2/3', '3/3']);
   });
 
   it('an unmeasured file costs the median measured one', () => {
-    const { costs } = flat(5, 800);
+    const { costs } = flat(5, 500);
     const fresh = Array.from({ length: 4 }, (_, i) => `engine/src/new${i}.cpp`);
-    // Four unmeasured files at the 800 s median are two budgets, not four seconds.
+    // Four unmeasured files at the 500 s median are two budgets, not four seconds.
     expect(planShards(fresh, costs)).toEqual(['1/2', '2/2']);
   });
 
   it('deals every file into exactly one shard, whatever order they arrive in', () => {
     const { files, costs } = flat(462);
     const shards = split(files, costs);
-    expect(shards).toHaveLength(3);
+    expect(shards).toHaveLength(5);
     expect(shards.flat().sort()).toEqual([...files].sort());
-    expect(shards.map((s) => s.length)).toEqual([154, 154, 154]);
-    const spec = { index: 2, count: 3 };
+    expect(shards.map((s) => s.length)).toEqual([93, 93, 92, 92, 92]);
+    const spec = { index: 2, count: 5 };
     expect(shardFiles([...files].reverse(), spec, costs)).toEqual(shards[1] as string[]);
   });
 
@@ -445,5 +447,52 @@ describe('parseTidyArgs', () => {
     '@args.rsp',
   ])('rejects %s: every worker could write the same files', (flag) => {
     expect(() => parseTidyArgs(['--all', '--', flag], 8)).toThrow(TidyUsageError);
+  });
+});
+
+describe('the run the cache shortens', () => {
+  const files = Array.from({ length: 400 }, (_, i) => `engine/src/f${i}.cpp`);
+  const costs = Object.fromEntries(files.map((file) => [file, 20]));
+
+  it('plans for the files that will be linted, not for those that are replayed', () => {
+    expect(planShards(files, runCosts(files, costs, undefined))).toHaveLength(6);
+    expect(planShards(files, runCosts(files, costs, []))).toEqual(['1/1']);
+    expect(planShards(files, runCosts(files, costs, files.slice(0, 80)))).toHaveLength(2);
+    // Not measured and to be linted: the median of the table, whatever is replayed.
+    const added = [...files, 'engine/src/new.cpp'];
+    expect(runCosts(added, costs, ['engine/src/new.cpp'])['engine/src/new.cpp']).toBe(20);
+  });
+
+  it('deals every file into exactly one shard for one list, the replayed ones included', () => {
+    const weights = runCosts(files, costs, files.slice(0, 101));
+    const specs = planShards(files, weights);
+    const shards = specs.map((_, i) =>
+      shardFiles(files, { index: i + 1, count: specs.length }, weights),
+    );
+    expect(shards.flat().sort()).toEqual([...files].sort());
+    const linted = shards.map((s) => s.filter((f) => files.indexOf(f) < 101).length);
+    expect(Math.max(...linted) - Math.min(...linted)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('enforcedChecks', () => {
+  it('drops exactly the groups of .clang-tidy whose findings fail nothing', async () => {
+    const config = await Bun.file(`${REPO_ROOT}/.clang-tidy`).text();
+    expect(enforcedChecks(config)).toBe(
+      '--checks=-cert-*,-cppcoreguidelines-*,-misc-*,-modernize-*,-portability-*',
+    );
+  });
+
+  it('refuses a configuration it cannot read, rather than dropping an enforced check', () => {
+    const config = (checks: string, errors: string) =>
+      `Checks: >\n  -*,\n  ${checks}\n\nWarningsAsErrors: "${errors}"\n`;
+    expect(enforcedChecks(config('bugprone-*, misc-*', 'bugprone-*'))).toBe('--checks=-misc-*');
+    for (const [checks, errors] of [
+      ['bugprone-*, misc-const-correctness', 'bugprone-*'],
+      ['bugprone-*', 'misc-unused-parameters'],
+      ['bugprone-*', 'performance-*'],
+      ['bugprone-*', ''],
+    ] as const)
+      expect(() => enforcedChecks(config(checks, errors))).toThrow(TidyUsageError);
   });
 });

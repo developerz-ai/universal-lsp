@@ -44,7 +44,7 @@ describe('computeAffected', () => {
     expect(a.subsystems).toHaveLength(5 + 1);
   });
 
-  // The build lanes run six scripts (below). Any other one — a guard, the local
+  // The build lanes run a few scripts (below). Any other one — a guard, the local
   // gate, dev-time QA, release or perf tooling, a script test — changes what the
   // whole-tree lane checks, not what compiles.
   it('skips the build for a script, command or workflow no build lane runs', () => {
@@ -59,7 +59,7 @@ describe('computeAffected', () => {
       'scripts/format.ts',
       'bin/dev',
       '.clang-format',
-      '.github/workflows/nightly.yml',
+      '.github/workflows/micro.yml',
     ])
       expect({ f, build: computeAffected([f]).buildNeeded }).toEqual({ f, build: false });
     for (const f of [...BUILD_LANE_SCRIPTS, '.github/workflows/ci.yml', 'bunfig.toml'])

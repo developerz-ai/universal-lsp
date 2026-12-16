@@ -1,17 +1,23 @@
 #!/usr/bin/env bun
 /**
- * A release ships the exact commit CI already judged: the tagged commit is the
- * squash of a release PR on main, and ci.yml's push run grades it with the
- * required "Aggregate CI" check. Re-running the whole gate on one release runner
- * (ASan included) took longer than the job's timeout and proved nothing new, so
- * release.yml's `verify` job waits for that verdict instead.
+ * A release ships code CI already judged: the required "Aggregate CI" check of main's push
+ * run. Re-running the whole gate on one release runner (ASan included) took longer than the
+ * job's timeout and proved nothing new, so release.yml's `verify` job waits for that verdict.
+ *
+ * The tagged commit is a version bump, and ci.yml runs only the guards on one: its own green
+ * says nothing about the code under it. So every commit must have passed from the tag down to
+ * the first that CI built and tested. Without that a red main could be released by merging
+ * the release PR on top of it.
  *
  *   bun run scripts/release/ci-passed.ts --sha <commit> [--timeout-min 60]
  *
- * Needs GH_TOKEN with `checks: read` and GITHUB_REPOSITORY.
+ * Needs GH_TOKEN with `checks: read`, GITHUB_REPOSITORY and the commits' history.
  */
+import { computeAffected } from '../lib/affected.ts';
 import { run } from '../lib/cmd.ts';
+import { REPO_ROOT } from '../lib/git.ts';
 import { fail, ok } from '../lib/log.ts';
+import { releaseOnly } from '../lib/release-only.ts';
 
 export const REQUIRED_CHECK = 'Aggregate CI';
 
@@ -27,6 +33,34 @@ export function verdict(runs: CheckRun[]): Verdict {
   if (runs.some((r) => r.status === 'completed' && r.conclusion === 'success')) return 'passed';
   if (runs.length === 0 || runs.some((r) => r.status !== 'completed')) return 'pending';
   return 'failed';
+}
+
+/** More commits than this in a row that build nothing is a history somebody should look at. */
+const MAX_UNBUILT = 50;
+
+/**
+ * `sha` and the commits under it, down to the first whose push run built and tested the code:
+ * the ones whose verdicts together say that the code at `sha` passed.
+ */
+export async function commitsToJudge(sha: string, root = REPO_ROOT): Promise<string[]> {
+  const git = async (...argv: string[]) => {
+    const done = await run(['git', ...argv], root);
+    if (done.code !== 0)
+      throw new Error(`git ${argv.join(' ')}: ${done.stderr.trim()}. Fix: fetch the full history`);
+    return done.stdout;
+  };
+  const commits = [sha];
+  for (let at = sha; commits.length <= MAX_UNBUILT; ) {
+    const parent = (await git('rev-parse', '--verify', `${at}^`)).trim();
+    const changed = (await git('diff', '-z', '--no-renames', '--name-only', parent, at))
+      .split('\0')
+      .filter(Boolean);
+    if (computeAffected(changed).buildNeeded && !(await releaseOnly(parent, at, root)))
+      return commits;
+    commits.push(parent);
+    at = parent;
+  }
+  throw new Error(`none of the ${MAX_UNBUILT} commits up to ${sha} builds anything`);
 }
 
 async function checkRuns(repo: string, sha: string): Promise<CheckRun[]> {
@@ -63,6 +97,20 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const deadline = Date.now() + timeoutMin * 60_000;
+  for (const commit of await commitsToJudge(sha)) {
+    const code = await judge(repo, commit, deadline, timeoutMin);
+    if (code !== 0) return code;
+  }
+  return 0;
+}
+
+/** Wait for the verdict on one commit: 0 when it passed, 1 when it failed or never came. */
+async function judge(
+  repo: string,
+  sha: string,
+  deadline: number,
+  timeoutMin: number,
+): Promise<number> {
   for (;;) {
     const v = verdict(await checkRuns(repo, sha));
     if (v === 'passed') {

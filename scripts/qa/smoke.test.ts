@@ -248,6 +248,31 @@ describe('smoke baselines', () => {
     expect(c.detail).toContain('re-pin');
   });
 
+  // Nightly 49672849898 failed the ripgrep RSS row: 100 MiB against an 86 MiB pin
+  // (±15%) on a new EPYC runner, while 49373680047 read 90 MiB on the old Xeon one.
+  // The pin was moved to 95 MiB for the float, not the tolerance. Both observed
+  // readings must pass; a real jump past the band must still fail.
+  it('grades both observed ripgrep runner readings as pass, a real jump as regressed', async () => {
+    const file = smokeBaselineFile('ripgrep');
+    const baseline = parseSmokeBaseline(
+      await Bun.file(file).json(),
+      file,
+      smokeCorpus('ripgrep', '14.1.1@4649aa970061'),
+    );
+    expect(baseline.metrics.init_rss_mib.tolerance).toBe(0.15);
+    for (const mib of [90, 100]) {
+      const m = good();
+      m.init.rssKib = mib * 1024;
+      const c = check(m, 'init peak RSS', baseline);
+      expect(c.verdict).toBe('pass');
+    }
+    const m = good();
+    m.init.rssKib = Math.round(baseline.metrics.init_rss_mib.value * 1.3 * 1024);
+    const c = check(m, 'init peak RSS', baseline);
+    expect(c.verdict).toBe('fail');
+    expect(c.detail).toContain('regressed');
+  });
+
   it('rejects a baseline for another pin, a stored target or a missing metric', () => {
     expect(() => parseSmokeBaseline(pinned(), 'x.json', 'x v2@def')).toThrow('pin moved');
     const target = pinned();

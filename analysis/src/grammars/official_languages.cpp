@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -64,13 +65,15 @@ const OfficialRow* find_official_row(std::string_view id) noexcept {
 
 const OfficialLanguage& official_language(const OfficialRow& row) {
     static std::array<Slot, generated::kOfficialRows.size()> slots;
-    const auto index = &row - generated::kOfficialRows.data();
-    if (index < 0 || std::cmp_greater_equal(index, slots.size())) {
+    const OfficialRow* first = generated::kOfficialRows.data();
+    // std::less orders any two pointers; subtracting them is only defined within the table.
+    constexpr std::less<const OfficialRow*> before;
+    if (before(&row, first) || !before(&row, first + slots.size())) {
         throw core::InvariantError("analysis::official_language",
                                    "'" + std::string(row.id) + "' is no row of official_rows()",
                                    "pass the row itself, not a copy");
     }
-    Slot& slot = slots.at(static_cast<std::size_t>(index));
+    Slot& slot = slots.at(static_cast<std::size_t>(&row - first));
     if (const auto* ready = slot.ready.load(std::memory_order_acquire)) {
         return *ready;
     }

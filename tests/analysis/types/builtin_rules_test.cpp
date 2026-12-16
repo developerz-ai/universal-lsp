@@ -3,12 +3,14 @@
 // from a warm cache, or indexes one language, must not pay for every language's.
 #include "analysis/official_languages.hpp"
 #include "analysis/types/rules.hpp"
+#include "engine/core/error.hpp"
 #include "engine/plugin/official.hpp"
 
 #include <gtest/gtest.h>
 
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -34,6 +36,17 @@ TEST(BuiltinTypeRules, ALanguagesRulesAreTheOnesItsPluginDeclares) {
         }
     }
     EXPECT_GE(with_types, 7U) << "lua, typescript, tsx, python, go, java, rust";
+}
+
+// A row is told by its address: one that only looks like it has no slot.
+TEST(OfficialLanguage, ACopyOfARowIsRefused) {
+    const std::vector<OfficialRow> copies(official_rows().begin(), official_rows().end());
+    for (const OfficialRow& copy : copies) {
+        EXPECT_THROW(official_language(copy), ulsp::core::InvariantError) << copy.id;
+    }
+    for (const OfficialRow& row : official_rows()) {
+        EXPECT_EQ(official_language(row).spec.grammar->id, row.id);
+    }
 }
 
 // In a process of its own (the threadsafe style re-executes this test alone):

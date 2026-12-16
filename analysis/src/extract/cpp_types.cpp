@@ -60,35 +60,36 @@ public:
                        : std::string{};
         }
         if (kind == "field_expression") {
-            const auto field = field_of(node, "field");
+            const auto field = field_of(node, Field::field);
             return type_of(field) == "field_identifier"
                        ? then(object(node, depth), "." + std::string(text(field)))
                        : std::string{};
         }
         if (kind == "pointer_expression") {
-            return then(of(field_of(node, "argument"), depth + 1),
-                        text(field_of(node, "operator")));
+            return then(of(field_of(node, Field::argument), depth + 1),
+                        text(field_of(node, Field::operator_)));
         }
         if (kind == "subscript_expression") {
-            return then(of(field_of(node, "argument"), depth + 1), "[]");
+            return then(of(field_of(node, Field::argument), depth + 1), "[]");
         }
         if (kind == "compound_literal_expression") {
-            return value_of(cpp_type_text(text(field_of(node, "type"))));
+            return value_of(cpp_type_text(text(field_of(node, Field::type))));
         }
         if (kind == "cast_expression") {
-            return value_of(cpp_type_text(text(field_of(node, "type"))));
+            return value_of(cpp_type_text(text(field_of(node, Field::type))));
         }
         if (kind == "new_expression") {
-            const auto type = cpp_type_text(text(field_of(node, "type")));
+            const auto type = cpp_type_text(text(field_of(node, Field::type)));
             return type.empty() ? type : type + "*{}";
         }
         return kind == "call_expression" ? call(node, depth) : std::string{};
     }
 
     std::string object(TSNode field_expression, int depth) const {
-        auto out = of(field_of(field_expression, "argument"), depth + 1);
-        return text(field_of(field_expression, "operator")) == "->" ? then(std::move(out), "*")
-                                                                    : out;
+        auto out = of(field_of(field_expression, Field::argument), depth + 1);
+        return text(field_of(field_expression, Field::operator_)) == "->"
+                   ? then(std::move(out), "*")
+                   : out;
     }
 
 private:
@@ -106,7 +107,7 @@ private:
     }
 
     std::string call(TSNode node, int depth) const {
-        const auto function = field_of(node, "function");
+        const auto function = field_of(node, Field::function);
         if (type_of(function) == "field_expression") {
             auto out = of(function, depth + 1);
             return out.empty() ? out : out + "()";
@@ -121,7 +122,7 @@ private:
             return value_of(arguments);
         }
         constexpr std::array<Text, 3> same{"std::move", "std::forward", "std::as_const"};
-        const auto list = field_of(node, "arguments");
+        const auto list = field_of(node, Field::arguments);
         if (one_of(name, same)) {
             return ts_node_named_child_count(list) == 1
                        ? of(ts_node_named_child(list, 0), depth + 1)
@@ -190,7 +191,7 @@ CppDeclared cpp_declared(TSNode type, TSNode declarator, Text source) {
             break;
         }
         if (kind == "qualified_identifier" || kind == "template_function") {
-            node = field_of(node, "name");
+            node = field_of(node, Field::name);
             continue;
         }
         if (kind == "pointer_declarator" || kind == "array_declarator") {
@@ -207,11 +208,11 @@ CppDeclared cpp_declared(TSNode type, TSNode declarator, Text source) {
                 }
             }
         } else if (kind == "init_declarator") {
-            value = field_of(node, "value");
+            value = field_of(node, Field::value);
         } else if (kind != "reference_declarator" && kind != "attributed_declarator") {
             return {}; // a structured binding, an operator, a pack
         }
-        const auto inner = field_of(node, "declarator");
+        const auto inner = field_of(node, Field::declarator);
         node = ts_node_is_null(inner) && ts_node_named_child_count(node) > 0
                    ? ts_node_named_child(node, kind == "attributed_declarator"
                                                    ? 0
@@ -239,7 +240,7 @@ CppDeclared cpp_declared(TSNode type, TSNode declarator, Text source) {
         const auto kind = type_of(type);
         const bool tagged = kind == "struct_specifier" || kind == "class_specifier";
         if (kind == "type_identifier" || kind == "qualified_identifier" ||
-            kind == "template_type" || (tagged && ts_node_is_null(field_of(type, "body")))) {
+            kind == "template_type" || (tagged && ts_node_is_null(field_of(type, Field::body)))) {
             auto spelled = cpp_type_text(written);
             out.type = spelled.empty() ? spelled : value_of(spelled + stars);
         }

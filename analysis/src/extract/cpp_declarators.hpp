@@ -7,7 +7,9 @@
 
 #include <tree_sitter/api.h>
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -17,9 +19,43 @@ inline std::string_view type_of(TSNode node) {
     return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
 }
 
-inline TSNode field_of(TSNode node, std::string_view field) {
-    return ts_node_child_by_field_name(node, field.data(),
-                                       static_cast<std::uint32_t>(field.size()));
+/// The fields the C and C++ readers ask for, by the grammar's names below.
+enum class Field : std::uint8_t {
+    argument,
+    arguments,
+    body,
+    declarator,
+    default_value,
+    directive,
+    field,
+    function,
+    name,
+    operator_,
+    parameters,
+    path,
+    right,
+    type,
+    value,
+};
+
+inline constexpr std::array<std::string_view, 15> kFieldNames = {
+    "argument",   "arguments", "body",     "declarator", "default_value",
+    "directive",  "field",     "function", "name",       "operator",
+    "parameters", "path",      "right",    "type",       "value"};
+
+/// The node's child in `field`. tree-sitter finds a field by comparing its name
+/// with each of the grammar's, so a thread asks once per grammar, not per node.
+inline TSNode field_of(TSNode node, Field field) {
+    thread_local const TSLanguage* grammar = nullptr;
+    thread_local std::array<TSFieldId, kFieldNames.size()> ids{};
+    if (const auto* of = ts_node_language(node); of != grammar) {
+        std::ranges::transform(kFieldNames, ids.begin(), [&](std::string_view name) {
+            return ts_language_field_id_for_name(of, name.data(),
+                                                 static_cast<std::uint32_t>(name.size()));
+        });
+        grammar = of;
+    }
+    return ts_node_child_by_field_id(node, ids[static_cast<std::size_t>(field)]);
 }
 
 /// `using`, its `namespace` or `enum` if any, and the name: a comment may stand
@@ -49,7 +85,7 @@ struct AliasParts {
 
 /// `namespace name = target;`: a comment may stand in it anywhere.
 inline AliasParts alias_parts(TSNode node) {
-    AliasParts out{field_of(node, "name"), {}};
+    AliasParts out{field_of(node, Field::name), {}};
     for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
         const auto child = ts_node_named_child(node, i);
         if (!ts_node_is_extra(child) && !ts_node_eq(child, out.name)) {
@@ -113,7 +149,7 @@ void declared_variables(TSNode declarator, Fn&& fn) {
         if (!wrapper) {
             return; // an abstract declarator, or `int X::y`
         }
-        auto inner = field_of(node, "declarator");
+        auto inner = field_of(node, Field::declarator);
         if (kind == "function_declarator" && type_of(inner) != "parenthesized_declarator") {
             return;
         }

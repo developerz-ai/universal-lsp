@@ -177,7 +177,7 @@ layer can make such a parse finish; the stop token is checked inside the parse a
 cursor and both return when asked. The extractor's own passes after them are not
 cancellable, which is why the suite also bounds how long after the stop request a case may
 return. **Nothing gives a file a time budget by itself**: the caller's stop token is the only
-limit (see Gaps). `fuzz_extract` is the open-ended version (nightly, ASan + UBSan).
+limit (see Gaps). `fuzz_extract` is the open-ended version (`bin/check --deep`, ASan + UBSan).
 
 ### Gaps
 

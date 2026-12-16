@@ -31,7 +31,7 @@ Numeric targets for spec §13. Pinned 2026-12-07 by
 | ------------------------------------------------------------- | --------------------------------------------- |
 | Micro benches (instruction counts)                            | PR gate ±3%, affected benches only            |
 | Deterministic counters (B/node, allocs, peak RSS, fixed seed) | PR gate ±2%                                   |
-| Macro (corpus index, query replay)                            | Nightly trend, alert at ±10%; never a PR gate |
+| Macro (corpus index, query replay)                            | Release trend, alert at ±10%; never a PR gate |
 
 When you add a bench for a target above, follow
 [slice 23](../plans/2026/12/07/101-finish-engine-replace-codegraph/23-perf-benchmarks.md)
@@ -48,7 +48,7 @@ What runs today:
   above: past it the gate fails however small the drift (`off target`), so tolerances
   cannot walk a met target back out of reach. `indexed_kloc` is the lines of the files
   the index parsed; `live_anon_mb_per_mloc` divides the committer's anonymous RSS by it —
-  the unit of the memory target. On main and nightly; on a PR only when it touches the
+  the unit of the memory target. At every engine release; on a PR only when it touches the
   gate itself (`bench/**`, `scripts/perf/**`, the workflow). The JSON and the table are the
   run's artifact and summary.
 - **Micro (PR gate)**: `.github/workflows/micro.yml` runs `scripts/perf/micro.ts`: each
@@ -65,15 +65,17 @@ What runs today:
   belong to a compiler: the baseline names its toolchain and another is refused, not
   compared — run it where CI does, or `--record` for a local before/after. On a PR it runs
   when the diff reaches a kernel's sources, and then only the kernels it reaches
-  (`KERNEL_SOURCES`); on main and nightly, all of them.
+  (`KERNEL_SOURCES`); at every engine release, all of them. `bin/check` estimates the
+  verdict before a push (`scripts/perf/micro-estimate.ts`): it measures those kernels here at
+  the merge base and now, and moves each pin by the same ratio.
   A kernel without a pin reads `no baseline` and fails, with the JSON block to commit.
 - **Query cost (PR gate)**: `scripts/perf/query-growth.ts`, in `bin/check` and CI's release
   job. It runs `symbol`, `search`, `relations`, `impact` and `explore` on generated
   projects of 100 and 800 files under callgrind and bounds the instructions each further
   file adds at 45k. Measured 22k to 32k; the `symbol` of #150, 30 times slower on a large
-  repository, 72k to 80k. The macro bench saw that one only on main.
-- **Trend (nightly dashboard)**: after the macro bench, `scripts/perf/trend.ts` lays the
-  run beside the last 14 successful runs on main (their `perf-<corpus>` artifacts, kept 30
+  repository, 72k to 80k. The macro bench saw that one only after the merge.
+- **Trend (release dashboard)**: after the macro bench, `scripts/perf/trend.ts` lays the
+  run beside the last 14 successful runs at an engine tag (their `perf` artifacts, kept 90
   days): a table in the run summary, `⚠` and a workflow warning for a metric more than 10%
   from the history's median, and `<corpus>-trend.json` in the artifact. It never fails;
   the gate does.

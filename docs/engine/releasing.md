@@ -10,7 +10,7 @@ deb/rpm) and `ulsp update` are in [distribution.md](distribution.md).
 | ------------------------------------------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------------ |
 | [`release-please.yml`](../../.github/workflows/release-please.yml) | push to `main`                                          | keeps one release PR per product; tags a merged one, opens a draft |
 | [`release.yml`](../../.github/workflows/release.yml)               | dispatched at a `v*` / `graph-lite-v*` tag              | fills the draft (tarballs, checksums, SBOM, signature), publishes  |
-| [`images.yml`](../../.github/workflows/images.yml)                 | push to `main`, CI completing, dispatched at a `v*` tag | `ghcr.io/developerz-ai/ulsp` and `ulsp-ci`                         |
+| [`images.yml`](../../.github/workflows/images.yml)                 | dispatched at a `v*` tag; `ulsp-ci` when its file changes | `ghcr.io/developerz-ai/ulsp` and `ulsp-ci`                         |
 | [`pr-title.yml`](../../.github/workflows/pr-title.yml)             | a PR opened or its title edited                         | refuses a title that is not a conventional commit                  |
 
 ## Two products, two versions
@@ -48,21 +48,28 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    the manifest and adds the new section to its changelog. Edit nothing in it:
    the next push to `main` regenerates it. To change what it says, fix the
    commit subject's source, a PR title, before merging that PR.
-3. **Approve its waiting CI if the PR is still blocked.** `Aggregate CI` can be
+3. **Run the deep checks on `main`**: `heavy bin/check --deep`. Fuzzing, the soak, TSan,
+   SCIP ground truth in seven languages and the corpus smoke: no workflow runs them, and
+   this is the only time they run. It names any missing toolchain (Go, a JDK, Rust) in its
+   first step, and goes on after a fix with `--from <step>`. The release PR runs only the
+   guards in CI: its diff is versions and prose (`scripts/lib/release-only.ts`), and
+   `release.yml` requires green CI on every commit under the tag down to the last that
+   was built and tested (`scripts/release/ci-passed.ts`).
+4. **Approve its waiting CI if the PR is still blocked.** `Aggregate CI` can be
    green on the head commit and the PR blocked all the same: GitHub holds the
    `pull_request` runs of a bot-opened PR as `action_required`, and the
    dispatched run's check does not join the PR's own checks (seen on #235, which
    became mergeable only once the held run passed). Read the diff (version files,
    manifest, changelog, nothing else), then press "Approve workflows to run" on
    the PR, or `gh api -X POST repos/{owner}/{repo}/actions/runs/<id>/approve`.
-4. **Merge it when `main` is what you want to ship**, with its CI green. Squash,
+5. **Merge it when `main` is what you want to ship**, with its CI green. Squash,
    title untouched. With both release PRs open, merge one and wait for
    `release-please.yml` to refresh the other: they edit neighbouring lines of the
    manifest, so the second conflicts until it is regenerated
    (`always-update` in `release-please-config.json` is what makes that happen).
-5. **Nothing else.** `release-please.yml` runs on that merge, tags the merge
+6. **Nothing else.** `release-please.yml` runs on that merge, tags the merge
    commit, opens the tag's GitHub release as a **draft**, and dispatches
-   `release.yml` (and, for the engine, `images.yml`) at the tag. `release.yml`
+   `release.yml` (and, for the engine, `images.yml`, `micro.yml` and `perf.yml`) at the tag. `release.yml`
    builds, signs, attaches every asset to the draft, writes its body and
    publishes it as the last step.
 
@@ -70,7 +77,7 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
 run's own `GITHUB_TOKEN`, which expires with the job. GitHub starts no workflow
 for a pull request or tag that token creates, so the workflow starts them
 itself with `gh workflow run`, GitHub's documented exception: `ci.yml` on the
-release PR's branch, so `Aggregate CI` runs on the PR's head commit (step 3 when
+release PR's branch, so `Aggregate CI` runs on the PR's head commit (step 4 when
 the PR is blocked even so), and `release.yml` at each new tag. `release.yml` refuses to run
 from any ref that is not a `v*` or `graph-lite-v*` tag, and its `tag` input must
 name the same tag. npm publishes through trusted publishing (OIDC), not a token.
@@ -167,14 +174,15 @@ rather than shipping a partial one.
 
 The macOS and Windows builds are one script, `scripts/release/native-build.ts`:
 configure and build `release-static`, stage the symbols (macOS: `.dSYM`, strip,
-ad-hoc re-sign), then `ulsp --version` and the grammar smoke. `nightly.yml`'s
-`native` job runs it with the release's exact matrix and steps
-(`scripts/release-parity.test.ts` holds them equal), so a break that only shows
-off Linux is a red nightly, never a failed tag. To rehearse before a tag:
-`gh workflow run nightly.yml --ref <branch>`. On a PR, ci.yml's `portability`
-job builds graph-lite standalone on `macos-15` and `windows-2025` whenever the
-diff reaches graph-lite. The nightly's `macos` job also builds the dev preset on `macos-15` and runs
-the whole engine suite there (`native-build.ts --macos-dev`).
+ad-hoc re-sign), then `ulsp --version` and the grammar smoke. `release.yml` runs it at the
+tag, and its `macos` job runs the whole engine suite there (`native-build.ts --macos-dev`)
+before anything is signed. A failure in either leaves the release a draft: fix it on `main`
+and merge the next release PR.
+
+Before that, a break shows where it is cheap to see. ci.yml's `portability` job builds and
+tests Windows after every engine merge, and on a PR that names Windows or graph-lite code; it
+runs the macOS suite for a diff that names code macOS runs differently (`MACOS_SOURCES` in
+`scripts/lib/affected.ts`), and builds graph-lite standalone on both for a graph-lite change.
 
 Windows builds with the **clang bundled in Visual Studio** (`VC\Tools\Llvm\x64\bin`,
 found by `vswhere`), never a standalone LLVM. The MSVC STL refuses any clang older
@@ -302,27 +310,28 @@ docker run --rm --entrypoint /ulsp ghcr.io/developerz-ai/ulsp:v0.1.0 --version
 | Tag            | Means                                                   | Moves        |
 | -------------- | ------------------------------------------------------- | ------------ |
 | `vX.Y.Z`       | a release                                               | never        |
-| `sha-<commit>` | the image for a commit on `main` or a tag               | never        |
+| `sha-<commit>` | the image of a release's commit                         | never        |
 | `src-<hash>`   | identity: a hash of everything the Dockerfile copies in | never        |
-| `latest`       | the newest `main` commit whose CI run is green          | on promotion |
+| `latest`       | the newest stable release                               | at a release |
 
 Pin `vX.Y.Z` or a digest. `latest` is a channel, not a version.
 
 ### How images are built and promoted
 
+- **Built at a release**, not at every merge: an engine merge always changes the inputs, so
+  each one was two cold static builds.
 - **Build only when the inputs changed.** `scripts/release/build-hash.ts` hashes
   what `docker/release.Dockerfile` copies in, reading the list from the
   Dockerfile's own `COPY` lines. If `src-<hash>` already exists the build is
-  skipped and the commit's `sha-` tag is a manifest copy. The question is "does
+  skipped and the release's tags are a manifest copy. The question is "does
   an image with this hash exist", so a failed build is retried by the next run.
 - **Smoke test before push.** Each architecture runs `docker/smoke.sh` on the
   image it built, on its own CPU, before pushing: `--version`, then an MCP
   `initialize` and a `status` call on a fixture workspace with the network
   removed. It will grow `init` and `explore` checks when those commands exist.
-- **`latest` moves only to a green tip.** The `promote` job is serialized
-  (`promote-ulsp-latest`) and promotes the tip of `main`, never "its own" image,
-  and only once the tip's `Aggregate CI` job succeeded. It runs after the image is
-  published and again when CI completes, so whichever finishes last promotes.
+- **`latest` moves only forward, to a green release.** The `promote` job is serialized
+  (`promote-ulsp-latest`), waits for CI's verdict on the tag, and moves `latest` only when the
+  tag is the newest stable version, so re-running an old release never takes it back.
 - **`ulsp-ci:<hash>`** is the toolchain image (`docker/ci.Dockerfile`: clang-18,
   gcc-13, clang-format-18, clang-tidy-18, cmake, ninja, ccache, mold, valgrind,
   the pinned bun). It is rebuilt only when that file changes.

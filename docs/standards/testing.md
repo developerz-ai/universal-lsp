@@ -42,20 +42,23 @@ The `asan` preset pins clang: only clang has `-fsanitize=function`, which catche
 callback called through an incompatible function type (a grammar scanner did, #121).
 GCC still builds and tests every PR's `release` tree and the `dev` matrix on main.
 
-In CI the ASan suite is split across six jobs, `ASan + UBSan (I/6)`, by test
+In CI the ASan suite is split across three jobs, `ASan + UBSan (I/3)`, by test
 binary (`scripts/lib/asan-shards.ts`): a shard builds the suites it owns and
 runs their tests (`ctest --preset asan -R '^(<suites>)\.'`). Shard 1 builds the
 whole tree, as `bin/dev asan` does, and runs every test no other shard owns, by
 exclusion, so a test the plan does not know (a bare `add_test`, a new suite)
 still runs. Before its tests a shard lists them and fails if a suite it owns
-registered none. `bun run scripts/asan-shard.ts plan 6` prints which suites
+registered none. `bun run scripts/asan-shard.ts plan 3` prints which suites
 each shard owns once `build/asan` is configured. To rerun a red shard locally,
 run its failing suite: `bin/dev asan '^analysis_resolve_test\.'`.
 `scripts/lib/asan-shards.test.ts` checks, against ctest itself, that the shards
 select every test exactly once.
 
-The dev suite runs as two jobs, `Build + test (clang I/2)`, each every second
-test: `ctest --preset dev -I I,,2` (`scripts/ci-shards.test.ts`).
+The dev suite runs whole in one job per compiler (`scripts/ci-shards.test.ts`).
+
+The preset compiles our code at `-O1` with line tables, as the sanitizers' documentation
+advises: the checks are put in before the optimiser runs, reports still name file and line,
+and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `-O0`.
 
 ## Rules
 
@@ -104,18 +107,23 @@ Each layer has one home, cheapest first:
 | Unit, property, golden, sanitizers                                     | `bin/check` = CI (`ci.yml`)                                    | every PR, scoped by change                 |
 | Repo tooling (`scripts/**/*.test.ts`, incl. `bin/qa`'s pure logic)     | `bun test scripts/` in `bin/check` and CI                      | every PR                                   |
 | Query cost per indexed file (`scripts/perf/query-growth.ts`)           | `bin/check` = CI, release build                                | every PR that builds                       |
-| Corpus smoke (`bin/qa smoke`) on the manifest's `nightly` rows         | `nightly.yml`, release build                                   | nightly                                    |
-| Fuzz, all 8 libFuzzer targets, 30 min each                             | `nightly.yml`                                                  | nightly; crashes become seeds              |
-| Soak (`bin/qa soak 10`)                                                | `nightly.yml`                                                  | nightly                                    |
-| TSan over the `concurrency`-labelled suites                            | `nightly.yml`, `tsan` preset (`bin/dev tsan <regex>` locally)  | nightly                                    |
-| SCIP ground truth (`bin/qa scip <repo>`), 7 languages, each gated      | `nightly.yml`, release build                                   | nightly                                    |
-| The whole suite on macOS (`native-build.ts --macos-dev`)               | `nightly.yml` `macos`, `dev` preset on `macos-15`              | nightly                                    |
+| clang-tidy, the checks that can fail a run                             | `bin/check` = CI                                               | every PR, on what it reaches               |
+| Micro kernels, instruction counts (`scripts/perf/micro.ts`)            | `micro.yml`; `bin/check` estimates it                          | a PR that reaches a kernel; every release  |
+| Macro benches on the pinned corpora                                    | `perf.yml`                                                     | every engine release                       |
+| Corpus smoke (`bin/qa smoke`) on the manifest's `deep` rows            | `bin/check --deep`, release build                              | before a release                           |
+| SCIP ground truth (`bin/qa scip <repo>`), 7 languages, each gated      | `bin/check --deep`, release build                              | before a release                           |
+| Soak (`bin/qa soak 10`)                                                | `bin/check --deep`, release build                              | before a release                           |
+| TSan over the `concurrency`-labelled suites                            | `bin/check --deep` (`bin/dev tsan <regex>` for one)            | before a release                           |
+| Fuzz, all 8 libFuzzer targets, 30 min each                             | `bin/check --deep` (`bin/dev fuzz <target>` for one)           | before a release; crashes become seeds     |
+| The whole suite on macOS (`native-build.ts --macos-dev`)               | `ci.yml` `portability`; `release.yml` `macos`                  | a PR that names macOS code; every release  |
 | The whole suite on Windows (`native-build.ts --windows-dev`)           | `ci.yml` `portability`, `dev` preset on `windows-2025`         | main; a PR that names Windows code         |
 | Smoke on any repo, MCP session, codegraph differential, sandbox, evals | `bin/qa …` on a dev box ([docs/engine/qa.md](../engine/qa.md)) | before a perf/behaviour PR, before cutover |
 
 Nothing under `bin/qa` is a PR gate: it needs the network, docker, codegraph or a
-model CLI, and its timings are machine-noisy. The nightly smoke, soak and SCIP jobs all
-run one release binary, built once by the `binary` job. A red nightly is a defect to triage,
+model CLI, and its timings are machine-noisy. **Nothing on GitHub runs on a schedule**
+(`scripts/workflow-triggers.test.ts`): a check too slow for a pull request is a step of
+`bin/check --deep` (`scripts/lib/deep.ts`), which the releaser runs, and one that needs
+macOS or Windows runs in CI or at the release. A red deep run is a defect to triage,
 never a run to retry. A QA failure that reproduces becomes a failing test in the
 fixing PR (fuzz crash → seed, smoke crash → fixture, differential "ours wrong" →
 golden).

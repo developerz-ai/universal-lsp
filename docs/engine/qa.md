@@ -7,8 +7,8 @@ toolchain. Design: [plan 101 slice 22](../plans/2026/12/07/101-finish-engine-rep
 Where each layer runs: [testing.md §QA](../standards/testing.md#qa-what-runs-where).
 
 **Never in the gate.** It needs the network, docker, codegraph or a model CLI, and
-its timings are machine-noisy. The nightly workflow runs the subset that needs none
-of those extras.
+its timings are machine-noisy. `bin/check --deep`, the run before a release, is the
+subset that needs none of those extras but the network.
 
 **Never writes to a target repository.** Every command copies the repo's tracked
 files (`git ls-files -co --exclude-standard`, or a walk that skips dependency dirs)
@@ -57,7 +57,7 @@ corpus with a smoke baseline (`bench/baselines/smoke/<repo>.json`, the
 pin) is graded by that gate's rules: past the pinned tolerance fails, an improvement past
 it asks for a re-pin, and the spec budget stays a hard ceiling whenever the pinned value
 meets it. The budget a pin does not meet yet is printed in the detail, not hidden. Every
-`nightly` row needs a baseline at its current pin (`scripts/qa/smoke.test.ts`), so a pin
+`deep` row needs a baseline at its current pin (`scripts/qa/smoke.test.ts`), so a pin
 bump re-measures; other targets keep the absolute budgets.
 
 ## The soak's memory gate
@@ -92,8 +92,8 @@ even when the commit is unchanged. Publication switches generations atomically,
 and existing readers can keep using their previous generation. Review any
 manifest diff as for a vendored dependency. Local rows are sibling checkouts of
 the main checkout (resolved from a worktree too), and `self` is this tree.
-Rows flagged `nightly` are what the nightly workflow smokes —
-`scripts/ci-parity.test.ts` keeps the two in step.
+Rows flagged `deep` are what `bin/check --deep` smokes; `scripts/lib/deep.test.ts` keeps the
+two in step.
 
 ## The differential
 
@@ -116,8 +116,10 @@ Seven rows of the manifest have a `scip` field, one per language: fastapi (Pytho
 ripgrep (Rust), hono (TypeScript), rack (Ruby), chi (Go), javapoet (Java) and fmt (C++).
 It pins the indexer's version, the downloads with their sha256, and the commands to run
 on the scratch copy (made a git repo first: scip-python wants one). An indexer that runs
-the project's own build (`runsProjectBuild`) needs `--allow-project-build`: the nightly
-passes it, and on your machine only use it when the machine is disposable. Ground truth
+the project's own build (`runsProjectBuild`) needs `--allow-project-build`. Only ripgrep's
+does: rust-analyzer runs its build script and those of the crates its lockfile pins, the
+code `cargo install ripgrep` would run. `bin/check --deep` passes the flag for that row; pass
+it for another only after reading what it would run. Ground truth
 is the index's in-repo global symbols — locals and external symbols dropped. ulsp
 answers over one `serve --lsp --no-daemon` session, settled first:
 

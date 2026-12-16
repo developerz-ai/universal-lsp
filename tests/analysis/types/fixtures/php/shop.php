@@ -50,3 +50,25 @@ function open(): Repo
     $repo = Repo::shared();
     return $repo;
 }
+
+function shelf(): Shelf
+{
+    static $made;
+    if (!$made) {
+        $made = new Shelf();
+    }
+    return $made;
+}
+
+class Log
+{
+    public function add(string $line)
+    {
+    }
+
+    public function both()
+    {
+        $this->add('one');
+        $this->add(2);
+    }
+}

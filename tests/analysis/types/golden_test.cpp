@@ -29,16 +29,34 @@ bool updating() {
 std::vector<fs::path> fixtures() {
     std::vector<fs::path> out;
     for (const auto& e : fs::recursive_directory_iterator(ULSP_TYPES_FIXTURES)) {
-        const auto ext = e.path().extension();
-        const bool source = ext == ".ts" || ext == ".lua" || ext == ".py" || ext == ".go" ||
-                            ext == ".java" || ext == ".rs" || ext == ".rb" || ext == ".cs" ||
-                            ext == ".kt" || ext == ".php";
-        if (e.is_regular_file() && source) {
+        if (e.is_regular_file() && e.path().extension() != ".txt") { // not a dump
             out.push_back(e.path());
         }
     }
     std::ranges::sort(out);
     return out;
+}
+
+/// Every language whose plugin declares type rules.
+std::vector<std::string> typed_languages() {
+    std::vector<std::string> out;
+    for (const auto& language : parse::LanguageRegistry::builtin().languages()) {
+        if (types::has_builtin_type_rules(language->id())) {
+            out.emplace_back(language->id());
+        }
+    }
+    return out;
+}
+
+TEST(TypesGolden, EveryLanguageWithTypeRulesHasAFixture) {
+    // The half-typed tests below and fuzz_types start from the fixtures.
+    const auto all = fixtures();
+    for (const auto& language : typed_languages()) {
+        EXPECT_TRUE(std::ranges::any_of(
+            all, [&](const auto& path) { return path.parent_path().filename() == language; }))
+            << "add a file to " << ULSP_TYPES_FIXTURES << "/" << language
+            << ", then `bin/dev golden`";
+    }
 }
 
 TEST(TypesGolden, EveryFixtureMatchesItsDump) {
@@ -48,6 +66,7 @@ TEST(TypesGolden, EveryFixtureMatchesItsDump) {
         const auto language = path.parent_path().filename().string();
         const auto text = test::read_file(path.string());
         const auto inferred = test::infer_text(language, text);
+        EXPECT_FALSE(inferred.types->exhausted()) << path;
         const auto actual = inferred.types->dump(text);
         const auto golden = path.string() + ".types.txt";
         if (updating()) {
@@ -68,11 +87,15 @@ constexpr int kHands = 3;
 
 class TypesHalfTyped : public testing::TestWithParam<std::tuple<std::string, int>> {};
 
-TEST_P(TypesHalfTyped, IsInferredWithoutACrash) {
+TEST_P(TypesHalfTyped, IsInferredWithoutACrashOrAnExhaustedBudget) {
     const auto word = [](char c) {
         return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
     };
     const auto& [language, hand] = GetParam();
+    // A few dozen lines that spend it are a constraint tried without end.
+    const auto infer = [&id = language](const std::string& text) {
+        EXPECT_FALSE(test::infer_text(id, text).types->exhausted()) << text;
+    };
     int words = 0;
     for (const auto& path : fixtures()) {
         if (path.parent_path().filename() != language) {
@@ -87,10 +110,10 @@ TEST_P(TypesHalfTyped, IsInferredWithoutACrash) {
             if (std::isspace(static_cast<unsigned char>(text[at])) == 0 &&
                 words++ % kHands == hand) {
                 SCOPED_TRACE(path.string() + " without byte " + std::to_string(at));
-                (void)test::infer_text(language, text.substr(0, at) + text.substr(end));
+                infer(text.substr(0, at) + text.substr(end));
                 const auto line = std::min(text.find('\n', at), text.size() - 1) + 1;
-                (void)test::infer_text(language, text.substr(0, at) + text.substr(line));
-                (void)test::infer_text(language, text.substr(0, at));
+                infer(text.substr(0, at) + text.substr(line));
+                infer(text.substr(0, at));
             }
             at = end;
         }
@@ -98,30 +121,11 @@ TEST_P(TypesHalfTyped, IsInferredWithoutACrash) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Fixtures, TypesHalfTyped,
-                         testing::Combine(testing::Values("csharp", "go", "java", "kotlin", "lua",
-                                                          "php", "python", "ruby", "rust",
-                                                          "typescript"),
+                         testing::Combine(testing::ValuesIn(typed_languages()),
                                           testing::Values(0, 1, 2)),
                          [](const auto& test) {
                              return std::get<0>(test.param) + "_" +
                                     std::to_string(std::get<1>(test.param));
                          });
-
-TEST(TypesGolden, EveryFixtureIsAlsoHalfTyped) {
-    const auto& all = *testing::UnitTest::GetInstance();
-    std::string names;
-    for (int suite = 0; suite < all.total_test_suite_count(); ++suite) {
-        for (int test = 0; test < all.GetTestSuite(suite)->total_test_count(); ++test) {
-            names += std::string(all.GetTestSuite(suite)->GetTestInfo(test)->name()) + "\n";
-        }
-    }
-    for (const auto& path : fixtures()) {
-        for (int hand = 0; hand < kHands; ++hand) {
-            const auto name =
-                "/" + path.parent_path().filename().string() + "_" + std::to_string(hand) + "\n";
-            EXPECT_NE(names.find(name), std::string::npos) << path << ": add it to TypesHalfTyped";
-        }
-    }
-}
 
 } // namespace

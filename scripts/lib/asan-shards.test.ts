@@ -45,10 +45,10 @@ describe('the ASan shard plan', () => {
 
   it('balances by cost, shard 1 starting ahead by what its whole-tree build costs', () => {
     // The costliest suite never opens in shard 1: it is already the handicap ahead.
-    expect(WHOLE_TREE_HANDICAP).toBe(320);
+    expect(WHOLE_TREE_HANDICAP).toBe(120);
     const groups = partition(['big', 'mid', 'small'], { big: 500, mid: 300, small: 30 }, 2);
-    // big -> 2 (0 < 320), mid -> 1 (320 < 500), small -> 2 (530 < 620).
-    expect(groups).toEqual([['mid'], ['big', 'small']]);
+    // big -> 2 (0 < 120), mid -> 1 (120 < 500), small -> 1 (420 < 500).
+    expect(groups).toEqual([['mid', 'small'], ['big']]);
     // An unmeasured suite still lands somewhere, at a nominal cost.
     expect(partition(['new_test'], {}, 3).flat()).toEqual(['new_test']);
     expect(UNMEASURED_COST).toBeGreaterThan(0);
@@ -205,5 +205,12 @@ describe('the ASan shard inputs', () => {
       'ASan + UBSan (1/6)\tTest\t2026-12-14T11:49:45.1Z       Start  3: a_test.S.One',
     ].join('\n');
     expect(parseCtestLog(log)).toEqual({ a_test: 4, b_test: 0.1 });
+  });
+
+  it('reads a parameterized test as older and newer CMakes list it', () => {
+    const line = (shown: string) =>
+      `1/2 Test #7: q_test.L/Q.Decides/elixir${shown} ....   Passed    9.00 sec`;
+    expect(parseCtestLog(line(''))).toEqual({ q_test: 9 });
+    expect(parseCtestLog(line('  # GetParam() = "elixir"'))).toEqual({ q_test: 9 });
   });
 });

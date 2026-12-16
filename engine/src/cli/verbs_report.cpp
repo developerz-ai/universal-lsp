@@ -93,10 +93,10 @@ std::string index_text(Session& s, const report::Redactor* names) {
         return report::index_section(stats, render::freshness(snap->status()), names);
     } catch (const VerbFailure& e) {
         // "No index", "unusable": the reason can hold a path.
-        return names != nullptr ? (*names)(e.problem()) + "\n" : "None usable.\n";
+        return "- index: " + (names != nullptr ? (*names)(e.problem()) : "none usable") + "\n";
     } catch (const std::exception& e) {
         const auto at = core::where_made(e);
-        return "Cannot be read (" + std::string(core::source_file(at)) + ":" +
+        return "- index: cannot be read (" + std::string(core::source_file(at)) + ":" +
                std::to_string(at.line()) + ").\n";
     }
 }

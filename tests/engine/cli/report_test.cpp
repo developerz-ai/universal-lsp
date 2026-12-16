@@ -14,8 +14,8 @@ namespace report = ulsp::report;
 using ulsp::test::TempDir;
 
 TEST(Report, TheRedactorTakesOutTheHomeDirectoryAndTheUserAsAWord) {
-    const report::Redactor redact("/home/ann", "ann");
-    EXPECT_EQ(redact("[/home/ann/x/annex.ts] ann's /mnt/ann/y"),
+    const report::Redactor redact("/u/ann", "ann");
+    EXPECT_EQ(redact("[/u/ann/x/annex.ts] ann's /mnt/ann/y"),
               "[~/x/annex.ts] <user>'s /mnt/<user>/y");
     EXPECT_EQ(report::Redactor("/", "")("/a/b"), "/a/b");
 }
@@ -29,13 +29,13 @@ TEST(Report, AWorkspaceHashDependsOnTheReportsSalt) {
 
 TEST(Report, OfTheDaemonsStatusOnlyCountersAndKnownWordsAreKept) {
     const std::string text = "status: ok\nsummary: ulsp 0.4.1 (daemon, pid 7), up 5s\n"
-                             "version: 0.4.1\nuptime_s: 5\n- root: /home/ann/canary\n"
+                             "version: 0.4.1\nuptime_s: 5\n- root: /u/ann/canary\n"
                              "  state: warm\n  problem: cannot read canary\n"
                              "  skipped_files:\n    canary/5: 7\n    state: canary\n"
-                             "  cache_dir: /home/ann/.cache/ulsp/1\n  epoch: 4\n";
+                             "  cache_dir: /u/ann/.cache/ulsp/1\n  epoch: 4\n";
     const auto out = report::daemon_section(text, 1);
     EXPECT_EQ(out, "- version: 0.4.1\n- uptime_s: 5\n- workspace: " +
-                       report::hashed("/home/ann/canary", 1) + "\n  - state: warm\n  - epoch: 4\n");
+                       report::hashed("/u/ann/canary", 1) + "\n  - state: warm\n  - epoch: 4\n");
     EXPECT_EQ(report::daemon_section("daemon: not running (/run/user/1/x.sock)\n", 1),
               "Not running.\n");
     EXPECT_EQ(report::daemon_section("daemon: no handshake reply\n", 1), "Does not answer.\n");
@@ -48,14 +48,14 @@ TEST(Report, ALogLineIsItsTimeLevelAndPlace) {
     std::ofstream(file) << "half a line\"}\n"
                         << line << R"("at":"engine/src/a.cpp:7","msg":"canary one"})" << "\n"
                         << line << R"("at":"engine/src/a.cpp:7","msg":"canary two"})" << "\n"
-                        << line << R"("at":"/home/ann/canary.cpp:7","msg":"x"})" << "\n"
+                        << line << R"("at":"/u/ann/canary.cpp:7","msg":"x"})" << "\n"
                         << line << R"("msg":"from an older version"})" << "\n"
                         << R"({"ts":"canary","level":"warn","msg":"x"})" << "\n"
                         << R"({"ts":"2026","level":"canary","msg":"x"})" << "\n";
     EXPECT_EQ(report::log_section(file, nullptr),
               "2026-12-16T10:00:00.000Z warn engine/src/a.cpp:7 (2 times)\n"
               "2026-12-16T10:00:00.000Z warn (place unknown) (2 times)\n");
-    const report::Redactor names("/home/ann", "ann");
+    const report::Redactor names("/u/ann", "ann");
     EXPECT_NE(report::log_section(file, &names).find("a.cpp:7 canary two"), std::string::npos);
     EXPECT_EQ(report::log_section(dir.path() / "none.log", nullptr), "");
 }

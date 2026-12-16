@@ -97,7 +97,10 @@ musl's own functions have no unwind tables, so in the published Linux binary a w
 starts inside `memcpy` or `abort` ends at once. Two things make up for it: a
 `std::terminate` records its stack before it calls `abort`, and for a fault the handler
 looks up the stack for the first address after a call instruction whose function has
-tables, and starts there (`step_out`, `unwind_linux.cpp`). On arm64 that is exact for a
+tables, and starts there (`step_out`, `unwind_linux.cpp`). It does so once, at the
+start: further out, the walk ends at the first musl frame. In a pool worker that is
+`pthread_once`, under every task (`std::packaged_task`), so a stack there ends with the
+task and `thread` says which pool ran it. On arm64 the first step is exact for a
 leaf function (the link register); a direct `abort()` there shows only itself, because
 musl's does not save where it was called from.
 

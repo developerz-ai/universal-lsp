@@ -55,7 +55,7 @@ Function volatile nothing = nullptr;
     } else if (how == "abort") {
         std::abort();
     } else if (how == "engine-error") {
-        throw ulsp::core::IoError("probe", "cannot read /home/zq-canary/zq-canary.ts", "none");
+        throw ulsp::core::IoError("probe", "cannot read /zq-canary/zq-canary.ts", "none");
     } else if (how == "filesystem-error") {
         (void)std::filesystem::file_size("/zq-canary/zq-canary.ts");
     } else if (how == "std-error") {

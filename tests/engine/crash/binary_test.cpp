@@ -183,7 +183,7 @@ TEST_F(CrashedBinary, AReportNeedsNeitherAnIndexNorADaemon) {
     const fs::path file(std::string(doc.root().require("data").require("report").as_string()));
     EXPECT_TRUE(file.filename().string().starts_with("ulsp-report-"));
     EXPECT_NE(slurp(file).find("None recorded."), std::string::npos);
-    EXPECT_NE(slurp(file).find("None usable."), std::string::npos);
+    EXPECT_NE(slurp(file).find("- index: none usable\n"), std::string::npos);
     EXPECT_EQ(run({"report", "--out", file.string()}, root).code, 2) << "never over a file";
 }
 

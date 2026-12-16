@@ -122,7 +122,7 @@ async function stack(crash: Crash, symbols: string): Promise<string[]> {
     if (places.length === 0) return [`${label} ${address} (no symbol)`];
     return places.map((place, depth) => {
       const name = place.FunctionName || '??';
-      const at = place.FileName ? `  ${place.FileName.replace(/^\.\//, '')}:${place.Line}` : '';
+      const at = place.FileName ? `  ${place.FileName.replace(/^.*\/\.\//, '')}:${place.Line}` : '';
       return `${label} ${name}${at}${depth + 1 < places.length ? '  (inlined)' : ''}`;
     });
   });

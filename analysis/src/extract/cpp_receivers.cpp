@@ -7,7 +7,7 @@
 namespace ulsp::analysis::extract::detail {
 
 void CppReceivers::declaration(TSNode node) {
-    const auto type = field_of(node, "type");
+    const auto type = field_of(node, Field::type);
     for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
         const char* const field = ts_node_field_name_for_child(node, i);
         if (field == nullptr || std::string_view(field) != "declarator") {
@@ -26,13 +26,13 @@ void CppReceivers::declaration(TSNode node) {
 }
 
 void CppReceivers::call(TSNode node) {
-    const auto function = field_of(node, "function");
+    const auto function = field_of(node, Field::function);
     if (type_of(function) != "field_expression") {
         return;
     }
-    auto name = field_of(function, "field");
+    auto name = field_of(function, Field::field);
     if (type_of(name) == "template_method") {
-        name = field_of(name, "name");
+        name = field_of(name, Field::name);
     }
     if (auto on = cpp_receiver(function, source_); !on.empty() && !ts_node_is_null(name)) {
         called_.push_back({ts_node_start_byte(name), std::move(on)});

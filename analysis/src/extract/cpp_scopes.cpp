@@ -115,7 +115,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         open_namespace(node, depth);
         break;
     case Act::type:
-        if (const auto body = field_of(node, "body"); !ts_node_is_null(body)) {
+        if (const auto body = field_of(node, Field::body); !ts_node_is_null(body)) {
             push(span_of(body), CppScope::type, depth);
         }
         break;
@@ -125,7 +125,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
     case Act::range_for:
         push(span_of(node), CppScope::block, depth);
         // Not yet declared in what the loop ranges over.
-        if (const auto body = field_of(node, "body"); !ts_node_is_null(body)) {
+        if (const auto body = field_of(node, Field::body); !ts_node_is_null(body)) {
             declare(node, ts_node_start_byte(body));
         }
         break;
@@ -184,10 +184,10 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         }
         break;
     case Act::type_alias:
-        hide(field_of(node, "name"), ts_node_end_byte(node), "?",
+        hide(field_of(node, Field::name), ts_node_end_byte(node), "?",
              scopes_.back().kind == CppScope::block
                  ? std::string{}
-                 : "=" + cpp_type_text(text(field_of(node, "type"))));
+                 : "=" + cpp_type_text(text(field_of(node, Field::type))));
         break;
     case Act::space_alias:
         if (const auto [name, target] = alias_parts(node);
@@ -204,8 +204,8 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         using_statement(node);
         break;
     case Act::enum_: {
-        const auto name = field_of(node, "name");
-        if (!ts_node_is_null(name) && !ts_node_is_null(field_of(node, "body")) &&
+        const auto name = field_of(node, Field::name);
+        if (!ts_node_is_null(name) && !ts_node_is_null(field_of(node, Field::body)) &&
             !scoped_enum(node)) {
             auto& usings = cpp_.usings;
             usings.path.push_back(intern_(text(name)));
@@ -222,23 +222,23 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         receivers_.call(node);
         break;
     case Act::include:
-        if (const auto path = type_of(field_of(node, "path"));
+        if (const auto path = type_of(field_of(node, Field::path));
             path != "string_literal" && path != "system_lib_string") {
             f_.cpp_preproc_sensitive = true;
         }
         break;
     case Act::macro:
-        if (const auto name = field_of(node, "name"); text(name) != regions_.guard()) {
+        if (const auto name = field_of(node, Field::name); text(name) != regions_.guard()) {
             cpp_.macro.push_back(intern_(text(name)));
             cpp_.macro_at.push_back(ts_node_end_byte(node));
         }
-        regions_.define(text(field_of(node, "name"))); // a second `#ifndef` of it is no guard
+        regions_.define(text(field_of(node, Field::name))); // a second `#ifndef` of it is no guard
         break;
     case Act::directive: {
-        const auto directive = text(field_of(node, "directive"));
+        const auto directive = text(field_of(node, Field::directive));
         if (directive.ends_with("include_next")) {
             f_.cpp_preproc_sensitive = true;
-        } else if (const auto argument = field_of(node, "argument");
+        } else if (const auto argument = field_of(node, Field::argument);
                    directive.ends_with("pragma") && !ts_node_is_null(argument) &&
                    text(argument).starts_with("once")) {
             cpp_.include_once = cpp_.include_once || !regions_.in_branch();
@@ -270,7 +270,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
 }
 
 void Walk::open_namespace(TSNode node, std::uint32_t depth) {
-    const auto name = field_of(node, "name");
+    const auto name = field_of(node, Field::name);
     const auto mark_inline = [&](TSNode parent, auto&& self) -> void {
         for (std::uint32_t i = 0; i + 1 < ts_node_child_count(parent); ++i) {
             const auto child = ts_node_child(parent, i);
@@ -292,7 +292,7 @@ void Walk::open_namespace(TSNode node, std::uint32_t depth) {
         }
     };
     mark_inline(node, mark_inline);
-    push(span_of(field_of(node, "body")),
+    push(span_of(field_of(node, Field::body)),
          ts_node_is_null(name) ? CppScope::anonymous : CppScope::space, depth);
 }
 
@@ -320,7 +320,7 @@ void Walk::using_statement(TSNode node) {
 }
 
 void Walk::declare(TSNode node, std::uint32_t at) {
-    const auto type_node = field_of(node, "type");
+    const auto type_node = field_of(node, Field::type);
     const auto type = ts_node_is_null(type_node) ? "?" : spelled_type(type_node, source_);
     for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
         const char* const field = ts_node_field_name_for_child(node, i);
@@ -329,7 +329,7 @@ void Walk::declare(TSNode node, std::uint32_t at) {
             auto one = scopes_.back().kind >= CppScope::type
                            ? cpp_declared(type_node, declarator, source_)
                            : CppDeclared{};
-            if (const auto over = field_of(node, "right"); // `for (auto& s : all)`
+            if (const auto over = field_of(node, Field::right); // `for (auto& s : all)`
                 one.type.empty() && !ts_node_is_null(over) && text(type_node) == "auto") {
                 one.type = cpp_expression(over, source_);
                 one.type += one.type.empty() ? "" : " each";
@@ -359,11 +359,11 @@ CppLocals::Argument Walk::argument(TSNode node) const {
             return {0, "?", text(at), ts_node_start_byte(at)};
         }
         if (kind == "compound_literal_expression") {
-            return {0, spelled_type(field_of(at, "type"), source_)};
+            return {0, spelled_type(field_of(at, Field::type), source_)};
         }
         if (kind == "call_expression") {
             // `ns::X()`: a construction if `ns::X` proves to be a type.
-            const auto callee = field_of(at, "function");
+            const auto callee = field_of(at, Field::function);
             return {0, type_of(callee) == "qualified_identifier" ? spelled_type(callee, source_)
                                                                  : "?"};
         }
@@ -378,14 +378,14 @@ CppLocals::Argument Walk::argument(TSNode node) const {
 }
 
 void Walk::call_arguments(TSNode node) {
-    auto callee = field_of(node, "function");
+    auto callee = field_of(node, Field::function);
     if (type_of(callee) == "template_function") { // `get<0>(x)`
-        callee = field_of(callee, "name");
+        callee = field_of(callee, Field::name);
     }
     if (type_of(callee) != "identifier") {
         return; // only an unqualified call looks its arguments' namespaces up
     }
-    const auto list = field_of(node, "arguments");
+    const auto list = field_of(node, Field::arguments);
     for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
         auto found = argument(ts_node_named_child(list, i));
         found.call = ts_node_start_byte(callee);

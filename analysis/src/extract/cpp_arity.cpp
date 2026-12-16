@@ -16,10 +16,10 @@ TSNode last_name(TSNode node) {
     for (;;) {
         const auto kind = type_of(node);
         if (kind == "field_expression") {
-            node = field_of(node, "field");
+            node = field_of(node, Field::field);
         } else if (kind == "qualified_identifier" || kind == "template_function" ||
                    kind == "template_method") {
-            node = field_of(node, "name");
+            node = field_of(node, Field::name);
         } else {
             return node;
         }
@@ -33,7 +33,7 @@ std::uint32_t types_hash(std::string_view types) {
 
 /// What a declarator declares: the next one in, or null at the name.
 TSNode inner_declarator(TSNode node) {
-    const auto inner = field_of(node, "declarator");
+    const auto inner = field_of(node, Field::declarator);
     const bool unnamed = ts_node_is_null(inner) && (type_of(node) == "reference_declarator" ||
                                                     type_of(node) == "parenthesized_declarator");
     return unnamed ? ts_node_named_child(node, 0) : inner;
@@ -50,7 +50,7 @@ std::optional<std::uint32_t> function_name(TSNode node) {
         node = inner_declarator(node);
     }
     const auto name =
-        ts_node_is_null(function) ? function : last_name(field_of(function, "declarator"));
+        ts_node_is_null(function) ? function : last_name(field_of(function, Field::declarator));
     return ts_node_is_null(name) ? std::nullopt : std::optional(ts_node_start_byte(name));
 }
 
@@ -119,7 +119,7 @@ bool misread(TSNode list) {
             }
             continue;
         }
-        const auto value = field_of(parameter, "default_value");
+        const auto value = field_of(parameter, Field::default_value);
         for (std::uint32_t c = 0; c < ts_node_child_count(parameter); ++c) {
             const auto part = ts_node_child(parameter, c);
             if (!ts_node_eq(part, value) && ts_node_has_error(part)) {
@@ -142,7 +142,7 @@ void spell_type(TSNode node, bool declarator, std::string_view source, std::stri
         return;
     }
     const bool parameter = type_of(node).ends_with("parameter_declaration");
-    const auto inner = parameter ? type_of(field_of(node, "declarator")) : std::string_view{};
+    const auto inner = parameter ? type_of(field_of(node, Field::declarator)) : std::string_view{};
     const bool by_value = parameter && (inner.empty() || inner == "identifier");
     for (std::uint32_t i = 0; i < count; ++i) {
         const auto child = ts_node_child(node, i);
@@ -168,7 +168,7 @@ void spell_head(TSNode list, std::string_view source, std::string& out) {
             continue;
         }
         if (kind == "template_template_parameter_declaration") {
-            spell_head(field_of(parameter, "parameters"), source, out);
+            spell_head(field_of(parameter, Field::parameters), source, out);
             out += "class";
         } else if (kind.ends_with("type_parameter_declaration")) {
             out += kind.starts_with("variadic") ? "class..." : "class";
@@ -192,10 +192,12 @@ void spell_result(TSNode node, std::string_view source, std::string& out) {
         }
     }
     TSNode function{};
-    for (auto at = field_of(node, "declarator"); !ts_node_is_null(at); at = inner_declarator(at)) {
+    for (auto at = field_of(node, Field::declarator); !ts_node_is_null(at);
+         at = inner_declarator(at)) {
         function = type_of(at) == "function_declarator" ? at : function;
     }
-    for (auto at = field_of(node, "declarator"); !ts_node_is_null(at); at = inner_declarator(at)) {
+    for (auto at = field_of(node, Field::declarator); !ts_node_is_null(at);
+         at = inner_declarator(at)) {
         const bool own = ts_node_eq(at, function);
         const auto inner = inner_declarator(at);
         for (std::uint32_t i = 0; i < ts_node_child_count(at); ++i) {
@@ -212,16 +214,16 @@ void spell_result(TSNode node, std::string_view source, std::string& out) {
 
 /// `f(T)`: `T` may be another name of `void`, and then `f` takes nothing.
 bool may_be_void(TSNode parameter) {
-    const auto type = type_of(field_of(parameter, "type"));
-    return ts_node_is_null(field_of(parameter, "declarator")) &&
+    const auto type = type_of(field_of(parameter, Field::type));
+    return ts_node_is_null(field_of(parameter, Field::declarator)) &&
            (type == "type_identifier" || type == "qualified_identifier");
 }
 
 } // namespace
 
 void CppArities::call(TSNode node) {
-    const auto name = last_name(field_of(node, "function"));
-    const auto list = field_of(node, "arguments");
+    const auto name = last_name(field_of(node, Field::function));
+    const auto list = field_of(node, Field::arguments);
     if (ts_node_is_null(name) || type_of(list) != "argument_list" || ts_node_has_error(list)) {
         return;
     }
@@ -239,8 +241,8 @@ void CppArities::call(TSNode node) {
 }
 
 void CppArities::function(TSNode node, std::string_view source) {
-    const auto name = last_name(field_of(node, "declarator"));
-    const auto list = field_of(node, "parameters");
+    const auto name = last_name(field_of(node, Field::declarator));
+    const auto list = field_of(node, Field::parameters);
     if (ts_node_is_null(name) || ts_node_is_null(list)) {
         return;
     }
@@ -314,7 +316,7 @@ void CppArities::definition(TSNode node) {
 
 void CppArities::templated(TSNode node, std::string_view source) {
     std::string head;
-    spell_head(field_of(node, "parameters"), source, head);
+    spell_head(field_of(node, Field::parameters), source, head);
     for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
         if (const auto child = ts_node_named_child(node, i); type_of(child) == "requires_clause") {
             spell_type(child, false, source, head);
@@ -333,14 +335,14 @@ void CppArities::templated(TSNode node, std::string_view source) {
 void CppArities::c_function(TSNode node, std::string_view source) {
     auto declarator = node;
     while (!ts_node_is_null(declarator) && type_of(declarator) != "function_declarator") {
-        declarator = field_of(declarator, "declarator");
+        declarator = field_of(declarator, Field::declarator);
     }
     if (ts_node_is_null(declarator)) {
         return;
     }
     const auto known = functions_.size();
     function(declarator, source);
-    const auto list = field_of(declarator, "parameters");
+    const auto list = field_of(declarator, Field::parameters);
     const bool defined = type_of(node) == "function_definition";
     if (functions_.size() > known && !defined && ts_node_named_child_count(list) == 0) {
         functions_.back().most = kAnyArity; // `f();` takes whatever its definition says
@@ -353,7 +355,8 @@ void CppArities::c_function(TSNode node, std::string_view source) {
         const auto child = ts_node_named_child(node, i);
         if (type_of(child) == "storage_class_specifier" &&
             parse::node_text(child, source) == "static") {
-            internal_.push_back(ts_node_start_byte(last_name(field_of(declarator, "declarator"))));
+            internal_.push_back(
+                ts_node_start_byte(last_name(field_of(declarator, Field::declarator))));
         }
     }
 }

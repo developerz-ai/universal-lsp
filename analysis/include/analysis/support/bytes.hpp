@@ -86,6 +86,15 @@ public:
         return s;
     }
 
+    /// Every byte not read yet, for a caller that checks them itself and then
+    /// skip()s those it took.
+    std::string_view rest() const { return bytes_.substr(at_); }
+
+    void skip(std::size_t n) {
+        need(n);
+        at_ += n;
+    }
+
     std::size_t count(std::size_t min_bytes) {
         const auto n = varint();
         if (n > (bytes_.size() - at_) / min_bytes) {

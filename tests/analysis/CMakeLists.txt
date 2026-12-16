@@ -98,6 +98,10 @@ ulsp_add_test(analysis_search_test
     SOURCES search_test.cpp
     LINK    ulsp::analysis)
 
+ulsp_add_test(analysis_search_load_test
+    SOURCES search_load_test.cpp
+    LINK    ulsp::analysis)
+
 ulsp_add_test(analysis_search_quality_test
     SOURCES search_quality_test.cpp
     LINK    ulsp::analysis)

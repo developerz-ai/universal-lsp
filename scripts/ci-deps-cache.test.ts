@@ -17,6 +17,7 @@ interface Step {
   with?: Record<string, unknown>;
 }
 interface Job {
+  'runs-on'?: string;
   steps: Step[];
 }
 interface Workflow {
@@ -43,7 +44,7 @@ function dependencyCacheProblems(
     // A job that configures without the cache re-downloads every archive on every
     // run, and so does one that restores it after the step that needed it.
     const consumer = steps.findIndex((s) =>
-      /cmake --preset|bin\/check|bin\/dev deps/.test(s.run ?? ''),
+      /cmake --preset|bin\/check|bin\/dev (deps|build|test|tsan|asan|bench|fuzz)/.test(s.run ?? ''),
     );
     if (consumer < 0) continue;
     const restore = steps.findIndex(
@@ -80,13 +81,28 @@ const RESTORE: Step = {
 const CONFIGURE: Step = { name: 'Configure', run: 'cmake --preset dev' };
 
 describe('CI dependency cache', () => {
-  it('every job that configures restores the dependency cache first, by exact key', () => {
+  it('every job that configures restores the dependency cache first, by exact key', async () => {
     const workflow = Bun.YAML.parse(ci) as Workflow;
     expect(dependencyCacheProblems(workflow.env, workflow.jobs)).toEqual([]);
     // release.yml: the tag's full gate on Linux. The macOS and Windows cells would
     // never hit (only ubuntu writes the entry), so they just download.
     const tagged = Bun.YAML.parse(release) as Workflow;
     expect(dependencyCacheProblems(tagged.env, { verify: tagged.jobs.verify as Job })).toEqual([]);
+    // Every other workflow's Linux jobs: 63 downloads each, and one GitHub 504 among
+    // them failed a night's fuzzing and a Micro run.
+    for (const file of ['nightly.yml', 'micro.yml', 'perf.yml']) {
+      const { env, jobs } = Bun.YAML.parse(
+        await Bun.file(`${REPO_ROOT}/.github/workflows/${file}`).text(),
+      ) as Workflow;
+      const linux = Object.entries(jobs).filter(([, job]) =>
+        job['runs-on']?.startsWith('ubuntu-latest'),
+      );
+      expect(linux.length).toBeGreaterThan(0);
+      expect({ file, problems: dependencyCacheProblems(env, Object.fromEntries(linux)) }).toEqual({
+        file,
+        problems: [],
+      });
+    }
     // Somebody has to write it, and only from main (the rule above).
     const save = ciSteps.find(
       (s) => s.uses?.startsWith('actions/cache/save@') && s.with?.path === CPM_PATH,

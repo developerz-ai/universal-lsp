@@ -102,6 +102,12 @@ public:
     /// it there — and rooted() must then run without a depth limit.
     std::uint32_t root_sentinel() const { return compiled_->root_sentinel; }
 
+    /// Whether `pattern` of extraction() is one of the extractor's own, whose
+    /// matches go to extract/type_parameters.hpp.
+    bool type_parameters(std::uint32_t pattern) const {
+        return pattern >= compiled_->first_type_parameters;
+    }
+
     /// The locals query when tags or facts use `#is? local`; nullptr otherwise,
     /// so a language pays for scope analysis only when a predicate reads it.
     const CompiledQuery* locals() const { return compiled_->locals_used ? scope_query() : nullptr; }
@@ -121,6 +127,7 @@ private:
         std::optional<CompiledQuery> rooted;
         std::uint32_t rooted_first_fact = 0;
         std::uint32_t root_sentinel = kNoCapture;
+        std::uint32_t first_type_parameters = kNoCapture;
         std::optional<CompiledQuery> locals;
         std::optional<CompiledQuery> injections;
         bool locals_used = false;

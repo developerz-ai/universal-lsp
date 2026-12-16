@@ -1,11 +1,11 @@
-// Declared type parameters (`class Box<T>`, `func F[T any]`): inside their
-// declaration the name is no type of the workspace, whatever has it there.
-#include "analysis/parse/ts_handles.hpp"
+#include "type_parameters.hpp"
+
+#include "analysis/parse/parent_cache.hpp"
+#include "analysis/parse/query_runner.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 
 #include <algorithm>
-#include <array>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -73,60 +73,46 @@ void receiver_names(TSNode method, const Add& add) {
 
 } // namespace
 
-void Collector::find_type_parameters(TSNode root, std::string_view language) {
-    if (language == "cpp") { // CppLookup reads its templates
-        return;
-    }
-    const auto* grammar = ts_node_language(root);
-    const auto symbol = [&](Text name) {
-        return ts_language_symbol_for_name(grammar, name.data(),
-                                           static_cast<std::uint32_t>(name.size()), true);
+std::pmr::vector<TypeParameter> declared_type_parameters(std::span<const TSNode> lists,
+                                                         std::string_view language,
+                                                         std::string_view source,
+                                                         std::pmr::memory_resource* scratch) {
+    std::pmr::vector<TypeParameter> out(scratch);
+    const auto declare = [&](TSNode scope) {
+        return [&out, source, scope](TSNode name) {
+            out.push_back({parse::node_text(name, source), span_of(scope)});
+        };
     };
     // Python's list is a `type_parameter` of `type`s.
     const auto items = language == "python" ? Text("type") : Text("type_parameter");
-    const std::array lists{symbol(language == "python" ? "type_parameter" : "type_parameters"),
-                           symbol("type_parameter_list")};
-    if (lists[0] == 0 && lists[1] == 0) {
-        return;
-    }
-    const auto go_method = language == "go" ? symbol("method_declaration") : TSSymbol{0};
-    std::pmr::vector<TSNode> around(scratch_);
-    const auto visit = [&](TSNode node) {
-        const auto kind = ts_node_symbol(node);
-        const auto declare = [&](TSNode scope) {
-            return [this, scope](TSNode name) {
-                type_parameters_[parse::node_text(name, source_)].push_back(span_of(scope));
-            };
-        };
-        if (go_method != 0 && kind == go_method) {
-            receiver_names(node, declare(node));
-        }
-        if (kind == 0 || std::ranges::find(lists, kind) == lists.end() || around.empty() ||
-            is(around.back(), "generic_type")) { // Python's `list[T]` has one too
-            return true;
-        }
-        for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-            if (const auto item = ts_node_named_child(node, i);
-                Text(ts_node_type(item)).starts_with(items)) {
-                names_of(item, declare(around.back()));
-            }
-        }
-        return false;
-    };
-    parse::TreeCursor cursor(root);
-    for (bool more = true; more;) {
-        const auto node = ts_tree_cursor_current_node(cursor.get());
-        if (visit(node) && ts_tree_cursor_goto_first_child(cursor.get())) {
-            around.push_back(node);
+    std::uint32_t read_to = 0; // a list inside the last one declares nothing around it
+    for (const auto list : lists) {
+        if (is(list, "method_declaration")) {
+            receiver_names(list, declare(list));
             continue;
         }
-        while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
-            more = ts_tree_cursor_goto_parent(cursor.get());
-            if (!more) {
-                break;
-            }
-            around.pop_back();
+        if (ts_node_start_byte(list) < read_to) {
+            continue;
         }
+        const auto around = parse::parent_of(list);
+        if (ts_node_is_null(around) ||
+            is(around, "generic_type")) { // Python's `list[T]` is one too
+            continue;
+        }
+        read_to = ts_node_end_byte(list);
+        for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
+            if (const auto item = ts_node_named_child(list, i);
+                Text(ts_node_type(item)).starts_with(items)) {
+                names_of(item, declare(around));
+            }
+        }
+    }
+    return out;
+}
+
+void Collector::find_type_parameters(std::span<const TSNode> lists, std::string_view language) {
+    for (const auto& p : declared_type_parameters(lists, language, source_, scratch_)) {
+        type_parameters_[p.name].push_back(p.scope);
     }
 }
 

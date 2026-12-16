@@ -69,3 +69,21 @@ types php
 50:19-50:25 member shared: () -> Repo  <- member@50:13 class.method@17:28
 50:19-50:25 receiver shared: Repo
 51:12-51:17 name $repo: Repo  <- assignment@50:5
+54:10-54:15 name shelf: () -> Shelf  <- function@54:10
+54:10-54:15 def shelf: Shelf  <- result@54:19
+56:12-56:17 name $made: Shelf  <- assignment@58:9
+56:12-56:17 def $made: Shelf  <- assignment@58:9
+56:12-56:17 declared $made: Shelf  <- assignment@58:9
+57:10-57:15 name $made: Shelf  <- assignment@58:9
+58:9-58:14 name $made: Shelf  <- assignment@58:9
+60:12-60:17 name $made: Shelf  <- assignment@58:9
+63:7-63:10 name Log: Log
+65:21-65:24 name add: (string) -> unknown
+65:32-65:37 name $line: string  <- parameter@65:32
+69:21-69:25 name both: () -> unknown
+71:9-71:14 name $this: Log
+71:16-71:19 member add: (string) -> unknown  <- member@71:9 class.method@65:21
+71:16-71:19 receiver add: Log
+72:9-72:14 name $this: Log
+72:16-72:19 member add: (string) -> unknown  <- member@72:9 class.method@65:21
+72:16-72:19 receiver add: Log

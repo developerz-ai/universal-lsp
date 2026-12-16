@@ -105,9 +105,11 @@ describe('scoreEdges', () => {
       'impl<T: Flag<u8>> Other<T> for Six {}',
       'struct Seven;',
       'impl Flag<Box<dyn Fn(u8) -> Vec<u8>>> for Seven {}',
+      'struct Eight<T>(T);',
+      'impl<T: Flag<{ 1 << 2 }>> Other<{ 2 > 1 }> for Eight<T> {}',
     ];
     const sym = (name: string) => `rust-analyzer cargo p 1 ${name}#`;
-    const names = ['Flag', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven'];
+    const names = ['Flag', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
     const occurrences = lines.flatMap((text, line) =>
       names.flatMap((name) => {
         const at = text.search(new RegExp(`\\b${name}\\b`));
@@ -120,7 +122,7 @@ describe('scoreEdges', () => {
       'utf-16',
       new Map([['a.rs', lines.join('\n')]]),
     );
-    const at = [1, 2, 4, 6, 8, 10, 13, 15];
+    const at = [1, 2, 4, 6, 8, 10, 13, 15, 17];
     const types = names.map((name, id) => node(id, 'class', name, 'a.rs', at[id] as number));
     const judge = (from: number, kind = 'extends') =>
       scoreEdges(
@@ -134,6 +136,7 @@ describe('scoreEdges', () => {
     }
     expect(judge(2).adjusted.right).toBe(0); // a bound of another trait's impl
     expect(judge(6).adjusted.right).toBe(0); // a bound that takes arguments of its own
+    expect(judge(8).adjusted.right).toBe(0); // the same, with operators that look like brackets
     expect(judge(3).adjusted.right).toBe(0); // both on a line that implements nothing
     expect(judge(5).adjusted.right).toBe(0); // an argument of the type that implements it
     expect(judge(1, 'calls').adjusted.right).toBe(0);

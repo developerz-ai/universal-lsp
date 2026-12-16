@@ -211,6 +211,7 @@ interface Judged extends CxxEdge {
 function afterPath(text: string): string {
   const rest = text.replace(/^\w+/, '');
   if (!rest.startsWith('<')) return rest;
+  if (rest.includes('{')) return ''; // in a const argument `<` may be an operator: no credit
   let depth = 0;
   for (const { 0: bracket, index } of rest.matchAll(/->|[<>]/g)) {
     if (bracket === '->') continue; // `Fn() -> T` closes nothing

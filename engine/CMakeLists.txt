@@ -194,8 +194,9 @@ add_library(ulsp_install
     src/install/command.cpp
     src/install/config_publication.cpp
     src/install/diff.cpp
+    src/install/entry_update.cpp
+    src/install/install_steps.cpp
     src/install/installer.cpp
-    src/install/outdated.cpp
     src/install/json_edit.cpp
     src/install/json_scan.cpp
     src/install/plugin_command.cpp
@@ -203,7 +204,8 @@ add_library(ulsp_install
     src/install/plugin_source.cpp
     src/install/plugin_stage.cpp
     src/install/plugin_tree.cpp
-    src/install/text_block.cpp)
+    src/install/text_block.cpp
+    src/install/uninstall.cpp)
 add_library(ulsp::install ALIAS ulsp_install)
 target_include_directories(ulsp_install
     PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

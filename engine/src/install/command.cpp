@@ -30,6 +30,7 @@ std::string usage() {
            "\n"
            "Registers ulsp's MCP server (`ulsp serve --mcp`) in the client's\n"
            "user configuration, plus a short instructions block where the client reads one.\n"
+           "Installing again updates an entry that another version of ulsp wrote.\n"
            "--dry-run prints the diff and writes nothing. uninstall restores each file\n"
            "byte for byte if it is unchanged since install, else removes only ulsp's entry.\n"
            "--hooks (claude only) also adds the fail-open PreToolUse hook on Grep/Glob to\n"
@@ -108,6 +109,30 @@ LaunchCommand launch_command(const fs::path& executable) {
     return {executable.string(), serve};
 }
 
+std::string entries_after_update(bool replaced) {
+    const auto env = environment();
+    const auto self = update::current_executable();
+    const auto state = update::state_dir();
+    if (!env || !self || !state) {
+        return {};
+    }
+    const fs::path records = state.value() / "install";
+    // This process is the replaced version: what the new one writes, only it knows.
+    const auto clients = replaced
+                             ? installed_clients(records)
+                             : outdated_clients(env.value(), launch_command(self.value()), records);
+    std::string names;
+    for (const std::string& client : clients) {
+        names += (names.empty() ? "" : ", ") + client;
+    }
+    if (names.empty()) {
+        return {};
+    }
+    return (replaced ? "set up by an earlier version, perhaps with an outdated entry: "
+                     : "with an outdated ulsp entry: ") +
+           names + "; `ulsp install --client <name>` updates it\n";
+}
+
 std::optional<int> run_install_command(std::span<const std::string_view> args) {
     if (!args.empty() && args.front() == "plugin") {
         return run_plugin_command(args);
@@ -135,17 +160,19 @@ std::optional<int> run_install_command(std::span<const std::string_view> args) {
             return report(self.error());
         }
         // Uninstall always plans the hook: it removes it only if install wrote it.
-        core::Result<ClientPlan> plan =
-            plan_client(command.client, env.value(), launch_command(self.value()),
-                        command.hooks || (command.uninstall && command.client == "claude"));
-        if (!plan) {
-            return report(plan.error());
-        }
         core::Result<fs::path> state = update::state_dir();
         if (!state) {
             return report(state.error());
         }
         const fs::path records = state.value() / "install";
+        const LaunchCommand launch = launch_command(self.value());
+        core::Result<ClientPlan> plan =
+            command.uninstall
+                ? plan_client(command.client, env.value(), launch, command.client == "claude")
+                : plan_install(command.client, env.value(), launch, command.hooks, records);
+        if (!plan) {
+            return report(plan.error());
+        }
         core::Result<std::string> done =
             command.uninstall ? uninstall_client(plan.value(), records, command.dry_run)
                               : install_client(plan.value(), records, command.dry_run);

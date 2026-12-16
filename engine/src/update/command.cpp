@@ -60,7 +60,8 @@ int set_notice(bool on) {
     return 0;
 }
 
-int run(const UpdateCommand& command, const std::filesystem::path& self) {
+int run(const UpdateCommand& command, const std::filesystem::path& self,
+        const LastLine& last_line) {
     const Manager manager = detect_manager(self);
     const bool changes_binary =
         command.action == UpdateCommand::Action::rollback || !command.check_only;
@@ -108,6 +109,10 @@ int run(const UpdateCommand& command, const std::filesystem::path& self) {
                   << "; a running daemon is replaced on the next connect\n"
                   << "undo with: ulsp update --rollback\n";
         break;
+    }
+    const bool updated = done.kind == UpdateOutcome::Kind::updated;
+    if (last_line && (updated || done.kind == UpdateOutcome::Kind::up_to_date)) {
+        std::cout << last_line(updated);
     }
     return 0;
 }
@@ -178,7 +183,8 @@ std::string_view update_usage() noexcept {
            "                   ULSP_NO_UPDATE_CHECK, or `serve`)\n";
 }
 
-std::optional<int> run_update_command(std::span<const std::string_view> args) {
+std::optional<int> run_update_command(std::span<const std::string_view> args,
+                                      const LastLine& last_line) {
     // Only the first argument names the verb: `ulsp plugin update` is the plugin command's.
     if (!args.empty() && args.front() == kRetiredVerb) {
         std::cerr << "ulsp: `" << kRetiredVerb << "` is now `ulsp update`\n";
@@ -210,7 +216,7 @@ std::optional<int> run_update_command(std::span<const std::string_view> args) {
         if (!self) {
             return report(self.error());
         }
-        return run(command, self.value());
+        return run(command, self.value(), last_line);
     } catch (const core::Error& e) {
         return report(e);
     }

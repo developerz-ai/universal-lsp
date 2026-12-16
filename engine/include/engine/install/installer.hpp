@@ -30,6 +30,14 @@
 // it still is that one, and it is empty. Install records it right after making
 // it, so an end in between leaves an empty directory.
 //
+// Installing again updates, in place, each entry this version writes differently. It
+// asks for the evidence uninstall does, and leaves an entry the user changed. Until
+// the new entry is confirmed the record also holds the old edit's digests and identity
+// (`previous`): the config holds the new edit if that was published, by the rules
+// above, and the old one otherwise. The saved original stays the one from before the
+// first install. An update keeps the rest of a config byte for byte; when the user
+// changed the rest, the config is not taken for install's own afterwards either.
+//
 // Staging directories carry the install's random id in their name, so uninstall
 // clears what an interruption left, and a captured config goes back to its name
 // or to `<state>/recoveries/`. Without a record nothing is changed. A v0.2
@@ -46,6 +54,8 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace ulsp::install {
 
@@ -68,10 +78,25 @@ enum class InstallStep : std::uint8_t {
 using InstallObserver = std::function<void(InstallStep, const std::filesystem::path&)>;
 
 /// Writes the plan's edits (or, with `dry_run`, returns their diffs and writes
-/// nothing). Already installed is reported, not repeated. Returns the report.
+/// nothing). Already installed: updates what this version writes differently.
+/// Returns the report.
 core::Result<std::string> install_client(const ClientPlan& plan,
                                          const std::filesystem::path& records, bool dry_run,
                                          const InstallObserver& at = {});
+
+/// `plan_client` for an install: with the hook also when the recorded install has it,
+/// so a plain `install` over it updates the hook rather than losing sight of it.
+core::Result<ClientPlan> plan_install(std::string_view client, const Environment& env,
+                                      const LaunchCommand& launch, bool hooks,
+                                      const std::filesystem::path& records);
+
+/// The clients with an install record.
+std::vector<std::string> installed_clients(const std::filesystem::path& records);
+
+/// Those of them with an entry that `install_client` would update. Reads only; a
+/// client whose files cannot be read is not listed.
+std::vector<std::string> outdated_clients(const Environment& env, const LaunchCommand& launch,
+                                          const std::filesystem::path& records);
 
 /// Reverses `install_client`. Not installed is reported, not an error.
 core::Result<std::string> uninstall_client(const ClientPlan& plan,

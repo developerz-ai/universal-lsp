@@ -59,16 +59,16 @@ endif()
 #   the mtimes of its headers       a hit must survive a checkout's own timestamps,
 #                                   so they are left out
 #   its source's absolute path      and refuses the file once that path is gone: a hit
-#                                   from a worktree since removed failed every build.
-#                                   The checkout is part of the key, so none is shared
+#                                   from a build tree since removed failed every build.
+#                                   The tree is part of the key, so none is shared
 # GCC writes neither.
 function(ulsp_cacheable_pch target)
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang$" AND NOT MSVC)
-        string(MD5 checkout "${PROJECT_SOURCE_DIR}")
+        string(MD5 tree "${PROJECT_BINARY_DIR}")
         target_compile_options(${target} PRIVATE
             "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-Xclang -fno-pch-timestamp>"
             # Clang takes the flag and does nothing with it; ccache hashes it.
-            "$<$<COMPILE_LANGUAGE:CXX>:-frandom-seed=${checkout}>")
+            "$<$<COMPILE_LANGUAGE:CXX>:-frandom-seed=${tree}>")
     endif()
 endfunction()
 

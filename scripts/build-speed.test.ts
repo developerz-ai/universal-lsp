@@ -80,17 +80,17 @@ const tools = ['clang', 'clang++', 'ccache', 'ninja'];
  * what clang writes into a precompiled header is not in any flag to read.
  */
 describe.skipIf(tools.some((tool) => Bun.which(tool) === null))('a cached clang PCH', () => {
-  it('does not outlive the checkout it was built in', async () => {
+  it('does not outlive the build tree it was made in, in another checkout or in the same one', async () => {
     const root = mkdtempSync(join(tmpdir(), 'ulsp-pch-'));
     try {
-      const build = async (checkout: string) => {
+      const build = async (checkout: string, tree = 'build', says = checkout) => {
         const at = `${root}/${checkout}`;
         mkdirSync(`${at}/cmake`, { recursive: true });
         copyFileSync(`${REPO_ROOT}/cmake/BuildSpeed.cmake`, `${at}/cmake/BuildSpeed.cmake`);
         // A source of its own: an unchanged one is a hit too, and nothing reads the PCH.
         await Bun.write(
           `${at}/main.cpp`,
-          `int main() { return std::string("${checkout}").empty() ? 1 : 0; }\n`,
+          `int main() { return std::string("${says}").empty() ? 1 : 0; }\n`,
         );
         await Bun.write(
           `${at}/CMakeLists.txt`,
@@ -109,8 +109,8 @@ describe.skipIf(tools.some((tool) => Bun.which(tool) === null))('a cached clang 
         );
         const compilers = ['-DCMAKE_C_COMPILER=clang', '-DCMAKE_CXX_COMPILER=clang++'];
         for (const command of [
-          ['cmake', '-G', 'Ninja', '-S', at, '-B', `${at}/build`, ...compilers],
-          ['cmake', '--build', `${at}/build`],
+          ['cmake', '-G', 'Ninja', '-S', at, '-B', `${at}/${tree}`, ...compilers],
+          ['cmake', '--build', `${at}/${tree}`],
         ]) {
           const done = await run(command, undefined, { ...env, CCACHE_DIR: `${root}/ccache` });
           if (done.code !== 0)
@@ -120,6 +120,8 @@ describe.skipIf(tools.some((tool) => Bun.which(tool) === null))('a cached clang 
       await build('first');
       rmSync(`${root}/first`, { recursive: true });
       await build('second');
+      rmSync(`${root}/second/build`, { recursive: true });
+      await build('second', 'build-2', 'another tree');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

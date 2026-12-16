@@ -11,12 +11,16 @@
 #include <unistd.h>
 
 #ifdef __APPLE__
+#include "persistence_acl_mac.hpp"
+
+#include <fcntl.h>
 #include <membership.h>
 #include <sys/acl.h>
 #endif
 
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -86,6 +90,41 @@ std::string acl_of(const std::string& path) {
     ::acl_free(acl);
     return copy;
 }
+
+// Gives `path` an extended ACL that lets the caller's group read it.
+bool let_the_group_read(const std::string& path) {
+    uuid_t group{};
+    acl_t acl = ::acl_init(1);
+    if (acl == nullptr)
+        return false;
+    acl_entry_t entry{};
+    acl_permset_t permissions{};
+    const bool set =
+        ::mbr_gid_to_uuid(::getegid(), group) == 0 && ::acl_create_entry(&acl, &entry) == 0 &&
+        ::acl_set_tag_type(entry, ACL_EXTENDED_ALLOW) == 0 &&
+        ::acl_set_qualifier(entry, group) == 0 && ::acl_get_permset(entry, &permissions) == 0 &&
+        ::acl_add_perm(permissions, ACL_READ_DATA) == 0 &&
+        ::acl_set_file(path.c_str(), ACL_TYPE_EXTENDED, acl) == 0;
+    ::acl_free(acl);
+    return set;
+}
+
+// Works in `path` for one scope.
+class ScopedWorkingDirectory {
+public:
+    explicit ScopedWorkingDirectory(const std::string& path)
+        : previous_(std::filesystem::current_path()) {
+        std::filesystem::current_path(path);
+    }
+
+    ~ScopedWorkingDirectory() { std::filesystem::current_path(previous_); }
+
+    ScopedWorkingDirectory(const ScopedWorkingDirectory&) = delete;
+    ScopedWorkingDirectory& operator=(const ScopedWorkingDirectory&) = delete;
+
+private:
+    std::filesystem::path previous_;
+};
 #endif
 } // namespace
 
@@ -138,19 +177,8 @@ TEST(GraphLitePermissions, RefusesToReplaceAFileWithAnExtendedAcl) {
     const std::string path = root.path + "/snapshot.bin";
     GraphPtr graph = one_node();
     ASSERT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_OK);
-    uuid_t group{};
-    ASSERT_EQ(::mbr_gid_to_uuid(::getegid(), group), 0);
-    acl_t acl = ::acl_init(1);
-    ASSERT_NE(acl, nullptr);
-    acl_entry_t entry{};
-    acl_permset_t permissions{};
-    EXPECT_EQ(::acl_create_entry(&acl, &entry), 0);
-    EXPECT_EQ(::acl_set_tag_type(entry, ACL_EXTENDED_ALLOW), 0);
-    EXPECT_EQ(::acl_set_qualifier(entry, group), 0);
-    EXPECT_EQ(::acl_get_permset(entry, &permissions), 0);
-    EXPECT_EQ(::acl_add_perm(permissions, ACL_READ_DATA), 0);
-    EXPECT_EQ(::acl_set_file(path.c_str(), ACL_TYPE_EXTENDED, acl), 0);
-    ::acl_free(acl);
+    ASSERT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_OK); // no list yet
+    ASSERT_TRUE(let_the_group_read(path));
     const std::string list = acl_of(path);
     ASSERT_NE(list, "");
 
@@ -168,6 +196,28 @@ TEST(GraphLitePermissions, RefusesToReplaceAFileWithAnExtendedAcl) {
         EXPECT_EQ(after.st_mode & 07777, mode);
         EXPECT_EQ(acl_of(path), list) << mode;
     }
+}
+
+// The caller's path may be relative and another thread may change the working
+// directory during a save: the directory that was opened is the one asked.
+TEST(GraphLitePermissions, AsksTheOpenDirectoryForTheAclWhateverTheWorkingDirectory) {
+    using graph_lite::internal::no_extended_acl_at;
+    TempDirectory opened;
+    TempDirectory elsewhere;
+    for (const TempDirectory* directory : {&opened, &elsewhere})
+        ASSERT_TRUE(std::ofstream(directory->path + "/snapshot.bin").is_open());
+    const ScopedWorkingDirectory start(opened.path);
+    const graph_lite::internal::Fd directory(::open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    ASSERT_TRUE(directory);
+
+    struct stat expected {};
+
+    ASSERT_EQ(::stat("snapshot.bin", &expected), 0);
+    ASSERT_TRUE(let_the_group_read(elsewhere.path + "/snapshot.bin"));
+    const ScopedWorkingDirectory moved(elsewhere.path);
+    EXPECT_EQ(no_extended_acl_at(directory.get(), "snapshot.bin", expected), 0);
+    ASSERT_TRUE(let_the_group_read(opened.path + "/snapshot.bin"));
+    EXPECT_EQ(no_extended_acl_at(directory.get(), "snapshot.bin", expected), EPERM);
 }
 #endif
 

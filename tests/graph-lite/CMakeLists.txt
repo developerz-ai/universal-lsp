@@ -137,6 +137,8 @@ if(NOT WIN32)
     ulsp_add_test(graph_lite_persistence_permissions_test
         SOURCES persistence_permissions_test.cpp
         LINK graph-lite::graph-lite)
+    target_include_directories(graph_lite_persistence_permissions_test PRIVATE
+        ${CMAKE_SOURCE_DIR}/graph-lite/src)
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

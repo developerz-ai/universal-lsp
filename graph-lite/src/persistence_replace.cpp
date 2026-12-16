@@ -260,7 +260,7 @@ int match_destination(int directory, const char* name, int file, bool* existing)
         (destination.st_mode & 0077) != 0)
         return EPERM;
 #ifdef __APPLE__
-    if (const int error = no_extended_acl_at(directory, name); error != 0)
+    if (const int error = no_extended_acl_at(directory, name, destination); error != 0)
         return error;
 #endif
     return ::fchmod(file, destination.st_mode & 0600) == 0 ? 0 : errno;

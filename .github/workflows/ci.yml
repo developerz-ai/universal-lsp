@@ -33,6 +33,7 @@ concurrency:
 #   its merge to main    what the pull request did not run (gcc, Windows), when the tree is the
 #                        one it proved, and the objects main's caches hold
 #   a version bump       the guards: release.yml builds and runs the tag
+# The lanes wait for the guards, half a minute, so a tree they refuse costs three jobs.
 # Nothing runs on a schedule. What is too slow for a pull request is `bin/check --deep`
 # (scripts/lib/deep.ts), run before a release.
 #
@@ -200,7 +201,7 @@ jobs:
   # compile and 240 links twice to save 80 s of tests.
   build:
     name: Build + test (${{ matrix.compiler }})
-    needs: detect
+    needs: [detect, guards]
     if: needs.detect.outputs.compilers != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -345,20 +346,18 @@ jobs:
   # hot paths are arena/pmr allocation and CSR indices, where a use-after-free
   # reads as a wrong answer rather than a crash.
   #
-  # SHARDED BY TEST BINARY: the suite is ~1800 s of test time under the
-  # sanitizers, and with a warm ccache the build is all link time: 240 sanitized
-  # executables, ~100 s. As two `ctest -I` shards each job linked all of them to
-  # run half the tests, and took 6 minutes. Now a shard owns whole test binaries
-  # (scripts/lib/asan-shards.ts, balanced by scripts/lib/asan-costs.json), links
-  # only those and runs their tests. Shard 1 builds the whole tree, as the local
-  # gate does, and runs every test no other shard owns — so a test the plan does
-  # not know still runs. Before its tests a shard checks that every suite it owns
-  # registered one (scripts/ci-shards.test.ts holds the shape). Six, because the
-  # costliest suite alone (analysis_resolve_test) is a sixth of the total: more
-  # shards would not shorten the longest. The job budget is at the tidy job.
+  # SHARDED BY TEST BINARY: with a warm ccache the build is all link time, 240 sanitized
+  # executables, and every `ctest -I` shard linked all of them to run a slice of the
+  # tests. So a shard owns whole test binaries (scripts/lib/asan-shards.ts, balanced by
+  # scripts/lib/asan-costs.json), links only those and runs their tests. Shard 1 builds the
+  # whole tree, as the local gate does, and runs every test no other shard owns — so a
+  # test the plan does not know still runs. Before its tests a shard checks that every
+  # suite it owns registered one (scripts/ci-shards.test.ts holds the shape). Three: each
+  # shard pays setup, and compiles the libraries again when a header changed. Six was for
+  # a suite compiled at -O0 (the asan preset is -O1 now).
   sanitizers:
     name: ASan + UBSan (${{ matrix.shard }}/${{ strategy.job-total }})
-    needs: detect
+    needs: [detect, guards]
     if: needs.detect.outputs.build_needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -368,7 +367,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3]
     env:
       SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
@@ -463,7 +462,7 @@ jobs:
   # asan suites above stayed green. GCC because that is where it reproduced.
   release:
     name: Release build smoke
-    needs: detect
+    needs: [detect, guards]
     if: needs.detect.outputs.build_needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -584,7 +583,7 @@ jobs:
   #                 runs differently. A release runs it whatever changed (release.yml `macos`)
   portability:
     name: Portability (${{ matrix.runner }})
-    needs: detect
+    needs: [detect, guards]
     if: needs.detect.outputs.portability_runners != '[]'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -685,7 +684,7 @@ jobs:
   # More shards shorten one PR and queue every other.
   tidy:
     name: clang-tidy (${{ matrix.shard }})
-    needs: detect
+    needs: [detect, guards]
     if: needs.detect.outputs.tidy_shards != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 60

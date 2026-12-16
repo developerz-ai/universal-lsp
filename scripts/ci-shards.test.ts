@@ -128,16 +128,16 @@ describe('the job budget', () => {
       return sum + (Array.isArray(matrix.shard) ? matrix.shard.length : 1);
     }, 0);
 
-  it('an ordinary PR run is 14 jobs at most, and the widest fits the 20 the org may run', () => {
+  it('an ordinary PR run is 10 jobs at most, and the widest 16 of the 20 the org may run', () => {
     // The org's free plan runs 20 jobs at once across every PR and release. At 19
-    // jobs of 10 minutes each another PR's CI sat pending until this one ended;
-    // these are under 3 minutes each with a warm cache. An ordinary change lints
-    // one or two shards and plans no portability cell (scripts/lib/affected.ts).
-    expect(prJobs(2, 0)).toBeLessThanOrEqual(14);
+    // jobs of 10 minutes each another PR's CI sat pending until this one ended.
+    // An ordinary change lints one or two shards and plans no portability cell
+    // (scripts/lib/affected.ts).
+    expect(prJobs(2, 0)).toBeLessThanOrEqual(10);
     // Every tidy shard and both portability cells: a build-config or graph-lite
     // change that reaches every source. detect and the aggregate run alone, so
     // the peak is two under the total.
-    expect(prJobs(MAX_TIDY_SHARDS, PORTABILITY_RUNNERS.length)).toBeLessThanOrEqual(20);
+    expect(prJobs(MAX_TIDY_SHARDS, PORTABILITY_RUNNERS.length)).toBeLessThanOrEqual(16);
   });
 });
 

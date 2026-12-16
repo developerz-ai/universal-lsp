@@ -3,8 +3,13 @@
 #include "cpp_lookup.hpp"
 
 #include <algorithm>
+#include <compare>
+#include <map>
 #include <optional>
+#include <set>
+#include <span>
 #include <tuple>
+#include <utility>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -18,6 +23,23 @@ struct Row {
     std::uint8_t shape;
 };
 
+/// What makes two rows of one qualified name the same function.
+struct Key {
+    /// The file it is internal to.
+    FileId file;
+    bool local;
+    std::uint32_t parameters;
+
+    auto operator<=>(const Key&) const = default;
+};
+
+struct Member {
+    Key key;
+    /// Not defined here.
+    bool declared;
+    SymRef ref;
+};
+
 /// Empty when the file's syntax does not say.
 std::optional<Row> row_of(const Workspace& ws, SymRef ref) {
     const auto& arity = ws.records[ref.file].surface().cpp->arity;
@@ -29,51 +51,61 @@ std::optional<Row> row_of(const Workspace& ws, SymRef ref) {
     return Row{arity.parameters[i], arity.shape[i]};
 }
 
-/// The function `ref` and every other row of it, definition first; empty when
-/// the rows do not prove which are one.
-std::vector<SymRef> entity(const Workspace& ws, SymRef ref) {
-    const auto& record = ws.records[ref.file];
-    const auto self = row_of(ws, ref);
-    if (!self || self->parameters == extract::kUnknownParameters) {
-        return {};
+/// The functions of one qualified name: its rows read once, grouped.
+class Functions {
+public:
+    Functions(const Workspace& ws, SymRef any) : ws_(ws) {
+        const auto& record = ws.records[any.file];
+        for (const auto& e : ws.names.by_qname(record.def_qname[any.def])) {
+            // `void ns::f() {}` is tagged a method: function and method are one kind here.
+            if (e.family != record.family || !e.global ||
+                (e.kind != DefKind::function && e.kind != DefKind::method)) {
+                continue;
+            }
+            const auto row = row_of(ws, e.ref);
+            const bool body = row && (row->shape & shape::body) != 0;
+            if (!row || (body && row->parameters == extract::kUnknownParameters)) {
+                open_.insert(e.file_local ? e.ref.file : anywhere);
+            } else if (row->parameters != extract::kUnknownParameters) {
+                members_.push_back({key(*row, e.ref, e.file_local), !body, e.ref});
+            }
+        }
+        std::ranges::stable_sort(members_, {},
+                                 [](const Member& m) { return std::tuple{m.key, m.declared}; });
     }
-    const bool local = record.surface().defs.visibility[ref.def] == extract::Visibility::file;
-    std::vector<SymRef> out;
-    bool defined = false;
-    for (const auto& e : ws.names.by_qname(record.def_qname[ref.def])) {
-        // `void ns::f() {}` is tagged a method: function and method are one kind here.
-        if (e.family != record.family || !e.global || e.file_local != local ||
-            (local && e.ref.file != ref.file) ||
-            (e.kind != DefKind::function && e.kind != DefKind::method)) {
-            continue;
-        }
-        const auto other = row_of(ws, e.ref);
-        const bool body = other && (other->shape & shape::body) != 0;
-        if (!other || (body && other->parameters == extract::kUnknownParameters)) {
-            return {}; // it may be a second definition
-        }
-        if (((other->shape ^ self->shape) & shape::internal) != 0 ||
-            ((other->shape & shape::internal) != 0 && e.ref.file != ref.file)) {
-            continue;
-        }
-        if (other->parameters != self->parameters ||
-            (other->shape & shape::templated) != (self->shape & shape::templated)) {
-            continue;
-        }
-        // Two templates of one name in one file differ by a head not compared here.
-        const bool twice =
-            (other->shape & shape::templated) != 0 && !body &&
-            std::ranges::any_of(out, [&](SymRef o) {
-                return o.file == e.ref.file && (row_of(ws, o)->shape & shape::body) == 0;
-            });
-        if ((body && defined) || twice) {
+
+    /// The function `ref` is, definition first; empty when the rows do not
+    /// prove which are one.
+    std::span<const Member> of(SymRef ref) const {
+        const auto row = row_of(ws_, ref);
+        const bool local =
+            ws_.records[ref.file].surface().defs.visibility[ref.def] == extract::Visibility::file;
+        if (!row || row->parameters == extract::kUnknownParameters ||
+            open_.contains(local ? ref.file : anywhere)) {
             return {};
         }
-        defined = defined || body;
-        out.insert(body ? out.begin() : out.end(), e.ref);
+        const auto same =
+            std::ranges::equal_range(members_, key(*row, ref, local), {}, &Member::key);
+        if (same.size() > 1 && !same[1].declared) {
+            return {}; // two definitions
+        }
+        return same;
     }
-    return out;
-}
+
+private:
+    static constexpr FileId anywhere = extract::kNone;
+
+    static Key key(Row row, SymRef ref, bool local) {
+        const bool internal = (row.shape & shape::internal) != 0;
+        return {local || internal ? ref.file : anywhere, local, row.parameters};
+    }
+
+    const Workspace& ws_;
+    std::vector<Member> members_;
+    /// Where a row may be a second definition of any of them: its file, or
+    /// `anywhere`.
+    FlatSet<FileId> open_;
+};
 
 } // namespace
 
@@ -87,13 +119,18 @@ void merge_cpp_entities(const Workspace& ws, FileId root, std::vector<SymRef>& t
         return std::tuple{t.file != root, body, ws.files.path(t.file), t.def};
     };
     std::ranges::sort(targets, {}, order);
-    for (std::size_t i = 0; i < targets.size(); ++i) {
-        const auto same = entity(ws, targets[i]);
-        targets.erase(
-            std::remove_if(targets.begin() + static_cast<std::ptrdiff_t>(i) + 1, targets.end(),
-                           [&](SymRef t) { return std::ranges::find(same, t) != same.end(); }),
-            targets.end());
-    }
+    std::map<Sid, Functions> functions;
+    std::set<std::pair<FileId, std::uint32_t>> merged;
+    std::erase_if(targets, [&](SymRef t) {
+        if (merged.contains({t.file, t.def})) {
+            return true;
+        }
+        const auto name = ws.records[t.file].def_qname[t.def];
+        for (const auto& m : functions.try_emplace(name, ws, t).first->second.of(t)) {
+            merged.emplace(m.ref.file, m.ref.def);
+        }
+        return false;
+    });
 }
 
 bool Lookup::cpp_entities(std::vector<SymRef>& targets) {
@@ -119,16 +156,21 @@ void cpp_definition_edges(const Workspace& ws, FileId file, FlatSet<Sid>& consul
                           std::vector<ResolvedEdge>& out) {
     const auto& record = ws.records[file];
     const auto& arity = record.surface().cpp->arity;
+    std::map<Sid, Functions> functions;
     for (std::size_t i = 0; i < arity.function.size(); ++i) {
         const SymRef self{file, arity.function[i]};
         if ((arity.shape[i] & shape::body) == 0) {
             continue;
         }
-        consulted.insert(record.def_qname[self.def]);
-        for (const auto declaration : entity(ws, self)) {
-            if (declaration != self) {
+        const auto name = record.def_qname[self.def];
+        consulted.insert(name);
+        if (ws.names.by_qname(name).size() < 2) {
+            continue;
+        }
+        for (const auto& m : functions.try_emplace(name, ws, self).first->second.of(self)) {
+            if (m.ref != self) {
                 out.push_back({.from_def = self.def,
-                               .to = declaration,
+                               .to = m.ref,
                                .kind = graph::EdgeKind::defines,
                                .provenance = graph::Provenance::resolved,
                                .candidates = 0});

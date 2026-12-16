@@ -27,7 +27,7 @@ public:
     /// A C declaration or definition of a function, and nothing else.
     void c_function(TSNode node, std::string_view source);
     /// A `template_declaration`.
-    void templated(TSNode node);
+    void templated(TSNode node, std::string_view source);
     void finish(FileFacts& facts);
 
 private:
@@ -45,9 +45,16 @@ private:
 
     std::vector<Call> calls_;
     std::vector<Function> functions_;
-    /// Name starts of the functions defined, and of those under a `template`.
+
+    struct Template {
+        std::uint32_t name;
+        std::string head;
+    };
+
+    /// Name starts of the functions defined, of those under a `template` with
+    /// its head, and of C's `static` ones.
     std::vector<std::uint32_t> defined_;
-    std::vector<std::uint32_t> templated_;
+    std::vector<Template> templated_;
     std::vector<std::uint32_t> internal_;
 };
 

@@ -232,7 +232,7 @@ files and rewrites only their edges.
   constant ↔ path (`lib/`, `app/*/`) to pick a reopened constant's home; C/C++
   includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
   then `include/`, then the one workspace header whose path ends in a spec that
-  names a directory (`engine/core/error.hpp`), or for a bare `lib.h` the one in a
+  names a directory (`engine/core/error.hpp`), or for a bare quoted `"lib.h"` the one in a
   directory named `include`, unless the system has a header of that name; Lua dotted `require` over root, `lua/`, `src/`. A spec that
   names nothing in the workspace is `external`, never parked.
 - **Lookup order**: local scope → (implicit `this` for Java/C++/Ruby, including

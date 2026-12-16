@@ -153,6 +153,17 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
     const auto& t = snap.symbols();
     const auto& g = snap.graph();
     Entrypoints entrypoints(languages);
+    // Any incoming dependency counts, certain or not (unlike impact and
+    // relations, which follow certain edges by default): a heuristic
+    // reference means "maybe used", and a dead-code list must not guess.
+    std::vector<bool> used(g.size(), false);
+    for (std::uint32_t v = 0; v < g.size(); ++v) {
+        const auto in = g.in(v);
+        if (std::any_of(in.begin(), in.end(),
+                        [](const QueryEdge& e) { return dependency(e.kind); })) {
+            used[g.canonical(v)] = true;
+        }
+    }
     std::vector<Row> out;
     for (Row r = 0; r < t.size(); ++r) {
         if (!t.live(r) || !reportable(t.kind[r]) ||
@@ -178,12 +189,7 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
         if (node == kNoIndex) {
             continue;
         }
-        // Any incoming dependency counts, certain or not (unlike impact and
-        // relations, which follow certain edges by default): a heuristic
-        // reference means "maybe used", and a dead-code list must not guess.
-        const auto in = g.entity_in(node);
-        if (std::any_of(in.begin(), in.end(),
-                        [](const QueryEdge& e) { return dependency(e.kind); })) {
+        if (used[g.canonical(node)]) {
             continue;
         }
         const auto outgoing = g.out(node);

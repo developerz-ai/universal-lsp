@@ -34,6 +34,8 @@ struct ImportRequest {
     /// Rust: how many inline `mod x { }` blocks enclose the `use`; `super`
     /// leaves those before it leaves the file.
     std::uint32_t inline_modules = 0;
+    /// C/C++: `#include <...>`.
+    bool angled = false;
 };
 
 ImportResolution resolve_import(const ImportRequest& request, Workspace& ws);

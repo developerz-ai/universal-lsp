@@ -26,6 +26,11 @@ TSNode last_name(TSNode node) {
     }
 }
 
+/// Never kUnknownParameters.
+std::uint32_t types_hash(std::string_view types) {
+    return std::max(static_cast<std::uint32_t>(core::hash64(types)), kUnknownParameters + 1);
+}
+
 /// Where the name of the function `node` declares starts: the innermost
 /// declarator's, for `int (*f(int))(char)` too.
 std::optional<std::uint32_t> function_name(TSNode node) {
@@ -148,6 +153,29 @@ void spell_type(TSNode node, bool declarator, std::string_view source, std::stri
     }
 }
 
+/// What tells one template head from another: kinds and types of the parameters
+/// and the constraints; no names, no defaults, `class` for `typename`.
+void spell_head(TSNode list, std::string_view source, std::string& out) {
+    out += '<';
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
+        const auto parameter = ts_node_named_child(list, i);
+        const auto kind = type_of(parameter);
+        if (ts_node_is_extra(parameter)) {
+            continue;
+        }
+        if (kind == "template_template_parameter_declaration") {
+            spell_head(field_of(parameter, "parameters"), source, out);
+            out += "class";
+        } else if (kind.ends_with("type_parameter_declaration")) {
+            out += kind.starts_with("variadic") ? "class..." : "class";
+        } else {
+            spell_type(parameter, false, source, out);
+        }
+        out += ',';
+    }
+    out += '>';
+}
+
 /// `f(T)`: `T` may be another name of `void`, and then `f` takes nothing.
 bool may_be_void(TSNode parameter) {
     const auto type = type_of(field_of(parameter, "type"));
@@ -222,7 +250,8 @@ void CppArities::function(TSNode node, std::string_view source) {
     }
     for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
         const auto after = ts_node_child(node, i);
-        if (type_of(after) == "type_qualifier" || type_of(after) == "ref_qualifier") {
+        if (type_of(after) == "type_qualifier" || type_of(after) == "ref_qualifier" ||
+            type_of(after) == "requires_clause") {
             types += parse::node_text(after, source); // `at() const` overloads `at()`
             types += ';';
         }
@@ -231,10 +260,9 @@ void CppArities::function(TSNode node, std::string_view source) {
         least = 0;
     }
     if (most < kAnyArity) {
-        functions_.push_back(
-            {ts_node_start_byte(name), static_cast<std::uint8_t>(least),
-             variadic ? kAnyArity : static_cast<std::uint8_t>(most),
-             std::max(static_cast<std::uint32_t>(core::hash64(types)), kUnknownParameters + 1)});
+        functions_.push_back({ts_node_start_byte(name), static_cast<std::uint8_t>(least),
+                              variadic ? kAnyArity : static_cast<std::uint8_t>(most),
+                              types_hash(types)});
     }
 }
 
@@ -250,10 +278,17 @@ void CppArities::definition(TSNode node) {
     }
 }
 
-void CppArities::templated(TSNode node) {
+void CppArities::templated(TSNode node, std::string_view source) {
+    std::string head;
+    spell_head(field_of(node, "parameters"), source, head);
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
+        if (const auto child = ts_node_named_child(node, i); type_of(child) == "requires_clause") {
+            spell_type(child, false, source, head);
+        }
+    }
     for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
         if (const auto name = function_name(ts_node_named_child(node, i))) {
-            templated_.push_back(*name);
+            templated_.push_back({*name, head});
         }
     }
 }
@@ -269,11 +304,12 @@ void CppArities::c_function(TSNode node, std::string_view source) {
     const auto known = functions_.size();
     function(declarator, source);
     const auto list = field_of(declarator, "parameters");
-    if (functions_.size() > known && ts_node_named_child_count(list) == 0) {
-        functions_.back().most = kAnyArity; // `f()` takes whatever its definition says
+    const bool defined = type_of(node) == "function_definition";
+    if (functions_.size() > known && !defined && ts_node_named_child_count(list) == 0) {
+        functions_.back().most = kAnyArity; // `f();` takes whatever its definition says
         functions_.back().parameters = kUnknownParameters;
     }
-    if (type_of(node) == "function_definition") {
+    if (defined) {
         definition(node);
     }
     for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
@@ -288,7 +324,7 @@ void CppArities::c_function(TSNode node, std::string_view source) {
 void CppArities::finish(FileFacts& facts) {
     std::ranges::sort(internal_);
     std::ranges::sort(defined_);
-    std::ranges::sort(templated_);
+    std::ranges::stable_sort(templated_, {}, &Template::name);
     auto& out = facts.cpp.edit().arity;
     std::ranges::stable_sort(calls_, {}, &Call::name);
     const auto& refs = facts.refs;
@@ -315,11 +351,16 @@ void CppArities::finish(FileFacts& facts) {
             out.function.push_back(d);
             out.least.push_back(at->least);
             out.most.push_back(at->most);
-            out.parameters.push_back(at->parameters);
+            auto parameters = at->parameters;
+            const auto head = std::ranges::lower_bound(templated_, at->name, {}, &Template::name);
+            if (parameters != kUnknownParameters && head != templated_.end() &&
+                head->name == at->name) {
+                parameters = types_hash(head->head + std::to_string(parameters));
+            }
+            out.parameters.push_back(parameters);
             out.shape.push_back(static_cast<std::uint8_t>(
                 (std::ranges::binary_search(defined_, at->name) ? cpp_shape::body : 0) |
-                (std::ranges::binary_search(internal_, at->name) ? cpp_shape::internal : 0) |
-                (std::ranges::binary_search(templated_, at->name) ? cpp_shape::templated : 0)));
+                (std::ranges::binary_search(internal_, at->name) ? cpp_shape::internal : 0)));
         }
     }
 }

@@ -85,6 +85,47 @@ TEST(CppEntity, ACFunctionIsOneToo) {
               std::string::npos);
 }
 
+TEST(CppEntity, ACDefinitionWithEmptyParenthesesTakesNothing) {
+    const auto c = [](const std::string& declared, const std::string& defined) {
+        return defines({{"f.h", declared + "\n"}, {"f.c", "#include \"f.h\"\n" + defined + "\n"}});
+    };
+    EXPECT_TRUE(c("void f(void);", "void f() {}"));
+    EXPECT_TRUE(c("void f(void);", "void f(void) {}"));
+    // A prototype without a list promises nothing about the parameters.
+    EXPECT_FALSE(c("void f();", "void f(int n) {}"));
+}
+
+TEST(CppEntity, ATemplateIsItsHeadToo) {
+    const auto joined = [](const std::string& declared, const std::string& defined) {
+        return defines(
+            project(declared + " void f(int);", defined + " void f(int n) {}", "int x;"));
+    };
+    EXPECT_TRUE(joined("template <int N>", "template <int M>"));
+    EXPECT_TRUE(joined("template <class T = int, int N = 1>", "template <typename U, int N>"));
+    EXPECT_FALSE(joined("template <int N>", "template <bool B>"));
+    EXPECT_FALSE(joined("template <class T>", "template <class... T>"));
+    EXPECT_FALSE(joined("template <class T>", "template <class T, class U>"));
+    EXPECT_FALSE(joined("template <class T> requires A<T>", "template <class T> requires B<T>"));
+    EXPECT_FALSE(joined("", "template <class T>"));
+}
+
+TEST(CppEntity, ManyOverloadsEachFindTheirOwn) {
+    std::string declared;
+    std::string defined;
+    for (int i = 0; i < 40; ++i) {
+        const auto type = "T" + std::to_string(i);
+        declared += "struct " + type + " {};\nvoid f(" + type + ");\n";
+        defined += "void f(" + type + " v) {}\n";
+    }
+    const auto all = edges(project(declared, defined, "int x;"));
+    std::size_t joined = 0;
+    for (auto at = all.find("-defines["); at != std::string::npos;
+         at = all.find("-defines[", at + 1)) {
+        ++joined;
+    }
+    EXPECT_EQ(joined, 40U);
+}
+
 TEST(CppEntity, ACCallSeesWhatAnIncludedHeaderIncludes) {
     const Files files{{"all.h", "#ifndef A_H\n#define A_H\n#include \"f.h\"\n#endif\n"},
                       {"f.h", "#ifndef F_H\n#define F_H\nint f(int n);\n#endif\n"},
@@ -112,7 +153,10 @@ TEST(CppEntity, ASecondDefinitionArrivingAndLeavingIsFollowed) {
     g.settle();
     test::feed(g, "other.cpp", "namespace n { void f(int b) {} }\n"); // only a body was added
     g.settle();
-    EXPECT_EQ(test::reference_edges(g).find("-defines["), std::string::npos);
+    auto two = files;
+    two["other.cpp"] = "namespace n { void f(int b) {} }\n";
+    EXPECT_EQ(test::reference_edges(g), edges(two)) << "what a fresh index has";
+    EXPECT_EQ(edges(two).find("-defines["), std::string::npos);
     g.remove("other.cpp");
     g.settle();
     EXPECT_EQ(test::reference_edges(g), before);
@@ -125,7 +169,24 @@ TEST(CppEntity, ABareQuotedIncludeFindsTheOneIncludeDirectory) {
                 {"main.cpp", "#include \"api.h\"\nvoid run() { f(1); }\n"}};
     EXPECT_EQ(targets(files), Targets{"lib/include/api.h:2"});
     files["old/include/api.h"] = "void f(int);\n";
-    for (const auto& t : targets(files)) {
+    const auto two = edges(files);
+    EXPECT_EQ(two.find("main.cpp: -imports["), std::string::npos) << two;
+    const auto found = targets(files);
+    EXPECT_FALSE(found.empty());
+    for (const auto& t : found) {
+        EXPECT_TRUE(t.starts_with("? ")) << t;
+    }
+}
+
+/// The system may have `<byteswap.h>`: a copy in some include directory no
+/// compile command names proves nothing.
+TEST(CppEntity, ABareAngledIncludeIsNotLookedForAcrossTheWorkspace) {
+    const auto target = [](const std::string& include) {
+        return targets({{"vendor/include/byteswap.h", "#pragma once\nint swap(int);\n"},
+                        {"main.cpp", "#include " + include + "\nvoid run() { swap(1); }\n"}});
+    };
+    EXPECT_EQ(target("\"byteswap.h\""), Targets{"vendor/include/byteswap.h:2"});
+    for (const auto& t : target("<byteswap.h>")) {
         EXPECT_TRUE(t.starts_with("? ")) << t;
     }
 }

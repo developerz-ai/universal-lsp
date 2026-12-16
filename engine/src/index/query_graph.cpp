@@ -6,6 +6,7 @@
 #include <array>
 #include <string>
 #include <tuple>
+#include <unordered_set>
 
 namespace ulsp::indexer {
 namespace {
@@ -59,8 +60,9 @@ std::vector<QueryEdge> merged(const std::vector<QueryEdges>& lists) {
 
 std::vector<std::uint32_t> QueryGraph::entity(std::uint32_t node) const {
     std::vector<std::uint32_t> out{node};
-    const auto add = [&out](const QueryEdge& e) {
-        if (e.kind == EdgeKind::defines && std::ranges::find(out, e.node) == out.end()) {
+    std::unordered_set<std::uint32_t> seen;
+    const auto add = [&](const QueryEdge& e) {
+        if (e.kind == EdgeKind::defines && e.node != node && seen.insert(e.node).second) {
             out.push_back(e.node);
         }
     };
@@ -73,6 +75,12 @@ std::vector<std::uint32_t> QueryGraph::entity(std::uint32_t node) const {
         }
     }
     return out;
+}
+
+std::uint32_t QueryGraph::canonical(std::uint32_t node) const {
+    const auto edges = in(node);
+    const auto defined = std::ranges::find(edges, EdgeKind::defines, &QueryEdge::kind);
+    return defined == edges.end() ? node : (*defined).node;
 }
 
 std::vector<QueryEdge> QueryGraph::entity_in(std::uint32_t node) const {

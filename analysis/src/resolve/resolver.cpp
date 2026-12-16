@@ -310,15 +310,17 @@ std::vector<std::string> Resolver::resolve_imports(FileId file) {
                               outer.begin <= inner.begin && inner.end <= outer.end;
         }
         const auto spec = facts.str(im.spec[i]);
-        auto res = rec.language == "csharp"
-                       ? (bound.empty() ? detail::resolve_csharp_namespace(ws, rec, i)
-                                        : detail::resolve_csharp_alias(ws, rec, i))
-                       : resolve_import({.language = rec.language,
-                                         .importer = path,
-                                         .spec = spec,
-                                         .bound = bound,
-                                         .inline_modules = inline_modules},
-                                        ws);
+        auto res =
+            rec.language == "csharp"
+                ? (bound.empty() ? detail::resolve_csharp_namespace(ws, rec, i)
+                                 : detail::resolve_csharp_alias(ws, rec, i))
+                : resolve_import({.language = rec.language,
+                                  .importer = path,
+                                  .spec = spec,
+                                  .bound = bound,
+                                  .inline_modules = inline_modules,
+                                  .angled = std::ranges::binary_search(facts.cpp->angled, i)},
+                                 ws);
         for (auto& s : import_stems(spec)) {
             stems.push_back(std::move(s));
         }

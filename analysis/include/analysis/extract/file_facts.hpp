@@ -258,10 +258,8 @@ inline constexpr std::uint32_t kUnknownParameters = 0;
 namespace cpp_shape {
 /// Defined here, not only declared.
 inline constexpr std::uint8_t body = 1;
-/// Under a `template <...>` of its own or of its class.
-inline constexpr std::uint8_t templated = 2;
 /// C: `static`. A C++ one is Visibility::file.
-inline constexpr std::uint8_t internal = 4;
+inline constexpr std::uint8_t internal = 2;
 } // namespace cpp_shape
 
 /// How many arguments calls pass and functions take. A row the syntax does not
@@ -275,9 +273,9 @@ struct CppArity {
     std::vector<std::uint32_t> function;
     std::vector<std::uint8_t> least;
     std::vector<std::uint8_t> most;
-    /// A hash of the parameter types as spelled, and of a member's `const`, `&`:
-    /// two functions of one name with other ones are overloads, or one spelled
-    /// two ways.
+    /// A hash of the parameter types as spelled, and of a member's `const`, `&`
+    /// and a template's head (no parameter names): two functions of one name with other ones are
+    /// overloads, or one spelled two ways.
     std::vector<std::uint32_t> parameters;
     /// cpp_shape bits.
     std::vector<std::uint8_t> shape;
@@ -305,6 +303,9 @@ struct CppFacts {
     std::vector<std::uint32_t> argument_call;
     std::vector<StrRef> argument_type;
     CppArity arity;
+    /// Rows of the `#include <...>`s among the imports, sorted; the others are
+    /// quoted.
+    std::vector<std::uint32_t> angled;
     /// `#pragma once` or an include guard: a second #include adds nothing.
     bool include_once = false;
 };

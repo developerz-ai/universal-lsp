@@ -406,11 +406,13 @@ namespace {
 
 /// The one workspace header `spec` can mean when no include directory is
 /// known (no compile_commands.json): `engine/core/error.hpp` for
-/// `lib/include/engine/core/error.hpp`, or a bare `lib.h` for
-/// `lib/include/lib.h`. Two matches prove nothing.
-std::optional<FileId> only_header_ending_in(std::string_view spec, const FileSet& files) {
+/// `lib/include/engine/core/error.hpp`, or a bare quoted
+/// `lib.h` for `lib/include/lib.h`: a bare `<lib.h>` may be the system's. Two matches prove
+/// nothing.
+std::optional<FileId> only_header_ending_in(std::string_view spec, bool angled,
+                                            const FileSet& files) {
     const bool bare = spec.find('/') == std::string_view::npos;
-    if (spec.starts_with('.') || (bare && spec.find('.') == std::string_view::npos)) {
+    if (spec.starts_with('.') || (bare && (angled || spec.find('.') == std::string_view::npos))) {
         return std::nullopt;
     }
     const auto tail = (bare ? "/include/" : "/") + std::string(spec);
@@ -458,8 +460,8 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
     ImportResolution out;
     out.wildcard = true;
     // The quote form searches the includer's directory first; the angle form
-    // skips it, but extraction has already dropped the delimiters, so both
-    // search it — a workspace header shadowing a system one is the rarer case.
+    // skips it. Both search it here: a workspace header shadowing a system one
+    // is the rarer case.
     if (const auto p = paths::join(paths::dirname(r.importer), r.spec)) {
         add_if(files, *p, out.targets);
     }
@@ -483,7 +485,7 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
     // With a compile command, what no directory of it holds is not indexed.
     if (out.targets.empty() && config.include_dirs_for(r.importer).empty() &&
         !system_header(r.spec)) {
-        if (const auto only = only_header_ending_in(r.spec, files)) {
+        if (const auto only = only_header_ending_in(r.spec, r.angled, files)) {
             out.targets.push_back(*only);
         }
     }

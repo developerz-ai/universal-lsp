@@ -135,6 +135,7 @@ TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
         EXPECT_EQ(got.arity.most, want.cpp->arity.most);
         EXPECT_EQ(got.arity.parameters, want.cpp->arity.parameters);
         EXPECT_EQ(got.arity.shape, want.cpp->arity.shape);
+        EXPECT_EQ(got.angled, want.cpp->angled);
         EXPECT_EQ(facts->bindings.at, want.bindings.at);
     }
     ASSERT_FALSE(want.bindings.region.empty());

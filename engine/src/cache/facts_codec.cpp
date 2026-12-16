@@ -77,6 +77,7 @@ void cpp_columns(Cpp& cpp, Table&& table, Column&& column) {
     column(cpp.arity.most, "cpp.arity.most");
     column(cpp.arity.parameters, "cpp.arity.parameters");
     column(cpp.arity.shape, "cpp.arity.shape");
+    table(cpp.angled);
 }
 
 void encode_cpp(ByteWriter& out, const FileFacts& f) {
@@ -125,9 +126,10 @@ void decode_cpp(ByteReader& in, FileFacts& f, bool include_once) {
     };
     if (past(cpp.inline_namespaces, f.defs.size()) || past(cpp.argument_call, f.refs.size()) ||
         past(cpp.arity.call, f.refs.size()) || past(cpp.arity.function, f.defs.size()) ||
+        past(cpp.angled, f.imports.size()) || !std::ranges::is_sorted(cpp.angled) ||
         !std::ranges::is_sorted(cpp.argument_call) || !std::ranges::is_sorted(cpp.arity.call) ||
         !std::ranges::is_sorted(cpp.arity.function)) {
-        in.fail("a C++ fact names no definition or reference row");
+        in.fail("a C++ fact names no definition, reference or import row");
     }
     const auto& usings = cpp.usings;
     for (std::size_t row = 0; row < usings.size(); ++row) {

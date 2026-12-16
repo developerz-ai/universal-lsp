@@ -66,10 +66,17 @@ std::vector<double> personalized_pagerank(const IndexSnapshot& snap,
 std::vector<std::uint32_t> fan_in(const IndexSnapshot& snap) {
     const QueryGraph& g = snap.graph();
     std::vector<std::uint32_t> out(g.size(), 0);
+    // Once for each entity, at the node that stands for it: then the others copy.
     for (std::uint32_t v = 0; v < g.size(); ++v) {
-        for (const auto& e : g.entity_in(v)) {
-            out[v] += dependency(e.kind) && e.node != v ? 1U : 0U;
+        if (g.canonical(v) != v) {
+            continue;
         }
+        for (const auto& e : g.entity_in(v)) {
+            out[v] += dependency(e.kind) && g.canonical(e.node) != v ? 1U : 0U;
+        }
+    }
+    for (std::uint32_t v = 0; v < g.size(); ++v) {
+        out[v] = out[g.canonical(v)];
     }
     return out;
 }

@@ -72,6 +72,8 @@ public:
     /// `node`, then the other declarations and the definition of the C/C++
     /// function it stands for (`defines` edges): one symbol, several nodes.
     std::vector<std::uint32_t> entity(std::uint32_t node) const;
+    /// The one node of entity(node) that stands for all: its definition.
+    std::uint32_t canonical(std::uint32_t node) const;
     /// in() / out() of the whole entity without its `defines` edges, and one
     /// edge, the surest, where the other end has several of a kind.
     std::vector<QueryEdge> entity_in(std::uint32_t node) const;

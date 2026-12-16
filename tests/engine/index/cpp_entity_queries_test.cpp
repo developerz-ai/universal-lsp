@@ -1,7 +1,9 @@
 // A C++ function declared in a header and defined in a source file is one
 // symbol to every query: asked at either end, each caller is there once.
+#include "engine/index/architecture.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "engine/index/repo_map.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
@@ -68,6 +70,19 @@ TEST_F(CppEntityQueries, ImpactGoesOnFromEitherEnd) {
         std::ranges::sort(reached);
         EXPECT_EQ(reached, (Names{"drive", "eng::twirl", "trip"})) << spec;
         EXPECT_EQ(im.files, (Names{"eng/car.cpp", "eng/wheel.cpp", "eng/wheel.hpp"})) << spec;
+    }
+}
+
+TEST_F(CppEntityQueries, EveryEndCountsTheSameFanIn) {
+    const auto counts = indexer::fan_in(*snap_);
+    const auto declared = node("eng/wheel.hpp:eng::spin");
+    const auto defined = node("eng/wheel.cpp:eng::spin");
+    EXPECT_EQ(counts[declared], counts[defined]);
+    const auto unused =
+        indexer::unreferenced(*snap_, analysis::parse::LanguageRegistry::builtin(), {});
+    for (const auto r : unused) {
+        EXPECT_NE(snap_->row_node(r), declared);
+        EXPECT_NE(snap_->row_node(r), defined);
     }
 }
 

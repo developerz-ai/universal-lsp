@@ -261,9 +261,9 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(cpp->conditionals) + v(cpp->condition) + v(cpp->inline_namespaces) +
            v(cpp->argument_call) + v(cpp->argument_type) + v(cpp->arity.call) +
            v(cpp->arity.passed) + v(cpp->arity.function) + v(cpp->arity.least) +
-           v(cpp->arity.most) + v(cpp->arity.parameters) + v(cpp->arity.shape) + v(bindings.at) +
-           v(bindings.region) + v(code_spans.text) + v(code_spans.line) + v(code_spans.section) +
-           (cpp.allocated() ? sizeof(CppFacts) : 0);
+           v(cpp->arity.most) + v(cpp->arity.parameters) + v(cpp->arity.shape) + v(cpp->angled) +
+           v(bindings.at) + v(bindings.region) + v(code_spans.text) + v(code_spans.line) +
+           v(code_spans.section) + (cpp.allocated() ? sizeof(CppFacts) : 0);
 }
 
 } // namespace ulsp::analysis::extract

@@ -48,23 +48,26 @@ void reverse_walk(const QueryGraph& g, const std::vector<std::uint32_t>& seeds, 
     std::vector<std::uint32_t> seen(g.size(), kNoIndex);
     std::deque<std::uint32_t> queue;
     std::set<std::uint32_t> guessed;
+    // A C/C++ function's nodes are one: reached together.
+    const auto mark = [&](std::uint32_t node, std::uint32_t at) {
+        for (const auto twin : g.entity(node)) {
+            seen[twin] = at;
+        }
+    };
     for (const auto s : seeds) {
-        seen[s] = 0;
+        mark(s, 0);
         queue.push_back(s);
     }
     while (!queue.empty()) {
         const std::uint32_t n = queue.front();
         queue.pop_front();
-        for (const auto twin : g.entity(n)) {
-            seen[twin] = std::min(seen[twin], seen[n]); // the same symbol: no dependent
-        }
         for (const QueryEdge& e : g.entity_in(n)) {
             if (!dependency(e.kind) || seen[e.node] != kNoIndex) {
                 continue;
             }
             if (certain_only && !certain(e)) {
                 if (seen[n] < depth) {
-                    guessed.insert(e.node);
+                    guessed.insert(g.canonical(e.node));
                 }
                 continue;
             }
@@ -77,7 +80,7 @@ void reverse_walk(const QueryGraph& g, const std::vector<std::uint32_t>& seeds, 
                 queue.clear();
                 break;
             }
-            seen[e.node] = seen[n] + 1;
+            mark(e.node, seen[n] + 1);
             out.items.push_back({e.node, seen[e.node], e.kind, false});
             queue.push_back(e.node);
         }

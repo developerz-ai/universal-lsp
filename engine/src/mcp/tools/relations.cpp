@@ -59,7 +59,13 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
     std::vector<Reached> out;
     std::set<std::uint32_t> guessed;
     std::vector<bool> seen(g.size(), false);
-    seen[start] = true;
+    // A C/C++ function's nodes are one: seen together.
+    const auto mark = [&](std::uint32_t node) {
+        for (const auto twin : g.entity(node)) {
+            seen[twin] = true;
+        }
+    };
+    mark(start);
     std::deque<std::pair<std::uint32_t, std::uint32_t>> queue{{start, 0}};
     const bool in = incoming(direction);
     while (!queue.empty()) {
@@ -67,9 +73,6 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
         queue.pop_front();
         if (d == depth) {
             continue;
-        }
-        for (const auto twin : g.entity(n)) {
-            seen[twin] = true;
         }
         const bool both = direction == "overrides";
         auto edges = in || both ? g.entity_in(n) : g.entity_out(n);
@@ -82,10 +85,10 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
                 continue;
             }
             if (certain_only && !indexer::certain(e)) {
-                guessed.insert(e.node);
+                guessed.insert(g.canonical(e.node));
                 continue;
             }
-            seen[e.node] = true;
+            mark(e.node);
             out.push_back({e.node, d + 1, e, false});
             queue.emplace_back(e.node, d + 1);
         }

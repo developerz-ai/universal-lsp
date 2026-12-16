@@ -33,6 +33,9 @@ bool Generator::run(TSNode root) {
         place_ = store_.place(nesting_);
         find_declared_types(root);
     }
+    if (rules_.style == Style::kotlin) {
+        find_extensions(root);
+    }
     push_scope({});
     hoist(root, 0);
     children(root, 0);

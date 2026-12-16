@@ -52,6 +52,12 @@ std::string_view member_name(std::string_view spelled) {
     return plain ? spelled : std::string_view{};
 }
 
+/// `= x`, read once when the instance is made; C#'s `=> x` is read each time.
+bool assigned(TSNode value) {
+    return !ts_node_is_null(value) &&
+           std::string_view(ts_node_type(ts_node_prev_sibling(value))) == "=";
+}
+
 } // namespace
 
 void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
@@ -87,7 +93,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         // An index signature, a static block, a computed name: any member
         // may exist, so a missing one is never a diagnostic.
         checks_.open_classes.insert(klass);
-        visit(m, depth);
+        with_header(r != nullptr && r->role == Role::scope, [&] { visit(m, depth); });
         return;
     }
     const bool is_static =
@@ -297,6 +303,57 @@ void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
     }
 }
 
+void Generator::header_members(TSNode n, const NodeRule& r, Sym sym, TermId self, int depth) {
+    header_.clear();
+    for (const auto& list : {r.parameters, r.arguments}) {
+        for (const auto c : named(field(n, list))) {
+            const auto* pr = rule(c);
+            const auto name = pr == nullptr ? TSNode{} : field(c, pr->name);
+            if (pr == nullptr || pr->role != Role::parameter || ts_node_is_null(name)) {
+                continue;
+            }
+            const auto parts = named(c);
+            const bool member = list == r.parameters &&
+                                (r.names.empty() || std::ranges::any_of(parts, [&](TSNode p) {
+                                     return ts_node_type(p) == r.names; // Kotlin's `val`
+                                 }));
+            const auto symbol = store_.intern(text(name));
+            const auto type = annotation(field(c, pr->annotation), depth + 1);
+            auto read = type;
+            if (member) {
+                solver_.klass(sym).members.insert_or_assign(symbol, type);
+            } else {
+                header_.emplace_back(text(name), type);
+                read = kNoId;
+                if (list == r.arguments) { // its methods see it, after what the class has (C#)
+                    read = store_.fresh_var(0);
+                    solver_.add_read(self, symbol, read, why(name, "parameter"),
+                                     {.type = type, .called = false});
+                }
+            }
+            if (read != kNoId) {
+                declare(text(name),
+                        {.type = read, .annotated = true, .scheme = std::nullopt, .arity = kNoId});
+            }
+            site(name, SiteKind::name, type);
+            site(name, SiteKind::def_type, type);
+        }
+    }
+}
+
+void Generator::with_header(bool initial, const std::function<void()>& body) {
+    if (!initial || header_.empty()) {
+        body();
+        return;
+    }
+    push_scope({});
+    for (const auto& [name, type] : header_) {
+        declare(name, {.type = type, .annotated = true, .scheme = std::nullopt, .arity = kNoId});
+    }
+    body();
+    pop_scope();
+}
+
 void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth) {
     if (const auto each = declarators(m, r); !each.empty()) {
         // `Store a = x, b;`: a member per declarator, each of the type.
@@ -310,7 +367,8 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
                 continue;
             }
             const auto s = field_slot(solver_, klass, property_symbol(text(name)), is_static);
-            member_value(s, note, field(d, dr->value), depth);
+            const auto value = field(d, dr->value);
+            with_header(assigned(value), [&] { member_value(s, note, value, depth); });
             site(name, SiteKind::name, s);
             site(name, SiteKind::def_type, s);
         }
@@ -324,7 +382,8 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
     }
     const auto s =
         field_slot(solver_, klass, property_symbol(text(target)), modified(m, r.modifier));
-    member_value(s, field(m, r.annotation), field(m, r.value), depth);
+    const auto value = field(m, r.value);
+    with_header(assigned(value), [&] { member_value(s, field(m, r.annotation), value, depth); });
     site(target, SiteKind::name, s);
     site(target, SiteKind::def_type, s);
 }
@@ -380,6 +439,12 @@ void Generator::bases(TSNode n, const NodeRule& r, Sym sym, int depth) {
                             solver_.klass(sym).metaclass = base_symbol(text(field(base, "value")));
                         }
                         continue; // metaclass and class options are not bases
+                    }
+                    // Kotlin `: Base(x)`, C# `: Base(x)`: the type is inside the call.
+                    for (int hops = 0; hops < 2 && annotation_rule(base) == nullptr &&
+                                       rule(base) == nullptr && !named(base).empty();
+                         ++hops) {
+                        base = named(base).front();
                     }
                     // `Holder<boolean>`: the base's name, and the base as
                     // applied, so its members see the arguments.

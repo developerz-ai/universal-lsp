@@ -17,6 +17,8 @@ types kotlin
 13:7-13:11 name Repo: Repo
 13:16-13:23 name primary: Store
 13:16-13:23 def primary: Store
+13:32-13:37 name spare: Store
+13:32-13:37 def spare: Store
 14:9-14:13 name held: Store  <- class.field@14:16 call@14:16
 14:9-14:13 def held: Store  <- class.field@14:16 call@14:16
 14:16-14:21 name Store: Store
@@ -71,7 +73,8 @@ types kotlin
 32:9-32:15 def filled: Store  <- binding@32:9 call@32:18
 32:9-32:15 declared filled: Store  <- binding@32:9 call@32:18
 32:18-32:23 name Store: Store
-32:29-32:34 receiver apply: Store  <- call@32:18
+32:29-32:34 member apply: () -> Store  <- member@32:18
+32:29-32:34 receiver apply: Store  <- call@32:18 call@32:18
 33:9-33:15 name picked: Store  <- binding@33:9 branch@33:18
 33:9-33:15 def picked: Store  <- binding@33:9 branch@33:18
 33:9-33:15 declared picked: Store  <- binding@33:9 branch@33:18

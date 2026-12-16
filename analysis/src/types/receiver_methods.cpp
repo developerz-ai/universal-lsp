@@ -4,6 +4,22 @@
 
 namespace ulsp::analysis::types::detail {
 
+void Generator::find_extensions(TSNode root) {
+    std::vector<TSNode> pending{root};
+    while (!pending.empty() && !cancelled()) {
+        const auto n = pending.back();
+        pending.pop_back();
+        for (const auto c : named(n)) {
+            const auto* r = rule(c);
+            if (r == nullptr || r->role == Role::class_) {
+                pending.push_back(c); // `class_body` has no row
+            } else if (r->role == Role::function && !ts_node_is_null(field(c, r->object))) {
+                solver_.extended(store_.intern(text(field(c, r->name))));
+            }
+        }
+    }
+}
+
 void Generator::receiver_method(TSNode n, const NodeRule& r, TSNode receiver, int depth) {
     const auto name = field(n, r.name);
     const auto parameters = named(receiver);
@@ -51,8 +67,9 @@ void Generator::receiver_method(TSNode n, const NodeRule& r, TSNode receiver, in
         }
     }
     // Kotlin `fun Store.size()`: the instance is `this`.
-    const bool extension = parameters.size() == 1 && ts_node_is_null(instance) &&
-                           annotation_rule(parameters.front()) != nullptr;
+    const bool go = pr != nullptr && pr->role == Role::parameter; // `func (T) Run()` too
+    const bool extension =
+        !go && parameters.size() == 1 && annotation_rule(parameters.front()) != nullptr;
     if (extension) {
         push_scope(field(n, r.type_parameters)); // `fun <T> T.also()`: no class `T`
         const auto type = annotation(parameters.front(), depth + 1);
@@ -83,7 +100,14 @@ void Generator::receiver_method(TSNode n, const NodeRule& r, TSNode receiver, in
     if (extension) {
         self_.pop_back();
     }
-    if (klass != kNoId) {
+    if (extension) {
+        // Seen in the class it is written in, or everywhere; a local one (in a
+        // function's body) is nobody's, for the rest of the file.
+        if (klass != kNoId && fns_.empty()) {
+            equal(solver_.extension(klass, store_.intern(text(name))), f, name,
+                  "function.extension");
+        }
+    } else if (klass != kNoId) {
         const auto member = store_.intern(text(name));
         equal(slot(solver_, klass, member, false), f, name, "class.method");
         const auto [it, fresh] =

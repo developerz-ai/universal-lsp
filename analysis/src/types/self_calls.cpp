@@ -70,13 +70,7 @@ TermId Generator::self_call(TSNode at, std::span<const TermId> args) {
         return out;
     }
     const auto member = store_.fresh_var(0);
-    solver_.add({.kind = ConstraintKind::member_read,
-                 .a = self,
-                 .b = member,
-                 .member = store_.intern(name),
-                 .first = 0,
-                 .count = 0,
-                 .why = why(at, "member")});
+    solver_.add_read(self, store_.intern(name), member, why(at, "member"));
     solver_.called_on(solver_.add_call(member, args, out, why(at, "call")), self);
     site(at, SiteKind::name, out);
     return out;
@@ -113,10 +107,6 @@ TermId Generator::message(TSNode n, const NodeRule& r, int depth) {
         return store_.unknown(); // `f.(x)`
     }
     const auto name = text(callee);
-    if (args.empty() && listed(rules_.returns_receiver, name)) {
-        site(callee, SiteKind::receiver, object);
-        return object;
-    }
     if (name == rules_.constructor) {
         site(callee, SiteKind::receiver, object);
         const auto out = store_.fresh_var(0);
@@ -125,7 +115,8 @@ TermId Generator::message(TSNode n, const NodeRule& r, int depth) {
         return out;
     }
     const auto out = store_.fresh_var(0);
-    const auto member = read_member(object, callee, n);
+    const bool gives_object = args.empty() && listed(rules_.returns_receiver, name);
+    const auto member = read_member(object, callee, n, false, gives_object);
     solver_.called_on(solver_.add_call(member, args, out, why(n, "call")), object);
     return out;
 }

@@ -264,7 +264,12 @@ private:
     /// `type A = B` with B a type the annotation rows read: A is an alias.
     bool alias(TSNode n, const NodeRule& r);
     /// `class App(val repo: Repo)`: the members its header declares.
-    void header_members(TSNode n, const NodeRule& r, Sym sym, int depth);
+    void header_members(TSNode n, const NodeRule& r, Sym sym, TermId self, int depth);
+    /// Runs `body` where the header's parameters that are no members are names:
+    /// the value of a field, Kotlin's `init`.
+    void with_header(bool initial, const std::function<void()>& body);
+    /// Tells the solver the name of every extension, before any member is read.
+    void find_extensions(TSNode root);
     void bases(TSNode n, const NodeRule& r, Sym sym, int depth);
     /// `self`: the instance type members see (`Box<T>` in `class Box<T>`).
     void class_member(TSNode m, Sym klass, TermId self, int depth);
@@ -321,9 +326,13 @@ private:
     TermId identifier(TSNode n, const NodeRule& r);
     /// The primitive a literal is: the row its prefix picks, else the default.
     std::string_view literal(TSNode n) const;
-    TermId member(TSNode n, const NodeRule& r, int depth, TermId* object);
+    /// `gives_object`: called, it gives `object` back unless the type of that
+    /// has a member of this name (Kotlin `apply`).
+    TermId member(TSNode n, const NodeRule& r, int depth, TermId* object,
+                  bool gives_object = false);
     /// `obj.property`, read at `at`: the member's type.
-    TermId read_member(TermId obj, TSNode property, TSNode at, bool value = false);
+    TermId read_member(TermId obj, TSNode property, TSNode at, bool value = false,
+                       bool gives_object = false);
     /// What a property is called among a class's members.
     Sym property_symbol(std::string_view name);
     TermId call(TSNode n, const NodeRule& r, int depth);
@@ -444,6 +453,8 @@ private:
     /// The module around the walk: where a type's name is looked up from.
     Sym nesting_ = kNoId;
     std::uint16_t place_ = 0; // TypeStore::place of it
+    /// Parameters of the class header that are no members of it.
+    std::vector<std::pair<std::string, TermId>> header_;
     std::vector<Body> bodies_;
     std::vector<Slot> slots_;
     FlatMap<TermId, std::size_t> slot_index_;

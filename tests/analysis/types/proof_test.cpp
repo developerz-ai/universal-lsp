@@ -25,6 +25,32 @@ std::string receiver_of(std::string_view language, const std::string& text,
     return "<no such call>";
 }
 
+// ---- a scope function is told by more than its name ------------------------
+
+TEST(TypesNames, AMemberNamedLikeAScopeFunctionGivesItsOwnResult) {
+    const std::string kotlin = "class B { fun hit() {} }\n"
+                               "class A { fun apply(block: () -> Unit): B = B()\n fun hit() {} }\n"
+                               "class C { fun hit() {} }\n"
+                               "class D : A() { }\n"
+                               "fun f() { val x = A().apply { }\n val y = C().apply { }\n"
+                               " val z = D().apply { } }\n";
+    EXPECT_EQ(at("kotlin", kotlin, "x ="), "B");
+    EXPECT_EQ(at("kotlin", kotlin, "y ="), "C") << "the standard one";
+    EXPECT_EQ(at("kotlin", kotlin, "z ="), "B") << "inherited";
+    const std::string ruby = "class B\nend\nclass A\n  def tap = B.new\n  def freeze = B.new\nend\n"
+                             "class C\nend\n"
+                             "x = A.new.tap { 1 }\ny = A.new.freeze\nz = C.new.tap { 1 }\n";
+    EXPECT_EQ(at("ruby", ruby, "x ="), "B");
+    EXPECT_EQ(at("ruby", ruby, "y ="), "B");
+    EXPECT_EQ(at("ruby", ruby, "z ="), "C");
+}
+
+TEST(TypesNames, AScopeFunctionOnATypeOfAnotherFileIsTheResolversToTell) {
+    EXPECT_EQ(receiver_of("kotlin", "fun f(a: Far) { a.apply { }.hit() }\n", "hit"),
+              "Far apply()~");
+    EXPECT_EQ(receiver_of("ruby", "Far.new.freeze.hit\n", "hit"), "Far freeze()~");
+}
+
 TEST(TypesNames, AMethodNamedLikeOneThatNeverReturnsMayReturn) {
     const auto held = [](const std::string& more) {
         return at("ruby",
@@ -116,6 +142,87 @@ TEST(TypesConstants, AClassWrittenToAfterwardsIsNoLongerThatClass) {
               "<none>");
     EXPECT_EQ(at("python", python + "class Repo: pass\nx = Repo()\n", "x ="), "Repo")
         << "one name, one class to this engine";
+}
+
+// ---- parameters of a class header ------------------------------------------
+
+const std::string kTwo = "class Store { public int Put() => 1; }\n"
+                         "class Cache { public int Put() => 1; }\n";
+
+TEST(TypesHeaders, APrimaryConstructorsParameterIsNoMember) {
+    const std::string base = "class Base { public Cache store; }\n";
+    const auto in = [&](const std::string& header, const std::string& body) {
+        return at("csharp", kTwo + base + header + " { void F() { " + body + " } }\n", "x =");
+    };
+    EXPECT_EQ(in("class Repo(Store store) : Base", "var x = this.store;"), "Cache");
+    EXPECT_EQ(in("class Repo(Store store) : Base", "var x = store;"), "Cache")
+        << "a member is found before a parameter";
+    EXPECT_EQ(in("class Repo(Store store)", "var x = store;"), "Store");
+    EXPECT_EQ(in("class Repo(Store store)", "var x = this.store;"), "<none>");
+    EXPECT_EQ(in("struct Repo(Store store)", "var x = store;"), "Store");
+    EXPECT_EQ(in("record Repo(Store store)", "var x = this.store;"), "Store");
+    EXPECT_EQ(in("record struct Repo(Store store)", "var x = this.store;"), "Store");
+    EXPECT_EQ(in("class Repo(Store store) : IFar", "var x = store;"), "<none>")
+        << "the resolver sees what the base has";
+}
+
+TEST(TypesHeaders, AnInitializerReadsTheParameter) {
+    const std::string text = kTwo + "class Base { public Cache store; }\n"
+                                    "class Repo(Store store) : Base {\n"
+                                    "  object a = store.Put();\n  public Cache b => store;\n"
+                                    "  object c { get; } = store.Put();\n}\n";
+    const auto f = test::extract("csharp", text);
+    std::string seen;
+    for (std::uint32_t r = 0; r < f.refs.size(); ++r) {
+        if (f.str(f.refs.name[r]) == "Put") {
+            seen += std::string(f.str(f.refs.receiver_type[r])) + " ";
+        }
+    }
+    EXPECT_EQ(seen, "Store Store ");
+    EXPECT_EQ(receiver_of("csharp",
+                          "class Repo(IStore store) : IRepo { void F() { store.Put(); } }", "Put"),
+              "Repo store~IStore");
+    const std::string kotlin = "class Store\nclass Cache\nval plain = Cache()\n"
+                               "class A(plain: Store) { val x = plain\n"
+                               "  init { val y = plain }\n  fun f() { val z = plain } }\n";
+    EXPECT_EQ(at("kotlin", kotlin, "x ="), "Store");
+    EXPECT_EQ(at("kotlin", kotlin, "y ="), "Store");
+    EXPECT_EQ(at("kotlin", kotlin, "z ="), "Cache") << "a method never sees it";
+}
+
+// ---- extensions ------------------------------------------------------------
+
+TEST(TypesExtensions, OneDeclaredInAClassIsSeenInItOnly) {
+    const std::string text = "class Repo { fun size(): Repo = this }\nclass Store\nclass Cache\n"
+                             "class Tools {\n  fun Repo.find(): Store = Store()\n"
+                             "  fun f(r: Repo) { val va = r.find() }\n"
+                             "  inner class In { fun h(r: Repo) { val vb = r.find() } }\n}\n"
+                             "class More : Tools() { fun h(r: Repo) { val vc = r.find() } }\n"
+                             "class Other { fun g(r: Repo) { val vd = r.find() } }\n"
+                             "fun Repo.top(): Cache = Cache()\n"
+                             "class Sub : Repo()\n"
+                             "fun k(r: Repo, s: Sub) { val ve = r.top()\n val vi = s.top() }\n";
+    EXPECT_EQ(at("kotlin", text, "va ="), "Store");
+    EXPECT_EQ(at("kotlin", text, "vb ="), "Store");
+    EXPECT_EQ(at("kotlin", text, "vc ="), "Store") << "inherited";
+    EXPECT_EQ(at("kotlin", text, "vd ="), "<none>");
+    EXPECT_EQ(at("kotlin", text, "ve ="), "Cache");
+    EXPECT_EQ(at("kotlin", text, "vi ="), "Cache") << "an extension of its base";
+}
+
+TEST(TypesExtensions, TheNearestOneIsMeantAndAMemberBeforeAny) {
+    const std::string text = "class Repo { fun own(): Repo = this }\nclass Store\nclass Cache\n"
+                             "fun Repo.find(): Cache = Cache()\n"
+                             "fun Repo.own(x: Int): Cache = Cache()\n"
+                             "class Tools {\n  fun Repo.find(): Store = Store()\n"
+                             "  fun f(r: Repo) { val va = r.find() }\n}\n"
+                             "fun g(r: Repo) { val vb = r.find()\n val vc = r.own(1) }\n"
+                             "fun h() { fun Repo.here(): Store = Store() }\n"
+                             "fun i(r: Repo) { val vd = r.here() }\n";
+    EXPECT_EQ(at("kotlin", text, "va ="), "Store");
+    EXPECT_EQ(at("kotlin", text, "vb ="), "Cache");
+    EXPECT_EQ(at("kotlin", text, "vc ="), "<none>") << "the arguments decide, which are not read";
+    EXPECT_EQ(at("kotlin", text, "vd ="), "<none>") << "a local one";
 }
 
 // ---- null ------------------------------------------------------------------

@@ -30,7 +30,7 @@ enum class ConstraintKind : std::uint8_t {
     /// value -> annotated name). Unifies only when b is still unknown or has
     /// a's shape; a declared type is never overwritten by a value's.
     flows,
-    /// b = the member `member` of a.
+    /// b = the member `member` of a, read at `first` (Solver::enter_class).
     member_read,
     /// The member `member` of a receives a value of type b.
     member_write,

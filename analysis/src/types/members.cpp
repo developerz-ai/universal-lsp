@@ -92,6 +92,10 @@ TermId Solver::find_member(Sym klass, Sym member, int depth, bool& local, Sym& o
 bool Solver::read_member(const Constraint& c, std::uint32_t index) {
     const auto obj = subject(c.a);
     const Term term = store_.term(obj);
+    const bool alternative = otherwise_.contains(index);
+    if (!final_ && extended_.contains(c.member)) {
+        return false; // an extension not read yet may be the one
+    }
     switch (term.kind) {
     case TermKind::var:
         return false;
@@ -124,16 +128,24 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         }
         if (found == kNoId && !local) {
             // A type from another file: its member is the resolver's to find.
-            unify(c.b, foreign(obj, c.member), index);
+            read_elsewhere(obj, c, index);
             return true;
         }
         if (found == kNoId) {
             if (!builtins_.open_classes || !final_) {
                 return false; // a class of this file may still gain the member
             }
-            // Every member this file gives it is known: another file's, or a base's.
-            unify(c.b, foreign(store_.nominal(klass), c.member), index);
+            if (!searched_whole()) { // a base's of another file comes first
+                read_elsewhere(store_.nominal(klass), c, index);
+            } else if (const auto extension = seen_extension(c); extension != kNoId) {
+                unify(c.b, extension, index);
+            } else {
+                read_missing(store_.nominal(klass), c, index);
+            }
             return true;
+        }
+        if (seen_extension(c) != kNoId) {
+            return true; // the arguments decide between the two
         }
         if (!classes_[owner].params.empty()) {
             return read_generic(obj, owner, found, c, index);
@@ -153,17 +165,25 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
             if (!final_) {
                 return false;
             }
-            unify(c.b, foreign(foreign_class(klass), c.member), index);
+            if (alternative) {
+                read_missing(obj, c, index);
+            } else {
+                unify(c.b, foreign(foreign_class(klass), c.member), index);
+            }
         }
         return true;
     }
     case TermKind::external:
     case TermKind::foreign:
-        unify(c.b, foreign(obj, c.member), index);
+        read_elsewhere(obj, c, index);
         return true;
-    case TermKind::unknown:
     case TermKind::prim:
     case TermKind::function:
+        if (alternative) {
+            read_missing(obj, c, index);
+        }
+        return true;
+    case TermKind::unknown:
     case TermKind::union_:
         return true;
     }

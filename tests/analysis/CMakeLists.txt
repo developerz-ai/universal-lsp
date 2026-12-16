@@ -207,7 +207,8 @@ add_executable(analysis_search_bench search_bench.cpp)
 target_link_libraries(analysis_search_bench PRIVATE ulsp::analysis ulsp_warnings ulsp_sanitizers)
 
 # libFuzzer targets: bytes x language id -> extract (fuzz_extract); random
-# constraint sets and TS/Lua sources -> Tier 3 (fuzz_types). No crash, bounded time.
+# constraint sets and sources of every language with type rules -> Tier 3
+# (fuzz_types). No crash, bounded time.
 # Clang only; configure with -DULSP_BUILD_FUZZ=ON (and ULSP_SANITIZE=address,undefined).
 if(ULSP_BUILD_FUZZ)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -216,6 +217,8 @@ if(ULSP_BUILD_FUZZ)
     endif()
     add_executable(fuzz_extract fuzz_extract.cpp)
     add_executable(fuzz_types types/fuzz_types.cpp)
+    target_compile_definitions(fuzz_types PRIVATE
+        ULSP_TYPES_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/types/fixtures")
     foreach(_fuzz fuzz_extract fuzz_types)
         target_link_libraries(${_fuzz} PRIVATE ulsp::analysis ulsp_warnings ulsp_sanitizers)
         target_compile_options(${_fuzz} PRIVATE -fsanitize=fuzzer)

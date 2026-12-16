@@ -133,6 +133,12 @@ target_link_libraries(ulsp_analysis
     PUBLIC  graph-lite::graph-lite ulsp::engine vendor::tree_sitter vendor::unordered_dense
     PRIVATE ulsp_warnings ulsp_sanitizers vendor::yyjson ts_grammar_markdown_inline)
 
+if(ULSP_BUILD_FUZZ)
+    # libFuzzer steers by the code an input reaches: without this it sees the target's
+    # own file only, and mutates at random (tests/analysis/CMakeLists.txt).
+    target_compile_options(ulsp_analysis PRIVATE -fsanitize=fuzzer-no-link)
+endif()
+
 ulsp_add_grammar_registry(ulsp_analysis)
 
 # What a process must know of every language without running its plugin's Lua

@@ -385,6 +385,8 @@ TEST_F(RegistryTest, APathologicalWorkspaceDoesNotMoveAnothersP99) {
 TEST_F(RegistryTest, AWatchStormInOneWorkspaceDoesNotMoveAnothersP99) {
     test::make_chain_repo(repo("b"), "beta", 200);
     test::make_chain_repo(repo("a"), "alpha", 400);
+    // Short windows: the default debounce would spend 10 s of storm on one batch.
+    test::write_file(repo("a") / "ulsp.toml", "[watch]\nquiet_ms = 150\nmax_wait_ms = 1000\n");
     const core::SystemClock wall; // the watcher's debounce runs on real time
     auto o = options();
     o.host.clock = &wall;

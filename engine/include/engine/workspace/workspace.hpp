@@ -111,6 +111,10 @@ public:
     /// interactive lane, and background work on it is superseded now.
     void set_interactive(const std::string& path, bool interactive);
 
+    /// The index read `path` and found other bytes than the table recorded: the
+    /// next event or walk that meets the file compares it with those.
+    void read_as(const std::string& path, core::Hash128 content);
+
     const std::filesystem::path& root() const noexcept { return root_; }
 
     const std::optional<GitLayout>& git() const noexcept { return git_; }

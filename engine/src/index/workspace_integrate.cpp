@@ -159,6 +159,15 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths, workspace::Ep
         if (!outcome.problem.empty()) {
             log(core::LogLevel::warn, "'" + path + "': " + outcome.problem);
         }
+        if (outcome.kind != ExtractOutcome::Kind::cancelled) {
+            const core::Hash128 read = outcome.record ? outcome.record->content : outcome.read;
+            if (read != requests[i].content) {
+                // Caught mid-write. Its event is still to come, and must not find
+                // the table holding the very bytes the writer puts back.
+                ws_->read_as(path, read);
+                dirty_ = true;
+            }
+        }
         switch (outcome.kind) {
         case ExtractOutcome::Kind::source:
         case ExtractOutcome::Kind::config:

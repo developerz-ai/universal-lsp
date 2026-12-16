@@ -10,7 +10,12 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <functional>
+#include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -88,24 +93,88 @@ TEST_F(FreshAnswersTest, AfterAHugeBurstItSeesWhatItAskedForAndSaysWhatIsLeft) {
     EXPECT_EQ(lease.host().state(), session::HostState::indexing);
 }
 
-// Nobody asks: nothing is indexed while the burst goes on.
-TEST_F(FreshAnswersTest, WithoutARequestABurstWaitsUntilItIsQuiet) {
+/// The platform's watcher, with a writer at work whenever the host looks for
+/// events: what was written is always reported before the clock is read again.
+class WriterAtWork final : public watch::Watcher {
+public:
+    WriterAtWork(std::unique_ptr<watch::Watcher> native, std::function<void()> write)
+        : native_(std::move(native)), write_(std::move(write)) {}
+
+    watch::AddResult add_directory(std::string_view dir) override {
+        return native_->add_directory(dir);
+    }
+
+    void poll(std::chrono::milliseconds timeout, std::vector<watch::WatchEvent>& out) override {
+        write_();
+        native_->flush();
+        native_->poll(timeout, out);
+    }
+
+    void flush() override { native_->flush(); }
+
+private:
+    std::unique_ptr<watch::Watcher> native_;
+    std::function<void()> write_;
+};
+
+class BurstTest : public FreshAnswersTest {
+protected:
+    static constexpr int rounds = 8;
+    static constexpr int files = 49 + rounds;
+
+    BurstTest() {
+        options_.host.watcher = [this](const fs::path& opened) {
+            return std::make_unique<WriterAtWork>(watch::make_native_watcher(opened),
+                                                  [this] { write_a_round(); });
+        };
+    }
+
+    /// Runs the burst, a write a second, until the host has taken in its last event.
+    void burst() {
+        round_ = 0;
+        ASSERT_TRUE(test::wait_until([&] { return round_.load() > rounds; }));
+    }
+
+    std::atomic<int> round_{-1}; // before the burst
+
+private:
+    void write_a_round() {
+        const int now = round_.load();
+        if (now < 0 || now > rounds) {
+            return;
+        }
+        if (now < rounds) {
+            clock_.advance(1s);
+            write_new(50 + now);
+        }
+        ++round_; // once more than it writes
+    }
+};
+
+// Nobody asks: nothing is indexed while the burst goes on, then all of it at once.
+TEST_F(BurstTest, WithoutARequestItWaitsUntilItIsQuiet) {
+    test::write_file(root() / "src/new/old.ts", "export const old = 1;\n"); // watched already
     session::WorkspaceRegistry registry(options_);
     const session::Lease lease = registry.acquire(root());
     const auto before = lease.host().settle({}, deadline).snapshot->status().epoch;
-    write_new(50);
-    for (int i = 0; i < 5; ++i) {
-        clock_.advance(1s); // a write a second: never quiet for long enough
-        write_new(50 + i);
-        (void)lease.host().status();
-        std::this_thread::yield();
-    }
+    burst();
     EXPECT_EQ(lease.host().latest()->status().epoch, before);
-    clock_.advance(20s);
-    EXPECT_TRUE(test::wait_until([&] { return found(*lease.host().latest(), 54) == 54; }));
-    // One commit, and one more when the clock jumped before the host had read the
-    // last write: that one is a batch of its own. Never one per round of writes.
-    EXPECT_LE(lease.host().latest()->status().epoch, before + 2);
+    EXPECT_EQ(found(*lease.host().latest(), files), 0);
+    clock_.advance(3s);
+    EXPECT_TRUE(test::wait_until([&] { return found(*lease.host().latest(), files) == files; }));
+    EXPECT_EQ(lease.host().latest()->status().epoch, before + 1);
+}
+
+// inotify says nothing of files in a directory nobody watches yet: it is quiet one
+// period after the directory came, and what is written from then on is a burst too.
+TEST_F(BurstTest, InANewDirectoryItIsIndexedInAFewBatchesAndNothingIsMissed) {
+    session::WorkspaceRegistry registry(options_);
+    const session::Lease lease = registry.acquire(root());
+    const auto before = lease.host().settle({}, deadline).snapshot->status().epoch;
+    burst();
+    clock_.advance(3s);
+    EXPECT_TRUE(test::wait_until([&] { return found(*lease.host().latest(), files) == files; }));
+    EXPECT_LT(lease.host().latest()->status().epoch, before + rounds / 2 + 1);
 }
 
 } // namespace

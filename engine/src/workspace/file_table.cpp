@@ -123,6 +123,11 @@ bool FileTable::unchanged(core::FileId file, const FileStat& stat) const {
            stats_[row].mtime_ns + racy_window_ns < verified_ns_[row];
 }
 
+void FileTable::read_as(core::FileId file, core::Hash128 content) {
+    hashes_.at(file.value()) = content;
+    verified_ns_.at(file.value()) = 0;
+}
+
 std::uint16_t FileTable::language_index(std::string_view language) {
     const auto it = std::find(languages_.begin(), languages_.end(), language);
     if (it != languages_.end()) {

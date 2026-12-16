@@ -6,12 +6,12 @@ work; nobody bumps a version, pushes a tag or builds a release by hand. The
 channels users install from (install script, npm, Homebrew, Scoop, winget,
 deb/rpm) and `ulsp update` are in [distribution.md](distribution.md).
 
-| Workflow                                                           | Runs on                                                 | Does                                                               |
-| ------------------------------------------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------------ |
-| [`release-please.yml`](../../.github/workflows/release-please.yml) | push to `main`                                          | keeps one release PR per product; tags a merged one, opens a draft |
-| [`release.yml`](../../.github/workflows/release.yml)               | dispatched at a `v*` / `graph-lite-v*` tag              | fills the draft (tarballs, checksums, SBOM, signature), publishes  |
+| Workflow                                                           | Runs on                                                   | Does                                                               |
+| ------------------------------------------------------------------ | --------------------------------------------------------- | ------------------------------------------------------------------ |
+| [`release-please.yml`](../../.github/workflows/release-please.yml) | push to `main`                                            | keeps one release PR per product; tags a merged one, opens a draft |
+| [`release.yml`](../../.github/workflows/release.yml)               | dispatched at a `v*` / `graph-lite-v*` tag                | fills the draft (tarballs, checksums, SBOM, signature), publishes  |
 | [`images.yml`](../../.github/workflows/images.yml)                 | dispatched at a `v*` tag; `ulsp-ci` when its file changes | `ghcr.io/developerz-ai/ulsp` and `ulsp-ci`                         |
-| [`pr-title.yml`](../../.github/workflows/pr-title.yml)             | a PR opened or its title edited                         | refuses a title that is not a conventional commit                  |
+| [`pr-title.yml`](../../.github/workflows/pr-title.yml)             | a PR opened or its title edited                           | refuses a title that is not a conventional commit                  |
 
 ## Two products, two versions
 

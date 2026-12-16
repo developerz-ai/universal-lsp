@@ -131,10 +131,10 @@ Two products, one repo, one direction of dependency.
 
 Three tiers. Run the tightest one that answers your question.
 
-| Tier      | Command                     | Scope                                           | Budget |
-| --------- | --------------------------- | ----------------------------------------------- | ------ |
-| Tightest  | `bin/check --files <paths>` | format + guards for those files                 | < 3s   |
-| Scoped    | `bin/check --changed`       | the affected subsystems, dependents included    | < 30s  |
+| Tier      | Command                     | Scope                                           | Budget    |
+| --------- | --------------------------- | ----------------------------------------------- | --------- |
+| Tightest  | `bin/check --files <paths>` | format + guards for those files                 | < 3s      |
+| Scoped    | `bin/check --changed`       | the affected subsystems, dependents included    | < 30s     |
 | Full gate | `bin/check`                 | everything, sanitizers included — the CI mirror | 17-47 min |
 
 **Do NOT reflexively run `bin/check`.** It configures five build trees (dev, dev-lite,

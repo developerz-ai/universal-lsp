@@ -32,10 +32,10 @@ knowledge that is not in the repo, that is a bug in our DX — file it.
 
 ## The loop
 
-| After            | Run                         | Cost   |
-| ---------------- | --------------------------- | ------ |
-| each edit        | `bin/check --files <paths>` | < 3s   |
-| a slice compiles | `bin/check --changed`       | < 30s  |
+| After            | Run                         | Cost      |
+| ---------------- | --------------------------- | --------- |
+| each edit        | `bin/check --files <paths>` | < 3s      |
+| a slice compiles | `bin/check --changed`       | < 30s     |
 | before pushing   | `bin/check`                 | 17-47 min |
 
 Do **not** reflexively run the full gate — it configures five build trees (dev, dev-lite,

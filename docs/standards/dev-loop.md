@@ -4,12 +4,12 @@ Two different questions wear the word "check", and answering the inner-loop one
 with the outer-loop command is the largest avoidable waste of wall clock here —
 an agent pays it on **every edit**.
 
-| Question                                          | Command                     | Cost   |
-| ------------------------------------------------- | --------------------------- | ------ |
-| did my last edit format + pass the guards?        | `bin/check --files <paths>` | < 3s   |
-| do the subsystems I touched still build and pass? | `bin/check --changed`       | < 30s  |
+| Question                                          | Command                     | Cost      |
+| ------------------------------------------------- | --------------------------- | --------- |
+| did my last edit format + pass the guards?        | `bin/check --files <paths>` | < 3s      |
+| do the subsystems I touched still build and pass? | `bin/check --changed`       | < 30s     |
 | is the repo green?                                | `bin/check`                 | 17-47 min |
-| can this be released?                             | `bin/check --deep`          | hours  |
+| can this be released?                             | `bin/check --deep`          | hours     |
 
 `bin/check` configures five build trees (dev, graph-lite standalone, dev-lite, release,
 asan) and runs the suite twice, once under ASan and UBSan. Run it **once**, before pushing,
@@ -114,14 +114,14 @@ and the gate and CI keep saving to a real file system.
 Budgets, not rituals: every check has to earn its seconds, and a loop that runs
 over its budget is a bug to fix, not a cost to absorb.
 
-| Loop                                      | Budget                     | What keeps it there                                                                |
-| ----------------------------------------- | -------------------------- | ---------------------------------------------------------------------------------- |
-| Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache; low RAM: `bin/dev build dev-lite`, `ctest --preset dev-lite -R <regex>`    |
-| `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build                                           |
-| `bin/check --changed`                     | ≤ 30 s                     | scoped build + tests of the affected subsystems                                    |
-| Full `bin/check`                          | ≤ 10 min on 8 idle cores   | TSan and fuzzing stay out of it (`bin/check --deep`)                |
-| Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                                |
-| A pull request's CI                       | p50 ≤ 6 min, p95 ≤ 11 min  | see [What CI runs](#what-ci-runs-and-what-it-costs) |
+| Loop                                      | Budget                     | What keeps it there                                                             |
+| ----------------------------------------- | -------------------------- | ------------------------------------------------------------------------------- |
+| Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache; low RAM: `bin/dev build dev-lite`, `ctest --preset dev-lite -R <regex>` |
+| `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build                                        |
+| `bin/check --changed`                     | ≤ 30 s                     | scoped build + tests of the affected subsystems                                 |
+| Full `bin/check`                          | ≤ 10 min on 8 idle cores   | TSan and fuzzing stay out of it (`bin/check --deep`)                            |
+| Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                             |
+| A pull request's CI                       | p50 ≤ 6 min, p95 ≤ 11 min  | see [What CI runs](#what-ci-runs-and-what-it-costs)                             |
 
 `bin/dev doctor --timings` runs the first three loops and judges each against
 the number in this table (it reads the table, so edit budgets here). The rest are
@@ -250,16 +250,16 @@ next 20 runs (`bun run scripts/ci-minutes.ts`) before trusting them.
 
 ## Presets
 
-| Preset     | For                                                        | Run it with                                                                                                                                                          |
-| ---------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dev`      | the gate: debug, warnings as errors, tests                 | `bin/dev test [regex]`                                                                                                                                               |
-| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets            | `bin/dev build dev-lite` then `ctest --preset dev-lite`                                                                                                              |
-| `asan`     | ASan + UBSan, part of the full gate                        | `bin/dev asan`                                                                                                                                                       |
+| Preset     | For                                                         | Run it with                                                                                                                                                          |
+| ---------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dev`      | the gate: debug, warnings as errors, tests                  | `bin/dev test [regex]`                                                                                                                                               |
+| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets             | `bin/dev build dev-lite` then `ctest --preset dev-lite`                                                                                                              |
+| `asan`     | ASan + UBSan, part of the full gate                         | `bin/dev asan`                                                                                                                                                       |
 | `tsan`     | ThreadSanitizer; not in the gate; `--deep` on `concurrency` | `bin/dev tsan [regex]`                                                                                                                                               |
-| `fuzz`     | clang, the libFuzzer targets under ASan + UBSan            | `bin/dev fuzz <target> [secs]` (`fuzz_jsonrpc`, `fuzz_hook_pattern`, `fuzz_gitignore`, `fuzz_position`, `fuzz_extract`, `fuzz_types`, `fuzz_load`, `fuzz_roundtrip`) |
-| `trace`    | clang `-ftime-trace`, one JSON per object                  | `bin/dev build-times --trace`                                                                                                                                        |
-| `bench`    | Release with frame pointers, `graph_lite_bench`            | `bin/dev bench`                                                                                                                                                      |
-| `release`  | what ships                                                 | `bin/dev build release`                                                                                                                                              |
+| `fuzz`     | clang, the libFuzzer targets under ASan + UBSan             | `bin/dev fuzz <target> [secs]` (`fuzz_jsonrpc`, `fuzz_hook_pattern`, `fuzz_gitignore`, `fuzz_position`, `fuzz_extract`, `fuzz_types`, `fuzz_load`, `fuzz_roundtrip`) |
+| `trace`    | clang `-ftime-trace`, one JSON per object                   | `bin/dev build-times --trace`                                                                                                                                        |
+| `bench`    | Release with frame pointers, `graph_lite_bench`             | `bin/dev bench`                                                                                                                                                      |
+| `release`  | what ships                                                  | `bin/dev build release`                                                                                                                                              |
 
 `dev-lite` uses `-Og`, not `-O1`: at `-O1` gcc inlines the replaced `operator
 delete` in the two graph-lite allocation-probe tests and `-Wmismatched-new-delete`

@@ -21,6 +21,9 @@ TermId Generator::expr(TSNode n, int depth) {
     }
     switch (r->role) {
     case Role::literal:
+        if (ts_node_named_child_count(n) > 0) {
+            children(n, depth); // what it interpolates
+        }
         if (const auto type = literal(n); !type.empty()) {
             return store_.prim(type);
         }
@@ -28,7 +31,10 @@ TermId Generator::expr(TSNode n, int depth) {
     case Role::identifier:
         return identifier(n);
     case Role::self:
-        return self_.empty() ? store_.unknown() : self_.back();
+        if (self_.empty() || text(n).find('@') != std::string_view::npos) {
+            return store_.unknown(); // Kotlin `this@Outer`
+        }
+        return self_.back();
     case Role::member:
         return member(n, *r, depth, nullptr);
     case Role::call:
@@ -107,9 +113,16 @@ TermId Generator::expr(TSNode n, int depth) {
     case Role::binding:
         return binding(n, *r, depth);
     case Role::sequence:
-        return sequence(n, *r, depth);
-    case Role::branch:
-        return branch(n, *r, depth);
+    case Role::branch: {
+        if (r->block) {
+            push_scope({});
+        }
+        const auto out = r->role == Role::sequence ? sequence(n, *r, depth) : branch(n, *r, depth);
+        if (r->block) {
+            pop_scope();
+        }
+        return out;
+    }
     case Role::class_:
         klass(n, *r, depth);
         return store_.unknown();
@@ -180,12 +193,20 @@ TermId Generator::member(TSNode n, const NodeRule& r, int depth, TermId* object)
         site(n, SiteKind::name, variable);
         return variable;
     }
-    const auto object_node = field(n, r.object);
-    const auto obj = expr(object_node, depth + 1);
+    const auto obj = receiver(field(n, r.object), depth + 1);
     if (object != nullptr) {
         *object = obj;
     }
     return read_member(obj, field(n, r.property), n);
+}
+
+TermId Generator::receiver(TSNode n, int depth) {
+    const auto* r = rule(n);
+    if (rules_.static_receivers && r != nullptr && r->role == Role::identifier &&
+        lookup(text(n)) == nullptr) {
+        return solver_.foreign_class(store_.intern(text(n)));
+    }
+    return expr(n, depth);
 }
 
 TermId Generator::read_member(TermId obj, TSNode property, TSNode at) {
@@ -203,16 +224,6 @@ TermId Generator::read_member(TermId obj, TSNode property, TSNode at) {
     site(property, SiteKind::receiver, obj);
     site(property, SiteKind::member, out);
     return out;
-}
-
-TermId Generator::member_elsewhere(TSNode object, TSNode property) {
-    const auto* r = ts_node_is_null(object) ? nullptr : rule(object);
-    if (r == nullptr || r->role != Role::identifier || ts_node_is_null(property) ||
-        lookup(text(object)) != nullptr || named_type(text(object), 0) != kNoId) {
-        return kNoId;
-    }
-    return store_.foreign(store_.intern(text(property)),
-                          store_.nominal(store_.intern(text(object))));
 }
 
 TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
@@ -235,6 +246,9 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
             }
         }
     }
+    const auto member_callee = cr != nullptr && cr->role == Role::member;
+    const auto called = text(member_callee ? field(callee, cr->property) : callee);
+    const bool lambda = trailing(n, r, called, depth);
     if (bare) {
         for (const auto& m : rules_.metatables) {
             if (text(callee) != m.call || m.argument < 1 || m.argument > arg_nodes.size()) {
@@ -263,11 +277,11 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     TermId callee_type = kNoId;
     const bool counted = rules_.strict_arity && plain(arg_nodes);
     if (!ts_node_is_null(receiver)) {
-        const auto obj = expr(receiver, depth + 1);
+        // A receiver nothing in this file binds (`Repo.create()`) is unknown:
+        // a class, a statically imported or an inherited field — only the
+        // resolver, which sees imports and bases, can tell which.
+        const auto obj = this->receiver(receiver, depth + 1);
         callee_type = read_member(obj, callee, n);
-        if (const auto elsewhere = member_elsewhere(receiver, callee); elsewhere != kNoId) {
-            callee_type = elsewhere;
-        }
         if (counted) {
             checks_.method_calls.push_back(
                 {.receiver = obj,
@@ -278,10 +292,9 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     } else if (cr != nullptr && cr->role == Role::member) {
         TermId obj = kNoId;
         callee_type = member(callee, *cr, depth + 1, &obj);
-        if (const auto elsewhere =
-                member_elsewhere(field(callee, cr->object), field(callee, cr->property));
-            elsewhere != kNoId) {
-            callee_type = elsewhere;
+        if (lambda && arg_nodes.empty() &&
+            std::ranges::find(rules_.returns_receiver, called) != rules_.returns_receiver.end()) {
+            return obj; // Kotlin `repo.apply { ... }`
         }
         if (cr->method) {
             args.push_back(obj); // `a:b(x)` is `a.b(a, x)`
@@ -308,7 +321,7 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         for (const auto a : arg_nodes) {
             (void)expr(a, depth + 1);
         }
-        return store_.external(store_.intern(text(callee)));
+        return own_members() ? store_.external(store_.intern(text(callee))) : store_.unknown();
     }
     if (callee_type == kNoId) {
         callee_type = expr(callee, depth + 1);
@@ -321,6 +334,30 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     return out;
 }
 
+bool Generator::trailing(TSNode n, const NodeRule& r, std::string_view callee, int depth) {
+    const auto cut = r.arguments.find('/');
+    if (cut == std::string::npos) {
+        return false;
+    }
+    const auto holder = part(n, std::string_view(r.arguments).substr(0, cut));
+    const auto arguments = field(n, r.arguments);
+    bool any = false;
+    const auto walk = [&] {
+        for (const auto c : named(holder)) {
+            if (!ts_node_eq(c, arguments)) {
+                visit(c, depth + 1);
+                any = true;
+            }
+        }
+    };
+    if (std::ranges::find(rules_.rebinds_self, callee) != rules_.rebinds_self.end()) {
+        on_other_self(walk);
+    } else {
+        walk();
+    }
+    return any;
+}
+
 TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
     const auto callee = field(n, r.callee);
     if (const auto arguments = field(n, r.arguments); rule(arguments) != nullptr) {
@@ -328,6 +365,12 @@ TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
     } else {
         for (const auto a : named(arguments)) {
             (void)expr(a, depth + 1);
+        }
+    }
+    for (const auto c : named(n)) { // `new Repo(x) { Name = y }`
+        if (const auto* ir = rule(c);
+            ir != nullptr && ir->role == Role::record && !ts_node_eq(c, field(n, r.arguments))) {
+            (void)expr(c, depth + 1);
         }
     }
     const auto* cr = rule(callee);

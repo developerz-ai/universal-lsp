@@ -176,11 +176,12 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"types.nodes[].field", string, false, "`operator`: field holding the operator; `record`, `table`: child node type of one entry.", {}},
     {"types.nodes[].operators", list, false, "`operator`: the operators that produce `type`; absent, every operator does. `literal`: the prefixes (the text before the first quote, any case) that produce `type`, e.g. Python's `b`; absent, the default row. `annotation` `union`: accepted operator tokens in the `operator` field.", {}},
     {"types.nodes[].operators[]", string, false, "An operator, e.g. `+` for an expression or `|` for a union annotation.", {}},
-    {"types.nodes[].alternatives", list, false, "`branch`, `sequence`, `operator`: the fields or child node types whose values the node may have (an `if`'s branches, `||`'s sides, a body's `rescue`). They must agree: a node whose alternatives differ has no type.", {}},
+    {"types.nodes[].alternatives", list, false, "`branch`, `sequence`, `operator`: the fields or child node types whose values the node may have (an `if`'s branches, the sides of an `or`, a body's `rescue`). They must agree: a node whose alternatives differ has no type.", {}},
     {"types.nodes[].alternatives[]", string, false, "A field name, or a child node type.", {}},
     {"types.nodes[].isolated", boolean, false, "`function`, `class`: its body does not see the local names around it, only classes and constants (a Ruby `def`, a PHP function).", {}},
     {"types.nodes[].constant", boolean, false, "`identifier`: names a class or a constant: seen from `isolated` bodies, and the class of that name when the file declares none (Ruby `constant`).", {}},
     {"types.nodes[].mixin", boolean, false, "`class`: a module or trait other classes include: what `self` is in its methods is not known.", {}},
+    {"types.nodes[].block", boolean, false, "`sequence`, `branch`: the names declared in it end with it (Kotlin).", {}},
     {"types.nodes[].key", string, false, "`record`, `table`: field of an entry holding its key.", {}},
     {"types.nodes[].shorthand", string, false, "`record`: child node type of a `{ a }` entry.", {}},
     {"types.nodes[].extends", string, false, "`class`: node type of the base-class clause.", {}},
@@ -224,6 +225,8 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"types.returns_receiver[]", string, false, "A method name, with no arguments but a block.", {}},
     {"types.rebinds_self", list, false, "Members whose block runs on another `self`, e.g. `instance_eval`.", {}},
     {"types.rebinds_self[]", string, false, "A method name.", {}},
+    {"types.static_receivers", boolean, false, "A receiver no name of the file is (`Repo.Create()`) may be a type of another file: what its static members return is looked for there.", {}},
+    {"types.bare_members", boolean, false, "A class's methods read its fields and properties without `this` (C#, Kotlin).", {}},
 });
 // clang-format on
 

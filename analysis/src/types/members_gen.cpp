@@ -56,7 +56,9 @@ std::string_view member_name(std::string_view spelled) {
 void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     const auto* r = rule(m);
     if (r != nullptr && r->role == Role::binding) {
+        self_.push_back(self);
         class_binding(m, *r, klass, depth);
+        self_.pop_back();
         return;
     }
     if (r == nullptr) {
@@ -69,6 +71,12 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
             }
         }
         if (bound || wrapped_member(m, klass, self, depth)) {
+            return;
+        }
+    }
+    if (r != nullptr && r->role == Role::function) {
+        if (const auto on = field(m, r->object); !ts_node_is_null(on)) {
+            receiver_method(m, *r, on, depth); // Kotlin `fun Store.size()`: no member of this one
             return;
         }
     }
@@ -246,7 +254,7 @@ bool Generator::takes_instance(TSNode m, const NodeRule& r) {
 }
 
 void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
-    if (!declarator_rows_) {
+    if (!declarator_rows_ && !rules_.bare_members) {
         return;
     }
     for (const auto m : members) {
@@ -254,9 +262,12 @@ void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
         if (r == nullptr || r->role != Role::binding) {
             continue;
         }
-        const auto each = declarators(m, *r);
+        auto each = declarators(m, *r);
         // Once per declaration, however many names it declares.
-        const bool is_static = !each.empty() && modified(m, r->modifier);
+        const bool is_static = modified(m, r->modifier);
+        if (each.empty() && rules_.bare_members) {
+            each.push_back(m); // a property: one name, its type beside it
+        }
         for (const auto d : each) {
             const auto name = field(d, rule(d)->name);
             if (const auto* nr = rule(name); nr != nullptr && nr->role == Role::identifier) {
@@ -316,7 +327,23 @@ void Generator::receiver_method(TSNode n, const NodeRule& r, TSNode receiver, in
             }
         }
     }
+    // Kotlin `fun Store.size()`: the instance is `this`.
+    const bool extension = parameters.size() == 1 && ts_node_is_null(instance) &&
+                           annotation_rule(parameters.front()) != nullptr;
+    if (extension) {
+        const auto type = annotation(parameters.front(), depth + 1);
+        const Term term = store_.term(type);
+        if (term.kind == TermKind::nominal && term.count == 0) {
+            self = type;
+            const auto* declared = lookup(store_.name(term.name));
+            if (declared != nullptr && declared->type == store_.statics(term.name)) {
+                klass = term.name;
+            }
+        }
+        self_.push_back(self);
+    }
     push_scope({});
+    scopes_.back().rebound = extension;
     for (const auto& parameter : receiver_parameters) {
         scopes_.back().type_params.insert_or_assign(parameter, store_.unknown());
     }
@@ -328,6 +355,9 @@ void Generator::receiver_method(TSNode n, const NodeRule& r, TSNode receiver, in
     TermId result = kNoId;
     const auto f = function(n, r, kNoId, depth, &result, true);
     pop_scope();
+    if (extension) {
+        self_.pop_back();
+    }
     if (klass != kNoId) {
         const auto member = store_.intern(text(name));
         equal(slot(solver_, klass, member, false), f, name, "class.method");
@@ -366,10 +396,85 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
         visit(m, depth);
         return;
     }
-    const auto s = slot(solver_, klass, store_.intern(text(target)), false);
+    const auto s = field_slot(solver_, klass, store_.intern(text(target)), modified(m, r.modifier));
     member_value(s, field(m, r.annotation), field(m, r.value), depth);
     site(target, SiteKind::name, s);
     site(target, SiteKind::def_type, s);
+}
+
+void Generator::bases(TSNode n, const NodeRule& r, Sym sym, int depth) {
+    const auto base_symbol = [this](std::string_view name) {
+        for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope) {
+            if (const auto base = scope->nominals.find(name); base != scope->nominals.end()) {
+                return base->second;
+            }
+        }
+        return store_.intern(name);
+    };
+    // The base clause sits at most two levels down (`class_heritage >
+    // extends_clause`); its `value`, or else each named child, is a base.
+    std::vector<TSNode> frontier{n};
+    for (int level = 0; level < 2; ++level) {
+        std::vector<TSNode> next;
+        for (const auto f : frontier) {
+            for (const auto c : named(f)) {
+                if (std::string_view(ts_node_type(c)) != r.extends) {
+                    next.push_back(c);
+                    continue;
+                }
+                const auto value = field(c, "value");
+                if (rules_.style == Style::typescript && r.extends == "extends_clause" &&
+                    !ts_node_is_null(value)) {
+                    // Class heritage evaluates a value, even if a type alias
+                    // with the same spelling exists in the type namespace.
+                    const auto* value_rule = rule(value);
+                    const auto* bound =
+                        value_rule != nullptr && value_rule->role == Role::identifier
+                            ? lookup(text(value))
+                            : nullptr;
+                    const auto base = bound != nullptr ? bound->type : expr(value, depth + 1);
+                    solver_.solve_equalities();
+                    const auto constructor = store_.term(store_.shallow(base));
+                    std::vector<TermId> args;
+                    for (const auto a : named(field(c, "type_arguments"))) {
+                        args.push_back(annotation(a, depth + 1));
+                    }
+                    const auto known = constructor.kind == TermKind::statics;
+                    auto& info = solver_.klass(sym);
+                    info.bases.push_back(known ? constructor.name : kNoId);
+                    info.base_types.push_back(known ? store_.nominal(constructor.name, args)
+                                                    : kNoId);
+                    continue;
+                }
+                for (auto base : ts_node_is_null(value) ? named(c) : std::vector<TSNode>{value}) {
+                    if (rules_.style == Style::python &&
+                        std::string_view(ts_node_type(base)) == "keyword_argument") {
+                        continue; // metaclass and class options are not bases
+                    }
+                    // `Holder<boolean>`: the base's name, and the base as
+                    // applied, so its members see the arguments.
+                    TermId applied = kNoId;
+                    if (const auto* gr = annotation_rule(base);
+                        gr != nullptr && gr->form == AnnotationForm::generic) {
+                        applied = annotation(base, 0);
+                        base = field(base, gr->name);
+                    }
+                    if (!ts_node_is_null(base)) {
+                        if (applied == kNoId && rules_.style != Style::python) {
+                            applied = named_type(text(base), 0);
+                        }
+                        const auto nominal =
+                            applied != kNoId && store_.term(applied).kind == TermKind::nominal;
+                        auto& info = solver_.klass(sym);
+                        info.bases.push_back(nominal ? store_.term(applied).name
+                                                     : base_symbol(text(base)));
+                        info.base_types.push_back(nominal ? applied : kNoId);
+                    }
+                }
+            }
+        }
+        frontier = std::move(next);
+    }
 }
 
 } // namespace ulsp::analysis::types::detail

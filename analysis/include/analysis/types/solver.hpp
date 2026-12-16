@@ -198,7 +198,9 @@ private:
     /// kept as a new one.
     void absorb(VarId root, TermId t, std::uint32_t reason);
     void infinite(VarId root, TermId t, std::uint32_t reason);
-    /// Whether some shape `a`'s class met is one `b`'s class met.
+    /// Whether some shape `a`'s class met is one `b`'s class met, and has
+    /// arguments to unify. Two plain `Store`s stay apart: a slot that is later
+    /// in conflict (an overload's result) says nothing of the field it was read of.
     bool shares_shape(TermId a, TermId b);
     bool occurs_and_adjust(VarId root, TermId t);
     /// Walks `t`: lowers every unbound variable to at most `level`, and says

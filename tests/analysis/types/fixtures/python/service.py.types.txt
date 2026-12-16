@@ -27,7 +27,7 @@ types python
 18:14-18:19 receiver count: Item  <- self@16:18
 18:22-18:27 name count: int  <- parameter@16:41
 20:9-20:15 name scaled: (int) -> Item
-20:9-20:15 def scaled: Item  <- result@20:34
+20:9-20:15 def scaled: Item  <- call@49:17 result@20:34
 20:16-20:20 name self: Item  <- self@20:16
 20:22-20:24 name by: int  <- parameter@20:26
 21:16-21:20 name Item: type[Item]
@@ -56,7 +56,7 @@ types python
 42:14-42:18 receiver note: Order  <- self@30:9
 42:21-42:25 name note: str | None  <- parameter@34:15
 44:9-44:14 name first: () -> Item
-44:9-44:14 def first: Item  <- result@44:24
+44:9-44:14 def first: Item  <- call@48:16 result@44:24
 44:15-44:19 name self: Order  <- self@44:15
 45:16-45:20 name self: Order  <- self@44:15
 45:21-45:26 member items: list[Item]  <- member@45:16 parameter@31:16
@@ -64,21 +64,21 @@ types python
 47:9-47:16 name rescale: () -> Item
 47:9-47:16 def rescale: Item  <- return@50:9 call@50:16 result@20:34
 47:17-47:21 name self: Order  <- self@47:17
-48:9-48:13 name head: Item  <- binding@48:9 call@48:16 result@44:24
-48:9-48:13 def head: Item  <- binding@48:9 call@48:16 result@44:24
-48:9-48:13 declared head: Item  <- binding@48:9 call@48:16 result@44:24
+48:9-48:13 name head: Item  <- binding@48:9 result@44:24
+48:9-48:13 def head: Item  <- binding@48:9 result@44:24
+48:9-48:13 declared head: Item  <- binding@48:9 result@44:24
 48:16-48:20 name self: Order  <- self@47:17
 48:21-48:26 member first: () -> Item  <- member@48:16 class.method@44:9
 48:21-48:26 receiver first: Order  <- self@47:17
-49:9-49:14 name again: Item  <- binding@49:9 call@49:17 result@20:34
-49:9-49:14 def again: Item  <- binding@49:9 call@49:17 result@20:34
-49:9-49:14 declared again: Item  <- binding@49:9 call@49:17 result@20:34
-49:17-49:21 name head: Item  <- binding@48:9 call@48:16 result@44:24
+49:9-49:14 name again: Item  <- binding@49:9 result@20:34
+49:9-49:14 def again: Item  <- binding@49:9 result@20:34
+49:9-49:14 declared again: Item  <- binding@49:9 result@20:34
+49:17-49:21 name head: Item  <- binding@48:9 result@44:24
 49:22-49:28 member scaled: (int) -> Item  <- member@49:17 class.method@20:9
-49:22-49:28 receiver scaled: Item  <- binding@48:9 call@48:16 result@44:24
-50:16-50:21 name again: Item  <- binding@49:9 call@49:17 result@20:34
+49:22-49:28 receiver scaled: Item  <- binding@48:9 result@44:24
+50:16-50:21 name again: Item  <- binding@49:9 result@20:34
 50:22-50:28 member scaled: (int) -> Item  <- member@50:16 class.method@20:9
-50:22-50:28 receiver scaled: Item  <- binding@49:9 call@49:17 result@20:34
+50:22-50:28 receiver scaled: Item  <- binding@49:9 result@20:34
 52:9-52:13 name each: () -> unknown
 52:14-52:18 name self: Order  <- self@52:14
 53:21-53:25 name self: Order  <- self@52:14
@@ -134,18 +134,18 @@ types python
 91:17-91:22 name order: Order  <- parameter@90:23
 91:23-91:27 member load: () -> Coroutine[Item]  <- member@91:17 class.method@65:15
 91:23-91:27 receiver load: Order  <- parameter@90:23
-92:5-92:9 name item: Item  <- binding@92:5 await@92:12 result@44:24
-92:5-92:9 def item: Item  <- binding@92:5 await@92:12 result@44:24
-92:5-92:9 declared item: Item  <- binding@92:5 await@92:12 result@44:24
+92:5-92:9 name item: Item  <- binding@92:5 result@65:29
+92:5-92:9 def item: Item  <- binding@92:5 result@65:29
+92:5-92:9 declared item: Item  <- binding@92:5 result@65:29
 92:18-92:23 name order: Order  <- parameter@90:23
 92:24-92:28 member load: () -> Coroutine[Item]  <- member@92:18 class.method@65:15
 92:24-92:28 receiver load: Order  <- parameter@90:23
 93:5-93:8 name sku: str  <- binding@93:5 member@93:11 parameter@16:29
 93:5-93:8 def sku: str  <- binding@93:5 member@93:11 parameter@16:29
 93:5-93:8 declared sku: str  <- binding@93:5 member@93:11 parameter@16:29
-93:11-93:15 name item: Item  <- binding@92:5 await@92:12 result@44:24
+93:11-93:15 name item: Item  <- binding@92:5 result@65:29
 93:16-93:19 member sku: str  <- member@93:11 parameter@16:29
-93:16-93:19 receiver sku: Item  <- binding@92:5 await@92:12 result@44:24
+93:16-93:19 receiver sku: Item  <- binding@92:5 result@65:29
 99:1-99:6 name order: Order  <- binding@99:1 call@99:9
 99:1-99:6 def order: Order  <- binding@99:1 call@99:9
 99:1-99:6 declared order: Order  <- binding@99:1 call@99:9

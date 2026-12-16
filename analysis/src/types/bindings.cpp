@@ -32,9 +32,12 @@ std::vector<TSNode> Generator::declarators(TSNode n, const NodeRule& r) {
     if (!declarator_rows_ || r.names.empty() || !r.values.empty()) {
         return out;
     }
-    for (const auto c : named(n)) {
+    const auto cut = r.names.rfind('/'); // C# `variable_declaration/variable_declarator`
+    const bool below = cut != std::string::npos;
+    const auto names = std::string_view(r.names).substr(below ? cut + 1 : 0);
+    for (const auto c : named(below ? part(n, std::string_view(r.names).substr(0, cut)) : n)) {
         const auto* cr = rule(c);
-        if (ts_node_type(c) == r.names && cr != nullptr && cr->role == Role::binding) {
+        if (ts_node_type(c) == names && cr != nullptr && cr->role == Role::binding) {
             out.push_back(c);
         }
     }
@@ -102,6 +105,10 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
                            : ts_node_is_null(note) ? kNoId
                                                    : annotation(note, depth + 1);
     const auto value = field(n, r.value);
+    if (ts_node_is_null(target)) { // `var (x, y) = f()`: a pattern, its row says
+        children(n, depth);
+        return store_.unknown();
+    }
     const std::uint32_t beside =
         (ts_node_is_null(note) ? 0U : 1U) + (ts_node_is_null(value) ? 0U : 1U);
     if (const auto all = holds_several(n, r, beside) ? fields(n, r.name) : std::vector<TSNode>{};

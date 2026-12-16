@@ -550,7 +550,8 @@ Rules of thumb:
   outside what the function declares) and `closed_classes` (a member a class
   and every base lack; `object_members` lists what every instance has).
 - `plugins/lua`, `plugins/typescript` (and `tsx`), `plugins/python`,
-  `plugins/go`, `plugins/java`, `plugins/rust` and `plugins/ruby` are the worked examples. The
+  `plugins/go`, `plugins/java`, `plugins/rust`, `plugins/ruby` and
+  `plugins/csharp` are the worked examples. The
   golden dumps under `tests/analysis/types/fixtures/` show what each produces,
   and `tests/analysis/types/<language>_test.cpp` what each leaves unknown.
 
@@ -571,13 +572,26 @@ Shapes the statically typed languages needed, each spelled with the keys above:
 | `for (Store each : all)` (Java)                 | A `declares` row with `annotation`: the name has the declared type instead of none, in a scope that ends with the node.                                                                                                       |
 | `&x` but not `<-ch` (Go `unary_expression`)     | A `transparent` row with `field` and `operators`: only those operators give the operand's type.                                                                                                                               |
 
+Where a grammar names no field (C# in places, Kotlin nearly everywhere), any key
+that takes a field also takes a path of steps joined by `/`. A step is a field,
+a child's node type, a token meaning the child after it, or `*` for the first
+named child: `names = "variable_declaration/variable_declarator"`,
+`value = "="`, `callee = "*"`. Other shapes C# needed:
+
+| Shape                                  | Key                                                                                                                                                                         |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Repo.Create()` of another file's type | `static_receivers`: the resolver must find the type and a static member of it, else the receiver is unknown.                                                                |
+| `_store` for `this._store`             | `bare_members`: a class's fields and properties are names its methods see, wherever in the body they are declared. A local, a parameter or a lambda's parameter hides them. |
+| `record Price(Store From)`             | `parameters` on the `class` row: the header's parameters are members. `names` limits them to those holding that child.                                                      |
+| `async Task<Store> F()`                | `promise_type = "Task"`: `await` gives the `Store`.                                                                                                                         |
+
 Shapes a language that declares no types needs (Ruby):
 
 | Shape                                            | Key                                                                                                                                                                                                                             |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A name is what it is assigned                    | `agreeing_writes`: a local, a field or a method's result has a type only when every value written to it has that type, `nullish` ones aside. One write nobody can read (a parameter, a pattern, `+=`) makes it unknown.         |
 | The last line is the result                      | A `sequence` row on each body, `names` = a child that gives no value (`ensure`); `alternatives` = children that may give the value instead (`rescue`).                                                                          |
-| `if`, `case`, `a ? b : c`, <code>a \|\| b</code> | A `branch` row with `alternatives` = the fields or child nodes holding a value; an `operator` row with `alternatives` = its operand fields. A branch ending in a call from `never` (`raise`) gives none.                       |
+| `if`, `case`, `a ? b : c`, <code>a \|\| b</code> | A `branch` row with `alternatives` = the fields or child nodes holding a value; an `operator` row with `alternatives` = its operand fields. A branch ending in a call from `never` (`raise`) gives none.                        |
 | A bare name may be a method                      | `self_calls`: a name no local has is a call on `self`. `isolated` on a `function` or `class` row hides the locals around it. In a class body, a block runs on an unknown `self`; `rebinds_self` lists members that do the same. |
 | `module M` mixed into anything                   | `mixin` on the `class` row: `self` is unknown in its methods.                                                                                                                                                                   |
 | `Shop::Store`, reopened classes                  | `nested_types` = the separator, so types are named by path; `open_classes`, so a member this file does not declare is looked up in the others.                                                                                  |

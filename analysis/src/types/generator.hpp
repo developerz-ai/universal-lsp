@@ -15,6 +15,7 @@
 #include "analysis/types/infer.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -130,6 +131,10 @@ private:
         StringMap<TSNode> pending_aliases;
         /// The local names around it are not seen from inside.
         bool isolated = false;
+        /// A class's, holding its members' names.
+        bool members = false;
+        /// `self` is another object here: no member around it is meant.
+        bool rebound = false;
     };
 
     struct Fn {
@@ -185,6 +190,18 @@ private:
 
     /// The children of `n` in field `name`, in order (Go `a, b int`).
     std::vector<TSNode> fields(TSNode n, const std::string& name) const;
+    /// `path` in a grammar with no such field: steps joined by `/`, each a
+    /// field, a child node's type, or a token for what follows it.
+    TSNode part(TSNode n, std::string_view path) const;
+    /// What a call is given beside its argument list: a trailing lambda,
+    /// whose `self` the callee may choose (`rebinds_self`). Whether there was one.
+    bool trailing(TSNode n, const NodeRule& r, std::string_view callee, int depth);
+    /// Runs `body` where `self` is another object, not known which.
+    void on_other_self(const std::function<void()>& body);
+    /// A bare name here may be a member of the class around it.
+    bool own_members() const;
+    /// What a member is read of: a name nothing here declares may be a type.
+    TermId receiver(TSNode n, int depth);
     /// The children of `n` of type `names` that a `binding` row reads: the
     /// declarators of a declaration, or none.
     std::vector<TSNode> declarators(TSNode n, const NodeRule& r);
@@ -222,6 +239,8 @@ private:
     void klass(TSNode n, const NodeRule& r, int depth);
     /// `type A = B` with B a type the annotation rows read: A is an alias.
     bool alias(TSNode n, const NodeRule& r);
+    /// `class App(val repo: Repo)`: the members its header declares.
+    void header_members(TSNode n, const NodeRule& r, Sym sym, int depth);
     void bases(TSNode n, const NodeRule& r, Sym sym, int depth);
     /// `self`: the instance type members see (`Box<T>` in `class Box<T>`).
     void class_member(TSNode m, Sym klass, TermId self, int depth);
@@ -278,10 +297,6 @@ private:
     TermId member(TSNode n, const NodeRule& r, int depth, TermId* object);
     /// `obj.property`, read at `at`: the member's type.
     TermId read_member(TermId obj, TSNode property, TSNode at);
-    /// `Repo.create` with a `Repo` nothing in this file binds or declares: that
-    /// member of another file's class, when the resolver finds it is one.
-    /// kNoId otherwise.
-    TermId member_elsewhere(TSNode object, TSNode property);
     TermId call(TSNode n, const NodeRule& r, int depth);
     TermId construct(TSNode n, const NodeRule& r, int depth);
     TermId record(TSNode n, const NodeRule& r, int depth);

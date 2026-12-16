@@ -1,10 +1,10 @@
 src/Program.cs -imports[resolved]-> src/Shapes/Circle.cs
 src/Program.cs -imports[resolved]-> src/Shapes/IShape.cs
-src/Program.cs:Acme.Program.Describe -calls[heuristic]-> src/Shapes/IShape.cs:Acme.Shapes.IShape.Area
+src/Program.cs:Acme.Program.Describe -calls[resolved]-> src/Shapes/IShape.cs:Acme.Shapes.IShape.Area
 src/Program.cs:Acme.Program.Describe -references[resolved]-> src/Shapes/IShape.cs:Acme.Shapes.IShape
-src/Program.cs:Acme.Program.Main -calls[heuristic]-> src/Shapes/Circle.cs:Acme.Shapes.Circle.Area
 src/Program.cs:Acme.Program.Main -calls[resolved]-> src/Program.cs:Acme.Helper.Assist
 src/Program.cs:Acme.Program.Main -calls[resolved]-> src/Program.cs:Acme.Program.Describe
+src/Program.cs:Acme.Program.Main -calls[resolved]-> src/Shapes/Circle.cs:Acme.Shapes.Circle.Area
 src/Program.cs:Acme.Program.Main -instantiates[resolved]-> src/Shapes/Circle.cs:Acme.Shapes.Circle
 src/Program.cs:Acme.Program.Main -references[resolved]-> src/Shapes/Circle.cs:Acme.Shapes.Circle
 src/Shapes/Circle.cs:Acme.Shapes.Circle -extends[resolved]-> src/Shapes/IShape.cs:Acme.Shapes.IShape
@@ -14,5 +14,5 @@ src/Shapes/Circle.cs:Acme.Shapes.Circle.Scale -calls[resolved]-> src/Units/Unit.
 tests/Shapes/CircleTests.cs -imports[resolved]-> src/Shapes/Circle.cs
 tests/Shapes/CircleTests.cs -imports[resolved]-> src/Shapes/IShape.cs
 tests/Shapes/CircleTests.cs -tests[synthesized]-> src/Shapes/Circle.cs
-tests/Shapes/CircleTests.cs:Acme.Tests.CircleTests.Area -calls[heuristic]-> src/Shapes/Circle.cs:Acme.Shapes.Circle.Area
+tests/Shapes/CircleTests.cs:Acme.Tests.CircleTests.Area -calls[resolved]-> src/Shapes/Circle.cs:Acme.Shapes.Circle.Area
 tests/Shapes/CircleTests.cs:Acme.Tests.CircleTests.Area -instantiates[resolved]-> src/Shapes/Circle.cs:Acme.Shapes.Circle

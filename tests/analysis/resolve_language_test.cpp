@@ -98,7 +98,7 @@ TEST(Resolve, CSharpValueReceiverShadowsTypeAlias) {
                    {"program.cs", "using T = Shapes.Circle; class Local { public void Run() {} } "
                                   "class Empty {} class Program { void Use(Local T) => T.Run(); "
                                   "void Missing(Empty T) => T.Run(); }"}});
-    EXPECT_TRUE(has_edge(g, "program.cs:Program.Use -calls[heuristic]-> program.cs:Local.Run"))
+    EXPECT_TRUE(has_edge(g, "program.cs:Program.Use -calls[resolved]-> program.cs:Local.Run"))
         << test::reference_edges(g);
     EXPECT_FALSE(
         has_edge(g, "program.cs:Program.Use -calls[resolved]-> shapes.cs:Shapes.Circle.Run"));

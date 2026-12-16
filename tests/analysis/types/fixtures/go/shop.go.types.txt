@@ -15,41 +15,41 @@ types go
 11:2-11:7 name store: Store  <- class.field@11:8
 11:2-11:7 def store: Store  <- class.field@11:8
 14:6-14:13 name NewRepo: func(string) Repo  <- function@14:6
-14:6-14:13 def NewRepo: Repo  <- result@14:27
+14:6-14:13 def NewRepo: Repo  <- call@21:15 result@14:27
 14:14-14:18 name name: string  <- parameter@14:19
 15:10-15:14 name Repo: Repo
 15:22-15:27 name Store: Store
 15:34-15:38 name name: string  <- parameter@14:19
 18:7-18:8 name r: Repo
 18:16-18:20 name Find: func(string) Store
-18:16-18:20 def Find: Store  <- return@18:42 class.field@11:8
+18:16-18:20 def Find: Store  <- call@22:11 result@18:33
 18:21-18:24 name key: string  <- parameter@18:25
 18:50-18:51 name r: Repo
 18:52-18:57 member store: Store  <- member@18:50 class.field@11:8
 18:52-18:57 receiver store: Repo
 20:6-20:9 name Run: func() unknown  <- function@20:6
-21:2-21:6 name repo: Repo  <- binding@21:2 call@21:15 result@14:27
-21:2-21:6 def repo: Repo  <- binding@21:2 call@21:15 result@14:27
-21:2-21:6 declared repo: Repo  <- binding@21:2 call@21:15 result@14:27
+21:2-21:6 name repo: Repo  <- binding@21:2 result@14:27
+21:2-21:6 def repo: Repo  <- binding@21:2 result@14:27
+21:2-21:6 declared repo: Repo  <- binding@21:2 result@14:27
 21:15-21:22 name NewRepo: func(string) Repo  <- function@14:6
-22:2-22:7 name found: Store  <- binding@22:2 call@22:11 class.field@11:8
-22:2-22:7 def found: Store  <- binding@22:2 call@22:11 class.field@11:8
-22:2-22:7 declared found: Store  <- binding@22:2 call@22:11 class.field@11:8
-22:11-22:15 name repo: Repo  <- binding@21:2 call@21:15 result@14:27
+22:2-22:7 name found: Store  <- binding@22:2 result@18:33
+22:2-22:7 def found: Store  <- binding@22:2 result@18:33
+22:2-22:7 declared found: Store  <- binding@22:2 result@18:33
+22:11-22:15 name repo: Repo  <- binding@21:2 result@14:27
 22:16-22:20 member Find: func(string) Store  <- member@22:11 class.method@18:16
-22:16-22:20 receiver Find: Repo  <- binding@21:2 call@21:15 result@14:27
+22:16-22:20 receiver Find: Repo  <- binding@21:2 result@14:27
 23:2-23:7 name value: string  <- binding@23:2 result@8:33
 23:2-23:7 def value: string  <- binding@23:2 result@8:33
 23:2-23:7 declared value: string  <- binding@23:2 result@8:33
-23:11-23:16 name found: Store  <- binding@22:2 call@22:11 class.field@11:8
+23:11-23:16 name found: Store  <- binding@22:2 result@18:33
 23:17-23:20 member Get: func(string) string  <- member@23:11 class.method@8:17
-23:17-23:20 receiver Get: Store  <- binding@22:2 call@22:11 class.field@11:8
+23:17-23:20 receiver Get: Store  <- binding@22:2 result@18:33
 24:2-24:7 name count: int  <- binding@24:2 class.field@5:7
 24:2-24:7 def count: int  <- binding@24:2 class.field@5:7
 24:2-24:7 declared count: int  <- binding@24:2 class.field@5:7
-24:11-24:16 name found: Store  <- binding@22:2 call@22:11 class.field@11:8
+24:11-24:16 name found: Store  <- binding@22:2 result@18:33
 24:17-24:21 member hits: int  <- class.field@5:7
-24:17-24:21 receiver hits: Store  <- binding@22:2 call@22:11 class.field@11:8
+24:17-24:21 receiver hits: Store  <- binding@22:2 result@18:33
 25:22-25:27 name Store: Store
 27:20-27:25 name value: string  <- binding@23:2 result@8:33
 27:27-27:32 name count: int  <- binding@24:2 class.field@5:7

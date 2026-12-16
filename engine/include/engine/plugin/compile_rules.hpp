@@ -224,6 +224,8 @@ struct TypeNodeRule {
     bool isolated = false;
     bool constant = false;
     bool mixin = false;
+    /// The names in it end with it.
+    bool block = false;
 };
 
 struct TypeMetatableRule {
@@ -264,6 +266,10 @@ struct TypeRuleTables {
     std::vector<std::string> returns_receiver;
     /// Members whose block runs on another `self` (Ruby `instance_eval`).
     std::vector<std::string> rebinds_self;
+    /// `Repo.Create()` with `Repo` named nowhere in the file: a type of another.
+    bool static_receivers = false;
+    /// A class's methods read its fields and properties without `this`.
+    bool bare_members = false;
 };
 
 struct Rules {

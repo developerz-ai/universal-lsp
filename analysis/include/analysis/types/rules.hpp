@@ -142,6 +142,8 @@ struct NodeRule {
     bool constant = false;
     /// A `class` whose methods run on whatever includes it.
     bool mixin = false;
+    /// The names in it end with it.
+    bool block = false;
 
     friend bool operator==(const NodeRule&, const NodeRule&) = default;
 };
@@ -211,6 +213,10 @@ struct TypeRules {
     std::vector<std::string> returns_receiver;
     /// Members whose block runs on another `self` (Ruby `instance_eval`).
     std::vector<std::string> rebinds_self;
+    /// `Repo.Create()` with `Repo` named nowhere in the file: a type of another.
+    bool static_receivers = false;
+    /// A class's methods read its fields and properties without `this`.
+    bool bare_members = false;
 
     friend bool operator==(const TypeRules&, const TypeRules&) = default;
 };

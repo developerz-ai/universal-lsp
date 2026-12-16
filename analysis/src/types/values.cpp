@@ -68,6 +68,12 @@ TermId Generator::sequence(TSNode n, const NodeRule& r, int depth) {
 
 TermId Generator::branch(TSNode n, const NodeRule& r, int depth) {
     std::vector<TermId> values;
+    std::vector<TSNode> placed; // parts with neither a field nor a type of their own
+    for (const auto& name : r.alternatives) {
+        if (name.find_first_of("*?:=") != std::string::npos) {
+            placed.push_back(part(n, name));
+        }
+    }
     const auto count = ts_node_child_count(n);
     for (std::uint32_t i = 0; i < count; ++i) {
         const auto c = ts_node_child(n, i);
@@ -75,9 +81,12 @@ TermId Generator::branch(TSNode n, const NodeRule& r, int depth) {
             continue;
         }
         const char* held = ts_node_field_name_for_child(n, i);
-        const bool taken = std::ranges::any_of(r.alternatives, [&](const std::string& name) {
-            return (held != nullptr && name == held) || name == ts_node_type(c);
-        });
+        const bool taken = std::ranges::any_of(r.alternatives,
+                                               [&](const std::string& name) {
+                                                   return (held != nullptr && name == held) ||
+                                                          name == ts_node_type(c);
+                                               }) ||
+                           std::ranges::any_of(placed, [c](TSNode p) { return ts_node_eq(p, c); });
         if (taken) {
             values.push_back(value(c, depth + 1));
         } else {

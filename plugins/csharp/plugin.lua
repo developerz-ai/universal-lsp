@@ -138,7 +138,7 @@ return {
     style = "csharp",
     nullish = { "null" },
     opaque = { "var" },
-    array_type = "Array",
+    array_type = "[]",
     promise_type = "Task",
     open_classes = true,
     static_receivers = true,

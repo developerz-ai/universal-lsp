@@ -99,6 +99,9 @@ std::string arity_message(std::string_view name, const Arity& arity, std::uint32
 void check(const Checks& checks, Solver& solver, const TypeRules& rules,
            std::vector<TypeDiagnostic>& out);
 
+/// The variable that is the type of `member` of `klass`.
+TermId slot(Solver& solver, Sym klass, Sym member, bool is_static);
+
 class Generator {
 public:
     Generator(const TypeRules& rules, std::string_view source, Solver& solver,
@@ -116,6 +119,9 @@ private:
         std::uint32_t arity = kNoId;
         /// A class or a constant: seen from an isolated body too.
         bool constant = false;
+        /// Called, it may be something else of the same name: a function
+        /// beside the class (Kotlin), its companion's `invoke`.
+        bool overloaded = false;
     };
 
     struct Scope {
@@ -174,8 +180,22 @@ private:
     /// A `declares` row: `value` read first; the names typed by `annotation`
     /// or not at all; with `body`, in force there only.
     void declares(TSNode n, const NodeRule& r, int depth);
-    void hoist(TSNode block, int depth);
-    Sym declare_nominal(TSNode name);
+
+    /// assigned_names() of a block, read when a name of it is first asked for.
+    struct Assigned {
+        TSNode block;
+        std::optional<StringMap<bool>> names = std::nullopt;
+    };
+
+    void hoist(TSNode block, int depth, Assigned* assigned = nullptr);
+    /// Python: the names `block` imports or assigns. A class or function of
+    /// that name is not what the name is wherever it is read.
+    StringMap<bool> assigned_names(TSNode block);
+    /// `class A` has a companion that can be called (Kotlin).
+    bool callable_companion(TSNode n, const NodeRule& r);
+    /// `generic`: it has type parameters, so it may be spelled like the type
+    /// the language's own arrays or promises have, and is not that one.
+    Sym declare_nominal(TSNode name, bool generic = false);
     /// `inherited`: the annotation a declaration gives each of its
     /// declarators (Java `Store a, b;`), or kNoId.
     /// The value of the whole expression, with `agreeing_writes`; else unknown.
@@ -287,8 +307,9 @@ private:
     /// A method whose class, or whose final form, is not known.
     void unowned_method(TSNode n, const NodeRule& r, int depth);
     void attribute_member(TSNode symbol, const AttributeRule& r, Sym klass, bool is_static);
-    /// The type of this file `name` means here, innermost first, or kNoId.
-    Sym declared_type(std::string_view name, bool absolute) const;
+    /// The class or constant of this file `name` means here, innermost
+    /// first: its type, or kNoId.
+    TermId declared_constant(std::string_view name, bool absolute);
     std::string type_path(std::string_view name, std::string_view owner) const;
     void find_declared_types(TSNode root);
     /// The name of the class `n` makes (`Point = Struct.new(:x)`), or null.
@@ -414,6 +435,11 @@ private:
     FlatMap<TermId, TermId> through_;
     /// Path -> type, with TypeRules::nested_types; the paths around the walk.
     StringMap<Sym> declared_types_;
+    /// Path -> the slot of a constant the file assigns, a class or not: each
+    /// assignment is a write to it, and so is a class of that path.
+    StringMap<TermId> constants_;
+    /// Names of TypeRules::never that a method of this file has.
+    StringMap<bool> own_never_;
     std::vector<std::string> owners_;
     /// The module around the walk: where a type's name is looked up from.
     Sym nesting_ = kNoId;

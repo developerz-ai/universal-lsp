@@ -175,7 +175,7 @@ TEST(TypesRuby, AClassWithItsOwnNewReturnsWhatThatDoes) {
                                       "class B\n  class << self\n    def new = Store.new\n"
                                       "  end\nend\n";
     EXPECT_EQ(at(text + "made = A.new(1)\nmade.get(1)\n", "made.get"), "<none>");
-    EXPECT_EQ(at(text + "made = B.new\nmade.get(1)\n", "made.get"), "<none>");
+    EXPECT_EQ(at(text + "made = B.new\nmade.get(1)\n", "made.get"), "Store");
 }
 
 TEST(TypesRuby, AModulesSelfIsWhoeverIncludesIt) {

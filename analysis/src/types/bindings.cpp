@@ -165,6 +165,20 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
 
 TermId Generator::write_name(TSNode target, TermId value, TermId annotated, bool constant) {
     const auto name = text(target);
+    if (constant && !rules_.nested_types.empty()) {
+        const auto it =
+            constants_.find(type_path(name, owners_.empty() ? std::string_view{} : owners_.back()));
+        if (it != constants_.end()) { // not in a method's body, where none is assigned
+            const bool first = slots_[slot_index_.find(it->second)->second].values.empty();
+            write(it->second, value, target, "assignment");
+            site(target, SiteKind::name, it->second);
+            if (first) {
+                site(target, SiteKind::def_type, it->second);
+                site(target, SiteKind::declared, it->second);
+            }
+            return it->second;
+        }
+    }
     if (const auto* existing = lookup(name); existing != nullptr) {
         write(existing->type, value, target, "assignment");
         site(target, SiteKind::name, existing->type);

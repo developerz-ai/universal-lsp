@@ -110,7 +110,7 @@ return {
       "bool", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32",
       "uint64", "uintptr", "byte", "rune", "float32", "float64", "complex64", "complex128",
     },
-    array_type = "Array",
+    array_type = "[]",
     static_receivers = true,
     nodes = {
       { node = "int_literal", role = "literal", type = "int" },
@@ -128,6 +128,7 @@ return {
       { node = "parenthesized_type", role = "annotation", form = "wrapper" },
       { node = "slice_type", role = "annotation", form = "array" },
       { node = "generic_type", role = "annotation", form = "generic", name = "type", arguments = "type_arguments" },
+      { node = "type_elem", role = "annotation", form = "wrapper" },
       -- `(Store, error)` as a result: its first value.
       { node = "parameter_list", role = "annotation", form = "wrapper" },
       { node = "parameter_declaration", role = "annotation", form = "wrapper", annotation = "type" },

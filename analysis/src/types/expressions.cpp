@@ -179,7 +179,10 @@ TermId Generator::member(TSNode n, const NodeRule& r, int depth, TermId* object)
 
 TermId Generator::receiver(TSNode n, int depth) {
     const auto* r = rules_.static_receivers ? rule(n) : nullptr;
-    const auto name = r != nullptr && r->role == Role::identifier ? text(n) : std::string_view{};
+    if (r == nullptr || r->role != Role::identifier) {
+        return expr(n, depth);
+    }
+    const auto name = text(n);
     if (name.empty() || name.starts_with('$')) { // PHP `$x` names no class
         return expr(n, depth);
     }
@@ -187,7 +190,7 @@ TermId Generator::receiver(TSNode n, int depth) {
     if (bound == nullptr) {
         return solver_.foreign_class(store_.intern(name));
     }
-    if (r->constant || depth > kMaxExprDepth || too_deep(depth) || cancelled()) {
+    if (r->constant || bound->scheme || depth > kMaxExprDepth || too_deep(depth) || cancelled()) {
         return expr(n, depth);
     }
     site(n, SiteKind::name, bound->type); // what identifier() does with it

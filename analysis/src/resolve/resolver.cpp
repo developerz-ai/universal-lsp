@@ -44,6 +44,10 @@ constexpr auto edge_order = [](const ResolvedEdge& e) {
 
 Resolver::Resolver(std::string root) : ws_(std::make_unique<Workspace>(std::move(root))) {}
 
+void Resolver::set_language_registry(const parse::LanguageRegistry* registry) {
+    ws_->registry = registry;
+}
+
 Resolver::~Resolver() = default;
 
 bool Resolver::is_config(std::string_view path) noexcept {

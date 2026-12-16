@@ -116,6 +116,9 @@ void Workspace::pump(std::chrono::milliseconds max_wait) {
 SettleResult Workspace::settle(std::optional<Epoch> since) {
     const Epoch from = since.value_or(log_.current());
     static_cast<void>(log_.since(from)); // validates a client-supplied epoch first
+    if (debouncer_.pending()) {
+        commit(*debouncer_.flush()); // a request cannot wait out a 2.5 s quiet period
+    }
     watcher_->flush();
     events_.clear();
     watcher_->poll(std::chrono::milliseconds(0), events_);

@@ -29,6 +29,7 @@
 #include "engine/core/clock.hpp"
 #include "engine/core/log.hpp"
 #include "engine/index/workspace_index.hpp"
+#include "engine/plugin/registry.hpp"
 #include "engine/session/change_log.hpp"
 #include "engine/session/demand.hpp"
 #include "engine/workspace/gitignore.hpp"
@@ -43,6 +44,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -61,8 +63,10 @@ enum class CacheRole : std::uint8_t { none, writer, reader };
 std::string_view to_string(CacheRole role) noexcept;
 
 struct HostOptions {
-    /// Null: LanguageRegistry::builtin(), built by the first workspace that loads
-    /// (`languages`): a process that only hosts cold workspaces never needs it.
+    /// Null: this workspace's own registry (`languages_for`), built from its
+    /// official plugins plus the ones pinned in its ulsp.lock. An injected
+    /// registry keeps the old behaviour of using builtin() and is what the
+    /// metadata-only tests and CLI callers pass.
     const analysis::parse::LanguageRegistry* registry = nullptr;
     const core::Clock* clock = nullptr;
     /// Null: nothing is logged.
@@ -133,6 +137,20 @@ const analysis::parse::LanguageRegistry& languages(const HostOptions& options);
 /// LanguageRegistry::drop_queries for those languages (a process going to rest).
 /// A builtin registry nothing has used yet stays unbuilt. Thread-safe.
 void drop_queries(const HostOptions& options) noexcept;
+
+/// The per-workspace language registry: official plugins plus the ones pinned
+/// by `<root>/ulsp.lock` in `store` (`cache_base(cache_env)/plugins`). Detection,
+/// tier and held languages come from exactly the set this workspace serves.
+/// The registry is owned by the session layer and lives for the process.
+/// Throws ConfigError / PluginError naming the offending plugin at first use.
+const analysis::parse::LanguageRegistry& languages_for(const std::filesystem::path& root,
+                                                       const std::filesystem::path& store);
+
+/// The installed plugin in `store` that serves `id` in this workspace;
+/// nullopt when the id is not one of its plugin languages.
+std::optional<plugin::LanguageMatch> plugin_for_language(const std::filesystem::path& root,
+                                                         const std::filesystem::path& store,
+                                                         std::string_view id);
 
 /// What a request answers from. `snapshot` is null only when the workspace
 /// never finished loading before the deadline.
@@ -219,6 +237,23 @@ public:
 
     std::size_t sessions() const noexcept { return sessions_.load(); }
 
+    /// A request is waiting for this cold host to load. Set before the request
+    /// is posted; `run` clears it once the host is loaded. Read by the registry
+    /// to order admissions to its cold-index cap.
+    bool waiting_request() const noexcept { return waiting_request_.load(); }
+
+    void set_waiting_request(bool waiting) noexcept { waiting_request_.store(waiting); }
+
+    /// Gate on starting a host thread. The registry installs one to cap cold
+    /// indexes; a request that arrives before its slot is free retries later.
+    /// Only the daemon sets it, so non-daemon callers are unaffected.
+    using Admission = std::function<bool()>;
+
+    void set_cold_admission(Admission admission) {
+        const std::scoped_lock lock(queue_mutex_);
+        cold_admission_ = std::move(admission);
+    }
+
     /// A host thread exists (running, or exited and not yet joined by `reap`).
     bool has_thread() const;
 
@@ -257,8 +292,15 @@ public:
     /// When a client request last began or finished here (or a session attached).
     std::chrono::steady_clock::time_point last_used() const noexcept;
 
-    /// Marks a client's use now.
+    /// When a client request (prepare/settle) last began or finished. Different from
+    /// last_used() which includes session attach/detach; see ADR 0020.
+    std::chrono::steady_clock::time_point last_interaction() const noexcept;
+
+    /// Marks a client's use now (session attach/detach).
     void touch() noexcept;
+
+    /// Marks a client request now (prepare/settle). Updates last_interaction_ns_.
+    void interact() noexcept;
 
 private:
     struct Loaded;
@@ -297,6 +339,14 @@ private:
     /// Calls of `wake`: an eviction that finds more than when it was asked for
     /// has unloaded a workspace someone works in.
     std::atomic<std::uint64_t> wakes_{0};
+    // Resolved on first index open, not at construction: a cold workspace
+    // runs no plugin Lua until it is actually opened.
+    mutable std::once_flag plugin_lookup_;
+    mutable const analysis::parse::LanguageRegistry* per_workspace_languages_ = nullptr;
+    std::atomic<bool> waiting_request_{false};
+    Admission cold_admission_;
+    /// When a client request last began or finished (prepare/settle).
+    std::atomic<std::int64_t> last_interaction_ns_{0};
 
     /// Counts one background integration as begun for its lifetime.
     class IntegrationSpan {

@@ -220,7 +220,7 @@ bool is_language_id(std::string_view id) {
 } // namespace
 
 Config::Config(std::string root_prefix, std::string_view gitattributes)
-    : root_prefix_(std::move(root_prefix)) {
+    : debounce_(DebounceConfig{}), root_prefix_(std::move(root_prefix)) {
     for (const std::string_view line : default_excludes()) {
         std::optional<PathPattern> pattern = PathPattern::parse(line, root_prefix_);
         if (!pattern) {

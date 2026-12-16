@@ -55,6 +55,15 @@ Lease WorkspaceRegistry::acquire(const fs::path& root) {
         auto& slot = hosts_[real];
         if (!slot) {
             slot = std::make_shared<WorkspaceHost>(real, options_.host);
+            if (options_.max_cold_indexes != 0) {
+                std::weak_ptr<WorkspaceHost> weak = slot;
+                slot->set_cold_admission([this, weak] {
+                    if (auto candidate = weak.lock()) {
+                        return admit_cold_index(candidate);
+                    }
+                    return false;
+                });
+            }
         }
         host = slot;
     }
@@ -79,10 +88,73 @@ std::vector<std::shared_ptr<WorkspaceHost>> WorkspaceRegistry::hosts() const {
     return out;
 }
 
+std::size_t WorkspaceRegistry::cold_indexes_in_flight() const {
+    const std::scoped_lock lock(mutex_);
+    return cold_indexes_.size();
+}
+
+void WorkspaceRegistry::reap_cold_indexes() {
+    // Called with mutex_ held. A slot lasts until the host finishes loading.
+    // A host whose thread never started keeps its slot only until its next
+    // post retries; admit_cold_index() replaces the slot for that same host.
+    std::erase_if(cold_indexes_, [](const std::weak_ptr<WorkspaceHost>& slot) {
+        const auto host = slot.lock();
+        return !host || host->loaded();
+    });
+}
+
+bool WorkspaceRegistry::admit_cold_index(const std::shared_ptr<WorkspaceHost>& host) {
+    // Never call has_thread() here: WorkspaceHost::post() invokes the
+    // admission callback while holding its queue mutex.
+    if (!host || host->loaded()) {
+        return false;
+    }
+    const std::scoped_lock lock(mutex_);
+    reap_cold_indexes();
+    const auto already = std::ranges::find_if(
+        cold_indexes_, [&host](const auto& slot) { return slot.lock() == host; });
+    if (already != cold_indexes_.end()) {
+        // The same host is retrying: its previous attempt could not start a
+        // thread, so its old slot is stale. Re-admit it under the same slot.
+        return true;
+    }
+    if (options_.max_cold_indexes != 0 && cold_indexes_.size() >= options_.max_cold_indexes) {
+        return false;
+    }
+    cold_indexes_.emplace_back(host);
+    return true;
+}
+
 std::size_t WorkspaceRegistry::tick(bool wait) {
     const auto all = hosts();
     for (const auto& host : all) {
         host->reap(false);
+    }
+    {
+        const std::scoped_lock lock(mutex_);
+        reap_cold_indexes();
+    }
+    // Requests first: a host waiting on an answer outranks background loads.
+    std::vector<std::shared_ptr<WorkspaceHost>> cold;
+    for (const auto& host : all) {
+        if (!host->loaded() && host->waiting_request()) {
+            cold.push_back(host);
+        }
+    }
+    for (const auto& host : all) {
+        if (!host->loaded() && !host->waiting_request()) {
+            cold.push_back(host);
+        }
+    }
+    for (const auto& host : cold) {
+        if (!admit_cold_index(host)) {
+            continue;
+        }
+        // A queued request races with load(): both are work items on the
+        // same host thread. Only start one when there is no thread yet.
+        if (!host->has_thread()) {
+            host->load();
+        }
     }
     const auto now = options_.host.clock->now();
     std::vector<std::size_t> victims;
@@ -95,9 +167,9 @@ std::size_t WorkspaceRegistry::tick(bool wait) {
         }
         loaded_seen_ = true;
         const auto used = host.last_used();
-        const bool left = host.sessions() == 0 && now - host.detached_at() >= options_.grace &&
-                          now - used >= options_.grace;
-        if (left || now - used >= options_.idle) {
+        const bool left = host.sessions() == 0 && now - host.detached_at() >= options_.grace;
+        const bool idle = now - host.last_interaction() >= options_.idle;
+        if (left || idle) {
             victims.push_back(i);
             done.push_back(all[i]->evict_unless_used_since(used));
             continue;

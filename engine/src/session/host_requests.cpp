@@ -31,10 +31,10 @@ Answerable WorkspaceHost::wait(std::future<indexer::SnapshotPtr> done, const std
 
 Answerable WorkspaceHost::prepare(const Demand& demand, const std::stop_token& stop,
                                   std::chrono::milliseconds deadline) {
-    touch();
+    interact();
     return wait(post([this, demand](const std::stop_token& host_stop) {
                     auto snapshot = this->demand(demand, host_stop);
-                    touch(); // the idle time counts from the end of a request
+                    interact(); // the idle time counts from the end of a request
                     return snapshot;
                 }),
                 stop, deadline);
@@ -42,6 +42,7 @@ Answerable WorkspaceHost::prepare(const Demand& demand, const std::stop_token& s
 
 Answerable WorkspaceHost::prepare_if_loaded(const Demand& demand, const std::stop_token& stop,
                                             std::chrono::milliseconds deadline) {
+    interact();
     return wait(post([this, demand](const std::stop_token& host_stop) {
                     return loaded_ ? this->demand(demand, host_stop) : indexer::SnapshotPtr{};
                 }),
@@ -49,24 +50,24 @@ Answerable WorkspaceHost::prepare_if_loaded(const Demand& demand, const std::sto
 }
 
 Answerable WorkspaceHost::settle(const std::stop_token& stop, std::chrono::milliseconds deadline) {
-    touch();
+    interact();
     return wait(post([this](const std::stop_token& /*host_stop*/) {
                     ensure_loaded();
                     auto snapshot = settle_now();
-                    touch();
+                    interact();
                     return snapshot;
                 }),
                 stop, deadline);
 }
 
 void WorkspaceHost::load() {
-    touch();
+    interact();
     // Fire and forget: ensure_loaded publishes a failure to status() itself.
     static_cast<void>(post([this](const std::stop_token& /*host_stop*/) { ensure_loaded(); }));
 }
 
 void WorkspaceHost::wake() {
-    touch();
+    touch();             // attach state, not a request: eviction counts from last_interaction
     wakes_.fetch_add(1); // an eviction queued or under way reloads after itself
     if (state() == HostState::evicted) {
         load();

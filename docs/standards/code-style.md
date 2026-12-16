@@ -13,11 +13,19 @@ decision you make; this is the rest.
   limit, split it by what it tests: move a whole cohesive `describe` block and
   the imports only that block needs into a sibling `*.test.ts` beside the
   original. Move the block, do not duplicate it, and leave the original suite's
-  assertions intact. The guard counts physical lines (blank and comment lines
-  included, and the empty one after a final newline: 499 lines of text pass, 500 do
-  not), so a helper moved out must be deleted from the caller. Test files
-  are no exception: `scripts/qa/scip-gate.test.ts` holds the `gate` suite split
-  out of the SCIP score test to keep both under the ceiling.
+  assertions intact. The same split applies to a long QA entry point or a
+  C++ test translation unit: move one cohesive set of checks to a sibling file
+  (`soak-load-checks.ts`, `registry_idle_test.cpp`), register that file in the
+  build beside the original, and delete the moved cases from the caller. Only
+  the source file's line count is checked (blank and comment lines included, and
+  the empty one after a final newline: 499 lines of text pass, 500 do not), so
+  moving code into the project headers it includes also takes it off the
+  counter. Delete a helper moved out of the caller all the same. Test files are no exception:
+  `scripts/qa/scip-gate.test.ts` holds the `gate` suite split out of the SCIP
+  score test to keep both under the ceiling. Raising the limit or trimming
+  assertions to pass the guard is not a split. A file already over the limit
+  gets no exemption: split its own cases or helpers out until every source file
+  the guard sees is under 500.
 - **One class or one cohesive free-function group per header.** If a header needs
   a table of contents, it is two headers.
 - Headers under `<subsystem>/include/<subsystem>/`; private implementation under

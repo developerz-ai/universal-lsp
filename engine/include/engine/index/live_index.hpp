@@ -25,6 +25,10 @@
 #include <unordered_map>
 #include <vector>
 
+namespace ulsp::analysis::parse {
+class LanguageRegistry;
+}
+
 namespace ulsp::indexer {
 
 /// Decodes every source record's persisted resolution on demand, path order
@@ -57,6 +61,10 @@ public:
     /// `root`: the workspace's absolute path (the resolver reads absolute
     /// paths out of compile_commands.json).
     explicit LiveIndex(std::string root);
+
+    /// Install the registry used for language rules on the underlying graph.
+    /// Safe before go_live(): the pointer is applied when the graph is created.
+    void set_language_registry(const analysis::parse::LanguageRegistry* registry);
 
     /// Warm start: the cache's read model, a loader for every source
     /// record's resolution when they were saved, and the graph's node end
@@ -129,6 +137,7 @@ private:
     ResolutionLoader adopted_resolutions_;
     std::uint64_t adopted_node_end_ = 1;
     std::unique_ptr<analysis::graph::CodeGraph> code_graph_;
+    const analysis::parse::LanguageRegistry* language_registry_ = nullptr;
     analysis::rank::PageRankJob rank_;
 };
 

@@ -5,6 +5,7 @@
 //   quiet    — resets on every event: the batch is due after this much silence;
 //   max_wait — from the batch's FIRST event: bounds latency under a burst that
 //              never goes quiet.
+// An interactive request calls flush() to settle a pending batch at once.
 // Coalesced: one entry per path, a subtree rescan swallows the paths and
 // subtrees under it. Pure — time comes only from the injected clock.
 #ifndef ULSP_ENGINE_WATCH_DEBOUNCE_HPP
@@ -26,9 +27,9 @@ namespace ulsp::watch {
 
 struct DebounceConfig {
     /// Resets on every event: a burst ends after this much silence.
-    std::chrono::milliseconds quiet{150};
+    std::chrono::milliseconds quiet{2500};
     /// Bounds the wait from a batch's first event, however long the burst.
-    std::chrono::milliseconds max_wait{1000};
+    std::chrono::milliseconds max_wait{10000};
 };
 
 /// Open or visible in a client: reanalyse first. Everything else waits its turn.

@@ -43,9 +43,12 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./diff-codegraph.ts')).diffMain(args),
   },
   {
-    usage: 'bin/qa soak [minutes] [--repo r] [--clients N]',
-    about: 'one MCP process, concurrent clients, edit storm; RSS slope + p99',
-    valued: ['--repo', '--clients'],
+    usage:
+      'bin/qa soak [minutes] [--repo r] [--clients N] [--load --repos N --agents N --quiet-ms N --max-wait-ms N]',
+    about:
+      'one MCP process, concurrent clients, edit storm; RSS slope + p99; --load runs the 10-repo acceptance load test',
+    valued: ['--repo', '--clients', '--repos', '--agents', '--quiet-ms', '--max-wait-ms'],
+    switches: ['--load'],
     args: [0, 1],
     run: async (args) => (await import('./soak.ts')).soakMain(args),
   },

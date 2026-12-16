@@ -39,6 +39,7 @@ IndexOptions checked(IndexOptions options) {
 WorkspaceIndex::WorkspaceIndex(const fs::path& root, IndexOptions options)
     : root_(canonical_root(root)), options_(checked(std::move(options))), live_(root_.string()),
       published_(live_.publish({}, nullptr)), committer_(*options_.pool) {
+    live_.set_language_registry(options_.registry);
     if (options_.cache_dir) {
         cache::ensure_private_dir(*options_.cache_dir);
         usage_.emplace(*options_.cache_dir, root_, options_.clock->wall_now());

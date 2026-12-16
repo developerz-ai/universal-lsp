@@ -3,6 +3,8 @@
 Process modes are [ADR 0013](../architecture/decisions/0013-process-modes-daemon-and-runner.md);
 lazy workspaces, the cross-process cache writer and federation are
 [ADR 0015](../architecture/decisions/0015-lazy-workspaces-and-cross-process-sharing.md).
+Cost bounds, plugin loading and the load-test fairness gate are
+[ADR 0020](../architecture/decisions/0020-workspace-cost-bounds-and-lazy-plugins.md).
 Code: `engine/src/daemon/` (socket, handshake, server, shim, the one spawn site) and
 `engine/src/session/` (registry, hosts, demand indexing, tools). Tests:
 `tests/engine/daemon/`.
@@ -77,11 +79,15 @@ drains.
 - **Idle offload.** A workspace no client request used for `ULSP_WORKSPACE_IDLE_MS`
   (default 1 h) is unloaded with its sessions still attached
   ([below](#idle-offload)).
-- **Grace and budget.** A workspace with no session is evicted after
-  `ULSP_WORKSPACE_GRACE_MS` (default 10 min). Over `ULSP_MEMORY_BUDGET` (default
+- **Grace and budget.** Two independent clocks decide eviction: a workspace with
+  no session is evicted after `ULSP_WORKSPACE_GRACE_MS` (default 10 min) since
+  detachment, and any workspace is evicted after `ULSP_WORKSPACE_IDLE_MS`
+  (default 1 h) since its last client request, attached or not. Attachment no
+  longer protects a loaded index from the idle clock. The next request reloads
+  warm from the cache; the session and its lease survive the eviction. Over
+  `ULSP_MEMORY_BUDGET` (default
   `min(25 % RAM, 4 GiB)`), the least recently used — idle ones first — checkpoints
-  and drops its heap; its next request reloads warm from the cache. `status` reports
-  anonymous and mapped RSS apart.
+  and drops its heap. `status` reports anonymous and mapped RSS apart.
 
 ### Idle offload
 
@@ -101,7 +107,7 @@ changed meanwhile (more than 256 changed files: the ones the request needs first
 | LSP requests               | Only a first load is answered around (from the open documents). An evicted folder is waited for, up to the 8 s answer deadline; a reload slower than that answers from the cached state until it has caught up (MCP marks the answer `partial`). Before the cache is read and the disk walked there is no state to answer from: MCP says the workspace is still loading and to retry, LSP answers from the open documents. Opening, editing or saving a document starts the reload early. The same after an eviction for memory. |
 | Handles                    | A `#handle` is a hash of the symbol's key: the same symbol after the reload, or not found.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Epochs                     | Never reused in a process: a reload starts at the epoch the cache holds, or past the last one published when the cache does not hold that state. `changes_since` an epoch from before answers `no change history`.                                                                                                                                                                                                                                                                                                               |
-| No session left            | Evicted after the shorter of the 10 min grace and the idle time.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| No session left            | Evicted after the 10 min detachment grace or 1 h with no request.                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Memory budget              | Independent: over budget, least recent use decides, whatever the idle time.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Daemon idle exit           | Unchanged: an attached session keeps the process up, its workspaces unloaded or not.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
@@ -117,13 +123,17 @@ daemon beside its replacement is the same case.
 ## Scheduling: FIFO, deliberately
 
 Request scheduling within each worker pool is plain first-in-first-out, with no
-cross-session priority or fairness logic.
+cross-session fairness queue. The daemon does order _cold admissions_: a host with
+a waiting request is admitted before a background-only host, both under the
+cold-index cap above ([ADR 0020](../architecture/decisions/0020-workspace-cost-bounds-and-lazy-plugins.md)).
 
 **This is a documented, accepted simplification, not an oversight.** A large burst
 from one aggressive agent session _can_ measurably delay another session's
 interactive request, including a human's. The cheap refinement, if real usage
-demands it, is a two-queue split — currently-focused-document requests versus
-everything else — not a multi-level fairness scheduler.
+demands it, is a two-queue split, currently-focused-document requests versus
+everything else, not a multi-level fairness scheduler. Per-workspace fairness is
+not added until `bin/qa soak <minutes> --load` (ten repos, ten agents, one hour)
+demonstrates starvation; that load test is also how a future fix is verified.
 
 ## Federation
 
@@ -143,7 +153,20 @@ else:
 - **Threads are lazy.** The interactive pool exists while a session is connected and is
   joined with the last one. A workspace's host thread, background pool, file watch and
   mapped cache exist only while it is loaded; a cold or evicted host has no thread.
-- **No polling.** The 1 s maintenance timer (grace eviction, budget) runs only while
+- **Cold indexing is capped.** At most `ULSP_MAX_COLD_INDEXES` (default 2)
+  cold workspaces load their index at once, so opening ten repositories does not
+  start ten walks and ten pools. The registry's maintenance tick admits the next
+  host when a load finishes; a host with a request waiting on its answer goes
+  before a background-only load. The cap is per daemon, not per session. Set 0
+  to leave cold starts ungated (the `--no-daemon` path).
+- **File writes settle before an answer.** Background watcher batches use a
+  2.5 s quiet period and a 10 s maximum wait (`DebounceConfig`, default
+  2500/10000 ms), so an agent writing files outside the editor does not trigger
+  three to five reindexes per save. A client request flushes the pending batch
+  before it is answered: a write followed immediately by a query sees all
+  written files, not a stale snapshot. Watcher events never reload an evicted
+  workspace; only a request does.
+- **No polling.** The 1 s maintenance timer (cold admission, grace eviction, budget) runs only while
   something is connected or loaded. At rest exactly one timer may be armed: the
   idle-exit deadline.
 - **Memory goes back.** Unloading a workspace collects the heap its threads left behind

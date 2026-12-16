@@ -17,6 +17,14 @@ namespace {
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
+std::int64_t ticks(std::chrono::steady_clock::time_point t) noexcept {
+    return t.time_since_epoch().count();
+}
+
+std::chrono::steady_clock::time_point from_ticks(std::int64_t n) noexcept {
+    return std::chrono::steady_clock::time_point{std::chrono::steady_clock::duration{n}};
+}
+
 HostOptions checked(HostOptions options) {
     if (options.clock == nullptr || options.first_chunk == 0 ||
         options.max_chunk < options.first_chunk) {
@@ -59,6 +67,17 @@ void WorkspaceHost::reap(bool wait) {
         queue_cv_.wait(lock, [this] { return !running_ || loaded(); });
     }
     if (!running_ && thread_.joinable()) {
+        if (!queue_.empty()) {
+            // run() parked because nothing was loaded when it last looked; a
+            // daemon-wide cold-index cap left this request queued. Joining it
+            // strands the request. Restart with a fresh stop token: run()
+            // copied the old one into stop_, and a stopped token would cancel
+            // the queued task as soon as the new thread starts.
+            thread_.join();
+            running_ = true;
+            thread_ = std::jthread([this](const std::stop_token& token) { run(token); });
+            return;
+        }
         thread_.join(); // it returned from run() and takes the lock no more
     }
 }
@@ -127,7 +146,16 @@ void WorkspaceHost::run(const std::stop_token& stop) {
 
 void WorkspaceHost::open_index() {
     indexer::IndexOptions o;
-    o.registry = &languages(options_);
+    // An injected registry keeps CLI/tests on the builtin set. The daemon's
+    // own registry is built here, on the indexing thread: a cold workspace
+    // runs no plugin Lua until it is actually opened.
+    if (options_.registry == nullptr) {
+        std::call_once(plugin_lookup_, [this] {
+            per_workspace_languages_ =
+                &languages_for(root_, cache::cache_base(options_.cache_env) / "plugins");
+        });
+    }
+    o.registry = options_.registry != nullptr ? options_.registry : per_workspace_languages_;
     o.pool = loaded_->pool.get();
     o.clock = options_.clock;
     o.log = options_.log;
@@ -374,6 +402,14 @@ void WorkspaceHost::publish_status(std::string problem) {
     if (snap) {
         latest_ = std::move(snap);
     }
+}
+
+std::chrono::steady_clock::time_point WorkspaceHost::last_interaction() const noexcept {
+    return from_ticks(last_interaction_ns_.load());
+}
+
+void WorkspaceHost::interact() noexcept {
+    last_interaction_ns_.store(ticks(options_.clock->now()));
 }
 
 } // namespace ulsp::session

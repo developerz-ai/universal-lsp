@@ -18,6 +18,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -33,10 +34,14 @@ struct RegistryOptions {
     /// Bytes over all loaded workspaces (memory_budget.hpp).
     std::uint64_t memory_budget = max_default_budget;
     /// How long a workspace with no session stays loaded.
-    std::chrono::milliseconds grace{std::chrono::minutes{10}};
+    std::chrono::milliseconds grace{std::chrono::minutes{5}};
     /// How long a workspace no client request names stays loaded, sessions
     /// attached or not (docs/engine/daemon.md, "Idle offload").
     std::chrono::milliseconds idle{std::chrono::hours{1}};
+    /// At most this many cold hosts may load their index at once. Zero means
+    /// no cap (the non-daemon path). A host with a request waiting on it is
+    /// admitted before a background-only host.
+    std::size_t max_cold_indexes{2};
 };
 
 /// A session's claim on one workspace; releasing it starts the grace period.
@@ -78,11 +83,11 @@ public:
     /// Every host, sorted by root.
     std::vector<std::shared_ptr<WorkspaceHost>> hosts() const;
 
-    /// Joins host threads that exited, evicts what outlived its grace period or
-    /// sat idle, then what the budget cannot hold. Once nothing is loaded any
-    /// more, drops the compiled queries too. Returns the evictions it started;
-    /// `wait` blocks until they are done and their threads joined. One thread
-    /// calls it.
+    /// Joins host threads that exited, admits cold hosts up to the concurrency
+    /// cap, evicts what outlived its grace period or sat idle, then what the
+    /// budget cannot hold. Once nothing is loaded any more, drops the compiled
+    /// queries too. Returns the evictions it started; `wait` blocks until they
+    /// are done and their threads joined. One thread calls it.
     std::size_t tick(bool wait = false);
 
     /// Sessions attached over all workspaces.
@@ -99,12 +104,25 @@ public:
 
     const RegistryOptions& options() const noexcept { return options_; }
 
+    /// Cold hosts currently loading under the cap.
+    std::size_t cold_indexes_in_flight() const;
+
+    /// If a cold host may start loading, remember it and return true.
+    /// `WorkspaceHost` calls this before starting a thread; a blocked request
+    /// stays queued until a slot frees and the next tick retries it. Slots are
+    /// weak: a slot never keeps an evicted host alive, and one released by a
+    /// host that could not start is reused by the next tick.
+    bool admit_cold_index(const std::shared_ptr<WorkspaceHost>& host);
+
 private:
+    /// Reaps slots whose hosts finished loading or lost their thread.
+    void reap_cold_indexes();
     RegistryOptions options_;
     /// `tick` saw something loaded and has not cleaned up after it yet.
     bool loaded_seen_ = false;
     mutable std::mutex mutex_;
     std::map<std::filesystem::path, std::shared_ptr<WorkspaceHost>> hosts_;
+    std::vector<std::weak_ptr<WorkspaceHost>> cold_indexes_;
 };
 
 /// Calls `registry.tick()` every `every` on a thread of its own until destroyed.

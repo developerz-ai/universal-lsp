@@ -3,30 +3,23 @@
 #include "analysis/extract/rules_from_plugin.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/official_languages.hpp"
+#include "analysis/parse/language_rules.hpp"
 #include "analysis/parse/rooted_patterns.hpp"
 #include "analysis/types/rules.hpp"
 #include "engine/core/error.hpp"
 #include "engine/plugin/official.hpp"
+#include "language_registry_detect.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <filesystem>
 #include <string>
+#include <type_traits>
+#include <unordered_map>
 #include <utility>
 
 namespace ulsp::analysis::parse {
 namespace {
-
-/// Where a shebang or a modeline can sit.
-constexpr std::size_t head_bytes = 4096;
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    std::ranges::transform(out, out.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return out;
-}
 
 // A `definition.x` / `reference.x` / `literal.x` capture extraction cannot
 // classify is a rule-authoring bug; surface it when the language is first used.
@@ -66,92 +59,60 @@ core::ConfigError conflict(std::string_view what, const std::string& key, const 
             "remove it from one of the two language specs"};
 }
 
-/// The extensions of a base name in lower case, longest first: ".d.ts", ".ts".
-std::vector<std::string> extensions_of(std::string_view base) {
-    std::vector<std::string> out;
-    for (auto dot = base.find('.', 1); dot != std::string_view::npos;
-         dot = base.find('.', dot + 1)) {
-        out.push_back(lower(base.substr(dot)));
+struct Served {
+    const plugin::Plugin* plugin = nullptr;
+    const plugin::LanguageSpec* language = nullptr;
+};
+
+// The plugin language serving each compiled-in grammar, keyed by grammar id.
+std::unordered_map<std::string_view, Served> served(const std::vector<plugin::Plugin>& plugins) {
+    std::unordered_map<std::string_view, Served> out;
+    for (const auto& p : plugins) {
+        const auto& grammar = std::get<plugin::OfficialGrammar>(p.manifest.grammar).id;
+        for (const auto& lang : p.manifest.languages) {
+            // Official plugins serve one grammar each; key by that grammar so
+            // a caller asking by grammar id always finds its rules.
+            out[grammar] = {.plugin = &p, .language = &lang};
+        }
     }
     return out;
 }
 
-// `#!/usr/bin/env -S python3 -u` -> "python3"; `#!/bin/bash` -> "bash".
-std::string shebang_program(std::string_view head) {
-    if (!head.starts_with("#!")) {
-        return {};
-    }
-    auto line = head.substr(2, head.find('\n') - 2);
-    std::vector<std::string_view> words;
-    for (std::size_t i = 0; i < line.size();) {
-        while (i < line.size() && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r')) {
-            ++i;
+/// Builds metadata-only LanguageSpecs from loaded official plugins, for embedders
+/// that supply their own plugin set. The default builtin() reads official_rows()
+/// instead, so no plugin is loaded there.
+/// Rules and queries are deferred to Language::queries() on first use.
+[[maybe_unused]] std::vector<LanguageSpec>
+builtin_specs_metadata(const std::vector<plugin::Plugin>& plugins) {
+    const auto by_grammar = served(plugins);
+    std::vector<LanguageSpec> specs;
+    for (const auto& grammar : grammars()) {
+        if (const auto s = by_grammar.find(grammar.id); s != by_grammar.end()) {
+            const auto& lang = *s->second.language;
+            const auto& plugin = *s->second.plugin;
+            // Metadata only: no Lua state is created and no rule table is
+            // compiled here. Language::queries() does that on first use.
+            LanguageSpec spec;
+            spec.grammar = &grammar;
+            spec.highlights =
+                extract::query_text(plugin.manifest.query(plugin::QueryKind::highlights));
+            spec.origin = plugin.origin;
+            spec.extensions = lang.extensions;
+            spec.shared_extensions = lang.shared_extensions;
+            spec.content_markers = lang.content_markers;
+            spec.file_names = lang.filenames;
+            spec.interpreters = lang.shebangs;
+            spec.aliases = lang.aliases;
+            spec.language_id = lang.id;
+            spec.plugin_spec = PluginSpec{.manifest = plugin.manifest, .origin = plugin.origin};
+            specs.push_back(std::move(spec));
+            continue;
         }
-        const auto start = i;
-        while (i < line.size() && line[i] != ' ' && line[i] != '\t' && line[i] != '\r') {
-            ++i;
-        }
-        if (i > start) {
-            words.push_back(line.substr(start, i - start));
-        }
+        throw core::InvariantError("parse::LanguageRegistry::builtin",
+                                   "grammar '" + std::string(grammar.id) + "' has no plugin",
+                                   "add plugins/" + std::string(grammar.id) + "/plugin.lua");
     }
-    std::size_t k = 0;
-    auto base = [](std::string_view w) { return w.substr(w.rfind('/') + 1); };
-    if (k < words.size() && base(words[k]) == "env") {
-        ++k;
-        while (k < words.size() &&
-               (words[k].starts_with('-') || words[k].find('=') != std::string_view::npos)) {
-            ++k;
-        }
-    }
-    if (k >= words.size()) {
-        return {};
-    }
-    auto program = std::string(base(words[k]));
-    // python3.12 -> python3
-    if (const auto dot = program.find('.');
-        dot != std::string::npos && dot > 0 &&
-        std::isdigit(static_cast<unsigned char>(program[dot - 1])) != 0) {
-        program.resize(dot);
-    }
-    return program;
-}
-
-std::string_view trim(std::string_view s) {
-    const auto first = s.find_first_not_of(" \t\r");
-    if (first == std::string_view::npos) {
-        return {};
-    }
-    return s.substr(first, s.find_last_not_of(" \t\r") - first + 1);
-}
-
-// vim: `vim: set ft=ruby:` / `vim: filetype=ruby`; emacs: `-*- mode: ruby -*-` / `-*- ruby -*-`.
-std::string modeline_name(std::string_view head) {
-    std::size_t line_start = 0;
-    for (int line = 0; line < 5 && line_start < head.size(); ++line) {
-        const auto end = std::min(head.find('\n', line_start), head.size());
-        const auto text = head.substr(line_start, end - line_start);
-        line_start = end + 1;
-        if (text.find("vim:") != std::string_view::npos) {
-            for (const std::string_view key : {"filetype=", "ft=", "syntax="}) {
-                if (const auto at = text.find(key); at != std::string_view::npos) {
-                    const auto value = text.substr(at + key.size());
-                    return lower(value.substr(0, value.find_first_of(" \t:\r")));
-                }
-            }
-        }
-        if (const auto at = text.find("-*-"); at != std::string_view::npos) {
-            auto body = text.substr(at + 3);
-            body = body.substr(0, body.find("-*-"));
-            const auto mode = body.find("mode:");
-            if (mode == std::string_view::npos) {
-                return lower(trim(body));
-            }
-            const auto value = trim(body.substr(mode + 5));
-            return lower(value.substr(0, value.find_first_of(" \t;")));
-        }
-    }
-    return {};
+    return specs;
 }
 
 } // namespace
@@ -294,6 +255,24 @@ void LanguageRegistry::drop_queries() const noexcept {
     }
 }
 
+std::vector<LanguageSpec>
+LanguageRegistry::build_from_plugins(const std::vector<PluginSpec>& plugin_specs) {
+    std::vector<LanguageSpec> specs;
+    for (const auto& spec : plugin_specs) {
+        // Build a Plugin from the spec's manifest to load rules
+        const plugin::Plugin plugin = plugin::load_plugin(
+            spec.origin,
+            [&](std::string_view) -> std::optional<std::string> { return std::nullopt; },
+            plugin::LoadOptions{.official_grammars = {}});
+        for (const auto& lang : spec.manifest.languages) {
+            if (const auto* grammar = analysis::find_grammar(lang.id)) {
+                specs.push_back(language_spec(plugin, grammar, lang));
+            }
+        }
+    }
+    return specs;
+}
+
 template <class Claims>
 void LanguageRegistry::add(std::unique_ptr<Language> language, const Claims& claims) {
     const auto* l = language.get();
@@ -302,25 +281,20 @@ void LanguageRegistry::add(std::unique_ptr<Language> language, const Claims& cla
                                 "duplicate language id '" + std::string(l->id()) + "'",
                                 "register each grammar once");
     }
-    languages_.push_back(std::move(language));
     const auto claim = [l](auto& map, std::string key, std::string_view what) {
         const auto [it, inserted] = map.try_emplace(std::move(key), l);
         if (!inserted && it->second != l) {
             throw conflict(what, it->first, it->second, l);
         }
     };
-    claim(by_name_, lower(l->id()), "name");
-    for (const auto& e : claims.extensions) {
-        claim(by_extension_, lower(e), "extension");
-    }
-    for (const auto& e : claims.shared_extensions) {
-        const std::vector<std::string> markers(claims.content_markers.begin(),
-                                               claims.content_markers.end());
-        const auto [it, inserted] =
-            by_marker_.try_emplace(lower(e), Claimant{l, plugin::ContentMarkers(markers)});
-        if (!inserted) {
-            throw conflict("shared_extensions", it->first, it->second.language, l);
-        }
+    claim(by_name_, detect::normalize(l->id()), "name");
+    extractor_versions_.emplace_back(std::string(l->id()), l->extractor_version());
+    if constexpr (std::is_same_v<Claims, LanguageSpec>) {
+        const auto& spec = static_cast<const LanguageSpec&>(claims);
+        const std::string_view tags =
+            spec.rules.tags_query.empty() ? spec.grammar->tags_query : spec.rules.tags_query.view();
+        metadata_.push_back(
+            metadata_of(spec, tags.empty() ? "syntax" : "structure", spec.extractor_version));
     }
     for (const auto& f : claims.file_names) {
         claim(by_file_name_, std::string(f), "file name");
@@ -329,8 +303,9 @@ void LanguageRegistry::add(std::unique_ptr<Language> language, const Claims& cla
         claim(by_interpreter_, std::string(i), "interpreter");
     }
     for (const auto& a : claims.aliases) {
-        claim(by_name_, lower(a), "alias");
+        claim(by_name_, detect::normalize(a), "alias");
     }
+    languages_.push_back(std::move(language));
 }
 
 LanguageRegistry::LanguageRegistry(std::vector<LanguageSpec> specs) {
@@ -344,7 +319,31 @@ LanguageRegistry::LanguageRegistry(std::vector<LanguageSpec> specs) {
 LanguageRegistry LanguageRegistry::official(OfficialLoader load) {
     LanguageRegistry registry(std::vector<LanguageSpec>{});
     for (const auto& row : official_rows()) {
-        registry.add(std::make_unique<Language>(row, load), row);
+        const auto* grammar = find_grammar(row.id);
+        if (grammar == nullptr) {
+            throw core::InvariantError(
+                "parse::LanguageRegistry::official",
+                "official language '" + std::string(row.id) + "' has no compiled grammar",
+                "build the language table and the grammars from one checkout");
+        }
+        // Metadata-only: the row names the plugin, but nothing is loaded and no
+        // Lua state is created until Language::queries() or load_rules() is used.
+        LanguageSpec spec;
+        spec.grammar = grammar;
+        spec.origin = "plugins/" + std::string(row.dir);
+        spec.extensions = {row.extensions.begin(), row.extensions.end()};
+        spec.shared_extensions = {row.shared_extensions.begin(), row.shared_extensions.end()};
+        spec.content_markers = {row.content_markers.begin(), row.content_markers.end()};
+        spec.file_names = {row.file_names.begin(), row.file_names.end()};
+        spec.interpreters = {row.interpreters.begin(), row.interpreters.end()};
+        spec.aliases = {row.aliases.begin(), row.aliases.end()};
+        spec.language_id = std::string(row.id);
+        auto language = std::make_unique<Language>(row, load);
+        registry.metadata_.push_back(
+            metadata_of(spec, row.types ? "type" : "syntax", language->extractor_version()));
+        registry.extractor_versions_.emplace_back(std::string(row.id),
+                                                  language->extractor_version());
+        registry.add(std::move(language), spec);
     }
     return registry;
 }
@@ -362,7 +361,9 @@ LanguageRegistry::LanguageRegistry() {
 }
 
 const LanguageRegistry& LanguageRegistry::builtin() {
-    static const LanguageRegistry registry;
+    // Metadata comes from the compiled-in rows; no plugin is loaded and no Lua
+    // state is created. Rules compile on first use in Language::queries().
+    static const LanguageRegistry registry = official(official_language);
     return registry;
 }
 
@@ -372,7 +373,7 @@ const Language* LanguageRegistry::find(std::string_view id) const noexcept {
 }
 
 const Language* LanguageRegistry::find_by_name(std::string_view name) const {
-    const auto it = by_name_.find(lower(name));
+    const auto it = by_name_.find(detect::normalize(name));
     return it == by_name_.end() ? nullptr : it->second;
 }
 
@@ -381,7 +382,7 @@ bool LanguageRegistry::reads_text(std::string_view path) const {
     if (by_file_name_.contains(base)) {
         return false;
     }
-    for (const auto& ext : extensions_of(base)) {
+    for (const auto& ext : detect::extensions(base)) {
         if (by_marker_.contains(ext)) {
             return true;
         }
@@ -395,7 +396,7 @@ bool LanguageRegistry::reads_text(std::string_view path) const {
 const Language* LanguageRegistry::detect(std::string_view path, std::string_view text,
                                          const DetectOverrides& overrides) const {
     const auto base = std::filesystem::path{path}.filename().string();
-    const auto extensions = extensions_of(base);
+    const auto extensions = detect::extensions(base);
 
     const auto overridden = [&](const std::string& key) -> const Language* {
         const auto it = overrides.find(key);
@@ -431,13 +432,13 @@ const Language* LanguageRegistry::detect(std::string_view path, std::string_view
             return it->second;
         }
     }
-    const auto head = text.substr(0, head_bytes);
-    if (const auto program = shebang_program(head); !program.empty()) {
+    const auto head = text.substr(0, detect::head_limit());
+    if (const auto program = detect::interpreter(head); !program.empty()) {
         if (const auto it = by_interpreter_.find(program); it != by_interpreter_.end()) {
             return it->second;
         }
     }
-    if (const auto name = modeline_name(head); !name.empty()) {
+    if (const auto name = detect::modeline(head); !name.empty()) {
         return find_by_name(name);
     }
     return nullptr;

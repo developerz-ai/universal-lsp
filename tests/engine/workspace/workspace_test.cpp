@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <stop_token>
@@ -87,10 +88,35 @@ TEST(EngineWorkspace, AWriteWithNoProtocolSignalLandsAfterDebounce) {
     fx.kernel.path("a.c"); // one save, several raw events
     ws.pump(0ms);
     EXPECT_EQ(ws.epoch(), Epoch(1)) << "still debouncing";
-    fx.clock.advance(150ms);
+    fx.clock.advance(ws.config().debounce().quiet); // the configured quiet period
     ws.pump(0ms);
     EXPECT_EQ(ws.epoch(), Epoch(2));
     EXPECT_EQ(ws.files().hash(*ws.files().find("a.c")), ulsp::core::hash128("two"));
+}
+
+TEST(EngineWorkspace, WriteNThenQueryImmediatelySeesEveryFileAfterTheRequestFlush) {
+    Fixture fx;
+    fx.file("src/old.c", "old");
+    Workspace ws = fx.open();
+    const Epoch before = ws.epoch();
+    for (int i = 0; i < 10; ++i) {
+        fx.file("src/new" + std::to_string(i) + ".c", "new");
+        fx.kernel.path("src/new" + std::to_string(i) + ".c");
+    }
+    ws.pump(0ms);
+    EXPECT_EQ(ws.files().live_count(), 1U) << "still inside the quiet period";
+
+    const SettleResult answered = ws.settle(before);
+    EXPECT_EQ(answered.changed.size(), 10U);
+    for (int i = 0; i < 10; ++i) {
+        const std::string path = "src/new" + std::to_string(i) + ".c";
+        EXPECT_NE(ws.files().find(path), std::nullopt) << path;
+        EXPECT_NE(std::find(answered.changed.begin(), answered.changed.end(), path),
+                  answered.changed.end())
+            << path;
+    }
+    EXPECT_EQ(ws.files().live_count(), 11U);
+    EXPECT_EQ(fx.kernel.flushes, 1U) << "one settle, one watcher flush";
 }
 
 TEST(EngineWorkspace, SettleCommitsWithoutWaitingAndReportsChangesSinceAnEpoch) {
@@ -235,7 +261,7 @@ TEST(EngineWorkspace, WatchLimitIsDegradedWithPeriodicRescans) {
     EXPECT_EQ(ws.epoch(), Epoch(1));
     fx.clock.advance(Workspace::degraded_rescan_interval);
     ws.pump(0ms); // schedules the periodic rescan
-    fx.clock.advance(1s);
+    fx.clock.advance(ws.config().debounce().quiet);
     ws.pump(0ms);
     EXPECT_TRUE(ws.files().find("b/unwatched.c")) << "the periodic rescan found it";
 }

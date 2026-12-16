@@ -17,6 +17,10 @@
 #include <string_view>
 #include <vector>
 
+namespace ulsp::analysis::parse {
+class LanguageRegistry;
+}
+
 namespace ulsp::analysis::graph {
 
 class CodeGraph {
@@ -28,6 +32,12 @@ public:
     }
 
     void remove_config(std::string_view path) { resolver_.remove_config(path); }
+
+    /// Install the registry used for language rules. Default-constructed graphs
+    /// keep the builtin registry until this is called.
+    void set_language_registry(const parse::LanguageRegistry* registry) {
+        resolver_.set_language_registry(registry);
+    }
 
     void upsert(std::string_view path, std::shared_ptr<const resolve::FactsSource> facts);
 

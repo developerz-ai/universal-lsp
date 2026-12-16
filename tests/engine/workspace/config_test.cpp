@@ -4,11 +4,13 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <filesystem>
 #include <string>
 
 namespace {
 
+using namespace std::chrono_literals;
 using ulsp::core::ConfigError;
 using ulsp::workspace::Config;
 
@@ -31,8 +33,8 @@ TEST(EngineConfig, DefaultsExcludeDependencyAndBuildDirectories) {
     EXPECT_EQ(config.excluded("build", false), std::nullopt) << "dir-only: a file named build";
     EXPECT_EQ(config.excluded("src", true), std::nullopt);
     EXPECT_TRUE(config.wants_file("src/a.c"));
-    EXPECT_EQ(config.debounce().quiet.count(), 150);
-    EXPECT_EQ(config.debounce().max_wait.count(), 1000);
+    EXPECT_EQ(config.debounce().quiet, 2500ms);
+    EXPECT_EQ(config.debounce().max_wait, 10000ms);
 }
 
 TEST(EngineConfig, DefaultsExcludeWhatAnEditorLeavesBesideAFile) {
@@ -86,6 +88,17 @@ TEST(EngineConfig, LoadReadsGitattributes) {
     dir.write(".gitattributes", "blob/** linguist-vendored\n");
     const Config config = Config::load(dir.path(), "");
     EXPECT_EQ(config.excluded("blob/a.js", false), true);
+}
+
+TEST(EngineConfig, WatchDefaultsMatchTheDebouncerAndOverridesStillWork) {
+    const Config defaults = Config::parse("", "ulsp.toml", "");
+    EXPECT_EQ(defaults.debounce().quiet, 2500ms);
+    EXPECT_EQ(defaults.debounce().max_wait, 10000ms);
+
+    const Config overridden =
+        Config::parse("[watch]\nquiet_ms = 50\nmax_wait_ms = 2000\n", "ulsp.toml", "");
+    EXPECT_EQ(overridden.debounce().quiet, 50ms);
+    EXPECT_EQ(overridden.debounce().max_wait, 2000ms);
 }
 
 TEST(EngineConfig, FullSchema) {
@@ -157,7 +170,7 @@ TEST(EngineConfig, InvalidConfigThrowsNamingLineKeyAndFix) {
 
 TEST(EngineConfig, LoadsUlspTomlOrLocalConfigButNotBoth) {
     const ulsp::test::TempDir dir;
-    EXPECT_EQ(Config::load(dir.path(), "").debounce().quiet.count(), 150) << "no file: defaults";
+    EXPECT_EQ(Config::load(dir.path(), "").debounce().quiet, 2500ms) << "no file: defaults";
 
     dir.write("ulsp.toml", "[watch]\nquiet_ms = 10\n");
     EXPECT_EQ(Config::load(dir.path(), "").debounce().quiet.count(), 10);

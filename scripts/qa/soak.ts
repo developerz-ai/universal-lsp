@@ -29,6 +29,12 @@ import {
 } from './mcp/shapes.ts';
 import type { Check } from './smoke-checks.ts';
 
+export { loadManifest } from './corpus-manifest.ts';
+/** The acceptance load test extends the soak; it lives in its own file so both
+ * stay under the 500-line guard. Re-exported for the CLI and the existing tests. */
+export { LOAD, type LoadResult, loadChecks, loadReport, soakLoadMain } from './soak-load.ts';
+
+/** The soak budgets: one runner-mode MCP process, 5 s memory samples. */
 export const SOAK_BUDGET = {
   sampleEveryMs: 5000,
   /** Drift of the anonymous RSS floor allowed after warm-up, MiB per minute. */
@@ -148,7 +154,14 @@ async function settleAll(c: McpClient): Promise<void> {
 }
 
 export async function soakMain(args: string[]): Promise<number> {
-  const p = parseArgs(args, ['--repo', '--clients']);
+  const p = parseArgs(
+    args,
+    ['--repo', '--clients', '--repos', '--agents', '--quiet-ms', '--max-wait-ms'],
+    ['--load'],
+  );
+  if (p.switches.has('--load')) {
+    return soakLoadMain(p, Number(p.positional[0] ?? '60'));
+  }
   const minutes = Number(p.positional[0] ?? '10');
   if (!(minutes > 0)) throw new QaError(`soak minutes must be > 0, got ${p.positional[0]}`);
   const clients = intFlag(p, '--clients', 3);

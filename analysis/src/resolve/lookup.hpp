@@ -28,6 +28,10 @@
 #include <utility>
 #include <vector>
 
+namespace ulsp::analysis::parse {
+class LanguageRegistry;
+}
+
 namespace ulsp::analysis::resolve {
 
 struct CppUnit;
@@ -69,6 +73,10 @@ struct Workspace {
     /// scope names its bases. Meeting one again is a cycle, with no answer
     /// (Lookup::proven_base). Innermost last.
     std::vector<std::uint64_t> bases_open;
+
+    // Null keeps the builtin registry (CLI/tests); the daemon installs its
+    // own so installed plugins are served too.
+    const parse::LanguageRegistry* registry = nullptr;
 };
 
 /// A reference's Tier 3 receiver type (FileFacts `receiver_type`).

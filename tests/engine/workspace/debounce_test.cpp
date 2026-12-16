@@ -19,6 +19,12 @@ using ulsp::watch::Priority;
 
 constexpr DebounceConfig config{150ms, 1000ms};
 
+TEST(EngineDebounce, DefaultsBatchAWriteBurstForTwoAndAHalfSeconds) {
+    constexpr DebounceConfig defaults;
+    EXPECT_EQ(defaults.quiet, 2500ms);
+    EXPECT_EQ(defaults.max_wait, 10000ms);
+}
+
 TEST(EngineDebounce, BurstOfFiveHundredEventsIsOneBatch) {
     FakeClock clock;
     Debouncer debouncer(config, clock);
@@ -50,6 +56,31 @@ TEST(EngineDebounce, EachEventResetsTheQuietPeriod) {
     EXPECT_FALSE(debouncer.take_due());
     clock.advance(1ms);
     EXPECT_TRUE(debouncer.take_due());
+}
+
+TEST(EngineDebounce, DefaultQuietResetAndMaxWaitStillCoalesceToOneBatch) {
+    FakeClock clock;
+    Debouncer debouncer(DebounceConfig{}, clock);
+    // With 2500ms quiet and 10000ms max_wait:
+    // - Events spaced 2400ms apart each reset the quiet period
+    // - After 4 events at t=9600ms: due() = min(7200+2500, 0+10000) = 9700, clock=9600 < 9700
+    // - After 5th event at t=12000: due() = min(9600+2500, 0+10000) = 10000, clock=12000 > 10000
+    const int num_initial_events = 4;
+    for (int i = 0; i < num_initial_events; ++i) {
+        debouncer.add("src/f" + std::to_string(i) + ".c", ChangeKind::path, Priority::background);
+        clock.advance(2400ms); // each event resets the 2.5 s quiet period
+    }
+    // At this point: clock=9600, first_=0, last_=7200, due()=min(9700, 10000)=9700
+    EXPECT_FALSE(debouncer.take_due());
+    // Add one more event (5th) at t=9600, clock advances to 12000
+    debouncer.add("src/f4.c", ChangeKind::path, Priority::background);
+    clock.advance(2400ms);
+    // Now: clock=12000, first_=0, last_=9600, due()=min(12100, 10000)=10000
+    // max_wait from first event (10000) bounds the burst
+    EXPECT_TRUE(debouncer.take_due()) << "max_wait bounds the burst";
+    // The batch should contain all 5 events
+    // Note: take_due() already consumed the batch, so we can't check it again
+    EXPECT_FALSE(debouncer.pending());
 }
 
 TEST(EngineDebounce, MaxWaitBoundsANeverQuietBurst) {
@@ -116,6 +147,46 @@ TEST(EngineDebounce, FlushIgnoresTimeAndEmptyIsNothing) {
     EXPECT_FALSE(debouncer.flush());
     debouncer.add("a", ChangeKind::path, Priority::background);
     EXPECT_TRUE(debouncer.flush());
+    EXPECT_FALSE(debouncer.pending());
+}
+
+TEST(EngineDebounce, WriteNFilesThenImmediateFlushReturnsAll) {
+    FakeClock clock;
+    Debouncer debouncer(config, clock);
+    // Simulate N file writes (e.g., agent editing multiple files)
+    constexpr int N = 10;
+    for (int i = 0; i < N; ++i) {
+        debouncer.add("src/file" + std::to_string(i) + ".c", ChangeKind::path,
+                      Priority::background);
+        clock.advance(100us);
+    }
+    // Interactive request calls flush() immediately - all N should be visible
+    const auto batch = debouncer.flush();
+    ASSERT_TRUE(batch);
+    EXPECT_EQ(batch->background.size(), N) << "all N files visible after flush";
+    EXPECT_EQ(batch->raw_events, static_cast<std::size_t>(N));
+    EXPECT_FALSE(debouncer.pending());
+
+    // Another flush returns nothing (batch already consumed)
+    EXPECT_FALSE(debouncer.flush());
+}
+
+TEST(EngineDebounce, WriteNFilesInteractivePriorityFlushReturnsAll) {
+    FakeClock clock;
+    Debouncer debouncer(config, clock);
+    // Simulate N file writes with interactive priority (e.g., open files)
+    constexpr int N = 5;
+    for (int i = 0; i < N; ++i) {
+        debouncer.add("src/open" + std::to_string(i) + ".c", ChangeKind::path,
+                      Priority::interactive);
+        clock.advance(100us);
+    }
+    // Immediate flush - all N should be in interactive batch
+    const auto batch = debouncer.flush();
+    ASSERT_TRUE(batch);
+    EXPECT_EQ(batch->interactive.size(), N) << "all N interactive files visible";
+    EXPECT_TRUE(batch->background.empty());
+    EXPECT_EQ(batch->raw_events, static_cast<std::size_t>(N));
     EXPECT_FALSE(debouncer.pending());
 }
 

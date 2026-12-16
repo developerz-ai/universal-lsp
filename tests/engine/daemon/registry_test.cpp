@@ -466,4 +466,8 @@ TEST_F(RegistryTest, AWatchStormInOneWorkspaceDoesNotMoveAnothersP99) {
     }
 }
 
+// The admission and idle-eviction cases live beside each other in this header,
+// included inside the RegistryTest fixture rather than as a separate suite.
+#include "registry_admission_tests.hpp"
+
 } // namespace

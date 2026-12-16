@@ -33,9 +33,12 @@ Plugin load_stored_plugin(const std::filesystem::path& store, const LockedPlugin
                           const LoadOptions& options, std::string_view lockfile);
 
 /// `load_stored_plugin` for every plugin `<workspace_root>/ulsp.lock` pins;
-/// none when there is no lockfile. A `Registry` over these plus the official
-/// plugins is what refuses a clash of names, language ids or extensions.
-/// Also throws `ConfigError` for a malformed lockfile.
+/// none when there is no lockfile. This is the per-workspace source of installed
+/// plugins: it reads the lockfile directly and needs no global registry. A
+/// `Registry` over these plus the official plugins is what refuses a clash of
+/// names, language ids or extensions; a plugin's language id stays distinct
+/// from the grammar id it compiles against. Also throws `ConfigError` for a
+/// malformed lockfile.
 std::vector<Plugin> load_locked_plugins(const std::filesystem::path& workspace_root,
                                         const std::filesystem::path& store,
                                         const LoadOptions& options);

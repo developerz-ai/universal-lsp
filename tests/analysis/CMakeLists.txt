@@ -97,7 +97,7 @@ target_link_libraries(analysis_one_definition_test PRIVATE
 add_test(NAME analysis_one_definition COMMAND analysis_one_definition_test)
 
 ulsp_add_test(analysis_resolve_imports_test
-    SOURCES resolve_imports_test.cpp
+    SOURCES resolve_imports_test.cpp resolve_imports_jvm_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_search_test

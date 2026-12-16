@@ -66,7 +66,8 @@ std::vector<std::string> json(const std::string& query, const std::string& sourc
                                                           .interpreters = {},
                                                           .aliases = {},
                                                           .imports = {},
-                                                          .entrypoints = {}});
+                                                          .entrypoints = {},
+                                                          .language_id = {}});
     return painted(language, source);
 }
 

@@ -151,6 +151,65 @@ TEST(EnginePluginStore, APinUnderAnotherNameIsRefused) {
               std::string::npos);
 }
 
+/// A workspace pinning two plugins with the given Lua manifests. Both must be
+/// valid, hash-checked store entries; the collision is the only defect.
+struct TwoPins {
+    TwoPins(const std::string& a, const std::string& b) {
+        const std::string ha = content_hash({{"plugin.lua", a}});
+        const std::string hb = content_hash({{"plugin.lua", b}});
+        std::ofstream(dir.path() / "ulsp.lock", std::ios::binary) << render_lockfile({{
+            {.name = "alpha",
+             .git = "https://example.com/alpha",
+             .ref = "v1.0.0",
+             .commit = std::string(40, '1'),
+             .content = ha},
+            {.name = "beta",
+             .git = "https://example.com/beta",
+             .ref = "v1.0.0",
+             .commit = std::string(40, '2'),
+             .content = hb},
+        }});
+        for (const auto& [hash, source] : {std::pair{ha, a}, std::pair{hb, b}}) {
+            const fs::path stored = dir.path() / "store" / hash.substr(7);
+            fs::create_directories(stored);
+            std::ofstream(stored / "plugin.lua", std::ios::binary) << source;
+        }
+    }
+
+    std::string error() const {
+        try {
+            (void)load_locked_plugins(dir.path(), dir.path() / "store", test::options());
+        } catch (const core::ConfigError& e) {
+            return e.what();
+        }
+        ADD_FAILURE() << "duplicate ids loaded without error";
+        return {};
+    }
+
+    test::TempDir dir;
+};
+
+TEST(EnginePluginStore, DuplicateLanguageIdsAreRefusedWithTheValueAndFix) {
+    const TwoPins pins(test::manifest("alpha"),
+                       "return { name = \"beta\", version = \"0.1.0\", engine = \">=0.0\",\n"
+                       "  languages = { { id = \"alpha\", extensions = { \".beta\" } } },\n"
+                       "  grammar = { official = \"lua\" } }\n");
+    const std::string error = pins.error();
+    EXPECT_NE(error.find("both declare language id 'alpha'"), std::string::npos) << error;
+    EXPECT_NE(error.find("give each plugin its own value in ulsp.lock"), std::string::npos)
+        << error;
+    EXPECT_NE(error.find("'alpha'"), std::string::npos) << error;
+}
+
+TEST(EnginePluginStore, DuplicateOfficialGrammarIdsAreRefusedWithTheValueAndFix) {
+    // Different language ids, but both plugins use the same compiled-in grammar.
+    const TwoPins pins(test::manifest("alpha"), test::manifest("beta"));
+    const std::string error = pins.error();
+    EXPECT_NE(error.find("both declare grammar id 'lua'"), std::string::npos) << error;
+    EXPECT_NE(error.find("a grammar id is not a compiled grammar id"), std::string::npos) << error;
+    EXPECT_NE(error.find("'lua'"), std::string::npos) << error;
+}
+
 TEST(EnginePluginStore, AnInstalledPluginCannotShadowAnOfficialOne) {
     const test::TempDir dir;
     const std::string shadow = "return { name = \"toy\", version = \"0.1.0\", engine = \">=0.0\",\n"

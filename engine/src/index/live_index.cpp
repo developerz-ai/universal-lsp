@@ -45,6 +45,13 @@ LiveIndex::LiveIndex(std::string root)
     : root_(std::move(root)), model_(std::make_shared<const ReadModel>()),
       code_graph_(std::make_unique<analysis::graph::CodeGraph>(root_)) {}
 
+void LiveIndex::set_language_registry(const analysis::parse::LanguageRegistry* registry) {
+    language_registry_ = registry;
+    if (code_graph_ != nullptr) {
+        code_graph_->set_language_registry(registry);
+    }
+}
+
 void LiveIndex::adopt(std::shared_ptr<const ReadModel> model, ResolutionLoader resolutions,
                       std::uint64_t node_end) {
     if (model == nullptr || node_end == 0) {
@@ -169,6 +176,7 @@ bool LiveIndex::restore(ApplyStats& stats) {
                                        "save one resolution per source record");
         }
         code_graph_ = std::make_unique<analysis::graph::CodeGraph>(root_);
+        code_graph_->set_language_registry(language_registry_);
         code_graph_->begin_restore(adopted_node_end_, sources);
         for (const auto& record : model_->records) {
             if (record->is_config()) {
@@ -220,6 +228,7 @@ bool LiveIndex::restore(ApplyStats& stats) {
 
 void LiveIndex::materialize(ApplyStats& stats) {
     code_graph_ = std::make_unique<analysis::graph::CodeGraph>(root_);
+    code_graph_->set_language_registry(language_registry_);
     rank_ = analysis::rank::PageRankJob{};
     // Configs first: they decide how every source file's imports resolve.
     for (const bool configs : {true, false}) {

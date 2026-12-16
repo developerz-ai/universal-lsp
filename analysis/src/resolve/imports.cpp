@@ -153,7 +153,11 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
     const auto& files = ws.files;
     const auto& config = ws.config;
     const auto lang = request.language;
-    const auto* language = parse::LanguageRegistry::builtin().find(lang);
+    // Resolution must see the workspace's installed plugins, not the global
+    // official set: an installed language id can differ from its grammar id.
+    // Only callers that never installed a registry keep the builtin fallback.
+    const auto* language = ws.registry != nullptr ? ws.registry->find(lang)
+                                                  : parse::LanguageRegistry::builtin().find(lang);
     const auto native = [&](auto&& resolve) {
         // One source per language: a plugin table resolution would ignore is a bug.
         if (language != nullptr && !language->spec().imports.resolvers.empty()) {

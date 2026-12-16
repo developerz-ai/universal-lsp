@@ -40,8 +40,8 @@ deprioritize = ["src/generated/"]
 "src/legacy/*.h" = "c"
 
 [watch]
-quiet_ms = 150      # a burst ends after this much silence (1..60000)
-max_wait_ms = 1000  # never wait longer than this from a batch's first event (>= quiet_ms)
+quiet_ms = 2500      # a burst ends after this much silence (1..60000)
+max_wait_ms = 10000  # never wait longer than this from a batch's first event (>= quiet_ms)
 ```
 
 | Key                  | Type             | Default | Notes                                           |
@@ -51,12 +51,15 @@ max_wait_ms = 1000  # never wait longer than this from a batch's first event (>=
 | `index.extensions`   | array of strings | `[]`    | each starts with `.`, no `/`                    |
 | `index.deprioritize` | array of strings | `[]`    | positive patterns only                          |
 | `languages.<glob>`   | string           | —       | lowercase id: `[a-z0-9_+-]+`                    |
-| `watch.quiet_ms`     | integer          | `150`   | 1..60000                                        |
-| `watch.max_wait_ms`  | integer          | `1000`  | 1..60000, ≥ `quiet_ms`                          |
+| `watch.quiet_ms`     | integer          | `2500`  | 1..60000                                        |
+| `watch.max_wait_ms`  | integer          | `10000` | 1..60000, ≥ `quiet_ms`                          |
 
 The debounce defaults follow [filesystem-changes.md](filesystem-changes.md):
-~150 ms keeps diagnostics responsive, the 1 s cap bounds latency under a burst
-that never goes quiet (a long `git checkout`, a formatter over the tree).
+2.5 s of silence lets a multi-file write or formatter run finish as one batch,
+and the 10 s cap bounds latency under a burst that never goes quiet. Interactive
+requests settle the pending batch immediately via `flush()`, so a query after a
+write does not wait out the timer (ADR 0020). Lower both values only for a
+workspace where background reindex latency matters more than batching writes.
 
 ## Layers
 

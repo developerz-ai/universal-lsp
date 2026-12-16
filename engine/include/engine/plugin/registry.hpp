@@ -3,10 +3,11 @@
 //
 // Callbacks: each worker thread owns ONE Lua state holding every plugin of the
 // registry it last served (thread_local; Lua states are not thread-safe).
-// The first call on a thread runs each plugin.lua there and pins its
-// functions; later calls reuse them. A callback that overruns its budget
-// returns `BudgetExceeded` — the construct is "unknown" — and bumps the
-// plugin's `budget_exceeded` counter, which `status` reports by plugin name.
+// The official plugins are loaded once and shared as `analysis::official_plugins()`;
+// every Registry over them gets the same immutable Plugin values, and each
+// thread pins those into its own state on first use. A callback that overruns
+// its budget returns `BudgetExceeded` — the construct is "unknown" — and bumps
+// the plugin's `budget_exceeded` counter, which `status` reports by plugin name.
 #ifndef ULSP_ENGINE_PLUGIN_REGISTRY_HPP
 #define ULSP_ENGINE_PLUGIN_REGISTRY_HPP
 
@@ -63,8 +64,10 @@ public:
 
     PluginStats stats(const Plugin& plugin) const;
 
-    /// Loads every plugin into this thread's state now instead of on the first
-    /// call. Throws what pinning throws.
+    /// Loads every plugin of this registry into this thread's single Lua state
+    /// now instead of on the first call. For a registry over the official set
+    /// that means all official plugins are pinned on this thread. Throws what
+    /// pinning throws.
     void warm_this_thread() const;
 
 private:

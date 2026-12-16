@@ -22,12 +22,15 @@
 #define ULSP_ANALYSIS_PARSE_LANGUAGE_REGISTRY_HPP
 
 #include "analysis/extract/rules.hpp"
+#include "analysis/extract/rules_from_plugin.hpp"
 #include "analysis/grammars.hpp"
 #include "analysis/parse/extractor_version.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "engine/plugin/compile_rules.hpp"
 #include "engine/plugin/content_markers.hpp"
+#include "engine/plugin/manifest.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -49,6 +52,42 @@ namespace ulsp::analysis::parse {
 
 /// Loads the plugin behind a row; official_language outside tests.
 using OfficialLoader = const OfficialLanguage& (*)(const OfficialRow&);
+
+/// Detection and declared depth, available without compiling plugin rules.
+/// Populated from a plugin manifest's `languages` table; the id is a plugin
+/// language id, which need not equal a grammar id.
+struct LanguageMetadata {
+    std::string id;
+    std::vector<std::string> extensions;
+    std::vector<std::string> shared_extensions;
+    std::vector<std::string> content_markers;
+    std::vector<std::string> file_names;
+    std::vector<std::string> interpreters;
+    std::vector<std::string> aliases;
+    /// The declared depth, e.g. "T2+T4" or "T1+tags" (ADR 0005). Empty when
+    /// the plugin does not declare one; never guessed from rule contents.
+    std::string tier;
+    /// The extractor version hash when rules have been compiled; 0 when only
+    /// metadata is available (rules not yet loaded).
+    std::uint64_t extractor_version = 0;
+};
+
+/// A plugin's declaration, enough to build detection metadata before its rule
+/// tables or queries are compiled. Manifest text is owned by the spec.
+struct PluginSpec {
+    plugin::Manifest manifest;
+    std::string origin;
+};
+
+/// Tier declared by a plugin manifest's query text, before rules compile.
+inline std::string manifest_tier(const plugin::Manifest& manifest) {
+    return manifest.query(plugin::QueryKind::tags).empty() ? "syntax" : "structure";
+}
+
+/// The manifest part of a loaded plugin: no rule table or query is compiled.
+inline PluginSpec plugin_spec(const plugin::Plugin& plugin) {
+    return {.manifest = plugin.manifest, .origin = plugin.origin};
+}
 
 struct LanguageSpec {
     const Grammar* grammar = nullptr;
@@ -74,7 +113,54 @@ struct LanguageSpec {
     /// The plugin's `entrypoints` table: where execution starts, so code only
     /// they reach is not reported as unreferenced.
     plugin::EntrypointRules entrypoints;
+    /// Plugin language id when it differs from the grammar id (installed plugins
+    /// may serve a dialect with its own id over a compiled-in grammar). Empty:
+    /// the grammar id is the language id.
+    std::string language_id;
+    /// The plugin version whose rules this spec carries, for per-language provenance.
+    std::uint64_t extractor_version = 0;
+    /// Optional: the plugin spec for lazy rule loading. Populated for builtin
+    /// languages so rules can be compiled on first use via Language::load_rules().
+    std::optional<PluginSpec> plugin_spec;
 };
+
+/// Detection metadata from a rule-bearing spec, for the builtin registry.
+inline LanguageMetadata metadata_of(const LanguageSpec& spec, std::string_view tier,
+                                    std::uint64_t extractor_version = 0) {
+    return {.id = std::string(spec.grammar->id),
+            .extensions = spec.extensions,
+            .shared_extensions = spec.shared_extensions,
+            .content_markers = spec.content_markers,
+            .file_names = spec.file_names,
+            .interpreters = spec.interpreters,
+            .aliases = spec.aliases,
+            .tier = std::string(tier),
+            .extractor_version = extractor_version};
+}
+
+/// Builds rules for an installed plugin language over a compiled-in grammar.
+/// `language.id` stays distinct from `grammar->id` in the registry.
+/// Lazy: metadata is available immediately; rules and queries compile on
+/// first use via Language::queries().
+inline LanguageSpec language_spec(const plugin::Plugin& plugin, const Grammar* grammar,
+                                  const plugin::LanguageSpec& language) {
+    return {.grammar = grammar,
+            .rules = extract::rules_from_plugin(
+                plugin), // Query texts populated; queries compile on first use
+            .highlights = extract::query_text(plugin.manifest.query(plugin::QueryKind::highlights)),
+            .origin = plugin.origin,
+            .extensions = language.extensions,
+            .shared_extensions = language.shared_extensions,
+            .content_markers = language.content_markers,
+            .file_names = language.filenames,
+            .interpreters = language.shebangs,
+            .aliases = language.aliases,
+            .imports = plugin.rules.imports,
+            .entrypoints = plugin.rules.entrypoints,
+            .language_id = language.id,
+            .extractor_version = 0, // 0 = not yet computed (computed in Language ctor from rules)
+            .plugin_spec = PluginSpec{.manifest = plugin.manifest, .origin = plugin.origin}};
+}
 
 /// One language's compiled queries, alive as long as a handle to them is.
 class Queries {
@@ -143,7 +229,13 @@ public:
     /// official_rows(): the language refers to it for as long as it lives.
     explicit Language(const OfficialRow& row, OfficialLoader load = official_language);
 
-    std::string_view id() const noexcept { return grammar_->id; }
+    /// A plugin language id may differ from the grammar it is served over.
+    std::string_view id() const noexcept {
+        if (spec_) {
+            return spec_->language_id.empty() ? spec_->grammar->id : spec_->language_id;
+        }
+        return grammar_->id;
+    }
 
     const Grammar& grammar() const noexcept { return *grammar_; }
 
@@ -174,7 +266,13 @@ public:
 
     bool queries_compiled() const noexcept;
 
-    /// parse::extractor_version of this language. Loads no plugin.
+    /// Ensure rules are loaded into the spec (for lazy-loaded languages).
+    /// Returns the spec with rules populated.
+    LanguageSpec load_rules() const;
+
+    /// Hash of everything that shapes this language's FileFacts: engine version,
+    /// extractor revision, grammar ABI + metadata, tags query and rules.
+    /// Available without loading a plugin.
     std::uint64_t extractor_version() const noexcept { return extractor_version_; }
 
 private:
@@ -192,7 +290,7 @@ private:
     QuerySources sources_;
     /// The plugin, "plugins/go", to name in a query's errors.
     std::string origin_;
-    std::uint64_t extractor_version_ = 0;
+    mutable std::uint64_t extractor_version_ = 0;
     mutable std::mutex mutex_;
     mutable std::shared_ptr<const Queries::Compiled> compiled_;
     mutable std::shared_ptr<const CompiledQuery> highlights_;
@@ -211,8 +309,55 @@ public:
     static LanguageRegistry official(OfficialLoader load);
 
     /// Every compiled-in grammar with its official plugin's rules and detection.
-    /// Loads no plugin: each Language does that on its own first use.
+    /// Loads no plugin: metadata is available immediately; each Language loads
+    /// its plugin and compiles rules on first use via Language::queries().
     static const LanguageRegistry& builtin();
+
+    /// A per-workspace registry from plugin declarations (official plus any
+    /// installed from a ulsp.lock). Detection and tier work before rules load;
+    /// unknown plugin languages are kept for `metadata()` only and are never
+    /// mistaken for compiled-in grammars.
+    explicit LanguageRegistry(std::vector<PluginSpec> plugin_specs) {
+        for (const auto& spec : plugin_specs) {
+            const std::string tier = manifest_tier(spec.manifest);
+            for (const auto& lang : spec.manifest.languages) {
+                metadata_.push_back({
+                    .id = lang.id,
+                    .extensions = lang.extensions,
+                    .shared_extensions = lang.shared_extensions,
+                    .content_markers = lang.content_markers,
+                    .file_names = lang.filenames,
+                    .interpreters = lang.shebangs,
+                    .aliases = lang.aliases,
+                    .tier = tier,
+                    .extractor_version = 0, // Rules not loaded yet
+                });
+            }
+        }
+    }
+
+    /// Build full LanguageSpecs from plugin specs for languages that need to be
+    /// compiled. Called when a language is first used (lazy loading).
+    /// Returns a vector of LanguageSpecs ready for LanguageRegistry construction.
+    static std::vector<LanguageSpec>
+    build_from_plugins(const std::vector<PluginSpec>& plugin_specs);
+
+    /// All detected languages and their declared tier, available before any
+    /// rule or query has been compiled.
+    std::span<const LanguageMetadata> metadata() const noexcept { return metadata_; }
+
+    const LanguageMetadata* metadata(std::string_view id) const noexcept {
+        const auto it = std::ranges::find_if(metadata_, [&](const auto& m) { return m.id == id; });
+        return it == metadata_.end() ? nullptr : &*it;
+    }
+
+    /// The extractor hash of a held language (`Language::extractor_version()`).
+    /// Zero for metadata-only languages that have not been compiled yet.
+    std::uint64_t extractor_version(std::string_view id) const noexcept {
+        const auto it =
+            std::ranges::find_if(extractor_versions_, [&](const auto& v) { return v.first == id; });
+        return it == extractor_versions_.end() ? 0 : it->second;
+    }
 
     const Language* find(std::string_view id) const noexcept;
 
@@ -252,6 +397,8 @@ private:
     };
 
     std::vector<std::unique_ptr<Language>> languages_;
+    std::vector<LanguageMetadata> metadata_;
+    std::vector<std::pair<std::string, std::uint64_t>> extractor_versions_;
     std::unordered_map<std::string, Claimant> by_marker_;
     std::unordered_map<std::string, const Language*> by_extension_;
     std::unordered_map<std::string, const Language*> by_file_name_;

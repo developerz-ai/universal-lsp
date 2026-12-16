@@ -4,11 +4,31 @@
 #include "engine/plugin/tree.hpp"
 
 #include <algorithm>
+#include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 namespace ulsp::plugin {
+namespace {
+
+// The lockfile is checked in and can be edited by hand. Reject a duplicate
+// selector at the load seam, with the value and the fix, before a workspace
+// registry claims one (ADR 0020: ids and grammar names are different spaces).
+void reject_collision(const std::string& lockfile, std::string_view kind, std::string_view value,
+                      const Plugin& first, const Plugin& second) {
+    throw core::ConfigError(lockfile,
+                            "plugins '" + first.origin + "' and '" + second.origin +
+                                "' both declare " + std::string(kind) + " '" + std::string(value) +
+                                "'",
+                            "give each plugin its own value in ulsp.lock; a " + std::string(kind) +
+                                " is not a compiled grammar id");
+}
+
+} // namespace
 
 std::filesystem::path store_dir(const std::filesystem::path& store, const LockedPlugin& plugin) {
     const std::size_t colon = plugin.content.find(':');
@@ -75,8 +95,34 @@ std::vector<Plugin> load_locked_plugins(const std::filesystem::path& workspace_r
         return out;
     }
     const std::string lockfile = (workspace_root / "ulsp.lock").generic_string();
+    std::map<std::string, std::size_t> languages;
+    std::map<std::string, std::size_t> grammars;
+    auto claim = [&](std::map<std::string, std::size_t>& seen, const std::string& value,
+                     const Plugin& plugin, std::string_view kind) {
+        const auto [it, inserted] = seen.emplace(value, out.size());
+        if (!inserted) {
+            reject_collision(lockfile, kind, value, out[it->second], plugin);
+        }
+    };
     for (const LockedPlugin& pin : lock->plugins) {
-        out.push_back(load_stored_plugin(store, pin, options, lockfile));
+        Plugin plugin = load_stored_plugin(store, pin, options, lockfile);
+        for (const auto& lang : plugin.manifest.languages) {
+            if (lang.id.empty()) {
+                throw core::ConfigError(plugin.origin + " plugin.lua",
+                                        "a declared language has no id",
+                                        "give every language an id distinct from other plugins"
+                                        " in this workspace; grammar ids are separate");
+            }
+            claim(languages, lang.id, plugin, "language id");
+        }
+        if (const auto* official = std::get_if<OfficialGrammar>(&plugin.manifest.grammar)) {
+            if (official->id.empty()) {
+                throw core::ConfigError(plugin.origin + " plugin.lua", "grammar.official is empty",
+                                        "name a grammar compiled into this engine");
+            }
+            claim(grammars, official->id, plugin, "grammar id");
+        }
+        out.push_back(std::move(plugin));
     }
     return out;
 }

@@ -20,6 +20,10 @@
 #include <string>
 #include <string_view>
 
+namespace ulsp::analysis::parse {
+class LanguageRegistry;
+}
+
 namespace ulsp::analysis::resolve {
 
 struct Workspace;
@@ -30,6 +34,10 @@ public:
     /// of absolute paths); may be empty when no such file is used.
     explicit Resolver(std::string root = {});
     ~Resolver();
+
+    /// Install the registry used for language rules during resolution. Call
+    /// before indexing; null restores the builtin registry.
+    void set_language_registry(const parse::LanguageRegistry* registry);
     Resolver(const Resolver&) = delete;
     Resolver& operator=(const Resolver&) = delete;
     Resolver(Resolver&&) = delete;

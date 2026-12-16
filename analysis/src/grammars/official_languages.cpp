@@ -44,7 +44,9 @@ std::unique_ptr<const OfficialLanguage> load(const OfficialRow& row) {
                  .interpreters = std::move(named.shebangs),
                  .aliases = std::move(named.aliases),
                  .imports = std::move(plugin.rules.imports),
-                 .entrypoints = std::move(plugin.rules.entrypoints)};
+                 .entrypoints = std::move(plugin.rules.entrypoints),
+                 .language_id = std::string(row.id),
+                 .plugin_spec = std::nullopt};
     if (plugin.rules.types) {
         out->types = types::from_plugin(*plugin.rules.types);
     }

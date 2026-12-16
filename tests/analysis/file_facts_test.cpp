@@ -279,6 +279,16 @@ TEST(FileFacts, CppTemplateCallAndArrayBoundAreReferences) {
     };
     EXPECT_EQ(names(extract::RefContext::call), std::vector<std::string_view>{"f"});
     EXPECT_EQ(names(extract::RefContext::read), (std::vector<std::string_view>{"n", "x"}));
+
+    const auto adl = extract("cpp", "namespace ns { struct X {}; }\n"
+                                    "void run(ns::X x) { f<0>(x); }\n");
+    ASSERT_EQ(adl.cpp->argument_call.size(), 1U);
+    ASSERT_EQ(adl.cpp->argument_type.size(), 1U);
+    const auto call = adl.cpp->argument_call[0];
+    ASSERT_LT(call, adl.refs.size());
+    EXPECT_EQ(adl.refs.context[call], extract::RefContext::call);
+    EXPECT_EQ(adl.str(adl.refs.name[call]), "f");
+    EXPECT_EQ(adl.str(adl.cpp->argument_type[0]), "ns::X");
 }
 
 TEST(FileFacts, CppCallArgumentsReadGlobalsButNotLocals) {
@@ -294,10 +304,17 @@ TEST(FileFacts, CppCallArgumentsReadGlobalsButNotLocals) {
 }
 
 TEST(FileFacts, CppUnbracedArmDeclarationDoesNotWriteOuterVariable) {
-    const auto f = extract("cpp", "void g(bool b) { int x = 0; if (b) int x = 0; }\n");
+    const auto f = extract("cpp", "int x;\nvoid g(bool b) { if (b) int x = 0; }\n"
+                                  "void assign() { x = 1; }\n");
+    std::vector<std::string_view> writers;
     for (std::uint32_t r = 0; r < f.refs.size(); ++r) {
-        EXPECT_NE(f.refs.context[r], extract::RefContext::write) << f.str(f.refs.name[r]);
+        if (f.refs.context[r] == extract::RefContext::write && f.str(f.refs.name[r]) == "x") {
+            const auto def = f.refs.enclosing[r];
+            ASSERT_NE(def, kNone);
+            writers.push_back(f.str(f.defs.qualified_name[def]));
+        }
     }
+    EXPECT_EQ(writers, std::vector<std::string_view>{"assign"});
 }
 
 TEST(FileFacts, CppDeeplyNestedBlocksDoNotExhaustStack) {

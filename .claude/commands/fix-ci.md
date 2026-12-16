@@ -22,7 +22,8 @@ allowed-tools: Bash, Read, Edit
 
 4. Reproduce **locally first**. A fix pushed without reproducing is a guess with a
    five-minute feedback loop.
-5. Fix, `bin/check --changed`, push.
+5. Name the cause, not the symptom, and why the local gate missed it. Fix the cause and
+   every sibling, `bin/check --changed`, push once.
 
 If the job failed because CI and the local gate disagree, that is the parity bug —
 fix `scripts/lib/gate.ts` and `.github/workflows/ci.yml` together, and

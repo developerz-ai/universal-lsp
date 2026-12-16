@@ -18,6 +18,11 @@ Plan 101 slices (`docs/plans/2026/12/07/101-finish-engine-replace-codegraph/over
 - **Shape now, capacity later.** Get the contract, the id scheme, the encoding
   boundary and the cancellation seam right today. Defer sharding and caching
   behind a written trip condition.
+- **Decide.** One recommendation, not a menu. State what would change your mind.
+- **Run it forward.** Ten workspaces, a million symbols, two versions on one machine, a
+  kill at the worst moment, the third consumer of this API: say what gives way first,
+  and what today's shape has to leave open for it.
+- **Give the path, not only the target**: what to build now that the end state keeps.
 - Every alternative you reject gets a stated reason. One without a reason comes
   back next month.
 - Output: the decision, the consequences, the rejected alternatives. If it has

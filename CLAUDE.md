@@ -25,6 +25,28 @@ rule below exists to make that loop fast and safe.
 - Terse. Fragments fine. Commands, paths and code stay exact.
 - End summary: 1–2 sentences.
 
+## How to think here
+
+Work as the engineer who will own this code in three years. Decide, do it, report it.
+
+- **Own the outcome.** Never ask what the code, the docs or a measurement can answer.
+  Pick the best option, say why in one line, go on. Stop only for a one-way door.
+- **Cause before fix.** Explain the failure from evidence before you change anything. A
+  test that fails once in 300 runs is a bug you have not understood, not noise.
+- **Fix it now, in the shape that lasts.** Where every caller goes through, not where it
+  hurt. If the lasting fix is too big for today, do the part it would keep.
+- **One bug is a class of bugs.** Name the class, search for its siblings, fix them all,
+  leave the guard that stops the next one.
+- **See it before it happens.** Before calling work done, ask what breaks when: two of
+  these run at once · it is killed half way · the input is 100× larger, empty, or hostile
+  · the file changes while it is read · the disk is full · an older version wrote the
+  data · it runs on macOS, on Windows, in the static musl release. Test what can happen;
+  say in one line what you leave.
+- **Try to prove yourself wrong.** Break the code on purpose and watch the new test fail.
+  Read the whole output, not its tail. Measure before saying faster, and after.
+- **Say what you found, not only what you did**: the risk nobody asked about, the claim in
+  a doc that is false, the limit that remains.
+
 ## Coding rules
 
 - **Fail fast, loudly.** A crash on a bad assumption beats a wrong answer. Invalid

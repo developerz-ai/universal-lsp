@@ -139,7 +139,8 @@ class Language {
 public:
     explicit Language(LanguageSpec spec);
 
-    /// The built-in language of an official plugin, not loaded yet.
+    /// The built-in language of an official plugin, not loaded yet. `row` is one of
+    /// official_rows(): the language refers to it for as long as it lives.
     explicit Language(const OfficialRow& row, OfficialLoader load = official_language);
 
     std::string_view id() const noexcept { return grammar_->id; }
@@ -206,8 +207,8 @@ public:
     /// interpreter / alias claimed by two languages.
     explicit LanguageRegistry(std::vector<LanguageSpec> specs);
 
-    /// The official languages of `rows`, each loaded by `load` on its first use.
-    LanguageRegistry(std::span<const OfficialRow> rows, OfficialLoader load);
+    /// The official languages, each loaded by `load` on its first use.
+    explicit LanguageRegistry(OfficialLoader load);
 
     /// Every compiled-in grammar with its official plugin's rules and detection.
     /// Loads no plugin: each Language does that on its own first use.

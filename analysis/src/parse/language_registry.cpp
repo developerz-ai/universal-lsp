@@ -341,8 +341,8 @@ LanguageRegistry::LanguageRegistry(std::vector<LanguageSpec> specs) {
     }
 }
 
-LanguageRegistry::LanguageRegistry(std::span<const OfficialRow> rows, OfficialLoader load) {
-    for (const auto& row : rows) {
+LanguageRegistry::LanguageRegistry(OfficialLoader load) {
+    for (const auto& row : official_rows()) {
         add(std::make_unique<Language>(row, load), row);
     }
 }

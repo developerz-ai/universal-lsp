@@ -308,7 +308,6 @@ TEST_F(HeaderLanguageTest, APluginThatDoesNotLoadFailsTheJobNotTheFile) {
     static std::atomic<int> loads{0};
     loads = 0;
     const analysis::parse::LanguageRegistry registry(
-        analysis::official_rows(),
         [](const analysis::OfficialRow& row) -> const analysis::OfficialLanguage& {
             ++loads;
             (void)plugin::load_plugin(

@@ -119,7 +119,8 @@ grammar reads both halves. `[languages]` in `ulsp.toml` overrides the answer.
 
 `queries` maps a kind to a `.scm` file relative to the plugin dir, or to inline
 query text: a value ending in `.scm` is a path, anything else holding `(` or `@` is
-query text (`engine/src/plugin/manifest.cpp` `read_query`). Capture names follow
+query text (`engine/src/plugin/manifest.cpp` `read_query`). A plugin in this repo
+keeps each query in a file: the build refuses inline text there. Capture names follow
 the Zed/Helix conventions, so existing query files port as they are.
 
 | Kind          | Drives                                                              | Key captures                                                      |

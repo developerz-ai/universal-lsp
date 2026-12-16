@@ -3,7 +3,9 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "lexical_hints.hpp"
 
+#include <map>
 #include <string>
+#include <utility>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -60,6 +62,34 @@ bool element_of(TSNode type) {
     return around == "array_type" || around == "lookup_type";
 }
 
+/// Of the writes that say no type keeps those that leave their name without one:
+/// another write of it says a type, and no declaration does.
+void drop_moot_writes(FileFacts& f, std::vector<std::uint32_t>& made_by) {
+    auto& b = f.bindings;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, bool> declared; // the typed names
+    const auto key = [&](std::size_t i) { return std::pair{b.scope[i], b.name[i].offset}; };
+    for (std::size_t i = 0; i < b.size(); ++i) {
+        if (b.type[i].length != 0) {
+            declared[key(i)] |= f.refs.context[made_by[i]] == RefContext::type;
+        }
+    }
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < b.size(); ++i) {
+        const auto typed = declared.find(key(i));
+        if (b.type[i].length == 0 && (typed == declared.end() || typed->second)) {
+            continue;
+        }
+        b.name[kept] = b.name[i];
+        b.type[kept] = b.type[i];
+        b.scope[kept] = b.scope[i];
+        made_by[kept++] = made_by[i];
+    }
+    b.name.resize(kept);
+    b.type.resize(kept);
+    b.scope.resize(kept);
+    made_by.resize(kept);
+}
+
 } // namespace
 
 std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
@@ -75,7 +105,9 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
     std::uint32_t row = 0; // the reference being read
     const auto bind = [&](std::string_view name, std::string_view type, std::uint32_t scope,
                           std::uint32_t at) {
-        if (name.empty() || name == "_" || type.empty() || name == type) {
+        const bool untyped =
+            type.empty() && rules.agreeing_writes && f.refs.context[row] == RefContext::write;
+        if (name.empty() || name == "_" || (type.empty() && !untyped) || name == type) {
             return;
         }
         // Either view may point into f.strings, which interning the
@@ -234,6 +266,9 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
         case RefContext::constant: // `type: GET` is a hash pair, not an annotation
             break;
         }
+    }
+    if (rules.agreeing_writes) {
+        drop_moot_writes(f, made_by);
     }
     return made_by;
 }

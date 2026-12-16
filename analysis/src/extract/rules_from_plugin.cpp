@@ -74,7 +74,8 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
                    .implicit_self = rt.implicit_self,
                    .directory_package = rt.directory_package,
                    .members_only = rt.members_only,
-                   .unseen_names = static_cast<UnseenNames>(rt.unseen_names.value_or(0))};
+                   .unseen_names = static_cast<UnseenNames>(rt.unseen_names.value_or(0)),
+                   .agreeing_writes = plugin.rules.types && plugin.rules.types->agreeing_writes};
     return r;
 }
 

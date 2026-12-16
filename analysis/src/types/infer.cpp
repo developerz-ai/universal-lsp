@@ -20,6 +20,10 @@ Builtins builtins_for(TypeStore& store, const TypeRules& rules) {
             b.then = store.intern("then");
         }
     }
+    b.open_classes = rules.open_classes;
+    if (!rules.constructor.empty()) {
+        b.constructor = store.intern(rules.constructor);
+    }
     for (const auto& n : rules.nullish) {
         b.nullish.push_back(store.prim(n));
     }

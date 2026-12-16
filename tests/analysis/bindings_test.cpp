@@ -237,6 +237,21 @@ TEST(Receivers, AConstructedValueIsItsType) {
     EXPECT_EQ(receiver_of("java", "class A { void f() { Circle(1).area(); } }\n", "area"), "?");
 }
 
+TEST(Receivers, ACommentEndingInAWordAndADotIsNoReceiver) {
+    EXPECT_EQ(receiver_of("ruby", "def f\n  # Asks the store.\n  audit(1)\nend\n", "audit"), "");
+    EXPECT_EQ(
+        receiver_of("java",
+                    "class A { void f() {\n  // Asks it.\n  // The store.\n\n  audit(1);\n} }\n",
+                    "audit"),
+        "");
+    // A chain over lines is one, with a comment in it or not.
+    EXPECT_EQ(receiver_of("java", "class A { void f() { store.\n  audit(1); } }\n", "audit"),
+              "store");
+    EXPECT_EQ(receiver_of("java", "class A { void f() { store.\n  // Asks it.\n  audit(1); } }\n",
+                          "audit"),
+              "store");
+}
+
 TEST(Receivers, PhpNullsafeAccessIsAnAccess) {
     EXPECT_EQ(receiver_of("php", "<?php\n$repo?->find(1);\n", "find"), "$repo");
     EXPECT_EQ(receiver_of("php", "<?php\n$this?->repo?->find(1);\n", "find"), "repo");

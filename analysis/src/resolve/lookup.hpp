@@ -278,6 +278,8 @@ private:
         std::string_view type;
         FileId file = 0;
         std::uint32_t enclosing = extract::kNone;
+        /// The class itself: its static members, not an instance's.
+        bool itself = false;
     };
 
     /// What `target` gives: a callee's declared type, a class's instance.

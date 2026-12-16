@@ -105,4 +105,121 @@ return {
     -- `ENV["X"]` is an element reference, matched in facts.scm.
     { kind = "env_var", calls = { "ENV.fetch", "ENV.key?" } },
   },
+
+  -- Tier 3. Ruby declares no types: a local, an instance variable and a
+  -- method's result have one only when every value this file gives them has
+  -- it, `nil` aside. Known are instances (`Store.new`, `new` in a class
+  -- method), what this class's methods and `attr_reader`s return, and, across
+  -- files, what a method's last line or `return`s agree on. Unknown:
+  -- parameters, block arguments, an `attr_accessor`'s variable, a module's
+  -- `self`, literals' methods, anything a gem or a DSL decides.
+  types = {
+    style = "ruby",
+    nullish = { "nil" },
+    nested_types = "::",
+    open_classes = true,
+    agreeing_writes = true,
+    self_calls = true,
+    constructor = "new",
+    class_factories = { "Struct.new", "Class.new", "Data.define", "Module.new" },
+    visibility_calls = {
+      "private", "protected", "public", "private_class_method", "public_class_method", "module_function",
+    },
+    attributes = {
+      { call = "attr_reader", prefix = "@", reads = true },
+      { call = "attr_writer", prefix = "@", writes = true },
+      { call = "attr_accessor", prefix = "@", reads = true, writes = true },
+      { call = "alias_method", prefix = "", writes = true },
+      { call = "define_method", prefix = "", writes = true },
+    },
+    never = { "raise", "fail", "throw", "exit", "abort" },
+    returns_receiver = { "tap", "freeze", "itself" },
+    rebinds_self = { "instance_eval", "instance_exec", "class_eval", "class_exec", "module_eval", "module_exec" },
+    nodes = {
+      { node = "integer", role = "literal", type = "Integer" },
+      { node = "float", role = "literal", type = "Float" },
+      { node = "string", role = "literal", type = "String" },
+      { node = "simple_symbol", role = "literal", type = "Symbol" },
+      { node = "true", role = "literal", type = "bool" },
+      { node = "false", role = "literal", type = "bool" },
+      { node = "nil", role = "literal", type = "nil" },
+      { node = "identifier", role = "identifier" },
+      { node = "constant", role = "identifier", constant = true },
+      { node = "scope_resolution", role = "identifier", constant = true },
+      { node = "instance_variable", role = "member" },
+      { node = "self", role = "self" },
+      { node = "call", role = "call", object = "receiver", property = "method", arguments = "arguments" },
+
+      { node = "assignment", role = "binding", name = "left", value = "right", assign = true },
+      {
+        node = "operator_assignment",
+        role = "binding",
+        name = "left",
+        value = "right",
+        assign = true,
+        field = "operator",
+        operators = { "||=", "&&=" },
+      },
+      -- Names that are given something, not known what.
+      { node = "left_assignment_list", role = "declares", assign = true },
+      { node = "exception_variable", role = "declares", assign = true },
+      { node = "for", role = "declares", name = "pattern", value = "value", assign = true },
+      { node = "in_clause", role = "declares", name = "pattern", assign = true },
+      { node = "match_pattern", role = "declares", name = "pattern", value = "value", assign = true },
+      { node = "test_pattern", role = "declares", name = "pattern", value = "value", assign = true },
+
+      { node = "class", role = "class", name = "name", body = "body", isolated = true },
+      { node = "module", role = "class", name = "name", body = "body", isolated = true, mixin = true },
+      { node = "alias", role = "field", name = "name" },
+      { node = "singleton_class", role = "class", object = "value", body = "body" },
+      { node = "method", role = "function", name = "name", body = "body", isolated = true },
+      { node = "singleton_method", role = "function", object = "object", name = "name", body = "body", isolated = true },
+      { node = "lambda", role = "function", body = "body" },
+      { node = "keyword_pattern", role = "declares", name = "key", value = "value", assign = true },
+      { node = "method_parameters", role = "declares", names = "identifier" },
+      { node = "lambda_parameters", role = "declares", names = "identifier" },
+      { node = "block_parameters", role = "declares", names = "identifier" },
+      { node = "destructured_parameter", role = "declares", names = "identifier" },
+      { node = "optional_parameter", role = "declares", name = "name", value = "value" },
+      { node = "keyword_parameter", role = "declares", name = "name", value = "value" },
+      { node = "splat_parameter", role = "declares", name = "name" },
+      { node = "hash_splat_parameter", role = "declares", name = "name" },
+      { node = "block_parameter", role = "declares", name = "name" },
+      { node = "block", role = "scope" },
+      { node = "do_block", role = "scope" },
+
+      -- The value of a body is its last statement's.
+      { node = "body_statement", role = "sequence", alternatives = { "rescue", "else" }, names = "ensure" },
+      { node = "begin", role = "sequence", alternatives = { "rescue", "else" }, names = "ensure" },
+      { node = "then", role = "sequence" },
+      { node = "else", role = "sequence" },
+      { node = "parenthesized_statements", role = "sequence" },
+      { node = "rescue", role = "branch", alternatives = { "body" } },
+      { node = "if", role = "branch", alternatives = { "consequence", "alternative" } },
+      { node = "unless", role = "branch", alternatives = { "consequence", "alternative" } },
+      { node = "elsif", role = "branch", alternatives = { "consequence", "alternative" } },
+      { node = "conditional", role = "branch", alternatives = { "consequence", "alternative" } },
+      { node = "case", role = "branch", alternatives = { "when", "else" } },
+      { node = "when", role = "branch", alternatives = { "body" } },
+      { node = "if_modifier", role = "branch", alternatives = { "body" } },
+      { node = "unless_modifier", role = "branch", alternatives = { "body" } },
+      { node = "rescue_modifier", role = "branch", alternatives = { "body", "handler" } },
+      {
+        node = "binary",
+        role = "operator",
+        field = "operator",
+        operators = { "||", "or" },
+        alternatives = { "left", "right" },
+      },
+      -- What is not `nil` or `false` is the right side.
+      {
+        node = "binary",
+        role = "operator",
+        field = "operator",
+        operators = { "&&", "and" },
+        alternatives = { "right" },
+      },
+      { node = "return", role = "return", arguments = "argument_list" },
+    },
+  },
 }

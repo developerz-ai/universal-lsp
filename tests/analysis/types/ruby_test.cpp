@@ -1,0 +1,231 @@
+// Ruby (plugins/ruby/plugin.lua `types`): no declared types, so a name, an
+// instance variable or a method's result has a type when every value written
+// to it agrees — and what must stay unknown: parameters, writable attributes,
+// values that differ, a module's `self`, another class of the same name.
+#include "support.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using namespace ulsp::analysis;
+
+std::string at(std::string_view text, std::string_view needle, std::size_t shift = 0) {
+    const std::string source(text);
+    return test::type_at(test::infer_text("ruby", source), source, needle, shift);
+}
+
+/// The type column extraction stores for the definition `name`.
+std::string stored(std::string_view text, std::string_view name) {
+    const auto f = test::extract("ruby", text);
+    for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
+        if (f.str(f.defs.qualified_name[d]) == name) {
+            return std::string(f.str(f.defs.type[d]));
+        }
+    }
+    return "<no definition>";
+}
+
+const std::string kStore = "class Store\n  def get(key) = key\n  def again = self\nend\n";
+
+TEST(TypesRuby, AMethodReturnsItsLastExpression) {
+    const auto result = [](const std::string& body) {
+        return stored(kStore + "class A\n  def f(key)\n" + body + "  end\nend\n", "A::f");
+    };
+    EXPECT_EQ(result("    key\n    Store.new\n"), "::Store");
+    EXPECT_EQ(result("    if key\n      Store.new\n    else\n      Store.new\n    end\n"),
+              "::Store");
+    EXPECT_EQ(result("    key ? Store.new : Store.new\n"), "::Store");
+    EXPECT_EQ(result("    case key\n    when 1 then Store.new\n    else Store.new\n    end\n"),
+              "::Store");
+    EXPECT_EQ(result("    return Store.new if key\n\n    Store.new\n"), "::Store");
+    // `nil` aside, and a branch that raises: a call on either is an error anyway.
+    EXPECT_EQ(result("    Store.new if key\n"), "::Store");
+    EXPECT_EQ(result("    return nil if key\n\n    Store.new\n"), "::Store");
+    EXPECT_EQ(result("    raise \"no\" unless key\n    Store.new\n"), "::Store");
+    EXPECT_EQ(result("    if key\n      raise \"no\"\n    else\n      Store.new\n    end\n"),
+              "::Store");
+    EXPECT_EQ(result("    Store.new\n  rescue IOError\n    Store.new\n"), "::Store");
+    EXPECT_EQ(result("    Store.new\n  ensure\n    key.close\n"), "::Store");
+    EXPECT_EQ(result("    @held ||= Store.new\n"), "::Store");
+}
+
+TEST(TypesRuby, AMethodWhoseValuesDifferHasNoType) {
+    const auto result = [](const std::string& body) {
+        return stored(kStore + "class A\n  def f(key)\n" + body + "  end\nend\n", "A::f");
+    };
+    EXPECT_EQ(result("    return key if key\n\n    Store.new\n"), "");
+    EXPECT_EQ(result("    return A.new if key\n\n    Store.new\n"), "");
+    EXPECT_EQ(result("    return Store.new, key if key\n\n    Store.new\n"), "");
+    EXPECT_EQ(result("    if key\n      key\n    else\n      Store.new\n    end\n"), "");
+    EXPECT_EQ(result("    Store.new\n  rescue IOError\n    key\n"), "");
+    EXPECT_EQ(result("    key || Store.new\n"), "");
+    EXPECT_EQ(result("    key && Store.new\n"), "::Store"); // else nil or false
+    EXPECT_EQ(result("    case key\n    in [a] then a\n    else Store.new\n    end\n"), "");
+    EXPECT_EQ(result("    nil\n"), "");
+    EXPECT_EQ(result(""), "");
+}
+
+TEST(TypesRuby, ANameHasTheTypeEveryWriteAgreesOn) {
+    const auto held = [](const std::string& body) {
+        return at(kStore + "class A\n  def f(key)\n" + body + "    held.get(1)\n  end\nend\n",
+                  "held.get");
+    };
+    EXPECT_EQ(held("    held = Store.new\n"), "Store");
+    EXPECT_EQ(held("    held = nil\n    held = Store.new if key\n"), "Store");
+    EXPECT_EQ(held("    held = Store.new\n    key.each { held = Store.new }\n"), "Store");
+    // Any one of these makes it unknown, wherever it is written.
+    EXPECT_EQ(held("    held = Store.new\n    held = key\n"), "<none>");
+    EXPECT_EQ(held("    held = Store.new\n    key.each { |k| held = k }\n"), "<none>");
+    EXPECT_EQ(held("    held = Store.new\n    held, other = key\n"), "<none>");
+    EXPECT_EQ(held("    held = Store.new\n    for held in key do end\n"), "<none>");
+    EXPECT_EQ(held("    held = Store.new\n    begin\n    rescue => held\n    end\n"), "<none>");
+    EXPECT_EQ(held("    held = Store.new\n    held += key\n"), "<none>");
+    EXPECT_EQ(held("    held = Store.new\n    held ||= key\n"), "<none>");
+    EXPECT_EQ(held("    held = Store.new\n    case key\n    in [held] then 1\n    end\n"),
+              "<none>");
+    EXPECT_EQ(held("    held = Store.new\n    key => {held:}\n"), "<none>");
+}
+
+TEST(TypesRuby, AParameterIsWhatTheCallerPassed) {
+    EXPECT_EQ(at(kStore + "def f(held = Store.new)\n  held.get(1)\nend\n", "held.get"), "<none>");
+    EXPECT_EQ(at(kStore + "def f(held: Store.new)\n  held.get(1)\nend\n", "held.get"), "<none>");
+    EXPECT_EQ(at(kStore + "def f(held)\n  held = Store.new\n  held.get(1)\nend\n", "held.get"),
+              "<none>");
+    EXPECT_EQ(at(kStore + "held = Store.new\n[1].each { |held| held.get(1) }\n", "held.get"),
+              "<none>");
+    EXPECT_EQ(at(kStore + "held = Store.new\n[1].each { |x; held| held.get(1) }\n", "held.get"),
+              "<none>");
+}
+
+TEST(TypesRuby, ABlockSeesTheNamesAroundItAMethodDoesNot) {
+    EXPECT_EQ(at(kStore + "held = Store.new\n[1].each { held.get(1) }\n", "held.get"), "Store");
+    EXPECT_EQ(at(kStore + "held = Store.new\ndef f\n  held.get(1)\nend\n", "held.get"), "<none>");
+    EXPECT_EQ(at(kStore + "held = Store.new\nclass B\n  held.get(1)\nend\n", "held.get"), "<none>");
+}
+
+TEST(TypesRuby, AnInstanceVariableIsTheClasss) {
+    const std::string text = kStore + "class A\n  def initialize(key)\n    @store = Store.new\n"
+                                      "    @key = key\n    @mixed = Store.new\n  end\n"
+                                      "  def mix = @mixed = 1\n"
+                                      "  def f\n    @store.get(1)\n    @key.get(1)\n"
+                                      "    @mixed.get(1)\n  end\nend\n"
+                                      "class B\n  def g = @store.again\nend\n";
+    EXPECT_EQ(at(text, "@store.get"), "Store");
+    EXPECT_EQ(at(text, "@key.get"), "<none>");
+    EXPECT_EQ(at(text, "@mixed.get"), "<none>");
+    EXPECT_EQ(at(text, "@store.again"), "<none>");
+    // The class's own `@store` is not its instances'.
+    EXPECT_EQ(at(kStore + "class A\n  def self.up = @store = Store.new\n"
+                          "  def f = @store.get(1)\nend\n",
+                 "@store.get"),
+              "<none>");
+}
+
+TEST(TypesRuby, ABlockThatMayRunOnAnotherSelfWritesWhoKnowsWhere) {
+    const auto held = [](const std::string& more) {
+        return at(kStore + "class A\n  def initialize(key)\n    @store = Store.new\n  end\n" +
+                      more + "  def f = @store.get(1)\nend\n",
+                  "@store.get");
+    };
+    EXPECT_EQ(held(""), "Store");
+    EXPECT_EQ(held("  def g(x) = x.each { @store = Store.new }\n"), "Store");
+    EXPECT_EQ(held("  define_method(:g) { |x| @store = x }\n"), "<none>");
+    EXPECT_EQ(held("  setup { @store = 1 }\n"), "<none>");
+    EXPECT_EQ(held("  def g(x) = instance_exec(x) { |v| @store = v }\n"), "<none>");
+    EXPECT_EQ(at(kStore + "class A\n  def initialize = @store = Store.new\n"
+                          "  def f(o) = o.instance_eval { @store.get(1) }\nend\n",
+                 "@store.get"),
+              "<none>");
+}
+
+TEST(TypesRuby, AReaderHasTheVariablesTypeAWritableOneNone) {
+    const std::string text = kStore + "class A\n  attr_reader :held\n  attr_accessor :open\n"
+                                      "  attr_writer :sent\n"
+                                      "  def initialize\n    @held = Store.new\n"
+                                      "    @open = Store.new\n    @sent = Store.new\n  end\nend\n";
+    EXPECT_EQ(stored(text, "A::held"), "::Store");
+    EXPECT_EQ(stored(text, "A::open"), "");
+    EXPECT_EQ(stored(text, "A::@held"), "::Store");
+    EXPECT_EQ(stored(text, "A::@open"), "");
+    EXPECT_EQ(stored(text, "A::@sent"), "");
+}
+
+TEST(TypesRuby, SelfIsWhatTheMethodIsCalledOn) {
+    const std::string text = "class A\n  def self.build(x) = new(x)\n  def again = self\n"
+                             "  def copy = self.class.new\n  def fresh = A.new\nend\n";
+    EXPECT_EQ(stored(text, "A::build"), "self");
+    EXPECT_EQ(stored(text, "A::again"), "self");
+    EXPECT_EQ(stored(text, "A::copy"), "");
+    EXPECT_EQ(stored(text, "A::fresh"), "::A");
+    EXPECT_EQ(at(text + "made = A.build(1).again\nmade.fresh\n", "made.fresh"), "A");
+    // The class method is no method of an instance, nor the other way round.
+    EXPECT_EQ(at(text + "made = A.new.build(1)\nmade.fresh\n", "made.fresh"), "<none>");
+    EXPECT_EQ(at(text + "made = A.again\nmade.fresh\n", "made.fresh"), "<none>");
+}
+
+TEST(TypesRuby, AConstantIsMadeOnceByTheClassThatWritesIt) {
+    // `Child::FIRST` is the same Store: `self` was the class whose body ran.
+    EXPECT_EQ(stored("class Store\n  FIRST = new\nend\n", "Store::FIRST"), "::Store");
+    EXPECT_EQ(stored("class Store\n  def self.open = new\nend\n", "Store::open"), "self");
+}
+
+TEST(TypesRuby, AClassWithItsOwnNewReturnsWhatThatDoes) {
+    const std::string text = kStore + "class A\n  def self.new(key) = key\nend\n"
+                                      "class B\n  class << self\n    def new = Store.new\n"
+                                      "  end\nend\n";
+    EXPECT_EQ(at(text + "made = A.new(1)\nmade.get(1)\n", "made.get"), "<none>");
+    EXPECT_EQ(at(text + "made = B.new\nmade.get(1)\n", "made.get"), "<none>");
+}
+
+TEST(TypesRuby, AModulesSelfIsWhoeverIncludesIt) {
+    const std::string text = kStore + "module M\n  def held = Store.new\n"
+                                      "  def f\n    it = held\n    it.get(1)\n  end\n"
+                                      "  def me = self\nend\n";
+    EXPECT_EQ(at(text, "it.get"), "<none>");
+    EXPECT_EQ(stored(text, "M::held"), "::Store");
+}
+
+TEST(TypesRuby, ANameInAModuleIsThatModulesClass) {
+    const std::string text = "class Store\n  def a = 1\nend\nmodule Shop\n"
+                             "  class Store\n    def b = 1\n  end\n"
+                             "  class A\n    def f = Store.new\n    def g = ::Store.new\n"
+                             "    def h = Elsewhere::Store.new\n  end\nend\n";
+    EXPECT_EQ(stored(text, "Shop::A::f"), "::Shop::Store");
+    EXPECT_EQ(at(text, "Store.new\n    def g"), "singleton(Shop::Store)");
+    EXPECT_EQ(stored(text, "Shop::A::g"), "::Store");
+    EXPECT_EQ(stored(text, "Shop::A::h"), "Elsewhere::Store");
+}
+
+TEST(TypesRuby, ARedefinedMethodHasNoType) {
+    const auto called = [](const std::string& methods) {
+        return at(kStore + "class A\n" + methods + "end\nheld = A.new.f\nheld.get(1)\n",
+                  "held.get");
+    };
+    EXPECT_EQ(called("  def f = Store.new\n"), "Store");
+    EXPECT_EQ(called("  def f = Store.new\n  def f = 1\n"), "<none>");
+    EXPECT_EQ(called("  def f = Store.new\n  def f(x) = x\n"), "<none>");
+    EXPECT_EQ(called("  def f = Store.new\n  if ENV['X']\n    def f = 1\n  end\n"), "<none>");
+    EXPECT_EQ(called("  def f = Store.new\n  alias f g\n"), "<none>");
+    EXPECT_EQ(called("  def f = Store.new\n  alias_method :f, :g\n"), "<none>");
+    EXPECT_EQ(called("  def f = Store.new\n  define_method(:f) { 1 }\n"), "<none>");
+}
+
+TEST(TypesRuby, AHalfTypedMethodIsNoCrash) {
+    // Typing `def ` above `@repo = x` makes the variable the method's name.
+    EXPECT_EQ(at("def @repo\nend\nrepo = 1\n", "repo = 1"), "Integer");
+    EXPECT_EQ(at("class A\n  def f\n    def @repo\n    end\n    n = 1\n  end\nend\n", "n = 1"),
+              "Integer");
+}
+
+TEST(TypesRuby, HoverIsSpelledLikeRbs) {
+    const std::string text = kStore + "class A\n  def f(key) = Store.new\nend\n"
+                                      "a = 1\nb = \"s\"\nc = true\nd = Store\n";
+    EXPECT_EQ(at(text, "a = 1"), "Integer");
+    EXPECT_EQ(at(text, "b = "), "String");
+    EXPECT_EQ(at(text, "c = "), "bool");
+    EXPECT_EQ(at(text, "d = "), "singleton(Store)");
+    EXPECT_EQ(at(text, "f(key)"), "(?) -> Store");
+}
+
+} // namespace

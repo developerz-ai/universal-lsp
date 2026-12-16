@@ -19,14 +19,14 @@ ref write table_name @6:10-6:20 in=Shop::User recv=self
 ref call include @7:5-7:12 in=Shop::User
 ref inherit Comparable @7:13-7:23 in=Shop::User
 ref call where @10:7-10:12 in=Shop::User::find_by_email
-ref call first @10:27-10:32 in=Shop::User::find_by_email recv=?
+ref call first @10:27-10:32 in=Shop::User::find_by_email recv=? rpath=::Shop::User . where()
 ref write name @14:7-14:11 in=Shop::User::display_name
 ref call full_name @14:14-14:23 in=Shop::User::display_name
-ref call upcase @15:12-15:18 in=Shop::User::display_name recv=name
+ref call upcase @15:12-15:18 in=Shop::User::display_name recv=name rpath=::Shop::User full_name()
 ref constant Rails @20:1-20:6
 ref call application @20:7-20:18 recv=Rails
-ref call routes @20:19-20:25 recv=Rails.application
-ref call draw @20:26-20:30 recv=Rails.application.routes
+ref call routes @20:19-20:25 recv=Rails.application rpath=Rails . application()
+ref call draw @20:26-20:30 recv=Rails.application.routes rpath=Rails . application() routes()
 ref call get @21:3-21:6
 ref call post @22:3-22:7
 ref write api_key @25:1-25:8

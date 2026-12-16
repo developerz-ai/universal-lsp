@@ -65,10 +65,16 @@ enum class TypeVia : std::uint8_t {
     /// that function returns (its `Defs::type`, wherever it resolves).
     call_result,
     /// The text is a path through types from other files (types::FileTypes::
-    /// foreign_path): `Repo find()` is what `find` of `Repo` returns. C++: an
+    /// foreign_path): `Repo find()` is what `find` of `Repo` returns, and
+    /// `Repo . build()` what `build` of the class itself does. C++: an
     /// expression (src/extract/cpp_types.hpp) of what the member is called on.
     member_path,
 };
+
+/// The step of a member path that is the class itself, not an instance.
+inline constexpr std::string_view kClassItself = ".";
+/// The `Defs::type` of a method that returns the object it is called on.
+inline constexpr std::string_view kSelfType = "self";
 
 struct Defs {
     std::vector<DefKind> kind;
@@ -85,7 +91,7 @@ struct Defs {
     /// Declaration order among definitions sharing qualified name and kind (ADR 0009).
     std::vector<std::uint32_t> ordinal;
     /// Tier 3: a function's return type, a field's or variable's type, as a
-    /// nominal name the file spells; empty when unknown.
+    /// nominal name the file spells, or kSelfType; empty when unknown.
     std::vector<StrRef> type;
     /// Erased Java static method parameters. Absent for other languages.
     std::vector<StrRef> static_parameters;

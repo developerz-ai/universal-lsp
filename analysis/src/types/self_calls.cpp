@@ -1,0 +1,334 @@
+// Languages where a bare name is a call on `self` and a class body is code
+// that runs (Ruby): instance variables, readers, class methods, constants.
+#include "generator.hpp"
+
+#include <algorithm>
+
+namespace ulsp::analysis::types::detail {
+namespace {
+
+bool listed(const std::vector<std::string>& names, std::string_view name) {
+    return std::ranges::find(names, name) != names.end();
+}
+
+} // namespace
+
+TermId Generator::member_slot(Sym klass, std::string_view name, bool is_static) {
+    auto& info = solver_.klass(klass);
+    auto& slots = is_static ? info.statics : info.members;
+    const auto [it, fresh] = slots.emplace(store_.intern(name), kNoId);
+    if (fresh) {
+        it->second = open_slot();
+    }
+    return it->second;
+}
+
+TermId Generator::own_variable(TSNode n) {
+    const Term self = self_.empty() ? Term{} : store_.term(self_.back());
+    if (self.kind != TermKind::nominal && self.kind != TermKind::statics) {
+        return kNoId;
+    }
+    return member_slot(solver_.real(self.name), text(n), self.kind == TermKind::statics);
+}
+
+TermId Generator::constant(TSNode n) {
+    auto name = text(n);
+    const bool absolute = !rules_.nested_types.empty() && name.starts_with(rules_.nested_types);
+    if (absolute) {
+        name.remove_prefix(rules_.nested_types.size());
+    }
+    if (const auto declared = declared_type(name, absolute); declared != kNoId) {
+        const auto type = store_.statics(declared);
+        site(n, SiteKind::name, type);
+        return type;
+    }
+    if (const auto* b = lookup(name); b != nullptr) {
+        site(n, SiteKind::name, b->type);
+        return b->type;
+    }
+    return solver_.foreign_class(absolute ? store_.intern(text(n))
+                                          : store_.name_in(name, nesting_));
+}
+
+TermId Generator::self_call(TSNode at, std::span<const TermId> args) {
+    const auto name = text(at);
+    if (listed(rules_.never, name)) {
+        return store_.prim(kNever);
+    }
+    if (self_.empty()) {
+        return store_.external(store_.intern(name)); // a script's own method, or another file's
+    }
+    const auto self = self_.back();
+    if (self == store_.unknown()) {
+        return self;
+    }
+    const auto out = store_.fresh_var(0);
+    if (name == rules_.constructor && store_.term(self).kind == TermKind::statics) {
+        solver_.add_call(self, {}, out, why(at, "new"), ConstraintKind::construct);
+        return out;
+    }
+    const auto member = store_.fresh_var(0);
+    solver_.add({.kind = ConstraintKind::member_read,
+                 .a = self,
+                 .b = member,
+                 .member = store_.intern(name),
+                 .first = 0,
+                 .count = 0,
+                 .why = why(at, "member")});
+    solver_.called_on(solver_.add_call(member, args, out, why(at, "call")), self);
+    site(at, SiteKind::name, out);
+    return out;
+}
+
+TermId Generator::message(TSNode n, const NodeRule& r, int depth) {
+    const auto callee = field(n, r.property);
+    const auto receiver = field(n, r.object);
+    const auto arguments = field(n, r.arguments);
+    const auto object = ts_node_is_null(receiver) ? kNoId : expr(receiver, depth + 1);
+    std::vector<TermId> args;
+    for (const auto a : named(arguments)) {
+        args.push_back(expr(a, depth + 1));
+    }
+    const bool rebound =
+        !ts_node_is_null(callee) && listed(rules_.rebinds_self, text(callee)) && !self_.empty();
+    if (rebound) {
+        self_.push_back(store_.unknown());
+    }
+    for (const auto c : named(n)) { // a block
+        if (!ts_node_eq(c, callee) && !ts_node_eq(c, receiver) && !ts_node_eq(c, arguments)) {
+            visit(c, depth + 1);
+        }
+    }
+    if (rebound) {
+        self_.pop_back();
+    }
+    const auto* cr = rule(callee);
+    if (object == kNoId) {
+        const bool method = cr != nullptr && cr->role == Role::identifier && !cr->constant;
+        return method ? self_call(callee, args) : store_.unknown();
+    }
+    if (ts_node_is_null(callee)) {
+        return store_.unknown(); // `f.(x)`
+    }
+    const auto name = text(callee);
+    if (args.empty() && listed(rules_.returns_receiver, name)) {
+        site(callee, SiteKind::receiver, object);
+        return object;
+    }
+    if (name == rules_.constructor) {
+        site(callee, SiteKind::receiver, object);
+        const auto out = store_.fresh_var(0);
+        solver_.add_call(object, {}, out, why(n, "new"), ConstraintKind::construct);
+        return out;
+    }
+    const auto out = store_.fresh_var(0);
+    const auto member = read_member(object, callee, n);
+    solver_.called_on(solver_.add_call(member, args, out, why(n, "call")), object);
+    return out;
+}
+
+// ---- class bodies -----------------------------------------------------------
+
+void Generator::open_class(TSNode n, const NodeRule& r, int depth) {
+    const auto sym = declare_nominal(field(n, r.name));
+    (void)solver_.klass(sym);
+    site(field(n, r.name), SiteKind::name, store_.statics(sym));
+    push_scope({});
+    scopes_.back().isolated = r.isolated;
+    owners_.emplace_back(store_.name(sym));
+    const auto outer = nesting_;
+    if (r.mixin) {
+        nesting_ = sym;
+    }
+    const auto self = solver_.self_type(sym);
+    bodies_.push_back({.klass = sym, .self = r.mixin ? store_.unknown() : store_.nominal(self)});
+    self_.push_back(store_.statics(self));
+    for (const auto m : named(field(n, r.body))) {
+        open_member(m, false, depth + 1);
+    }
+    self_.pop_back();
+    bodies_.pop_back();
+    nesting_ = outer;
+    owners_.pop_back();
+    pop_scope();
+}
+
+void Generator::open_member(TSNode m, bool is_static, int depth) {
+    const auto* r = rule(m);
+    const auto body = bodies_.back();
+    if (r != nullptr && r->role == Role::function && !ts_node_is_null(field(m, r->name))) {
+        const auto on = field(m, r->object); // `def self.build`
+        const auto* o = rule(on);
+        if (!ts_node_is_null(on) && (o == nullptr || o->role != Role::self)) {
+            unowned_method(m, *r, depth);
+            return;
+        }
+        open_method(m, *r, is_static || !ts_node_is_null(on), depth);
+        return;
+    }
+    if (r != nullptr && r->role == Role::class_ && r->name.empty()) {
+        const auto* o = rule(field(m, r->object)); // `class << self`
+        if (o != nullptr && o->role == Role::self) {
+            for (const auto c : named(field(m, r->body))) {
+                open_member(c, true, depth + 1);
+            }
+            return;
+        }
+    }
+    if (r != nullptr && r->role == Role::field) { // `alias size count`
+        write(member_slot(body.klass, text(field(m, r->name)), is_static), store_.unknown(), m,
+              "class.alias");
+        return;
+    }
+    if (r != nullptr && r->role == Role::call && ts_node_is_null(field(m, r->object))) {
+        const auto callee = text(field(m, r->property));
+        const auto args = named(field(m, r->arguments));
+        if (listed(rules_.visibility_calls, callee)) {
+            for (const auto a : args) {
+                open_member(a, is_static, depth + 1);
+            }
+            return;
+        }
+        const auto attribute = std::ranges::find(rules_.attributes, callee, &AttributeRule::call);
+        if (attribute != rules_.attributes.end()) {
+            for (const auto a : args) {
+                attribute_member(a, *attribute, body.klass, is_static);
+            }
+            visit(m, depth); // `define_method(:f) { ... }`
+            return;
+        }
+    }
+    visit(m, depth);
+}
+
+void Generator::open_method(TSNode m, const NodeRule& r, bool is_static, int depth) {
+    const auto body = bodies_.back();
+    const auto name = field(m, r.name);
+    self_.push_back(is_static ? store_.statics(solver_.self_type(body.klass)) : body.self);
+    TermId result = kNoId;
+    const auto f = function(m, r, kNoId, depth, &result, true);
+    self_.pop_back();
+    write(member_slot(body.klass, text(name), is_static), f, name, "class.method");
+    site(name, SiteKind::name, f);
+    site(name, SiteKind::def_type, result);
+}
+
+void Generator::unowned_method(TSNode n, const NodeRule& r, int depth) {
+    // Inside an `if`, a block, a call that is given the method: whose it is
+    // and whether it stays as written is not known.
+    const auto name = field(n, r.name);
+    if (!bodies_.empty()) {
+        for (const bool is_static : {false, true}) {
+            write(member_slot(bodies_.back().klass, text(name), is_static), store_.unknown(), name,
+                  "class.method");
+        }
+    }
+    const bool script = bodies_.empty() && self_.empty();
+    if (!script) {
+        self_.push_back(store_.unknown());
+    }
+    TermId result = kNoId;
+    const auto f = function(n, r, kNoId, depth, &result, true);
+    if (!script) {
+        self_.pop_back();
+    }
+    site(name, SiteKind::name, f);
+    if (script) {
+        site(name, SiteKind::def_type, result);
+    }
+}
+
+void Generator::attribute_member(TSNode symbol, const AttributeRule& r, Sym klass, bool is_static) {
+    auto name = text(symbol);
+    if (!name.starts_with(':')) {
+        return; // `attr_reader(*NAMES)`
+    }
+    name.remove_prefix(1);
+    const auto variable = member_slot(klass, r.prefix + std::string(name), is_static);
+    if (r.writes) {
+        write(variable, store_.unknown(), symbol, "class.attribute");
+    }
+    if (r.reads) {
+        write(member_slot(klass, name, is_static), store_.function({}, variable), symbol,
+              "class.attribute");
+        site(symbol, SiteKind::def_type, variable);
+        sites_.back().span.begin += 1; // the method's name: the symbol's, past its colon
+    }
+}
+
+// ---- types named by their path ----------------------------------------------
+
+Sym Generator::declared_type(std::string_view name, bool absolute) const {
+    if (rules_.nested_types.empty()) {
+        return kNoId;
+    }
+    std::string path;
+    for (auto i = absolute ? 0 : owners_.size(); i-- > 0;) {
+        path = owners_[i];
+        path += rules_.nested_types;
+        path += name;
+        if (const auto it = declared_types_.find(path); it != declared_types_.end()) {
+            return it->second;
+        }
+    }
+    const auto it = declared_types_.find(name);
+    return it == declared_types_.end() ? kNoId : it->second;
+}
+
+std::string Generator::type_path(std::string_view name, std::string_view owner) const {
+    if (name.starts_with(rules_.nested_types)) {
+        return std::string(name.substr(rules_.nested_types.size()));
+    }
+    std::string path(owner);
+    path += owner.empty() ? "" : rules_.nested_types;
+    path += name;
+    return path;
+}
+
+void Generator::find_declared_types(TSNode root) {
+    // Iterative, outermost first: a type may be named before it is declared.
+    std::vector<std::pair<TSNode, std::string>> pending{{root, {}}};
+    while (!pending.empty() && !cancelled()) {
+        auto [n, owner] = std::move(pending.back());
+        pending.pop_back();
+        const auto* r = rule(n);
+        if (r != nullptr && r->role == Role::function) {
+            continue; // a local class is no other scope's
+        }
+        if (r != nullptr && r->role == Role::class_ && !r->name.empty()) {
+            if (const auto name = field(n, r->name); !ts_node_is_null(name)) {
+                owner = type_path(text(name), owner);
+                declared_types_.emplace(owner, store_.intern(owner));
+            }
+        }
+        if (const auto name = factory_class(n); !ts_node_is_null(name)) {
+            const auto path = type_path(text(name), owner);
+            declared_types_.emplace(path, store_.intern(path));
+        }
+        for (const auto c : named(n)) {
+            pending.emplace_back(c, owner);
+        }
+    }
+}
+
+TSNode Generator::factory_class(TSNode n) const {
+    const auto* r = rule(n);
+    if (rules_.class_factories.empty() || r == nullptr || r->role != Role::binding) {
+        return {};
+    }
+    const auto name = field(n, r->name);
+    const auto value = field(n, r->value);
+    const auto* nr = rule(name);
+    const auto* vr = rule(value);
+    if (nr == nullptr || !nr->constant || vr == nullptr || vr->role != Role::call) {
+        return {};
+    }
+    auto base = text(field(value, vr->object));
+    if (base.starts_with(rules_.nested_types)) {
+        base.remove_prefix(rules_.nested_types.size()); // `::Struct.new`
+    }
+    const auto factory = std::string(base) + "." + std::string(text(field(value, vr->property)));
+    return listed(rules_.class_factories, factory) ? name : TSNode{};
+}
+
+} // namespace ulsp::analysis::types::detail

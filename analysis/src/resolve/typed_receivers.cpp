@@ -45,23 +45,42 @@ std::optional<Lookup::TypeIn> Lookup::type_of(SymRef target) {
 }
 
 std::optional<Lookup::TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
+    if (member == extract::kClassItself) {
+        auto itself = in;
+        itself.itself = true;
+        return itself;
+    }
     // `find()`: what the method returns; `store`: the field's type.
     const bool called = member.ends_with("()");
     const auto name = called ? member.substr(0, member.size() - 2) : member;
     Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
     const auto o = there.member_of_type(in.type, name, called ? RefContext::call : RefContext::read,
                                         in.enclosing);
-    if (!o.certain() || o.provenance != Provenance::resolved) {
+    // A Ruby constant is one name in the whole program: the only class called
+    // that is proof enough (Lookup::named_base).
+    const bool proven =
+        o.provenance == Provenance::resolved ||
+        (o.provenance == Provenance::name_unique && rec(in.file).language == "ruby");
+    if (!o.certain() || !proven) {
         return std::nullopt;
     }
     const auto target = o.targets.front();
     if (target.def == extract::kNone) {
         return std::nullopt;
     }
+    // `Repo.build` is no method of a Repo, and `repo.find` none of the class.
+    if (const bool shared = rec(target.file).is_static(target.def);
+        in.itself ? !shared : shared && rec(in.file).language == "ruby") {
+        return std::nullopt;
+    }
     const auto kind = rec(target.file).surface().defs.kind[target.def];
     const bool callable = kind == DefKind::function || kind == DefKind::method;
     if (callable != called) {
         return std::nullopt; // a method's value, or a field called: not a type read here
+    }
+    if (const auto& facts = rec(target.file).surface();
+        facts.str(facts.defs.type[target.def]) == extract::kSelfType) {
+        return TypeIn{.type = in.type, .file = in.file, .enclosing = in.enclosing};
     }
     return type_of(target);
 }

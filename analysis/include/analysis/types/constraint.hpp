@@ -42,6 +42,10 @@ enum class ConstraintKind : std::uint8_t {
     await_,
     /// b = the element type of the array a.
     element,
+    /// b = the one type every value in [first, first + count) has, the
+    /// null-like ones aside; unknown when two differ or one is not known. A
+    /// value never learns its type from the others.
+    agree,
 };
 
 struct Constraint {

@@ -277,6 +277,22 @@ TypeRuleTables types(const Table& table, std::string_view source) {
     out.closed_classes = flag_at(table, "closed_classes");
     out.object_members = strings_at(table, "object_members");
     out.strict_arity = flag_at(table, "strict_arity");
+    out.nested_types = text_at(table, "nested_types");
+    out.open_classes = flag_at(table, "open_classes");
+    out.agreeing_writes = flag_at(table, "agreeing_writes");
+    out.self_calls = flag_at(table, "self_calls");
+    out.constructor = text_at(table, "constructor");
+    out.class_factories = strings_at(table, "class_factories");
+    out.visibility_calls = strings_at(table, "visibility_calls");
+    out.never = strings_at(table, "never");
+    out.returns_receiver = strings_at(table, "returns_receiver");
+    out.rebinds_self = strings_at(table, "rebinds_self");
+    for (const Table* a : tables_at(table, "attributes")) {
+        out.attributes.push_back({.call = text_at(*a, "call"),
+                                  .prefix = text_at(*a, "prefix"),
+                                  .reads = flag_at(*a, "reads"),
+                                  .writes = flag_at(*a, "writes")});
+    }
     const auto nodes = tables_at(table, "nodes");
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         const Table& n = *nodes[i];
@@ -304,9 +320,13 @@ TypeRuleTables types(const Table& table, std::string_view source) {
                           .extends = text_at(n, "extends"),
                           .modifier = text_at(n, "modifier"),
                           .operators = strings_at(n, "operators"),
+                          .alternatives = strings_at(n, "alternatives"),
                           .assign = flag_at(n, "assign"),
                           .optional = flag_at(n, "optional"),
-                          .method = flag_at(n, "method")};
+                          .method = flag_at(n, "method"),
+                          .isolated = flag_at(n, "isolated"),
+                          .constant = flag_at(n, "constant"),
+                          .mixin = flag_at(n, "mixin")};
         for (std::size_t k = 0; k < i; ++k) {
             const auto& other = out.nodes[k];
             const bool operators = (other.role == "operator" && rule.role == "operator") ||

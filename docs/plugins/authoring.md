@@ -550,7 +550,7 @@ Rules of thumb:
   outside what the function declares) and `closed_classes` (a member a class
   and every base lack; `object_members` lists what every instance has).
 - `plugins/lua`, `plugins/typescript` (and `tsx`), `plugins/python`,
-  `plugins/go`, `plugins/java` and `plugins/rust` are the worked examples. The
+  `plugins/go`, `plugins/java`, `plugins/rust` and `plugins/ruby` are the worked examples. The
   golden dumps under `tests/analysis/types/fixtures/` show what each produces,
   and `tests/analysis/types/<language>_test.cpp` what each leaves unknown.
 
@@ -571,6 +571,22 @@ Shapes the statically typed languages needed, each spelled with the keys above:
 | `for (Store each : all)` (Java)                 | A `declares` row with `annotation`: the name has the declared type instead of none, in a scope that ends with the node.                                                                                                       |
 | `&x` but not `<-ch` (Go `unary_expression`)     | A `transparent` row with `field` and `operators`: only those operators give the operand's type.                                                                                                                               |
 
+Shapes a language that declares no types needs (Ruby):
+
+| Shape                                            | Key                                                                                                                                                                                                                             |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A name is what it is assigned                    | `agreeing_writes`: a local, a field or a method's result has a type only when every value written to it has that type, `nullish` ones aside. One write nobody can read (a parameter, a pattern, `+=`) makes it unknown.         |
+| The last line is the result                      | A `sequence` row on each body, `names` = a child that gives no value (`ensure`); `alternatives` = children that may give the value instead (`rescue`).                                                                          |
+| `if`, `case`, `a ? b : c`, <code>a \|\| b</code> | A `branch` row with `alternatives` = the fields or child nodes holding a value; an `operator` row with `alternatives` = its operand fields. A branch ending in a call from `never` (`raise`) gives none.                       |
+| A bare name may be a method                      | `self_calls`: a name no local has is a call on `self`. `isolated` on a `function` or `class` row hides the locals around it. In a class body, a block runs on an unknown `self`; `rebinds_self` lists members that do the same. |
+| `module M` mixed into anything                   | `mixin` on the `class` row: `self` is unknown in its methods.                                                                                                                                                                   |
+| `Shop::Store`, reopened classes                  | `nested_types` = the separator, so types are named by path; `open_classes`, so a member this file does not declare is looked up in the others.                                                                                  |
+| `attr_reader :store`                             | `attributes`: the call, the field's `prefix`, and whether it `reads` or `writes`. A field anyone may write has no type.                                                                                                         |
+| `Store.new`, `Struct.new(:a)`                    | `constructor` and `class_factories`.                                                                                                                                                                                            |
+
+A method whose result is `self` (or `new` in a class method) is stored as
+`self`: the caller gets the type it called the method on, a subclass included.
+
 What a typed language must leave unknown, because saying more would be a guess:
 a literal whose type follows its use (Rust `1`, a Go untyped constant), a
 member a class of the file does not declare (a base, a trait or an `impl` in
@@ -579,7 +595,10 @@ another file may), anything read through a container the rules do not model
 pinned by tests: a pointer or reference reads as what it points to (`*Store`
 and `&Store` have `Store`'s methods), and a Go multi-value result reads as its
 first value (`s, err := New()` types `s`; the hover of `New` shows that one
-result). Hovers are spelled in the `style` the table names; there is no Go,
+result). Ruby adds two: a subclass that overrides a method or assigns an
+inherited field is not looked for, so a type is what the class itself gives, and
+a block is taken to run on the `self` around it unless `rebinds_self` or a class
+body says otherwise. Hovers are spelled in the `style` the table names; there is no Go,
 Java or Rust spelling yet, so those three use `typescript`'s.
 
 ## Testing a plugin

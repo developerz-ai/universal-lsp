@@ -44,6 +44,16 @@ std::uint32_t Solver::add_call(TermId callee, std::span<const TermId> args, Term
                 .why = why});
 }
 
+std::uint32_t Solver::agree(std::span<const TermId> values, TermId result, const Provenance& why) {
+    return add_call(result, values, result, why, ConstraintKind::agree);
+}
+
+Sym Solver::self_type(Sym klass) {
+    const auto name = store_.scoped_name(store_.name(klass), kNoId);
+    self_types_.insert_or_assign(name, klass);
+    return name;
+}
+
 const ClassInfo* Solver::find_class(Sym name) const {
     const auto it = classes_.find(name);
     return it == classes_.end() ? nullptr : &it->second;
@@ -323,6 +333,8 @@ bool Solver::try_waiting(std::uint32_t index) {
     case ConstraintKind::await_:
     case ConstraintKind::element:
         return decide_call(c, index);
+    case ConstraintKind::agree:
+        return decide_agree(c, index);
     }
     return true;
 }

@@ -103,6 +103,7 @@ add_library(ulsp_analysis STATIC
     src/types/annotate.cpp
     src/types/annotations.cpp
     src/types/bindings.cpp
+    src/types/calls.cpp
     src/types/conflicts.cpp
     src/types/declarations.cpp
     src/types/diagnostics.cpp
@@ -114,8 +115,10 @@ add_library(ulsp_analysis STATIC
     src/types/members_gen.cpp
     src/types/render.cpp
     src/types/rules.cpp
+    src/types/self_calls.cpp
     src/types/solver.cpp
-    src/types/term.cpp)
+    src/types/term.cpp
+    src/types/values.cpp)
 add_library(ulsp::analysis ALIAS ulsp_analysis)
 
 target_include_directories(ulsp_analysis PUBLIC

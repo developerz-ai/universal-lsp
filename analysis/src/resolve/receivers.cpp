@@ -80,6 +80,17 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
 
 std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t enclosing,
                                          Provenance& provenance) {
+    if (self_.language != "cpp" && name.starts_with("::")) { // from the root, whatever is nearer
+        const auto path = name.substr(2);
+        consult(cpp_last(path));
+        const auto o =
+            qualified(cpp_parent(path), cpp_last(path), RefContext::type, extract::kNone);
+        if (!o.certain()) {
+            return std::nullopt;
+        }
+        provenance = o.provenance;
+        return o.targets.front();
+    }
     // `A::B`, as C++, Ruby and Rust spell it; C++'s `::B` is in the global namespace.
     const bool global = self_.language == "cpp" && name.starts_with("::") && name.rfind("::") == 0;
     const auto parent = global ? name.substr(0, 2) : cpp_parent(name);

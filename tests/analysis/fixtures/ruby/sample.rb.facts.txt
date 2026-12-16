@@ -4,7 +4,7 @@ def module Shapes @4:1-22:4 name@4:8-4:14 sig="module Shapes"
     def method Shapes::Circle::initialize @9:5-11:8 name@9:9-9:19 sig="def initialize(radius)"
     def field Shapes::Circle::@radius @10:7-10:23 name@10:7-10:14 sig="@radius = radius"
     def method Shapes::Circle::area @13:5-16:8 name@13:9-13:13 sig="def area"
-    def method Shapes::Circle::unit @18:5-20:8 name@18:14-18:18 mods=static sig="def self.unit"
+    def method Shapes::Circle::unit @18:5-20:8 name@18:14-18:18 mods=static type=::Shapes::Circle sig="def self.unit"
 def class CircleTest @30:1-34:4 name@30:7-30:17 sig="class CircleTest < Minitest::Test"
   def method CircleTest::test_area @31:3-33:6 name@31:7-31:16 sig="def test_area"
 def class Gauge @36:1-50:4 name@36:7-36:12 sig="class Gauge"
@@ -31,8 +31,8 @@ ref call expect @26:5-26:11
 ref constant Shapes @26:12-26:18
 ref constant Circle @26:20-26:26 recv=Shapes
 ref call unit @26:27-26:31 recv=Shapes::Circle
-ref call area @26:32-26:36 recv=Shapes::Circle.unit
-ref call to @26:38-26:40 recv=?
+ref call area @26:32-26:36 recv=Shapes::Circle.unit rtype=::Shapes::Circle
+ref call to @26:38-26:40 recv=? rcall=expect
 ref call be @26:41-26:43
 ref constant Minitest @30:20-30:28 in=CircleTest
 ref inherit Test @30:30-30:34 in=CircleTest recv=Minitest
@@ -40,7 +40,7 @@ ref call assert @32:5-32:11 in=CircleTest::test_area
 ref constant Shapes @32:12-32:18 in=CircleTest::test_area
 ref constant Circle @32:20-32:26 in=CircleTest::test_area recv=Shapes
 ref call unit @32:27-32:31 in=CircleTest::test_area recv=Shapes::Circle
-ref call area @32:32-32:36 in=CircleTest::test_area recv=Shapes::Circle.unit
+ref call area @32:32-32:36 in=CircleTest::test_area recv=Shapes::Circle.unit rtype=::Shapes::Circle
 ref instantiate Struct @38:13-38:19 in=Gauge::Reading
 ref call new @38:20-38:23 in=Gauge::Reading recv=Struct
 ref call value @40:7-40:12 in=Gauge::Reading::rounded

@@ -159,7 +159,7 @@ TEST(CaptureVocabulary, ARubyInstanceVariableKeepsItsType) {
                         "class Repo\n  def find\n  end\nend\nclass Other\n  def find\n  end\nend\n"
                         "class Orders\n  def initialize\n    @repo = Repo.new\n  end\n"
                         "  def run\n    @repo.find\n  end\nend\n"}}),
-                "a.rb:Orders::run -calls[heuristic]-> a.rb:Repo::find");
+                "a.rb:Orders::run -calls[resolved]-> a.rb:Repo::find");
 }
 
 TEST(PhpReceivers, ATypedPropertyTypesThisArrow) {

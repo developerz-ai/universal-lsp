@@ -16,7 +16,8 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
     }
     TermId result = kNoId;
     const auto* nr = rule(name);
-    if (nr != nullptr && nr->role == Role::member) {
+    if (nr != nullptr && nr->role == Role::member &&
+        !ts_node_is_null(field(name, nr->property))) { // not half-typed Ruby `def @x`
         // `function M.add()`, `function Account:deposit()`: a member write.
         const auto object_node = field(name, nr->object);
         const auto object = expr(object_node, depth + 1);
@@ -32,6 +33,10 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
                      .why = why(name, "function")});
         site(property, SiteKind::name, f);
         site(property, SiteKind::def_type, result);
+        return;
+    }
+    if (rules_.self_calls) {
+        unowned_method(n, r, depth);
         return;
     }
     if (nr == nullptr || nr->role != Role::identifier) {
@@ -215,7 +220,9 @@ void Generator::return_value(TermId value, TSNode n) {
                      .why = why(n, "return")});
         value = out;
     }
-    if (fn.annotated) {
+    if (slot_index_.contains(fn.result)) {
+        write(fn.result, value, n, "return");
+    } else if (fn.annotated) {
         flows(value, fn.result, n, "return");
     } else {
         equal(fn.result, value, n, "return");
@@ -226,12 +233,18 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
                            bool method) {
     solver_.enter();
     const auto type_params = push_scope(field(n, r.type_parameters));
+    scopes_.back().isolated = r.isolated;
     std::vector<TermId> params;
     if (self != kNoId) {
         params.push_back(self);
         declare("self", {.type = self, .annotated = true, .scheme = std::nullopt, .arity = kNoId});
     }
     const auto arity = parameters(field(n, r.parameters), params, depth);
+    for (const auto c : r.parameters.empty() ? named(n) : std::vector<TSNode>{}) {
+        if (const auto* cr = rule(c); cr != nullptr && cr->role == Role::declares) {
+            visit(c, depth + 1); // a parameter proves nothing of what it is given (Ruby)
+        }
+    }
     receiver_first_ = kNoId; // a method without parameters leaves it to no one
     // A parameter spelled outside the list (`x => x`): no type, but declared,
     // so the body never reads an outer `x` instead, and counted.
@@ -247,9 +260,10 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     }
     // `ret` is what the body returns; an `async` function's caller gets a
     // promise of it (TypeScript's Promise<T>, Python's Coroutine[T]).
-    const auto ret = store_.fresh_var(solver_.level());
     const auto note = field(n, r.result);
     const bool annotated = !ts_node_is_null(note);
+    const auto ret =
+        rules_.agreeing_writes && !annotated ? open_slot() : store_.fresh_var(solver_.level());
     bool is_async = false;
     bool generator = false;
     // Modifiers come before the function's keyword: only a named child
@@ -294,7 +308,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         children(body, depth);
         pop_scope();
     } else if (!ts_node_is_null(body) && br != nullptr) {
-        return_value(expr(body, depth + 1), body); // `(x) => x + 1`
+        return_value(value(body, depth + 1), body); // `(x) => x + 1`, a Ruby body's last line
     } else {
         children(body, depth); // a body the rules do not name: still walked
     }
@@ -411,6 +425,10 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     const auto name = field(n, r.name);
     if (ts_node_is_null(name)) {
         children(n, depth);
+        return;
+    }
+    if (rules_.self_calls) {
+        open_class(n, r, depth);
         return;
     }
     if (alias(n, r)) {

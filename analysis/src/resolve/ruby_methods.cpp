@@ -58,6 +58,11 @@ std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string
         // A module stands before the superclass, and of two modules the last
         // one included: `prepend` can change which, so each is an answer.
         const bool mixin = rec(base.file).surface().defs.kind[base.def] == DefKind::module;
+        // `include` brings no `def self.store`; one `module_function` exposes it
+        // does, and the facts say the same of both.
+        doubt = doubt || (mixin && std::ranges::any_of(*inherited, [&](SymRef m) {
+                              return rec(m.file).is_static(m.def);
+                          }));
         auto& into = mixin ? mixed_in : found;
         into.insert(into.end(), inherited->begin(), inherited->end());
     }

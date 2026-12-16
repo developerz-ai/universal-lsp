@@ -74,6 +74,11 @@ enum class Role : std::uint8_t {
     /// type: loop variables, catch parameters. Without it they would read
     /// as whatever an outer name of the same spelling is.
     declares,
+    /// Statements in order; the value is the last one's, or that of one of
+    /// `alternatives` (a `rescue`). `names`: a child type that gives none.
+    sequence,
+    /// The value is one of `alternatives`' (an `if`, a `case`, a ternary).
+    branch,
 };
 
 enum class AnnotationForm : std::uint8_t {
@@ -93,14 +98,14 @@ enum class AnnotationForm : std::uint8_t {
     literal,
 };
 
-enum class Style : std::uint8_t { typescript, lua, python };
+enum class Style : std::uint8_t { typescript, lua, python, ruby };
 
 // The plugin schema spells roles, forms and styles; these enums follow its
 // name tables' order.
-static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::declares) + 1);
+static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::branch) + 1);
 static_assert(plugin::type_form_names.size() ==
               static_cast<std::size_t>(AnnotationForm::literal) + 1);
-static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::python) + 1);
+static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::ruby) + 1);
 
 struct NodeRule {
     std::string node;
@@ -127,9 +132,16 @@ struct NodeRule {
     std::string extends;
     std::string modifier;
     std::vector<std::string> operators;
+    std::vector<std::string> alternatives;
     bool assign = false;
     bool optional = false;
     bool method = false;
+    /// The body sees no local name around it.
+    bool isolated = false;
+    /// An `identifier` that names a class or a constant.
+    bool constant = false;
+    /// A `class` whose methods run on whatever includes it.
+    bool mixin = false;
 
     friend bool operator==(const NodeRule&, const NodeRule&) = default;
 };
@@ -141,6 +153,16 @@ struct MetatableRule {
     std::uint32_t argument = 2;
 
     friend bool operator==(const MetatableRule&, const MetatableRule&) = default;
+};
+
+/// `attr_reader :store`: a method `store` reading the field `@store`.
+struct AttributeRule {
+    std::string call;
+    std::string prefix;
+    bool reads = false;
+    bool writes = false;
+
+    friend bool operator==(const AttributeRule&, const AttributeRule&) = default;
 };
 
 struct TypeRules {
@@ -167,6 +189,28 @@ struct TypeRules {
     /// not Lua, where a missing argument is nil): a count outside it is a
     /// diagnostic.
     bool strict_arity = false;
+    /// What joins a nested type's name to its owner's; empty: a type is its
+    /// own name alone.
+    std::string nested_types;
+    /// A member a class of this file does not show may be in another file.
+    bool open_classes = false;
+    /// A name has a type only when every value given to it has that type.
+    bool agreeing_writes = false;
+    /// A bare name no local binds is a call on `self`.
+    bool self_calls = false;
+    /// The method of a class that makes an instance of it (`new`).
+    std::string constructor;
+    /// `Point = Struct.new(:x)` declares a class.
+    std::vector<std::string> class_factories;
+    /// `private def find`: the definition, unchanged.
+    std::vector<std::string> visibility_calls;
+    std::vector<AttributeRule> attributes;
+    /// Calls that do not return (`raise`).
+    std::vector<std::string> never;
+    /// Members that return the object they are called on (`freeze`).
+    std::vector<std::string> returns_receiver;
+    /// Members whose block runs on another `self` (Ruby `instance_eval`).
+    std::vector<std::string> rebinds_self;
 
     friend bool operator==(const TypeRules&, const TypeRules&) = default;
 };

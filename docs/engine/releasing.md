@@ -11,6 +11,7 @@ deb/rpm) and `ulsp update` are in [distribution.md](distribution.md).
 | [`release-please.yml`](../../.github/workflows/release-please.yml) | push to `main`                                            | keeps one release PR per product; tags a merged one, opens a draft |
 | [`release.yml`](../../.github/workflows/release.yml)               | dispatched at a `v*` / `graph-lite-v*` tag                | fills the draft (tarballs, checksums, SBOM, signature), publishes  |
 | [`images.yml`](../../.github/workflows/images.yml)                 | dispatched at a `v*` tag; `ulsp-ci` when its file changes | `ghcr.io/developerz-ai/ulsp` and `ulsp-ci`                         |
+| [`rust-truth.yml`](../../.github/workflows/rust-truth.yml)         | dispatched at a `v*` tag                                  | the Rust ground truth, on a throwaway machine; `release.yml` waits |
 | [`pr-title.yml`](../../.github/workflows/pr-title.yml)             | a PR opened or its title edited                           | refuses a title that is not a conventional commit                  |
 
 ## Two products, two versions
@@ -49,9 +50,11 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    the next push to `main` regenerates it. To change what it says, fix the
    commit subject's source, a PR title, before merging that PR.
 3. **Run the deep checks on `main`**: `heavy bin/check --deep`. Fuzzing, the soak, TSan,
-   SCIP ground truth in seven languages and the corpus smoke: no workflow runs them, and
-   this is the only time they run. It names any missing toolchain (Go, a JDK, Rust) in its
-   first step, and goes on after a fix with `--from <step>`. The release PR runs only the
+   SCIP ground truth in six languages and the corpus smoke: no workflow runs them, and
+   this is the only time they run. It names any missing toolchain (Go, a JDK) in its
+   first step, and goes on after a fix with `--from <step>`. Rust's ground truth is left out,
+   as its last lines say: it runs a stranger's build scripts, so `rust-truth.yml` does it at the
+   tag. To know before you merge the release PR: `gh workflow run rust-truth.yml --ref main`. The release PR runs only the
    guards in CI: its diff is versions and prose (`scripts/lib/release-only.ts`), and
    `release.yml` requires green CI on every commit under the tag down to the last that
    was built and tested (`scripts/release/ci-passed.ts`).
@@ -69,7 +72,7 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    (`always-update` in `release-please-config.json` is what makes that happen).
 6. **Nothing else.** `release-please.yml` runs on that merge, tags the merge
    commit, opens the tag's GitHub release as a **draft**, and dispatches
-   `release.yml` (and, for the engine, `images.yml`, `micro.yml` and `perf.yml`) at the tag. `release.yml`
+   `release.yml` (and, for the engine, `rust-truth.yml`, which `release.yml` waits for, `images.yml`, `micro.yml` and `perf.yml`) at the tag. `release.yml`
    builds, signs, attaches every asset to the draft, writes its body and
    publishes it as the last step.
 
@@ -177,7 +180,9 @@ configure and build `release-static`, stage the symbols (macOS: `.dSYM`, strip,
 ad-hoc re-sign), then `ulsp --version` and the grammar smoke. `release.yml` runs it at the
 tag, and its `macos` job runs the whole engine suite there (`native-build.ts --macos-dev`)
 before anything is signed. A failure in either leaves the release a draft: fix it on `main`
-and merge the next release PR.
+and merge the next release PR. No macOS runner to be had is the same stop: `sign` needs both, so
+the job waits or fails and nothing is signed or published; `gh run rerun <id> --failed` goes on
+from there.
 
 Before that, a break shows where it is cheap to see. ci.yml's `portability` job builds and
 tests Windows after every engine merge, and on a PR that names Windows or graph-lite code; it

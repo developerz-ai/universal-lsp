@@ -31,6 +31,8 @@
         "scope": "fastapi",
         "commands": [
           [
+            "env",
+            "PYTHONSAFEPATH=1",
             "{tools}/scip-python",
             "index",
             "--project-name",

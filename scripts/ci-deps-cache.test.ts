@@ -90,7 +90,7 @@ describe('CI dependency cache', () => {
     expect(dependencyCacheProblems(tagged.env, { verify: tagged.jobs.verify as Job })).toEqual([]);
     // Every other workflow's Linux jobs: 63 downloads each, and one GitHub 504 among
     // them failed a Micro run.
-    for (const file of ['micro.yml', 'perf.yml']) {
+    for (const file of ['micro.yml', 'perf.yml', 'rust-truth.yml']) {
       const { env, jobs } = Bun.YAML.parse(
         await Bun.file(`${REPO_ROOT}/.github/workflows/${file}`).text(),
       ) as Workflow;

@@ -332,7 +332,7 @@ describe('corpus manifest', () => {
   it('a scip indexer pins an exact version, and every download its digest and origin', () => {
     const m = base();
     const row = m.repos[0] as CorpusRepo;
-    const commands = [['{tools}/scip-python', 'index']];
+    const commands = [['{tools}/scip-ruby', 'lib']];
     row.scip = { indexer: '@sourcegraph/scip-python@0.6.8', commands };
     expect(validateManifest(m)).toEqual([]);
     row.scip = { indexer: '@sourcegraph/scip-python@latest', commands };

@@ -36,6 +36,14 @@ describe('workflow triggers', () => {
     expect(scheduled.map(({ file }) => file)).toEqual([]);
   });
 
+  it('two merges within a minute each get a whole CI run on main', () => {
+    // One group for main would cancel the older run, or drop it from the queue: its gcc and
+    // Windows verdicts would be nobody's, and the release that ships it waits for them.
+    const main = workflows.find(({ file }) => file === 'ci.yml')?.concurrency;
+    expect(main?.group).toContain("github.ref == 'refs/heads/main' && github.sha ||");
+    expect(main?.['cancel-in-progress']).toContain("github.ref != 'refs/heads/main'");
+  });
+
   it('a newer push to a pull request cancels the run it supersedes, in every workflow', () => {
     const onPulls = workflows.filter(({ on }) => eventsOf(on).includes('pull_request'));
     expect(onPulls.length).toBeGreaterThan(0);

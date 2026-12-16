@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { DEEP_STEPS, FUZZ_SECONDS, SCIP_REPOS, SMOKE_REPOS } from './deep.ts';
 import { fuzzTargets, fuzzTargetsIn } from './fuzz.ts';
-import { GATE_STEPS, stepCommand } from './gate.ts';
+import { GATE_STEPS, stepCommand, whyNotRun } from './gate.ts';
 import { REPO_ROOT } from './git.ts';
 
 /**
@@ -10,7 +10,7 @@ import { REPO_ROOT } from './git.ts';
  * label the run does not reach is one that reports nothing, which is what green looks like.
  */
 const corpus = (await Bun.file(`${REPO_ROOT}/tests/corpus/manifest.json`).json()) as {
-  repos: Array<{ name: string; deep?: boolean; scip?: { runsProjectBuild?: boolean } }>;
+  repos: Array<{ name: string; deep?: boolean; scip?: object }>;
 };
 const commands = DEEP_STEPS.map(stepCommand);
 const at = (command: string) => {
@@ -37,11 +37,6 @@ describe('the deep run', () => {
     expect(pinned.length).toBeGreaterThan(0);
     const scored = commands.flatMap((c) => / bin\/qa scip (\S+)/.exec(c)?.[1] ?? []);
     expect(scored.sort()).toEqual(pinned.map((r) => r.name).sort());
-    // The one flag that lets a corpus run its own build scripts goes to the row that needs it.
-    const allowed = commands.filter((c) => c.includes('--allow-project-build'));
-    expect(allowed.map((c) => / bin\/qa scip (\S+)/.exec(c)?.[1])).toEqual(
-      pinned.filter((r) => r.scip?.runsProjectBuild).map((r) => r.name),
-    );
   });
 
   it('soaks, and runs the concurrency suites under the tsan preset, whole', () => {
@@ -80,6 +75,18 @@ describe('the deep run', () => {
         '  add_executable(fuzz_b b.cpp)\n# add_executable(fuzz_c c.cpp)\nforeach(target fuzz_a fuzz_d)\n',
       ),
     ).toEqual(['fuzz_a', 'fuzz_b', 'fuzz_d']);
+  });
+
+  it('says why a step does not run here: left out on purpose, or its program is missing', () => {
+    const step = { id: 'x', label: 'a check', argv: ['x'], scope: 'full' as const };
+    const missing = () => null;
+    expect(whyNotRun(step, missing)).toBeUndefined();
+    const needing = { ...step, tool: { bin: 'x', fix: 'apt install x' } };
+    expect(whyNotRun(needing, () => '/usr/bin/x')).toBeUndefined();
+    expect(whyNotRun(needing, missing)).toMatch(
+      /^a check: x is not installed.*Fix: apt install x$/,
+    );
+    expect(whyNotRun({ ...step, leftOut: 'runs elsewhere' })).toBe('a check: runs elsewhere');
   });
 
   it('shares no step id with the gate, so --from names one step', () => {

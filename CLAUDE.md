@@ -143,7 +143,8 @@ clang-tidy on what the change reaches. Run it once, before pushing. A tool it la
 on its last line: that check ran nowhere yet.
 
 **Before a release: `bin/check --deep`.** Fuzzing, soak, TSan, SCIP ground truth, corpus
-smoke. Hours, and no workflow runs them: nothing on GitHub runs on a schedule.
+smoke. Hours, and no workflow runs them: nothing on GitHub runs on a schedule. Rust's ground
+truth runs a corpus project's build scripts, so never here: `rust-truth.yml`, at the tag.
 
 **Fail one, fix one.** Stop at the first failure, fix it, re-run only that command.
 Never trust a piped exit code — `cmd | tail; echo $?` reports `tail`'s status.

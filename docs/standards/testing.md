@@ -111,7 +111,8 @@ Each layer has one home, cheapest first:
 | Micro kernels, instruction counts (`scripts/perf/micro.ts`)            | `micro.yml`; `bin/check` estimates it                          | a PR that reaches a kernel; every release  |
 | Macro benches on the pinned corpora                                    | `perf.yml`                                                     | every engine release                       |
 | Corpus smoke (`bin/qa smoke`) on the manifest's `deep` rows            | `bin/check --deep`, release build                              | before a release                           |
-| SCIP ground truth (`bin/qa scip <repo>`), 7 languages, each gated      | `bin/check --deep`, release build                              | before a release                           |
+| SCIP ground truth (`bin/qa scip <repo>`), 6 languages, each gated      | `bin/check --deep`, release build                              | before a release                           |
+| SCIP ground truth, Rust: it runs the corpus project's build scripts    | `rust-truth.yml`, a disposable machine                         | every engine release, before it is built   |
 | Soak (`bin/qa soak 10`)                                                | `bin/check --deep`, release build                              | before a release                           |
 | TSan over the `concurrency`-labelled suites                            | `bin/check --deep` (`bin/dev tsan <regex>` for one)            | before a release                           |
 | Fuzz, all 8 libFuzzer targets, 30 min each                             | `bin/check --deep` (`bin/dev fuzz <target>` for one)           | before a release; crashes become seeds     |

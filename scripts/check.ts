@@ -23,7 +23,7 @@ import { cli, usageExit } from './lib/cli.ts';
 import { run, shellWord } from './lib/cmd.ts';
 import { DEEP_STEPS } from './lib/deep.ts';
 import { CUTOVER_DOC } from './lib/dz-cutover.ts';
-import { GATE_STEPS, type GateStep, stepCommand } from './lib/gate.ts';
+import { GATE_STEPS, type GateStep, stepCommand, whyNotRun } from './lib/gate.ts';
 import { changedFiles, REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, step, warn } from './lib/log.ts';
 import { budgetLine, planEnv, planWorkers } from './lib/mem-budget.ts';
@@ -138,15 +138,15 @@ const goOn = (id: string) =>
   ]);
 const started = Date.now();
 const spent: Array<[seconds: number, label: string]> = [];
-/** Steps this machine cannot run, named again in the verdict: nobody scrolls up past a green. */
+/** Steps this machine does not run, named again in the verdict: nobody scrolls up past a green. */
 const notRun: string[] = [];
 let held: TreeLock | undefined;
 let holding: string | undefined;
 for (const s of steps) {
-  if (s.tool !== undefined && Bun.which(s.tool.bin) === null) {
-    const why = `${s.label}: ${s.tool.bin} is not installed. Fix: ${s.tool.fix}`;
+  const why = whyNotRun(s);
+  if (why !== undefined) {
     warn(`NOT RUN: ${why}`);
-    log.write(`\n== ${stepCommand(s)} (NOT RUN: ${s.tool.bin} is not installed)`);
+    log.write(`\n== ${stepCommand(s)} (NOT RUN: ${why})`);
     notRun.push(why);
     continue;
   }
@@ -189,7 +189,7 @@ for (const s of steps) {
 const total = dim(`${((Date.now() - started) / 1000).toFixed(1)}s`);
 const slowest = spent.sort(([a], [b]) => b - a).slice(0, 3);
 console.log(dim(`slowest: ${slowest.map(([secs, label]) => `${label} ${secs}s`).join(', ')}`));
-if (notRun.length > 0) warn(`NOT RUN here, so only CI will tell:\n   ${notRun.join('\n   ')}`);
+if (notRun.length > 0) warn(`NOT RUN here:\n   ${notRun.join('\n   ')}`);
 if (from === undefined && deep) {
   ok(`deep run green ${total} ${dim(log.path)}`);
   log.write('deep run green');

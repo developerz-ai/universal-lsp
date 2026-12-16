@@ -115,11 +115,7 @@ memory.
 Seven rows of the manifest have a `scip` field, one per language: fastapi (Python),
 ripgrep (Rust), hono (TypeScript), rack (Ruby), chi (Go), javapoet (Java) and fmt (C++).
 It pins the indexer's version, the downloads with their sha256, and the commands to run
-on the scratch copy (made a git repo first: scip-python wants one). An indexer that runs
-the project's own build (`runsProjectBuild`) needs `--allow-project-build`. Only ripgrep's
-does: rust-analyzer runs its build script and those of the crates its lockfile pins, the
-code `cargo install ripgrep` would run. `bin/check --deep` passes the flag for that row; pass
-it for another only after reading what it would run. Ground truth
+on the scratch copy (made a git repo first: scip-python wants one). Ground truth
 is the index's in-repo global symbols — locals and external symbols dropped. ulsp
 answers over one `serve --lsp --no-daemon` session, settled first:
 
@@ -127,6 +123,16 @@ answers over one `serve --lsp --no-daemon` session, settled first:
 - **references**: `definition` at up to `--refs N` (default 2000) reference starts,
   sampled by hash so two runs ask the same questions; right when an answer lands on
   the SCIP definition's line.
+
+**A corpus project's own build never runs on your machine.** rust-analyzer runs the build
+scripts and procedural macros of ripgrep and of every crate its lockfile pins, so that row is
+marked `runsProjectBuild` and `bin/qa scip` refuses it. `bin/check --deep` leaves it out and
+says so at the end. `rust-truth.yml`, a machine thrown away after the job, is the one place that
+passes `--allow-project-build`; `release-please.yml` starts it at each engine tag and
+`release.yml` builds nothing until it is green. The other six only read the project:
+`scripts/qa/project-build.ts` lists the commands that do and the options that keep them so
+(`javac -proc:none`, `GOPROXY=off`), and a manifest row with any other command must be marked.
+`scripts/project-build.test.ts` holds all of it.
 
 Both are split by SCIP symbol kind (type, function, term, parameter, …): the
 overall number hides that ulsp does not resolve parameters yet. A document with no

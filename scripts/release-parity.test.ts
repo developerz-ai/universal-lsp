@@ -193,6 +193,15 @@ describe('release + image workflows', () => {
     expect([sign?.needs].flat()).toContain('macos');
   });
 
+  it('builds nothing before the Rust ground truth passed at an engine tag', async () => {
+    const { RUST_TRUTH_CHECK } = await import('./release/ci-passed.ts');
+    const { jobs } = Bun.YAML.parse(everyWorkflow['rust-truth.yml'] ?? '') as Workflow;
+    expect(Object.values(jobs).map((job) => job.name)).toEqual([RUST_TRUTH_CHECK]);
+    const wait = parsed['release.yml'].jobs.verify?.steps.at(-1);
+    expect(wait?.run).toContain(`ci-passed.ts --sha "$SHA" --check '${RUST_TRUTH_CHECK}'`);
+    expect(wait?.if).toBe("startsWith(github.ref_name, 'v')");
+  });
+
   const release = parsed['release.yml'].jobs;
   const needsOf = (job: Job | undefined) => [job?.needs ?? []].flat();
 

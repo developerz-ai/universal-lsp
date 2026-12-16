@@ -10,8 +10,6 @@
  */
 import type { GateStep } from './gate.ts';
 
-/** The Rust toolchain rust-analyzer reads for the ripgrep row: its std is in the index. */
-export const SCIP_RUST_TOOLCHAIN = '1.100.1';
 /** Seconds each libFuzzer target runs; the targets run side by side, one per core. */
 export const FUZZ_SECONDS = 1800;
 export const SOAK_MINUTES = 10;
@@ -19,6 +17,11 @@ export const SOAK_MINUTES = 10;
 export const SMOKE_REPOS = ['fastapi', 'ripgrep'];
 /** The manifest rows that pin a SCIP indexer, one per language. */
 export const SCIP_REPOS = ['fastapi', 'ripgrep', 'hono', 'rack', 'chi', 'javapoet', 'fmt'];
+
+const RUST_LEFT_OUT =
+  "rust-analyzer runs the build scripts and macros of ripgrep and its crates, a stranger's " +
+  'programs, so not on your machine. .github/workflows/rust-truth.yml runs it at the engine ' +
+  'tag, and release.yml waits for it';
 
 /** `argv` against the release binary: the numbers that matter are the shipped build's. */
 const onRelease = (...argv: string[]) => ['env', 'ULSP_BIN=build/release/ulsp', ...argv];
@@ -62,13 +65,9 @@ export const DEEP_STEPS: GateStep[] = [
       id: `deep-scip-${repo}`,
       label: `SCIP ground truth (${repo})`,
       tree: 'release',
-      argv: [
-        ...onRelease(`RUSTUP_TOOLCHAIN=${SCIP_RUST_TOOLCHAIN}`, 'bin/qa', 'scip', repo),
-        // rust-analyzer runs the build scripts of ripgrep and of the crates its lockfile
-        // pins: the same code `cargo install ripgrep` would run here.
-        ...(repo === 'ripgrep' ? ['--allow-project-build'] : []),
-      ],
+      argv: onRelease('bin/qa', 'scip', repo),
       scope: 'full',
+      ...(repo === 'ripgrep' && { leftOut: RUST_LEFT_OUT }),
     }),
   ),
   {

@@ -8,6 +8,7 @@
  */
 import { REPO_ROOT } from './lib/paths.ts';
 import { QaError } from './lib/stats.ts';
+import { mayBuildProject } from './project-build.ts';
 
 export const MANIFEST = 'tests/corpus/manifest.json';
 
@@ -91,6 +92,18 @@ function scipErrors(s: Json): string[] {
   if (s.compileFlags !== undefined && !isStrings(s.compileFlags))
     errors.push('compileFlags must list the compiler flags, as strings');
   if (!isFlag(s.runsProjectBuild)) errors.push('runsProjectBuild must be true or false');
+  else if (
+    s.runsProjectBuild !== true &&
+    Array.isArray(s.commands) &&
+    s.commands.every(isStrings)
+  ) {
+    const program = mayBuildProject(s.commands);
+    if (program !== undefined)
+      errors.push(
+        `runsProjectBuild must be true: \`${program}\` may run the project's own code ` +
+          '(scripts/qa/project-build.ts lists the commands that only read it)',
+      );
+  }
   if (s.downloads === undefined) return errors;
   if (!Array.isArray(s.downloads) || !s.downloads.every(isObject))
     return [...errors, 'downloads must be a list of objects'];

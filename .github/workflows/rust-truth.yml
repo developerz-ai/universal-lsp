@@ -1,0 +1,74 @@
+name: Rust ground truth
+
+# ulsp's Rust answers against rust-analyzer's index of ripgrep (docs/engine/qa.md). To index,
+# rust-analyzer RUNS the build script of ripgrep and the build scripts and procedural macros of
+# the crates its lockfile pins. Those are strangers' programs, so `bin/check --deep`, which
+# does the other languages on the releaser's machine, leaves this one out, and this is the only
+# place that passes --allow-project-build (scripts/project-build.test.ts).
+#
+# The machine is thrown away afterwards, and its job holds nothing worth taking: a read-only
+# token, no secret, no cache saved. A workflow of its own, not a job of release.yml: code that
+# runs in a release could replace the artifacts that release is about to sign.
+#
+# release-please.yml starts it at each engine tag, beside release.yml, whose `verify` job waits
+# for it before anything is built. By hand: gh workflow run rust-truth.yml --ref <branch or tag>.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-truth-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CPM_SOURCE_CACHE: ~/.cache/CPM # restored from ci.yml's entry, never saved here
+
+jobs:
+  rust:
+    name: SCIP ground truth (Rust)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CC: gcc
+      CXX: g++
+      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+      CCACHE_MAXSIZE: 1G
+      # What rust-analyzer reads: its std is in the index the baseline was made from.
+      RUSTUP_TOOLCHAIN: 1.100.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - name: Install toolchain
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-rust" ninja-build ccache mold time
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ccache-${{ runner.os }}-release-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-release-
+      - name: Build ulsp (release)
+        run: cmake --preset release && cmake --build --preset release --target ulsp
+      - name: Install the Rust toolchain rust-analyzer reads
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rust-src
+      - name: Fetch the pinned corpus (sha256-checked)
+        run: bin/qa corpus fetch ripgrep
+      # The last steps that run anything: nothing after them trusts this machine.
+      - name: Score
+        env:
+          ULSP_BIN: build/release/ulsp
+        run: bin/qa scip ripgrep --allow-project-build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: scip-ripgrep
+          path: tmp/qa/
+          if-no-files-found: warn

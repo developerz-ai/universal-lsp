@@ -43,7 +43,7 @@ jobs:
   verify:
     name: Verify the tag builds clean
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 110
     permissions:
       contents: read
       checks: read
@@ -94,6 +94,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: bun run scripts/release/ci-passed.ts --sha "$SHA" --timeout-min 60
+      # The one check before a release that no machine of ours may run (rust-truth.yml says
+      # why), started at this tag beside this workflow.
+      - name: Rust ground truth passed at the tag
+        if: startsWith(github.ref_name, 'v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: bun run scripts/release/ci-passed.ts --sha "$SHA" --check 'SCIP ground truth (Rust)' --timeout-min 45
 
   # linux-x64 and linux-arm64: musl, fully static, built by the same Dockerfile
   # that produces the GHCR image — the tarball and the image carry the same build.
@@ -563,6 +571,24 @@ jobs:
       - name: The signed checksums still describe the assets
         working-directory: dist
         run: sha256sum --check --strict SHA256SUMS
+      # A run can wait a day for a runner, or be re-run a week later, with a newer version
+      # out by then. Publishing it would take "latest" back, and install.sh, npm and
+      # Homebrew with it.
+      - name: No newer stable release is out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          stable='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          if [[ ! "$REF_NAME" =~ $stable ]]; then exit 0; fi
+          published="$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName')"
+          newest="$(printf '%s\n' "$published" "$REF_NAME" | grep -E "$stable" | sort -V | tail -n 1)"
+          if [ "$newest" != "$REF_NAME" ]; then
+            echo "::error::${newest} is already published, so ${REF_NAME} stays a draft: publishing it would move latest, npm and Homebrew back. Delete the draft; its changes are in ${newest}."
+            exit 1
+          fi
       # The release already exists, as the draft release-please opened when the
       # release PR merged. A draft is invisible to `releases/latest`, to
       # install.sh and to `ulsp update`, so the assets are attached to it

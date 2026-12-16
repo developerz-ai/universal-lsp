@@ -94,6 +94,7 @@ describe('release PR workflow', () => {
     expect(run).toContain('gh workflow run ci.yml --ref "$branch"');
     expect(run).toContain('gh workflow run release.yml --ref "$tag" -f tag="$tag"');
     expect(run).toContain('gh workflow run images.yml --ref "$ULSP_TAG"');
+    expect(run).toContain('gh workflow run rust-truth.yml --ref "$ULSP_TAG"');
     expect(run).toContain('for bench in micro.yml perf.yml; do');
     expect(run).toContain('gh workflow run "$bench" --ref "$ULSP_TAG"');
     const needs = (j: Job | undefined) => (j as { needs?: string } | undefined)?.needs;
@@ -101,7 +102,8 @@ describe('release PR workflow', () => {
   });
 
   it('dispatch targets exist: each accepts workflow_dispatch', async () => {
-    for (const file of ['ci.yml', 'release.yml', 'images.yml', 'micro.yml', 'perf.yml']) {
+    const started = ['ci.yml', 'release.yml', 'images.yml', 'micro.yml', 'perf.yml'];
+    for (const file of [...started, 'rust-truth.yml']) {
       expect(Object.keys((await workflow(file)).on)).toContain('workflow_dispatch');
     }
   });

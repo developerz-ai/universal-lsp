@@ -27,6 +27,21 @@ export interface GateStep {
   scope: Scope;
   /** A program the step cannot run without. Missing, the step is reported as not run. */
   tool?: { bin: string; fix: string };
+  /** Never run by `bin/check`: why, and where it does run. The verdict repeats it. */
+  leftOut?: string;
+}
+
+/** Why this machine does not run `step`; undefined when it does. */
+export function whyNotRun(
+  step: GateStep,
+  which: (bin: string) => string | null = Bun.which,
+): string | undefined {
+  if (step.leftOut !== undefined) return `${step.label}: ${step.leftOut}`;
+  if (step.tool === undefined || which(step.tool.bin) !== null) return undefined;
+  return (
+    `${step.label}: ${step.tool.bin} is not installed, so only CI will tell. ` +
+    `Fix: ${step.tool.fix}`
+  );
 }
 
 export const GATE_STEPS: GateStep[] = [

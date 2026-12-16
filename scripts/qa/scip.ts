@@ -14,8 +14,8 @@
  *
  * DEV-TIME ONLY: the indexer is pinned on the manifest row (`scip`,
  * scip-indexer.ts), never a build or runtime dependency. One that executes the
- * corpus's own build (`runsProjectBuild`) needs --allow-project-build;
- * `bin/check --deep` passes it for ripgrep alone. The numbers are gated against tests/corpus/scip/baseline.json;
+ * corpus's own build (`runsProjectBuild`) needs --allow-project-build, which only
+ * .github/workflows/rust-truth.yml passes. The numbers are gated against tests/corpus/scip/baseline.json;
  * every run prints the entry to record there, and a repo with none fails.
  */
 import { realpathSync } from 'node:fs';
@@ -168,8 +168,9 @@ export async function scipMain(argv: string[]): Promise<number> {
   if (!row?.scip) throw new QaError(`${name}: no \`scip\` indexer pinned on its manifest row`);
   if (row.scip.runsProjectBuild && !p.switches.has('--allow-project-build'))
     throw new QaError(
-      `${name}: ${row.scip.indexer} executes the project's own build scripts, so it runs only ` +
-        'when told to: pass --allow-project-build after reading what it would run',
+      `${name}: ${row.scip.indexer} executes the build scripts and macros of the project and its ` +
+        'dependencies, so it runs on a disposable machine only: rust-truth.yml does, at each ' +
+        'engine tag. On a container or VM you will throw away: --allow-project-build',
     );
   ulspBin(); // a missing binary fails here, not after minutes of indexing
   const target = await resolveTarget(name);

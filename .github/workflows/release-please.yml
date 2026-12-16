@@ -103,6 +103,14 @@ jobs:
       - name: release.yml (and the engine image) at each new tag
         run: |
           set -euo pipefail
+          # First: release.yml waits for its check and builds nothing without it.
+          if [ -n "$ULSP_TAG" ]; then
+            gh workflow run rust-truth.yml --ref "$ULSP_TAG" || {
+              echo "::error::${ULSP_TAG} has no Rust ground truth run. Start it and the release by hand: gh workflow run rust-truth.yml --ref ${ULSP_TAG} && gh workflow run release.yml --ref ${ULSP_TAG} -f tag=${ULSP_TAG}"
+              exit 1
+            }
+            echo "started rust-truth.yml at ${ULSP_TAG}"
+          fi
           for tag in $ULSP_TAG $GRAPH_LITE_TAG; do
             gh workflow run release.yml --ref "$tag" -f tag="$tag" || {
               echo "::error::${tag} is tagged and drafted but release.yml was not started. Start it by hand: gh workflow run release.yml --ref ${tag} -f tag=${tag}"

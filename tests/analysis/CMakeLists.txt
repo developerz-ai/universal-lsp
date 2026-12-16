@@ -33,6 +33,12 @@ add_test(NAME analysis_query_patch_refuses_another_release
             -P ${CMAKE_CURRENT_SOURCE_DIR}/query_analysis/refuses_another_release.cmake)
 set_tests_properties(analysis_query_patch_refuses_another_release PROPERTIES LABELS unit)
 
+# A cross build that could not run ulsp_language_table stops at configure, and says why.
+add_test(NAME analysis_cross_build_needs_an_emulator
+    COMMAND ${CMAKE_COMMAND} -DGUARD=${PROJECT_SOURCE_DIR}/cmake/CrossBuild.cmake
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cross_build_needs_an_emulator.cmake)
+set_tests_properties(analysis_cross_build_needs_an_emulator PROPERTIES LABELS unit)
+
 ulsp_add_test(analysis_file_facts_golden_test
     SOURCES file_facts_golden_test.cpp
     LINK    ulsp::analysis)

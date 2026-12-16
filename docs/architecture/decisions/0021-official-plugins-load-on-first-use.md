@@ -37,7 +37,8 @@
 - There is nothing to regenerate by hand: an edited `plugin.lua` rebuilds the table, and
   `plugins_language_table_test` holds the result against the plugins.
 - The build runs a program it just built. Every target we ship is built on its own CPU
-  (release.yml); a cross build would have to build `ulsp_language_table` for the host first.
+  (release.yml); a cross build has to name a `CMAKE_CROSSCOMPILING_EMULATOR` that runs it,
+  and configure stops without one (`cmake/CrossBuild.cmake`).
 - Whatever else a process must know of every language before using it belongs in
   `OfficialRow`. Calling `spec()` or `rules()` on every language loads every plugin again;
   `engine_lazy_languages_test` counts the loads.

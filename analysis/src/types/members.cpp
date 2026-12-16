@@ -175,11 +175,13 @@ TermId Solver::foreign_class(Sym name) {
 }
 
 TermId Solver::foreign(TermId receiver, Sym member) {
-    // A path longer than this is unknown: each hop is a lookup in the resolver.
+    // A path longer than this is unknown: each hop is a lookup in the resolver,
+    // all but the one that says the base is the class itself.
     constexpr int kMaxHops = 4;
     int hops = 1;
     for (auto r = receiver; store_.term(r).kind == TermKind::foreign; r = store_.args(r)[0]) {
-        if (++hops > kMaxHops) {
+        hops += store_.name(store_.term(r).name) == kClassItself ? 0 : 1;
+        if (hops > kMaxHops) {
             return store_.unknown();
         }
     }

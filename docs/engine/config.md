@@ -44,15 +44,15 @@ quiet_ms = 2500      # a burst ends after this much silence (1..60000)
 max_wait_ms = 10000  # never wait longer than this from a batch's first event (>= quiet_ms)
 ```
 
-| Key                  | Type             | Default | Notes                                           |
-| -------------------- | ---------------- | ------- | ----------------------------------------------- |
-| `index.exclude`      | array of strings | `[]`    | `!` allowed; empty strings and comments are not |
-| `index.include`      | array of strings | `[]`    | positive patterns only                          |
-| `index.extensions`   | array of strings | `[]`    | each starts with `.`, no `/`                    |
-| `index.deprioritize` | array of strings | `[]`    | positive patterns only                          |
-| `languages.<glob>`   | string           | —       | lowercase id: `[a-z0-9_+-]+`                    |
+| Key                  | Type             | Default | Notes                                                 |
+| -------------------- | ---------------- | ------- | ----------------------------------------------------- |
+| `index.exclude`      | array of strings | `[]`    | `!` allowed; empty strings and comments are not       |
+| `index.include`      | array of strings | `[]`    | positive patterns only                                |
+| `index.extensions`   | array of strings | `[]`    | each starts with `.`, no `/`                          |
+| `index.deprioritize` | array of strings | `[]`    | positive patterns only                                |
+| `languages.<glob>`   | string           | —       | lowercase id: `[a-z0-9_+-]+`                          |
 | `watch.quiet_ms`     | integer          | `2500`  | 1..60000; at most `max_wait_ms` when only that is set |
-| `watch.max_wait_ms`  | integer          | `10000` | 1..60000, ≥ `quiet_ms`                          |
+| `watch.max_wait_ms`  | integer          | `10000` | 1..60000, ≥ `quiet_ms`                                |
 
 The debounce defaults follow [filesystem-changes.md](filesystem-changes.md):
 they decide when a change nobody asked about is indexed in the background. A request

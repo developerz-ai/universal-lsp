@@ -10,8 +10,15 @@
 
 #include <CoreServices/CoreServices.h>
 #include <dispatch/dispatch.h>
+#include <stdlib.h>
 
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <chrono>
 #include <condition_variable>
+#include <cstdint>
+#include <fstream>
 #include <mutex>
 #include <system_error>
 #include <utility>
@@ -30,6 +37,38 @@ constexpr FSEventStreamEventFlags dir_shape_change = kFSEventStreamEventFlagItem
                                                      kFSEventStreamEventFlagItemRemoved |
                                                      kFSEventStreamEventFlagItemRenamed;
 
+/// How long `flush` waits for its marker before it asks for a rescan instead.
+constexpr std::chrono::seconds marker_wait{2};
+constexpr std::chrono::milliseconds marker_retry{10};
+
+/// A private directory beside no repository, removed with the watcher.
+class MarkerDir {
+public:
+    MarkerDir() {
+        std::string name = (std::filesystem::temp_directory_path() / "ulsp-watch-XXXXXX").string();
+        if (::mkdtemp(name.data()) == nullptr) {
+            throw core::IoError("watch::fsevents", "cannot create a directory like '" + name + "'",
+                                "check TMPDIR names a writable directory");
+        }
+        path_ = std::filesystem::canonical(name).string();
+    }
+
+    ~MarkerDir() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path_, ignored);
+    }
+
+    MarkerDir(const MarkerDir&) = delete;
+    MarkerDir& operator=(const MarkerDir&) = delete;
+    MarkerDir(MarkerDir&&) = delete;
+    MarkerDir& operator=(MarkerDir&&) = delete;
+
+    const std::string& path() const noexcept { return path_; }
+
+private:
+    std::string path_;
+};
+
 class FsEventsWatcher final : public Watcher {
 public:
     explicit FsEventsWatcher(const std::filesystem::path& root) {
@@ -41,8 +80,11 @@ public:
                                 "check the workspace root exists");
         }
         CFStringRef path = CFStringCreateWithFileSystemRepresentation(nullptr, root_.c_str());
-        CFArrayRef paths = CFArrayCreate(nullptr, reinterpret_cast<const void**>(&path), 1,
-                                         &kCFTypeArrayCallBacks);
+        CFStringRef markers =
+            CFStringCreateWithFileSystemRepresentation(nullptr, markers_.path().c_str());
+        std::array<const void*, 2> watched{path, markers};
+        CFArrayRef paths = CFArrayCreate(
+            nullptr, watched.data(), static_cast<CFIndex>(watched.size()), &kCFTypeArrayCallBacks);
         FSEventStreamContext context{0, this, nullptr, nullptr, nullptr};
         stream_ = FSEventStreamCreate(nullptr, &FsEventsWatcher::callback, &context, paths,
                                       kFSEventStreamEventIdSinceNow, latency_s,
@@ -50,6 +92,7 @@ public:
                                           kFSEventStreamCreateFlagNoDefer |
                                           kFSEventStreamCreateFlagWatchRoot);
         CFRelease(paths);
+        CFRelease(markers);
         CFRelease(path);
         if (stream_ == nullptr) {
             throw core::IoError("watch::fsevents", "FSEventStreamCreate failed for '" + root_ + "'",
@@ -77,7 +120,28 @@ public:
         pending_.clear();
     }
 
-    void flush() override { FSEventStreamFlushSync(stream_); }
+    /// FSEventStreamFlushSync hands over what the system's daemon has already given
+    /// this stream; a write made just before may not have reached that daemon. Events
+    /// arrive in order, so one for a marker written now means all before it are here.
+    void flush() override {
+        const std::uint64_t marker = ++last_marker_;
+        const auto file = std::filesystem::path(markers_.path()) / std::to_string(marker);
+        std::error_code ignored;
+        std::filesystem::create_directory(markers_.path(), ignored); // a cleaner of TMPDIR
+        const bool written = std::ofstream(file).put('.').flush().good();
+        const auto until = std::chrono::steady_clock::now() + marker_wait;
+        bool seen = false;
+        while (written && !seen && std::chrono::steady_clock::now() < until) {
+            FSEventStreamFlushSync(stream_); // unlocked: the callback takes the mutex
+            std::unique_lock lock(mutex_);
+            seen = arrived_.wait_for(lock, marker_retry, [&] { return seen_marker_ >= marker; });
+        }
+        std::filesystem::remove(file, ignored);
+        if (!seen) {
+            const std::scoped_lock lock(mutex_);
+            pending_.push_back({WatchEvent::Kind::subtree, {}}); // look at the disk instead
+        }
+    }
 
 private:
     static void callback(ConstFSEventStreamRef /*stream*/, void* info, size_t count, void* paths,
@@ -92,7 +156,22 @@ private:
         self->arrived_.notify_all();
     }
 
+    /// An event of the marker directory, which is none of the workspace's.
+    bool take_marker(std::string_view absolute) {
+        if (!absolute.starts_with(markers_.path())) {
+            return false;
+        }
+        absolute.remove_prefix(std::min(absolute.size(), markers_.path().size() + 1));
+        std::uint64_t marker = 0;
+        std::from_chars(absolute.data(), absolute.data() + absolute.size(), marker);
+        seen_marker_ = std::max(seen_marker_, marker);
+        return true;
+    }
+
     void translate(std::string_view absolute, FSEventStreamEventFlags flags) {
+        if (take_marker(absolute)) {
+            return;
+        }
         if ((flags & kFSEventStreamEventFlagRootChanged) != 0 || !absolute.starts_with(root_)) {
             pending_.push_back({WatchEvent::Kind::overflow, {}});
             return;
@@ -141,6 +220,9 @@ private:
         }
     }
 
+    MarkerDir markers_;
+    std::uint64_t last_marker_ = 0; // the owner's thread only
+    std::uint64_t seen_marker_ = 0;
     std::string root_;
     FSEventStreamRef stream_ = nullptr;
     dispatch_queue_t queue_ = nullptr;

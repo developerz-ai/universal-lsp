@@ -81,6 +81,27 @@ class LifetimeTest < Minitest::Test
     end
   end
 
+  # Ruby copies an object's finalizer before it asks initialize_copy, so a refused
+  # copy used to take the original's native handle with it when it was collected.
+  def test_collecting_a_refused_copy_leaves_the_original_open
+    GraphLite::Graph.open do |g|
+      node = g.add_node(1)
+      spied(:graph_lite_graph_destroy) do |released|
+        # Made on another thread so no stale stack slot of this one keeps them alive.
+        Thread.new do
+          200.times do
+            assert_raises(TypeError) { g.dup }
+            assert_raises(TypeError) { g.clone }
+          end
+        end.join
+        10.times { GC.start }
+        refute_includes released, [address_of(g)]
+      end
+      refute_predicate g, :closed?
+      assert_equal 1, g.node_tag(node)
+    end
+  end
+
   def test_a_pointer_cannot_be_adopted_from_outside
     GraphLite::Graph.open do |g|
       address = address_of(g)

@@ -4,29 +4,30 @@ One file per decision that has consequences someone will otherwise re-litigate.
 Numbered, dated, never deleted — a superseded ADR gets a `Superseded by` line, so
 the reasoning survives the reversal.
 
-| #                                                             | Decision                                                                                             | Status   |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------- |
-| [0001](0001-record-architecture-decisions.md)                 | Record architecture decisions                                                                        | Accepted |
-| [0002](0002-graph-lite-lives-here-under-mit.md)               | graph-lite develops in this repo, under its own license and version                                  | Accepted |
-| [0003](0003-no-external-language-servers.md)                  | No external language-server processes, ever                                                          | Accepted |
-| [0004](0004-graph-lite-c-abi.md)                              | graph-lite's embedding surface is a stable C ABI                                                     | Accepted |
-| [0005](0005-language-tiers-deep-and-breadth.md)               | Languages ship at two declared depths: deep (T2+T4) and breadth (T1+tags)                            | Accepted |
-| [0006](0006-graph-lite-csr-base-delta-overlay.md)             | graph-lite storage is a frozen CSR base plus a delta overlay                                         | Accepted |
-| [0007](0007-graph-lite-format-v2.md)                          | graph-lite format v2 replaces v1; v1 is refused, not migrated                                        | Accepted |
-| [0008](0008-graph-lite-thread-contract-snapshot-batch.md)     | graph-lite thread contract: read-only snapshots, off-graph batches, thread-safe reservation          | Accepted |
-| [0009](0009-symbol-key-and-wire-identity.md)                  | Symbol key has no range; graph ids never leave the process                                           | Accepted |
-| [0010](0010-uncertain-resolution-candidate-edges.md)          | An uncertain resolution is a `*_candidate` edge, never a certain one                                 | Accepted |
-| [0011](0011-vendored-dependency-set.md)                       | A fixed, vendored, pinned dependency set behind a license allowlist                                  | Accepted |
-| [0012](0012-agent-surface-mcp-tools.md)                       | The agent surface: fourteen MCP tools, `explore` text compatible with codegraph                      | Accepted |
-| [0013](0013-process-modes-daemon-and-runner.md)               | Two process modes: shared per-user daemon, and `--no-daemon` runner mode                             | Accepted |
-| [0014](0014-engine-cache-location-and-index-marker.md)        | Engine cache lives outside the repo; `.ulsp/index.json` is the in-repo contract                      | Accepted |
-| [0015](0015-lazy-workspaces-and-cross-process-sharing.md)     | Lazy on-demand workspaces; one cache writer per root; federation by package                          | Accepted |
-| [0016](0016-distribution-and-explicit-self-update.md)         | Distribution channels; updating is an explicit, verified command; serving never networks             | Accepted |
-| [0017](0017-git-history-as-piped-text.md)                     | Git history and profiles come in as piped text; no git reader in the engine                          | Accepted |
-| [0018](0018-plugins-from-forge-archives-pinned-by-content.md) | Community plugins are fetched as forge archives by an explicit command, pinned by commit and content | Accepted |
-| [0019](0019-no-partial-scope-paths.md)                        | Resolution stays eager and name-tracked; stack-graphs partial paths are not built                    | Proposed |
-| [0020](0020-one-cpp-function-several-declarations.md)         | A C/C++ definition has a `defines` edge to each declaration of it; queries merge them                | Accepted |
-| [0021](0021-official-plugins-load-on-first-use.md)            | An official plugin loads on first use; the build writes down what is needed before                   | Accepted |
+| #                                                             | Decision                                                                                               | Status   |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------- |
+| [0001](0001-record-architecture-decisions.md)                 | Record architecture decisions                                                                          | Accepted |
+| [0002](0002-graph-lite-lives-here-under-mit.md)               | graph-lite develops in this repo, under its own license and version                                    | Accepted |
+| [0003](0003-no-external-language-servers.md)                  | No external language-server processes, ever                                                            | Accepted |
+| [0004](0004-graph-lite-c-abi.md)                              | graph-lite's embedding surface is a stable C ABI                                                       | Accepted |
+| [0005](0005-language-tiers-deep-and-breadth.md)               | Languages ship at two declared depths: deep (T2+T4) and breadth (T1+tags)                              | Accepted |
+| [0006](0006-graph-lite-csr-base-delta-overlay.md)             | graph-lite storage is a frozen CSR base plus a delta overlay                                           | Accepted |
+| [0007](0007-graph-lite-format-v2.md)                          | graph-lite format v2 replaces v1; v1 is refused, not migrated                                          | Accepted |
+| [0008](0008-graph-lite-thread-contract-snapshot-batch.md)     | graph-lite thread contract: read-only snapshots, off-graph batches, thread-safe reservation            | Accepted |
+| [0009](0009-symbol-key-and-wire-identity.md)                  | Symbol key has no range; graph ids never leave the process                                             | Accepted |
+| [0010](0010-uncertain-resolution-candidate-edges.md)          | An uncertain resolution is a `*_candidate` edge, never a certain one                                   | Accepted |
+| [0011](0011-vendored-dependency-set.md)                       | A fixed, vendored, pinned dependency set behind a license allowlist                                    | Accepted |
+| [0012](0012-agent-surface-mcp-tools.md)                       | The agent surface: fourteen MCP tools, `explore` text compatible with codegraph                        | Accepted |
+| [0013](0013-process-modes-daemon-and-runner.md)               | Two process modes: shared per-user daemon, and `--no-daemon` runner mode                               | Accepted |
+| [0014](0014-engine-cache-location-and-index-marker.md)        | Engine cache lives outside the repo; `.ulsp/index.json` is the in-repo contract                        | Accepted |
+| [0015](0015-lazy-workspaces-and-cross-process-sharing.md)     | Lazy on-demand workspaces; one cache writer per root; federation by package                            | Accepted |
+| [0016](0016-distribution-and-explicit-self-update.md)         | Distribution channels; updating is an explicit, verified command; serving never networks               | Accepted |
+| [0017](0017-git-history-as-piped-text.md)                     | Git history and profiles come in as piped text; no git reader in the engine                            | Accepted |
+| [0018](0018-plugins-from-forge-archives-pinned-by-content.md) | Community plugins are fetched as forge archives by an explicit command, pinned by commit and content   | Accepted |
+| [0019](0019-no-partial-scope-paths.md)                        | Resolution stays eager and name-tracked; stack-graphs partial paths are not built                      | Proposed |
+| [0020](0020-one-cpp-function-several-declarations.md)         | A C/C++ definition has a `defines` edge to each declaration of it; queries merge them                  | Accepted |
+| [0021](0021-official-plugins-load-on-first-use.md)            | An official plugin loads on first use; the build writes down what is needed before                     | Accepted |
+| [0022](0022-a-route-is-a-definition.md)                       | A route is a definition of kind `route`, captured by `facts.scm` alone; the `frameworks` table is gone | Accepted |
 
 ## When to write one
 

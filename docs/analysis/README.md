@@ -444,6 +444,8 @@ has the design; the files:
 | Path                                               | Job                                                                                     |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `types/term`                                       | Hash-consed terms, union-find variables with levels, per-file arena                     |
+| `types/extensions` · `receiver_methods`            | What a member read gives when the type has no such member; methods declared outside it  |
+| `types/hoist`                                      | The names a block declares, known before it is read                                     |
 | `types/solver` · `members` · `calls`               | Worklist unification, occurs check, budget; waiting member/call/await/index constraints |
 | `types/rules`                                      | One row per node type, from each plugin's `types`                                       |
 | `types/parts`                                      | What a row's `name`, `value`, ... select: a field, or a path of child types and tokens  |
@@ -461,7 +463,8 @@ class (or a qualified owner, for a Lua class table) and its member, or — for
 `x = make()` with `make` in another file — `make`'s `Defs::type`, or a member
 path through types from other files (`Repo find()`: what `find` of the
 imported `Repo` returns), each hop a certain lookup in the file that declares
-it. Every file's imports are resolved before any file's references, so a hop
+it. `Repo apply()~` is what `apply` returns, or the `Repo` itself where the type
+has no such member; `Repo store~IStore` is the field, or an `IStore`. Every file's imports are resolved before any file's references, so a hop
 into another file never depends on resolution order. Goldens:
 `tests/analysis/types/fixtures/` (types with provenance) and
 `tests/analysis/types/projects/` (edges); `analysis_types_receiver_test` pins the

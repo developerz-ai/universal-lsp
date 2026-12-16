@@ -580,15 +580,17 @@ a child's node type, a token meaning the child after it, or `*` for the first
 named child: `names = "variable_declaration/variable_declarator"`,
 `value = "="`, `callee = "*"`. Other shapes C# and Kotlin needed:
 
-| Shape                                     | Key                                                                                                                                                                                                                                           |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Repo.Create()` of another file's type    | `static_receivers`: the resolver must find the type and a static member of it, else the receiver is unknown.                                                                                                                                  |
-| `_store` for `this._store`                | `bare_members`: a class's fields and properties are names its methods see, wherever in the body they are declared. A local, a parameter or a lambda's parameter hides them.                                                                   |
-| `record Price(Store From)`                | `parameters` on the `class` row: the header's parameters are members. `names` limits them to those holding that child.                                                                                                                        |
-| `async Task<Store> F()`                   | `promise_type = "Task"`: `await` gives the `Store`.                                                                                                                                                                                           |
-| A block's last line is its value (Kotlin) | `sequence` and `branch` rows with `block = true`: the names declared in it end with it.                                                                                                                                                       |
-| `repo.apply { put() }` (Kotlin)           | `arguments = "call_suffix/value_arguments"`: what else the suffix holds is a trailing lambda. `returns_receiver` gives the receiver back; in a lambda given to a `rebinds_self` call no bare name is read as a member of the class around it. |
-| `fun Store.twice()` (Kotlin)              | `object` on the `function` row: `this` is a `Store`, and the function is no member of the class it is written in.                                                                                                                             |
+| Shape                                     | Key                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Repo.Create()` of another file's type    | `static_receivers`: the resolver must find the type and a static member of it, else the receiver is unknown.                                                                                                                                                                                                            |
+| `_store` for `this._store`                | `bare_members`: a class's fields and properties are names its methods see, wherever in the body they are declared. A local, a parameter or a lambda's parameter hides them.                                                                                                                                             |
+| `record Price(Store From)`                | `parameters` on the `class` row: the header's parameters are members. `names` limits them to those holding that child.                                                                                                                                                                                                  |
+| `async Task<Store> F()`                   | `promise_type = "Task"`: `await` gives the `Store`.                                                                                                                                                                                                                                                                     |
+| A block's last line is its value (Kotlin) | `sequence` and `branch` rows with `block = true`: the names declared in it end with it.                                                                                                                                                                                                                                 |
+| `repo.apply { put() }` (Kotlin)           | `arguments = "call_suffix/value_arguments"`: what else the suffix holds is a trailing lambda. `returns_receiver` gives the receiver back, unless its type has a member of that name: then that member's result. In a lambda given to a `rebinds_self` call no bare name is read as a member of the class around it.     |
+| `class Repo(IStore store)` (C#)           | `arguments` on the `class` row: the header's parameters are no members. A method reads one after what the class and its bases have; a field's initializer reads the parameter.                                                                                                                                          |
+| `Store?`, `x ?? y`, `x!!`, `x?.y`         | The annotation form `optional`. `present` on an `operator`, `branch` or `transparent` row: the part that is the value only when it is not null. `optional` on a `member`, `call` or `cast` row: null too when the object is, or when the value is no such type. A hover shows the null; a member read looks through it. |
+| `fun Store.twice()` (Kotlin)              | `object` on the `function` row: `this` is a `Store`. The function is no member of the class it is written in, and is seen in that class only; a top-level one is seen everywhere, after the type's own members.                                                                                                         |
 
 Shapes a language that declares no types needs (Ruby):
 
@@ -597,11 +599,12 @@ Shapes a language that declares no types needs (Ruby):
 | A name is what it is assigned                    | `agreeing_writes`: a local, a field or a method's result has a type only when every value written to it has that type, `nullish` ones aside. One write nobody can read (a parameter, a pattern, `+=`) makes it unknown. The lexical hint (`x = Foo.new`) obeys it too. |
 | The last line is the result                      | A `sequence` row on each body, `names` = a child that gives no value (`ensure`); `alternatives` = children that may give the value instead (`rescue`).                                                                                                                 |
 | `if`, `case`, `a ? b : c`, <code>a \|\| b</code> | A `branch` row with `alternatives` = the fields or child nodes holding a value; an `operator` row with `alternatives` = its operand fields. A branch ending in a call from `never` (`raise`) gives none.                                                               |
+| `a && b`                                         | An `operator` row with both sides in `alternatives` and `absent` = the left one: it is the value when it is null or false. `b` alone is the type only where `a` can be neither.                                                                                        |
 | A bare name may be a method                      | `self_calls`: a name no local has is a call on `self`. `isolated` on a `function` or `class` row hides the locals around it. In a class body, a block runs on an unknown `self`; `rebinds_self` lists members that do the same.                                        |
 | `module M` mixed into anything                   | `mixin` on the `class` row: `self` is unknown in its methods.                                                                                                                                                                                                          |
 | `Shop::Store`, reopened classes                  | `nested_types` = the separator, so types are named by path; `open_classes`, so a member this file does not declare is looked up in the others.                                                                                                                         |
 | `attr_reader :store`                             | `attributes`: the call, the field's `prefix`, and whether it `reads` or `writes`. A field anyone may write has no type.                                                                                                                                                |
-| `Store.new`, `Struct.new(:a)`                    | `constructor` and `class_factories`.                                                                                                                                                                                                                                   |
+| `Store.new`, `Struct.new(:a)`                    | `constructor` and `class_factories`. A class that defines `self.new`, or inherits one from a class of the file, gives what that returns. A constant the file assigns again is every value it is given, the class of that name one of them.                             |
 
 PHP declares what members and parameters are and nothing about locals, so it
 takes `agreeing_writes` beside annotations, and a parameter's type is one more
@@ -614,8 +617,11 @@ write to it:
 | `__construct(private Repo $repo)` | `property` on the `parameter` row: a member too, of that name.                                                                                                        |
 | `$a ?: $b`                        | `value` on the `branch` row: the value when the first of `alternatives` is absent.                                                                                    |
 
-A method whose result is `self` (or `new` in a class method) is stored as
-`self`: the caller gets the type it called the method on, a subclass included.
+A method that returns the instance it runs on is stored as `self`: the caller gets
+the type it called the method on, a subclass included. In Ruby that is a method
+ending in `self`, or in `new` in a class method; in PHP one that declares `static`
+or returns `$this`. PHP's `self` is not that: it is the class it is written in, so
+with `Base::build(): self`, `Child::build()` is a `Base`, and `new self` makes one.
 
 What a typed language must leave unknown, because saying more would be a guess:
 a literal whose type follows its use (Rust `1`, a Go untyped constant), a
@@ -628,7 +634,9 @@ first value (`s, err := New()` types `s`; the hover of `New` shows that one
 result). Ruby adds two: a subclass that overrides a method or assigns an
 inherited field is not looked for, so a type is what the class itself gives, and
 a block is taken to run on the `self` around it unless `rebinds_self` or a class
-body says otherwise. PHP shares the first, and adds one: a call that may rebind a
+body says otherwise. A name of `never` is the usual one unless this file defines a method
+of that name. In C#, a header parameter is taken to be meant when no base the
+project holds has a member of that name. PHP shares the first, and adds one: a call that may rebind a
 variable it is given (`preg_match($p, $s, $m)`, `extract()`, `$$name = 1`) is not
 taken as a write. Hovers are spelled in the `style` the table names.
 

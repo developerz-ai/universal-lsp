@@ -245,6 +245,35 @@ TEST_F(DaemonIdleTest, RestingMemoryDoesNotGrowAcrossLoadAndEvictCycles) {
 #endif
 }
 
+// A session left open on an idle project: the workspace's threads, watch and
+// mappings go, and so does its heap — what it left in the interactive workers'
+// heaps included, which stay because the session does.
+TEST_F(DaemonIdleTest, AnOffloadedWorkspaceCostsNothingWhileItsSessionStays) {
+    extra_env_["ULSP_WORKSPACE_IDLE_MS"] = "50";
+    test::make_chain_repo(repo("a"), "alpha", 300);
+    auto daemon_process = ulsp({"daemon", "run"}, home());
+    ASSERT_TRUE(test::wait_until([&] { return fs::exists(socket()); }));
+    const pid_t pid = daemon_process->pid();
+    auto session = mcp(repo("a"));
+    EXPECT_TRUE(test::settled(session.client->settle()));
+    for (int i = 0; i < 300; i += 10) {
+        (void)session.client->tool("explore", R"({"query":"alphaFn)" + std::to_string(i) + R"("})");
+    }
+    ASSERT_TRUE(test::wait_until([&] { return field(stats(), "workspaces_loaded") == "0"; }));
+    EXPECT_EQ(field(stats(), "sessions"), "1");
+    EXPECT_TRUE(test::wait_until([&] { return descriptors(pid, "inotify") == 0; }));
+    EXPECT_TRUE(test::wait_until([&] { return mappings_under(pid, cache()) == 0; }));
+#if !ULSP_TEST_SANITIZED
+    const auto anon = [&] { return daemon::read_footprint(proc(pid))->anon_rss; };
+    EXPECT_TRUE(test::wait_until([&] { return anon() <= anon_budget; }, 10s)) << anon();
+    RecordProperty("offloaded_anon_kib", std::to_string(anon() / 1024));
+#endif
+    EXPECT_NE(session.client->tool("search", R"({"query":"alphaFn7"})").find("alphaFn7"),
+              std::string::npos);
+    session.process->close_input();
+    EXPECT_EQ(session.process->wait(), 0);
+}
+
 /// A listening socket at `path`, as systemd's ulsp.socket would hold it.
 int listen_at(const fs::path& path) {
     fs::create_directories(path.parent_path());

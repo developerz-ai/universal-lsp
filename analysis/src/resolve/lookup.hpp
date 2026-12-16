@@ -31,6 +31,7 @@
 namespace ulsp::analysis::resolve {
 
 struct CppUnit;
+class CppFunctions;
 
 struct Workspace {
     explicit Workspace(std::string root) : config(std::move(root)) {}
@@ -61,6 +62,8 @@ struct Workspace {
     std::map<std::pair<std::vector<FileId>, Sid>, ExportWalk> export_walks;
     /// Root file -> its C/C++ translation unit, for the same batch.
     FlatMap<FileId, std::shared_ptr<CppUnit>> cpp_units;
+    /// Qualified name -> the C/C++ functions its rows are, for the same batch.
+    FlatMap<Sid, std::shared_ptr<CppFunctions>> cpp_functions;
     /// Base references being resolved (file << 32 | reference), one inside
     /// another: naming a base can search a class scope, and searching a class
     /// scope names its bases. Meeting one again is a cycle, with no answer
@@ -170,6 +173,11 @@ private:
     bool takes_arguments(SymRef target);
     /// `targets` without the overloads that cannot take the call, unless none can.
     void keep_viable(std::vector<SymRef>& targets);
+    // cpp_entities.cpp
+    /// One target for each C/C++ function. True when a C file's includes show a
+    /// declaration: `targets` is then what they show, for certain.
+    bool cpp_entities(std::vector<SymRef>& targets);
+    // cpp_overloads.cpp
     /// A base of `cls` this file does not prove, under whose name some class
     /// has a member `name`: a bare `name` in `cls` may be that one.
     bool base_may_have(SymRef cls, Sid name, int depth = 0);

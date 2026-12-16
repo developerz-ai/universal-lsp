@@ -206,14 +206,14 @@ TEST(CppDoubt, AnArgumentsNamespaceAddsAnOverloadOfTheSameName) {
     EXPECT_EQ(targets(files), (Targets{"? main.cpp:2", "? n.hpp:4", "n.hpp:3"}));
 }
 
-TEST(CppDoubt, OnlyTheDeclaredOverloadsDefinitionIsAdded) {
+TEST(CppDoubt, ADefinitionElsewhereLeavesNoDoubt) {
     const Files files{{"n.hpp", "#pragma once\nnamespace n {\nvoid f(int);\n}\n"},
                       {"other.cpp", "namespace n {\nvoid f(double) {}\n}\n"},
                       {"main.cpp", "#include \"n.hpp\"\nvoid run() { n::f(1); }\n"}};
     EXPECT_EQ(targets(files), Targets{"n.hpp:3"});
     auto defined = files;
-    defined["n.cpp"] = "#include \"n.hpp\"\nvoid n::f(const int a) {}\n";
-    EXPECT_EQ(targets(defined), (Targets{"? n.cpp:2", "? n.hpp:3"}));
+    defined["n.cpp"] = "#include \"n.hpp\"\nvoid n::f(const int a) {}\n"; // one function
+    EXPECT_EQ(targets(defined), Targets{"n.hpp:3"});
 }
 
 // No include shows the definition: a guess, however it is spelled.

@@ -37,7 +37,8 @@ struct IndexBackendOptions {
     /// diagnostics are published.
     std::chrono::milliseconds diagnostics_delay{150};
     /// Test seam: runs as each request handler starts, on its worker, with
-    /// the request's stop token. Null in production.
+    /// the request's stop token; and as "textDocument/publishDiagnostics"
+    /// before diagnostics look at the index. Null in production.
     std::function<void(std::string_view method, const std::stop_token& stop)> on_request;
 };
 

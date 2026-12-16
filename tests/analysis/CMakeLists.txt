@@ -67,7 +67,8 @@ target_compile_definitions(analysis_random_saves_test PRIVATE
 ulsp_add_test(analysis_resolve_test
     SOURCES resolve_test.cpp resolve_language_test.cpp resolve_java_test.cpp resolve_cpp_namespace_review_test.cpp
             resolve_cpp_using_test.cpp resolve_cpp_using_extra_test.cpp resolve_cpp_lookup_test.cpp
-            resolve_cpp_overloads_test.cpp resolve_cpp_class_names_test.cpp
+            resolve_cpp_overloads_test.cpp resolve_cpp_entity_test.cpp
+            resolve_cpp_class_names_test.cpp
             resolve_cpp_doubt_test.cpp resolve_cpp_visits_test.cpp
             resolve_cpp_includes_test.cpp resolve_inheritance_test.cpp
             resolve_unseen_names_test.cpp capture_vocabulary_test.cpp

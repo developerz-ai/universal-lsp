@@ -1,5 +1,6 @@
 #include "cpp_lookup.hpp"
 
+#include "cpp_entities.hpp"
 #include "cpp_paths.hpp"
 #include "lookup.hpp"
 
@@ -449,6 +450,7 @@ bool CppLookup::member_using(SymRef cls, std::string_view name) {
 
 Outcome CppLookup::outcome(CppFound found, RefContext context) const {
     lookup_.keep_viable(found.targets);
+    merge_cpp_entities(ws_, root_, found.targets);
     if (found.targets.empty()) {
         Outcome out;
         out.kind = found.hidden ? Outcome::Kind::parked : Outcome::Kind::none;

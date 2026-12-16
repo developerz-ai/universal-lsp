@@ -354,6 +354,12 @@ private:
                 return;
             }
             registry_.tick(); // evictions start here; their threads are joined next time
+            if (const auto unloads = registry_.unloads(); unloads != unloads_seen_) {
+                unloads_seen_ = unloads;
+                if (pool_) {
+                    pool_->release_free_heaps(); // sessions stay, the workspace's memory must not
+                }
+            }
             review();
         });
     }
@@ -393,6 +399,7 @@ private:
     std::map<std::uint64_t, std::unique_ptr<Connection>> connections_;
     std::vector<std::weak_ptr<Pending>> handshakes_;
     std::uint64_t next_id_ = 0;
+    std::uint64_t unloads_seen_ = 0;
     std::chrono::steady_clock::time_point next_sweep_;
     bool draining_ = false;
     bool maintaining_ = false;

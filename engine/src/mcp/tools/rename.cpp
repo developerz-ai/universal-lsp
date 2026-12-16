@@ -39,7 +39,14 @@ using Site = indexer::ReferenceSite;
 render::Frame rename(const ToolEnv& env, const RenameParams& p) {
     const auto& snap = *env.snap;
     render::Frame f;
-    const auto row = detail::one_symbol(snap, p.spec, "rename", f, true);
+    // A C/C++ function's declarations and its definition are one symbol.
+    const auto named = detail::lookup(snap, p.spec);
+    const auto entity = named.empty() ? std::vector<std::uint32_t>{}
+                                      : snap.graph().entity(snap.row_node(named.front()));
+    const bool one = std::ranges::all_of(named, [&](indexer::Row r) {
+        return std::ranges::find(entity, snap.row_node(r)) != entity.end();
+    });
+    const auto row = detail::one_symbol(snap, p.spec, "rename", f, !one);
     if (!row) {
         return f;
     }
@@ -50,18 +57,22 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
                           "pass a valid identifier different from \"" + old_name + "\"");
     }
     const auto node = snap.row_node(*row);
-    const auto file = snap.row_file(*row);
-    const auto& facts = snap.files()[file]->extracted->facts();
-    const auto name_span = facts.defs.name_range[snap.row_def(*row)].bytes;
     std::vector<Site> sites = indexer::reference_sites(snap, node);
-    const Site definition{file, name_span.begin, name_span.end, true, node};
-    std::erase_if(sites,
-                  [&](const Site& s) { return s.file == file && s.begin == name_span.begin; });
-    sites.insert(std::lower_bound(sites.begin(), sites.end(), definition,
-                                  [](const Site& a, const Site& b) {
-                                      return std::tie(a.file, a.begin) < std::tie(b.file, b.begin);
-                                  }),
-                 definition);
+    for (const auto twin : snap.graph().entity(node)) {
+        const auto twin_row = snap.graph().ref(twin).row;
+        const auto file = snap.row_file(twin_row);
+        const auto& facts = snap.files()[file]->extracted->facts();
+        const auto name_span = facts.defs.name_range[snap.row_def(twin_row)].bytes;
+        const Site definition{file, name_span.begin, name_span.end, true, twin};
+        std::erase_if(sites,
+                      [&](const Site& s) { return s.file == file && s.begin == name_span.begin; });
+        sites.insert(std::lower_bound(sites.begin(), sites.end(), definition,
+                                      [](const Site& a, const Site& b) {
+                                          return std::tie(a.file, a.begin) <
+                                                 std::tie(b.file, b.begin);
+                                      }),
+                     definition);
+    }
     std::vector<Site> candidates;
     for (const auto& s : sites) {
         if (!s.certain) {

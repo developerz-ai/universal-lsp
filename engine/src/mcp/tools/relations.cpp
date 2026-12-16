@@ -59,7 +59,13 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
     std::vector<Reached> out;
     std::set<std::uint32_t> guessed;
     std::vector<bool> seen(g.size(), false);
-    seen[start] = true;
+    // A C/C++ function's nodes are one: seen together.
+    const auto mark = [&](std::uint32_t node) {
+        for (const auto twin : g.entity(node)) {
+            seen[twin] = true;
+        }
+    };
+    mark(start);
     std::deque<std::pair<std::uint32_t, std::uint32_t>> queue{{start, 0}};
     const bool in = incoming(direction);
     while (!queue.empty()) {
@@ -68,24 +74,32 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
         if (d == depth) {
             continue;
         }
-        for (const auto edges : direction == "overrides" ? std::vector{g.in(n), g.out(n)}
-                                                         : std::vector{in ? g.in(n) : g.out(n)}) {
-            for (const auto& e : edges) {
-                if (!wanted(direction, e.kind) || seen[e.node]) {
-                    continue;
-                }
-                if (certain_only && !indexer::certain(e)) {
-                    guessed.insert(e.node);
-                    continue;
-                }
-                seen[e.node] = true;
-                out.push_back({e.node, d + 1, e, false});
-                queue.emplace_back(e.node, d + 1);
+        const bool both = direction == "overrides";
+        auto edges = in || both ? g.entity_in(n) : g.entity_out(n);
+        if (both) {
+            const auto outgoing = g.entity_out(n);
+            edges.insert(edges.end(), outgoing.begin(), outgoing.end());
+        }
+        for (const auto& e : edges) {
+            if (!wanted(direction, e.kind) || seen[e.node]) {
+                continue;
             }
+            if (certain_only && !indexer::certain(e)) {
+                guessed.insert(e.node);
+                continue;
+            }
+            mark(e.node);
+            out.push_back({e.node, d + 1, e, false});
+            queue.emplace_back(e.node, d + 1);
         }
     }
-    const auto unseen = std::ranges::count_if(guessed, [&](std::uint32_t n) { return !seen[n]; });
-    return {std::move(out), static_cast<std::size_t>(unseen)};
+    std::set<std::uint32_t> unseen;
+    for (const auto n : guessed) {
+        if (!seen[n]) {
+            unseen.insert(g.canonical(n));
+        }
+    }
+    return {std::move(out), unseen.size()};
 }
 
 struct RelationsParams {

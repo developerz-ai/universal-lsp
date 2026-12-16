@@ -1,0 +1,79 @@
+// Private to WorkspaceHost's translation units: what a loaded workspace holds,
+// and how any thread hands the host thread a task.
+#ifndef ULSP_ENGINE_SRC_SESSION_HOST_IMPL_HPP
+#define ULSP_ENGINE_SRC_SESSION_HOST_IMPL_HPP
+
+#include "engine/core/thread_pool.hpp"
+#include "engine/session/cache_writer.hpp"
+#include "engine/session/workspace_host.hpp"
+
+#include <exception>
+#include <memory>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace ulsp::session {
+
+/// Everything a loaded workspace holds; destroyed index first (it
+/// checkpoints through the pool), then the watch, the lock, the pool.
+struct WorkspaceHost::Loaded {
+    std::unique_ptr<core::BackgroundPool> pool;
+    std::unique_ptr<CacheWriterLock> lock;
+    std::unique_ptr<CheckpointWatch> watch;
+    std::unique_ptr<indexer::WorkspaceIndex> index;
+    std::vector<std::string> live;
+    std::uint64_t live_epoch = ~std::uint64_t{0};
+    std::uint64_t reloads = 0;
+
+    CacheRole role() const noexcept { return lock->held() ? CacheRole::writer : CacheRole::reader; }
+
+    Loaded() = default;
+    ~Loaded() = default;
+    Loaded(const Loaded&) = delete;
+    Loaded& operator=(const Loaded&) = delete;
+    Loaded(Loaded&&) = delete;
+    Loaded& operator=(Loaded&&) = delete;
+};
+
+template <class F>
+auto WorkspaceHost::post(F fn)
+    -> std::future<decltype(fn(std::declval<const std::stop_token&>()))> {
+    using T = decltype(fn(std::declval<const std::stop_token&>()));
+    auto promise = std::make_shared<std::promise<T>>();
+    std::future<T> future = promise->get_future();
+    {
+        const std::scoped_lock lock(queue_mutex_);
+        queue_.emplace_back([promise, fn = std::move(fn)](const std::stop_token& stop) mutable {
+            try {
+                if constexpr (std::is_void_v<T>) {
+                    fn(stop);
+                    promise->set_value();
+                } else {
+                    promise->set_value(fn(stop));
+                }
+            } catch (...) {
+                promise->set_exception(std::current_exception());
+            }
+        });
+        if (!running_) {
+            if (thread_.joinable()) {
+                thread_.join(); // the previous one exited by itself
+            }
+            try {
+                thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
+            } catch (...) {
+                queue_.pop_back(); // no thread: the next request starts one
+                throw;
+            }
+            running_ = true; // `run` waits for queue_mutex_ before it reads this
+        }
+    }
+    queue_cv_.notify_all();
+    return future;
+}
+
+} // namespace ulsp::session
+
+#endif // ULSP_ENGINE_SRC_SESSION_HOST_IMPL_HPP

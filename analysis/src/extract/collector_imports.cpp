@@ -78,6 +78,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         std::string spec;
         bool reexport = false;
         bool wildcard = false;
+        bool angled = false;
         const auto first = static_cast<std::uint32_t>(f.imports.bound_names.size());
         std::pmr::unordered_set<std::uint64_t> seen(scratch_);
         for (; i < imports_.size() && span_key(imports_[i].statement) == key; ++i) {
@@ -86,6 +87,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             wildcard = wildcard || p.wildcard;
             if (spec.empty() && !ts_node_is_null(p.source)) {
                 spec = import_spec(p.prefix, p.source);
+                angled = std::string_view(ts_node_type(p.source)) == "system_lib_string";
             }
             if (!ts_node_is_null(p.name) && seen.insert(span_key(p.name)).second) {
                 f.imports.bound_names.push_back(
@@ -103,6 +105,9 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         }
         if (std::string_view(ts_node_type(statement)) == "import_alias") {
             spec.insert(0, "namespace ");
+        }
+        if (angled) {
+            f.cpp.edit().angled.push_back(static_cast<std::uint32_t>(f.imports.spec.size()));
         }
         f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);

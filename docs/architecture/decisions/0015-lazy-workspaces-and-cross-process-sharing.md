@@ -1,6 +1,6 @@
 # 0015 — Lazy, on-demand workspaces and cross-process sharing
 
-**Status:** Accepted
+**Status:** Accepted, amended below (idle offload under attached sessions)
 **Date:** 2026-12-07
 
 ## Context
@@ -91,3 +91,23 @@ daemon exits, so a new-version client waits for the old daemon's sessions to end
 **Rejected.** A watchdog or keep-alive ping (a wake-up by design); libsystemd (a
 dependency for two datagrams and one environment check); `PrivateTmp=` in the unit
 (repositories under `/tmp` would vanish from the daemon's view).
+
+## Amendment (2026-12-15): idle offload under attached sessions
+
+**Context.** Eviction started only once a workspace had no session. Coding agents keep
+sessions open for days over up to ten projects, so nothing was ever evicted.
+
+**Decision.** A workspace no client request used for `ULSP_WORKSPACE_IDLE_MS` (default
+1 h) is unloaded, sessions attached or not, and reloads on its next request. What counts
+as a use, and what happens to open documents, requests in flight, handles and epochs, is
+[daemon.md, "Idle offload"](../../engine/daemon.md#idle-offload). The grace period, the
+budget and the daemon's idle exit keep their rules.
+
+**Consequences.** The first request after an idle hour pays the reload. The history
+behind `changes_since` restarts with it. Every path that reads a workspace must tolerate
+it being evicted under a live session: an LSP request reloads it, where it used to
+answer from the open documents alone for the rest of the session.
+
+**Rejected.** Keeping a workspace loaded while a document is open in it (an editor left
+open is the case this is for, and buffers never lived in the index); counting watcher
+events as use (a build writing files would keep an abandoned project in memory).

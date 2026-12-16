@@ -20,7 +20,7 @@ bool proven(const QueryEdge& edge) noexcept {
 } // namespace
 
 bool is_dependency(EdgeKind kind) noexcept {
-    return kind != EdgeKind::contains && kind != EdgeKind::co_changes;
+    return kind != EdgeKind::contains && kind != EdgeKind::co_changes && kind != EdgeKind::defines;
 }
 
 std::optional<ParameterRef> keyword_parameter(const IndexSnapshot& snap, std::uint32_t file,
@@ -144,7 +144,8 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
     const std::string_view name = table.name(subject.row);
     std::vector<ReferenceSite> sites;
     std::set<std::uint32_t> sources;
-    for (const QueryEdge& e : snap.graph().in(node)) {
+    const auto entity = snap.graph().entity(node);
+    for (const QueryEdge& e : snap.graph().entity_in(node)) {
         if (!is_dependency(e.kind) || !sources.insert(e.node).second) {
             continue;
         }
@@ -152,8 +153,9 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
         bool ambiguous = false;
         for (const QueryEdge& o : snap.graph().out(e.node)) {
             const NodeRef& other = snap.graph().ref(o.node);
-            ambiguous = ambiguous ||
-                        (other.row != kNoIndex && o.node != node && table.name(other.row) == name);
+            ambiguous = ambiguous || (other.row != kNoIndex && is_dependency(o.kind) &&
+                                      std::ranges::find(entity, o.node) == entity.end() &&
+                                      table.name(other.row) == name);
         }
         sites_in_source(snap, e.node, name, proven(e) && !ambiguous, sites);
     }

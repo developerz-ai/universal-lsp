@@ -27,6 +27,12 @@ ulsp_add_test(engine_daemon_registry_test
     LABELS     integration concurrency
     PROCESSORS 4)
 
+# Idle offload in-process, on a fake clock (docs/engine/daemon.md, "Idle offload").
+ulsp_add_test(engine_daemon_offload_test
+    SOURCES offload_test.cpp
+    LINK    ulsp::daemon
+    LABELS  integration concurrency)
+
 foreach(suite daemon_process runner_process)
     ulsp_add_test(engine_${suite}_test
         SOURCES ${suite}_test.cpp

@@ -132,7 +132,7 @@ std::string callees(const IndexSnapshot& snap, const std::vector<Row>& rows) {
         const auto node = snap.row_node(r);
         std::vector<std::string> called;
         std::set<std::uint32_t> seen;
-        for (const auto& e : snap.graph().out(node)) {
+        for (const auto& e : snap.graph().entity_out(node)) {
             if (!analysis::graph::is_call(e.kind) || !provenance(e).empty() || e.node == node ||
                 !seen.insert(e.node).second) {
                 continue;

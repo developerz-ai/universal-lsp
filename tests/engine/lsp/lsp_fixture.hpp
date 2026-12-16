@@ -47,19 +47,19 @@ public:
     std::string wait(const std::function<bool(const rpc::JsonValue&)>& match,
                      const std::string& what, std::size_t from = 0) {
         std::unique_lock lock(mutex_);
-        std::string found;
+        std::optional<std::string> found;
         const bool ok = arrived_.wait_for(lock, wait_limit, [&] {
-            for (std::size_t i = from; i < messages_.size(); ++i) {
-                const auto doc = rpc::JsonDoc::parse(messages_[i]);
-                if (match(doc.root())) {
-                    found = messages_[i];
-                    return true;
-                }
-            }
-            return false;
+            found = find(match, from);
+            return found.has_value();
         });
         EXPECT_TRUE(ok) << "no message: " << what;
-        return found;
+        return found.value_or("");
+    }
+
+    /// Whether such a message was sent already.
+    bool has(const std::function<bool(const rpc::JsonValue&)>& match) {
+        const std::scoped_lock lock(mutex_);
+        return find(match, 0).has_value();
     }
 
     std::size_t size() {
@@ -68,6 +68,17 @@ public:
     }
 
 private:
+    std::optional<std::string> find(const std::function<bool(const rpc::JsonValue&)>& match,
+                                    std::size_t from) const {
+        for (std::size_t i = from; i < messages_.size(); ++i) {
+            const auto doc = rpc::JsonDoc::parse(messages_[i]);
+            if (match(doc.root())) {
+                return messages_[i];
+            }
+        }
+        return std::nullopt;
+    }
+
     std::mutex mutex_;
     std::condition_variable arrived_;
     std::vector<std::string> messages_;
@@ -122,7 +133,10 @@ protected:
         registry.host.clock = &clock_;
         registry.host.cache_env = cache_env();
         registry.host.threads = index_threads_;
-        registry.host.watcher = [](const fs::path&) {
+        registry.host.watcher = [this](const fs::path&) {
+            if (on_load_) {
+                on_load_();
+            }
             return std::make_unique<watch::NullWatcher>();
         };
         registry_.emplace(std::move(registry));
@@ -220,19 +234,29 @@ protected:
         (void)request("textDocument/documentSymbol",
                       R"({"textDocument":{"uri":")" + doc_uri + R"("}})");
         clock_.advance(std::chrono::milliseconds{150});
-        const std::string body = log_.wait(
-            [&](const rpc::JsonValue& m) {
-                const auto method = m.field("method");
-                if (!method.present() || method.as_string() != "textDocument/publishDiagnostics") {
-                    return false;
-                }
-                const auto p = m.require("params");
-                return p.require("uri").as_string() == doc_uri && p.field("version").present() &&
-                       p.require("version").as_int() == version;
-            },
-            "diagnostics for " + doc_uri + " v" + std::to_string(version));
+        return published(doc_uri, version);
+    }
+
+    /// The same once the debounce is over: asks nothing, only waits.
+    std::shared_ptr<rpc::JsonDoc> published(const std::string& doc_uri, std::int64_t version) {
+        const std::string body =
+            log_.wait(diagnostics_of(doc_uri, version),
+                      "diagnostics for " + doc_uri + " v" + std::to_string(version));
         replies_.push_back(std::make_shared<rpc::JsonDoc>(rpc::JsonDoc::parse(body)));
         return replies_.back();
+    }
+
+    static std::function<bool(const rpc::JsonValue&)> diagnostics_of(std::string doc_uri,
+                                                                     std::int64_t version) {
+        return [doc_uri = std::move(doc_uri), version](const rpc::JsonValue& m) {
+            const auto method = m.field("method");
+            if (!method.present() || method.as_string() != "textDocument/publishDiagnostics") {
+                return false;
+            }
+            const auto p = m.require("params");
+            return p.require("uri").as_string() == doc_uri && p.field("version").present() &&
+                   p.require("version").as_int() == version;
+        };
     }
 
     static std::string json_string(const std::string& text) {
@@ -252,6 +276,8 @@ protected:
 
     TempDir scratch_;
     core::FakeClock clock_;
+    /// Runs on the host thread as it begins to load an index; set while none is.
+    std::function<void()> on_load_;
     core::Logger logger_{quiet_log(), clock_};
     core::InteractivePool pool_{4};
     MessageLog log_;

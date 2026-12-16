@@ -49,8 +49,13 @@ rpc::MutVal definition(Service& service, rpc::RequestContext& context, const Vie
         return result;
     }
     Places places(service);
-    return locations(context.out(), places, resolve(service, view, *cursor, context.stop()),
-                     service.encoding(), context.stop());
+    auto symbols = resolve(service, view, *cursor, context.stop());
+    for (std::size_t i = 0, found = symbols.size(); i < found; ++i) {
+        for (Symbol& twin : twins(service, symbols[i], context.stop())) {
+            symbols.push_back(std::move(twin));
+        }
+    }
+    return locations(context.out(), places, symbols, service.encoding(), context.stop());
 }
 
 /// `*pkg.Foo<T>`, `&mut pkg.Foo`, `pkg.Foo[]` -> `pkg.Foo`.
@@ -80,7 +85,7 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
     if (const auto seen = facts.binding_at(rows, cursor->enclosing, cursor->begin); seen.row) {
         path = type_path(facts.str(facts.bindings.type[*seen.row]));
     }
-    const Context ctx = context_of(service, *view);
+    const Context ctx = context_of(service, *view, context.stop());
     auto import_result = type_import(service, facts, *view, path, ctx, *cursor, context.stop());
     auto* imported = import_result ? &*import_result : nullptr;
     const bool local_alias = imported && !imported->local_alias.empty();

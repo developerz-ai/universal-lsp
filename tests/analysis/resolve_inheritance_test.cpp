@@ -119,7 +119,9 @@ TEST(ResolveInheritance, CppMemberCallReachesItsDefinitionInTheSameFile) {
         return test::reference_edges(g);
     };
     EXPECT_EQ(calls("void step(int);"), "a.cpp -imports[resolved]-> a.hpp\n"
-                                        "a.cpp:n::C::go -calls[resolved]-> a.cpp:n::C::step\n");
+                                        "a.cpp:n::C::go -calls[resolved]-> a.cpp:n::C::step\n"
+                                        "a.cpp:n::C::go -defines[resolved]-> a.hpp:n::C::go\n"
+                                        "a.cpp:n::C::step -defines[resolved]-> a.hpp:n::C::step\n");
     EXPECT_EQ(calls("void step(int); void step(long);").find("-calls["), std::string::npos);
 }
 
@@ -131,14 +133,17 @@ TEST(ResolveInheritance, CppMemberCallReachesTheOverloadThatFits) {
                 {"a.cpp", "#include \"a.hpp\"\nnamespace n {\n"
                           "void C::go() { step(); }\nvoid C::step() {}\n}\n"}});
     EXPECT_EQ(test::reference_edges(g), "a.cpp -imports[resolved]-> a.hpp\n"
-                                        "a.cpp:n::C::go -calls[resolved]-> a.cpp:n::C::step\n");
+                                        "a.cpp:n::C::go -calls[resolved]-> a.cpp:n::C::step\n"
+                                        "a.cpp:n::C::go -defines[resolved]-> a.hpp:n::C::go\n"
+                                        "a.cpp:n::C::step -defines[resolved]-> a.hpp:n::C::step\n");
 }
 
 TEST(ResolveInheritance, CppMemberCallReachesItsDefinitionInTheClasssOwnFile) {
     CodeGraph g;
     test::load(g,
                {{"a.cpp", "class C { void go() { step(); } void step(); };\nvoid C::step() {}\n"}});
-    EXPECT_EQ(test::reference_edges(g), "a.cpp:C::go -calls[resolved]-> a.cpp:C::step\n");
+    EXPECT_EQ(test::reference_edges(g), "a.cpp:C::go -calls[resolved]-> a.cpp:C::step\n"
+                                        "a.cpp:C::step -defines[resolved]-> a.cpp:C::step\n");
 }
 
 /// `C(1)` inside C names C, whose constructor is no second function.

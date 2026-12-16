@@ -71,7 +71,12 @@ enum class EdgeKind : std::uint8_t {
     tests,
     mentions,
     co_changes,
+    /// A C/C++ function's one definition -> each declaration of it: one entity.
+    /// Calls land on either end; queries merge them (indexer::entity).
+    defines,
 };
+
+inline constexpr EdgeKind kLastEdgeKind = EdgeKind::defines;
 
 enum class Provenance : std::uint8_t {
     /// Proven by a declared rule: local scope, an import, the same module.
@@ -125,6 +130,9 @@ std::optional<EdgeKind> edge_kind(extract::RefContext context) noexcept;
 EdgeKind candidate_of(EdgeKind certain);
 
 bool is_candidate(EdgeKind kind) noexcept;
+
+/// `calls_candidate` → `calls`; a kind that is no candidate is itself.
+EdgeKind certain_of(EdgeKind kind) noexcept;
 
 /// `calls` or `calls_candidate`: what "callers" and "callees" count. A trait
 /// implemented, a type named, a value read are relations of their own kind,

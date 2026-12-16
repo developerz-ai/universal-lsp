@@ -176,6 +176,27 @@ void spell_head(TSNode list, std::string_view source, std::string& out) {
     out += '>';
 }
 
+/// What the function declared by `node` returns. Templates overload on it.
+void spell_result(TSNode node, std::string_view source, std::string& out) {
+    if (const auto type = field_of(node, "type"); !ts_node_is_null(type)) {
+        spell_type(type, false, source, out);
+    }
+    for (auto at = field_of(node, "declarator"); !ts_node_is_null(at);
+         at = type_of(at) == "reference_declarator" ? ts_node_named_child(at, 0)
+                                                    : field_of(at, "declarator")) {
+        if (type_of(at) == "function_declarator") {
+            for (std::uint32_t i = 0; i < ts_node_named_child_count(at); ++i) {
+                if (const auto child = ts_node_named_child(at, i);
+                    type_of(child) == "trailing_return_type") {
+                    spell_type(child, false, source, out);
+                }
+            }
+            return;
+        }
+        out += parse::node_text(ts_node_child(at, 0), source); // `*`, `&`, `&&`
+    }
+}
+
 /// `f(T)`: `T` may be another name of `void`, and then `f` takes nothing.
 bool may_be_void(TSNode parameter) {
     const auto type = type_of(field_of(parameter, "type"));
@@ -252,7 +273,7 @@ void CppArities::function(TSNode node, std::string_view source) {
         const auto after = ts_node_child(node, i);
         if (type_of(after) == "type_qualifier" || type_of(after) == "ref_qualifier" ||
             type_of(after) == "requires_clause") {
-            types += parse::node_text(after, source); // `at() const` overloads `at()`
+            spell_type(after, false, source, types); // `at() const` overloads `at()`
             types += ';';
         }
     }
@@ -287,8 +308,11 @@ void CppArities::templated(TSNode node, std::string_view source) {
         }
     }
     for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-        if (const auto name = function_name(ts_node_named_child(node, i))) {
-            templated_.push_back({*name, head});
+        const auto declared = ts_node_named_child(node, i);
+        if (const auto name = function_name(declared)) {
+            auto signature = head;
+            spell_result(declared, source, signature);
+            templated_.push_back({*name, std::move(signature)});
         }
     }
 }

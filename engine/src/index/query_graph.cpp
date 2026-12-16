@@ -83,6 +83,14 @@ std::uint32_t QueryGraph::canonical(std::uint32_t node) const {
     return defined == edges.end() ? node : (*defined).node;
 }
 
+std::vector<std::uint32_t> QueryGraph::canonicals() const {
+    std::vector<std::uint32_t> all(size());
+    for (std::uint32_t n = 0; n < all.size(); ++n) {
+        all[n] = canonical(n);
+    }
+    return all;
+}
+
 std::vector<QueryEdge> QueryGraph::entity_in(std::uint32_t node) const {
     std::vector<QueryEdges> lists;
     for (const auto n : entity(node)) {

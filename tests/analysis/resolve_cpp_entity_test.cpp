@@ -109,6 +109,37 @@ TEST(CppEntity, ATemplateIsItsHeadToo) {
     EXPECT_FALSE(joined("", "template <class T>"));
 }
 
+TEST(CppEntity, ATemplateIsItsResultToo) {
+    const auto joined = [](const std::string& declared, const std::string& defined) {
+        return defines(project("template <class T> " + declared + ";",
+                               "template <class T> " + defined + " { return {}; }", "int x;"));
+    };
+    EXPECT_TRUE(joined("typename T::a f(T)", "typename T::a f(T v)"));
+    EXPECT_TRUE(joined("T & f(T)", "T& f(T v)"));
+    EXPECT_FALSE(joined("typename T::a f(T)", "typename T::b f(T v)"));
+    EXPECT_FALSE(joined("auto f(T) -> typename T::a", "auto f(T v) -> typename T::b"));
+    EXPECT_FALSE(joined("T f(T)", "T* f(T v)"));
+}
+
+TEST(CppEntity, ATrailingConstraintIsComparedByItsTokens) {
+    const auto joined = [](const std::string& declared, const std::string& defined) {
+        return defines(project("template <class T> void f(T) requires " + declared + ";",
+                               "template <class T> void f(T v) requires " + defined + " {}",
+                               "int x;"));
+    };
+    EXPECT_TRUE(joined("C<T>", "C< T >"));
+    EXPECT_FALSE(joined("C<T>", "D<T>"));
+}
+
+/// Without a definition no edge joins the two: dropping one would hide its callers.
+TEST(CppEntity, TwoPrototypesWithoutADefinitionStayCandidates) {
+    EXPECT_EQ(targets({{"a.hpp", "#pragma once\nnamespace n { void f(int); }\n"},
+                       {"b.hpp", "#pragma once\nnamespace n { void f(int); }\n"},
+                       {"main.cpp", "#include \"a.hpp\"\n#include \"b.hpp\"\n"
+                                    "void run() { n::f(1); }\n"}}),
+              (Targets{"? a.hpp:2", "? b.hpp:2"}));
+}
+
 TEST(CppEntity, ManyOverloadsEachFindTheirOwn) {
     std::string declared;
     std::string defined;
@@ -178,16 +209,19 @@ TEST(CppEntity, ABareQuotedIncludeFindsTheOneIncludeDirectory) {
     }
 }
 
-/// The system may have `<byteswap.h>`: a copy in some include directory no
-/// compile command names proves nothing.
+/// The system may have an angled header, and has `byteswap.h` however it is
+/// named: a copy in some include directory proves nothing.
 TEST(CppEntity, ABareAngledIncludeIsNotLookedForAcrossTheWorkspace) {
     const auto target = [](const std::string& include) {
-        return targets({{"vendor/include/byteswap.h", "#pragma once\nint swap(int);\n"},
+        return targets({{"vendor/include/vend.h", "#pragma once\nint swap(int);\n"},
+                        {"vendor/include/byteswap.h", "#pragma once\nint swap(int);\n"},
                         {"main.cpp", "#include " + include + "\nvoid run() { swap(1); }\n"}});
     };
-    EXPECT_EQ(target("\"byteswap.h\""), Targets{"vendor/include/byteswap.h:2"});
-    for (const auto& t : target("<byteswap.h>")) {
-        EXPECT_TRUE(t.starts_with("? ")) << t;
+    EXPECT_EQ(target("\"vend.h\""), Targets{"vendor/include/vend.h:2"});
+    for (const char* include : {"<vend.h>", "<byteswap.h>", "\"byteswap.h\""}) {
+        for (const auto& t : target(include)) {
+            EXPECT_TRUE(t.starts_with("? ")) << include << ' ' << t;
+        }
     }
 }
 

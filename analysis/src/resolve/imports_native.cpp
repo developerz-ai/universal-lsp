@@ -431,25 +431,25 @@ std::optional<FileId> only_header_ending_in(std::string_view spec, bool angled,
 /// `sys/types.h`, `string.h`: headers the system has, so the compiler reads
 /// those, whatever copy the workspace keeps.
 bool system_header(std::string_view spec) {
-    constexpr std::string_view files[]{
-        "aio.h",      "assert.h",    "complex.h",  "cpio.h",        "ctype.h",     "dirent.h",
-        "dlfcn.h",    "elf.h",       "endian.h",   "err.h",         "errno.h",     "error.h",
-        "execinfo.h", "fcntl.h",     "features.h", "fenv.h",        "float.h",     "fnmatch.h",
-        "ftw.h",      "getopt.h",    "glob.h",     "grp.h",         "iconv.h",     "ifaddrs.h",
-        "inttypes.h", "io.h",        "iso646.h",   "langinfo.h",    "libgen.h",    "limits.h",
-        "link.h",     "locale.h",    "malloc.h",   "math.h",        "memory.h",    "monetary.h",
-        "mqueue.h",   "ndbm.h",      "netdb.h",    "nl_types.h",    "poll.h",      "process.h",
-        "pthread.h",  "pty.h",       "pwd.h",      "regex.h",       "resolv.h",    "sched.h",
-        "search.h",   "semaphore.h", "setjmp.h",   "signal.h",      "spawn.h",     "stdalign.h",
-        "stdarg.h",   "stdatomic.h", "stdbit.h",   "stdbool.h",     "stdckdint.h", "stddef.h",
-        "stdint.h",   "stdio.h",     "stdlib.h",   "stdnoreturn.h", "string.h",    "strings.h",
-        "syslog.h",   "tar.h",       "termios.h",  "tgmath.h",      "threads.h",   "time.h",
-        "uchar.h",    "ucontext.h",  "ulimit.h",   "unistd.h",      "utime.h",     "utmpx.h",
-        "wchar.h",    "wctype.h",    "windows.h",  "winsock2.h",    "wordexp.h"};
+    constexpr std::string_view files =
+        " aio.h aliases.h alloca.h ar.h argp.h argz.h assert.h byteswap.h complex.h cpio.h "
+        "ctype.h dirent.h dlfcn.h elf.h endian.h envz.h err.h errno.h error.h execinfo.h "
+        "fcntl.h features.h fenv.h float.h fmtmsg.h fnmatch.h fstab.h fts.h ftw.h gconv.h "
+        "getopt.h glob.h grp.h gshadow.h iconv.h ifaddrs.h inttypes.h io.h iso646.h "
+        "langinfo.h lastlog.h libgen.h libintl.h limits.h link.h locale.h malloc.h math.h "
+        "mcheck.h memory.h mntent.h monetary.h mqueue.h ndbm.h netdb.h nl_types.h nss.h "
+        "obstack.h paths.h poll.h printf.h process.h pthread.h pty.h pwd.h regex.h "
+        "regexp.h resolv.h sched.h search.h semaphore.h setjmp.h sgtty.h shadow.h "
+        "signal.h spawn.h stab.h stdalign.h stdarg.h stdatomic.h stdbit.h stdbool.h "
+        "stdckdint.h stddef.h stdint.h stdio.h stdio_ext.h stdlib.h stdnoreturn.h "
+        "string.h strings.h syscall.h sysexits.h syslog.h tar.h termio.h termios.h "
+        "tgmath.h thread_db.h threads.h time.h ttyent.h uchar.h ucontext.h ulimit.h "
+        "unistd.h utime.h utmp.h utmpx.h values.h wait.h wchar.h wctype.h windows.h "
+        "winsock2.h wordexp.h ";
     constexpr std::string_view dirs[]{"arpa",     "asm",  "asm-generic", "bits", "gnu",
                                       "linux",    "mach", "machine",     "net",  "netinet",
                                       "netinet6", "rpc",  "sys"};
-    return std::ranges::find(files, spec) != std::end(files) ||
+    return files.find(" " + std::string(spec) + " ") != std::string_view::npos ||
            std::ranges::find(dirs, spec.substr(0, spec.find('/'))) != std::end(dirs);
 }
 

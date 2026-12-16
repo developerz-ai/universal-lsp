@@ -16,7 +16,7 @@
 
 - Functions are one entity when they share the qualified name, the linkage and the
   parameter types as spelled (names, defaults, attributes and macros left out; a
-  member's cv and ref qualifiers and a template's head kept), exactly one has a body and the others have
+  member's cv and ref qualifiers and a template's head and result kept), exactly one has a body and the others have
   none. Two bodies, or parameters the syntax does not settle, prove nothing: the
   nodes stay separate and the call keeps its candidates.
 - The rule reads the name tables only, never whether the definition's file includes

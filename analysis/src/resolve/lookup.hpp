@@ -31,6 +31,7 @@
 namespace ulsp::analysis::resolve {
 
 struct CppUnit;
+class CppFunctions;
 
 struct Workspace {
     explicit Workspace(std::string root) : config(std::move(root)) {}
@@ -61,6 +62,8 @@ struct Workspace {
     std::map<std::pair<std::vector<FileId>, Sid>, ExportWalk> export_walks;
     /// Root file -> its C/C++ translation unit, for the same batch.
     FlatMap<FileId, std::shared_ptr<CppUnit>> cpp_units;
+    /// Qualified name -> the C/C++ functions its rows are, for the same batch.
+    FlatMap<Sid, std::shared_ptr<CppFunctions>> cpp_functions;
     /// Base references being resolved (file << 32 | reference), one inside
     /// another: naming a base can search a class scope, and searching a class
     /// scope names its bases. Meeting one again is a cycle, with no answer

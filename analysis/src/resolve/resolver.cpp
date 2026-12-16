@@ -262,6 +262,7 @@ void Resolver::resolve(const EdgeSink& sink) {
     ws_->reexport_targets.clear();
     ws_->export_walks.clear();
     ws_->cpp_units.clear();
+    ws_->cpp_functions.clear();
     if (all_dirty_) {
         all_dirty_ = false;
         for (FileId f = 0; f < file_end(); ++f) {

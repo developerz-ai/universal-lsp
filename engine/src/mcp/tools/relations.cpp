@@ -85,7 +85,7 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
                 continue;
             }
             if (certain_only && !indexer::certain(e)) {
-                guessed.insert(g.canonical(e.node));
+                guessed.insert(e.node);
                 continue;
             }
             mark(e.node);
@@ -93,8 +93,13 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
             queue.emplace_back(e.node, d + 1);
         }
     }
-    const auto unseen = std::ranges::count_if(guessed, [&](std::uint32_t n) { return !seen[n]; });
-    return {std::move(out), static_cast<std::size_t>(unseen)};
+    std::set<std::uint32_t> unseen;
+    for (const auto n : guessed) {
+        if (!seen[n]) {
+            unseen.insert(g.canonical(n));
+        }
+    }
+    return {std::move(out), unseen.size()};
 }
 
 struct RelationsParams {

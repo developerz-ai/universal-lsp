@@ -274,8 +274,8 @@ struct CppArity {
     std::vector<std::uint8_t> least;
     std::vector<std::uint8_t> most;
     /// A hash of the parameter types as spelled, and of a member's `const`, `&`
-    /// and a template's head (no parameter names): two functions of one name with other ones are
-    /// overloads, or one spelled two ways.
+    /// and a template's head (no parameter names) and result: two functions of one name with other
+    /// ones are overloads, or one spelled two ways.
     std::vector<std::uint32_t> parameters;
     /// cpp_shape bits.
     std::vector<std::uint8_t> shape;

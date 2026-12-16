@@ -67,7 +67,7 @@ void reverse_walk(const QueryGraph& g, const std::vector<std::uint32_t>& seeds, 
             }
             if (certain_only && !certain(e)) {
                 if (seen[n] < depth) {
-                    guessed.insert(g.canonical(e.node));
+                    guessed.insert(e.node);
                 }
                 continue;
             }
@@ -85,8 +85,13 @@ void reverse_walk(const QueryGraph& g, const std::vector<std::uint32_t>& seeds, 
             queue.push_back(e.node);
         }
     }
-    out.uncertain = static_cast<std::size_t>(
-        std::ranges::count_if(guessed, [&](std::uint32_t n) { return seen[n] == kNoIndex; }));
+    std::set<std::uint32_t> unseen;
+    for (const auto n : guessed) {
+        if (seen[n] == kNoIndex) {
+            unseen.insert(g.canonical(n));
+        }
+    }
+    out.uncertain = unseen.size();
 }
 
 } // namespace

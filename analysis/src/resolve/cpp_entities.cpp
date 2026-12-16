@@ -4,7 +4,7 @@
 
 #include <algorithm>
 #include <compare>
-#include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -51,10 +51,12 @@ std::optional<Row> row_of(const Workspace& ws, SymRef ref) {
     return Row{arity.parameters[i], arity.shape[i]};
 }
 
-/// The functions of one qualified name: its rows read once, grouped.
-class Functions {
+} // namespace
+
+/// The C/C++ functions of one qualified name: its rows read once, grouped.
+class CppFunctions {
 public:
-    Functions(const Workspace& ws, SymRef any) : ws_(ws) {
+    CppFunctions(const Workspace& ws, SymRef any) : ws_(ws) {
         const auto& record = ws.records[any.file];
         for (const auto& e : ws.names.by_qname(record.def_qname[any.def])) {
             // `void ns::f() {}` is tagged a method: function and method are one kind here.
@@ -75,7 +77,7 @@ public:
     }
 
     /// The function `ref` is, definition first; empty when the rows do not
-    /// prove which are one.
+    /// prove which are one: without a definition nothing joins them.
     std::span<const Member> of(SymRef ref) const {
         const auto row = row_of(ws_, ref);
         const bool local =
@@ -86,8 +88,8 @@ public:
         }
         const auto same =
             std::ranges::equal_range(members_, key(*row, ref, local), {}, &Member::key);
-        if (same.size() > 1 && !same[1].declared) {
-            return {}; // two definitions
+        if (same.empty() || same[0].declared || (same.size() > 1 && !same[1].declared)) {
+            return {}; // no definition, or two
         }
         return same;
     }
@@ -107,9 +109,20 @@ private:
     FlatSet<FileId> open_;
 };
 
+namespace {
+
+/// Each name is grouped once for a batch, whatever files ask.
+const CppFunctions& functions_of(Workspace& ws, SymRef any) {
+    auto& known = ws.cpp_functions[ws.records[any.file].def_qname[any.def]];
+    if (!known) {
+        known = std::make_shared<CppFunctions>(ws, any);
+    }
+    return *known;
+}
+
 } // namespace
 
-void merge_cpp_entities(const Workspace& ws, FileId root, std::vector<SymRef>& targets) {
+void merge_cpp_entities(Workspace& ws, FileId root, std::vector<SymRef>& targets) {
     if (targets.size() < 2) {
         return;
     }
@@ -119,14 +132,12 @@ void merge_cpp_entities(const Workspace& ws, FileId root, std::vector<SymRef>& t
         return std::tuple{t.file != root, body, ws.files.path(t.file), t.def};
     };
     std::ranges::sort(targets, {}, order);
-    std::map<Sid, Functions> functions;
     std::set<std::pair<FileId, std::uint32_t>> merged;
     std::erase_if(targets, [&](SymRef t) {
         if (merged.contains({t.file, t.def})) {
             return true;
         }
-        const auto name = ws.records[t.file].def_qname[t.def];
-        for (const auto& m : functions.try_emplace(name, ws, t).first->second.of(t)) {
+        for (const auto& m : functions_of(ws, t).of(t)) {
             merged.emplace(m.ref.file, m.ref.def);
         }
         return false;
@@ -152,11 +163,10 @@ bool Lookup::cpp_entities(std::vector<SymRef>& targets) {
     return declared;
 }
 
-void cpp_definition_edges(const Workspace& ws, FileId file, FlatSet<Sid>& consulted,
+void cpp_definition_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
                           std::vector<ResolvedEdge>& out) {
     const auto& record = ws.records[file];
     const auto& arity = record.surface().cpp->arity;
-    std::map<Sid, Functions> functions;
     for (std::size_t i = 0; i < arity.function.size(); ++i) {
         const SymRef self{file, arity.function[i]};
         if ((arity.shape[i] & shape::body) == 0) {
@@ -167,7 +177,7 @@ void cpp_definition_edges(const Workspace& ws, FileId file, FlatSet<Sid>& consul
         if (ws.names.by_qname(name).size() < 2) {
             continue;
         }
-        for (const auto& m : functions.try_emplace(name, ws, self).first->second.of(self)) {
+        for (const auto& m : functions_of(ws, self).of(self)) {
             if (m.ref != self) {
                 out.push_back({.from_def = self.def,
                                .to = m.ref,

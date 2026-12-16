@@ -188,8 +188,8 @@ inline constexpr std::array<std::string_view, 25> type_role_names{
 inline constexpr std::array<std::string_view, 7> type_form_names{
     "wrapper", "primitive", "named", "generic", "array", "union", "literal"};
 
-inline constexpr std::array<std::string_view, 9> type_style_names{
-    "typescript", "lua", "python", "ruby", "go", "java", "rust", "csharp", "kotlin"};
+inline constexpr std::array<std::string_view, 10> type_style_names{
+    "typescript", "lua", "python", "ruby", "go", "java", "rust", "csharp", "kotlin", "php"};
 
 /// One `types.nodes[]` row, as written; empty strings are absent keys.
 struct TypeNodeRule {
@@ -270,6 +270,8 @@ struct TypeRuleTables {
     bool static_receivers = false;
     /// A class's methods read its fields and properties without `this`.
     bool bare_members = false;
+    std::string self_name;
+    bool properties_apart = false;
 };
 
 struct Rules {

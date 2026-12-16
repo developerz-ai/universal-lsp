@@ -2,7 +2,6 @@
 #include "generator.hpp"
 
 #include <algorithm>
-#include <cctype>
 
 namespace ulsp::analysis::types::detail {
 
@@ -138,38 +137,12 @@ TermId Generator::expr(TSNode n, int depth) {
     return store_.unknown();
 }
 
-std::string_view Generator::literal(TSNode n) const {
-    // `b'x'`: the prefix before the quote picks the row (Python bytes); a
-    // row listing no prefixes is the default.
-    const auto spelled = text(n);
-    std::string prefix(spelled.substr(0, std::min(spelled.find_first_of("'\"`"), spelled.size())));
-    std::ranges::transform(prefix, prefix.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    const NodeRule* fallback = nullptr;
-    for (const auto* r : by_node_.find(std::string_view(ts_node_type(n)))->second) {
-        if (r->role != Role::literal) {
-            continue;
-        }
-        // `1j`: a suffix (any case) picks the row too (Python complex).
-        if (!r->modifier.empty()) {
-            const auto lower = [](unsigned char c) { return std::tolower(c); };
-            if (spelled.size() >= r->modifier.size() &&
-                std::ranges::equal(spelled.substr(spelled.size() - r->modifier.size()), r->modifier,
-                                   {}, lower, lower)) {
-                return r->type;
-            }
-            continue;
-        }
-        if (r->operators.empty()) {
-            fallback = fallback == nullptr ? r : fallback;
-        } else if (std::ranges::find(r->operators, prefix) != r->operators.end()) {
-            return r->type;
-        }
-    }
-    return fallback == nullptr ? std::string_view{} : std::string_view(fallback->type);
-}
-
 TermId Generator::identifier(TSNode n) {
+    if (!rules_.self_name.empty() && text(n) == rules_.self_name) {
+        const auto self = self_.empty() ? store_.unknown() : self_.back();
+        site(n, SiteKind::name, self);
+        return self;
+    }
     if (rule(n)->constant) {
         return constant(n);
     }
@@ -197,19 +170,24 @@ TermId Generator::member(TSNode n, const NodeRule& r, int depth, TermId* object)
     if (object != nullptr) {
         *object = obj;
     }
-    return read_member(obj, field(n, r.property), n);
+    return read_member(obj, field(n, r.property), n, true);
 }
 
 TermId Generator::receiver(TSNode n, int depth) {
     const auto* r = rule(n);
     if (rules_.static_receivers && r != nullptr && r->role == Role::identifier &&
-        lookup(text(n)) == nullptr) {
+        !text(n).starts_with('$') && lookup(text(n)) == nullptr) { // PHP `$x` names no class
         return solver_.foreign_class(store_.intern(text(n)));
     }
     return expr(n, depth);
 }
 
-TermId Generator::read_member(TermId obj, TSNode property, TSNode at) {
+Sym Generator::property_symbol(std::string_view name) {
+    return store_.intern(rules_.properties_apart ? std::string(kPropertyMark) + std::string(name)
+                                                 : std::string(name));
+}
+
+TermId Generator::read_member(TermId obj, TSNode property, TSNode at, bool value) {
     if (ts_node_is_null(property)) {
         return store_.unknown();
     }
@@ -217,7 +195,7 @@ TermId Generator::read_member(TermId obj, TSNode property, TSNode at) {
     solver_.add({.kind = ConstraintKind::member_read,
                  .a = obj,
                  .b = out,
-                 .member = store_.intern(text(property)),
+                 .member = value ? property_symbol(text(property)) : store_.intern(text(property)),
                  .first = 0,
                  .count = 0,
                  .why = why(at, "member")});
@@ -275,16 +253,17 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     }
     std::vector<TermId> args;
     TermId callee_type = kNoId;
+    TermId on = kNoId; // whose method a name beside its receiver is
     const bool counted = rules_.strict_arity && plain(arg_nodes);
     if (!ts_node_is_null(receiver)) {
         // A receiver nothing in this file binds (`Repo.create()`) is unknown:
         // a class, a statically imported or an inherited field — only the
         // resolver, which sees imports and bases, can tell which.
-        const auto obj = this->receiver(receiver, depth + 1);
-        callee_type = read_member(obj, callee, n);
+        on = this->receiver(receiver, depth + 1);
+        callee_type = read_member(on, callee, n);
         if (counted) {
             checks_.method_calls.push_back(
-                {.receiver = obj,
+                {.receiver = on,
                  .member = store_.intern(text(callee)),
                  .argc = static_cast<std::uint32_t>(arg_nodes.size()),
                  .span = {.begin = ts_node_start_byte(n), .end = ts_node_end_byte(n)}});
@@ -315,6 +294,10 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
                  .name = std::string(text(callee))});
         }
     }
+    if (arg_nodes.size() == 1 &&
+        std::string_view(ts_node_type(arg_nodes.front())) == "variadic_placeholder") {
+        return store_.unknown(); // PHP `$repo->find(...)`: the method itself, as a Closure
+    }
     if (bare && lookup(text(callee)) == nullptr) {
         // A function this file does not define: what it returns is the
         // resolver's to find (Defs.type of the target, across files).
@@ -330,7 +313,10 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         args.push_back(expr(a, depth + 1));
     }
     const auto out = store_.fresh_var(solver_.level());
-    solver_.add_call(callee_type, args, out, why(n, "call"));
+    const auto made = solver_.add_call(callee_type, args, out, why(n, "call"));
+    if (on != kNoId) {
+        solver_.called_on(made, on);
+    }
     return out;
 }
 
@@ -427,68 +413,6 @@ TermId Generator::operation(TSNode n, int depth) {
         }
     }
     return store_.unknown();
-}
-
-TermId Generator::record(TSNode n, const NodeRule& r, int depth) {
-    std::vector<Sym> labels;
-    std::vector<TermId> types;
-    bool closed = true;
-    for (const auto c : named(n)) {
-        const std::string_view type = ts_node_type(c);
-        if (type == r.field) {
-            const auto key = field(c, r.key);
-            const auto value = expr(field(c, r.value), depth + 1);
-            const auto* kr = rule(key);
-            if (ts_node_is_null(key) ||
-                (kr != nullptr && kr->role != Role::identifier && kr->role != Role::literal)) {
-                closed = false; // a computed key
-                continue;
-            }
-            auto label = text(key);
-            const bool quoted = label.size() >= 2 &&
-                                (label.front() == '"' || label.front() == '\'') &&
-                                label.back() == label.front();
-            if (quoted) {
-                label = label.substr(1, label.size() - 2); // "quoted": the content
-            }
-            labels.push_back(store_.intern(label));
-            types.push_back(value);
-            site(key, SiteKind::member, value);
-        } else if (type == r.shorthand) {
-            labels.push_back(store_.intern(text(c)));
-            auto* b = lookup(text(c));
-            types.push_back(b == nullptr ? store_.unknown() : b->type);
-        } else {
-            (void)expr(c, depth + 1); // a spread or a method: the shape is not all known
-            closed = false;
-        }
-    }
-    return closed ? store_.record(labels, types) : store_.unknown();
-}
-
-TermId Generator::table(TSNode n, const NodeRule& r, int depth) {
-    const auto t = solver_.new_table();
-    for (const auto c : named(n)) {
-        if (std::string_view(ts_node_type(c)) != r.field) {
-            (void)expr(c, depth + 1);
-            continue;
-        }
-        const auto key = field(c, r.key);
-        const auto value = expr(field(c, r.value), depth + 1);
-        const auto* kr = rule(key);
-        if (ts_node_is_null(key) || kr == nullptr || kr->role != Role::identifier) {
-            continue; // positional or computed: not a named field
-        }
-        solver_.add({.kind = ConstraintKind::member_write,
-                     .a = t,
-                     .b = value,
-                     .member = store_.intern(text(key)),
-                     .first = 0,
-                     .count = 0,
-                     .why = why(c, "table")});
-        site(key, SiteKind::member, value);
-    }
-    return t;
 }
 
 } // namespace ulsp::analysis::types::detail

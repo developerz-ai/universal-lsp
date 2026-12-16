@@ -158,7 +158,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"types.nodes[].type", string, false, "`literal`, `operator`: the primitive type produced, e.g. `number`.", {}},
     {"types.nodes[].name", string, false, "Field holding the name (`binding`, `parameter`, `function`, `class`, `field`; a `class` without one is the class side of the one around it, Ruby's `class << self`; `annotation` `generic`: the base name). `parameter`, `generic`: absent, the first named child.", {}},
     {"types.nodes[].annotation", string, false, "Field holding a type annotation.", {}},
-    {"types.nodes[].value", string, false, "Field holding a value or default.", {}},
+    {"types.nodes[].value", string, false, "Field holding a value or default. `branch`: the value when the first of `alternatives` is absent (PHP `$a ?: $b`).", {}},
     {"types.nodes[].names", string, false, "`binding`: child node type listing the names (Lua `variable_list`); `scope`: child node type whose `name` field names are declared before the rest is read (a comprehension's `for` clause); `sequence`: child node type that gives no value (Ruby `ensure`).", {}},
     {"types.nodes[].values", string, false, "`binding`: child node type listing the values (Lua `expression_list`).", {}},
     {"types.nodes[].assign", boolean, false, "`declares`: the names are written to, and declared only when new (Ruby `for x in all`). `binding`: an assignment to an existing name, not a declaration; a new name is declared in the current scope (Python), or with `local_under` is a global (Lua).", {}},
@@ -169,7 +169,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"types.nodes[].body", string, false, "`function`, `class`: field holding the body. A `class` whose body is a type an `annotation` row reads is an alias of it (`type A = B`); any other body lists members (an interface, an object type).", {}},
     {"types.nodes[].type_parameters", string, false, "`function`, `class`: field holding type parameters, each a variable (unknown when bounded); `construct`: field holding explicit type arguments.", {}},
     {"types.nodes[].object", string, false, "`member`, `index`: field holding the object; absent on a `member`, the node is a variable of `self` (Ruby `@store`). `function`: field holding what the method is defined on (Go's receiver, Ruby's `def self.build`).", {}},
-    {"types.nodes[].property", string, false, "`member`: field holding the member name.", {}},
+    {"types.nodes[].property", string, false, "`member`: field holding the member name. `parameter`: the parameter is a member of its method's class too, of this name (PHP `__construct(private Repo $repo)`).", {}},
     {"types.nodes[].method", boolean, false, "`member`: `a:b(...)` passes `a` first, and `function a:b()` binds `self`; `function`: in a class body, the first parameter is the instance (Python `self`).", {}},
     {"types.nodes[].callee", string, false, "`call`, `construct`: field holding the callee.", {}},
     {"types.nodes[].arguments", string, false, "`call`, `construct`: field holding the argument list; `return`: child node type holding the values, more than one of which is no single type (Ruby); `annotation` `generic`: the type arguments (absent: the last named child).", {}},
@@ -227,6 +227,8 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"types.rebinds_self[]", string, false, "A method name.", {}},
     {"types.static_receivers", boolean, false, "A receiver no name of the file is (`Repo.Create()`) may be a type of another file: what its static members return is looked for there.", {}},
     {"types.bare_members", boolean, false, "A class's methods read its fields and properties without `this` (C#, Kotlin).", {}},
+    {"types.self_name", string, false, "How a variable that is the instance a method runs on is spelled (PHP `$this`). In a class `self` and `static` are then the class and the one called, and what a method returns of the instance is its receiver.", {}},
+    {"types.properties_apart", boolean, false, "A class may have a property and a method of one name, each read its own way (PHP `$repo->store`, `$repo->store()`).", {}},
 });
 // clang-format on
 

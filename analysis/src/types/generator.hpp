@@ -198,6 +198,9 @@ private:
     bool trailing(TSNode n, const NodeRule& r, std::string_view callee, int depth);
     /// Runs `body` where `self` is another object, not known which.
     void on_other_self(const std::function<void()>& body);
+    /// Declares `self`, `static` and `parent` in a class body, unknown without
+    /// a class; the type the instance has there (TypeRules::self_name).
+    TermId declare_self(Sym klass);
     /// A bare name here may be a member of the class around it.
     bool own_members() const;
     /// What a member is read of: a name nothing here declares may be a type.
@@ -296,7 +299,9 @@ private:
     std::string_view literal(TSNode n) const;
     TermId member(TSNode n, const NodeRule& r, int depth, TermId* object);
     /// `obj.property`, read at `at`: the member's type.
-    TermId read_member(TermId obj, TSNode property, TSNode at);
+    TermId read_member(TermId obj, TSNode property, TSNode at, bool value = false);
+    /// What a property is called among a class's members.
+    Sym property_symbol(std::string_view name);
     TermId call(TSNode n, const NodeRule& r, int depth);
     TermId construct(TSNode n, const NodeRule& r, int depth);
     TermId record(TSNode n, const NodeRule& r, int depth);

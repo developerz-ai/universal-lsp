@@ -332,7 +332,8 @@ void Generator::hoist(TSNode block, int depth) {
             declare(text(name), {.type = store_.statics(declare_nominal(name)),
                                  .annotated = true,
                                  .scheme = std::nullopt,
-                                 .arity = kNoId});
+                                 .arity = kNoId,
+                                 .constant = true}); // read in an isolated body too (PHP)
         }
     }
 }

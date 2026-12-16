@@ -150,7 +150,7 @@ TEST(CaptureVocabulary, APromotedPropertyTypesTheClasssField) {
                         "class Other { public function find() {} }\n"
                         "class Orders {\n  public function __construct(private Repo $repo) {}\n"
                         "  public function run() { $this->repo->find(); }\n}\n"}}),
-                "a.php:Orders::run -calls[heuristic]-> a.php:Repo::find");
+                "a.php:Orders::run -calls[resolved]-> a.php:Repo::find");
 }
 
 TEST(CaptureVocabulary, ARubyInstanceVariableKeepsItsType) {
@@ -184,13 +184,39 @@ TEST(KotlinExtensions, AreOwnedByTheirReceiver) {
     EXPECT_NE(test::find_def(f, "far"), extract::kNone);
 }
 
+TEST(PhpReceivers, ABareCallIsNeverAMethod) {
+    graph::CodeGraph g;
+    test::load(g, {{"a.php", "<?php\nnamespace A;\nfunction open() {}\n"},
+                   {"b.php", "<?php\nnamespace B;\nuse function A\\open;\n"
+                             "class Bag { function open() {} function count() {}\n"
+                             "  function go() { open(); count([]); } }\n"}});
+    const auto found = test::reference_edges(g);
+    EXPECT_EQ(found.find("calls[resolved]-> b.php"), std::string::npos)
+        << "`count()` is PHP's, not `$this->count()`\n"
+        << found;
+}
+
+TEST(PhpReceivers, AVariableWrittenTwiceIsStillBoundToItsNew) {
+    // KNOWN BAD, pinned: Tier 3 gives `$s` no type here, and the resolver's
+    // Tier 2 binding then takes the one `new` among its writes. The edge is
+    // `heuristic`, never `resolved`; when that binding asks for writes that
+    // agree, no edge is left.
+    graph::CodeGraph g;
+    test::load(g, {{"a.php", "<?php\nclass Store { function get() {} }\n"
+                             "class Cache { function get() {} }\n"
+                             "function f($any) { $s = new Cache(); $s = $any; $s->get(); }\n"}});
+    const auto found = test::reference_edges(g);
+    EXPECT_NE(found.find("f -calls[heuristic]-> a.php:Cache::get"), std::string::npos) << found;
+    EXPECT_EQ(found.find("f -calls[resolved]"), std::string::npos) << found;
+}
+
 TEST(PhpReceivers, ATypedPropertyTypesThisArrow) {
     graph::CodeGraph g;
     test::load(g, {{"a.php", "<?php\nclass Repo { public function find() {} }\n"
                              "class Other { public function find() {} }\n"
                              "class Orders {\n  private Repo $repo;\n"
                              "  public function run() { $this->repo->find(); }\n}\n"}});
-    expect_only(test::reference_edges(g), "a.php:Orders::run -calls[heuristic]-> a.php:Repo::find");
+    expect_only(test::reference_edges(g), "a.php:Orders::run -calls[resolved]-> a.php:Repo::find");
 }
 
 TEST(CaptureVocabulary, TheFirstMemberOfANameIsTheDefinition) {

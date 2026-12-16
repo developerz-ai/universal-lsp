@@ -39,7 +39,7 @@ is expensive.
 
 ## Tier 3 today (plan 101 slice 20)
 
-TypeScript, Lua, Python, Go, Java, Rust, Ruby, C# and Kotlin, each from its
+TypeScript, Lua, Python, Go, Java, Rust, Ruby, C#, Kotlin and PHP, each from its
 plugin's `types` table (`plugins/<language>/plugin.lua`). The engine lives in
 `analysis/src/types/` ([analysis README](../analysis/README.md#types-tier-3)):
 

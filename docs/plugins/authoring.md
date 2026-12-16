@@ -552,8 +552,8 @@ Rules of thumb:
   outside what the function declares) and `closed_classes` (a member a class
   and every base lack; `object_members` lists what every instance has).
 - `plugins/lua`, `plugins/typescript` (and `tsx`), `plugins/python`,
-  `plugins/go`, `plugins/java`, `plugins/rust`, `plugins/ruby`, `plugins/csharp`
-  and `plugins/kotlin` are the worked examples. The
+  `plugins/go`, `plugins/java`, `plugins/rust`, `plugins/ruby`, `plugins/csharp`,
+  `plugins/kotlin` and `plugins/php` are the worked examples. The
   golden dumps under `tests/analysis/types/fixtures/` show what each produces,
   and `tests/analysis/types/<language>_test.cpp` what each leaves unknown.
 
@@ -603,6 +603,17 @@ Shapes a language that declares no types needs (Ruby):
 | `attr_reader :store`                             | `attributes`: the call, the field's `prefix`, and whether it `reads` or `writes`. A field anyone may write has no type.                                                                                                         |
 | `Store.new`, `Struct.new(:a)`                    | `constructor` and `class_factories`.                                                                                                                                                                                            |
 
+PHP declares what members and parameters are and nothing about locals, so it
+takes `agreeing_writes` beside annotations, and a parameter's type is one more
+write to it:
+
+| Shape                             | Key                                                                                                                                                                   |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `$this`, `self`, `static`         | `self_name = "$this"`: that variable is the instance; in a class `self` is the class and `static` the one called, unknown in a trait (`mixin`) or an anonymous class. |
+| `$repo->store`, `$repo->store()`  | `properties_apart`: a property and a method may share a name.                                                                                                         |
+| `__construct(private Repo $repo)` | `property` on the `parameter` row: a member too, of that name.                                                                                                        |
+| `$a ?: $b`                        | `value` on the `branch` row: the value when the first of `alternatives` is absent.                                                                                    |
+
 A method whose result is `self` (or `new` in a class method) is stored as
 `self`: the caller gets the type it called the method on, a subclass included.
 
@@ -617,7 +628,9 @@ first value (`s, err := New()` types `s`; the hover of `New` shows that one
 result). Ruby adds two: a subclass that overrides a method or assigns an
 inherited field is not looked for, so a type is what the class itself gives, and
 a block is taken to run on the `self` around it unless `rebinds_self` or a class
-body says otherwise. Hovers are spelled in the `style` the table names.
+body says otherwise. PHP shares the first, and adds one: a call that may rebind a
+variable it is given (`preg_match($p, $s, $m)`, `extract()`, `$$name = 1`) is not
+taken as a write. Hovers are spelled in the `style` the table names.
 
 ## Testing a plugin
 

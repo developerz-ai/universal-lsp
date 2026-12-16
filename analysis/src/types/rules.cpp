@@ -47,6 +47,8 @@ TypeRules from_plugin(const plugin::TypeRuleTables& tables) {
     out.rebinds_self = tables.rebinds_self;
     out.static_receivers = tables.static_receivers;
     out.bare_members = tables.bare_members;
+    out.self_name = tables.self_name;
+    out.properties_apart = tables.properties_apart;
     for (const auto& a : tables.attributes) {
         out.attributes.push_back(
             {.call = a.call, .prefix = a.prefix, .reads = a.reads, .writes = a.writes});
@@ -142,9 +144,10 @@ std::string fingerprint(const TypeRules& rules) {
     add(rules.strict_arity ? "strict" : "loose");
     add(rules.nested_types);
     add(rules.constructor);
+    add(rules.self_name);
     add(std::to_string((rules.open_classes ? 1 : 0) | (rules.agreeing_writes ? 2 : 0) |
                        (rules.self_calls ? 4 : 0) | (rules.static_receivers ? 8 : 0) |
-                       (rules.bare_members ? 16 : 0)));
+                       (rules.bare_members ? 16 : 0) | (rules.properties_apart ? 32 : 0)));
     for (const auto& a : rules.attributes) {
         add(a.call);
         add(a.prefix);

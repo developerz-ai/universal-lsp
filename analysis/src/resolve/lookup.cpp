@@ -382,7 +382,10 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
         q += self_.sep;
         q += text;
         const auto qsid = ws_.strings.find(q);
-        const bool own = std::exchange(innermost, false) || self_.language != "ruby";
+        // PHP has no bare call of a method: `count($x)` in a class is never
+        // its own `count`. Other languages (Solidity, Dart) do.
+        const bool own = self_.language != "php" &&
+                         (std::exchange(innermost, false) || self_.language != "ruby");
         if (!qsid) {
             continue;
         }

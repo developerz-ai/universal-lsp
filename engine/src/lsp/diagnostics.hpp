@@ -25,7 +25,8 @@ namespace ulsp::lsp::detail {
 
 class DiagnosticsPublisher {
 public:
-    using Publish = std::function<void(const DocView& view)>;
+    /// `stop` fires when the publisher is being destroyed: give up any wait.
+    using Publish = std::function<void(const DocView& view, const std::stop_token& stop)>;
 
     DiagnosticsPublisher(const core::Clock& clock, std::chrono::milliseconds delay,
                          Publish publish);

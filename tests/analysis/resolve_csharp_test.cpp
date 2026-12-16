@@ -106,14 +106,13 @@ TEST(CSharpNamespaces, ATypeNothingShowsIsNotGuessed) {
     EXPECT_EQ(found.find("-> s.cs:"), std::string::npos) << found;
 }
 
-TEST(CSharpResolve, ARecordParameterKeepsItsPropertyWhenTheBaseIsInAnotherFile) {
+TEST(CSharpResolve, ARecordParameterUsesItsInheritedPropertyAcrossFiles) {
     const auto found = edges({{"base.cs", "public record Base(int Id);\n"},
                               {"item.cs", "public record Item(int Id) : Base(Id);\n"},
                               {"use.cs", "public class Use { int Id(Item i) => i.Id; }\n"}});
-    // The parameter's property survives extraction even though Base is in another
-    // file: a reference to it resolves to the definition on the Item record.
-    expect(found, "use.cs:Use.Id -references[resolved]-> item.cs:Item.Id");
-    EXPECT_NE(found.find("-> item.cs:Item.Id\n"), std::string::npos) << found;
+    // Base supplies the positional property, so the derived record inherits it.
+    expect(found, "use.cs:Use.Id -reads[heuristic]-> base.cs:Base.Id");
+    EXPECT_EQ(found.find("-> item.cs:Item.Id\n"), std::string::npos) << found;
 }
 
 TEST(CSharpNamespaces, ANamespaceComingAndGoingLeavesNothingStale) {

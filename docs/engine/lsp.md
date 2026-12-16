@@ -60,8 +60,11 @@ Every folder is a workspace leased from the connection's session
 the same `session::WorkspaceHost` an agent's MCP session on that root uses, so an
 editor and an agent share one index per process. Adding a folder starts its load,
 from the engine cache or, when nobody ran `ulsp init`, indexed in the background. A
-request never waits for an index: until it is complete, a method answers from the
-open documents and what is integrated so far, and `ulsp/status` says `loading`.
+request never waits for that first load: until it is complete, a method answers from the
+open documents and what is integrated so far, and `ulsp/status` says `loading`. A
+workspace unloaded later (unused for an hour, or over the memory budget) reads `evicted`
+there, and the next request waits for its reload
+([daemon.md](daemon.md#idle-offload)).
 `workspace/didChangeWorkspaceFolders` adds and removes folders.
 
 ## Methods
@@ -86,6 +89,11 @@ open documents and what is integrated so far, and `ulsp/status` says `loading`.
 | L4   | `completion`                                                | file definitions, bindings, imported names, workspace symbols by prefix, plugin keywords and snippets (grammar keywords else) |
 | L5   | `documentLink`                                              | each import whose target file the index resolved                                                                              |
 | L5   | `codeLens`                                                  | `N references` on functions, methods, classes, interfaces and types                                                           |
+
+A C or C++ function declared in a header and defined once is one symbol
+([ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
+`definition` gives both places, `references`, `callHierarchy` and `codeLens` answer
+the same from either, and `rename` edits both.
 
 Rename never guesses: a target reached only through a candidate edge, a target
 with several equally proven definitions, a reference the resolver did not prove,

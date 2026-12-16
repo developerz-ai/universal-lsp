@@ -54,7 +54,7 @@ std::string blast_line(const IndexSnapshot& snap, Row row) {
     std::set<std::uint32_t> callers;
     std::vector<std::string> files;
     std::size_t uncertain = 0;
-    for (const auto& e : snap.graph().in(node)) {
+    for (const auto& e : snap.graph().entity_in(node)) {
         if (!analysis::graph::is_call(e.kind) || e.node == node) {
             continue;
         }

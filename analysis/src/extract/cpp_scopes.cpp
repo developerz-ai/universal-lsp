@@ -141,6 +141,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
             declare(node);
             break;
         }
+        arities_.definition(node);
         [[fallthrough]];
     case Act::callable:
         push(span_of(node), CppScope::block, depth, true);
@@ -157,6 +158,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         }
         break;
     case Act::template_:
+        arities_.templated(node, source_);
         push(span_of(node), CppScope::block, depth);
         scopes_.back().awaits_template_parameters = true;
         break;

@@ -21,7 +21,7 @@ namespace {
 
 /// Bump when extraction logic changes what FileFacts it produces for the same
 /// input: every cached FileFacts keyed by the old value becomes unreachable.
-constexpr std::string_view kExtractorRevision = "filefacts-26";
+constexpr std::string_view kExtractorRevision = "filefacts-27";
 
 /// Where a shebang or a modeline can sit.
 constexpr std::size_t head_bytes = 4096;

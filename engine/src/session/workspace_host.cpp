@@ -1,9 +1,11 @@
+// The host thread and the work it does: load, unload, demand and background
+// indexing. What a client's thread calls is host_requests.cpp and host_state.cpp.
 #include "engine/session/workspace_host.hpp"
 
-#include "engine/core/thread_pool.hpp"
-#include "engine/session/cache_writer.hpp"
+#include "engine/core/heap.hpp"
 #include "engine/session/memory_budget.hpp"
 #include "engine/watch/watcher.hpp"
+#include "session/host_impl.hpp"
 
 #include <algorithm>
 #include <exception>
@@ -14,9 +16,6 @@ namespace {
 
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
-
-/// How often a waiting request looks at its stop token.
-constexpr auto stop_poll = 20ms;
 
 HostOptions checked(HostOptions options) {
     if (options.clock == nullptr || options.first_chunk == 0 ||
@@ -29,27 +28,6 @@ HostOptions checked(HostOptions options) {
 }
 
 } // namespace
-
-/// Everything a loaded workspace holds; destroyed index first (it
-/// checkpoints through the pool), then the watch, the lock, the pool.
-struct WorkspaceHost::Loaded {
-    std::unique_ptr<core::BackgroundPool> pool;
-    std::unique_ptr<CacheWriterLock> lock;
-    std::unique_ptr<CheckpointWatch> watch;
-    std::unique_ptr<indexer::WorkspaceIndex> index;
-    std::vector<std::string> live;
-    std::uint64_t live_epoch = ~std::uint64_t{0};
-    std::uint64_t reloads = 0;
-
-    CacheRole role() const noexcept { return lock->held() ? CacheRole::writer : CacheRole::reader; }
-
-    Loaded() = default;
-    ~Loaded() = default;
-    Loaded(const Loaded&) = delete;
-    Loaded& operator=(const Loaded&) = delete;
-    Loaded(Loaded&&) = delete;
-    Loaded& operator=(Loaded&&) = delete;
-};
 
 WorkspaceHost::WorkspaceHost(fs::path root, HostOptions options)
     : root_(std::move(root)), options_(checked(std::move(options))),
@@ -91,100 +69,15 @@ void WorkspaceHost::log(core::LogLevel level, const std::string& message) const 
     }
 }
 
-template <class F>
-auto WorkspaceHost::post(F fn)
-    -> std::future<decltype(fn(std::declval<const std::stop_token&>()))> {
-    using T = decltype(fn(std::declval<const std::stop_token&>()));
-    auto promise = std::make_shared<std::promise<T>>();
-    std::future<T> future = promise->get_future();
-    {
-        const std::scoped_lock lock(queue_mutex_);
-        queue_.emplace_back([promise, fn = std::move(fn)](const std::stop_token& stop) mutable {
-            try {
-                if constexpr (std::is_void_v<T>) {
-                    fn(stop);
-                    promise->set_value();
-                } else {
-                    promise->set_value(fn(stop));
-                }
-            } catch (...) {
-                promise->set_exception(std::current_exception());
-            }
-        });
-        if (!running_) {
-            if (thread_.joinable()) {
-                thread_.join(); // the previous one exited by itself
-            }
-            try {
-                thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
-            } catch (...) {
-                queue_.pop_back(); // no thread: the next request starts one
-                throw;
-            }
-            running_ = true; // `run` waits for queue_mutex_ before it reads this
-        }
+indexer::SnapshotPtr WorkspaceHost::settle_now() {
+    background_failed_ = false;
+    auto& index = *loaded_->index;
+    index.settle();
+    if (loaded_->role() == CacheRole::writer) {
+        index.maybe_checkpoint(); // the cadence, not per settle
     }
-    queue_cv_.notify_all();
-    return future;
-}
-
-Answerable WorkspaceHost::wait(std::future<indexer::SnapshotPtr> done, const std::stop_token& stop,
-                               std::chrono::milliseconds deadline) const {
-    const auto until = std::chrono::steady_clock::now() + deadline;
-    while (done.wait_for(stop_poll) != std::future_status::ready) {
-        if (stop.stop_requested()) {
-            throw core::Cancelled("session::WorkspaceHost", "the request was cancelled",
-                                  "expected after a client cancel");
-        }
-        if (std::chrono::steady_clock::now() >= until) {
-            const std::scoped_lock lock(status_mutex_);
-            return Answerable{latest_, true};
-        }
-    }
-    return Answerable{done.get(), false};
-}
-
-Answerable WorkspaceHost::prepare(const Demand& demand, const std::stop_token& stop,
-                                  std::chrono::milliseconds deadline) {
-    touch();
-    return wait(post([this, demand](const std::stop_token& host_stop) {
-                    return this->demand(demand, host_stop);
-                }),
-                stop, deadline);
-}
-
-Answerable WorkspaceHost::settle(const std::stop_token& stop, std::chrono::milliseconds deadline) {
-    touch();
-    return wait(post([this](const std::stop_token& /*host_stop*/) {
-                    ensure_loaded();
-                    background_failed_ = false;
-                    auto& index = *loaded_->index;
-                    index.settle();
-                    if (loaded_->role() == CacheRole::writer) {
-                        index.maybe_checkpoint(); // the cadence, not per settle
-                    }
-                    publish_status();
-                    return index.snapshot();
-                }),
-                stop, deadline);
-}
-
-void WorkspaceHost::load() {
-    touch();
-    // Fire and forget: ensure_loaded publishes a failure to status() itself.
-    static_cast<void>(post([this](const std::stop_token& /*host_stop*/) { ensure_loaded(); }));
-}
-
-void WorkspaceHost::set_interactive(const std::string& path, bool interactive) {
-    static_cast<void>(post([this, path, interactive](const std::stop_token& /*host_stop*/) {
-        if (loaded_) {
-            loaded_->index->set_interactive(path, interactive);
-        }
-    }));
-}
-
-std::future<void> WorkspaceHost::evict() {
-    return post([this](const std::stop_token& /*host_stop*/) { unload(); });
+    publish_status();
+    return index.snapshot();
 }
 
 void WorkspaceHost::run(const std::stop_token& stop) {
@@ -246,10 +139,14 @@ void WorkspaceHost::open_index() {
     o.cache_env = options_.cache_env;
     o.write_cache = loaded_->lock->held();
     o.stop = stop_;
-    loaded_->index.reset(); // a reader's index writes nothing on the way out
+    close_index(); // a reader's index writes nothing on the way out
+    o.min_epoch = min_epoch_;
     loaded_->index = std::make_unique<indexer::WorkspaceIndex>(root_, std::move(o));
     loaded_->index->reconcile();
     loaded_->index->load_answers();
+    for (const std::string& path : interactive_) {
+        loaded_->index->set_interactive(path, true);
+    }
     loaded_->live_epoch = ~std::uint64_t{0};
     chunk_ = options_.first_chunk;
     background_failed_ = false;
@@ -283,19 +180,42 @@ void WorkspaceHost::ensure_loaded() {
     }
 }
 
+void WorkspaceHost::close_index() {
+    if (!loaded_->index) {
+        return;
+    }
+    auto& index = *loaded_->index;
+    try {
+        index.checkpoint();
+    } catch (const std::exception& e) {
+        log(core::LogLevel::error, std::string("checkpoint failed: ") + e.what());
+    }
+    // Sessions hold this epoch. What the cache did not get is lost with the
+    // index: the next one may not give the same number to another state.
+    min_epoch_ = index.epoch() + (index.dirty() ? 1 : 0);
+    loaded_->index.reset();
+}
+
 void WorkspaceHost::unload() {
     if (!loaded_) {
         return;
     }
-    loaded_.reset(); // the index checkpoints first when this process writes
+    close_index();
+    loaded_.reset();
+    focus_.clear();
+    if (sessions() == 0) {
+        interactive_.clear(); // a client that died closed nothing
+    }
     memory_.store(0);
-    state_.store(HostState::evicted);
+    changes_.clear();
     {
         const std::scoped_lock lock(status_mutex_);
+        state_.store(HostState::evicted); // before the snapshot goes: none means look at the state
         latest_.reset();
-        changes_.drop_baseline(); // an evicted workspace holds no snapshot
         status_.role = CacheRole::none;
     }
+    unloads_.fetch_add(1);
+    core::release_free_heap(); // its pool's threads are gone: their heaps go back too
     log(core::LogLevel::info, "evicted: heap state dropped, the cache stays");
 }
 

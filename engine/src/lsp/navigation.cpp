@@ -205,7 +205,7 @@ std::optional<Cursor> cursor_at(const DocView& view, const FileFacts& facts, std
     return cursor;
 }
 
-Context context_of(Service& service, const DocView& view) {
+Context context_of(Service& service, const DocView& view, const std::stop_token& stop) {
     Context context;
     const std::optional<std::filesystem::path>& path = view.path();
     if (!path) {
@@ -217,7 +217,7 @@ Context context_of(Service& service, const DocView& view) {
     }
     context.folder = hit->folder;
     context.relative = hit->relative;
-    context.snap = hit->folder->snapshot();
+    context.snap = hit->folder->snapshot(stop);
     if (context.snap) {
         context.file = context.snap->file_index(context.relative);
     }
@@ -292,7 +292,7 @@ Symbol symbol_for_row(Service& service, const FolderPtr& folder, const indexer::
 std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor& cursor,
                             const std::stop_token& stop) {
     const FileFacts& facts = view->facts(stop);
-    const Context ctx = context_of(service, *view);
+    const Context ctx = context_of(service, *view, stop);
     std::vector<Symbol> out;
     const auto live = [&](std::uint32_t def, bool certain) {
         const Row row =
@@ -386,6 +386,22 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
     std::stable_sort(out.begin(), out.end(), [&](const Symbol& a, const Symbol& b) {
         return std::tuple(!a.certain, a.view != view) < std::tuple(!b.certain, b.view != view);
     });
+    return out;
+}
+
+std::vector<Symbol> twins(Service& service, const Symbol& symbol, const std::stop_token& stop) {
+    std::vector<Symbol> out;
+    if (!symbol.snap || symbol.row == kNoRow) {
+        return out;
+    }
+    const auto& graph = symbol.snap->graph();
+    const auto self = symbol.snap->row_node(symbol.row);
+    for (const auto node : graph.entity(self)) {
+        if (node != self) {
+            out.push_back(symbol_for_row(service, symbol.folder, symbol.snap, graph.ref(node).row,
+                                         symbol.certain, stop));
+        }
+    }
     return out;
 }
 

@@ -54,6 +54,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/cpp_directives.cpp
     src/resolve/cpp_answers.cpp
     src/resolve/cpp_branches.cpp
+    src/resolve/cpp_entities.cpp
     src/resolve/cpp_lookup.cpp
     src/resolve/cpp_names.cpp
     src/resolve/cpp_overloads.cpp
@@ -65,6 +66,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/imports_jvm_php.cpp
     src/resolve/imports_elixir.cpp
     src/resolve/imports_native.cpp
+    src/resolve/imports_native_headers.cpp
     src/resolve/imports_swift.cpp
     src/resolve/invalidation.cpp
     src/resolve/keyword_args.cpp

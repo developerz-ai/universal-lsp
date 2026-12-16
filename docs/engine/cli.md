@@ -227,7 +227,7 @@ serves one session over stdio and exits on EOF or parent death.
 | `ulsp service install\|uninstall\|status [--dry-run] [--memory-high 4G]` | Writes / removes the systemd (launchd) user units; prints the `systemctl` command, never runs it.   |
 
 Environment, both serving modes: `ULSP_MEMORY_BUDGET` (`512M`, `2G`), `ULSP_WORKSPACE_GRACE_MS`,
-`ULSP_DAEMON_IDLE_EXIT_MS` (`0`: never exit), `ULSP_CACHE_TTL` (`7d`; `0`: no sweep). A malformed
+`ULSP_WORKSPACE_IDLE_MS` (an unused workspace is unloaded under its sessions; default 1 h), `ULSP_DAEMON_IDLE_EXIT_MS` (`0`: never exit), `ULSP_CACHE_TTL` (`7d`; `0`: no sweep). A malformed
 value is exit 2, never a silent default.
 
 `ulsp hook pre-tool-use` is the Claude Code PreToolUse hook on Grep / Glob

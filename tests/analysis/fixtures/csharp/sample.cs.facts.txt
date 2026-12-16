@@ -18,6 +18,7 @@ def module Example.Shapes @4:1-46:2 name@4:11-4:25 sig="namespace Example.Shapes
 ref inherit Base @11:27-11:31 in=Example.Shapes.Circle
 ref inherit IShape @11:33-11:39 in=Example.Shapes.Circle
 ref write _radius @17:13-17:20 in=Example.Shapes.Circle.Circle
+ref read PI @20:38-20:40 in=Example.Shapes.Circle.Area recv=Math
 ref type List @22:23-22:27 in=Example.Shapes.Circle.Many
 ref type IShape @22:28-22:34 in=Example.Shapes.Circle.Many
 ref type List @24:13-24:17 in=Example.Shapes.Circle.Many

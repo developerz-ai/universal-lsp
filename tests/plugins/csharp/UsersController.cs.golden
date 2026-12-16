@@ -44,6 +44,7 @@ ref call Find @30:22-30:26 in=Shop.Web.UsersController.Show recv=_repo
 ref decorate HttpPost @33:6-33:14 in=Shop.Web.UsersController.Audit
 ref type User @34:23-34:27 in=Shop.Web.UsersController.Audit
 ref call Show @38:9-38:13 in=Shop.Web.UsersController.Audit
+ref read Id @38:19-38:21 in=Shop.Web.UsersController.Audit recv=user
 ref type WebApplication @44:28-44:42 in=Shop.Web.Endpoints.Map
 ref call MapGet @46:13-46:19 in=Shop.Web.Endpoints.Map recv=app
 ref call MapPost @47:13-47:20 in=Shop.Web.Endpoints.Map recv=app
@@ -75,6 +76,7 @@ UsersController.cs:Shop.Web.Endpoints.Map -references[resolved]-> UsersControlle
 UsersController.cs:Shop.Web.UserRepo.Find -instantiates[resolved]-> UsersController.cs:Shop.Web.User
 UsersController.cs:Shop.Web.UserRepo.Find -references[resolved]-> UsersController.cs:Shop.Web.User
 UsersController.cs:Shop.Web.UsersController.Audit -calls[resolved]-> UsersController.cs:Shop.Web.UsersController.Show
+UsersController.cs:Shop.Web.UsersController.Audit -reads[heuristic]-> UsersController.cs:Shop.Web.User.Id
 UsersController.cs:Shop.Web.UsersController.Audit -references[resolved]-> UsersController.cs:Shop.Web.User
 UsersController.cs:Shop.Web.UsersController.Show -calls[heuristic]-> UsersController.cs:Shop.Web.UserRepo.Find
 UsersController.cs:Shop.Web.UsersController.Show -instantiates[resolved]-> UsersController.cs:Shop.Web.UserRepo

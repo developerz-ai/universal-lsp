@@ -1,6 +1,7 @@
 #include "lsp/folders.hpp"
 
 #include "engine/lsp/uri.hpp"
+#include "engine/mcp/tool_env.hpp"
 
 #include <algorithm>
 #include <system_error>
@@ -9,9 +10,40 @@ namespace ulsp::lsp::detail {
 
 namespace fs = std::filesystem;
 
-indexer::SnapshotPtr Folder::snapshot() const {
-    // Null while loading, or unusable: answer from the open documents.
+indexer::SnapshotPtr Folder::peek() const {
     return host != nullptr ? host->latest() : nullptr;
+}
+
+indexer::SnapshotPtr Folder::snapshot(const std::stop_token& stop) const {
+    if (host == nullptr) {
+        return nullptr;
+    }
+    host->touch();
+    return published_or([&] { return host->prepare({}, stop, mcp::default_deadline); });
+}
+
+indexer::SnapshotPtr Folder::snapshot_unasked(const std::stop_token& stop) const {
+    if (host == nullptr) {
+        return nullptr;
+    }
+    return published_or([&] { return host->prepare_if_loaded({}, stop, mcp::default_deadline); });
+}
+
+indexer::SnapshotPtr
+Folder::published_or(const std::function<session::Answerable()>& prepare) const {
+    if (auto published = host->latest()) {
+        return published;
+    }
+    if (host->state() == session::HostState::cold) {
+        return nullptr; // the first load
+    }
+    try {
+        return prepare().snapshot;
+    } catch (const core::Cancelled&) {
+        throw;
+    } catch (const core::Error&) {
+        return nullptr; // the host logged it and ulsp/status shows it as the problem
+    }
 }
 
 void Folders::add(const WorkspaceFolder& folder) {

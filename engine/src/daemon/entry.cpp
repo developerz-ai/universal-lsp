@@ -11,6 +11,7 @@
 #include "engine/runner/command_line.hpp"
 #include "engine/session/front_end.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cstdlib>
 #include <iostream>
@@ -36,6 +37,8 @@ session::RegistryOptions registry_options(const core::Clock& clock, core::Logger
     options.memory_budget = session::memory_budget(std::getenv("ULSP_MEMORY_BUDGET"));
     options.grace = duration_from_env("ULSP_WORKSPACE_GRACE_MS",
                                       std::getenv("ULSP_WORKSPACE_GRACE_MS"), options.grace);
+    options.idle = duration_from_env("ULSP_WORKSPACE_IDLE_MS",
+                                     std::getenv("ULSP_WORKSPACE_IDLE_MS"), options.idle);
     return options;
 }
 
@@ -74,7 +77,8 @@ int run_daemon() {
     }
     config.registry = registry_options(clock, log);
     config.idle_exit = idle_exit_from_env(std::getenv("ULSP_DAEMON_IDLE_EXIT_MS"));
-    config.maintenance = std::min(config.maintenance, config.registry.grace);
+    config.maintenance =
+        std::min({config.maintenance, config.registry.grace, config.registry.idle});
     return serve_daemon(std::move(config), std::move(*instance), log, clock);
 }
 

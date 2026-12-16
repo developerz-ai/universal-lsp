@@ -161,6 +161,45 @@ TEST_F(EngineMcpWrite, RenameRefusesOnCandidates) {
     EXPECT_NE(forced.text.find("+    return store.fetch(\"k\")"), std::string::npos) << forced.text;
 }
 
+/// Its files are there before the index is built.
+class EngineMcpCppWrite : public ulsp::test::McpFixture {};
+
+TEST_F(EngineMcpCppWrite, RenameTakesACppFunctionsDeclarationAndDefinitionTogether) {
+    ulsp::test::spit(repo() / "eng/wheel.hpp", "#pragma once\nint spin(int turns);\n");
+    ulsp::test::spit(repo() / "eng/wheel.cpp",
+                     "#include \"wheel.hpp\"\nint spin(int n) { return n; }\n");
+    ulsp::test::spit(repo() / "eng/car.cpp",
+                     "#include \"wheel.hpp\"\nint drive() { return spin(1); }\n");
+    start();
+    const auto r = call("rename", R"({"handle":"spin","new_name":"turn","apply":true})");
+    EXPECT_FALSE(r.is_error) << r.text;
+    for (const char* file : {"eng/wheel.hpp", "eng/wheel.cpp", "eng/car.cpp"}) {
+        const auto text = slurp(repo() / file);
+        EXPECT_EQ(text.find("spin"), std::string::npos) << text << r.text;
+        EXPECT_NE(text.find("turn("), std::string::npos) << text;
+    }
+}
+
+/// `near` calls the definition, `far` the declaration: one callee.
+TEST_F(EngineMcpCppWrite, AWalkListsACppFunctionOnce) {
+    ulsp::test::spit(repo() / "eng/wheel.hpp", "#pragma once\nint spin(int turns);\nint near();\n");
+    ulsp::test::spit(repo() / "eng/wheel.cpp", "#include \"wheel.hpp\"\n"
+                                               "int spin(int n) { return n; }\n"
+                                               "int near() { return spin(1); }\n");
+    ulsp::test::spit(repo() / "eng/car.cpp", "#include \"wheel.hpp\"\n"
+                                             "int far() { return spin(2); }\n"
+                                             "int root() { return near() + far(); }\n");
+    start();
+    const auto r = call("relations", R"({"handle":"root","direction":"callees","depth":2})");
+    const auto first = r.text.find("spin");
+    ASSERT_NE(first, std::string::npos) << r.text;
+    std::size_t rows = 0;
+    for (std::size_t at = 0; (at = r.text.find(" spin ", at)) != std::string::npos; ++at) {
+        ++rows;
+    }
+    EXPECT_EQ(rows, 1U) << r.text;
+}
+
 TEST_F(EngineMcpWrite, RenameRejectsABadName) {
     const auto r = call("rename", R"({"handle":"open_store","new_name":"1bad"})");
     EXPECT_TRUE(r.is_error);

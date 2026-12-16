@@ -17,7 +17,7 @@ using analysis::resolve::ResolvedEdge;
 constexpr std::uint8_t external_flag = 1U << 0U;
 constexpr std::uint8_t wildcard_flag = 1U << 1U;
 constexpr std::uint8_t declaring_only_flag = 1U << 2U;
-constexpr auto last_edge_kind = static_cast<std::uint8_t>(analysis::graph::EdgeKind::co_changes);
+constexpr auto last_edge_kind = static_cast<std::uint8_t>(analysis::graph::kLastEdgeKind);
 constexpr auto last_provenance =
     static_cast<std::uint8_t>(analysis::graph::Provenance::synthesized);
 // An edge's kind and provenance share a byte: bits 0-4 the kind, 5-6 the provenance.

@@ -62,8 +62,9 @@ constexpr std::array kEdgeNames{
     std::string_view{"tests"},
     std::string_view{"mentions"},
     std::string_view{"co_changes"},
+    std::string_view{"defines"},
 };
-static_assert(kEdgeNames.size() == static_cast<std::size_t>(EdgeKind::co_changes) + 1);
+static_assert(kEdgeNames.size() == static_cast<std::size_t>(kLastEdgeKind) + 1);
 
 } // namespace
 
@@ -219,6 +220,11 @@ EdgeKind candidate_of(EdgeKind certain) {
 
 bool is_candidate(EdgeKind kind) noexcept {
     return to_string(kind).ends_with("_candidate");
+}
+
+EdgeKind certain_of(EdgeKind kind) noexcept {
+    // The enum keeps each candidate right behind its certain twin.
+    return is_candidate(kind) ? static_cast<EdgeKind>(static_cast<std::uint8_t>(kind) - 1) : kind;
 }
 
 bool is_call(EdgeKind kind) noexcept {

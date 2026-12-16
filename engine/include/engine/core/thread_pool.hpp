@@ -177,6 +177,12 @@ public:
 
     std::size_t size() const noexcept { return lanes_.size(); }
 
+    /// Has every worker hand its free heap back, once it has nothing to do.
+    /// What another thread frees of a worker's heap (a workspace unloaded, its
+    /// snapshots decoded here) stays resident until that worker's allocator
+    /// runs again, and an idle worker's never does. Returns at once.
+    void release_free_heaps();
+
 private:
     std::vector<std::unique_ptr<detail::Lane>> lanes_;
 };

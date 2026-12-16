@@ -17,9 +17,9 @@ using analysis::graph::EdgeKind;
 using analysis::graph::Provenance;
 
 /// Edges a change propagates along. `contains` is structure, not
-/// dependency; `co_changes` is history, not code.
+/// dependency; `co_changes` is history, not code; `defines` joins one symbol's nodes.
 bool dependency(EdgeKind kind) noexcept {
-    return kind != EdgeKind::contains && kind != EdgeKind::co_changes;
+    return kind != EdgeKind::contains && kind != EdgeKind::co_changes && kind != EdgeKind::defines;
 }
 
 bool is_test_path(std::string_view path) {
@@ -48,14 +48,20 @@ void reverse_walk(const QueryGraph& g, const std::vector<std::uint32_t>& seeds, 
     std::vector<std::uint32_t> seen(g.size(), kNoIndex);
     std::deque<std::uint32_t> queue;
     std::set<std::uint32_t> guessed;
+    // A C/C++ function's nodes are one: reached together.
+    const auto mark = [&](std::uint32_t node, std::uint32_t at) {
+        for (const auto twin : g.entity(node)) {
+            seen[twin] = at;
+        }
+    };
     for (const auto s : seeds) {
-        seen[s] = 0;
+        mark(s, 0);
         queue.push_back(s);
     }
     while (!queue.empty()) {
         const std::uint32_t n = queue.front();
         queue.pop_front();
-        for (const QueryEdge& e : g.in(n)) {
+        for (const QueryEdge& e : g.entity_in(n)) {
             if (!dependency(e.kind) || seen[e.node] != kNoIndex) {
                 continue;
             }
@@ -74,13 +80,18 @@ void reverse_walk(const QueryGraph& g, const std::vector<std::uint32_t>& seeds, 
                 queue.clear();
                 break;
             }
-            seen[e.node] = seen[n] + 1;
+            mark(e.node, seen[n] + 1);
             out.items.push_back({e.node, seen[e.node], e.kind, false});
             queue.push_back(e.node);
         }
     }
-    out.uncertain = static_cast<std::size_t>(
-        std::ranges::count_if(guessed, [&](std::uint32_t n) { return seen[n] == kNoIndex; }));
+    std::set<std::uint32_t> unseen;
+    for (const auto n : guessed) {
+        if (seen[n] == kNoIndex) {
+            unseen.insert(g.canonical(n));
+        }
+    }
+    out.uncertain = unseen.size();
 }
 
 } // namespace
@@ -161,7 +172,9 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
         }
     };
     for (const auto s : out.seeds) {
-        note(s);
+        for (const auto twin : g.entity(s)) {
+            note(twin);
+        }
     }
     for (const auto& item : out.items) {
         note(item.node);

@@ -165,7 +165,8 @@ NodeView view(const IndexSnapshot& snap, std::uint32_t node) {
 Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic) {
     Relations out;
     out.subject = node;
-    const auto collect = [&](QueryEdges edges, std::vector<Related>& into, std::size_t& left_out) {
+    const auto collect = [&](const std::vector<QueryEdge>& edges, std::vector<Related>& into,
+                             std::size_t& left_out) {
         for (const QueryEdge& e : edges) {
             if (e.kind == EdgeKind::contains) {
                 continue;
@@ -183,8 +184,8 @@ Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_he
                    std::make_tuple(static_cast<int>(b.edge.kind), vb.path, vb.line, vb.name);
         });
     };
-    collect(snap.graph().in(node), out.incoming, out.uncertain_incoming);
-    collect(snap.graph().out(node), out.outgoing, out.uncertain_outgoing);
+    collect(snap.graph().entity_in(node), out.incoming, out.uncertain_incoming);
+    collect(snap.graph().entity_out(node), out.outgoing, out.uncertain_outgoing);
     return out;
 }
 

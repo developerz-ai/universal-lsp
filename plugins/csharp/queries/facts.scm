@@ -100,3 +100,6 @@
 
 ; `side = this.side;` with a parameter or local `side` writes that, not the field.
 (assignment_expression left: (identifier) @reference.local)
+
+; Capture the receiver with member reads for type-directed lookup.
+(member_access_expression name: (identifier) @name) @reference.read

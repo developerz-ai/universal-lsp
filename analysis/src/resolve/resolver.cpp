@@ -1,5 +1,6 @@
 #include "analysis/resolve/resolver.hpp"
 
+#include "cpp_entities.hpp"
 #include "invalidation.hpp"
 #include "keyword_args.hpp"
 #include "lookup.hpp"
@@ -204,6 +205,7 @@ void Resolver::remove(std::string_view path) {
     FlatSet<FileId> dirty;
     for (const auto& e : entries(rec)) {
         ws.reverse.dependents_of_name(std::get<0>(e), dirty);
+        ws.reverse.dependents_of_name(std::get<1>(e), dirty);
     }
     if (rec.reexports) {
         FlatSet<Sid> reexported;
@@ -260,6 +262,7 @@ void Resolver::resolve(const EdgeSink& sink) {
     ws_->reexport_targets.clear();
     ws_->export_walks.clear();
     ws_->cpp_units.clear();
+    ws_->cpp_functions.clear();
     if (all_dirty_) {
         all_dirty_ = false;
         for (FileId f = 0; f < file_end(); ++f) {
@@ -308,15 +311,17 @@ std::vector<std::string> Resolver::resolve_imports(FileId file) {
                               outer.begin <= inner.begin && inner.end <= outer.end;
         }
         const auto spec = facts.str(im.spec[i]);
-        auto res = rec.language == "csharp"
-                       ? (bound.empty() ? detail::resolve_csharp_namespace(ws, rec, i)
-                                        : detail::resolve_csharp_alias(ws, rec, i))
-                       : resolve_import({.language = rec.language,
-                                         .importer = path,
-                                         .spec = spec,
-                                         .bound = bound,
-                                         .inline_modules = inline_modules},
-                                        ws);
+        auto res =
+            rec.language == "csharp"
+                ? (bound.empty() ? detail::resolve_csharp_namespace(ws, rec, i)
+                                 : detail::resolve_csharp_alias(ws, rec, i))
+                : resolve_import({.language = rec.language,
+                                  .importer = path,
+                                  .spec = spec,
+                                  .bound = bound,
+                                  .inline_modules = inline_modules,
+                                  .angled = std::ranges::binary_search(facts.cpp->angled, i)},
+                                 ws);
         for (auto& s : import_stems(spec)) {
             stems.push_back(std::move(s));
         }
@@ -416,6 +421,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
         }
     }
     synthesize_tests(ws, file, lookup, edges);
+    cpp_definition_edges(ws, file, consulted, edges);
 
     std::ranges::sort(edges, {}, edge_order);
     const auto dup = std::ranges::unique(edges);

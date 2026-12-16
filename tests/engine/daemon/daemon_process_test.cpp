@@ -8,15 +8,24 @@
 #include "engine/cache/usage.hpp"
 #include "engine/daemon/protocol.hpp"
 #include "engine/lsp/uri.hpp"
+#include "engine/mcp/tool_env.hpp"
 #include "engine/version.h"
 
 #include <asio/read_until.hpp>
 #include <asio/streambuf.hpp>
 
+#if !defined(_WIN32)
+#include <sys/resource.h>
+#endif
+
+#include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <fstream>
 #include <iterator>
+#include <regex>
 #include <stop_token>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -26,6 +35,62 @@ using namespace ulsp;
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
 using test::field;
+
+#if !defined(_WIN32)
+TEST(DaemonProcess, ProcessPipeFailurePreservesDescriptors) {
+    for (int available : {0, 2}) {
+        const pid_t child = ::fork();
+        ASSERT_GE(child, 0);
+        if (child == 0) {
+            // UBSan may need a file descriptor to inspect shared library mappings
+            // on the first system_error construction.
+            const std::system_error warmup(EMFILE, std::system_category(), "pipe");
+            (void)warmup;
+
+            struct rlimit limit {};
+
+            if (::getrlimit(RLIMIT_NOFILE, &limit) != 0) {
+                ::_exit(10);
+            }
+            limit.rlim_cur = std::min<rlim_t>(limit.rlim_cur, 128);
+            if (::setrlimit(RLIMIT_NOFILE, &limit) != 0) {
+                ::_exit(11);
+            }
+            std::vector<int> held;
+            for (int fd = ::open("/dev/null", O_RDONLY); fd >= 0;
+                 fd = ::open("/dev/null", O_RDONLY)) {
+                held.push_back(fd);
+            }
+            if (errno != EMFILE || held.size() < 2) {
+                ::_exit(12);
+            }
+            for (int i = 0; i < available; ++i) {
+                ::close(held.back());
+                held.pop_back();
+            }
+            const int stdin_flags = ::fcntl(STDIN_FILENO, F_GETFD);
+            bool threw = false;
+            try {
+                ulsp::test::Process process({"/dev/null"}, ".", {});
+            } catch (const std::system_error&) {
+                threw = true;
+            }
+            const int after_flags = ::fcntl(STDIN_FILENO, F_GETFD);
+            int recovered = 0;
+            for (int fd = ::open("/dev/null", O_RDONLY); fd >= 0;
+                 fd = ::open("/dev/null", O_RDONLY)) {
+                ++recovered;
+            }
+            ::_exit(threw && stdin_flags == after_flags && recovered == available ? 0 : 13);
+        }
+        int status = 0;
+        ASSERT_EQ(::waitpid(child, &status, 0), child);
+        ASSERT_TRUE(WIFEXITED(status));
+        EXPECT_EQ(WEXITSTATUS(status), 0) << "available descriptors: " << available;
+    }
+}
+
+#endif
 
 class DaemonProcessTest : public test::DaemonWorld {};
 
@@ -172,6 +237,44 @@ TEST_F(DaemonProcessTest, StopDrainsAndAnIdleDaemonExitsByItself) {
     EXPECT_EQ(session.process->wait(), 0) << "the daemon closed the session";
     EXPECT_TRUE(test::wait_until([&] { return !alive(pid); }));
     EXPECT_FALSE(daemon::connect_local(socket()));
+}
+
+// Agents keep a session open for days: an idle project leaves memory under it,
+// and the session goes on as if it had not.
+TEST_F(DaemonProcessTest, AnIdleWorkspaceIsOffloadedUnderAnAttachedSessionAndComesBack) {
+    extra_env_["ULSP_WORKSPACE_IDLE_MS"] = "50";
+    test::make_chain_repo(repo("a"), "alpha", 5);
+    auto session = mcp(repo("a"));
+    ASSERT_TRUE(test::settled(session.client->settle()));
+    const std::string first = session.client->tool("search", R"({"query":"alphaFn3"})");
+    const std::regex handle_shape("#[0-9a-f]{6,}");
+    std::smatch handle;
+    ASSERT_TRUE(std::regex_search(first, handle, handle_shape)) << first;
+    const ProcessId pid = daemon_pid();
+    // Asking the status tool, over and over, is not the project in use.
+    const auto evicted = [&] {
+        const std::string status = session.client->tool("status");
+        return field(status, "state") == "evicted" && field(status, "sessions") == "1";
+    };
+    ASSERT_TRUE(test::wait_until(evicted)) << session.client->tool("status");
+
+    test::write_file(repo("a") / "src/new.ts", "export function freshOne(): void {}\n");
+    // The first answer is the one that counts, unless it ran into its deadline (a
+    // sanitizer build on a busy machine): then it is the one after the catch-up.
+    const auto answers = [&](const char* tool, const std::string& args, const char* expected) {
+        const auto found = [&] {
+            return session.client->tool(tool, args).find(expected) != std::string::npos;
+        };
+        const auto asked = std::chrono::steady_clock::now();
+        return found() || (std::chrono::steady_clock::now() - asked >= mcp::default_deadline &&
+                           test::wait_until(found));
+    };
+    EXPECT_TRUE(answers("search", R"({"query":"freshOne"})", "src/new.ts"));
+    ASSERT_TRUE(test::wait_until(evicted));
+    EXPECT_TRUE(answers("symbol", R"({"name":")" + handle.str() + R"("})", "alphaFn3"));
+    EXPECT_EQ(daemon_pid(), pid) << "the attached session keeps the daemon up";
+    session.process->close_input();
+    EXPECT_EQ(session.process->wait(), 0);
 }
 
 TEST_F(DaemonProcessTest, TwoTeamsOnTwoReposGetTheirOwnAnswersWithNoCrossTalk) {

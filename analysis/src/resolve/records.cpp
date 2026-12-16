@@ -33,9 +33,9 @@ std::vector<Entry> entries(const FileRecord& r) {
     for (std::size_t f = 0; f < arity.function.size(); ++f) {
         // A default is also read from a scope a syntax error put it in.
         const bool errors = arity.least[f] != arity.most[f] && r.surface().syntax_errors;
-        takes[arity.function[f]] = std::uint64_t{arity.parameters[f]} << 32U |
-                                   (errors ? 1U << 16U : 0U) | (arity.least[f] + 1U) << 8U |
-                                   arity.most[f];
+        takes[arity.function[f]] =
+            std::uint64_t{arity.parameters[f]} << 32U | std::uint64_t{arity.shape[f]} << 17U |
+            (errors ? 1U << 16U : 0U) | (arity.least[f] + 1U) << 8U | arity.most[f];
     }
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
         out.emplace_back(r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d],

@@ -38,7 +38,8 @@ literal env_var "STORE_DIR" @22:35-22:46
 
 ## edges
 store.cpp:TEST -calls[resolved]-> store.cpp:app::Store::open
-store.cpp:TEST -calls_candidate[heuristic of 2]-> store.cpp:app::Store::size
-store.cpp:TEST -calls_candidate[heuristic of 2]-> store.cpp:app::Store::size
+store.cpp:TEST -calls_candidate[heuristic of 1]-> store.cpp:app::Store::size
 store.cpp:app::Store -references[resolved]-> store.cpp:app::Store
+store.cpp:app::Store::open -defines[resolved]-> store.cpp:app::Store::open
 store.cpp:app::Store::open -references[resolved]-> store.cpp:app::Store
+store.cpp:app::Store::size -defines[resolved]-> store.cpp:app::Store::size

@@ -10,9 +10,9 @@
 //
 // Both serving modes host workspaces in a WorkspaceRegistry (ADR 0015) tuned by
 // the environment: ULSP_MEMORY_BUDGET (size), ULSP_WORKSPACE_GRACE_MS and
-// ULSP_DAEMON_IDLE_EXIT_MS (milliseconds; 0 = never); the daemon sweeps unused
-// caches by ULSP_CACHE_TTL (engine/cache/sweep.hpp). A malformed value is a
-// usage error.
+// ULSP_WORKSPACE_IDLE_MS (milliseconds, above 0), ULSP_DAEMON_IDLE_EXIT_MS
+// (milliseconds; 0 = never); the daemon sweeps unused caches by ULSP_CACHE_TTL
+// (engine/cache/sweep.hpp). A malformed value is a usage error.
 #ifndef ULSP_ENGINE_DAEMON_ENTRY_HPP
 #define ULSP_ENGINE_DAEMON_ENTRY_HPP
 

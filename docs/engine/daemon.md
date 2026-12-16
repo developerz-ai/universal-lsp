@@ -74,11 +74,36 @@ drains.
   The rest integrates in priority-ordered chunks (doubling from 64 to 2048 files), each
   preemptible by the next request. Every answer's `index:` line counts the files
   still pending (`epoch N · pending K files`); `settle` waits for zero.
+- **Idle offload.** A workspace no client request used for `ULSP_WORKSPACE_IDLE_MS`
+  (default 1 h) is unloaded with its sessions still attached
+  ([below](#idle-offload)).
 - **Grace and budget.** A workspace with no session is evicted after
   `ULSP_WORKSPACE_GRACE_MS` (default 10 min). Over `ULSP_MEMORY_BUDGET` (default
   `min(25 % RAM, 4 GiB)`), the least recently used — idle ones first — checkpoints
   and drops its heap; its next request reloads warm from the cache. `status` reports
   anonymous and mapped RSS apart.
+
+### Idle offload
+
+Agents keep sessions open for days. A repository nobody asked about for an hour costs
+its cache on disk and nothing else: heap, host thread, background pool, file watch,
+cache mappings and writer lock all go. The sessions stay connected; the next request
+reloads the workspace from its cache, walks the disk against it, and answers with what
+changed meanwhile (more than 256 changed files: the ones the request needs first, the
+`index:` line counts the rest). Tests: `offload_test.cpp`, `lsp_offload_test.cpp`.
+
+| Question                   | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| What is a use              | An MCP tool call or LSP request naming the workspace, a document opened, edited or saved in it, a session attaching. The hour counts from the end of the last request.                                                                                                                                                                                                                                                                                                                                                           |
+| What is not                | Watcher events, `didChangeWatchedFiles`, background indexing, pings, `status` / `ulsp/status`, diagnostics the server publishes, a document closed, a federated question asked of another workspace. None of them reloads an unloaded one either.                                                                                                                                                                                                                                                                                |
+| Open and unsaved documents | They do not hold the workspace: buffers live in the LSP session, not in the index. They stay, unsaved text included, and win over the disk as before. Which files are open is told to the reloaded index again.                                                                                                                                                                                                                                                                                                                  |
+| A request at the deadline  | The unload runs on the host's thread, between requests, and is called off if a request began or ended after it was decided. A request already answered keeps its immutable snapshot.                                                                                                                                                                                                                                                                                                                                             |
+| LSP requests               | Only a first load is answered around (from the open documents). An evicted folder is waited for, up to the 8 s answer deadline; a reload slower than that answers from the cached state until it has caught up (MCP marks the answer `partial`). Before the cache is read and the disk walked there is no state to answer from: MCP says the workspace is still loading and to retry, LSP answers from the open documents. Opening, editing or saving a document starts the reload early. The same after an eviction for memory. |
+| Handles                    | A `#handle` is a hash of the symbol's key: the same symbol after the reload, or not found.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Epochs                     | Never reused in a process: a reload starts at the epoch the cache holds, or past the last one published when the cache does not hold that state. `changes_since` an epoch from before answers `no change history`.                                                                                                                                                                                                                                                                                                               |
+| No session left            | Evicted after the shorter of the 10 min grace and the idle time.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Memory budget              | Independent: over budget, least recent use decides, whatever the idle time.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Daemon idle exit           | Unchanged: an attached session keeps the process up, its workspaces unloaded or not.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 ## Many processes, one cache: the writer election
 
@@ -121,9 +146,15 @@ else:
 - **No polling.** The 1 s maintenance timer (grace eviction, budget) runs only while
   something is connected or loaded. At rest exactly one timer may be armed: the
   idle-exit deadline.
-- **Memory goes back.** Going at rest drops every compiled tree-sitter query
+- **Memory goes back.** Unloading a workspace collects the heap its threads left behind
+  and has every interactive worker collect its own: what another thread frees of a
+  worker's heap stays resident until that worker's allocator runs, and an idle one's
+  never does. Once nothing is loaded, sessions or not, the compiled queries go.
+  Going at rest drops every compiled tree-sitter query
   (`LanguageRegistry::drop_queries`: the next parse compiles them again), then calls
   `mi_collect(true)` (mimalloc, the release allocator) and `malloc_trim(0)` (glibc).
+  The release allocator runs without transparent huge pages (`cli/CMakeLists.txt`): a
+  freed page inside one stays resident.
 - **Background work yields.** Background pool threads run at nice +10 relative to the
   daemon (capped at 19) and I/O best-effort level 7, on any init system. Not
   `SCHED_IDLE` and not the idle I/O class: demand indexing for a waiting request runs on

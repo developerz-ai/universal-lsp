@@ -98,6 +98,11 @@ void Service::add_document_request(rpc::Dispatcher& dispatcher, const std::strin
             const std::string_view uri =
                 context.params().require("textDocument").require("uri").as_string();
             const ViewPtr view = documents_.view(uri);
+            if (const auto& path = view->path()) {
+                if (const auto hit = folders_.locate(*path)) {
+                    hit->folder->host->touch(); // even when the buffer alone answers
+                }
+            }
             const std::optional<Tier> have = tier(view->language());
             if (!have || *have < minimum) {
                 return context.out().null(); // the language's plugin cannot answer this

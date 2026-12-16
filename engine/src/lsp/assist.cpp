@@ -412,7 +412,7 @@ rpc::MutVal completion(Service& service, rpc::RequestContext& context, const Vie
     }
     bool incomplete = false;
     if (prefix.size() >= 2) {
-        const Context ctx = context_of(service, *view);
+        const Context ctx = context_of(service, *view, context.stop());
         if (ctx.snap) {
             constexpr std::size_t limit = 50;
             const auto hits = indexer::search(*ctx.snap, prefix, limit);

@@ -170,6 +170,13 @@ std::vector<Site> references(Service& service, Places& places, const Symbol& sym
         if (defined && include_declaration) {
             out.push_back({defined->text, defined->name, true, false, true});
         }
+        if (include_declaration) {
+            for (const Symbol& twin : twins(service, symbol, stop)) {
+                if (const auto at = place(places, twin, stop)) {
+                    out.push_back({at->text, at->name, true, false, true});
+                }
+            }
+        }
     }
     if (symbol.param != kNone) {
         const bool live = live_parameter_sites(places, symbol, stop, out);

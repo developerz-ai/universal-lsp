@@ -531,7 +531,7 @@ What changed:
 | `resolve::ResolvedEdge`: 16 bytes, not 20 (the candidate count is 16 bits, the edge tag's own limit)        |             |          −1.1 MB |
 | built-in type rules held as saved bytes, built per language on its first file                               |             |  −0.2 MB (fixed) |
 
-`ulix_format` is 19: older caches rebuild. Guards: `engine_cache_test`
+`ulix_format` became 19: older caches rebuild. Guards: `engine_cache_test`
 (`AFirstCheckpointStaysWithinItsSizeBudget` re-pinned down to the measured sizes,
 `TheFileTableAndRecordsAreStoredAsColdBlocks`,
 `ASymbolDiffAfterAWarmStartReadsTheHashesFromTheFilesDigests`), `analysis_symbol_key_test`

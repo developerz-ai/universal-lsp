@@ -49,7 +49,9 @@ cold blocks (`engine/cache/cold_block.hpp`): one Zstandard frame each (level 3) 
 it shrinks them. FILES and RECORDS spell every path, and RECORDS a content hash twice:
 a third of their size as a frame. Their payloads decode when an open, a query or the
 resolver needs them. VIEW remains mapped directly from its 8-byte-aligned pack chunks.
-A format change bumps `ulix_format` and rebuilds old caches.
+A format change bumps `ulix_format` and rebuilds old caches. That number is all that tells
+one layout from another, so the bytes of a fixed checkpoint are pinned beside it
+(`engine_cache_test CacheLayout.ChangesOnlyWithItsFormatNumber`).
 
 **Stored once.** A definition's body and signature hashes are in its file's FACTS
 entry (the digests), not in VIEW columns as well: the symbol diff is their one reader

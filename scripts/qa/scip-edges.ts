@@ -207,6 +207,39 @@ interface Judged extends CxxEdge {
   cxx: CxxRules;
 }
 
+/** `text` without the name it starts with and that name's own `<…>`, brackets balanced. */
+function afterPath(text: string): string {
+  const rest = text.replace(/^\w+/, '');
+  if (!rest.startsWith('<')) return rest;
+  if (rest.includes('{')) return ''; // in a const argument `<` may be an operator: no credit
+  let depth = 0;
+  for (const { 0: bracket, index } of rest.matchAll(/->|[<>]/g)) {
+    if (bracket === '->') continue; // `Fn() -> T` closes nothing
+    depth += bracket === '<' ? 1 : -1;
+    if (depth === 0) return rest.slice(index + 1);
+  }
+  return ''; // closes on a later line
+}
+
+/**
+ * Whether the type's own file has an `impl Trait for Type` line on which SCIP records the
+ * target as that trait and the source as that type. A bound (`impl<T: Trait> Other for
+ * Type`) is no implementation of it.
+ */
+function implemented({ from, target, scip }: Judged): boolean {
+  const type = scip.symbolsOf(from);
+  return (scip.byPath.get(from.path) ?? []).some((trait) => {
+    if (!target.has(trait.symbol) || !trait.symbol.startsWith('rust-analyzer ')) return false;
+    if (!/^\s*(unsafe\s+)?impl\b/.test(scip.lines(trait.path)[trait.line] ?? '')) return false;
+    return scip.onLine(trait.path, trait.line).some((o) => {
+      if (!type.has(o.symbol) || !trait.rest.endsWith(o.rest)) return false;
+      // `Trait<Args> for path::`, nothing else: `Wrapper<Type>` is another type.
+      const between = trait.rest.slice(0, trait.rest.length - o.rest.length);
+      return /^\s+for\s+(\w+::)*$/.test(afterPath(between));
+    });
+  });
+}
+
 /**
  * The differences in naming that `adjusted` accepts. Each takes the target's SCIP
  * symbols and the references in the source. Add one only for a declaration SCIP and ulsp
@@ -236,6 +269,10 @@ export const ADJUSTMENTS = {
   using: {
     rule: 'C++: SCIP names the using-declaration, which declares the target',
     accepts: (e: Judged) => isCxx(e.target) && e.cxx.using(e),
+  },
+  impl: {
+    rule: 'Rust `impl Trait for Type`: SCIP has both names on that line, outside the type ulsp draws the edge from',
+    accepts: (e: Judged) => e.edge.kind === 'extends' && implemented(e),
   },
 } as const;
 export type Adjustment = keyof typeof ADJUSTMENTS;
@@ -307,6 +344,7 @@ export function scoreEdges(
     module_function: 0,
     own_class: 0,
     using: 0,
+    impl: 0,
   };
   const wrong: WrongEdge[] = [];
   const noAnswer: WrongEdge[] = [];

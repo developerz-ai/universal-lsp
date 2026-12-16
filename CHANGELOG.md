@@ -10,6 +10,14 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1](https://github.com/developerz-ai/universal-lsp/compare/v0.4.0...v0.4.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **cache:** a cache written by 0.3.0 is rebuilt, not misread ([#319](https://github.com/developerz-ai/universal-lsp/issues/319)) ([74a72cc](https://github.com/developerz-ai/universal-lsp/commit/74a72cc5fe27c3e6a572781cfe9353b003e2494e))
+* **tests:** make engine process test helpers portable to macOS ([#313](https://github.com/developerz-ai/universal-lsp/issues/313)) ([699a590](https://github.com/developerz-ai/universal-lsp/commit/699a5904f95cc21b2c95c2395920e10592bb8653))
+
 ## [0.4.0](https://github.com/developerz-ai/universal-lsp/compare/v0.3.0...v0.4.0) (2026-12-16)
 
 

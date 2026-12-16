@@ -21,6 +21,7 @@
 
 #include <array>
 #include <csignal>
+#include <initializer_list>
 #endif
 #if defined(__linux__)
 #include <fcntl.h>
@@ -59,7 +60,7 @@ TEST(EngineAtomicWrite, AFailedReplaceRemovesTheTemporaryFile) {
 #if !defined(_WIN32)
 TEST(EngineAtomicWrite, KeepsTheModeOfTheFileItReplaces) {
     const TempDir dir;
-    for (const mode_t mode : {0600U, 0640U, 0444U, 0755U, 06755U}) {
+    for (const mode_t mode : std::initializer_list<mode_t>{0600, 0640, 0444, 0755, 06755}) {
         const auto file = dir.write("run.py", "old");
         ASSERT_EQ(::chmod(file.c_str(), mode), 0);
         ulsp::edit::atomic_write(file, "new");

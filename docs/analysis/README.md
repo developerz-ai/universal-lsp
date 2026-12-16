@@ -274,12 +274,13 @@ files and rewrites only their edges.
   by what it was declared or initialized with. The resolver follows it step by
   step: a variable, a field (inherited ones too, in a body outside the class as
   well), a call's return type, `*`, `&`, `[]`, a range `for`, and what the
-  standard smart pointers and containers hold, through `using` aliases. Each name is looked up where it is
-  written and must be certain, then the class's member is `resolved`. Nothing is
-  guessed past a type nobody spells, a class's own operator, a template argument
-  or a template with a specialization: those calls go by the rules below. A
-  member of a `std::` value is the library's and gets no candidates. `class X;` is
-  indexed too: a member is looked for in the one definition with a body.
+  standard smart pointers and containers hold, through `using` aliases. Each
+  name is looked up where it is written and must be certain, then the class's
+  member is `resolved`. Nothing is guessed past a type nobody spells, a class's
+  own operator, a template argument or a template with a specialization: those
+  calls go by the rules below. A member of a `std::` value is the library's and
+  gets no candidates. `class X;` is indexed too: a member is looked for in the
+  one definition with a body.
 - **C/C++ declaration and definition** (`resolve/cpp_entities.cpp`,
   [ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
   functions that share the qualified name, the linkage and the parameter types as

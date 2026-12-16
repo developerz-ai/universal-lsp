@@ -200,8 +200,10 @@ constructs.cpp:shop::Point -references[resolved]-> constructs.cpp:shop::Point
 constructs.cpp:shop::Shape -references[resolved]-> constructs.cpp:shop::Shape
 constructs.cpp:shop::Shape::Ptr -references[resolved]-> constructs.cpp:shop::Shape
 constructs.cpp:shop::Shape::Shape -references[resolved]-> constructs.cpp:shop::Shape
+constructs.cpp:shop::Shape::scale -defines[resolved]-> constructs.cpp:shop::Shape::scale
 constructs.cpp:shop::Square -extends[resolved]-> constructs.cpp:shop::Point
 constructs.cpp:shop::Square -extends[resolved]-> constructs.cpp:shop::Shape
+constructs.cpp:shop::Square::scale -defines[resolved]-> constructs.cpp:shop::Square::scale
 constructs.cpp:shop::Stack<T, N>::pop -references[resolved]-> constructs.cpp:shop::Stack
 constructs.cpp:shop::hidden -calls[resolved]-> constructs.cpp:shop::detail::v1::helper
 constructs.cpp:shop::make -calls[heuristic]-> constructs.cpp:shop::Stack::push

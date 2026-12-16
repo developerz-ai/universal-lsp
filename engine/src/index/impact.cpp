@@ -17,9 +17,9 @@ using analysis::graph::EdgeKind;
 using analysis::graph::Provenance;
 
 /// Edges a change propagates along. `contains` is structure, not
-/// dependency; `co_changes` is history, not code.
+/// dependency; `co_changes` is history, not code; `defines` joins one symbol's nodes.
 bool dependency(EdgeKind kind) noexcept {
-    return kind != EdgeKind::contains && kind != EdgeKind::co_changes;
+    return kind != EdgeKind::contains && kind != EdgeKind::co_changes && kind != EdgeKind::defines;
 }
 
 bool is_test_path(std::string_view path) {
@@ -55,7 +55,10 @@ void reverse_walk(const QueryGraph& g, const std::vector<std::uint32_t>& seeds, 
     while (!queue.empty()) {
         const std::uint32_t n = queue.front();
         queue.pop_front();
-        for (const QueryEdge& e : g.in(n)) {
+        for (const auto twin : g.entity(n)) {
+            seen[twin] = std::min(seen[twin], seen[n]); // the same symbol: no dependent
+        }
+        for (const QueryEdge& e : g.entity_in(n)) {
             if (!dependency(e.kind) || seen[e.node] != kNoIndex) {
                 continue;
             }
@@ -161,7 +164,9 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
         }
     };
     for (const auto s : out.seeds) {
-        note(s);
+        for (const auto twin : g.entity(s)) {
+            note(twin);
+        }
     }
     for (const auto& item : out.items) {
         note(item.node);

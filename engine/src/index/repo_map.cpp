@@ -11,7 +11,7 @@ namespace {
 using analysis::graph::EdgeKind;
 
 bool dependency(EdgeKind kind) noexcept {
-    return kind != EdgeKind::contains && kind != EdgeKind::co_changes;
+    return kind != EdgeKind::contains && kind != EdgeKind::co_changes && kind != EdgeKind::defines;
 }
 
 } // namespace
@@ -67,7 +67,7 @@ std::vector<std::uint32_t> fan_in(const IndexSnapshot& snap) {
     const QueryGraph& g = snap.graph();
     std::vector<std::uint32_t> out(g.size(), 0);
     for (std::uint32_t v = 0; v < g.size(); ++v) {
-        for (const auto& e : g.in(v)) {
+        for (const auto& e : g.entity_in(v)) {
             out[v] += dependency(e.kind) && e.node != v ? 1U : 0U;
         }
     }

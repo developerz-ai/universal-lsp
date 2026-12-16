@@ -128,8 +128,7 @@ TEST(CppOverloads, ADefaultAddedAfterTheCallIsNone) {
     const std::string run = "void run() { f(1); }\n";
     const std::string later = "void f(int, int = 0);\n";
     EXPECT_EQ(targets_in(both + run + later), Targets{"main.cpp:2"});
-    EXPECT_EQ(targets_in(both + later + run),
-              (Targets{"? main.cpp:1", "? main.cpp:2", "? main.cpp:3"}));
+    EXPECT_EQ(targets_in(both + later + run), (Targets{"? main.cpp:1", "? main.cpp:2"}));
     // A member's body is read after its whole class.
     EXPECT_EQ(targets_in("struct S {\nvoid run() { f(1); }\nvoid f(int, int = 0);\n};\n"
                          "void S::f(int a, int b) {}\n",

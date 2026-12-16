@@ -40,7 +40,7 @@ std::string provenance(const indexer::QueryEdge& edge) {
 }
 
 bool dependency(EdgeKind kind) noexcept {
-    return kind != EdgeKind::contains && kind != EdgeKind::co_changes;
+    return kind != EdgeKind::contains && kind != EdgeKind::co_changes && kind != EdgeKind::defines;
 }
 
 bool is_test_path(std::string_view path) {

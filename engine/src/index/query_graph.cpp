@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <string>
+#include <tuple>
 
 namespace ulsp::indexer {
 namespace {
@@ -28,7 +29,78 @@ core::CowArray<QueryGraph::Adj> checkpoint_adjacency(std::size_t nodes) {
     return Rows::adopt_segments(parts, shared);
 }
 
+using analysis::graph::EdgeKind;
+
+std::vector<QueryEdge> merged(const std::vector<QueryEdges>& lists) {
+    std::vector<QueryEdge> out;
+    for (const auto& list : lists) {
+        for (const QueryEdge& e : list) {
+            if (e.kind != EdgeKind::defines) {
+                out.push_back(e);
+            }
+        }
+    }
+    if (lists.size() < 2) {
+        return out;
+    }
+    const auto what = [](const QueryEdge& e) {
+        return std::tuple{e.node, analysis::graph::certain_of(e.kind)};
+    };
+    std::ranges::sort(out, {}, [&](const QueryEdge& e) {
+        return std::tuple{e.node, analysis::graph::certain_of(e.kind), e.kind, e.provenance,
+                          e.candidates};
+    });
+    const auto again = std::ranges::unique(out, {}, what);
+    out.erase(again.begin(), again.end());
+    return out;
+}
+
 } // namespace
+
+std::vector<std::uint32_t> QueryGraph::entity(std::uint32_t node) const {
+    std::vector<std::uint32_t> out{node};
+    const auto add = [&out](const QueryEdge& e) {
+        if (e.kind == EdgeKind::defines && std::ranges::find(out, e.node) == out.end()) {
+            out.push_back(e.node);
+        }
+    };
+    for (const QueryEdge& e : in(node)) {
+        add(e); // its definition
+    }
+    for (std::size_t i = 0, ends = out.size(); i < ends; ++i) {
+        for (const QueryEdge& e : this->out(out[i])) {
+            add(e);
+        }
+    }
+    return out;
+}
+
+std::vector<QueryEdge> QueryGraph::entity_in(std::uint32_t node) const {
+    std::vector<QueryEdges> lists;
+    for (const auto n : entity(node)) {
+        lists.push_back(in(n));
+    }
+    return merged(lists);
+}
+
+std::vector<QueryEdge> QueryGraph::entity_out(std::uint32_t node) const {
+    std::vector<QueryEdges> lists;
+    for (const auto n : entity(node)) {
+        lists.push_back(out(n));
+    }
+    return merged(lists);
+}
+
+std::vector<QueryEdge> QueryGraph::steps(std::uint32_t node) const {
+    const auto own = out(node);
+    std::vector<QueryEdge> all(own.begin(), own.end());
+    for (const QueryEdge& e : in(node)) {
+        if (e.kind == EdgeKind::defines) {
+            all.push_back(e);
+        }
+    }
+    return all;
+}
 
 std::optional<std::uint32_t> QueryGraph::dense(std::uint64_t id) const {
     if (id == 0 || id >= dense_of_.size() || dense_of_[id] == kNoIndex) {
@@ -138,7 +210,7 @@ QueryGraph QueryGraph::adopt(const Columns& c, const std::shared_ptr<const void>
     for (const auto direction : std::array{c.out_edges, c.in_edges}) {
         for (const QueryEdge edge : direction) {
             if (edge.node >= n || c.ids[edge.node] == 0 ||
-                edge.kind > analysis::graph::EdgeKind::co_changes ||
+                edge.kind > analysis::graph::kLastEdgeKind ||
                 edge.provenance > analysis::graph::Provenance::synthesized) {
                 throw invalid_graph("invalid edge naming node " + std::to_string(edge.node));
             }

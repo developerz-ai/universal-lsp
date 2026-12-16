@@ -26,6 +26,25 @@ TSNode last_name(TSNode node) {
     }
 }
 
+/// Where the name of the function `node` declares starts: the innermost
+/// declarator's, for `int (*f(int))(char)` too.
+std::optional<std::uint32_t> function_name(TSNode node) {
+    TSNode function{};
+    while (!ts_node_is_null(node)) {
+        if (type_of(node) == "function_declarator") {
+            function = node;
+        }
+        const auto inner = field_of(node, "declarator");
+        const bool unnamed =
+            ts_node_is_null(inner) && (type_of(node) == "reference_declarator" ||
+                                       type_of(node) == "parenthesized_declarator");
+        node = unnamed ? ts_node_named_child(node, 0) : inner;
+    }
+    const auto name =
+        ts_node_is_null(function) ? function : last_name(field_of(function, "declarator"));
+    return ts_node_is_null(name) ? std::nullopt : std::optional(ts_node_start_byte(name));
+}
+
 bool conditional(TSNode node) {
     return type_of(node).starts_with("preproc_");
 }
@@ -201,6 +220,13 @@ void CppArities::function(TSNode node, std::string_view source) {
             maybe_none = may_be_void(parameter);
         }
     }
+    for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
+        const auto after = ts_node_child(node, i);
+        if (type_of(after) == "type_qualifier" || type_of(after) == "ref_qualifier") {
+            types += parse::node_text(after, source); // `at() const` overloads `at()`
+            types += ';';
+        }
+    }
     if (most == 1 && maybe_none) {
         least = 0;
     }
@@ -212,7 +238,57 @@ void CppArities::function(TSNode node, std::string_view source) {
     }
 }
 
+void CppArities::definition(TSNode node) {
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
+        const auto kind = type_of(ts_node_named_child(node, i));
+        if (kind == "delete_method_clause" || kind == "pure_virtual_clause") {
+            return;
+        }
+    }
+    if (const auto name = function_name(node)) {
+        defined_.push_back(*name);
+    }
+}
+
+void CppArities::templated(TSNode node) {
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
+        if (const auto name = function_name(ts_node_named_child(node, i))) {
+            templated_.push_back(*name);
+        }
+    }
+}
+
+void CppArities::c_function(TSNode node, std::string_view source) {
+    auto declarator = node;
+    while (!ts_node_is_null(declarator) && type_of(declarator) != "function_declarator") {
+        declarator = field_of(declarator, "declarator");
+    }
+    if (ts_node_is_null(declarator)) {
+        return;
+    }
+    const auto known = functions_.size();
+    function(declarator, source);
+    const auto list = field_of(declarator, "parameters");
+    if (functions_.size() > known && ts_node_named_child_count(list) == 0) {
+        functions_.back().most = kAnyArity; // `f()` takes whatever its definition says
+        functions_.back().parameters = kUnknownParameters;
+    }
+    if (type_of(node) == "function_definition") {
+        definition(node);
+    }
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
+        const auto child = ts_node_named_child(node, i);
+        if (type_of(child) == "storage_class_specifier" &&
+            parse::node_text(child, source) == "static") {
+            internal_.push_back(ts_node_start_byte(last_name(field_of(declarator, "declarator"))));
+        }
+    }
+}
+
 void CppArities::finish(FileFacts& facts) {
+    std::ranges::sort(internal_);
+    std::ranges::sort(defined_);
+    std::ranges::sort(templated_);
     auto& out = facts.cpp.edit().arity;
     std::ranges::stable_sort(calls_, {}, &Call::name);
     const auto& refs = facts.refs;
@@ -240,8 +316,32 @@ void CppArities::finish(FileFacts& facts) {
             out.least.push_back(at->least);
             out.most.push_back(at->most);
             out.parameters.push_back(at->parameters);
+            out.shape.push_back(static_cast<std::uint8_t>(
+                (std::ranges::binary_search(defined_, at->name) ? cpp_shape::body : 0) |
+                (std::ranges::binary_search(internal_, at->name) ? cpp_shape::internal : 0) |
+                (std::ranges::binary_search(templated_, at->name) ? cpp_shape::templated : 0)));
         }
     }
+}
+
+void c_functions_into(FileFacts& facts, TSNode root, std::string_view source) {
+    CppArities arities;
+    std::vector<TSNode> open{root};
+    while (!open.empty()) {
+        const auto around = open.back();
+        open.pop_back();
+        for (std::uint32_t i = 0; i < ts_node_named_child_count(around); ++i) {
+            const auto node = ts_node_named_child(around, i);
+            const auto kind = type_of(node);
+            if (kind == "function_definition" || kind == "declaration") {
+                arities.c_function(node, source);
+            } else if (conditional(node) || kind == "linkage_specification" ||
+                       kind == "declaration_list") {
+                open.push_back(node);
+            }
+        }
+    }
+    arities.finish(facts);
 }
 
 } // namespace ulsp::analysis::extract::detail

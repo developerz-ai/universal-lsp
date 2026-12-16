@@ -22,6 +22,12 @@ public:
     void call(TSNode node);
     /// A `function_declarator`.
     void function(TSNode node, std::string_view source);
+    /// A `function_definition`.
+    void definition(TSNode node);
+    /// A C declaration or definition of a function, and nothing else.
+    void c_function(TSNode node, std::string_view source);
+    /// A `template_declaration`.
+    void templated(TSNode node);
     void finish(FileFacts& facts);
 
 private:
@@ -39,7 +45,15 @@ private:
 
     std::vector<Call> calls_;
     std::vector<Function> functions_;
+    /// Name starts of the functions defined, and of those under a `template`.
+    std::vector<std::uint32_t> defined_;
+    std::vector<std::uint32_t> templated_;
+    std::vector<std::uint32_t> internal_;
 };
+
+/// The functions of a C file, for the same tables. C has no scopes to walk: its
+/// functions are declared at the top, in `#if`s and in `extern "C"`.
+void c_functions_into(FileFacts& facts, TSNode root, std::string_view source);
 
 } // namespace ulsp::analysis::extract::detail
 

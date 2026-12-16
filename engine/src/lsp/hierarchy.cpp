@@ -147,7 +147,7 @@ rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming)
     Places places(service);
     std::set<std::uint32_t> others; // dense nodes, ordered
     for (const indexer::QueryEdge& e :
-         incoming ? snap.graph().in(n->node) : snap.graph().out(n->node)) {
+         incoming ? snap.graph().entity_in(n->node) : snap.graph().entity_out(n->node)) {
         if (call_edge(e.kind)) {
             others.insert(e.node);
         }

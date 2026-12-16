@@ -68,20 +68,26 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
         if (d == depth) {
             continue;
         }
-        for (const auto edges : direction == "overrides" ? std::vector{g.in(n), g.out(n)}
-                                                         : std::vector{in ? g.in(n) : g.out(n)}) {
-            for (const auto& e : edges) {
-                if (!wanted(direction, e.kind) || seen[e.node]) {
-                    continue;
-                }
-                if (certain_only && !indexer::certain(e)) {
-                    guessed.insert(e.node);
-                    continue;
-                }
-                seen[e.node] = true;
-                out.push_back({e.node, d + 1, e, false});
-                queue.emplace_back(e.node, d + 1);
+        for (const auto twin : g.entity(n)) {
+            seen[twin] = true;
+        }
+        const bool both = direction == "overrides";
+        auto edges = in || both ? g.entity_in(n) : g.entity_out(n);
+        if (both) {
+            const auto outgoing = g.entity_out(n);
+            edges.insert(edges.end(), outgoing.begin(), outgoing.end());
+        }
+        for (const auto& e : edges) {
+            if (!wanted(direction, e.kind) || seen[e.node]) {
+                continue;
             }
+            if (certain_only && !indexer::certain(e)) {
+                guessed.insert(e.node);
+                continue;
+            }
+            seen[e.node] = true;
+            out.push_back({e.node, d + 1, e, false});
+            queue.emplace_back(e.node, d + 1);
         }
     }
     const auto unseen = std::ranges::count_if(guessed, [&](std::uint32_t n) { return !seen[n]; });

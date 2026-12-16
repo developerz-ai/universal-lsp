@@ -76,6 +76,7 @@ void cpp_columns(Cpp& cpp, Table&& table, Column&& column) {
     column(cpp.arity.least, "cpp.arity.least");
     column(cpp.arity.most, "cpp.arity.most");
     column(cpp.arity.parameters, "cpp.arity.parameters");
+    column(cpp.arity.shape, "cpp.arity.shape");
 }
 
 void encode_cpp(ByteWriter& out, const FileFacts& f) {

@@ -87,6 +87,11 @@ open documents and what is integrated so far, and `ulsp/status` says `loading`.
 | L5   | `documentLink`                                              | each import whose target file the index resolved                                                                              |
 | L5   | `codeLens`                                                  | `N references` on functions, methods, classes, interfaces and types                                                           |
 
+A C or C++ function declared in a header and defined once is one symbol
+([ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
+`definition` gives both places, `references`, `callHierarchy` and `codeLens` answer
+the same from either, and `rename` edits both.
+
 Rename never guesses: a target reached only through a candidate edge, a target
 with several equally proven definitions, a reference the resolver did not prove,
 or a site whose text is no longer the old name makes it refuse with the sites

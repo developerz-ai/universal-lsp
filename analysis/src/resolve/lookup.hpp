@@ -170,6 +170,11 @@ private:
     bool takes_arguments(SymRef target);
     /// `targets` without the overloads that cannot take the call, unless none can.
     void keep_viable(std::vector<SymRef>& targets);
+    // cpp_entities.cpp
+    /// One target for each C/C++ function. True when a C file's includes show a
+    /// declaration: `targets` is then what they show, for certain.
+    bool cpp_entities(std::vector<SymRef>& targets);
+    // cpp_overloads.cpp
     /// A base of `cls` this file does not prove, under whose name some class
     /// has a member `name`: a bare `name` in `cls` may be that one.
     bool base_may_have(SymRef cls, Sid name, int depth = 0);

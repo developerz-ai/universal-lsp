@@ -129,7 +129,7 @@ bool Comparison::imports(const extract::Imports& a, const extract::Imports& b) {
 bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {
     const auto& [usings, hidden, macro, macro_at, conditionals, condition, inline_namespaces,
                  argument_call, argument_type, arity, include_once] = a;
-    const auto& [call, passed, function, least, most, parameters] = arity;
+    const auto& [call, passed, function, least, most, parameters, shape] = arity;
     const auto& [path, statement, scope, scope_kind, enumerators] = usings;
     const auto& [hidden_name, hidden_at, hidden_scope, hidden_kind] = hidden;
     return same(path, b.usings.path) && same(scope_kind, b.usings.scope_kind) &&
@@ -143,7 +143,7 @@ bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {
            same(call, b.arity.call) && same(passed, b.arity.passed) &&
            same(function, b.arity.function) && same(least, b.arity.least) &&
            same(most, b.arity.most) && same(parameters, b.arity.parameters) &&
-           include_once == b.include_once;
+           same(shape, b.arity.shape) && include_once == b.include_once;
 }
 
 bool Comparison::bindings(const extract::Bindings& a, const extract::Bindings& b) {

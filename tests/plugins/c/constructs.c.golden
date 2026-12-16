@@ -152,6 +152,7 @@ import "stdio.h" @5:1-6:1
 import "stdlib.h" @6:1-7:1
 
 ## edges
+constructs.c:compare -defines[resolved]-> constructs.c:compare
 constructs.c:compare -references[resolved]-> constructs.c:shape_t
 constructs.c:main -references[resolved]-> constructs.c:compare_fn
 constructs.c:main -references[resolved]-> constructs.c:size_kind
@@ -159,6 +160,7 @@ constructs.c:main -references[resolved]-> constructs.c:value
 constructs.c:point.next -references[resolved]-> constructs.c:point
 constructs.c:point_t -references[resolved]-> constructs.c:point
 constructs.c:registry -references[resolved]-> constructs.c:shape_t
+constructs.c:shape_area -defines[resolved]-> constructs.c:shape_area
 constructs.c:shape_area -references[resolved]-> constructs.c:shape_t
 constructs.c:shape_area -references[resolved]-> constructs.c:shape_t
 constructs.c:shape_new -calls[resolved]-> constructs.c:LOG

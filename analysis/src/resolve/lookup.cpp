@@ -443,6 +443,7 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
     if (self_.language == "ruby") {
         prefer_zeitwerk(ws_, ws_.strings.str(name), found);
     }
+    certain = cpp_entities(found) || certain;
     o = Outcome::of(std::move(found), Provenance::name_unique);
     if (!certain && o.certain()) {
         o.demote();

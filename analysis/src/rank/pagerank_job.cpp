@@ -100,6 +100,22 @@ Csr PageRankJob::build(const graph::CodeGraph& g, std::vector<graph::GraphId>& i
         }
     }
 
+    // Calls land on a C/C++ declaration: what they confer is its definition's
+    // too. (declaration, definition), sorted.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> defined;
+    for (resolve::FileId f = 0; f < resolver.file_end(); ++f) {
+        if (!resolver.live(f)) {
+            continue;
+        }
+        for (const auto& e : resolver.edges(f)) {
+            if (e.kind == EdgeKind::defines) {
+                defined.emplace_back(dense.at(g.materializer().node(e.to)),
+                                     dense.at(g.materializer().node({f, e.from_def})));
+            }
+        }
+    }
+    std::ranges::sort(defined);
+
     // Sorted per node, never all at once: see Csr.
     const auto n = static_cast<std::uint32_t>(ids.size());
 
@@ -121,6 +137,10 @@ Csr PageRankJob::build(const graph::CodeGraph& g, std::vector<graph::GraphId>& i
             }
             const auto c = ends.candidates;
             out.push_back({dense.at(ends.to), c == 0 ? 1.0F : 1.0F / static_cast<float>(c)});
+        }
+        for (const auto& [from, to] : std::ranges::equal_range(
+                 defined, u, {}, &std::pair<std::uint32_t, std::uint32_t>::first)) {
+            out.push_back({to, 1.0F});
         }
         std::ranges::sort(out, [](const Out& a, const Out& b) {
             return a.to != b.to ? a.to < b.to : a.weight < b.weight;

@@ -17,7 +17,7 @@ namespace flags = analysis::index::symbol_flags;
 
 /// Edges a change propagates along (not structure, not history).
 bool dependency(EdgeKind kind) noexcept {
-    return kind != EdgeKind::contains && kind != EdgeKind::co_changes;
+    return kind != EdgeKind::contains && kind != EdgeKind::co_changes && kind != EdgeKind::defines;
 }
 
 /// Definition kinds a reader would delete; members of a type, modules and
@@ -181,7 +181,7 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
         // Any incoming dependency counts, certain or not (unlike impact and
         // relations, which follow certain edges by default): a heuristic
         // reference means "maybe used", and a dead-code list must not guess.
-        const auto in = g.in(node);
+        const auto in = g.entity_in(node);
         if (std::any_of(in.begin(), in.end(),
                         [](const QueryEdge& e) { return dependency(e.kind); })) {
             continue;

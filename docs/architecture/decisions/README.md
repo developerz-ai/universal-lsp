@@ -25,6 +25,7 @@ the reasoning survives the reversal.
 | [0017](0017-git-history-as-piped-text.md)                     | Git history and profiles come in as piped text; no git reader in the engine                          | Accepted |
 | [0018](0018-plugins-from-forge-archives-pinned-by-content.md) | Community plugins are fetched as forge archives by an explicit command, pinned by commit and content | Accepted |
 | [0019](0019-no-partial-scope-paths.md)                        | Resolution stays eager and name-tracked; stack-graphs partial paths are not built                    | Proposed |
+| [0020](0020-one-cpp-function-several-declarations.md) | A C/C++ definition has a `defines` edge to each declaration of it; queries merge them | Accepted |
 
 ## When to write one
 

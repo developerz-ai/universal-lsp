@@ -1,5 +1,6 @@
 #include "analysis/resolve/resolver.hpp"
 
+#include "cpp_entities.hpp"
 #include "invalidation.hpp"
 #include "keyword_args.hpp"
 #include "lookup.hpp"
@@ -204,6 +205,7 @@ void Resolver::remove(std::string_view path) {
     FlatSet<FileId> dirty;
     for (const auto& e : entries(rec)) {
         ws.reverse.dependents_of_name(std::get<0>(e), dirty);
+        ws.reverse.dependents_of_name(std::get<1>(e), dirty);
     }
     if (rec.reexports) {
         FlatSet<Sid> reexported;
@@ -416,6 +418,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
         }
     }
     synthesize_tests(ws, file, lookup, edges);
+    cpp_definition_edges(ws, file, consulted, edges);
 
     std::ranges::sort(edges, {}, edge_order);
     const auto dup = std::ranges::unique(edges);

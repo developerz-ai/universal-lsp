@@ -254,6 +254,16 @@ inline constexpr std::uint8_t kAnyArity = 255;
 /// In CppArity: an `#if` decides which parameters there are.
 inline constexpr std::uint32_t kUnknownParameters = 0;
 
+/// What else tells a declaration of a C++ function from another.
+namespace cpp_shape {
+/// Defined here, not only declared.
+inline constexpr std::uint8_t body = 1;
+/// Under a `template <...>` of its own or of its class.
+inline constexpr std::uint8_t templated = 2;
+/// C: `static`. A C++ one is Visibility::file.
+inline constexpr std::uint8_t internal = 4;
+} // namespace cpp_shape
+
 /// How many arguments calls pass and functions take. A row the syntax does not
 /// settle (a pack, an error between the parentheses) is absent: unknown.
 struct CppArity {
@@ -265,9 +275,12 @@ struct CppArity {
     std::vector<std::uint32_t> function;
     std::vector<std::uint8_t> least;
     std::vector<std::uint8_t> most;
-    /// A hash of the parameter types as spelled: two functions of one name with
-    /// other ones are overloads, or one spelled two ways.
+    /// A hash of the parameter types as spelled, and of a member's `const`, `&`:
+    /// two functions of one name with other ones are overloads, or one spelled
+    /// two ways.
     std::vector<std::uint32_t> parameters;
+    /// cpp_shape bits.
+    std::vector<std::uint8_t> shape;
 };
 
 /// What C++ name lookup needs of a file beyond its definitions and references.

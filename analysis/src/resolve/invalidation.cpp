@@ -110,6 +110,7 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before, b
     }
     for (const auto& e : changed(before.entries, after.entries)) {
         ws.reverse.dependents_of_name(std::get<0>(e), dirty);
+        ws.reverse.dependents_of_name(std::get<1>(e), dirty); // cpp_definition_edges
     }
     for (const auto& [name, entry] : changed(before.cpp_names, after.cpp_names)) {
         ws.reverse.dependents_of_name(name, dirty);

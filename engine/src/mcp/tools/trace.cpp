@@ -29,7 +29,7 @@ std::string callers(const indexer::IndexSnapshot& snap, std::uint32_t node) {
     std::size_t shown = 0;
     std::size_t total = 0;
     std::size_t uncertain = 0;
-    for (const auto& e : snap.graph().in(node)) {
+    for (const auto& e : snap.graph().entity_in(node)) {
         if (!call_edge(e.kind)) {
             continue;
         }

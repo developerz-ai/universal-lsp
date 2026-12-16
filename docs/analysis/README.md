@@ -232,7 +232,8 @@ files and rewrites only their edges.
   constant ↔ path (`lib/`, `app/*/`) to pick a reopened constant's home; C/C++
   includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
   then `include/`, then the one workspace header whose path ends in a spec that
-  names a directory (`engine/core/error.hpp`); Lua dotted `require` over root, `lua/`, `src/`. A spec that
+  names a directory (`engine/core/error.hpp`), or for a bare `lib.h` the one in a
+  directory named `include`, unless the system has a header of that name; Lua dotted `require` over root, `lua/`, `src/`. A spec that
   names nothing in the workspace is `external`, never parked.
 - **Lookup order**: local scope → (implicit `this` for Java/C++/Ruby, including
   out-of-line `Foo::m` bodies) → imported names (named, then wildcard) → same
@@ -264,6 +265,16 @@ files and rewrites only their edges.
   nothing. In a class whose base is not proven, a name found further out is a
   candidate when a class of the base's name has it. A template specialization is
   a class of its own, `fmt::formatter<int>`: `fmt::formatter` is the template.
+- **C/C++ declaration and definition** (`resolve/cpp_entities.cpp`,
+  [ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
+  functions that share the qualified name, the linkage and the parameter types as
+  spelled are one entity when exactly one has a body. Parameter names, defaults,
+  attributes and export macros do not count; a member's `const` and `&` do. The
+  call is certain and lands on what its file has: its own definition, else the
+  declaration. The definition's file owns a `defines` edge to each declaration,
+  and the engine merges the two ends' edges (`QueryGraph::entity`), so either
+  lists every caller once. Two definitions, a parameter list the syntax does not
+  settle or a type spelled two ways (`Error`, `core::Error`) join nothing.
 - **Ruby calls on self** (`resolve/ruby_methods.cpp`): the class around the call and its ancestors
   answer, never the class that one is nested in. In a module, every class that includes it is asked:
   one common method is certain, several or a missing one give candidates, and so does a method the
@@ -298,8 +309,7 @@ files and rewrites only their edges.
   namespace outward as C++ does (`cache::f` inside `ulsp::cli` finds
   `ulsp::cache::f`; the whole path is the receiver, `a::b` in `a::b::f()` or
   a field typed `a::b::T`, and never a same-named variable); a type name →
-  static member. A header's declaration and its source file's definition are
-  two entries, so a call naming them is a candidate pair. C++17 `namespace a::b {` is a
+  static member. C++17 `namespace a::b {` is a
   scope per segment (`@name.path`). An untyped
   receiver gives candidate edges only, even for a unique name.
   Which spellings a language has (`->`, `Foo(...)` as a construction,

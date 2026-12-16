@@ -16,7 +16,7 @@
 // is not a git checkout) are copied into a scratch directory, the cache lives
 // in a scratch XDG_CACHE_HOME, and every verb runs with --no-marker. Times are
 // wall clock, spawn included; RSS is the peak resident set (`/usr/bin/time -f %M`). Macro
-// numbers are a nightly trend, never a PR gate (runner noise); the JSON is
+// numbers are a release trend, never a PR gate (runner noise); the JSON is
 // what `scripts/perf/gate.ts` compares with bench/baselines/<name>.json.
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';

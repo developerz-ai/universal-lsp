@@ -132,8 +132,14 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         std::string name_text(parse::node_text(d.name, source_).substr(d.name_at));
         name_text += d.setter ? d.rules->setter_suffix : std::string{};
         const StrRef name = intern(name_text);
-        std::string q(parent != kNone && !d.absolute ? f.str(defs.qualified_name[parent])
-                                                     : std::string_view{});
+        auto owner = ts_node_is_null(d.qualifier) ? std::string_view{}
+                                                  : parse::node_text(d.qualifier, source_);
+        const bool rooted = !d.rules->qualifier.empty() && owner.starts_with(d.rules->qualifier);
+        if (rooted) {
+            owner.remove_prefix(d.rules->qualifier.size()); // Ruby `class ::A::B`
+        }
+        std::string q(parent != kNone && !d.absolute && !rooted ? f.str(defs.qualified_name[parent])
+                                                                : std::string_view{});
         if (d.prefix) {
             std::string outer(parse::node_text(d.qualifier, source_));
             if (!q.empty()) {
@@ -145,7 +151,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             if (!q.empty()) {
                 q += d.rules->qualifier;
             }
-            q += parse::node_text(d.qualifier, source_);
+            q += owner;
         }
         auto head = head_attributes(d.node, d.name, source_, *d.rules);
         if (f.language == "ruby") {

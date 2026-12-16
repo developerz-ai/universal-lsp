@@ -42,6 +42,8 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_C_FLAGS_DEBUG": "-O1 -gline-tables-only",
+        "CMAKE_CXX_FLAGS_DEBUG": "-O1 -gline-tables-only",
         "ULSP_BUILD_TESTS": "ON",
         "ULSP_SANITIZE": "address,undefined"
       }
@@ -52,6 +54,8 @@
       "displayName": "tsan \u2014 ThreadSanitizer, for anything with a worker or a lock",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS_DEBUG": "-g1",
+        "CMAKE_CXX_FLAGS_DEBUG": "-g1",
         "ULSP_BUILD_TESTS": "ON",
         "ULSP_SANITIZE": "thread"
       }

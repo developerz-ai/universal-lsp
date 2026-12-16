@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { Glob } from 'bun';
 
+import { ccacheEnv } from './lib/ccache-size.ts';
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
 import { attach, run, runOrThrow } from './lib/cmd.ts';
 import { fuzzTargets } from './lib/fuzz.ts';
@@ -385,6 +386,6 @@ if (import.meta.main) {
   // `bin/dev run ulsp --help` asks ulsp: of a raw command's arguments only the first can be ours.
   const own = command.raw ? argv.slice(0, 1).filter((arg) => wantsHelp([arg])) : argv;
   const parsed = cli(command, own);
-  if (command.builds) Object.assign(process.env, planEnv(planWorkers()));
+  if (command.builds) Object.assign(process.env, planEnv(planWorkers()), await ccacheEnv());
   await command.run(parsed, argv);
 }

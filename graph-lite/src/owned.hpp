@@ -22,7 +22,6 @@
 #else
 #include <unistd.h>
 #ifdef __APPLE__
-#include <fcntl.h>
 #include <sys/acl.h>
 #endif
 #endif
@@ -125,17 +124,6 @@ struct AclTraits {
 };
 
 using Acl = Owned<AclTraits>;
-
-// What lstatx_np fills in beside the stat: the entry's ACL, among others.
-struct FilesecTraits {
-    using Handle = filesec_t;
-
-    static Handle none() noexcept { return nullptr; }
-
-    static void release(Handle security) noexcept { ::filesec_free(security); }
-};
-
-using Filesec = Owned<FilesecTraits>;
 
 #endif
 #endif

@@ -73,11 +73,25 @@ mode_t mode_of(const std::string& path) {
         throw std::runtime_error("stat failed");
     return info.st_mode & 07777;
 }
+
+#ifdef __APPLE__
+// The extended ACL of `path` as text, "" when it has none.
+std::string acl_of(const std::string& path) {
+    const acl_t acl = ::acl_get_file(path.c_str(), ACL_TYPE_EXTENDED);
+    if (acl == nullptr)
+        return "";
+    char* const text = ::acl_to_text(acl, nullptr);
+    std::string copy = text == nullptr ? "" : text;
+    ::acl_free(text);
+    ::acl_free(acl);
+    return copy;
+}
+#endif
 } // namespace
 
 #ifndef __APPLE__
-// Not on macOS, which makes no group of one: every account it creates has the
-// primary group `staff`, so the same directory is open to them all (next test).
+// Not on macOS, whose accounts usually share the primary group `staff`: there the
+// same directory is open to them all (next test).
 TEST(GraphLitePermissions, SavesIntoDirectoryCreatedUnderUmask0002) {
     const ScopedUmask mask(0002);
     TempDirectory root;
@@ -100,7 +114,7 @@ TEST(GraphLitePermissions, SavesIntoDirectoryCreatedUnderUmask0002) {
 TEST(GraphLitePermissions, RefusesDirectoryWritableByTheSharedPrimaryGroup) {
     constexpr gid_t staff = 20;
     if (::getegid() != staff)
-        GTEST_SKIP() << "the caller's primary group is not the one every account gets";
+        GTEST_SKIP() << "the caller's primary group is not the one accounts usually share";
     const ScopedUmask mask(0002);
     TempDirectory root;
     const std::string directory = make_child(root);
@@ -137,9 +151,22 @@ TEST(GraphLitePermissions, RefusesToReplaceAFileWithAnExtendedAcl) {
     EXPECT_EQ(::acl_add_perm(permissions, ACL_READ_DATA), 0);
     EXPECT_EQ(::acl_set_file(path.c_str(), ACL_TYPE_EXTENDED, acl), 0);
     ::acl_free(acl);
+    const std::string list = acl_of(path);
+    ASSERT_NE(list, "");
+
+    struct stat before {};
+
+    ASSERT_EQ(::stat(path.c_str(), &before), 0);
     for (const mode_t mode : {mode_t{0600}, mode_t{0000}}) {
         ASSERT_EQ(::chmod(path.c_str(), mode), 0);
         EXPECT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_ERR_IO) << mode;
+
+        struct stat after {};
+
+        ASSERT_EQ(::stat(path.c_str(), &after), 0);
+        EXPECT_EQ(after.st_ino, before.st_ino) << mode;
+        EXPECT_EQ(after.st_mode & 07777, mode);
+        EXPECT_EQ(acl_of(path), list) << mode;
     }
 }
 #endif

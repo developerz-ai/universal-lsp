@@ -207,6 +207,19 @@ interface Judged extends CxxEdge {
   cxx: CxxRules;
 }
 
+/** `text` without the name it starts with and that name's own `<…>`, brackets balanced. */
+function afterPath(text: string): string {
+  const rest = text.replace(/^\w+/, '');
+  if (!rest.startsWith('<')) return rest;
+  let depth = 0;
+  for (const { 0: bracket, index } of rest.matchAll(/->|[<>]/g)) {
+    if (bracket === '->') continue; // `Fn() -> T` closes nothing
+    depth += bracket === '<' ? 1 : -1;
+    if (depth === 0) return rest.slice(index + 1);
+  }
+  return ''; // closes on a later line
+}
+
 /**
  * Whether the type's own file has an `impl Trait for Type` line on which SCIP records the
  * target as that trait and the source as that type. A bound (`impl<T: Trait> Other for
@@ -221,7 +234,7 @@ function implemented({ from, target, scip }: Judged): boolean {
       if (!type.has(o.symbol) || !trait.rest.endsWith(o.rest)) return false;
       // `Trait<Args> for path::`, nothing else: `Wrapper<Type>` is another type.
       const between = trait.rest.slice(0, trait.rest.length - o.rest.length);
-      return /^\w+(<.*>)?\s+for\s+(\w+::)*$/.test(between);
+      return /^\s+for\s+(\w+::)*$/.test(afterPath(between));
     });
   });
 }

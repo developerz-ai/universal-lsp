@@ -147,7 +147,8 @@ public:
     Protocol protocol() const noexcept { return lifecycle_.protocol(); }
 
     /// Calls `idle` once nothing is queued or running — at once if that is now,
-    /// otherwise from the worker that finishes last. One waiter at a time.
+    /// otherwise from the worker that finishes last. One waiter at a time. The
+    /// destructor waits for that call to return, so it must not destroy this.
     void when_idle(std::function<void()> idle);
 
     /// Fires every in-flight request's stop token.

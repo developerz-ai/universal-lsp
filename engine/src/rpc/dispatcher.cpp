@@ -329,19 +329,20 @@ void Dispatcher::cancel_all() {
 }
 
 void Dispatcher::finish_job(const std::optional<RequestId>& id) {
-    std::function<void()> idle;
-    {
-        const std::scoped_lock lock(mutex_);
-        if (id) {
-            in_flight_.erase(*id);
-        }
-        if (--pending_ == 0) {
-            idle = std::exchange(on_idle_, {});
-            idle_cv_.notify_all(); // under the lock: the destructor may be waiting
-        }
+    std::unique_lock lock(mutex_);
+    if (id) {
+        in_flight_.erase(*id);
     }
-    if (idle) {
+    // The job counts until the callback has returned: the destructor waits for the
+    // count, and what the callback uses may be destroyed right after the dispatcher.
+    while (pending_ == 1 && on_idle_) {
+        const auto idle = std::exchange(on_idle_, {});
+        lock.unlock();
         idle();
+        lock.lock();
+    }
+    if (--pending_ == 0) {
+        idle_cv_.notify_all(); // under the lock: the destructor may be waiting
     }
 }
 

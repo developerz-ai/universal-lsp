@@ -6,7 +6,9 @@
 #include "engine/mcp/tool_env.hpp"
 #include "lsp_fixture.hpp"
 
+#include <atomic>
 #include <future>
+#include <memory>
 #include <set>
 
 namespace ulsp::test {
@@ -15,12 +17,21 @@ namespace {
 class LspOffload : public LspFixture {
 protected:
     void SetUp() override {
+        on_request_ = [publishing = publishing_](std::string_view method, const std::stop_token&) {
+            if (method == "textDocument/publishDiagnostics") {
+                publishing->fetch_add(1);
+            }
+        };
         spit(repo() / "src/probe.ts",
              "export function layered(): number { return 1; }\n"
              "export function indexedUser(): number { return layered(); }\n");
         start();
         settle_index();
     }
+
+    /// Diagnostics that went on to look at the index. Shared: the server
+    /// outlives this class's own members.
+    std::shared_ptr<std::atomic<int>> publishing_ = std::make_shared<std::atomic<int>>(0);
 
     session::WorkspaceHost& host() { return session_->workspace(""); }
 
@@ -160,27 +171,29 @@ TEST_F(LspOffload, DiagnosticsOfAnEditWaitForItsReload) {
     ASSERT_GT(before, 0U) << "the index's to give";
     offload();
 
-    std::promise<void> loading;
+    // Shared with the callback, which may come after this test gave up; leaving
+    // the test breaks `release`, and that lets the host go on.
+    const auto loading = std::make_shared<std::promise<void>>();
     std::promise<void> release;
-    on_load_ = [&, released = release.get_future().share()] {
-        loading.set_value();
+    on_load_ = [loading, released = release.get_future().share()] {
+        loading->set_value();
         released.wait();
     };
+    const int published_before = publishing_->load();
     // The text as it is on disk: the index's warnings describe it.
     notify("textDocument/didChange", R"({"textDocument":{"uri":")" + doc +
                                          R"(","version":2},"contentChanges":[{"text":)" +
                                          json_string(text) + "}]}");
-    EXPECT_EQ(loading.get_future().wait_for(wait_limit), std::future_status::ready);
+    ASSERT_EQ(loading->get_future().wait_for(wait_limit), std::future_status::ready);
     // No request may tell when the debounce has begun: the clock moves until it is over.
-    const auto sent = [&] {
+    ASSERT_TRUE(wait_until([&] {
         clock_.advance(std::chrono::milliseconds{150});
-        return log_.has(diagnostics_of(doc, 2));
-    };
+        return publishing_->load() > published_before;
+    }));
+    const auto sent = [&] { return log_.has(diagnostics_of(doc, 2)); };
     EXPECT_FALSE(wait_until(sent, std::chrono::milliseconds{300})) << "before the reload is done";
     release.set_value();
-    ASSERT_TRUE(wait_until(sent));
     EXPECT_EQ(layer_warnings(*published(doc, 2)), before);
-    on_load_ = nullptr;
 }
 
 TEST_F(LspOffload, StatusAndWatchedFileHintsNeitherKeepItLoadedNorReloadIt) {

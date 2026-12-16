@@ -184,6 +184,9 @@ private:
         if (service_.documents().find(view.uri()) == nullptr) {
             return; // closed while it waited: its diagnostics were cleared
         }
+        if (service_.options().on_request) {
+            service_.options().on_request("textDocument/publishDiagnostics", stop);
+        }
         std::vector<detail::IndexDiagnostic> extra;
         if (const auto& path = view.path()) {
             if (const auto hit = service_.folders().locate(*path)) {

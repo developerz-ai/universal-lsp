@@ -207,7 +207,7 @@ TEST(Resolve, CppTemplateParameterHidesNothingElse) {
     const auto edges = test::reference_edges(g);
     EXPECT_FALSE(reaches(g, "main.cpp:first", "main.cpp:Fn")) << edges;
     EXPECT_TRUE(has_edge(g, "main.cpp:after -references[resolved]-> main.cpp:Fn")) << edges;
-    EXPECT_TRUE(has_edge(g, "main.cpp:after -calls[heuristic]-> main.cpp:Fn::run")) << edges;
+    EXPECT_TRUE(has_edge(g, "main.cpp:after -calls[resolved]-> main.cpp:Fn::run")) << edges;
     // A default is read before the parameter it belongs to is visible. Both
     // references sit outside the function definition: the file's own.
     EXPECT_TRUE(has_edge(g, "main.cpp -references[resolved]-> main.cpp:Other")) << edges;
@@ -293,9 +293,10 @@ TEST(Resolve, CppReceiverKeepsItsQualifiedType) {
                                 "using namespace lib;\n"
                                 "int run(const Store& a) { other::Store s; return s.size(); }\n"
                                 "int missing() { gone::Store s; return s.size(); }\n"}});
-    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[heuristic]-> other.hpp:other::Store::size"))
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> other.hpp:other::Store::size"))
         << test::reference_edges(g);
     EXPECT_FALSE(reaches(g, "main.cpp:run", "lib.hpp:lib::Store::size"));
+    EXPECT_FALSE(has_edge(g, "main.cpp:missing -calls[resolved]-> lib.hpp:lib::Store::size"));
     EXPECT_FALSE(has_edge(g, "main.cpp:missing -calls[heuristic]-> lib.hpp:lib::Store::size"));
 }
 

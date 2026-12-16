@@ -112,8 +112,8 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before, b
         ws.reverse.dependents_of_name(std::get<0>(e), dirty);
         ws.reverse.dependents_of_name(std::get<1>(e), dirty); // cpp_definition_edges
     }
-    for (const auto& [name, entry] : changed(before.cpp_names, after.cpp_names)) {
-        ws.reverse.dependents_of_name(name, dirty);
+    for (const auto& e : changed(before.cpp_names, after.cpp_names)) {
+        ws.reverse.dependents_of_name(std::get<0>(e), dirty);
     }
     if (before.source == nullptr || relabeled ||
         before.include_signature != after.include_signature) {

@@ -435,7 +435,7 @@ TEST(Resolve, ACppPrivateClassDoesNotUseTheMembersOfAPublicNamesake) {
                                  "int run(Box& box) { return box.f(); }\n"
                                  "} }\n"}});
     const auto edges = test::reference_edges(g);
-    EXPECT_TRUE(has_edge(g, "local.cpp:net::run -calls[heuristic]-> local.cpp:net::Base::f"))
+    EXPECT_TRUE(has_edge(g, "local.cpp:net::run -calls[resolved]-> local.cpp:net::Base::f"))
         << edges;
     EXPECT_EQ(edges.find("public.hpp:net::Box::f"), std::string::npos) << edges;
 }

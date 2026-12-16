@@ -52,6 +52,7 @@ CppScope CppLookup::scope_kind(const CppName& entry) const {
     case CppName::Kind::hidden:
         return facts.cpp->hidden.scope_kind[entry.row];
     case CppName::Kind::macro:
+    case CppName::Kind::specialization:
         break;
     }
     return CppScope::file;

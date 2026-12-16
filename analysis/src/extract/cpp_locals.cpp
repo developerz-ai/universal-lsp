@@ -1,5 +1,7 @@
 #include "cpp_locals.hpp"
 
+#include <optional>
+
 namespace ulsp::analysis::extract::detail {
 namespace {
 
@@ -146,6 +148,32 @@ void CppLocals::index(const CppFacts& cpp) {
     std::ranges::stable_sort(arguments_, {}, &Argument::call);
 }
 
+std::string CppLocals::expanded(std::string_view expression, std::uint32_t at, const CppFacts& cpp,
+                                int depth) const {
+    constexpr int max_depth = 8;
+    constexpr std::size_t max_text = 400;
+    const auto base = expression.substr(0, expression.find(' '));
+    if (depth > max_depth || expression.size() > max_text) {
+        return {};
+    }
+    if (base == "this" || base.ends_with("{}")) {
+        return std::string(expression);
+    }
+    const bool call = base.ends_with("()");
+    std::optional<std::string> out;
+    around(call ? base.substr(0, base.size() - 2) : base, at, [&](std::uint32_t n) {
+        const auto& name = names_[n];
+        out = doubtful(name, at, cpp) ? "?"
+              : call                  ? std::string{} // of a local function object
+                                      : expanded(name.value, name.at, cpp, depth + 1);
+        return true;
+    });
+    if (!out) {
+        return std::string(expression);
+    }
+    return out->empty() || *out == "?" ? *out : *out + std::string(expression.substr(base.size()));
+}
+
 void CppLocals::finish(FileFacts& facts, Interner& intern, std::string_view source) {
     index(*facts.cpp);
     bind_references(facts, source);
@@ -159,6 +187,15 @@ void CppLocals::finish(FileFacts& facts, Interner& intern, std::string_view sour
         hidden.at.push_back(name.at);
         hidden.scope.push_back(name.scope);
         hidden.scope_kind.push_back(name.kind);
+        std::string_view value = name.value;
+        if (name.kind == CppScope::type && value.ends_with("{}")) {
+            value.remove_suffix(2);
+        } else if (!value.starts_with('=')) {
+            value = {};
+        }
+        const bool told =
+            !value.empty() && value != "=" && value.find(' ') == std::string_view::npos;
+        hidden.type.push_back(told ? intern(value) : StrRef{});
     }
 }
 

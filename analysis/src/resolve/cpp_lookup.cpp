@@ -24,11 +24,6 @@ bool class_kind(DefKind kind) {
     return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type;
 }
 
-/// `class X { ... }`, not the forward declaration `class X;`.
-bool has_body(const extract::FileFacts& facts, std::uint32_t def) {
-    return facts.defs.range[def].bytes.end > facts.defs.name_range[def].bytes.end;
-}
-
 std::shared_ptr<CppUnit> unit_of(Workspace& ws, FileId root) {
     if (const auto it = ws.cpp_units.find(root); it != ws.cpp_units.end()) {
         return it->second;
@@ -108,7 +103,7 @@ std::optional<SymRef> CppLookup::class_named(const std::string& qualified, const
         // still owns the members defined out of line here.
         const auto& facts = rec(e.ref.file).surface();
         const bool seen = shown(e.ref.file, facts.defs.name_range[e.ref.def].bytes.end, at);
-        const int rank = 1 + (seen ? 2 : 0) + (has_body(facts, e.ref.def) ? 1 : 0);
+        const int rank = 1 + (seen ? 2 : 0) + (cpp_has_body(facts, e.ref.def) ? 1 : 0);
         // Between equals the first path, whichever file was read first.
         if (!best || rank > best_rank ||
             (rank == best_rank && ws_.files.path(e.ref.file) < ws_.files.path(best->file))) {
@@ -459,7 +454,7 @@ Outcome CppLookup::outcome(CppFound found, RefContext context) const {
     // Forward declarations of a class whose body is in view add nothing.
     const auto bodied = [&](SymRef t) {
         const auto& facts = rec(t.file).surface();
-        return class_kind(facts.defs.kind[t.def]) && has_body(facts, t.def);
+        return class_kind(facts.defs.kind[t.def]) && cpp_has_body(facts, t.def);
     };
     const auto same = [&](SymRef t) {
         return class_kind(rec(t.file).surface().defs.kind[t.def]) &&

@@ -63,6 +63,7 @@ void cpp_columns(Cpp& cpp, Table&& table, Column&& column) {
     column(cpp.hidden.at, "cpp.hidden.at");
     column(cpp.hidden.scope, "cpp.hidden.scope");
     column(cpp.hidden.scope_kind, "cpp.hidden.scope_kind");
+    column(cpp.hidden.type, "cpp.hidden.type");
     table(cpp.macro);
     column(cpp.macro_at, "cpp.macro_at");
     table(cpp.conditionals);

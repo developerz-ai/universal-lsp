@@ -65,7 +65,8 @@ enum class TypeVia : std::uint8_t {
     /// that function returns (its `Defs::type`, wherever it resolves).
     call_result,
     /// The text is a path through types from other files (types::FileTypes::
-    /// foreign_path): `Repo find()` is what `find` of `Repo` returns.
+    /// foreign_path): `Repo find()` is what `find` of `Repo` returns. C++: an
+    /// expression (src/extract/cpp_types.hpp) of what the member is called on.
     member_path,
 };
 
@@ -245,6 +246,10 @@ struct HiddenNames {
     std::vector<std::uint32_t> at;
     std::vector<Span> scope;
     std::vector<CppScope> scope_kind;
+    /// A field's type as src/extract/cpp_types.hpp spells it, and `=` with the
+    /// type an alias outside functions stands for; empty for the other names and
+    /// when it is not told.
+    std::vector<StrRef> type;
 
     std::size_t size() const noexcept { return name.size(); }
 };

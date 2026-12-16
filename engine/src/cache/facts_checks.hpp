@@ -58,6 +58,7 @@ inline void check_strings(const ByteReader& in, const analysis::extract::FileFac
                                                                    &f.namespace_aliases.target,
                                                                    &f.cpp->usings.path,
                                                                    &f.cpp->hidden.name,
+                                                                   &f.cpp->hidden.type,
                                                                    &f.cpp->macro,
                                                                    &f.cpp->argument_type,
                                                                    &f.literals.label,

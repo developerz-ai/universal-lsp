@@ -12,9 +12,9 @@ ref inherit Shape @12:23-12:28 in=geo::Circle
 ref type vector @22:32-22:38 in=geo::total recv=std
 ref type Shape @22:39-22:44 in=geo::total
 ref write sum @25:9-25:12 in=geo::total
-ref call area @25:19-25:23 in=geo::total recv=s
+ref call area @25:19-25:23 in=geo::total recv=s rpath=std::vector<Shape*>{} each *
 ref type Circle @33:24-33:30 in=geo_helper recv=geo
-ref call area @34:15-34:19 in=geo_helper recv=c
+ref call area @34:15-34:19 in=geo_helper recv=c rpath=geo::Circle*{} *
 ref call geo_helper @38:5-38:15 in=TEST
 bind shapes: std::vector in=geo::total
 import "shape.hpp" @1:1-2:1

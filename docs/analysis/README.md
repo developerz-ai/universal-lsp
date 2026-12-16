@@ -269,6 +269,17 @@ files and rewrites only their edges.
   nothing. In a class whose base is not proven, a name found further out is a
   candidate when a class of the base's name has it. A template specialization is
   a class of its own, `fmt::formatter<int>`: `fmt::formatter` is the template.
+- **C++ receivers** (`extract/cpp_types.hpp`, `resolve/cpp_receivers.cpp`):
+  `s_.parts().front().f()` is kept as that expression, a local variable replaced
+  by what it was declared or initialized with. The resolver follows it step by
+  step: a variable, a field (inherited ones too, in a body outside the class as
+  well), a call's return type, `*`, `&`, `[]`, a range `for`, and what the
+  standard smart pointers and containers hold, through `using` aliases. Each name is looked up where it is
+  written and must be certain, then the class's member is `resolved`. Nothing is
+  guessed past a type nobody spells, a class's own operator, a template argument
+  or a template with a specialization: those calls go by the rules below. A
+  member of a `std::` value is the library's and gets no candidates. `class X;` is
+  indexed too: a member is looked for in the one definition with a body.
 - **C/C++ declaration and definition** (`resolve/cpp_entities.cpp`,
   [ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
   functions that share the qualified name, the linkage and the parameter types as
@@ -285,6 +296,11 @@ files and rewrites only their edges.
   module has itself when an includer overrides it. `Request.load` is certain for `def self.load` and
   for what `module_function` or `extend self` exposes, not for an instance method. `x.level = v`
   calls `level=`.
+- **Rust bare names** (`resolve/rust_names.cpp`) never reach an item of an `impl` or a trait
+  (`type Error`, `fn default`): only a path does, `Self::Error`, `Line::default`. A module is one
+  file's, so another file's `tests::Result` is not this one's `Result`. A `use` inside a function
+  holds in that function and hides the item around it; two of one name in one function give
+  candidates, since which block each stands in is not recorded.
 - **Elixir modules** (`resolve/imports_elixir.cpp`) are named whole: an `alias`, or a nested
   `defmodule`, expands the first segment from where it stands to the end of its block; `import`,
   `require` and `use` give no short name. `String` is never `Shop.Orders.String`. The file-level
@@ -302,11 +318,6 @@ files and rewrites only their edges.
   from prose and table cells once, at extraction. "Docs that name X" and docs
   drift answer from them; no query parses Markdown.
 - **Python parameters** are `FileFacts::params`, not definitions: no symbol
-- **Rust bare names** (`resolve/rust_names.cpp`) never reach an item of an `impl` or a trait
-  (`type Error`, `fn default`): only a path does, `Self::Error`, `Line::default`. A module is one
-  file's, so another file's `tests::Result` is not this one's `Result`. A `use` inside a function
-  holds in that function and hides the item around it; two of one name in one function give
-  candidates, since which block each stands in is not recorded.
   row, no graph node, no search postings (as definitions they cost django +40%
   live memory and +45% cache). A keyword label `f(tags=1)` binds the parameter
   when its call resolves, with proof, to one callee declaring a keyword-eligible

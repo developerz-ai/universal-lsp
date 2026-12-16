@@ -486,8 +486,9 @@ TEST(Resolve, CppReceiverProofDoesNotEscapeItsSignatureScope) {
                    {"main.cpp", "#include \"store.hpp\"\nnamespace in { using namespace lib;\n"
                                 "int inside(const Store& s) { return s.size(); } }\n"
                                 "int outside(const Store& s) { return s.size(); }\n"}});
-    EXPECT_TRUE(has_edge(g, "main.cpp:in::inside -calls[heuristic]-> store.hpp:lib::Store::size"))
+    EXPECT_TRUE(has_edge(g, "main.cpp:in::inside -calls[resolved]-> store.hpp:lib::Store::size"))
         << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "main.cpp:outside -calls[resolved]-> store.hpp:lib::Store::size"));
     EXPECT_FALSE(has_edge(g, "main.cpp:outside -calls[heuristic]-> store.hpp:lib::Store::size"))
         << test::reference_edges(g);
 }

@@ -22,6 +22,21 @@ export const ALLOWLIST: Allowed[] = [
     reason: 'TreeCursor is the wrapper for TSTreeCursor.',
   },
   {
+    file: 'engine/src/crash/handler_posix.cpp',
+    code: '::close(STDIN_FILENO);',
+    reason: 'A crash out of descriptors: the dying process frees two for its crash file.',
+  },
+  {
+    file: 'engine/src/crash/handler_posix.cpp',
+    code: '::close(STDOUT_FILENO);',
+    reason: 'The second one.',
+  },
+  {
+    file: 'engine/src/crash/handler_posix.cpp',
+    code: '::munmap(stack_, signal_stack_bytes);',
+    reason: "ThreadScope's destructor: it owns the thread's signal stack.",
+  },
+  {
     file: 'engine/src/cache/sweep.cpp',
     code: '::CloseHandle(handle);',
     reason: "SweepGate's deleter: the region lock is dropped before the handle.",

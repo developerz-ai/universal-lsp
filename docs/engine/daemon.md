@@ -48,13 +48,14 @@ instance lock **before** replying; the shim spawns a daemon of its own version, 
 the old one serves its own sessions until they end, then exits. The editor sees an
 ordinary server start.
 
-| Lifecycle       | Behaviour                                                                                                    |
-| --------------- | ------------------------------------------------------------------------------------------------------------ |
-| SIGTERM, `stop` | Stop listening, answer what is in flight, close every session, checkpoint, exit 0.                           |
-| idle            | No session and every workspace evicted for `ULSP_DAEMON_IDLE_EXIT_MS` (default 30 min, `0` never): exit 0.   |
-| kill -9         | Nothing to clean: the next shim respawns; the cache's atomic checkpoint is the only state.                   |
-| cache sweep     | At start, then on a session arriving once a day has passed: unused caches go ([cache.md](cache.md#hygiene)). |
-| logs            | `<cache base>/daemon.log`, size-capped and rotated (`core/log.hpp`). No file outside cache and runtime dir.  |
+| Lifecycle       | Behaviour                                                                                                      |
+| --------------- | -------------------------------------------------------------------------------------------------------------- |
+| SIGTERM, `stop` | Stop listening, answer what is in flight, close every session, checkpoint, exit 0.                             |
+| idle            | No session and every workspace evicted for `ULSP_DAEMON_IDLE_EXIT_MS` (default 30 min, `0` never): exit 0.     |
+| kill -9         | Nothing to clean: the next shim respawns; the cache's atomic checkpoint is the only state.                     |
+| cache sweep     | At start, then on a session arriving once a day has passed: unused caches go ([cache.md](cache.md#hygiene)).   |
+| logs            | `<cache base>/daemon.log`, size-capped and rotated (`core/log.hpp`). No file outside cache and runtime dir.    |
+| crash           | `<cache base>/crashes/crash-<time>-<pid>.txt`, then dies of its signal ([crash-reports.md](crash-reports.md)). |
 
 `ulsp daemon status` prints every workspace; `ulsp daemon stats` the footprint (threads,
 anon/mapped RSS, context switches, loaded workspaces, `at_rest`); `ulsp daemon stop`

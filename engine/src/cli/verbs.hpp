@@ -46,6 +46,9 @@ Answer verb_ingest_blame(Session& s);
 Answer verb_ingest_profile(Session& s);
 Answer verb_changes(Session& s);
 
+/// `ulsp report` (verbs_report.cpp).
+Answer verb_report(Session& s);
+
 /// `sg --rewrite` and `sg --rules` (verbs_sg.cpp).
 /// `fault` is a test seam (edit::ReplaceFault).
 Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::string& replacement,

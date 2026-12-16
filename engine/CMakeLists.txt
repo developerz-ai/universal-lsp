@@ -42,6 +42,10 @@ add_library(ulsp_engine
     src/core/strand.cpp
     src/core/string_store.cpp
     src/core/thread_pool.cpp
+    src/crash/build.cpp
+    src/crash/files.cpp
+    src/crash/record.cpp
+    src/crash/terminate.cpp
     src/lsp/document_store.cpp
     src/lsp/server.cpp
     src/lsp/uri.cpp
@@ -80,12 +84,13 @@ add_library(ulsp::engine ALIAS ulsp_engine)
 
 # One watcher backend and one directory lister per platform (engine/include/engine/watch/watcher.hpp).
 if(WIN32)
-    target_sources(ulsp_engine PRIVATE src/runner/windows_stdio.cpp src/watch/rdcw.cpp
+    target_sources(ulsp_engine PRIVATE src/crash/handler_win.cpp src/runner/windows_stdio.cpp
+        src/watch/rdcw.cpp
         src/workspace/dir_reader_win.cpp)
     target_link_libraries(ulsp_engine PRIVATE advapi32 bcrypt ntdll)
 elseif(APPLE)
-    target_sources(ulsp_engine PRIVATE src/watch/fsevents.cpp src/watch/marker_dir.cpp
-        src/workspace/dir_reader_posix.cpp)
+    target_sources(ulsp_engine PRIVATE src/crash/handler_posix.cpp src/crash/unwind_mac.cpp
+        src/watch/fsevents.cpp src/watch/marker_dir.cpp src/workspace/dir_reader_posix.cpp)
     target_link_libraries(ulsp_engine PRIVATE "-framework CoreServices")
     # core/heap.cpp references mimalloc's mi_collect weakly: null in a binary
     # that links no mimalloc (tests, sanitizer builds). ELF leaves an undefined
@@ -93,9 +98,22 @@ elseif(APPLE)
     # stay undefined, or the link fails.
     target_link_options(ulsp_engine INTERFACE "LINKER:-U,_mi_collect")
 else()
-    target_sources(ulsp_engine PRIVATE src/watch/inotify.cpp src/workspace/dir_reader_posix.cpp)
+    target_sources(ulsp_engine PRIVATE src/crash/handler_posix.cpp src/crash/unwind_linux.cpp
+        src/watch/inotify.cpp src/workspace/dir_reader_posix.cpp)
     # Only FSEvents needs it; built and tested here too, where most changes are made.
     target_sources(ulsp_engine PRIVATE src/watch/marker_dir.cpp)
+endif()
+
+# What a crash file says it came from (docs/engine/crash-reports.md). The release
+# recipes pass the commit; a development tree has none, because the one it was
+# configured at is wrong after the next commit.
+set(ULSP_COMMIT "unknown" CACHE STRING "The commit this build is of, for release builds")
+set_source_files_properties(src/crash/build.cpp PROPERTIES
+    COMPILE_DEFINITIONS "ULSP_COMMIT=\"${ULSP_COMMIT}\"")
+# A sanitizer's handlers say more than ours: the crash handlers stay out of its way.
+if(NOT ULSP_SANITIZE STREQUAL "OFF")
+    set_source_files_properties(src/crash/handler_posix.cpp src/crash/handler_win.cpp PROPERTIES
+        COMPILE_DEFINITIONS ULSP_SANITIZED)
 endif()
 
 target_include_directories(ulsp_engine
@@ -230,6 +248,7 @@ add_library(ulsp_index
     src/cli/verbs_index.cpp
     src/cli/verbs_mcp.cpp
     src/cli/verbs_query.cpp
+    src/cli/verbs_report.cpp
     src/cli/verbs_sg.cpp
     src/edit/structural_rewrite.cpp
     src/export/sqlite_export.cpp
@@ -308,6 +327,7 @@ add_library(ulsp_index
     src/render/budget.cpp
     src/render/source_block.cpp
     src/render/text_frame.cpp
+    src/report/report.cpp
     src/session/cache_writer.cpp
     src/session/change_log.cpp
     src/session/demand.cpp

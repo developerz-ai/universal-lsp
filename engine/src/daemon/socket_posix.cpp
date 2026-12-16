@@ -261,6 +261,16 @@ bool write_all(NativeHandle stream, std::string_view bytes) {
     return true;
 }
 
+void limit_waits(NativeHandle stream, std::chrono::milliseconds patience) {
+    const auto seconds = std::chrono::floor<std::chrono::seconds>(patience);
+    timeval limit{};
+    limit.tv_sec = static_cast<decltype(limit.tv_sec)>(seconds.count());
+    limit.tv_usec =
+        static_cast<decltype(limit.tv_usec)>(std::chrono::microseconds(patience - seconds).count());
+    ::setsockopt(stream, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+    ::setsockopt(stream, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit));
+}
+
 void close_write(NativeHandle stream) {
     ::shutdown(stream, SHUT_WR);
 }

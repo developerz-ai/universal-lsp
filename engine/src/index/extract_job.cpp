@@ -7,6 +7,7 @@
 #include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/crash/activity.hpp"
 #include "engine/workspace/defaults.hpp"
 
 #include <algorithm>
@@ -135,6 +136,7 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
     if (language == nullptr) {
         return {ExtractOutcome::Kind::no_language, nullptr, false, {}, read};
     }
+    const crash::Doing doing(&crash::Activity::language, language->id());
     auto record = std::make_shared<FileRecord>();
     record->path = req.path;
     record->content = read; // the bytes that named the language, should the file have moved on

@@ -1,6 +1,7 @@
 #include "engine/session/workspace_registry.hpp"
 
 #include "engine/core/heap.hpp"
+#include "engine/crash/crash.hpp"
 
 #include <algorithm>
 #include <future>
@@ -153,6 +154,7 @@ bool WorkspaceRegistry::idle() const {
 
 RegistryJanitor::RegistryJanitor(WorkspaceRegistry& registry, std::chrono::milliseconds every)
     : thread_([this, &registry, every](const std::stop_token& stop) {
+          const crash::ThreadScope thread("workspace janitor");
           std::unique_lock lock(mutex_);
           while (!wake_.wait_for(lock, stop, every, [] { return false; })) {
               if (stop.stop_requested()) {

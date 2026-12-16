@@ -49,6 +49,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <source_location>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -329,7 +330,8 @@ private:
     void publish_status(std::string problem = {});
     /// The loaded workspace's health now; host thread only.
     WatchHealth watch_health() const;
-    void log(core::LogLevel level, const std::string& message) const;
+    void log(core::LogLevel level, const std::string& message,
+             std::source_location at = std::source_location::current()) const;
 
     const std::filesystem::path root_;
     const HostOptions options_;

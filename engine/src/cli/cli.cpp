@@ -2,6 +2,7 @@
 
 #include "cli/verbs.hpp"
 #include "engine/cache/sweep.hpp"
+#include "engine/crash/crash.hpp"
 #include "engine/version.h"
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <utility>
 
 namespace ulsp::cli {
 namespace {
@@ -39,8 +41,8 @@ struct Verb {
     std::optional<std::size_t> root_operand;
 };
 
-const std::array<Verb, 26>& verbs() {
-    static const std::array<Verb, 26> table{{
+const std::array<Verb, 27>& verbs() {
+    static const std::array<Verb, 27> table{{
         {{"init",
           "[path]",
           "build the index (repairs a broken one); writes .ulsp/index.json",
@@ -212,6 +214,18 @@ const std::array<Verb, 26>& verbs() {
         {{"doctor", "[path]", "one row per thing that can drift", {json_flag}, 0, 1},
          verb_doctor,
          0},
+        {{"report",
+          "",
+          "a file for a bug report (crashes, logs, counts; no source, no names) and the address "
+          "of the issue form",
+          {json_flag,
+           root_flag,
+           {"--out", true, "the file to write (default: ulsp-report-<time>.md here)"},
+           {"--include-paths", false, "also log messages and paths, which can name your files"}},
+          0,
+          0},
+         verb_report,
+         std::nullopt},
         {{"bench",
           "[path]",
           "cold index, warm open, no-op sync and answer latency, in a throwaway cache",
@@ -306,6 +320,10 @@ bool wants_json(std::span<const std::string_view> args) {
 Exit fail(std::span<const std::string_view> args, const CliEnv& env, Exit exit,
           const std::string& message) {
     env.err << "ulsp: " << message << '\n';
+    if (exit == Exit::internal) {
+        env.err
+            << "if this looks like a bug in ulsp, `ulsp report` packs the details for an issue\n";
+    }
     if (exit == Exit::usage) {
         env.err << "\nusage: ulsp <command> [options]\n\n" << usage();
     }
@@ -315,7 +333,11 @@ Exit fail(std::span<const std::string_view> args, const CliEnv& env, Exit exit,
         doc.set(obj, "status", doc.string(status_name(exit)));
         doc.set(obj, "summary", doc.string(message));
         doc.set(obj, "data", doc.object());
-        doc.set(obj, "next", doc.array());
+        const auto next = doc.array();
+        if (exit == Exit::internal) {
+            doc.push(next, doc.string("ulsp report"));
+        }
+        doc.set(obj, "next", next);
         env.out << doc.write(obj) << '\n';
     }
     return exit;
@@ -330,6 +352,7 @@ Exit run(std::span<const std::string_view> args, const CliEnv& env) {
         return Exit::ok;
     }
     if (!args.empty() && args.front() == "hook") {
+        crash::set_process("cli", "hook");
         return run_hook(args.subspan(1), env);
     }
     std::chrono::seconds ttl{};
@@ -339,6 +362,7 @@ Exit run(std::span<const std::string_view> args, const CliEnv& env) {
         return fail(args, env, Exit::usage, e.what());
     }
     if (!args.empty() && args.front() == "cache") {
+        crash::set_process("cli", "cache");
         try {
             return run_cache(args.subspan(1), env, ttl);
         } catch (const UsageError& e) {
@@ -361,6 +385,7 @@ Exit run(std::span<const std::string_view> args, const CliEnv& env) {
                     "diff instead: `git diff A..B | ulsp " +
                         std::string(verb.spec.name) + " --diff -`, with your range for A..B)");
     }
+    crash::set_process("cli", verb.spec.name);
     try {
         auto root_operand = verb.root_operand;
         if (verb.spec.name == "index" &&
@@ -386,7 +411,7 @@ Exit run(std::span<const std::string_view> args, const CliEnv& env) {
     }
 }
 
-int run_main(std::span<const std::string_view> args) {
+int run_main(std::span<const std::string_view> args, AskDaemon ask_daemon) {
     if (args.size() == 1 && (args.front() == "--version" || args.front() == "-V")) {
         std::cout << version_string() << '\n';
         return 0;
@@ -394,8 +419,13 @@ int run_main(std::span<const std::string_view> args) {
     std::error_code ec;
     const fs::path cwd = fs::current_path(ec);
     const core::SystemClock clock;
-    const CliEnv env{cwd,  cache::cache_env_from_environment(), std::cin, std::cout, std::cerr,
-                     clock};
+    const CliEnv env{cwd,
+                     cache::cache_env_from_environment(),
+                     std::cin,
+                     std::cout,
+                     std::cerr,
+                     clock,
+                     std::move(ask_daemon)};
     return static_cast<int>(run(args, env));
 }
 

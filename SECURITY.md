@@ -10,6 +10,10 @@ Include: what you did, what happened, what you expected, and the smallest input
 that reproduces it. A file that triggers it is worth more than a paragraph
 describing one.
 
+`ulsp report` collects the build, the crash and its stack without your source or file
+names ([what is in it](docs/engine/crash-reports.md)). If the crash could be a
+vulnerability, attach that file to the private report, not to an issue.
+
 Expect an acknowledgement within a few days. We will tell you what we found, what
 we are doing, and when — and credit you in the release notes unless you would
 rather we did not.

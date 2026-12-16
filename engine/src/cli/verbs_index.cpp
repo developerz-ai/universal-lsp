@@ -3,6 +3,7 @@
 #include "cli/verbs.hpp"
 #include "engine/cache/marker.hpp"
 #include "engine/cache/snapshot_export.hpp"
+#include "engine/crash/files.hpp"
 #include "engine/version.h"
 
 #include <chrono>
@@ -184,6 +185,12 @@ Answer verb_status(Session& s) {
     }
     if (!cache::usable(marker)) {
         a.next.push_back("ulsp init " + s.root().string());
+    }
+    if (const auto crash =
+            crash::new_crash_notice(crash::crash_dir(cache::cache_base(s.env().cache)))) {
+        a.text += *crash + "\n";
+        a.next.emplace_back("ulsp report");
+        d.set(s.data(), "crash", d.string(*crash));
     }
     const bool strict = s.args().has("--strict");
     a.exit = strict && (!fresh || !cache::usable(marker)) ? Exit::verdict_false : Exit::ok;

@@ -408,6 +408,8 @@ bool write_all(NativeHandle stream, std::string_view bytes) {
     return true;
 }
 
+void limit_waits(NativeHandle /*stream*/, std::chrono::milliseconds /*patience*/) {}
+
 void close_write(NativeHandle stream) {
     // A zero-length message: the daemon's read completes with 0 bytes.
     DWORD error = 0;

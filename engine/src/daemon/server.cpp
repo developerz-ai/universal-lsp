@@ -4,6 +4,7 @@
 #include "daemon/spawn.hpp"
 #include "engine/cache/sweep.hpp"
 #include "engine/core/thread_pool.hpp"
+#include "engine/crash/crash.hpp"
 #include "engine/daemon/footprint.hpp"
 #include "engine/daemon/socket_activation.hpp"
 #include "engine/rpc/dispatcher.hpp"
@@ -24,6 +25,7 @@
 #include <istream>
 #include <map>
 #include <optional>
+#include <source_location>
 #include <string>
 #include <thread>
 #include <utility>
@@ -74,6 +76,7 @@ private:
         std::unique_ptr<transport::StreamConnection> stream;
         std::unique_ptr<rpc::Dispatcher> dispatcher;
         std::unique_ptr<runner::FrontEnd> front_end;
+        ClientKind kind = ClientKind::mcp;
         bool closing = false;
     };
 
@@ -87,7 +90,10 @@ private:
         }
     };
 
-    void info(const std::string& message) { log_.log(core::LogLevel::info, message); }
+    void info(const std::string& message,
+              std::source_location at = std::source_location::current()) {
+        log_.log(core::LogLevel::info, message, {}, at);
+    }
 
     /// systemd's notify protocol; a no-op without a service manager.
     void tell_manager(std::string_view state) {
@@ -109,6 +115,7 @@ private:
         }
         sweeping_ = true;
         sweeper_ = std::jthread([this] {
+            const crash::ThreadScope thread("cache sweep");
             sweep_now();
             sweeping_ = false;
         });
@@ -216,6 +223,7 @@ private:
             hello.kind == ClientKind::lsp ? rpc::Protocol::lsp : rpc::Protocol::mcp;
         const std::uint64_t id = next_id_++;
         auto conn = std::make_unique<Connection>();
+        conn->kind = hello.kind;
         conn->stream = std::make_unique<transport::StreamConnection>(
             io_, std::move(pending.stream),
             protocol == rpc::Protocol::lsp ? transport::Framing::content_length
@@ -376,6 +384,10 @@ private:
         }
         out += "interactive_threads: " + std::to_string(pool_ ? pool_->size() : 0) + "\n";
         out += "sessions: " + std::to_string(connections_.size()) + "\n";
+        const auto lsp = std::ranges::count_if(
+            connections_, [](const auto& c) { return c.second->kind == ClientKind::lsp; });
+        out += "lsp_clients: " + std::to_string(lsp) + "\n";
+        out += "mcp_clients: " + std::to_string(std::ssize(connections_) - lsp) + "\n";
         out += "workspaces: " + std::to_string(hosts.size()) + "\n";
         out += "workspaces_loaded: " + std::to_string(loaded) + "\n";
         out += "at_rest: " + std::string(at_rest_ ? "true" : "false") + "\n";

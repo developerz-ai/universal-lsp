@@ -9,6 +9,7 @@
 
 int main(int argc, char** argv) {
     ulsp::core::use_binary_stdio();
+    ulsp::daemon::record_crashes();
     const std::span<char*> raw(argv, static_cast<std::size_t>(argc));
     std::vector<std::string_view> args(raw.begin() + 1, raw.end());
     if (args.empty()) {

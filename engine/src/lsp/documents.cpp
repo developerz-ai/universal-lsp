@@ -2,6 +2,7 @@
 
 #include "analysis/extract/skip_policy.hpp"
 #include "engine/core/error.hpp"
+#include "engine/crash/activity.hpp"
 #include "engine/index/extract_job.hpp"
 #include "engine/lsp/uri.hpp"
 
@@ -38,6 +39,7 @@ std::optional<InteractiveTree> parse_open(const Language* language, std::string_
         analysis::extract::classify(text) != analysis::extract::SkipReason::none) {
         return std::nullopt; // too large, minified or binary: text only, like the indexer
     }
+    const crash::Doing doing(&crash::Activity::language, language->id());
     auto tree = InteractiveTree::open(language->ts_language(), std::string(text), {});
     if (!tree) {
         raise(tree.error()); // nothing stops a notification's parse: a bug if reached
@@ -50,21 +52,21 @@ std::optional<InteractiveTree> parse_open(const Language* language, std::string_
 void raise(const core::Error& error) {
     switch (error.code()) {
     case core::ErrorCode::invariant:
-        throw core::InvariantError(error.seam(), error.problem(), error.fix());
+        throw core::InvariantError(error.seam(), error.problem(), error.fix(), error.where());
     case core::ErrorCode::config:
-        throw core::ConfigError(error.seam(), error.problem(), error.fix());
+        throw core::ConfigError(error.seam(), error.problem(), error.fix(), error.where());
     case core::ErrorCode::protocol:
-        throw core::ProtocolError(error.seam(), error.problem(), error.fix());
+        throw core::ProtocolError(error.seam(), error.problem(), error.fix(), error.where());
     case core::ErrorCode::io:
-        throw core::IoError(error.seam(), error.problem(), error.fix());
+        throw core::IoError(error.seam(), error.problem(), error.fix(), error.where());
     case core::ErrorCode::plugin:
-        throw core::PluginError(error.seam(), error.problem(), error.fix());
+        throw core::PluginError(error.seam(), error.problem(), error.fix(), error.where());
     case core::ErrorCode::budget_exceeded:
-        throw core::BudgetExceeded(error.seam(), error.problem(), error.fix());
+        throw core::BudgetExceeded(error.seam(), error.problem(), error.fix(), error.where());
     case core::ErrorCode::cancelled:
-        throw core::Cancelled(error.seam(), error.problem(), error.fix());
+        throw core::Cancelled(error.seam(), error.problem(), error.fix(), error.where());
     case core::ErrorCode::integrity:
-        throw core::IntegrityError(error.seam(), error.problem(), error.fix());
+        throw core::IntegrityError(error.seam(), error.problem(), error.fix(), error.where());
     }
     throw error;
 }
@@ -225,6 +227,7 @@ ViewPtr Documents::change(std::string_view uri, std::int64_t version,
         entry.view = view;
         return view;
     }
+    const crash::Doing doing(&crash::Activity::language, entry.view->language()->id());
     for (const ByteEdit& edit : edits) {
         auto reparsed = entry.tree->apply({edit.begin, edit.end, edit.text}, {});
         if (!reparsed) {

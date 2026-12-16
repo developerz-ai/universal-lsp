@@ -1,0 +1,304 @@
+#include "crash/unwind.hpp"
+#include "engine/crash/build.hpp"
+#include "engine/crash/crash.hpp"
+#include "engine/crash/files.hpp"
+#include "engine/version.h"
+
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <csignal>
+#include <ctime>
+#include <exception>
+#include <string>
+
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
+
+namespace ulsp::crash {
+namespace {
+
+using detail::state;
+
+#if defined(ULSP_SANITIZED)
+constexpr bool sanitized = true; // its handlers say more than ours: install nothing
+#else
+constexpr bool sanitized = false;
+#endif
+
+/// The longest crash directory there is room for.
+using PathText = detail::FixedText<1024>;
+
+struct FatalSignal {
+    int number;
+    std::string_view name;
+};
+
+constexpr std::array fatal_signals{FatalSignal{SIGSEGV, "SIGSEGV"}, FatalSignal{SIGBUS, "SIGBUS"},
+                                   FatalSignal{SIGILL, "SIGILL"},   FatalSignal{SIGFPE, "SIGFPE"},
+                                   FatalSignal{SIGABRT, "SIGABRT"}, FatalSignal{SIGTRAP, "SIGTRAP"},
+                                   FatalSignal{SIGSYS, "SIGSYS"}};
+
+/// The stack a signal is handled on; a multiple of every page size in use.
+constexpr std::size_t signal_stack_bytes = std::size_t{64} << 10;
+
+constinit std::atomic<bool> installed{false};
+/// The directory and the two above it, outermost first: any may be missing on a
+/// machine that just got ulsp.
+constinit std::array<PathText, 3> directories;
+
+std::uint64_t now_ms() noexcept {
+    timespec t{};
+    ::clock_gettime(CLOCK_MONOTONIC, &t);
+    return (static_cast<std::uint64_t>(t.tv_sec) * 1000) +
+           (static_cast<std::uint64_t>(t.tv_nsec) / 1'000'000);
+}
+
+void write_all(int fd, std::string_view text) noexcept {
+    while (!text.empty()) {
+        const ssize_t put = ::write(fd, text.data(), text.size());
+        if (put <= 0) {
+            if (put < 0 && errno == EINTR) {
+                continue;
+            }
+            return; // a full disk: what is there stays
+        }
+        text.remove_prefix(static_cast<std::size_t>(put));
+    }
+}
+
+/// Ours alone: nothing is written through a directory somebody else controls.
+bool is_private(int directory) noexcept {
+    struct stat st {};
+
+    return ::fstat(directory, &st) == 0 && st.st_uid == ::geteuid() && (st.st_mode & 0022U) == 0;
+}
+
+int open_in_private_directory(const char* name) noexcept {
+    const int directory =
+        ::open(directories.back().c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (directory < 0 || !is_private(directory)) {
+        return -1;
+    }
+    return ::openat(directory, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+}
+
+/// Creates the crash file, its directories included; -1 when that fails.
+int create_file(const char* name) noexcept {
+    for (const PathText& directory : directories) {
+        (void)::mkdir(directory.c_str(), 0700);
+    }
+    const int file = open_in_private_directory(name);
+    if (file >= 0 || errno != EMFILE) {
+        return file;
+    }
+    // Out of descriptors, perhaps why we are here. The process is done talking.
+    ::close(STDIN_FILENO);
+    ::close(STDOUT_FILENO);
+    return open_in_private_directory(name);
+}
+
+/// The crash being handled. One per process: its thread is the only writer.
+struct Handling {
+    std::atomic<std::uint64_t> thread{0};
+    int signal = 0;
+    siginfo_t info{};
+    int file = -1;
+    PathText name;
+    detail::RecordText text;
+    detail::Frames frames;
+};
+
+constinit Handling handling;
+
+void say_where() noexcept {
+    static detail::FixedText<1280> message;
+    message << "ulsp: crashed. ";
+    if (handling.file >= 0) {
+        message << "Details: " << directories.back().view() << "/" << handling.name.view();
+    } else {
+        message << "No details: cannot write to " << directories.back().view();
+    }
+    message << "; run `ulsp report` to file a bug\n";
+    write_all(STDERR_FILENO, message.view());
+}
+
+/// Lets `handling.signal` end the process as if nobody had handled it. Returns:
+/// the signal arrives when the handler has, with the interrupted registers in the
+/// core dump, and (Linux) with the kernel's own description of it.
+void die_on_return() noexcept {
+    struct sigaction fallback {};
+
+    fallback.sa_handler = SIG_DFL;
+    ::sigaction(handling.signal, &fallback, nullptr);
+    sigset_t only; // unqualified calls: macOS has these two as macros
+    sigemptyset(&only);
+    sigaddset(&only, handling.signal);
+    ::pthread_sigmask(SIG_BLOCK, &only, nullptr);
+#if defined(__linux__)
+    if (::syscall(SYS_rt_tgsigqueueinfo, ::getpid(), ::syscall(SYS_gettid), handling.signal,
+                  &handling.info) == 0) {
+        return;
+    }
+#else
+    if (handling.info.si_code > 0 && handling.signal != SIGTRAP && handling.signal != SIGABRT) {
+        return; // the instruction runs again and faults again, unhandled
+    }
+#endif
+    ::raise(handling.signal);
+}
+
+std::string_view name_of(int signal) noexcept {
+    for (const FatalSignal& known : fatal_signals) {
+        if (known.number == signal) {
+            return known.name;
+        }
+    }
+    return "signal";
+}
+
+bool has_fault_address(int signal) noexcept {
+    return signal == SIGSEGV || signal == SIGBUS;
+}
+
+void record(void* context) noexcept {
+    auto& h = handling;
+    const std::int64_t now = ::time(nullptr);
+    h.name << "crash-" << static_cast<std::uint64_t>(now) << "-"
+           << static_cast<std::uint64_t>(::getpid()) << ".txt";
+    h.file = create_file(h.name.c_str());
+
+    detail::Event event;
+    event.name = name_of(h.signal);
+    event.number = static_cast<std::uint64_t>(h.signal);
+    event.unix_seconds = now;
+    event.uptime_ms = now_ms() - state().started_ms;
+    const auto fault = reinterpret_cast<std::uintptr_t>(h.info.si_addr);
+    if (has_fault_address(h.signal) && h.info.si_code > 0) {
+        event.fault = &fault; // a signal another process sent has none
+    }
+    detail::write_head(h.text, state(), event, activity);
+    write_all(h.file, h.text.view());
+    h.text.clear();
+
+    if (state().terminating.load(std::memory_order_relaxed) == detail::this_thread_id()) {
+        detail::write_frames(h.text, state().module, state().terminate_frames);
+    } else {
+        detail::unwind(context, state().module, h.frames);
+        detail::write_frames(h.text, state().module, h.frames);
+    }
+    write_all(h.file, h.text.view());
+}
+
+void on_signal(int signal, siginfo_t* info, void* context) {
+    std::uint64_t nobody = 0;
+    const std::uint64_t me = detail::this_thread_id();
+    if (!handling.thread.compare_exchange_strong(nobody, me)) {
+        if (nobody != me) {
+            for (;;) {
+                ::pause(); // another thread is writing its crash; the process ends with it
+            }
+        }
+        // The handler itself faulted: what is written stays, and the first signal counts.
+        say_where();
+        die_on_return();
+        sigset_t none;
+        sigemptyset(&none);
+        ::pthread_sigmask(SIG_SETMASK, &none, nullptr); // now, not on return
+        ::_exit(128 + handling.signal);
+    }
+    handling.signal = signal;
+    handling.info = *info;
+    record(context);
+    say_where();
+    die_on_return();
+}
+
+/// A signal stack for the calling thread; null when the system gives none (its
+/// stack overflow then goes unrecorded).
+void* use_signal_stack() noexcept {
+    void* const memory = ::mmap(nullptr, signal_stack_bytes, PROT_READ | PROT_WRITE,
+                                MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (memory == MAP_FAILED) {
+        return nullptr;
+    }
+    stack_t stack{};
+    stack.ss_sp = memory;
+    stack.ss_size = signal_stack_bytes;
+    ::sigaltstack(&stack, nullptr);
+    return memory;
+}
+
+/// False when a path is longer than there is room for.
+bool prepare_directories(const std::filesystem::path& dir) {
+    const std::filesystem::path state_dir = dir.parent_path();
+    const std::array paths{state_dir.parent_path().string(), state_dir.string(), dir.string()};
+    for (std::size_t i = 0; i < paths.size(); ++i) {
+        directories.at(i) << paths.at(i);
+        if (directories.at(i).view() != paths.at(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+void install(const std::filesystem::path& dir) noexcept {
+    if constexpr (sanitized) {
+        return;
+    }
+    try {
+        if (installed.load() || !prepare_directories(dir)) {
+            return;
+        }
+    } catch (const std::exception&) {
+        return; // no memory for a path: the process has other problems, and will say so
+    }
+    auto& s = state();
+    s.started_ms = now_ms();
+    s.module = detail::find_module();
+    s.identity << "version: " << version_string() << "\ncommit: " << build_commit()
+               << "\nbuild: " << (build_id().empty() ? "unknown" : build_id())
+               << "\nplatform: " << build_platform() << "\n";
+    use_signal_stack(); // the main thread's, for the life of the process
+    for (const FatalSignal& fatal : fatal_signals) {
+        struct sigaction action {};
+
+        action.sa_sigaction = on_signal;
+        action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
+        ::sigaction(fatal.number, &action, nullptr);
+    }
+    std::set_terminate(detail::on_terminate);
+    installed = true;
+    prune_crash_files(dir);
+}
+
+void set_process(std::string_view kind, std::string_view verb) noexcept {
+    state().process = kind;
+    state().verb = verb;
+}
+
+ThreadScope::ThreadScope(std::string_view role) noexcept {
+    activity.thread = role;
+    if (installed.load(std::memory_order_relaxed)) {
+        stack_ = use_signal_stack();
+    }
+}
+
+ThreadScope::~ThreadScope() {
+    if (stack_ != nullptr) {
+        stack_t off{};
+        off.ss_flags = SS_DISABLE;
+        off.ss_size = signal_stack_bytes; // macOS refuses a size below its minimum, even here
+        ::sigaltstack(&off, nullptr);
+        ::munmap(stack_, signal_stack_bytes);
+    }
+}
+
+} // namespace ulsp::crash

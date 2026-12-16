@@ -1,0 +1,117 @@
+# Crash files and `ulsp report`
+
+A crash leaves a file. `ulsp report` turns it, and what else helps, into one file to
+attach to an issue, and prints the address of the issue form filled in. Nothing is ever
+sent: the engine opens no connection for this
+([ADR 0016](../architecture/decisions/0016-distribution-and-explicit-self-update.md)).
+
+Code: `engine/src/crash/` (the handlers), `engine/src/report/` and
+`engine/src/cli/verbs_report.cpp` (the report), `scripts/symbolize.ts` (reading one).
+Tests: `tests/engine/crash/`, `tests/engine/cli/report_test.cpp`.
+
+## For somebody whose `ulsp` crashed
+
+```bash
+ulsp report                  # writes ./ulsp-report-<time>.md, prints an address
+```
+
+Open the address, drop the file into the form, say what you were doing. After a crash of
+the daemon, which has no terminal, the next `ulsp daemon status` or `ulsp status` says
+once that there is a crash file.
+
+| Flag              | Does                                                                                                                                |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `--out <file>`    | Writes there. Never over a file that exists (exit 2).                                                                               |
+| `--root <path>`   | Counts for this workspace instead of the current directory.                                                                         |
+| `--include-paths` | Adds the workspace path, log messages and the files that failed. They can name files and symbols: read the file before you post it. |
+| `--json`          | The envelope of [cli.md](cli.md): `data.report` (the file), `data.url`, `data.crashes`, `data.include_paths`.                       |
+
+A crash that could be a vulnerability goes to [SECURITY.md](../../SECURITY.md) instead.
+
+## What is in a report
+
+| Section   | Holds                                                                                                                                                       |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Build     | version, commit, build id, platform, kernel name / release / machine, number of CPUs                                                                        |
+| Crashes   | the three newest crash files, whole (below)                                                                                                                 |
+| Daemon    | from `daemon status` and `stats`: counters, sizes, states, how many LSP and MCP clients; each workspace as a hash                                           |
+| Settings  | which `ulsp.toml` keys are set (`index.exclude`), how many language overrides and layers, which `ULSP_*` variables are set. Never a value.                  |
+| Logs      | of the last 64 KiB of `daemon.log` and this workspace's `ulsp.log`, up to 60 lines each: time, level, and the line of _our_ source that logged it           |
+| Workspace | the workspace as a hash, index format numbers, epoch, pending files, and per language the number of files, symbols, parse errors, unparsed and failed files |
+
+| A crash file | Holds                                                                                                                                                                                                 |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| who          | `version`, `commit`, `build`, `platform`                                                                                                                                                              |
+| when         | `time` (UTC), `uptime_ms`                                                                                                                                                                             |
+| what         | `signal`; `fault`: the address when it is near null, else `high`; for a `std::terminate` the `exception` type, `thrown_at` (a line of our source) and `message` (when it is a literal, else withheld) |
+| where        | `process` (`cli`, `daemon`, `runner`, `shim`), `verb`, `thread` (its role), `request` (an LSP method or MCP tool name), `language` (of the file being parsed)                                         |
+| `frames`     | return addresses relative to the executable; `outside` for another module's                                                                                                                           |
+
+Not in either: source code, queries, file names, symbol names, settings' values, the home
+directory, the user name, the host name, environment values, memory or register contents.
+
+This holds **by construction, not by filtering**. A message can name a file and no filter
+proves that it does not, so messages are not read at all: a log line is shown by its place
+in our source (`Logger::log` records its caller), an engine error by where it was made
+(`core::Error::where`), a status line only when its key is on a list and its value is a
+number or a known word. The workspace hash is salted per report, so a guessed path cannot
+be checked against it. A wild pointer is not printed because it may be made of the user's
+bytes. `engine_crash_binary_test` crashes the real binary on a repository whose paths,
+symbols, contents and settings hold one word, and looks for that word.
+
+Adding a field: it must be a number, or a name this repository chose. Give
+`crash::Activity` nothing else.
+
+The terminal does get the whole message of an uncaught exception, as before.
+
+## How a crash is recorded
+
+`crash::install` runs first in `main`. It resolves the directory, the build's identity and
+the address range of the code, and installs handlers for `SIGSEGV`, `SIGBUS`, `SIGILL`,
+`SIGFPE`, `SIGABRT`, `SIGTRAP`, `SIGSYS` (Windows: the unhandled exception filter and
+`SIGABRT`) and `std::set_terminate`. It costs a few system calls per process and nothing
+per request; `crash::Doing` around a request and a parse is four stores.
+
+- **The file is created in the handler**, at a path prepared ahead:
+  `<cache base>/crashes/crash-<unix time>-<pid>.txt`, mode 0600 in a 0700 directory that
+  must be the user's own. `mkdir`, `open` and `write` are async-signal-safe, and this way
+  a process that does not crash writes nothing. The newest ten are kept
+  (older ones go at the next start).
+- **The first part is written before the stack is walked**: a walk that faults on a
+  smashed stack loses the frames, not the file.
+- **The process dies of the same signal**, with the interrupted registers in the core
+  dump: the handler restores the default action and queues the original signal.
+- **A stack overflow** is handled on a stack of its own; each thread gets one from
+  `crash::ThreadScope`.
+- **A sanitizer build installs nothing**: its own report says more.
+
+### Walking the stack
+
+| Platform | How                                                                                                                                              |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Linux    | `_Unwind_Backtrace` (libgcc, linked in already for exceptions) over `.eh_frame`, which a stripped binary keeps. No `backtrace()`: musl has none. |
+| macOS    | the frame-pointer chain, which Apple's ABI keeps                                                                                                 |
+| Windows  | `RtlVirtualUnwind` over the tables every x64 function has                                                                                        |
+
+musl's own functions have no unwind tables, so in the published Linux binary a walk that
+starts inside `memcpy` or `abort` ends at once. Two things make up for it: a
+`std::terminate` records its stack before it calls `abort`, and for a fault the handler
+looks up the stack for the first address after a call instruction whose function has
+tables, and starts there (`step_out`, `unwind_linux.cpp`). On arm64 that is exact for a
+leaf function (the link register); a direct `abort()` there shows only itself, because
+musl's does not save where it was called from.
+
+## Reading a crash
+
+```bash
+bun run scripts/symbolize.ts ulsp-report-20261216-213000.md   # or a crash file, or an issue's text in a file
+bun run scripts/symbolize.ts crash.txt --debug out/ulsp.debug # a build that is not a release
+```
+
+It downloads `ulsp-<platform>-debug.tar.gz` of the release the crash names (kept in
+`.cache/symbols/`), checks that the build id in it is the crash's, and prints function,
+file and line per frame. Symbols of another build are refused: they would name functions,
+and the wrong ones. It needs `llvm-symbolizer`, which reads the symbols of every platform.
+
+`version` alone does not find the symbols of a development build (`commit: unknown`): ask
+for `--version` and the steps instead.

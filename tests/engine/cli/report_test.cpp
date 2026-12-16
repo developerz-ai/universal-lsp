@@ -1,0 +1,96 @@
+// The parts `ulsp report` is made of. End to end, with a canary:
+// tests/engine/crash/binary_test.cpp.
+#include "../core/temp_dir.hpp"
+#include "report/report.hpp"
+
+#include <gtest/gtest.h>
+
+#include <fstream>
+#include <string>
+
+namespace {
+
+namespace report = ulsp::report;
+using ulsp::test::TempDir;
+
+TEST(Report, TheRedactorTakesOutTheHomeDirectoryAndTheUserAsAWord) {
+    const report::Redactor redact("/home/ann", "ann");
+    EXPECT_EQ(redact("[/home/ann/x/annex.ts] ann's /mnt/ann/y"),
+              "[~/x/annex.ts] <user>'s /mnt/<user>/y");
+    EXPECT_EQ(report::Redactor("/", "")("/a/b"), "/a/b");
+}
+
+TEST(Report, AWorkspaceHashDependsOnTheReportsSalt) {
+    EXPECT_EQ(report::hashed("/a", 1), report::hashed("/a", 1));
+    EXPECT_NE(report::hashed("/a", 1), report::hashed("/a", 2));
+    EXPECT_NE(report::hashed("/a", 1), report::hashed("/b", 1));
+    EXPECT_EQ(report::hashed("/a", 1).size(), 12U);
+}
+
+TEST(Report, OfTheDaemonsStatusOnlyCountersAndKnownWordsAreKept) {
+    const std::string text = "status: ok\nsummary: ulsp 0.4.1 (daemon, pid 7), up 5s\n"
+                             "version: 0.4.1\nuptime_s: 5\n- root: /home/ann/canary\n"
+                             "  state: warm\n  problem: cannot read canary\n"
+                             "  skipped_files:\n    canary/5: 7\n    state: canary\n"
+                             "  cache_dir: /home/ann/.cache/ulsp/1\n  epoch: 4\n";
+    const auto out = report::daemon_section(text, 1);
+    EXPECT_EQ(out, "- version: 0.4.1\n- uptime_s: 5\n- workspace: " +
+                       report::hashed("/home/ann/canary", 1) + "\n  - state: warm\n  - epoch: 4\n");
+    EXPECT_EQ(report::daemon_section("daemon: not running (/run/user/1/x.sock)\n", 1),
+              "Not running.\n");
+    EXPECT_EQ(report::daemon_section("daemon: no handshake reply\n", 1), "Does not answer.\n");
+}
+
+TEST(Report, ALogLineIsItsTimeLevelAndPlace) {
+    const TempDir dir;
+    const auto file = dir.path() / "x.log";
+    const std::string line = R"({"ts":"2026-12-16T10:00:00.000Z","level":"warn",)";
+    std::ofstream(file) << "half a line\"}\n"
+                        << line << R"("at":"engine/src/a.cpp:7","msg":"canary one"})" << "\n"
+                        << line << R"("at":"engine/src/a.cpp:7","msg":"canary two"})" << "\n"
+                        << line << R"("at":"/home/ann/canary.cpp:7","msg":"x"})" << "\n"
+                        << line << R"("msg":"from an older version"})" << "\n"
+                        << R"({"ts":"canary","level":"warn","msg":"x"})" << "\n"
+                        << R"({"ts":"2026","level":"canary","msg":"x"})" << "\n";
+    EXPECT_EQ(report::log_section(file, nullptr),
+              "2026-12-16T10:00:00.000Z warn engine/src/a.cpp:7 (2 times)\n"
+              "2026-12-16T10:00:00.000Z warn (place unknown) (2 times)\n");
+    const report::Redactor names("/home/ann", "ann");
+    EXPECT_NE(report::log_section(file, &names).find("a.cpp:7 canary two"), std::string::npos);
+    EXPECT_EQ(report::log_section(dir.path() / "none.log", nullptr), "");
+}
+
+TEST(Report, SettingsAreNamesNeverValues) {
+    const TempDir dir;
+    EXPECT_EQ(report::settings_section(dir.path()).find("ulsp.toml"), std::string::npos);
+    std::ofstream(dir.path() / "ulsp.toml")
+        << "[index]\nexclude = [\"canary/\"]\n[watch]\nquiet_ms = 77\n[languages]\n"
+           "\"*.canary\" = \"c\"\n[layers.canary]\npaths = [\"a/\"]\n[canary]\ncanary = 1\n";
+    const auto out = report::settings_section(dir.path());
+    EXPECT_TRUE(out.starts_with("- ulsp.toml: index.exclude watch.quiet_ms, 1 language overrides, "
+                                "1 layers, 1 unknown keys\n"))
+        << out;
+    std::ofstream(dir.path() / "ulsp.toml") << "canary [";
+    EXPECT_TRUE(report::settings_section(dir.path()).starts_with("- ulsp.toml: unusable (config"));
+}
+
+TEST(Report, TheIssueAddressFillsTheFormsFieldsAndStaysShort) {
+    ulsp::crash::CrashFile crash = ulsp::crash::parse_crash_file(
+        "crash-1-2.txt", "version: 0.4.1\ncommit: abc\nbuild: 12ab\nplatform: linux-x64\n"
+                         "signal: SIGSEGV (11)\nrequest: explore\nframes:\n  0x1f\n");
+    const auto url = report::issue_url(&crash);
+    EXPECT_TRUE(url.starts_with("https://github.com/developerz-ai/universal-lsp/issues/new?"
+                                "template=bug.yml&version=0.4.1%20%28commit%20abc%2C%20build%2012ab"
+                                "%29&env=linux-x64%2C%20"))
+        << url;
+    EXPECT_NE(url.find("&title=Crash%3A%20SIGSEGV%20%2811%29%20in%20explore"), std::string::npos);
+    EXPECT_NE(url.find("frames%3A%0A%20%200x1f%0A"), std::string::npos) << url;
+    for (int i = 0; i < 64; ++i) {
+        crash.frames.push_back("0x" + std::string(16, 'f'));
+    }
+    crash.fields.emplace_back("exception", std::string(2000, 'x'));
+    EXPECT_LE(report::issue_url(&crash).size(), report::max_issue_url);
+    EXPECT_EQ(report::issue_url(nullptr).find("&crash="), std::string::npos);
+}
+
+} // namespace

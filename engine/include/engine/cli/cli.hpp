@@ -14,11 +14,17 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <iosfwd>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace ulsp::cli {
+
+/// What the running daemon answers to a control command ("status", "stats"), or a
+/// line starting "daemon: " when there is no answer. Bounded in time.
+using AskDaemon = std::function<std::string(std::string_view command)>;
 
 enum class Exit : std::uint8_t {
     ok = 0,
@@ -36,13 +42,15 @@ struct CliEnv {
     std::ostream& out;
     std::ostream& err;
     const core::Clock& clock;
+    /// For `report`; the CLI itself sits below the daemon and cannot reach it.
+    AskDaemon ask_daemon = {};
 };
 
 /// Runs one command line (`args` excludes argv[0]).
 Exit run(std::span<const std::string_view> args, const CliEnv& env);
 
 /// `main`: the real environment, `serve` and `--version` included.
-int run_main(std::span<const std::string_view> args);
+int run_main(std::span<const std::string_view> args, AskDaemon ask_daemon);
 
 } // namespace ulsp::cli
 

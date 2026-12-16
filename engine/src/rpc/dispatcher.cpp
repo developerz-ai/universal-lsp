@@ -1,5 +1,6 @@
 #include "engine/rpc/dispatcher.hpp"
 
+#include "engine/crash/activity.hpp"
 #include "rpc/envelope.hpp"
 
 #include <exception>
@@ -66,16 +67,17 @@ void Dispatcher::add(std::string method, Method entry) {
         throw core::InvariantError("rpc::Dispatcher::add", method + " registered twice",
                                    "register each method once, before the first receive()");
     }
-    methods_.emplace(std::move(method), std::move(entry));
+    const auto added = methods_.emplace(std::move(method), std::move(entry)).first;
+    added->second.name = added->first;
 }
 
 void Dispatcher::add_request(std::string method, RequestHandler handler, MethodOptions options) {
-    add(std::move(method), Method{std::move(handler), {}, std::move(options)});
+    add(std::move(method), Method{std::move(handler), {}, std::move(options), {}});
 }
 
 void Dispatcher::add_notification(std::string method, NotificationHandler handler,
                                   MethodOptions options) {
-    add(std::move(method), Method{{}, std::move(handler), std::move(options)});
+    add(std::move(method), Method{{}, std::move(handler), std::move(options), {}});
 }
 
 void Dispatcher::receive(std::string_view body) {
@@ -259,6 +261,7 @@ void Dispatcher::dispatch_notification(const std::shared_ptr<const JsonDoc>& doc
 
 void Dispatcher::run_request(const Method& method, const RequestId& id, const JsonValue& params,
                              const std::stop_token& stop, const Reply& reply) noexcept {
+    const crash::Doing doing(&crash::Activity::request, method.name);
     RequestContext context(protocol(), id, params, stop, sink_);
     std::string response;
     bool cancelled = false;
@@ -278,8 +281,11 @@ void Dispatcher::run_request(const Method& method, const RequestId& id, const Js
     } catch (const core::ProtocolError& e) {
         response = error_response(id, ErrorCode::invalid_params, e.what());
     } catch (const std::exception& e) {
-        log_.log(core::LogLevel::error, e.what(), to_string(id));
-        response = error_response(id, ErrorCode::internal_error, e.what());
+        log_.log(core::LogLevel::error, e.what(), to_string(id), core::where_made(e));
+        const std::string_view bug = core::how_to_report(e);
+        response =
+            error_response(id, ErrorCode::internal_error,
+                           std::string(e.what()).append(bug.empty() ? "" : "\n").append(bug));
     }
     context.finish_progress();
     if (cancelled) {
@@ -295,11 +301,13 @@ void Dispatcher::run_request(const Method& method, const RequestId& id, const Js
 
 void Dispatcher::run_notification(std::string_view name, const Method& method,
                                   const JsonValue& params) noexcept {
+    const crash::Doing doing(&crash::Activity::request, method.name);
     try {
         method.notification(params);
     } catch (const std::exception& e) {
         // A notification has no response to carry the error; the log is all there is.
-        log_.log(core::LogLevel::error, std::string(name) + ": " + e.what());
+        log_.log(core::LogLevel::error, std::string(name) + ": " + e.what(), {},
+                 core::where_made(e));
     }
 }
 

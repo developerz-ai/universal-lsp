@@ -89,6 +89,10 @@ update policy, verification and rollback:
 [docs/engine/distribution.md](docs/engine/distribution.md). How a
 release is cut and signed: [docs/engine/releasing.md](docs/engine/releasing.md).
 
+Something broke? `ulsp report` writes one file — the build, the crash and its stack,
+counts; no source and no names of yours — and prints the address of the issue form,
+filled in. It sends nothing ([what is in it](docs/engine/crash-reports.md)).
+
 ## What it answers
 
 Real output, from this repository's own index:

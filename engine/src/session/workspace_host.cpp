@@ -3,6 +3,7 @@
 #include "engine/session/workspace_host.hpp"
 
 #include "engine/core/heap.hpp"
+#include "engine/crash/crash.hpp"
 #include "engine/session/memory_budget.hpp"
 #include "engine/watch/watcher.hpp"
 #include "session/host_impl.hpp"
@@ -66,9 +67,10 @@ void WorkspaceHost::reap(bool wait) {
     }
 }
 
-void WorkspaceHost::log(core::LogLevel level, const std::string& message) const {
+void WorkspaceHost::log(core::LogLevel level, const std::string& message,
+                        std::source_location at) const {
     if (options_.log != nullptr && options_.log->enabled(level)) {
-        options_.log->log(level, "[" + root_.string() + "] " + message);
+        options_.log->log(level, "[" + root_.string() + "] " + message, {}, at);
     }
 }
 
@@ -117,6 +119,7 @@ bool WorkspaceHost::may_index(std::size_t pending) {
 }
 
 void WorkspaceHost::run(const std::stop_token& stop) {
+    const crash::ThreadScope thread("workspace host");
     stop_ = stop;
     while (!stop.stop_requested()) {
         Task task;

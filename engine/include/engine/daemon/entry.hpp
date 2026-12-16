@@ -27,6 +27,10 @@ namespace ulsp::daemon {
 /// before it exits.
 inline constexpr std::chrono::milliseconds default_idle_exit = std::chrono::minutes{30};
 
+/// From here on a crash of this process leaves a file in the user's state
+/// directory (engine/crash/crash.hpp).
+void record_crashes() noexcept;
+
 /// `args` excludes argv[0]; returns the process exit code.
 int run_main(std::span<const std::string_view> args);
 

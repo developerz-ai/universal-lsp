@@ -83,12 +83,16 @@ int run_shim(rpc::Protocol protocol, const fs::path& cwd) {
     return forward_stdio(stream.get());
 }
 
-int run_control(std::string_view command, std::ostream& out) {
+int run_control(std::string_view command, std::ostream& out,
+                std::optional<std::chrono::milliseconds> patience) {
     const DaemonPaths paths = daemon_paths_from_environment();
     const auto stream = connect_local(paths.socket);
     if (!stream) {
         out << "daemon: not running (" << paths.socket.string() << ")\n";
         return 1;
+    }
+    if (patience) {
+        limit_waits(stream->get(), *patience);
     }
     std::error_code ec;
     const fs::path cwd = fs::current_path(ec);

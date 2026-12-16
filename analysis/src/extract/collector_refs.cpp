@@ -17,6 +17,11 @@
 namespace ulsp::analysis::extract::detail {
 namespace {
 
+bool may_hold_comment(std::string_view line) {
+    return line.find_first_of("#;%") != std::string_view::npos ||
+           line.find("//") != std::string_view::npos || line.find("--") != std::string_view::npos;
+}
+
 // Where `name` starts, or where the line comments just before it do: one that
 // ends `the store.` is no member access.
 std::uint32_t before_comments(TSNode name, std::string_view source) {
@@ -26,6 +31,12 @@ std::uint32_t before_comments(TSNode name, std::string_view source) {
         if (last == std::string_view::npos ||
             std::string_view(".:>").find(source[last]) == std::string_view::npos ||
             source.substr(last, at - last).find('\n') == std::string_view::npos) {
+            return at;
+        }
+        // Python's `if x:` ends like that too: the tree is asked about a line
+        // only when a comment may be in it.
+        const auto line = source.substr(0, last);
+        if (!may_hold_comment(line.substr(line.rfind('\n') + 1))) {
             return at;
         }
         const auto end = static_cast<std::uint32_t>(last);

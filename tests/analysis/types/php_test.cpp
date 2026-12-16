@@ -174,4 +174,25 @@ TEST(TypesPhp, WhatADefinitionGivesIsStored) {
     EXPECT_EQ(stored("<?php trait T { function me(): static { return $this; } }", "T::me"), "");
 }
 
+TEST(TypesPhp, AStaticLocalWithoutAValueIsWhatIsWrittenToIt) {
+    // Once a crash: the value it does not have was one of those that must agree.
+    const std::string text = kStore +
+                             "function f() {\n  static $made;\n"
+                             "  if (!$made) { $made = new Store(); }\n  return $made;\n}\n";
+    EXPECT_EQ(test::type_at(test::infer_text("php", text), text, "$made;\n}"), "Store");
+    for (const std::string half : {"<?php static $n", "<?php static$n4", "<?php static $n;"}) {
+        EXPECT_FALSE(test::infer_text("php", half).types->exhausted()) << half;
+    }
+}
+
+TEST(TypesPhp, ACallWhoseResultMayBeSelfPassesItsArgumentsOnce) {
+    // Each time the call was tried its arguments flowed again, which moved the
+    // solver, which tried the call again: a few lines spent the whole budget.
+    const std::string text = "<?php\nclass A {\n  function one(string $a) {}\n"
+                             "  function two() { $this->one(10); $this->one('x'); }\n}\n";
+    const auto in = test::infer_text("php", text);
+    EXPECT_FALSE(in.types->exhausted());
+    EXPECT_LT(in.types->steps(), 200U);
+}
+
 } // namespace

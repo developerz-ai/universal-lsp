@@ -269,6 +269,8 @@ private:
     FlatMap<Sym, Sym> self_types_;
     /// Call constraint -> its receiver.
     FlatMap<std::uint32_t, TermId> receivers_;
+    /// Call waiting for its result -> the signature its arguments went to.
+    FlatMap<std::uint32_t, TermId> signatures_;
     std::vector<std::vector<VarId>> method_params_;
     std::vector<FlatMap<Sym, TermId>> tables_;
     FlatMap<TermId, TermId> zonked_;

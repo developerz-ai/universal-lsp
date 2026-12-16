@@ -115,8 +115,8 @@ void Generator::track(TermId type) {
 
 void Generator::write(TermId slot, TermId value, TSNode at, std::string_view rule) {
     const auto it = slot_index_.find(slot);
-    if (it == slot_index_.end()) {
-        return; // a declared type: no write changes it
+    if (it == slot_index_.end() || value == kNoId) {
+        return; // a declared type no write changes, or PHP `static $made;`: no value
     }
     auto& s = slots_[it->second];
     if (s.values.empty()) {

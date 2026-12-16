@@ -334,24 +334,33 @@ describe('the checked-in baseline', () => {
   it('gates the merged-main ripgrep measurement against the re-pinned baseline, not the stale #285 pin', async () => {
     const base = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<string, unknown>;
     const pinned = base.ripgrep as Baseline;
-    const coverage = pinned.coverage ?? { omitted: [], extra: [] };
+    // The run's own counts and coverage, not the pin's: the gate sees what it saw.
+    const coverage = { omitted: ['crates/globset/src/serde_impl.rs'], extra: [] };
+    const part = (truth: number, answered: number, matched: number) => ({
+      truth,
+      answered,
+      matched,
+      recall: matched / truth,
+      precision: matched / answered,
+    });
+    const of = (judged: number, right: number) => ({ judged, right, precision: right / judged });
     const scored = {
       byKind: {},
       definitionsByKind: {},
-      definitions: { truth: 4990, answered: 4323, matched: 4213, recall: 0.844, precision: 0.974 },
-      references: { truth: 2000, answered: 1927, matched: 1761, recall: 0.88, precision: 0.913 },
+      definitions: part(4990, 4323, 4213),
+      references: part(2000, 1927, 1761),
     };
     const measured = {
       certain: {
-        raw: { judged: 4315, right: 4167, precision: 0.965 },
-        adjusted: { judged: 4315, right: 4167, precision: 0.965 },
-        adjustments: { constructor: 0, module_function: 0, own_class: 0, using: 0 },
+        raw: of(4315, 4167),
+        adjusted: of(4315, 4167),
+        adjustments: { constructor: 0, module_function: 0, own_class: 0, using: 0, impl: 0 },
         unseen: 0,
-        silent: 0,
-        noAnswer: 0,
-        unjudged: 0,
+        silent: 113,
+        noAnswer: 4,
+        unjudged: 1,
       },
-      candidate: { judged: 12281, right: 1441, precision: 0.117 },
+      candidate: of(12281, 1441),
     } satisfies EdgeScores;
     expect(gate(scored, measured, coverage, pinned)).toEqual([]);
     const stale = {

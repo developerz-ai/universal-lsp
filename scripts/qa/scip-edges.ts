@@ -208,6 +208,25 @@ interface Judged extends CxxEdge {
 }
 
 /**
+ * Whether the type's own file has an `impl Trait for Type` line on which SCIP records the
+ * target as that trait and the source as that type. A bound (`impl<T: Trait> Other for
+ * Type`) is no implementation of it.
+ */
+function implemented({ from, target, scip }: Judged): boolean {
+  const type = scip.symbolsOf(from);
+  return (scip.byPath.get(from.path) ?? []).some((trait) => {
+    if (!target.has(trait.symbol) || !trait.symbol.startsWith('rust-analyzer ')) return false;
+    if (!/^\s*(unsafe\s+)?impl\b/.test(scip.lines(trait.path)[trait.line] ?? '')) return false;
+    return scip.onLine(trait.path, trait.line).some((o) => {
+      if (!type.has(o.symbol) || !trait.rest.endsWith(o.rest)) return false;
+      const between = trait.rest.slice(0, trait.rest.length - o.rest.length);
+      const head = /^(.*)\sfor\s/.exec(between)?.[1];
+      return head !== undefined && /^\w+(<.*>)?$/.test(head.trim());
+    });
+  });
+}
+
+/**
  * The differences in naming that `adjusted` accepts. Each takes the target's SCIP
  * symbols and the references in the source. Add one only for a declaration SCIP and ulsp
  * name differently, with the count it covers in the PR; never for an engine error.
@@ -236,6 +255,10 @@ export const ADJUSTMENTS = {
   using: {
     rule: 'C++: SCIP names the using-declaration, which declares the target',
     accepts: (e: Judged) => isCxx(e.target) && e.cxx.using(e),
+  },
+  impl: {
+    rule: 'Rust `impl Trait for Type`: SCIP has both names on that line, outside the type ulsp draws the edge from',
+    accepts: (e: Judged) => e.edge.kind === 'extends' && implemented(e),
   },
 } as const;
 export type Adjustment = keyof typeof ADJUSTMENTS;
@@ -307,6 +330,7 @@ export function scoreEdges(
     module_function: 0,
     own_class: 0,
     using: 0,
+    impl: 0,
   };
   const wrong: WrongEdge[] = [];
   const noAnswer: WrongEdge[] = [];

@@ -14,7 +14,8 @@ decision you make; this is the rest.
   the imports only that block needs into a sibling `*.test.ts` beside the
   original. Move the block, do not duplicate it, and leave the original suite's
   assertions intact. The guard counts physical lines (blank and comment lines
-  included), so a helper moved out must be deleted from the caller. Test files
+  included, and the empty one after a final newline: 499 lines of text pass, 500 do
+  not), so a helper moved out must be deleted from the caller. Test files
   are no exception: `scripts/qa/scip-gate.test.ts` holds the `gate` suite split
   out of the SCIP score test to keep both under the ceiling.
 - **One class or one cohesive free-function group per header.** If a header needs

@@ -86,6 +86,50 @@ describe('scoreEdges', () => {
     expect(scores.certain.adjustments).toMatchObject({ constructor: 1, module_function: 0 });
   });
 
+  // ripgrep's 106 `impl Flag for X {}`: the line is outside the struct's own lines.
+  it('accepts an implemented trait in adjusted, by the line that names both', () => {
+    const lines = [
+      'trait Flag {}',
+      'struct One;',
+      'impl Flag for One {}',
+      'struct Two;',
+      'impl<T: Flag> Other<T> for Two {}',
+      'struct Three;',
+      'fn both(f: Flag, t: Three) {}',
+      'struct Four<T>(T);',
+      'impl<T> Flag<T> for Four<T> {}',
+    ];
+    const sym = (name: string) => `rust-analyzer cargo p 1 ${name}#`;
+    const names = ['Flag', 'One', 'Two', 'Three', 'Four'];
+    const occurrences = lines.flatMap((text, line) =>
+      names.flatMap((name) => {
+        const at = text.search(new RegExp(`\\b${name}\\b`));
+        const def = new RegExp(`^(trait|struct) ${name}\\b`).test(text);
+        return at < 0 ? [] : [occ(line, at, sym(name), def ? 1 : 0, at + name.length)];
+      }),
+    );
+    const scip = new ScipText(
+      { documents: [doc('a.rs', occurrences)] },
+      'utf-16',
+      new Map([['a.rs', lines.join('\n')]]),
+    );
+    const at = [1, 2, 4, 6, 8];
+    const types = names.map((name, id) => node(id, 'class', name, 'a.rs', at[id] as number));
+    const judge = (from: number, kind = 'extends') =>
+      scoreEdges(
+        { nodes: new Map(types.map((n) => [n.id, n])), edges: [edge(from, 0, kind)] },
+        scip,
+      ).scores.certain;
+    for (const implementor of [1, 4]) {
+      expect(judge(implementor).raw.right).toBe(0);
+      expect(judge(implementor).adjusted.right).toBe(1);
+      expect(judge(implementor).adjustments.impl).toBe(1);
+    }
+    expect(judge(2).adjusted.right).toBe(0); // a bound of another trait's impl
+    expect(judge(3).adjusted.right).toBe(0); // both on a line that implements nothing
+    expect(judge(1, 'calls').adjusted.right).toBe(0);
+  });
+
   it('keeps a silent edge wrong in both numbers: no rule excuses it', () => {
     const { scores } = score([edge(3, 0)]);
     expect(scores.certain.silent).toBe(1);

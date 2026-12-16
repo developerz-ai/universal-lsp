@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <exception>
+#include <source_location>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -33,7 +34,8 @@ std::string_view to_string(ErrorCode code) noexcept;
 /// Base of every engine error. `what()` is the composed one-line message.
 class Error : public std::exception {
 public:
-    Error(ErrorCode code, std::string seam, std::string problem, std::string fix);
+    Error(ErrorCode code, std::string seam, std::string problem, std::string fix,
+          std::source_location where = std::source_location::current());
 
     const char* what() const noexcept override { return message_.c_str(); }
 
@@ -45,8 +47,14 @@ public:
 
     const std::string& fix() const noexcept { return fix_; }
 
+    /// Where in this codebase it was made (a subclass with a constructor of its
+    /// own: that constructor). What a crash file and a bug report may say of an
+    /// error: its message can name the user's files.
+    const std::source_location& where() const noexcept { return where_; }
+
 private:
     ErrorCode code_;
+    std::source_location where_;
     std::string seam_;
     std::string problem_;
     std::string fix_;
@@ -57,8 +65,9 @@ private:
 template <ErrorCode Code>
 class CodedError : public Error {
 public:
-    CodedError(std::string seam, std::string problem, std::string fix)
-        : Error(Code, std::move(seam), std::move(problem), std::move(fix)) {}
+    CodedError(std::string seam, std::string problem, std::string fix,
+               std::source_location where = std::source_location::current())
+        : Error(Code, std::move(seam), std::move(problem), std::move(fix), where) {}
 };
 
 /// A bug in this codebase: a precondition the caller was obliged to meet.
@@ -70,6 +79,19 @@ using PluginError = CodedError<ErrorCode::plugin>;
 using BudgetExceeded = CodedError<ErrorCode::budget_exceeded>;
 using Cancelled = CodedError<ErrorCode::cancelled>;
 using IntegrityError = CodedError<ErrorCode::integrity>;
+
+/// `error.where()`, or `otherwise` for an exception that is not an `Error`.
+std::source_location
+where_made(const std::exception& error,
+           std::source_location otherwise = std::source_location::current()) noexcept;
+
+/// The words an answer adds when `error` is a bug of ours — a broken invariant, or an
+/// exception nobody here throws on purpose — and not of the world or the caller: how
+/// to report it. "" otherwise.
+std::string_view how_to_report(const std::exception& error) noexcept;
+
+/// `where.file_name()` relative to the repository: "engine/src/core/log.cpp".
+std::string_view source_file(const std::source_location& where) noexcept;
 
 /// The failure arm of a `Result`, so `return fail(IoError{...});` reads as intent.
 template <class E>

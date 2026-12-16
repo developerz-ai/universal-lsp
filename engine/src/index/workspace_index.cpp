@@ -65,9 +65,10 @@ WorkspaceIndex::~WorkspaceIndex() {
     }
 }
 
-void WorkspaceIndex::log(core::LogLevel level, const std::string& message) const {
+void WorkspaceIndex::log(core::LogLevel level, const std::string& message,
+                         std::source_location at) const {
     if (options_.log != nullptr && options_.log->enabled(level)) {
-        options_.log->log(level, "[" + root_.string() + "] " + message);
+        options_.log->log(level, "[" + root_.string() + "] " + message, {}, at);
     }
 }
 

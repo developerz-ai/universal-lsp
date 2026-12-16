@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <new>
 #include <string>
 #include <type_traits>
 #include <unordered_set>
@@ -17,6 +18,29 @@ TEST(EngineError, MessageNamesSeamProblemAndFix) {
     EXPECT_EQ(e.code(), ErrorCode::config);
     EXPECT_STREQ(e.what(),
                  "config error at config::load: threads = -1 (fix: use a positive count)");
+}
+
+TEST(EngineError, SaysWhereItWasMadeAlsoThroughAResult) {
+    const unsigned line = __LINE__ + 1;
+    const ulsp::core::Result<int> failed = ulsp::core::fail(ulsp::core::IoError("a", "b", "c"));
+    try {
+        static_cast<void>(failed.value());
+        FAIL() << "value() of a failure throws";
+    } catch (const ulsp::core::Error& e) {
+        EXPECT_EQ(e.where().line(), line);
+        EXPECT_TRUE(
+            ulsp::core::source_file(e.where()).ends_with("tests/engine/core/error_test.cpp"));
+        EXPECT_EQ(ulsp::core::where_made(e).line(), line);
+    }
+    EXPECT_EQ(ulsp::core::where_made(std::bad_alloc(), failed.error().where()).line(), line);
+}
+
+TEST(EngineError, OnlyABugOfOursAsksForAReport) {
+    using ulsp::core::how_to_report;
+    EXPECT_EQ(how_to_report(ulsp::core::IoError("a", "the disk is full", "c")), "");
+    EXPECT_NE(how_to_report(ulsp::core::InvariantError("a", "b", "c")).find("ulsp report"),
+              std::string_view::npos);
+    EXPECT_NE(how_to_report(std::bad_alloc()), "");
 }
 
 TEST(EngineError, EachCodeIsADistinctCatchableType) {

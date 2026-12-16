@@ -136,7 +136,7 @@ import "alloc" @2:1-2:20 names=alloc
 import "std::collections::{self, HashMap as Map}" @4:1-4:46 names=collections,Map
 import "std::fmt::*" @5:1-5:17
 import "crate::store::{Repo, kinds::{Kind, Level as Lvl}}" @6:1-6:55 names=Repo,Kind,Lvl
-import "self::shapes::Shape" @7:1-7:29 names=Shape
+reexport "self::shapes::Shape" @7:1-7:29 names=Shape
 import "crate::geo::{circles::{self, Circle}}" @8:1-8:43 names=circles,Circle
 
 ## edges

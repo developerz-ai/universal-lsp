@@ -14,6 +14,7 @@
 #include "analysis/resolve/project_config.hpp"
 #include "file_set.hpp"
 
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -91,6 +92,11 @@ ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
 ImportResolution resolve_rust(const ImportRequest& r, const FileSet& files);
 /// ImportRequest::inline_modules of a Rust file's import.
 std::uint32_t inline_modules(const extract::FileFacts& facts, std::uint32_t import);
+/// The path of a braced Rust `use` that binds `bound`, resolved on its own. nullopt:
+/// not braced, or it binds no such name where this reads it.
+std::optional<ImportResolution> braced_use(const extract::FileFacts& facts, std::uint32_t import,
+                                           std::string_view bound, std::string_view importer,
+                                           const FileSet& files);
 ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 /// Appends the file at `path` to `out` when it exists and is not there yet.

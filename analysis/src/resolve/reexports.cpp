@@ -116,6 +116,17 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
             if (!named) {
                 continue;
             }
+            if (const auto use =
+                    detail::braced_use(r.surface(), i, name, ws_.files.path(f), ws_.files)) {
+                // Each path of a Rust `pub use a::{b::C, d::E}` has its own target.
+                if (use->targets.empty()) {
+                    out.missing.push_back((std::uint64_t{f} << 32U) | i);
+                }
+                if (use->original.empty()) {
+                    walk_exports(use->targets, sid, name, depth + 1, visited, out);
+                }
+                continue;
+            }
             const auto key = (std::uint64_t{f} << 32U) | i;
             auto it = ws_.reexport_targets.find(key);
             if (it == ws_.reexport_targets.end()) {
@@ -124,6 +135,9 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
                                            .spec = r.surface().str(im.spec[i]),
                                            .bound = {}},
                                           ws_);
+                if (!res.original.empty()) {
+                    res.targets.clear(); // `pub use a::B as C`: no `C` to find there
+                }
                 it = ws_.reexport_targets.emplace(key, std::move(res.targets)).first;
             }
             if (it->second.empty()) {

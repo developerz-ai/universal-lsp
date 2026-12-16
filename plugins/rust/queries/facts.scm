@@ -43,6 +43,8 @@
 (static_item name: (identifier) @name) @definition.constant
 (field_declaration name: (field_identifier) @name) @definition.field
 (use_declaration argument: (_) @import.source) @import
+; `pub use a::B;`: what the module shows of another.
+(use_declaration (visibility_modifier) argument: (_) @import.source) @import.reexport
 (use_declaration argument: (identifier) @import.name) @import
 (use_declaration argument: (scoped_identifier name: (identifier) @import.name)) @import
 (use_declaration argument: (use_as_clause alias: (identifier) @import.name)) @import

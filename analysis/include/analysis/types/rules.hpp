@@ -28,7 +28,8 @@ enum class Role : std::uint8_t {
     /// name unless the parent is `local_under`.
     binding,
     /// A parameter: `name` (empty: the node is the name) / `annotation` /
-    /// `value` (a default); `optional` adds the first nullish type.
+    /// `value` (a default); `optional` adds the first nullish type; `property`
+    /// makes it a member of the class too, of that name.
     parameter,
     /// `name` (absent: anonymous) / `parameters` / `result` / `body` /
     /// `type_parameters`; `modifier` marks a static method in a class body.
@@ -77,7 +78,8 @@ enum class Role : std::uint8_t {
     /// Statements in order; the value is the last one's, or that of one of
     /// `alternatives` (a `rescue`). `names`: a child type that gives none.
     sequence,
-    /// The value is one of `alternatives`' (an `if`, a `case`, a ternary).
+    /// The value is one of `alternatives`' (an `if`, a `case`, a ternary), or
+    /// `value` where the first of them is absent (`a ?: b`).
     branch,
 };
 
@@ -98,14 +100,25 @@ enum class AnnotationForm : std::uint8_t {
     literal,
 };
 
-enum class Style : std::uint8_t { typescript, lua, python, ruby, go, java, rust, csharp, kotlin };
+enum class Style : std::uint8_t {
+    typescript,
+    lua,
+    python,
+    ruby,
+    go,
+    java,
+    rust,
+    csharp,
+    kotlin,
+    php
+};
 
 // The plugin schema spells roles, forms and styles; these enums follow its
 // name tables' order.
 static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::branch) + 1);
 static_assert(plugin::type_form_names.size() ==
               static_cast<std::size_t>(AnnotationForm::literal) + 1);
-static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::kotlin) + 1);
+static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::php) + 1);
 
 struct NodeRule {
     std::string node;
@@ -217,6 +230,10 @@ struct TypeRules {
     bool static_receivers = false;
     /// A class's methods read its fields and properties without `this`.
     bool bare_members = false;
+    /// The variable that is the instance (PHP `$this`).
+    std::string self_name;
+    /// A property and a method may share a name (PHP).
+    bool properties_apart = false;
 
     friend bool operator==(const TypeRules&, const TypeRules&) = default;
 };

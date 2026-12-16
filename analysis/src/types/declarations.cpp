@@ -155,11 +155,17 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
                 }
                 const auto* nr = rule(each);
                 if (nr != nullptr && nr->role == Role::identifier) {
-                    declare(text(each), {.type = out.back(),
+                    auto type = out.back();
+                    if (rules_.agreeing_writes) { // PHP: what it is given later need not fit
+                        type = open_slot();
+                        write(type, annotated == kNoId ? store_.unknown() : annotated, each,
+                              "parameter");
+                    }
+                    declare(text(each), {.type = type,
                                          .annotated = annotated != kNoId,
                                          .scheme = std::nullopt,
                                          .arity = kNoId});
-                    site(each, SiteKind::name, out.back());
+                    site(each, SiteKind::name, type);
                 } else if (!ts_node_is_null(each)) {
                     declare_unknown(each, depth);
                     arity.known = false; // `...rest`, `*args`, `this`: not one positional
@@ -203,7 +209,8 @@ bool Generator::yields(TSNode body) {
     while (!pending.empty() && !cancelled()) {
         const auto node = pending.back();
         pending.pop_back();
-        if (std::string_view(ts_node_type(node)) == "yield") {
+        const std::string_view type = ts_node_type(node);
+        if (type == "yield" || type == "yield_expression") { // Python, PHP
             return true;
         }
         const auto* r = rule(node);
@@ -299,8 +306,9 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         }
     }
     const auto body = field(n, r.body);
-    const bool python_generator = rules_.style == Style::python && yields(body);
-    generator = generator || python_generator;
+    const bool yielding =
+        (rules_.style == Style::python || rules_.style == Style::php) && yields(body);
+    generator = generator || yielding;
     bool wrap_async = is_async && !generator;
     const auto promise = rules_.promise_type.empty() ? kNoId : store_.intern(rules_.promise_type);
     const bool adopt_promise =
@@ -320,7 +328,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     fns_.push_back({.result = ret,
                     .annotated = annotated,
                     .adopt_promise = adopt_promise,
-                    .ignore_returns = python_generator});
+                    .ignore_returns = yielding});
     const auto* br = rule(body);
     if (const auto only = br == nullptr ? TSNode{} : field(body, br->value);
         br != nullptr && br->role == Role::scope && !ts_node_is_null(only)) {
@@ -393,10 +401,37 @@ void Generator::header_members(TSNode n, const NodeRule& r, Sym sym, int depth) 
     }
 }
 
+TermId Generator::declare_self(Sym klass) {
+    if (rules_.self_name.empty()) {
+        return store_.unknown();
+    }
+    // PHP: `self` is the class, `static` the one a method was called on. In a
+    // trait (or an anonymous class) neither has a name this file knows.
+    const auto unknown = store_.unknown();
+    const bool known = klass != kNoId;
+    const auto self = known ? store_.nominal(klass) : unknown;
+    const auto late = known ? store_.nominal(solver_.self_type(klass)) : unknown;
+    const auto name = [&](std::string_view spelled, TermId instance, TermId statics) {
+        scopes_.back().type_params.insert_or_assign(std::string(spelled), instance);
+        declare(spelled, {.type = statics,
+                          .annotated = true,
+                          .scheme = std::nullopt,
+                          .arity = kNoId,
+                          .constant = true});
+    };
+    name("self", self, known ? store_.statics(klass) : unknown);
+    name("static", late, known ? store_.statics(solver_.self_type(klass)) : unknown);
+    name("parent", unknown, unknown);
+    return late;
+}
+
 void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     const auto name = field(n, r.name);
     if (ts_node_is_null(name)) {
-        on_other_self([&] { children(n, depth); }); // `object : Run { ... }`
+        on_other_self([&] { // `object : Run { ... }`
+            declare_self(kNoId);
+            children(n, depth);
+        });
         return;
     }
     if (rules_.self_calls) {
@@ -426,7 +461,8 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         bases(n, r, sym, depth); // in the parameters' scope: `extends Box<T[]>`
     }
     auto& info = solver_.klass(sym);
-    const auto self = store_.nominal(sym, info.params);
+    const auto self = rules_.self_name.empty() ? store_.nominal(sym, info.params)
+                                               : declare_self(r.mixin ? kNoId : sym);
     if (instance_parameters_) {
         // Rust's `Self`: the type in an annotation, the class in `Self::new()`.
         scopes_.back().type_params.insert_or_assign("Self", self);

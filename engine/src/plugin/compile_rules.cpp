@@ -289,6 +289,8 @@ TypeRuleTables types(const Table& table, std::string_view source) {
     out.rebinds_self = strings_at(table, "rebinds_self");
     out.static_receivers = flag_at(table, "static_receivers");
     out.bare_members = flag_at(table, "bare_members");
+    out.self_name = text_at(table, "self_name");
+    out.properties_apart = flag_at(table, "properties_apart");
     for (const Table* a : tables_at(table, "attributes")) {
         out.attributes.push_back({.call = text_at(*a, "call"),
                                   .prefix = text_at(*a, "prefix"),

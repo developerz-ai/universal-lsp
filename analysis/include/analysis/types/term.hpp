@@ -49,6 +49,9 @@ inline constexpr std::uint32_t kNoId = std::numeric_limits<std::uint32_t>::max()
 using extract::kClassItself;
 /// The primitive a call that does not return has (`raise`).
 inline constexpr std::string_view kNever = "never";
+/// Before a property's name where a method may have the same one
+/// (TypeRules::properties_apart).
+inline constexpr std::string_view kPropertyMark = "$";
 
 enum class TermKind : std::uint8_t {
     unknown,

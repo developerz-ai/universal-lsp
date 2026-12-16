@@ -126,7 +126,7 @@ ulsp_add_test(analysis_types_solver_test
     SOURCES types/solver_test.cpp types/solver_conflict_test.cpp types/infer_test.cpp
             types/generics_test.cpp types/python_test.cpp types/diagnostics_test.cpp
             types/go_test.cpp types/java_test.cpp types/rust_test.cpp types/ruby_test.cpp
-            types/csharp_test.cpp types/kotlin_test.cpp
+            types/csharp_test.cpp types/kotlin_test.cpp types/php_test.cpp
             types/builtin_rules_test.cpp types_inference_test.cpp
     LINK    ulsp::analysis)
 
@@ -139,7 +139,7 @@ target_compile_definitions(analysis_types_golden_test PRIVATE
 # Receiver typing in resolution: golden edges for types/projects/, and the
 # candidate -> certain gain over Tier 2 pinned (no certain edge lost).
 ulsp_add_test(analysis_types_receiver_test
-    SOURCES types/receiver_test.cpp
+    SOURCES types/receiver_test.cpp types/gain_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_types_receiver_test PRIVATE
     ULSP_TYPES_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/types/projects"

@@ -43,6 +43,7 @@ constexpr Spelling spelling(Style style) {
     case Style::csharp:
         return {"", "", "(", ") => ", "", "[]", "<", ">"};
     case Style::kotlin:
+    case Style::php:
         return {"", "", "(", ") -> ", "", "", "<", ">"};
     }
     return {};
@@ -288,7 +289,11 @@ std::string FileTypes::foreign_path(TermId type) const {
     std::vector<std::string_view> steps;
     for (; store_.term(type).kind == TermKind::foreign;
          type = store_.shallow_const(store_.args(type)[0])) {
-        steps.push_back(store_.name(store_.term(type).name));
+        auto step = store_.name(store_.term(type).name);
+        if (rules_.properties_apart && step.starts_with(kPropertyMark)) {
+            step.remove_prefix(kPropertyMark.size());
+        }
+        steps.push_back(step);
     }
     if (steps.front() == kClassItself) {
         return {}; // a class, not an instance: its name says it already

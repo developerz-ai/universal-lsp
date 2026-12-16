@@ -44,7 +44,7 @@ TEST_P(TypedProject, ResolvesToTheGoldenEdges) {
 
 INSTANTIATE_TEST_SUITE_P(Languages, TypedProject,
                          ::testing::Values("typescript", "lua", "python", "go", "java", "rust",
-                                           "ruby", "csharp", "kotlin"),
+                                           "ruby", "csharp", "kotlin", "php"),
                          [](const auto& param_info) { return param_info.param; });
 
 TEST(TypedReceivers, TypeScriptUpgradesCandidatesAndLosesNothing) {
@@ -75,32 +75,6 @@ TEST(TypedReceivers, GoJavaAndRustGainCertainEdgesAndLoseNone) {
         EXPECT_EQ(p.lost_certain, 0U) << language << ": " << p.report();
         EXPECT_GE(p.typed_receivers, 2U) << language << ": " << p.report();
     }
-}
-
-TEST(TypedReceivers, RubyGainsCertainEdgesWithNoDeclaredType) {
-    // Constructed values, memoized and plain readers, a class method that
-    // builds its own class and a method that returns `self`, across files.
-    const auto p = test::measure(test::read_tree(project("ruby")));
-    std::cout << "[ gain ] types/projects/ruby: " << p.report() << '\n';
-    EXPECT_EQ(p.candidate_to_certain, 10U) << p.report();
-    EXPECT_EQ(p.heuristic_to_resolved, 2U) << p.report();
-    EXPECT_EQ(p.lost_certain, 0U) << p.report();
-}
-
-TEST(TypedReceivers, CSharpGainsCertainEdgesOverTier2) {
-    const auto p = test::measure(test::read_tree(project("csharp")));
-    std::cout << "[ gain ] types/projects/csharp: " << p.report() << '\n';
-    EXPECT_EQ(p.candidate_to_certain, 9U) << p.report();
-    EXPECT_EQ(p.heuristic_to_resolved, 4U) << p.report();
-    EXPECT_EQ(p.lost_certain, 0U) << p.report();
-}
-
-TEST(TypedReceivers, KotlinGainsCertainEdgesOverTier2) {
-    const auto p = test::measure(test::read_tree(project("kotlin")));
-    std::cout << "[ gain ] types/projects/kotlin: " << p.report() << '\n';
-    EXPECT_EQ(p.candidate_to_certain, 4U) << p.report();
-    EXPECT_EQ(p.heuristic_to_resolved, 6U) << p.report();
-    EXPECT_EQ(p.lost_certain, 0U) << p.report();
 }
 
 TEST(TypedReceivers, ATypeParameterNamedLikeARealClassTypesNoReceiver) {

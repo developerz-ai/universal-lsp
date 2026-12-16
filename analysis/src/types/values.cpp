@@ -74,6 +74,9 @@ TermId Generator::branch(TSNode n, const NodeRule& r, int depth) {
             placed.push_back(part(n, name));
         }
     }
+    if (!r.value.empty() && ts_node_is_null(field(n, r.alternatives.front()))) {
+        placed.push_back(field(n, r.value)); // PHP `$a ?: $b`
+    }
     const auto count = ts_node_child_count(n);
     for (std::uint32_t i = 0; i < count; ++i) {
         const auto c = ts_node_child(n, i);

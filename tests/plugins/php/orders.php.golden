@@ -29,7 +29,7 @@ def module Shop\Orders @3:1-68:1 name@3:11-3:22 sig="namespace Shop\\Orders;"
     def field Shop\Orders::Order::customer @31:33-31:57 name@31:49-31:57 vis=private sig="private string $customer"
     def method Shop\Orders::Order::add @35:5-39:6 name@35:21-35:24 vis=public sig="public function add(string $sku, int $quantity): void"
     def method Shop\Orders::Order::price @41:5-44:6 name@41:21-41:26 vis=public sig="public function price(Order $order): int"
-    def method Shop\Orders::Order::open @46:5-49:6 name@46:28-46:32 vis=public mods=static sig="public static function open(string $customer): Order"
+    def method Shop\Orders::Order::open @46:5-49:6 name@46:28-46:32 vis=public mods=static type=Order sig="public static function open(string $customer): Order"
   def function Shop\Orders::region_rate @52:1-56:2 name@52:10-52:21 sig="function region_rate(): int"
   def class Shop\Orders::OrderTest @61:1-67:2 name@61:7-61:16 sig="class OrderTest extends TestCase"
     def method Shop\Orders::OrderTest::testAddKeepsTheLine @63:5-66:6 name@63:21-63:40 vis=public sig="public function testAddKeepsTheLine(): void"
@@ -39,7 +39,7 @@ ref type Order @12:27-12:32 in=Shop\Orders::Pricer::price
 ref call error_log @19:9-19:18 in=Shop\Orders::Loggable::log
 ref inherit Pricer @23:24-23:30 in=Shop\Orders::Order
 ref inherit Loggable @25:9-25:17 in=Shop\Orders::Order
-ref call log @38:16-38:19 in=Shop\Orders::Order::add recv=$this
+ref call log @38:16-38:19 in=Shop\Orders::Order::add recv=$this rtype=Order
 ref type Order @41:27-41:32 in=Shop\Orders::Order::price
 ref call count @43:16-43:21 in=Shop\Orders::Order::price
 ref call region_rate @43:38-43:49 in=Shop\Orders::Order::price
@@ -49,11 +49,11 @@ ref write $region @54:5-54:12 in=Shop\Orders::region_rate
 ref call getenv @54:15-54:21 in=Shop\Orders::region_rate
 ref write $order @58:1-58:7 in=Shop\Orders
 ref call open @58:17-58:21 in=Shop\Orders recv=Order
-ref call add @59:9-59:12 in=Shop\Orders recv=$order
+ref call add @59:9-59:12 in=Shop\Orders recv=$order rtype=Order
 ref inherit TestCase @61:25-61:33 in=Shop\Orders::OrderTest
-ref call assertSame @65:16-65:26 in=Shop\Orders::OrderTest::testAddKeepsTheLine recv=$this
+ref call assertSame @65:16-65:26 in=Shop\Orders::OrderTest::testAddKeepsTheLine recv=$this rtype=OrderTest
 ref call open @65:38-65:42 in=Shop\Orders::OrderTest::testAddKeepsTheLine recv=Order
-ref call price @65:51-65:56 in=Shop\Orders::OrderTest::testAddKeepsTheLine recv=?
+ref call price @65:51-65:56 in=Shop\Orders::OrderTest::testAddKeepsTheLine recv=? rtype=Order
 ref instantiate Order @65:61-65:66 in=Shop\Orders::OrderTest::testAddKeepsTheLine
 bind $order: Order in=Shop\Orders::Pricer::price
 bind $order: Order in=Shop\Orders::Order::price
@@ -64,8 +64,8 @@ test test "testAddKeepsTheLine" @63:5-66:6 def=Shop\Orders::OrderTest::testAddKe
 literal env_var "SHOP_REGION" @54:22-54:35
 
 ## edges
+orders.php:Shop\Orders -calls[resolved]-> orders.php:Shop\Orders::Order::add
 orders.php:Shop\Orders -calls[resolved]-> orders.php:Shop\Orders::Order::open
-orders.php:Shop\Orders -calls_candidate[heuristic of 1]-> orders.php:Shop\Orders::Order::add
 orders.php:Shop\Orders::Order -extends[resolved]-> orders.php:Shop\Orders::Loggable
 orders.php:Shop\Orders::Order -extends[resolved]-> orders.php:Shop\Orders::Pricer
 orders.php:Shop\Orders::Order::add -calls[resolved]-> orders.php:Shop\Orders::Loggable::log
@@ -74,7 +74,6 @@ orders.php:Shop\Orders::Order::open -references[resolved]-> orders.php:Shop\Orde
 orders.php:Shop\Orders::Order::price -calls[resolved]-> orders.php:Shop\Orders::region_rate
 orders.php:Shop\Orders::Order::price -references[resolved]-> orders.php:Shop\Orders::Order
 orders.php:Shop\Orders::OrderTest::testAddKeepsTheLine -calls[resolved]-> orders.php:Shop\Orders::Order::open
-orders.php:Shop\Orders::OrderTest::testAddKeepsTheLine -calls_candidate[heuristic of 2]-> orders.php:Shop\Orders::Order::price
-orders.php:Shop\Orders::OrderTest::testAddKeepsTheLine -calls_candidate[heuristic of 2]-> orders.php:Shop\Orders::Pricer::price
+orders.php:Shop\Orders::OrderTest::testAddKeepsTheLine -calls[resolved]-> orders.php:Shop\Orders::Order::price
 orders.php:Shop\Orders::OrderTest::testAddKeepsTheLine -instantiates[resolved]-> orders.php:Shop\Orders::Order
 orders.php:Shop\Orders::Pricer::price -references[resolved]-> orders.php:Shop\Orders::Order

@@ -138,6 +138,17 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
             it->second.known = false; // an overload: the count is not one
         }
     }
+    for (const auto c : named(field(m, r->parameters))) {
+        const auto* pr = rule(c);
+        const auto property = pr == nullptr || pr->role != Role::parameter
+                                  ? TSNode{}
+                                  : field(c, pr->property); // PHP `private Repo $repo`
+        if (!ts_node_is_null(property)) {
+            const auto s = slot(solver_, klass, property_symbol(text(property)), false);
+            member_value(s, field(c, pr->annotation), TSNode{}, depth);
+            site(property, SiteKind::def_type, s);
+        }
+    }
     site(name, SiteKind::name, f);
     site(name, SiteKind::def_type, result);
     self_.pop_back();
@@ -230,10 +241,13 @@ bool Generator::modified(TSNode m, const std::string& modifier) const {
     }
     for (std::uint32_t i = 0; i < ts_node_child_count(m); ++i) {
         const auto c = ts_node_child(m, i);
+        if (ts_node_is_named(c) && rule(c) != nullptr) {
+            continue; // PHP `function tag(): static`: a type
+        }
         if (text(c) == modifier) {
             return true;
         }
-        if (!ts_node_is_named(c) || rule(c) != nullptr) {
+        if (!ts_node_is_named(c)) {
             continue;
         }
         for (std::uint32_t k = 0; k < ts_node_child_count(c); ++k) {
@@ -272,7 +286,7 @@ void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
             const auto name = field(d, rule(d)->name);
             if (const auto* nr = rule(name); nr != nullptr && nr->role == Role::identifier) {
                 declare(text(name),
-                        {.type = field_slot(solver_, klass, store_.intern(text(name)), is_static),
+                        {.type = field_slot(solver_, klass, property_symbol(text(name)), is_static),
                          .annotated = true,
                          .scheme = std::nullopt,
                          .arity = kNoId});
@@ -385,7 +399,7 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
             if (nr == nullptr || nr->role != Role::identifier) {
                 continue;
             }
-            const auto s = field_slot(solver_, klass, store_.intern(text(name)), is_static);
+            const auto s = field_slot(solver_, klass, property_symbol(text(name)), is_static);
             member_value(s, note, field(d, dr->value), depth);
             site(name, SiteKind::name, s);
             site(name, SiteKind::def_type, s);
@@ -398,7 +412,8 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
         visit(m, depth);
         return;
     }
-    const auto s = field_slot(solver_, klass, store_.intern(text(target)), modified(m, r.modifier));
+    const auto s =
+        field_slot(solver_, klass, property_symbol(text(target)), modified(m, r.modifier));
     member_value(s, field(m, r.annotation), field(m, r.value), depth);
     site(target, SiteKind::name, s);
     site(target, SiteKind::def_type, s);

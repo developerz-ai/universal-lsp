@@ -29,7 +29,7 @@ std::vector<fs::path> fixtures() {
         const auto ext = e.path().extension();
         const bool source = ext == ".ts" || ext == ".lua" || ext == ".py" || ext == ".go" ||
                             ext == ".java" || ext == ".rs" || ext == ".rb" || ext == ".cs" ||
-                            ext == ".kt";
+                            ext == ".kt" || ext == ".php";
         if (e.is_regular_file() && source) {
             out.push_back(e.path());
         }

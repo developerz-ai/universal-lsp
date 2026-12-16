@@ -12,15 +12,13 @@ void Generator::declare_unknown(TSNode pattern, int depth) {
     }
     const std::string_view type = ts_node_type(pattern);
     const auto* r = rule(pattern);
-    if ((r != nullptr && r->role == Role::identifier) ||
-        type.find("identifier") != std::string_view::npos) {
-        if (ts_node_named_child_count(pattern) == 0) {
-            declare(text(pattern), {.type = store_.unknown(),
-                                    .annotated = true,
-                                    .scheme = std::nullopt,
-                                    .arity = kNoId});
-            return;
-        }
+    const bool name = r != nullptr && r->role == Role::identifier;
+    if (name || (type.find("identifier") != std::string_view::npos &&
+                 ts_node_named_child_count(pattern) == 0)) {
+        declare(
+            text(pattern),
+            {.type = store_.unknown(), .annotated = true, .scheme = std::nullopt, .arity = kNoId});
+        return;
     }
     for (const auto c : named(pattern)) {
         declare_unknown(c, depth + 1);

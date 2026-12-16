@@ -11,17 +11,21 @@ IndexSlots::IndexSlots(std::size_t count) : free_(count) {
     }
 }
 
-IndexSlots::Slot IndexSlots::take(const std::stop_token& stop) {
+std::optional<IndexSlots::Slot> IndexSlots::take(const std::stop_token& stop,
+                                                 std::chrono::steady_clock::time_point until) {
     std::unique_lock lock(mutex_);
     const std::uint64_t ticket = next_ticket_++;
     waiting_.insert(ticket);
-    const bool mine =
-        freed_.wait(lock, stop, [&] { return free_ > 0 && *waiting_.begin() == ticket; });
+    const bool mine = freed_.wait_until(lock, stop, until,
+                                        [&] { return free_ > 0 && *waiting_.begin() == ticket; });
     waiting_.erase(ticket);
     freed_.notify_all(); // a later ticket may be first now
-    if (!mine) {
+    if (!mine && stop.stop_requested()) {
         throw core::Cancelled("session::IndexSlots", "stopped while waiting to index",
-                              "expected when the workspace closes");
+                              "expected after a client cancel");
+    }
+    if (!mine) {
+        return std::nullopt;
     }
     --free_;
     return Slot(*this);

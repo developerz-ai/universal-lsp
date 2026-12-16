@@ -9,11 +9,12 @@
 // Two ways in. A request that waits for the whole index `take`s: first come,
 // first served, before any background work. The background `try_take`s between
 // requests and keeps its slot from chunk to chunk until it is done or a request
-// is `wanted`ing one. A host never waits while it holds a slot, and a waiting one
-// stops with its host, so nothing can wait in a circle.
+// is `wanted`ing one. A request waits on its client's thread, never on the host's,
+// holds no slot while it does, and stops waiting with its client.
 #ifndef ULSP_ENGINE_SESSION_INDEX_SLOTS_HPP
 #define ULSP_ENGINE_SESSION_INDEX_SLOTS_HPP
 
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -64,8 +65,10 @@ public:
         IndexSlots* from_;
     };
 
-    /// Waits for a slot on a request's behalf. Throws Cancelled when `stop` fires.
-    Slot take(const std::stop_token& stop);
+    /// Waits for a slot on a request's behalf; none when `until` passes first.
+    /// Throws Cancelled when `stop` fires.
+    std::optional<Slot> take(const std::stop_token& stop,
+                             std::chrono::steady_clock::time_point until);
 
     /// A slot for background work, if one is free and no request waits for it.
     std::optional<Slot> try_take();

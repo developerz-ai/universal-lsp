@@ -72,51 +72,48 @@ void WorkspaceHost::log(core::LogLevel level, const std::string& message) const 
     }
 }
 
-indexer::SnapshotPtr WorkspaceHost::settle_now() {
-    background_failed_ = false;
+WorkspaceHost::SettleStep WorkspaceHost::settle_step(bool first, bool has_slot) {
+    ensure_loaded();
+    background_failed_ = false; // a request retries what the background gave up on
     auto& index = *loaded_->index;
-    index.catch_up();
-    integrate_pending();
-    index.settle(); // what changed meanwhile
+    if (first) {
+        index.catch_up();
+    }
+    std::vector<std::string> files = index.snapshot()->status().pending;
+    const auto is_bulk = [this](std::size_t n) { return n > options_.integrate_all_below; };
+    const std::uint64_t discards = index.discards();
+    if (is_bulk(files.size())) {
+        if (!has_slot && !slot_) {
+            publish_status();
+            return {nullptr, true};
+        }
+        files = prioritize(files, focus_);
+        files.resize(std::min(files.size(), options_.max_chunk));
+        index.integrate_first(PathSet(files.begin(), files.end()));
+        if (options_.slots->wanted()) {
+            slot_.reset(); // requests take turns, a chunk each
+        }
+        publish_status();
+        return {nullptr, !slot_ && is_bulk(index.snapshot()->status().pending.size())};
+    }
+    index.integrate_first(PathSet(files.begin(), files.end()));
+    if (discards != index.discards()) { // a cache dropped on the way: all is pending again
+        publish_status();
+        return {nullptr, !slot_ && is_bulk(index.snapshot()->status().pending.size())};
+    }
     slot_.reset();
     if (loaded_->role() == CacheRole::writer) {
         index.maybe_checkpoint(); // the cadence, not per settle
     }
     publish_status();
-    return index.snapshot();
-}
-
-void WorkspaceHost::integrate_pending() {
-    auto& index = *loaded_->index;
-    std::uint64_t discards = 0;
-    do {
-        discards = index.discards();
-        std::vector<std::string> files = index.snapshot()->status().pending;
-        const bool bulk = files.size() > options_.integrate_all_below;
-        if (bulk) {
-            files = prioritize(files, focus_);
-        }
-        for (auto at = files.begin(); at != files.end() && discards == index.discards();) {
-            const auto end =
-                at + std::min<std::ptrdiff_t>(files.end() - at,
-                                              static_cast<std::ptrdiff_t>(options_.max_chunk));
-            if (bulk && !slot_) {
-                slot_.emplace(options_.slots->take(stop_));
-            }
-            index.integrate_first(PathSet(at, end));
-            if (options_.slots->wanted()) {
-                slot_.reset(); // requests take turns, a chunk each
-            }
-            if (bulk) {
-                publish_status();
-            }
-            at = end;
-        }
-    } while (discards != index.discards()); // a cache dropped on the way: all is pending again
+    return {index.snapshot(), false};
 }
 
 bool WorkspaceHost::may_index(std::size_t pending) {
     if (!slot_ && pending > options_.integrate_all_below) {
+        if (settling_.load() != 0) {
+            return false; // a request does it, with a slot of its own
+        }
         slot_ = options_.slots->try_take();
         return slot_.has_value();
     }

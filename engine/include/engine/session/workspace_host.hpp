@@ -277,6 +277,33 @@ private:
     auto post(F fn) -> std::future<decltype(fn(std::declval<const std::stop_token&>()))>;
     Answerable wait(std::future<indexer::SnapshotPtr> done, const std::stop_token& stop,
                     std::chrono::milliseconds deadline) const;
+
+    /// What one host task of a `settle` left to do.
+    struct SettleStep {
+        /// Null: not done, ask for the next step.
+        indexer::SnapshotPtr snapshot;
+        /// The rest is bulk work, and no slot is held for it here.
+        bool needs_slot = false;
+    };
+
+    /// Counts one `settle` as under way for its lifetime.
+    class SettleSpan {
+    public:
+        explicit SettleSpan(std::atomic<std::size_t>& settling) : settling_(settling) {
+            settling_.fetch_add(1);
+        }
+
+        ~SettleSpan() { settling_.fetch_sub(1); }
+
+        SettleSpan(const SettleSpan&) = delete;
+        SettleSpan& operator=(const SettleSpan&) = delete;
+        SettleSpan(SettleSpan&&) = delete;
+        SettleSpan& operator=(SettleSpan&&) = delete;
+
+    private:
+        std::atomic<std::size_t>& settling_;
+    };
+
     void run(const std::stop_token& stop);
     /// One unit of background work; false when there was none.
     bool background_step();
@@ -287,9 +314,10 @@ private:
     /// Drops the index, checkpointed first when this process writes.
     void close_index();
     void unload();
-    indexer::SnapshotPtr settle_now();
-    /// Integrates every file pending now, in chunks, holding a slot while that is bulk work.
-    void integrate_pending();
+    /// Integrates everything pending, or one chunk of it while that is bulk work:
+    /// with the caller's slot or the background's, else not at all. `first` takes
+    /// in what changed on disk.
+    SettleStep settle_step(bool first, bool has_slot);
     /// The background may integrate one more chunk of `pending` files: it holds a
     /// slot, got one, or needs none.
     bool may_index(std::size_t pending);
@@ -312,6 +340,8 @@ private:
     /// Calls of `wake`: an eviction that finds more than when it was asked for
     /// has unloaded a workspace someone works in.
     std::atomic<std::uint64_t> wakes_{0};
+    /// Calls of `settle` under way: they drive the bulk work, not the background.
+    std::atomic<std::size_t> settling_{0};
 
     /// Counts one background integration as begun for its lifetime.
     class IntegrationSpan {
@@ -354,7 +384,8 @@ private:
     // Host-thread state.
     std::stop_token stop_; // the host thread's own: this host is being destroyed
     std::unique_ptr<Loaded> loaded_;
-    /// Held from chunk to chunk of bulk work, never while waiting for anything.
+    /// The background's, held from chunk to chunk. The host thread never waits for
+    /// one: a `settle` does that on its client's thread and keeps the slot there.
     std::optional<IndexSlots::Slot> slot_;
     PathSet focus_;
     /// The files clients have open: told to every index this host opens.

@@ -222,7 +222,7 @@ files and rewrites only their edges.
   `paths`/`baseUrl`/`extends`, workspace package.json `exports`/`main` (a target
   in build output — `dist/`, `build/`, `lib/`, `out/`, `esm/`, `cjs/` — that the
   checkout does not hold maps to the `src/` file it was built from), and
-  re-exports followed through barrels (`export * from`, `export { a } from`,
+  re-exports followed through barrels (`export * from`, `export { a } from`, Rust's `pub use`,
   ≤ 8 deep; a barrel's own definition shadows what it re-exports); Python
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
   by `from . import x`; Rust crate root + `mod` files + `self`/`super`/`crate`

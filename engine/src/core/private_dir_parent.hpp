@@ -6,6 +6,7 @@
 #if !defined(_WIN32)
 #include "engine/core/error.hpp"
 #include "engine/core/shell_word.hpp"
+#include "engine/core/stdio.hpp"
 
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -16,7 +17,6 @@
 #include <charconv>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -68,10 +68,11 @@ inline std::optional<unsigned long> account_id(const std::string& field) {
 /// accounts that are not listed here.
 inline std::optional<std::vector<std::vector<std::string>>>
 read_accounts(const std::filesystem::path& file) {
-    std::ifstream in(file);
-    if (!in.is_open()) {
+    const auto text = read_file(file);
+    if (!text) {
         return std::nullopt;
     }
+    std::istringstream in(*text);
     std::vector<std::vector<std::string>> entries;
     for (std::string line; std::getline(in, line);) {
         if (line.empty() || line.front() == '#') {
@@ -87,7 +88,7 @@ read_accounts(const std::filesystem::path& file) {
         }
         entries.push_back(std::move(fields));
     }
-    return in.bad() ? std::nullopt : std::optional(std::move(entries));
+    return entries;
 }
 
 /// Whether systemd has an account, group or membership record of its own, or may
@@ -121,10 +122,11 @@ inline bool accounts_are_local(const AccountFiles& files) {
         std::filesystem::file_type::not_found) {
         return true;
     }
-    std::ifstream in(files.nsswitch);
-    if (!in.is_open()) {
+    const auto text = read_file(files.nsswitch);
+    if (!text) {
         return false;
     }
+    std::istringstream in(*text);
     for (std::string line; std::getline(in, line);) {
         std::istringstream words(line.substr(0, line.find('#')));
         std::string word;
@@ -147,7 +149,7 @@ inline bool accounts_are_local(const AccountFiles& files) {
             }
         }
     }
-    return !in.bad();
+    return true;
 }
 
 /// Whether `group` is the user private group of `user`: the user's primary group,

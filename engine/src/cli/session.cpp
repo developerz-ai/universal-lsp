@@ -5,7 +5,6 @@
 #include "engine/core/stdio.hpp"
 #include "engine/index/index_stats.hpp"
 
-#include <fstream>
 #include <ostream>
 #include <system_error>
 
@@ -191,8 +190,7 @@ std::string Session::read_input(const std::string& path) const {
     if (file.is_relative()) {
         file = env_.cwd / file;
     }
-    std::ifstream in(file, std::ios::binary);
-    if (auto text = core::read_stream(in)) {
+    if (auto text = core::read_file(file)) {
         return std::move(*text);
     }
     throw VerbFailure(Exit::usage, "cannot read '" + file.string() + "'",

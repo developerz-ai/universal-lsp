@@ -10,6 +10,10 @@ ulsp_add_test(engine_handles_test
     SOURCES handles_test.cpp
     LINK    ulsp::engine)
 
+ulsp_add_test(engine_stdio_test
+    SOURCES stdio_test.cpp
+    LINK    ulsp::engine)
+
 ulsp_add_test(engine_pool_test
     SOURCES pool_test.cpp sizing_test.cpp
     LINK    ulsp::engine

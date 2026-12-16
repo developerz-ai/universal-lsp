@@ -67,12 +67,16 @@ void WorkspaceHost::load() {
 
 void WorkspaceHost::wake() {
     touch();
-    if (state() == HostState::evicted) {
-        load();
+    // `unloading_` first: an unload ends by making the state `evicted`.
+    if (unloading_.load() || state() == HostState::evicted) {
+        load(); // runs after an unload under way
     }
 }
 
 void WorkspaceHost::integrate_disk() {
+    if (!loaded()) {
+        return; // no thread for a hint; below, an unload may have come first
+    }
     static_cast<void>(post([this](const std::stop_token& /*host_stop*/) {
         if (loaded_) {
             settle_now();
@@ -94,15 +98,22 @@ void WorkspaceHost::set_interactive(const std::string& path, bool interactive) {
 }
 
 std::future<void> WorkspaceHost::evict() {
-    return post([this](const std::stop_token& /*host_stop*/) { unload(); });
+    return post([this](const std::stop_token& /*host_stop*/) {
+        unloading_.store(true);
+        unload();
+        unloading_.store(false);
+    });
 }
 
 std::future<void>
 WorkspaceHost::evict_unless_used_since(std::chrono::steady_clock::time_point seen) {
     return post([this, seen](const std::stop_token& /*host_stop*/) {
+        // Announced before the look: a use that comes after it sees `unloading_`.
+        unloading_.store(true);
         if (last_used() <= seen) {
             unload();
         }
+        unloading_.store(false);
     });
 }
 

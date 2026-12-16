@@ -2,6 +2,7 @@
 // "Idle offload"): its workspace is unloaded under the attached session, and the
 // next request answers as if nothing had happened — from the disk as it is now,
 // and from every open buffer as the user left it, saved or not.
+#include "../daemon/repo_fixture.hpp"
 #include "engine/mcp/tool_env.hpp"
 #include "lsp_fixture.hpp"
 
@@ -123,8 +124,8 @@ TEST_F(LspOffload, EditingWakesTheWorkspaceBeforeAnythingIsAsked) {
                                          R"(","version":2},"contentChanges":[{"range":{"start":)" +
                                          position(0, 0) + R"(,"end":)" + position(0, 0) +
                                          R"(},"text":"\n"}]})");
-    (void)diagnostics(doc, 2); // published after the reload: it reads the index too
-    EXPECT_TRUE(host().loaded());
+    // The clock stands still: diagnostics, which read the index too, stay pending.
+    EXPECT_TRUE(wait_until([this] { return host().loaded(); }));
 }
 
 TEST_F(LspOffload, StatusAndWatchedFileHintsNeitherKeepItLoadedNorReloadIt) {
@@ -143,6 +144,7 @@ TEST_F(LspOffload, StatusAndWatchedFileHintsNeitherKeepItLoadedNorReloadIt) {
 TEST_F(LspOffload, ARequestThatNeedsNoIndexCountsAsUse) {
     const auto doc = uri("src/probe.ts");
     open(doc, slurp(repo() / "src/probe.ts"), "typescript");
+    (void)diagnostics(doc, 1); // reads the index, a use of its own: before the hour
     clock_.advance(std::chrono::hours{1});
     (void)request("textDocument/foldingRange", R"({"textDocument":{"uri":")" + doc + R"("}})");
     EXPECT_EQ(registry_->tick(true), 0U);

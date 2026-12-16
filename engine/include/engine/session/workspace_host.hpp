@@ -293,6 +293,9 @@ private:
     std::atomic<std::size_t> sessions_{0};
     std::atomic<std::uint64_t> memory_{0};
     std::atomic<std::uint64_t> unloads_{0};
+    /// The host thread is dropping the heap, or about to decide it: a use that
+    /// comes now has to ask for a reload (`wake`).
+    std::atomic<bool> unloading_{false};
 
     /// Counts one background integration as begun for its lifetime.
     class IntegrationSpan {

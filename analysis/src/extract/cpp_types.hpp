@@ -6,13 +6,19 @@
 //
 //   s  ns::s  f()  S{}  this          a variable, a call, a value of type S
 //   .m  .m()  *  &  []  each          what is done with it, in this order
+//   std                               nothing, where `std` is the global one
 //
-// `s->m().n` is `s * .m() .n`. What has no such form is empty: unknown.
+// `s->m().n` is `s * .m() .n`, and `std::move(s)` is `s std`. The type
+// `std::make_unique<S>` is the one a call of that gives. What has no such form
+// is empty: unknown. Kept for a call (Refs::receiver_type), an expression may
+// start with `@12 `: its base is looked up that many bytes before the member's
+// name, where the variable it stands for is declared.
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_CPP_TYPES_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_CPP_TYPES_HPP
 
 #include <tree_sitter/api.h>
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -32,6 +38,8 @@ std::string cpp_receiver(TSNode field_expression, std::string_view source);
 struct CppDeclared {
     TSNode name{};
     std::string type;
+    /// The byte the names in `type` are looked up from.
+    std::uint32_t at = 0;
     /// A function's: `type` is what it returns.
     bool function = false;
 };

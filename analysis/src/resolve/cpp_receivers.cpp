@@ -4,10 +4,11 @@
 #include "cpp_entities.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
+#include "cpp_standard.hpp"
 #include "lookup.hpp"
 
 #include <algorithm>
-#include <array>
+#include <charconv>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -32,80 +33,60 @@ struct Lookup::CppValue {
 
 namespace {
 
-using Text = std::string_view;
-
-/// `std::map` and `K`, `V` of `std::map<K,V>`.
-struct Template {
-    Text name;
-    std::vector<Text> arguments;
-};
-
-Template template_of(Text type) {
-    const auto open = type.find('<');
-    if (open == Text::npos || !type.ends_with('>')) {
-        return {type, {}};
+/// The innermost definition around byte `at`.
+std::uint32_t definition_at(const extract::FileFacts& facts, std::uint32_t at) {
+    const auto& defs = facts.defs;
+    const auto next = std::ranges::upper_bound(
+        defs.range, at, {}, [](const extract::Range& r) { return r.bytes.begin; });
+    auto d = next == defs.range.begin() ? extract::kNone
+                                        : static_cast<std::uint32_t>(next - defs.range.begin() - 1);
+    while (d != extract::kNone && defs.range[d].bytes.end <= at) {
+        d = defs.parent[d];
     }
-    Template out{type.substr(0, open), {}};
-    int depth = 0;
-    auto from = open + 1;
-    for (auto i = from; i < type.size(); ++i) {
-        depth += type[i] == '<' ? 1 : 0;
-        if ((type[i] == ',' && depth == 0) || i + 1 == type.size()) {
-            out.arguments.push_back(type.substr(from, i - from));
-            from = i + 1;
-        }
-        depth -= type[i] == '>' ? 1 : 0;
-    }
-    return out;
-}
-
-template <std::size_t N>
-bool one_of(Text word, const std::array<Text, N>& words) {
-    return std::ranges::find(words, word) != words.end();
-}
-
-constexpr std::array<Text, 3> kPointers{"std::unique_ptr", "std::shared_ptr", "std::optional"};
-constexpr std::array<Text, 4> kIndexed{"std::vector", "std::array", "std::deque", "std::span"};
-constexpr std::array<Text, 4> kOrdered{"std::list", "std::set", "std::unordered_set",
-                                       "std::initializer_list"};
-constexpr std::array<Text, 2> kMaps{"std::map", "std::unordered_map"};
-
-/// What `step` makes of a value of the standard type `type`; empty when that is
-/// not told here.
-std::string standard(Text type, Text step) {
-    const auto [name, arguments] = template_of(type);
-    if (arguments.empty()) {
-        return {};
-    }
-    std::string first(arguments.front());
-    const bool pointer = one_of(name, kPointers) && !first.ends_with(']');
-    const bool indexed = one_of(name, kIndexed);
-    if (pointer && step == "*") {
-        return first;
-    }
-    if (pointer && step == ".get()" && name != "std::optional") {
-        return first + "*";
-    }
-    if (name == "std::optional" && step == ".value()") {
-        return first;
-    }
-    if (name == "std::weak_ptr" && step == ".lock()") {
-        return "std::shared_ptr<" + first + ">";
-    }
-    constexpr std::array<Text, 4> element{"[]", ".at()", ".front()", ".back()"};
-    if (indexed && (step == "each" || one_of(step, element))) {
-        return first;
-    }
-    if (one_of(name, kOrdered) && step == "each") {
-        return first;
-    }
-    if (one_of(name, kMaps) && arguments.size() > 1 && (step == "[]" || step == ".at()")) {
-        return std::string(arguments[1]);
-    }
-    return {};
+    return d;
 }
 
 } // namespace
+
+/// `std::` of `value` is the standard library's.
+bool Lookup::cpp_standard(const CppValue& value) {
+    return value.text.starts_with("std::") && cpp_std_at(value.file, value.at, value.enclosing);
+}
+
+bool Lookup::cpp_std_at(FileId file, std::uint32_t at, std::uint32_t enclosing) {
+    const auto std_name = consult("std");
+    const auto other = [&](const NameEntry& e) {
+        return e.kind != DefKind::module || rec(e.ref.file).def_qname[e.ref.def] != std_name;
+    };
+    const bool only = ws_.cpp_one_std
+                          ? *ws_.cpp_one_std
+                          : ws_.cpp_names.by_name(std_name).empty() &&
+                                std::ranges::none_of(ws_.names.by_name(std_name), other);
+    ws_.cpp_one_std = only;
+    if (only) {
+        return true;
+    }
+    Lookup there(ws_, file, rec(file).surface(), consulted_, stems_);
+    return there.cpp().standard({.offset = at, .enclosing = enclosing});
+}
+
+/// The class `whole` names, or one around it, has a specialization: which of
+/// them is used is not asked.
+bool Lookup::cpp_specialized(std::string_view whole) {
+    const auto plain = cpp_untemplated(whole);
+    for (std::string_view path = plain; !path.empty(); path = cpp_parent(path)) {
+        const auto name = ws_.strings.find(path);
+        if (name && ws_.names.is_namespace(*name)) {
+            break;
+        }
+        if (name && std::ranges::any_of(ws_.cpp_names.by_name(consult(cpp_last(path)),
+                                                              CppName::Kind::specialization),
+                                        [&](const CppName& e) { return e.owner == *name; })) {
+            return true;
+        }
+    }
+    return false;
+}
 
 /// `value` with the alias its type is spelled by replaced: `SnapshotPtr` by
 /// `std::shared_ptr<Snapshot>`. Only an alias no other hidden name is called like.
@@ -114,45 +95,48 @@ Lookup::CppValue Lookup::cpp_unaliased(CppValue value) {
     for (int depth = 0; depth < max_depth && !value.cls; ++depth) {
         const auto stars = value.text.substr(std::min(value.text.find('*'), value.text.size()));
         const auto type = value.text.substr(0, value.text.size() - stars.size());
-        if (type.empty() || type.find('<') != std::string::npos || type.starts_with("std::")) {
+        if (auto made = standard_made(type); !made.empty()) {
+            value.text = cpp_standard(value) ? made + stars : std::string{};
             break;
         }
-        const CppName* alias = nullptr;
-        bool several = false;
-        for (const auto& e : ws_.cpp_names.by_name(consult(cpp_last(type)))) {
-            several = several || (e.kind == CppName::Kind::hidden && alias != nullptr);
-            alias = e.kind == CppName::Kind::hidden ? &e : alias;
-        }
-        if (alias == nullptr || several) {
+        if (type.empty() || type.find('<') != std::string::npos) {
             break;
         }
-        const CppName found = *alias;
+        const auto hidden = ws_.cpp_names.by_name(consult(cpp_last(type)), CppName::Kind::hidden);
+        if (hidden.size() != 1 || cpp_standard(value)) {
+            break;
+        }
+        const CppName found = hidden.front();
         const auto& facts = rec(found.file).surface();
         const auto target = facts.str(facts.cpp->hidden.type[found.row]);
+        const auto declared_at = facts.cpp->hidden.at[found.row];
         Lookup there(ws_, value.file, rec(value.file).surface(), consulted_, stems_);
+        there.at_ = value.at;
+        if (there.cpp_hidden_head(type)) {
+            break;
+        }
         const auto path = cpp_parent(type);
         const CppLookup::Site site{.offset = value.at, .enclosing = value.enclosing};
         const auto seen =
             path.empty() ? there.cpp().unqualified(type, RefContext::type, site, extract::kNone)
                          : there.cpp().qualified(path, cpp_last(type), RefContext::type, site);
         // An alias is a definition too: the name may mean no other.
-        const bool bound = seen.hidden && std::ranges::all_of(seen.targets, [&](SymRef t) {
-                               const auto range = facts.defs.range[t.def].bytes;
-                               return t.file == found.file &&
-                                      range.begin < facts.cpp->hidden.at[found.row] &&
-                                      facts.cpp->hidden.at[found.row] <= range.end + 1;
-                           });
-        if (!target.starts_with('=') || !bound) {
+        const auto alias = [&](SymRef t) {
+            if (t.file != found.file) {
+                return false; // its row says nothing of this file's table
+            }
+            const auto range = facts.defs.range[t.def].bytes;
+            return range.begin < declared_at && declared_at <= range.end + 1;
+        };
+        if (target.size() < 2 || target.front() != '=' || !seen.hidden || seen.conditional ||
+            seen.uncertain || !std::ranges::all_of(seen.targets, alias)) {
             break;
         }
-        value.text = std::string(target.substr(1)) + stars;
-        value.file = found.file;
-        value.at = facts.cpp->hidden.at[found.row];
-        value.enclosing = extract::kNone;
-        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) { // the innermost is the last
-            const auto range = facts.defs.range[d].bytes;
-            value.enclosing = range.begin <= value.at && value.at < range.end ? d : value.enclosing;
-        }
+        value = {.text = std::string(target.substr(1)) + stars,
+                 .file = found.file,
+                 .at = declared_at,
+                 .enclosing = definition_at(facts, declared_at),
+                 .cls = std::nullopt};
     }
     return value;
 }
@@ -188,23 +172,42 @@ std::optional<SymRef> Lookup::cpp_class(const CppValue& value, bool& doubt) {
     const auto plain = cpp_untemplated(value.text);
     Lookup there(ws_, value.file, rec(value.file).surface(), consulted_, stems_);
     there.at_ = value.at;
+    if (there.cpp_hidden_head(plain)) {
+        return std::nullopt;
+    }
     auto provenance = Provenance::resolved;
     auto cls = there.type_named(plain, value.enclosing, provenance);
     if (!cls || provenance != Provenance::resolved) {
         return std::nullopt;
     }
     cls = cpp_definition(*cls);
-    // `Box<int>` may be the one `template <> class Box<int>` writes out.
-    const auto whole = rec(cls->file).def_qname[cls->def];
-    doubt =
-        plain != value.text &&
-        std::ranges::any_of(ws_.cpp_names.by_name(consult(cpp_last(plain))), [&](const CppName& e) {
-            return e.kind == CppName::Kind::specialization && e.owner == whole;
-        });
+    // `Box<int>` may be the one `template <> class Box<int>` writes out, and so
+    // may a `Box` whose arguments its constructor's tell.
+    doubt = cpp_specialized(
+        rec(cls->file).surface().str(rec(cls->file).surface().defs.qualified_name[cls->def]));
     return cls;
 }
 
-/// The field `name` of `cls` or of its first base that has one.
+/// `T` of `T::make` is a template parameter or a local alias at at_: what is
+/// inside another `T` is not meant. A variable called that hides no path.
+bool Lookup::cpp_hidden_head(std::string_view path) {
+    const auto cut = path.find("::");
+    if (cut == std::string_view::npos || cut == 0) {
+        return false;
+    }
+    const auto& facts = self_.surface();
+    const auto& hidden = facts.cpp->hidden;
+    return std::ranges::any_of(
+        ws_.cpp_names.by_name(consult(path.substr(0, cut)), CppName::Kind::hidden, file_),
+        [&](const CppName& e) {
+            return hidden.scope_kind[e.row] == extract::CppScope::block &&
+                   facts.str(hidden.type[e.row]).starts_with('=') && hidden.at[e.row] <= at_ &&
+                   hidden.scope[e.row].begin <= at_ && at_ < hidden.scope[e.row].end;
+        });
+}
+
+/// The field `name` of `cls` or of its first base that has one; one whose type
+/// is not told, or may not be there, has an empty `text`.
 std::optional<Lookup::CppValue> Lookup::cpp_field(SymRef cls, std::string_view name, int depth) {
     constexpr int max_depth = 4;
     const auto& record = rec(cls.file);
@@ -212,23 +215,26 @@ std::optional<Lookup::CppValue> Lookup::cpp_field(SymRef cls, std::string_view n
     const auto& hidden = facts.cpp->hidden;
     const auto body = facts.defs.range[cls.def].bytes;
     std::optional<CppValue> out;
-    for (const auto& e : ws_.cpp_names.by_name(consult(name))) {
-        if (e.kind != CppName::Kind::hidden || e.file != cls.file ||
-            e.owner != record.def_qname[cls.def] ||
-            hidden.scope_kind[e.row] != extract::CppScope::type || hidden.at[e.row] < body.begin ||
-            hidden.at[e.row] > body.end) {
+    for (const auto& e : ws_.cpp_names.by_name(consult(name), CppName::Kind::hidden, cls.file,
+                                               record.def_qname[cls.def])) {
+        ++ws_.candidates_examined;
+        const auto at = hidden.at[e.row];
+        if (hidden.scope_kind[e.row] != extract::CppScope::type || at < body.begin ||
+            at > body.end || cpp().excluded(cls.file, at, at_)) {
             continue;
         }
         const auto type = facts.str(hidden.type[e.row]);
-        if (out && out->text != type) {
-            out->text.clear(); // an `#if` has two
-            return out;
+        if ((out && out->text != type) || cpp().conditional(cls.file, at, at_)) {
+            return CppValue{}; // an `#if` has two, or this one and a base's
         }
         out = CppValue{.text = std::string(type),
                        .file = cls.file,
-                       .at = hidden.at[e.row],
+                       .at = at,
                        .enclosing = cls.def,
                        .cls = std::nullopt};
+    }
+    if (!out && cpp().member_using(cls, name)) {
+        return CppValue{}; // `using Base::f;`: not the first base's
     }
     if (out || depth > max_depth) {
         return out;
@@ -250,60 +256,156 @@ std::optional<Lookup::CppValue> Lookup::cpp_field(SymRef cls, std::string_view n
 /// What the definitions `targets`, one entity or overloads, all say: a
 /// variable's type, or with `call` what calling them gives.
 std::optional<Lookup::CppValue> Lookup::cpp_value_of(std::span<const SymRef> targets, bool call) {
+    const auto outside = [&](SymRef t) {
+        return extract::cpp_out_of_line(rec(t.file).surface().defs, t.def);
+    };
+    const bool declared = !std::ranges::all_of(targets, outside);
     std::optional<CppValue> out;
     for (const auto target : targets) {
-        const auto& facts = rec(target.file).surface();
-        const auto kind = facts.defs.kind[target.def];
+        const auto& defs = rec(target.file).surface().defs;
+        const auto kind = defs.kind[target.def];
         const bool callable = kind == DefKind::function || kind == DefKind::method;
-        const bool type = kind == DefKind::class_ || kind == DefKind::interface;
-        const auto text = facts.str(facts.defs.type[target.def]);
-        if (call && type && targets.size() == 1) { // `S()`
-            return CppValue{
-                .text = {}, .file = file_, .at = at_, .enclosing = extract::kNone, .cls = target};
+        const auto text = rec(target.file).surface().str(defs.type[target.def]);
+        if (declared && outside(target)) {
+            continue; // the declaration in the class says it
         }
-        if (type || callable != call || text.empty() || (out && out->text != text)) {
+        if (callable != call || text.empty() || (out && out->text != text)) {
             return std::nullopt;
         }
         if (!out) {
+            // `S ns::f()`: `S` stands outside what `ns::f` opens.
             out = CppValue{.text = std::string(text),
                            .file = target.file,
-                           .at = facts.defs.name_range[target.def].bytes.begin,
-                           .enclosing = target.def,
+                           .at = defs.name_range[target.def].bytes.begin,
+                           .enclosing = outside(target) ? defs.parent[target.def] : target.def,
                            .cls = std::nullopt};
         }
     }
     return out;
 }
 
+/// The members `name` of `cls`. `doubt`: another class's may be meant.
+std::vector<SymRef> Lookup::cpp_members(SymRef cls, std::string_view name, RefContext context,
+                                        bool& doubt) {
+    auto found = member_of(cls, name, context, 0);
+    const auto begin = [&](SymRef t) {
+        return rec(t.file).surface().defs.range[t.def].bytes.begin;
+    };
+    const auto excluded = [&](SymRef t) { return cpp().excluded(t.file, begin(t), at_); };
+    if (!std::ranges::all_of(found, excluded)) {
+        std::erase_if(found, excluded);
+    }
+    // What is declared in an `#if` may not hide a base's. A body outside the
+    // class hides nothing.
+    const auto inside = [&](SymRef t) { return in_class(rec(t.file).surface(), t.def); };
+    const bool declared = std::ranges::any_of(found, inside);
+    doubt = doubt || std::ranges::any_of(found, [&](SymRef t) {
+                return (inside(t) || !declared) && cpp().conditional(t.file, begin(t), at_);
+            });
+    // `template <> void Box<int>::m() {}`.
+    const auto specialized = ws_.cpp_names.by_name(consult(name), CppName::Kind::specialization);
+    doubt = doubt || std::ranges::any_of(found, [&](SymRef t) {
+                return std::ranges::find(specialized, rec(t.file).def_qname[t.def],
+                                         &CppName::owner) != specialized.end();
+            });
+    // A function object, or `using Base::m;` of a base that is not the one found.
+    doubt = doubt || (!found.empty() && cpp_field_called(cls, name, found));
+    return found;
+}
+
+bool Lookup::cpp_field_called(SymRef cls, std::string_view name, std::span<const SymRef> found) {
+    const auto& record = rec(cls.file);
+    const auto& usings = record.surface().cpp->usings;
+    const auto owner = [&](SymRef t) {
+        const auto& facts = rec(t.file).surface();
+        return cpp_untemplated(cpp_parent(facts.str(facts.defs.qualified_name[t.def])));
+    };
+    bool picked = false;
+    for (const auto& e : ws_.cpp_names.by_name(consult(name), CppName::Kind::using_name, cls.file,
+                                               record.def_qname[cls.def])) {
+        if (usings.scope_kind[e.row] != extract::CppScope::type) {
+            continue;
+        }
+        const auto base = cpp_untemplated(cpp_parent(record.surface().str(usings.path[e.row])));
+        if (!std::ranges::all_of(found,
+                                 [&](SymRef t) { return cpp_last(owner(t)) == cpp_last(base); })) {
+            return true;
+        }
+        picked = true;
+    }
+    return !picked && cpp_field(cls, name, 0).has_value();
+}
+
+/// `&x` of a `cls` is a pointer to it: neither the class, nor a base, nor a free
+/// function says otherwise. A base out of sight may, unless it is the standard
+/// library's.
+bool Lookup::cpp_plain_address(SymRef cls, int depth) {
+    constexpr int max_depth = 4;
+    const auto name = consult("&"); // extract/cpp_scopes.cpp: an overload of it
+    const auto free = [&](const CppName& e) {
+        return rec(e.file).surface().cpp->hidden.scope_kind[e.row] != extract::CppScope::type;
+    };
+    const auto& record = rec(cls.file);
+    if (depth > max_depth ||
+        (depth == 0 &&
+         std::ranges::any_of(ws_.cpp_names.by_name(name, CppName::Kind::hidden), free)) ||
+        !ws_.cpp_names.by_name(name, CppName::Kind::hidden, cls.file, record.def_qname[cls.def])
+             .empty()) {
+        return false;
+    }
+    const auto& facts = record.surface();
+    Lookup there(ws_, cls.file, facts, consulted_, stems_);
+    return std::ranges::all_of(record.bases.find(cls.def), [&](std::uint32_t r) {
+        if (const auto base = there.proven_base(r)) {
+            return *base != cls && cpp_plain_address(*base, depth + 1);
+        }
+        return facts.str(facts.refs.receiver[r]) == "std" &&
+               cpp_std_at(cls.file, facts.refs.range[r].bytes.begin, facts.defs.parent[cls.def]);
+    });
+}
+
 std::optional<Lookup::CppValue> Lookup::cpp_step(const CppValue& on, std::string_view step) {
+    const bool pointer = on.text.ends_with('*');
+    if (step == "std") {
+        return cpp_std_at(file_, at_, definition_at(facts_, at_)) ? std::optional(on)
+                                                                  : std::nullopt;
+    }
+    const bool standard = !pointer && cpp_standard(on);
+    bool doubt = false;
     if (step == "&") {
+        if (!pointer && !standard) { // a class may say what its address is
+            const auto cls = cpp_class(on, doubt);
+            if (!cls || doubt || !cpp_plain_address(*cls, 0)) {
+                return std::nullopt;
+            }
+        }
         auto out = on;
         out.text += '*';
         return out;
     }
-    if (on.text.ends_with('*') && (step == "*" || step == "[]" || step == "each")) {
+    if (pointer && (step == "*" || step == "[]" || step == "each")) {
         auto out = on;
         out.text.pop_back();
         return out;
     }
-    if (auto type = standard(on.text, step); !type.empty()) {
-        return on.spelled(type);
+    if (standard) {
+        const auto type = standard_step(on.text, step);
+        return type.empty() ? std::nullopt : std::optional(on.spelled(type));
     }
     if (!step.starts_with('.')) {
         return std::nullopt; // the class's own operator
     }
-    bool doubt = false;
     const auto cls = cpp_class(on, doubt);
     if (!cls || doubt) {
         return std::nullopt;
     }
     const bool call = step.ends_with("()");
     const auto name = step.substr(1, step.size() - (call ? 3 : 1));
-    consult(name);
     if (!call) {
         return cpp_field(*cls, name, 0);
     }
-    return cpp_value_of(member_of(*cls, name, RefContext::call, 0), true);
+    const auto members = cpp_members(*cls, name, RefContext::call, doubt);
+    return doubt ? std::nullopt : cpp_value_of(members, true);
 }
 
 std::optional<Lookup::CppValue> Lookup::cpp_base(std::string_view base, std::uint32_t enclosing) {
@@ -329,11 +431,22 @@ std::optional<Lookup::CppValue> Lookup::cpp_base(std::string_view base, std::uin
         }
     }
     const auto name = cpp_last(spelled);
-    const auto o = path.empty() && !spelled.starts_with("::")
-                       ? by_name(spelled, context, enclosing)
-                       : cpp_path(path.empty() ? Text("::") : path, name, context, enclosing);
+    const auto o =
+        path.empty() && !spelled.starts_with("::")
+            ? by_name(spelled, context, enclosing)
+            : cpp_path(path.empty() ? std::string_view("::") : path, name, context, enclosing);
     if (!o.certain() || o.provenance != Provenance::resolved) {
         return std::nullopt;
+    }
+    const auto target = o.targets.front();
+    const auto& facts = rec(target.file).surface();
+    const auto kind = facts.defs.kind[target.def];
+    if (call && (kind == DefKind::class_ || kind == DefKind::interface)) { // `S()`
+        return here.spelled(base.substr(0, base.size() - 2));
+    }
+    if (!path.empty() && cpp_specialized(cpp_parent(
+                             cpp_untemplated(facts.str(facts.defs.qualified_name[target.def]))))) {
+        return std::nullopt; // `Kept<int>::make()`
     }
     return cpp_value_of(o.targets, call);
 }
@@ -342,32 +455,43 @@ Outcome Lookup::cpp_typed(std::string_view expression, std::string_view name, Re
                           std::uint32_t enclosing) {
     // `passed_` is what the call itself passes, not the ones in front of it.
     const auto passed = std::exchange(passed_, std::nullopt);
+    const auto here = at_;
+    if (expression.starts_with('@')) { // where the variable in front is declared
+        std::uint32_t back = 0;
+        const auto end = expression.find(' ');
+        std::from_chars(expression.data() + 1, expression.data() + end, back);
+        expression.remove_prefix(end + 1);
+        at_ -= back;
+        enclosing = definition_at(facts_, at_);
+    }
     auto end = expression.find(' ');
     const auto plain = [&](std::optional<CppValue> of) {
         return of ? std::optional(cpp_unaliased(std::move(*of))) : of;
     };
     auto value = plain(cpp_base(expression.substr(0, end), enclosing));
-    while (value && end != Text::npos) {
+    at_ = here;
+    while (value && end != std::string_view::npos) {
         const auto from = end + 1;
         end = expression.find(' ', from);
         value = plain(cpp_step(*value, expression.substr(from, end - from)));
     }
+    Outcome out;
+    if (value && !value->text.ends_with('*') && cpp_standard(*value)) {
+        passed_ = passed;
+        out.kind = Outcome::Kind::parked; // the library's own member
+        return out;
+    }
     bool doubt = false;
     const auto cls = value ? cpp_class(*value, doubt) : std::nullopt;
     passed_ = passed;
-    Outcome out;
     if (cls) {
         // A member and its body outside the class are one function.
-        auto members = member_of(*cls, name, context, 0);
+        auto members = cpp_members(*cls, name, context, doubt);
         merge_cpp_entities(ws_, file_, members);
         out = Outcome::of(std::move(members), Provenance::resolved);
         if (doubt) {
             out.demote();
         }
-        return out;
-    }
-    if (value && value->text.starts_with("std::") && !value->text.ends_with('*')) {
-        out.kind = Outcome::Kind::parked; // the library's own member
     }
     return out;
 }

@@ -7,6 +7,8 @@
 #include "paths.hpp"
 
 #include <algorithm>
+#include <limits>
+#include <ranges>
 #include <string>
 
 namespace ulsp::analysis::resolve {
@@ -48,6 +50,29 @@ std::vector<Sid> owners(StringPool& strings, const FileFacts& facts, const std::
     return out;
 }
 
+/// `Box<int>::get` written out for `int`, not `Box<T>::get` of any `T`: no
+/// template parameter around it is among the arguments.
+bool member_specialization(const FileFacts& facts, std::uint32_t def) {
+    const auto whole = facts.str(facts.defs.qualified_name[def]);
+    if (whole.find('<') == std::string_view::npos || !extract::cpp_out_of_line(facts.defs, def)) {
+        return false;
+    }
+    const auto at = facts.defs.name_range[def].bytes.begin;
+    const auto& hidden = facts.cpp->hidden;
+    const auto words = cpp_names_in(whole);
+    // Its template's parameters are the last names declared before it.
+    for (auto row = std::ranges::upper_bound(hidden.at, at) - hidden.at.begin(); row > 0; --row) {
+        const auto i = static_cast<std::size_t>(row - 1);
+        if (hidden.scope_kind[i] != extract::CppScope::block || hidden.scope[i].end <= at) {
+            break;
+        }
+        if (std::ranges::find(words, facts.str(hidden.name[i])) != words.end()) {
+            return false;
+        }
+    }
+    return true;
+}
+
 template <class Fn>
 void each_name(StringPool& strings, FileId file, const FileRecord& record, Fn&& fn) {
     const auto& facts = record.surface();
@@ -79,7 +104,8 @@ void each_name(StringPool& strings, FileId file, const FileRecord& record, Fn&& 
     const auto& defs = facts.defs;
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
         const auto whole = facts.str(defs.qualified_name[d]);
-        if (defs.kind[d] == extract::DefKind::class_ && whole.ends_with('>')) {
+        if ((defs.kind[d] == DefKind::class_ && whole.ends_with('>')) ||
+            member_specialization(facts, d)) {
             const auto plain = cpp_untemplated(whole);
             fn(strings.intern(cpp_last(plain)),
                CppName{file, d, CppName::Kind::specialization, strings.intern(plain)});
@@ -104,18 +130,43 @@ CppOwners cpp_owners(StringPool& strings, const FileFacts& facts) {
     };
 }
 
+namespace {
+
+using Place = std::tuple<CppName::Kind, FileId, Sid>;
+
+constexpr FileId kLastFile = std::numeric_limits<FileId>::max();
+constexpr Sid kLastOwner = std::numeric_limits<Sid>::max();
+
+Place place(const CppName& e) {
+    return {e.kind, e.file, e.owner};
+}
+
+std::span<const CppName> between(std::span<const CppName> all, const Place& first,
+                                 const Place& last) {
+    const auto from = std::ranges::lower_bound(all, first, {}, place);
+    const auto to = std::ranges::upper_bound(from, all.end(), last, {}, place);
+    return {from, to};
+}
+
+} // namespace
+
 void CppNames::add(StringPool& strings, FileId file, const FileRecord& record) {
-    each_name(strings, file, record,
-              [&](Sid name, const CppName& entry) { names_[name].push_back(entry); });
+    each_name(strings, file, record, [&](Sid name, const CppName& entry) {
+        auto& all = names_[name];
+        all.insert(std::ranges::upper_bound(all, place(entry), {}, place), entry);
+    });
 }
 
 void CppNames::remove(StringPool& strings, FileId file, const FileRecord& record) {
-    each_name(strings, file, record, [&](Sid name, const CppName&) {
-        if (const auto it = names_.find(name); it != names_.end()) {
-            std::erase_if(it->second, [&](const CppName& e) { return e.file == file; });
-            if (it->second.empty()) {
-                names_.erase(it);
-            }
+    each_name(strings, file, record, [&](Sid name, const CppName& entry) {
+        const auto it = names_.find(name);
+        if (it == names_.end()) {
+            return;
+        }
+        const auto [from, to] = std::ranges::equal_range(it->second, place(entry), {}, place);
+        it->second.erase(from, to);
+        if (it->second.empty()) {
+            names_.erase(it);
         }
     });
 }
@@ -125,15 +176,61 @@ std::span<const CppName> CppNames::by_name(Sid name) const {
     return it == names_.end() ? std::span<const CppName>{} : std::span<const CppName>(it->second);
 }
 
+std::span<const CppName> CppNames::by_name(Sid name, CppName::Kind kind) const {
+    return between(by_name(name), {kind, 0, 0}, {kind, kLastFile, kLastOwner});
+}
+
+std::span<const CppName> CppNames::by_name(Sid name, CppName::Kind kind, FileId file) const {
+    return between(by_name(name), {kind, file, 0}, {kind, file, kLastOwner});
+}
+
+std::span<const CppName> CppNames::by_name(Sid name, CppName::Kind kind, FileId file,
+                                           Sid owner) const {
+    return between(by_name(name), {kind, file, owner}, {kind, file, owner});
+}
+
+namespace {
+
+/// The type of each hidden name other files can ask for, with the conditions of
+/// the `#if` branches it is in: one that enters a branch is another name.
+std::vector<Sid> hidden_types(StringPool& strings, const FileFacts& facts) {
+    const auto& hidden = facts.cpp->hidden;
+    const auto& branches = facts.cpp->conditionals;
+    std::vector<std::uint32_t> rows(hidden.size());
+    std::ranges::iota_view all(std::uint32_t{0}, static_cast<std::uint32_t>(rows.size()));
+    std::ranges::copy(all, rows.begin());
+    std::ranges::stable_sort(rows, {}, [&](std::uint32_t row) { return hidden.at[row]; });
+    std::vector<Sid> out(hidden.size());
+    std::vector<std::size_t> open; // branches nest, and ascend as the rows do
+    std::size_t next = 0;
+    for (const auto row : rows) {
+        const auto at = hidden.at[row];
+        for (; next < branches.size() && branches[next].begin <= at; ++next) {
+            open.push_back(next);
+        }
+        std::erase_if(open, [&](std::size_t b) { return branches[b].end <= at; });
+        std::string text(facts.str(hidden.type[row]));
+        for (const auto b : open) {
+            text += '\x1f' + std::to_string(facts.cpp->condition[b]);
+        }
+        out[row] = strings.intern(text);
+    }
+    return out;
+}
+
+} // namespace
+
 std::vector<CppNameEntry> cpp_name_set(StringPool& strings, const FileRecord& record) {
     std::vector<CppNameEntry> out;
     const auto& facts = record.surface();
+    if (facts.language != "cpp") {
+        return out;
+    }
+    const auto types = hidden_types(strings, facts);
     each_name(strings, 0, record, [&](Sid name, CppName entry) {
         if (entry.kind == CppName::Kind::hidden || entry.kind == CppName::Kind::macro ||
             entry.kind == CppName::Kind::specialization) {
-            const auto type = entry.kind == CppName::Kind::hidden
-                                  ? strings.intern(facts.str(facts.cpp->hidden.type[entry.row]))
-                                  : Sid{};
+            const auto type = entry.kind == CppName::Kind::hidden ? types[entry.row] : Sid{};
             entry.row = 0; // the others are in include_signature(), order and all
             out.emplace_back(name, entry, type);
         }

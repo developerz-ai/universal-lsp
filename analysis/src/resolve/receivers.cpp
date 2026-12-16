@@ -260,7 +260,9 @@ Outcome Lookup::cpp_path(std::string_view receiver, std::string_view name, RefCo
     }
     std::string space;
     const CppLookup::Site site{.offset = at_, .enclosing = enclosing};
+    const bool hidden = cpp_hidden_head(cpp_join(receiver, name));
     if (auto found = cpp().qualified(receiver, name, context, site, &space); found.any()) {
+        found.uncertain = found.uncertain || hidden;
         return cpp().outcome(std::move(found), context);
     }
     // No include shows `name` there, or none shows the path. Spelled whole, a
@@ -271,7 +273,7 @@ Outcome Lookup::cpp_path(std::string_view receiver, std::string_view name, RefCo
         o.kind = Outcome::Kind::parked;
     }
     if (o.certain() &&
-        (o.targets.front().file != file_ || cpp().excluded(o.targets.front(), at_))) {
+        (hidden || o.targets.front().file != file_ || cpp().excluded(o.targets.front(), at_))) {
         o.demote();
     }
     return o;

@@ -1,0 +1,329 @@
+// C++ member calls whose receiver looks typed and is not proven: the edge to
+// what it looks like must not be certain (resolve/cpp_receivers.cpp).
+#include "cpp_targets.hpp"
+#include "project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace ulsp::analysis;
+using test::Files;
+
+/// The certain calls of member `m` in `files`, as `S::m`: an edge the name
+/// alone or a declared type suggests is `heuristic`, and none of them.
+std::string proven(const Files& files) {
+    graph::CodeGraph g;
+    test::load(g, files);
+    const auto all = test::reference_edges(g);
+    const std::string mark = "-calls[resolved]-> ";
+    std::string out;
+    for (auto at = all.find(mark); at != std::string::npos; at = all.find(mark, at + 1)) {
+        const auto line = all.substr(at + mark.size(), all.find('\n', at) - at - mark.size());
+        if (line.ends_with("::m")) {
+            out += (out.empty() ? "" : " ") + line.substr(line.find(':') + 1);
+        }
+    }
+    return out;
+}
+
+const std::string kTypes = "struct S { void m(); }; struct T { void m(); };\n";
+
+std::string in(const std::string& code) {
+    return proven({{"a.cpp", kTypes + code + "\n"}});
+}
+
+// --- where a name is looked up ---
+
+TEST(CppReceiverDoubt, AVariablesTypeIsLookedUpWhereItIsDeclared) {
+    EXPECT_EQ(in("void f() { S s; { struct S { void m(); }; s.m(); } }"), "S::m");
+    EXPECT_EQ(in("void f() { S s; { using S = T; s.m(); } }"), "S::m");
+    EXPECT_EQ(in("void f(S s) { struct S { void m(); }; s.m(); }"), "S::m");
+    EXPECT_EQ(in("void f() { S s; { struct S { void m(); }; auto& r = s; r.m(); } }"), "S::m");
+    EXPECT_EQ(in("void f() { static S s; struct L { struct S { void m(); };\n"
+                 "void g() { s.m(); } }; }"),
+              "S::m");
+    EXPECT_EQ(in("namespace b { struct S { void m(); }; }\n"
+                 "void f() { S s; { using b::S; s.m(); } }"),
+              "S::m");
+    EXPECT_EQ(in("S make(); void f() { auto s = make(); { T make(); s.m(); } }"), "S::m");
+}
+
+TEST(CppReceiverDoubt, AnInitializerIsReadBeforeItsOwnName) {
+    EXPECT_EQ(in("void f(S& s, T& t) { auto l = [s = t] { s.m(); }; }"), "T::m");
+    EXPECT_EQ(in("void f(S s) { auto l = [s = std::move(s)] { s.m(); }; }"), "S::m");
+    EXPECT_EQ(in("void f(S& s) { auto l = [s = unknown()] { s.m(); }; }"), "");
+    EXPECT_EQ(in("struct All { std::vector<S> items; };\n"
+                 "void f(All& s) { for (auto& s : s.items) s.m(); }"),
+              "S::m");
+}
+
+// `S s(x);` reads as a function that takes an `x`; a member is called on no function.
+TEST(CppReceiverDoubt, AVariableThatReadsAsAFunctionHidesTheOneOutside) {
+    EXPECT_EQ(in("void f(T& s, int x) { { S s(x); s.m(); } }"), "S::m");
+}
+
+TEST(CppReceiverDoubt, APathIsNotReadThroughANameThatHidesItsHead) {
+    const std::string inner = "struct A { struct I { void m(); }; static S make(); };\n";
+    EXPECT_EQ(in(inner + "void f() { A::I x; x.m(); }"), "A::I::m");
+    EXPECT_EQ(in(inner + "struct B { struct I { void m(); }; };\n"
+                         "void f() { using A = B; A::I x; x.m(); }"),
+              "");
+    EXPECT_EQ(in(inner + "template <class A> void f() { auto x = A::make(); x.m(); }"), "");
+    const std::string held = "struct H { using P = S*; };\n";
+    EXPECT_EQ(in(held + "void f(H::P p) { p->m(); }"), "S::m");
+    EXPECT_EQ(in(held + "template <class H> void f(typename H::P p) { p->m(); }"), "");
+    EXPECT_EQ(in(held + "struct G {}; void f() { using H = G; H::P p; p->m(); }"), "");
+    EXPECT_EQ(in(inner + "template <class A> struct W { typename A::I x; void f() { x.m(); } };"),
+              "");
+    EXPECT_EQ(in(inner + "template <class A> void f(std::vector<typename A::I> v) { v[0].m(); }"),
+              "");
+}
+
+// Not a receiver, and the same question: whose `g` is `A::g`?
+TEST(CppReceiverDoubt, ACallThroughAHiddenHeadIsNotCertain) {
+    const std::string lib = "struct A { static void g(); }; struct B { static void g(); };\n";
+    const std::string sure = "calls[resolved]-> a.cpp:A::g";
+    const auto edges = [&](const std::string& code) {
+        graph::CodeGraph g;
+        test::load(g, {{"a.cpp", lib + code + "\n"}});
+        return test::reference_edges(g);
+    };
+    EXPECT_NE(edges("void f() { A::g(); }").find(sure), std::string::npos);
+    EXPECT_NE(edges("void f(int A) { A::g(); }").find(sure), std::string::npos);
+    EXPECT_EQ(edges("template <class A> void f() { A::g(); }").find(sure), std::string::npos);
+    EXPECT_EQ(edges("void f() { using A = B; A::g(); }").find(sure), std::string::npos);
+}
+
+// Its return type stands in front of the name that opens the owner's scope.
+TEST(CppReceiverDoubt, AReturnTypeOutsideTheClassIsLookedUpThere) {
+    EXPECT_EQ(proven({{"a.hpp", "#pragma once\nstruct S { void m(); };\n"
+                                "namespace n { struct S { void m(); }; ::S make(); }\n"},
+                      {"a.cpp", "#include \"a.hpp\"\nS n::make() { return {}; }\n"
+                                "void f() { n::make().m(); }\n"}}),
+              "S::m");
+    EXPECT_EQ(in("struct W { struct S { void m(); }; auto p() -> S; };\n"
+                 "auto W::p() -> S { return {}; }\nvoid f(W w) { w.p().m(); }"),
+              "W::S::m");
+}
+
+TEST(CppReceiverDoubt, AFunctionTemplateInAClassTemplateIsNoConstruction) {
+    EXPECT_EQ(in("template <class X> struct A { template <class U> static U f(); void m(); };\n"
+                 "void g() { A<int>::f<S>().m(); }"),
+              "");
+}
+
+// --- specializations ---
+
+TEST(CppReceiverDoubt, ASpecializationMayBeTheOneMeant) {
+    const std::string kept =
+        "template <class X> struct Kept { Kept(X); void m(); static S make();\n"
+        "struct In { void m(); }; };\n";
+    const std::string written = "template <> struct Kept<int> { Kept(int); void m();\n"
+                                "static T make(); struct In { void m(); }; };\n";
+    const std::string both = kept + written;
+    for (const std::string use :
+         {"void f() { Kept<int>(1).m(); }", "void f() { Kept<int>{1}.m(); }",
+          "void f() { auto k = Kept<int>(1); k.m(); }", "void f() { Kept(1).m(); }",
+          "void f() { Kept k{1}; k.m(); }", "void f(Kept<int>::In i) { i.m(); }",
+          "void f() { Kept<int>::make().m(); }", "struct D : Kept<int> {}; void f(D d) { d.m(); }",
+          "struct D : Kept<int> { void g() { this->m(); } };"}) {
+        EXPECT_NE(in(kept + use), "") << use;
+        EXPECT_EQ(in(both + use), "") << use;
+    }
+    // In the template itself, `this` is of the template.
+    EXPECT_EQ(in("template <class X> struct K { void m(); void g() { this->m(); } };\n"
+                 "template <> struct K<int> { void m(); };"),
+              "K::m");
+}
+
+TEST(CppReceiverDoubt, AMemberWrittenOutForOneArgumentIsAnother) {
+    const std::string kept = "template <class X> struct Kept { void m(); };\n";
+    const std::string use = "void f(Kept<int> k) { k.m(); }";
+    EXPECT_EQ(in(kept + "template <> void Kept<int>::m() {}\n" + use), "");
+    EXPECT_EQ(in(kept + "template <class X> void Kept<X>::m() {}\n" + use), "Kept::m");
+}
+
+// --- `#if` ---
+
+TEST(CppReceiverDoubt, AFieldAnIfHoldsMayNotHideTheBasesOne) {
+    const std::string cls = "struct B { S f; }; struct D : B {\n#if FLAG\nT f;\n#endif\n";
+    EXPECT_EQ(in(cls + "void g() { f.m(); } };"), "");
+    EXPECT_EQ(in(cls + "void g(); };\n#if FLAG\nvoid D::g() { f.m(); }\n#endif"), "T::m");
+    EXPECT_EQ(in("struct D {\n#if FLAG\nT f;\nvoid g() { f.m(); }\n#else\nS f;\n"
+                 "void h() { f.m(); }\n#endif\n};"),
+              "T::m S::m");
+}
+
+TEST(CppReceiverDoubt, AMemberAnIfHoldsMayNotHideTheBasesOne) {
+    const auto cls = [](const std::string& base, const std::string& own) {
+        return "struct B { " + base + " }; struct D : B {\n#if FLAG\n" + own + "\n#endif\n};\n";
+    };
+    EXPECT_EQ(in(cls("void m();", "void m();") + "void f(D d) { d.m(); }"), "");
+    EXPECT_EQ(in(cls("S g();", "T g();") + "void f(D d) { d.g().m(); }"), "");
+    // Its body may be in an `#if`: the member is there either way.
+    EXPECT_EQ(in("struct C { void m(); };\n#if FLAG\nvoid C::m() {}\n#endif\n"
+                 "void f(C c) { c.m(); }"),
+              "C::m");
+}
+
+TEST(CppReceiverDoubt, AnAliasAnIfHoldsMayBeAnother) {
+    EXPECT_EQ(in("#if FLAG\nusing P = S*;\n#endif\nvoid f(P p) { p->m(); }"), "");
+    EXPECT_EQ(in("#if FLAG\nusing P = S*;\nvoid f(P p) { p->m(); }\n#endif"), "S::m");
+}
+
+// The outer `P` is a definition of another file, with a row this one has not:
+// the sanitizer build sees a read past the alias's own table.
+TEST(CppReceiverDoubt, AnAliasBesideAnotherFilesTypeIsNotReadByItsRow) {
+    std::string many = "#pragma once\n";
+    for (int i = 0; i < 64; ++i) {
+        many += "struct Pad" + std::to_string(i) + " {};\n";
+    }
+    EXPECT_EQ(proven({{"outer.hpp", many + "struct P { void m(); };\n"},
+                      {"a.cpp", "#include \"outer.hpp\"\nnamespace n {\nstruct S { void m(); };\n"
+                                "#if FLAG\nusing P = S;\n#endif\nvoid f(P p) { p.m(); } }\n"}}),
+              "");
+}
+
+// --- operators, and names of the standard library ---
+
+TEST(CppReceiverDoubt, AnAddressIsAPointerOnlyWithoutAnOperatorForIt) {
+    const std::string use = "void f(A& a) { (&a)->m(); }";
+    const std::string kept = "void f(A& a) { auto* p = &a; p->m(); }";
+    for (const auto& f : {use, kept}) {
+        EXPECT_EQ(in("struct A { void m(); };\n" + f), "A::m");
+        EXPECT_EQ(in("struct A { void m(); A operator&(A) const; };\n" + f), "A::m");
+        EXPECT_EQ(in("struct A : std::exception { void m(); };\n" + f), "A::m");
+        EXPECT_EQ(in("struct A { void m(); T* operator&(); };\n" + f), "");
+        EXPECT_EQ(in("struct A { void m(); T* operator &() { return nullptr; } };\n" + f), "");
+        EXPECT_EQ(in("struct A { void m(); friend T* operator&(A&); };\n" + f), "");
+        EXPECT_EQ(in("struct A { void m(); }; T* operator&(A&);\n" + f), "");
+        EXPECT_EQ(in("struct B { T* operator&(); }; struct A : B { void m(); };\n" + f), "");
+        EXPECT_EQ(in("struct A : ext::Base { void m(); };\n" + f), "");
+    }
+    EXPECT_EQ(in("struct A { void m(); T* operator&(); }; void f(A* a) { (*&a)->m(); }"), "A::m");
+}
+
+TEST(CppReceiverDoubt, OnlyTheGlobalStdIsTheStandardLibrary) {
+    const std::string own = "namespace app { namespace std {\n"
+                            "template <class X> struct vector { T& front(); };\n"
+                            "template <class X> struct unique_ptr { T* get(); };\n"
+                            "template <class X> T make_unique(); T move(S&); }\n";
+    const std::string outside = own + "}\n";
+    for (const std::string body :
+         {"void f(std::vector<S> v) { v.front().m(); }",
+          "void f(std::unique_ptr<S> p) { p.get()->m(); }", "void f(S s) { std::move(s).m(); }",
+          "void f(S s) { auto o = std::move(s); o.m(); }"}) {
+        const std::string closed = body + " }";
+        EXPECT_EQ(in("namespace app { " + closed), "S::m") << body;
+        EXPECT_EQ(in(own + closed).find("S::m"), std::string::npos) << body;
+        // From outside `app`, `std` is the library's again.
+        EXPECT_EQ(in(outside + body), "S::m") << body;
+    }
+    EXPECT_EQ(in(own + "void f() { std::make_unique<S>()->m(); } }"), "");
+    EXPECT_EQ(in(own + "} void f() { auto p = std::make_unique<S>(); p->m(); }"), "S::m");
+    // A specialization of one of its templates opens the same `std`.
+    EXPECT_EQ(in("namespace std { template <> struct hash<S> {}; }\n"
+                 "namespace app { void f(std::vector<S> v) { v.front().m(); } }"),
+              "S::m");
+    EXPECT_EQ(in("namespace lib { template <class X> struct vector { T& front(); }; }\n"
+                 "namespace app { namespace std = lib;\n"
+                 "void f(std::vector<S> v) { v.front().m(); } }"),
+              "T::m");
+}
+
+// --- what a class has of one name ---
+
+TEST(CppReceiverDoubt, AFieldHidesAMemberOfABase) {
+    const std::string call = "struct Call { T operator()(); };\n";
+    EXPECT_EQ(in(call + "struct B { void m(); }; struct D : B { Call m; };\n"
+                        "void f(D d) { d.m(); }"),
+              "");
+    EXPECT_EQ(in(call + "struct B { S g(); }; struct D : B { Call g; };\n"
+                        "void f(D d) { d.g().m(); }"),
+              "");
+}
+
+TEST(CppReceiverDoubt, AUsingDeclarationPicksTheBase) {
+    const std::string bases =
+        "struct A { S f; S g(); void m(); }; struct B { T f; T g(); void m(); "
+        "};\nstruct D : A, B { using B::f; using B::g; using B::m;\n";
+    EXPECT_EQ(in(bases + "void r() { f.m(); } };"), "");
+    EXPECT_EQ(in(bases + "}; void r(D d) { d.g().m(); }"), "");
+    EXPECT_EQ(in(bases + "}; void r(D d) { d.m(); }"), "");
+    EXPECT_EQ(in("struct A { void m(); }; struct D : A { using A::m; };\nvoid r(D d) { d.m(); }"),
+              "A::m");
+}
+
+// --- a save ---
+
+// What casts the doubt is in a header the caller's file only reads.
+TEST(CppReceiverDoubt, ADoubtThatComesWithASaveReachesTheCaller) {
+    struct Case {
+        std::string before;
+        std::string after;
+        std::string body;
+    };
+
+    const std::string cls = "struct B { S f; void m(); }; struct D : B {\n";
+    const std::string kept = "template <class X> struct Kept { void m(); };\n";
+    for (const auto& [before, after, body] : std::vector<Case>{
+             {cls + "#if A\n#endif\nT f;\n};", cls + "#if A\nT f;\n#endif\n};", "D d; d.f.m();"},
+             {cls + "#if A\n#endif\nvoid m();\n};", cls + "#if A\nvoid m();\n#endif\n};",
+              "D d; d.m();"},
+             {cls + "};", cls + "T* operator&();\n};", "D d; (&d)->m();"},
+             {cls + "};", cls + "};\nT* operator&(D&);", "D d; (&d)->m();"},
+             {cls + "};", cls + "T m;\n};", "D d; d.m();"},
+             {kept, kept + "template <> struct Kept<int> { void m(); };", "Kept<int> k; k.m();"},
+             {kept, kept + "template <> void Kept<int>::m() {}", "Kept<int> k; k.m();"},
+             {kept, kept + "namespace app { namespace std { struct x; } }",
+              "std::vector<S> v; v[0].m();"}}) {
+        SCOPED_TRACE(after);
+        const std::string head = "#pragma once\n" + kTypes;
+        Files files{{"a.hpp", head + before + "\n"},
+                    {"b.cpp", "#include \"a.hpp\"\nnamespace app { void f() { " + body + " } }\n"}};
+        graph::CodeGraph g;
+        test::load(g, files);
+        EXPECT_NE(test::reference_edges(g).find("f -calls[resolved]"), std::string::npos);
+        files["a.hpp"] = head + after + "\n";
+        test::feed(g, "a.hpp", files["a.hpp"]);
+        g.settle();
+        EXPECT_EQ(test::reference_edges(g).find("f -calls[resolved]"), std::string::npos)
+            << test::reference_edges(g);
+        graph::CodeGraph fresh;
+        test::load(fresh, files);
+        EXPECT_EQ(test::reference_edges(g), test::reference_edges(fresh));
+    }
+}
+
+// --- the work ---
+
+/// `classes` classes that each have a field `value` and call it, one a file or
+/// all in one.
+std::uint64_t examined(int classes, bool one_file) {
+    Files files{{"s.hpp", "#pragma once\nstruct S { void m(); };\n"}};
+    for (int i = 0; i < classes; ++i) {
+        const auto n = std::to_string(i);
+        auto& text = files[one_file ? "all.cpp" : "c" + n + ".cpp"];
+        text += (text.empty() ? "#include \"s.hpp\"\n" : "") + std::string("struct C") + n +
+                " { S value; void go() { value.m(); (&value)->m(); } };\n";
+    }
+    graph::CodeGraph g;
+    test::load(g, files);
+    EXPECT_EQ(g.resolver().stats().typed_receivers, static_cast<std::uint64_t>(classes) * 2);
+    return g.resolver().stats().candidates_examined;
+}
+
+TEST(CppReceiverDoubt, AFieldIsFoundInItsClassHoweverManyHaveOneCalledThat) {
+    for (const bool one_file : {false, true}) {
+        const auto few = examined(20, one_file);
+        EXPECT_GT(few, 0U);
+        EXPECT_LE(examined(200, one_file), few * 11) << one_file;
+    }
+}
+
+} // namespace

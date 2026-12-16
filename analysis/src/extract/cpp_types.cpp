@@ -33,7 +33,8 @@ struct Callee {
 Callee callee_of(Text written) {
     const auto text = cpp_type_text(written);
     const auto open = text.ends_with('>') ? text.find('<') : std::string::npos;
-    if (open == std::string::npos) {
+    // The first `<` of `A<int>::f<S>` opens the arguments of another name.
+    if (open == std::string::npos || text.find(">::", open) != std::string::npos) {
         return {text, {}};
     }
     return {text.substr(0, open), text.substr(open + 1, text.size() - open - 2)};
@@ -125,19 +126,16 @@ private:
         const auto list = field_of(node, Field::arguments);
         if (one_of(name, same)) {
             return ts_node_named_child_count(list) == 1
-                       ? of(ts_node_named_child(list, 0), depth + 1)
+                       ? then(of(ts_node_named_child(list, 0), depth + 1), "std")
                        : std::string{};
         }
-        constexpr std::array<std::pair<Text, Text>, 3> makers{
-            {{"std::make_unique", "std::unique_ptr<"},
-             {"std::make_shared", "std::shared_ptr<"},
-             {"std::make_optional", "std::optional<"}}};
-        for (const auto& [maker, made] : makers) {
-            if (name == maker) {
-                return arguments.empty() ? arguments : std::string(made) + arguments + ">{}";
-            }
+        constexpr std::array<Text, 3> makers{"std::make_unique", "std::make_shared",
+                                             "std::make_optional"};
+        auto whole = arguments.empty() ? name : name + "<" + arguments + ">";
+        if (one_of(name, makers)) {
+            return arguments.empty() ? std::string{} : value_of(whole);
         }
-        return name + "()";
+        return whole + "()"; // `Kept<int>()` may be a class's, and that one written out
     }
 
     Text source_;
@@ -184,6 +182,7 @@ CppDeclared cpp_declared(TSNode type, TSNode declarator, Text source) {
     TSNode value{};
     TSNode trailing{};
     bool known = true;
+    bool outside = false; // `S W::f()`
     auto node = declarator;
     for (int depth = 0; depth < kMaxNesting && !ts_node_is_null(node); ++depth) {
         const auto kind = type_of(node);
@@ -191,6 +190,7 @@ CppDeclared cpp_declared(TSNode type, TSNode declarator, Text source) {
             break;
         }
         if (kind == "qualified_identifier" || kind == "template_function") {
+            outside = outside || kind == "qualified_identifier";
             node = field_of(node, Field::name);
             continue;
         }
@@ -227,13 +227,17 @@ CppDeclared cpp_declared(TSNode type, TSNode declarator, Text source) {
     if (!known || ts_node_is_null(type)) {
         return out;
     }
+    out.at = ts_node_start_byte(type);
     if (const auto written = parse::node_text(type, source);
         type_of(type) == "placeholder_type_specifier" || written == "auto") {
-        out.type = written != "auto" ? std::string{}
-                   : !ts_node_is_null(trailing)
-                       ? value_of(cpp_type_text(parse::node_text(trailing, source)))
-                   : out.function || ts_node_is_null(value) ? std::string{}
-                                                            : cpp_expression(value, source);
+        if (written == "auto" && !ts_node_is_null(trailing) && !outside) {
+            // Outside its class a result in front is looked up there, and one
+            // behind in the class: only the first is told here.
+            out.type = value_of(cpp_type_text(parse::node_text(trailing, source)));
+        } else if (written == "auto" && !out.function && !ts_node_is_null(value)) {
+            out.type = cpp_expression(value, source);
+            out.at = ts_node_start_byte(value);
+        }
         return out;
     } else {
         // `struct S s`, and nothing of `struct { } s` or `int`.

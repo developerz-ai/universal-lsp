@@ -23,6 +23,9 @@ public:
     /// `s.f()`, `p->f()`: Refs::receiver_type.
     void call(TSNode node);
 
+    /// Tells `locals` what is read here, before its finish().
+    void read(CppLocals& locals) const;
+
     void finish(FileFacts& facts, Interner& intern, const CppLocals& locals) const;
 
 private:

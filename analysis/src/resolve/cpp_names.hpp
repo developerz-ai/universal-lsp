@@ -41,7 +41,8 @@ struct CppName {
         hidden,
         macro,
         /// `template <> class Box<int> {`, under `Box`; its owner is `Box`
-        /// with its namespace, its row the definition's.
+        /// with its namespace, its row the definition's. And the function
+        /// `template <> void Box<int>::get() {`, under `get`, owner `Box::get`.
         specialization,
     };
 
@@ -59,13 +60,20 @@ public:
     void add(StringPool& strings, FileId file, const FileRecord& record);
     void remove(StringPool& strings, FileId file, const FileRecord& record);
 
+    /// All of them, by kind, then file, then owner, then row.
     std::span<const CppName> by_name(Sid name) const;
+
+    // A binary search each: how many other files or classes have one called
+    // that costs nothing.
+    std::span<const CppName> by_name(Sid name, CppName::Kind kind) const;
+    std::span<const CppName> by_name(Sid name, CppName::Kind kind, FileId file) const;
+    std::span<const CppName> by_name(Sid name, CppName::Kind kind, FileId file, Sid owner) const;
 
 private:
     FlatMap<Sid, std::vector<CppName>> names_;
 };
 
-/// A name, its entry, and the type of a field.
+/// A name, its entry, and for a hidden one its type and the `#if`s around it.
 using CppNameEntry = std::tuple<Sid, CppName, Sid>;
 
 /// Every (name, entry) a file contributes, sorted, its rows left out: two

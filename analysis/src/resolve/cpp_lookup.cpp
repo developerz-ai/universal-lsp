@@ -154,19 +154,18 @@ CppFound CppLookup::class_level(SymRef cls, std::string_view name, RefContext co
         return e.file == cls.file && e.owner == owner && scope_kind(e) == CppScope::type;
     };
     const auto sid = ws_.strings.intern(name);
-    for (const auto& e : ws_.cpp_names.by_name(sid)) {
-        if (!mine(e)) {
-            continue;
-        }
-        if (e.kind == CppName::Kind::using_name) {
+    for (const auto& e : ws_.cpp_names.by_name(sid, CppName::Kind::using_name, cls.file, owner)) {
+        if (mine(e)) {
             merge(out, introduced(e, name, context, at));
-        } else if (e.kind == CppName::Kind::hidden) {
-            const auto declared_at = record.surface().cpp->hidden.at[e.row];
-            if (body.begin <= declared_at && declared_at <= body.end &&
-                !excluded(e.file, declared_at, at)) {
-                out.hidden = true;
-                out.conditional = out.conditional && in_conditional(e.file, declared_at, at);
-            }
+        }
+    }
+    for (const auto& e : ws_.cpp_names.by_name(sid, CppName::Kind::hidden, cls.file, owner)) {
+        ++ws_.candidates_examined;
+        const auto declared_at = record.surface().cpp->hidden.at[e.row];
+        if (mine(e) && body.begin <= declared_at && declared_at <= body.end &&
+            !excluded(e.file, declared_at, at)) {
+            out.hidden = true;
+            out.conditional = out.conditional && in_conditional(e.file, declared_at, at);
         }
     }
     merge(out, enumerators(sid, context, at, mine));
@@ -343,7 +342,7 @@ void CppLookup::associated(CppFound& found, std::uint32_t call, std::string_view
             cpp.argument_type[static_cast<std::size_t>(row - cpp.argument_call.begin())]);
         unknown = unknown || type == "?";
         for (const auto path : cpp_names_in(type)) { // `std::vector<app::X>` has two
-            if (path.starts_with("std::")) {
+            if (path.starts_with("std::") && standard(at)) {
                 continue;
             }
             bool known = false;
@@ -436,11 +435,10 @@ CppFound CppLookup::qualified(std::string_view path, std::string_view name, RefC
 
 bool CppLookup::member_using(SymRef cls, std::string_view name) {
     const auto owner = rec(cls.file).def_qname[cls.def];
-    return std::ranges::any_of(
-        ws_.cpp_names.by_name(ws_.strings.intern(name)), [&](const CppName& e) {
-            return e.kind == CppName::Kind::using_name && e.file == cls.file && e.owner == owner &&
-                   scope_kind(e) == CppScope::type;
-        });
+    const auto usings =
+        ws_.cpp_names.by_name(ws_.strings.intern(name), CppName::Kind::using_name, cls.file, owner);
+    return std::ranges::any_of(usings,
+                               [&](const CppName& e) { return scope_kind(e) == CppScope::type; });
 }
 
 Outcome CppLookup::outcome(CppFound found, RefContext context) const {

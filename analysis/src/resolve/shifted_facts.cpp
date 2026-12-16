@@ -131,19 +131,20 @@ bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {
                  argument_call, argument_type, arity, angled, include_once] = a;
     const auto& [call, passed, function, least, most, parameters, shape] = arity;
     const auto& [path, statement, scope, scope_kind, enumerators] = usings;
-    const auto& [hidden_name, hidden_at, hidden_scope, hidden_kind] = hidden;
+    const auto& [hidden_name, hidden_at, hidden_scope, hidden_kind, hidden_type] = hidden;
     return same(path, b.usings.path) && same(scope_kind, b.usings.scope_kind) &&
            same(enumerators, b.usings.enumerators) && moved(statement, b.usings.statement) &&
            moved(scope, b.usings.scope) && same(hidden_name, b.hidden.name) &&
-           same(hidden_kind, b.hidden.scope_kind) && moved(hidden_at, b.hidden.at) &&
-           moved(hidden_scope, b.hidden.scope) && same(macro, b.macro) &&
-           moved(macro_at, b.macro_at) && moved(conditionals, b.conditionals) &&
-           same(condition, b.condition) && same(inline_namespaces, b.inline_namespaces) &&
-           same(argument_call, b.argument_call) && same(argument_type, b.argument_type) &&
-           same(call, b.arity.call) && same(passed, b.arity.passed) &&
-           same(function, b.arity.function) && same(least, b.arity.least) &&
-           same(most, b.arity.most) && same(parameters, b.arity.parameters) &&
-           same(shape, b.arity.shape) && same(angled, b.angled) && include_once == b.include_once;
+           same(hidden_kind, b.hidden.scope_kind) && same(hidden_type, b.hidden.type) &&
+           moved(hidden_at, b.hidden.at) && moved(hidden_scope, b.hidden.scope) &&
+           same(macro, b.macro) && moved(macro_at, b.macro_at) &&
+           moved(conditionals, b.conditionals) && same(condition, b.condition) &&
+           same(inline_namespaces, b.inline_namespaces) && same(argument_call, b.argument_call) &&
+           same(argument_type, b.argument_type) && same(call, b.arity.call) &&
+           same(passed, b.arity.passed) && same(function, b.arity.function) &&
+           same(least, b.arity.least) && same(most, b.arity.most) &&
+           same(parameters, b.arity.parameters) && same(shape, b.arity.shape) &&
+           same(angled, b.angled) && include_once == b.include_once;
 }
 
 bool Comparison::bindings(const extract::Bindings& a, const extract::Bindings& b) {

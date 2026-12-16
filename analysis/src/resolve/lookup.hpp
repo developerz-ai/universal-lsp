@@ -337,6 +337,20 @@ private:
     /// has one, kept in `held`.
     std::span<const std::uint32_t> imports_in_view(Sid name, std::uint32_t enclosing,
                                                    std::vector<std::uint32_t>& held) const;
+    // cpp_receivers.cpp
+    struct CppValue;
+    /// Member `name` of what `expression` (extract/cpp_types.hpp) gives; kind
+    /// `none` when its class is not proven.
+    Outcome cpp_typed(std::string_view expression, std::string_view name,
+                      extract::RefContext context, std::uint32_t enclosing);
+    std::optional<CppValue> cpp_base(std::string_view base, std::uint32_t enclosing);
+    std::optional<CppValue> cpp_step(const CppValue& on, std::string_view step);
+    std::optional<CppValue> cpp_field(SymRef cls, std::string_view name, int depth);
+    std::optional<CppValue> cpp_value_of(std::span<const SymRef> targets, bool call);
+    CppValue cpp_unaliased(CppValue value);
+    SymRef cpp_definition(SymRef cls) const;
+    /// `doubt`: a specialization of the class may be the one.
+    std::optional<SymRef> cpp_class(const CppValue& value, bool& doubt);
     // imports_rust.cpp
     /// Import `row`; of `use a::{b, c::D}` the one path that binds `bound`, in `held`.
     const ImportResolution& import_of(std::uint32_t row, std::string_view bound,

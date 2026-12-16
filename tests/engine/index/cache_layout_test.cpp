@@ -80,7 +80,7 @@ FileFacts sample_facts() {
     f.namespace_aliases = {{name}, {label}, {span}, {scope}, {CppScope::type}};
     auto& cpp = f.cpp.edit();
     cpp.usings = {{qualified}, {span}, {scope}, {CppScope::block}, {1}};
-    cpp.hidden = {{name}, {31}, {scope}, {CppScope::anonymous}};
+    cpp.hidden = {{name}, {31}, {scope}, {CppScope::anonymous}, {label}};
     cpp.macro = {label};
     cpp.macro_at = {32};
     cpp.conditionals = {span};
@@ -176,6 +176,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
     // number are on users' disks, and would be read as the new layout.
     const std::map<std::uint32_t, std::uint64_t> pinned = {
         {20, 9806613988901145648ULL},
+        {21, 8407715905368319323ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

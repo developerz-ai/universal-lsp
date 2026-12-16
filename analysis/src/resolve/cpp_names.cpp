@@ -1,5 +1,6 @@
 #include "cpp_names.hpp"
 
+#include "cpp_paths.hpp"
 #include "engine/core/hash.hpp"
 #include "file_record.hpp"
 #include "file_set.hpp"
@@ -75,6 +76,15 @@ void each_name(StringPool& strings, FileId file, const FileRecord& record, Fn&& 
         fn(strings.intern(facts.str(facts.cpp->macro[i])),
            CppName{file, i, CppName::Kind::macro, 0});
     }
+    const auto& defs = facts.defs;
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        const auto whole = facts.str(defs.qualified_name[d]);
+        if (defs.kind[d] == extract::DefKind::class_ && whole.ends_with('>')) {
+            const auto plain = cpp_untemplated(whole);
+            fn(strings.intern(cpp_last(plain)),
+               CppName{file, d, CppName::Kind::specialization, strings.intern(plain)});
+        }
+    }
 }
 
 } // namespace
@@ -115,12 +125,17 @@ std::span<const CppName> CppNames::by_name(Sid name) const {
     return it == names_.end() ? std::span<const CppName>{} : std::span<const CppName>(it->second);
 }
 
-std::vector<std::pair<Sid, CppName>> cpp_name_set(StringPool& strings, const FileRecord& record) {
-    std::vector<std::pair<Sid, CppName>> out;
+std::vector<CppNameEntry> cpp_name_set(StringPool& strings, const FileRecord& record) {
+    std::vector<CppNameEntry> out;
+    const auto& facts = record.surface();
     each_name(strings, 0, record, [&](Sid name, CppName entry) {
-        if (entry.kind == CppName::Kind::hidden || entry.kind == CppName::Kind::macro) {
+        if (entry.kind == CppName::Kind::hidden || entry.kind == CppName::Kind::macro ||
+            entry.kind == CppName::Kind::specialization) {
+            const auto type = entry.kind == CppName::Kind::hidden
+                                  ? strings.intern(facts.str(facts.cpp->hidden.type[entry.row]))
+                                  : Sid{};
             entry.row = 0; // the others are in include_signature(), order and all
-            out.emplace_back(name, entry);
+            out.emplace_back(name, entry, type);
         }
     });
     std::ranges::sort(out);

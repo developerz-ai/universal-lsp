@@ -19,16 +19,18 @@ add_library(ulsp_analysis STATIC
     src/extract/cpp_arity.cpp
     src/extract/cpp_locals.cpp
     src/extract/cpp_regions.cpp
+    src/extract/cpp_receivers.cpp
     src/extract/cpp_scopes.cpp
+    src/extract/cpp_types.cpp
     src/extract/roles.cpp
     src/extract/def_attributes.cpp
     src/extract/facts_cache.cpp
     src/extract/facts_dump.cpp
     src/extract/file_facts.cpp
     src/extract/lexical_hints.cpp
+    src/extract/type_parameters.cpp
     src/extract/rules_from_plugin.cpp
     src/extract/skip_policy.cpp
-    src/extract/type_parameters.cpp
     src/extract/symbol_key.cpp
     src/extract/vocabulary.cpp
     src/grammars/official_languages.cpp
@@ -60,6 +62,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/cpp_lookup.cpp
     src/resolve/cpp_names.cpp
     src/resolve/cpp_overloads.cpp
+    src/resolve/cpp_receivers.cpp
     src/resolve/facts_source.cpp
     src/resolve/file_set.cpp
     src/resolve/imported_names.cpp
@@ -68,10 +71,10 @@ add_library(ulsp_analysis STATIC
     src/resolve/imports_jvm_php.cpp
     src/resolve/imports_elixir.cpp
     src/resolve/imports_native.cpp
+    src/resolve/imports_rust.cpp
     src/resolve/imports_swift.cpp
     src/resolve/invalidation.cpp
     src/resolve/keyword_args.cpp
-    src/resolve/imports_rust.cpp
     src/resolve/lookup.cpp
     src/resolve/paths.cpp
     src/resolve/project_config.cpp
@@ -83,10 +86,10 @@ add_library(ulsp_analysis STATIC
     src/resolve/resolver.cpp
     src/resolve/reverse_names.cpp
     src/resolve/ruby_methods.cpp
+    src/resolve/rust_names.cpp
     src/resolve/shifted_facts.cpp
     src/resolve/synthesize.cpp
     src/resolve/translation_unit.cpp
-    src/resolve/rust_names.cpp
     src/resolve/typed_receivers.cpp
     src/resolve/unseen_names.cpp
     src/search/bm25.cpp

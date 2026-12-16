@@ -8,8 +8,10 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::extract::detail {
@@ -78,6 +80,8 @@ public:
         CppScope kind;
         std::string_view type;
         bool used;
+        /// What its value is, as cpp_types.hpp spells it; empty when unknown.
+        std::string value = {};
     };
 
     struct Argument {
@@ -87,7 +91,7 @@ public:
         std::uint32_t at = 0;
     };
 
-    void add(const Name& name) { names_.push_back(name); }
+    void add(Name name) { names_.push_back(std::move(name)); }
 
     void add(const Argument& argument) {
         if (!argument.type.empty()) {
@@ -96,6 +100,12 @@ public:
     }
 
     void finish(FileFacts& facts, Interner& intern, std::string_view source);
+
+    /// `expression` at `at` (cpp_types.hpp) with the local variable it starts
+    /// from replaced by that one's value; empty when that is unknown, `?`
+    /// when an `#if` decides which variable it is. After finish().
+    std::string expanded(std::string_view expression, std::uint32_t at, const CppFacts& cpp,
+                         int depth = 0) const;
 
 private:
     /// Calls `fn(row of names_)` for the block-scope names `text` can mean at

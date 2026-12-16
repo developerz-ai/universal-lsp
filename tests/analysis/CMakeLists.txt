@@ -88,6 +88,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_saves_test.cpp resolve_local_uses_test.cpp locals_test.cpp
             language_names_test.cpp
             resolve_type_parameters_test.cpp
+            resolve_cpp_receivers_test.cpp
     LINK    ulsp::analysis)
 
 # Every object of the library in one link: a second definition of any function

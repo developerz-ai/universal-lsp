@@ -56,8 +56,14 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
             continue;
         }
         std::vector<SymRef> owners;
+        // `class X;` of a header is not the owner.
+        const bool cpp = self_.language == "cpp";
+        if (cpp) {
+            consult(cpp_last(q.substr(0, cut)));
+        }
         for (const auto& e : ws_.names.by_qname(*qsid)) {
-            if (e.family == self_.family && class_like(e.kind)) {
+            if (e.family == self_.family && class_like(e.kind) &&
+                (!cpp || cpp_has_body(rec(e.ref.file).surface(), e.ref.def))) {
                 owners.push_back(e.ref);
             }
         }
@@ -214,11 +220,11 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
     if (const auto cls = type_named(type, enclosing, p)) {
         return Outcome::of(member_of(*cls, name, context, 0), p);
     }
-    // A Lua class table or a namespace: `Account.deposit` by qualified name.
     // Rust shows a type a file can spell: one not found comes from a crate.
     if (self_.language == "rust") {
         return {};
     }
+    // A Lua class table or a namespace: `Account.deposit` by qualified name.
     if (auto o = qualified(type, name, context, enclosing); o.certain()) {
         return o;
     }
@@ -268,7 +274,18 @@ Outcome Lookup::members(Outcome o) const {
 Outcome Lookup::member(std::string_view receiver, bool path, std::string_view name,
                        RefContext context, std::uint32_t enclosing, const TypeHint& hint) {
     const auto name_sid = consult(name);
-    if (hint.via != extract::TypeVia::none) {
+    if (self_.language == "cpp" && hint.text == "?") { // an `#if` decides whose member it is
+        auto o = member(receiver, path, name, context, enclosing, {});
+        o.demote();
+        return o;
+    }
+    if (hint.via != extract::TypeVia::none && self_.language == "cpp") {
+        if (auto o = cpp_typed(hint.text, name, context, enclosing);
+            o.kind != Outcome::Kind::none) {
+            ws_.typed_receivers += o.certain() ? 1U : 0U;
+            return o;
+        }
+    } else if (hint.via != extract::TypeVia::none) {
         // Tier 3 proved the receiver's type: it decides, even for an
         // expression receiver (`make().get()`).
         if (auto o = typed(hint, name, context, enclosing); o.certain()) {

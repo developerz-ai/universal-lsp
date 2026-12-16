@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
-#include <utility>
+#include <tuple>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -40,6 +40,9 @@ struct CppName {
         using_enum,
         hidden,
         macro,
+        /// `template <> class Box<int> {`, under `Box`; its owner is `Box`
+        /// with its namespace, its row the definition's.
+        specialization,
     };
 
     FileId file = 0;
@@ -62,9 +65,12 @@ private:
     FlatMap<Sid, std::vector<CppName>> names_;
 };
 
+/// A name, its entry, and the type of a field.
+using CppNameEntry = std::tuple<Sid, CppName, Sid>;
+
 /// Every (name, entry) a file contributes, sorted, its rows left out: two
 /// versions of a file that differ here changed what one of the names means.
-std::vector<std::pair<Sid, CppName>> cpp_name_set(StringPool& strings, const FileRecord& record);
+std::vector<CppNameEntry> cpp_name_set(StringPool& strings, const FileRecord& record);
 
 /// What of a C/C++ file reaches every file that includes it whatever names
 /// they use: its includes, using statements, aliases, inline namespaces and
@@ -74,6 +80,11 @@ std::vector<std::pair<Sid, CppName>> cpp_name_set(StringPool& strings, const Fil
 /// and such a file arriving later re-resolves its includers itself.
 std::uint64_t include_signature(const StringPool& strings, const FileRecord& record,
                                 const FileSet& files);
+
+/// `class X { ... }`, not the forward declaration `class X;`.
+inline bool cpp_has_body(const extract::FileFacts& facts, std::uint32_t def) {
+    return facts.defs.range[def].bytes.end > facts.defs.name_range[def].bytes.end;
+}
 
 /// The last segment of a `::` path.
 std::string_view cpp_last(std::string_view path);

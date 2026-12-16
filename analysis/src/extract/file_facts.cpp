@@ -260,8 +260,8 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(namespace_aliases.scope) + v(namespace_aliases.scope_kind) + v(cpp->usings.path) +
            v(cpp->usings.statement) + v(cpp->usings.scope) + v(cpp->usings.scope_kind) +
            v(cpp->usings.enumerators) + v(cpp->hidden.name) + v(cpp->hidden.at) +
-           v(cpp->hidden.scope) + v(cpp->hidden.scope_kind) + v(cpp->macro) + v(cpp->macro_at) +
-           v(cpp->conditionals) + v(cpp->condition) + v(cpp->inline_namespaces) +
+           v(cpp->hidden.scope) + v(cpp->hidden.scope_kind) + v(cpp->hidden.type) + v(cpp->macro) +
+           v(cpp->macro_at) + v(cpp->conditionals) + v(cpp->condition) + v(cpp->inline_namespaces) +
            v(cpp->argument_call) + v(cpp->argument_type) + v(cpp->arity.call) +
            v(cpp->arity.passed) + v(cpp->arity.function) + v(cpp->arity.least) +
            v(cpp->arity.most) + v(cpp->arity.parameters) + v(cpp->arity.shape) + v(cpp->angled) +

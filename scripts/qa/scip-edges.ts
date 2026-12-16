@@ -219,9 +219,9 @@ function implemented({ from, target, scip }: Judged): boolean {
     if (!/^\s*(unsafe\s+)?impl\b/.test(scip.lines(trait.path)[trait.line] ?? '')) return false;
     return scip.onLine(trait.path, trait.line).some((o) => {
       if (!type.has(o.symbol) || !trait.rest.endsWith(o.rest)) return false;
+      // `Trait<Args> for path::`, nothing else: `Wrapper<Type>` is another type.
       const between = trait.rest.slice(0, trait.rest.length - o.rest.length);
-      const head = /^(.*)\sfor\s/.exec(between)?.[1];
-      return head !== undefined && /^\w+(<.*>)?$/.test(head.trim());
+      return /^\w+(<.*>)?\s+for\s+(\w+::)*$/.test(between);
     });
   });
 }

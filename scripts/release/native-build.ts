@@ -269,7 +269,8 @@ async function macosDev(): Promise<void> {
   }
   const env = { ...(await toolchain()), CTEST_PARALLEL_LEVEL: String(availableParallelism()) };
   await stream(['cmake', '--preset', 'dev'], env);
-  await stream(['cmake', '--build', '--preset', 'dev'], env);
+  // -k 0: this lane runs once a night, so one run names every file that does not compile.
+  await stream(['cmake', '--build', '--preset', 'dev', '--', '-k', '0'], env);
   await stream(['ctest', '--preset', 'dev'], env);
 }
 

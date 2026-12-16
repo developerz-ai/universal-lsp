@@ -98,9 +98,12 @@ describe('scoreEdges', () => {
       'fn both(f: Flag, t: Three) {}',
       'struct Four<T>(T);',
       'impl<T> Flag<T> for Four<T> {}',
+      'struct Five;',
+      'impl Flag for Four<Five> {}',
+      'impl Flag for &Five {}',
     ];
     const sym = (name: string) => `rust-analyzer cargo p 1 ${name}#`;
-    const names = ['Flag', 'One', 'Two', 'Three', 'Four'];
+    const names = ['Flag', 'One', 'Two', 'Three', 'Four', 'Five'];
     const occurrences = lines.flatMap((text, line) =>
       names.flatMap((name) => {
         const at = text.search(new RegExp(`\\b${name}\\b`));
@@ -113,7 +116,7 @@ describe('scoreEdges', () => {
       'utf-16',
       new Map([['a.rs', lines.join('\n')]]),
     );
-    const at = [1, 2, 4, 6, 8];
+    const at = [1, 2, 4, 6, 8, 10];
     const types = names.map((name, id) => node(id, 'class', name, 'a.rs', at[id] as number));
     const judge = (from: number, kind = 'extends') =>
       scoreEdges(
@@ -127,6 +130,7 @@ describe('scoreEdges', () => {
     }
     expect(judge(2).adjusted.right).toBe(0); // a bound of another trait's impl
     expect(judge(3).adjusted.right).toBe(0); // both on a line that implements nothing
+    expect(judge(5).adjusted.right).toBe(0); // an argument of the type that implements it
     expect(judge(1, 'calls').adjusted.right).toBe(0);
   });
 

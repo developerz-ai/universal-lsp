@@ -6,9 +6,15 @@
 #include "support.hpp"
 
 #include <gtest/gtest.h>
+#include <tree_sitter/api.h>
 
+#include <algorithm>
 #include <array>
+#include <iterator>
+#include <memory>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -33,6 +39,40 @@ TEST(SwiftDirective, BoundariesAndPartialFormsExtract) {
         const auto facts = test::extract("swift", text);
         test::expect_well_formed(facts, text);
     }
+}
+
+/// The directive tokens the scanner handed the parser, in order.
+std::vector<std::string> directives(TSNode node) {
+    std::vector<std::string> found;
+    const std::string_view type = ts_node_type(node);
+    if (ts_node_child_count(node) == 0 && type.starts_with('#') && type.size() > 1) {
+        found.emplace_back(type);
+    }
+    for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
+        std::ranges::move(directives(ts_node_child(node, i)), std::back_inserter(found));
+    }
+    return found;
+}
+
+// Bounding the scan must not lose the directive whose keyword ends the file.
+TEST(SwiftDirective, AKeywordEndingTheFileIsStillADirective) {
+    const std::unique_ptr<TSParser, decltype(&ts_parser_delete)> parser{ts_parser_new(),
+                                                                        ts_parser_delete};
+    ASSERT_TRUE(ts_parser_set_language(parser.get(), test::language("swift").ts_language()));
+    const auto tokens = [&](std::string_view text) {
+        const std::unique_ptr<TSTree, decltype(&ts_tree_delete)> tree{
+            ts_parser_parse_string(parser.get(), nullptr, text.data(),
+                                   static_cast<std::uint32_t>(text.size())),
+            ts_tree_delete};
+        return directives(ts_tree_root_node(tree.get()));
+    };
+    using Tokens = std::vector<std::string>;
+    EXPECT_EQ(tokens("#if"), Tokens{"#if"});
+    EXPECT_EQ(tokens("#elseif"), Tokens{"#elseif"});
+    EXPECT_EQ(tokens("#else"), Tokens{"#else"});
+    EXPECT_EQ(tokens("#endif"), Tokens{"#endif"});
+    EXPECT_EQ(tokens("#if flag\nlet y = 1\n#endif"), (Tokens{"#if", "#endif"}));
+    EXPECT_EQ(tokens("#i"), Tokens{});
 }
 
 } // namespace

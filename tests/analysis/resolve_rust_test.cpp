@@ -220,4 +220,33 @@ TEST(RustNames, ATypeOfAnotherCrateLendsNoMemberOfANamesake) {
     EXPECT_FALSE(has(found, "calls[heuristic]-> src/parse.rs:Parser::parse")) << found;
 }
 
+// ripgrep's `flags/mod.rs`: a module whose files are private and whose `pub use`
+// is what the crate sees.
+TEST(RustNames, APubUseShowsTheNameOfAnotherModule) {
+    const std::string other = "pub struct Low;\npub struct Args;\n"
+                              "impl Low { pub fn stdout(&self) {} }\n";
+    const auto facade = [&](const std::string& use) {
+        return edges({{"src/main.rs", "mod flags;\nuse crate::flags::{Args, Third};\n"
+                                      "fn run(a: &Args) { a.stdout(); }\n"},
+                      {"src/flags/mod.rs", use + "\nmod args;\nmod low;\n"},
+                      {"src/flags/args.rs", "pub struct Args;\npub struct Own;\n"
+                                            "impl Args { pub fn stdout(&self) {} }\n"},
+                      {"src/flags/low.rs", other}});
+    };
+    const std::string edge = "src/main.rs:run -calls[resolved]-> src/flags/args.rs:Args::stdout";
+    for (const char* use : {"pub(crate) use crate::flags::{\n    args::Args, // ours\n"
+                            "    low::{Low, Other},\n};",
+                            "pub use self::args::Args;", "pub use args::*;"}) {
+        SCOPED_TRACE(use);
+        const auto all = facade(use);
+        EXPECT_TRUE(has(all, edge)) << all;
+    }
+    // Its own use of the name shows nothing; nor does a new name say whose it was.
+    for (const char* use : {"use self::args::Args;", "pub use self::args::Own as Args;"}) {
+        SCOPED_TRACE(use);
+        const auto all = facade(use);
+        EXPECT_FALSE(has(all, edge)) << all;
+    }
+}
+
 } // namespace

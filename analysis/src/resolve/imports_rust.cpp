@@ -104,6 +104,11 @@ ImportResolution resolve_path(const ImportRequest& r, const FileSet& files) {
                 }
             }
         }
+    } else if (const auto here = module_dir(r.importer);
+               inline_left == 0 &&
+               module_file(files, (here.empty() ? "" : here + "/") + std::string(segs[0]),
+                           *crate)) {
+        dir = here; // a child of this module: `mod args; pub use args::*;`
     } else if (module_file(files, (crate->empty() ? "" : *crate + "/") + std::string(segs[0]),
                            *crate)) {
         dir = *crate; // 2015-style crate-relative path
@@ -233,29 +238,38 @@ std::uint32_t inline_modules(const extract::FileFacts& facts, std::uint32_t impo
     return out;
 }
 
+std::optional<ImportResolution> braced_use(const extract::FileFacts& facts, std::uint32_t import,
+                                           std::string_view bound, std::string_view importer,
+                                           const FileSet& files) {
+    const auto spec = facts.str(facts.imports.spec[import]);
+    if (facts.language != "rust" || spec.find('{') == std::string_view::npos) {
+        return std::nullopt;
+    }
+    std::vector<Use> uses;
+    paths_of({}, one_line(spec), uses, 0);
+    const auto use = std::ranges::find(uses, bound, &Use::bound);
+    if (use == uses.end()) {
+        return std::nullopt;
+    }
+    return resolve_path({.language = facts.language,
+                         .importer = importer,
+                         .spec = use->spec,
+                         .bound = {},
+                         .inline_modules = inline_modules(facts, import)},
+                        files);
+}
+
 } // namespace ulsp::analysis::resolve::detail
 
 namespace ulsp::analysis::resolve {
 
 const ImportResolution& Lookup::import_of(std::uint32_t row, std::string_view bound,
                                           ImportResolution& held) const {
-    const auto& facts = self_.surface();
-    const auto spec = facts.str(facts.imports.spec[row]);
-    if (self_.language != "rust" || spec.find('{') == std::string_view::npos) {
+    auto own = detail::braced_use(self_.surface(), row, bound, ws_.files.path(file_), ws_.files);
+    if (!own) {
         return self_.imports[row];
     }
-    std::vector<detail::Use> uses;
-    detail::paths_of({}, detail::one_line(spec), uses, 0);
-    const auto use = std::ranges::find(uses, bound, &detail::Use::bound);
-    if (use == uses.end()) {
-        return self_.imports[row];
-    }
-    held = detail::resolve_path({.language = self_.language,
-                                 .importer = ws_.files.path(file_),
-                                 .spec = use->spec,
-                                 .bound = {},
-                                 .inline_modules = detail::inline_modules(facts, row)},
-                                ws_.files);
+    held = std::move(*own);
     return held;
 }
 

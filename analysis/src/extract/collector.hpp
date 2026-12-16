@@ -88,6 +88,9 @@ public:
     void add(const parse::CompiledQuery& query, const parse::Match& match,
              std::span<const Role> roles, const ExtractionRules& rules, bool from_rules);
 
+    /// Some use added since find_locals may mean a local variable.
+    bool asks_for_locals() const { return !maybe_local_.empty(); }
+
     /// Finds which `@reference.local` uses added since the last call mean a
     /// variable in `locals`, the index of their tree.
     void find_locals(const parse::LocalsIndex& locals);

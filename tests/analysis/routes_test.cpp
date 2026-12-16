@@ -91,6 +91,27 @@ TEST(Routes, AParameterIsNotTheFunctionOfItsName) {
     EXPECT_EQ(served({{"a.ts", "function show() {}\n"
                                "function add(app, show) { app.get('/x', show); }\n"}}),
               "GET /x\n");
+    EXPECT_EQ(served({{"a.go", "package a\nfunc conf() {}\n"
+                               "func add(conf int) { r.GET(\"/x\", build(conf)) }\n"}}),
+              "GET /x\n");
+    EXPECT_EQ(
+        served({{"a.rs", "fn show() {}\n"
+                         "fn add(show: H) -> R { Router::new().route(\"/x\", get(show)) }\n"}}),
+        "GET /x\n");
+    EXPECT_EQ(
+        served({{"a.py", "def show(): pass\ndef add(app, show):\n"
+                         "    app.add_api_route('/x', show)\n"
+                         "def two(app):\n    show = make()\n    app.add_api_route('/y', show)\n"
+                         "def three(app):\n    def inner(): pass\n"
+                         "    app.add_api_route('/z', inner)\n"}}),
+        "ANY /x\nANY /y\nANY /z -> a.py:three.inner\n");
+    EXPECT_EQ(
+        served({{"A.cs", "static class P { static void Show() {}\n"
+                         "  static void A(Func<int> Show) { app.MapGet(\"/x\", Show); } }\n"}}),
+        "GET /x\n");
+    EXPECT_EQ(served({{"a.lua", "local function show() end\n"
+                                "local function add(app, show) app:get(\"/x\", show) end\n"}}),
+              "GET /x\n");
 }
 
 TEST(Routes, NestJs) {

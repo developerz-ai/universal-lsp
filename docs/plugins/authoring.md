@@ -450,6 +450,18 @@ this file writes it: it is then the end of the served path, not the whole.
 Capture what states both ends. A path with no handler (`app.get("title")`, a test
 client's `client.get("/users")`) is not a route.
 
+What the official plugins leave out, because the source at hand does not state both
+ends or the shape is not read yet:
+
+- Routes made by where a file is (Next.js), by a name alone (ASP.NET's
+  `{controller}/{action}`), or by a class of handlers (Flask's `MethodView`, a
+  Django REST router, Fastify's `route({ ... })`).
+- Spring and JAX-RS annotations on an interface: there they describe a client as often.
+- Phoenix `live` and `forward`, and what is nested in a `resources` block (shown
+  without the outer resource's path); Rails `mount`, `concern`, `devise_for`,
+  `draw(:name)` files, and controllers whose file says an acronym (`MCPController`).
+- A Flask blueprint's prefix given to `register_blueprint`, Vapor paths in pieces.
+
 ## Completion
 
 ```lua

@@ -78,6 +78,15 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
             out.add(*rooted, m, rooted_roles, rules, queries.rooted_from_rules(m.pattern));
         }));
     }
+    if (const auto* q = queries.scope_query(); !locals && q != nullptr && out.asks_for_locals()) {
+        // A route's handler is named in this file: it may be a parameter. Most
+        // files have no route, and pay for no run of this query.
+        parse::RunResult r;
+        const parse::RunOptions whole{
+            .match_limit = rules.match_limit, .stop = context.stop, .locals = nullptr};
+        locals.emplace(parse::LocalsIndex::build(*q, root, source, whole, r));
+        status.fold(r);
+    }
     if (locals) {
         out.find_locals(*locals);
     }

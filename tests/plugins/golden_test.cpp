@@ -21,6 +21,7 @@
 #include "analysis/parse/query_runner.hpp"
 #include "engine/core/arena.hpp"
 #include "engine/lsp/highlight.hpp"
+#include "engine/plugin/official.hpp"
 #include "engine/plugin/registry.hpp"
 
 #include <gtest/gtest.h>

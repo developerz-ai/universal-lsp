@@ -59,7 +59,7 @@ std::optional<Tier> Service::tier(const analysis::parse::Language* language) con
     }
     // Type rules (analysis/types/rules.hpp) give typed hover and inlay hints
     // (T3); tags name definitions and references: enough for navigation (T2).
-    if (analysis::types::builtin_type_rules(language->id()) != nullptr) {
+    if (analysis::types::has_builtin_type_rules(language->id())) {
         return Tier::semantics;
     }
     return language->grammar().tags_query.empty() ? Tier::syntax : Tier::structure;

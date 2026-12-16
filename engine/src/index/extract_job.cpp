@@ -184,6 +184,8 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
             return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
         } catch (const std::bad_alloc&) {
             throw; // the process is out of memory, not this file
+        } catch (const core::PluginError&) {
+            throw; // a language's plugin did not load: no fault of this file to record
         } catch (const std::exception& e) {
             // The job seam: this file fails alone, a file node with no
             // definitions and the reason; logged and counted by the caller.

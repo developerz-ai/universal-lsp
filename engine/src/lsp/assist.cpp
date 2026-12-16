@@ -6,8 +6,8 @@
 // keywords and snippets — or the grammar's keyword tokens when the plugin
 // declares none; either list narrowed to what the grammar accepts at the
 // cursor, syntax.cpp).
+#include "analysis/official_languages.hpp"
 #include "engine/index/queries.hpp"
-#include "engine/plugin/registry.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
 
@@ -300,16 +300,11 @@ std::int64_t completion_kind(DefKind kind) noexcept {
     return 1;
 }
 
-/// The official plugins' completion tables, loaded once.
-const plugin::Registry& plugins() {
-    static const plugin::Registry registry = [] {
-        plugin::LoadOptions options;
-        for (const auto& grammar : analysis::grammars()) {
-            options.official_grammars.emplace_back(grammar.id);
-        }
-        return plugin::Registry(plugin::load_official_plugins(options), options.budget);
-    }();
-    return registry;
+/// The `completion` table of the language's plugin.
+const plugin::CompletionRules& completion_rules(std::string_view language) {
+    static const plugin::CompletionRules none;
+    const auto* row = analysis::find_official_row(language);
+    return row == nullptr ? none : analysis::official_language(*row).completion;
 }
 
 bool starts_with_folded(std::string_view label, std::string_view prefix) {
@@ -424,19 +419,18 @@ rpc::MutVal completion(Service& service, rpc::RequestContext& context, const Vie
             }
         }
     }
-    const auto match = plugins().for_language(view->language()->id());
-    const bool declared = match && !match->plugin->rules.completion.keywords.empty();
+    const plugin::CompletionRules& rules = completion_rules(view->language()->id());
     // Only the keywords the grammar accepts here, where the tree can say.
     const auto here =
         keywords_accepted_at(*view->language(), ts_tree_root_node(tree.get()), text, begin);
-    for (const std::string& keyword : declared ? match->plugin->rules.completion.keywords
-                                               : grammar_keywords(*view->language())) {
+    for (const std::string& keyword :
+         rules.keywords.empty() ? grammar_keywords(*view->language()) : rules.keywords) {
         if (!here || here->offers(keyword)) {
             add(keyword, 14, {}, {});
         }
     }
-    if (match && service.client().snippets) {
-        for (const auto& snippet : match->plugin->rules.completion.snippets) {
+    if (service.client().snippets) {
+        for (const auto& snippet : rules.snippets) {
             add(snippet.label, 15, snippet.detail, snippet.body);
         }
     }

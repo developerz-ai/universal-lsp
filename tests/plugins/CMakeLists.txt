@@ -2,12 +2,18 @@
 # compiles against its grammar; the plugin tables and queries agree.
 # plugins_golden_test: per-language samples under tests/plugins/<lang>/, their
 # outline, FileFacts and resolved edges against a checked-in `.golden`.
+# plugins_language_table_test: the table the build makes of the plugins, and every
+# extractor version read from it, against the plugins loaded.
 # plugins_languages_doc_test: docs/plugins/languages.md is generated from the
 # registry; this is its --check.
 
 ulsp_add_test(plugins_official_test
     SOURCES official_plugins_test.cpp
     LINK    ulsp::engine ulsp::analysis)
+
+ulsp_add_test(plugins_language_table_test
+    SOURCES language_table_test.cpp
+    LINK    ulsp::analysis)
 
 ulsp_add_test(plugins_golden_test
     SOURCES golden_test.cpp

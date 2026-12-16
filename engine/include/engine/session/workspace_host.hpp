@@ -62,8 +62,7 @@ std::string_view to_string(CacheRole role) noexcept;
 
 struct HostOptions {
     /// Null: LanguageRegistry::builtin(), built by the first workspace that loads
-    /// (`languages`). Building it runs every official plugin's Lua, which a
-    /// process that only hosts cold workspaces never needs.
+    /// (`languages`): a process that only hosts cold workspaces never needs it.
     const analysis::parse::LanguageRegistry* registry = nullptr;
     const core::Clock* clock = nullptr;
     /// Null: nothing is logged.
@@ -127,9 +126,8 @@ struct HostStatus {
 };
 
 /// The languages a host with `options` parses: the registry it names, else the
-/// builtin one, built now if this is its first use in the process. Throws
-/// PluginError naming the official plugin that does not load — to the request
-/// whose workspace is loading, and again to the next one. Thread-safe.
+/// builtin one, built now if this is its first use in the process. Loads no
+/// plugin: that is each language's own first use. Thread-safe.
 const analysis::parse::LanguageRegistry& languages(const HostOptions& options);
 
 /// LanguageRegistry::drop_queries for those languages (a process going to rest).

@@ -5,6 +5,7 @@
 #include "engine/core/error.hpp"
 #include "engine/install/plugin_command.hpp"
 #include "engine/plugin/lockfile.hpp"
+#include "engine/plugin/official.hpp"
 #include "engine/plugin/registry.hpp"
 #include "engine/plugin/store.hpp"
 #include "plugin_archive_fixture.hpp"

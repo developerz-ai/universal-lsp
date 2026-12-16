@@ -171,26 +171,14 @@ struct TypeRules {
     friend bool operator==(const TypeRules&, const TypeRules&) = default;
 };
 
-/// The rules for `language_id`, or null: the language has no Tier 3. Every
-/// language's rules are held as saved bytes (`save`) and become a TypeRules
-/// the first time one is asked for, so a process pays for the languages it
-/// extracts. Thread-safe; the pointer is valid for the process.
-/// Throws `ConfigError` (seam types::builtin_type_rules) when a rule table
-/// names one node type twice (one `annotation` row beside another is allowed).
+/// Whether `language_id` has type rules (Tier 3). Loads no plugin.
+bool has_builtin_type_rules(std::string_view language_id) noexcept;
+
+/// The rules for `language_id`, or null: the language has no Tier 3. They come
+/// with the language's plugin, loaded when one of its files is first extracted
+/// (analysis/official_languages.hpp). Thread-safe; the pointer is valid for
+/// the process. Throws PluginError when the plugin does not load.
 const TypeRules* builtin_type_rules(std::string_view language_id);
-
-/// `fingerprint` of the rules for `language_id` ("" when it has none), without
-/// keeping them: what a language's extractor version hashes.
-std::string builtin_type_fingerprint(std::string_view language_id);
-
-/// How many languages' rules builtin_type_rules has built so far.
-std::size_t builtin_type_rules_built();
-
-/// Rules as bytes and back, losslessly: a few dozen bytes a row against the
-/// ~700 of a NodeRule. `restore` throws InvariantError for bytes `save` did
-/// not write.
-std::string save(const TypeRules& rules);
-TypeRules restore(std::string_view saved);
 
 /// A plugin's compiled `types` table as rules. Throws `ConfigError` for a
 /// role, form or style name this engine does not know.

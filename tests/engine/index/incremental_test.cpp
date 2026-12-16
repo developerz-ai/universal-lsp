@@ -2,9 +2,14 @@
 // resolver and the materializer from the cache's RESOLVE section and
 // re-resolves only the files a change can affect. Pinned by counters, and by
 // answers equal to a fresh index of the same tree.
+#include "analysis/official_languages.hpp"
 #include "engine/index/extract_job.hpp"
+#include "engine/plugin/manifest.hpp"
 #include "engine/watch/watcher.hpp"
 #include "index_fixture.hpp"
+
+#include <atomic>
+#include <optional>
 
 namespace ulsp::test {
 namespace {
@@ -293,6 +298,36 @@ TEST_F(HeaderLanguageTest, OneThatComesBackMidJobIsNotNamedFromNothing) {
     ASSERT_EQ(out.size(), 1U);
     EXPECT_EQ(out[0].kind, indexer::ExtractOutcome::Kind::vanished);
     EXPECT_FALSE(out[0].problem.empty());
+    EXPECT_EQ(counters.parsed.load(), 0U);
+}
+
+// A plugin is loaded when its language's first file is extracted. One that does not
+// load is no fault of that file: recorded as one, it would be cached as a file
+// without symbols.
+TEST_F(HeaderLanguageTest, APluginThatDoesNotLoadFailsTheJobNotTheFile) {
+    static std::atomic<int> loads{0};
+    loads = 0;
+    const auto registry = analysis::parse::LanguageRegistry::official(
+        [](const analysis::OfficialRow& row) -> const analysis::OfficialLanguage& {
+            ++loads;
+            (void)plugin::load_plugin(
+                "plugins/" + std::string(row.dir),
+                [](std::string_view) { return std::optional<std::string>("return { name = 1 }"); },
+                {});
+            return analysis::official_language(row);
+        });
+    core::BackgroundPool pool(1);
+    indexer::ExtractCounters counters;
+    std::vector<indexer::ExtractRequest> requests(1);
+    requests[0].path = "native/shape.h";
+    const auto nothing_cached = [](const analysis::extract::FactsKey&) {
+        return std::shared_ptr<const indexer::Extracted>{};
+    };
+    EXPECT_THROW(indexer::run_extract_jobs(repo(), requests, registry, nothing_cached, pool,
+                                           counters, nullptr),
+                 core::PluginError);
+    EXPECT_EQ(loads.load(), 1) << "the job failed before it asked for the plugin";
+    EXPECT_EQ(counters.failed.load(), 0U) << "recorded as a failure of the file";
     EXPECT_EQ(counters.parsed.load(), 0U);
 }
 

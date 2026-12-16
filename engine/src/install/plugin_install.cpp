@@ -3,6 +3,7 @@
 #include "engine/core/private_dir.hpp"
 #include "engine/install/plugin_tree.hpp"
 #include "engine/plugin/lockfile.hpp"
+#include "engine/plugin/official.hpp"
 #include "engine/plugin/registry.hpp"
 #include "engine/plugin/store.hpp"
 #include "install/config_lease.hpp"

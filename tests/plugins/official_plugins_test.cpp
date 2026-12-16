@@ -4,6 +4,7 @@
 // vendored grammar fails here, not in a user's editor. And the rule tables agree
 // with the queries that implement them.
 #include "analysis/grammars.hpp"
+#include "engine/plugin/official.hpp"
 #include "engine/plugin/registry.hpp"
 
 #include <gtest/gtest.h>

@@ -425,14 +425,12 @@ What moved it:
 
 - **The language registry is built by the first workspace that loads**
   (`session::languages`, `HostOptions::registry == nullptr`), not by the process that
-  hosts it. `LanguageRegistry::builtin()` runs all 53 official plugins' Lua — parse, run in
+  hosts it. `LanguageRegistry::builtin()` then ran every official plugin's Lua — parse, run in
   a fresh sandbox each, schema validation, rule compilation — and was 50.7 M of the 55.0 M
   instructions a runner executed before reading its first request. A daemon nobody has
   opened a workspace in, and an MCP session that has only shaken hands, never build it;
-  going to rest drops compiled queries only when it was built (`session::drop_queries`). A
-  plugin that does not load is a `PluginError` naming the plugin and the key, thrown to
-  the request whose workspace is loading and again to the next one — never a registry
-  with a language missing. Guard: `engine_lazy_languages_test`.
+  going to rest drops compiled queries only when it was built (`session::drop_queries`).
+  Guard: `engine_lazy_languages_test`.
 
 Where a warm fresh-process `search` goes (this repository's `engine analysis graph-lite
 tests scripts docs plugins`, 1,617 files, 20,674 symbols, 7.8 MB cache; 144.2 M
@@ -465,20 +463,35 @@ Looked at and left alone, with the reason:
 - **`analysis::grammars()`** calls 63 entry points that each return a constant pointer:
   not measurable.
 
-Still open:
+### One plugin per language used (2026-12-16)
 
-- **Per-language plugin loading.** The 35% above is paid for 53 plugins when a repository
-  uses one to ten. Loading one plugin on a language's first file needs what no layer has
-  today: the detection tables (extensions, file names, shebangs, aliases) and the LSP tier
-  of every language without running its Lua — a generated table, checked against the
-  plugins by a test — then `parse::Language` loading its rules on first use, a
-  per-plugin entry point beside `plugin::load_official_plugins`, and a checkpoint that
-  records extractor versions only for the languages it holds
-  (`workspace_checkpoint.cpp` records all of them, which forces all). Expected: about
-  −45 M instructions on a single-language warm CLI query, and the LSP `initialize`
-  matching MCP's.
-- **One Lua state for the whole official load** instead of 53 sandboxes: −7.8 M (16% of
-  the load) with no change of shape.
+The 35% above was paid for every plugin when a repository uses one to ten. Now the build
+loads them and writes a table of what a process must know of a language it does not parse
+(`analysis/official_languages.hpp`,
+[ADR 0021](../architecture/decisions/0021-official-plugins-load-on-first-use.md)), and a
+plugin is loaded when its language's rules are first read. A process that answers from a
+warm cache loads none. main at e43d020 against this change, both `bench` preset, same box,
+other builds running (load 15–19): instructions are callgrind's, the least of 5 runs (3
+for the runners); wall time is the least of 40 processes, spawn included; allocations are
+memcheck's totals.
+
+| Metric                                                   |  Before |       After | Change |
+| -------------------------------------------------------- | ------: | ----------: | -----: |
+| warm CLI `search`, this repository, instructions         | 179.9 M | **123.6 M** |   −31% |
+| — wall, least                                            | 59.7 ms | **45.7 ms** |        |
+| — heap blocks allocated                                  |  93,726 |  **43,348** |   −54% |
+| — peak RSS                                               | 31.5 MB | **30.1 MB** |        |
+| warm CLI `search`, 60 Python files, instructions         |  64.0 M |   **7.6 M** |   −88% |
+| — wall, least                                            | 35.8 ms | **14.9 ms** |        |
+| — heap blocks allocated                                  |  52,411 |   **2,040** |   −96% |
+| — peak RSS                                               | 17.4 MB | **16.2 MB** |        |
+| LSP runner, start to `initialize` answered, instructions |  62.2 M |   **5.3 M** |   −91% |
+| MCP runner, start to `initialize` answered, instructions |   4.3 M |       4.3 M |   none |
+
+Every language's extractor version is the same before and after (`ulsp doctor` of both
+binaries compared), so no cache is extracted again. Guards: `engine_lazy_languages_test`
+counts plugin loads, `plugins_language_table_test` holds the table and the versions
+against the plugins.
 
 ## Measured: deeper extraction back inside the cache and memory targets (2026-12-15)
 

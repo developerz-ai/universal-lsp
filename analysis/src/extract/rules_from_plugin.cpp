@@ -1,6 +1,6 @@
 #include "analysis/extract/rules_from_plugin.hpp"
 
-#include "engine/plugin/registry.hpp"
+#include "engine/plugin/official.hpp"
 
 #include <cstdint>
 
@@ -76,6 +76,39 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
                    .members_only = rt.members_only,
                    .unseen_names = static_cast<UnseenNames>(rt.unseen_names.value_or(0))};
     return r;
+}
+
+void append_framed(std::string& out, std::string_view part) {
+    out += std::to_string(part.size());
+    out += ':';
+    out += part;
+}
+
+std::string rules_fingerprint(const ExtractionRules& rules, std::string_view types) {
+    std::string out;
+    append_framed(out, rules.qualifier);
+    append_framed(out, rules.setter_suffix);
+    for (const auto& k : rules.keywords) {
+        append_framed(out, k.token + "/" + std::to_string(static_cast<int>(k.visibility)) + "/" +
+                               std::to_string(k.modifiers));
+    }
+    for (const auto& w : rules.wrappers) {
+        append_framed(out, w);
+    }
+    append_framed(out, std::to_string(static_cast<int>(rules.name_visibility)));
+    append_framed(out, std::to_string(rules.match_limit));
+    const auto& rc = rules.receivers;
+    append_framed(out, std::string{"receivers/"} + (rc.arrow ? "a" : "") + (rc.colon ? "c" : "") +
+                           (rc.type_call ? "t" : "") + (rc.literal ? "l" : "") +
+                           (rc.any_case_literal ? "L" : "") + (rc.new_method ? "n" : "") + "/" +
+                           std::to_string(static_cast<int>(rc.declarations)) +
+                           (rc.implicit_self ? "/s" : "/") + (rc.directory_package ? "d" : "") +
+                           (rc.members_only ? "m" : "") + "/" +
+                           std::to_string(static_cast<int>(rc.unseen_names)));
+    if (!types.empty()) {
+        append_framed(out, types);
+    }
+    return out;
 }
 
 } // namespace ulsp::analysis::extract

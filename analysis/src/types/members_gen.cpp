@@ -331,7 +331,9 @@ void Generator::receiver_method(TSNode n, const NodeRule& r, TSNode receiver, in
     const bool extension = parameters.size() == 1 && ts_node_is_null(instance) &&
                            annotation_rule(parameters.front()) != nullptr;
     if (extension) {
+        push_scope(field(n, r.type_parameters)); // `fun <T> T.also()`: no class `T`
         const auto type = annotation(parameters.front(), depth + 1);
+        pop_scope();
         const Term term = store_.term(type);
         if (term.kind == TermKind::nominal && term.count == 0) {
             self = type;

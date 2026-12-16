@@ -7,7 +7,9 @@
 //                                         kind: see DefKind (to_string names);
 //                                         @qualifier: an explicit owner (Go
 //                                         receiver, Rust impl type, C++ Foo::);
-//                                         a second one is joined after it;
+//                                         a second one is joined after it; one
+//                                         that starts with the separator
+//                                         (Ruby `::Foo`) is from the root;
 //                                         @qualifier.absolute: not under the
 //                                         enclosing definition (Elixir
 //                                         `defimpl Proto, for: T` is Proto.T);

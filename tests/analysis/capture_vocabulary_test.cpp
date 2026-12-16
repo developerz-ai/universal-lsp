@@ -162,6 +162,28 @@ TEST(CaptureVocabulary, ARubyInstanceVariableKeepsItsType) {
                 "a.rb:Orders::run -calls[resolved]-> a.rb:Repo::find");
 }
 
+TEST(KotlinExtensions, AreOwnedByTheirReceiver) {
+    graph::CodeGraph g;
+    test::load(g, {{"a/Store.kt", "package a\nclass Store\nclass Cache\n"
+                                  "fun Store.tidy(): Store = this\n"
+                                  "fun Store.sweep() { tidy() }\n"
+                                  "fun Json.str(): String = \"\"\n"
+                                  "fun Yaml.str(): String = \"\"\n"
+                                  "fun <T> T.same(): T = this\n"
+                                  "fun read(json: Json) { json.str() }\n"}});
+    const auto found = test::reference_edges(g);
+    for (const auto* edge : {
+             "a/Store.kt:Store.sweep -calls[resolved]-> a/Store.kt:Store.tidy\n", // bare, on `this`
+             "a/Store.kt:read -calls[resolved]-> a/Store.kt:Json.str\n", // a library's type
+         }) {
+        EXPECT_NE(found.find(edge), std::string::npos) << edge << found;
+    }
+    EXPECT_EQ(found.find("Yaml.str"), std::string::npos) << found;
+    const auto f = test::extract("kotlin", "fun <T> T.same(): T = this\nfun a.b.Store.far() {}\n");
+    EXPECT_NE(test::find_def(f, "same"), extract::kNone) << "its receiver may be a parameter";
+    EXPECT_NE(test::find_def(f, "far"), extract::kNone);
+}
+
 TEST(PhpReceivers, ATypedPropertyTypesThisArrow) {
     graph::CodeGraph g;
     test::load(g, {{"a.php", "<?php\nclass Repo { public function find() {} }\n"

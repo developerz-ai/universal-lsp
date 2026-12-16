@@ -41,6 +41,8 @@ L166 class ::Rooted::Thing
 L168 module Outer
 L169 class ::Rooted::Inner
 L170 module ::Rooted::Deep::Kit
+L171 class ::Rooted::One::Two::Three::Four
+L172 class ::Alone
 
 ## facts
 language ruby
@@ -100,9 +102,11 @@ def method patched @161:3-161:19 name@161:7-161:14 sig="def patched; end"
 def class A::B::C::D @164:1-164:22 name@164:16-164:17 sig="class A::B::C::D; end"
 def module A::B::C::E @165:1-165:23 name@165:17-165:18 sig="module A::B::C::E; end"
 def class Rooted::Thing @166:1-166:27 name@166:17-166:22 sig="class ::Rooted::Thing; end"
-def module Outer @168:1-171:4 name@168:8-168:13 sig="module Outer"
+def module Outer @168:1-173:4 name@168:8-168:13 sig="module Outer"
   def class Rooted::Inner @169:3-169:29 name@169:19-169:24 sig="class ::Rooted::Inner; end"
   def module Rooted::Deep::Kit @170:3-170:34 name@170:26-170:29 sig="module ::Rooted::Deep::Kit; end"
+  def class Rooted::One::Two::Three::Four @171:3-171:45 name@171:36-171:40 sig="class ::Rooted::One::Two::Three::Four; end"
+  def class Alone @172:3-172:21 name@172:11-172:16 sig="class ::Alone; end"
 ref call require @4:1-4:8
 ref call require_relative @5:1-5:17
 ref call require_relative @6:1-6:17
@@ -198,6 +202,10 @@ ref constant Rooted @166:9-166:15 in=Rooted::Thing recv=class
 ref constant Rooted @169:11-169:17 in=Rooted::Inner recv=class
 ref constant Rooted @170:12-170:18 in=Rooted::Deep::Kit recv=module
 ref constant Deep @170:20-170:24 in=Rooted::Deep::Kit recv=?
+ref constant Rooted @171:11-171:17 in=Rooted::One::Two::Three::Four recv=class
+ref constant One @171:19-171:22 in=Rooted::One::Two::Three::Four recv=?
+ref constant Two @171:24-171:27 in=Rooted::One::Two::Three::Four recv=?
+ref constant Three @171:29-171:34 in=Rooted::One::Two::Three::Four recv=?
 bind Point: Struct in=Shop::Point
 bind Point: Struct in=Shop::Point
 import "json" @4:1-4:15

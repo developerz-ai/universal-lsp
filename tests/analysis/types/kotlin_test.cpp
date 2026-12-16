@@ -115,6 +115,7 @@ TEST(TypesKotlin, AnExtensionsThisIsItsReceiver) {
     EXPECT_EQ(test::type_at(in, text, "x ="), "Store");
     EXPECT_EQ(test::type_at(in, text, "y ="), "Store");
     EXPECT_EQ(stored(text, "App.store"), "Cache");
+    EXPECT_EQ(stored("fun <T> T.same(): T = this\n", "same"), "") << "a type parameter";
 }
 
 TEST(TypesKotlin, WhatIsStoredForOtherFiles) {

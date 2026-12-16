@@ -196,6 +196,8 @@ Seven more captures say what a shape alone does not:
 - `@definition.<kind>.member`: written inside a function, owned by the class around it: a PHP
   promoted parameter, Ruby's `@radius = 1`. The first per qualified name is kept, and what the
   declaration refers to still belongs to the function.
+- A `@qualifier` that starts with the language's separator (Ruby `class ::Shop::Store`) is the path from
+  the root: the definitions around it are not part of the name.
 - `@reference.inherit` with a `@qualifier`: the base belongs to the type the qualifier names in this
   file: Swift's `extension Outer.Inner: Base`.
 - `@reference.inherit.unnamed`: something has the base, but nothing with a name: Ruby's

@@ -8,3 +8,8 @@ function shop_debug(): bool
 {
     return SHOP_DEBUG;
 }
+
+define("QUOTED", 2);
+define(value: 3, constant_name: "NAMED");
+define("SHOP_{$part}", 4);
+define(value: "NOT_A_NAME", case_insensitive: true);

@@ -294,6 +294,7 @@ add_library(ulsp_index
     src/session/change_log.cpp
     src/session/demand.cpp
     src/session/federation.cpp
+    src/session/host_requests.cpp
     src/session/host_state.cpp
     src/session/memory_budget.cpp
     src/session/session.cpp

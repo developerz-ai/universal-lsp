@@ -210,7 +210,7 @@ std::string federated_uses(const WorkspaceRegistry& registry, const WorkspaceHos
         if (host.get() == &own || !host->loaded()) {
             continue;
         }
-        const Answerable other = host->prepare({}, stop, deadline);
+        const Answerable other = host->prepare_for_neighbour({}, stop, deadline);
         if (!other.snapshot) {
             continue;
         }

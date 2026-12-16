@@ -3,9 +3,10 @@
 // MCP tools and every other session naming that root use. Adding a folder
 // starts its load — from the cache, or indexed in the background when nobody
 // ran `ulsp init` — kept fresh by the host's watcher (out-of-editor writes are
-// the default case), and read here only through published snapshots, never
-// waited for: a request answers from the open documents alone while a
-// folder's index is still loading.
+// the default case), and read here through published snapshots. The first
+// load is never waited for: a request answers from the open documents alone
+// meanwhile. A folder evicted later (idle, or over the memory budget) reloads
+// from its cache for the next request, which waits for it.
 #ifndef ULSP_ENGINE_SRC_LSP_FOLDERS_HPP
 #define ULSP_ENGINE_SRC_LSP_FOLDERS_HPP
 
@@ -17,6 +18,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,9 +35,14 @@ struct Folder {
     /// As of when the folder was added, like the index's own.
     workspace::Config config;
 
-    /// The newest published snapshot; null while loading or unavailable.
-    /// Never waits.
-    indexer::SnapshotPtr snapshot() const;
+    /// What a request answers from: the newest published snapshot, an evicted
+    /// workspace reloaded first. Null while the first load runs, when the
+    /// folder is unavailable, or when a reload outlasts the answer deadline.
+    /// Counts as a use of the workspace. Throws Cancelled when `stop` fires.
+    indexer::SnapshotPtr snapshot(const std::stop_token& stop) const;
+
+    /// The newest published snapshot as it is: no use, no reload, no wait.
+    indexer::SnapshotPtr peek() const;
 };
 
 using FolderPtr = std::shared_ptr<const Folder>;

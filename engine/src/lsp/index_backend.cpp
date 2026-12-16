@@ -39,7 +39,9 @@ public:
         service_.attach(server);
         publisher_ = std::make_unique<detail::DiagnosticsPublisher>(
             *service_.options().clock, service_.options().diagnostics_delay,
-            [this](const detail::DocView& view) { publish(view); });
+            [this](const detail::DocView& view, const std::stop_token& stop) {
+                publish(view, stop);
+            });
         detail::register_syntax(service_, dispatcher);
         detail::register_semantic_tokens(service_, dispatcher);
         detail::register_navigation(service_, dispatcher);
@@ -97,17 +99,22 @@ public:
     void opened(std::string_view uri, std::string_view language_id, std::int64_t version,
                 std::string_view text) override {
         const ViewPtr view = service_.documents().open(uri, language_id, version, text);
+        wake(*view);
         interactive(*view, true);
         publisher_->schedule(view);
     }
 
     void changed(std::string_view uri, std::int64_t version,
                  std::span<const ByteEdit> edits) override {
-        publisher_->schedule(service_.documents().change(uri, version, edits));
+        const ViewPtr view = service_.documents().change(uri, version, edits);
+        wake(*view);
+        publisher_->schedule(view);
     }
 
     void saved(std::string_view uri) override {
-        publisher_->schedule(service_.documents().save(uri));
+        const ViewPtr view = service_.documents().save(uri);
+        wake(*view);
+        publisher_->schedule(view);
     }
 
     void closed(std::string_view uri) override {
@@ -129,9 +136,8 @@ public:
     void files_changed(std::span<const std::string> /*uris*/) override {
         // A hint: ask each index to integrate what its watcher has seen now.
         for (const detail::FolderPtr& folder : service_.folders().all()) {
-            if (folder->host != nullptr && folder->snapshot()) {
-                // Queued on the host; nothing here waits for it.
-                static_cast<void>(folder->host->settle({}, std::chrono::milliseconds{0}));
+            if (folder->host != nullptr) {
+                folder->host->integrate_disk();
             }
         }
     }
@@ -153,6 +159,16 @@ private:
         return false;
     }
 
+    /// The user works on `view`: its workspace is in use, and reloads now if it
+    /// was evicted, so the next request finds it ready.
+    void wake(const detail::DocView& view) {
+        if (const auto& path = view.path()) {
+            if (const auto hit = service_.folders().locate(*path)) {
+                hit->folder->host->wake();
+            }
+        }
+    }
+
     void interactive(const detail::DocView& view, bool open) {
         const std::optional<std::filesystem::path>& path = view.path();
         if (!path) {
@@ -164,14 +180,14 @@ private:
         }
     }
 
-    void publish(const detail::DocView& view) {
+    void publish(const detail::DocView& view, const std::stop_token& stop) {
         if (service_.documents().find(view.uri()) == nullptr) {
             return; // closed while it waited: its diagnostics were cleared
         }
         std::vector<detail::IndexDiagnostic> extra;
         if (const auto& path = view.path()) {
             if (const auto hit = service_.folders().locate(*path)) {
-                if (const auto snap = hit->folder->snapshot()) {
+                if (const auto snap = hit->folder->snapshot(stop)) {
                     extra =
                         detail::layer_diagnostics(view, *snap, hit->folder->root, hit->relative);
                 }

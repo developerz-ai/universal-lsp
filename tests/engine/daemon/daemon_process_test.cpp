@@ -8,6 +8,7 @@
 #include "engine/cache/usage.hpp"
 #include "engine/daemon/protocol.hpp"
 #include "engine/lsp/uri.hpp"
+#include "engine/mcp/tool_env.hpp"
 #include "engine/version.h"
 
 #include <asio/read_until.hpp>
@@ -16,6 +17,7 @@
 #include <atomic>
 #include <fstream>
 #include <iterator>
+#include <regex>
 #include <stop_token>
 #include <thread>
 #include <vector>
@@ -172,6 +174,44 @@ TEST_F(DaemonProcessTest, StopDrainsAndAnIdleDaemonExitsByItself) {
     EXPECT_EQ(session.process->wait(), 0) << "the daemon closed the session";
     EXPECT_TRUE(test::wait_until([&] { return !alive(pid); }));
     EXPECT_FALSE(daemon::connect_local(socket()));
+}
+
+// Agents keep a session open for days: an idle project leaves memory under it,
+// and the session goes on as if it had not.
+TEST_F(DaemonProcessTest, AnIdleWorkspaceIsOffloadedUnderAnAttachedSessionAndComesBack) {
+    extra_env_["ULSP_WORKSPACE_IDLE_MS"] = "50";
+    test::make_chain_repo(repo("a"), "alpha", 5);
+    auto session = mcp(repo("a"));
+    ASSERT_TRUE(test::settled(session.client->settle()));
+    const std::string first = session.client->tool("search", R"({"query":"alphaFn3"})");
+    const std::regex handle_shape("#[0-9a-f]{6,}");
+    std::smatch handle;
+    ASSERT_TRUE(std::regex_search(first, handle, handle_shape)) << first;
+    const ProcessId pid = daemon_pid();
+    // Asking the status tool, over and over, is not the project in use.
+    const auto evicted = [&] {
+        const std::string status = session.client->tool("status");
+        return field(status, "state") == "evicted" && field(status, "sessions") == "1";
+    };
+    ASSERT_TRUE(test::wait_until(evicted)) << session.client->tool("status");
+
+    test::write_file(repo("a") / "src/new.ts", "export function freshOne(): void {}\n");
+    // The first answer is the one that counts, unless it ran into its deadline (a
+    // sanitizer build on a busy machine): then it is the one after the catch-up.
+    const auto answers = [&](const char* tool, const std::string& args, const char* expected) {
+        const auto found = [&] {
+            return session.client->tool(tool, args).find(expected) != std::string::npos;
+        };
+        const auto asked = std::chrono::steady_clock::now();
+        return found() || (std::chrono::steady_clock::now() - asked >= mcp::default_deadline &&
+                           test::wait_until(found));
+    };
+    EXPECT_TRUE(answers("search", R"({"query":"freshOne"})", "src/new.ts"));
+    ASSERT_TRUE(test::wait_until(evicted));
+    EXPECT_TRUE(answers("symbol", R"({"name":")" + handle.str() + R"("})", "alphaFn3"));
+    EXPECT_EQ(daemon_pid(), pid) << "the attached session keeps the daemon up";
+    session.process->close_input();
+    EXPECT_EQ(session.process->wait(), 0);
 }
 
 TEST_F(DaemonProcessTest, TwoTeamsOnTwoReposGetTheirOwnAnswersWithNoCrossTalk) {

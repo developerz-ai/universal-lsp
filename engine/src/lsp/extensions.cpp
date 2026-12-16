@@ -55,7 +55,7 @@ rpc::MutVal settle(Service& service, rpc::RequestContext& context) {
                 throw core::ConfigError("ulsp/settle", folder->problem,
                                         "fix the folder and reopen it");
             }
-            const indexer::SnapshotPtr before = folder->host->latest();
+            const indexer::SnapshotPtr before = folder->peek();
             const session::Answerable answer = folder->host->settle(context.stop(), timeout);
             const bool finished = !answer.timed_out && answer.snapshot != nullptr;
             settled = settled && finished;
@@ -99,8 +99,8 @@ FolderPtr pick_folder(Service& service, const rpc::JsonValue& params) {
     return all.empty() ? nullptr : all.front();
 }
 
-indexer::SnapshotPtr ready(const FolderPtr& folder) {
-    indexer::SnapshotPtr snap = folder ? folder->snapshot() : nullptr;
+indexer::SnapshotPtr ready(const FolderPtr& folder, const std::stop_token& stop) {
+    indexer::SnapshotPtr snap = folder ? folder->snapshot(stop) : nullptr;
     if (!snap) {
         throw rpc::RpcError(rpc::ErrorCode::content_modified, "ulsp/*",
                             "the workspace index is not ready" +
@@ -130,12 +130,12 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
             }
         }
         if (!snap) {
-            folder = context_of(service, *view).folder;
-            snap = ready(folder);
+            folder = context_of(service, *view, context.stop()).folder;
+            snap = ready(folder, context.stop());
         }
     } else {
         folder = pick_folder(service, params);
-        snap = ready(folder);
+        snap = ready(folder, context.stop());
         std::vector<std::string> unknown;
         if (params.field("symbol").present()) {
             for (const Row row :
@@ -186,7 +186,7 @@ rpc::MutVal explore(Service& service, rpc::RequestContext& context) {
     const rpc::JsonValue& params = context.params();
     const FolderPtr folder = pick_folder(service, params);
     const mcp::ToolEnv env{
-        ready(folder),
+        ready(folder, context.stop()),
         folder->root,
         mcp::Deadline(*service.options().clock, mcp::default_deadline, context.stop()),
         nullptr,
@@ -216,12 +216,17 @@ rpc::MutVal status(Service& service, rpc::RequestContext& context) {
         rpc::MutVal entry = out.object();
         out.set(entry, "uri", out.string(folder->uri));
         out.set(entry, "root", out.string(folder->root.generic_string()));
-        const indexer::SnapshotPtr snap = folder->snapshot();
+        const indexer::SnapshotPtr snap = folder->peek();
         const std::string problem =
             folder->host == nullptr ? folder->problem : folder->host->status().problem;
         const bool complete = snap && snap->status().reconciled && snap->status().pending.empty();
+        const bool evicted =
+            folder->host != nullptr && folder->host->state() == session::HostState::evicted;
         out.set(entry, "state",
-                out.string(complete ? "ready" : (problem.empty() ? "loading" : "unavailable")));
+                out.string(complete           ? "ready"
+                           : !problem.empty() ? "unavailable"
+                           : evicted          ? "evicted" // the next request reloads it
+                                              : "loading"));
         if (!problem.empty()) {
             out.set(entry, "problem", out.string(problem));
         }

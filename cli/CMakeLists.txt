@@ -14,7 +14,12 @@ if(ULSP_SANITIZE STREQUAL "OFF")
     add_library(ulsp_mimalloc_override OBJECT "${mimalloc_SOURCE_DIR}/src/static.c")
     target_include_directories(ulsp_mimalloc_override SYSTEM PRIVATE
         "${mimalloc_SOURCE_DIR}/include")
-    target_compile_definitions(ulsp_mimalloc_override PRIVATE MI_MALLOC_OVERRIDE MI_STATIC_LIB)
+    target_compile_definitions(ulsp_mimalloc_override PRIVATE
+        MI_MALLOC_OVERRIDE MI_STATIC_LIB
+        # No transparent huge pages: a freed 64 KiB page goes back to the kernel only if
+        # it is not part of one, and the daemon holds many thin per-thread heaps
+        # (docs/engine/daemon.md, "Memory goes back").
+        MI_DEFAULT_ALLOW_THP=0)
     ulsp_third_party_target(ulsp_mimalloc_override)
     target_link_libraries(ulsp PRIVATE ulsp_mimalloc_override Threads::Threads)
 endif()

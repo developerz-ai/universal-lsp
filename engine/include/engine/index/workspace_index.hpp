@@ -66,6 +66,9 @@ struct IndexOptions {
     /// False: load the cache but never write it — a reader of a cache another
     /// process writes (ADR 0015: one writer per cache directory).
     bool write_cache = true;
+    /// The first epoch is at least this: above every number an earlier index of
+    /// this process published for a state the cache does not hold.
+    std::uint64_t min_epoch = 0;
     /// The owner is closing: from then on reconciling and integrating throw
     /// `Cancelled`, leaving what they did not finish pending. A graph apply
     /// already begun and `checkpoint()` run to the end.

@@ -4,8 +4,9 @@
 //
 // Sessions hold a `Lease`; a workspace with none is kept for `grace` and then
 // evicted (checkpointed, heap dropped, entry kept so `status` still lists it
-// and the next request reloads it warm). `tick` also enforces the global
-// memory budget, least recently used first.
+// and the next request reloads it warm). One no request used for `idle` goes
+// the same way with its sessions still attached. `tick` also enforces the
+// global memory budget, least recently used first.
 //
 // The registry's mutex guards the map only — never held across indexing,
 // loading or any call into a host — so two workspaces never wait on each other.
@@ -33,6 +34,9 @@ struct RegistryOptions {
     std::uint64_t memory_budget = max_default_budget;
     /// How long a workspace with no session stays loaded.
     std::chrono::milliseconds grace{std::chrono::minutes{10}};
+    /// How long a workspace no client request names stays loaded, sessions
+    /// attached or not (docs/engine/daemon.md, "Idle offload").
+    std::chrono::milliseconds idle{std::chrono::hours{1}};
 };
 
 /// A session's claim on one workspace; releasing it starts the grace period.
@@ -74,13 +78,21 @@ public:
     /// Every host, sorted by root.
     std::vector<std::shared_ptr<WorkspaceHost>> hosts() const;
 
-    /// Joins host threads that exited, evicts what outlived its grace period,
-    /// then what the budget cannot hold. Returns the evictions it started;
-    /// `wait` blocks until they are done and their threads joined.
+    /// Joins host threads that exited, evicts what outlived its grace period or
+    /// sat idle, then what the budget cannot hold. Once nothing is loaded any
+    /// more, drops the compiled queries too. Returns the evictions it started;
+    /// `wait` blocks until they are done and their threads joined. One thread
+    /// calls it.
     std::size_t tick(bool wait = false);
 
     /// Sessions attached over all workspaces.
     std::size_t sessions() const;
+
+    /// Unloads so far, over all workspaces.
+    std::uint64_t unloads() const;
+
+    /// Some workspace is loaded, or its host thread still runs.
+    bool any_loaded() const;
 
     /// No session attached, nothing loaded, no host thread: the process could exit.
     bool idle() const;
@@ -89,6 +101,8 @@ public:
 
 private:
     RegistryOptions options_;
+    /// `tick` saw something loaded and has not cleaned up after it yet.
+    bool loaded_seen_ = false;
     mutable std::mutex mutex_;
     std::map<std::filesystem::path, std::shared_ptr<WorkspaceHost>> hosts_;
 };

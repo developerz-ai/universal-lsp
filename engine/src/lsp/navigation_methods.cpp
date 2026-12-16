@@ -85,7 +85,7 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
     if (const auto seen = facts.binding_at(rows, cursor->enclosing, cursor->begin); seen.row) {
         path = type_path(facts.str(facts.bindings.type[*seen.row]));
     }
-    const Context ctx = context_of(service, *view);
+    const Context ctx = context_of(service, *view, context.stop());
     auto import_result = type_import(service, facts, *view, path, ctx, *cursor, context.stop());
     auto* imported = import_result ? &*import_result : nullptr;
     const bool local_alias = imported && !imported->local_alias.empty();

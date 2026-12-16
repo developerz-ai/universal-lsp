@@ -266,7 +266,7 @@ void DiagnosticsPublisher::run(const std::stop_token& stop) {
             ready = std::move(earliest->second.view);
             pending_.erase(earliest);
         }
-        publish_(*ready);
+        publish_(*ready, stop);
     }
 }
 

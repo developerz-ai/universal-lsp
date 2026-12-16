@@ -38,9 +38,9 @@ public:
     std::optional<std::vector<indexer::SymbolDelta>> since(std::uint64_t epoch,
                                                            std::uint64_t until) const;
 
-    /// Releases the last complete snapshot (the workspace is being unloaded);
-    /// the next complete publish restarts the history. Host thread only.
-    void drop_baseline() noexcept { last_complete_.reset(); }
+    /// Forgets everything (the workspace is being unloaded); the next complete
+    /// publish restarts the history. Host thread only.
+    void clear();
 
     /// The oldest epoch `since` answers for; nullopt before a complete publish.
     std::optional<std::uint64_t> oldest() const;

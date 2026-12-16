@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -74,13 +75,17 @@ std::string rules_bytes(const analysis::extract::ExtractionRules& r, std::string
 /// said where it goes.
 std::string type_bytes(const plugin::TypeRuleTables& tables) {
     const auto& [style, nodes, metatables, nullish, opaque, array_type, promise_type, primitives,
-                 optional_type, union_type, closed_classes, object_members, strict_arity] = tables;
+                 optional_type, union_type, closed_classes, object_members, strict_arity,
+                 nested_types, open_classes, agreeing_writes, self_calls, constructor,
+                 class_factories, visibility_calls, attributes, never, returns_receiver,
+                 rebinds_self, static_receivers, bare_members, self_name, properties_apart] =
+        tables;
     std::string out = style;
     for (const auto& rule : nodes) {
         const auto& [node, role, form, type, name, annotation, value, names, values, local_under,
                      parameters, result, body, type_parameters, object, property, callee, arguments,
-                     field, key, shorthand, extends, modifier, operators, assign, optional,
-                     method] = rule;
+                     field, key, shorthand, extends, modifier, operators, alternatives, assign,
+                     optional, method, isolated, constant, mixin, block] = rule;
         frame(out, node);
         frame(out, role);
         frame(out, form.empty() ? "wrapper" : form);
@@ -107,13 +112,20 @@ std::string type_bytes(const plugin::TypeRuleTables& tables) {
         for (const auto& op : operators) {
             frame(out, op);
         }
-        frame(out, std::to_string((assign ? 1 : 0) + (optional ? 2 : 0) + (method ? 4 : 0)));
+        frame(out, "|");
+        for (const auto& alternative : alternatives) {
+            frame(out, alternative);
+        }
+        frame(out, std::to_string((assign ? 1 : 0) + (optional ? 2 : 0) + (method ? 4 : 0) +
+                                  (isolated ? 8 : 0) + (constant ? 16 : 0) + (mixin ? 32 : 0) +
+                                  (block ? 64 : 0)));
     }
     for (const auto& [call, argument] : metatables) {
         frame(out, call);
         frame(out, std::to_string(argument));
     }
-    for (const auto* list : {&nullish, &opaque, &primitives, &object_members}) {
+    for (const auto* list : {&nullish, &opaque, &primitives, &object_members, &class_factories,
+                             &visibility_calls, &never, &returns_receiver, &rebinds_self}) {
         for (const auto& name : *list) {
             frame(out, name);
         }
@@ -125,6 +137,17 @@ std::string type_bytes(const plugin::TypeRuleTables& tables) {
     frame(out, union_type);
     frame(out, closed_classes ? "closed" : "open");
     frame(out, strict_arity ? "strict" : "loose");
+    frame(out, nested_types);
+    frame(out, constructor);
+    frame(out, self_name);
+    frame(out, std::to_string((open_classes ? 1 : 0) + (agreeing_writes ? 2 : 0) +
+                              (self_calls ? 4 : 0) + (static_receivers ? 8 : 0) +
+                              (bare_members ? 16 : 0) + (properties_apart ? 32 : 0)));
+    for (const auto& [call, prefix, reads, writes] : attributes) {
+        frame(out, call);
+        frame(out, prefix);
+        frame(out, std::to_string((reads ? 1 : 0) + (writes ? 2 : 0)));
+    }
     return out;
 }
 
@@ -204,6 +227,16 @@ TEST(LanguageTable, TheBytesOfATypesTable) {
     tables.union_type = "Union";
     tables.closed_classes = true;
     tables.object_members = {"__str__"};
+    tables.nested_types = "::";
+    tables.constructor = "new";
+    tables.class_factories = {"Struct.new"};
+    tables.visibility_calls = {"private"};
+    tables.attributes = {{.call = "attr_reader", .prefix = "@", .reads = true, .writes = false},
+                         {.call = "attr_writer", .prefix = "", .reads = false, .writes = true}};
+    tables.never = {"raise"};
+    tables.returns_receiver = {"freeze"};
+    tables.rebinds_self = {"instance_eval"};
+    tables.self_name = "$this";
     tables.nodes = {{.node = "n0",
                      .role = "binding",
                      .form = "generic",
@@ -228,6 +261,7 @@ TEST(LanguageTable, TheBytesOfATypesTable) {
                      .extends = "e19",
                      .modifier = "m20",
                      .operators = {"+", "-"},
+                     .alternatives = {"then", "else"},
                      .assign = true,
                      .optional = false,
                      .method = true}};
@@ -235,31 +269,53 @@ TEST(LanguageTable, TheBytesOfATypesTable) {
     const std::string expected =
         "python"
         "2:n07:binding7:generic2:t12:n22:a32:v42:n52:v62:l72:p82:r93:b103:t113:o123:p133:c143:a15"
-        "3:f163:k173:s183:e193:m201:+1:-1:5"
+        "3:f163:k173:s183:e193:m201:+1:-1:|4:then4:else1:5"
         "12:setmetatable1:2"
-        "4:None1:|3:Any1:|3:int3:str1:|7:__str__1:|"
-        "4:list9:Awaitable8:Optional5:Union6:closed5:loose";
+        "4:None1:|3:Any1:|3:int3:str1:|7:__str__1:|10:Struct.new1:|7:private1:|5:raise1:|"
+        "6:freeze1:|13:instance_eval1:|"
+        "4:list9:Awaitable8:Optional5:Union6:closed5:loose2:::3:new5:$this1:0"
+        "11:attr_reader1:@1:111:attr_writer0:1:2";
     EXPECT_EQ(analysis::types::fingerprint(analysis::types::from_plugin(tables)), expected);
     EXPECT_EQ(type_bytes(tables), expected) << "the transcription above";
 
-    // Each flag on its own: the three share one number.
-    tables.nodes.assign(3, {});
-    for (auto& node : tables.nodes) {
-        node.node = "n";
-        node.role = "scope";
-    }
-    tables.nodes[0].assign = true;
-    tables.nodes[1].optional = true;
-    tables.nodes[2].method = true;
-    const std::string flags = analysis::types::fingerprint(analysis::types::from_plugin(tables));
+    // Each flag on its own: those of a row, and six of the table, share one number.
+    using Row = plugin::TypeNodeRule;
+    constexpr std::array row_flags{&Row::assign,   &Row::optional, &Row::method, &Row::isolated,
+                                   &Row::constant, &Row::mixin,    &Row::block};
     const std::string row = "1:n5:scope7:wrapper" + [] {
         std::string empty;
         for (int i = 0; i < 20; ++i) {
             empty += "0:";
         }
-        return empty;
+        return empty + "1:|";
     }();
-    EXPECT_TRUE(flags.starts_with("python" + row + "1:1" + row + "1:2" + row + "1:4")) << flags;
+    plugin::TypeRuleTables flagged;
+    flagged.style = "python";
+    std::string rows = "python";
+    for (std::size_t i = 0; i < row_flags.size(); ++i) {
+        auto& node = flagged.nodes.emplace_back();
+        node.node = "n";
+        node.role = "scope";
+        node.*row_flags[i] = true;
+        rows += row;
+        frame(rows, std::to_string(1U << i));
+    }
+    const std::string flags = analysis::types::fingerprint(analysis::types::from_plugin(flagged));
+    EXPECT_TRUE(flags.starts_with(rows)) << flags;
+
+    using Table = plugin::TypeRuleTables;
+    constexpr std::array table_flags{&Table::open_classes, &Table::agreeing_writes,
+                                     &Table::self_calls,   &Table::static_receivers,
+                                     &Table::bare_members, &Table::properties_apart};
+    for (std::size_t i = 0; i < table_flags.size(); ++i) {
+        Table one;
+        one.style = "python";
+        one.*table_flags[i] = true;
+        std::string end = "0:0:0:"; // nested_types, constructor, self_name
+        frame(end, std::to_string(1U << i));
+        EXPECT_TRUE(analysis::types::fingerprint(analysis::types::from_plugin(one)).ends_with(end))
+            << i;
+    }
 }
 
 // The same spec given as data has the version the table gives: a registry built from

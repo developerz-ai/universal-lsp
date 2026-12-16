@@ -13,6 +13,13 @@ bool class_like(DefKind kind) {
            kind == DefKind::module;
 }
 
+/// Where a member reached on a class's name says it is the class's. Kotlin calls
+/// nothing but a companion's or an object's member there; in Rust, Python and
+/// Go any function of the type may be, and gives the same either way.
+bool marks_statics(std::string_view language) {
+    return language != "kotlin" && language != "rust" && language != "python" && language != "go";
+}
+
 } // namespace
 
 std::optional<Lookup::TypeIn> Lookup::type_of(SymRef target) {
@@ -69,9 +76,8 @@ std::optional<Lookup::TypeIn> Lookup::step(const TypeIn& in, std::string_view me
         return std::nullopt;
     }
     // `Repo.build` is no method of a Repo, and `repo.find` none of the class.
-    // Kotlin calls nothing but a companion's or an object's member on a name.
     if (const bool shared = rec(target.file).is_static(target.def);
-        in.itself ? !shared && rec(in.file).language != "kotlin"
+        in.itself ? !shared && marks_statics(rec(in.file).language)
                   : shared && rec(in.file).language == "ruby") {
         return std::nullopt;
     }

@@ -41,10 +41,10 @@ ref type User @21:35-21:39 in=UsersController.show
 ref call find @22:22-22:26 in=UsersController.show recv=repo rtype=Repository
 ref read process @26:24-26:31 in=region
 ref read Deno @27:15-27:19 in=token
-ref call get @27:24-27:27 in=token recv=Deno.env
+ref call get @27:24-27:27 in=token recv=Deno.env rpath=Deno . env
 ref read supabase @28:14-28:22 in=rows
 ref call from @28:23-28:27 in=rows recv=supabase
-ref call select @28:40-28:46 in=rows recv=? rpath=supabase from()
+ref call select @28:40-28:46 in=rows recv=? rpath=supabase . from()
 ref read test @30:1-30:5
 ref call only @30:6-30:10 recv=test
 bind repo: Repository in=UsersController

@@ -111,6 +111,7 @@ return {
       "uint64", "uintptr", "byte", "rune", "float32", "float64", "complex64", "complex128",
     },
     array_type = "Array",
+    static_receivers = true,
     nodes = {
       { node = "int_literal", role = "literal", type = "int" },
       { node = "float_literal", role = "literal", type = "float64" },

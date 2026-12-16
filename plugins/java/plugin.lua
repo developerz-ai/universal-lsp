@@ -121,6 +121,7 @@ return {
     opaque = { "var" },
     primitives = { "String" },
     array_type = "Array",
+    static_receivers = true,
     nodes = {
       { node = "decimal_integer_literal", role = "literal", type = "long", modifier = "l" },
       { node = "decimal_integer_literal", role = "literal", type = "int" },

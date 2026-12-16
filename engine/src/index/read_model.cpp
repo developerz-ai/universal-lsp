@@ -137,11 +137,19 @@ void ReadModel::apply(const ReadModelChange& change) {
     }
     records = std::move(next);
 
-    // ---- 2. nodes whose out-edges are rebuilt (sources), targets whose
-    // in-edges are rebuilt (affected), nodes that die (gone)
+    // ---- 2. nodes whose out-edges change (sources), the targets of those
+    // edges, old and new (affected), nodes that die (gone). Most of a saved
+    // file's nodes keep their edges, and a target such as a test framework's
+    // `expect` has an in-edge per use: it is read only when one of them moved.
     analysis::FlatSet<std::uint32_t> sources;
     analysis::FlatSet<std::uint32_t> affected;
     analysis::FlatSet<std::uint32_t> gone;
+    const auto rewire = [&](std::uint32_t node) {
+        sources.insert(node);
+        for (const QueryEdge& e : graph.out(node)) {
+            affected.insert(e.node);
+        }
+    };
     const auto release = [&](const FileRecord& old, const FileRecord* now) {
         analysis::FlatSet<std::uint64_t> keep;
         if (now != nullptr) {
@@ -154,12 +162,9 @@ void ReadModel::apply(const ReadModelChange& change) {
                 throw disagree("'" + old.path + "' names node " + std::to_string(id) +
                                ", which the read model does not hold");
             }
-            sources.insert(*node);
-            for (const QueryEdge& e : graph.out(*node)) {
-                affected.insert(e.node);
-            }
             if (!keep.contains(id)) {
                 gone.insert(*node);
+                rewire(*node);
             }
         }
     };
@@ -192,7 +197,7 @@ void ReadModel::apply(const ReadModelChange& change) {
                            std::to_string(now->def_nodes.size()) + " nodes and " +
                            std::to_string(ex.digests().size()) + " digests");
         }
-        sources.insert(graph.place(now->file_node, {index, kNoIndex}));
+        graph.place(now->file_node, {index, kNoIndex});
         const auto first = static_cast<Row>(table.size());
         table.add_file(now->path, ex.facts(), {}, now->def_nodes);
         for (std::uint32_t d = 0; d < defs; ++d) {
@@ -201,7 +206,6 @@ void ReadModel::apply(const ReadModelChange& change) {
             table.set_text_digest(row, dg.doc_head);
             table.pr_score.set(row, change.pagerank ? change.pagerank(now->def_nodes[d]) : 0.0F);
             const auto node = graph.place(now->def_nodes[d], {index, row});
-            sources.insert(node);
             row_file.push_back(index);
             row_def.push_back(d);
             row_node.push_back(node);
@@ -271,16 +275,20 @@ void ReadModel::apply(const ReadModelChange& change) {
                                 .candidates = candidates,
                                 .kind = e.kind,
                                 .provenance = e.provenance});
-                incoming[*to].push_back({.node = from,
-                                         .candidates = candidates,
-                                         .kind = e.kind,
-                                         .provenance = e.provenance});
-                affected.insert(*to);
             }
             const auto current = graph.out(from);
-            if (!std::equal(list.begin(), list.end(), current.begin(), current.end())) {
-                graph.set_out(from, out_block.add(out_id, list));
+            if (std::equal(list.begin(), list.end(), current.begin(), current.end())) {
+                continue;
             }
+            rewire(from);
+            for (const QueryEdge& e : list) {
+                affected.insert(e.node);
+                incoming[e.node].push_back({.node = from,
+                                            .candidates = e.candidates,
+                                            .kind = e.kind,
+                                            .provenance = e.provenance});
+            }
+            graph.set_out(from, out_block.add(out_id, list));
         }
         if (at != edges.size()) {
             throw disagree("an edge of '" + now.path + "' starts at node " +

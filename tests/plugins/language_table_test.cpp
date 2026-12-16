@@ -69,6 +69,65 @@ std::string rules_bytes(const analysis::extract::ExtractionRules& r, std::string
     return out;
 }
 
+/// A plugin's `types` table in those bytes, from the table as the plugin spells it. The
+/// bindings name every field: one added to the schema stops this compiling until it is
+/// said where it goes.
+std::string type_bytes(const plugin::TypeRuleTables& tables) {
+    const auto& [style, nodes, metatables, nullish, opaque, array_type, promise_type, primitives,
+                 optional_type, union_type, closed_classes, object_members, strict_arity] = tables;
+    std::string out = style;
+    for (const auto& rule : nodes) {
+        const auto& [node, role, form, type, name, annotation, value, names, values, local_under,
+                     parameters, result, body, type_parameters, object, property, callee, arguments,
+                     field, key, shorthand, extends, modifier, operators, assign, optional,
+                     method] = rule;
+        frame(out, node);
+        frame(out, role);
+        frame(out, form.empty() ? "wrapper" : form);
+        frame(out, type);
+        frame(out, name);
+        frame(out, annotation);
+        frame(out, value);
+        frame(out, names);
+        frame(out, values);
+        frame(out, local_under);
+        frame(out, parameters);
+        frame(out, result);
+        frame(out, body);
+        frame(out, type_parameters);
+        frame(out, object);
+        frame(out, property);
+        frame(out, callee);
+        frame(out, arguments);
+        frame(out, field);
+        frame(out, key);
+        frame(out, shorthand);
+        frame(out, extends);
+        frame(out, modifier);
+        for (const auto& op : operators) {
+            frame(out, op);
+        }
+        frame(out, std::to_string((assign ? 1 : 0) + (optional ? 2 : 0) + (method ? 4 : 0)));
+    }
+    for (const auto& [call, argument] : metatables) {
+        frame(out, call);
+        frame(out, std::to_string(argument));
+    }
+    for (const auto* list : {&nullish, &opaque, &primitives, &object_members}) {
+        for (const auto& name : *list) {
+            frame(out, name);
+        }
+        frame(out, "|");
+    }
+    frame(out, array_type);
+    frame(out, promise_type);
+    frame(out, optional_type);
+    frame(out, union_type);
+    frame(out, closed_classes ? "closed" : "open");
+    frame(out, strict_arity ? "strict" : "loose");
+    return out;
+}
+
 TEST(LanguageTable, HoldsARowForEveryPluginAndGrammar) {
     EXPECT_EQ(analysis::official_rows().size(), plugin::official_plugins().size());
     EXPECT_EQ(analysis::official_rows().size(), analysis::grammars().size());
@@ -125,12 +184,82 @@ TEST(LanguageTable, ExtractorVersionsHashTheBytesTheyAlwaysDid) {
         frame(bytes, p.manifest.query(QueryKind::locals));
         frame(bytes, p.manifest.query(QueryKind::injections));
         bytes += rules_bytes(analysis::extract::rules_from_plugin(p),
-                             p.rules.types ? analysis::types::fingerprint(
-                                                 analysis::types::from_plugin(*p.rules.types))
-                                           : std::string());
+                             p.rules.types ? type_bytes(*p.rules.types) : std::string());
         EXPECT_EQ(analysis::parse::LanguageRegistry::builtin().find(row.id)->extractor_version(),
                   core::hash64(bytes));
     }
+}
+
+// Every field of a `types` table, each with a text of its own: two that trade places, or
+// one left out, move these bytes even where no official plugin uses them yet.
+TEST(LanguageTable, TheBytesOfATypesTable) {
+    plugin::TypeRuleTables tables;
+    tables.style = "python";
+    tables.nullish = {"None"};
+    tables.opaque = {"Any"};
+    tables.array_type = "list";
+    tables.promise_type = "Awaitable";
+    tables.primitives = {"int", "str"};
+    tables.optional_type = "Optional";
+    tables.union_type = "Union";
+    tables.closed_classes = true;
+    tables.object_members = {"__str__"};
+    tables.nodes = {{.node = "n0",
+                     .role = "binding",
+                     .form = "generic",
+                     .type = "t1",
+                     .name = "n2",
+                     .annotation = "a3",
+                     .value = "v4",
+                     .names = "n5",
+                     .values = "v6",
+                     .local_under = "l7",
+                     .parameters = "p8",
+                     .result = "r9",
+                     .body = "b10",
+                     .type_parameters = "t11",
+                     .object = "o12",
+                     .property = "p13",
+                     .callee = "c14",
+                     .arguments = "a15",
+                     .field = "f16",
+                     .key = "k17",
+                     .shorthand = "s18",
+                     .extends = "e19",
+                     .modifier = "m20",
+                     .operators = {"+", "-"},
+                     .assign = true,
+                     .optional = false,
+                     .method = true}};
+    tables.metatables = {{.call = "setmetatable", .argument = 2}};
+    const std::string expected =
+        "python"
+        "2:n07:binding7:generic2:t12:n22:a32:v42:n52:v62:l72:p82:r93:b103:t113:o123:p133:c143:a15"
+        "3:f163:k173:s183:e193:m201:+1:-1:5"
+        "12:setmetatable1:2"
+        "4:None1:|3:Any1:|3:int3:str1:|7:__str__1:|"
+        "4:list9:Awaitable8:Optional5:Union6:closed5:loose";
+    EXPECT_EQ(analysis::types::fingerprint(analysis::types::from_plugin(tables)), expected);
+    EXPECT_EQ(type_bytes(tables), expected) << "the transcription above";
+
+    // Each flag on its own: the three share one number.
+    tables.nodes.assign(3, {});
+    for (auto& node : tables.nodes) {
+        node.node = "n";
+        node.role = "scope";
+    }
+    tables.nodes[0].assign = true;
+    tables.nodes[1].optional = true;
+    tables.nodes[2].method = true;
+    const std::string flags = analysis::types::fingerprint(analysis::types::from_plugin(tables));
+    const std::string row = "1:n5:scope7:wrapper" + [] {
+        std::string empty;
+        for (int i = 0; i < 20; ++i) {
+            empty += "0:";
+        }
+        return empty;
+    }();
+    EXPECT_TRUE(flags.starts_with("python" + row + "1:1" + row + "1:2" + row + "1:4")) << flags;
 }
 
 // The same spec given as data has the version the table gives: a registry built from

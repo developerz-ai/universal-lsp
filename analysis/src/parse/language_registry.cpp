@@ -210,8 +210,9 @@ Language::Language(LanguageSpec given)
         extract::rules_fingerprint(rules, types == nullptr ? "" : types::fingerprint(*types)));
 }
 
-Language::Language(const OfficialRow& row)
-    : row_(&row), grammar_(find_grammar(row.id)), origin_("plugins/" + std::string(row.dir)) {
+Language::Language(const OfficialRow& row, OfficialLoader load)
+    : row_(&row), load_(load), grammar_(find_grammar(row.id)),
+      origin_("plugins/" + std::string(row.dir)) {
     if (grammar_ == nullptr) {
         throw core::InvariantError("parse::Language",
                                    origin_ + " serves '" + std::string(row.id) +
@@ -230,7 +231,7 @@ Language::Language(const OfficialRow& row)
 }
 
 const LanguageSpec& Language::spec() const {
-    return spec_ ? *spec_ : official_language(*row_).spec;
+    return spec_ ? *spec_ : load_(*row_).spec;
 }
 
 Queries Language::queries() const {
@@ -337,6 +338,12 @@ LanguageRegistry::LanguageRegistry(std::vector<LanguageSpec> specs) {
         auto language = std::make_unique<Language>(std::move(spec));
         const auto& claims = language->spec();
         add(std::move(language), claims);
+    }
+}
+
+LanguageRegistry::LanguageRegistry(std::span<const OfficialRow> rows, OfficialLoader load) {
+    for (const auto& row : rows) {
+        add(std::make_unique<Language>(row, load), row);
     }
 }
 

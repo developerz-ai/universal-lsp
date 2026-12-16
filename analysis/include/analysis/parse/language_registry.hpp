@@ -41,9 +41,14 @@
 
 namespace ulsp::analysis {
 struct OfficialRow;
+struct OfficialLanguage;
+const OfficialLanguage& official_language(const OfficialRow& row);
 } // namespace ulsp::analysis
 
 namespace ulsp::analysis::parse {
+
+/// Loads the plugin behind a row; official_language outside tests.
+using OfficialLoader = const OfficialLanguage& (*)(const OfficialRow&);
 
 struct LanguageSpec {
     const Grammar* grammar = nullptr;
@@ -135,7 +140,7 @@ public:
     explicit Language(LanguageSpec spec);
 
     /// The built-in language of an official plugin, not loaded yet.
-    explicit Language(const OfficialRow& row);
+    explicit Language(const OfficialRow& row, OfficialLoader load = official_language);
 
     std::string_view id() const noexcept { return grammar_->id; }
 
@@ -180,6 +185,7 @@ private:
 
     /// A built-in language's row; nullptr when spec_ was given.
     const OfficialRow* row_ = nullptr;
+    OfficialLoader load_ = nullptr;
     std::optional<LanguageSpec> spec_;
     const Grammar* grammar_;
     QuerySources sources_;
@@ -199,6 +205,9 @@ public:
     /// Throws ConfigError for a duplicate id, or an extension / file name /
     /// interpreter / alias claimed by two languages.
     explicit LanguageRegistry(std::vector<LanguageSpec> specs);
+
+    /// The official languages of `rows`, each loaded by `load` on its first use.
+    LanguageRegistry(std::span<const OfficialRow> rows, OfficialLoader load);
 
     /// Every compiled-in grammar with its official plugin's rules and detection.
     /// Loads no plugin: each Language does that on its own first use.

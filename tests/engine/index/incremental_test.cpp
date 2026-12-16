@@ -2,9 +2,14 @@
 // resolver and the materializer from the cache's RESOLVE section and
 // re-resolves only the files a change can affect. Pinned by counters, and by
 // answers equal to a fresh index of the same tree.
+#include "analysis/official_languages.hpp"
 #include "engine/index/extract_job.hpp"
+#include "engine/plugin/manifest.hpp"
 #include "engine/watch/watcher.hpp"
 #include "index_fixture.hpp"
+
+#include <atomic>
+#include <optional>
 
 namespace ulsp::test {
 namespace {
@@ -300,6 +305,18 @@ TEST_F(HeaderLanguageTest, OneThatComesBackMidJobIsNotNamedFromNothing) {
 // load is no fault of that file: recorded as one, it would be cached as a file
 // without symbols.
 TEST_F(HeaderLanguageTest, APluginThatDoesNotLoadFailsTheJobNotTheFile) {
+    static std::atomic<int> loads{0};
+    loads = 0;
+    const analysis::parse::LanguageRegistry registry(
+        analysis::official_rows(),
+        [](const analysis::OfficialRow& row) -> const analysis::OfficialLanguage& {
+            ++loads;
+            (void)plugin::load_plugin(
+                "plugins/" + std::string(row.dir),
+                [](std::string_view) { return std::optional<std::string>("return { name = 1 }"); },
+                {});
+            return analysis::official_language(row);
+        });
     core::BackgroundPool pool(1);
     indexer::ExtractCounters counters;
     std::vector<indexer::ExtractRequest> requests(1);
@@ -307,14 +324,12 @@ TEST_F(HeaderLanguageTest, APluginThatDoesNotLoadFailsTheJobNotTheFile) {
     const auto nothing_cached = [](const analysis::extract::FactsKey&) {
         return std::shared_ptr<const indexer::Extracted>{};
     };
-    const auto broken = [](const std::string&) {
-        throw core::PluginError("plugins/c/plugin.lua", "does not load", "fix it");
-    };
-    EXPECT_THROW(indexer::run_extract_jobs(repo(), requests,
-                                           analysis::parse::LanguageRegistry::builtin(),
-                                           nothing_cached, pool, counters, nullptr, broken),
+    EXPECT_THROW(indexer::run_extract_jobs(repo(), requests, registry, nothing_cached, pool,
+                                           counters, nullptr),
                  core::PluginError);
-    EXPECT_EQ(counters.failed.load(), 0U);
+    EXPECT_EQ(loads.load(), 1) << "the job failed before it asked for the plugin";
+    EXPECT_EQ(counters.failed.load(), 0U) << "recorded as a failure of the file";
+    EXPECT_EQ(counters.parsed.load(), 0U);
 }
 
 TEST_F(HeaderLanguageTest, AnOverrideWinsOverTheText) {

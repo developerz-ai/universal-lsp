@@ -57,12 +57,25 @@ std::optional<Lookup::TypeIn> Lookup::step(const TypeIn& in, std::string_view me
         itself.itself = true;
         return itself;
     }
+    // `apply()~`, `store~IStore`: the member, or where the type has none the
+    // object itself, or that type. The type of a bare `~`, a Ruby method, is not.
+    std::optional<TypeIn> otherwise;
+    if (const auto mark = member.find('~'); mark != std::string_view::npos && mark > 0) {
+        otherwise = in;
+        if (const auto type = member.substr(mark + 1); !type.empty()) {
+            otherwise->type = type;
+        }
+        member = member.substr(0, mark);
+    }
     // `find()`: what the method returns; `store`: the field's type.
     const bool called = member.ends_with("()");
     const auto name = called ? member.substr(0, member.size() - 2) : member;
     Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
     const auto o = there.member_of_type(in.type, name, called ? RefContext::call : RefContext::read,
                                         in.enclosing);
+    if (otherwise && !o.found()) {
+        return otherwise;
+    }
     // A Ruby constant is one name in the whole program: the only class called
     // that is proof enough (Lookup::named_base).
     const bool proven =

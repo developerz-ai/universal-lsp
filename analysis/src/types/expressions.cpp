@@ -163,7 +163,8 @@ TermId Generator::identifier(TSNode n, const NodeRule& r) {
     return b->scheme ? solver_.instantiate(*b->scheme) : b->type;
 }
 
-TermId Generator::member(TSNode n, const NodeRule& r, int depth, TermId* object) {
+TermId Generator::member(TSNode n, const NodeRule& r, int depth, TermId* object,
+                         bool gives_object) {
     if (r.object.empty()) { // Ruby `@store`: a variable of `self`
         const auto variable = own_variable(n);
         if (variable == kNoId) {
@@ -176,7 +177,7 @@ TermId Generator::member(TSNode n, const NodeRule& r, int depth, TermId* object)
     if (object != nullptr) {
         *object = obj;
     }
-    return read_through(n, r, obj, read_member(obj, field(n, r.property), n, true));
+    return read_through(n, r, obj, read_member(obj, field(n, r.property), n, true, gives_object));
 }
 
 TermId Generator::narrowed(TermId type, Narrow part, TSNode n, std::string_view rule) {
@@ -233,18 +234,18 @@ Sym Generator::property_symbol(std::string_view name) {
     return store_.intern(std::string(kPropertyMark) + std::string(name));
 }
 
-TermId Generator::read_member(TermId obj, TSNode property, TSNode at, bool value) {
+TermId Generator::read_member(TermId obj, TSNode property, TSNode at, bool value,
+                              bool gives_object) {
     if (ts_node_is_null(property)) {
         return store_.unknown();
     }
     const auto out = store_.fresh_var(solver_.level());
-    solver_.add({.kind = ConstraintKind::member_read,
-                 .a = obj,
-                 .b = out,
-                 .member = value ? property_symbol(text(property)) : store_.intern(text(property)),
-                 .first = 0,
-                 .count = 0,
-                 .why = why(at, "member")});
+    const auto name = value ? property_symbol(text(property)) : store_.intern(text(property));
+    if (gives_object) {
+        solver_.add_read(obj, name, out, why(at, "member"), {.type = obj, .called = true});
+    } else {
+        solver_.add_read(obj, name, out, why(at, "member"));
+    }
     site(property, SiteKind::receiver, obj);
     site(property, SiteKind::member, out);
     return out;
@@ -322,12 +323,11 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         }
     } else if (cr != nullptr && cr->role == Role::member) {
         TermId obj = kNoId;
-        callee_type = member(callee, *cr, depth + 1, &obj);
+        const bool gives_object = // Kotlin `repo.apply { ... }`
+            lambda && arg_nodes.empty() &&
+            std::ranges::find(rules_.returns_receiver, called) != rules_.returns_receiver.end();
+        callee_type = member(callee, *cr, depth + 1, &obj, gives_object);
         through = callee_type;
-        if (lambda && arg_nodes.empty() &&
-            std::ranges::find(rules_.returns_receiver, called) != rules_.returns_receiver.end()) {
-            return obj; // Kotlin `repo.apply { ... }`
-        }
         if (cr->method) {
             args.push_back(obj); // `a:b(x)` is `a.b(a, x)`
         } else if (counted) {

@@ -94,6 +94,18 @@ public:
     std::uint32_t add_call(TermId callee, std::span<const TermId> args, TermId result,
                            const Provenance& why, ConstraintKind kind = ConstraintKind::call);
 
+    /// What a member read gives when the type it is read of has no such
+    /// member: `type`, or with `called` a function that returns it.
+    struct Otherwise {
+        TermId type = kNoId;
+        bool called = false;
+    };
+
+    /// Queues `out` = the member `member` of `object`.
+    std::uint32_t add_read(TermId object, Sym member, TermId out, const Provenance& why,
+                           Otherwise otherwise);
+    std::uint32_t add_read(TermId object, Sym member, TermId out, const Provenance& why);
+
     /// Queues `result` = the one type all of `values` have.
     std::uint32_t agree(std::span<const TermId> values, TermId result, const Provenance& why);
     /// A `narrow` constraint; `value` is read by Narrow::through only.
@@ -105,6 +117,19 @@ public:
 
     /// A call through a receiver: a result that is `self` is that receiver.
     void called_on(std::uint32_t call, TermId receiver) { receivers_.emplace(call, receiver); }
+
+    /// What is read from now on is read in `klass` too, until leave_class():
+    /// the extensions it declares are seen there.
+    void enter_class(Sym klass);
+    void leave_class();
+
+    /// The variable that is the type of the extension `member` of `klass`
+    /// declared in the class around here, or in none.
+    TermId extension(Sym klass, Sym member);
+
+    /// Some type has an extension of this name: whether a member is meant is
+    /// known only once all are.
+    void extended(Sym member) { extended_.insert(member); }
 
     /// The type `self` has in `klass`'s own methods: an instance of it or of
     /// a class below it, so what a method returning it gives is its receiver.
@@ -244,6 +269,17 @@ private:
     bool write_member(const Constraint& c, std::uint32_t index);
     bool decide_call(const Constraint& c, std::uint32_t index);
     bool decide_agree(const Constraint& c, std::uint32_t index);
+    /// The member is another file's to know: the path to it, with what it is
+    /// when that file has none.
+    void read_elsewhere(TermId object, const Constraint& c, std::uint32_t index);
+    /// No class of this file has the member.
+    void read_missing(TermId object, const Constraint& c, std::uint32_t index);
+    /// The extension of one of the classes last searched that is seen where
+    /// `c` reads, the nearest one, or kNoId.
+    TermId seen_extension(const Constraint& c);
+    /// Every class last searched, and all above it, is in this file.
+    bool searched_whole() const;
+    bool inherits(Sym klass, Sym from) const;
     bool decide_narrow(const Constraint& c, std::uint32_t index);
     /// The constructor `klass` or a class above it defines itself (Ruby
     /// `def self.new`), or kNoId.
@@ -298,6 +334,26 @@ private:
     FlatMap<std::uint32_t, TermId> receivers_;
     /// Call waiting for its result -> the signature its arguments went to.
     FlatMap<std::uint32_t, TermId> signatures_;
+    /// Member read -> what it gives without the member.
+    FlatMap<std::uint32_t, Otherwise> otherwise_;
+
+    /// The classes around a read, innermost first: each names the next.
+    struct Within {
+        Sym klass = kNoId;
+        std::uint32_t outer = 0;
+    };
+
+    std::vector<Within> within_{{}}; // the first: in no class
+    std::uint32_t here_ = 0;
+
+    struct Extension {
+        Sym within = kNoId;
+        TermId type = kNoId;
+    };
+
+    /// (class << 32 | member) -> its extensions.
+    FlatMap<std::uint64_t, std::vector<Extension>> extensions_;
+    FlatSet<Sym> extended_;
     std::vector<std::vector<VarId>> method_params_;
     std::vector<FlatMap<Sym, TermId>> tables_;
     FlatMap<TermId, TermId> zonked_;

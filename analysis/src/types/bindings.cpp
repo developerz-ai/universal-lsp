@@ -286,13 +286,7 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
                          .why = why(target, "member.write")});
         }
         const auto read = store_.fresh_var(solver_.level());
-        solver_.add({.kind = ConstraintKind::member_read,
-                     .a = object,
-                     .b = read,
-                     .member = name,
-                     .first = 0,
-                     .count = 0,
-                     .why = why(target, "member")});
+        solver_.add_read(object, name, read, why(target, "member"));
         site(property, SiteKind::receiver, object);
         site(property, SiteKind::member, read);
         return kNoId;

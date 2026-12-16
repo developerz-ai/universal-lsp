@@ -108,6 +108,7 @@ add_library(ulsp_analysis STATIC
     src/types/declarations.cpp
     src/types/diagnostics.cpp
     src/types/expressions.cpp
+    src/types/extensions.cpp
     src/types/generalize.cpp
     src/types/generator.cpp
     src/types/hoist.cpp

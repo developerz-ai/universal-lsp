@@ -381,30 +381,6 @@ bool Generator::alias(TSNode n, const NodeRule& r) {
     return true;
 }
 
-void Generator::header_members(TSNode n, const NodeRule& r, Sym sym, int depth) {
-    for (const auto c : named(field(n, r.parameters))) {
-        const auto* pr = rule(c);
-        const auto parts = named(c);
-        const bool member =
-            r.names.empty() || std::ranges::any_of(parts, [&](TSNode p) {
-                return std::string_view(ts_node_type(p)) == r.names; // Kotlin's `val`
-            });
-        if (pr == nullptr || pr->role != Role::parameter || !member) {
-            continue;
-        }
-        const auto name = field(c, pr->name);
-        if (ts_node_is_null(name)) {
-            continue;
-        }
-        const auto type = annotation(field(c, pr->annotation), depth + 1);
-        solver_.klass(sym).members.insert_or_assign(store_.intern(text(name)), type);
-        declare(text(name),
-                {.type = type, .annotated = true, .scheme = std::nullopt, .arity = kNoId});
-        site(name, SiteKind::name, type);
-        site(name, SiteKind::def_type, type);
-    }
-}
-
 TermId Generator::declare_self(Sym klass) {
     if (rules_.self_name.empty()) {
         return store_.unknown();
@@ -487,12 +463,16 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         }
     }
     scopes_.back().members = true;
-    header_members(n, r, sym, depth);
+    const auto outer = std::exchange(header_, {});
+    solver_.enter_class(sym);
+    header_members(n, r, sym, self, depth);
     const auto members = named(body);
     declare_fields(members, sym);
     for (const auto m : members) {
         class_member(m, sym, self, depth + 1);
     }
+    solver_.leave_class();
+    header_ = outer;
     pop_scope();
 }
 

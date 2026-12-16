@@ -3,11 +3,9 @@ import { describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { loadManifest } from './corpus-manifest.ts';
 import { REPO_ROOT } from './lib/paths.ts';
-import { answerLocations } from './lsp/ask.ts';
 import { documentCoverage } from './scip.ts';
 import type { ScipDocument, ScipIndex } from './scip-decode.ts';
 import type { EdgeScores } from './scip-edges.ts';
@@ -15,10 +13,8 @@ import { missedAnswers, missedDefinitions } from './scip-explain.ts';
 import {
   BASELINE,
   type Baseline,
-  baselineEntry,
   gate,
   groundTruth,
-  improvements,
   kindRows,
   missedRefs,
   score,
@@ -262,111 +258,6 @@ describe('score by kind', () => {
   });
 });
 
-describe('gate', () => {
-  const whole = { omitted: [], extra: [] };
-  const edges = (raw: number, adjusted = raw): EdgeScores => {
-    const of = (precision: number) => ({ judged: 1000, right: precision * 1000, precision });
-    return {
-      certain: {
-        raw: of(raw),
-        adjusted: of(adjusted),
-        adjustments: { constructor: 0, module_function: 0, own_class: 0, using: 0 },
-        unseen: 0,
-        silent: 0,
-        noAnswer: 0,
-        unjudged: 0,
-      },
-      candidate: of(0.1),
-    };
-  };
-  const certain = { raw: 0.9, adjusted: 0.9 };
-  const at = (r: number, p: number, sampled = 5) => ({
-    byKind: {},
-    definitionsByKind: {},
-    definitions: { truth: 1, answered: 1, matched: 1, recall: r, precision: p },
-    references: { truth: sampled, answered: 1, matched: 1, recall: r, precision: p },
-  });
-
-  it('passes within one point of the baseline and fails past it, naming the metric', () => {
-    const base = { recall: 0.8, precision: 0.9 };
-    const baseline = { definitions: base, references: base, certain };
-    expect(gate(at(0.795, 0.895), edges(0.9), whole, { refs: 5, ...baseline })).toEqual([]);
-    const bad = gate(at(0.78, 0.9), edges(0.9), whole, { refs: 5, ...baseline });
-    expect(bad).toHaveLength(2);
-    expect(bad[0]).toContain('definitions.recall');
-  });
-
-  it('fails a repo with no baseline, whatever it scored', () => {
-    expect(gate(at(1, 1), edges(0.9), whole, null)).toEqual([
-      expect.stringContaining('no baseline'),
-    ]);
-  });
-
-  it('fails when the truth set is not the one the baseline was measured on', () => {
-    const base = { recall: 0.8, precision: 0.9 };
-    const baseline = { refs: 5, definitions: base, references: base, certain };
-    const short = gate(at(0.8, 0.9), edges(0.9), { omitted: ['a.go'], extra: [] }, baseline);
-    expect(short).toEqual([expect.stringContaining('omitted documents changed')]);
-    expect(short[0]).toContain('+a.go');
-    const known = { ...baseline, coverage: { omitted: ['a.go'], extra: ['gen.go'] } };
-    expect(gate(at(0.8, 0.9), edges(0.9), { omitted: ['a.go'], extra: ['gen.go'] }, known)).toEqual(
-      [],
-    );
-    expect(gate(at(0.8, 0.9), edges(0.9), whole, known)).toHaveLength(2);
-  });
-
-  it('names a baseline left behind by an improvement, without failing', () => {
-    const base = { recall: 0.2, precision: 0.9 };
-    const baseline = { refs: 5, definitions: base, references: base, certain };
-    expect(gate(at(0.8, 0.9), edges(0.9), whole, baseline)).toEqual([]);
-    expect(improvements(at(0.8, 0.9), edges(0.9), baseline)).toHaveLength(2);
-    expect(improvements(at(0.205, 0.9), edges(0.9), baseline)).toEqual([]);
-  });
-
-  it('gates certain-edge precision, raw and adjusted, and holds a target once met', () => {
-    const base = { recall: 0.8, precision: 0.9 };
-    const row = (raw: number, adjusted: number) => ({
-      refs: 5,
-      definitions: base,
-      references: base,
-      certain: { raw, adjusted },
-    });
-    const run = (now: [number, number], was: [number, number]) =>
-      gate(at(0.8, 0.9), edges(...now), whole, row(...was));
-    expect(run([0.88, 0.893], [0.88, 0.893])).toEqual([]); // under the target, not yet met
-    expect(run([0.86, 0.893], [0.88, 0.893])).toEqual([expect.stringContaining('certain.raw')]);
-    // Half a point of drift is inside the tolerance, but not below a target already met.
-    expect(run([0.94, 0.949], [0.94, 0.953])).toEqual([expect.stringContaining('0.95 target')]);
-  });
-
-  it('prints the entry to record, rounded down, with the coverage only when it is partial', () => {
-    expect(baselineEntry(at(0.8159, 0.9), edges(0.9), whole)).toEqual({
-      refs: 5,
-      definitions: { recall: 0.815, precision: 0.9 },
-      references: { recall: 0.815, precision: 0.9 },
-      certain,
-    });
-    const coverage = { omitted: ['a.go'], extra: [] };
-    expect(baselineEntry(at(1, 1), edges(0.9), coverage).coverage).toEqual(coverage);
-  });
-
-  // A smaller sample is a different measurement: one right answer out of one
-  // must not stand in for the 2,000-reference baseline. The size compared is
-  // the sample actually scored, not the --refs asked for: an index with 1,999
-  // references asked for 2,000 still yields 1,999.
-  it("refuses to compare a sample size other than the baseline's, counting what was scored", () => {
-    const base = { recall: 0.8, precision: 0.9 };
-    const baseline = { refs: 2000, definitions: base, references: base, certain };
-    expect(gate(at(1, 1, 2000), edges(0.9), whole, baseline)).toEqual([]);
-    const refused = gate(at(1, 1, 1), edges(0.9), whole, baseline);
-    expect(refused).toHaveLength(1);
-    expect(refused[0]).toContain('--refs 2000');
-    const short = gate(at(1, 1, 1999), edges(0.9), whole, baseline);
-    expect(short).toHaveLength(1);
-    expect(short[0]).toContain('scored 1999');
-  });
-});
-
 describe('the checked-in baseline', () => {
   // `null` is a row whose first run is not recorded yet: `bin/qa scip` fails it as
   // "no baseline", so it is visible here and can never pass.
@@ -407,61 +298,70 @@ describe('the checked-in baseline', () => {
     });
   });
 
-  // Nightly QA scored ripgrep against 2,000 references and printed this entry,
-  // but the row was left null: Score failed with "no baseline". An unrecorded
-  // Rust row must fail this guard again.
-  it('records the measured ripgrep run, so the Rust nightly has a baseline to gate against', async () => {
+  // Nightly QA scored ripgrep against 2,000 references on merged main 56da8b0
+  // (release 0.3.0) and printed this entry in run 49672849898. The #285 pin came
+  // from the older a08983fc/0.2.1 run and was too high for the Rust type
+  // inference in #287/#288, so Score failed on certain 0.966 < baseline 0.988.
+  it('records the re-pinned ripgrep run from merged main, so the Rust nightly gates against the measured revision', async () => {
     const base = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<string, unknown>;
     const rust = base.ripgrep as Baseline | null;
     expect(rust).not.toBeNull();
-    expect(rust!.refs).toBe(2000);
-    expect(rust!.coverage).toEqual({
+    expect(rust?.refs).toBe(2000);
+    expect(rust?.coverage).toEqual({
       omitted: ['crates/globset/src/serde_impl.rs'],
       extra: [],
     });
     for (const part of ['definitions', 'references'] as const)
       for (const m of ['recall', 'precision'] as const)
-        expect(Number.isFinite(rust![part][m])).toBe(true);
+        expect(Number.isFinite(rust?.[part][m])).toBe(true);
     for (const m of ['raw', 'adjusted'] as const)
-      expect(Number.isFinite(rust!.certain[m])).toBe(true);
+      expect(Number.isFinite(rust?.certain[m])).toBe(true);
     expect(rust).toEqual({
       refs: 2000,
       coverage: {
         omitted: ['crates/globset/src/serde_impl.rs'],
         extra: [],
       },
+      definitions: { recall: 0.844, precision: 0.974 },
+      references: { recall: 0.88, precision: 0.913 },
+      certain: { raw: 0.965, adjusted: 0.965 },
+    });
+  });
+
+  // The exact measurement printed by the Score step of nightly 49672849898,
+  // run at merged main 56da8b0. Re-pinning is only correct if that run gates
+  // clean; the old #285 pin must still fail it, or the guard was weakened.
+  it('gates the merged-main ripgrep measurement against the re-pinned baseline, not the stale #285 pin', async () => {
+    const base = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<string, unknown>;
+    const pinned = base.ripgrep as Baseline;
+    const coverage = pinned.coverage ?? { omitted: [], extra: [] };
+    const scored = {
+      byKind: {},
+      definitionsByKind: {},
+      definitions: { truth: 4990, answered: 4323, matched: 4213, recall: 0.844, precision: 0.974 },
+      references: { truth: 2000, answered: 1927, matched: 1761, recall: 0.88, precision: 0.913 },
+    };
+    const measured = {
+      certain: {
+        raw: { judged: 4315, right: 4167, precision: 0.965 },
+        adjusted: { judged: 4315, right: 4167, precision: 0.965 },
+        adjustments: { constructor: 0, module_function: 0, own_class: 0, using: 0 },
+        unseen: 0,
+        silent: 0,
+        noAnswer: 0,
+        unjudged: 0,
+      },
+      candidate: { judged: 12281, right: 1441, precision: 0.117 },
+    } satisfies EdgeScores;
+    expect(gate(scored, measured, coverage, pinned)).toEqual([]);
+    const stale = {
+      ...pinned,
       definitions: { recall: 0.79, precision: 0.973 },
       references: { recall: 0.82, precision: 0.891 },
       certain: { raw: 0.988, adjusted: 0.988 },
-    });
-  });
-});
-
-describe('answerLocations', () => {
-  const root = '/tmp/qa-scratch';
-  const at = { start: { line: 3, character: 4 } };
-
-  it('keeps answers inside the scratch tree as path:line:character', () => {
-    expect(
-      answerLocations(root, [{ uri: pathToFileURL(join(root, 'pkg/a.py')).href, range: at }]),
-    ).toEqual(['pkg/a.py:3:4']);
-  });
-
-  // A jump into site-packages or a sibling dir is a wrong answer, not no answer:
-  // dropping it would hide it from precision.
-  it('keeps an answer outside the scratch tree as a non-matching answer', () => {
-    const got = answerLocations(root, [
-      { uri: 'file:///usr/lib/python3/os.py', range: at },
-      { uri: `${pathToFileURL(root).href}-other/x.py`, range: at },
-    ]);
-    expect(got).toEqual([
-      'file:///usr/lib/python3/os.py:3:4',
-      `${pathToFileURL(root).href}-other/x.py:3:4`, // a bare-prefix slice would leave '-other/x.py'
-    ]);
-    const truth = groundTruth(sample);
-    const ref = truth.references[0] as TruthRef;
-    const s = score(truth, { definitions: [], references: [{ ref, answers: got }] });
-    expect(s.references.answered).toBe(1);
-    expect(s.references.matched).toBe(0);
+    };
+    const failures = gate(scored, measured, coverage, stale);
+    expect(failures).toContainEqual(expect.stringContaining('certain.raw'));
+    expect(failures).toContainEqual(expect.stringContaining('certain.adjusted'));
   });
 });

@@ -4,12 +4,15 @@
  * that on every visit. Split by responsibility (SRP), don't raise the ceiling.
  * The ceiling counts physical lines, including blanks and comments: a helper
  * moved to its own file must be deleted from the caller, not duplicated.
+ * Test files are no exception (docs/standards/code-style.md): split an
+ * oversized suite by responsibility instead of raising the ceiling.
  */
 import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
 
 const LIMIT = 500;
+// Keep in sync with the 500-line rule in docs/standards/code-style.md.
 const SCAN = '**/*.{cpp,h,hpp,c,lua,ts}';
 /**
  * Vendored code is someone else's file layout — a generated grammar `parser.c` is

@@ -422,7 +422,7 @@ std::optional<FileId> only_header_ending_in(std::string_view spec, bool angled,
         if (files.path(id).ends_with(tail)) {
             const bool vendored =
                 (index::path_flags(files.path(id)) & index::symbol_flags::vendored) != 0;
-            if (found || (bare && vendored)) {
+            if (found || vendored) {
                 return std::nullopt;
             }
             found = id;

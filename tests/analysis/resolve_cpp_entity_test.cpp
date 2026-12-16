@@ -219,11 +219,13 @@ TEST(CppEntity, ABareAngledIncludeIsNotLookedForAcrossTheWorkspace) {
     const auto target = [](const std::string& include) {
         return targets({{"lib/include/own.h", "#pragma once\nint swap(int);\n"},
                         {"vendor/include/zlib.h", "#pragma once\nint swap(int);\n"},
+                        {"vendor/include/openssl/ssl.h", "#pragma once\nint swap(int);\n"},
                         {"vendor/include/byteswap.h", "#pragma once\nint swap(int);\n"},
                         {"main.cpp", "#include " + include + "\nvoid run() { swap(1); }\n"}});
     };
     EXPECT_EQ(target("\"own.h\""), Targets{"lib/include/own.h:2"});
-    for (const char* include : {"<own.h>", "\"zlib.h\"", "<byteswap.h>", "\"byteswap.h\""}) {
+    for (const char* include :
+         {"<own.h>", "\"zlib.h\"", "<openssl/ssl.h>", "<byteswap.h>", "\"byteswap.h\""}) {
         for (const auto& t : target(include)) {
             EXPECT_TRUE(t.starts_with("? ")) << include << ' ' << t;
         }

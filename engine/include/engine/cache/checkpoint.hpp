@@ -139,7 +139,9 @@ public:
     /// The facts segments index.ulix names.
     std::vector<FactsSegment> segments() const;
 
-    LoadedCheckpoint load(const indexer::FactsLookup& base) const;
+    /// `health` (may be null) hears of an entry that does not decode later.
+    LoadedCheckpoint load(const indexer::FactsLookup& base,
+                          const std::shared_ptr<indexer::DecodeHealth>& health = {}) const;
 
 private:
     std::filesystem::path dir_;
@@ -153,9 +155,9 @@ private:
 bool stores_resolutions(const PackIndex& packs) noexcept;
 bool stores_search(const PackIndex& packs) noexcept;
 
-/// `CheckpointReader(dir).load(base)`.
-LoadedCheckpoint load_checkpoint(const std::filesystem::path& dir,
-                                 const indexer::FactsLookup& base);
+/// `CheckpointReader(dir).load(base, health)`.
+LoadedCheckpoint load_checkpoint(const std::filesystem::path& dir, const indexer::FactsLookup& base,
+                                 const std::shared_ptr<indexer::DecodeHealth>& health = {});
 
 /// Reads only META (cheap: for status and for following a base reference).
 CheckpointMeta read_meta(const std::filesystem::path& dir);

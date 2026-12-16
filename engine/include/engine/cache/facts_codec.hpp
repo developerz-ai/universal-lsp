@@ -21,7 +21,8 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& extracted);
 /// for a truncated entry, columns of unequal length or a summary that
 /// disagrees with the facts (the latter at first use, when lazy).
 std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in,
-                                                           std::shared_ptr<const void> keep = {});
+                                                           std::shared_ptr<const void> keep = {},
+                                                           indexer::DecodeHealth* health = nullptr);
 
 } // namespace ulsp::cache
 

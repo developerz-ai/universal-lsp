@@ -12,11 +12,14 @@ namespace fs = std::filesystem;
 OverlayBase::OverlayBase(fs::path dir, std::unique_ptr<OverlayBase> below)
     : dir_(std::move(dir)), below_(std::move(below)) {}
 
-std::unique_ptr<OverlayBase> OverlayBase::open(const fs::path& dir) {
-    return open_at(dir, 0);
+std::unique_ptr<OverlayBase>
+OverlayBase::open(const fs::path& dir, const std::shared_ptr<indexer::DecodeHealth>& health) {
+    return open_at(dir, 0, health);
 }
 
-std::unique_ptr<OverlayBase> OverlayBase::open_at(const fs::path& dir, int depth) {
+std::unique_ptr<OverlayBase>
+OverlayBase::open_at(const fs::path& dir, int depth,
+                     const std::shared_ptr<indexer::DecodeHealth>& health) {
     if (depth >= max_depth) {
         throw CacheRejected("cache::OverlayBase::open", "base chain deeper than " +
                                                             std::to_string(max_depth) + " at '" +
@@ -25,11 +28,11 @@ std::unique_ptr<OverlayBase> OverlayBase::open_at(const fs::path& dir, int depth
     const CheckpointMeta meta = read_meta(dir);
     std::unique_ptr<OverlayBase> below;
     if (!meta.base_dir.empty()) {
-        below = open_at(meta.base_dir, depth + 1);
+        below = open_at(meta.base_dir, depth + 1, health);
     }
     auto base = std::unique_ptr<OverlayBase>(new OverlayBase(dir, std::move(below)));
-    base->checkpoint_ =
-        load_checkpoint(dir, base->below_ ? base->below_->lookup() : indexer::FactsLookup{});
+    base->checkpoint_ = load_checkpoint(
+        dir, base->below_ ? base->below_->lookup() : indexer::FactsLookup{}, health);
     if (!base->checkpoint_.missing_facts.empty()) {
         throw CacheRejected("cache::OverlayBase::open",
                             "'" + dir.string() + "' misses facts for " +

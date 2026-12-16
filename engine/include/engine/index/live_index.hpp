@@ -71,6 +71,8 @@ public:
 
     /// Integrates changed files (records without node ids yet) and removed
     /// paths. Throws InvariantError for removing a path it does not hold.
+    /// All or nothing: whatever it throws, the read model is as before and the
+    /// half-changed graph is dropped — the next apply builds one anew.
     ApplyStats apply(const std::vector<std::shared_ptr<FileRecord>>& upserts,
                      const std::vector<std::string>& removals);
 
@@ -84,7 +86,11 @@ public:
 
     const std::shared_ptr<const ReadModel>& model() const noexcept { return model_; }
 
-    /// True once a CodeGraph was built in this process.
+    /// The resolutions the cache holds are this read model's: nothing was applied
+    /// since `adopt`, so a checkpoint may keep them as they are.
+    bool has_cached_resolutions() const noexcept { return adopted_resolutions_ != nullptr; }
+
+    /// True while a CodeGraph built in this process is in use.
     bool live() const noexcept { return code_graph_ != nullptr; }
 
     /// One past the largest graph node id ever issued: what a checkpoint
@@ -106,8 +112,14 @@ private:
         std::size_t users = 0;
     };
 
+    ApplyStats apply_changes(const std::vector<std::shared_ptr<FileRecord>>& upserts,
+                             const std::vector<std::string>& removals);
+    /// Back to the read model alone, after a change of the graph threw part way.
+    void drop_graph();
     void track(const RecordPtr& record);
     void untrack(const RecordPtr& record);
+    /// `by_key_` from the read model's records.
+    void track_records();
     /// Builds the CodeGraph for the current records: restored from the
     /// adopted resolutions when they fit, else materialized.
     void go_live(ApplyStats& stats);

@@ -16,6 +16,7 @@
 #define ULSP_ENGINE_INDEX_INDEX_SNAPSHOT_HPP
 
 #include "analysis/search/symbol_search.hpp"
+#include "engine/core/once.hpp"
 #include "engine/index/read_model.hpp"
 
 #include <atomic>
@@ -133,7 +134,7 @@ private:
     /// Everything but the status: immutable, shared by restatus'd snapshots.
     struct Body {
         std::shared_ptr<const ReadModel> model;
-        mutable std::once_flag search_once;
+        mutable core::Once search_once;
         mutable std::unique_ptr<analysis::search::SymbolSearch> search;
         mutable std::atomic<bool> search_ready{false}; // `search` is set for good
         mutable std::mutex names_mutex;

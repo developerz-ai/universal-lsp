@@ -52,10 +52,7 @@ void LiveIndex::adopt(std::shared_ptr<const ReadModel> model, ResolutionLoader r
                                    "adopt a read model with the node end its graph had");
     }
     model_ = std::move(model);
-    by_key_.clear();
-    for (const auto& record : model_->records) {
-        track(record);
-    }
+    track_records();
     adopted_resolutions_ = std::move(resolutions);
     adopted_node_end_ = node_end;
     code_graph_.reset();
@@ -64,6 +61,21 @@ void LiveIndex::adopt(std::shared_ptr<const ReadModel> model, ResolutionLoader r
 
 std::uint64_t LiveIndex::node_end() const noexcept {
     return code_graph_ ? code_graph_->sink().node_end() : adopted_node_end_;
+}
+
+void LiveIndex::track_records() {
+    by_key_.clear();
+    for (const auto& record : model_->records) {
+        track(record);
+    }
+}
+
+void LiveIndex::drop_graph() {
+    adopted_node_end_ = std::max(adopted_node_end_, node_end());
+    adopted_resolutions_ = nullptr; // of a model that may be gone: resolve anew
+    code_graph_.reset();
+    rank_ = analysis::rank::PageRankJob{};
+    track_records(); // the change was half in it
 }
 
 void LiveIndex::track(const RecordPtr& record) {
@@ -258,13 +270,28 @@ void LiveIndex::go_live(ApplyStats& stats) {
 ApplyStats LiveIndex::prepare() {
     ApplyStats stats;
     if (!code_graph_) {
-        go_live(stats);
+        try {
+            go_live(stats);
+        } catch (...) {
+            drop_graph();
+            throw;
+        }
     }
     return stats;
 }
 
 ApplyStats LiveIndex::apply(const std::vector<std::shared_ptr<FileRecord>>& upserts,
                             const std::vector<std::string>& removals) {
+    try {
+        return apply_changes(upserts, removals);
+    } catch (...) {
+        drop_graph();
+        throw;
+    }
+}
+
+ApplyStats LiveIndex::apply_changes(const std::vector<std::shared_ptr<FileRecord>>& upserts,
+                                    const std::vector<std::string>& removals) {
     ApplyStats stats;
     if (!code_graph_) {
         go_live(stats);

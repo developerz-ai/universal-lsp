@@ -1,5 +1,6 @@
 #include "update/stream.hpp"
 
+#include "engine/core/once.hpp"
 #include "update/socket.hpp"
 #include "update/trust_store.hpp"
 
@@ -14,7 +15,6 @@
 #include <array>
 #include <cstdint>
 #include <limits>
-#include <mutex>
 #include <string>
 #include <utility>
 
@@ -96,8 +96,8 @@ int bio_recv(void* context, unsigned char* into, std::size_t size, std::uint32_t
 }
 
 void init_psa() {
-    static std::once_flag once;
-    std::call_once(once, [] {
+    static core::Once once;
+    once.call([] {
         if (psa_crypto_init() != PSA_SUCCESS) {
             throw core::IoError("update::stream", "psa_crypto_init failed",
                                 "the platform entropy source is unavailable; report the OS");

@@ -53,9 +53,11 @@ FactsWrite write_facts(const std::filesystem::path& dir, std::uint64_t sequence,
                        const FaultHook& fault);
 
 /// Decodes every listed segment into `out`. Throws CacheRejected for a
-/// missing, corrupt or mislabelled segment. Returns the bytes read.
+/// missing, corrupt or mislabelled segment; an entry whose body turns out
+/// undecodable at its first use tells `health` (may be null). Returns the bytes read.
 std::uint64_t read_facts(const std::filesystem::path& dir,
-                         const std::vector<FactsSegment>& segments, FactsMap& out);
+                         const std::vector<FactsSegment>& segments, FactsMap& out,
+                         const std::shared_ptr<indexer::DecodeHealth>& health = {});
 
 /// The FACTS section of index.ulix: the segment list.
 std::string encode_segments(const std::vector<FactsSegment>& segments);

@@ -80,7 +80,7 @@ TreeHandle DocView::tree() const {
 }
 
 const analysis::extract::FileFacts& DocView::facts(const std::stop_token& stop) const {
-    std::call_once(facts_once_, [&] {
+    facts_once_.call([&] {
         if (!tree_) {
             facts_.language = language_ != nullptr ? std::string(language_->id()) : "";
             facts_.unparsed = true;
@@ -101,7 +101,7 @@ const analysis::extract::FileFacts& DocView::facts(const std::stop_token& stop) 
 }
 
 const analysis::parse::LocalsIndex* DocView::locals(const std::stop_token& stop) const {
-    std::call_once(locals_once_, [&] {
+    locals_once_.call([&] {
         if (!tree_) {
             return;
         }

@@ -261,6 +261,7 @@ add_library(ulsp_index
     src/index/trace_location.cpp
     src/index/workspace_checkpoint.cpp
     src/index/workspace_index.cpp
+    src/index/workspace_integrate.cpp
     src/lsp/assist.cpp
     src/lsp/diagnostics.cpp
     src/lsp/documents.cpp

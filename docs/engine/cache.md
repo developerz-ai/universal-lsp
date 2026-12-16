@@ -148,6 +148,7 @@ written again: readers need no lock.
 | Condition                                                               | Effect                                                 |
 | ----------------------------------------------------------------------- | ------------------------------------------------------ |
 | bad magic, format, size, any checksum, inconsistent view                | discarded with the reason logged; full rebuild         |
+| an entry that does not decode, met while serving (checksums are right)  | discarded at once, file included; the workspace rebuilds from source, its siblings do not notice |
 | resolutions or node end unusable                                        | answers still served; integration re-resolves all      |
 | checkpoint of another root                                              | not used                                               |
 | a language's extractor version changed (grammar, rules, plugin, engine) | only that language's files re-extract                  |

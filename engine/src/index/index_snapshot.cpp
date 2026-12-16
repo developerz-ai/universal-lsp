@@ -108,7 +108,7 @@ analysis::index::RowRange IndexSnapshot::rows_of_file(std::uint32_t file) const 
 
 const analysis::search::SymbolSearch& IndexSnapshot::search() const {
     const Body& b = *body_;
-    std::call_once(b.search_once, [&b] {
+    b.search_once.call([&b] {
         const ReadModel& m = *b.model;
         using analysis::search::SymbolSearch;
         auto saved = from_saved_search(m, [](const auto& table, std::string_view bytes) {

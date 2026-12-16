@@ -88,22 +88,30 @@ FactsWrite write_facts(const fs::path& dir, std::uint64_t sequence,
 }
 
 std::uint64_t read_facts(const fs::path& dir, const std::vector<FactsSegment>& segments,
-                         FactsMap& out) {
+                         FactsMap& out, const std::shared_ptr<indexer::DecodeHealth>& health) {
+    /// What a lazy entry keeps alive: its bytes, and whom it reports to.
+    struct Mapped {
+        UlixFile file;
+        std::shared_ptr<indexer::DecodeHealth> health;
+    };
+
     std::uint64_t bytes = 0;
     for (const auto& s : segments) {
         if (!plain_name(s.file)) {
             throw CacheRejected("cache::read_facts", "segment name '" + s.file + "' is not plain");
         }
         // Kept mapped by every entry it holds: their facts decode on first use.
-        const auto file = std::make_shared<const UlixFile>(UlixFile::open(dir / s.file));
-        ByteReader r(file->require(entries_section, "FACTS entries"), s.file);
+        const auto mapped =
+            std::make_shared<const Mapped>(Mapped{UlixFile::open(dir / s.file), health});
+        const UlixFile& file = mapped->file;
+        ByteReader r(file.require(entries_section, "FACTS entries"), s.file);
         const auto n = r.count(16 + 8);
         if (n != s.keys.size()) {
             r.fail(std::to_string(n) + " entries, the index lists " +
                    std::to_string(s.keys.size()));
         }
         for (std::uint32_t i = 0; i < n; ++i) {
-            auto ex = decode_extracted(r, file);
+            auto ex = decode_extracted(r, mapped, health.get());
             if (!(ex->key == s.keys[i])) {
                 r.fail("entry " + std::to_string(i) + " is not the key the index lists");
             }
@@ -111,7 +119,7 @@ std::uint64_t read_facts(const fs::path& dir, const std::vector<FactsSegment>& s
             out.emplace(key, std::move(ex));
         }
         r.expect_done();
-        bytes += file->size();
+        bytes += file.size();
     }
     return bytes;
 }

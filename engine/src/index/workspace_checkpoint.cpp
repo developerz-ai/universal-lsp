@@ -100,7 +100,11 @@ void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
 }
 
 std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
-    if (!options_.cache_dir || !options_.write_cache || !dirty_) {
+    if (!options_.cache_dir || !options_.write_cache) {
+        return std::nullopt;
+    }
+    discard_rejected(); // leaves nothing to write, and nothing for the next open to trust
+    if (!dirty_) {
         return std::nullopt;
     }
     load_answers(); // a base-started index writes its own copy of the records
@@ -127,9 +131,11 @@ std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
         if (state.model->garbage() > compact_on_save) {
             state.model = std::make_shared<const ReadModel>(state.model->compacted());
         }
-        // Not live: the resolutions are still the loaded checkpoint's own.
-        state.keep_resolutions = !live_.live() && cache::stores_resolutions(packs_);
-        if (!state.keep_resolutions) {
+        // Not live: the resolutions are still the loaded checkpoint's own. None at
+        // all after a failed apply: the next process resolves from the records.
+        state.keep_resolutions =
+            live_.has_cached_resolutions() && cache::stores_resolutions(packs_);
+        if (!state.keep_resolutions && (live_.live() || live_.has_cached_resolutions())) {
             cache::ResolutionEncoder encoder;
             live_.for_each_resolution(
                 [&](const analysis::resolve::FileResolution& r) { encoder.add(r); });

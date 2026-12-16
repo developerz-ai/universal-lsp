@@ -430,8 +430,8 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     out.str(encode_cold_block(body.take()));
 }
 
-std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in,
-                                                           std::shared_ptr<const void> keep) {
+std::shared_ptr<const indexer::Extracted>
+decode_extracted(ByteReader& in, std::shared_ptr<const void> keep, indexer::DecodeHealth* health) {
     analysis::extract::FactsKey key;
     key.content = in.pod<core::Hash128>();
     key.extractor_version = in.u64();
@@ -449,7 +449,7 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in,
     if (keep != nullptr) {
         return std::make_shared<indexer::Extracted>(key, std::move(summary), std::move(failure),
                                                     body, std::move(keep), decode_body,
-                                                    decode_surface);
+                                                    decode_surface, health);
     }
     auto decoded = decode_body(body);
     if (indexer::summarize(decoded.facts) != summary) {

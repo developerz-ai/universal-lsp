@@ -10,6 +10,7 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/resolve/facts_source.hpp"
 #include "engine/core/hash.hpp"
+#include "engine/core/once.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -41,6 +42,34 @@ struct FactsSummary {
     friend bool operator==(const FactsSummary&, const FactsSummary&) = default;
 };
 
+/// What the lazy entries of one opened cache share. A cache passes its checksums
+/// when it is opened; whether an entry decodes is known at its first use, on
+/// whichever thread that is. That reader gets `CacheRejected`; the index that
+/// opened the cache finds it here and rebuilds (WorkspaceIndex). Thread-safe.
+class DecodeHealth {
+public:
+    /// The first reason is kept.
+    void reject(std::string_view why) {
+        const std::scoped_lock lock(mutex_);
+        if (!rejected_.load(std::memory_order_relaxed)) {
+            why_ = why;
+            rejected_.store(true, std::memory_order_release);
+        }
+    }
+
+    bool rejected() const noexcept { return rejected_.load(std::memory_order_acquire); }
+
+    std::string why() const {
+        const std::scoped_lock lock(mutex_);
+        return why_;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::atomic<bool> rejected_{false};
+    std::string why_;
+};
+
 /// One file's extraction. Built from a parse, it holds its facts; read from
 /// the cache, it holds the encoded bytes in the mapped segment and decodes
 /// them on first use (`facts()`, `digests()`), so a warm start that answers
@@ -64,10 +93,11 @@ public:
     Extracted(analysis::extract::FactsKey key, analysis::extract::FileFacts facts,
               std::vector<DefDigest> digests, std::string failure = {});
 
-    /// Lazy: `encoded` stays valid while `keep` lives.
+    /// Lazy: `encoded` stays valid while `keep` lives, and so does `health` (null:
+    /// nobody is told of an entry that does not decode).
     Extracted(analysis::extract::FactsKey key, FactsSummary summary, std::string failure,
               std::string_view encoded, std::shared_ptr<const void> keep, Decoder decode,
-              SurfaceDecoder decode_surface);
+              SurfaceDecoder decode_surface, DecodeHealth* health = nullptr);
 
     ~Extracted() override = default;
     Extracted(const Extracted&) = delete;
@@ -108,18 +138,22 @@ private:
     const Body& body() const;
     /// Throws InvariantError when `facts` disagree with the entry's summary.
     void check_summary(const analysis::extract::FileFacts& facts) const;
+    /// `decode()`; a failure is reported to `health_` and thrown as CacheRejected.
+    template <class F>
+    auto checked(F&& decode) const;
 
     FactsSummary summary_;
     std::string_view encoded_;
     std::shared_ptr<const void> keep_;
     Decoder decode_ = nullptr;
     SurfaceDecoder decode_surface_ = nullptr;
+    DecodeHealth* health_ = nullptr; // `keep_` owns it
     // Behind pointers: an entry that stays encoded costs a few words, not
     // two empty FileFacts (~1 KB) per file.
-    mutable std::once_flag once_;
+    mutable core::Once once_;
     mutable std::shared_ptr<const Body> body_;
     mutable std::atomic<bool> decoded_{false};
-    mutable std::once_flag surface_once_;
+    mutable core::Once surface_once_;
     /// body_'s facts, or surface_body_.
     mutable const analysis::extract::FileFacts* surface_ = nullptr;
     mutable std::unique_ptr<const analysis::extract::FileFacts> surface_body_;

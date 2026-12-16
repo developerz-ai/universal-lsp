@@ -332,11 +332,14 @@ std::vector<std::string> checkpoint_parts(const fs::path& dir) {
     return parts;
 }
 
-LoadedCheckpoint load_checkpoint(const fs::path& dir, const indexer::FactsLookup& base) {
-    return CheckpointReader(dir).load(base);
+LoadedCheckpoint load_checkpoint(const fs::path& dir, const indexer::FactsLookup& base,
+                                 const std::shared_ptr<indexer::DecodeHealth>& health) {
+    return CheckpointReader(dir).load(base, health);
 }
 
-LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const {
+LoadedCheckpoint
+CheckpointReader::load(const indexer::FactsLookup& base,
+                       const std::shared_ptr<indexer::DecodeHealth>& health) const {
     const CheckpointFile& file = *file_;
     file.verify_packs();
     LoadedCheckpoint out;
@@ -345,7 +348,7 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
     out.state.files = files();
     out.state.segments = segments();
     out.state.packs = file.packs();
-    out.bytes = file.size() + read_facts(dir_, out.state.segments, out.extracted);
+    out.bytes = file.size() + read_facts(dir_, out.state.segments, out.extracted, health);
     {
         std::string records_scratch;
         std::string targets_scratch;

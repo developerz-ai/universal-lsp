@@ -18,14 +18,14 @@ const std::string kHeader = R"(#pragma once
 namespace lib {
 struct Part { void pm() const; };
 struct S {
-    void m();
+    void m() const;
     Part part() const;
     static S make();
     Part field;
     Part* ptr;
     auto later() const -> Part;
 };
-struct Other { void m(); void pm(); Other part(); Other field; Other* ptr; };
+struct Other { void m() const; void pm() const; Other part(); Other field; Other* ptr; };
 S build();
 template <class T> struct Box { T* operator->(); T get(); T held; };
 template <class T> struct Kept { void m(); };
@@ -65,7 +65,18 @@ TEST(CppReceivers, AVariableHasItsDeclaredType) {
     EXPECT_EQ(in("const S& s", "s.m();"), "S::m");
     EXPECT_EQ(in("S* const s", "s->m();"), "S::m");
     EXPECT_EQ(in("S** s", "(*s)->m();"), "S::m");
-    EXPECT_EQ(in("", "S s[2]; s[0].m(); for (auto& x : s) x.m();"), "S::m");
+    EXPECT_EQ(in("", "S s[2]; s[0].m();"), "S::m");
+    EXPECT_EQ(in("", "S s[2]; for (auto& x : s) x.m();"), "S::m");
+}
+
+// The text of a type drops its `const`: which of the two is meant is not told.
+TEST(CppReceivers, AConstAndAPlainMemberAreTwo) {
+    const auto found = edges("struct P { void pq(); void pq() const; };\n"
+                             "void run(const P& p) { p.pq(); }\n");
+    EXPECT_NE(found.find("a.cpp:run -calls_candidate[heuristic of 2]-> a.cpp:P::pq"),
+              std::string::npos)
+        << found;
+    EXPECT_EQ(found.find("a.cpp:run -calls["), std::string::npos) << found;
 }
 
 TEST(CppReceivers, AutoHasItsInitializersType) {
@@ -91,13 +102,19 @@ TEST(CppReceivers, AChainIsFollowedMemberByMember) {
     EXPECT_EQ(in("S& s", "s.missing().pm();"), "");
     // Through `.` a pointer has no members, and through `->` a value has its
     // class's own operator.
-    EXPECT_EQ(in("S& s", "s.ptr.pm(); s.field->pm();"), "");
+    EXPECT_EQ(in("S& s", "s.ptr.pm();"), "");
+    EXPECT_EQ(in("S& s", "s.field->pm();"), "");
 }
 
 TEST(CppReceivers, TheStandardLibrarysHoldersGiveWhatTheyHold) {
-    EXPECT_EQ(in("std::unique_ptr<S> p", "p->m(); (*p).m(); p.get()->m();"), "S::m");
+    for (const char* body : {"p->m();", "(*p).m();", "p.get()->m();"}) {
+        EXPECT_EQ(in("std::unique_ptr<S> p", body), "S::m") << body;
+    }
     EXPECT_EQ(in("std::unique_ptr<S>& p", "p.m();"), "");
-    EXPECT_EQ(in("const std::vector<S>& v", "v[0].m(); v.front().m();"), "S::m");
+    for (const char* body : {"v[0].m();", "v.at(0).m();", "v.front().m();", "v.back().m();",
+                             "for (auto& s : v) s.m();"}) {
+        EXPECT_EQ(in("const std::vector<S>& v", body), "S::m") << body;
+    }
     EXPECT_EQ(in("std::vector<std::shared_ptr<S>> v", "for (const auto& s : v) { s->m(); }"),
               "S::m");
     EXPECT_EQ(in("std::map<int, S> v", "v[1].m();"), "S::m");
@@ -140,11 +157,14 @@ TEST(CppReceivers, AForwardDeclarationIsNoSecondClass) {
                              "class W { public: void run(); S s_; };\n"},
                    {"fwd.hpp", "#pragma once\nclass S;\nclass W;\nstruct H { W* w; S* s; };\n"},
                    {"other.hpp", "class Other { public: void m(); void run(); };\n"},
-                   {"a.cpp", "#include \"a.hpp\"\nvoid W::run() { s_.m(); this->s_.m(); }\n"},
+                   {"a.cpp", "#include \"a.hpp\"\nvoid W::run() { s_.m(); }\n"},
+                   {"c.cpp", "#include \"a.hpp\"\nstruct X : W { void go(); };\n"
+                             "void X::go() { this->s_.m(); }\n"},
                    {"b.cpp", "#include \"fwd.hpp\"\n#include \"a.hpp\"\n"
                              "void b(H& h) { h.s->m(); h.w->run(); }\n"}});
     const auto found = test::reference_edges(g);
     EXPECT_NE(found.find("a.cpp:W::run -calls[resolved]-> a.hpp:S::m"), std::string::npos) << found;
+    EXPECT_NE(found.find("c.cpp:X::go -calls[resolved]-> a.hpp:S::m"), std::string::npos) << found;
     EXPECT_NE(found.find("b.cpp:b -calls[resolved]-> a.hpp:S::m"), std::string::npos) << found;
     EXPECT_NE(found.find("b.cpp:b -calls[resolved]-> a.hpp:W::run"), std::string::npos) << found;
     EXPECT_EQ(found.find("candidate"), std::string::npos) << found;
@@ -171,7 +191,9 @@ TEST(CppReceivers, AnInnerVariableIsTheOneMeant) {
 }
 
 TEST(CppReceivers, ATemplatesParameterIsNoType) {
-    EXPECT_EQ(in("Box<S> b", "b.get().m(); b.held.m(); b->m();"), "");
+    for (const char* body : {"b.get().m();", "b.held.m();", "b->m();"}) {
+        EXPECT_EQ(in("Box<S> b", body), "") << body;
+    }
     EXPECT_EQ(called("namespace lib { template <class S> void run(S s) { s.m(); } }\n"), "");
     EXPECT_EQ(in("Kept<int> k", "k.m();"), ""); // written out beside the template
 }

@@ -6,6 +6,7 @@
 #include "engine/mcp/tool_env.hpp"
 #include "lsp_fixture.hpp"
 
+#include <future>
 #include <set>
 
 namespace ulsp::test {
@@ -141,16 +142,45 @@ TEST_F(LspOffload, PendingDiagnosticsNeitherKeepItLoadedNorReloadIt) {
 
 // After an edit they wait for its reload: the index's own are not lost.
 TEST_F(LspOffload, DiagnosticsOfAnEditWaitForItsReload) {
-    const auto doc = uri("src/probe.ts");
-    open(doc, slurp(repo() / "src/probe.ts"), "typescript");
-    (void)diagnostics(doc, 1);
+    spit(repo() / "ulsp.toml", "[layers.app]\npaths = [\"src/main.ts\"]\nmay_use = [\"util\"]\n"
+                               "[layers.util]\npaths = [\"src/log.ts\"]\n");
+    settle_index();
+    const auto doc = uri("src/log.ts");
+    const std::string text = slurp(repo() / "src/log.ts");
+    const auto layer_warnings = [](const rpc::JsonDoc& message) {
+        std::size_t found = 0;
+        for (const auto& item :
+             message.root().require("params").require("diagnostics").elements()) {
+            found += item.require("code").as_string() == "layer" ? 1U : 0U;
+        }
+        return found;
+    };
+    open(doc, text, "typescript");
+    const auto before = layer_warnings(*diagnostics(doc, 1));
+    ASSERT_GT(before, 0U) << "the index's to give";
     offload();
+
+    std::promise<void> loading;
+    std::promise<void> release;
+    on_load_ = [&, released = release.get_future().share()] {
+        loading.set_value();
+        released.wait();
+    };
+    // The text as it is on disk: the index's warnings describe it.
     notify("textDocument/didChange", R"({"textDocument":{"uri":")" + doc +
-                                         R"(","version":2},"contentChanges":[{"range":{"start":)" +
-                                         position(0, 0) + R"(,"end":)" + position(0, 0) +
-                                         R"(},"text":"\n"}]})");
-    (void)diagnostics(doc, 2);
-    EXPECT_TRUE(host().loaded());
+                                         R"(","version":2},"contentChanges":[{"text":)" +
+                                         json_string(text) + "}]}");
+    EXPECT_EQ(loading.get_future().wait_for(wait_limit), std::future_status::ready);
+    // No request may tell when the debounce has begun: the clock moves until it is over.
+    const auto sent = [&] {
+        clock_.advance(std::chrono::milliseconds{150});
+        return log_.has(diagnostics_of(doc, 2));
+    };
+    EXPECT_FALSE(wait_until(sent, std::chrono::milliseconds{300})) << "before the reload is done";
+    release.set_value();
+    ASSERT_TRUE(wait_until(sent));
+    EXPECT_EQ(layer_warnings(*published(doc, 2)), before);
+    on_load_ = nullptr;
 }
 
 TEST_F(LspOffload, StatusAndWatchedFileHintsNeitherKeepItLoadedNorReloadIt) {

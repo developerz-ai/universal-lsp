@@ -17,6 +17,7 @@
 
 #include "engine/workspace/worktree.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -48,8 +49,20 @@ public:
     bool negated() const noexcept { return negated_; }
 
 private:
+    /// What is left to decide once `head_` and `tail_` fit.
+    enum class Rest : std::uint8_t {
+        literal, // the glob is all head: the text is it, or longer
+        star,    // one leading '*', then all tail: no '/' before the tail
+        glob,    // anything else: wildmatch
+    };
+
     std::string base_;
     std::string glob_;
+    /// Literal bytes every match starts / ends with. Nearly every pattern of a
+    /// real .gitignore fails on one of them, without a walk over the glob.
+    std::string head_;
+    std::string tail_;
+    Rest rest_ = Rest::glob;
     bool negated_ = false;
     bool dir_only_ = false;
     bool anchored_ = false; // contained '/': matched against the path below base

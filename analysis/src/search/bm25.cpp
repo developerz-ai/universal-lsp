@@ -2,6 +2,7 @@
 
 #include "analysis/search/query_parse.hpp"
 #include "engine/core/error.hpp"
+#include "posting_bytes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -183,33 +184,43 @@ void Bm25Index::save(BytesOut& out) const {
 }
 
 void Bm25Index::load(BytesIn& in, std::size_t table_rows) {
+    table_rows = row_limit(table_rows);
     postings_.clear();
     const auto terms = in.count(2);
     postings_.reserve(terms);
+    length_.assign(table_rows, 0);
     std::uint64_t past_highest = 0; // one past the highest row any posting names
     for (std::uint64_t t = 0; t < terms; ++t) {
         std::string term(in.str());
-        const auto count = in.count(2);
-        List list;
-        list.bytes.reserve(2 * count);
+        const auto count = in.count(2); // a posting takes at least two bytes: count is bounded
+        const auto saved = in.rest();
+        const auto* const begin = reinterpret_cast<const std::uint8_t*>(saved.data());
+        const auto* const end = begin + saved.size();
+        const auto* p = begin;
         std::uint64_t row = 0;
         for (std::uint64_t i = 0; i < count; ++i) {
-            const auto gap = in.varint(); // a posting takes at least two bytes: count is bounded
-            const auto tf = in.varint();
-            if (gap > 0xffffffffU - row || tf > 0xffffU) {
+            std::uint64_t gap = 0;
+            std::uint64_t tf = 0;
+            if (!read_posting(p, end, gap) || !read_posting(p, end, tf) ||
+                gap >= table_rows - row || tf > 0xffffU) {
                 in.fail("a BM25 posting of '" + term + "' does not fit (row " +
                         std::to_string(row) + " + " + std::to_string(gap) + ", tf " +
-                        std::to_string(tf) + ")");
+                        std::to_string(tf) + ") or is not minimally encoded");
             }
             row += gap;
-            past_highest = std::max(past_highest, row + 1);
-            put_varint(list.bytes, static_cast<std::uint32_t>(gap));
-            put_varint(list.bytes, static_cast<std::uint32_t>(tf));
+            length_[row] = static_cast<std::uint16_t>(length_[row] + tf); // as add() sums
         }
-        list.bytes.shrink_to_fit();
+        in.skip(static_cast<std::size_t>(p - begin));
+        if (count != 0) {
+            past_highest = std::max(past_highest, row + 1);
+        }
+        List list;
+        list.bytes.assign(begin, p);
         list.count = static_cast<std::uint32_t>(count);
         list.last = static_cast<std::uint32_t>(row);
-        postings_.emplace(std::move(term), std::move(list));
+        if (!postings_.emplace(std::move(term), std::move(list)).second) {
+            in.fail("a BM25 term is saved twice");
+        }
     }
     const auto rows = in.varint();
     const auto docs = in.varint();
@@ -221,16 +232,7 @@ void Bm25Index::load(BytesIn& in, std::size_t table_rows) {
                 std::to_string(rows));
     }
     docs_ = static_cast<std::uint32_t>(docs);
-    length_.assign(rows, 0);
-    for (const auto& [term, list] : postings_) {
-        const auto* p = list.bytes.data();
-        std::uint32_t row = 0;
-        for (std::uint32_t i = 0; i < list.count; ++i) {
-            row += get_varint(p);
-            length_[row] =
-                static_cast<std::uint16_t>(length_[row] + get_varint(p)); // as add() sums
-        }
-    }
+    length_.resize(rows);
     freeze();
 }
 

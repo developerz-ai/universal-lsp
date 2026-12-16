@@ -1,6 +1,7 @@
 #include "analysis/search/trigram.hpp"
 
 #include "engine/core/error.hpp"
+#include "posting_bytes.hpp"
 #include "trigram_cursor.hpp"
 
 #include <algorithm>
@@ -338,8 +339,26 @@ void TrigramIndex::save(BytesOut& out) const {
     }
 }
 
+void TrigramIndex::skip(BytesIn& in) {
+    const auto tokens = in.count(4);
+    for (std::size_t t = 0; t < tokens; ++t) {
+        in.varint(); // the token
+        const auto count = in.varint();
+        if (count == 0 || count > 0xffffffffU) {
+            in.fail("trigram token " + std::to_string(t) + " has " + std::to_string(count) +
+                    " rows");
+        }
+        const auto blocks = (count + kBlock - 1) / kBlock;
+        for (std::uint64_t v = 1; v < 2 * blocks; ++v) { // the first skip has no offset
+            in.varint();
+        }
+        in.str();
+    }
+}
+
 void TrigramIndex::load(BytesIn& in, std::size_t table_rows) {
     *this = TrigramIndex{};
+    table_rows = row_limit(table_rows);
     const auto tokens = in.count(4);
     tokens_.reserve(tokens);
     counts_.reserve(tokens);
@@ -390,24 +409,21 @@ void TrigramIndex::load(BytesIn& in, std::size_t table_rows) {
             const auto* end = reinterpret_cast<const std::uint8_t*>(bytes.data()) +
                               (b + 1 == skips.size() ? bytes.size() : skips[b + 1].offset);
             const auto rows = std::min<std::uint64_t>(kBlock, count - b * kBlock);
-            for (std::uint64_t row = 1; row < rows; ++row) {
-                // A gap inside the table fits 32 bits: five bytes at most.
-                std::uint64_t delta = 0;
-                std::uint8_t byte = 0x80U;
-                for (unsigned shift = 0; shift < 35 && (byte & 0x80U) != 0; shift += 7) {
-                    if (p == end) {
-                        in.fail("trigram posting gaps are truncated");
+            for (std::uint64_t gaps = rows - 1; gaps != 0;) {
+                if (const auto sum = skip_small_gaps(p, end, gaps); sum != 0) {
+                    if (sum >= table_rows - last) {
+                        in.fail("a trigram posting row is past the symbol table");
                     }
-                    byte = *p++;
-                    delta |= std::uint64_t{byte & 0x7fU} << shift;
+                    last += sum;
+                    continue;
                 }
-                // A last byte of zero is a gap of zero or a longer coding than needed.
-                if ((byte & 0x80U) != 0 || byte == 0 || delta > 0xffffffffU - last ||
-                    delta >= table_rows - last) {
-                    in.fail("trigram posting row is out of order, past the symbol table or not "
-                            "minimally encoded");
+                std::uint64_t delta = 0;
+                if (!read_posting(p, end, delta) || delta == 0 || delta >= table_rows - last) {
+                    in.fail("trigram posting row is truncated, out of order, past the symbol "
+                            "table or not minimally encoded");
                 }
                 last += delta;
+                --gaps;
             }
             if (p != end) {
                 in.fail("trailing bytes after a block of trigram postings");

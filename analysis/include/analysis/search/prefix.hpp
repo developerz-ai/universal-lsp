@@ -32,6 +32,12 @@ public:
     void save(BytesOut& out) const;
     void load(BytesIn& in, std::size_t table_rows);
 
+    std::size_t size() const noexcept { return entries_.size(); }
+
+    std::size_t memory_bytes() const noexcept {
+        return buffer_.capacity() + entries_.capacity() * sizeof(Entry);
+    }
+
 private:
     struct Entry {
         std::uint32_t offset = 0;

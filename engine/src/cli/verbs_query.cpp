@@ -134,6 +134,9 @@ Answer verb_impact(Session& s) {
 }
 
 Answer verb_path(Session& s) {
+    if (s.args().has("--k")) {
+        return path_alternatives(s);
+    }
     auto q = open(s);
     const auto& from_spec = s.args().positional[0];
     const auto& to_spec = s.args().positional[1];

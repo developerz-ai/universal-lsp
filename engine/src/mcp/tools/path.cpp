@@ -8,14 +8,6 @@
 namespace ulsp::mcp {
 namespace {
 
-struct PathParams {
-    std::string from;
-    std::string to;
-    std::uint32_t max_hops = 6;
-    std::size_t k = 1;
-    bool allow_heuristic = false;
-};
-
 /// "" for a path over certain edges only.
 std::string uncertain_note(const indexer::DependencyPath& path) {
     return path.uncertain == 0 ? ""
@@ -44,6 +36,8 @@ std::string chain(const indexer::IndexSnapshot& snap, detail::SourceCache& sourc
     }
     return out;
 }
+
+} // namespace
 
 render::Frame path(const ToolEnv& env, const PathParams& p) {
     const auto& snap = *env.snap;
@@ -129,8 +123,6 @@ render::Frame path(const ToolEnv& env, const PathParams& p) {
     return f;
 }
 
-} // namespace
-
 ToolSpec path_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "path",
@@ -160,7 +152,8 @@ ToolSpec path_tool(const ToolContext& ctx) {
                     p.to = args.require_string("to", 1000);
                     p.max_hops =
                         static_cast<std::uint32_t>(args.integer("max_hops", 1, 12).value_or(6));
-                    p.k = static_cast<std::size_t>(args.integer("k", 1, 5).value_or(1));
+                    p.k = static_cast<std::size_t>(
+                        args.integer("k", 1, PathParams::max_k).value_or(1));
                     p.allow_heuristic = args.boolean("allow_heuristic", false);
                     return path(env, p);
                 });

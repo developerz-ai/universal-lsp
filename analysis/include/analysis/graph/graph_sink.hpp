@@ -2,9 +2,10 @@
 // graph handle (RAII) and speaks in vocabulary kinds; nothing above it sees a
 // graph_lite_* call or a status code.
 //
-// Writes arrive per file, bracketed by begin_file()/commit_file(). Today each
-// write is one per-op C ABI call; when graph-lite's batch ABI lands, the
-// bracket becomes one batch per file and nothing above this class changes.
+// Writes arrive per file, bracketed by begin_file()/commit_file(). Each
+// write is one C ABI call: all of them together are 0.3% of a cold index, so a
+// batch per file has nothing to win (docs/engine/performance.md). Only a
+// restored graph, which is one write of everything, goes in as a batch.
 #ifndef ULSP_ANALYSIS_GRAPH_GRAPH_SINK_HPP
 #define ULSP_ANALYSIS_GRAPH_GRAPH_SINK_HPP
 

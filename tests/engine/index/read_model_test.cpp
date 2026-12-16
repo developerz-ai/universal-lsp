@@ -11,6 +11,8 @@
 #include <array>
 #include <cstdio>
 #include <limits>
+#include <random>
+#include <tuple>
 
 namespace ulsp::test {
 namespace {
@@ -96,6 +98,68 @@ TEST_F(ReadModelTest, EditByEditVersionsEqualACompactedAndAFreshBuild) {
     EXPECT_EQ(answers(*snap), fresh_answers());
     EXPECT_EQ(indexer::resolve_symbol(*snap, "extra11").size(), 1U);
     EXPECT_TRUE(indexer::resolve_symbol(*snap, "extra3").empty());
+}
+
+// An edit rewrites the in-edges of the targets it moved and of no other: after
+// every one, both directions still hold the same edges. The callers share their
+// targets, so most in-lists mix sources that changed with sources that did not.
+TEST_F(ReadModelTest, BothDirectionsAgreeAfterEveryEdit) {
+    std::mt19937 rng(7);
+    const auto draw = [&rng](std::uint32_t n) { return static_cast<std::uint32_t>(rng() % n); };
+    const auto name = [](std::uint32_t n) { return "hub" + std::to_string(n); };
+    const auto callers = [&](std::uint32_t file) {
+        std::string text = "import { hub0, hub1, hub2, hub3 } from './hubs';\n";
+        for (std::uint32_t f = 0; f < 5; ++f) {
+            if (draw(6) == 0) {
+                continue; // this function is gone for one edit
+            }
+            text += "export function use" + std::to_string(file) + std::to_string(f) + "() { " +
+                    name(0) + "(); " + name(draw(4)) + "(); " + name(draw(4)) + "(); }\n";
+        }
+        return text;
+    };
+    std::string hubs;
+    for (std::uint32_t h = 0; h < 4; ++h) {
+        hubs += "export function " + name(h) + "() {}\n";
+    }
+    spit(repo() / "hub/hubs.ts", hubs);
+    for (std::uint32_t file = 0; file < 3; ++file) {
+        spit(repo() / ("hub/use" + std::to_string(file) + ".ts"), callers(file));
+    }
+    auto index = open_live();
+    index->settle();
+    std::size_t called = 0;
+    for (int i = 0; i < 40; ++i) {
+        const auto file = draw(3);
+        edit("hub/use" + std::to_string(file) + ".ts", callers(file));
+        index->settle();
+        const auto snap = index->snapshot();
+        const auto& graph = snap->graph();
+        using Edge = std::tuple<std::uint32_t, std::uint32_t, int, int, int>;
+        std::vector<Edge> out;
+        std::vector<Edge> in;
+        const auto edge = [](std::uint32_t from, std::uint32_t to, const indexer::QueryEdge& e) {
+            return Edge{from, to, static_cast<int>(e.kind), static_cast<int>(e.provenance),
+                        e.candidates};
+        };
+        for (std::uint32_t n = 0; n < graph.size(); ++n) {
+            for (const indexer::QueryEdge& e : graph.out(n)) {
+                out.push_back(edge(n, e.node, e));
+            }
+            std::uint64_t last = 0;
+            for (const indexer::QueryEdge& e : graph.in(n)) {
+                in.push_back(edge(e.node, n, e));
+                EXPECT_LE(last, graph.id(e.node)) << "in-edges are sorted by source";
+                last = graph.id(e.node);
+            }
+        }
+        std::ranges::sort(out);
+        std::ranges::sort(in);
+        ASSERT_EQ(in, out) << "edit " << i;
+        called += graph.in(snap->row_node(snap->exact("hub0").at(0))).size();
+    }
+    EXPECT_GT(called, 40U * 8U);
+    EXPECT_EQ(answers(*index->snapshot()), fresh_answers());
 }
 
 TEST_F(ReadModelTest, QualifiedJvmTypesFollowPackageEdits) {
@@ -297,6 +361,35 @@ TEST_F(ReadModelTest, ThePersistedSearchAnswersLikeTheBuiltOne) {
         }
     }
     EXPECT_EQ(hits, cold);
+}
+
+// A lookup by name reads only the saved names, unless all of the search is
+// loaded already: both give the rows the index that wrote them gave.
+TEST_F(ReadModelTest, PersistedNamesAnswerBeforeAndAfterTheSearchIsLoaded) {
+    const auto found = [](const indexer::IndexSnapshot& snap) {
+        std::vector<std::vector<analysis::index::Row>> rows;
+        for (analysis::index::Row r = 0; r < snap.symbols().size(); ++r) {
+            rows.push_back(snap.exact(snap.symbols().name(r)));
+        }
+        rows.push_back(snap.exact("noSuchName"));
+        return rows;
+    };
+    std::vector<std::vector<analysis::index::Row>> cold;
+    {
+        auto index = open();
+        cold = found(*index->settle().snapshot);
+        index->checkpoint();
+    }
+    ASSERT_GT(cold.size(), 1U);
+    auto warm = open();
+    warm->load_answers();
+    const auto snap = warm->snapshot();
+    ASSERT_FALSE(snap->model().saved_search.empty());
+    EXPECT_EQ(found(*snap), cold);
+    EXPECT_FALSE(snap->search_loaded()) << "a lookup by name loaded all of the search";
+    snap->search();
+    EXPECT_TRUE(snap->search_loaded());
+    EXPECT_EQ(found(*snap), cold);
 }
 
 TEST_F(ReadModelTest, ResolutionsRoundTripThroughTheirSection) {

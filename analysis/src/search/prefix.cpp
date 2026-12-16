@@ -37,30 +37,32 @@ void PrefixIndex::load(BytesIn& in, std::size_t table_rows) {
     if (n > table_rows) {
         in.fail("more prefix entries than rows in the symbol table");
     }
-    std::string previous;
-    std::string k;
+    Entry previous{};
     for (std::uint64_t i = 0; i < n; ++i) {
         const auto shared = in.varint();
-        if (shared > previous.size()) {
+        if (shared > previous.length) {
             in.fail("a prefix key shares " + std::to_string(shared) + " bytes with a key of " +
-                    std::to_string(previous.size()));
+                    std::to_string(previous.length));
         }
-        k.assign(previous, 0, shared);
-        k += in.str();
+        const auto rest = in.str();
         const auto row = in.varint();
-        if (row >= table_rows || row > 0xffffffffU || k.size() > 0xffffffffU ||
-            (i != 0 && k < previous)) {
+        // The shared bytes are equal: only what follows them can be out of order.
+        if (row >= table_rows || row > 0xffffffffU || rest < key(previous).substr(shared)) {
             in.fail("prefix entry " + std::to_string(i) + " is out of order or does not fit");
         }
-        if (i == 0 || k != previous) {
-            if (buffer_.size() + k.size() > 0xffffffffU) {
+        const auto length = shared + rest.size();
+        Entry entry{previous.offset, previous.length, static_cast<std::uint32_t>(row)};
+        if (i == 0 || rest != key(previous).substr(shared)) { // another key than the previous one
+            if (buffer_.size() + length > 0xffffffffU) {
                 in.fail("prefix index exceeds the 32-bit string buffer");
             }
-            buffer_ += k;
+            entry.offset = static_cast<std::uint32_t>(buffer_.size());
+            entry.length = static_cast<std::uint32_t>(length);
+            buffer_.append(buffer_, previous.offset, shared);
+            buffer_ += rest;
         }
-        entries_.push_back({static_cast<std::uint32_t>(buffer_.size() - k.size()),
-                            static_cast<std::uint32_t>(k.size()), static_cast<std::uint32_t>(row)});
-        std::swap(previous, k);
+        entries_.push_back(entry);
+        previous = entry;
     }
 }
 

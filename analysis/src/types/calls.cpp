@@ -160,6 +160,35 @@ bool Solver::decide_narrow(const Constraint& c, std::uint32_t index) {
     return true;
 }
 
+TermId Solver::own_constructor(Sym klass) const {
+    for (int depth = 0; depth <= kMaxBaseDepth; ++depth) {
+        const auto* info = find_class(klass);
+        if (info == nullptr) {
+            break;
+        }
+        if (const auto it = info->statics.find(builtins_.constructor); it != info->statics.end()) {
+            return it->second;
+        }
+        klass = info->superclass;
+    }
+    return kNoId;
+}
+
+bool Solver::made_by_metaclass(Sym klass) {
+    // `searched_` then holds every class above it that this file declares.
+    (void)member_owner(klass, kNoId, false);
+    std::vector<Sym> metaclasses;
+    for (const auto& [name, depth] : searched_) {
+        if (const auto* info = find_class(name); info != nullptr && info->metaclass != kNoId) {
+            metaclasses.push_back(info->metaclass);
+        }
+    }
+    const auto call = store_.intern("__call__");
+    return std::ranges::any_of(metaclasses, [&](Sym meta) {
+        return find_class(meta) != nullptr && member_owner(meta, call, false) != kNoId;
+    });
+}
+
 TermId Solver::instance(Sym klass, const Constraint& c) {
     const auto it = classes_.find(klass);
     if (it == classes_.end() || it->second.params.empty()) {
@@ -252,6 +281,9 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
                     unify(c.b, result, index);
                     return true;
                 }
+                if (made_by_metaclass(term.name)) {
+                    return true;
+                }
             }
             unify(c.b, instance(term.name, {}), index);
         } else if (foreign_type) {
@@ -291,10 +323,22 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
         if (foreign_type) {
             unify(c.b, store_.args(callee)[0], index);
         } else if (term.kind == TermKind::statics) {
-            // `def self.new` gives whatever it returns.
-            if (const auto* info = find_class(real(term.name));
-                info == nullptr || !info->statics.contains(builtins_.constructor)) {
+            const auto own = own_constructor(real(term.name));
+            if (own == kNoId) {
                 unify(c.b, instance(term.name, c), index);
+                return true;
+            }
+            // `def self.new` gives whatever it returns.
+            const auto made = store_.shallow(own);
+            if (store_.term(made).kind == TermKind::var) {
+                return false;
+            }
+            if (store_.term(made).kind == TermKind::function) {
+                const auto result = store_.args(made).back();
+                if (store_.term(store_.shallow(result)).kind == TermKind::var) {
+                    return false;
+                }
+                unify(c.b, seen_from(index, result), index);
             }
         }
         return true;

@@ -288,59 +288,6 @@ void Generator::children(TSNode n, int depth) {
     }
 }
 
-Sym Generator::declare_nominal(TSNode name) {
-    const auto spelling = text(name);
-    if (!rules_.nested_types.empty()) {
-        return store_.intern(
-            type_path(spelling, owners_.empty() ? std::string_view{} : owners_.back()));
-    }
-    if (rules_.style == Style::lua || scopes_.size() == 1) {
-        return store_.intern(spelling);
-    }
-    auto& declarations = scopes_.back().nominals;
-    if (const auto existing = declarations.find(spelling); existing != declarations.end()) {
-        return existing->second; // reuse the hoisted identity; TS interfaces can merge
-    }
-    const auto scoped = store_.scoped_name(spelling, ts_node_start_byte(name));
-    declarations.emplace(std::string(spelling), scoped);
-    return scoped;
-}
-
-void Generator::hoist(TSNode block, int depth) {
-    if (depth > 2 || rules_.self_calls) {
-        return; // methods and constants are no names of a scope there
-    }
-    for (const auto c : named(block)) {
-        const auto* r = rule(c);
-        if (r == nullptr) {
-            hoist(c, depth + 1); // through wrappers: `export function f`
-            continue;
-        }
-        const auto name = field(c, r->name);
-        const auto* nr = rule(name);
-        if (ts_node_is_null(name) || (nr != nullptr && nr->role == Role::member)) {
-            continue;
-        }
-        if (r->role == Role::function && !ts_node_is_null(field(c, r->object))) {
-            continue; // a method of its receiver's type, no name of this scope
-        }
-        if (r->role == Role::function && !scopes_.back().names.contains(text(name))) {
-            // One level deeper than here: the function's own variables are
-            // generalized when its body is done (named_function).
-            declare(text(name), {.type = store_.fresh_var(solver_.level() + 1),
-                                 .annotated = false,
-                                 .scheme = std::nullopt,
-                                 .arity = kNoId});
-        } else if (r->role == Role::class_ && !alias(c, *r)) {
-            declare(text(name), {.type = store_.statics(declare_nominal(name)),
-                                 .annotated = true,
-                                 .scheme = std::nullopt,
-                                 .arity = kNoId,
-                                 .constant = true}); // read in an isolated body too (PHP)
-        }
-    }
-}
-
 void Generator::visit(TSNode n, int depth) {
     if (too_deep(depth) || cancelled()) {
         incomplete_ = true;

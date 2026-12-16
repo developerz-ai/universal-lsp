@@ -445,7 +445,7 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     if (alias(n, r)) {
         return;
     }
-    const auto sym = declare_nominal(name);
+    const auto sym = declare_nominal(name, !ts_node_is_null(field(n, r.type_parameters)));
     if (std::string_view(ts_node_type(n)) == "interface_declaration") {
         checks_.open_classes.insert(sym); // other files can augment an interface
     }
@@ -454,7 +454,8 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         declare(text(name), {.type = store_.statics(sym),
                              .annotated = true,
                              .scheme = std::nullopt,
-                             .arity = kNoId});
+                             .arity = kNoId,
+                             .overloaded = callable_companion(n, r)});
     }
     site(name, SiteKind::name, store_.statics(sym));
     const auto params = push_scope(field(n, r.type_parameters), solver_.klass(sym).params);

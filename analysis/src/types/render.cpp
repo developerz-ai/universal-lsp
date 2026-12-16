@@ -272,6 +272,9 @@ std::string FileTypes::path_name(Sym name) const {
         return {};
     }
     const auto path = store_.name(name);
+    if (path == "[]") {
+        return {}; // Java's `Store[]`: no class has its members
+    }
     const bool rooted = rules_.nested_types != "::" || path.starts_with("::");
     return (rooted ? "" : "::") + std::string(path);
 }
@@ -313,6 +316,9 @@ std::string FileTypes::foreign_path(TermId type) const {
         out = std::string(store_.name(base.name)) + "()";
     } else if (base.kind == TermKind::nominal) {
         out = path_name(base.name);
+        if (out.empty()) {
+            return {};
+        }
     } else {
         return {};
     }

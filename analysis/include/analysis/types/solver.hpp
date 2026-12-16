@@ -48,6 +48,10 @@ struct ClassInfo {
     std::vector<TermId> base_types;
     /// Lua: the class table, whose fields are the shared methods.
     TermId table = kNoId;
+    /// Ruby: the class it inherits `new` from, when this file declares it.
+    Sym superclass = kNoId;
+    /// Python: what makes its instances, when they are not made the usual way.
+    Sym metaclass = kNoId;
     /// Type parameters, in order: a member read through `C<A, B>` sees them
     /// replaced by A and B. Unknown for a bounded one.
     std::vector<TermId> params;
@@ -241,6 +245,11 @@ private:
     bool decide_call(const Constraint& c, std::uint32_t index);
     bool decide_agree(const Constraint& c, std::uint32_t index);
     bool decide_narrow(const Constraint& c, std::uint32_t index);
+    /// The constructor `klass` or a class above it defines itself (Ruby
+    /// `def self.new`), or kNoId.
+    TermId own_constructor(Sym klass) const;
+    /// What calls `klass` is a metaclass of this file (Python `__call__`).
+    bool made_by_metaclass(Sym klass);
     /// The `self` a method returned, seen from the call's receiver.
     TermId seen_from(std::uint32_t call, TermId result);
     /// An instance of `klass`, with `c`'s type arguments when it has them all.

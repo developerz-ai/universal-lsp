@@ -351,6 +351,12 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         std::string_view(ts_node_type(arg_nodes.front())) == "variadic_placeholder") {
         return store_.unknown(); // PHP `$repo->find(...)`: the method itself, as a Closure
     }
+    if (const auto* b = bare ? lookup(text(callee)) : nullptr; b != nullptr && b->overloaded) {
+        for (const auto a : arg_nodes) {
+            (void)expr(a, depth + 1);
+        }
+        return store_.unknown();
+    }
     if (bare && lookup(text(callee)) == nullptr) {
         // A function this file does not define: what it returns is the
         // resolver's to find (Defs.type of the target, across files).

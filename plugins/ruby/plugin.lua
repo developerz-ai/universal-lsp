@@ -168,7 +168,7 @@ return {
       { node = "match_pattern", role = "declares", name = "pattern", value = "value", assign = true },
       { node = "test_pattern", role = "declares", name = "pattern", value = "value", assign = true },
 
-      { node = "class", role = "class", name = "name", body = "body", isolated = true },
+      { node = "class", role = "class", name = "name", body = "body", extends = "superclass", isolated = true },
       { node = "module", role = "class", name = "name", body = "body", isolated = true, mixin = true },
       { node = "alias", role = "field", name = "name" },
       { node = "singleton_class", role = "class", object = "value", body = "body" },

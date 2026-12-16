@@ -39,8 +39,7 @@ TermId Generator::constant(TSNode n) {
     if (absolute) {
         name.remove_prefix(rules_.nested_types.size());
     }
-    if (const auto declared = declared_type(name, absolute); declared != kNoId) {
-        const auto type = store_.statics(declared);
+    if (const auto type = declared_constant(name, absolute); type != kNoId) {
         site(n, SiteKind::name, type);
         return type;
     }
@@ -54,7 +53,7 @@ TermId Generator::constant(TSNode n) {
 
 TermId Generator::self_call(TSNode at, std::span<const TermId> args) {
     const auto name = text(at);
-    if (listed(rules_.never, name)) {
+    if (listed(rules_.never, name) && !own_never_.contains(name)) {
         return store_.prim(kNever);
     }
     if (self_.empty()) {
@@ -66,7 +65,8 @@ TermId Generator::self_call(TSNode at, std::span<const TermId> args) {
     }
     const auto out = store_.fresh_var(0);
     if (name == rules_.constructor && store_.term(self).kind == TermKind::statics) {
-        solver_.add_call(self, {}, out, why(at, "new"), ConstraintKind::construct);
+        solver_.called_on(
+            solver_.add_call(self, {}, out, why(at, "new"), ConstraintKind::construct), self);
         return out;
     }
     const auto member = store_.fresh_var(0);
@@ -120,7 +120,8 @@ TermId Generator::message(TSNode n, const NodeRule& r, int depth) {
     if (name == rules_.constructor) {
         site(callee, SiteKind::receiver, object);
         const auto out = store_.fresh_var(0);
-        solver_.add_call(object, {}, out, why(n, "new"), ConstraintKind::construct);
+        solver_.called_on(
+            solver_.add_call(object, {}, out, why(n, "new"), ConstraintKind::construct), object);
         return out;
     }
     const auto out = store_.fresh_var(0);
@@ -142,6 +143,18 @@ void Generator::open_class(TSNode n, const NodeRule& r, int depth) {
     if (r.mixin) {
         nesting_ = sym;
         place_ = store_.place(sym);
+    }
+    for (const auto c : r.extends.empty() ? std::vector<TSNode>{} : named(n)) {
+        if (ts_node_type(c) != r.extends || named(c).empty()) {
+            continue;
+        }
+        const auto above = declared_constant(text(named(c).front()), false);
+        if (above == kNoId) {
+            continue; // another file's
+        }
+        if (const Term t = store_.term(above); t.kind == TermKind::statics && t.name != sym) {
+            solver_.klass(sym).superclass = t.name;
+        }
     }
     const auto self = solver_.self_type(sym);
     bodies_.push_back({.klass = sym, .self = r.mixin ? store_.unknown() : store_.nominal(self)});
@@ -265,21 +278,31 @@ void Generator::attribute_member(TSNode symbol, const AttributeRule& r, Sym klas
 
 // ---- types named by their path ----------------------------------------------
 
-Sym Generator::declared_type(std::string_view name, bool absolute) const {
+TermId Generator::declared_constant(std::string_view name, bool absolute) {
     if (rules_.nested_types.empty()) {
         return kNoId;
     }
+    if (name.starts_with(rules_.nested_types)) {
+        name.remove_prefix(rules_.nested_types.size());
+        absolute = true;
+    }
+    const auto meant = [this](std::string_view path) {
+        if (const auto it = constants_.find(path); it != constants_.end()) {
+            return it->second; // assigned: the class of that name is one of its values
+        }
+        const auto it = declared_types_.find(path);
+        return it == declared_types_.end() ? kNoId : store_.statics(it->second);
+    };
     std::string path;
     for (auto i = absolute ? 0 : owners_.size(); i-- > 0;) {
         path = owners_[i];
         path += rules_.nested_types;
         path += name;
-        if (const auto it = declared_types_.find(path); it != declared_types_.end()) {
-            return it->second;
+        if (const auto type = meant(path); type != kNoId) {
+            return type;
         }
     }
-    const auto it = declared_types_.find(name);
-    return it == declared_types_.end() ? kNoId : it->second;
+    return meant(name);
 }
 
 std::string Generator::type_path(std::string_view name, std::string_view owner) const {
@@ -306,6 +329,9 @@ void Generator::find_declared_types(TSNode root) {
         pending.pop_back();
         const auto* r = rule(n);
         if (r != nullptr && r->role == Role::function) {
+            if (const auto name = text(field(n, r->name)); listed(rules_.never, name)) {
+                own_never_.insert_or_assign(std::string(name), true);
+            }
             continue; // a local class is no other scope's
         }
         if (r != nullptr && r->role == Role::class_ && !r->name.empty()) {
@@ -321,9 +347,22 @@ void Generator::find_declared_types(TSNode root) {
         if (const auto name = factory_class(n); !ts_node_is_null(name)) {
             const auto path = type_path(text(name), owner);
             declared_types_.emplace(path, store_.intern(path));
+        } else if (r != nullptr && r->role == Role::binding) {
+            const auto target = field(n, r->name);
+            if (const auto* tr = rule(target); tr != nullptr && tr->constant) {
+                const auto path = type_path(text(target), owner);
+                if (!constants_.contains(path)) {
+                    constants_.emplace(path, open_slot());
+                }
+            }
         }
         for (const auto c : named(n)) {
             pending.push_back({.node = c, .owner = owner, .types = types});
+        }
+    }
+    for (const auto& [path, slot] : constants_) {
+        if (const auto it = declared_types_.find(path); it != declared_types_.end()) {
+            write(slot, store_.statics(it->second), root, "class");
         }
     }
 }

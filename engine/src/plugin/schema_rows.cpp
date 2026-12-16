@@ -196,7 +196,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"types.nullish[]", string, false, "A primitive type name.", {}},
     {"types.opaque", list, false, "Annotation names that carry no information, e.g. `any`.", {}},
     {"types.opaque[]", string, false, "A type name.", {}},
-    {"types.array_type", string, false, "The array type's name, e.g. `Array`.", {}},
+    {"types.array_type", string, false, "The array type's name, e.g. `Array`. Where arrays have a spelling and no name (Java, Go, C#), `[]`: a class called `Array` is then another type.", {}},
     {"types.promise_type", string, false, "The promise type `await` unwraps, e.g. `Promise`.", {}},
     {"types.primitives", list, false, "Annotation names (`named` form) that are primitives, e.g. Python's `int`: the literal rows' types.", {}},
     {"types.primitives[]", string, false, "A primitive type name.", {}},

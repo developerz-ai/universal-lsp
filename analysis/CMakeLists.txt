@@ -110,11 +110,13 @@ add_library(ulsp_analysis STATIC
     src/types/expressions.cpp
     src/types/generalize.cpp
     src/types/generator.cpp
+    src/types/hoist.cpp
     src/types/infer.cpp
     src/types/literals.cpp
     src/types/members.cpp
     src/types/members_gen.cpp
     src/types/parts.cpp
+    src/types/receiver_methods.cpp
     src/types/render.cpp
     src/types/rules.cpp
     src/types/self_calls.cpp

@@ -116,6 +116,7 @@ return {
   -- trait objects, bounded generics and a block's tail value are unknown.
   types = {
     style = "rust",
+    static_receivers = true,
     nodes = {
       { node = "string_literal", role = "literal", type = "str" },
       { node = "raw_string_literal", role = "literal", type = "str" },

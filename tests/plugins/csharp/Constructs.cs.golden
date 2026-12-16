@@ -163,7 +163,6 @@ ref type Square @98:30-98:36 in=Example.Shop.Square.CompareTo
 ref call CompareTo @98:53-98:62 in=Example.Shop.Square.CompareTo recv=side
 ref type IShape @105:43-105:49 in=Example.Shop.ShapeExtensions.Doubled
 ref call Area @105:66-105:70 in=Example.Shop.ShapeExtensions.Doubled recv=shape rtype=IShape
-ref type T @107:23-107:24 in=Example.Shop.ShapeExtensions.Largest
 ref type IEnumerable @107:42-107:53 in=Example.Shop.ShapeExtensions.Largest
 ref type IShape @107:75-107:81 in=Example.Shop.ShapeExtensions.Largest
 ref call MaxBy @108:20-108:25 in=Example.Shop.ShapeExtensions.Largest recv=shapes rtype=IEnumerable
@@ -246,4 +245,22 @@ Constructs.cs:Example.Shop.Program.Total -calls_candidate[heuristic of 1]-> Cons
 Constructs.cs:Example.Shop.Program.Total -calls_candidate[heuristic of 1]-> Constructs.cs:Example.Shop.ShapeExtensions.Doubled
 Constructs.cs:Example.Shop.Program.Total -calls_candidate[heuristic of 2]-> Constructs.cs:Example.Shop.IShape.Area
 Constructs.cs:Example.Shop.Program.Total -calls_candidate[heuristic of 2]-> Constructs.cs:Example.Shop.Square.Area
-Constructs.cs:Example.Shop.Program.Total -i
+Constructs.cs:Example.Shop.Program.Total -instantiates[resolved]-> Constructs.cs:Example.Shop.Square
+Constructs.cs:Example.Shop.Program.Total -references[resolved]-> Constructs.cs:Example.Shop.IShape
+Constructs.cs:Example.Shop.Program.Total -references[resolved]-> Constructs.cs:Example.Shop.Mapper
+Constructs.cs:Example.Shop.Program.Total -references[resolved]-> Constructs.cs:Example.Shop.Square
+Constructs.cs:Example.Shop.Program.Total.Scaled -calls[resolved]-> Constructs.cs:Example.Shop.IShape.Area
+Constructs.cs:Example.Shop.Program.Total.Scaled -references[resolved]-> Constructs.cs:Example.Shop.IShape
+Constructs.cs:Example.Shop.ShapeExtensions.Doubled -calls[resolved]-> Constructs.cs:Example.Shop.IShape.Area
+Constructs.cs:Example.Shop.ShapeExtensions.Doubled -references[resolved]-> Constructs.cs:Example.Shop.IShape
+Constructs.cs:Example.Shop.ShapeExtensions.Largest -calls_candidate[heuristic of 2]-> Constructs.cs:Example.Shop.IShape.Area
+Constructs.cs:Example.Shop.ShapeExtensions.Largest -calls_candidate[heuristic of 2]-> Constructs.cs:Example.Shop.Square.Area
+Constructs.cs:Example.Shop.ShapeExtensions.Largest -references[resolved]-> Constructs.cs:Example.Shop.IShape
+Constructs.cs:Example.Shop.Square -extends[resolved]-> Constructs.cs:Example.Shop.IShape
+Constructs.cs:Example.Shop.Square -extends_candidate[heuristic of 2]-> Constructs.cs:Example.Shop.Base
+Constructs.cs:Example.Shop.Square -extends_candidate[heuristic of 2]-> Constructs.cs:Example.Shop.Base
+Constructs.cs:Example.Shop.Square -references[resolved]-> Constructs.cs:Example.Shop.Square
+Constructs.cs:Example.Shop.Square.CompareTo -calls_candidate[heuristic of 1]-> Constructs.cs:Example.Shop.Square.CompareTo
+Constructs.cs:Example.Shop.Square.CompareTo -references[resolved]-> Constructs.cs:Example.Shop.Square
+Constructs.cs:Example.Shop.Square.Make -references[resolved]-> Constructs.cs:Example.Shop.Square
+Constructs.cs:Example.Shop.Square.Square -writes[resolved]-> Constructs.cs:Example.Shop.Square.side

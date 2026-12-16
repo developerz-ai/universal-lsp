@@ -172,7 +172,7 @@ ref call side @158:54-158:58 in=Constructs.name recv=square
 ref type Circle @159:18-159:24 in=Constructs.name
 ref call valueOf @160:31-160:38 in=Constructs.name recv=String
 ref type String @164:29-164:35 in=Constructs.main
-ref call println @165:20-165:27 in=Constructs.main recv=System.out
+ref call println @165:20-165:27 in=Constructs.main recv=System.out rpath=System . out
 ref call name @165:28-165:32 in=Constructs.main
 ref call unit @165:39-165:43 in=Constructs.main recv=Shape
 ref type Constructs @170:13-170:23 in=Visitor.visit

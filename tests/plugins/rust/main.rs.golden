@@ -39,7 +39,7 @@ ref call new @25:13-25:16 in=router recv=Router
 ref call route @25:19-25:24 in=router recv=?
 ref call get @25:39-25:42 in=router
 ref call var @29:21-29:24 in=main recv=env
-ref call unwrap_or_default @29:33-29:50 in=main recv=? rpath=env var()
+ref call unwrap_or_default @29:33-29:50 in=main recv=? rpath=env . var()
 ref call env @30:17-30:20 in=main
 ref call router @31:13-31:19 in=main
 ref decorate cfg @34:3-34:6

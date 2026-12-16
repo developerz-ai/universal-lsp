@@ -35,7 +35,8 @@ TEST(BuiltinTypeRules, ALanguagesRulesAreTheOnesItsPluginDeclares) {
             EXPECT_EQ(*rules, types::from_plugin(*plugin.rules.types)) << row.id;
         }
     }
-    EXPECT_GE(with_types, 7U) << "lua, typescript, tsx, python, go, java, rust";
+    EXPECT_GE(with_types, 11U)
+        << "lua, typescript, tsx, python, go, java, rust, ruby, csharp, kotlin, php";
 }
 
 // A row is told by its address: one that only looks like it has no slot.

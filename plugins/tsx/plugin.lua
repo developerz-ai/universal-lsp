@@ -156,6 +156,7 @@ return {
     array_type = "Array",
     promise_type = "Promise",
     closed_classes = true,
+    static_receivers = true,
     strict_arity = true,
     object_members = {
       "constructor", "toString", "toLocaleString", "valueOf", "hasOwnProperty", "isPrototypeOf",

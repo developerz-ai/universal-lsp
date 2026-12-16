@@ -47,7 +47,7 @@ std::string literal(std::string_view text) {
             out += "\"\n        \"";
         }
         const auto c = static_cast<unsigned char>(text[i]);
-        if (c == '"' || c == '\\') {
+        if (c == '"' || c == '\\' || c == '?') { // PHP's `??=` would read as a trigraph
             out += '\\';
             out += text[i];
         } else if (c >= 0x20 && c < 0x7f) {

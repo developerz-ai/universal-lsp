@@ -267,6 +267,7 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
     ulix.add(packs_section, encode_pack_index(out.packs));
     const std::string bytes = ulix.bytes();
     write_atomic(dir / index_file, bytes, fault);
+    out.fingerprint = ulix_fingerprint(bytes);
     step("cleanup");
     remove_stale(dir, facts.segments, out.packs);
     out.sequence = state.meta.sequence;
@@ -274,6 +275,28 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
     out.bytes = out.facts_bytes + out.pack_bytes + out.index_bytes;
     out.segments = facts.segments;
     return out;
+}
+
+void discard_checkpoint(const fs::path& dir, const core::Hash128& fingerprint) {
+#if defined(_WIN32)
+    const detail::CheckpointLock lock(dir, true);
+#else
+    const core::UniqueFd lock = lock_writer(dir);
+#endif
+    try {
+        if (UlixFile::open(dir / index_file).fingerprint() != fingerprint) {
+            return;
+        }
+    } catch (const CacheRejected&) {
+        return; // gone, or damaged since: not the one meant, and nobody opens it
+    }
+    std::error_code ec;
+    fs::remove(dir / index_file, ec);
+    if (ec) {
+        throw core::IoError("cache::discard_checkpoint",
+                            "cannot remove '" + (dir / index_file).string() + "': " + ec.message(),
+                            "check permissions of the cache directory");
+    }
 }
 
 CheckpointReader::CheckpointReader(const fs::path& dir)

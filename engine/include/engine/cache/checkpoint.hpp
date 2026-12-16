@@ -89,6 +89,8 @@ struct CheckpointState {
 
 struct Written {
     std::uint64_t sequence = 0;
+    /// Which index.ulix this is (`discard_checkpoint`).
+    core::Hash128 fingerprint{};
     /// Everything written this time: new facts, a new pack, index.ulix.
     std::uint64_t bytes = 0;
     std::uint64_t facts_bytes = 0;
@@ -107,6 +109,11 @@ struct Written {
 /// write, write-half, fsync, rename, cleanup.
 Written write_checkpoint(const std::filesystem::path& dir, CheckpointState state,
                          const indexer::FactsLookup& base, const FaultHook& fault = {});
+
+/// Removes `dir`'s checkpoint if it still is the one with this fingerprint: under
+/// the writers' lock, so one that another process published since stays. Throws
+/// IoError when it cannot.
+void discard_checkpoint(const std::filesystem::path& dir, const core::Hash128& fingerprint);
 
 struct LoadedCheckpoint {
     CheckpointState state;
@@ -131,6 +138,9 @@ public:
     explicit CheckpointReader(const std::filesystem::path& dir);
 
     const CheckpointMeta& meta() const noexcept { return meta_; }
+
+    /// Which index.ulix this is (`discard_checkpoint`).
+    core::Hash128 fingerprint() const { return file_->index().fingerprint(); }
 
     const LanguageVersions& languages() const noexcept { return languages_; }
 

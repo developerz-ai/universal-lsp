@@ -21,6 +21,7 @@ enum class Act : std::uint8_t {
     block,
     range_for,  // a block its variable is declared in
     callable,   // a block its own parameter list belongs to
+    capture,    // `[s = f()]`: a variable of the lambda
     declarator, // a function's: its name and parameters
     parameters,
     template_, // a block its own template parameters belong to
@@ -56,6 +57,7 @@ inline constexpr std::pair<std::string_view, Act> kActs[]{
     {"while_statement", Act::block},
     {"switch_statement", Act::block},
     {"lambda_expression", Act::callable},
+    {"lambda_capture_initializer", Act::capture},
     {"catch_clause", Act::callable},
     {"function_definition", Act::function},
     {"function_declarator", Act::declarator},

@@ -294,7 +294,14 @@ std::optional<SymRef> Lookup::proven_base(std::uint32_t ref) {
     };
 
     const Open open(ws_.bases_open, (std::uint64_t{file_} << 32U) | ref);
-    return open.entered() ? named_base(ref) : std::nullopt;
+    const auto base = open.entered() ? named_base(ref) : std::nullopt;
+    if (base && self_.language == "cpp") {
+        const auto& facts = rec(base->file).surface();
+        if (cpp_specialized(facts.str(facts.defs.qualified_name[base->def]))) {
+            return std::nullopt; // `Box<int>` may be one written out for `int`
+        }
+    }
+    return base;
 }
 
 std::optional<SymRef> Lookup::named_base(std::uint32_t ref) {

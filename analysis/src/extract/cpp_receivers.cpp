@@ -39,6 +39,14 @@ void CppReceivers::call(TSNode node) {
     }
 }
 
+void CppReceivers::read(CppLocals& locals) const {
+    for (const auto* rows : {&declared_, &called_}) {
+        for (const auto& row : *rows) {
+            locals.reads(row.type, row.at);
+        }
+    }
+}
+
 void CppReceivers::finish(FileFacts& facts, Interner& intern, const CppLocals& locals) const {
     auto declared = declared_;
     auto called = called_;
@@ -61,7 +69,7 @@ void CppReceivers::finish(FileFacts& facts, Interner& intern, const CppLocals& l
         if (row == nullptr) {
             continue;
         }
-        if (const auto on = locals.expanded(row->type, row->at, *facts.cpp); !on.empty()) {
+        if (const auto on = locals.expanded(row->type, row->at, facts); !on.empty()) {
             refs.receiver_type[r] = intern(on);
             refs.receiver_via[r] = TypeVia::member_path;
         }

@@ -58,11 +58,13 @@ bool Lookup::cpp_undeclared_in(std::uint32_t function, Sid name) const {
     const auto in = [&](std::uint32_t at) { return body.begin <= at && at <= body.end; };
     return std::ranges::none_of(self_.by_name.find(name), in,
                                 [&](std::uint32_t row) { return defs.range[row].bytes.begin; }) &&
-           std::ranges::none_of(ws_.cpp_names.by_name(name), [&](const CppName& e) {
-               return e.file == file_ &&
-                      ((e.kind == CppName::Kind::hidden && in(facts_.cpp->hidden.at[e.row])) ||
-                       (e.kind == CppName::Kind::macro && in(facts_.cpp->macro_at[e.row])));
-           });
+           std::ranges::none_of(ws_.cpp_names.by_name(name, CppName::Kind::hidden, file_), in,
+                                [&](const CppName& e) {
+                                    ++ws_.candidates_examined;
+                                    return facts_.cpp->hidden.at[e.row];
+                                }) &&
+           std::ranges::none_of(ws_.cpp_names.by_name(name, CppName::Kind::macro, file_), in,
+                                [&](const CppName& e) { return facts_.cpp->macro_at[e.row]; });
 }
 
 Outcome Lookup::cpp_bare(std::string_view text, RefContext context, std::uint32_t enclosing,

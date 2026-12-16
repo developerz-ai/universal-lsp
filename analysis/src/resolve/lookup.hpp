@@ -75,6 +75,9 @@ struct Workspace {
     FlatMap<FileId, std::shared_ptr<CppUnit>> cpp_units;
     /// Qualified name -> the C/C++ functions its rows are, for the same batch.
     FlatMap<Sid, std::shared_ptr<CppFunctions>> cpp_functions;
+    /// Nothing but the global namespace is called `std`, for the same batch;
+    /// empty until asked.
+    std::optional<bool> cpp_one_std;
     /// Base references being resolved (file << 32 | reference), one inside
     /// another: naming a base can search a class scope, and searching a class
     /// scope names its bases. Meeting one again is a cycle, with no answer
@@ -378,6 +381,17 @@ private:
     std::optional<CppValue> cpp_step(const CppValue& on, std::string_view step);
     std::optional<CppValue> cpp_field(SymRef cls, std::string_view name, int depth);
     std::optional<CppValue> cpp_value_of(std::span<const SymRef> targets, bool call);
+    std::vector<SymRef> cpp_members(SymRef cls, std::string_view name, extract::RefContext context,
+                                    bool& doubt);
+    /// `name` in `cls` is a field, or a `using` takes it from another class than
+    /// the one `found` is in.
+    bool cpp_field_called(SymRef cls, std::string_view name, std::span<const SymRef> found);
+    bool cpp_plain_address(SymRef cls, int depth);
+    bool cpp_standard(const CppValue& value);
+    /// `std`, named at `at` in `file`, is the standard library's namespace.
+    bool cpp_std_at(FileId file, std::uint32_t at, std::uint32_t enclosing);
+    bool cpp_specialized(std::string_view whole);
+    bool cpp_hidden_head(std::string_view path);
     CppValue cpp_unaliased(CppValue value);
     SymRef cpp_definition(SymRef cls) const;
     /// `doubt`: a specialization of the class may be the one.

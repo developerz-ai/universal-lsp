@@ -29,6 +29,7 @@ enum class Field : std::uint8_t {
     directive,
     field,
     function,
+    left,
     name,
     operator_,
     parameters,
@@ -38,10 +39,10 @@ enum class Field : std::uint8_t {
     value,
 };
 
-inline constexpr std::array<std::string_view, 15> kFieldNames = {
-    "argument",   "arguments", "body",     "declarator", "default_value",
-    "directive",  "field",     "function", "name",       "operator",
-    "parameters", "path",      "right",    "type",       "value"};
+inline constexpr std::array<std::string_view, 16> kFieldNames = {
+    "argument", "arguments", "body", "declarator", "default_value", "directive",
+    "field",    "function",  "left", "name",       "operator",      "parameters",
+    "path",     "right",     "type", "value"};
 
 /// The node's child in `field`. tree-sitter finds a field by comparing its name
 /// with each of the grammar's, so a thread asks once per grammar, not per node.

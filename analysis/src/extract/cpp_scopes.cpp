@@ -41,7 +41,11 @@ private:
     void enter(TSNode node, Act act, std::uint32_t depth);
     /// `at`: where the declared names become visible; kNone: after each.
     void declare(TSNode node, std::uint32_t at = kNone);
-    void hide(TSNode name, std::uint32_t at, std::string_view type, std::string value = {});
+    /// `value`: what cpp_types.hpp says of it, read at `value_at`.
+    void hide(TSNode name, std::uint32_t at, std::string_view type, std::string value = {},
+              std::uint32_t value_at = 0);
+    /// `T* operator&()`, `T* operator&(S&)`: kept as a hidden name `&`.
+    void address_operator(TSNode declarator);
     void open_namespace(TSNode node, std::uint32_t depth);
     void using_statement(TSNode node);
     void call_arguments(TSNode node);
@@ -154,7 +158,14 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         break;
     case Act::declarator:
         arities_.function(node, source_);
+        address_operator(node);
         break;
+    case Act::capture: {
+        const auto value = field_of(node, Field::right);
+        hide(field_of(node, Field::left), ts_node_end_byte(node), "?",
+             cpp_expression(value, source_), ts_node_start_byte(value));
+        break;
+    }
     case Act::parameters:
         if (scopes_.back().awaits_parameters) {
             scopes_.back().awaits_parameters = false;
@@ -178,7 +189,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
             if (const auto child = ts_node_named_child(node, i);
                 type_of(child) == "type_identifier") {
-                hide(child, ts_node_end_byte(node), "?"); // not yet visible in its own default
+                hide(child, ts_node_end_byte(node), "?", "="); // not yet visible in its own default
                 break;
             }
         }
@@ -186,7 +197,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
     case Act::type_alias:
         hide(field_of(node, Field::name), ts_node_end_byte(node), "?",
              scopes_.back().kind == CppScope::block
-                 ? std::string{}
+                 ? "="
                  : "=" + cpp_type_text(text(field_of(node, Field::type))));
         break;
     case Act::space_alias:
@@ -332,24 +343,79 @@ void Walk::declare(TSNode node, std::uint32_t at) {
             if (const auto over = field_of(node, Field::right); // `for (auto& s : all)`
                 one.type.empty() && !ts_node_is_null(over) && text(type_node) == "auto") {
                 one.type = cpp_expression(over, source_);
+                one.at = ts_node_start_byte(over);
                 one.type += one.type.empty() ? "" : " each";
             }
+            bool variable = false;
             declared_variables(declarator, [&](TSNode name) {
                 const bool whole = ts_node_eq(name, one.name) && !one.function;
                 hide(name, at == kNone ? ts_node_end_byte(name) : at, type,
-                     whole ? one.type : std::string{});
+                     whole ? one.type : std::string{}, one.at);
+                variable = true;
             });
+            if (!variable && one.function && scopes_.back().kind == CppScope::block) {
+                const auto after = ts_node_end_byte(one.name); // or `S s(x);`
+                locals_.add(CppLocals::Name{.text = text(one.name),
+                                            .at = after,
+                                            .scope = scopes_.back().span,
+                                            .kind = CppScope::block,
+                                            .type = "?",
+                                            .used = false,
+                                            .value = std::move(one.type),
+                                            .value_at = after,
+                                            .function = true});
+            }
         }
     }
 }
 
-void Walk::hide(TSNode name, std::uint32_t at, std::string_view type, std::string value) {
+void Walk::hide(TSNode name, std::uint32_t at, std::string_view type, std::string value,
+                std::uint32_t value_at) {
     if (ts_node_is_null(name) || ts_node_end_byte(name) == ts_node_start_byte(name)) {
         return; // error recovery's zero-width MISSING name
     }
     const auto& scope = scopes_.back();
-    locals_.add(
-        CppLocals::Name{text(name), at, scope.span, scope.kind, type, false, std::move(value)});
+    locals_.add(CppLocals::Name{.text = text(name),
+                                .at = at,
+                                .scope = scope.span,
+                                .kind = scope.kind,
+                                .type = type,
+                                .used = false,
+                                .value = std::move(value),
+                                .value_at = value_at});
+}
+
+void Walk::address_operator(TSNode declarator) {
+    const auto name = field_of(declarator, Field::declarator);
+    const auto spelled = text(name);
+    if (type_of(name) != "operator_name" || !spelled.ends_with('&') || spelled.ends_with("&&")) {
+        return;
+    }
+    const auto* scope = &scopes_.back();
+    while (scope->kind == CppScope::block && scope != scopes_.data()) {
+        --scope; // the function's own, its template's
+    }
+    bool member = scope->kind == CppScope::type;
+    for (auto up = ts_node_parent(declarator);
+         member && !ts_node_is_null(up) && ts_node_start_byte(up) > scope->span.begin;
+         up = ts_node_parent(up)) {
+        member = type_of(up) != "friend_declaration";
+    }
+    std::uint32_t parameters = 0;
+    const auto list = field_of(declarator, Field::parameters);
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
+        parameters += ts_node_is_extra(ts_node_named_child(list, i)) ? 0U : 1U;
+    }
+    if (parameters != (member ? 0U : 1U)) {
+        return; // `a & b`
+    }
+    const auto at = ts_node_end_byte(name);
+    locals_.add(CppLocals::Name{.text = spelled.substr(spelled.size() - 1),
+                                .at = at,
+                                .scope = member ? scope->span : scopes_.front().span,
+                                .kind = member ? CppScope::type : CppScope::file,
+                                .type = "?",
+                                .used = false});
 }
 
 CppLocals::Argument Walk::argument(TSNode node) const {
@@ -406,6 +472,7 @@ void Walk::match_inline_namespaces() {
 void Walk::finish() {
     mark_scopes(statics_, Visibility::file, f_.defs);
     regions_.finish(cpp_, static_cast<std::uint32_t>(source_.size()));
+    receivers_.read(locals_);
     locals_.finish(f_, intern_, source_);
     receivers_.finish(f_, intern_, locals_);
     arities_.finish(f_);

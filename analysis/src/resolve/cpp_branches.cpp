@@ -87,6 +87,14 @@ bool CppLookup::excluded(FileId file, std::uint32_t offset, const From& at) cons
            });
 }
 
+bool CppLookup::conditional(FileId file, std::uint32_t offset, std::uint32_t at) const {
+    return in_conditional(file, offset, from({.offset = at}));
+}
+
+bool CppLookup::excluded(FileId file, std::uint32_t offset, std::uint32_t at) const {
+    return excluded(file, offset, from({.offset = at}));
+}
+
 bool CppLookup::shown(FileId file, std::uint32_t offset, const From& at) const {
     return unit_->tu.before(file, offset, at.point) && !excluded(file, offset, at);
 }
@@ -97,10 +105,10 @@ bool CppLookup::excluded(SymRef def, std::uint32_t at) const {
 }
 
 bool CppLookup::macro_before(Sid name, TuPoint limit) const {
-    return std::ranges::any_of(ws_.cpp_names.by_name(name), [&](const CppName& e) {
-        return e.kind == CppName::Kind::macro &&
-               unit_->tu.before(e.file, rec(e.file).surface().cpp->macro_at[e.row], limit);
-    });
+    return std::ranges::any_of(
+        ws_.cpp_names.by_name(name, CppName::Kind::macro), [&](const CppName& e) {
+            return unit_->tu.before(e.file, rec(e.file).surface().cpp->macro_at[e.row], limit);
+        });
 }
 
 } // namespace ulsp::analysis::resolve

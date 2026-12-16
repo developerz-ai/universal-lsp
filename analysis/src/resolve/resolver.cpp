@@ -243,6 +243,7 @@ void Resolver::resolve(const EdgeSink& sink) {
     ws_->rust.clear();
     ws_->cpp_units.clear();
     ws_->cpp_functions.clear();
+    ws_->cpp_one_std.reset();
     if (all_dirty_) {
         all_dirty_ = false;
         for (FileId f = 0; f < file_end(); ++f) {

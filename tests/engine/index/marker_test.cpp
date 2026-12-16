@@ -326,33 +326,37 @@ TEST(EngineMarker, UsesPrivateFallbackWithAnInheritedOwnerOnlyAcl) {
 }
 #endif
 
-#if defined(__linux__)
-TEST(EngineMarker, KeepsMarkerReadableWhenUmaskRemovesOwnerRead) {
+#if defined(O_PATH) || defined(O_SEARCH)
+TEST(EngineMarker, KeepsMarkerReadableWhenUmaskRemovesOwnerAccess) {
     if (::geteuid() == 0) {
         GTEST_SKIP() << "root can read the restrictive fixture";
     }
-    const TempDir checkout;
-    const TempDir scratch;
-    const TempEnvironment use_scratch(scratch.path());
-    const auto directory = checkout.path() / ".ulsp";
-    fs::create_directory(directory);
-    fs::permissions(checkout.path(), fs::perms::all);
-    fs::permissions(directory, fs::perms::all);
-    fs::permissions(scratch.path(), fs::perms::all);
+    for (const unsigned mask : {0400U, 0177U, 0777U}) {
+        const TempDir checkout;
+        const TempDir scratch;
+        const TempEnvironment use_scratch(scratch.path());
+        const auto directory = checkout.path() / ".ulsp";
+        fs::create_directory(directory);
+        fs::permissions(checkout.path(), fs::perms::all);
+        fs::permissions(directory, fs::perms::all);
+        fs::permissions(scratch.path(), fs::perms::all);
 
-    std::vector<fs::path> paths;
-    const auto previous = ::umask(0400);
-    EXPECT_NO_THROW(paths = observed_staging(checkout.path()));
-    const auto kept = ::umask(previous);
-    EXPECT_EQ(kept, 0400);
-    ASSERT_EQ(paths.size(), 2U);
-    EXPECT_EQ(paths[0].parent_path().parent_path(), directory);
-    EXPECT_EQ(fs::status(paths[0].parent_path()).permissions() & fs::perms::all,
-              fs::perms::owner_all);
-    EXPECT_EQ(read_all(directory / ".gitignore"), "*\n");
-    EXPECT_EQ(read_all(cache::marker_path(checkout.path())), "{}\n");
+        std::vector<fs::path> paths;
+        const auto previous = ::umask(static_cast<mode_t>(mask));
+        EXPECT_NO_THROW(paths = observed_staging(checkout.path()));
+        const auto kept = ::umask(previous);
+        EXPECT_EQ(kept, mask);
+        ASSERT_EQ(paths.size(), 2U) << mask;
+        EXPECT_EQ(paths[0].parent_path().parent_path(), directory);
+        EXPECT_EQ(fs::status(paths[0].parent_path()).permissions() & fs::perms::all,
+                  fs::perms::owner_all);
+        EXPECT_EQ(read_all(directory / ".gitignore"), "*\n");
+        EXPECT_EQ(read_all(cache::marker_path(checkout.path())), "{}\n");
+    }
 }
+#endif
 
+#if defined(__linux__)
 TEST(EngineMarker, StagesInAPrivateSameVolumeDirectoryWhenScratchIsElsewhere) {
     const TempDir checkout;
 
@@ -406,14 +410,18 @@ TEST(EngineMarker, GitIgnoreIsReadableInASharedMarkerDirectory) {
 
 #if defined(O_PATH) || defined(O_SEARCH)
 TEST(EngineMarker, FirstPublicationRepairsOwnerSearchWithoutWideningTheUmask) {
-    const TempDir checkout;
-    const auto previous = ::umask(0177);
-    EXPECT_NO_THROW(cache::write_marker(checkout.path(), {}));
-    const auto kept = ::umask(previous);
-    EXPECT_EQ(kept, 0177);
-    EXPECT_TRUE(cache::read_marker(checkout.path()).marker.has_value());
-    EXPECT_EQ(fs::status(checkout.path() / ".ulsp").permissions() & fs::perms::all,
-              fs::perms::owner_all);
+    // What the umask leaves the others stays theirs; the owner gets everything.
+    for (const unsigned mask : {0177U, 0777U, 0122U}) {
+        const TempDir checkout;
+        const auto previous = ::umask(static_cast<mode_t>(mask));
+        EXPECT_NO_THROW(cache::write_marker(checkout.path(), {}));
+        const auto kept = ::umask(previous);
+        EXPECT_EQ(kept, mask);
+        EXPECT_TRUE(cache::read_marker(checkout.path()).marker.has_value());
+        EXPECT_EQ(fs::status(checkout.path() / ".ulsp").permissions() & fs::perms::all,
+                  static_cast<fs::perms>((0777U & ~mask) | 0700U))
+            << mask;
+    }
 }
 #endif
 

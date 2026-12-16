@@ -126,6 +126,50 @@ int chmod_directory(int directory, mode_t mode) {
 #endif
 }
 
+core::UniqueFd open_made_directory(int parent, const char* name) {
+    core::UniqueFd directory(::openat(parent, name, search_flags));
+#if !defined(O_PATH)
+    // Here even a path-only handle takes search permission, which a umask may
+    // have withheld from the owner. Grant it by name, to the owner alone, so an
+    // entry swapped in meanwhile is never opened to anybody else; the mode the
+    // umask left goes back only on the very directory that had it.
+    if (directory.valid() || errno != EACCES) {
+        return directory;
+    }
+
+    struct stat made {};
+
+    if (::fstatat(parent, name, &made, AT_SYMLINK_NOFOLLOW) != 0) {
+        return {};
+    }
+    if (!S_ISDIR(made.st_mode) || made.st_uid != ::geteuid() || (made.st_mode & S_IXUSR) != 0) {
+        errno = EACCES; // the umask is not what closed it
+        return {};
+    }
+    if (::fchmodat(parent, name, S_IRWXU, AT_SYMLINK_NOFOLLOW) != 0) {
+        return {};
+    }
+    directory = core::UniqueFd(::openat(parent, name, search_flags));
+    if (!directory.valid()) {
+        return {};
+    }
+
+    struct stat opened {};
+
+    if (::fstat(directory.get(), &opened) != 0) {
+        return {};
+    }
+    if (opened.st_dev != made.st_dev || opened.st_ino != made.st_ino) {
+        errno = EACCES;
+        return {};
+    }
+    if (::fchmod(directory.get(), (made.st_mode & 07777) | S_IRWXU) != 0) {
+        return {};
+    }
+#endif
+    return directory;
+}
+
 bool protects_staging_names(int directory, const struct stat& info) {
     // Other users cannot remove our entry in a sticky directory or write a
     // private parent's entries when access is governed by the mode bits.
@@ -137,7 +181,7 @@ bool protects_staging_names(int directory, const struct stat& info) {
 core::UniqueFd pin_private_staging(int directory, const std::string& folder, const fs::path& path) {
     // Linux needs only a path handle here: the umask may strip owner read
     // or search permission. Verify the pinned directory before adjusting it.
-    core::UniqueFd scratch(::openat(directory, folder.c_str(), search_flags));
+    core::UniqueFd scratch = open_made_directory(directory, folder.c_str());
     if (!scratch.valid()) {
         fail("cannot open private marker staging directory", path);
     }
@@ -270,7 +314,8 @@ void write_marker_files(const fs::path& root, std::string_view json, const Marke
         if (!created && errno != EEXIST) {
             fail("cannot create marker directory", path);
         }
-        directory = core::UniqueFd(::openat(checkout.get(), ".ulsp", search_flags));
+        directory = created ? open_made_directory(checkout.get(), ".ulsp")
+                            : core::UniqueFd(::openat(checkout.get(), ".ulsp", search_flags));
     }
 #endif
     if (!directory.valid()) {

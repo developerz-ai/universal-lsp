@@ -87,7 +87,10 @@ void watch_java_bases(Workspace& ws, const FileRecord& record, const FactsSource
                       FlatSet<FileId>& dirty);
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
+/// `use a::{b, c::D}`: the files of every path in it.
 ImportResolution resolve_rust(const ImportRequest& r, const FileSet& files);
+/// ImportRequest::inline_modules of a Rust file's import.
+std::uint32_t inline_modules(const extract::FileFacts& facts, std::uint32_t import);
 ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 /// Appends the file at `path` to `out` when it exists and is not there yet.

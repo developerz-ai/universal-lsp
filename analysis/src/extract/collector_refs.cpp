@@ -8,6 +8,7 @@
 #include "lexical_hints.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -30,6 +31,33 @@ std::uint32_t Collector::extended_type(const FileFacts& f, TSNode owner, TSNode 
     }
     return kNone;
 }
+
+namespace {
+
+/// `case RED:` in Java's `switch (color)` is read as `color.RED`: the enum's
+/// own, whatever else is called RED. Any other selector is an expression.
+std::optional<Receiver> java_case_selector(TSNode label, std::string_view source) {
+    const auto type = [](TSNode n) { return std::string_view(ts_node_type(n)); };
+    auto around = parse::parent_of(label);
+    if (ts_node_is_null(around) || type(around) != "switch_label") {
+        return std::nullopt;
+    }
+    while (!ts_node_is_null(around) && type(around) != "switch_expression" &&
+           type(around) != "switch_statement") {
+        around = parse::parent_of(around);
+    }
+    if (ts_node_is_null(around)) {
+        return Receiver{.text = "?", .path = false};
+    }
+    constexpr std::string_view field = "condition";
+    const auto selector = ts_node_named_child(
+        ts_node_child_by_field_name(around, field.data(), static_cast<std::uint32_t>(field.size())),
+        0);
+    const bool named = !ts_node_is_null(selector) && type(selector) == "identifier";
+    return Receiver{.text = named ? parse::node_text(selector, source) : "?", .path = false};
+}
+
+} // namespace
 
 void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers,
                          Rows& rows) {
@@ -59,11 +87,13 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         return std::tie(a.span, a.rank, a.index) < std::tie(b.span, b.rank, b.index);
     });
     const bool python = f.language == "python";
+    const bool java = f.language == "java";
     std::pmr::vector<std::uint32_t> stack(scratch_);
     const MemberSyntax syntax{.arrow = receivers.arrow,
                               .colon = receivers.colon,
                               .type_call = receivers.type_call,
-                              .backslash = f.language == "php"};
+                              .backslash = f.language == "php",
+                              .global = f.language == "cpp"};
     std::ranges::sort(skips_, {}, &Span::begin);
     auto skip = skips_.begin();
     std::uint32_t next_def = 0;
@@ -84,6 +114,14 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         if (skip != skips_.end() && skip->begin <= at) {
             continue;
         }
+        const auto selector = java && r.context == RefContext::read
+                                  ? java_case_selector(r.name, source_)
+                                  : std::nullopt;
+        const auto receiver = selector ? *selector : receiver_before(source_, at, syntax);
+        if (r.context == RefContext::type && receiver.text.empty() &&
+            type_parameter(parse::node_text(r.name, source_), r.name)) {
+            continue;
+        }
         while (next_def < rows.kept.size() && ts_node_start_byte(rows.kept[next_def]->node) <= at) {
             stack.push_back(next_def++);
         }
@@ -92,8 +130,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         }
         const auto name = intern(parse::node_text(r.name, source_));
         const auto range = range_of(r.name);
-        const auto receiver = receiver_before(source_, at, syntax);
-        const auto receiver_name = intern(receiver.text);
+        // `T::new()` in `fn f<T>()`: a receiver that names nothing.
+        const auto receiver_name = type_parameter(receiver.text, r.name)
+                                       ? intern("?" + std::string(receiver.text))
+                                       : intern(receiver.text);
         const bool owned = !stack.empty() && !r.unnamed;
         auto owner = owned ? rows.emitted[stack.back()] : kNone;
         if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner)) {

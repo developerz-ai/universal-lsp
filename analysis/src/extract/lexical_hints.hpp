@@ -25,6 +25,8 @@ struct MemberSyntax {
     bool type_call = false;
     /// `Acme\area()` (PHP), `\area()` from the global namespace.
     bool backslash = false;
+    /// `::f()`, `::a::g()` from the global namespace (C++).
+    bool global = false;
 };
 
 /// Which constructor-shaped initializers a language has beyond `new Foo(`.

@@ -25,6 +25,7 @@ return {
         "class * : public ::", "struct * : public ::",
         "class * : * {", "class * : * * {", "class * : * ::",
         "struct * : * {", "struct * : * * {", "struct * : * ::",
+        "class * : * < *", "struct * : * < *",
         "template < >", "template < typename *", "template < class *",
         "enum class * {", "enum class * : * {",
       },

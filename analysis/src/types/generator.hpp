@@ -216,6 +216,10 @@ private:
     TermId member(TSNode n, const NodeRule& r, int depth, TermId* object);
     /// `obj.property`, read at `at`: the member's type.
     TermId read_member(TermId obj, TSNode property, TSNode at);
+    /// `Repo.create` with a `Repo` nothing in this file binds or declares: that
+    /// member of another file's class, when the resolver finds it is one.
+    /// kNoId otherwise.
+    TermId member_elsewhere(TSNode object, TSNode property);
     TermId call(TSNode n, const NodeRule& r, int depth);
     TermId construct(TSNode n, const NodeRule& r, int depth);
     TermId record(TSNode n, const NodeRule& r, int depth);

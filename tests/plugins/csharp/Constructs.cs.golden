@@ -136,29 +136,20 @@ ref type Meters @42:51-42:57 in=Example.Shop.Meters.+
 ref write Value @42:72-42:77 in=Example.Shop.Meters.+
 ref type Meters @43:48-43:54 in=Example.Shop.Meters
 ref inherit IDisposable @46:45-46:56 in=Example.Shop.Base
-ref type T @46:63-46:64 in=Example.Shop.Base
 ref type IShape @46:67-46:73 in=Example.Shop.Base
 ref type Repo @50:28-50:32 in=Example.Shop.Base.repo
 ref type Dictionary @51:26-51:36 in=Example.Shop.Base.cache
-ref type T @51:43-51:44 in=Example.Shop.Base.cache
 ref type EventHandler @52:22-52:34 in=Example.Shop.Base.Changed
 ref type EventArgs @52:35-52:44 in=Example.Shop.Base.Changed
 ref type Action @53:22-53:28 in=Example.Shop.Base.Saved
-ref type T @57:16-57:17 in=Example.Shop.Base.this
 ref write counter @59:25-59:32 in=Example.Shop.Base.Base
 ref type Repo @61:24-61:28 in=Example.Shop.Base.Base
 ref write repo @61:43-61:47 in=Example.Shop.Base.Base recv=this
 ref call Dispose @63:19-63:26 in=Example.Shop.Base
-ref type T @65:28-65:29 in=Example.Shop.Base.Make
-ref type R @67:24-67:25 in=Example.Shop.Base.With
 ref type Func @67:34-67:38 in=Example.Shop.Base.With
-ref type T @67:39-67:40 in=Example.Shop.Base.With
-ref type R @67:42-67:43 in=Example.Shop.Base.With
-ref type R @67:59-67:60 in=Example.Shop.Base.With
 ref call mapper @67:72-67:78 in=Example.Shop.Base.With
 ref call Make @67:79-67:83 in=Example.Shop.Base.With
 ref call SuppressFinalize @69:36-69:52 in=Example.Shop.Base.Dispose recv=GC
-ref type T @75:20-75:21 in=Example.Shop.Base.Cursor.Current
 ref call Invoke @81:45-81:51 in=Example.Shop.Base.OnChanged recv=Changed
 ref inherit Base @84:34-84:38 in=Example.Shop.Square
 ref type Square @84:39-84:45 in=Example.Shop.Square
@@ -172,10 +163,7 @@ ref type Square @98:30-98:36 in=Example.Shop.Square.CompareTo
 ref call CompareTo @98:53-98:62 in=Example.Shop.Square.CompareTo recv=side
 ref type IShape @105:43-105:49 in=Example.Shop.ShapeExtensions.Doubled
 ref call Area @105:66-105:70 in=Example.Shop.ShapeExtensions.Doubled recv=shape
-ref type T @107:23-107:24 in=Example.Shop.ShapeExtensions.Largest
 ref type IEnumerable @107:42-107:53 in=Example.Shop.ShapeExtensions.Largest
-ref type T @107:54-107:55 in=Example.Shop.ShapeExtensions.Largest
-ref type T @107:71-107:72 in=Example.Shop.ShapeExtensions.Largest
 ref type IShape @107:75-107:81 in=Example.Shop.ShapeExtensions.Largest
 ref call MaxBy @108:20-108:25 in=Example.Shop.ShapeExtensions.Largest recv=shapes
 ref call Area @108:33-108:37 in=Example.Shop.ShapeExtensions.Largest recv=s
@@ -218,11 +206,9 @@ bind T: IShape in=Example.Shop.Base
 bind repo: Repo in=Example.Shop.Base
 bind cache: Dictionary in=Example.Shop.Base
 bind Changed: EventHandler in=Example.Shop.Base
-bind this: T in=Example.Shop.Base.this
 bind repo: Repo in=Example.Shop.Base.Base
 bind repo: Repo in=Example.Shop.Base
 bind mapper: Func in=Example.Shop.Base.With
-bind Current: T in=Example.Shop.Base.Cursor
 bind repo: Repo in=Example.Shop.Square.Square
 bind other: Square in=Example.Shop.Square.CompareTo
 bind shape: IShape in=Example.Shop.ShapeExtensions.Doubled

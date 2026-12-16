@@ -74,7 +74,9 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
 
 std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t enclosing,
                                          Provenance& provenance) {
-    const auto parent = cpp_parent(name); // `A::B`, as C++, Ruby and Rust spell it
+    // `A::B`, as C++, Ruby and Rust spell it; C++'s `::B` is in the global namespace.
+    const bool global = self_.language == "cpp" && name.starts_with("::") && name.rfind("::") == 0;
+    const auto parent = global ? name.substr(0, 2) : cpp_parent(name);
     auto o = [&] {
         if (parent.empty()) {
             return by_name(name, RefContext::type, enclosing);
@@ -213,6 +215,10 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
         return Outcome::of(member_of(*cls, name, context, 0), p);
     }
     // A Lua class table or a namespace: `Account.deposit` by qualified name.
+    // Rust shows a type a file can spell: one not found comes from a crate.
+    if (self_.language == "rust") {
+        return {};
+    }
     if (auto o = qualified(type, name, context, enclosing); o.certain()) {
         return o;
     }
@@ -346,7 +352,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     }
     const auto receiver_sid = consult(receiver);
     if (self_.language != "csharp") {
-        if (auto imported = imported_member(receiver_sid, name, context);
+        if (auto imported = imported_member(receiver_sid, name, context, enclosing);
             imported.kind != Outcome::Kind::none) {
             return imported;
         }
@@ -425,7 +431,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             }
         }
     }
-    if (auto o = path ? qualified(receiver, name, context, enclosing)
+    if (auto o = path ? rust_own_type(receiver, qualified(receiver, name, context, enclosing))
                       : members(qualified(receiver, name, context, enclosing));
         o.kind != Outcome::Kind::none) {
         return o;

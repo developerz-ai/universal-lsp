@@ -29,7 +29,7 @@ ref call Getenv @22:13-22:19 in=port recv=os
 ref type Context @28:22-28:29 in=showUser recv=gin
 ref type Engine @30:20-30:26 in=Routes recv=gin
 ref call Default @31:11-31:18 in=Routes recv=gin
-ref call GET @32:4-32:7 in=Routes recv=r
+ref call GET @32:4-32:7 in=Routes recv=r rpath=gin Default()
 ref call HandleFunc @33:7-33:17 in=Routes recv=http
 ref type string @34:15-34:21 in=Routes
 ref type string @34:22-34:28 in=Routes

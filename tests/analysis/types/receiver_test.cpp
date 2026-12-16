@@ -81,12 +81,6 @@ TEST(TypedReceivers, ATypeParameterNamedLikeARealClassTypesNoReceiver) {
     // with `run` so the name alone decides nothing. A receiver whose type is
     // the type parameter `T` is unknown to Tier 3: no `resolved` edge reaches
     // the class `T`, and in Rust no edge at all.
-    //
-    // KNOWN BAD, pinned: in Java and Go the resolver's Tier 2 declaration
-    // binding (`receivers.declarations`, analysis/src/resolve) reads `T x` as
-    // the class T and emits the `heuristic` edges below. They are wrong, and
-    // not Tier 3's: the fix is for that binding to skip a name the enclosing
-    // declaration lists as a type parameter. When it lands these lists empty.
     const auto certain_to = [](const std::map<std::string, std::string>& files,
                                std::string_view target) {
         graph::CodeGraph g(test::kFixtureRoot);
@@ -116,9 +110,7 @@ TEST(TypedReceivers, ATypeParameterNamedLikeARealClassTypesNoReceiver) {
               "  <T> void free(T x) { x.run(); }\n"
               "}\n"}},
             "T.java:T.run"),
-        "src/shop/App.java:App.bounded -calls[heuristic]-> src/shop/T.java:T.run\n"
-        "src/shop/App.java:App.free -calls[heuristic]-> src/shop/T.java:T.run\n"
-        "src/shop/App.java:Box.use -calls[heuristic]-> src/shop/T.java:T.run\n");
+        "");
     EXPECT_EQ(certain_to({{"go.mod", "module example.com/shop\n\ngo 1.22\n"},
                           {"shop/t.go", "package shop\n\ntype T struct{}\n\nfunc (T) Run() {}\n"},
                           {"shop/other.go",
@@ -129,9 +121,7 @@ TEST(TypedReceivers, ATypeParameterNamedLikeARealClassTypesNoReceiver) {
                                           "func Bounded[T Runner](x T) { x.Run() }\n"
                                           "func Two[K, T any](x T) { x.Run() }\n"}},
                          "t.go:T.Run"),
-              "shop/app.go:Bounded -calls[heuristic]-> shop/t.go:T.Run\n"
-              "shop/app.go:Box.Use -calls[heuristic]-> shop/t.go:T.Run\n"
-              "shop/app.go:Two -calls[heuristic]-> shop/t.go:T.Run\n");
+              "");
     EXPECT_EQ(
         certain_to({{"src/t.rs", "pub struct T {}\nimpl T { pub fn run(&self) {} }\n"},
                     {"src/other.rs", "pub struct Other {}\nimpl Other { pub fn run(&self) {} }\n"},

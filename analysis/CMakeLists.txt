@@ -28,6 +28,7 @@ add_library(ulsp_analysis STATIC
     src/extract/lexical_hints.cpp
     src/extract/rules_from_plugin.cpp
     src/extract/skip_policy.cpp
+    src/extract/type_parameters.cpp
     src/extract/symbol_key.cpp
     src/extract/vocabulary.cpp
     src/grammars/official_languages.cpp
@@ -70,6 +71,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/imports_swift.cpp
     src/resolve/invalidation.cpp
     src/resolve/keyword_args.cpp
+    src/resolve/imports_rust.cpp
     src/resolve/lookup.cpp
     src/resolve/paths.cpp
     src/resolve/project_config.cpp
@@ -84,6 +86,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/shifted_facts.cpp
     src/resolve/synthesize.cpp
     src/resolve/translation_unit.cpp
+    src/resolve/rust_names.cpp
     src/resolve/typed_receivers.cpp
     src/resolve/unseen_names.cpp
     src/search/bm25.cpp

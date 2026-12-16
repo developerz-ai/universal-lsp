@@ -303,13 +303,6 @@ std::vector<std::string> Resolver::resolve_imports(FileId file) {
     const auto& im = facts.imports;
     for (std::uint32_t i = 0; i < im.size(); ++i) {
         const auto bound = bound_names(facts, i);
-        std::uint32_t inline_modules = 0;
-        for (std::uint32_t d = 0; rec.language == "rust" && d < facts.defs.size(); ++d) {
-            const auto& outer = facts.defs.range[d].bytes;
-            const auto& inner = im.range[i].bytes;
-            inline_modules += facts.defs.kind[d] == extract::DefKind::module &&
-                              outer.begin <= inner.begin && inner.end <= outer.end;
-        }
         const auto spec = facts.str(im.spec[i]);
         auto res =
             rec.language == "csharp"
@@ -319,7 +312,7 @@ std::vector<std::string> Resolver::resolve_imports(FileId file) {
                                   .importer = path,
                                   .spec = spec,
                                   .bound = bound,
-                                  .inline_modules = inline_modules,
+                                  .inline_modules = detail::inline_modules(facts, i),
                                   .angled = std::ranges::binary_search(facts.cpp->angled, i)},
                                  ws);
         for (auto& s : import_stems(spec)) {
@@ -356,6 +349,8 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
                          .candidates = 0});
     }
     FlatSet<Sid> consulted;
+    Lookup lookup(ws, file, facts, consulted, stems);
+    lookup.elixir_imports(rec.imports);
     for (std::size_t i = 0; i < rec.imports.size(); ++i) {
         auto& imp = rec.imports[i];
         const auto spec = facts.str(facts.imports.spec[i]);
@@ -372,7 +367,6 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
             }
         }
     }
-    Lookup lookup(ws, file, facts, consulted, stems);
     rec.parked = rec.over_cap = rec.external = 0;
     rec.keyword_targets.clear();
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {

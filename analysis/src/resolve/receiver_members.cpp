@@ -328,7 +328,7 @@ std::optional<SymRef> Lookup::named_base(std::uint32_t ref) {
         self_.imports_by_name.find(receiver).size() != 1) {
         return std::nullopt;
     }
-    const auto base = imported_member(receiver, name, extract::RefContext::type);
+    const auto base = imported_member(receiver, name, extract::RefContext::type, scope);
     if (!base.certain() || base.provenance != graph::Provenance::resolved) {
         return std::nullopt;
     }

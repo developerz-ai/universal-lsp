@@ -6,6 +6,11 @@
 // work runs before the stop is noticed. Wall clock would also count every
 // moment the scheduler leaves the worker off-core, which on a loaded machine
 // or CI runner is tens of milliseconds the code under test does not control.
+//
+// One sample proves nothing either way. On a virtual machine the clock also runs
+// while the host has taken the core: a bare loop that only polls the token reads
+// 5 ms or more in up to 0.5% of its stops, a parse in up to 4%. And a stretch of work that
+// never polls is hit only as often as it runs. So the bound is judged on many stops.
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "support.hpp"
@@ -87,8 +92,13 @@ TEST(Cancellation, MeasurementClassifiesPublicationBracket) {
 
 template <class Work>
 void expect_prompt_abort(Work work) {
-    constexpr int max_attempts = 10;
-    for (int attempt = 0; attempt < max_attempts; ++attempt) {
+    constexpr int wanted = 20;
+    constexpr int slow_allowed = 4; // noise alone gets past this about once in 400 runs
+    constexpr int max_attempts = 200;
+    int judged = 0;
+    int slow = 0;
+    std::string slow_stops;
+    for (int attempt = 0; attempt < max_attempts && judged < wanted; ++attempt) {
         std::stop_source stop;
         std::latch started(1);
         std::latch sampled(1);
@@ -132,17 +142,22 @@ void expect_prompt_abort(Work work) {
         const std::stop_callback on_stop(stop.get_token(), [&] { after = now_at_stop(); });
         stop.request_stop();
         const auto outcome = future.get();
-        EXPECT_TRUE(outcome.cancelled) << "the work finished before it noticed the stop request";
+        ASSERT_TRUE(outcome.cancelled) << "the work finished before it noticed the stop request";
         const auto verdict = classify_stop_budget(before, after, outcome.returned);
-        if (verdict == StopBudget::uncertain && attempt + 1 < max_attempts) {
+        ASSERT_NE(verdict, StopBudget::invalid);
+        if (verdict == StopBudget::uncertain) {
             continue;
         }
-        EXPECT_EQ(verdict, StopBudget::within)
-            << "cannot establish the 5 ms stop bound after " << attempt + 1
-            << " attempt(s): before=" << before.count() << " us, after=" << after.count()
-            << " us, returned=" << outcome.returned.count() << " us";
-        return;
+        ++judged;
+        if (verdict == StopBudget::slow) {
+            ++slow;
+            slow_stops += " " + std::to_string((outcome.returned - after).count());
+        }
     }
+    ASSERT_EQ(judged, wanted) << "the requester was descheduled too often to tell";
+    EXPECT_LE(slow, slow_allowed) << "of " << wanted
+                                  << " stops took 5 ms or more of the worker's CPU time, in us:"
+                                  << slow_stops;
 }
 
 TEST(Cancellation, TenMegabyteParseAbortsWithinFiveMilliseconds) {

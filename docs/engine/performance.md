@@ -558,3 +558,62 @@ Still open, by size on django's 20.3 MB:
   costs more than it saves on ripgrep (0.41 → 0.45 MB with the dictionary).
 - **`VIEW.node_id`** (8 bytes a row) equals `graph_ids[row_node[row]]`; dropping it from
   the file means rebuilding it in the heap on every open.
+
+## Measured: the hot loops of a warm query, a save and a cold index (2026-12-16)
+
+`perf` preset before (e43d020) and after, on this repository (1,889 files) and on
+developerz.ai (24,316 files, 443,690 symbols). Instructions are callgrind's; wall and CPU
+time are the least of 12 processes, the two binaries in turn, with other builds running
+(load about 20), so read the ratio and not the number. Every query printed the same answer
+before and after.
+
+| Operation                                          |    Before |     After | Change | Wall, least  | CPU, least   |
+| -------------------------------------------------- | --------: | --------: | -----: | ------------ | ------------ |
+| warm CLI `search parse`, developerz.ai             | 2,788.5 M | 1,552.6 M |   −44% | 523 → 399 ms | 716 → 514 ms |
+| warm CLI `relations parse`                         | 2,786.8 M | 1,296.4 M |   −53% | 529 → 354 ms | 732 → 491 ms |
+| warm CLI `impact parse --depth 5`                  | 2,788.5 M | 1,298.8 M |   −53% |              |              |
+| warm CLI `explore`                                 | 2,927.5 M | 1,690.2 M |   −42% | 610 → 454 ms | 785 → 557 ms |
+| no-op `sync`                                       |   968.3 M |   458.7 M |   −53% | 169 → 143 ms | 302 → 234 ms |
+| one save settled in a live index (12 saves less 2) |    70.9 M |    39.8 M |   −44% |              |              |
+| cold `init`, this repository                       |   66.02 G |   64.03 G |    −3% |              |              |
+
+What moved them:
+
+- **Saved postings are checked once and kept as they are** (`search/posting_bytes.hpp`).
+  Loading read every gap into an integer, and BM25 wrote it out again. Gaps of one or two
+  bytes are now checked eight bytes at a time in a 64-bit word. The check is no looser: a
+  gap longer than it needs to be, or a term saved twice, is now refused as well. Guard:
+  `analysis_search_load_test`, against a byte-at-a-time decoder on damaged bytes.
+- **A lookup by name loads the saved names only** (`SymbolSearch::saved_names`), not the
+  trigrams and BM25, which `relations` and `impact` never ask. `explore` needs both
+  and loads the search first.
+- **A gitignore pattern is ruled out by its literal head and tail** before the glob matcher
+  runs; a literal or `*.ext` never runs it. The walk and its matching were 81% of a no-op
+  `sync`. Guard:
+  `EngineGitignore.MatchesIsTheGlobForEveryShapeOfPattern`.
+- **A save rewrites in-edges only of targets whose edges moved.** It used to filter the
+  in-list of everything the saved file uses, and a test framework's `expect` has one entry
+  per use in the workspace. Guard: `ReadModelTest.BothDirectionsAgreeAfterEveryEdit`.
+- **A string chunk is not zeroed**: extraction makes a store per file and wrote 1 MiB of
+  zeros into each.
+
+Measured and not done:
+
+- **SIMD with runtime dispatch.** No loop it fits is 10% of the operation around it. UTF-8,
+  UTF-16 and line scanning are 0.0% of a cold index and of a warm query; the newline search
+  is libc's `memchr`, vectorised already. XXH3 is 6% of the new `search` at its SSE2 baseline, so
+  AVX2 would save about 3%. All of `TrigramIndex::all_of`, the posting intersection, is 11% of the
+  `search_query` kernel. The published Linux binary is static musl, which has no ifunc, so
+  `target_clones` is not available: dispatch would be ours to write and to test on every
+  platform.
+- **A graph-lite batch per index job.** In the cold index `graph_lite_add_edge` is 139,898
+  calls and 153.9 M instructions (0.23%), `graph_lite_add_node` 29,180 calls and 19.1 M
+  (0.03%). A batch cannot win back more than a part of 0.3%, and the materializer reads the
+  graph between its writes.
+- **Graph traversal.** The whole reverse walk of `impact --depth 5` is 1.9 M of its
+  2,788 M instructions.
+
+Where the rest goes: a cold index is 65% tree-sitter parsing and queries and 20% compiling
+the queries; the new warm `search` is 20% Zstandard, 10% gitignore patterns and 9%
+`QueryGraph::adopt`, which checks every edge; `FuzzyPattern::match` is 38% of the
+`search_query` kernel.

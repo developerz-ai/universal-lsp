@@ -7,7 +7,7 @@
  * workspace and memory over time (docs/engine/qa.md). The daemon is the run's own:
  * its cache and socket live in the scratch directory.
  */
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
@@ -256,6 +256,11 @@ export async function loadMain(args: string[]): Promise<number> {
     clearInterval(killer);
     for (const c of live.keys()) await c[Symbol.asyncDispose]();
     await daemon('stop');
+    // Why a daemon died is in its log, and the scratch directory goes with this run.
+    copyFileSync(
+      join(scratch.cacheHome, 'ulsp/daemon.log'),
+      join(reportDir(new Date()), 'load-daemon.log'),
+    );
   }
   return report(m, minutes);
 }
@@ -291,7 +296,7 @@ function report(m: LoadMeasure, minutes: number): number {
   const out = join(reportDir(new Date()), 'load.json');
   writeReport(out, { minutes, checks, ...m });
   const failed = checks.filter((c) => c.verdict === 'fail').length;
-  if (failed) warn(`${failed} load checks failed — JSON in ${out}`);
+  if (failed) warn(`${failed} load checks failed — JSON in ${out}, the daemon's log beside it`);
   else ok(`load clean — JSON in ${out}`);
   return failed ? 1 : 0;
 }

@@ -3,7 +3,9 @@
 // the next release misread every cache the last one wrote: #223 did that, and
 // #312 did again (0.4.0 stopped on any workspace 0.3.0 had indexed).
 #include "../core/temp_dir.hpp"
+#include "analysis/search/symbol_search.hpp"
 #include "engine/cache/checkpoint.hpp"
+#include "engine/cache/cold_block.hpp"
 #include "engine/cache/resolve_codec.hpp"
 #include "engine/cache/ulix.hpp"
 #include "engine/core/hash.hpp"
@@ -119,6 +121,7 @@ cache::CheckpointState sample_state() {
     indexer::ReadModelChange change;
     change.upserts = {{record,
                        {{1, 2, analysis::graph::EdgeKind::contains},
+                        {2, 1, analysis::graph::kLastEdgeKind},
                         {2, 2, analysis::graph::EdgeKind::calls_candidate,
                          analysis::graph::Provenance::heuristic, 3}}},
                       {config, {}}};
@@ -133,6 +136,8 @@ cache::CheckpointState sample_state() {
                          analysis::graph::EdgeKind::calls_candidate,
                          analysis::graph::Provenance::heuristic,
                          3}};
+    // The last one: a kind added after it changes these bytes as well.
+    resolution.edges.push_back({0, {0, 0}, analysis::graph::kLastEdgeKind});
     resolution.consulted = {"run"};
     resolution.import_stems = {"label"};
     resolution.parked = 4;
@@ -145,9 +150,9 @@ cache::CheckpointState sample_state() {
     state.meta = {"0.0.0", "/root", 7, 8, 3, true, ""};
     state.languages = {{"cpp", 13}};
     state.files = {{"src/run.cpp", {18, 19, 20}, content, 21, 0, "cpp"}};
-    state.model = std::move(model);
     state.resolutions = encoder.finish();
-    state.search = "search";
+    state.search = cache::encode_cold_block(analysis::search::SymbolSearch(model->table).save());
+    state.model = std::move(model);
     return state;
 }
 
@@ -170,7 +175,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
     // Add a line for a new format. Never edit the last one: caches with its
     // number are on users' disks, and would be read as the new layout.
     const std::map<std::uint32_t, std::uint64_t> pinned = {
-        {20, 12988243296741845449ULL},
+        {20, 9806613988901145648ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

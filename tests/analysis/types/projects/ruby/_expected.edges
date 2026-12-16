@@ -20,9 +20,6 @@ app/services/checkout.rb:Checkout::call -calls[resolved]-> lib/shop/store.rb:Sho
 app/services/checkout.rb:Checkout::call -calls[resolved]-> lib/shop/store.rb:Shop::Store::where
 app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 1]-> lib/shop/cache.rb:Shop::Cache::put
 app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 1]-> lib/shop/repo.rb:Shop::Repo::clock
-app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 3]-> lib/shop/cache.rb:Shop::Cache::get
-app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 3]-> lib/shop/store.rb:Shop::Store::get
-app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 3]-> lib/store.rb:Store::get
 app/services/checkout.rb:Checkout::call -instantiates[resolved]-> lib/shop/repo.rb:Shop::Repo
 app/services/checkout.rb:Checkout::call -reads[resolved]-> app/services/checkout.rb:Checkout::@repo
 app/services/checkout.rb:Checkout::call -references[resolved]-> app/services/checkout.rb:Checkout::DEFAULT

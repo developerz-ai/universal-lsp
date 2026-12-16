@@ -311,6 +311,19 @@ TEST(JavaNames, AFactoryOfAClassFromAnotherFileGivesItsType) {
     EXPECT_EQ(found.find("Use.f -calls[resolved]"), std::string::npos) << found;
 }
 
+// The class itself is where a path starts, not one of the members it may have.
+TEST(JavaNames, AFactorysChainIsAsLongAsAnyOther) {
+    const auto found =
+        edges({{"a/Maker.java",
+                "package a;\npublic class Maker { static Maker create() { return null; }\n"
+                "  Maker a() { return this; } Maker b() { return this; }\n"
+                "  Maker c() { return this; } void go() {} }\n"},
+               {"a/Other.java", "package a;\npublic class Other { void go() {} }\n"},
+               {"a/Use.java",
+                "package a;\nclass Use { void f() { Maker.create().a().b().c().go(); } }\n"}});
+    expect(found, "a/Use.java:Use.f -calls[resolved]-> a/Maker.java:Maker.go");
+}
+
 TEST(JavaNames, APrivateMethodIsNotInherited) {
     const std::string util = "package p;\npublic class Util { public static void g() {} }\n";
     const std::string derived = "package q;\nimport static p.Util.g;\nimport p.Base;\n"

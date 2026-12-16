@@ -11,6 +11,7 @@
 #include <CoreServices/CoreServices.h>
 #include <dispatch/dispatch.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 
 #include <algorithm>
 #include <array>
@@ -20,6 +21,7 @@
 #include <cstdint>
 #include <fstream>
 #include <mutex>
+#include <optional>
 #include <system_error>
 #include <utility>
 
@@ -40,6 +42,13 @@ constexpr FSEventStreamEventFlags dir_shape_change = kFSEventStreamEventFlagItem
 /// How long `flush` waits for its marker before it asks for a rescan instead.
 constexpr std::chrono::seconds marker_wait{2};
 constexpr std::chrono::milliseconds marker_retry{10};
+
+/// The volume `path` is on; none when it cannot be read.
+std::optional<dev_t> volume_of(const std::string& path) {
+    struct stat info {};
+
+    return ::stat(path.c_str(), &info) == 0 ? std::optional(info.st_dev) : std::nullopt;
+}
 
 /// A private directory beside no repository, removed with the watcher.
 class MarkerDir {
@@ -85,6 +94,8 @@ public:
         std::array<const void*, 2> watched{path, markers};
         CFArrayRef paths = CFArrayCreate(
             nullptr, watched.data(), static_cast<CFIndex>(watched.size()), &kCFTypeArrayCallBacks);
+        const auto volume = volume_of(root_);
+        ordered_ = volume.has_value() && volume == volume_of(markers_.path());
         FSEventStreamContext context{0, this, nullptr, nullptr, nullptr};
         stream_ = FSEventStreamCreate(nullptr, &FsEventsWatcher::callback, &context, paths,
                                       kFSEventStreamEventIdSinceNow, latency_s,
@@ -122,8 +133,15 @@ public:
 
     /// FSEventStreamFlushSync hands over what the system's daemon has already given
     /// this stream; a write made just before may not have reached that daemon. Events
-    /// arrive in order, so one for a marker written now means all before it are here.
+    /// arrive in order, so one for a marker written now means all before it are here —
+    /// on one volume: each has a log of its own, and a marker on TMPDIR's says nothing
+    /// of a checkout on another.
     void flush() override {
+        if (!ordered_) {
+            FSEventStreamFlushSync(stream_);
+            rescan();
+            return;
+        }
         const std::uint64_t marker = ++last_marker_;
         const auto file = std::filesystem::path(markers_.path()) / std::to_string(marker);
         std::error_code ignored;
@@ -138,12 +156,17 @@ public:
         }
         std::filesystem::remove(file, ignored);
         if (!seen) {
-            const std::scoped_lock lock(mutex_);
-            pending_.push_back({WatchEvent::Kind::subtree, {}}); // look at the disk instead
+            rescan();
         }
     }
 
 private:
+    /// Look at the disk instead of waiting for events.
+    void rescan() {
+        const std::scoped_lock lock(mutex_);
+        pending_.push_back({WatchEvent::Kind::subtree, {}});
+    }
+
     static void callback(ConstFSEventStreamRef /*stream*/, void* info, size_t count, void* paths,
                          const FSEventStreamEventFlags flags[],
                          const FSEventStreamEventId /*ids*/[]) {
@@ -221,6 +244,7 @@ private:
     }
 
     MarkerDir markers_;
+    bool ordered_ = false;          // the marker directory is on the root's volume
     std::uint64_t last_marker_ = 0; // the owner's thread only
     std::uint64_t seen_marker_ = 0;
     std::string root_;

@@ -68,11 +68,21 @@ delivers later, and `FSEventStreamFlushSync` only hands over what the system's d
 has already passed on. So `Watcher::flush` on macOS writes a marker into a private
 temporary directory the same stream watches, and waits for its event; after 2 s without
 it, the workspace is rescanned. Every `settle()` takes this path, not only a request.
+Each volume has an event log of its own, so a marker proves nothing about a checkout on
+another volume than `TMPDIR`: there every such call rescans.
+
+A file is read twice: `workspace/` hashes it, `index/` parses it. A writer that truncates
+and rewrites can be caught in between. If it puts back the bytes that were hashed, its
+event alone reads as "unchanged", so the file table takes over the hash of what was
+parsed (`Workspace::read_as`) and the event finds a difference (`read_race_test.cpp`).
 
 What this does not cover:
 
 - **Degraded watch** (the watch limit is hit): a directory without a watch is seen by
   the rescan every 30 s (plus one quiet period), and a request does not force one. `status` names the problem.
+- **A directory created in a burst, with no request**: inotify reports nothing below it
+  until the batch that watches it, so the quiet period counts from its creation and the
+  burst can take two or three batches. None is missed: the watch comes before the listing.
 - **`status` does not flush.** It reports the index as it is, so it can say `complete`
   while a change waits out its debounce.
 - **LSP while a folder is still being indexed** answers from the latest published state.

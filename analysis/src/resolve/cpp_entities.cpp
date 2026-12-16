@@ -132,15 +132,10 @@ void merge_cpp_entities(Workspace& ws, FileId root, std::vector<SymRef>& targets
         return std::tuple{t.file != root, body, ws.files.path(t.file), t.def};
     };
     std::ranges::sort(targets, {}, order);
-    std::set<std::pair<FileId, std::uint32_t>> merged;
+    std::set<std::pair<FileId, std::uint32_t>> kept; // by the definition
     std::erase_if(targets, [&](SymRef t) {
-        if (merged.contains({t.file, t.def})) {
-            return true;
-        }
-        for (const auto& m : functions_of(ws, t).of(t)) {
-            merged.emplace(m.ref.file, m.ref.def);
-        }
-        return false;
+        const auto function = functions_of(ws, t).of(t);
+        return !function.empty() && !kept.emplace(function[0].ref.file, function[0].ref.def).second;
     });
 }
 

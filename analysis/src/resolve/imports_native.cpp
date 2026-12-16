@@ -1,6 +1,7 @@
 // Import rules for the module systems that need build-file data or a module
 // tree: TS/JS (tsconfig, package.json), Rust (crate/mod tree), Go (go.mod),
 // Java/Kotlin (package directories), C/C++ (include paths).
+#include "analysis/index/symbol_table.hpp"
 #include "analysis/resolve/js_modules.hpp"
 #include "imports.hpp"
 #include "paths.hpp"
@@ -406,9 +407,9 @@ namespace {
 
 /// The one workspace header `spec` can mean when no include directory is
 /// known (no compile_commands.json): `engine/core/error.hpp` for
-/// `lib/include/engine/core/error.hpp`, or a bare quoted
-/// `lib.h` for `lib/include/lib.h`: a bare `<lib.h>` may be the system's. Two matches prove
-/// nothing.
+/// `lib/include/engine/core/error.hpp`, or a bare quoted `lib.h` for
+/// `lib/include/lib.h`. Two matches prove nothing, nor does one that may be the
+/// system's: a bare `<lib.h>`, or a library vendored here and installed there.
 std::optional<FileId> only_header_ending_in(std::string_view spec, bool angled,
                                             const FileSet& files) {
     const bool bare = spec.find('/') == std::string_view::npos;
@@ -419,7 +420,9 @@ std::optional<FileId> only_header_ending_in(std::string_view spec, bool angled,
     std::optional<FileId> found;
     for (const auto id : files.by_basename(paths::basename(spec))) {
         if (files.path(id).ends_with(tail)) {
-            if (found) {
+            const bool vendored =
+                (index::path_flags(files.path(id)) & index::symbol_flags::vendored) != 0;
+            if (found || (bare && vendored)) {
                 return std::nullopt;
             }
             found = id;

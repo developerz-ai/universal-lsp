@@ -31,6 +31,14 @@ std::uint32_t types_hash(std::string_view types) {
     return std::max(static_cast<std::uint32_t>(core::hash64(types)), kUnknownParameters + 1);
 }
 
+/// What a declarator declares: the next one in, or null at the name.
+TSNode inner_declarator(TSNode node) {
+    const auto inner = field_of(node, "declarator");
+    const bool unnamed = ts_node_is_null(inner) && (type_of(node) == "reference_declarator" ||
+                                                    type_of(node) == "parenthesized_declarator");
+    return unnamed ? ts_node_named_child(node, 0) : inner;
+}
+
 /// Where the name of the function `node` declares starts: the innermost
 /// declarator's, for `int (*f(int))(char)` too.
 std::optional<std::uint32_t> function_name(TSNode node) {
@@ -39,11 +47,7 @@ std::optional<std::uint32_t> function_name(TSNode node) {
         if (type_of(node) == "function_declarator") {
             function = node;
         }
-        const auto inner = field_of(node, "declarator");
-        const bool unnamed =
-            ts_node_is_null(inner) && (type_of(node) == "reference_declarator" ||
-                                       type_of(node) == "parenthesized_declarator");
-        node = unnamed ? ts_node_named_child(node, 0) : inner;
+        node = inner_declarator(node);
     }
     const auto name =
         ts_node_is_null(function) ? function : last_name(field_of(function, "declarator"));
@@ -176,24 +180,33 @@ void spell_head(TSNode list, std::string_view source, std::string& out) {
     out += '>';
 }
 
-/// What the function declared by `node` returns. Templates overload on it.
+/// What the function declared by `node` returns: the type and its qualifiers,
+/// and every declarator around the function's own. Templates overload on it.
 void spell_result(TSNode node, std::string_view source, std::string& out) {
-    if (const auto type = field_of(node, "type"); !ts_node_is_null(type)) {
-        spell_type(type, false, source, out);
+    for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
+        const char* const field = ts_node_field_name_for_child(node, i);
+        const auto child = ts_node_child(node, i);
+        if (type_of(child) == "type_qualifier" ||
+            (field != nullptr && std::string_view(field) == "type")) {
+            spell_type(child, false, source, out);
+        }
     }
-    for (auto at = field_of(node, "declarator"); !ts_node_is_null(at);
-         at = type_of(at) == "reference_declarator" ? ts_node_named_child(at, 0)
-                                                    : field_of(at, "declarator")) {
-        if (type_of(at) == "function_declarator") {
-            for (std::uint32_t i = 0; i < ts_node_named_child_count(at); ++i) {
-                if (const auto child = ts_node_named_child(at, i);
-                    type_of(child) == "trailing_return_type") {
-                    spell_type(child, false, source, out);
-                }
+    TSNode function{};
+    for (auto at = field_of(node, "declarator"); !ts_node_is_null(at); at = inner_declarator(at)) {
+        function = type_of(at) == "function_declarator" ? at : function;
+    }
+    for (auto at = field_of(node, "declarator"); !ts_node_is_null(at); at = inner_declarator(at)) {
+        const bool own = ts_node_eq(at, function);
+        const auto inner = inner_declarator(at);
+        for (std::uint32_t i = 0; i < ts_node_child_count(at); ++i) {
+            const auto child = ts_node_child(at, i);
+            if (own ? type_of(child) == "trailing_return_type" : !ts_node_eq(child, inner)) {
+                spell_type(child, false, source, out);
             }
+        }
+        if (own) {
             return;
         }
-        out += parse::node_text(ts_node_child(at, 0), source); // `*`, `&`, `&&`
     }
 }
 

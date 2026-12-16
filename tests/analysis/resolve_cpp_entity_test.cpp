@@ -119,6 +119,10 @@ TEST(CppEntity, ATemplateIsItsResultToo) {
     EXPECT_FALSE(joined("typename T::a f(T)", "typename T::b f(T v)"));
     EXPECT_FALSE(joined("auto f(T) -> typename T::a", "auto f(T v) -> typename T::b"));
     EXPECT_FALSE(joined("T f(T)", "T* f(T v)"));
+    EXPECT_FALSE(joined("const T* f(T)", "T* f(T v)"));
+    EXPECT_FALSE(joined("T* const* f(T)", "T** f(T v)"));
+    EXPECT_FALSE(joined("int (*f(T))(char)", "int (*f(T v))(long)"));
+    EXPECT_TRUE(joined("int (*f(T))(char)", "int (*f(T v))(char)"));
 }
 
 TEST(CppEntity, ATrailingConstraintIsComparedByItsTokens) {
@@ -209,16 +213,17 @@ TEST(CppEntity, ABareQuotedIncludeFindsTheOneIncludeDirectory) {
     }
 }
 
-/// The system may have an angled header, and has `byteswap.h` however it is
-/// named: a copy in some include directory proves nothing.
+/// The system may have an angled header or a library vendored here, and has
+/// `byteswap.h`: a copy in some include directory proves nothing.
 TEST(CppEntity, ABareAngledIncludeIsNotLookedForAcrossTheWorkspace) {
     const auto target = [](const std::string& include) {
-        return targets({{"vendor/include/vend.h", "#pragma once\nint swap(int);\n"},
+        return targets({{"lib/include/own.h", "#pragma once\nint swap(int);\n"},
+                        {"vendor/include/zlib.h", "#pragma once\nint swap(int);\n"},
                         {"vendor/include/byteswap.h", "#pragma once\nint swap(int);\n"},
                         {"main.cpp", "#include " + include + "\nvoid run() { swap(1); }\n"}});
     };
-    EXPECT_EQ(target("\"vend.h\""), Targets{"vendor/include/vend.h:2"});
-    for (const char* include : {"<vend.h>", "<byteswap.h>", "\"byteswap.h\""}) {
+    EXPECT_EQ(target("\"own.h\""), Targets{"lib/include/own.h:2"});
+    for (const char* include : {"<own.h>", "\"zlib.h\"", "<byteswap.h>", "\"byteswap.h\""}) {
         for (const auto& t : target(include)) {
             EXPECT_TRUE(t.starts_with("? ")) << include << ' ' << t;
         }

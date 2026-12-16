@@ -210,14 +210,15 @@ return {
         field = "operator",
         operators = { "||", "or" },
         alternatives = { "left", "right" },
+        present = "left",
       },
-      -- What is not `nil` or `false` is the right side.
       {
         node = "binary",
         role = "operator",
         field = "operator",
         operators = { "&&", "and" },
-        alternatives = { "right" },
+        alternatives = { "left", "right" },
+        absent = "left",
       },
       { node = "return", role = "return", arguments = "argument_list" },
     },

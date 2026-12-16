@@ -46,6 +46,19 @@ enum class ConstraintKind : std::uint8_t {
     /// null-like ones aside; unknown when two differ or one is not known. A
     /// value never learns its type from the others.
     agree,
+    /// b = the part of a that `member`, a Narrow, names. Null-like members of
+    /// a declared type are kept in it (a hover shows them) and looked through
+    /// by every read of a member.
+    narrow,
+};
+
+enum class Narrow : std::uint8_t {
+    /// a, not null: `x!!`, the left side of `x ?? y`.
+    present,
+    /// a, null or false: the left side of `x && y`.
+    absent,
+    /// The type at `first`, or null when a may be: `a?.b`.
+    through,
 };
 
 struct Constraint {

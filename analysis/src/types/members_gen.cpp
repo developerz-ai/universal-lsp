@@ -349,7 +349,7 @@ void Generator::receiver_method(TSNode n, const NodeRule& r, TSNode receiver, in
         push_scope(field(n, r.type_parameters)); // `fun <T> T.also()`: no class `T`
         const auto type = annotation(parameters.front(), depth + 1);
         pop_scope();
-        const Term term = store_.term(type);
+        const Term term = store_.term(solver_.subject(type)); // `fun Store?.size()` too
         if (term.kind == TermKind::nominal && term.count == 0) {
             self = type;
             const auto* declared = lookup(store_.name(term.name));

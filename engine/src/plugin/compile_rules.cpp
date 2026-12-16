@@ -323,6 +323,8 @@ TypeRuleTables types(const Table& table, std::string_view source) {
                           .shorthand = text_at(n, "shorthand"),
                           .extends = text_at(n, "extends"),
                           .modifier = text_at(n, "modifier"),
+                          .present = text_at(n, "present"),
+                          .absent = text_at(n, "absent"),
                           .operators = strings_at(n, "operators"),
                           .alternatives = strings_at(n, "alternatives"),
                           .assign = flag_at(n, "assign"),

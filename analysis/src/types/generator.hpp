@@ -252,6 +252,8 @@ private:
 
     // values.cpp
     TermId nil();
+    /// `type`, or the first of the null-like ones.
+    TermId or_null(TermId type);
     /// `n` as the last statement of a body: a `return` gives no value here.
     TermId value(TSNode n, int depth);
     TermId sequence(TSNode n, const NodeRule& r, int depth);
@@ -308,6 +310,14 @@ private:
     TermId record(TSNode n, const NodeRule& r, int depth);
     TermId table(TSNode n, const NodeRule& r, int depth);
     TermId operation(TSNode n, int depth);
+    /// The part of `type` that `part` names, for the value of `n`.
+    TermId narrowed(TermId type, Narrow part, TSNode n, std::string_view rule);
+    /// `type`, read through `object` by the `member` or `call` node `n`: null
+    /// too when the object may be and `n` says so (`a?.b`), and so is whatever
+    /// the rest of the chain reads of that.
+    TermId read_through(TSNode n, const NodeRule& r, TermId object, TermId type);
+    /// The row is `optional`, and where it names tokens `n` has one of them.
+    bool optional(TSNode n, const NodeRule& r);
 
     // Helpers.
     /// Resolves the grammar's node types and field names once per file: the
@@ -400,6 +410,8 @@ private:
     parse::TreeCursor& cursor();
     std::optional<parse::TreeCursor> cursor_;
     StringMap<bool> metatable_classes_;
+    /// A value read through `?.` -> the object that may have been null.
+    FlatMap<TermId, TermId> through_;
     /// Path -> type, with TypeRules::nested_types; the paths around the walk.
     StringMap<Sym> declared_types_;
     std::vector<std::string> owners_;

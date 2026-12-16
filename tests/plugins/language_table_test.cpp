@@ -92,8 +92,9 @@ std::string type_bytes(const plugin::TypeRuleTables& tables) {
     for (const auto& rule : nodes) {
         const auto& [node, role, form, type, name, annotation, value, names, values, local_under,
                      parameters, result, body, type_parameters, object, property, callee, arguments,
-                     field, key, shorthand, extends, modifier, operators, alternatives, assign,
-                     optional, method, isolated, constant, mixin, block] = rule;
+                     field, key, shorthand, extends, modifier, present, absent, operators,
+                     alternatives, assign, optional, method, isolated, constant, mixin, block] =
+            rule;
         frame(out, node);
         frame(out, role);
         frame(out, form.empty() ? "wrapper" : form);
@@ -117,6 +118,8 @@ std::string type_bytes(const plugin::TypeRuleTables& tables) {
         frame(out, shorthand);
         frame(out, extends);
         frame(out, modifier);
+        frame(out, present);
+        frame(out, absent);
         frame_all(out, operators);
         frame_all(out, alternatives);
         frame(out, std::to_string((assign ? 1 : 0) + (optional ? 2 : 0) + (method ? 4 : 0) +
@@ -262,6 +265,8 @@ TEST(LanguageTable, TheBytesOfATypesTable) {
                      .shorthand = "s18",
                      .extends = "e19",
                      .modifier = "m20",
+                     .present = "p21",
+                     .absent = "a22",
                      .operators = {"+", "-"},
                      .alternatives = {"then", "else"},
                      .assign = true,
@@ -271,7 +276,7 @@ TEST(LanguageTable, TheBytesOfATypesTable) {
     const std::string expected =
         "python1:1"
         "2:n07:binding7:generic2:t12:n22:a32:v42:n52:v62:l72:p82:r93:b103:t113:o123:p133:c143:a15"
-        "3:f163:k173:s183:e193:m201:21:+1:-1:24:then4:else1:5"
+        "3:f163:k173:s183:e193:m203:p213:a221:21:+1:-1:24:then4:else1:5"
         "1:112:setmetatable1:2"
         "1:14:None1:13:Any1:23:int3:str1:17:__str__1:110:Struct.new1:17:private1:15:raise"
         "1:16:freeze1:113:instance_eval"
@@ -286,7 +291,7 @@ TEST(LanguageTable, TheBytesOfATypesTable) {
                                    &Row::constant, &Row::mixin,    &Row::block};
     const std::string row = "1:n5:scope7:wrapper" + [] {
         std::string empty;
-        for (int i = 0; i < 20; ++i) {
+        for (int i = 0; i < 22; ++i) {
             empty += "0:";
         }
         return empty + "1:01:0"; // no operators, no alternatives

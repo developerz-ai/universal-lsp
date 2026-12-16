@@ -47,7 +47,7 @@ std::string stored(std::string_view text, std::string_view name) {
 TEST(TypesCSharp, ALocalHasItsDeclaredOrItsValuesType) {
     EXPECT_EQ(in_method("var x = given;", "x ="), "Store");
     EXPECT_EQ(in_method("Store x = null;", "x ="), "Store");
-    EXPECT_EQ(in_method("Store? x = null; var y = x;", "y ="), "Store");
+    EXPECT_EQ(in_method("Store? x = null; var y = x;", "y ="), "Store?");
     EXPECT_EQ(in_method("Store x = null, y = null; var z = y;", "z ="), "Store");
     EXPECT_EQ(in_method("var x = new Store();", "x ="), "Store");
     EXPECT_EQ(in_method("Store x = new(); var y = x;", "y ="), "Store");

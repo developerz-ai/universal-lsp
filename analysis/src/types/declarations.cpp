@@ -139,8 +139,7 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
             if (!ts_node_is_null(note)) {
                 annotated = annotation(note, depth + 1);
                 if (r->optional && !rules_.nullish.empty()) {
-                    const std::vector<TermId> both{annotated, store_.prim(rules_.nullish.front())};
-                    annotated = store_.union_of(both);
+                    annotated = or_null(annotated);
                 }
                 equal(p, annotated, note, "parameter");
             }

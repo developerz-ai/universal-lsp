@@ -60,7 +60,7 @@ TEST(TypesRuby, AMethodWhoseValuesDifferHasNoType) {
     EXPECT_EQ(result("    if key\n      key\n    else\n      Store.new\n    end\n"), "");
     EXPECT_EQ(result("    Store.new\n  rescue IOError\n    key\n"), "");
     EXPECT_EQ(result("    key || Store.new\n"), "");
-    EXPECT_EQ(result("    key && Store.new\n"), "::Store"); // else nil or false
+    EXPECT_EQ(result("    key && Store.new\n"), ""); // `key` itself, when it is false
     EXPECT_EQ(result("    case key\n    in [a] then a\n    else Store.new\n    end\n"), "");
     EXPECT_EQ(result("    nil\n"), "");
     EXPECT_EQ(result(""), "");

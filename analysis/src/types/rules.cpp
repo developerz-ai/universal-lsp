@@ -82,6 +82,8 @@ TypeRules from_plugin(const plugin::TypeRuleTables& tables) {
                              .shorthand = n.shorthand,
                              .extends = n.extends,
                              .modifier = n.modifier,
+                             .present = n.present,
+                             .absent = n.absent,
                              .operators = n.operators,
                              .alternatives = n.alternatives,
                              .assign = n.assign,
@@ -118,7 +120,8 @@ std::string fingerprint(const TypeRules& rules) {
                               &n.names,    &n.values,    &n.local_under,     &n.parameters,
                               &n.result,   &n.body,      &n.type_parameters, &n.object,
                               &n.property, &n.callee,    &n.arguments,       &n.field,
-                              &n.key,      &n.shorthand, &n.extends,         &n.modifier}) {
+                              &n.key,      &n.shorthand, &n.extends,         &n.modifier,
+                              &n.present,  &n.absent}) {
             add(*f);
         }
         add_all(n.operators);

@@ -46,13 +46,13 @@ std::string stored(std::string_view text, std::string_view name) {
 
 TEST(TypesKotlin, ALocalHasItsDeclaredOrItsValuesType) {
     EXPECT_EQ(in_method("val x = given", "x ="), "Store");
-    EXPECT_EQ(in_method("val x: Store? = null\nval y = x", "y ="), "Store");
+    EXPECT_EQ(in_method("val x: Store? = null\nval y = x", "y ="), "Store?");
     EXPECT_EQ(in_method("val x = Store()", "x ="), "Store");
     EXPECT_EQ(in_method("val x = given.next().next()", "x ="), "Store");
     EXPECT_EQ(in_method("val x = this.find(\"a\")!!.next()", "x ="), "Store");
-    EXPECT_EQ(in_method("val x = this.find(\"a\")?.next()", "x ="), "Store");
+    EXPECT_EQ(in_method("val x = this.find(\"a\")?.next()", "x ="), "Store?");
     EXPECT_EQ(in_method("val x = any as Cache", "x ="), "Cache");
-    EXPECT_EQ(in_method("val x = any as? Cache", "x ="), "Cache");
+    EXPECT_EQ(in_method("val x = any as? Cache", "x ="), "Cache?");
 }
 
 TEST(TypesKotlin, AMemberIsReadWithAndWithoutThis) {

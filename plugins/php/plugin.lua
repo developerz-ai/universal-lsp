@@ -170,7 +170,7 @@ return {
       { node = "name", role = "annotation", form = "named" },
       { node = "qualified_name", role = "annotation", form = "named" },
       { node = "named_type", role = "annotation", form = "wrapper" },
-      { node = "optional_type", role = "annotation", form = "wrapper" },
+      { node = "optional_type", role = "annotation", form = "optional" },
       { node = "union_type", role = "annotation", form = "union" },
       { node = "primitive_type", role = "annotation", form = "primitive" },
 
@@ -241,7 +241,13 @@ return {
       { node = "anonymous_class", role = "class", body = "body" },
 
       { node = "member_access_expression", role = "member", object = "object", property = "name" },
-      { node = "nullsafe_member_access_expression", role = "member", object = "object", property = "name" },
+      {
+        node = "nullsafe_member_access_expression",
+        role = "member",
+        object = "object",
+        property = "name",
+        optional = true,
+      },
       { node = "scoped_property_access_expression", role = "member", object = "scope", property = "name/*" },
       {
         node = "member_call_expression",
@@ -256,6 +262,7 @@ return {
         object = "object",
         property = "name",
         arguments = "arguments",
+        optional = true,
       },
       { node = "scoped_call_expression", role = "call", object = "scope", property = "name", arguments = "arguments" },
       { node = "function_call_expression", role = "call", callee = "function", arguments = "arguments" },
@@ -285,6 +292,7 @@ return {
         field = "operator",
         operators = { "??" },
         alternatives = { "left", "right" },
+        present = "left",
       },
       {
         node = "binary_expression",

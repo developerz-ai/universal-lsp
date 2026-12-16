@@ -98,6 +98,8 @@ enum class AnnotationForm : std::uint8_t {
     union_,
     /// A literal type: a nullish name is that primitive, anything else unknown.
     literal,
+    /// Like a wrapper, or the first nullish type (`Store?`).
+    optional,
 };
 
 enum class Style : std::uint8_t {
@@ -117,7 +119,7 @@ enum class Style : std::uint8_t {
 // name tables' order.
 static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::branch) + 1);
 static_assert(plugin::type_form_names.size() ==
-              static_cast<std::size_t>(AnnotationForm::literal) + 1);
+              static_cast<std::size_t>(AnnotationForm::optional) + 1);
 static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::php) + 1);
 
 struct NodeRule {
@@ -144,6 +146,10 @@ struct NodeRule {
     std::string shorthand;
     std::string extends;
     std::string modifier;
+    /// The alternative that is the value only when it is not null-like.
+    std::string present;
+    /// The alternative that is the value only when it is null-like or false.
+    std::string absent;
     std::vector<std::string> operators;
     std::vector<std::string> alternatives;
     bool assign = false;

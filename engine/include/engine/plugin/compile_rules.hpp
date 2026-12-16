@@ -185,8 +185,8 @@ inline constexpr std::array<std::string_view, 25> type_role_names{
     "transparent", "cast",       "await",    "array",     "index",    "identifier", "self",
     "scope",       "declares",   "sequence", "branch"};
 
-inline constexpr std::array<std::string_view, 7> type_form_names{
-    "wrapper", "primitive", "named", "generic", "array", "union", "literal"};
+inline constexpr std::array<std::string_view, 8> type_form_names{
+    "wrapper", "primitive", "named", "generic", "array", "union", "literal", "optional"};
 
 inline constexpr std::array<std::string_view, 10> type_style_names{
     "typescript", "lua", "python", "ruby", "go", "java", "rust", "csharp", "kotlin", "php"};
@@ -216,6 +216,8 @@ struct TypeNodeRule {
     std::string shorthand;
     std::string extends;
     std::string modifier;
+    std::string present;
+    std::string absent;
     std::vector<std::string> operators;
     std::vector<std::string> alternatives;
     bool assign = false;

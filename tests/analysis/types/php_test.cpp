@@ -56,11 +56,12 @@ std::string stored(std::string_view text, std::string_view name) {
 }
 
 TEST(TypesPhp, AMemberHasTheTypeItDeclares) {
-    EXPECT_EQ(in_method("$x = $this->cache;", "$x"), "Cache");
+    EXPECT_EQ(in_method("$x = $this->cache;", "$x"), "Cache | null");
     EXPECT_EQ(in_method("$x = $this->main;", "$x"), "Store | null");
     EXPECT_EQ(in_method("$x = $this->store;", "$x"), "Store") << "a promoted parameter";
-    EXPECT_EQ(in_method("$x = $this->find('a');", "$x"), "Store");
-    EXPECT_EQ(in_method("$x = $this->find('a')?->next()->next();", "$x"), "Store");
+    EXPECT_EQ(in_method("$x = $this->find('a');", "$x"), "Store | null");
+    EXPECT_EQ(in_method("$x = $this->find('a')?->next()->next();", "$x"), "Store | null")
+        << "the rest of the chain is not read when `find` gives null";
     EXPECT_EQ(in_method("$x = $this?->store;", "$x"), "Store");
     EXPECT_EQ(in_method("$x = $this->spare();", "$x"), "Cache") << "nothing declared";
     EXPECT_EQ(in_method("$x = $this->loose;", "$x"), "<none>");
@@ -129,7 +130,7 @@ TEST(TypesPhp, APropertyAndAMethodMayShareAName) {
                                         "  function f(Far $far) { $x = $this->item;\n"
                                         "    $y = $this->item(); $far->store->get(); } }\n";
     const auto types = test::infer_text("php", source);
-    EXPECT_EQ(test::type_at(types, source, "$x"), "Cache");
+    EXPECT_EQ(test::type_at(types, source, "$x"), "Cache | null");
     EXPECT_EQ(test::type_at(types, source, "$y"), "Store");
     const auto f = test::extract("php", source);
     bool found = false;

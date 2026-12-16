@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <cerrno>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -27,8 +28,28 @@
 #include <windows.h>
 #else
 #include <sys/stat.h>
+#ifdef __APPLE__
+#include <sys/acl.h>
+#endif
 #endif
 namespace {
+#ifdef __APPLE__
+// A save into an ACL-less directory must not manufacture an extended ACL:
+// no_extended_acl must classify this exact state as safe.
+void expect_no_extended_acl(const std::string& path) {
+    const acl_t acl = ::acl_get_file(path.c_str(), ACL_TYPE_EXTENDED);
+    if (acl != nullptr) {
+        acl_entry_t entry = nullptr;
+        EXPECT_NE(::acl_get_entry(acl, ACL_FIRST_ENTRY, &entry), 0)
+            << path << ": an empty ACL grants nothing but hides regression coverage";
+        ::acl_free(acl);
+        return;
+    }
+    const int error = errno;
+    EXPECT_TRUE(error == ENOENT || error == EINVAL || error == ENOTSUP)
+        << path << ": unexpected ACL lookup error " << error;
+}
+#endif
 std::vector<unsigned char> read_file(const std::string& path) {
 #ifdef _WIN32
     const DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
@@ -426,12 +447,18 @@ TEST(GraphLitePersistence, ReplacementPreservesPrivateDestinationPermissions) {
     TempFile file("private.bin");
     GraphPtr graph = populated();
     ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+#ifdef __APPLE__
+    expect_no_extended_acl(file.path);
+#endif
     for (mode_t mode : {mode_t{0600}, mode_t{0400}, mode_t{0000}}) {
         ASSERT_EQ(::chmod(file.path.c_str(), mode), 0);
         ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
         struct stat info;
         ASSERT_EQ(::stat(file.path.c_str(), &info), 0);
         EXPECT_EQ(info.st_mode & 0777, mode);
+#ifdef __APPLE__
+        expect_no_extended_acl(file.path);
+#endif
     }
     ASSERT_EQ(::chmod(file.path.c_str(), 0640), 0);
     const auto before = read_file(file.path);

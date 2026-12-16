@@ -9,7 +9,11 @@
 #include <gtest/gtest.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <sys/acl.h>
+#endif
 
+#include <cerrno>
 #include <cstdlib>
 #include <filesystem>
 #include <stdexcept>
@@ -68,6 +72,24 @@ mode_t mode_of(const std::string& path) {
         throw std::runtime_error("stat failed");
     return info.st_mode & 07777;
 }
+
+#ifdef __APPLE__
+// The directory and published file must have no write-granting ACL: that is
+// the state no_extended_acl has to classify as safe for the save to succeed.
+void expect_no_extended_acl(const std::string& path) {
+    const acl_t acl = ::acl_get_file(path.c_str(), ACL_TYPE_EXTENDED);
+    if (acl != nullptr) {
+        acl_entry_t entry = nullptr;
+        EXPECT_NE(::acl_get_entry(acl, ACL_FIRST_ENTRY, &entry), 0)
+            << path << ": an empty ACL grants nothing but hides regression coverage";
+        ::acl_free(acl);
+        return;
+    }
+    const int error = errno;
+    EXPECT_TRUE(error == ENOENT || error == EINVAL || error == ENOTSUP)
+        << path << ": unexpected ACL lookup error " << error;
+}
+#endif
 } // namespace
 
 TEST(GraphLitePermissions, SavesIntoDirectoryCreatedUnderUmask0002) {
@@ -75,11 +97,17 @@ TEST(GraphLitePermissions, SavesIntoDirectoryCreatedUnderUmask0002) {
     TempDirectory root;
     const std::string directory = make_child(root);
     ASSERT_EQ(mode_of(directory), 0775u);
+#ifdef __APPLE__
+    expect_no_extended_acl(directory);
+#endif
     const std::string path = directory + "/snapshot.bin";
     GraphPtr graph = one_node();
     ASSERT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_OK);
     // The snapshot itself stays owner-only whatever the umask allows.
     EXPECT_EQ(mode_of(path), 0600u);
+#ifdef __APPLE__
+    expect_no_extended_acl(path);
+#endif
     // Replacement in the same directory works too.
     add_node(graph.get(), 8);
     ASSERT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_OK);

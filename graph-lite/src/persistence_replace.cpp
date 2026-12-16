@@ -106,9 +106,17 @@ int group_of_one(gid_t gid) {
 int no_extended_acl(int fd) {
 #ifdef __APPLE__
     const Acl acl(::acl_get_fd_np(fd, ACL_TYPE_EXTENDED));
-    if (acl)
-        return EPERM;
-    return errno == ENOENT ? 0 : errno;
+    if (acl) {
+        // A handle with no entries is how some filesystems report no ACL; it
+        // grants nothing. Only a real entry can grant what the mode hides.
+        acl_entry_t entry = nullptr;
+        return ::acl_get_entry(acl.get(), ACL_FIRST_ENTRY, &entry) == 0 ? EPERM : 0;
+    }
+    // NULL means no ACL for these errnos: ENOENT for lookups, EINVAL or
+    // ENOTSUP for descriptors on filesystems without extended ACLs.
+    // EOPNOTSUPP aliases ENOTSUP on Darwin. Anything else cannot be told.
+    const int error = errno;
+    return error == ENOENT || error == EINVAL || error == ENOTSUP ? 0 : error;
 #else
     (void)fd;
     return 0;
@@ -444,14 +452,19 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
         return error;
 #ifdef __APPLE__
     // macOS has no acl_delete_fd_np (that is FreeBSD): clearing the extended ACL
-    // is setting an empty one.
-    {
+    // is setting an empty one. A new file normally has none, and setting an
+    // empty ACL where there is nothing to clear fails on some filesystems.
+    const int acl_error = no_extended_acl(staging->file());
+    if (acl_error == EPERM) {
         const Acl empty(::acl_init(0));
         if (!empty)
             return errno;
-        if (::acl_set_fd_np(staging->file(), empty.get(), ACL_TYPE_EXTENDED) != 0 &&
-            errno != ENOENT)
+        if (::acl_set_fd_np(staging->file(), empty.get(), ACL_TYPE_EXTENDED) != 0)
             return errno;
+        if (const int remaining = no_extended_acl(staging->file()); remaining != 0)
+            return remaining;
+    } else if (acl_error != 0) {
+        return acl_error;
     }
 #endif
     bool existing = false;

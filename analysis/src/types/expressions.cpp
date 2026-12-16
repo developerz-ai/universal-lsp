@@ -21,14 +21,18 @@ TermId Generator::expr(TSNode n, int depth) {
     switch (r->role) {
     case Role::literal:
         if (ts_node_named_child_count(n) > 0) {
-            children(n, depth); // what it interpolates
+            for (const auto c : named(n)) { // what it interpolates
+                if (rule(c) != nullptr || ts_node_named_child_count(c) > 0) {
+                    visit(c, depth + 1);
+                }
+            }
         }
         if (const auto type = literal(n); !type.empty()) {
             return store_.prim(type);
         }
         return store_.unknown(); // a prefix no row lists, and no default row
     case Role::identifier:
-        return identifier(n);
+        return identifier(n, *r);
     case Role::self:
         if (self_.empty() || text(n).find('@') != std::string_view::npos) {
             return store_.unknown(); // Kotlin `this@Outer`
@@ -137,13 +141,13 @@ TermId Generator::expr(TSNode n, int depth) {
     return store_.unknown();
 }
 
-TermId Generator::identifier(TSNode n) {
+TermId Generator::identifier(TSNode n, const NodeRule& r) {
     if (!rules_.self_name.empty() && text(n) == rules_.self_name) {
         const auto self = self_.empty() ? store_.unknown() : self_.back();
         site(n, SiteKind::name, self);
         return self;
     }
-    if (rule(n)->constant) {
+    if (r.constant) {
         return constant(n);
     }
     auto* b = lookup(text(n));
@@ -174,17 +178,27 @@ TermId Generator::member(TSNode n, const NodeRule& r, int depth, TermId* object)
 }
 
 TermId Generator::receiver(TSNode n, int depth) {
-    const auto* r = rule(n);
-    if (rules_.static_receivers && r != nullptr && r->role == Role::identifier &&
-        !text(n).starts_with('$') && lookup(text(n)) == nullptr) { // PHP `$x` names no class
-        return solver_.foreign_class(store_.intern(text(n)));
+    const auto* r = rules_.static_receivers ? rule(n) : nullptr;
+    const auto name = r != nullptr && r->role == Role::identifier ? text(n) : std::string_view{};
+    if (name.empty() || name.starts_with('$')) { // PHP `$x` names no class
+        return expr(n, depth);
     }
-    return expr(n, depth);
+    const auto* bound = lookup(name);
+    if (bound == nullptr) {
+        return solver_.foreign_class(store_.intern(name));
+    }
+    if (r->constant || depth > kMaxExprDepth || too_deep(depth) || cancelled()) {
+        return expr(n, depth);
+    }
+    site(n, SiteKind::name, bound->type); // what identifier() does with it
+    return bound->type;
 }
 
 Sym Generator::property_symbol(std::string_view name) {
-    return store_.intern(rules_.properties_apart ? std::string(kPropertyMark) + std::string(name)
-                                                 : std::string(name));
+    if (!rules_.properties_apart) {
+        return store_.intern(name);
+    }
+    return store_.intern(std::string(kPropertyMark) + std::string(name));
 }
 
 TermId Generator::read_member(TermId obj, TSNode property, TSNode at, bool value) {
@@ -224,9 +238,13 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
             }
         }
     }
-    const auto member_callee = cr != nullptr && cr->role == Role::member;
-    const auto called = text(member_callee ? field(callee, cr->property) : callee);
-    const bool lambda = trailing(n, r, called, depth);
+    std::string_view called; // read where a lambda may follow the arguments
+    bool lambda = false;
+    if (r.arguments.find('/') != std::string::npos) {
+        const bool member_callee = cr != nullptr && cr->role == Role::member;
+        called = text(member_callee ? field(callee, cr->property) : callee);
+        lambda = trailing(n, r, called, depth);
+    }
     if (bare) {
         for (const auto& m : rules_.metatables) {
             if (text(callee) != m.call || m.argument < 1 || m.argument > arg_nodes.size()) {
@@ -322,9 +340,6 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
 
 bool Generator::trailing(TSNode n, const NodeRule& r, std::string_view callee, int depth) {
     const auto cut = r.arguments.find('/');
-    if (cut == std::string::npos) {
-        return false;
-    }
     const auto holder = part(n, std::string_view(r.arguments).substr(0, cut));
     const auto arguments = field(n, r.arguments);
     bool any = false;

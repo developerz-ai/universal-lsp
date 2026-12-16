@@ -14,6 +14,8 @@ Generator::Generator(const TypeRules& rules, std::string_view source, Solver& so
     for (const auto& r : rules.nodes) {
         by_node_[r.node].push_back(&r);
         instance_parameters_ = instance_parameters_ || (r.role == Role::parameter && r.method);
+        property_parameters_ =
+            property_parameters_ || (r.role == Role::parameter && !r.property.empty());
         declarator_rows_ =
             declarator_rows_ || (r.role == Role::binding && !r.names.empty() && r.values.empty());
     }
@@ -28,6 +30,7 @@ bool Generator::run(TSNode root) {
     }
     if (!rules_.nested_types.empty()) {
         nesting_ = store_.intern("");
+        place_ = store_.place(nesting_);
         find_declared_types(root);
     }
     push_scope({});
@@ -89,7 +92,7 @@ bool Generator::plain(std::span<const TSNode> args) const {
 }
 
 Provenance Generator::why(TSNode n, std::string_view rule) const {
-    if (ts_node_is_null(n)) {
+    if (n.id == nullptr) { // ts_node_is_null, without a call per constraint
         return {.span = {}, .line = 0, .column = 0, .rule = rule};
     }
     const auto p = ts_node_start_point(n);
@@ -120,14 +123,14 @@ void Generator::flows(TermId a, TermId b, TSNode at, std::string_view rule) {
 }
 
 void Generator::site(TSNode n, SiteKind kind, TermId type) {
-    if (ts_node_is_null(n)) {
-        return; // a name that error recovery left out
+    if (n.id == nullptr) { // ts_node_is_null, without a call per site
+        return;            // a name that error recovery left out
     }
     sites_.push_back({.span = {.begin = ts_node_start_byte(n), .end = ts_node_end_byte(n)},
                       .kind = kind,
+                      .place = place_,
                       .origin = type,
-                      .type = type,
-                      .nesting = nesting_});
+                      .type = type});
 }
 
 Generator::Binding* Generator::lookup(std::string_view name) {

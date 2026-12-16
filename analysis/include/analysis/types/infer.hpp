@@ -38,12 +38,12 @@ enum class SiteKind : std::uint8_t {
 struct Site {
     extract::Span span;
     SiteKind kind = SiteKind::name;
+    /// Where the site looks a type's name up from (TypeStore::place).
+    std::uint16_t place = 0;
     /// The site's variable or term as generated: what `explain` starts from.
     TermId origin = 0;
     /// The solved type.
     TermId type = 0;
-    /// Where the site looks a type's name up from (TypeStore::name_in).
-    Sym nesting = kNoId;
 };
 
 struct InferOptions {

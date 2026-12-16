@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <numeric>
 #include <string>
 
@@ -38,6 +39,14 @@ Sym TypeStore::name_in(std::string_view spelling, Sym nesting) {
     const auto scoped = scoped_name(spelling, nesting);
     written_in_.insert_or_assign(scoped, nesting);
     return scoped;
+}
+
+std::uint16_t TypeStore::place(Sym nesting) {
+    if (places_.size() >= std::numeric_limits<std::uint16_t>::max()) {
+        return 0; // nowhere: a name read there is not proven to mean its type
+    }
+    places_.push_back(nesting);
+    return static_cast<std::uint16_t>(places_.size());
 }
 
 std::string_view TypeStore::display_name(Sym sym) const {

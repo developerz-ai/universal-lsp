@@ -71,8 +71,9 @@ std::vector<TSNode> Generator::named(TSNode n) {
     const auto count = ts_node_named_child_count(n);
     out.reserve(count);
     // ts_node_named_child counts from the first child every time: a wide node
-    // is read with a cursor, which steps from one sibling to the next.
-    constexpr std::uint32_t kWide = 4;
+    // is read with a cursor, which steps from one sibling to the next. Opening
+    // it costs more than the few short walks of a node narrower than this.
+    constexpr std::uint32_t kWide = 6;
     if (count < kWide) {
         for (std::uint32_t i = 0; i < count; ++i) {
             if (const auto c = ts_node_named_child(n, i); !ts_node_is_extra(c)) {

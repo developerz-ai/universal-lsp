@@ -88,8 +88,8 @@ public:
     /// variable in `locals`, the index of their tree.
     void find_locals(const parse::LocalsIndex& locals);
 
-    /// Notes the type parameters the tree of `root` declares (type_parameters.cpp).
-    void find_type_parameters(TSNode root, std::string_view language);
+    /// Notes the type parameters `lists` declare (type_parameters.hpp).
+    void find_type_parameters(std::span<const TSNode> lists, std::string_view language);
 
     /// `receivers`: the host language's, for receivers and bindings.
     FileFacts finalize(std::string language, const ReceiverRules& receivers) &&;

@@ -168,13 +168,15 @@ ulsp_add_test(analysis_robustness_test
 # Patterns that start at the root run apart from the rest: same matches.
 # and a node's parent comes off a cursor instead of a walk from the root: same parent.
 ulsp_add_test(analysis_rooted_patterns_test
-    SOURCES rooted_patterns_test.cpp parent_cache_test.cpp
+    SOURCES rooted_patterns_test.cpp parent_cache_test.cpp type_parameter_lists_test.cpp
     LINK    ulsp::analysis)
 foreach(_suite analysis_incremental_facts_test analysis_robustness_test
         analysis_rooted_patterns_test)
     target_compile_definitions(${_suite} PRIVATE
         ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endforeach()
+target_compile_definitions(analysis_rooted_patterns_test PRIVATE
+    ULSP_PLUGIN_SAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/../plugins")
 
 # Compiling queries on many workers at once: the tsan lane's subject.
 ulsp_add_test(analysis_query_concurrency_test

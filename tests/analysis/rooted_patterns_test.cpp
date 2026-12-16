@@ -132,8 +132,8 @@ TEST(RootedPatterns, RootTypeIsTheGrammarsStartRule) {
     EXPECT_EQ(parse::root_node_type(test::language("python").ts_language()), "module");
 }
 
-// One match as text: its captures by name and place. The sentinel's own
-// capture (`_root`) is no match of the language's query.
+// One match as text: its captures by name and place. What the extractor asks
+// for itself (`_root`, `_type_parameters`) is no match of the language's query.
 using Found = std::vector<std::string>;
 
 void collect(const parse::CompiledQuery& query, TSNode root, std::string_view text,
@@ -146,6 +146,9 @@ void collect(const parse::CompiledQuery& query, TSNode root, std::string_view te
     const auto result = parse::run_query(query, root, text, options, [&](const parse::Match& m) {
         std::vector<std::string> captures;
         for (const auto& c : m.captures) {
+            if (query.capture_name(c.id) == "_type_parameters") {
+                return;
+            }
             if (query.capture_name(c.id) == "_root") {
                 if (root_type_nested != nullptr && !ts_node_eq(c.node, root)) {
                     *root_type_nested = true;

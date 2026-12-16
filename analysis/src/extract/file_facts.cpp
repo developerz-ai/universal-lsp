@@ -56,9 +56,14 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
     options.match_limit = 2 * rules.match_limit; // tags.scm's matches and the facts query's
     // The root's type below the root: only an error recovery puts it there.
     bool root_type_nested = false;
+    std::pmr::vector<TSNode> type_parameters(context.scratch);
     status.fold(parse::run_query(query, root, source, options, [&](const parse::Match& m) {
         if (m.pattern == queries.root_sentinel()) {
             root_type_nested = root_type_nested || !ts_node_eq(m.captures.front().node, root);
+            return;
+        }
+        if (queries.type_parameters(m.pattern)) {
+            type_parameters.push_back(m.captures.front().node);
             return;
         }
         out.add(query, m, roles, rules, queries.from_rules(m.pattern));
@@ -76,7 +81,7 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
         out.find_locals(*locals);
     }
     if (!status.cancelled) {
-        out.find_type_parameters(root, language.id());
+        out.find_type_parameters(type_parameters, language.id());
     }
 }
 

@@ -128,6 +128,9 @@ are and what they drag along:
   sentinel pattern, `(<root type>) @_root`; a match that is not the root (error recovery put
   the type deeper) lifts the depth limit for that file. `rooted_patterns_test` holds the two
   runs to the matches of the undivided query, in every language that has such patterns.
+  The type parameter lists (`class Box<T>`) come out of the same walk, through patterns
+  added after the sentinel (`parse/extraction_query.cpp`); `type_parameter_lists_test` holds
+  them to a plain walk of the tree.
 - **Parents off a cursor.** `ts_node_parent` walks from the root, so asking for the parent of
   every definition was quadratic in a file's depth or width: 20 000 unclosed `function f() {`
   took minutes in C++. `parse::parent_of` answers from a cursor left on the last node asked

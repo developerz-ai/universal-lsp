@@ -42,6 +42,7 @@ add_library(ulsp_analysis STATIC
     src/graph/vocabulary.cpp
     src/index/interval_index.cpp
     src/index/symbol_table.cpp
+    src/parse/extraction_query.cpp
     src/parse/extractor_version.cpp
     src/parse/injections.cpp
     src/parse/interactive_tree.cpp

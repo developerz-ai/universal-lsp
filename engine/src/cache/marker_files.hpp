@@ -13,6 +13,7 @@ struct MarkerHooks {
     std::function<std::string()> next_temp_name;
     std::function<void(const std::filesystem::path&)> staged;
     std::function<int(int, const char*, int, const char*)> rename{};
+    /// With the new marker directory open and its mode not yet mended.
     std::function<void()> preparing_directory{};
 };
 

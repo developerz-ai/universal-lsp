@@ -331,7 +331,12 @@ TEST(EngineMarker, KeepsMarkerReadableWhenUmaskRemovesOwnerAccess) {
     if (::geteuid() == 0) {
         GTEST_SKIP() << "root can read the restrictive fixture";
     }
-    for (const unsigned mask : {0400U, 0177U, 0777U}) {
+    for (const unsigned mask : {
+             0400U, 0177U,
+#if defined(O_PATH)
+             0777U, // elsewhere: RefusesADirectoryTheUmaskClosedToItsOwner
+#endif
+         }) {
         const TempDir checkout;
         const TempDir scratch;
         const TempEnvironment use_scratch(scratch.path());
@@ -411,7 +416,12 @@ TEST(EngineMarker, GitIgnoreIsReadableInASharedMarkerDirectory) {
 #if defined(O_PATH) || defined(O_SEARCH)
 TEST(EngineMarker, FirstPublicationRepairsOwnerSearchWithoutWideningTheUmask) {
     // What the umask leaves the others stays theirs; the owner gets everything.
-    for (const unsigned mask : {0177U, 0777U, 0122U}) {
+    for (const unsigned mask : {
+             0177U, 0122U,
+#if defined(O_PATH)
+             0777U, // elsewhere: RefusesADirectoryTheUmaskClosedToItsOwner
+#endif
+         }) {
         const TempDir checkout;
         const auto previous = ::umask(static_cast<mode_t>(mask));
         EXPECT_NO_THROW(cache::write_marker(checkout.path(), {}));

@@ -28,8 +28,9 @@ inline constexpr int search_flags = O_RDONLY | dir_flags;
 [[noreturn]] void fail(std::string_view action, const std::filesystem::path& path);
 struct stat directory_info(int directory, const std::filesystem::path& path);
 int chmod_directory(int directory, mode_t mode);
-/// Opens a directory this process has just made, whatever its umask withheld
-/// from the mode. Invalid, with errno set, when it cannot.
+/// Opens a directory this process has just made, though its umask may have
+/// withheld some of the owner's access. Changes nothing: the mode is mended
+/// through the descriptor. Invalid, with errno set, when it cannot be opened.
 core::UniqueFd open_made_directory(int parent, const char* name);
 bool protects_staging_names(int directory, const struct stat& info);
 core::UniqueFd pin_private_staging(int directory, const std::string& folder,

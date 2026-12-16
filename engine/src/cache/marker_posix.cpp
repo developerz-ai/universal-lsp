@@ -130,41 +130,12 @@ core::UniqueFd open_made_directory(int parent, const char* name) {
     core::UniqueFd directory(::openat(parent, name, search_flags));
 #if !defined(O_PATH)
     // Here even a path-only handle takes search permission, which a umask may
-    // have withheld from the owner. Grant it by name, to the owner alone, so an
-    // entry swapped in meanwhile is never opened to anybody else; the mode the
-    // umask left goes back only on the very directory that had it.
-    if (directory.valid() || errno != EACCES) {
-        return directory;
-    }
-
-    struct stat made {};
-
-    if (::fstatat(parent, name, &made, AT_SYMLINK_NOFOLLOW) != 0) {
-        return {};
-    }
-    if (!S_ISDIR(made.st_mode) || made.st_uid != ::geteuid() || (made.st_mode & S_IXUSR) != 0) {
-        errno = EACCES; // the umask is not what closed it
-        return {};
-    }
-    if (::fchmodat(parent, name, S_IRWXU, AT_SYMLINK_NOFOLLOW) != 0) {
-        return {};
-    }
-    directory = core::UniqueFd(::openat(parent, name, search_flags));
-    if (!directory.valid()) {
-        return {};
-    }
-
-    struct stat opened {};
-
-    if (::fstat(directory.get(), &opened) != 0) {
-        return {};
-    }
-    if (opened.st_dev != made.st_dev || opened.st_ino != made.st_ino) {
-        errno = EACCES;
-        return {};
-    }
-    if (::fchmod(directory.get(), (made.st_mode & 07777) | S_IRWXU) != 0) {
-        return {};
+    // have withheld from the owner. Read permission pins the directory as well,
+    // and the caller then mends the mode through that descriptor. With neither
+    // there is only its name to go by, which may have come to mean another
+    // directory: refuse.
+    if (!directory.valid() && errno == EACCES) {
+        directory = core::UniqueFd(::openat(parent, name, O_RDONLY | dir_flags));
     }
 #endif
     return directory;
@@ -321,6 +292,11 @@ void write_marker_files(const fs::path& root, std::string_view json, const Marke
     if (!directory.valid()) {
         fail("cannot open marker directory", path);
     }
+#if !defined(__linux__)
+    if (created && hooks.preparing_directory) {
+        hooks.preparing_directory();
+    }
+#endif
     const auto target = directory_info(directory.get(), path);
 #if !defined(__linux__)
     if (created && (target.st_mode & S_IRWXU) != S_IRWXU) {

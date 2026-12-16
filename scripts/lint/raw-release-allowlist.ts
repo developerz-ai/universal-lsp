@@ -207,4 +207,9 @@ export const ALLOWLIST: Allowed[] = [
     code: '[[nodiscard]] int close_file() noexcept { return ::close(file_.release()) == 0 ? 0 : errno; }',
     reason: 'A save must see a failed close: a write may fail as late as there.',
   },
+  {
+    file: 'engine/src/core/stdio.cpp',
+    code: '(void)std::fclose(file);',
+    reason: "read_file's deleter; the file was only read, so closing it has nothing to report.",
+  },
 ];

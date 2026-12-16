@@ -126,6 +126,21 @@ int chmod_directory(int directory, mode_t mode) {
 #endif
 }
 
+core::UniqueFd open_made_directory(int parent, const char* name) {
+    core::UniqueFd directory(::openat(parent, name, search_flags));
+#if !defined(O_PATH)
+    // Here even a path-only handle takes search permission, which a umask may
+    // have withheld from the owner. Read permission pins the directory as well,
+    // and the caller then mends the mode through that descriptor. With neither
+    // there is only its name to go by, which may have come to mean another
+    // directory: refuse.
+    if (!directory.valid() && errno == EACCES) {
+        directory = core::UniqueFd(::openat(parent, name, O_RDONLY | dir_flags));
+    }
+#endif
+    return directory;
+}
+
 bool protects_staging_names(int directory, const struct stat& info) {
     // Other users cannot remove our entry in a sticky directory or write a
     // private parent's entries when access is governed by the mode bits.
@@ -137,7 +152,7 @@ bool protects_staging_names(int directory, const struct stat& info) {
 core::UniqueFd pin_private_staging(int directory, const std::string& folder, const fs::path& path) {
     // Linux needs only a path handle here: the umask may strip owner read
     // or search permission. Verify the pinned directory before adjusting it.
-    core::UniqueFd scratch(::openat(directory, folder.c_str(), search_flags));
+    core::UniqueFd scratch = open_made_directory(directory, folder.c_str());
     if (!scratch.valid()) {
         fail("cannot open private marker staging directory", path);
     }
@@ -270,12 +285,18 @@ void write_marker_files(const fs::path& root, std::string_view json, const Marke
         if (!created && errno != EEXIST) {
             fail("cannot create marker directory", path);
         }
-        directory = core::UniqueFd(::openat(checkout.get(), ".ulsp", search_flags));
+        directory = created ? open_made_directory(checkout.get(), ".ulsp")
+                            : core::UniqueFd(::openat(checkout.get(), ".ulsp", search_flags));
     }
 #endif
     if (!directory.valid()) {
         fail("cannot open marker directory", path);
     }
+#if !defined(__linux__)
+    if (created && hooks.preparing_directory) {
+        hooks.preparing_directory();
+    }
+#endif
     const auto target = directory_info(directory.get(), path);
 #if !defined(__linux__)
     if (created && (target.st_mode & S_IRWXU) != S_IRWXU) {

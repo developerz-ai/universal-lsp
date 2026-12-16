@@ -289,9 +289,14 @@ wrong answer has not, and the caller will build on it. So:
   the user-private-group layout a umask of `0002` produces, where every directory
   the caller creates is group-writable by a group of one. A directory shared through
   any other group, through a primary group with other listed members, or whose
-  group bits are an ACL mask granting named users, is refused. On macOS, extended ACLs on the
+  group bits are an ACL mask granting named users, is refused. The same rule
+  holds on macOS, where accounts usually share the primary group `staff`: a directory
+  writable by `staff` is refused (`chmod g-w` it), one writable by a primary group of
+  the caller's own is not. On macOS, extended ACLs on the
   directory or existing destination are refused, and full device flushes are
   required for both the staged file and the destination directory.
+  Replacing a file there needs an absolute path macOS accepts (`PATH_MAX`, 1024
+  bytes), even for a caller who gave a relative one; a longer one is refused.
 - **A file is either the old state or the new state.** Never a third thing.
 
 ## Testing investment

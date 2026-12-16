@@ -272,17 +272,27 @@ TEST_F(CliAgent, ExportLeavesAnExistingPipeInPlace) {
 }
 
 TEST_F(CliAgent, InvalidGraphMlFilenameLeavesAnExistingExportUntouched) {
-    spit(repo() / "src/invalid-\xEF\xBF\xBE.ts", "export function other() {}\n");
-    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     const auto out = scratch_.path() / "graph.xml";
     spit(out, "previous export");
-    const auto r = run({"export", "--graphml", out.string()});
-    EXPECT_NE(r.exit, Exit::ok);
-    EXPECT_NE(r.err.find("XML 1.0"), std::string::npos) << r.err;
-    EXPECT_EQ(slurp(out), "previous export");
-    const auto stdout_result = run({"export", "--graphml", "-"});
-    EXPECT_NE(stdout_result.exit, Exit::ok);
-    EXPECT_TRUE(stdout_result.out.empty()) << stdout_result.out;
+    for (const char* name : {
+             "src/invalid-\x01.ts",
+#if !defined(__APPLE__)
+             "src/invalid-\xEF\xBF\xBE.ts", // APFS creates no name with U+FFFE in it
+#endif
+         }) {
+        const auto file = repo() / name;
+        spit(file, "export function other() {}\n");
+        ASSERT_TRUE(fs::exists(file));
+        ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+        const auto r = run({"export", "--graphml", out.string()});
+        EXPECT_NE(r.exit, Exit::ok);
+        EXPECT_NE(r.err.find("XML 1.0"), std::string::npos) << r.err;
+        EXPECT_EQ(slurp(out), "previous export");
+        const auto stdout_result = run({"export", "--graphml", "-"});
+        EXPECT_NE(stdout_result.exit, Exit::ok);
+        EXPECT_TRUE(stdout_result.out.empty()) << stdout_result.out;
+        fs::remove(file);
+    }
 }
 #endif
 

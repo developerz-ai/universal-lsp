@@ -1,20 +1,31 @@
 #include "engine/core/stdio.hpp"
 
 #include "engine/core/error.hpp"
+#include "engine/core/handles.hpp"
 
 #include <array>
+#include <cstdio>
 #include <istream>
 
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#include <share.h>
 
-#include <cstdio>
 #include <string>
 #include <utility>
 #endif
 
 namespace ulsp::core {
+namespace {
+
+// A function of ours: std::fclose itself, imported from a DLL on Windows, is no
+// constant a template can take.
+void close_file(std::FILE* file) noexcept {
+    (void)std::fclose(file);
+}
+
+} // namespace
 
 std::optional<std::string> read_stream(std::istream& in) {
     std::array<char, 8192> buffer{};
@@ -24,6 +35,28 @@ std::optional<std::string> read_stream(std::istream& in) {
         text.append(buffer.data(), static_cast<std::size_t>(in.gcount()));
     } while (in);
     if (in.bad() || !in.eof()) {
+        return std::nullopt;
+    }
+    return text;
+}
+
+// Not through an ifstream: libc++'s (macOS) takes a failed read for the end of
+// the file, so a directory, or a disk that gives up half way, reads as whole.
+std::optional<std::string> read_file(const std::filesystem::path& file) {
+#ifdef _WIN32
+    const Handle<std::FILE, close_file> in(::_wfsopen(file.c_str(), L"rb", _SH_DENYNO));
+#else
+    const Handle<std::FILE, close_file> in(std::fopen(file.c_str(), "rb"));
+#endif
+    if (!in) {
+        return std::nullopt;
+    }
+    std::array<char, 8192> buffer{};
+    std::string text;
+    while (const auto got = std::fread(buffer.data(), 1, buffer.size(), in.get())) {
+        text.append(buffer.data(), got);
+    }
+    if (std::ferror(in.get()) != 0) {
         return std::nullopt;
     }
     return text;

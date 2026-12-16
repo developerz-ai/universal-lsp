@@ -11,6 +11,7 @@
 
 #include "owned.hpp"
 #include "persistence.hpp"
+#include "persistence_acl_mac.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -259,13 +260,8 @@ int match_destination(int directory, const char* name, int file, bool* existing)
         (destination.st_mode & 0077) != 0)
         return EPERM;
 #ifdef __APPLE__
-    {
-        const Fd old(::openat(directory, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
-        if (!old)
-            return errno;
-        if (const int error = no_extended_acl(old.get()); error != 0)
-            return error;
-    }
+    if (const int error = no_extended_acl_at(directory, name, destination); error != 0)
+        return error;
 #endif
     return ::fchmod(file, destination.st_mode & 0600) == 0 ? 0 : errno;
 }

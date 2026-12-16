@@ -33,13 +33,14 @@ core::Result<Update> plan_update(const RecordEntry& entry, const FileEdit& edit,
     if (!original) {
         return core::fail(original.error());
     }
-    if (entry.existed && !original.value()) {
+    const std::optional<ConfigFile>& saved = original.value();
+    if (entry.existed && !saved) {
         return core::fail(io_error(saved_original, "the saved original is missing"));
     }
     Update out;
     const bool as_installed = is_as_installed(entry, live);
     if (!as_installed) {
-        const std::string digest = recorded_digest(entry, edit, original.value());
+        const std::string digest = recorded_digest(entry, edit, saved);
         const auto owner = entry_owner(edit, live.bytes, digest);
         if (!owner) {
             return core::fail(io_error(entry.file, owner.error().problem()));
@@ -56,7 +57,7 @@ core::Result<Update> plan_update(const RecordEntry& entry, const FileEdit& edit,
     auto target = replace_entry(edit, live.bytes);
     if (as_installed) {
         // What a first install writes today: uninstall then restores the original.
-        target = apply_edit(edit, original.value() ? original.value()->bytes : "");
+        target = apply_edit(edit, saved ? saved->bytes : "");
     }
     if (!target) {
         return core::fail(io_error(entry.file, target.error().problem()));
@@ -67,8 +68,14 @@ core::Result<Update> plan_update(const RecordEntry& entry, const FileEdit& edit,
     }
     const std::optional<std::string>& text = written.value();
     const auto now = entry_text(edit, live.bytes);
-    if (!now || !text || now.value() == text ||
-        (now.value() && entry_digest(edit, *now.value()) == entry_digest(edit, *text))) {
+    if (!now) {
+        return core::fail(io_error(entry.file, now.error().problem()));
+    }
+    const std::optional<std::string>& before = now.value();
+    if (!before || !text) {
+        return core::fail(io_error(entry.file, "cannot find its ulsp entry"));
+    }
+    if (entry_digest(edit, *before) == entry_digest(edit, *text)) {
         return out; // up to date, at most laid out differently
     }
     out.entry_sha256 = entry_digest(edit, *text);
@@ -107,14 +114,15 @@ core::Result<std::string> update_entries(const ClientPlan& plan, const fs::path&
         }
         lives[i] = std::move(read).value();
         if (!lives[i]) {
-            notes += entries[i].file.string() + " is gone: its ulsp entry too\n";
+            notes.append(entries[i].file.string()).append(" is gone: its ulsp entry too\n");
             continue;
         }
         const ConfigFile& live = *lives[i];
         RecordEntry held = held_by(entries[i], live);
         if (!is_published(held, live)) {
-            return report + "an install for " + plan.client +
-                   " did not finish (record: " + dir.string() + "); run " + reinstall + "\n";
+            report.append("an install for ").append(plan.client);
+            report.append(" did not finish (record: ").append(dir.string());
+            return report.append("); run ").append(reinstall).append("\n");
         }
         interrupted = interrupted || entries[i].previous || !entries[i].applied;
         held.applied = true;
@@ -198,10 +206,14 @@ core::Result<bool> has_outdated_entry(const ClientPlan& plan, const fs::path& di
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const FileEdit* edit = edit_for(plan, entries[i].file);
         const auto read = read_config(entries[i].file);
-        if (edit == nullptr || !read || !read.value()) {
+        if (edit == nullptr || !read) {
             continue;
         }
-        const ConfigFile& live = *read.value();
+        const std::optional<ConfigFile>& current = read.value();
+        if (!current) {
+            continue;
+        }
+        const ConfigFile& live = *current;
         const RecordEntry held = held_by(entries[i], live);
         if (!is_published(held, live)) {
             continue;

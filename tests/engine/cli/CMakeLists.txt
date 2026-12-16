@@ -72,7 +72,7 @@ target_compile_definitions(engine_cli_agent_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
     ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
 
-# sg --rewrite: what it writes, skips, and refuses to start.
+# sg --rewrite: what it writes, skips, and refuses to start; sg --inside and the like.
 ulsp_add_test(engine_cli_rewrite_test
     SOURCES cli_rewrite_test.cpp
     LINK    ulsp::index)

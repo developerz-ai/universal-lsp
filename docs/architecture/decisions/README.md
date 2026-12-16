@@ -26,6 +26,7 @@ the reasoning survives the reversal.
 | [0018](0018-plugins-from-forge-archives-pinned-by-content.md) | Community plugins are fetched as forge archives by an explicit command, pinned by commit and content | Accepted |
 | [0019](0019-no-partial-scope-paths.md)                        | Resolution stays eager and name-tracked; stack-graphs partial paths are not built                    | Proposed |
 | [0020](0020-one-cpp-function-several-declarations.md)         | A C/C++ definition has a `defines` edge to each declaration of it; queries merge them                | Accepted |
+| [0021](0021-official-plugins-load-on-first-use.md)            | An official plugin loads on first use; the build writes down what is needed before                   | Accepted |
 
 ## When to write one
 

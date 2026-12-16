@@ -15,8 +15,7 @@ namespace {
 using resolve::FileId;
 using resolve::SymRef;
 
-// A file's out-edges are written as one unit: today a begin/commit bracket on
-// the sink, a graph-lite batch once that ABI exists.
+// A file's out-edges are written as one unit: a begin/commit bracket on the sink.
 class FileWrite {
 public:
     explicit FileWrite(GraphSink& sink) : sink_(sink) { sink_.begin_file(); }

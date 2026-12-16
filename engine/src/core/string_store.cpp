@@ -64,13 +64,15 @@ std::string_view StringStore::copy_in(std::string_view s) {
         return {};
     }
     if (s.size() > chunk_capacity / 4) { // a long string gets its own chunk
-        auto& own = chunks_.emplace_back(std::make_unique<char[]>(s.size()));
+        auto& own = chunks_.emplace_back(std::make_unique_for_overwrite<char[]>(s.size()));
         std::memcpy(own.get(), s.data(), s.size());
         char_bytes_ += s.size();
         return {own.get(), s.size()};
     }
     if (open_ == nullptr || chunk_used_ + s.size() > chunk_capacity) {
-        open_ = chunks_.emplace_back(std::make_unique<char[]>(chunk_capacity)).get();
+        // Not zeroed: extraction builds one store per file, and a small file
+        // must not touch every page of a chunk it fills a corner of.
+        open_ = chunks_.emplace_back(std::make_unique_for_overwrite<char[]>(chunk_capacity)).get();
         chunk_used_ = 0;
         char_bytes_ += chunk_capacity;
     }

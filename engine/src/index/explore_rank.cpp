@@ -168,6 +168,9 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
             }
         }
     };
+    // Before the terms: their lookups then use the names of the search this
+    // loads, not a second copy of them.
+    const auto hits = search(snap, query, lexical_hits);
     for (const QueryTerm& term : out.terms) {
         if (term.kind == QueryTerm::Kind::path) {
             if (const auto file = snap.file_index(term.text)) {
@@ -196,7 +199,6 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
             seed(snap.row_node(r), 1.0);
         }
     }
-    const auto hits = search(snap, query, lexical_hits);
     const float top = hits.empty() ? 1.0F : std::max(hits.front().score, 1e-6F);
     for (const auto& hit : hits) {
         seed(snap.row_node(hit.row), 0.5 * static_cast<double>(hit.score / top));

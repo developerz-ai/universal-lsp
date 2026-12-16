@@ -17,6 +17,7 @@
 #include "engine/render/text_frame.hpp"
 #include "engine/session/session.hpp"
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -80,6 +81,19 @@ struct MapParams {
 };
 
 render::Frame map(const ToolEnv& env, const MapParams& params);
+
+struct PathParams {
+    static constexpr std::size_t max_k = 5;
+
+    std::string from;
+    std::string to;
+    std::uint32_t max_hops = 6;
+    std::size_t k = 1;
+    bool allow_heuristic = false;
+};
+
+/// `path`: the `k` best routes, with the source line of every hop.
+render::Frame path(const ToolEnv& env, const PathParams& params);
 
 struct StructuralParams {
     std::string pattern;

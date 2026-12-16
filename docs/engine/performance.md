@@ -425,14 +425,12 @@ What moved it:
 
 - **The language registry is built by the first workspace that loads**
   (`session::languages`, `HostOptions::registry == nullptr`), not by the process that
-  hosts it. `LanguageRegistry::builtin()` runs all 53 official plugins' Lua — parse, run in
+  hosts it. `LanguageRegistry::builtin()` then ran every official plugin's Lua — parse, run in
   a fresh sandbox each, schema validation, rule compilation — and was 50.7 M of the 55.0 M
   instructions a runner executed before reading its first request. A daemon nobody has
   opened a workspace in, and an MCP session that has only shaken hands, never build it;
-  going to rest drops compiled queries only when it was built (`session::drop_queries`). A
-  plugin that does not load is a `PluginError` naming the plugin and the key, thrown to
-  the request whose workspace is loading and again to the next one — never a registry
-  with a language missing. Guard: `engine_lazy_languages_test`.
+  going to rest drops compiled queries only when it was built (`session::drop_queries`).
+  Guard: `engine_lazy_languages_test`.
 
 Where a warm fresh-process `search` goes (this repository's `engine analysis graph-lite
 tests scripts docs plugins`, 1,617 files, 20,674 symbols, 7.8 MB cache; 144.2 M
@@ -465,20 +463,35 @@ Looked at and left alone, with the reason:
 - **`analysis::grammars()`** calls 63 entry points that each return a constant pointer:
   not measurable.
 
-Still open:
+### One plugin per language used (2026-12-16)
 
-- **Per-language plugin loading.** The 35% above is paid for 53 plugins when a repository
-  uses one to ten. Loading one plugin on a language's first file needs what no layer has
-  today: the detection tables (extensions, file names, shebangs, aliases) and the LSP tier
-  of every language without running its Lua — a generated table, checked against the
-  plugins by a test — then `parse::Language` loading its rules on first use, a
-  per-plugin entry point beside `plugin::load_official_plugins`, and a checkpoint that
-  records extractor versions only for the languages it holds
-  (`workspace_checkpoint.cpp` records all of them, which forces all). Expected: about
-  −45 M instructions on a single-language warm CLI query, and the LSP `initialize`
-  matching MCP's.
-- **One Lua state for the whole official load** instead of 53 sandboxes: −7.8 M (16% of
-  the load) with no change of shape.
+The 35% above was paid for every plugin when a repository uses one to ten. Now the build
+loads them and writes a table of what a process must know of a language it does not parse
+(`analysis/official_languages.hpp`,
+[ADR 0021](../architecture/decisions/0021-official-plugins-load-on-first-use.md)), and a
+plugin is loaded when its language's rules are first read. A process that answers from a
+warm cache loads none. main at e43d020 against this change, both `bench` preset, same box,
+other builds running (load 15–19): instructions are callgrind's, the least of 5 runs (3
+for the runners); wall time is the least of 40 processes, spawn included; allocations are
+memcheck's totals.
+
+| Metric                                                   |  Before |       After | Change |
+| -------------------------------------------------------- | ------: | ----------: | -----: |
+| warm CLI `search`, this repository, instructions         | 179.9 M | **123.6 M** |   −31% |
+| — wall, least                                            | 59.7 ms | **45.7 ms** |        |
+| — heap blocks allocated                                  |  93,726 |  **43,348** |   −54% |
+| — peak RSS                                               | 31.5 MB | **30.1 MB** |        |
+| warm CLI `search`, 60 Python files, instructions         |  64.0 M |   **7.6 M** |   −88% |
+| — wall, least                                            | 35.8 ms | **14.9 ms** |        |
+| — heap blocks allocated                                  |  52,411 |   **2,040** |   −96% |
+| — peak RSS                                               | 17.4 MB | **16.2 MB** |        |
+| LSP runner, start to `initialize` answered, instructions |  62.2 M |   **5.3 M** |   −91% |
+| MCP runner, start to `initialize` answered, instructions |   4.3 M |       4.3 M |   none |
+
+Every language's extractor version is the same before and after (`ulsp doctor` of both
+binaries compared), so no cache is extracted again. Guards: `engine_lazy_languages_test`
+counts plugin loads, `plugins_language_table_test` holds the table and the versions
+against the plugins.
 
 ## Measured: deeper extraction back inside the cache and memory targets (2026-12-15)
 
@@ -558,3 +571,62 @@ Still open, by size on django's 20.3 MB:
   costs more than it saves on ripgrep (0.41 → 0.45 MB with the dictionary).
 - **`VIEW.node_id`** (8 bytes a row) equals `graph_ids[row_node[row]]`; dropping it from
   the file means rebuilding it in the heap on every open.
+
+## Measured: the hot loops of a warm query, a save and a cold index (2026-12-16)
+
+`perf` preset before (e43d020) and after, on this repository (1,889 files) and on
+developerz.ai (24,316 files, 443,690 symbols). Instructions are callgrind's; wall and CPU
+time are the least of 12 processes, the two binaries in turn, with other builds running
+(load about 20), so read the ratio and not the number. Every query printed the same answer
+before and after.
+
+| Operation                                          |    Before |     After | Change | Wall, least  | CPU, least   |
+| -------------------------------------------------- | --------: | --------: | -----: | ------------ | ------------ |
+| warm CLI `search parse`, developerz.ai             | 2,788.5 M | 1,552.6 M |   −44% | 523 → 399 ms | 716 → 514 ms |
+| warm CLI `relations parse`                         | 2,786.8 M | 1,296.4 M |   −53% | 529 → 354 ms | 732 → 491 ms |
+| warm CLI `impact parse --depth 5`                  | 2,788.5 M | 1,298.8 M |   −53% |              |              |
+| warm CLI `explore`                                 | 2,927.5 M | 1,690.2 M |   −42% | 610 → 454 ms | 785 → 557 ms |
+| no-op `sync`                                       |   968.3 M |   458.7 M |   −53% | 169 → 143 ms | 302 → 234 ms |
+| one save settled in a live index (12 saves less 2) |    70.9 M |    39.8 M |   −44% |              |              |
+| cold `init`, this repository                       |   66.02 G |   64.03 G |    −3% |              |              |
+
+What moved them:
+
+- **Saved postings are checked once and kept as they are** (`search/posting_bytes.hpp`).
+  Loading read every gap into an integer, and BM25 wrote it out again. Gaps of one or two
+  bytes are now checked eight bytes at a time in a 64-bit word. The check is no looser: a
+  gap longer than it needs to be, or a term saved twice, is now refused as well. Guard:
+  `analysis_search_load_test`, against a byte-at-a-time decoder on damaged bytes.
+- **A lookup by name loads the saved names only** (`SymbolSearch::saved_names`), not the
+  trigrams and BM25, which `relations` and `impact` never ask. `explore` needs both
+  and loads the search first.
+- **A gitignore pattern is ruled out by its literal head and tail** before the glob matcher
+  runs; a literal or `*.ext` never runs it. The walk and its matching were 81% of a no-op
+  `sync`. Guard:
+  `EngineGitignore.MatchesIsTheGlobForEveryShapeOfPattern`.
+- **A save rewrites in-edges only of targets whose edges moved.** It used to filter the
+  in-list of everything the saved file uses, and a test framework's `expect` has one entry
+  per use in the workspace. Guard: `ReadModelTest.BothDirectionsAgreeAfterEveryEdit`.
+- **A string chunk is not zeroed**: extraction makes a store per file and wrote 1 MiB of
+  zeros into each.
+
+Measured and not done:
+
+- **SIMD with runtime dispatch.** No loop it fits is 10% of the operation around it. UTF-8,
+  UTF-16 and line scanning are 0.0% of a cold index and of a warm query; the newline search
+  is libc's `memchr`, vectorised already. XXH3 is 6% of the new `search` at its SSE2 baseline, so
+  AVX2 would save about 3%. All of `TrigramIndex::all_of`, the posting intersection, is 11% of the
+  `search_query` kernel. The published Linux binary is static musl, which has no ifunc, so
+  `target_clones` is not available: dispatch would be ours to write and to test on every
+  platform.
+- **A graph-lite batch per index job.** In the cold index `graph_lite_add_edge` is 139,898
+  calls and 153.9 M instructions (0.23%), `graph_lite_add_node` 29,180 calls and 19.1 M
+  (0.03%). A batch cannot win back more than a part of 0.3%, and the materializer reads the
+  graph between its writes.
+- **Graph traversal.** The whole reverse walk of `impact --depth 5` is 1.9 M of its
+  2,788 M instructions.
+
+Where the rest goes: a cold index is 65% tree-sitter parsing and queries and 20% compiling
+the queries; the new warm `search` is 20% Zstandard, 10% gitignore patterns and 9%
+`QueryGraph::adopt`, which checks every edge; `FuzzyPattern::match` is 38% of the
+`search_query` kernel.

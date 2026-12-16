@@ -47,6 +47,9 @@ concurrency:
   group: micro-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CPM_SOURCE_CACHE: ~/.cache/CPM # restored from ci.yml's entry, never saved here
+
 jobs:
   micro:
     name: Micro gate (instruction counts)
@@ -79,6 +82,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/apt-micro
           key: ${{ steps.apt.outputs.cache-primary-key }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
       - name: Build (perf preset)
         run: cmake --preset perf && cmake --build --preset perf --target engine_micro_bench
       - name: Gate

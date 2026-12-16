@@ -32,6 +32,7 @@ option(ULSP_WERROR      "Treat compiler warnings as errors" ON)
 option(ULSP_SANITIZE    "Sanitizers to enable: OFF | address | undefined | address,undefined | thread | fuzzer-no-link,address" "OFF")
 option(ULSP_BUILD_FUZZ  "Build the libFuzzer targets (clang only; tests/analysis, tests/engine/fuzz)" OFF)
 
+include(CrossBuild)
 include(BuildSpeed)
 include(ReleaseStatic)
 include(StdLibrary)

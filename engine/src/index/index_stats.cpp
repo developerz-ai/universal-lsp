@@ -3,11 +3,11 @@
 namespace ulsp::indexer {
 
 std::string_view declared_level(const analysis::parse::Language& language) noexcept {
-    const auto& rules = language.rules();
-    if (!rules.locals_query.empty()) {
+    const auto& sources = language.sources();
+    if (!sources.locals.empty()) {
         return "T2";
     }
-    return rules.tags_query.empty() && language.grammar().tags_query.empty() ? "T1" : "T1+tags";
+    return sources.tags.empty() ? "T1" : "T1+tags";
 }
 
 IndexStats index_stats(const IndexSnapshot& snap,

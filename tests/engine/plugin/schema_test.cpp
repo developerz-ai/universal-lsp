@@ -188,6 +188,22 @@ TEST(EnginePluginSchema, RouteArgumentsAreLuaPositions) {
                "(fix: count arguments from 1, as Lua does)"));
 }
 
+// One row per node type: the second of two would never be read, or read instead.
+TEST(EnginePluginSchema, TypeNodeWithTwoRoles) {
+    const auto types = [](const std::string& rows) {
+        return manifest("x", "  types = { style = 'python', nodes = {" + rows + "} },\n");
+    };
+    EXPECT_EQ(load_error(types("{ node = 'assignment', role = 'binding', name = 'left' },"
+                               "{ node = 'assignment', role = 'binding', name = 'right' }")),
+              expect("key 'types.nodes[2].node' repeats node type \"assignment\" (also "
+                     "types.nodes[1]) (fix: give each node type one row (`operator` and `literal` "
+                     "rows may share one, and one `annotation` row may sit beside another))"));
+    EXPECT_NO_THROW((void)test::from_files(
+        {{"plugin.lua", types("{ node = 'integer', role = 'literal', type = 'complex' },"
+                              "{ node = 'integer', role = 'literal', type = 'int' },"
+                              "{ node = 'integer', role = 'annotation', form = 'literal' }")}}));
+}
+
 TEST(EnginePluginSchema, NoPluginLua) {
     try {
         (void)test::from_files({});

@@ -2,6 +2,13 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cstddef>
+#include <random>
+#include <span>
+#include <string>
+#include <string_view>
+
 namespace {
 
 using ulsp::workspace::git_config_value;
@@ -93,6 +100,41 @@ TEST(EngineGitignore, PatternParsing) {
     EXPECT_FALSE(anchored->matches("top", false)) << "outside the pattern's base";
     EXPECT_TRUE(PathPattern::parse("src/", "")->covers("src/a/b.c"));
     EXPECT_FALSE(PathPattern::parse("src/", "")->covers("lib/src.c"));
+}
+
+// A pattern rules most paths out by the literal bytes a match starts and ends
+// with; what it answers must be what the whole glob answers.
+TEST(EngineGitignore, MatchesIsTheGlobForEveryShapeOfPattern) {
+    std::mt19937 rng(7);
+    const auto draw = [&](std::span<const std::string_view> pieces, unsigned most) {
+        std::string out;
+        for (auto n = 1 + rng() % most; n > 0; --n) {
+            out += pieces[rng() % pieces.size()];
+        }
+        return out;
+    };
+    constexpr std::array<std::string_view, 16> glob{
+        "a", "b", "ab", "/", "*", "**", "?", ".", "a", "b", "/", "**/", "/*", "[ab]", "\\a", "]"};
+    constexpr std::array<std::string_view, 8> text{"a", "b", "ab", "/", ".", "a", "b", "]"};
+    std::size_t matched = 0;
+    for (int i = 0; i < 200000; ++i) {
+        const std::string g = draw(glob, 6);
+        const std::string path = draw(text, 8);
+        if (path.front() == '/' || path.back() == '/' || path.find("//") != std::string::npos ||
+            g.back() == '/' || g == "/") {
+            continue;
+        }
+        const auto pattern = PathPattern::parse(g, "");
+        ASSERT_TRUE(pattern) << g;
+        const std::string_view body = std::string_view(g).substr(g.front() == '/' ? 1 : 0);
+        const std::string_view name =
+            g.find('/') != std::string::npos
+                ? std::string_view(path)
+                : std::string_view(path).substr(path.rfind('/') + 1); // npos + 1 is 0
+        ASSERT_EQ(pattern->matches(path, false), wildmatch(body, name)) << g << " on " << path;
+        matched += wildmatch(body, name) ? 1U : 0U;
+    }
+    EXPECT_GT(matched, 2000U) << "the generator must hit, not only miss";
 }
 
 TEST(EngineGitignore, LastMatchWinsAndLayersStackDeepestFirst) {

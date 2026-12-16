@@ -257,7 +257,8 @@ routes shown stand, and a `not_found` then says `within M hops; deadline reached
 a longer one was looked for` — or, for `k: 1` on certain edges, where the one walk
 finished and only the probe for a guessed route was cut, `no certain dependency path
 …; deadline reached before guessed routes were looked for`. Certain edges only unless `allow_heuristic`, as for one
-path. The CLI's `ulsp path` answers one path.
+path. The CLI's `ulsp path` answers one path, and
+with `--k N` this.
 
 ### `structural_search` rules
 
@@ -316,9 +317,10 @@ paired**: the name is part of the hashed text, so it still reads as `removed` +
 `ulsp explore <query…>`, `ulsp map [focus…] --mode …` and
 `ulsp sg <pattern> --lang <id> [paths…]` print the same text through the same answer
 functions (`engine/include/engine/mcp/code_tools.hpp`); `search`, `symbol`,
-`relations`, `impact` and `path` have their own verbs (slice 14). Not on the CLI yet:
-`path`'s `k` and `structural_search`'s `rules` (`ulsp sg --rules <file>` is the lint
-rule file, a different thing).
+`relations`, `impact` and `path` have their own verbs (slice 14). `ulsp path --k N` prints
+this `path` answer, and `ulsp sg`'s `--inside`, `--has`, `--not-inside` and `--not-has`
+are `structural_search`'s `rules` (`ulsp sg --rules <file>` is the lint rule file, a
+different thing).
 
 ## Performance
 

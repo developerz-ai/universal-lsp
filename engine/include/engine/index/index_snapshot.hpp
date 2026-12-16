@@ -18,6 +18,7 @@
 #include "analysis/search/symbol_search.hpp"
 #include "engine/index/read_model.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -93,8 +94,14 @@ public:
     /// The full search index (trigrams, BM25, prefix), built on first use.
     const analysis::search::SymbolSearch& search() const;
 
+    /// Whether search() has been called: it is in memory for good.
+    bool search_loaded() const noexcept {
+        return body_->search_ready.load(std::memory_order_acquire);
+    }
+
     /// Live rows whose normalized name equals normalize(name). Backed by a
-    /// name index alone, so lookups never pay for building `search()`.
+    /// name index alone, so a lookup never pays for building `search()`, nor
+    /// for loading all of the one a cache saved.
     std::vector<analysis::index::Row> exact(std::string_view name) const;
 
     /// Live Java and Kotlin type rows with this exact package and nested name.
@@ -128,6 +135,7 @@ private:
         std::shared_ptr<const ReadModel> model;
         mutable std::once_flag search_once;
         mutable std::unique_ptr<analysis::search::SymbolSearch> search;
+        mutable std::atomic<bool> search_ready{false}; // `search` is set for good
         mutable std::mutex names_mutex;
         mutable std::shared_ptr<const NameIndex> names;
         mutable std::mutex jvm_types_mutex;

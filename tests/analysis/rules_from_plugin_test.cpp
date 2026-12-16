@@ -4,6 +4,7 @@
 #include "analysis/extract/rules_from_plugin.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/grammars.hpp"
+#include "engine/plugin/official.hpp"
 #include "engine/plugin/registry.hpp"
 #include "support.hpp"
 

@@ -241,10 +241,11 @@ TEST(SearchLoad, DamagedBm25PostingsAreRefusedAsAPlainDecoderWould) {
         BytesOut out;
         std::uint32_t row = 0;
         for (std::size_t n = 0; n < term.count; ++n) {
-            const auto step = n == 0 ? draw(rng, 3) : gap(rng, 10);
+            const auto step = n == 0 ? draw(rng, 3) : gap(rng, 100); // a wide gap is a big table
             row += step;
             out.varint(step);
-            out.varint(rng() % 20 == 0 ? 0xffff : 1 + rng() % 9);
+            // Rare: a document this long makes load() tabulate 65,536 length norms.
+            out.varint(rng() % 400 == 0 ? 0xffff : 1 + rng() % 9);
         }
         term.rows = row + 1;
         term.postings = out.take();

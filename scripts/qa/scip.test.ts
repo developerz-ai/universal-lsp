@@ -298,11 +298,8 @@ describe('the checked-in baseline', () => {
     });
   });
 
-  // Nightly QA scored ripgrep against 2,000 references on merged main 56da8b0
-  // (release 0.3.0) and printed this entry in run 49672849898. The #285 pin came
-  // from the older a08983fc/0.2.1 run and was too high for the Rust type
-  // inference in #287/#288, so Score failed on certain 0.966 < baseline 0.988.
-  it('records the re-pinned ripgrep run from merged main, so the Rust nightly gates against the measured revision', async () => {
+  // Nightly 49778201697 scored ripgrep against 2,000 references and printed this entry.
+  it('records the measured ripgrep run, so the Rust nightly has a baseline to gate against', async () => {
     const base = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<string, unknown>;
     const rust = base.ripgrep as Baseline | null;
     expect(rust).not.toBeNull();
@@ -324,14 +321,13 @@ describe('the checked-in baseline', () => {
       },
       definitions: { recall: 0.844, precision: 0.974 },
       references: { recall: 0.88, precision: 0.913 },
-      certain: { raw: 0.965, adjusted: 0.965 },
+      certain: { raw: 0.965, adjusted: 0.99 },
     });
   });
 
-  // The exact measurement printed by the Score step of nightly 49672849898,
-  // run at merged main 56da8b0. Re-pinning is only correct if that run gates
-  // clean; the old #285 pin must still fail it, or the guard was weakened.
-  it('gates the merged-main ripgrep measurement against the re-pinned baseline, not the stale #285 pin', async () => {
+  // That run's own counts: they pass the pin, and they failed the one before it, whose raw
+  // precision predates the edges Rust type inference added (#287, #288).
+  it('gates the recorded ripgrep run against its pin, and fails it against the one before', async () => {
     const base = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<string, unknown>;
     const pinned = base.ripgrep as Baseline;
     // The run's own counts and coverage, not the pin's: the gate sees what it saw.
@@ -353,10 +349,10 @@ describe('the checked-in baseline', () => {
     const measured = {
       certain: {
         raw: of(4315, 4167),
-        adjusted: of(4315, 4167),
-        adjustments: { constructor: 0, module_function: 0, own_class: 0, using: 0, impl: 0 },
+        adjusted: of(4315, 4272),
+        adjustments: { constructor: 0, module_function: 0, own_class: 0, using: 0, impl: 105 },
         unseen: 0,
-        silent: 113,
+        silent: 8,
         noAnswer: 4,
         unjudged: 1,
       },
@@ -371,6 +367,10 @@ describe('the checked-in baseline', () => {
     };
     const failures = gate(scored, measured, coverage, stale);
     expect(failures).toContainEqual(expect.stringContaining('certain.raw'));
-    expect(failures).toContainEqual(expect.stringContaining('certain.adjusted'));
+    // Without the `impl` rule the same run falls under the new pin.
+    const unruled = { ...measured, certain: { ...measured.certain, adjusted: of(4315, 4167) } };
+    expect(gate(scored, unruled, coverage, pinned)).toEqual([
+      expect.stringContaining('certain.adjusted'),
+    ]);
   });
 });

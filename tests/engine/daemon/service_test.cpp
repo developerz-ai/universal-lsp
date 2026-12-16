@@ -221,7 +221,7 @@ TEST(EngineDaemonActivation, ReadinessIsOneDatagramToTheNotifySocket) {
     const test::EndpointDir dir;
     const fs::path path = dir.path() / "notify";
     ASSERT_LT(path.string().size(), sizeof(sockaddr_un{}.sun_path));
-    const daemon::OwnedHandle receiver(::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0));
+    const daemon::OwnedHandle receiver(::socket(AF_UNIX, SOCK_DGRAM, 0));
     ASSERT_GE(receiver.get(), 0);
     sockaddr_un address{};
     address.sun_family = AF_UNIX;

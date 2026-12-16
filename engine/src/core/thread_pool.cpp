@@ -253,6 +253,13 @@ InteractivePool::~InteractivePool() {
     // `lanes_` is destroyed next: each lane joins, every lane already stopped.
 }
 
+void InteractivePool::release_free_heaps() {
+    for (auto& lane : lanes_) {
+        // Any task will do: a worker releases its heap when it runs out of them.
+        lane->push(detail::make_task([](const std::stop_token& /*stop*/) {}, 0));
+    }
+}
+
 std::size_t InteractivePool::worker_for(FileId document) const noexcept {
     return static_cast<std::size_t>(mix(document.value()) % lanes_.size());
 }

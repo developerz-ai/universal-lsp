@@ -47,7 +47,7 @@ bool names(std::string_view path, std::string_view module) {
 rpc::MutVal links(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     rpc::MutDoc& out = context.out();
     rpc::MutVal list = out.array();
-    const Context ctx = context_of(service, *view);
+    const Context ctx = context_of(service, *view, context.stop());
     if (!ctx.snap || !ctx.file) {
         return list;
     }
@@ -86,7 +86,7 @@ bool lensed(DefKind kind) noexcept {
 rpc::MutVal lenses(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     rpc::MutDoc& out = context.out();
     rpc::MutVal list = out.array();
-    const Context ctx = context_of(service, *view);
+    const Context ctx = context_of(service, *view, context.stop());
     if (!ctx.snap || !ctx.file) {
         return list; // counts come from the index; none yet
     }

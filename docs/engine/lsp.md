@@ -60,8 +60,11 @@ Every folder is a workspace leased from the connection's session
 the same `session::WorkspaceHost` an agent's MCP session on that root uses, so an
 editor and an agent share one index per process. Adding a folder starts its load,
 from the engine cache or, when nobody ran `ulsp init`, indexed in the background. A
-request never waits for an index: until it is complete, a method answers from the
-open documents and what is integrated so far, and `ulsp/status` says `loading`.
+request never waits for that first load: until it is complete, a method answers from the
+open documents and what is integrated so far, and `ulsp/status` says `loading`. A
+workspace unloaded later (unused for an hour, or over the memory budget) reads `evicted`
+there, and the next request waits for its reload
+([daemon.md](daemon.md#idle-offload)).
 `workspace/didChangeWorkspaceFolders` adds and removes folders.
 
 ## Methods

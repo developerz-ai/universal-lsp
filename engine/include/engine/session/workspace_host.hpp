@@ -166,6 +166,12 @@ public:
     Answerable prepare(const Demand& demand, const std::stop_token& stop,
                        std::chrono::milliseconds deadline);
 
+    /// `prepare` for what no client asked of this workspace (a federated question,
+    /// diagnostics): not a use, and answered only while it is loaded, or once a
+    /// load already queued is done (else a null snapshot).
+    Answerable prepare_if_loaded(const Demand& demand, const std::stop_token& stop,
+                                 std::chrono::milliseconds deadline);
+
     /// Integrates everything pending (`timed_out` when `deadline` passes first).
     Answerable settle(const std::stop_token& stop, std::chrono::milliseconds deadline);
 
@@ -173,13 +179,26 @@ public:
     /// background integrates the rest. A failure shows in `status().problem`.
     void load();
 
+    /// A client is working here without asking anything (it opened or edited a
+    /// document): a use, which starts the reload of an evicted workspace.
+    void wake();
+
+    /// Integrates what changed on disk, if loaded: a hint that something did,
+    /// not a use. Returns at once.
+    void integrate_disk();
+
     /// A client opened / closed `path` (workspace-relative): the index
-    /// supersedes in-flight background work on it. Ignored until loaded.
+    /// supersedes in-flight background work on it. Remembered across an
+    /// eviction; not a use.
     void set_interactive(const std::string& path, bool interactive);
 
     /// Checkpoints (when writing) and drops the heap state. The future is
     /// ready once done; a later request reloads from the cache.
     std::future<void> evict();
+
+    /// `evict`, called off when the workspace was used after `seen` (its
+    /// `last_used()` when the caller decided): a request racing the decision wins.
+    std::future<void> evict_unless_used_since(std::chrono::steady_clock::time_point seen);
 
     HostStatus status() const;
 
@@ -222,6 +241,9 @@ public:
 
     std::uint64_t memory_bytes() const noexcept { return memory_.load(); }
 
+    /// Times this host dropped its heap state.
+    std::uint64_t unloads() const noexcept { return unloads_.load(); }
+
     /// Background integrations begun and finished since load: one was in
     /// flight during an interval iff `begun` at its end exceeds `finished`
     /// at its start (what isolation tests measure against).
@@ -234,7 +256,11 @@ public:
         return {integrations_begun_.load(), integrations_finished_.load()};
     }
 
+    /// When a client request last began or finished here (or a session attached).
     std::chrono::steady_clock::time_point last_used() const noexcept;
+
+    /// Marks a client's use now.
+    void touch() noexcept;
 
 private:
     struct Loaded;
@@ -249,14 +275,18 @@ private:
     bool background_step();
     void ensure_loaded();
     void open_index();
+    /// Queues an unload that happens if `still` holds when its turn comes.
+    std::future<void> post_eviction(std::function<bool(const WorkspaceHost&)> still);
+    /// Drops the index, checkpointed first when this process writes.
+    void close_index();
     void unload();
+    indexer::SnapshotPtr settle_now();
     indexer::SnapshotPtr demand(const Demand& demand, const std::stop_token& stop);
     const std::vector<std::string>& live_paths();
     void publish_status(std::string problem = {});
     /// The loaded workspace's health now; host thread only.
     WatchHealth watch_health() const;
     void log(core::LogLevel level, const std::string& message) const;
-    void touch() noexcept;
 
     const std::filesystem::path root_;
     const HostOptions options_;
@@ -265,6 +295,10 @@ private:
     std::atomic<HostState> state_{HostState::cold};
     std::atomic<std::size_t> sessions_{0};
     std::atomic<std::uint64_t> memory_{0};
+    std::atomic<std::uint64_t> unloads_{0};
+    /// Calls of `wake`: an eviction that finds more than when it was asked for
+    /// has unloaded a workspace someone works in.
+    std::atomic<std::uint64_t> wakes_{0};
 
     /// Counts one background integration as begun for its lifetime.
     class IntegrationSpan {
@@ -308,6 +342,10 @@ private:
     std::stop_token stop_; // the host thread's own: this host is being destroyed
     std::unique_ptr<Loaded> loaded_;
     PathSet focus_;
+    /// The files clients have open: told to every index this host opens.
+    PathSet interactive_;
+    /// The lowest epoch the next index may start from (IndexOptions::min_epoch).
+    std::uint64_t min_epoch_ = 0;
     std::size_t chunk_ = 0;
     bool background_failed_ = false;
     /// The degraded reason already logged: one warning per reason, not per tick.

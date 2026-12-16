@@ -3,6 +3,7 @@
 #include "engine/core/heap.hpp"
 #include "engine/watch/null_watcher.hpp"
 
+#include <algorithm>
 #include <future>
 #include <stop_token>
 #include <system_error>
@@ -43,6 +44,7 @@ WorkspaceIndex::WorkspaceIndex(const fs::path& root, IndexOptions options)
         usage_.emplace(*options_.cache_dir, root_, options_.clock->wall_now());
     }
     load();
+    epoch_ = std::max(epoch_, options_.min_epoch);
 }
 
 WorkspaceIndex::~WorkspaceIndex() {

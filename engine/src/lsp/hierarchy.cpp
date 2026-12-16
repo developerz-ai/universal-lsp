@@ -76,14 +76,15 @@ rpc::MutVal item(Service& service, rpc::MutDoc& out, Places& places, const Node&
 }
 
 /// The node an item's `data` names, in the folder's current snapshot.
-std::optional<Node> find_item(Service& service, const rpc::JsonValue& item) {
+std::optional<Node> find_item(Service& service, const rpc::JsonValue& item,
+                              const std::stop_token& stop) {
     const rpc::JsonValue data = item.require("data");
     const std::string_view folder_uri = data.require("folder").as_string();
     for (const FolderPtr& folder : service.folders().all()) {
         if (folder->uri != folder_uri) {
             continue;
         }
-        indexer::SnapshotPtr snap = folder->snapshot();
+        indexer::SnapshotPtr snap = folder->snapshot(stop);
         if (!snap) {
             return std::nullopt;
         }
@@ -139,7 +140,7 @@ uses_in(Service& service, Places& places, const Node& n, std::uint32_t source,
 
 rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming) {
     rpc::MutDoc& out = context.out();
-    const auto n = find_item(service, context.params().require("item"));
+    const auto n = find_item(service, context.params().require("item"), context.stop());
     if (!n) {
         return out.null();
     }
@@ -184,7 +185,7 @@ rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming)
 
 rpc::MutVal types(Service& service, rpc::RequestContext& context, bool super) {
     rpc::MutDoc& out = context.out();
-    const auto n = find_item(service, context.params().require("item"));
+    const auto n = find_item(service, context.params().require("item"), context.stop());
     if (!n) {
         return out.null();
     }
@@ -238,7 +239,7 @@ rpc::MutVal workspace_symbols(Service& service, rpc::RequestContext& context) {
 
     std::vector<Hit> hits;
     for (const FolderPtr& folder : service.folders().all()) {
-        if (auto snap = folder->snapshot(); snap && !query.empty()) {
+        if (auto snap = folder->snapshot(context.stop()); snap && !query.empty()) {
             for (const auto& hit : indexer::search(*snap, query, limit)) {
                 hits.push_back({folder, snap, hit});
             }

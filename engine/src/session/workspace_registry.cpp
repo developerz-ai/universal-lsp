@@ -1,5 +1,7 @@
 #include "engine/session/workspace_registry.hpp"
 
+#include "engine/core/heap.hpp"
+
 #include <algorithm>
 #include <future>
 #include <system_error>
@@ -84,25 +86,26 @@ std::size_t WorkspaceRegistry::tick(bool wait) {
     }
     const auto now = options_.host.clock->now();
     std::vector<std::size_t> victims;
+    std::vector<std::future<void>> done;
     std::vector<EvictionCandidate> loaded;
     for (std::size_t i = 0; i < all.size(); ++i) {
         const WorkspaceHost& host = *all[i];
         if (!host.loaded()) {
             continue;
         }
-        if (host.sessions() == 0 && now - host.detached_at() >= options_.grace &&
-            now - host.last_used() >= options_.grace) {
+        loaded_seen_ = true;
+        const auto used = host.last_used();
+        const bool left = host.sessions() == 0 && now - host.detached_at() >= options_.grace &&
+                          now - used >= options_.grace;
+        if (left || now - used >= options_.idle) {
             victims.push_back(i);
+            done.push_back(all[i]->evict_unless_used_since(used));
             continue;
         }
-        loaded.push_back({i, host.memory_bytes(), host.last_used(), host.sessions()});
+        loaded.push_back({i, host.memory_bytes(), used, host.sessions()});
     }
     for (const std::size_t i : choose_evictions(std::move(loaded), options_.memory_budget)) {
         victims.push_back(i);
-    }
-    std::vector<std::future<void>> done;
-    done.reserve(victims.size());
-    for (const std::size_t i : victims) {
         done.push_back(all[i]->evict());
     }
     if (wait) {
@@ -112,6 +115,11 @@ std::size_t WorkspaceRegistry::tick(bool wait) {
         for (const std::size_t i : victims) {
             all[i]->reap(true);
         }
+    }
+    if (loaded_seen_ && !any_loaded()) {
+        loaded_seen_ = false;
+        drop_queries(options_.host); // nothing parses until something loads
+        core::release_free_heap();
     }
     return victims.size();
 }
@@ -124,10 +132,21 @@ std::size_t WorkspaceRegistry::sessions() const {
     return total;
 }
 
+std::uint64_t WorkspaceRegistry::unloads() const {
+    std::uint64_t total = 0;
+    for (const auto& host : hosts()) {
+        total += host->unloads();
+    }
+    return total;
+}
+
+bool WorkspaceRegistry::any_loaded() const {
+    return std::ranges::any_of(
+        hosts(), [](const auto& host) { return host->loaded() || host->has_thread(); });
+}
+
 bool WorkspaceRegistry::idle() const {
-    return std::ranges::none_of(hosts(), [](const auto& host) {
-        return host->sessions() != 0 || host->loaded() || host->has_thread();
-    });
+    return sessions() == 0 && !any_loaded();
 }
 
 RegistryJanitor::RegistryJanitor(WorkspaceRegistry& registry, std::chrono::milliseconds every)

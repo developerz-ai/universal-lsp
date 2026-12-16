@@ -19,6 +19,14 @@ void ChangeLog::restart(std::uint64_t epoch) {
     oldest_ = epoch;
 }
 
+void ChangeLog::clear() {
+    last_complete_.reset();
+    const std::scoped_lock lock(mutex_);
+    std::deque<Entry>().swap(entries_);
+    retained_ = 0;
+    oldest_.reset();
+}
+
 void ChangeLog::record(const indexer::SnapshotPtr& after) {
     if (!after || !after->status().pending.empty()) {
         return; // partial: the next complete snapshot is diffed against the last complete one

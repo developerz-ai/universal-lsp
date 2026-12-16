@@ -89,7 +89,7 @@ struct Context {
     std::optional<std::uint32_t> file; // the document's index in `snap`
 };
 
-Context context_of(Service& service, const DocView& view);
+Context context_of(Service& service, const DocView& view, const std::stop_token& stop);
 
 /// The open document of an indexed file, or null.
 ViewPtr open_view(Service& service, const Folder& folder, std::string_view relative);

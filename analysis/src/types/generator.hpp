@@ -195,6 +195,7 @@ private:
     TSNode part(TSNode n, std::string_view path) const;
     /// What a call is given beside its argument list: a trailing lambda,
     /// whose `self` the callee may choose (`rebinds_self`). Whether there was one.
+    /// Only for a row whose `arguments` is a path: the lambda is in its first step.
     bool trailing(TSNode n, const NodeRule& r, std::string_view callee, int depth);
     /// Runs `body` where `self` is another object, not known which.
     void on_other_self(const std::function<void()>& body);
@@ -294,7 +295,7 @@ private:
     // expressions.cpp
     TermId expr(TSNode n, int depth);
     TermId annotation(TSNode n, int depth);
-    TermId identifier(TSNode n);
+    TermId identifier(TSNode n, const NodeRule& r);
     /// The primitive a literal is: the row its prefix picks, else the default.
     std::string_view literal(TSNode n) const;
     TermId member(TSNode n, const NodeRule& r, int depth, TermId* object);
@@ -374,6 +375,8 @@ private:
     /// Some `parameter` row is the instance (`method`): a class function
     /// without one is static, and `Self` names the class.
     bool instance_parameters_ = false;
+    /// Some `parameter` row declares a member too (PHP `private Repo $repo`).
+    bool property_parameters_ = false;
     /// Some `binding` row reads declarators (`names` without `values`).
     bool declarator_rows_ = false;
     std::uint32_t visited_ = 0;
@@ -390,6 +393,7 @@ private:
     std::vector<std::string> owners_;
     /// The module around the walk: where a type's name is looked up from.
     Sym nesting_ = kNoId;
+    std::uint16_t place_ = 0; // TypeStore::place of it
     std::vector<Body> bodies_;
     std::vector<Slot> slots_;
     FlatMap<TermId, std::size_t> slot_index_;

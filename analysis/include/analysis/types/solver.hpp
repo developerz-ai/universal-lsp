@@ -101,6 +101,9 @@ public:
 
     /// The class a `self` type stands for; any other name is itself.
     Sym real(Sym name) const {
+        if (self_types_.empty()) {
+            return name; // a language without `self_name`
+        }
         const auto it = self_types_.find(name);
         return it == self_types_.end() ? name : it->second;
     }

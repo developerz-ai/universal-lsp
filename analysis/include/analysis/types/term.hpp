@@ -118,6 +118,11 @@ public:
         return it == written_in_.end() ? kNoId : it->second;
     }
 
+    /// `nesting` in the two bytes a Site has to spare; 0 is nowhere (kNoId).
+    std::uint16_t place(Sym nesting);
+
+    Sym nesting(std::uint16_t place) const { return place == 0 ? kNoId : places_[place - 1U]; }
+
     TermId unknown() const noexcept { return 0; }
 
     TermId prim(std::string_view name);
@@ -170,6 +175,7 @@ private:
     StringPool names_;
     FlatMap<Sym, Sym> scoped_names_;
     FlatMap<Sym, Sym> written_in_;
+    std::vector<Sym> places_;
     std::pmr::vector<Term> terms_{&arena_};
     std::pmr::vector<TermId> args_{&arena_};
     std::pmr::vector<Sym> labels_{&arena_};

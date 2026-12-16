@@ -138,7 +138,8 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
             it->second.known = false; // an overload: the count is not one
         }
     }
-    for (const auto c : named(field(m, r->parameters))) {
+    for (const auto c :
+         property_parameters_ ? named(field(m, r->parameters)) : std::vector<TSNode>{}) {
         const auto* pr = rule(c);
         const auto property = pr == nullptr || pr->role != Role::parameter
                                   ? TSNode{}

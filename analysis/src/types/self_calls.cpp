@@ -3,6 +3,8 @@
 #include "generator.hpp"
 
 #include <algorithm>
+#include <tuple>
+#include <utility>
 
 namespace ulsp::analysis::types::detail {
 namespace {
@@ -136,9 +138,10 @@ void Generator::open_class(TSNode n, const NodeRule& r, int depth) {
     push_scope({});
     scopes_.back().isolated = r.isolated;
     owners_.emplace_back(store_.name(sym));
-    const auto outer = nesting_;
+    const auto outer = std::pair{nesting_, place_};
     if (r.mixin) {
         nesting_ = sym;
+        place_ = store_.place(sym);
     }
     const auto self = solver_.self_type(sym);
     bodies_.push_back({.klass = sym, .self = r.mixin ? store_.unknown() : store_.nominal(self)});
@@ -148,7 +151,7 @@ void Generator::open_class(TSNode n, const NodeRule& r, int depth) {
     }
     self_.pop_back();
     bodies_.pop_back();
-    nesting_ = outer;
+    std::tie(nesting_, place_) = outer;
     owners_.pop_back();
     pop_scope();
 }
@@ -312,8 +315,11 @@ void Generator::find_declared_types(TSNode root) {
 }
 
 TSNode Generator::factory_class(TSNode n) const {
+    if (rules_.class_factories.empty()) {
+        return {};
+    }
     const auto* r = rule(n);
-    if (rules_.class_factories.empty() || r == nullptr || r->role != Role::binding) {
+    if (r == nullptr || r->role != Role::binding) {
         return {};
     }
     const auto name = field(n, r->name);

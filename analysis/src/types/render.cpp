@@ -278,7 +278,7 @@ bool FileTypes::readable(const Site& site) const {
     }
     const auto& t = store_.term(type);
     const auto from = t.kind == TermKind::nominal ? store_.written_in(t.name) : kNoId;
-    return from == kNoId || from == site.nesting;
+    return from == kNoId || from == store_.nesting(site.place);
 }
 
 std::string FileTypes::foreign_path(TermId type) const {

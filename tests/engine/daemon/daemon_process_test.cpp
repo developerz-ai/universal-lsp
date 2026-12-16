@@ -14,11 +14,18 @@
 #include <asio/read_until.hpp>
 #include <asio/streambuf.hpp>
 
+#if !defined(_WIN32)
+#include <sys/resource.h>
+#endif
+
+#include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <fstream>
 #include <iterator>
 #include <regex>
 #include <stop_token>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -28,6 +35,62 @@ using namespace ulsp;
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
 using test::field;
+
+#if !defined(_WIN32)
+TEST(DaemonProcess, ProcessPipeFailurePreservesDescriptors) {
+    for (int available : {0, 2}) {
+        const pid_t child = ::fork();
+        ASSERT_GE(child, 0);
+        if (child == 0) {
+            // UBSan may need a file descriptor to inspect shared library mappings
+            // on the first system_error construction.
+            const std::system_error warmup(EMFILE, std::system_category(), "pipe");
+            (void)warmup;
+
+            struct rlimit limit {};
+
+            if (::getrlimit(RLIMIT_NOFILE, &limit) != 0) {
+                ::_exit(10);
+            }
+            limit.rlim_cur = std::min<rlim_t>(limit.rlim_cur, 128);
+            if (::setrlimit(RLIMIT_NOFILE, &limit) != 0) {
+                ::_exit(11);
+            }
+            std::vector<int> held;
+            for (int fd = ::open("/dev/null", O_RDONLY); fd >= 0;
+                 fd = ::open("/dev/null", O_RDONLY)) {
+                held.push_back(fd);
+            }
+            if (errno != EMFILE || held.size() < 2) {
+                ::_exit(12);
+            }
+            for (int i = 0; i < available; ++i) {
+                ::close(held.back());
+                held.pop_back();
+            }
+            const int stdin_flags = ::fcntl(STDIN_FILENO, F_GETFD);
+            bool threw = false;
+            try {
+                ulsp::test::Process process({"/dev/null"}, ".", {});
+            } catch (const std::system_error&) {
+                threw = true;
+            }
+            const int after_flags = ::fcntl(STDIN_FILENO, F_GETFD);
+            int recovered = 0;
+            for (int fd = ::open("/dev/null", O_RDONLY); fd >= 0;
+                 fd = ::open("/dev/null", O_RDONLY)) {
+                ++recovered;
+            }
+            ::_exit(threw && stdin_flags == after_flags && recovered == available ? 0 : 13);
+        }
+        int status = 0;
+        ASSERT_EQ(::waitpid(child, &status, 0), child);
+        ASSERT_TRUE(WIFEXITED(status));
+        EXPECT_EQ(WEXITSTATUS(status), 0) << "available descriptors: " << available;
+    }
+}
+
+#endif
 
 class DaemonProcessTest : public test::DaemonWorld {};
 

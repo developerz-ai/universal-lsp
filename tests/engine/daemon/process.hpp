@@ -15,6 +15,10 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#if defined(__APPLE__)
+#include <crt_externs.h>
+#endif
+
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -24,11 +28,53 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <system_error>
+#include <utility>
 #include <vector>
 
+#if !defined(__APPLE__)
 extern char** environ;
+#endif
 
 namespace ulsp::test {
+
+class ProcessPipe {
+public:
+    ProcessPipe() {
+        if (::pipe(fds_.data()) != 0) {
+            throw std::system_error(errno, std::system_category(), "pipe");
+        }
+        for (int fd : fds_) {
+            const int flags = ::fcntl(fd, F_GETFD);
+            if (flags < 0 || ::fcntl(fd, F_SETFD, flags | FD_CLOEXEC) < 0) {
+                const int saved = errno;
+                ::close(fds_[0]);
+                ::close(fds_[1]);
+                throw std::system_error(saved, std::system_category(), "fcntl FD_CLOEXEC");
+            }
+        }
+    }
+
+    ~ProcessPipe() {
+        for (int fd : fds_) {
+            if (fd >= 0) {
+                ::close(fd);
+            }
+        }
+    }
+
+    ProcessPipe(const ProcessPipe&) = delete;
+    ProcessPipe& operator=(const ProcessPipe&) = delete;
+    ProcessPipe(ProcessPipe&&) = delete;
+    ProcessPipe& operator=(ProcessPipe&&) = delete;
+
+    int operator[](std::size_t end) const { return fds_[end]; }
+
+    int release(std::size_t end) { return std::exchange(fds_[end], -1); }
+
+private:
+    std::array<int, 2> fds_{-1, -1};
+};
 
 class ProcessTransport {
 public:
@@ -37,7 +83,12 @@ public:
     ProcessTransport(const std::vector<std::string>& args, const std::filesystem::path& cwd,
                      const std::map<std::string, std::string>& env) {
         std::map<std::string, std::string> vars;
-        for (char** e = environ; *e != nullptr; ++e) {
+#if defined(__APPLE__)
+        char** system_env = *_NSGetEnviron();
+#else
+        char** system_env = environ;
+#endif
+        for (char** e = system_env; *e != nullptr; ++e) {
             const std::string kv(*e);
             const auto eq = kv.find('=');
             vars[kv.substr(0, eq)] = eq == std::string::npos ? "" : kv.substr(eq + 1);
@@ -68,12 +119,15 @@ public:
             argv.push_back(a.data());
         }
         argv.push_back(nullptr);
-        std::array<int, 2> in{};
-        std::array<int, 2> out{};
-        EXPECT_EQ(::pipe2(in.data(), O_CLOEXEC), 0);
-        EXPECT_EQ(::pipe2(out.data(), O_CLOEXEC), 0);
+        // pipe2 is Linux-only. pipe + F_SETFD/FD_CLOEXEC is portable and
+        // marks both ends close-on-exec before the fork below.
+        ProcessPipe in;
+        ProcessPipe out;
         const std::string dir = cwd.string();
         pid_ = ::fork();
+        if (pid_ < 0) {
+            throw std::system_error(errno, std::system_category(), "fork");
+        }
         if (pid_ == 0) {
             ::dup2(in[0], 0);
             ::dup2(out[1], 1);
@@ -83,10 +137,8 @@ public:
             ::execve(argv[0], argv.data(), envp.data());
             ::_exit(127);
         }
-        ::close(in[0]);
-        ::close(out[1]);
-        in_ = in[1];
-        out_ = out[0];
+        in_ = in.release(1);
+        out_ = out.release(0);
     }
 
     ~ProcessTransport() {

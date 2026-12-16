@@ -33,6 +33,18 @@ ulsp_add_test(engine_daemon_offload_test
     LINK    ulsp::daemon
     LABELS  integration concurrency)
 
+# The cap on bulk indexing across workspaces (engine/session/index_slots.hpp).
+ulsp_add_test(engine_daemon_index_slots_test
+    SOURCES index_slots_test.cpp
+    LINK    ulsp::daemon
+    LABELS  integration concurrency)
+
+# A cache whose entries do not decode, in one of two workspaces (docs/engine/cache.md).
+ulsp_add_test(engine_daemon_damaged_cache_test
+    SOURCES damaged_cache_test.cpp
+    LINK    ulsp::daemon
+    LABELS  integration concurrency)
+
 foreach(suite daemon_process runner_process)
     ulsp_add_test(engine_${suite}_test
         SOURCES ${suite}_test.cpp

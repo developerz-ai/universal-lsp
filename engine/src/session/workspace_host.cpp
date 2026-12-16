@@ -24,6 +24,9 @@ HostOptions checked(HostOptions options) {
                                    "a clock is required; chunks must be 0 < first <= max",
                                    "fill HostOptions before hosting a workspace");
     }
+    if (options.slots == nullptr) {
+        options.slots = std::make_shared<IndexSlots>();
+    }
     return options;
 }
 
@@ -72,12 +75,52 @@ void WorkspaceHost::log(core::LogLevel level, const std::string& message) const 
 indexer::SnapshotPtr WorkspaceHost::settle_now() {
     background_failed_ = false;
     auto& index = *loaded_->index;
-    index.settle();
+    index.catch_up();
+    integrate_pending();
+    index.settle(); // what changed meanwhile
+    slot_.reset();
     if (loaded_->role() == CacheRole::writer) {
         index.maybe_checkpoint(); // the cadence, not per settle
     }
     publish_status();
     return index.snapshot();
+}
+
+void WorkspaceHost::integrate_pending() {
+    auto& index = *loaded_->index;
+    std::uint64_t discards = 0;
+    do {
+        discards = index.discards();
+        std::vector<std::string> files = index.snapshot()->status().pending;
+        const bool bulk = files.size() > options_.integrate_all_below;
+        if (bulk) {
+            files = prioritize(files, focus_);
+        }
+        for (auto at = files.begin(); at != files.end() && discards == index.discards();) {
+            const auto end =
+                at + std::min<std::ptrdiff_t>(files.end() - at,
+                                              static_cast<std::ptrdiff_t>(options_.max_chunk));
+            if (bulk && !slot_) {
+                slot_.emplace(options_.slots->take(stop_));
+            }
+            index.integrate_first(PathSet(at, end));
+            if (options_.slots->wanted()) {
+                slot_.reset(); // requests take turns, a chunk each
+            }
+            if (bulk) {
+                publish_status();
+            }
+            at = end;
+        }
+    } while (discards != index.discards()); // a cache dropped on the way: all is pending again
+}
+
+bool WorkspaceHost::may_index(std::size_t pending) {
+    if (!slot_ && pending > options_.integrate_all_below) {
+        slot_ = options_.slots->try_take();
+        return slot_.has_value();
+    }
+    return true;
 }
 
 void WorkspaceHost::run(const std::stop_token& stop) {
@@ -202,6 +245,7 @@ void WorkspaceHost::unload() {
     }
     close_index();
     loaded_.reset();
+    slot_.reset();
     focus_.clear();
     if (sessions() == 0) {
         interactive_.clear(); // a client that died closed nothing
@@ -242,16 +286,31 @@ indexer::SnapshotPtr WorkspaceHost::demand(const Demand& demand, const std::stop
     ensure_loaded();
     background_failed_ = false; // a request retries what the background gave up on
     auto& index = *loaded_->index;
+    index.catch_up();
+    for (;;) {
+        const std::uint64_t discards = index.discards();
+        auto snapshot = integrate_for(demand, stop);
+        if (discards == index.discards()) {
+            return snapshot;
+        }
+        // The cache turned out undecodable on the way: start over, from source.
+    }
+}
+
+indexer::SnapshotPtr WorkspaceHost::integrate_for(const Demand& demand,
+                                                  const std::stop_token& stop) {
+    auto& index = *loaded_->index;
     const auto pending = index.snapshot()->status().pending;
     if (pending.empty()) {
         return index.snapshot();
     }
     if (pending.size() <= options_.integrate_all_below) {
-        index.settle(); // a handful: cheaper than choosing
+        index.integrate_first(PathSet(pending.begin(), pending.end())); // cheaper than choosing
         publish_status();
         return index.snapshot();
     }
     if (demand.empty()) {
+        publish_status();
         return index.snapshot();
     }
     const PathSet waiting(pending.begin(), pending.end());
@@ -311,10 +370,16 @@ bool WorkspaceHost::background_step() {
                 publish_status();
                 return true;
             }
-            return false; // the bulk is the writer's job
+            if (index.discards() == 0) {
+                return false; // the bulk is the writer's job
+            }
+            // Its cache was no good to this process: no checkpoint to wait for.
         }
         const auto pending = index.snapshot()->status().pending;
         if (!pending.empty()) {
+            if (!may_index(pending.size())) {
+                return false; // enough workspaces index: ask again at the next tick
+            }
             const auto ordered = prioritize(pending, focus_);
             const PathSet chunk(ordered.begin(),
                                 ordered.begin() +
@@ -323,9 +388,13 @@ bool WorkspaceHost::background_step() {
             const IntegrationSpan span(integrations_begun_, integrations_finished_);
             index.integrate_first(chunk);
             chunk_ = std::min(chunk_ * 2, options_.max_chunk);
+            if (options_.slots->wanted()) {
+                slot_.reset(); // a request waits for its whole index: it goes first
+            }
             publish_status();
             return true;
         }
+        slot_.reset();
         if (index.maybe_checkpoint()) {
             publish_status();
         }
@@ -334,6 +403,7 @@ bool WorkspaceHost::background_step() {
     } catch (const std::exception& e) {
         // One workspace's failure must not end the thread every request to it waits on.
         background_failed_ = true; // until the next request retries
+        slot_.reset();
         log(core::LogLevel::error, std::string("background indexing stopped: ") + e.what());
         publish_status(e.what());
     }
@@ -358,7 +428,13 @@ void WorkspaceHost::publish_status(std::string problem) {
         next.reloads = loaded_->reloads;
         memory_.store(estimate_bytes(*snap));
         state_.store(next.complete ? HostState::warm : HostState::indexing);
-        changes_.record(snap);
+        try {
+            changes_.record(snap);
+        } catch (const core::Error& e) {
+            // The history restarted there. Nothing else here may throw: this runs
+            // on the host thread, also to report another failure.
+            log(core::LogLevel::warn, std::string("change history restarted: ") + e.what());
+        }
     }
     next.watch = watch_health();
     if (next.watch.degraded && next.watch.reason != logged_watch_reason_) {

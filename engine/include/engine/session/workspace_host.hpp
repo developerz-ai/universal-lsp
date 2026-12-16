@@ -12,6 +12,10 @@
 // in priority-ordered chunks that grow geometrically, so a new request waits
 // for at most one chunk.
 //
+// A request answers from the disk as it was when it was asked: the watcher's
+// events are taken in first, however long their debounce still had to run. So the
+// debounce only decides how often the background works, never what is answered.
+//
 // Loading is lazy: nothing is read until the first request. A cold workspace
 // answers before it is fully indexed — `prepare` integrates the files the
 // request needs first (demand.hpp) and every answer's snapshot carries the
@@ -31,6 +35,7 @@
 #include "engine/index/workspace_index.hpp"
 #include "engine/session/change_log.hpp"
 #include "engine/session/demand.hpp"
+#include "engine/session/index_slots.hpp"
 #include "engine/workspace/gitignore.hpp"
 
 #include <atomic>
@@ -43,6 +48,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -82,7 +88,10 @@ struct HostOptions {
     std::size_t first_chunk = 64;
     std::size_t max_chunk = 2048;
     /// At most this many pending files: a request integrates them all, no scan.
+    /// More is bulk work, which takes a slot.
     std::size_t integrate_all_below = 256;
+    /// Shared by the hosts of one registry. Null: a host with slots of its own.
+    std::shared_ptr<IndexSlots> slots;
 };
 
 /// What the file watch and the walk could not do for a workspace
@@ -279,7 +288,13 @@ private:
     void close_index();
     void unload();
     indexer::SnapshotPtr settle_now();
+    /// Integrates every file pending now, in chunks, holding a slot while that is bulk work.
+    void integrate_pending();
+    /// The background may integrate one more chunk of `pending` files: it holds a
+    /// slot, got one, or needs none.
+    bool may_index(std::size_t pending);
     indexer::SnapshotPtr demand(const Demand& demand, const std::stop_token& stop);
+    indexer::SnapshotPtr integrate_for(const Demand& demand, const std::stop_token& stop);
     const std::vector<std::string>& live_paths();
     void publish_status(std::string problem = {});
     /// The loaded workspace's health now; host thread only.
@@ -339,6 +354,8 @@ private:
     // Host-thread state.
     std::stop_token stop_; // the host thread's own: this host is being destroyed
     std::unique_ptr<Loaded> loaded_;
+    /// Held from chunk to chunk of bulk work, never while waiting for anything.
+    std::optional<IndexSlots::Slot> slot_;
     PathSet focus_;
     /// The files clients have open: told to every index this host opens.
     PathSet interactive_;

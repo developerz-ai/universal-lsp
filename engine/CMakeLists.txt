@@ -311,6 +311,7 @@ add_library(ulsp_index
     src/session/federation.cpp
     src/session/host_requests.cpp
     src/session/host_state.cpp
+    src/session/index_slots.cpp
     src/session/memory_budget.cpp
     src/session/session.cpp
     src/session/workspace_host.cpp

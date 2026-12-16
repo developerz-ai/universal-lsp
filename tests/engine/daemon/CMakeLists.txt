@@ -56,9 +56,9 @@ target_compile_definitions(engine_daemon_spawn_race_test PRIVATE ULSP_BINARY="$<
 target_include_directories(engine_daemon_spawn_race_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 add_dependencies(engine_daemon_spawn_race_test ulsp)
 
-# The footprint and activation probes below use /proc, POSIX process signals,
-# and inherited Unix socket descriptors; Windows has no systemd socket activation.
-if(NOT WIN32)
+# The footprint and activation probes below read /proc and inotify descriptors and
+# hand over sockets the way systemd does: Linux has those, macOS and Windows do not.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 # The idle budget (docs/engine/daemon.md, "Resource footprint"): reads the
 # daemon's /proc over two real 2.5 s quiet windows, so ~8 s (exempt from the
 # per-test budget by name: scripts/lib/test-budget.ts). Its RSS bound is skipped

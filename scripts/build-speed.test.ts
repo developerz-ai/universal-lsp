@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { chmodSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -72,6 +72,59 @@ async function fixture() {
   };
   return { root, ccache, other, configure };
 }
+
+const tools = ['clang', 'clang++', 'ccache', 'ninja'];
+
+/**
+ * Agents work in worktrees that share one ccache and come and go. Built for real:
+ * what clang writes into a precompiled header is not in any flag to read.
+ */
+describe.skipIf(tools.some((tool) => Bun.which(tool) === null))('a cached clang PCH', () => {
+  it('does not outlive the checkout it was built in', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ulsp-pch-'));
+    try {
+      const build = async (checkout: string) => {
+        const at = `${root}/${checkout}`;
+        mkdirSync(`${at}/cmake`, { recursive: true });
+        copyFileSync(`${REPO_ROOT}/cmake/BuildSpeed.cmake`, `${at}/cmake/BuildSpeed.cmake`);
+        // A source of its own: an unchanged one is a hit too, and nothing reads the PCH.
+        await Bun.write(
+          `${at}/main.cpp`,
+          `int main() { return std::string("${checkout}").empty() ? 1 : 0; }\n`,
+        );
+        await Bun.write(
+          `${at}/CMakeLists.txt`,
+          [
+            'cmake_minimum_required(VERSION 3.24)',
+            'project(probe LANGUAGES C CXX)',
+            'include(cmake/BuildSpeed.cmake)',
+            'add_executable(probe main.cpp)',
+            'target_precompile_headers(probe PRIVATE <string>)',
+            'ulsp_cacheable_pch(probe)',
+            '',
+          ].join('\n'),
+        );
+        const env = Object.fromEntries(
+          Object.entries(process.env).filter(([name]) => !INHERITED.includes(name)),
+        );
+        const compilers = ['-DCMAKE_C_COMPILER=clang', '-DCMAKE_CXX_COMPILER=clang++'];
+        for (const command of [
+          ['cmake', '-G', 'Ninja', '-S', at, '-B', `${at}/build`, ...compilers],
+          ['cmake', '--build', `${at}/build`],
+        ]) {
+          const done = await run(command, undefined, { ...env, CCACHE_DIR: `${root}/ccache` });
+          if (done.code !== 0)
+            throw new Error(`${command.join(' ')}:\n${done.stdout}${done.stderr}`);
+        }
+      };
+      await build('first');
+      rmSync(`${root}/first`, { recursive: true });
+      await build('second');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
 
 /**
  * cmake/BuildSpeed.cmake, configured for real. Its probes land in

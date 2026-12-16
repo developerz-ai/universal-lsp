@@ -55,6 +55,23 @@ if(ULSP_CCACHE)
     message(STATUS "Compiler launcher: ${ULSP_CCACHE} (shared across checkouts)")
 endif()
 
+# Makes the precompiled header `target` builds safe to cache. Clang writes into it
+#   the mtimes of its headers       a hit must survive a checkout's own timestamps,
+#                                   so they are left out
+#   its source's absolute path      and refuses the file once that path is gone: a hit
+#                                   from a worktree since removed failed every build.
+#                                   The checkout is part of the key, so none is shared
+# GCC writes neither.
+function(ulsp_cacheable_pch target)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang$" AND NOT MSVC)
+        string(MD5 checkout "${PROJECT_SOURCE_DIR}")
+        target_compile_options(${target} PRIVATE
+            "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-Xclang -fno-pch-timestamp>"
+            # Clang takes the flag and does nothing with it; ccache hashes it.
+            "$<$<COMPILE_LANGUAGE:CXX>:-frandom-seed=${checkout}>")
+    endif()
+endfunction()
+
 # mold, else lld, else the toolchain's default linker. Finding the program is not
 # enough — the compiler driver has to accept `-fuse-ld=<name>` (gcc < 12.1 rejects
 # mold) — so the flag is link-checked before it is used. CMAKE_LINKER_TYPE would

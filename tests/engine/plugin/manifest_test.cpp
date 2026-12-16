@@ -1,5 +1,6 @@
 // Loading: a community plugin from a path, the official Lua plugin compiled
 // in, and the native structs both compile to.
+#include "engine/plugin/official.hpp"
 #include "plugin_fixture.hpp"
 
 #include <gtest/gtest.h>

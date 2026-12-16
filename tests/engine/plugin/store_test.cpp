@@ -1,5 +1,6 @@
 #include "../core/temp_dir.hpp"
 #include "engine/core/error.hpp"
+#include "engine/plugin/official.hpp"
 #include "engine/plugin/registry.hpp"
 #include "engine/plugin/store.hpp"
 #include "engine/plugin/tree.hpp"

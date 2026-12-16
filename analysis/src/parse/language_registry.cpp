@@ -2,12 +2,11 @@
 
 #include "analysis/extract/rules_from_plugin.hpp"
 #include "analysis/extract/vocabulary.hpp"
-#include "analysis/official_plugins.hpp"
+#include "analysis/official_languages.hpp"
 #include "analysis/parse/rooted_patterns.hpp"
 #include "analysis/types/rules.hpp"
 #include "engine/core/error.hpp"
-#include "engine/core/hash.hpp"
-#include "engine/version.h"
+#include "engine/plugin/official.hpp"
 
 #include <algorithm>
 #include <array>
@@ -19,70 +18,14 @@
 namespace ulsp::analysis::parse {
 namespace {
 
-/// Bump when extraction logic changes what FileFacts it produces for the same
-/// input: every cached FileFacts keyed by the old value becomes unreachable.
-constexpr std::string_view kExtractorRevision = "filefacts-27";
-
 /// Where a shebang or a modeline can sit.
 constexpr std::size_t head_bytes = 4096;
-
-std::string_view tags_source(const LanguageSpec& spec) {
-    return spec.rules.tags_query.empty() ? spec.grammar->tags_query : spec.rules.tags_query.view();
-}
 
 std::string lower(std::string_view s) {
     std::string out(s);
     std::ranges::transform(out, out.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return out;
-}
-
-void hash_into(std::string& acc, std::string_view part) {
-    acc += std::to_string(part.size());
-    acc += ':';
-    acc += part;
-}
-
-std::uint64_t compute_extractor_version(const LanguageSpec& spec) {
-    std::string acc;
-    hash_into(acc, ULSP_VERSION_STRING);
-    hash_into(acc, kExtractorRevision);
-    hash_into(acc, spec.grammar->id);
-    hash_into(acc, std::to_string(ts_language_abi_version(spec.grammar->language)));
-    if (const auto* meta = ts_language_metadata(spec.grammar->language)) {
-        hash_into(acc, std::to_string(meta->major_version) + "." +
-                           std::to_string(meta->minor_version) + "." +
-                           std::to_string(meta->patch_version));
-    }
-    hash_into(acc, tags_source(spec));
-    const auto& r = spec.rules;
-    hash_into(acc, r.facts_query);
-    hash_into(acc, r.locals_query);
-    hash_into(acc, r.injections_query);
-    hash_into(acc, r.qualifier);
-    hash_into(acc, r.setter_suffix);
-    for (const auto& k : r.keywords) {
-        hash_into(acc, k.token + "/" + std::to_string(static_cast<int>(k.visibility)) + "/" +
-                           std::to_string(k.modifiers));
-    }
-    for (const auto& w : r.wrappers) {
-        hash_into(acc, w);
-    }
-    hash_into(acc, std::to_string(static_cast<int>(r.name_visibility)));
-    hash_into(acc, std::to_string(r.match_limit));
-    const auto& rc = r.receivers;
-    hash_into(acc, std::string{"receivers/"} + (rc.arrow ? "a" : "") + (rc.colon ? "c" : "") +
-                       (rc.type_call ? "t" : "") + (rc.literal ? "l" : "") +
-                       (rc.any_case_literal ? "L" : "") + (rc.new_method ? "n" : "") + "/" +
-                       std::to_string(static_cast<int>(rc.declarations)) +
-                       (rc.implicit_self ? "/s" : "/") + (rc.directory_package ? "d" : "") +
-                       (rc.members_only ? "m" : "") + "/" +
-                       std::to_string(static_cast<int>(rc.unseen_names)));
-    // Not builtin_type_rules: that would build every language's rules for good.
-    if (const auto types = types::builtin_type_fingerprint(spec.grammar->id); !types.empty()) {
-        hash_into(acc, types);
-    }
-    return core::hash64(acc);
 }
 
 // A `definition.x` / `reference.x` / `literal.x` capture extraction cannot
@@ -121,58 +64,6 @@ core::ConfigError conflict(std::string_view what, const std::string& key, const 
             std::string(what) + " '" + key + "' claimed by both '" + std::string(first->id()) +
                 "' and '" + std::string(second->id()) + "'",
             "remove it from one of the two language specs"};
-}
-
-struct Served {
-    const plugin::Plugin* plugin = nullptr;
-    const plugin::LanguageSpec* language = nullptr;
-};
-
-// The plugin language serving each grammar, by id. A plugin language without
-// a grammar of the same id, or parsed by another grammar, is a plugin bug.
-std::unordered_map<std::string_view, Served> served(const std::vector<plugin::Plugin>& plugins) {
-    std::unordered_map<std::string_view, Served> out;
-    for (const auto& p : plugins) {
-        const auto& grammar = std::get<plugin::OfficialGrammar>(p.manifest.grammar).id;
-        for (const auto& lang : p.manifest.languages) {
-            if (lang.id != grammar) {
-                throw core::InvariantError(
-                    "parse::LanguageRegistry::builtin",
-                    p.origin + " serves language '" + lang.id + "' with grammar '" + grammar + "'",
-                    "give each official grammar its own plugin dir, language id = grammar id");
-            }
-            out[lang.id] = {.plugin = &p, .language = &lang};
-        }
-    }
-    return out;
-}
-
-std::vector<LanguageSpec> builtin_specs(const std::vector<plugin::Plugin>& plugins) {
-    const auto by_grammar = served(plugins);
-    std::vector<LanguageSpec> specs;
-    for (const auto& grammar : grammars()) {
-        if (const auto s = by_grammar.find(grammar.id); s != by_grammar.end()) {
-            const auto& lang = *s->second.language;
-            specs.push_back({.grammar = &grammar,
-                             .rules = extract::rules_from_plugin(*s->second.plugin),
-                             .highlights = extract::query_text(
-                                 s->second.plugin->manifest.query(plugin::QueryKind::highlights)),
-                             .origin = s->second.plugin->origin,
-                             .extensions = lang.extensions,
-                             .shared_extensions = lang.shared_extensions,
-                             .content_markers = lang.content_markers,
-                             .file_names = lang.filenames,
-                             .interpreters = lang.shebangs,
-                             .aliases = lang.aliases,
-                             .imports = s->second.plugin->rules.imports,
-                             .entrypoints = s->second.plugin->rules.entrypoints});
-            continue;
-        }
-        throw core::InvariantError("parse::LanguageRegistry::builtin",
-                                   "grammar '" + std::string(grammar.id) + "' has no plugin",
-                                   "add plugins/" + std::string(grammar.id) + "/plugin.lua");
-    }
-    return specs;
 }
 
 /// The extensions of a base name in lower case, longest first: ".d.ts", ".ts".
@@ -301,12 +192,45 @@ std::shared_ptr<Queries::Compiled> Language::compile_extraction(const TSLanguage
     }
 }
 
-Language::Language(LanguageSpec spec) : spec_(std::move(spec)) {
-    if (spec_.grammar == nullptr || spec_.grammar->language == nullptr) {
+Language::Language(LanguageSpec given)
+    : spec_(std::move(given)), grammar_(spec_->grammar), origin_(spec_->origin) {
+    if (grammar_ == nullptr || grammar_->language == nullptr) {
         throw core::InvariantError("parse::Language", "language spec without a grammar",
                                    "build LanguageSpec from analysis::find_grammar");
     }
-    extractor_version_ = compute_extractor_version(spec_);
+    const auto& rules = spec_->rules;
+    sources_ = {.tags = rules.tags_query.empty() ? grammar_->tags_query : rules.tags_query.view(),
+                .facts = rules.facts_query,
+                .locals = rules.locals_query,
+                .injections = rules.injections_query,
+                .highlights = spec_->highlights};
+    const auto* types = types::builtin_type_rules(grammar_->id);
+    extractor_version_ = parse::extractor_version(
+        *grammar_, sources_,
+        extract::rules_fingerprint(rules, types == nullptr ? "" : types::fingerprint(*types)));
+}
+
+Language::Language(const OfficialRow& row)
+    : row_(&row), grammar_(find_grammar(row.id)), origin_("plugins/" + std::string(row.dir)) {
+    if (grammar_ == nullptr) {
+        throw core::InvariantError("parse::Language",
+                                   origin_ + " serves '" + std::string(row.id) +
+                                       "', which is no grammar of this binary",
+                                   "build the language table and the grammars from one checkout");
+    }
+    const auto file = [&row](std::string_view path) {
+        return path.empty() ? std::string_view{} : plugin::official_file(row.dir, path);
+    };
+    sources_ = {.tags = row.tags.empty() ? grammar_->tags_query : file(row.tags),
+                .facts = file(row.facts),
+                .locals = file(row.locals),
+                .injections = file(row.injections),
+                .highlights = file(row.highlights)};
+    extractor_version_ = parse::extractor_version(*grammar_, sources_, row.rules);
+}
+
+const LanguageSpec& Language::spec() const {
+    return spec_ ? *spec_ : official_language(*row_).spec;
 }
 
 Queries Language::queries() const {
@@ -314,24 +238,24 @@ Queries Language::queries() const {
     if (compiled_ == nullptr) {
         const auto id = std::string(this->id());
         const auto* lang = ts_language();
-        const std::string tags(tags_source(spec_));
-        auto c = compile_extraction(lang, tags, std::string(spec_.rules.facts_query.view()), id);
+        auto c =
+            compile_extraction(lang, std::string(sources_.tags), std::string(sources_.facts), id);
         bool local_uses = c->extraction.capture_id("reference.local") != kNoCapture;
         c->locals_used = c->extraction.uses_locals();
         if (const std::optional<CompiledQuery>& rooted = c->rooted; rooted.has_value()) {
             local_uses = local_uses || rooted->capture_id("reference.local") != kNoCapture;
             c->locals_used = c->locals_used || rooted->uses_locals();
         }
-        if (spec_.rules.locals_query.empty() && local_uses) {
+        if (sources_.locals.empty() && local_uses) {
             throw core::ConfigError("parse::Language",
                                     id + " facts query: @reference.local without a locals query",
                                     "set queries.locals: it says what a local is");
         }
-        if (!spec_.rules.locals_query.empty()) {
-            c->locals.emplace(lang, spec_.rules.locals_query, id + " locals query");
+        if (!sources_.locals.empty()) {
+            c->locals.emplace(lang, sources_.locals, id + " locals query");
         }
-        if (!spec_.rules.injections_query.empty()) {
-            c->injections.emplace(lang, spec_.rules.injections_query, id + " injections query");
+        if (!sources_.injections.empty()) {
+            c->injections.emplace(lang, sources_.injections, id + " injections query");
         }
         compiled_ = std::move(c);
     }
@@ -339,13 +263,13 @@ Queries Language::queries() const {
 }
 
 std::shared_ptr<const CompiledQuery> Language::highlights() const {
-    if (spec_.highlights.empty()) {
+    if (sources_.highlights.empty()) {
         return nullptr;
     }
     const std::lock_guard lock(mutex_);
     if (highlights_ == nullptr) {
-        highlights_ = std::make_shared<const CompiledQuery>(ts_language(), spec_.highlights,
-                                                            spec_.origin + " highlights.scm");
+        highlights_ = std::make_shared<const CompiledQuery>(ts_language(), sources_.highlights,
+                                                            origin_ + " highlights.scm");
     }
     return highlights_;
 }
@@ -369,52 +293,67 @@ void LanguageRegistry::drop_queries() const noexcept {
     }
 }
 
-LanguageRegistry::LanguageRegistry(std::vector<LanguageSpec> specs) {
-    auto claim = [](auto& map, std::string key, const Language* lang, std::string_view what) {
-        const auto [it, inserted] = map.try_emplace(key, lang);
-        if (!inserted && it->second != lang) {
-            throw conflict(what, key, it->second, lang);
+template <class Claims>
+void LanguageRegistry::add(std::unique_ptr<Language> language, const Claims& claims) {
+    const auto* l = language.get();
+    if (find(l->id()) != nullptr) {
+        throw core::ConfigError("parse::LanguageRegistry",
+                                "duplicate language id '" + std::string(l->id()) + "'",
+                                "register each grammar once");
+    }
+    languages_.push_back(std::move(language));
+    const auto claim = [l](auto& map, std::string key, std::string_view what) {
+        const auto [it, inserted] = map.try_emplace(std::move(key), l);
+        if (!inserted && it->second != l) {
+            throw conflict(what, it->first, it->second, l);
         }
     };
+    claim(by_name_, lower(l->id()), "name");
+    for (const auto& e : claims.extensions) {
+        claim(by_extension_, lower(e), "extension");
+    }
+    for (const auto& e : claims.shared_extensions) {
+        const std::vector<std::string> markers(claims.content_markers.begin(),
+                                               claims.content_markers.end());
+        const auto [it, inserted] =
+            by_marker_.try_emplace(lower(e), Claimant{l, plugin::ContentMarkers(markers)});
+        if (!inserted) {
+            throw conflict("shared_extensions", it->first, it->second.language, l);
+        }
+    }
+    for (const auto& f : claims.file_names) {
+        claim(by_file_name_, std::string(f), "file name");
+    }
+    for (const auto& i : claims.interpreters) {
+        claim(by_interpreter_, std::string(i), "interpreter");
+    }
+    for (const auto& a : claims.aliases) {
+        claim(by_name_, lower(a), "alias");
+    }
+}
+
+LanguageRegistry::LanguageRegistry(std::vector<LanguageSpec> specs) {
     for (auto& spec : specs) {
-        auto lang = std::make_unique<Language>(std::move(spec));
-        const auto* l = lang.get();
-        if (find(l->id()) != nullptr) {
-            throw core::ConfigError("parse::LanguageRegistry",
-                                    "duplicate language id '" + std::string(l->id()) + "'",
-                                    "register each grammar once");
+        auto language = std::make_unique<Language>(std::move(spec));
+        const auto& claims = language->spec();
+        add(std::move(language), claims);
+    }
+}
+
+LanguageRegistry::LanguageRegistry() {
+    for (const auto& grammar : grammars()) {
+        const auto* row = find_official_row(grammar.id);
+        if (row == nullptr) {
+            throw core::InvariantError("parse::LanguageRegistry::builtin",
+                                       "grammar '" + std::string(grammar.id) + "' has no plugin",
+                                       "add plugins/" + std::string(grammar.id) + "/plugin.lua");
         }
-        languages_.push_back(std::move(lang));
-        claim(by_name_, lower(l->id()), l, "name");
-        for (const auto& e : l->spec().extensions) {
-            claim(by_extension_, lower(e), l, "extension");
-        }
-        for (const auto& e : l->spec().shared_extensions) {
-            const auto [it, inserted] = by_marker_.try_emplace(
-                lower(e), Claimant{l, plugin::ContentMarkers(l->spec().content_markers)});
-            if (!inserted) {
-                throw conflict("shared_extensions", it->first, it->second.language, l);
-            }
-        }
-        for (const auto& f : l->spec().file_names) {
-            claim(by_file_name_, f, l, "file name");
-        }
-        for (const auto& i : l->spec().interpreters) {
-            claim(by_interpreter_, i, l, "interpreter");
-        }
-        for (const auto& a : l->spec().aliases) {
-            claim(by_name_, lower(a), l, "alias");
-        }
+        add(std::make_unique<Language>(*row), *row);
     }
 }
 
 const LanguageRegistry& LanguageRegistry::builtin() {
-    static const LanguageRegistry registry = [] {
-        // Held until every Language is built: each one's version hashes its type rules,
-        // which come from the same plugins (types::builtin_type_rules).
-        const auto plugins = official_plugins();
-        return LanguageRegistry(builtin_specs(*plugins));
-    }();
+    static const LanguageRegistry registry;
     return registry;
 }
 

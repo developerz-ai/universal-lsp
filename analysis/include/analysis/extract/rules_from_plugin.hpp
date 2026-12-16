@@ -8,6 +8,9 @@
 #include "analysis/extract/rules.hpp"
 #include "engine/plugin/manifest.hpp"
 
+#include <string>
+#include <string_view>
+
 namespace ulsp::analysis::extract {
 
 /// An official file's text is not copied: the result points into this binary.
@@ -17,6 +20,14 @@ QueryText query_text(const std::string& text);
 /// `plugin`, mapped one to one. Pure: no query is compiled here
 /// (parse::Language does that on first use, naming the plugin's query).
 ExtractionRules rules_from_plugin(const plugin::Plugin& plugin);
+
+/// Appends `part` behind its length, so no two lists of parts read alike.
+void append_framed(std::string& out, std::string_view part);
+
+/// Every rule that is no query, as text; `types` is types::fingerprint of the language's
+/// type rules, "" when it has none. Folded into the extractor version
+/// (parse/extractor_version.hpp): a rule change invalidates cached facts.
+std::string rules_fingerprint(const ExtractionRules& rules, std::string_view types);
 
 } // namespace ulsp::analysis::extract
 

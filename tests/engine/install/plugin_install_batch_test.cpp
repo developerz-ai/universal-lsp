@@ -1,5 +1,6 @@
 // `ulsp plugin` under contention and in batches: the lease, the all-or-nothing
 // order, version 1 migration, and a store someone else edited.
+#include "engine/plugin/official.hpp"
 #include "install/config_lease.hpp"
 #include "plugin_install_fixture.hpp"
 
@@ -109,7 +110,7 @@ TEST_F(EngineInstallPlugin, RestoreValidatesEveryPinBeforeItPublishesAny) {
     EXPECT_EQ(restore_plugins(env), "toy 111111111111 fetched\nzed 222222222222 fetched\n");
     EXPECT_EQ(stored(), 2U);
     // The official set is loaded once for the batch, not once per pin.
-    EXPECT_EQ(plugin::official_plugin_loads() - loads, 1U);
+    EXPECT_EQ(plugin::official_plugin_loads() - loads, plugin::official_plugins().size());
 }
 
 TEST_F(EngineInstallPlugin, UpdateValidatesEveryPinBeforeItPublishesAny) {

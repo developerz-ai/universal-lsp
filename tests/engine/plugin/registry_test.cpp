@@ -1,6 +1,7 @@
 // Several plugins in one registry, each scoped to its own files; callbacks on
 // per-thread Lua states.
 #include "engine/core/thread_pool.hpp"
+#include "engine/plugin/official.hpp"
 #include "plugin_fixture.hpp"
 
 #include <gtest/gtest.h>

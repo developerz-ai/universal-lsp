@@ -9,6 +9,7 @@
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/grammars.hpp"
 #include "analysis/parse/language_registry.hpp"
+#include "engine/plugin/official.hpp"
 #include "engine/plugin/registry.hpp"
 
 #include <gtest/gtest.h>

@@ -2,15 +2,38 @@
 # scheduler, file-watch/debounce pipeline, Lua embedding, MCP front-end.
 #
 # Depends on graph-lite. graph-lite never depends back.
+#
+# ulsp_plugin — loading a plugin: the sandboxed Lua state, the schema, the official
+# plugins' files. Apart from ulsp_engine because the build itself runs it
+# (analysis/CMakeLists.txt, ulsp_language_table); it depends on nothing above core/.
+add_library(ulsp_plugin
+    src/core/error.cpp
+    src/core/handles.cpp
+    src/core/mapped_file.cpp
+    src/plugin/budget.cpp
+    src/plugin/compile_rules.cpp
+    src/plugin/content_markers.cpp
+    src/plugin/lua_state.cpp
+    src/plugin/manifest.cpp
+    src/plugin/official.cpp
+    src/plugin/sandbox.cpp
+    src/plugin/schema.cpp
+    src/plugin/schema_rows.cpp
+    src/plugin/table_readers.cpp)
+add_library(ulsp::plugin ALIAS ulsp_plugin)
+target_include_directories(ulsp_plugin
+    PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ulsp_plugin
+    PUBLIC  vendor::yyjson # core/handles.hpp owns its documents
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::lua)
+
 add_library(ulsp_engine
     src/core/arena.cpp
     src/core/cancel.cpp
-    src/core/error.cpp
     src/core/hash.cpp
     src/core/heap.cpp
-    src/core/handles.cpp
     src/core/log.cpp
-    src/core/mapped_file.cpp
     src/core/private_dir.cpp
     src/core/private_publish.cpp
     src/core/shell_word.cpp
@@ -24,19 +47,10 @@ add_library(ulsp_engine
     src/lsp/uri.cpp
     src/mcp/server.cpp
     src/mcp/tools/status.cpp
-    src/plugin/budget.cpp
-    src/plugin/compile_rules.cpp
-    src/plugin/content_markers.cpp
     src/plugin/lockfile.cpp
-    src/plugin/lua_state.cpp
-    src/plugin/manifest.cpp
     src/plugin/registry.cpp
-    src/plugin/sandbox.cpp
-    src/plugin/schema.cpp
-    src/plugin/schema_rows.cpp
     src/plugin/sha256.cpp
     src/plugin/store.cpp
-    src/plugin/table_readers.cpp
     src/plugin/tree.cpp
     src/rpc/dispatcher.cpp
     src/rpc/envelope.cpp
@@ -90,11 +104,11 @@ find_package(Threads REQUIRED)
 # yyjson is PUBLIC: rpc/json.hpp hands its value types to handlers. Asio stays
 # PRIVATE: no public header names an Asio type.
 target_link_libraries(ulsp_engine
-    PUBLIC  graph-lite::graph-lite Threads::Threads vendor::yyjson vendor::unordered_dense
+    PUBLIC  ulsp::plugin graph-lite::graph-lite Threads::Threads vendor::yyjson vendor::unordered_dense
     PRIVATE ulsp_warnings ulsp_sanitizers vendor::xxhash vendor::lua vendor::asio)
 
 # Official plugins (plugins/<dir>/) compiled in: the binary reads no plugin file at
-# runtime and has no install step. registry.cpp includes the generated table.
+# runtime and has no install step. official.cpp includes the generated table.
 #
 # Generated at configure time, not build time, so a configure-only consumer
 # (CI's clang-tidy job) sees the include. Every plugin file is a configure
@@ -109,7 +123,7 @@ execute_process(
             -DOUT=${_plugin_gen}/official_plugins.inc
             -P "${PROJECT_SOURCE_DIR}/cmake/EmbedPlugins.cmake"
     COMMAND_ERROR_IS_FATAL ANY)
-target_include_directories(ulsp_engine PRIVATE "${_plugin_gen}")
+target_include_directories(ulsp_plugin PRIVATE "${_plugin_gen}")
 
 # `ulsp update` (ADR 0016): the only code in the product that touches the
 # network. Its own library, linked into the `ulsp` executable's command dispatch

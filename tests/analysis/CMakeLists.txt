@@ -118,7 +118,7 @@ ulsp_add_test(analysis_types_solver_test
     SOURCES types/solver_test.cpp types/solver_conflict_test.cpp types/infer_test.cpp
             types/generics_test.cpp types/python_test.cpp types/diagnostics_test.cpp
             types/go_test.cpp types/java_test.cpp types/rust_test.cpp
-            types/rules_storage_test.cpp types_inference_test.cpp
+            types/builtin_rules_test.cpp types_inference_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_types_golden_test

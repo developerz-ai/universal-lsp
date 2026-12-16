@@ -30,7 +30,7 @@ add_library(ulsp_analysis STATIC
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
     src/extract/vocabulary.cpp
-    src/grammars/official_plugins.cpp
+    src/grammars/official_languages.cpp
     src/grammars/registry.cpp
     src/graph/code_graph.cpp
     src/graph/graph_sink.cpp
@@ -39,6 +39,7 @@ add_library(ulsp_analysis STATIC
     src/graph/vocabulary.cpp
     src/index/interval_index.cpp
     src/index/symbol_table.cpp
+    src/parse/extractor_version.cpp
     src/parse/injections.cpp
     src/parse/interactive_tree.cpp
     src/parse/language_registry.cpp
@@ -118,3 +119,26 @@ target_link_libraries(ulsp_analysis
     PRIVATE ulsp_warnings ulsp_sanitizers vendor::yyjson ts_grammar_markdown_inline)
 
 ulsp_add_grammar_registry(ulsp_analysis)
+
+# What a process must know of every language without running its plugin's Lua
+# (analysis/official_languages.hpp). A program of our own loads the plugins once, here:
+# one that does not load fails this build, and the table cannot fall behind plugins/.
+# It links the plugin loader alone, so a lint job that needs only this header builds no
+# grammar and no engine.
+add_executable(ulsp_language_table
+    src/extract/rules_from_plugin.cpp
+    src/grammars/language_table_main.cpp
+    src/types/rules.cpp)
+target_include_directories(ulsp_language_table PRIVATE include)
+target_link_libraries(ulsp_language_table
+    PRIVATE ulsp::plugin vendor::tree_sitter ulsp_warnings ulsp_sanitizers)
+set(_generated "${CMAKE_CURRENT_BINARY_DIR}/generated")
+add_custom_command(
+    OUTPUT "${_generated}/language_table.inc"
+    COMMAND ulsp_language_table "${_generated}/grammars.spec" "${_generated}/language_table.inc"
+    DEPENDS ulsp_language_table "${_generated}/grammars.spec"
+    COMMENT "Reading the official plugins into language_table.inc"
+    VERBATIM)
+target_sources(ulsp_analysis PRIVATE "${_generated}/language_table.inc")
+add_custom_target(ulsp_language_table_generated DEPENDS "${_generated}/language_table.inc")
+add_dependencies(ulsp_generated ulsp_language_table_generated)

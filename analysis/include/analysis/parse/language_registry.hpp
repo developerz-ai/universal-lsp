@@ -3,6 +3,10 @@
 // (plugins/<dir>/) supplies its rules, import resolution and detection; every
 // grammar has one.
 //
+// Detection, the queries and the extractor version come from a table the build
+// made (analysis/official_languages.hpp): they run no plugin. The rest of a
+// built-in language — spec(), rules() — loads its plugin on first use.
+//
 // Detection order, first hit wins: config override (by extension or file
 // name) → extension / exact file name → shebang interpreter → editor modeline
 // (vim `ft=` / `filetype=`, emacs `-*- mode: x -*-`) in the first five lines.
@@ -19,6 +23,7 @@
 
 #include "analysis/extract/rules.hpp"
 #include "analysis/grammars.hpp"
+#include "analysis/parse/extractor_version.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "engine/plugin/compile_rules.hpp"
 #include "engine/plugin/content_markers.hpp"
@@ -33,6 +38,10 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+namespace ulsp::analysis {
+struct OfficialRow;
+} // namespace ulsp::analysis
 
 namespace ulsp::analysis::parse {
 
@@ -125,15 +134,24 @@ class Language {
 public:
     explicit Language(LanguageSpec spec);
 
-    std::string_view id() const noexcept { return spec_.grammar->id; }
+    /// The built-in language of an official plugin, not loaded yet.
+    explicit Language(const OfficialRow& row);
 
-    const Grammar& grammar() const noexcept { return *spec_.grammar; }
+    std::string_view id() const noexcept { return grammar_->id; }
 
-    const TSLanguage* ts_language() const noexcept { return spec_.grammar->language; }
+    const Grammar& grammar() const noexcept { return *grammar_; }
 
-    const extract::ExtractionRules& rules() const noexcept { return spec_.rules; }
+    const TSLanguage* ts_language() const noexcept { return grammar_->language; }
 
-    const LanguageSpec& spec() const noexcept { return spec_; }
+    /// The query texts. Loads no plugin.
+    const QuerySources& sources() const noexcept { return sources_; }
+
+    /// What the language was declared with. A built-in language's plugin is loaded now if
+    /// it was not: PluginError when it does not load. Thread-safe; the reference is valid
+    /// as long as this language.
+    const LanguageSpec& spec() const;
+
+    const extract::ExtractionRules& rules() const { return spec().rules; }
 
     /// The compiled queries, compiled now if they are not (first use, or
     /// after drop_queries). Thread-safe.
@@ -150,8 +168,7 @@ public:
 
     bool queries_compiled() const noexcept;
 
-    /// Hash of everything that shapes this language's FileFacts: engine version,
-    /// extractor revision, grammar ABI + metadata, tags query and rules.
+    /// parse::extractor_version of this language. Loads no plugin.
     std::uint64_t extractor_version() const noexcept { return extractor_version_; }
 
 private:
@@ -161,7 +178,13 @@ private:
                                                                  const std::string& facts,
                                                                  const std::string& id);
 
-    LanguageSpec spec_;
+    /// A built-in language's row; nullptr when spec_ was given.
+    const OfficialRow* row_ = nullptr;
+    std::optional<LanguageSpec> spec_;
+    const Grammar* grammar_;
+    QuerySources sources_;
+    /// The plugin, "plugins/go", to name in a query's errors.
+    std::string origin_;
     std::uint64_t extractor_version_ = 0;
     mutable std::mutex mutex_;
     mutable std::shared_ptr<const Queries::Compiled> compiled_;
@@ -178,7 +201,7 @@ public:
     explicit LanguageRegistry(std::vector<LanguageSpec> specs);
 
     /// Every compiled-in grammar with its official plugin's rules and detection.
-    /// Throws PluginError when an official plugin does not load.
+    /// Loads no plugin: each Language does that on its own first use.
     static const LanguageRegistry& builtin();
 
     const Language* find(std::string_view id) const noexcept;
@@ -205,6 +228,13 @@ public:
     void drop_queries() const noexcept;
 
 private:
+    /// The built-in languages, in the order of analysis::grammars().
+    LanguageRegistry();
+
+    /// Enters `language` under every name `claims` (its LanguageSpec or OfficialRow) lists.
+    template <class Claims>
+    void add(std::unique_ptr<Language> language, const Claims& claims);
+
     /// The language a shared extension's file is in when its text says so.
     struct Claimant {
         const Language* language;

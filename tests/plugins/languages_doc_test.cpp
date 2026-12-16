@@ -3,6 +3,7 @@
 // On drift, regenerate:
 //   ULSP_REGENERATE=1 ctest --preset dev -R plugins_languages_doc
 #include "analysis/grammars.hpp"
+#include "engine/plugin/official.hpp"
 #include "engine/plugin/registry.hpp"
 
 #include <gtest/gtest.h>

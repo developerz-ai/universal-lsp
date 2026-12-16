@@ -452,6 +452,12 @@ Start with the everyday subset and expand. An unsupported construct degrades to
 
 - **Official plugins** live in `plugins/<dir>/` and are compiled into the binary
   (`cmake/EmbedPlugins.cmake`): no install step, no plugin file read at runtime.
+  The build also loads each one once and writes down what must be known of a
+  language before it is used — how its files are named, its query files, its
+  tier, its part of the extractor version (`analysis/official_languages.hpp`).
+  So a plugin that does not load fails the build, with the plugin and the key in
+  the message, and a running process loads a plugin only when it first extracts
+  a file of its language. Nothing to regenerate by hand after an edit.
 - **Community plugins** live in their own git repositories.
   `ulsp plugin install <git-url>[@<ref>]` fetches one, validates it and pins it;
   commands, lockfile and offline use: [distribution.md](distribution.md).
@@ -582,6 +588,9 @@ Java or Rust spelling yet, so those three use `typescript`'s.
   against its grammar; every `string_literals` kind and every framework with
   `routes` has its `@literal.<kind>` capture in `facts.scm`; `typescript` and
   `tsx` (and the ECMAScript part of `javascript`) carry the same queries.
+- `plugins_language_table_test`: the table the build makes of the plugins says
+  what each plugin says, and every language's extractor version hashes the same
+  bytes as ever.
 - `plugins_golden_test`: each sample under `tests/plugins/<language>/` is run
   through its plugin; the outline, the FileFacts (definitions, references,
   imports, tests, routes, env vars, SQL tables) and the resolved edges with

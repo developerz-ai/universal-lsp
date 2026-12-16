@@ -296,6 +296,27 @@ TEST_F(HeaderLanguageTest, OneThatComesBackMidJobIsNotNamedFromNothing) {
     EXPECT_EQ(counters.parsed.load(), 0U);
 }
 
+// A plugin is loaded when its language's first file is extracted. One that does not
+// load is no fault of that file: recorded as one, it would be cached as a file
+// without symbols.
+TEST_F(HeaderLanguageTest, APluginThatDoesNotLoadFailsTheJobNotTheFile) {
+    core::BackgroundPool pool(1);
+    indexer::ExtractCounters counters;
+    std::vector<indexer::ExtractRequest> requests(1);
+    requests[0].path = "native/shape.h";
+    const auto nothing_cached = [](const analysis::extract::FactsKey&) {
+        return std::shared_ptr<const indexer::Extracted>{};
+    };
+    const auto broken = [](const std::string&) {
+        throw core::PluginError("plugins/c/plugin.lua", "does not load", "fix it");
+    };
+    EXPECT_THROW(indexer::run_extract_jobs(repo(), requests,
+                                           analysis::parse::LanguageRegistry::builtin(),
+                                           nothing_cached, pool, counters, nullptr, broken),
+                 core::PluginError);
+    EXPECT_EQ(counters.failed.load(), 0U);
+}
+
 TEST_F(HeaderLanguageTest, AnOverrideWinsOverTheText) {
     spit(repo() / "ulsp.toml", "[languages]\n\"*.h\" = \"c\"\n");
     spit(header(), cpp_text);

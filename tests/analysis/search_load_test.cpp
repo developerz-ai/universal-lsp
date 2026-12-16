@@ -259,14 +259,16 @@ TEST(SearchLoad, DamagedBm25PostingsAreRefusedAsAPlainDecoderWould) {
         std::size_t at = 0;
         std::uint64_t last = 0;
         bool ok = true;
+        bool cut = false; // the damage runs the last number into what follows the term
         for (std::size_t n = 0; ok && n < term.count; ++n) {
             const auto step = plain(damaged, at);
             const auto frequency = step ? plain(damaged, at) : std::nullopt;
+            cut = !frequency && at == damaged.size();
             ok = frequency && *frequency <= 0xffffU && last + *step < term.rows;
             last += ok ? *step : 0;
         }
-        if (ok != (at == damaged.size())) {
-            continue; // the term ends early or late: what follows it is misread, not it
+        if (cut || (ok && at != damaged.size())) {
+            continue; // the term ends late or early: what follows it is misread, not it
         }
         const auto bytes = saved(term, damaged);
         const auto back = loaded_bm25(bytes, term.rows);

@@ -386,7 +386,9 @@ TEST_F(ReadModelTest, PersistedNamesAnswerBeforeAndAfterTheSearchIsLoaded) {
     const auto snap = warm->snapshot();
     ASSERT_FALSE(snap->model().saved_search.empty());
     EXPECT_EQ(found(*snap), cold);
+    EXPECT_FALSE(snap->search_loaded()) << "a lookup by name loaded all of the search";
     snap->search();
+    EXPECT_TRUE(snap->search_loaded());
     EXPECT_EQ(found(*snap), cold);
 }
 

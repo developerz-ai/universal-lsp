@@ -194,7 +194,9 @@ TEST_F(CliRewrite, SgRelationalRulesKeepWhatTheMcpToolKeeps) {
             << flag << r.out;
     }
     const auto both = search({"--inside", "class $C { $$$ }", "--has", "inner($Y)"});
+    EXPECT_EQ(both.exit, Exit::ok) << both.err;
     EXPECT_EQ(both.out.find("relCall(one)"), std::string::npos) << both.out;
+    EXPECT_EQ(both.out.find("relCall(inner(two))"), std::string::npos) << both.out;
 
     // A rule nothing would apply is refused, never dropped.
     EXPECT_EQ(search({"--inside", ""}).exit, Exit::usage);

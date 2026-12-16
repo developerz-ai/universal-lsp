@@ -94,6 +94,11 @@ public:
     /// The full search index (trigrams, BM25, prefix), built on first use.
     const analysis::search::SymbolSearch& search() const;
 
+    /// Whether search() has been called: it is in memory for good.
+    bool search_loaded() const noexcept {
+        return body_->search_ready.load(std::memory_order_acquire);
+    }
+
     /// Live rows whose normalized name equals normalize(name). Backed by a
     /// name index alone, so a lookup never pays for building `search()`, nor
     /// for loading all of the one a cache saved.

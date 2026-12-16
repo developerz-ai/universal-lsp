@@ -198,7 +198,7 @@ std::vector<analysis::index::Row> IndexSnapshot::with_handle(std::string_view he
 }
 
 std::vector<analysis::index::Row> IndexSnapshot::exact(std::string_view name) const {
-    if (body_->search_ready.load(std::memory_order_acquire)) {
+    if (search_loaded()) {
         return body_->search->exact(name); // loaded already, names and all
     }
     const auto names = this->names();

@@ -84,7 +84,7 @@ std::optional<DependencyPath> best_path(const QueryGraph& g, std::uint32_t from,
         if (n == to) {
             break;
         }
-        for (const QueryEdge& e : g.out(n)) {
+        for (const QueryEdge& e : g.steps(n)) {
             // Structure forward (file -> its definitions) is a legal hop on a path.
             if (e.kind == EdgeKind::co_changes) {
                 continue;
@@ -204,7 +204,7 @@ std::optional<DependencyPath> bounded_path(const QueryGraph& g, std::uint32_t fr
         if (c.second == max_hops) {
             continue;
         }
-        for (const QueryEdge& e : g.out(n)) {
+        for (const QueryEdge& e : g.steps(n)) {
             if (e.kind == EdgeKind::co_changes) {
                 continue;
             }

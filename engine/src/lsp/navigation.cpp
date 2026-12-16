@@ -389,6 +389,22 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
     return out;
 }
 
+std::vector<Symbol> twins(Service& service, const Symbol& symbol, const std::stop_token& stop) {
+    std::vector<Symbol> out;
+    if (!symbol.snap || symbol.row == kNoRow) {
+        return out;
+    }
+    const auto& graph = symbol.snap->graph();
+    const auto self = symbol.snap->row_node(symbol.row);
+    for (const auto node : graph.entity(self)) {
+        if (node != self) {
+            out.push_back(symbol_for_row(service, symbol.folder, symbol.snap, graph.ref(node).row,
+                                         symbol.certain, stop));
+        }
+    }
+    return out;
+}
+
 Places::Text Places::doc(const ViewPtr& view) {
     views_.push_back(view);
     return {view->uri(), &view->locator()};

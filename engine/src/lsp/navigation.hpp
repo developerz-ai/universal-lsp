@@ -122,6 +122,9 @@ inline constexpr std::size_t kMaxGuesses = 50;
 void for_same_name_rows(const indexer::IndexSnapshot& snap, std::string_view name,
                         std::string_view language, const std::function<bool(Row)>& visit);
 
+/// The other declarations, and the definition, of the C/C++ function `symbol` is.
+std::vector<Symbol> twins(Service& service, const Symbol& symbol, const std::stop_token& stop);
+
 /// A symbol for an indexed row, placed in its open document when open.
 Symbol symbol_for_row(Service& service, const FolderPtr& folder, const indexer::SnapshotPtr& snap,
                       Row row, bool certain, const std::stop_token& stop);

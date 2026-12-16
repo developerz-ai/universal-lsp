@@ -27,7 +27,7 @@ import { symbolKind } from './scip-score.ts';
 
 const DEFINITION = 0x1;
 /** Structure, history and test synthesis: not references SCIP could confirm. */
-const NOT_REFERENCES = new Set(['contains', 'co_changes', 'imports', 'tests']);
+const NOT_REFERENCES = new Set(['contains', 'co_changes', 'defines', 'imports', 'tests']);
 
 export interface GraphNode {
   id: number;

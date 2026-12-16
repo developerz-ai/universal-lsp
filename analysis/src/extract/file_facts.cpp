@@ -7,6 +7,7 @@
 #include "analysis/types/annotate.hpp"
 #include "code_spans.hpp"
 #include "collector.hpp"
+#include "cpp_arity.hpp"
 #include "cpp_scopes.hpp"
 
 #include <algorithm>
@@ -126,6 +127,9 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     if (facts.language == "cpp" &&
         !detail::cpp_scopes_into(facts, root, bytes, context.stop, context.scratch)) {
         return core::fail(cancelled());
+    }
+    if (facts.language == "c") {
+        detail::c_functions_into(facts, root, bytes);
     }
     if (facts.language == "markdown" &&
         !detail::code_spans_into(facts, root, bytes, context.stop, context.scratch)) {
@@ -257,9 +261,9 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(cpp->conditionals) + v(cpp->condition) + v(cpp->inline_namespaces) +
            v(cpp->argument_call) + v(cpp->argument_type) + v(cpp->arity.call) +
            v(cpp->arity.passed) + v(cpp->arity.function) + v(cpp->arity.least) +
-           v(cpp->arity.most) + v(cpp->arity.parameters) + v(bindings.at) + v(bindings.region) +
-           v(code_spans.text) + v(code_spans.line) + v(code_spans.section) +
-           (cpp.allocated() ? sizeof(CppFacts) : 0);
+           v(cpp->arity.most) + v(cpp->arity.parameters) + v(cpp->arity.shape) + v(cpp->angled) +
+           v(bindings.at) + v(bindings.region) + v(code_spans.text) + v(code_spans.line) +
+           v(code_spans.section) + (cpp.allocated() ? sizeof(CppFacts) : 0);
 }
 
 } // namespace ulsp::analysis::extract

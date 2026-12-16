@@ -49,8 +49,13 @@ rpc::MutVal definition(Service& service, rpc::RequestContext& context, const Vie
         return result;
     }
     Places places(service);
-    return locations(context.out(), places, resolve(service, view, *cursor, context.stop()),
-                     service.encoding(), context.stop());
+    auto symbols = resolve(service, view, *cursor, context.stop());
+    for (std::size_t i = 0, found = symbols.size(); i < found; ++i) {
+        for (Symbol& twin : twins(service, symbols[i], context.stop())) {
+            symbols.push_back(std::move(twin));
+        }
+    }
+    return locations(context.out(), places, symbols, service.encoding(), context.stop());
 }
 
 /// `*pkg.Foo<T>`, `&mut pkg.Foo`, `pkg.Foo[]` -> `pkg.Foo`.

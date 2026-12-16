@@ -219,6 +219,26 @@ TEST(GraphLitePermissions, AsksTheOpenDirectoryForTheAclWhateverTheWorkingDirect
     ASSERT_TRUE(let_the_group_read(opened.path + "/snapshot.bin"));
     EXPECT_EQ(no_extended_acl_at(directory.get(), "snapshot.bin", expected), EPERM);
 }
+
+// No list on either file: the refusal is for the file's identity alone.
+TEST(GraphLitePermissions, RefusesAFileSwappedInAfterItWasChecked) {
+    using graph_lite::internal::no_extended_acl_at;
+    TempDirectory root;
+    const std::string path = root.path + "/snapshot.bin";
+    ASSERT_TRUE(std::ofstream(path).is_open());
+    const graph_lite::internal::Fd directory(
+        ::open(root.path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    ASSERT_TRUE(directory);
+
+    struct stat expected {};
+
+    ASSERT_EQ(::stat(path.c_str(), &expected), 0);
+    ASSERT_EQ(no_extended_acl_at(directory.get(), "snapshot.bin", expected), 0);
+    // Renamed, not removed: its inode number must not come back.
+    ASSERT_EQ(::rename(path.c_str(), (root.path + "/aside").c_str()), 0);
+    ASSERT_TRUE(std::ofstream(path).is_open());
+    EXPECT_EQ(no_extended_acl_at(directory.get(), "snapshot.bin", expected), EPERM);
+}
 #endif
 
 TEST(GraphLitePermissions, RefusesWorldWritableDirectory) {

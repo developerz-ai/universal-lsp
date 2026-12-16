@@ -295,6 +295,8 @@ wrong answer has not, and the caller will build on it. So:
   the caller's own is not. On macOS, extended ACLs on the
   directory or existing destination are refused, and full device flushes are
   required for both the staged file and the destination directory.
+  Replacing a file there needs an absolute path macOS accepts (`PATH_MAX`, 1024
+  bytes), even for a caller who gave a relative one; a longer one is refused.
 - **A file is either the old state or the new state.** Never a third thing.
 
 ## Testing investment

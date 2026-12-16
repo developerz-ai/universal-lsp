@@ -156,14 +156,16 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
             const auto called = std::string(store_.name(term.name)) + "()";
             unify(c.b, store_.foreign(store_.intern(called), store_.args(callee)[0]), index);
         } else if (term.kind == TermKind::function) {
-            const auto signature = instantiate_method(callee);
+            const auto made = signatures_.find(index);
+            const bool again = made != signatures_.end(); // its arguments flow already
+            const auto signature = again ? made->second : instantiate_method(callee);
             if (signature == store_.unknown()) {
                 return true;
             }
             const auto sig = store_.args(signature);
             const std::vector<TermId> params(sig.begin(), sig.end() - 1);
             const auto result = sig.back();
-            for (std::uint32_t i = 0; i < c.count && i < params.size(); ++i) {
+            for (std::uint32_t i = 0; !again && i < c.count && i < params.size(); ++i) {
                 add({.kind = ConstraintKind::flows,
                      .a = call_args_[c.first + i],
                      .b = params[i],
@@ -174,6 +176,7 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
             }
             if (store_.term(store_.shallow(result)).kind == TermKind::var && !generic_reads_ &&
                 receivers_.contains(index)) {
+                signatures_.insert_or_assign(index, signature);
                 return false; // it may be `self`: what it is decides what the call gives
             }
             unify(c.b, seen_from(index, result), index);

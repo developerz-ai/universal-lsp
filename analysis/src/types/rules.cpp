@@ -102,6 +102,14 @@ std::string fingerprint(const TypeRules& rules) {
         out += ':';
         out += part;
     };
+    // Each list after its length: two lists side by side are never one longer one.
+    const auto add_all = [&](const std::vector<std::string>& list) {
+        add(std::to_string(list.size()));
+        for (const auto& s : list) {
+            add(s);
+        }
+    };
+    add(std::to_string(rules.nodes.size()));
     for (const auto& n : rules.nodes) {
         add(n.node);
         add(plugin::type_role_names[static_cast<std::size_t>(n.role)]);
@@ -113,17 +121,13 @@ std::string fingerprint(const TypeRules& rules) {
                               &n.key,      &n.shorthand, &n.extends,         &n.modifier}) {
             add(*f);
         }
-        for (const auto& op : n.operators) {
-            add(op);
-        }
-        add("|");
-        for (const auto& alternative : n.alternatives) {
-            add(alternative);
-        }
+        add_all(n.operators);
+        add_all(n.alternatives);
         add(std::to_string((n.assign ? 1 : 0) | (n.optional ? 2 : 0) | (n.method ? 4 : 0) |
                            (n.isolated ? 8 : 0) | (n.constant ? 16 : 0) | (n.mixin ? 32 : 0) |
                            (n.block ? 64 : 0)));
     }
+    add(std::to_string(rules.metatables.size()));
     for (const auto& m : rules.metatables) {
         add(m.call);
         add(std::to_string(m.argument));
@@ -131,10 +135,7 @@ std::string fingerprint(const TypeRules& rules) {
     for (const auto* list : {&rules.nullish, &rules.opaque, &rules.primitives,
                              &rules.object_members, &rules.class_factories, &rules.visibility_calls,
                              &rules.never, &rules.returns_receiver, &rules.rebinds_self}) {
-        for (const auto& s : *list) {
-            add(s);
-        }
-        add("|");
+        add_all(*list);
     }
     add(rules.array_type);
     add(rules.promise_type);
@@ -148,6 +149,7 @@ std::string fingerprint(const TypeRules& rules) {
     add(std::to_string((rules.open_classes ? 1 : 0) | (rules.agreeing_writes ? 2 : 0) |
                        (rules.self_calls ? 4 : 0) | (rules.static_receivers ? 8 : 0) |
                        (rules.bare_members ? 16 : 0) | (rules.properties_apart ? 32 : 0)));
+    add(std::to_string(rules.attributes.size()));
     for (const auto& a : rules.attributes) {
         add(a.call);
         add(a.prefix);

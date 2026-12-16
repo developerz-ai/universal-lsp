@@ -402,10 +402,9 @@ TermId Generator::operation(TSNode n, int depth) {
     const auto& rows = by_node_.find(std::string_view(ts_node_type(n)))->second;
     const auto field_name = rule(n)->field;
     std::vector<std::string_view> operators;
-    for (std::uint32_t i = 0; i < ts_node_child_count(n); ++i) {
-        const char* child_field = ts_node_field_name_for_child(n, i);
-        if (child_field != nullptr && child_field == field_name) {
-            operators.push_back(text(ts_node_child(n, i)));
+    for (const auto& c : all(n)) {
+        if (c.field != nullptr && c.field == field_name) {
+            operators.push_back(text(c.node));
         }
     }
     const NodeRule* sides = nullptr; // `a || b`: one of the two

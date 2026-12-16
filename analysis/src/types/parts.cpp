@@ -48,17 +48,39 @@ TSNode Generator::part(TSNode n, std::string_view path) const {
     return n;
 }
 
-std::vector<TSNode> Generator::fields(TSNode n, const std::string& name) const {
+std::vector<TSNode> Generator::fields(TSNode n, const std::string& name) {
     std::vector<TSNode> out;
     if (name.empty() || ts_node_is_null(n)) {
         return out;
     }
-    const auto count = ts_node_child_count(n);
-    for (std::uint32_t i = 0; i < count; ++i) {
-        const char* held = ts_node_field_name_for_child(n, i);
-        if (held != nullptr && held == name && ts_node_is_named(ts_node_child(n, i))) {
-            out.push_back(ts_node_child(n, i));
+    for (const auto& c : all(n)) {
+        if (c.field != nullptr && c.field == name && ts_node_is_named(c.node)) {
+            out.push_back(c.node);
         }
+    }
+    return out;
+}
+
+parse::TreeCursor& Generator::cursor() {
+    if (!cursor_) {
+        throw core::InvariantError("types::Generator::cursor", "no tree is being read",
+                                   "call it from run(), which opens the cursor");
+    }
+    return *cursor_;
+}
+
+std::vector<Generator::Child> Generator::all(TSNode n) {
+    std::vector<Child> out;
+    if (ts_node_is_null(n)) {
+        return out;
+    }
+    out.reserve(ts_node_child_count(n));
+    auto& here = cursor();
+    auto* at = here.get();
+    ts_tree_cursor_reset(at, n);
+    for (bool more = ts_tree_cursor_goto_first_child(at); more;
+         more = ts_tree_cursor_goto_next_sibling(at)) {
+        out.push_back({.node = here.node(), .field = ts_tree_cursor_current_field_name(at)});
     }
     return out;
 }
@@ -82,15 +104,11 @@ std::vector<TSNode> Generator::named(TSNode n) {
         }
         return out;
     }
-    if (!cursor_) {
-        throw core::InvariantError("types::Generator::named", "no tree is being read",
-                                   "call it from run(), which opens the cursor");
-    }
-    auto& here = *cursor_;
-    auto* cursor = here.get();
-    ts_tree_cursor_reset(cursor, n);
-    for (bool more = ts_tree_cursor_goto_first_child(cursor); more;
-         more = ts_tree_cursor_goto_next_sibling(cursor)) {
+    auto& here = cursor();
+    auto* at = here.get();
+    ts_tree_cursor_reset(at, n);
+    for (bool more = ts_tree_cursor_goto_first_child(at); more;
+         more = ts_tree_cursor_goto_next_sibling(at)) {
         if (const auto c = here.node(); ts_node_is_named(c) && !ts_node_is_extra(c)) {
             out.push_back(c);
         }

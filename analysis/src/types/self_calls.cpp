@@ -157,6 +157,10 @@ void Generator::open_class(TSNode n, const NodeRule& r, int depth) {
 }
 
 void Generator::open_member(TSNode m, bool is_static, int depth) {
+    if (too_deep(depth) || cancelled()) { // `class << self` in itself, `private(private(...))`
+        incomplete_ = true;
+        return;
+    }
     const auto* r = rule(m);
     const auto body = bodies_.back();
     if (r != nullptr && r->role == Role::function && !ts_node_is_null(field(m, r->name))) {
@@ -290,9 +294,15 @@ std::string Generator::type_path(std::string_view name, std::string_view owner) 
 
 void Generator::find_declared_types(TSNode root) {
     // Iterative, outermost first: a type may be named before it is declared.
-    std::vector<std::pair<TSNode, std::string>> pending{{root, {}}};
+    struct Place {
+        TSNode node;
+        std::string owner;
+        int types = 0; // around it
+    };
+
+    std::vector<Place> pending{{.node = root, .owner = {}}};
     while (!pending.empty() && !cancelled()) {
-        auto [n, owner] = std::move(pending.back());
+        auto [n, owner, types] = std::move(pending.back());
         pending.pop_back();
         const auto* r = rule(n);
         if (r != nullptr && r->role == Role::function) {
@@ -300,6 +310,10 @@ void Generator::find_declared_types(TSNode root) {
         }
         if (r != nullptr && r->role == Role::class_ && !r->name.empty()) {
             if (const auto name = field(n, r->name); !ts_node_is_null(name)) {
+                if (++types > kMaxNodeDepth) { // no deeper than the walk: each path holds the last
+                    incomplete_ = true;
+                    continue;
+                }
                 owner = type_path(text(name), owner);
                 declared_types_.emplace(owner, store_.intern(owner));
             }
@@ -309,7 +323,7 @@ void Generator::find_declared_types(TSNode root) {
             declared_types_.emplace(path, store_.intern(path));
         }
         for (const auto c : named(n)) {
-            pending.emplace_back(c, owner);
+            pending.push_back({.node = c, .owner = owner, .types = types});
         }
     }
 }

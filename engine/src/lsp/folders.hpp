@@ -15,6 +15,7 @@
 #include "engine/workspace/config.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -41,8 +42,16 @@ struct Folder {
     /// Counts as a use of the workspace. Throws Cancelled when `stop` fires.
     indexer::SnapshotPtr snapshot(const std::stop_token& stop) const;
 
+    /// What the server reads of its own accord (diagnostics): as `snapshot`, but
+    /// no use and no reload. It waits for a reload an edit has started.
+    indexer::SnapshotPtr snapshot_unasked(const std::stop_token& stop) const;
+
     /// The newest published snapshot as it is: no use, no reload, no wait.
     indexer::SnapshotPtr peek() const;
+
+private:
+    /// The published snapshot; none after an eviction: what `prepare` gives.
+    indexer::SnapshotPtr published_or(const std::function<session::Answerable()>& prepare) const;
 };
 
 using FolderPtr = std::shared_ptr<const Folder>;

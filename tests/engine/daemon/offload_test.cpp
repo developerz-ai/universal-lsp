@@ -208,7 +208,7 @@ TEST_F(OffloadTest, OnlyRequestsCountAsUse) {
     // from another repository, the status tool: none is this project at work.
     a.host().integrate_disk();
     a.host().set_interactive("src/d0/alpha_0.ts", false);
-    ASSERT_TRUE(a.host().prepare_for_neighbour({}, {}, deadline).snapshot);
+    ASSERT_TRUE(a.host().prepare_if_loaded({}, {}, deadline).snapshot);
     (void)a.host().status();
     EXPECT_EQ(registry.tick(true), 1U);
     EXPECT_EQ(a.host().state(), HostState::evicted);
@@ -217,7 +217,7 @@ TEST_F(OffloadTest, OnlyRequestsCountAsUse) {
     a.host().integrate_disk();
     EXPECT_FALSE(a.host().has_thread());
     a.host().set_interactive("src/d0/alpha_1.ts", true);
-    EXPECT_FALSE(a.host().prepare_for_neighbour({}, {}, deadline).snapshot);
+    EXPECT_FALSE(a.host().prepare_if_loaded({}, {}, deadline).snapshot);
     a.host().reap(true);
     EXPECT_FALSE(a.host().has_thread());
     EXPECT_EQ(a.host().state(), HostState::evicted);

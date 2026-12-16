@@ -167,7 +167,7 @@ void federate(const ToolContext& ctx, rpc::RequestContext& request, const ToolEn
         }
         ++asked;
         const session::Answerable other =
-            host->prepare_for_neighbour(demand, request.stop(), ctx.deadline);
+            host->prepare_if_loaded(demand, request.stop(), ctx.deadline);
         frame.body += "\n## workspace " + host->root().string() + "\n";
         if (!other.snapshot) {
             frame.body += "(still loading)\n";

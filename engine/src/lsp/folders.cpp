@@ -19,6 +19,18 @@ indexer::SnapshotPtr Folder::snapshot(const std::stop_token& stop) const {
         return nullptr;
     }
     host->touch();
+    return published_or([&] { return host->prepare({}, stop, mcp::default_deadline); });
+}
+
+indexer::SnapshotPtr Folder::snapshot_unasked(const std::stop_token& stop) const {
+    if (host == nullptr) {
+        return nullptr;
+    }
+    return published_or([&] { return host->prepare_if_loaded({}, stop, mcp::default_deadline); });
+}
+
+indexer::SnapshotPtr
+Folder::published_or(const std::function<session::Answerable()>& prepare) const {
     if (auto published = host->latest()) {
         return published;
     }
@@ -26,7 +38,7 @@ indexer::SnapshotPtr Folder::snapshot(const std::stop_token& stop) const {
         return nullptr; // the first load
     }
     try {
-        return host->prepare({}, stop, mcp::default_deadline).snapshot;
+        return prepare().snapshot;
     } catch (const core::Cancelled&) {
         throw;
     } catch (const core::Error&) {

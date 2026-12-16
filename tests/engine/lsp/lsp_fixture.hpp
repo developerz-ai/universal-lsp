@@ -220,6 +220,11 @@ protected:
         (void)request("textDocument/documentSymbol",
                       R"({"textDocument":{"uri":")" + doc_uri + R"("}})");
         clock_.advance(std::chrono::milliseconds{150});
+        return published(doc_uri, version);
+    }
+
+    /// The same once the debounce is over: asks nothing, only waits.
+    std::shared_ptr<rpc::JsonDoc> published(const std::string& doc_uri, std::int64_t version) {
         const std::string body = log_.wait(
             [&](const rpc::JsonValue& m) {
                 const auto method = m.field("method");

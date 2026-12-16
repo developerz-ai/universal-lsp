@@ -166,10 +166,11 @@ public:
     Answerable prepare(const Demand& demand, const std::stop_token& stop,
                        std::chrono::milliseconds deadline);
 
-    /// `prepare` for a question asked of another workspace (federation): not a
-    /// use of this one, and answered only while it is loaded (else a null snapshot).
-    Answerable prepare_for_neighbour(const Demand& demand, const std::stop_token& stop,
-                                     std::chrono::milliseconds deadline);
+    /// `prepare` for what no client asked of this workspace (a federated question,
+    /// diagnostics): not a use, and answered only while it is loaded, or once a
+    /// load already queued is done (else a null snapshot).
+    Answerable prepare_if_loaded(const Demand& demand, const std::stop_token& stop,
+                                 std::chrono::milliseconds deadline);
 
     /// Integrates everything pending (`timed_out` when `deadline` passes first).
     Answerable settle(const std::stop_token& stop, std::chrono::milliseconds deadline);

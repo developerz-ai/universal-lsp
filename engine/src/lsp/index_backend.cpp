@@ -187,7 +187,7 @@ private:
         std::vector<detail::IndexDiagnostic> extra;
         if (const auto& path = view.path()) {
             if (const auto hit = service_.folders().locate(*path)) {
-                if (const auto snap = hit->folder->snapshot(stop)) {
+                if (const auto snap = hit->folder->snapshot_unasked(stop)) {
                     extra =
                         detail::layer_diagnostics(view, *snap, hit->folder->root, hit->relative);
                 }

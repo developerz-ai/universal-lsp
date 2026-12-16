@@ -40,8 +40,8 @@ Answerable WorkspaceHost::prepare(const Demand& demand, const std::stop_token& s
                 stop, deadline);
 }
 
-Answerable WorkspaceHost::prepare_for_neighbour(const Demand& demand, const std::stop_token& stop,
-                                                std::chrono::milliseconds deadline) {
+Answerable WorkspaceHost::prepare_if_loaded(const Demand& demand, const std::stop_token& stop,
+                                            std::chrono::milliseconds deadline) {
     return wait(post([this, demand](const std::stop_token& host_stop) {
                     return loaded_ ? this->demand(demand, host_stop) : indexer::SnapshotPtr{};
                 }),

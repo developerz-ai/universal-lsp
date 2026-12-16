@@ -128,6 +128,31 @@ TEST_F(LspOffload, EditingWakesTheWorkspaceBeforeAnythingIsAsked) {
     EXPECT_TRUE(wait_until([this] { return host().loaded(); }));
 }
 
+// Diagnostics due after the project was left alone: published, not a use.
+TEST_F(LspOffload, PendingDiagnosticsNeitherKeepItLoadedNorReloadIt) {
+    const auto doc = uri("src/probe.ts");
+    open(doc, slurp(repo() / "src/probe.ts"), "typescript");
+    (void)dump_symbols(doc); // answered after the opening: the debounce has started
+    offload();
+    (void)published(doc, 1);
+    EXPECT_EQ(folder_state(), "evicted");
+    EXPECT_EQ(host().unloads(), 1U);
+}
+
+// After an edit they wait for its reload: the index's own are not lost.
+TEST_F(LspOffload, DiagnosticsOfAnEditWaitForItsReload) {
+    const auto doc = uri("src/probe.ts");
+    open(doc, slurp(repo() / "src/probe.ts"), "typescript");
+    (void)diagnostics(doc, 1);
+    offload();
+    notify("textDocument/didChange", R"({"textDocument":{"uri":")" + doc +
+                                         R"(","version":2},"contentChanges":[{"range":{"start":)" +
+                                         position(0, 0) + R"(,"end":)" + position(0, 0) +
+                                         R"(},"text":"\n"}]})");
+    (void)diagnostics(doc, 2);
+    EXPECT_TRUE(host().loaded());
+}
+
 TEST_F(LspOffload, StatusAndWatchedFileHintsNeitherKeepItLoadedNorReloadIt) {
     clock_.advance(std::chrono::hours{1});
     const auto hint = R"({"changes":[{"uri":")" + uri("src/probe.ts") + R"(","type":2}]})";

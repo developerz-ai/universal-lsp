@@ -152,6 +152,25 @@ TEST(SearchLoad, TrigramPostingsOfEveryLengthComeBack) {
     }
 }
 
+// What skip() steps over is what load() reads: whatever follows is found.
+TEST(SearchLoad, SkippingTrigramsEndsWhereLoadingThemDoes) {
+    for (std::uint32_t rows = 1; rows <= 300; ++rows) {
+        search::TrigramIndex index;
+        for (std::uint32_t r = 0; r < rows; ++r) {
+            index.add(r * 3, r % 2 == 0 ? "parseConfig" : "configStore");
+        }
+        index.finish();
+        BytesOut out;
+        index.save(out);
+        const auto bytes = out.take();
+        BytesIn in(bytes, "test");
+        search::TrigramIndex::skip(in);
+        EXPECT_NO_THROW(in.expect_done()) << rows << " rows";
+        BytesIn cut(std::string_view(bytes).substr(0, bytes.size() - 1), "test");
+        EXPECT_THROW(search::TrigramIndex::skip(cut), InvariantError);
+    }
+}
+
 TEST(SearchLoad, DamagedTrigramPostingsAreRefusedAsAPlainDecoderWould) {
     std::mt19937 rng(12);
     std::size_t refused = 0;

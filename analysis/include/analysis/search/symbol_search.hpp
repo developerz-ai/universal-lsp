@@ -37,6 +37,11 @@ public:
     /// Throws InvariantError when the bytes are malformed or of another table.
     SymbolSearch(const index::SymbolTable& table, std::string_view saved);
 
+    /// The name index alone out of what `save()` wrote for this same table: an
+    /// exact lookup needs no trigrams and no BM25. Throws as the constructor
+    /// does, but for damage in the parts it steps over.
+    static PrefixIndex saved_names(const index::SymbolTable& table, std::string_view saved);
+
     /// Everything the constructor built, as bytes (what a cache persists).
     std::string save() const;
 

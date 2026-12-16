@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <charconv>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -16,20 +19,22 @@ namespace {
 /// rebuilds it rather than scanning them.
 constexpr analysis::index::Row max_name_delta = 8192;
 
-/// The search a cache saved for exactly this model's table; null when there
-/// is none or it does not fit (checksummed, yet another table's: rebuilt).
-std::unique_ptr<analysis::search::SymbolSearch> saved_search(const ReadModel& m) {
+/// What `read(table, bytes)` makes of the search a cache saved for exactly
+/// this model's table; empty when there is none or it does not fit
+/// (checksummed, yet another table's: rebuilt).
+template <class Read>
+auto from_saved_search(const ReadModel& m, Read&& read)
+    -> std::optional<decltype(read(m.table, std::string_view{}))> {
     if (m.saved_search.empty()) {
-        return nullptr;
+        return std::nullopt;
     }
     try {
         std::string scratch;
-        return std::make_unique<analysis::search::SymbolSearch>(
-            m.table, cache::decode_cold_block(m.saved_search, scratch));
+        return read(m.table, cache::decode_cold_block(m.saved_search, scratch));
     } catch (const cache::CacheRejected&) {
-        return nullptr;
+        return std::nullopt;
     } catch (const core::InvariantError&) {
-        return nullptr;
+        return std::nullopt;
     }
 }
 
@@ -105,10 +110,12 @@ const analysis::search::SymbolSearch& IndexSnapshot::search() const {
     const Body& b = *body_;
     std::call_once(b.search_once, [&b] {
         const ReadModel& m = *b.model;
-        b.search = saved_search(m);
-        if (b.search == nullptr) {
-            b.search = std::make_unique<analysis::search::SymbolSearch>(m.table);
-        }
+        using analysis::search::SymbolSearch;
+        auto saved = from_saved_search(m, [](const auto& table, std::string_view bytes) {
+            return std::make_unique<SymbolSearch>(table, bytes);
+        });
+        b.search = saved ? std::move(*saved) : std::make_unique<SymbolSearch>(m.table);
+        b.search_ready.store(true, std::memory_order_release);
     });
     return *b.search;
 }
@@ -119,13 +126,19 @@ std::shared_ptr<const IndexSnapshot::NameIndex> IndexSnapshot::names() const {
     return shared_index(b.names_mutex, b.names, static_cast<analysis::index::Row>(table.size()),
                         [&](analysis::index::Row rows) {
                             auto names = std::make_shared<NameIndex>();
+                            names->upto = rows;
+                            // The cache saved the names of exactly this table, sorted.
+                            if (auto saved = from_saved_search(
+                                    *b.model, analysis::search::SymbolSearch::saved_names)) {
+                                names->index = std::move(*saved);
+                                return names;
+                            }
                             for (analysis::index::Row r = 0; r < rows; ++r) {
                                 if (table.live(r)) {
                                     names->index.add(r, table.name(r));
                                 }
                             }
                             names->index.finish();
-                            names->upto = rows;
                             return names;
                         });
 }
@@ -185,10 +198,8 @@ std::vector<analysis::index::Row> IndexSnapshot::with_handle(std::string_view he
 }
 
 std::vector<analysis::index::Row> IndexSnapshot::exact(std::string_view name) const {
-    if (!model().saved_search.empty()) {
-        // The cache saved the search for exactly this table: its prefix index
-        // answers without sorting every name again.
-        return search().exact(name);
+    if (body_->search_ready.load(std::memory_order_acquire)) {
+        return body_->search->exact(name); // loaded already, names and all
     }
     const auto names = this->names();
     const auto& table = model().table;

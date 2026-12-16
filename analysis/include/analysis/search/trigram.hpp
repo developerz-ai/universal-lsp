@@ -47,6 +47,8 @@ public:
     /// A finished index as bytes, and back (what a cache persists).
     void save(BytesOut& out) const;
     void load(BytesIn& in, std::size_t table_rows);
+    /// Steps over a saved index without checking or keeping its postings.
+    static void skip(BytesIn& in);
 
 private:
     struct Skip {

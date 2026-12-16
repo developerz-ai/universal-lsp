@@ -34,6 +34,15 @@ std::string dotted(std::string_view qualified) {
     return out;
 }
 
+/// The saved bytes past their header, once it says they are of this table.
+BytesIn saved_for(const index::SymbolTable& table, std::string_view saved) {
+    BytesIn in(saved, "search::SymbolSearch");
+    if (in.pod<std::uint64_t>() != table.size()) {
+        in.fail("saved for a table of another size");
+    }
+    return in;
+}
+
 void keep_best(FlatMap<index::Row, float>& m, index::Row r, float s) {
     auto [it, inserted] = m.try_emplace(r, s);
     if (!inserted && it->second < s) {
@@ -62,14 +71,19 @@ SymbolSearch::SymbolSearch(const index::SymbolTable& table) : table_(table) {
 
 SymbolSearch::SymbolSearch(const index::SymbolTable& table, std::string_view saved)
     : table_(table) {
-    BytesIn in(saved, "search::SymbolSearch");
-    if (in.pod<std::uint64_t>() != table.size()) {
-        in.fail("saved for a table of another size");
-    }
+    BytesIn in = saved_for(table, saved);
     trigrams_.load(in, table.size());
     prefix_.load(in, table.size());
     bm25_.load(in, table.size());
     in.expect_done();
+}
+
+PrefixIndex SymbolSearch::saved_names(const index::SymbolTable& table, std::string_view saved) {
+    BytesIn in = saved_for(table, saved);
+    TrigramIndex::skip(in);
+    PrefixIndex names;
+    names.load(in, table.size());
+    return names;
 }
 
 std::string SymbolSearch::save() const {

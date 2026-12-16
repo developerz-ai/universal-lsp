@@ -339,6 +339,23 @@ void TrigramIndex::save(BytesOut& out) const {
     }
 }
 
+void TrigramIndex::skip(BytesIn& in) {
+    const auto tokens = in.count(4);
+    for (std::size_t t = 0; t < tokens; ++t) {
+        in.varint(); // the token
+        const auto count = in.varint();
+        if (count == 0 || count > 0xffffffffU) {
+            in.fail("trigram token " + std::to_string(t) + " has " + std::to_string(count) +
+                    " rows");
+        }
+        const auto blocks = (count + kBlock - 1) / kBlock;
+        for (std::uint64_t v = 1; v < 2 * blocks; ++v) { // the first skip has no offset
+            in.varint();
+        }
+        in.str();
+    }
+}
+
 void TrigramIndex::load(BytesIn& in, std::size_t table_rows) {
     *this = TrigramIndex{};
     const auto tokens = in.count(4);

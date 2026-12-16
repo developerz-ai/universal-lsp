@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <csignal>
 #include <cstring>
 #include <cwchar>
@@ -46,7 +47,7 @@ void walk(CONTEXT context, bool exact, Frames& out) noexcept {
             // A leaf, or a call through null: the return address is on top of the stack.
             SIZE_T got = 0;
             DWORD64 caller = 0;
-            if (::ReadProcessMemory(::GetCurrentProcess(), reinterpret_cast<void*>(context.Rsp),
+            if (::ReadProcessMemory(::GetCurrentProcess(), std::bit_cast<void*>(context.Rsp),
                                     &caller, sizeof(caller), &got) == 0) {
                 return;
             }

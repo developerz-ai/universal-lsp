@@ -153,9 +153,7 @@ std::optional<LogLine> read_log_line(std::string_view line, const Redactor* name
 std::string percent_encoded(std::string_view text) {
     std::string out;
     for (const char c : text) {
-        if (word_char(c) && static_cast<unsigned char>(c) < 0x80) {
-            out += c;
-        } else if (c == '.' || c == '~') {
+        if ((word_char(c) && static_cast<unsigned char>(c) < 0x80) || c == '.' || c == '~') {
             out += c;
         } else {
             constexpr std::string_view hex = "0123456789ABCDEF";
@@ -293,7 +291,9 @@ std::string settings_section(const fs::path& root) {
                     constexpr std::array<std::string_view, 6> known{
                         "index.include",      "index.exclude",  "index.extensions",
                         "index.deprioritize", "watch.quiet_ms", "watch.max_wait_ms"};
-                    const auto it = std::ranges::find(known, table + "." + key);
+                    std::string name = table;
+                    name.append(".").append(key);
+                    const auto it = std::ranges::find(known, name);
                     if (it != known.end()) {
                         names.append(" ").append(*it);
                     } else if (table == "languages") {

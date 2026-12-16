@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include <unwind.h>
 
+#include <bit>
 #include <cstring>
 
 namespace ulsp::crash::detail {
@@ -33,12 +34,12 @@ std::uintptr_t sp_of(const ucontext_t& c) noexcept {
 /// As if the callee had returned to `address`, popped from `slot`.
 void return_to(ucontext_t& c, std::uintptr_t address, std::uintptr_t slot) noexcept {
     c.uc_mcontext.gregs[REG_RIP] = static_cast<greg_t>(address);
-    c.uc_mcontext.gregs[REG_RSP] = static_cast<greg_t>(slot + sizeof(address));
+    c.uc_mcontext.gregs[REG_RSP] = std::bit_cast<greg_t>(slot + sizeof(address));
 }
 
 /// The instruction before `address` is a call: `address` was pushed by one.
 bool follows_call(std::uintptr_t address) noexcept {
-    const auto* p = reinterpret_cast<const unsigned char*>(address);
+    const auto* p = std::bit_cast<const unsigned char*>(address);
     const auto indirect = [p](int at, unsigned reg_bits, unsigned modrm) {
         return p[at] == 0xFF && (p[at + 1] & reg_bits) == modrm;
     };
@@ -66,7 +67,7 @@ void return_to(ucontext_t& c, std::uintptr_t address, std::uintptr_t slot) noexc
 
 bool follows_call(std::uintptr_t address) noexcept {
     std::uint32_t instruction = 0;
-    std::memcpy(&instruction, reinterpret_cast<const void*>(address - 4), sizeof(instruction));
+    std::memcpy(&instruction, std::bit_cast<const void*>(address - 4), sizeof(instruction));
     return (instruction & 0xFC000000U) == 0x94000000U || // bl
            (instruction & 0xFFFFFC1FU) == 0xD63F0000U;   // blr
 }
@@ -74,7 +75,7 @@ bool follows_call(std::uintptr_t address) noexcept {
 
 bool has_unwind_entry(std::uintptr_t address) noexcept {
     // It looks up the byte before: right for a return address, hence the + 1.
-    return _Unwind_FindEnclosingFunction(reinterpret_cast<void*>(address + 1)) != nullptr;
+    return _Unwind_FindEnclosingFunction(std::bit_cast<void*>(address + 1)) != nullptr;
 }
 
 /// The longest instruction `follows_call` looks back over.
@@ -105,7 +106,7 @@ void step_out(ucontext_t& context, const Module& module) noexcept {
     std::uintptr_t slot = sp_of(context) & ~(sizeof(std::uintptr_t) - 1);
     for (std::size_t seen = 0; seen < search_bytes; seen += sizeof(chunk)) {
         const iovec local{chunk.data(), sizeof(chunk)};
-        const iovec remote{reinterpret_cast<void*>(slot), sizeof(chunk)};
+        const iovec remote{std::bit_cast<void*>(slot), sizeof(chunk)};
         const ssize_t got = ::process_vm_readv(::getpid(), &local, 1, &remote, 1, 0);
         if (got <= 0) {
             return;
@@ -141,7 +142,7 @@ _Unwind_Reason_Code on_frame(_Unwind_Context* context, void* argument) {
 
 std::string_view gnu_build_id(const dl_phdr_info& info, const ElfW(Phdr) & note) noexcept {
     static FixedText<64> id;
-    const auto* at = reinterpret_cast<const char*>(info.dlpi_addr + note.p_vaddr);
+    const auto* at = std::bit_cast<const char*>(info.dlpi_addr + note.p_vaddr);
     const char* const end = at + note.p_memsz;
     while (at + sizeof(ElfW(Nhdr)) <= end) {
         ElfW(Nhdr) header;

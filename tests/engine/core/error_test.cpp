@@ -35,6 +35,18 @@ TEST(EngineError, SaysWhereItWasMadeAlsoThroughAResult) {
     EXPECT_EQ(ulsp::core::where_made(std::bad_alloc(), failed.error().where()).line(), line);
 }
 
+TEST(EngineError, ASourceFileIsRepositoryRelativeHoweverTheBuildSpelledIt) {
+    using ulsp::core::repo_relative;
+    EXPECT_EQ(repo_relative("./engine/src/a.cpp"), "engine/src/a.cpp"); // -ffile-prefix-map
+    // ccache's CCACHE_BASEDIR hands the compiler a path relative to the build tree,
+    // which the prefix map no longer matches.
+    EXPECT_EQ(repo_relative("../../engine/src/a.cpp"), "engine/src/a.cpp");
+    EXPECT_EQ(repo_relative("./../tests/x.cpp"), "tests/x.cpp");
+    EXPECT_EQ(repo_relative("engine/src/a.cpp"), "engine/src/a.cpp");
+    EXPECT_EQ(repo_relative("/abs/engine/src/a.cpp"), "/abs/engine/src/a.cpp");
+    EXPECT_EQ(repo_relative("..."), "...");
+}
+
 TEST(EngineError, OnlyABugOfOursAsksForAReport) {
     using ulsp::core::how_to_report;
     EXPECT_EQ(how_to_report(ulsp::core::IoError("a", "the disk is full", "c")), "");

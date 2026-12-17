@@ -93,6 +93,11 @@ std::string_view how_to_report(const std::exception& error) noexcept;
 /// `where.file_name()` relative to the repository: "engine/src/core/log.cpp".
 std::string_view source_file(const std::source_location& where) noexcept;
 
+/// `file` without the leading "./" and "../" a build gives it: -ffile-prefix-map
+/// leaves "./engine/…", and under ccache's CCACHE_BASEDIR, which hands the compiler
+/// paths relative to the build tree, "../../engine/…".
+std::string_view repo_relative(std::string_view file) noexcept;
+
 /// The failure arm of a `Result`, so `return fail(IoError{...});` reads as intent.
 template <class E>
 struct Failure {

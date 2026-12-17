@@ -52,11 +52,19 @@ std::string_view how_to_report(const std::exception& error) noexcept {
 }
 
 std::string_view source_file(const std::source_location& where) noexcept {
-    std::string_view file = where.file_name();
-    if (file.starts_with("./")) {
-        file.remove_prefix(2); // what -ffile-prefix-map leaves (cmake/BuildSpeed.cmake)
+    return repo_relative(where.file_name());
+}
+
+std::string_view repo_relative(std::string_view file) noexcept {
+    for (;;) { // cmake/BuildSpeed.cmake: the prefix map, and ccache's base directory
+        if (file.starts_with("./")) {
+            file.remove_prefix(2);
+        } else if (file.starts_with("../")) {
+            file.remove_prefix(3);
+        } else {
+            return file;
+        }
     }
-    return file;
 }
 
 } // namespace ulsp::core

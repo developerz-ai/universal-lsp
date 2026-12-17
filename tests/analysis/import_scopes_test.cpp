@@ -163,6 +163,21 @@ TEST(ScriptImports, ARequireIsItsBlocks) {
     }
 }
 
+// A TypeScript namespace is a function underneath: its `var` is its own.
+TEST(ScriptImports, AVarIsItsNamespaces) {
+    const std::string lib = "export function f() {}\n";
+    const auto found =
+        edges({{"a.ts", lib},
+               {"b.ts", lib},
+               {"u.ts", "const x = require('./a');\n"
+                        "namespace N { var x = require('./b'); export function in_() { x.f(); } }\n"
+                        "function out() { x.f(); }\n"}});
+    expect(found, "u.ts:out -calls[resolved]-> a.ts:f");
+    expect_no(found, "u.ts:out -calls[resolved]-> b.ts:f");
+    expect_no(found, "u.ts:out -calls_candidate");
+    expect(found, "u.ts:N.in_ -calls[resolved]-> b.ts:f");
+}
+
 // `var` belongs to its function, or the script: the block it is written in ends
 // before its name does. `let` and `const` end with their block.
 TEST(ScriptImports, AVarIsItsFunctions) {
@@ -275,16 +290,21 @@ TEST(PhpUseFunction, InAMixedGroupIsAFunctionImport) {
     expect(found, "index.php:go -calls[resolved]-> lib.php:Shop::open");
 }
 
-// PHP's function and namespace names are one whatever their case.
+// PHP's function and namespace names are one whatever their case: through an alias,
+// through the imported name as spelled, and through it in another case.
 TEST(PhpUseFunction, NamesAFunctionInAnyCase) {
     const std::string lib = "<?php\nnamespace App;\nfunction format() {}\n";
     graph::CodeGraph g;
     test::load(g, {{"lib.php", lib},
                    {"index.php", "<?php\nuse function APP\\FORMAT as fmt;\n"
                                  "use function app\\Format;\n"
-                                 "function go() { fmt(); format(); }\n"}});
+                                 "function alias() { fmt(); }\nfunction spelled() { Format(); }\n"
+                                 "function other() { format(); }\n"}});
+    const auto callers = {"alias", "spelled", "other"};
     auto found = test::reference_edges(g);
-    expect(found, "index.php:go -calls[resolved]-> lib.php:App::format");
+    for (const std::string from : callers) {
+        expect(found, "index.php:" + from + " -calls[resolved]-> lib.php:App::format");
+    }
     expect_no(found, "external");
     // A declaration that comes later in another case is found too.
     test::feed(g, "lib.php", "<?php\nnamespace App;\n");
@@ -292,7 +312,10 @@ TEST(PhpUseFunction, NamesAFunctionInAnyCase) {
     expect_no(test::reference_edges(g), "-> lib.php");
     test::feed(g, "lib.php", "<?php\nnamespace App;\nfunction FoRmAt() {}\n");
     g.settle();
-    expect(test::reference_edges(g), "index.php:go -calls[resolved]-> lib.php:App::FoRmAt");
+    found = test::reference_edges(g);
+    for (const std::string from : callers) {
+        expect(found, "index.php:" + from + " -calls[resolved]-> lib.php:App::FoRmAt");
+    }
 }
 
 // A namespace of several parts is `Shop\Data::open`, and a bare call is the function

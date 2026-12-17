@@ -37,7 +37,8 @@ bool script(Text language) {
 }
 
 /// JavaScript's `var` belongs to its function, or to the whole script: no block holds
-/// it.
+/// it. A TypeScript `namespace N { }` (or `module N { }`) compiles to a function, so
+/// it holds its own.
 Span function_of(TSNode statement) {
     static constexpr std::array functions{Text{"arrow_function"},
                                           Text{"class_static_block"},
@@ -46,7 +47,9 @@ Span function_of(TSNode statement) {
                                           Text{"function_expression"},
                                           Text{"generator_function"},
                                           Text{"generator_function_declaration"},
-                                          Text{"method_definition"}};
+                                          Text{"internal_module"},
+                                          Text{"method_definition"},
+                                          Text{"module"}};
     for (auto up = parse::parent_of(statement); !ts_node_is_null(up); up = parse::parent_of(up)) {
         if (std::ranges::find(functions, type_of(up)) != functions.end()) {
             return {ts_node_start_byte(up), ts_node_end_byte(up)};

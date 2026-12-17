@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 import { ok, step, warn } from '../lib/log.ts';
 import { resolveTarget } from './corpus.ts';
-import { intFlag, parseArgs } from './lib/args.ts';
+import { intFlag, minutesArg, parseArgs } from './lib/args.ts';
 import { reportDir, Scratch, ulspBin } from './lib/paths.ts';
 import { memoryOf } from './lib/proc.ts';
 import { floors, percentile, QaError, slope } from './lib/stats.ts';
@@ -149,8 +149,7 @@ async function settleAll(c: McpClient): Promise<void> {
 
 export async function soakMain(args: string[]): Promise<number> {
   const p = parseArgs(args, ['--repo', '--clients']);
-  const minutes = Number(p.positional[0] ?? '10');
-  if (!(minutes > 0)) throw new QaError(`soak minutes must be > 0, got ${p.positional[0]}`);
+  const minutes = minutesArg(p, 'soak', 10);
   const clients = intFlag(p, '--clients', 3);
   const target = await resolveTarget(p.values['--repo'] ?? 'universal-lsp');
   using scratch = new Scratch(`soak-${target.name}`);

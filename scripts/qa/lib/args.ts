@@ -38,3 +38,13 @@ export function intFlag(p: Parsed, flag: string, fallback: number): number {
     throw new QaError(`${flag} must be a positive integer, got ${raw}`);
   return n;
 }
+
+/** The first positional: how many minutes a run lasts, fractions allowed. It must end. */
+export function minutesArg(p: Parsed, command: string, fallback: number): number {
+  const raw = p.positional[0];
+  if (raw === undefined) return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0)
+    throw new QaError(`${command} minutes must be a finite number > 0, got ${raw}`);
+  return n;
+}

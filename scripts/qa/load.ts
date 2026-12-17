@@ -12,10 +12,10 @@ import { dirname, join } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
 import { ok, step, warn } from '../lib/log.ts';
-import { intFlag, parseArgs } from './lib/args.ts';
+import { intFlag, minutesArg, parseArgs } from './lib/args.ts';
 import { reportDir, Scratch, ulspBin, writeReport } from './lib/paths.ts';
 import { type Memory, memoryOf } from './lib/proc.ts';
-import { percentile, QaError } from './lib/stats.ts';
+import { percentile } from './lib/stats.ts';
 import { markdownTable, ms } from './lib/table.ts';
 import { McpClient } from './mcp/client.ts';
 import { resultOf, textOf } from './mcp/shapes.ts';
@@ -93,7 +93,7 @@ export function perRepo(samples: Sample[], keep: (s: Sample) => boolean): RepoRo
     calls: values.length,
     p50: values.length ? percentile(values, 50) : null,
     p99: values.length ? percentile(values, 99) : null,
-    max: values.length ? Math.max(...values) : null,
+    max: values.length ? values.reduce((most, ms) => Math.max(most, ms)) : null,
   }));
 }
 
@@ -158,8 +158,7 @@ function write(root: string, rel: string, text: string): void {
 
 export async function loadMain(args: string[]): Promise<number> {
   const p = parseArgs(args, ['--repos', '--agents']);
-  const minutes = Number(p.positional[0] ?? '3');
-  if (!(minutes > 0)) throw new QaError(`load minutes must be > 0, got ${p.positional[0]}`);
+  const minutes = minutesArg(p, 'load', 3);
   const repoCount = intFlag(p, '--repos', 5);
   const agents = intFlag(p, '--agents', 2);
   const bin = ulspBin();

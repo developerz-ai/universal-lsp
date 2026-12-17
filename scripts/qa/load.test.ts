@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
+import { minutesArg, parseArgs } from './lib/args.ts';
 import {
   defines,
   type LoadMeasure,
@@ -83,6 +84,26 @@ describe('load report', () => {
       { repo: 'a', calls: 2, p50: 3, p99: 9, max: 9 },
       { repo: 'b', calls: 0, p50: null, p99: null, max: null },
     ]);
+  });
+});
+
+describe('a long run', () => {
+  it('is reported however many calls it made', () => {
+    const samples = Array.from({ length: 1_000_000 }, (_, i) => ({
+      repo: 'a',
+      ms: i % 1000,
+      warm: true,
+    }));
+    expect(perRepo(samples, () => true)[0]).toMatchObject({ calls: 1_000_000, max: 999 });
+  });
+
+  it('has an end', () => {
+    const minutes = (...args: string[]) => minutesArg(parseArgs(args), 'load', 3);
+    for (const raw of ['Infinity', 'NaN', '0', '-1', 'ten', '']) {
+      expect(() => minutes(raw)).toThrow('load minutes');
+    }
+    expect(minutes('0.5')).toBe(0.5);
+    expect(minutes()).toBe(3);
   });
 });
 

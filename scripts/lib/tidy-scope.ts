@@ -30,6 +30,7 @@
  */
 import { computeAffected, UNKNOWN_BASE } from './affected.ts';
 import { PINNED_CLANG_TIDY } from './prereqs.ts';
+import { IGNORE_GCC_PCH } from './tidy-gcc.ts';
 
 /** The build tree whose compile_commands.json clang-tidy reads. */
 export const TIDY_BUILD_DIR = 'build/dev';
@@ -285,6 +286,7 @@ export const tidyArgv = (file: string, extra: string[]) => [
   '-p',
   TIDY_BUILD_DIR,
   /^[@-]/.test(file) ? `./${file}` : file,
+  IGNORE_GCC_PCH,
   ...extra,
 ];
 

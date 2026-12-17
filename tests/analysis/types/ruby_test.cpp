@@ -277,6 +277,34 @@ TEST(TypesRuby, AMethodOfAClassWithAncestorsNamesNoConstantDeclaredAfterIt) {
         << "Mixin::Item before Child::Item is declared";
     EXPECT_EQ(stored(base + "class Child\n" + body, "Child::f"), "::Child::Item")
         << "no ancestor: a forward reference";
+    // An `include` the body runs under a condition is an ancestor too.
+    const std::string mixin = "module Mixin\n  class Item\n  end\nend\n";
+    for (const std::string include :
+         {"  include Mixin if true\n", "  if ENV['X']\n    include Mixin\n  end\n",
+          "  unless ENV['X']\n    include Mixin\n  end\n", "  begin\n    include Mixin\n  end\n"}) {
+        EXPECT_EQ(stored(mixin + "class Child\n" + include + body, "Child::f"), "") << include;
+    }
+}
+
+// Ruby looks a constant up in the class's ancestors before the top level: in
+// a class with an ancestor, a name its own nesting does not answer may be the
+// ancestor's, which this file need not show. A nested class's `include` is
+// that class's alone.
+TEST(TypesRuby, AnAncestorsConstantComesBeforeTheTopLevels) {
+    const std::string items = "class Item\nend\nmodule M\n  class Item\n  end\nend\n";
+    EXPECT_EQ(stored(items + "class C\n  include M\n  def f = Item.new\nend\n", "C::f"), "")
+        << "M::Item, not ::Item";
+    EXPECT_EQ(stored(items + "class C < Object\n  def f = Item.new\nend\n", "C::f"), "")
+        << "a superclass of another file may hold an Item";
+    EXPECT_EQ(stored(items + "class C\n  def f = Item.new\nend\n", "C::f"), "::Item")
+        << "no ancestor: the top level's";
+    EXPECT_EQ(stored(items + "class C\n  class Inner\n    include M\n  end\n"
+                             "  def f = Item.new\nend\n",
+                     "C::f"),
+              "::Item")
+        << "Inner's ancestor is not C's";
+    EXPECT_EQ(stored(items + "class C\n  include M\n  def f = ::Item.new\nend\n", "C::f"), "::Item")
+        << "spelled from the top level";
 }
 
 // `class Base < Base` in a module reads its superclass before the class it

@@ -29,7 +29,7 @@ TEST_P(TypedGain, IsPinnedAndLosesNoCertainEdge) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Languages, TypedGain,
-                         ::testing::Values(Gain{"ruby", 11, 2}, Gain{"csharp", 9, 4},
+                         ::testing::Values(Gain{"ruby", 4, 0}, Gain{"csharp", 9, 4},
                                            Gain{"kotlin", 4, 6}, Gain{"php", 8, 9}),
                          [](const auto& param_info) { return param_info.param.language; });
 

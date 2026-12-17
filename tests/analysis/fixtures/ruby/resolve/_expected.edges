@@ -41,6 +41,6 @@ script.rb -references[resolved]-> lib/traits.rb:Traits
 script.rb -references[resolved]-> lib/traits.rb:Traits::Costs
 test/shapes/circle_test.rb -imports[resolved]-> lib/shapes/circle.rb
 test/shapes/circle_test.rb -tests[synthesized]-> lib/shapes/circle.rb
-test/shapes/circle_test.rb:CircleTest::test_area -calls[resolved]-> lib/shapes/circle.rb:Shapes::Circle::area
+test/shapes/circle_test.rb:CircleTest::test_area -calls_candidate[heuristic of 1]-> lib/shapes/circle.rb:Shapes::Circle::area
 test/shapes/circle_test.rb:CircleTest::test_area -instantiates[resolved]-> lib/shapes/circle.rb:Shapes::Circle
 test/shapes/circle_test.rb:CircleTest::test_area -references[resolved]-> lib/shapes/circle.rb:Shapes

@@ -10,18 +10,25 @@ app/services/checkout.rb:Checkout::DEFAULT -references_candidate[heuristic of 5]
 app/services/checkout.rb:Checkout::DEFAULT -references_candidate[heuristic of 5]-> lib/shop/pool.rb:Shop
 app/services/checkout.rb:Checkout::DEFAULT -references_candidate[heuristic of 5]-> lib/shop/repo.rb:Shop
 app/services/checkout.rb:Checkout::DEFAULT -references_candidate[heuristic of 5]-> lib/shop/store.rb:Shop
+app/services/checkout.rb:Checkout::call -calls[heuristic]-> lib/shop/repo.rb:Shop::Repo::find
 app/services/checkout.rb:Checkout::call -calls[resolved]-> app/services/checkout.rb:Checkout::repo
 app/services/checkout.rb:Checkout::call -calls[resolved]-> lib/shop/base.rb:Shop::Base::audit
 app/services/checkout.rb:Checkout::call -calls[resolved]-> lib/shop/cache.rb:Shop::Cache::put
-app/services/checkout.rb:Checkout::call -calls[resolved]-> lib/shop/repo.rb:Shop::Repo::cache
-app/services/checkout.rb:Checkout::call -calls[resolved]-> lib/shop/repo.rb:Shop::Repo::find
-app/services/checkout.rb:Checkout::call -calls[resolved]-> lib/shop/repo.rb:Shop::Repo::store
-app/services/checkout.rb:Checkout::call -calls[resolved]-> lib/shop/store.rb:Shop::Store::get
 app/services/checkout.rb:Checkout::call -calls[resolved]-> lib/shop/store.rb:Shop::Store::open
-app/services/checkout.rb:Checkout::call -calls[resolved]-> lib/shop/store.rb:Shop::Store::put
-app/services/checkout.rb:Checkout::call -calls[resolved]-> lib/shop/store.rb:Shop::Store::where
 app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 1]-> lib/shop/cache.rb:Shop::Cache::put
+app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 1]-> lib/shop/repo.rb:Shop::Repo::cache
 app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 1]-> lib/shop/repo.rb:Shop::Repo::clock
+app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 1]-> lib/shop/repo.rb:Shop::Repo::find
+app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 2]-> app/services/notes.rb:Notes::store
+app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 2]-> lib/shop/cache.rb:Shop::Cache::where
+app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 2]-> lib/shop/repo.rb:Shop::Repo::store
+app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 2]-> lib/shop/store.rb:Shop::Store::where
+app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 3]-> lib/shop/cache.rb:Shop::Cache::get
+app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 3]-> lib/shop/cache.rb:Shop::Cache::put
+app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 3]-> lib/shop/store.rb:Shop::Store::get
+app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 3]-> lib/shop/store.rb:Shop::Store::put
+app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 3]-> lib/store.rb:Store::get
+app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 3]-> lib/store.rb:Store::put
 app/services/checkout.rb:Checkout::call -instantiates[resolved]-> lib/shop/repo.rb:Shop::Repo
 app/services/checkout.rb:Checkout::call -reads[resolved]-> app/services/checkout.rb:Checkout::@repo
 app/services/checkout.rb:Checkout::call -references[resolved]-> app/services/checkout.rb:Checkout::DEFAULT
@@ -39,8 +46,8 @@ app/services/checkout.rb:Checkout::initialize -references_candidate[heuristic of
 app/services/checkout.rb:Checkout::initialize -references_candidate[heuristic of 5]-> lib/shop/repo.rb:Shop
 app/services/checkout.rb:Checkout::initialize -references_candidate[heuristic of 5]-> lib/shop/store.rb:Shop
 app/services/checkout.rb:Checkout::repo -reads[resolved]-> app/services/checkout.rb:Checkout::@repo
-app/services/checkout.rb:Checkout::unproven -calls[resolved]-> lib/shop/repo.rb:Shop::Repo::either
-app/services/checkout.rb:Checkout::unproven -calls[resolved]-> lib/shop/repo.rb:Shop::Repo::fallback
+app/services/checkout.rb:Checkout::unproven -calls_candidate[heuristic of 1]-> lib/shop/repo.rb:Shop::Repo::either
+app/services/checkout.rb:Checkout::unproven -calls_candidate[heuristic of 1]-> lib/shop/repo.rb:Shop::Repo::fallback
 app/services/checkout.rb:Checkout::unproven -calls_candidate[heuristic of 3]-> lib/shop/cache.rb:Shop::Cache::get
 app/services/checkout.rb:Checkout::unproven -calls_candidate[heuristic of 3]-> lib/shop/cache.rb:Shop::Cache::put
 app/services/checkout.rb:Checkout::unproven -calls_candidate[heuristic of 3]-> lib/shop/store.rb:Shop::Store::get
@@ -77,8 +84,8 @@ app/services/notes.rb:Printer::peek -calls_candidate[heuristic of 1]-> app/servi
 app/services/notes.rb:Printer::peek -calls_candidate[heuristic of 3]-> lib/shop/cache.rb:Shop::Cache::get
 app/services/notes.rb:Printer::peek -calls_candidate[heuristic of 3]-> lib/shop/store.rb:Shop::Store::get
 app/services/notes.rb:Printer::peek -calls_candidate[heuristic of 3]-> lib/store.rb:Store::get
+app/services/notes.rb:Printer::print -calls[heuristic]-> lib/shop/store.rb:Shop::Store::put
 app/services/notes.rb:Printer::print -calls[resolved]-> app/services/notes.rb:Notes::store
-app/services/notes.rb:Printer::print -calls[resolved]-> lib/shop/store.rb:Shop::Store::put
 app/services/notes.rb:Printer::print -calls_candidate[heuristic of 3]-> app/services/checkout.rb:Checkout::call
 app/services/notes.rb:Printer::print -calls_candidate[heuristic of 3]-> lib/shop/base.rb:Shop::Base::call
 app/services/notes.rb:Printer::print -calls_candidate[heuristic of 3]-> lib/shop/base.rb:Shop::Base::call

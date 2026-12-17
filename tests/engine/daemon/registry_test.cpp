@@ -238,7 +238,7 @@ TEST_F(RegistryTest, ClosingDuringTheFirstIndexDoesNotFinishIt) {
         session::WorkspaceRegistry registry(o);
         const session::Lease lease = registry.acquire(repo("a"));
         cache_dir = lease.host().status().cache_dir;
-        EXPECT_TRUE(lease.host().settle({}, 0ms).timed_out); // queued, answered without it
+        EXPECT_TRUE(lease.host().settle({}, 20ms).timed_out); // queued, answered without it
         ASSERT_EQ(opening.get_future().wait_for(deadline), std::future_status::ready);
     }
     EXPECT_FALSE(fs::exists(cache_dir / "index.ulix")) << "the first index ran to the end";

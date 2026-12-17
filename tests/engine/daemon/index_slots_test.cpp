@@ -274,29 +274,48 @@ TEST_F(SharedSlotsTest, WithEverySlotBusyAWorkspaceStillAnswersAndWaitsToIndexTh
         test::wait_until([&] { return registry.options().host.slots->try_take().has_value(); }));
 }
 
-// A chunk is often ready before a waiting request first looks at its clock and its
-// token: both are looked at between two chunks too, or the request runs past them.
-TEST_F(SharedSlotsTest, ASettleOutOfTimeOrStoppedPostsNoFurtherChunk) {
-    test::make_chain_repo(repo("a"), "alpha", 60);
-    auto o = options(1);
-    o.host.tick = 1h; // the background had its turn while the slot was taken
-    session::WorkspaceRegistry registry(std::move(o));
+TEST_F(SharedSlotsTest, ASettleOutOfTimeOrStoppedAtTheStartPostsNothing) {
+    test::make_chain_repo(repo("a"), "alpha", 5);
+    session::WorkspaceRegistry registry(options(1));
     const session::Lease a = registry.acquire(repo("a"));
-    auto busy = registry.options().host.slots->try_take();
-    const auto before = a.host().prepare({{}, "alphaFn7"}, {}, deadline);
-    ASSERT_FALSE(before.timed_out);
-    busy.reset();
-    const std::size_t files = before.snapshot->files().size();
-
-    const auto late = a.host().settle({}, 0ms);
-    EXPECT_TRUE(late.timed_out);
-    EXPECT_EQ(late.snapshot->files().size(), files) << "indexed on after its deadline";
-
+    EXPECT_TRUE(a.host().settle({}, 0ms).timed_out);
     std::stop_source stopped;
     stopped.request_stop();
     EXPECT_THROW(static_cast<void>(a.host().settle(stopped.get_token(), deadline)),
                  core::Cancelled);
-    EXPECT_EQ(a.host().latest()->files().size(), files) << "indexed on after its client left";
+    EXPECT_FALSE(a.host().loaded()) << "it woke the workspace for nobody";
+}
+
+// A chunk is often ready before a waiting request first looks at its clock and its
+// token: both are looked at between two chunks too, or the request runs past them.
+TEST_F(SharedSlotsTest, ASettleStoppedOnTheWayPostsNoFurtherChunk) {
+    test::make_chain_repo(repo("a"), "alpha", 100); // two looks a chunk
+    std::stop_source stopped;
+    std::atomic<int> looks{1000}; // past the one that stops it until a chunk is next
+    auto o = options(1);
+    o.host.tick = 1h; // only the settle makes it look
+    o.host.integrate_all_below = 1;
+    o.host.first_chunk = o.host.max_chunk = 1; // each ready at once, and looking for events
+    o.host.watcher = [&](const fs::path&) {
+        return std::make_unique<LookWatcher>([&](auto& /*events*/) {
+            if (++looks == 10) { // the language is loaded: steps are quick from here
+                stopped.request_stop();
+            }
+        });
+    };
+    session::WorkspaceRegistry registry(std::move(o));
+    const auto slots = registry.options().host.slots;
+    auto busy = slots->try_take();
+    const session::Lease a = registry.acquire(repo("a"));
+    auto looks_at_the_end = std::async(std::launch::async, [&] {
+        EXPECT_THROW(static_cast<void>(a.host().settle(stopped.get_token(), deadline)),
+                     core::Cancelled);
+        return looks.load();
+    });
+    ASSERT_TRUE(test::wait_until([&] { return slots->waiting() == 1; }));
+    looks = 0;
+    busy.reset();
+    EXPECT_LT(looks_at_the_end.get(), 100) << "it ran on after its client left";
     EXPECT_FALSE(a.host().settle({}, deadline).timed_out);
 }
 

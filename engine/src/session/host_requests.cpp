@@ -3,6 +3,8 @@
 // workspace_host.cpp.
 #include "session/host_impl.hpp"
 
+#include <algorithm>
+
 namespace ulsp::session {
 namespace {
 
@@ -24,7 +26,8 @@ bool in_time(const std::stop_token& stop, std::chrono::steady_clock::time_point 
 template <class T>
 bool ready(const std::future<T>& done, const std::stop_token& stop,
            std::chrono::steady_clock::time_point until) {
-    while (done.wait_for(stop_poll) != std::future_status::ready) {
+    const auto look = [&] { return std::min(std::chrono::steady_clock::now() + stop_poll, until); };
+    while (done.wait_until(look()) != std::future_status::ready) {
         if (!in_time(stop, until)) {
             return false;
         }
@@ -68,7 +71,7 @@ Answerable WorkspaceHost::settle(const std::stop_token& stop, std::chrono::milli
     // Shared with the step in flight: a caller that gives up ends it after that chunk.
     std::shared_ptr<IndexSlots::Slot> slot;
     for (bool first = true;; first = false) {
-        if (!first && !in_time(stop, until)) { // each step may have been a quick one
+        if (!in_time(stop, until)) { // each step may have been a quick one
             return Answerable{latest(), true};
         }
         touch();

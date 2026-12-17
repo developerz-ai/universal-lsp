@@ -316,7 +316,7 @@ TEST_F(OffloadTest, TheHourCountsFromTheEndOfTheLastRequest) {
     gate_->close();
     ASSERT_TRUE(gate_->holds());
     // Queued behind the held thread: still in flight at the deadline.
-    EXPECT_TRUE(a.host().settle({}, 0ms).timed_out);
+    EXPECT_TRUE(a.host().settle({}, 20ms).timed_out);
     clock_.advance(1h);
     EXPECT_EQ(registry.tick(), 1U);
     gate_->open();

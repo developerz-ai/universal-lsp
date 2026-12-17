@@ -44,7 +44,7 @@ export function minutesArg(p: Parsed, command: string, fallback: number): number
   const raw = p.positional[0];
   if (raw === undefined) return fallback;
   const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0)
+  if (!Number.isFinite(n * 60_000) || n <= 0)
     throw new QaError(`${command} minutes must be a finite number > 0, got ${raw}`);
   return n;
 }

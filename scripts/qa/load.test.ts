@@ -99,7 +99,7 @@ describe('a long run', () => {
 
   it('has an end', () => {
     const minutes = (...args: string[]) => minutesArg(parseArgs(args), 'load', 3);
-    for (const raw of ['Infinity', 'NaN', '0', '-1', 'ten', '']) {
+    for (const raw of ['Infinity', '1e308', 'NaN', '0', '-1', 'ten', '']) {
       expect(() => minutes(raw)).toThrow('load minutes');
     }
     expect(minutes('0.5')).toBe(0.5);

@@ -78,6 +78,56 @@ void Lookup::rust_depend(RustTrace trace) {
     }
 }
 
+std::optional<std::uint32_t> Lookup::rust_macro_block(std::uint32_t at) {
+    // The last block to begin at or before `at`; those around it that hold `at` are
+    // the ones around `at`, the innermost first.
+    const auto& blocks = self_.macro_blocks;
+    const auto after = std::ranges::upper_bound(blocks, at, {},
+                                                [](const auto& block) { return block.span.begin; });
+    auto b =
+        after == blocks.begin() ? kNone : static_cast<std::uint32_t>(after - blocks.begin() - 1);
+    for (; b != kNone; b = blocks[b].around) {
+        ++ws_.candidates_examined;
+        const auto& block = blocks[b];
+        if (at < block.span.end &&
+            (block.opaque || std::ranges::any_of(block.standard, [&](Sid name) {
+                 return rust_macro_renamed(name, at);
+             }))) {
+            return block.span.begin;
+        }
+    }
+    return std::nullopt;
+}
+
+bool Lookup::rust_macro_renamed(Sid name, std::uint32_t at) {
+    // `println!` is the standard one unless a macro of its name is declared in the
+    // workspace, or what is in view at `at` may bring another in: a `use` that binds
+    // the name, a glob through which the name leads anywhere or out of the workspace,
+    // or a crate named alone (`#[macro_use] extern crate`).
+    const auto text = ws_.strings.str(name);
+    consult(text);
+    if (std::ranges::any_of(ws_.names.by_name(name),
+                            [](const auto& e) { return e.kind == DefKind::macro; })) {
+        return true;
+    }
+    const auto& uses = ws_.rust.uses(file_);
+    bool renamed = std::ranges::any_of(
+        uses.all, [](const RustUse& use) { return use.path.size() == 1 && !use.glob; });
+    uses.named.around(name, at, [&](const auto&) {
+        renamed = true;
+        return false;
+    });
+    RustTrace trace;
+    uses.globs.around(0, at, [&](const auto& entry) {
+        const auto through =
+            ws_.rust.through(file_, uses.all[entry.row], text, RefContext::call, trace);
+        renamed = renamed || !through.refs.empty() || through.external;
+        return !renamed;
+    });
+    rust_depend(trace);
+    return renamed;
+}
+
 RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32_t enclosing) {
     const auto name = consult(text);
     enclosing = rust_around(enclosing);
@@ -105,15 +155,7 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
         }
     }
     std::ranges::sort(locals, std::greater{});
-    // A macro called where an item may stand, in a block around the use, may write an
-    // item of this name there: an answer from outside that block is no certain one.
-    std::optional<std::uint32_t> opaque; // where the innermost such block begins
-    for (const auto block : facts_.macro_blocks) {
-        if (block.begin <= at && at < block.end && block.begin >= opaque.value_or(0)) {
-            opaque = block.begin;
-        }
-    }
-    const auto outside = [&](std::uint32_t begin) { return opaque && begin < *opaque; };
+    const auto opaque = rust_macro_block(at);
     // The innermost level hides those around it, unless an `#[cfg]` may leave all of
     // it out: then the next one out is an answer too, down to the module's.
     std::vector<std::uint32_t> items; // several when `#[cfg]` picks one
@@ -150,9 +192,16 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     });
     RustTrace trace;
     bool doubt = false;
+    // In a block a macro may write any item into, only an item written in a block
+    // inside it is certain: whatever else answers, it may write one that hides it.
+    const auto nested = [&](SymRef ref) {
+        const auto block =
+            ref.file == file_ && ref.def != kNone ? facts_.block_of(ref.def) : extract::Span{};
+        return !block.empty() && block.begin > *opaque;
+    };
     const auto done = [&](RustFound found) {
         rust_depend(trace);
-        found.doubt = found.doubt || doubt;
+        found.doubt = found.doubt || doubt || (opaque && !std::ranges::all_of(found.refs, nested));
         return found;
     };
     for (std::size_t i = 0; i < steps.size();) {
@@ -178,8 +227,8 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
             continue;
         }
         if (!found.refs.empty() || found.external) {
-            found.doubt = found.doubt || (missed && !level.glob) || outside(level.begin);
-            return done(std::move(found)); // `missed`: an `#[cfg]` picks another `use`
+            found.doubt = found.doubt || (missed && !level.glob); // `#[cfg]`
+            return done(std::move(found));
         }
     }
     RustFound local;
@@ -187,7 +236,6 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
         local.refs.push_back({file_, item});
     }
     if (settled) {
-        local.doubt = outside(facts_.block_of(items.front()).begin);
         return done(std::move(local));
     }
     auto found = ws_.rust.item(here, text, need, here, trace);
@@ -201,11 +249,6 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
         found.add(local);
         found.doubt = true; // every item around may be left out by its `#[cfg]`
     }
-    // The macro called is none of the items it writes.
-    found.doubt = found.doubt || (opaque && std::ranges::any_of(found.refs, [&](SymRef ref) {
-                                      return ref.file != file_ || ref.def == kNone ||
-                                             defs.kind[ref.def] != DefKind::macro;
-                                  }));
     return done(std::move(found));
 }
 

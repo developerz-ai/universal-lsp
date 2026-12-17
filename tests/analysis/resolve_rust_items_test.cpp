@@ -196,6 +196,8 @@ TEST(RustCfg, EveryAttributeThatCanRemoveAnItemMakesItConditional) {
          {"#[cfg_attr(windows, cfg(any()))]", "#[cfg_attr(unix, inline, cfg(any()))]",
           "#[cfg_attr(all(unix, test), cfg_attr(windows, cfg(any())))]", "#[test]",
           "#[tokio::test]", "#[bench]", "#[cfg_attr(windows, tokio::test)]",
+          "#[cfg_attr(unix, /* reason */ cfg(any()))]", "#[cfg_attr(unix, // why\n cfg(any()))]",
+          "#[cfg_attr(unix, tokio /* x */ :: /* y */ test)]",
           "#[cfg_attr(unix, inline, ::core::prelude::v1::test)]"}) {
         SCOPED_TRACE(attribute);
         const auto found =
@@ -216,27 +218,95 @@ TEST(RustCfg, EveryAttributeThatCanRemoveAnItemMakesItConditional) {
 }
 
 // A macro called where an item may stand can write any item into its block, as a
-// glob of unknown content would: what the block could hide is never certain there.
-// A block with no such call, an item written below the call, and the standard
-// macros, which write no item, keep their answers.
-TEST(RustCfg, AMacroCallInABlockMayHideAnyName) {
-    const auto found = edges({{"src/lib.rs", "macro_rules! def { () => { fn f() {} } }\nfn f() {}\n"
-                                             "fn run() { def!(); f(); }\n"
-                                             "fn braced() { def! {} f(); }\n"
-                                             "fn plain() { f(); }\n"
-                                             "fn printing() { println!(\"x\"); f(); }\n"
-                                             "fn outer() { { def!(); } f(); }\n"
-                                             "fn inside() { def!(); { fn f() {} f(); } }\n"}});
+// glob of unknown content would: in that block no answer is certain but an item
+// written in a block inside it. A block with no such call keeps its answers, and so
+// does one that calls a standard macro nothing in the workspace or the file renames.
+TEST(RustMacroBlocks, NothingButANestedItemIsCertainInOne) {
+    const auto found =
+        edges({{"src/lib.rs", "mod a;\nmacro_rules! def { () => { fn f() {} } }\nfn f() {}\n"
+                              "fn run() { def!(); f(); }\n"
+                              "fn braced() { def! {} f(); }\n"
+                              "fn plain() { f(); }\n"
+                              "fn printing() { println!(\"x\"); f(); }\n"
+                              "fn outer() { { def!(); } f(); }\n"
+                              "fn inside() { def!(); { fn f() {} f(); } }\n"
+                              "fn same() { def!(); fn f() {} f(); }\n"
+                              "fn glob() { use crate::a::*; def!(); g(); }\n"
+                              "fn used() { use crate::a::g; def!(); g(); }\n"},
+               {"src/a.rs", "pub fn g() {}\n"}});
     for (const std::string from : {"run", "braced"}) {
-        expect_no(found, "src/lib.rs:" + from + " -calls[resolved]-> src/lib.rs:f");
+        expect_no(found, "src/lib.rs:" + from + " -calls[resolved]");
         expect(found, "src/lib.rs:" + from + " -calls_candidate[heuristic of 1]-> src/lib.rs:f");
-        // The call names the macro itself, which is no item the call writes.
-        expect(found, "src/lib.rs:" + from + " -calls[resolved]-> src/lib.rs:def");
+        // A macro may write macros too: the one called is a candidate as well.
+        expect(found, "src/lib.rs:" + from + " -calls_candidate[heuristic of 1]-> src/lib.rs:def");
     }
     for (const std::string from : {"plain", "printing", "outer"}) {
         expect(found, "src/lib.rs:" + from + " -calls[resolved]-> src/lib.rs:f");
     }
     expect(found, "src/lib.rs:inside -calls[resolved]-> src/lib.rs:inside::f");
+    expect(found, "src/lib.rs:same -calls_candidate[heuristic of 1]-> src/lib.rs:same::f");
+    for (const std::string from : {"glob", "used"}) {
+        expect(found, "src/lib.rs:" + from + " -calls_candidate[heuristic of 1]-> src/a.rs:g");
+    }
+}
+
+// `println!` writes no item only when it is the standard one: a macro of its name
+// anywhere in the workspace, an import of the name, or a glob in the file may make
+// it another.
+TEST(RustMacroBlocks, AStandardMacroIsProvenBeforeItIsTrusted) {
+    const std::string body = "fn f() {}\nfn run() { println!(\"x\"); f(); }\n";
+    const std::map<std::string, Files> worlds{
+        {"defined elsewhere",
+         {{"src/lib.rs", "mod m;\n" + body}, {"src/m.rs", "macro_rules! println { () => {} }\n"}}},
+        {"imported",
+         {{"src/lib.rs", "mod m;\nuse crate::m::show as println;\n" + body},
+          {"src/m.rs", "pub fn show() {}\n"}}},
+        {"glob of another crate", {{"src/lib.rs", "use other::*;\n" + body}}},
+        {"glob that leads to one",
+         {{"src/lib.rs", "mod m;\nuse crate::m::*;\n" + body},
+          {"src/m.rs", "pub use other::show as println;\n"}}}};
+    for (const auto& [name, files] : worlds) {
+        SCOPED_TRACE(name);
+        const auto found = edges(files);
+        expect_no(found, "src/lib.rs:run -calls[resolved]-> src/lib.rs:f");
+        expect(found, "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:f");
+    }
+    // `mod tests { use super::*; .. assert!(..) }`: a glob of this crate that has no
+    // macro of the name leaves the standard one, and a block's value is no statement.
+    const auto kept = edges({{"src/lib.rs", "mod m;\nuse crate::m::*;\n" + body +
+                                                "macro_rules! one { () => { 1 } }\n"
+                                                "fn value() -> u8 { f(); one!() }\n"},
+                             {"src/m.rs", "pub fn g() {}\n"}});
+    expect(kept, "src/lib.rs:run -calls[resolved]-> src/lib.rs:f");
+    expect(kept, "src/lib.rs:value -calls[resolved]-> src/lib.rs:f");
+}
+
+// Which macro block holds a use is found without reading every block of the file.
+TEST(RustMacroBlocks, FindingTheBlockReadsFewOfThem) {
+    const auto work = [](int n) {
+        std::string text = "macro_rules! def { () => {} }\nfn f() {}\n";
+        for (int i = 0; i < n; ++i) {
+            text += "fn g" + std::to_string(i) + "() { def!(); f(); }\n";
+        }
+        graph::CodeGraph g;
+        test::load(g, {{"src/lib.rs", text}});
+        return g.resolver().stats().candidates_examined;
+    };
+    const auto few = work(40);
+    EXPECT_LT(work(400), 15 * few);
+}
+
+// A path of any depth is read without recursion: one of 230 000 segments, a line
+// each so that the file is no minified one, nearly as long as a file read may be.
+TEST(RustMacroBlocks, ADeepPathIsReadWithoutRecursion) {
+    std::string path;
+    for (int i = 0; i < 230000; ++i) {
+        path += "a::\n";
+    }
+    const auto found =
+        edges({{"src/lib.rs", "fn f() {}\nfn run() {\n#[" + path + "test]\nfn f() {}\nf();\n}\n"}});
+    expect_no(found, "src/lib.rs:run -calls[resolved]-> src/lib.rs:f");
+    expect(found, "src/lib.rs:run -calls_candidate[heuristic of 2]-> src/lib.rs:f");
 }
 
 // ---- what is half typed

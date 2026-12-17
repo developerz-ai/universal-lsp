@@ -173,6 +173,18 @@ struct FileRecord {
     Index exports;
     /// Rust: every definition by its qualified name (`a::b::f`), which a path asks for.
     Index rust_qualified;
+
+    /// Rust: each block of FileFacts::macro_blocks once, by where it begins, with the
+    /// nearest one around it (kNone at the top) and the standard macros it calls
+    /// (every other call makes it opaque whatever the names say).
+    struct MacroBlock {
+        extract::Span span;
+        std::uint32_t around = extract::kNone;
+        bool opaque = false;
+        std::vector<Sid> standard;
+    };
+
+    std::vector<MacroBlock> macro_blocks;
     /// Some import statement re-exports (`export * from`): exports is not all.
     bool reexports = false;
     /// Binding name -> rows of facts.bindings, by scope (the one index whose rows are

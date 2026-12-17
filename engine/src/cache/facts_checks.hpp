@@ -68,7 +68,8 @@ inline void check_strings(const ByteReader& in, const analysis::extract::FileFac
                                                                    &f.bindings.name,
                                                                    &f.bindings.type,
                                                                    &f.code_spans.text,
-                                                                   &f.code_spans.section}) {
+                                                                   &f.code_spans.section,
+                                                                   &f.macro_names}) {
         if (std::ranges::any_of(*column, [&](analysis::extract::StrRef s) {
                 return std::uint64_t{s.offset} + s.length > f.strings.size();
             })) {

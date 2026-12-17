@@ -209,7 +209,8 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     fns_.push_back({.result = ret,
                     .annotated = annotated,
                     .adopt_promise = adopt_promise,
-                    .ignore_returns = yielding});
+                    .ignore_returns = yielding,
+                    .defined_at = ts_node_start_byte(n)});
     const auto* br = rule(body);
     if (const auto only = br == nullptr ? TSNode{} : field(body, br->value);
         br != nullptr && br->role == Role::scope && !ts_node_is_null(only)) {

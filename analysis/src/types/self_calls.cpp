@@ -132,7 +132,7 @@ void Generator::open_class(TSNode n, const NodeRule& r, int depth) {
         if (ts_node_type(c) != r.extends || named(c).empty()) {
             continue;
         }
-        const auto above = declared_constant(text(named(c).front()), false, runs_at(n));
+        const auto above = declared_constant(text(named(c).front()), false, runs_at(c));
         if (above == kNoId) {
             solver_.klass(sym).superclass_elsewhere = true; // another file's
             continue;
@@ -273,11 +273,14 @@ void Generator::attribute_member(TSNode symbol, const AttributeRule& r, Sym klas
 
 // ---- types named by their path ----------------------------------------------
 
-std::uint32_t Generator::runs_at(TSNode n) const {
-    return fns_.empty() ? ts_node_start_byte(n) : kOnceLoaded;
+Generator::Runs Generator::runs_at(TSNode n) const {
+    if (fns_.empty()) {
+        return {.from = ts_node_start_byte(n), .to = ts_node_start_byte(n)};
+    }
+    return {.from = fns_.back().defined_at, .to = UINT32_MAX};
 }
 
-TermId Generator::declared_constant(std::string_view name, bool absolute, std::uint32_t at) {
+TermId Generator::declared_constant(std::string_view name, bool absolute, Runs when) {
     if (rules_.nested_types.empty()) {
         return kNoId;
     }
@@ -285,27 +288,36 @@ TermId Generator::declared_constant(std::string_view name, bool absolute, std::u
         name.remove_prefix(rules_.nested_types.size());
         absolute = true;
     }
-    const auto meant = [this, at](std::string_view path) {
-        if (const auto from = declared_from_.find(path);
-            from != declared_from_.end() && from->second > at) {
-            return kNoId; // declared after the code that reads it runs
-        }
-        if (const auto it = constants_.find(path); it != constants_.end()) {
-            return it->second; // assigned: the class of that name is one of its values
-        }
-        const auto it = declared_types_.find(path);
-        return it == declared_types_.end() ? kNoId : store_.statics(it->second);
-    };
-    std::string path;
+    // The paths it may name, innermost first; at a point, the first declared by then.
+    std::vector<std::string> paths;
     for (auto i = absolute ? 0 : owners_.size(); i-- > 0;) {
-        path = owners_[i];
-        path += rules_.nested_types;
-        path += name;
-        if (const auto type = meant(path); type != kNoId) {
-            return type;
-        }
+        paths.push_back(owners_[i] + rules_.nested_types + std::string(name));
     }
-    return meant(name);
+    paths.emplace_back(name);
+    const auto named_at = [&](std::uint32_t point) {
+        for (std::size_t i = 0; i < paths.size(); ++i) {
+            const auto from = declared_from_.find(paths[i]);
+            if (from != declared_from_.end() && from->second <= point) {
+                return i;
+            }
+        }
+        return paths.size();
+    };
+    // Declarations only add names: the same answer first and last is the
+    // answer throughout. Where none of this file answers yet, a forward
+    // reference as everywhere, the one declared later is the only one.
+    const auto meant = named_at(when.to);
+    if (const auto first = named_at(when.from); first != paths.size() && first != meant) {
+        return store_.unknown(); // `::Base` before `M::Base` is declared, `M::Base` after
+    }
+    if (meant == paths.size()) {
+        return kNoId;
+    }
+    if (const auto it = constants_.find(paths[meant]); it != constants_.end()) {
+        return it->second; // assigned: the class of that name is one of its values
+    }
+    const auto it = declared_types_.find(paths[meant]);
+    return it == declared_types_.end() ? kNoId : store_.statics(it->second);
 }
 
 std::string Generator::type_path(std::string_view name, std::string_view owner) const {
@@ -352,7 +364,15 @@ void Generator::find_declared_types(TSNode root) {
                 }
                 owner = type_path(text(name), owner);
                 declared_types_.emplace(owner, store_.intern(owner));
-                first_declared(owner, ts_node_start_byte(n));
+                // It exists once its superclass is read: `class Base < Base`
+                // names the Base around it.
+                auto from = ts_node_end_byte(name);
+                for (const auto c : r->extends.empty() ? std::vector<TSNode>{} : named(n)) {
+                    if (ts_node_type(c) == r->extends) {
+                        from = std::max(from, ts_node_end_byte(c));
+                    }
+                }
+                first_declared(owner, from);
             }
         }
         if (const auto name = factory_class(n); !ts_node_is_null(name)) {

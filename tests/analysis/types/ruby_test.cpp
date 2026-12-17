@@ -244,11 +244,31 @@ TEST(TypesRuby, ALaterDeclarationDoesNotChangeWhatAnEarlierStatementNamed) {
     const std::string first =
         kStore + "class Base\nend\nmodule M\n  FIRST = Base.new\n" + later + "end\n";
     EXPECT_EQ(stored(first, "M::FIRST"), "::Base");
-    const std::string called = kStore +
-                               "class Base\nend\nmodule M\n  class A\n"
-                               "    def f = Base.new\n  end\n" +
-                               later + "end\n";
-    EXPECT_EQ(stored(called, "M::A::f"), "::Store") << "run once M::Base exists: its `new`";
+}
+
+// A method's body runs whenever it is called, maybe while the file still
+// loads (`EARLY = A.new.f`): a constant it names is certain only when one
+// declaration answers at every point of the file.
+TEST(TypesRuby, AMethodNamesAConstantOnlyWhereNoLaterOneHidesAnother) {
+    const std::string later = "  class Base\n    def self.new = Store.new\n  end\n";
+    const std::string method = "  class A\n    def f = Base.new\n  end\n  EARLY = A.new.f\n";
+    EXPECT_EQ(stored(kStore + "class Base\nend\nmodule M\n" + method + later + "end\n", "M::A::f"),
+              "")
+        << "::Base before M::Base is declared, M::Base after";
+    EXPECT_EQ(stored(kStore + "module M\n" + method + later + "end\n", "M::A::f"), "::Store")
+        << "M::Base alone answers";
+    EXPECT_EQ(stored(kStore + "module M\n" + later + method + "end\nclass Base\nend\n", "M::A::f"),
+              "::Store")
+        << "M::Base hides ::Base from before ::Base exists";
+}
+
+// `class Base < Base` in a module reads its superclass before the class it
+// opens exists: the outer Base, never itself.
+TEST(TypesRuby, AClassIsNotItsOwnSuperclass) {
+    const std::string text = kStore + "class Base\n  def self.new = Store.new\nend\n"
+                                      "module M\n  class Base < Base\n  end\nend\n"
+                                      "made = M::Base.new\nmade.get(1)\n";
+    EXPECT_EQ(at(text, "made.get"), "Store") << "M::Base inherits ::Base's `new`";
 }
 
 TEST(TypesRuby, AModulesSelfIsWhoeverIncludesIt) {

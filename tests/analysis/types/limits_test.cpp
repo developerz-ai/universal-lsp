@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <ctime>
+#include <functional>
 #include <utility>
 
 namespace {
@@ -100,6 +101,48 @@ TEST(TypesLimits, WhatIsTooDeepToReadMayHoldAWrite) {
     EXPECT_EQ(made(0), "Store");
     EXPECT_EQ(made(1), "<none>") << "two definitions";
     EXPECT_EQ(made(2000), "<none>");
+}
+
+/// `language`'s rules with the row for `node` changed by `change`, read over `text`.
+bool reads(std::string_view language, const std::string& node,
+           const std::function<void(types::NodeRule&)>& change, const std::string& text) {
+    auto rules = *types::builtin_type_rules(language);
+    const auto row = std::ranges::find(rules.nodes, node, &types::NodeRule::node);
+    if (row == rules.nodes.end()) {
+        ADD_FAILURE() << "no row for " << node;
+        return false;
+    }
+    change(*row);
+    auto tree = parse::parse({.language = test::language(language).ts_language(),
+                              .bytes = text,
+                              .old_tree = nullptr,
+                              .included_ranges = {}},
+                             {})
+                    .value();
+    return !types::infer(rules, ts_tree_root_node(tree.get()), text,
+                         {.budget = types::kDefaultBudget, .stop = {}})
+                ->exhausted();
+}
+
+// A table a plugin may write, or one built any other way, never makes the walk
+// read the first of nothing.
+TEST(TypesLimits, ARowWhoseListsAreEmptyIsNoCrash) {
+    // The plugin loader refuses this one (compile_rules); the walk does not trust that.
+    EXPECT_TRUE(reads(
+        "php", "conditional_expression",
+        [](types::NodeRule& r) {
+            ASSERT_FALSE(r.value.empty());
+            std::vector<std::string>().swap(r.alternatives); // no storage: no stale first one
+        },
+        "<?php $x = $a ?: $b;\n"));
+    // A `return` row on a node with no children: no first token to look at.
+    EXPECT_TRUE(reads(
+        "ruby", "identifier",
+        [](types::NodeRule& r) {
+            r.role = types::Role::return_;
+            r.operators = {"return"};
+        },
+        "def f(x)\n  x\nend\n"));
 }
 
 /// Processor seconds of inferring `text`, the lesser of two.

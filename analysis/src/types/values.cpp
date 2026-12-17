@@ -80,7 +80,10 @@ TermId Generator::branch(TSNode n, const NodeRule& r, int depth) {
             placed.push_back(part(n, name));
         }
     }
-    if (!r.value.empty() && ts_node_is_null(field(n, r.alternatives.front()))) {
+    // A row with `value` and no alternatives is refused when the plugin loads;
+    // a table built otherwise reads it as no `value` at all.
+    if (!r.value.empty() && !r.alternatives.empty() &&
+        ts_node_is_null(field(n, r.alternatives.front()))) {
         tested = field(n, r.value); // PHP `$a ?: $b`: the condition, when it is something
         placed.push_back(tested);
     }

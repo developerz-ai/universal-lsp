@@ -334,6 +334,12 @@ TypeRuleTables types(const Table& table, std::string_view source) {
                           .constant = flag_at(n, "constant"),
                           .mixin = flag_at(n, "mixin"),
                           .block = flag_at(n, "block")};
+        if (rule.role == "branch" && !rule.value.empty() && rule.alternatives.empty()) {
+            fail_at(source, item_key("types.nodes", i) + ".value",
+                    "is a branch's value where the first of its `alternatives` is absent, and "
+                    "the row lists none",
+                    "list the alternatives, or drop `value`");
+        }
         for (std::size_t k = 0; k < i; ++k) {
             const auto& other = out.nodes[k];
             const bool operators = (other.role == "operator" && rule.role == "operator") ||

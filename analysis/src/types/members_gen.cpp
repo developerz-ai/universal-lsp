@@ -54,8 +54,8 @@ std::string_view member_name(std::string_view spelled) {
 
 /// `= x`, read once when the instance is made; C#'s `=> x` is read each time.
 bool assigned(TSNode value) {
-    return !ts_node_is_null(value) &&
-           std::string_view(ts_node_type(ts_node_prev_sibling(value))) == "=";
+    const auto before = ts_node_is_null(value) ? TSNode{} : ts_node_prev_sibling(value);
+    return !ts_node_is_null(before) && std::string_view(ts_node_type(before)) == "=";
 }
 
 } // namespace

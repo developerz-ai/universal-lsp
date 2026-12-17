@@ -204,6 +204,23 @@ TEST(EnginePluginSchema, TypeNodeWithTwoRoles) {
                               "{ node = 'integer', role = 'annotation', form = 'literal' }")}}));
 }
 
+// `value` is what a branch has where the first of its alternatives is absent:
+// with none, the row would ask for the first of nothing.
+TEST(EnginePluginSchema, ABranchValueNeedsAlternatives) {
+    const auto types = [](const std::string& rows) {
+        return manifest("x", "  types = { style = 'php', nodes = {" + rows + "} },\n");
+    };
+    EXPECT_EQ(load_error(types("{ node = 'conditional_expression', role = 'branch', "
+                               "value = 'condition' }")),
+              expect("key 'types.nodes[1].value' is a branch's value where the first of its "
+                     "`alternatives` is absent, and the row lists none (fix: list the "
+                     "alternatives, or drop `value`)"));
+    EXPECT_NO_THROW((void)test::from_files(
+        {{"plugin.lua", types("{ node = 'if', role = 'branch' },"
+                              "{ node = 'elvis', role = 'branch', value = 'condition', "
+                              "alternatives = { 'body' } }")}}));
+}
+
 TEST(EnginePluginSchema, NoPluginLua) {
     try {
         (void)test::from_files({});

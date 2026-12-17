@@ -222,18 +222,18 @@ files and rewrites only their edges.
   `paths`/`baseUrl`/`extends`, workspace package.json `exports`/`main` (a target
   in build output — `dist/`, `build/`, `lib/`, `out/`, `esm/`, `cjs/` — that the
   checkout does not hold maps to the `src/` file it was built from), and
-  re-exports followed through barrels (`export * from`, `export { a } from`, Rust's `pub use`,
-  ≤ 8 deep; a barrel's own definition shadows what it re-exports); Python
+  re-exports followed through barrels (`export * from`, `export { a } from`,
+  `export { f as run } from` to `f`, ≤ 8 deep; a barrel's own definition shadows what it
+  re-exports); Python
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
-  by `from . import x`; Rust crate root + `mod` files + `self`/`super`/`crate`
-  (inline `mod {}` aware), each path of `use a::{b, c::{D, E as F}}` on its own
-  (`resolve/imports_rust.cpp`); Go `go.mod` module path → package directory (no
+  by `from . import x`; Rust: see *Rust paths* below; Go `go.mod` module path → package directory (no
   `_test.go`); Java package path → class file, `.*` → directory, a Kotlin
   `a.b.X` → a Kotlin or Java file declaring that qualified name. The resolver
   probes package directories and class owners under the importer's
   visible roots (its Gradle/Maven source set + `main`, Kotlin and Java; else
   its nearest ancestor holding the name); PHP
-  `use A\B\C` → composer.json PSR-4 (longest prefix); Ruby
+  `use A\B\C` → composer.json PSR-4 (longest prefix), `use function A\f` → the files
+  declaring it; Ruby
   `require_relative`, `require` over `lib/`, `app/`, root, and Zeitwerk
   constant ↔ path (`lib/`, `app/*/`) to pick a reopened constant's home; C/C++
   includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
@@ -300,11 +300,26 @@ files and rewrites only their edges.
   module has itself when an includer overrides it. `Request.load` is certain for `def self.load` and
   for what `module_function` or `extend self` exposes, not for an instance method. `x.level = v`
   calls `level=`.
-- **Rust bare names** (`resolve/rust_names.cpp`) never reach an item of an `impl` or a trait
-  (`type Error`, `fn default`): only a path does, `Self::Error`, `Line::default`. A module is one
-  file's, so another file's `tests::Result` is not this one's `Result`. A `use` inside a function
-  holds in that function and hides the item around it; two of one name in one function give
-  candidates, since which block each stands in is not recorded.
+- **Where an import is in view** (`Imports::visible`, `extract/import_scopes.cpp`): in the block,
+  function body, class or inline module it is written in, for Python, ECMAScript's `require`, Lua,
+  Zig, GDScript, Elixir and Rust; in its namespace for C# and PHP. The innermost scope that has the
+  name wins. Two imports of one name in one scope (`try: from a import f` / `except ImportError:
+  from b import f`, two `#[cfg]`s) are candidates, and so is the one that is found when the other is
+  a library's. `import { f as run }` leads to `f` (`Imports::exported_names`), and a member of an
+  imported class is the class's, never a function beside it.
+- **Rust paths** (`resolve/rust_paths.cpp`): each `use` tree is read once into its paths
+  (`resolve/rust_uses.cpp`), and a path is followed segment by segment: module files, inline
+  `mod {}`, enums, re-exports under a new name as well, `self`/`super`/`crate`. A segment that is
+  not found ends it with no answer; none is ever left out. `lib.rs`, `main.rs` and each file of
+  `src/bin` are crates of their own. `use args::f` starts in the module it is in (2018) or at the
+  crate's root (2015), and no edition is read: the first is certain when the module declares
+  `args` and the root has no such `f`, the two together or the second alone are candidates (`log`
+  may be crates.io's).
+- **Rust names** (`resolve/rust_names.cpp`): the blocks outward, each with its own `use`s, then the
+  module's items, its `use`s and its globs. A module sees nothing of the one around it without
+  `use super::…`. No bare name reaches an item of an `impl` or a trait (`type Error`, `fn default`):
+  only a path does, `Self::Error`, `Line::default`, and an `impl` in another file counts when the
+  type it names there is the same one.
 - **Elixir modules** (`resolve/imports_elixir.cpp`) are named whole: an `alias`, or a nested
   `defmodule`, expands the first segment from where it stands to the end of its block; `import`,
   `require` and `use` give no short name. `String` is never `Shop.Orders.String`. The file-level
@@ -312,8 +327,9 @@ files and rewrites only their edges.
 - **Type parameters** (`extract/type_parameters.cpp`): inside `class Box<T>` the name `T` is no
   reference and types no receiver, whatever type `T` the workspace has; `T::new()` stays unknown.
   C++ templates are its own lookup's.
-- **Java case labels**: `case RED:` is read as a member of the variable switched over. A selector
-  that is any other expression gives candidates.
+- **Java case labels** (`extract/java_switch.cpp`): `case RED:` is the enum's when the variable
+  switched over is declared as one, and an ordinary constant when it is a number or a string. A
+  selector whose type the file does not spell gives candidates, of both.
 - **Swift modules** (`resolve/imports_swift.cpp`) are SwiftPM targets, `Sources/<Target>/` or
   `Tests/<Target>/` of a package; one package inside another is told by its `Package.swift`. No
   manifest is read for dependencies, so what another package declares is only a candidate, and an

@@ -2,6 +2,9 @@
 // mandates it, clang keeps it on x86-64), the system libraries included.
 // backtrace() is not used in the handler: it refuses a walk that starts on the
 // alternate signal stack.
+// Compiled only on __APPLE__ (engine/CMakeLists.txt); the guard leaves an empty
+// unit for CI's clang-tidy, which lists every tracked source on Linux.
+#if defined(__APPLE__)
 #include "crash/unwind.hpp"
 
 #include <execinfo.h>
@@ -110,3 +113,5 @@ void capture_here(Frames& out) noexcept {
 }
 
 } // namespace ulsp::crash::detail
+
+#endif // defined(__APPLE__)

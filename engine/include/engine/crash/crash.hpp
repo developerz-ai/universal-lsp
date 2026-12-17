@@ -38,7 +38,9 @@ public:
     ThreadScope& operator=(ThreadScope&&) = delete;
 
 private:
-    void* stack_ = nullptr;
+#if !defined(_WIN32)
+    void* stack_ = nullptr; // the alternate signal stack; Windows reserves its own
+#endif
 };
 
 } // namespace ulsp::crash

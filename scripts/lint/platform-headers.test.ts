@@ -41,6 +41,21 @@ describe('platform-headers', () => {
     }
   });
 
+  it('reads a Windows or macOS source too, which clang-tidy also parses on Linux', async () => {
+    const fx = await fixture({
+      'engine/src/a_win.cpp': '// why\n#if defined(_WIN32)\nint f() { return 1; }\n#endif\n',
+      'engine/src/b_mac.cpp': '// why\n#include <mach-o/dyld.h>\n',
+      'engine/src/c_linux.cpp': '#include <link.h>\n',
+    });
+    try {
+      expect((await run(fx.root)).map(({ file, line }) => `${file}:${line}`)).toEqual([
+        'engine/src/b_mac.cpp:2',
+      ]);
+    } finally {
+      fx.dispose();
+    }
+  });
+
   it('passes the real tree', async () => {
     expect(await run()).toEqual([]);
   });

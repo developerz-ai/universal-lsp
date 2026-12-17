@@ -1,13 +1,17 @@
 /**
- * A header named for one platform compiles to nothing on the others.
+ * A header named for one platform compiles to nothing on the others, and so does
+ * a Windows or macOS source.
  *
  * WHY THIS IS MECHANICAL: clang-tidy lints every header by itself, on Linux, so an
  * unguarded `x_win.hpp` fails there on <windows.h>, and a stray `#include` of one
- * breaks a platform the author never builds on.
+ * breaks a platform the author never builds on. It lints every tracked source on
+ * Linux too, whatever CMake compiles where: an unguarded `x_mac.cpp` fails there
+ * on <mach-o/dyld.h>. A `*_linux.cpp` is compiled where clang-tidy runs.
  *
- * SCANNED: `*_win`, `*_windows`, `*_mac` and `*_linux` headers under graph-lite/,
- * engine/, analysis/, daemon/, cli/ and tests/. Nothing but comments and the
- * include guard (or `#pragma once`) may stand outside the platform check.
+ * SCANNED: `*_win`, `*_windows`, `*_mac` and `*_linux` headers and `*_win`,
+ * `*_windows` and `*_mac` sources under graph-lite/, engine/, analysis/, daemon/,
+ * cli/ and tests/. Nothing but comments and the include guard (or `#pragma once`)
+ * may stand outside the platform check.
  */
 import { Glob } from 'bun';
 
@@ -16,9 +20,14 @@ import type { Finding } from '../lib/guard.ts';
 import { stripComments } from './no-subprocess.ts';
 
 export const name = 'platform-headers';
-export const describe = 'a *_win, *_windows, *_mac or *_linux header is empty on other platforms';
+export const describe =
+  'a *_win, *_windows, *_mac or *_linux header, or a *_win, *_windows or *_mac source, is empty on other platforms';
 
-const SCAN = '{graph-lite,engine,analysis,daemon,cli,tests}/**/*_{win,windows,mac,linux}.{h,hpp}';
+const ROOTS = '{graph-lite,engine,analysis,daemon,cli,tests}';
+const SCAN = [
+  `${ROOTS}/**/*_{win,windows,mac,linux}.{h,hpp}`,
+  `${ROOTS}/**/*_{win,windows,mac}.cpp`,
+];
 const MACRO: Record<string, string> = {
   win: '_WIN32',
   windows: '_WIN32',
@@ -71,8 +80,9 @@ export function unguardedLine(text: string, macro: string): number | null {
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
   const findings: Finding[] = [];
-  for (const file of [...new Glob(SCAN).scanSync({ cwd: root })].sort()) {
-    const macro = MACRO[/_([a-z]+)\.h(?:pp)?$/.exec(file)?.[1] ?? ''] as string;
+  const files = SCAN.flatMap((glob) => [...new Glob(glob).scanSync({ cwd: root })]);
+  for (const file of files.sort()) {
+    const macro = MACRO[/_([a-z]+)\.(?:h|hpp|cpp)$/.exec(file)?.[1] ?? ''] as string;
     const line = unguardedLine(await Bun.file(`${root}/${file}`).text(), macro);
     if (line !== null)
       findings.push({

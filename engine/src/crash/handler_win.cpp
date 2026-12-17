@@ -1,6 +1,9 @@
 // Windows: an unhandled structured exception (an access violation, a stack
 // overflow) reaches the process's last filter; std::terminate and abort() reach
 // SIGABRT. Both write the file and let Windows end the process as it would have.
+// Compiled only on _WIN32 (engine/CMakeLists.txt); the guard leaves an empty
+// unit for CI's clang-tidy, which lists every tracked source on Linux.
+#if defined(_WIN32)
 #include "crash/record.hpp"
 #include "engine/crash/build.hpp"
 #include "engine/crash/crash.hpp"
@@ -259,3 +262,5 @@ ThreadScope::ThreadScope(std::string_view role) noexcept {
 ThreadScope::~ThreadScope() = default;
 
 } // namespace ulsp::crash
+
+#endif // defined(_WIN32)

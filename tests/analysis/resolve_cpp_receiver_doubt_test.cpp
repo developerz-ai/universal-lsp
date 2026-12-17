@@ -405,9 +405,16 @@ TEST(CppReceiverDoubt, AFieldIsFoundInItsClassHoweverManyHaveOneCalledThat) {
     }
 }
 
-/// `D` has `n` bases that share one virtual base, which has `n` bases.
-std::uint64_t shared(int n) {
-    std::string code = "struct A0 { S f; void m(); };\n";
+/// `D` has `n` bases that share one virtual base, which has `n` bases; the
+/// first of those has `overloads` more `m`s.
+std::uint64_t shared(int n, int overloads = 0) {
+    std::string code;
+    std::string more;
+    for (int i = 0; i < overloads; ++i) {
+        code += "struct U" + std::to_string(i) + ";\n";
+        more += " void m(U" + std::to_string(i) + "*);";
+    }
+    code += "struct A0 { S f; void m();" + more + " };\n";
     std::string as = "A0";
     std::string bs;
     for (int i = 1; i < n; ++i) {
@@ -432,6 +439,15 @@ TEST(CppReceiverDoubt, ASharedBaseIsAskedOnce) {
     const auto few = shared(10);
     EXPECT_GT(few, 0U);
     EXPECT_LT(shared(80), few * 12);
+}
+
+// What the shared base supplies is the same answer on every branch: not
+// compared again on each.
+TEST(CppReceiverDoubt, WhatASharedBaseSuppliesIsComparedOnce) {
+    constexpr int branches = 80;
+    constexpr int overloads = 80;
+    const auto plain = shared(branches);
+    EXPECT_LT(shared(branches, overloads), plain + 20 * overloads);
 }
 
 } // namespace

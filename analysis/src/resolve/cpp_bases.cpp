@@ -6,6 +6,7 @@
 #include "cpp_value.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <tuple>
 #include <utility>
 
@@ -131,35 +132,44 @@ std::vector<SymRef> Lookup::cpp_members(SymRef cls, std::string_view name, RefCo
 
 std::optional<std::vector<SymRef>> Lookup::cpp_supplied(SymRef cls, std::string_view name,
                                                         RefContext context) {
-    CppAsked<std::optional<std::vector<SymRef>>> asked;
-    return cpp_supplied(cls, name, context, 0, asked);
+    CppAsked<CppSupplied> asked;
+    const auto found = cpp_supplied(cls, name, context, 0, asked);
+    return found ? std::optional(*found) : std::nullopt;
 }
 
-std::optional<std::vector<SymRef>>
-Lookup::cpp_supplied(SymRef cls, std::string_view name, RefContext context, int depth,
-                     CppAsked<std::optional<std::vector<SymRef>>>& asked) {
-    return once(asked, cls, depth, [&]() -> std::optional<std::vector<SymRef>> {
+/// Shared, not copied: a base every branch reaches gives each the one answer.
+Lookup::CppSupplied Lookup::cpp_supplied(SymRef cls, std::string_view name, RefContext context,
+                                         int depth, CppAsked<CppSupplied>& asked) {
+    return once(asked, cls, depth, [&]() -> CppSupplied {
         constexpr int max_depth = 4;
         ++ws_.candidates_examined; // a class asked
         if (depth > max_depth) {
-            return std::nullopt;
+            return nullptr;
         }
         if (auto own = direct_members(cls, name, context, false); !own.empty()) {
-            return own;
+            return std::make_shared<const std::vector<SymRef>>(std::move(own));
         }
         const auto& record = rec(cls.file);
         Lookup there(ws_, cls.file, record.surface(), consulted_, stems_);
-        std::vector<SymRef> found;
+        static const auto none = std::make_shared<const std::vector<SymRef>>();
+        CppSupplied found = none;
         for (const auto r : record.bases.find(cls.def)) {
             const auto base = there.proven_base(r);
             auto from = base && *base != cls ? cpp_supplied(*base, name, context, depth + 1, asked)
-                                             : std::nullopt;
-            if (!from || (!from->empty() && !found.empty() && *from != found)) {
-                return std::nullopt; // out of sight, or two bases that each have one
+                                             : nullptr;
+            if (!from) {
+                return nullptr; // out of sight
             }
-            if (!from->empty()) {
-                found = std::move(*from);
+            if (from->empty() || from == found) {
+                continue; // nothing, or what another branch already gave
             }
+            if (!found->empty()) {
+                ws_.candidates_examined += from->size(); // each compared
+                if (*from != *found) {
+                    return nullptr; // two bases that each have one
+                }
+            }
+            found = std::move(from);
         }
         return found;
     });

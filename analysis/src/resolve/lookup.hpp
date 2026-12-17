@@ -415,9 +415,10 @@ private:
     /// two bases have other ones, or one out of sight may have some.
     std::optional<std::vector<SymRef>> cpp_supplied(SymRef cls, std::string_view name,
                                                     extract::RefContext context);
-    std::optional<std::vector<SymRef>>
-    cpp_supplied(SymRef cls, std::string_view name, extract::RefContext context, int depth,
-                 CppAsked<std::optional<std::vector<SymRef>>>& asked);
+    /// What cpp_supplied() gives, held once; null when it is nullopt.
+    using CppSupplied = std::shared_ptr<const std::vector<SymRef>>;
+    CppSupplied cpp_supplied(SymRef cls, std::string_view name, extract::RefContext context,
+                             int depth, CppAsked<CppSupplied>& asked);
     bool cpp_free_address();
     bool cpp_plain_address(SymRef cls);
     bool cpp_plain_address(SymRef cls, int depth, CppAsked<bool>& asked);

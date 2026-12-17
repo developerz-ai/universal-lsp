@@ -98,6 +98,22 @@ TEST(TypesConstructors, AFunctionNamedLikeAClassMayBeTheOneCalled) {
     EXPECT_NE(at("typescript", ts, "x ="), "Store");
 }
 
+TEST(TypesNames, ADecoratedFunctionGivesWhatItsDecoratorMadeOfIt) {
+    const std::string text = "class Store: pass\nclass Cache: pass\n"
+                             "def swap(f):\n    return lambda: Cache()\n"
+                             "@swap\ndef make() -> Store:\n    return Store()\n"
+                             "def plain() -> Store:\n    return Store()\n"
+                             "x = make()\ny = plain()\n";
+    EXPECT_EQ(at("python", text, "x ="), "<none>");
+    EXPECT_EQ(at("python", text, "y ="), "Store");
+    const auto f = test::extract("python", text);
+    for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
+        if (f.str(f.defs.name[d]) == "make") {
+            EXPECT_EQ(f.str(f.defs.type[d]), "") << "other files call it too";
+        }
+    }
+}
+
 TEST(TypesConstructors, AMetaclassMayMakeAnything) {
     const std::string text = "class Cache: pass\n"
                              "class Meta(type):\n    def __call__(cls):\n        return Cache()\n"
@@ -188,6 +204,29 @@ TEST(TypesHeaders, AnInitializerReadsTheParameter) {
     EXPECT_EQ(at("kotlin", kotlin, "x ="), "Store");
     EXPECT_EQ(at("kotlin", kotlin, "y ="), "Store");
     EXPECT_EQ(at("kotlin", kotlin, "z ="), "Cache") << "a method never sees it";
+}
+
+TEST(TypesHeaders, AnInheritedNameHidesTheOuterClasss) {
+    const auto java = [](const std::string& inner) {
+        return at("java",
+                  "class Store {}\nclass Cache {}\nclass Base { Cache s; }\n"
+                  "class Outer { Store s; " +
+                      inner + " { void f(Store local) { var x = s; var y = local; } } }\n",
+                  "x =");
+    };
+    EXPECT_EQ(java("class In"), "Store");
+    EXPECT_EQ(java("class In extends Far"), "<none>") << "Far may have one";
+    EXPECT_EQ(java("class In extends Base"), "<none>");
+    EXPECT_EQ(at("csharp",
+                 kTwo + "class Outer { static Store s; class In : Far { void F() "
+                        "{ var x = s; } } }\n",
+                 "x ="),
+              "<none>");
+    EXPECT_EQ(at("kotlin",
+                 "class Store\nclass Outer { val s = Store()\n inner class In : Far() {\n"
+                 "  fun f() { val x = s } } }\n",
+                 "x ="),
+              "<none>");
 }
 
 // ---- extensions ------------------------------------------------------------

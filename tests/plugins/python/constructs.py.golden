@@ -105,8 +105,6 @@ ref import * @12:20-12:21
 ref type str @17:15-17:18 in=DEFAULT_NAME
 ref call TypeVar @19:5-19:12 in=T
 ref type Vector @21:20-21:26 in=Matrix
-ref type T @22:10-22:11 in=Box
-ref type T @22:20-22:21 in=Box
 ref inherit Protocol @25:13-25:21 in=Shape
 ref type float @26:23-26:28 in=Shape.area
 ref decorate dataclass @29:2-29:11

@@ -108,6 +108,25 @@ TEST(TypeParameters, Python) {
            "u.py:g -references[resolved]-> t.py:T");
 }
 
+// A list nested in another's bound declares its own names, over the type it is in.
+TEST(TypeParameters, AListInABoundIsAList) {
+    const auto found = edges({{"u.ts", "export class U { go() {} }\n"},
+                              {"a.ts", "import { U } from './u';\n"
+                                       "export type A<T extends <U>(x: U) => U> = T;\n"
+                                       "export function h(x: U) { x.go(); }\n"}});
+    EXPECT_EQ(found.find("a.ts:A -references"), std::string::npos) << found;
+    expect(found, "a.ts:h -references[resolved]-> u.ts:U");
+}
+
+// `type Box[T] = ...` declares T over the alias, the left `Box[T]` included.
+TEST(TypeParameters, PythonTypeAlias) {
+    const auto found = edges({{"t.py", "class T: ...\n"},
+                              {"u.py", "from t import T\n\ntype Box[T] = list[T]\n"
+                                       "type Same = list[T]\n"}});
+    EXPECT_EQ(found.find("u.py:Box -references"), std::string::npos) << found;
+    expect(found, "u.py:Same -references[resolved]-> t.py:T");
+}
+
 /// The bound of a parameter is a type like any other.
 TEST(TypeParameters, ABoundIsStillRead) {
     expect(edges({{"a.swift", "protocol Shape {}\nclass Box<T: Shape> { var item: T? }\n"}}),

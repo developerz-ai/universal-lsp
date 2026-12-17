@@ -104,5 +104,32 @@ TEST_F(MarkerDirTest, WithoutATemporaryDirectoryItSaysWhatToCheck) {
     EXPECT_THROW(markers_.emplace(tmp() / "absent"), core::IoError);
 }
 
+// TMPDIR may be inside the checkout: what is beside the directory is the workspace's.
+TEST_F(MarkerDirTest, OnlyWhatIsBeneathItIsItsOwn) {
+    markers_.emplace(tmp());
+    const std::string& at = markers_->path();
+    EXPECT_TRUE(markers_->holds(at));
+    EXPECT_TRUE(markers_->holds(at + "/12"));
+    for (const std::string& beside : {at + ".ts", at + "12", at + "12/7", tmp().string()}) {
+        EXPECT_FALSE(markers_->holds(beside)) << beside;
+        EXPECT_EQ(markers_->number(beside), 0U) << beside;
+    }
+    EXPECT_EQ(markers_->number(at + "/12"), 12U);
+    for (const std::string name : {"", "/", "/12.ts", "/x12", "/12/7", "/-1"}) {
+        EXPECT_EQ(markers_->number(at + name), 0U) << name;
+    }
+}
+
+// A checkout is still served where nothing can be written: without markers.
+TEST_F(MarkerDirTest, AWatcherDoesWithoutWhereNoneCanBeMade) {
+    EXPECT_EQ(watch::marker_dir_in(tmp() / "absent"), nullptr);
+    std::ofstream(tmp() / "file") << "not a directory";
+    EXPECT_EQ(watch::marker_dir_in(tmp() / "file"), nullptr);
+    const auto markers = watch::marker_dir_in(tmp());
+    ASSERT_NE(markers, nullptr);
+    EXPECT_TRUE(markers->put(1));
+    markers->remove(1);
+}
+
 } // namespace
 } // namespace ulsp::test

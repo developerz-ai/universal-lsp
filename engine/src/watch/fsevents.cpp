@@ -15,10 +15,11 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <filesystem>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <system_error>
@@ -61,11 +62,13 @@ public:
         }
         CFStringRef path = CFStringCreateWithFileSystemRepresentation(nullptr, root_.c_str());
         CFStringRef markers =
-            CFStringCreateWithFileSystemRepresentation(nullptr, markers_.path().c_str());
+            markers_ == nullptr
+                ? nullptr
+                : CFStringCreateWithFileSystemRepresentation(nullptr, markers_->path().c_str());
         std::array<const void*, 2> watched{path, markers};
-        CFArrayRef paths = CFArrayCreate(
-            nullptr, watched.data(), static_cast<CFIndex>(watched.size()), &kCFTypeArrayCallBacks);
-        ordered_ = volume_of(root_) == markers_.volume();
+        CFArrayRef paths = CFArrayCreate(nullptr, watched.data(), markers == nullptr ? 1 : 2,
+                                         &kCFTypeArrayCallBacks);
+        ordered_ = markers_ != nullptr && volume_of(root_) == markers_->volume();
         FSEventStreamContext context{0, this, nullptr, nullptr, nullptr};
         stream_ = FSEventStreamCreate(nullptr, &FsEventsWatcher::callback, &context, paths,
                                       kFSEventStreamEventIdSinceNow, latency_s,
@@ -73,7 +76,9 @@ public:
                                           kFSEventStreamCreateFlagNoDefer |
                                           kFSEventStreamCreateFlagWatchRoot);
         CFRelease(paths);
-        CFRelease(markers);
+        if (markers != nullptr) {
+            CFRelease(markers);
+        }
         CFRelease(path);
         if (stream_ == nullptr) {
             throw core::IoError("watch::fsevents", "FSEventStreamCreate failed for '" + root_ + "'",
@@ -113,7 +118,7 @@ public:
             return;
         }
         const std::uint64_t marker = ++last_marker_;
-        const bool written = markers_.put(marker);
+        const bool written = markers_->put(marker);
         const auto until = std::chrono::steady_clock::now() + marker_wait;
         bool seen = false;
         while (written && !seen && std::chrono::steady_clock::now() < until) {
@@ -122,7 +127,7 @@ public:
             seen = arrived_.wait_for(lock, marker_retry, [&] { return seen_marker_ >= marker; });
         }
         if (written) {
-            markers_.remove(marker);
+            markers_->remove(marker);
         }
         if (!seen) { // none came in time, or none could: the directory is gone
             rescan();
@@ -150,13 +155,10 @@ private:
 
     /// An event of the marker directory, which is none of the workspace's.
     bool take_marker(std::string_view absolute) {
-        if (!absolute.starts_with(markers_.path())) {
+        if (markers_ == nullptr || !markers_->holds(absolute)) {
             return false;
         }
-        absolute.remove_prefix(std::min(absolute.size(), markers_.path().size() + 1));
-        std::uint64_t marker = 0;
-        std::from_chars(absolute.data(), absolute.data() + absolute.size(), marker);
-        seen_marker_ = std::max(seen_marker_, marker);
+        seen_marker_ = std::max(seen_marker_, markers_->number(absolute));
         return true;
     }
 
@@ -212,8 +214,14 @@ private:
         }
     }
 
-    MarkerDir markers_{std::filesystem::temp_directory_path()};
-    bool ordered_ = false;          // the marker directory is on the root's volume
+    /// Empty when TMPDIR names no directory: no markers then.
+    static std::filesystem::path temp_dir() {
+        std::error_code unusable;
+        return std::filesystem::temp_directory_path(unusable);
+    }
+
+    std::unique_ptr<MarkerDir> markers_ = marker_dir_in(temp_dir());
+    bool ordered_ = false;          // there are markers, and on the root's volume
     std::uint64_t last_marker_ = 0; // the owner's thread only
     std::uint64_t seen_marker_ = 0;
     std::string root_;

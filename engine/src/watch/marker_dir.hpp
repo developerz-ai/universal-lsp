@@ -12,7 +12,9 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
+#include <string_view>
 
 namespace ulsp::watch {
 
@@ -34,7 +36,13 @@ public:
     /// The volume it is on.
     dev_t volume() const noexcept { return volume_; }
 
-    /// Creates marker `number`. False when the directory is no longer at its path, so
+    /// Whether `absolute` is this directory or lies beneath it.
+    bool holds(std::string_view absolute) const noexcept;
+
+    /// The marker whose path `absolute` is; 0 for any other path.
+    std::uint64_t number(std::string_view absolute) const noexcept;
+
+    /// Creates marker `number` (> 0). False when the directory is no longer at its path, so
     /// no event would come, or when that name exists already.
     bool put(std::uint64_t number) const noexcept;
 
@@ -49,6 +57,10 @@ private:
     dev_t volume_ = 0;
     ino_t inode_ = 0;
 };
+
+/// One in `parent`; null when it has no room for one: a watcher then looks at the
+/// disk where it would have waited for a marker.
+std::unique_ptr<MarkerDir> marker_dir_in(const std::filesystem::path& parent);
 
 } // namespace ulsp::watch
 

@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <charconv>
 #include <system_error>
 
 namespace ulsp::watch {
@@ -57,6 +58,21 @@ bool MarkerDir::in_place() const noexcept {
     return ::lstat(path_.c_str(), &now) == 0 && now.st_dev == volume_ && now.st_ino == inode_;
 }
 
+bool MarkerDir::holds(std::string_view absolute) const noexcept {
+    return absolute.starts_with(path_) &&
+           (absolute.size() == path_.size() || absolute[path_.size()] == '/');
+}
+
+std::uint64_t MarkerDir::number(std::string_view absolute) const noexcept {
+    if (!holds(absolute) || absolute.size() == path_.size()) {
+        return 0;
+    }
+    const std::string_view name = absolute.substr(path_.size() + 1);
+    std::uint64_t number = 0;
+    const auto [end, error] = std::from_chars(name.data(), name.data() + name.size(), number);
+    return error == std::errc{} && end == name.data() + name.size() ? number : 0;
+}
+
 bool MarkerDir::put(std::uint64_t number) const noexcept {
     if (!in_place()) {
         return false;
@@ -76,6 +92,14 @@ bool MarkerDir::put(std::uint64_t number) const noexcept {
 
 void MarkerDir::remove(std::uint64_t number) const noexcept {
     ::unlinkat(dir_.get(), std::to_string(number).c_str(), 0);
+}
+
+std::unique_ptr<MarkerDir> marker_dir_in(const std::filesystem::path& parent) {
+    try {
+        return std::make_unique<MarkerDir>(parent);
+    } catch (const core::IoError&) {
+        return nullptr; // a read-only or missing TMPDIR is no reason not to serve a checkout
+    }
 }
 
 } // namespace ulsp::watch

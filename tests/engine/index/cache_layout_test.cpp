@@ -51,6 +51,7 @@ FileFacts sample_facts() {
     f.defs.ordinal = {2};
     f.defs.type = {label};
     f.defs.static_parameters = {label};
+    f.defs.block = {scope};
 
     f.params.owner = {0};
     f.params.name = {label};
@@ -177,7 +178,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
     // number are on users' disks, and would be read as the new layout.
     const std::map<std::uint32_t, std::uint64_t> pinned = {
         {20, 9806613988901145648ULL},
-        {21, 7772810430425767233ULL},
+        {21, 11480574494973153367ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

@@ -86,20 +86,26 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     const auto wanted = [&](std::uint32_t row) {
         return accepts(need.value_or(RefContext::type), defs.kind[row]);
     };
-    // An item of a function around the use, the innermost.
+    // An item of a function around the use, the innermost: of the function, then of
+    // the block in it. An item is seen in its own block alone.
     std::vector<std::uint32_t> items; // several when `#[cfg]` picks one
-    auto macro = kNone;               // `macro_rules!` is seen in the modules below it too
+    std::pair<std::uint32_t, std::uint32_t> innermost{};
+    auto macro = kNone; // `macro_rules!` is seen in the modules below it too
     for (const auto row : self_.by_name.find(name)) {
         const auto parent = defs.parent[row];
-        if (!wanted(row) || rust_associated(self_, row) || !visible_from(parent, enclosing)) {
+        const auto block = facts_.block_of(row);
+        if (!wanted(row) || rust_associated(self_, row) || !visible_from(parent, enclosing) ||
+            (!block.empty() && (at < block.begin || at >= block.end))) {
             continue;
         }
         if (parent != kNone && defs.kind[parent] != DefKind::module && rust_space(parent) == here) {
-            if (!items.empty() && parent > defs.parent[items.front()]) {
+            const std::pair depth{parent, block.begin};
+            if (!items.empty() && depth > innermost) {
                 items.clear();
             }
-            if (items.empty() || parent == defs.parent[items.front()]) {
+            if (items.empty() || depth == innermost) {
                 items.push_back(row);
+                innermost = depth;
             }
         } else if (defs.kind[row] == DefKind::macro) {
             macro = row;
@@ -165,16 +171,6 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
         RustFound local;
         for (const auto item : items) {
             local.refs.push_back({file_, item});
-        }
-        // An item of a block is seen in that block alone, and which block the facts
-        // do not say: away from the item, what the module has is as likely meant.
-        const bool within = std::ranges::any_of(items, [&](std::uint32_t item) {
-            return defs.range[item].bytes.begin <= at && at < defs.range[item].bytes.end;
-        });
-        if (const auto outer = within ? RustFound{} : ws_.rust.item(here, text, need, here, trace);
-            !outer.refs.empty() || outer.external) {
-            local.add(outer);
-            local.doubt = true;
         }
         return done(std::move(local));
     }

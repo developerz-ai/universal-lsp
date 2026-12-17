@@ -166,6 +166,8 @@ struct FileRecord {
     Index by_name;
     /// Top-level definitions, by name: the module's export table.
     Index exports;
+    /// Rust: every definition by its qualified name (`a::b::f`), which a path asks for.
+    Index rust_qualified;
     /// Some import statement re-exports (`export * from`): exports is not all.
     bool reexports = false;
     /// Binding name -> rows of facts.bindings, by scope (the one index whose rows are

@@ -232,6 +232,9 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     Rows rows(scratch_);
     keep_defs(rows);
     add_defs(f, intern, rows);
+    if (std::ranges::all_of(f.defs.block, [](Span s) { return s.empty(); })) {
+        f.defs.block.clear(); // absent: no item is in a block
+    }
     mark_scopes(file_scopes_, Visibility::file, f.defs);
     mark_scopes(global_scopes_, Visibility::global, f.defs);
 

@@ -309,6 +309,24 @@ TEST(CppReceiverDoubt, ANameTwoBasesSupplyIsNotCertain) {
     EXPECT_EQ(in(unseen + "void r(D d) { d.m(); }"), "");
 }
 
+// Past the depth bases are asked to, one may have the name: what a shallower
+// base has is not the answer.
+TEST(CppReceiverDoubt, ABaseTooDeepToAskMayHaveTheName) {
+    std::string chain = "struct A { S f; S g(); void m(); };\n"
+                        "struct B : virtual A { T f; T g(); void m(); };\nstruct L5 : B {};\n";
+    for (int i = 4; i >= 1; --i) {
+        chain += "struct L" + std::to_string(i) + " : L" + std::to_string(i + 1) + " {};\n";
+    }
+    for (const std::string order : {"virtual A, L1", "L1, virtual A"}) {
+        const std::string cls = chain + "struct D : " + order + " {};\n";
+        EXPECT_EQ(in(cls + "void r(D d) { d.f.m(); }"), "") << order;
+        EXPECT_EQ(in(cls + "void r(D d) { d.g().m(); }"), "") << order;
+        EXPECT_EQ(in(cls + "void r(D d) { d.m(); }"), "") << order;
+    }
+    // Its own member hides every base's, however deep.
+    EXPECT_EQ(in(chain + "struct D : L1 { void m(); };\nvoid r(D d) { d.m(); }"), "D::m");
+}
+
 TEST(CppReceiverDoubt, AUsingDeclarationPicksTheBase) {
     const std::string bases =
         "struct A { S f; S g(); void m(); }; struct B { T f; T g(); void m(); "
@@ -385,6 +403,35 @@ TEST(CppReceiverDoubt, AFieldIsFoundInItsClassHoweverManyHaveOneCalledThat) {
         EXPECT_GT(few, 0U);
         EXPECT_LE(examined(200, one_file), few * 11) << one_file;
     }
+}
+
+/// `D` has `n` bases that share one virtual base, which has `n` bases.
+std::uint64_t shared(int n) {
+    std::string code = "struct A0 { S f; void m(); };\n";
+    std::string as = "A0";
+    std::string bs;
+    for (int i = 1; i < n; ++i) {
+        code += "struct A" + std::to_string(i) + " {};\n";
+        as += ", A" + std::to_string(i);
+    }
+    code += "struct V : " + as + " {};\n";
+    for (int i = 0; i < n; ++i) {
+        code += "struct B" + std::to_string(i) + " : virtual V {};\n";
+        bs += (i == 0 ? "B" : ", B") + std::to_string(i);
+    }
+    code += "struct D : " + bs + " {};\nvoid r(D d) { d.f.m(); d.m(); (&d)->m(); }\n";
+    graph::CodeGraph g;
+    test::load(g, {{"a.cpp", kTypes + code}});
+    EXPECT_NE(test::reference_edges(g).find("r -calls[resolved]-> a.cpp:A0::m"), std::string::npos);
+    EXPECT_NE(test::reference_edges(g).find("r -calls[resolved]-> a.cpp:S::m"), std::string::npos);
+    return g.resolver().stats().candidates_examined;
+}
+
+// A base every branch reaches is asked once a lookup, not once a branch.
+TEST(CppReceiverDoubt, ASharedBaseIsAskedOnce) {
+    const auto few = shared(10);
+    EXPECT_GT(few, 0U);
+    EXPECT_LT(shared(80), few * 12);
 }
 
 } // namespace

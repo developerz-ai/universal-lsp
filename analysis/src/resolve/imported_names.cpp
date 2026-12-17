@@ -95,8 +95,11 @@ void index_imports(Workspace& ws, FileRecord& rec) {
     rec.scoped_imports = {};
     for (std::uint32_t i = 0; i < rec.imports.size(); ++i) {
         const auto bound = bound_names(facts, i);
+        // PHP calls a function in any case: what `use function` binds is its folded name.
+        const bool any_case = rec.language == "php" &&
+                              facts.str(facts.imports.spec[i]).starts_with(detail::kPhpFunction);
         for (const auto b : bound) {
-            by_name.emplace_back(ws.strings.intern(b), i);
+            by_name.emplace_back(ws.strings.intern(any_case ? php_folded(b) : std::string(b)), i);
             if (scoped) {
                 rec.scoped_imports.add(by_name.back().first, visible[i].begin,
                                        visible[i].empty() ? extract::kNone : visible[i].end, i);
@@ -156,7 +159,8 @@ std::span<const std::uint32_t> Lookup::imports_in_view(Sid name, std::uint32_t e
 Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext context,
                          std::uint32_t enclosing) {
     std::vector<std::uint32_t> held;
-    const auto rows = imports_in_view(name, enclosing, held);
+    const bool any_case = self_.language == "php" && context == extract::RefContext::call;
+    const auto rows = imports_in_view(any_case ? consult(php_folded(text)) : name, enclosing, held);
     OneOf one_of;
     const bool exclusive = rows.size() > 1 && binds_once(self_.language);
     auto scope = extract::kNone;

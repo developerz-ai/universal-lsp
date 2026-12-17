@@ -20,6 +20,7 @@ class MarkerDirTest : public testing::Test {
 protected:
     MarkerDirTest() {
         fs::create_directories(tmp());
+        fs::permissions(tmp(), fs::perms::owner_all);
         fs::create_directories(precious());
         std::ofstream(precious() / "1") << "precious";
     }
@@ -117,6 +118,16 @@ TEST_F(MarkerDirTest, OnlyWhatIsBeneathItIsItsOwn) {
     EXPECT_EQ(markers_->number(at + "/12"), 12U);
     for (const std::string name : {"", "/", "/12.ts", "/x12", "/12/7", "/-1"}) {
         EXPECT_EQ(markers_->number(at + name), 0U) << name;
+    }
+}
+
+TEST_F(MarkerDirTest, OthersMayWriteBesideItOnlyWhereTheyCannotReplaceIt) {
+    using fs::perms;
+    for (const perms others : {perms::group_write, perms::others_write}) {
+        fs::permissions(tmp(), perms::owner_all | others);
+        EXPECT_THROW(markers_.emplace(tmp()), core::IoError);
+        fs::permissions(tmp(), perms::owner_all | others | perms::sticky_bit); // as /tmp
+        EXPECT_NO_THROW(markers_.emplace(tmp()));
     }
 }
 

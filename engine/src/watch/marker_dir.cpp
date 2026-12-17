@@ -27,6 +27,17 @@ MarkerDir::MarkerDir(const std::filesystem::path& parent) {
     if (ec) {
         fail(parent.string(), ec.message());
     }
+
+    struct stat around {};
+
+    if (::stat(real.c_str(), &around) != 0) {
+        fail(parent.string(), std::system_category().message(errno));
+    }
+    const bool others_write = (around.st_mode & (S_IWGRP | S_IWOTH)) != 0;
+    if ((around.st_uid != ::geteuid() && around.st_uid != 0) ||
+        (others_write && (around.st_mode & S_ISVTX) == 0)) {
+        fail(parent.string(), "other accounts can rename what is in it");
+    }
     path_ = (real / "ulsp-watch-XXXXXX").string();
     if (::mkdtemp(path_.data()) == nullptr) {
         fail(path_, std::system_category().message(errno));

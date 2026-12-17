@@ -70,7 +70,8 @@ temporary directory the same stream watches, and waits for its event; after 2 s 
 it, the workspace is rescanned. Every `settle()` takes this path, not only a request.
 Each volume has an event log of its own, so a marker proves nothing about a checkout on
 another volume than `TMPDIR`: there every such call rescans, as it does where `TMPDIR`
-cannot be written to and there are no markers at all. So it does once the marker
+cannot be written to, or lets other accounts rename what is in it, and there are no
+markers at all. So it does once the marker
 directory is gone from its path: a cleaner may have removed it, and in a shared `TMPDIR`
 anyone may have put something in its place, so it is never made again and a marker is
 only created beneath the descriptor opened at the start (`watch::MarkerDir`,

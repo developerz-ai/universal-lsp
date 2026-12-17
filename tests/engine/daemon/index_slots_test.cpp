@@ -159,7 +159,10 @@ public:
     /// HostOptions::watcher: the gate for `root`, a null watcher for any other.
     auto only(const fs::path& root) {
         return [this, root](const fs::path& opened) -> std::unique_ptr<watch::Watcher> {
-            if (opened != root) {
+            // The same directory, not the same spelling: Windows may name it by an 8.3
+            // short form where the host has the long one.
+            std::error_code ec;
+            if (!fs::equivalent(opened, root, ec)) {
                 return std::make_unique<watch::NullWatcher>();
             }
             return std::make_unique<LookWatcher>([this](auto& /*events*/) { pass(); });

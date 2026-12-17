@@ -16,6 +16,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -23,9 +25,13 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <mutex>
 #include <random>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
 #include <vector>
 
 extern "C" std::size_t LLVMFuzzerMutate(std::uint8_t* data, std::size_t size, std::size_t max);
@@ -230,12 +236,27 @@ void edit(std::string& text, std::minstd_rand& random) {
 void source(std::string_view id, std::string_view text) {
     const auto* language = parse::LanguageRegistry::builtin().find(id);
     const auto* rules = builtin_type_rules(id);
-    auto tree = parse::parse({.language = language->ts_language(),
-                              .bytes = text,
-                              .old_tree = nullptr,
-                              .included_ranges = {}},
-                             {})
-                    .value();
+    // The grammars are not what is fuzzed here: on noise, their error recovery
+    // can take a minute over 50 KB.
+    std::stop_source stop;
+    std::mutex mutex;
+    std::condition_variable_any done;
+    const std::jthread watchdog([&](const std::stop_token& parsed) {
+        std::unique_lock lock(mutex);
+        if (!done.wait_for(lock, parsed, std::chrono::seconds(2), [] { return false; }) &&
+            !parsed.stop_requested()) {
+            stop.request_stop();
+        }
+    });
+    auto parsed = parse::parse({.language = language->ts_language(),
+                                .bytes = text,
+                                .old_tree = nullptr,
+                                .included_ranges = {}},
+                               stop.get_token());
+    if (!parsed) {
+        return;
+    }
+    const auto tree = std::move(parsed).value();
     const auto types =
         infer(*rules, ts_tree_root_node(tree.get()), text, {.budget = kBudget, .stop = {}});
     (void)types->dump(text);

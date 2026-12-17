@@ -293,6 +293,8 @@ private:
     /// depends on which point it runs at, kNoId where nothing of this file.
     TermId declared_constant(std::string_view name, bool absolute, Runs when);
     void first_declared(const std::string& path, std::uint32_t from);
+    /// A body calling one of TypeRules::ancestor_calls (`include Mixin`).
+    bool adds_ancestor(TSNode body);
     std::string type_path(std::string_view name, std::string_view owner) const;
     void find_declared_types(TSNode root);
     /// The name of the class `n` makes (`Point = Struct.new(:x)`), or null.
@@ -449,6 +451,9 @@ private:
     /// Path -> the first byte from which a class or constant of it exists:
     /// what runs before that names an outer one, or none.
     StringMap<std::uint32_t> declared_from_;
+    /// Paths of classes with an ancestor besides the top level: a superclass,
+    /// or one of TypeRules::ancestor_calls in a body of theirs.
+    StringMap<bool> with_ancestors_;
     /// Names of TypeRules::never that a method of this file has.
     StringMap<bool> own_never_;
     std::vector<std::string> owners_;

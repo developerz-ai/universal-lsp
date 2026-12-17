@@ -42,6 +42,7 @@ TypeRules from_plugin(const plugin::TypeRuleTables& tables) {
     out.constructor = tables.constructor;
     out.class_factories = tables.class_factories;
     out.visibility_calls = tables.visibility_calls;
+    out.ancestor_calls = tables.ancestor_calls;
     out.never = tables.never;
     out.returns_receiver = tables.returns_receiver;
     out.rebinds_self = tables.rebinds_self;
@@ -138,8 +139,8 @@ std::string fingerprint(const TypeRules& rules) {
     }
     for (const auto* list :
          {&rules.nullish, &rules.opaque, &rules.primitives, &rules.object_members,
-          &rules.class_factories, &rules.visibility_calls, &rules.never, &rules.returns_receiver,
-          &rules.rebinds_self, &rules.implicit_parameters}) {
+          &rules.class_factories, &rules.visibility_calls, &rules.ancestor_calls, &rules.never,
+          &rules.returns_receiver, &rules.rebinds_self, &rules.implicit_parameters}) {
         add_all(*list);
     }
     add(rules.array_type);

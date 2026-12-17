@@ -285,6 +285,7 @@ TypeRuleTables types(const Table& table, std::string_view source) {
     out.constructor = text_at(table, "constructor");
     out.class_factories = strings_at(table, "class_factories");
     out.visibility_calls = strings_at(table, "visibility_calls");
+    out.ancestor_calls = strings_at(table, "ancestor_calls");
     out.never = strings_at(table, "never");
     out.returns_receiver = strings_at(table, "returns_receiver");
     out.rebinds_self = strings_at(table, "rebinds_self");

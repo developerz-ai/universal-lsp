@@ -290,6 +290,9 @@ private:
     Outcome kotlin_qualified_member(std::string_view type, std::string_view member,
                                     extract::RefContext context, std::uint32_t enclosing);
 
+    /// The bindings of `name` in the scopes around `enclosing`.
+    std::vector<std::uint32_t> bindings_around(Sid name, std::uint32_t enclosing) const;
+
     /// A type name as spelled in `file`, inside `enclosing`.
     struct TypeIn {
         std::string_view type;

@@ -4,7 +4,8 @@ types php
 9:27-9:33 def shared: Repo | null  <- class.field@9:20
 10:20-10:25 name cache: Cache | null  <- class.field@10:12
 10:20-10:25 def cache: Cache | null  <- class.field@10:12
-12:21-12:32 name __construct: (Shelf, unknown) -> unknown
+12:21-12:32 name __construct: (Shelf, unknown) -> null
+12:21-12:32 def __construct: null  <- return@13:5
 12:56-12:62 name $shelf: Shelf  <- parameter@12:56
 12:57-12:62 def shelf: Shelf  <- class.field@12:50
 14:9-14:14 name $this: Repo
@@ -71,19 +72,21 @@ types php
 51:12-51:17 name $repo: Repo  <- assignment@50:5
 54:10-54:15 name shelf: () -> Shelf  <- function@54:10
 54:10-54:15 def shelf: Shelf  <- result@54:19
-56:12-56:17 name $made: Shelf  <- assignment@58:9
-56:12-56:17 def $made: Shelf  <- assignment@58:9
-56:12-56:17 declared $made: Shelf  <- assignment@58:9
-57:10-57:15 name $made: Shelf  <- assignment@58:9
-58:9-58:14 name $made: Shelf  <- assignment@58:9
-60:12-60:17 name $made: Shelf  <- assignment@58:9
+56:12-56:17 name $made: Shelf | null  <- assignment@56:12
+56:12-56:17 def $made: Shelf | null  <- assignment@56:12
+56:12-56:17 declared $made: Shelf | null  <- assignment@56:12
+57:10-57:15 name $made: Shelf | null  <- assignment@56:12
+58:9-58:14 name $made: Shelf | null  <- assignment@56:12
+60:12-60:17 name $made: Shelf | null  <- assignment@56:12
 63:7-63:10 name Log: Log
-65:21-65:24 name add: (string) -> unknown
+65:21-65:24 name add: (string) -> null
+65:21-65:24 def add: null  <- return@66:5
 65:32-65:37 name $line: string  <- parameter@65:32
-69:21-69:25 name both: () -> unknown
+69:21-69:25 name both: () -> null
+69:21-69:25 def both: null  <- return@70:5
 71:9-71:14 name $this: Log
-71:16-71:19 member add: (string) -> unknown  <- member@71:9 class.method@65:21
+71:16-71:19 member add: (string) -> null  <- member@71:9 class.method@65:21
 71:16-71:19 receiver add: Log
 72:9-72:14 name $this: Log
-72:16-72:19 member add: (string) -> unknown  <- member@72:9 class.method@65:21
+72:16-72:19 member add: (string) -> null  <- member@72:9 class.method@65:21
 72:16-72:19 receiver add: Log

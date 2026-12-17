@@ -62,6 +62,37 @@ bool element_of(TSNode type) {
     return around == "array_type" || around == "lookup_type";
 }
 
+// `Foo` in Kotlin's `vararg x: Foo` and Python's `*x: Foo`, `**x: Foo`: the
+// type of each element; the name holds them all. (Java's `Foo... x`, Go's
+// `x ...Foo` and PHP's `Foo ...$x` bind no name to begin with.)
+bool spread_of(TSNode type) {
+    auto at = parse::parent_of(type);
+    for (int hops = 0; hops < 3 && !ts_node_is_null(at); ++hops, at = parse::parent_of(at)) {
+        const std::string_view kind = ts_node_type(at);
+        if (kind == "parameter") {
+            const auto before = ts_node_prev_named_sibling(at);
+            if (ts_node_is_null(before) ||
+                std::string_view(ts_node_type(before)) != "parameter_modifiers") {
+                return false;
+            }
+            for (std::uint32_t i = 0; i < ts_node_named_child_count(before); ++i) {
+                const auto m = ts_node_named_child(before, i);
+                if (ts_node_child_count(m) == 1 &&
+                    std::string_view(ts_node_type(ts_node_child(m, 0))) == "vararg") {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (kind == "typed_parameter") {
+            const auto first = ts_node_named_child(at, 0);
+            const std::string_view spelled = ts_node_is_null(first) ? "" : ts_node_type(first);
+            return spelled == "list_splat_pattern" || spelled == "dictionary_splat_pattern";
+        }
+    }
+    return false;
+}
+
 /// Of the writes that say no type keeps those that leave their name without one:
 /// another write of it says a type, and no declaration does.
 void drop_moot_writes(FileFacts& f, std::vector<std::uint32_t>& made_by) {
@@ -247,7 +278,7 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
             }
             if (const auto name = annotated_name_before(source, start);
                 !name.empty() && (receiver.empty() || start != range.begin) &&
-                !element_of(names[i]) && !union_type(source, range.end)) {
+                !element_of(names[i]) && !spread_of(names[i]) && !union_type(source, range.end)) {
                 add(name, type, scope, range.begin);
             }
             if (rules.declarations == DeclarationOrder::type_name) {

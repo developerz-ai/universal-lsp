@@ -59,6 +59,12 @@ enum class Narrow : std::uint8_t {
     absent,
     /// The type at `first`, or null when a may be: `a?.b`.
     through,
+    /// The type at `first` where a may be something but null or false, else
+    /// never: the right of `a && b` runs only then.
+    after_present,
+    /// The type at `first` where a may be null or false, else never: the
+    /// right of `a || b`, `a ?? b`, `a ?: b`.
+    after_absent,
 };
 
 struct Constraint {

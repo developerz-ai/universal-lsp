@@ -53,7 +53,7 @@ TEST(TypesCSharp, ALocalHasItsDeclaredOrItsValuesType) {
     EXPECT_EQ(in_method("Store x = new(); var y = x;", "y ="), "Store");
     EXPECT_EQ(in_method("var x = all[0];", "x ="), "Store");
     EXPECT_EQ(in_method("var x = (Cache)any;", "x ="), "Cache");
-    EXPECT_EQ(in_method("var x = given.Next()?.Next();", "x ="), "Store");
+    EXPECT_EQ(in_method("var x = given.Next()?.Next();", "x ="), "Store?") << "C# types `?.` so";
     EXPECT_EQ(in_method("var x = given.Next()!.Next();", "x ="), "Store");
     EXPECT_EQ(in_method("var x = Store.Open();", "x ="), "Store");
 }
@@ -68,7 +68,7 @@ TEST(TypesCSharp, AMemberIsReadWithAndWithoutThis) {
     EXPECT_EQ(in_method("var x = Repo.Create().Find(\"a\");", "x ="), "Store");
     EXPECT_EQ(in_method("var _store = new Cache(); var x = _store;", "x ="), "Cache")
         << "a local hides the field";
-    EXPECT_EQ(in_method("var x = any is Cache _store ? _store : null;", "x ="), "Cache")
+    EXPECT_EQ(in_method("var x = any is Cache _store ? _store : null;", "x ="), "Cache?")
         << "so does a pattern's name";
 }
 
@@ -130,6 +130,25 @@ TEST(TypesCSharp, HoverIsSpelledAsTheLanguageIs) {
     const auto in = test::infer_text("csharp", text);
     EXPECT_EQ(test::type_at(in, text, "Get(string"), "(string) => string");
     EXPECT_EQ(test::type_at(in, text, "All(int"), "(int) => Store[]");
+}
+
+// The first of int, uint, long, ulong that holds it; with `u` of uint, ulong;
+// with `l` of long, ulong.
+TEST(TypesCSharp, AnIntegerLiteralIsTheFirstTypeThatHoldsIt) {
+    EXPECT_EQ(in_method("var x = 2147483647;", "x ="), "int");
+    EXPECT_EQ(in_method("var x = 2147483648;", "x ="), "uint");
+    EXPECT_EQ(in_method("var x = 0xFFFFFFFF;", "x ="), "uint");
+    EXPECT_EQ(in_method("var x = 4294967296;", "x ="), "long");
+    EXPECT_EQ(in_method("var x = 9223372036854775808;", "x ="), "ulong");
+    EXPECT_EQ(in_method("var x = 4294967296u;", "x ="), "ulong");
+    EXPECT_EQ(in_method("var x = 9223372036854775808L;", "x ="), "ulong");
+    EXPECT_EQ(in_method("var x = 1_000;", "x ="), "int");
+}
+
+TEST(TypesCSharp, OnlyTheNullForgivingOperatorDropsTheNull) {
+    EXPECT_EQ(in_method("int? n = null; var old = n++;", "old ="), "int?");
+    EXPECT_EQ(in_method("int? n = null; var old = n--;", "old ="), "int?");
+    EXPECT_EQ(in_method("Store? s = null; var t = s!;", "t ="), "Store");
 }
 
 } // namespace

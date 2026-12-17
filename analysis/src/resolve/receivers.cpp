@@ -37,8 +37,8 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
         if (class_like(defs.kind[p])) {
             return SymRef{file_, p};
         }
-        // A field too: a Swift extension's computed property has a body.
-        if (defs.kind[p] != DefKind::method && defs.kind[p] != DefKind::field) {
+        // A Swift extension's computed property, a Kotlin extension function.
+        if (!member_kind(defs.kind[p]) && defs.kind[p] != DefKind::function) {
             continue;
         }
         // An explicit qualifier names the owner when the nesting does not:

@@ -7,8 +7,8 @@ types typescript
 8:11-8:21 name PanelProps: typeof PanelProps
 9:3-9:8 name items: Item[]  <- class.field@9:8
 9:3-9:8 def items: Item[]  <- class.field@9:8
-10:3-10:8 name title: string  <- class.field@10:9
-10:3-10:8 def title: string  <- class.field@10:9
+10:3-10:8 name title: string | undefined  <- class.field@10:9
+10:3-10:8 def title: string | undefined  <- class.field@10:9
 14:7-14:13 name Picker: typeof Picker
 15:11-15:15 name last: Item | null  <- class.field@15:15
 15:11-15:15 def last: Item | null  <- class.field@15:15

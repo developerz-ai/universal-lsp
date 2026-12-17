@@ -63,12 +63,12 @@ types ruby
 48:15-48:20 name Price: singleton(Shop::Price)
 48:21-48:24 receiver new: singleton(Shop::Price)
 48:25-48:30 name LIMIT: Integer  <- assignment@42:5
-49:7-49:13 name picked: Shop::Store  <- assignment@49:7
-49:7-49:13 def picked: Shop::Store  <- assignment@49:7
-49:7-49:13 declared picked: Shop::Store  <- assignment@49:7
+49:7-49:13 name picked: Shop::Store | nil  <- assignment@49:7
+49:7-49:13 def picked: Shop::Store | nil  <- assignment@49:7
+49:7-49:13 declared picked: Shop::Store | nil  <- assignment@49:7
 49:36-49:41 name again: Shop::Store  <- assignment@47:7
-50:7-50:13 name picked: Shop::Store  <- assignment@49:7
+50:7-50:13 name picked: Shop::Store | nil  <- assignment@49:7
 50:14-50:17 member get: (?) -> unknown  <- member@50:7 class.method@6:9
-50:14-50:17 receiver get: Shop::Store  <- assignment@49:7
+50:14-50:17 receiver get: Shop::Store | nil  <- assignment@49:7
 51:15-51:20 name found: Shop::Store  <- assignment@46:7
 53:8-53:13 name price: Shop::Price  <- assignment@48:7

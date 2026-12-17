@@ -366,7 +366,11 @@ void Generator::visit(TSNode n, int depth) {
                 return;
             }
         }
-        const auto v = values.empty() ? kNoId : expr(values.front(), depth + 1);
+        // A bare `return` gives null where every call has a value (Ruby,
+        // PHP, Python, JavaScript, Lua); elsewhere it ends a function of none.
+        const auto v = !values.empty()      ? expr(values.front(), depth + 1)
+                       : bare_return_null() ? nil()
+                                            : kNoId;
         if (v != kNoId && !fns_.empty()) {
             return_value(v, n);
         }

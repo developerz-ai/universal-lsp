@@ -53,9 +53,9 @@ types csharp
 39:28-39:32 receiver Find: Repo  <- binding@38:13 result@23:19
 39:39-39:44 name other: Store  <- annotation@39:39
 39:39-39:44 def other: Store  <- annotation@39:39
-40:13-40:18 name again: Store  <- binding@40:13 member.optional@40:21 result@12:12
-40:13-40:18 def again: Store  <- binding@40:13 member.optional@40:21 result@12:12
-40:13-40:18 declared again: Store  <- binding@40:13 member.optional@40:21 result@12:12
+40:13-40:18 name again: Store?  <- binding@40:13 member.optional@40:21
+40:13-40:18 def again: Store?  <- binding@40:13 member.optional@40:21
+40:13-40:18 declared again: Store?  <- binding@40:13 member.optional@40:21
 40:21-40:26 name found: Store  <- annotation@39:15
 40:27-40:32 member Where: (string) => Store  <- member@40:21 class.method@12:18
 40:27-40:32 receiver Where: Store  <- annotation@39:15

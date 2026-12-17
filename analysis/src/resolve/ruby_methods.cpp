@@ -153,8 +153,10 @@ Outcome Lookup::ruby_self_call(SymRef owner, std::string_view name, RefContext c
 // `extend self` exposes (static in the facts): an instance method is not it.
 void Lookup::ruby_class_call(std::string_view receiver, Outcome& o) const {
     const auto last = receiver.substr(receiver.rfind(':') + 1); // npos + 1 is 0
-    if (!o.certain() || last.empty() || last.front() < 'A' || last.front() > 'Z') {
-        return;
+    if (!o.certain() || last.empty() || last.front() < 'A' || last.front() > 'Z' ||
+        last.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") !=
+            std::string_view::npos) {
+        return; // `Repo.new.find`: called on what `Repo.new` gives, not on the class
     }
     const auto target = o.targets.front();
     const auto& there = rec(target.file);

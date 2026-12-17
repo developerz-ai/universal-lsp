@@ -72,7 +72,8 @@ TEST(TypesRuby, ANameHasTheTypeEveryWriteAgreesOn) {
                   "held.get");
     };
     EXPECT_EQ(held("    held = Store.new\n"), "Store");
-    EXPECT_EQ(held("    held = nil\n    held = Store.new if key\n"), "Store");
+    EXPECT_EQ(held("    held = nil\n    held = Store.new if key\n"), "Store | nil")
+        << "nil when key is false";
     EXPECT_EQ(held("    held = Store.new\n    key.each { held = Store.new }\n"), "Store");
     // Any one of these makes it unknown, wherever it is written.
     EXPECT_EQ(held("    held = Store.new\n    held = key\n"), "<none>");
@@ -194,7 +195,8 @@ TEST(TypesRuby, ANameInAModuleIsThatModulesClass) {
     EXPECT_EQ(stored(text, "Shop::A::f"), "::Shop::Store");
     EXPECT_EQ(at(text, "Store.new\n    def g"), "singleton(Shop::Store)");
     EXPECT_EQ(stored(text, "Shop::A::g"), "::Store");
-    EXPECT_EQ(stored(text, "Shop::A::h"), "Elsewhere::Store");
+    EXPECT_EQ(stored(text, "Shop::A::h"), "Elsewhere::Store . new()~.")
+        << "another file's class: its `new` may be its own";
 }
 
 TEST(TypesRuby, ARedefinedMethodHasNoType) {

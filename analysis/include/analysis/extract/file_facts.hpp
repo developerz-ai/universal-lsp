@@ -94,7 +94,8 @@ struct Defs {
     /// Declaration order among definitions sharing qualified name and kind (ADR 0009).
     std::vector<std::uint32_t> ordinal;
     /// Tier 3: a function's return type, a field's or variable's type, as a
-    /// nominal name the file spells, or kSelfType; empty when unknown.
+    /// nominal name the file spells, a path through other files' members
+    /// (TypeVia::member_path's), or kSelfType; empty when unknown.
     std::vector<StrRef> type;
     /// Erased Java static method parameters. Absent for other languages.
     std::vector<StrRef> static_parameters;

@@ -179,7 +179,6 @@ bind text: str in=Square.parse
 bind repo: Repo in=Square.save
 bind index: int in=Stack.get
 bind index: slice in=Stack.get
-bind extra: Shape in=total
 bind scale: float in=total
 bind shape: Shape in=total.scaled
 import "os" @4:1-4:10 names=os

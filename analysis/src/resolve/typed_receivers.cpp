@@ -65,7 +65,32 @@ std::optional<Lookup::TypeIn> Lookup::type_of(SymRef target) {
     if (type.empty()) {
         return std::nullopt;
     }
-    return TypeIn{.type = type, .file = target.file, .enclosing = target.def};
+    const TypeIn in{.type = type, .file = target.file, .enclosing = target.def};
+    if (type.find(' ') == std::string_view::npos) {
+        return in;
+    }
+    // `Shop::Cache . new()~.`: what another file's members give, walked from
+    // where the definition is. A path may lead through definitions whose
+    // types are paths again: a few deep, then unknown, never a cycle.
+    constexpr std::uint8_t kMaxWalks = 4;
+    if (walks_ >= kMaxWalks || type.substr(0, type.find(' ')).ends_with("()")) {
+        return std::nullopt; // a callee's result: looked up only where it is called
+    }
+    ++walks_;
+    auto at = walk(in, type.substr(type.find(' ') + 1));
+    --walks_;
+    return at;
+}
+
+std::optional<Lookup::TypeIn> Lookup::walk(TypeIn at, std::string_view path) {
+    at.type = at.type.substr(0, at.type.find(' '));
+    std::optional<TypeIn> here = at;
+    while (here && !path.empty()) {
+        const auto next = path.find(' ');
+        here = step(*here, path.substr(0, next));
+        path = next == std::string_view::npos ? std::string_view{} : path.substr(next + 1);
+    }
+    return here;
 }
 
 std::optional<Lookup::TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
@@ -75,11 +100,15 @@ std::optional<Lookup::TypeIn> Lookup::step(const TypeIn& in, std::string_view me
         return itself;
     }
     // `apply()~`, `store~IStore`: the member, or where the type has none the
-    // object itself, or that type. The type of a bare `~`, a Ruby method, is not.
+    // object itself, or that type; `new()~.` an instance of the class it is
+    // called on (a class with no constructor of its own makes one). The type
+    // of a bare `~`, a Ruby method, is not.
     std::optional<TypeIn> otherwise;
     if (const auto mark = member.find('~'); mark != std::string_view::npos && mark > 0) {
         otherwise = in;
-        if (const auto type = member.substr(mark + 1); !type.empty()) {
+        if (const auto type = member.substr(mark + 1); type == extract::kClassItself) {
+            otherwise->itself = false;
+        } else if (!type.empty()) {
             otherwise->type = type;
         }
         member = member.substr(0, mark);
@@ -149,10 +178,8 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
     } else {
         at = TypeIn{.type = base, .file = file_, .enclosing = enclosing, .at = at_};
     }
-    while (at && !path.empty()) {
-        const auto next = path.find(' ');
-        at = step(*at, path.substr(0, next));
-        path = next == std::string_view::npos ? std::string_view{} : path.substr(next + 1);
+    if (at) {
+        at = walk(*at, path);
     }
     if (!at) {
         return {};

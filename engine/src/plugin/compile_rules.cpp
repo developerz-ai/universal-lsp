@@ -334,6 +334,13 @@ TypeRuleTables types(const Table& table, std::string_view source) {
                           .constant = flag_at(n, "constant"),
                           .mixin = flag_at(n, "mixin"),
                           .block = flag_at(n, "block")};
+        if (rule.role == "literal" && !rule.value.empty() &&
+            rule.value.find_first_not_of("0123456789") != std::string::npos) {
+            fail_at(source, item_key("types.nodes", i) + ".value",
+                    "is \"" + rule.value +
+                        "\", not the greatest number a literal of this row holds",
+                    "spell it in decimal digits, e.g. \"2147483647\"");
+        }
         if (rule.role == "branch" && !rule.value.empty() && rule.alternatives.empty()) {
             fail_at(source, item_key("types.nodes", i) + ".value",
                     "is a branch's value where the first of its `alternatives` is absent, and "

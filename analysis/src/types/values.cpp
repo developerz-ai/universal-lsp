@@ -10,6 +10,40 @@ TermId Generator::nil() {
     return rules_.nullish.empty() ? store_.unknown() : store_.prim(rules_.nullish.front());
 }
 
+bool Generator::bare_return_null() const {
+    switch (rules_.style) {
+    case Style::ruby:
+    case Style::php:
+    case Style::python:
+    case Style::typescript:
+    case Style::lua:
+        return true;
+    case Style::go:
+    case Style::java:
+    case Style::rust:
+    case Style::csharp:
+    case Style::kotlin:
+        return false;
+    }
+    return false;
+}
+
+bool Generator::runs_off(TSNode block) {
+    TSNode last{};
+    for (const auto c : named(block)) {
+        last = ts_node_is_extra(c) ? last : c; // a comment ends nothing
+    }
+    for (int hops = 0; hops < 2 && !ts_node_is_null(last); ++hops) {
+        const auto* r = rule(last);
+        if (r != nullptr &&
+            (r->role == Role::return_ || (r->role == Role::literal && r->type == kNever))) {
+            return false; // `return x;`, `throw e;`
+        }
+        last = ts_node_named_child_count(last) == 1 ? ts_node_named_child(last, 0) : TSNode{};
+    }
+    return true;
+}
+
 TermId Generator::or_null(TermId type) {
     const std::vector<TermId> both{type, nil()};
     return store_.union_of(both);
@@ -75,9 +109,11 @@ TermId Generator::branch(TSNode n, const NodeRule& r, int depth) {
     std::vector<TermId> values;
     std::vector<TSNode> placed; // parts with neither a field nor a type of their own
     auto tested = field(n, r.present);
-    for (const auto& name : r.alternatives) {
-        if (name.find_first_of("*?:=") != std::string::npos) {
-            placed.push_back(part(n, name));
+    std::vector<bool> present(r.alternatives.size(), false); // which alternatives it has
+    for (std::size_t i = 0; i < r.alternatives.size(); ++i) {
+        if (r.alternatives[i].find_first_of("*?:=") != std::string::npos) {
+            placed.push_back(part(n, r.alternatives[i]));
+            present[i] = !ts_node_is_null(placed.back());
         }
     }
     // A row with `value` and no alternatives is refused when the plugin loads;
@@ -88,27 +124,44 @@ TermId Generator::branch(TSNode n, const NodeRule& r, int depth) {
         placed.push_back(tested);
     }
     const auto excluded = field(n, r.absent);
+    // What the sides after `a` of `a || b` or `a && b` are reached by.
+    TermId guard = kNoId;
+    auto after = Narrow::after_absent;
     for (const auto& [c, held] : all(n)) {
         if (!ts_node_is_named(c)) {
             continue;
         }
-        const bool taken = std::ranges::any_of(r.alternatives,
-                                               [&](const std::string& name) {
-                                                   return (held != nullptr && name == held) ||
-                                                          name == ts_node_type(c);
-                                               }) ||
-                           std::ranges::any_of(placed, [c](TSNode p) { return ts_node_eq(p, c); });
-        if (taken) {
-            auto v = value(c, depth + 1);
-            if (ts_node_eq(c, tested)) {
-                v = narrowed(v, Narrow::present, c, "present");
-            } else if (ts_node_eq(c, excluded)) {
-                v = narrowed(v, Narrow::absent, c, "absent");
+        bool taken = std::ranges::any_of(placed, [c](TSNode p) { return ts_node_eq(p, c); });
+        for (std::size_t i = 0; i < r.alternatives.size(); ++i) {
+            const auto& name = r.alternatives[i];
+            if ((held != nullptr && name == held) || name == ts_node_type(c)) {
+                present[i] = true;
+                taken = true;
             }
-            values.push_back(v);
-        } else {
-            visit(c, depth + 1); // a condition: before or between the branches
         }
+        if (!taken) {
+            visit(c, depth + 1); // a condition: before or between the branches
+            continue;
+        }
+        auto v = value(c, depth + 1);
+        if (ts_node_eq(c, tested)) {
+            guard = v;
+            after = Narrow::after_absent;
+            v = narrowed(v, Narrow::present, c, "present");
+        } else if (ts_node_eq(c, excluded)) {
+            guard = v;
+            after = Narrow::after_present;
+            v = narrowed(v, Narrow::absent, c, "absent");
+        } else if (guard != kNoId) {
+            const auto out = store_.fresh_var(solver_.level());
+            solver_.narrow(guard, after, out, why(c, "reached"), v);
+            v = out;
+        }
+        values.push_back(v);
+    }
+    // `if c then x end`: where an alternative is absent, a path takes none.
+    if (r.optional && std::ranges::find(present, false) != present.end()) {
+        values.push_back(nil());
     }
     return values.empty() ? nil() : agreed(values, n, "branch");
 }

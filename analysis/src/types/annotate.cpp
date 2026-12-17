@@ -67,6 +67,8 @@ void annotate(const FileTypes& types, extract::FileFacts& facts) {
             d.type[i] = add(extract::kSelfType);
         } else if (const auto name = types.nominal_name(it->second->type); !name.empty()) {
             d.type[i] = add(name);
+        } else if (const auto path = types.foreign_path(it->second->type); !path.empty()) {
+            d.type[i] = add(path); // another file's members: the resolver walks them
         }
     }
 }

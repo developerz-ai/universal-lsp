@@ -73,7 +73,7 @@ TEST(TypesKotlin, ABranchIsAValueWhenAllOfItAgrees) {
     EXPECT_EQ(in_method("val x = this.find(\"a\") ?: given", "x ="), "Store");
     EXPECT_EQ(in_method("val x = this.find(\"a\") ?: return", "x ="), "Store");
     EXPECT_EQ(in_method("val x = this.find(\"a\") ?: throw Oops()", "x ="), "Store");
-    EXPECT_EQ(in_method("val x = any ?: cache", "x ="), "<none>");
+    EXPECT_EQ(in_method("val x = any ?: cache", "x ="), "Any") << "never null: never `cache`";
 }
 
 TEST(TypesKotlin, ANameEndsWithItsBlock) {
@@ -144,6 +144,21 @@ TEST(TypesKotlin, HoverIsSpelledAsTheLanguageIs) {
     const auto in = test::infer_text("kotlin", text);
     EXPECT_EQ(test::type_at(in, text, "get(key"), "(String) -> String");
     EXPECT_EQ(test::type_at(in, text, "all(n"), "(Int) -> List<Store>");
+    EXPECT_EQ(in_method("val x = if (any == 1) ({ all }) else null", "x ="), "(() -> List<Store>)?")
+        << "a callback, or null";
+    EXPECT_EQ(in_method("val x = { if (any == 1) all else null }", "x ="), "() -> List<Store>?");
+}
+
+TEST(TypesKotlin, AnIntegerLiteralIsAnIntWhereAnIntHoldsIt) {
+    EXPECT_EQ(in_method("val x = 2147483647", "x ="), "Int");
+    EXPECT_EQ(in_method("val x = 2147483648", "x ="), "Long");
+    EXPECT_EQ(in_method("val x = 0xFFFFFFFF", "x ="), "Long");
+    EXPECT_EQ(in_method("val x = 1L", "x ="), "Long");
+}
+
+TEST(TypesKotlin, OnlyTheNotNullAssertionDropsTheNull) {
+    EXPECT_EQ(in_method("var n: Int? = null\nval old = n++", "old ="), "Int?");
+    EXPECT_EQ(in_method("val s: Store? = null\nval t = s!!", "t ="), "Store");
 }
 
 } // namespace

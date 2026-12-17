@@ -48,7 +48,7 @@ TEST(TypesNames, AMemberNamedLikeAScopeFunctionGivesItsOwnResult) {
 TEST(TypesNames, AScopeFunctionOnATypeOfAnotherFileIsTheResolversToTell) {
     EXPECT_EQ(receiver_of("kotlin", "fun f(a: Far) { a.apply { }.hit() }\n", "hit"),
               "Far apply()~");
-    EXPECT_EQ(receiver_of("ruby", "Far.new.freeze.hit\n", "hit"), "Far freeze()~");
+    EXPECT_EQ(receiver_of("ruby", "Far.new.freeze.hit\n", "hit"), "Far . new()~. freeze()~");
 }
 
 TEST(TypesNames, AMethodNamedLikeOneThatNeverReturnsMayReturn) {
@@ -76,9 +76,23 @@ TEST(TypesConstructors, AClassWithItsOwnNewGivesWhatThatReturns) {
     EXPECT_EQ(at("ruby", classes + "x = Repo.make\n", "x ="), "Cache") << "a bare `new`";
     EXPECT_EQ(at("ruby", classes + "x = Sub.new\n", "x ="), "Cache") << "inherited";
     EXPECT_EQ(at("ruby", classes + "x = Own.new\n", "x ="), "Integer");
-    EXPECT_EQ(at("ruby", "class Far < Shop::Base\nend\nx = Far.new\n", "x ="), "Far")
-        << "its base is another file's";
+    EXPECT_EQ(at("ruby", "class Far < Shop::Base\nend\nx = Far.new\n", "x ="), "<none>")
+        << "its base is another file's: its `self.new` may return anything";
     EXPECT_EQ(at("ruby", classes + "x = Odd.new(2)\n", "x ="), "<none>");
+}
+
+// Whether another file's class, or a base of another file, has a constructor
+// of its own is the resolver's to tell: the path asks for it, and for the
+// class where it has none.
+TEST(TypesConstructors, AConstructionAnotherFileDecidesIsTheResolversToTell) {
+    EXPECT_EQ(at("ruby", "x = Repo.new\n", "x ="), "<none>");
+    EXPECT_EQ(receiver_of("ruby", "x = Repo.new\nx.hit\n", "hit"), "Repo . new()~.");
+    EXPECT_EQ(receiver_of("ruby", "class Far < Shop::Base\nend\nx = Far.new\nx.hit\n", "hit"),
+              "::Far . new()~.");
+    EXPECT_EQ(receiver_of("ruby", "class Near\nend\nx = Near.new\nx.hit\n", "hit"), "::Near")
+        << "every class above it is this file's";
+    EXPECT_EQ(receiver_of("python", "from m import Repo\nx = Repo()\nx.hit()\n", "hit"), "Repo")
+        << "a call of another file's name: the resolver looks for its `__new__`";
 }
 
 TEST(TypesConstructors, AFunctionNamedLikeAClassMayBeTheOneCalled) {
@@ -122,6 +136,20 @@ TEST(TypesConstructors, AMetaclassMayMakeAnything) {
     EXPECT_EQ(at("python", text, "x ="), "<none>");
     EXPECT_EQ(at("python", text, "y ="), "<none>");
     EXPECT_EQ(at("python", text, "z ="), "C");
+    // `Meta.__call__` runs before `__new__`: it decides, whatever `__new__` says.
+    const std::string both = "class Cache: pass\nclass Store: pass\n"
+                             "class Meta(type):\n    def __call__(cls):\n        return Cache()\n"
+                             "class Plain(type): pass\n"
+                             "class A(metaclass=Meta):\n"
+                             "    def __new__(cls) -> Store:\n        return Store()\n"
+                             "class B(metaclass=Plain): pass\n"
+                             "class C(metaclass=abc.ABCMeta): pass\n"
+                             "class D(metaclass=type): pass\n"
+                             "x = A()\ny = B()\nz = C()\nw = D()\n";
+    EXPECT_EQ(at("python", both, "x ="), "<none>");
+    EXPECT_EQ(at("python", both, "y ="), "B") << "a metaclass of this file with no __call__";
+    EXPECT_EQ(at("python", both, "z ="), "<none>") << "another file's may have one";
+    EXPECT_EQ(at("python", both, "w ="), "D");
 }
 
 // ---- a class's name written to ---------------------------------------------
@@ -315,7 +343,7 @@ TEST(TypesNull, WhatMayBeFalseIsPartOfAnAnd) {
     EXPECT_EQ(held("store.ok"), "<none>");
     EXPECT_EQ(held("store"), "Store") << "never false, so never the result";
     EXPECT_EQ(held("store.again"), "Store");
-    EXPECT_EQ(held("nil"), "Store") << "nil aside, as everywhere";
+    EXPECT_EQ(held("nil"), "nil") << "`Store.new` never runs";
 }
 
 // ---- arrays ----------------------------------------------------------------

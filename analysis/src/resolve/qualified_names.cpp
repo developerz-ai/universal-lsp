@@ -65,15 +65,25 @@ void QualifiedNames::add(FileId file, const FileRecord& record) {
     if (!record.surface().package.empty()) {
         packages_[record.package].push_back(file);
     }
+    const auto entry = [&](std::uint32_t d) {
+        return NameEntry{.ref = {file, d},
+                         .kind = record.surface().defs.kind[d],
+                         .global = !nested_in_body(record.surface(), d),
+                         .file_local =
+                             record.surface().defs.visibility[d] == extract::Visibility::file,
+                         .family = record.family};
+    };
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
-        const NameEntry e{.ref = {file, d},
-                          .kind = record.surface().defs.kind[d],
-                          .global = !nested_in_body(record.surface(), d),
-                          .file_local =
-                              record.surface().defs.visibility[d] == extract::Visibility::file,
-                          .family = record.family};
-        add_entry(names_, record.def_name[d], e);
-        add_entry(qnames_, record.def_qname[d], e);
+        add_entry(names_, record.def_name[d], entry(d));
+        add_entry(qnames_, record.def_qname[d], entry(d));
+    }
+    for (const auto& f : record.folded) {
+        if (f.name != record.def_name[f.def]) {
+            add_entry(names_, f.name, entry(f.def));
+        }
+        if (f.qname != record.def_qname[f.def]) {
+            add_entry(qnames_, f.qname, entry(f.def));
+        }
     }
     for (const auto& [name, ref] : record.mixins) {
         included_[name].push_back({file, ref});
@@ -96,6 +106,10 @@ void QualifiedNames::remove(FileId file, const FileRecord& record) {
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
         erase_file(names_, record.def_name[d], file);
         erase_file(qnames_, record.def_qname[d], file);
+    }
+    for (const auto& f : record.folded) {
+        erase_file(names_, f.name, file);
+        erase_file(qnames_, f.qname, file);
     }
     for (const auto& [name, ref] : record.mixins) {
         if (const auto it = included_.find(name); it != included_.end()) {

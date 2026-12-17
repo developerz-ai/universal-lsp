@@ -40,10 +40,16 @@ std::vector<Entry> entries(const FileRecord& r) {
             std::uint64_t{arity.parameters[f]} << 32U | std::uint64_t{arity.shape[f]} << 17U |
             (errors ? 1U << 16U : 0U) | (arity.least[f] + 1U) << 8U | arity.most[f];
     }
-    for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        out.emplace_back(r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d],
-                         decides_lookups(r, d), defs.visibility[d] == extract::Visibility::file,
+    const auto entry = [&](std::uint32_t d, Sid name, Sid qname) {
+        out.emplace_back(name, qname, defs.kind[d], r.def_type[d], decides_lookups(r, d),
+                         defs.visibility[d] == extract::Visibility::file,
                          r.surface().static_parameters(d), defs.visibility[d], r.script, takes[d]);
+    };
+    for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
+        entry(d, r.def_name[d], r.def_qname[d]);
+    }
+    for (const auto& f : r.folded) { // who asked for it in another case
+        entry(f.def, f.name, f.qname);
     }
     std::ranges::sort(out);
     return out;
@@ -93,6 +99,17 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         by_name.emplace_back(name, d);
         if (defs.parent[d] == kNone && !rust_associated(r, d)) {
             exports.emplace_back(name, d);
+        }
+        if (r.language == "php" && defs.kind[d] == extract::DefKind::function) {
+            const auto folded_name = ws.strings.intern(php_folded(r.surface().str(defs.name[d])));
+            const auto folded_qname =
+                ws.strings.intern(php_folded(r.surface().str(defs.qualified_name[d])));
+            if (folded_name != name || folded_qname != r.def_qname.back()) {
+                r.folded.push_back({d, folded_name, folded_qname});
+            }
+            if (folded_name != name) {
+                by_name.emplace_back(folded_name, d);
+            }
         }
     }
     r.by_name = Index(std::move(by_name));

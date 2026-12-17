@@ -265,6 +265,36 @@ TEST(PhpUseFunction, IsNotAClassImport) {
               "index.php:Web::go -references[resolved]-> src/format.php:App::format\n");
 }
 
+// A group mixes classes and functions: `use A\{B, function f as g}`.
+TEST(PhpUseFunction, InAMixedGroupIsAFunctionImport) {
+    graph::CodeGraph g;
+    test::load(g, {{"lib.php", "<?php\nnamespace Shop;\nfunction open() {}\nclass Item {}\n"},
+                   {"index.php", "<?php\nuse Shop\\{Item, function open as load};\n"
+                                 "function go(Item $i) { load(); }\n"}});
+    const auto found = test::reference_edges(g);
+    expect(found, "index.php:go -calls[resolved]-> lib.php:Shop::open");
+}
+
+// PHP's function and namespace names are one whatever their case.
+TEST(PhpUseFunction, NamesAFunctionInAnyCase) {
+    const std::string lib = "<?php\nnamespace App;\nfunction format() {}\n";
+    graph::CodeGraph g;
+    test::load(g, {{"lib.php", lib},
+                   {"index.php", "<?php\nuse function APP\\FORMAT as fmt;\n"
+                                 "use function app\\Format;\n"
+                                 "function go() { fmt(); format(); }\n"}});
+    auto found = test::reference_edges(g);
+    expect(found, "index.php:go -calls[resolved]-> lib.php:App::format");
+    expect_no(found, "external");
+    // A declaration that comes later in another case is found too.
+    test::feed(g, "lib.php", "<?php\nnamespace App;\n");
+    g.settle();
+    expect_no(test::reference_edges(g), "-> lib.php");
+    test::feed(g, "lib.php", "<?php\nnamespace App;\nfunction FoRmAt() {}\n");
+    g.settle();
+    expect(test::reference_edges(g), "index.php:go -calls[resolved]-> lib.php:App::FoRmAt");
+}
+
 // Two files declare it (a polyfill, say): which one is loaded is not known.
 TEST(PhpUseFunction, DeclaredTwiceIsACandidate) {
     const std::string text = "<?php\nnamespace App;\nfunction format() {}\n";

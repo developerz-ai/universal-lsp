@@ -5,7 +5,7 @@
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "cpp_standard.hpp"
-#include "lookup.hpp"
+#include "cpp_value.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -16,20 +16,6 @@ namespace ulsp::analysis::resolve {
 using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
-
-/// A value's type, spelled where `file`, `at` and `enclosing` say. `cls`: the
-/// class itself, when it is known already; `text` then holds only the `*`s.
-struct Lookup::CppValue {
-    std::string text;
-    FileId file = 0;
-    std::uint32_t at = extract::kNone;
-    std::uint32_t enclosing = extract::kNone;
-    std::optional<SymRef> cls;
-
-    CppValue spelled(std::string_view type) const {
-        return {std::string(type), file, at, enclosing, {}};
-    }
-};
 
 namespace {
 
@@ -206,53 +192,6 @@ bool Lookup::cpp_hidden_head(std::string_view path) {
         });
 }
 
-/// The field `name` of `cls` or of its first base that has one; one whose type
-/// is not told, or may not be there, has an empty `text`.
-std::optional<Lookup::CppValue> Lookup::cpp_field(SymRef cls, std::string_view name, int depth) {
-    constexpr int max_depth = 4;
-    const auto& record = rec(cls.file);
-    const auto& facts = record.surface();
-    const auto& hidden = facts.cpp->hidden;
-    const auto body = facts.defs.range[cls.def].bytes;
-    std::optional<CppValue> out;
-    for (const auto& e : ws_.cpp_names.by_name(consult(name), CppName::Kind::hidden, cls.file,
-                                               record.def_qname[cls.def])) {
-        ++ws_.candidates_examined;
-        const auto at = hidden.at[e.row];
-        if (hidden.scope_kind[e.row] != extract::CppScope::type || at < body.begin ||
-            at > body.end || cpp().excluded(cls.file, at, at_)) {
-            continue;
-        }
-        const auto type = facts.str(hidden.type[e.row]);
-        if ((out && out->text != type) || cpp().conditional(cls.file, at, at_)) {
-            return CppValue{}; // an `#if` has two, or this one and a base's
-        }
-        out = CppValue{.text = std::string(type),
-                       .file = cls.file,
-                       .at = at,
-                       .enclosing = cls.def,
-                       .cls = std::nullopt};
-    }
-    if (!out && cpp().member_using(cls, name)) {
-        return CppValue{}; // `using Base::f;`: not the first base's
-    }
-    if (out || depth > max_depth) {
-        return out;
-    }
-    Lookup there(ws_, cls.file, facts, consulted_, stems_);
-    const auto parents = record.bases.find(cls.def);
-    for (const auto r : parents) {
-        const auto base = there.proven_base(r);
-        if (!base || *base == cls) {
-            return std::nullopt; // what it has is not known
-        }
-        if (auto found = cpp_field(*base, name, depth + 1)) {
-            return found;
-        }
-    }
-    return std::nullopt;
-}
-
 /// What the definitions `targets`, one entity or overloads, all say: a
 /// variable's type, or with `call` what calling them gives.
 std::optional<Lookup::CppValue> Lookup::cpp_value_of(std::span<const SymRef> targets, bool call) {
@@ -284,86 +223,6 @@ std::optional<Lookup::CppValue> Lookup::cpp_value_of(std::span<const SymRef> tar
     return out;
 }
 
-/// The members `name` of `cls`. `doubt`: another class's may be meant.
-std::vector<SymRef> Lookup::cpp_members(SymRef cls, std::string_view name, RefContext context,
-                                        bool& doubt) {
-    auto found = member_of(cls, name, context, 0);
-    const auto begin = [&](SymRef t) {
-        return rec(t.file).surface().defs.range[t.def].bytes.begin;
-    };
-    const auto excluded = [&](SymRef t) { return cpp().excluded(t.file, begin(t), at_); };
-    if (!std::ranges::all_of(found, excluded)) {
-        std::erase_if(found, excluded);
-    }
-    // What is declared in an `#if` may not hide a base's. A body outside the
-    // class hides nothing.
-    const auto inside = [&](SymRef t) { return in_class(rec(t.file).surface(), t.def); };
-    const bool declared = std::ranges::any_of(found, inside);
-    doubt = doubt || std::ranges::any_of(found, [&](SymRef t) {
-                return (inside(t) || !declared) && cpp().conditional(t.file, begin(t), at_);
-            });
-    // `template <> void Box<int>::m() {}`.
-    const auto specialized = ws_.cpp_names.by_name(consult(name), CppName::Kind::specialization);
-    doubt = doubt || std::ranges::any_of(found, [&](SymRef t) {
-                return std::ranges::find(specialized, rec(t.file).def_qname[t.def],
-                                         &CppName::owner) != specialized.end();
-            });
-    // A function object, or `using Base::m;` of a base that is not the one found.
-    doubt = doubt || (!found.empty() && cpp_field_called(cls, name, found));
-    return found;
-}
-
-bool Lookup::cpp_field_called(SymRef cls, std::string_view name, std::span<const SymRef> found) {
-    const auto& record = rec(cls.file);
-    const auto& usings = record.surface().cpp->usings;
-    const auto owner = [&](SymRef t) {
-        const auto& facts = rec(t.file).surface();
-        return cpp_untemplated(cpp_parent(facts.str(facts.defs.qualified_name[t.def])));
-    };
-    bool picked = false;
-    for (const auto& e : ws_.cpp_names.by_name(consult(name), CppName::Kind::using_name, cls.file,
-                                               record.def_qname[cls.def])) {
-        if (usings.scope_kind[e.row] != extract::CppScope::type) {
-            continue;
-        }
-        const auto base = cpp_untemplated(cpp_parent(record.surface().str(usings.path[e.row])));
-        if (!std::ranges::all_of(found,
-                                 [&](SymRef t) { return cpp_last(owner(t)) == cpp_last(base); })) {
-            return true;
-        }
-        picked = true;
-    }
-    return !picked && cpp_field(cls, name, 0).has_value();
-}
-
-/// `&x` of a `cls` is a pointer to it: neither the class, nor a base, nor a free
-/// function says otherwise. A base out of sight may, unless it is the standard
-/// library's.
-bool Lookup::cpp_plain_address(SymRef cls, int depth) {
-    constexpr int max_depth = 4;
-    const auto name = consult("&"); // extract/cpp_scopes.cpp: an overload of it
-    const auto free = [&](const CppName& e) {
-        return rec(e.file).surface().cpp->hidden.scope_kind[e.row] != extract::CppScope::type;
-    };
-    const auto& record = rec(cls.file);
-    if (depth > max_depth ||
-        (depth == 0 &&
-         std::ranges::any_of(ws_.cpp_names.by_name(name, CppName::Kind::hidden), free)) ||
-        !ws_.cpp_names.by_name(name, CppName::Kind::hidden, cls.file, record.def_qname[cls.def])
-             .empty()) {
-        return false;
-    }
-    const auto& facts = record.surface();
-    Lookup there(ws_, cls.file, facts, consulted_, stems_);
-    return std::ranges::all_of(record.bases.find(cls.def), [&](std::uint32_t r) {
-        if (const auto base = there.proven_base(r)) {
-            return *base != cls && cpp_plain_address(*base, depth + 1);
-        }
-        return facts.str(facts.refs.receiver[r]) == "std" &&
-               cpp_std_at(cls.file, facts.refs.range[r].bytes.begin, facts.defs.parent[cls.def]);
-    });
-}
-
 std::optional<Lookup::CppValue> Lookup::cpp_step(const CppValue& on, std::string_view step) {
     const bool pointer = on.text.ends_with('*');
     if (step == "std") {
@@ -373,7 +232,12 @@ std::optional<Lookup::CppValue> Lookup::cpp_step(const CppValue& on, std::string
     const bool standard = !pointer && cpp_standard(on);
     bool doubt = false;
     if (step == "&") {
-        if (!pointer && !standard) { // a class may say what its address is
+        // A class or a function may say what its address is; the library
+        // declares no `operator&` for its own types, a program may.
+        if (!pointer && cpp_free_address()) {
+            return std::nullopt;
+        }
+        if (!pointer && !standard) {
             const auto cls = cpp_class(on, doubt);
             if (!cls || doubt || !cpp_plain_address(*cls, 0)) {
                 return std::nullopt;

@@ -125,9 +125,14 @@ private:
         constexpr std::array<Text, 3> same{"std::move", "std::forward", "std::as_const"};
         const auto list = field_of(node, Field::arguments);
         if (one_of(name, same)) {
-            return ts_node_named_child_count(list) == 1
-                       ? then(of(ts_node_named_child(list, 0), depth + 1), "std")
-                       : std::string{};
+            // `std::forward<S>(v)` is an `S`, whatever `v` is.
+            if (ts_node_named_child_count(list) != 1 ||
+                arguments.find_first_of(",.") != std::string::npos) {
+                return {};
+            }
+            return then(arguments.empty() ? of(ts_node_named_child(list, 0), depth + 1)
+                                          : value_of(arguments),
+                        "std");
         }
         constexpr std::array<Text, 3> makers{"std::make_unique", "std::make_shared",
                                              "std::make_optional"};

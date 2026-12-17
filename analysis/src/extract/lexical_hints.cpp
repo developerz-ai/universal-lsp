@@ -70,6 +70,9 @@ bool self_word(std::string_view w) {
 /// else a name (`a ::f()`), of which nothing is said.
 bool starts_global(std::string_view s, std::uint32_t at) {
     const auto before = skip_back(s, at, space);
+    if (comment_between(s, before, at)) {
+        return false; // `ns /**/ ::f()`
+    }
     const auto word = ident_ending_at(s, before);
     if (word.empty()) {
         return before == 0 || (s[before - 1] != '>' && s[before - 1] != ')');
@@ -79,6 +82,12 @@ bool starts_global(std::string_view s, std::uint32_t at) {
         std::string_view{"do"},        std::string_view{"throw"},    std::string_view{"new"},
         std::string_view{"co_return"}, std::string_view{"co_await"}, std::string_view{"co_yield"}};
     return before < at && std::ranges::find(keywords, word) != keywords.end();
+}
+
+/// The name in front of the access at `access`; none when a comment may hide it.
+std::string_view owner_before(std::string_view s, std::uint32_t access) {
+    const auto before = skip_back(s, access, space);
+    return comment_between(s, before, access) ? std::string_view{} : ident_ending_at(s, before);
 }
 
 bool capitalized(std::string_view w) {
@@ -105,7 +114,7 @@ Receiver chained(std::string_view s, std::uint32_t begin, std::string_view name,
     if (path && global()) {
         return {.text = s.substr(access, end - access), .path = true};
     }
-    auto owner = ident_ending_at(s, skip_back(s, access, space));
+    auto owner = owner_before(s, access);
     if (self_word(owner)) {
         return {.text = name, .path = path};
     }
@@ -128,7 +137,7 @@ Receiver chained(std::string_view s, std::uint32_t begin, std::string_view name,
         if (path && global()) {
             return {.text = s.substr(access, end - access), .path = true};
         }
-        owner = ident_ending_at(s, skip_back(s, access, space));
+        owner = owner_before(s, access);
     }
 }
 
@@ -225,7 +234,11 @@ Receiver receiver_before(std::string_view source, std::uint32_t at, MemberSyntax
     if (syntax.global && path && starts_global(source, i)) {
         return {.text = source.substr(i, 2), .path = true};
     }
+    const auto access = i;
     i = skip_back(source, i, space);
+    if (comment_between(source, i, access)) {
+        return {.text = "?", .path = path};
+    }
     if (i == 0) {
         return {};
     }

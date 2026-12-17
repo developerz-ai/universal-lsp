@@ -131,43 +131,6 @@ std::string under(std::string_view dir, std::string_view name) {
     return dir.empty() ? std::string(name) : std::string(dir) + "/" + std::string(name);
 }
 
-/// The crate roots `file` can belong to.
-std::optional<RustCrate> crate_of(const FileSet& files, FileId file) {
-    const auto path = files.path(file);
-    const auto roots_in = [&](std::string_view dir) {
-        std::vector<FileId> out;
-        for (const std::string_view root : {"lib.rs", "main.rs"}) {
-            if (const auto id = files.find(under(dir, root))) {
-                out.push_back(*id);
-            }
-        }
-        return out;
-    };
-    auto dir = paths::dirname(path);
-    if (root_name(paths::basename(path))) {
-        return RustCrate{std::string(dir), {file}};
-    }
-    const auto folder = paths::basename(dir);
-    const auto is_module = [&] {
-        return files.contains(std::string(dir) + ".rs") || files.contains(under(dir, "mod.rs"));
-    };
-    if (folder == "bin" && !is_module() && !roots_in(paths::dirname(dir)).empty()) {
-        return RustCrate{std::string(dir), {file}}; // src/bin/tool.rs is a program
-    }
-    for (auto up = dir;; up = paths::dirname(up)) {
-        if (auto roots = roots_in(up); !roots.empty()) {
-            return RustCrate{std::string(up), std::move(roots)};
-        }
-        if (up.empty()) {
-            break;
-        }
-    }
-    if ((folder == "tests" || folder == "examples" || folder == "benches") && !is_module()) {
-        return RustCrate{std::string(dir), {file}}; // each one a crate, as Cargo has it
-    }
-    return std::nullopt;
-}
-
 } // namespace
 
 std::vector<RustUse> read_rust_use(std::string_view tree) {
@@ -218,12 +181,83 @@ RustUses::RustUses(StringPool& strings, const extract::FileFacts& facts) {
     globs.index();
 }
 
+std::vector<FileId> RustLayout::roots_in(std::string_view dir, bool& asked) {
+    std::vector<FileId> out;
+    for (const std::string_view root : {"lib.rs", "main.rs"}) {
+        if (const auto id = files_.find(under(dir, root)); id && !owned(*id, asked)) {
+            out.push_back(*id);
+        }
+    }
+    return out;
+}
+
+bool RustLayout::owned(FileId file, bool& asked) {
+    auto known = owned_.find(file);
+    if (known == owned_.end()) {
+        const auto path = files_.path(file);
+        std::vector<std::string> below{
+            std::string(paths::without_extension(paths::basename(path)))};
+        Owned found;
+        // The nearest directory above with a root of its own: a crate whose modules may
+        // reach this file. src/bin/x/main.rs and the like are crates whatever is above.
+        for (auto dir = paths::dirname(path); !dir.empty();) {
+            const auto folder = paths::basename(dir);
+            if (folder == "bin" || folder == "tests" || folder == "examples" ||
+                folder == "benches") {
+                break;
+            }
+            below.insert(below.begin(), std::string(folder));
+            dir = paths::dirname(dir);
+            const auto roots = roots_in(dir, found.asked);
+            if (!roots.empty()) {
+                found.asked = true;
+                found.is =
+                    std::ranges::any_of(roots, [&](FileId root) { return declares_(root, below); });
+                break;
+            }
+        }
+        known = owned_.emplace(file, found).first;
+    }
+    asked = asked || known->second.asked;
+    return known->second.is;
+}
+
+/// The crate roots `file` can belong to.
+std::optional<RustCrate> RustLayout::crate_of(FileId file, bool& asked) {
+    const auto path = files_.path(file);
+    auto dir = paths::dirname(path);
+    if (root_name(paths::basename(path)) && !owned(file, asked)) {
+        return RustCrate{std::string(dir), {file}};
+    }
+    const auto folder = paths::basename(dir);
+    const auto is_module = [&] {
+        return files_.contains(std::string(dir) + ".rs") || files_.contains(under(dir, "mod.rs"));
+    };
+    if (folder == "bin" && !is_module() && !roots_in(paths::dirname(dir), asked).empty()) {
+        return RustCrate{std::string(dir), {file}}; // src/bin/tool.rs is a program
+    }
+    for (auto up = dir;; up = paths::dirname(up)) {
+        if (auto roots = roots_in(up, asked); !roots.empty()) {
+            return RustCrate{std::string(up), std::move(roots)};
+        }
+        if (up.empty()) {
+            break;
+        }
+    }
+    if ((folder == "tests" || folder == "examples" || folder == "benches") && !is_module()) {
+        return RustCrate{std::string(dir), {file}}; // each one a crate, as Cargo has it
+    }
+    return std::nullopt;
+}
+
 const RustLayout::Place& RustLayout::place(FileId file) {
     if (const auto known = places_.find(file); known != places_.end()) {
         return known->second;
     }
     const auto path = files_.path(file);
-    Place place{.crate = crate_of(files_, file), .root = false, .dir = {}};
+    bool asked = false;
+    Place place{.crate = crate_of(file, asked), .root = false, .asks_roots = false, .dir = {}};
+    place.asks_roots = asked;
     place.root =
         place.crate && std::ranges::find(place.crate->roots, file) != place.crate->roots.end();
     place.dir = place.root || paths::basename(path) == "mod.rs" ? paths::dirname(path)

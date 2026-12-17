@@ -17,6 +17,9 @@ const extract::ExtractionRules& rules_of(std::string_view lang) {
 
 // The modifier another file's lookup of `def` asks for, where there is one.
 static bool decides_lookups(const FileRecord& r, std::uint32_t def) {
+    if (r.language == "rust") { // a path through it reads its file, or its items
+        return rust_out_of_line(r, def);
+    }
     if (r.language == "php") {
         return (r.surface().defs.modifiers[def] & extract::modifier::final_) != 0;
     }

@@ -107,6 +107,8 @@ private:
         bool annotated = false;
         bool adopt_promise = false;
         bool ignore_returns = false;
+        /// Where it is defined: its body runs no earlier.
+        std::uint32_t defined_at = 0;
     };
 
     /// A name every write agrees on (values.cpp).
@@ -277,14 +279,19 @@ private:
     /// A method whose class, or whose final form, is not known.
     void unowned_method(TSNode n, const NodeRule& r, int depth);
     void attribute_member(TSNode symbol, const AttributeRule& r, Sym klass, bool is_static);
-    /// The class or constant of this file `name` means here, innermost
-    /// first: its type, or kNoId.
-    /// What `name` names to code that runs at byte `at` of the file
-    /// (kOnceLoaded: a method's body, run once called), or kNoId.
-    TermId declared_constant(std::string_view name, bool absolute, std::uint32_t at);
-    static constexpr std::uint32_t kOnceLoaded = UINT32_MAX;
-    /// The byte where code runs that reads a constant at `n`.
-    std::uint32_t runs_at(TSNode n) const;
+
+    /// When code may run, as bytes of the file: a statement outside any
+    /// function as it is read; a function's body at any point from its
+    /// definition on, maybe while the file still loads.
+    struct Runs {
+        std::uint32_t from = 0;
+        std::uint32_t to = 0;
+    };
+
+    Runs runs_at(TSNode n) const;
+    /// What `name` names to code that runs `when`: unknown where that
+    /// depends on which point it runs at, kNoId where nothing of this file.
+    TermId declared_constant(std::string_view name, bool absolute, Runs when);
     void first_declared(const std::string& path, std::uint32_t from);
     std::string type_path(std::string_view name, std::string_view owner) const;
     void find_declared_types(TSNode root);

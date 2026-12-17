@@ -127,14 +127,7 @@ void Generator::open_class(TSNode n, const NodeRule& r, int depth) {
     const auto sym = declare_nominal(field(n, r.name));
     (void)solver_.klass(sym);
     site(field(n, r.name), SiteKind::name, store_.statics(sym));
-    push_scope({});
-    scopes_.back().isolated = r.isolated;
-    owners_.emplace_back(store_.name(sym));
-    const auto outer = std::pair{nesting_, place_};
-    if (r.mixin) {
-        nesting_ = sym;
-        place_ = store_.place(sym);
-    }
+    // The superclass is read where the class statement is, before its body opens.
     for (const auto c : r.extends.empty() ? std::vector<TSNode>{} : named(n)) {
         if (ts_node_type(c) != r.extends || named(c).empty()) {
             continue;
@@ -149,6 +142,14 @@ void Generator::open_class(TSNode n, const NodeRule& r, int depth) {
         } else if (t.name != sym) {
             solver_.klass(sym).superclass = t.name;
         }
+    }
+    push_scope({});
+    scopes_.back().isolated = r.isolated;
+    owners_.emplace_back(store_.name(sym));
+    const auto outer = std::pair{nesting_, place_};
+    if (r.mixin) {
+        nesting_ = sym;
+        place_ = store_.place(sym);
     }
     const auto self = solver_.self_type(sym);
     bodies_.push_back({.klass = sym, .self = r.mixin ? store_.unknown() : store_.nominal(self)});

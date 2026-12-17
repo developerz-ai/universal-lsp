@@ -223,6 +223,16 @@ TEST(TypesRuby, ASuperclassNamedThroughAConstantMakesAnUnknownInstance) {
     EXPECT_EQ(at(text, "made.get"), "<none>");
 }
 
+// `class Child < Base` reads `Base` where the class statement is, before its
+// body opens: a `Child::Base` nested inside is not the superclass.
+TEST(TypesRuby, ASuperclassIsNamedFromOutsideTheClass) {
+    const std::string text = kStore + "class Base\nend\n"
+                                      "class Child < Base\n  class Base\n"
+                                      "    def self.new = Store.new\n  end\nend\n"
+                                      "made = Child.new\nmade.get(1)\n";
+    EXPECT_EQ(at(text, "made.get"), "Child");
+}
+
 TEST(TypesRuby, AModulesSelfIsWhoeverIncludesIt) {
     const std::string text = kStore + "module M\n  def held = Store.new\n"
                                       "  def f\n    it = held\n    it.get(1)\n  end\n"

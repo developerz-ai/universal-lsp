@@ -331,4 +331,27 @@ std::vector<std::string> prioritize(std::span<const std::string> pending, const 
     return out;
 }
 
+void BulkOrder::focus(PathSet files) {
+    focus_ = std::move(files);
+    ordered_.clear();
+    at_ = 0;
+}
+
+PathSet BulkOrder::next(const PathSet& pending, std::size_t n) {
+    PathSet chunk;
+    for (bool again = true; chunk.empty() && again;) {
+        if (at_ == ordered_.size()) {
+            ordered_ = prioritize(std::vector<std::string>(pending.begin(), pending.end()), focus_);
+            at_ = 0;
+            again = false; // all of it is pending: this round finds some, or there is none
+        }
+        for (; at_ < ordered_.size() && chunk.size() < n; ++at_) {
+            if (pending.contains(ordered_[at_])) { // else a request took it
+                chunk.insert(ordered_[at_]);
+            }
+        }
+    }
+    return chunk;
+}
+
 } // namespace ulsp::session

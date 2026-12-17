@@ -6,6 +6,7 @@
 #include "engine/index/index_stats.hpp"
 
 #include <ostream>
+#include <ranges>
 #include <system_error>
 
 namespace ulsp::cli {
@@ -169,7 +170,7 @@ std::unique_ptr<indexer::WorkspaceIndex> Session::open_baseline(const fs::path& 
 }
 
 void Session::require_fresh(const indexer::IndexSnapshot& snap) {
-    const auto pending = snap.status().pending.size();
+    const auto pending = snap.status().pending;
     if (pending != 0) {
         throw VerbFailure(Exit::unusable,
                           std::to_string(pending) +
@@ -219,7 +220,7 @@ indexer::WorkspaceIndex& Session::open_for_query() {
 
 void Session::attach_index(const indexer::IndexSnapshot& snap, bool counts, bool stats) {
     const auto& status = snap.status();
-    pending_ = status.pending.size();
+    pending_ = status.pending;
     const auto obj = doc_.object();
     doc_.set(obj, "root", doc_.string(root_.string()));
     doc_.set(obj, "cache_dir", doc_.string(cache_dir_.string()));
@@ -227,8 +228,8 @@ void Session::attach_index(const indexer::IndexSnapshot& snap, bool counts, bool
     doc_.set(obj, "reconciled", doc_.boolean(status.reconciled));
     doc_.set(obj, "pending_files", doc_.integer(static_cast<std::int64_t>(pending_)));
     const auto pending = doc_.array();
-    for (std::size_t i = 0; i < pending_ && i < max_listed_pending; ++i) {
-        doc_.push(pending, doc_.string(status.pending[i]));
+    for (const std::string& path : index_->pending() | std::views::take(max_listed_pending)) {
+        doc_.push(pending, doc_.string(path));
     }
     doc_.set(obj, "pending", pending);
     if (counts) {

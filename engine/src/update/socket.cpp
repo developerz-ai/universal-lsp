@@ -1,8 +1,9 @@
 #include "update/socket.hpp"
 
+#include "engine/core/once.hpp"
+
 #include <algorithm>
 #include <memory>
-#include <mutex>
 #include <string_view>
 #include <utility>
 
@@ -67,8 +68,8 @@ int poll_one(Native s, short events, int timeout_ms) {
 
 /// Winsock must be started once per process before any socket call.
 void start_winsock() {
-    static std::once_flag once;
-    std::call_once(once, [] {
+    static core::Once once;
+    once.call([] {
         WSADATA data{};
         if (::WSAStartup(MAKEWORD(2, 2), &data) != 0) {
             throw core::IoError("update::socket", "WSAStartup failed",

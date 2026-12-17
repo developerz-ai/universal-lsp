@@ -87,7 +87,7 @@ TEST(EngineWorkspace, AWriteWithNoProtocolSignalLandsAfterDebounce) {
     fx.kernel.path("a.c"); // one save, several raw events
     ws.pump(0ms);
     EXPECT_EQ(ws.epoch(), Epoch(1)) << "still debouncing";
-    fx.clock.advance(150ms);
+    fx.clock.advance(ws.config().debounce().quiet);
     ws.pump(0ms);
     EXPECT_EQ(ws.epoch(), Epoch(2));
     EXPECT_EQ(ws.files().hash(*ws.files().find("a.c")), ulsp::core::hash128("two"));
@@ -235,7 +235,7 @@ TEST(EngineWorkspace, WatchLimitIsDegradedWithPeriodicRescans) {
     EXPECT_EQ(ws.epoch(), Epoch(1));
     fx.clock.advance(Workspace::degraded_rescan_interval);
     ws.pump(0ms); // schedules the periodic rescan
-    fx.clock.advance(1s);
+    fx.clock.advance(ws.config().debounce().quiet);
     ws.pump(0ms);
     EXPECT_TRUE(ws.files().find("b/unwatched.c")) << "the periodic rescan found it";
 }

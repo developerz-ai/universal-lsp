@@ -91,6 +91,13 @@ ulsp_add_test(engine_vcs_state_test
     LINK    ulsp::engine
     LABELS  concurrency)
 
+if(NOT WIN32)
+    ulsp_add_test(engine_marker_dir_test
+        SOURCES marker_dir_test.cpp
+        LINK    ulsp::engine)
+    target_include_directories(engine_marker_dir_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+endif()
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     ulsp_add_test(engine_inotify_test
         SOURCES inotify_test.cpp

@@ -3,6 +3,8 @@
 // workspace_host.cpp.
 #include "session/host_impl.hpp"
 
+#include <algorithm>
+
 namespace ulsp::session {
 namespace {
 
@@ -11,20 +13,34 @@ using namespace std::chrono_literals;
 /// How often a waiting request looks at its stop token.
 constexpr auto stop_poll = 20ms;
 
+/// False once `until` has passed. Throws Cancelled when `stop` fired.
+bool in_time(const std::stop_token& stop, std::chrono::steady_clock::time_point until) {
+    if (stop.stop_requested()) {
+        throw core::Cancelled("session::WorkspaceHost", "the request was cancelled",
+                              "expected after a client cancel");
+    }
+    return std::chrono::steady_clock::now() < until;
+}
+
+/// False when `until` passes first. Throws Cancelled when `stop` fires.
+template <class T>
+bool ready(const std::future<T>& done, const std::stop_token& stop,
+           std::chrono::steady_clock::time_point until) {
+    const auto look = [&] { return std::min(std::chrono::steady_clock::now() + stop_poll, until); };
+    while (done.wait_until(look()) != std::future_status::ready) {
+        if (!in_time(stop, until)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 Answerable WorkspaceHost::wait(std::future<indexer::SnapshotPtr> done, const std::stop_token& stop,
                                std::chrono::milliseconds deadline) const {
-    const auto until = std::chrono::steady_clock::now() + deadline;
-    while (done.wait_for(stop_poll) != std::future_status::ready) {
-        if (stop.stop_requested()) {
-            throw core::Cancelled("session::WorkspaceHost", "the request was cancelled",
-                                  "expected after a client cancel");
-        }
-        if (std::chrono::steady_clock::now() >= until) {
-            const std::scoped_lock lock(status_mutex_);
-            return Answerable{latest_, true};
-        }
+    if (!ready(done, stop, std::chrono::steady_clock::now() + deadline)) {
+        return Answerable{latest(), true};
     }
     return Answerable{done.get(), false};
 }
@@ -49,14 +65,39 @@ Answerable WorkspaceHost::prepare_if_loaded(const Demand& demand, const std::sto
 }
 
 Answerable WorkspaceHost::settle(const std::stop_token& stop, std::chrono::milliseconds deadline) {
-    touch();
-    return wait(post([this](const std::stop_token& /*host_stop*/) {
-                    ensure_loaded();
-                    auto snapshot = settle_now();
-                    touch();
-                    return snapshot;
-                }),
-                stop, deadline);
+    const auto until = std::chrono::steady_clock::now() + deadline;
+    const SettleSpan span(settling_);
+    // Waited for here, not on the host thread, which answers others meanwhile.
+    // Shared with the step in flight: a caller that gives up ends it after that chunk.
+    std::shared_ptr<IndexSlots::Slot> slot;
+    for (bool first = true;; first = false) {
+        if (!in_time(stop, until)) { // each step may have been a quick one
+            return Answerable{latest(), true};
+        }
+        touch();
+        auto done = post([this, first, slot](const std::stop_token& /*host_stop*/) {
+            SettleStep step = settle_step(first, slot != nullptr);
+            touch(); // the idle time counts from the end of a request
+            return step;
+        });
+        if (!ready(done, stop, until)) {
+            return Answerable{latest(), true};
+        }
+        const SettleStep step = done.get();
+        if (step.snapshot) {
+            return Answerable{step.snapshot, false};
+        }
+        if (options_.slots->wanted()) {
+            slot.reset(); // requests take turns, a chunk each
+        }
+        if (step.needs_slot && !slot) {
+            auto turn = options_.slots->take(stop, until);
+            if (!turn) {
+                return Answerable{latest(), true};
+            }
+            slot = std::make_shared<IndexSlots::Slot>(std::move(*turn));
+        }
+    }
 }
 
 void WorkspaceHost::load() {
@@ -77,9 +118,9 @@ void WorkspaceHost::integrate_disk() {
     if (!loaded()) {
         return; // no thread for a hint; below, an unload may have come first
     }
-    static_cast<void>(post([this](const std::stop_token& /*host_stop*/) {
+    static_cast<void>(post([this](const std::stop_token& host_stop) {
         if (loaded_) {
-            settle_now();
+            demand({}, host_stop); // bulk work is left to the background
         }
     }));
 }

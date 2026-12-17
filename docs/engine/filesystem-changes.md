@@ -40,10 +40,10 @@ watcher ──▶ debounce ──▶ coalesce ──▶ content-hash diff ──
 - **Two debounce parameters, not one window**: a maximum wait for the first event
   (bounds worst-case latency) plus a _quiet period_ that resets on each new event
   (coalesces genuine bursts). This is what mature watcher libraries converged on.
-- **Configurable, not hardcoded.** Practice clusters in 100ms–2s: diagnostics-
-  oriented tooling near ~150ms, reindex-oriented nearer 1–2s. "How snappy should
-  diagnostics feel" versus "how much redundant work do we tolerate" is a real
-  tuning trade, and diagnostics may deserve their own shorter window.
+- **Configurable, not hardcoded**: 2.5 s of quiet, 10 s at most ([config.md](config.md)).
+  The window trades redundant background work against nothing an asker can see,
+  because [a request does not wait for it](#a-request-does-not-wait-for-the-debounce).
+  Diagnostics come from the open document, not from this path, on their own 150 ms.
 - **Diff by content hash, not mtime.** Hashes distinguish a rename or move from a
   delete+create pair; mtime cannot.
 - **Exclude ignorable directories from the watch scope** — build output,
@@ -54,6 +54,46 @@ watcher ──▶ debounce ──▶ coalesce ──▶ content-hash diff ──
   everything else queues at background priority. rust-analyzer had to retrofit
   exactly this deprioritization after naive immediate reindexing on agent-driven
   changes made inlay hints visibly jump and go stale.
+
+### A request does not wait for the debounce
+
+An agent writes ten files and asks about them in its next call. The answer holds all
+ten: before a loaded workspace answers, its host reads what the kernel has queued,
+flushes the debouncer and integrates the batch (`WorkspaceIndex::catch_up`). More than
+256 changed files: the ones the request needs first, and the `index:` line counts the
+rest. MCP tools and LSP requests on an indexed folder take the same path.
+
+"Queued" is a fact on Linux: inotify queues an event inside the writing syscall. FSEvents
+delivers later, and `FSEventStreamFlushSync` only hands over what the system's daemon
+has already passed on. So `Watcher::flush` on macOS writes a marker into a private
+temporary directory the same stream watches, and waits for its event; after 2 s without
+it, the workspace is rescanned. Every `settle()` takes this path, not only a request.
+Each volume has an event log of its own, so a marker proves nothing about a checkout on
+another volume than `TMPDIR`: there every such call rescans, as it does where `TMPDIR`
+cannot be written to, or lets other accounts rename what is in it, and there are no
+markers at all. So it does once the marker
+directory is gone from its path: a cleaner may have removed it, and in a shared `TMPDIR`
+anyone may have put something in its place, so it is never made again and a marker is
+only created beneath the descriptor opened at the start (`watch::MarkerDir`,
+`marker_dir_test.cpp`).
+
+A file is read twice: `workspace/` hashes it, `index/` parses it. A writer that truncates
+and rewrites can be caught in between. If it puts back the bytes that were hashed, its
+event alone reads as "unchanged", so the file table takes over the hash of what was
+parsed (`Workspace::read_as`) and the event finds a difference (`read_race_test.cpp`).
+
+What this does not cover:
+
+- **Degraded watch** (the watch limit is hit): a directory without a watch is seen by
+  the rescan every 30 s (plus one quiet period), and a request does not force one. `status` names the problem.
+- **A directory created in a burst, with no request**: inotify reports nothing below it
+  until the batch that watches it, so the quiet period counts from its creation and the
+  burst can take two or three batches. None is missed: the watch comes before the listing.
+- **`status` does not flush.** It reports the index as it is, so it can say `complete`
+  while a change waits out its debounce.
+- **LSP while a folder is still being indexed** answers from the latest published state.
+
+Tests: `fresh_answers_test.cpp` (the platform's watcher, a clock that stands still).
 
 ### Where it lives
 
@@ -97,7 +137,7 @@ the file the fix belongs in.
 | Symbolic links                                            | Never followed, never indexed, counted in `symlinks_skipped` (git records the link; ripgrep does not follow by default either). A link out of the root, a cycle, a linked `.gitignore`: all skipped.                                                                                                                                                                                  | `walker_test.cpp`, `walker_links_test.cpp`                                           |
 | gitignore                                                 | Native. `core.excludesFile` < `info/exclude` < `.gitignore` < a deeper one; negation, anchoring, dir-only, `**`, escapes, `.gitignore` files between the git root and the workspace root. Compared with real git on 17 fixtures (`scripts/fixtures/gitignore-golden.ts`, NUL-separated so a backslash in a name survives). Hidden files are indexed unless ignored, as git sees them. | `gitignore_golden_test.cpp`, `gitignore_edges_test.cpp`                              |
 | Dependency and build directories                          | Skipped with no `.gitignore` at all, and never watched (`workspace/defaults.cpp`); `[index] exclude = ["!build/"]` brings one back.                                                                                                                                                                                                                                                   | `config_test.cpp`, `walker_test.cpp`                                                 |
-| An agent's write, no `didChange`, no `settle`             | Indexed one quiet period after the last write, and by `max_wait` under a writer that never pauses.                                                                                                                                                                                                                                                                                    | `inotify_bursts_test.cpp` (real kernel, injected clock)                              |
+| An agent's write, no `didChange`, no `settle`             | In the next answer, whenever that is asked for. Without a request: one quiet period after the last write, and by `max_wait` under a writer that never pauses.                                                                                                                                                                                                                         | `fresh_answers_test.cpp`, `inotify_bursts_test.cpp` (real kernel, injected clock)    |
 | A degraded watcher is loud                                | One `warn` log line per reason from the workspace host, and `status` (MCP, LSP, CLI: one renderer) shows `watch: native, degraded` with `watch_problem:` naming the reason and the fix.                                                                                                                                                                                               | `watch_health_test.cpp`                                                              |
 | Oversized and binary files                                | Over 4 MiB, or a NUL byte in the first 8000 bytes (git's heuristic): not indexed, recorded with the reason in `Workspace::skipped()`, counted and listed by `status`. An unchanged binary is not read again on a rescan, under the same racy-clean rule as an indexed file.                                                                                                           | `workspace_audit_test.cpp`, `watch_health_test.cpp`                                  |
 | **Open:** case-only rename on macOS and Windows           | `lstat("a.c")` still succeeds after `a.c` → `A.c` on a case-insensitive volume, so both names are live until the next full rescan. Linux is right. Fix in `stat_path` (`dir_reader_posix.cpp`, `dir_reader_win.cpp`): compare the name on disk.                                                                                                                                       | `inotify_bursts_test.cpp` (Linux only)                                               |

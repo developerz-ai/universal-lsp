@@ -190,7 +190,7 @@ TEST_F(OffloadTest, TheNextRequestAnswersWithWhatChangedOnDiskMeanwhile) {
     EXPECT_TRUE(finds(after.snapshot, "renamedFn"));
     EXPECT_FALSE(finds(after.snapshot, "alphaFn4"));
     EXPECT_FALSE(finds(after.snapshot, "alphaFn0"));
-    EXPECT_TRUE(after.snapshot->status().pending.empty());
+    EXPECT_EQ(after.snapshot->status().pending, 0U);
     // Handles from before: the same symbol, or nothing — never another one.
     const auto rows = indexer::resolve_symbol(*after.snapshot, kept);
     ASSERT_EQ(rows.size(), 1U);
@@ -316,7 +316,7 @@ TEST_F(OffloadTest, TheHourCountsFromTheEndOfTheLastRequest) {
     gate_->close();
     ASSERT_TRUE(gate_->holds());
     // Queued behind the held thread: still in flight at the deadline.
-    EXPECT_TRUE(a.host().settle({}, 0ms).timed_out);
+    EXPECT_TRUE(a.host().settle({}, 20ms).timed_out);
     clock_.advance(1h);
     EXPECT_EQ(registry.tick(), 1U);
     gate_->open();

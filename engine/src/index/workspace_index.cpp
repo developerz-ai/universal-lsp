@@ -96,7 +96,7 @@ void WorkspaceIndex::load() {
     }
     if (base_dir) {
         try {
-            base_ = cache::OverlayBase::open(*base_dir);
+            base_ = cache::OverlayBase::open(*base_dir, health_);
         } catch (const cache::CacheRejected& e) {
             log(core::LogLevel::warn, "overlay base unusable, indexing without it: " + e.problem());
         }
@@ -118,7 +118,7 @@ void WorkspaceIndex::load() {
             // delta: follow the base it names when none was given.
             if (!base_ && !reader->meta().base_dir.empty()) {
                 try {
-                    base_ = cache::OverlayBase::open(reader->meta().base_dir);
+                    base_ = cache::OverlayBase::open(reader->meta().base_dir, health_);
                 } catch (const cache::CacheRejected& e) {
                     log(core::LogLevel::warn,
                         "the checkpoint's overlay base is unusable: " + e.problem());
@@ -180,6 +180,7 @@ void WorkspaceIndex::open_head(std::unique_ptr<cache::CheckpointReader> reader,
     cache_complete_ = source == LoadReport::Source::own && !needs_body_;
     if (source == LoadReport::Source::own) {
         last_checkpoint_ = options_.clock->now();
+        own_checkpoint_ = reader->fingerprint();
     }
     body_ = std::move(reader);
 }
@@ -191,15 +192,15 @@ void WorkspaceIndex::prefetch_answers() {
     auto done = std::make_shared<std::promise<cache::LoadedCheckpoint>>();
     prefetch_ = done->get_future();
     // The reader stays in body_ until load_answers, which waits for this.
-    options_.pool->submit(
-        0, [done, reader = body_.get(),
-            lookup = base_ ? base_->lookup() : FactsLookup{}](const std::stop_token& /*stop*/) {
-            try {
-                done->set_value(reader->load(lookup));
-            } catch (...) {
-                done->set_exception(std::current_exception());
-            }
-        });
+    options_.pool->submit(0, [done, reader = body_.get(),
+                              lookup = base_ ? base_->lookup() : FactsLookup{},
+                              health = health_](const std::stop_token& /*stop*/) {
+        try {
+            done->set_value(reader->load(lookup, health));
+        } catch (...) {
+            done->set_exception(std::current_exception());
+        }
+    });
 }
 
 void WorkspaceIndex::load_answers() {
@@ -209,26 +210,15 @@ void WorkspaceIndex::load_answers() {
     const auto reader = std::move(body_);
     const auto start = options_.clock->now();
     try {
-        auto loaded = prefetch_.valid() ? prefetch_.get()
-                                        : reader->load(base_ ? base_->lookup() : FactsLookup{});
+        auto loaded = prefetch_.valid()
+                          ? prefetch_.get()
+                          : reader->load(base_ ? base_->lookup() : FactsLookup{}, health_);
         load_.decode = options_.clock->now() - start;
         adopt(std::move(loaded));
         load_.publish = options_.clock->now() - start - load_.decode;
     } catch (const core::Error& e) {
-        // Checksums passed, yet the content disagrees with itself: discard it
-        // all. Files the walk already matched against its table are re-read.
-        load_.source = LoadReport::Source::none;
-        load_.discarded = "checkpoint inconsistent: " + e.problem();
-        cache_complete_ = false;
-        last_checkpoint_.reset();
-        log(core::LogLevel::warn,
-            "discarding the cached index, rebuilding from source: " + load_.discarded);
-        if (ws_) {
-            for (const auto& stored : ws_->files().stored()) {
-                forced_.insert(stored.path);
-            }
-        }
-        seed_ = {};
+        // Checksums passed, yet the content disagrees with itself.
+        discard_cache("checkpoint inconsistent: " + e.problem(), true);
     }
     needs_body_ = false;
 }
@@ -269,28 +259,38 @@ void WorkspaceIndex::reconcile() {
     publish(false);
 }
 
-std::vector<std::string> WorkspaceIndex::pending_paths() const {
-    std::set<std::string> pending(forced_.begin(), forced_.end());
-    if (ws_) {
-        for (auto& path : ws_->settle(integrated_).changed) {
-            pending.insert(std::move(path));
+void WorkspaceIndex::absorb() {
+    if (!ws_) {
+        return;
+    }
+    workspace::SettleResult since = ws_->settle(absorbed_);
+    absorbed_ = since.epoch;
+    for (std::string& path : since.changed) {
+        pending_.insert(std::move(path));
+    }
+    if (!since.complete) { // older than the change log: compare everything
+        for (const auto& stored : ws_->files().stored()) {
+            pending_.insert(stored.path);
+        }
+        for (const auto& record : live_.records()) {
+            pending_.insert(record->path);
         }
     }
-    return {pending.begin(), pending.end()};
 }
 
 void WorkspaceIndex::publish(bool rebuilt) {
-    IndexStatus status{epoch_, pending_paths(), ws_ != nullptr,
+    absorb();
+    IndexStatus status{epoch_, pending_.size(), ws_ != nullptr,
                        ws_ ? ws_->files().live_count() : 0};
     if (!rebuilt) {
-        published_.publish(IndexSnapshot::restatus(*published_.acquire(), std::move(status)));
+        published_.publish(IndexSnapshot::restatus(*published_.acquire(), status));
         return;
     }
     on_committer([&] { published_.publish(live_.publish(status, published_.acquire().get())); });
 }
 
 bool WorkspaceIndex::complete() const noexcept {
-    return ws_ != nullptr && forced_.empty() && ws_->epoch() == integrated_;
+    return ws_ != nullptr && pending_.empty() && ws_->epoch() == absorbed_;
 }
 
 SettleReport WorkspaceIndex::settle() {
@@ -301,7 +301,7 @@ SettleReport WorkspaceIndex::settle() {
 void WorkspaceIndex::pump(std::chrono::milliseconds max_wait) {
     reconcile();
     ws_->pump(max_wait);
-    if (ws_->epoch() != integrated_ || !forced_.empty()) {
+    if (!complete()) {
         integrate();
     }
 }
@@ -311,8 +311,19 @@ SettleReport WorkspaceIndex::integrate_first(const std::set<std::string, std::le
     return integrate(&wanted);
 }
 
+void WorkspaceIndex::catch_up() {
+    reconcile();
+    discard_rejected();
+    const workspace::Epoch before = ws_->epoch();
+    static_cast<void>(ws_->settle(before));
+    if (ws_->epoch() != before) {
+        publish(false);
+    }
+}
+
 void WorkspaceIndex::pump_events(std::chrono::milliseconds max_wait) {
     reconcile();
+    discard_rejected();
     const workspace::Epoch before = ws_->epoch();
     ws_->pump(max_wait);
     if (ws_->epoch() != before) {
@@ -323,118 +334,6 @@ void WorkspaceIndex::pump_events(std::chrono::milliseconds max_wait) {
 void WorkspaceIndex::set_interactive(const std::string& path, bool interactive) {
     reconcile();
     ws_->set_interactive(path, interactive);
-}
-
-SettleReport WorkspaceIndex::integrate(const std::set<std::string, std::less<>>* only) {
-    if (needs_body_) {
-        load_answers(); // may queue stale files into forced_
-    }
-    const workspace::SettleResult since = ws_->settle(integrated_);
-    if (!since.changed.empty() || !since.complete || !forced_.empty()) {
-        load_answers(); // integrating needs the records and the resolutions
-    }
-    const workspace::FileTable& table = ws_->files();
-    std::set<std::string, std::less<>> paths = std::move(forced_);
-    forced_.clear();
-    paths.insert(since.changed.begin(), since.changed.end());
-    if (!since.complete) { // older than the change log: compare everything
-        for (const auto& stored : table.stored()) {
-            paths.insert(stored.path);
-        }
-        for (const auto& record : live_.records()) {
-            paths.insert(record->path);
-        }
-    }
-    if (only != nullptr) { // demand: the rest stays pending, integrated later
-        for (auto it = paths.begin(); it != paths.end();) {
-            if (only->contains(*it)) {
-                ++it;
-            } else {
-                forced_.insert(paths.extract(it++));
-            }
-        }
-    }
-    std::vector<ExtractRequest> requests;
-    std::vector<core::JobTicket> tickets;
-    std::vector<std::string> removals;
-    for (const std::string& path : paths) {
-        const auto id = table.find(path);
-        if (id && table.live(*id)) {
-            core::JobTicket ticket = ws_->generations().begin(*id);
-            requests.push_back({path, table.hash(*id), table.stat(*id).size,
-                                (table.flags(*id) & workspace::file_node_only) != 0,
-                                std::string(table.language(*id)), ticket.stop, live_.holds(path)});
-            tickets.push_back(std::move(ticket));
-        } else if (live_.holds(path)) {
-            removals.push_back(path);
-        }
-    }
-    SettleReport report;
-    const auto parsed_before = counters_.parsed.load();
-    const auto reused_before = counters_.reused.load();
-    const auto failed_before = counters_.failed.load();
-    std::vector<ExtractOutcome> outcomes;
-    {
-        // Closing supersedes the whole batch: a running job sees its ticket's
-        // token fire, a queued one returns at its first check.
-        const std::stop_callback on_close(options_.stop, [&] {
-            for (const core::JobTicket& ticket : tickets) {
-                ws_->generations().supersede(ticket.file);
-            }
-        });
-        outcomes = run_extract_jobs(root_, requests, *options_.registry, lookup(), *options_.pool,
-                                    counters_, &recent_trees_, options_.extract_fault);
-    }
-    if (options_.stop.stop_requested()) {
-        forced_.merge(paths); // nothing of this batch is applied: all of it stays pending
-        throw core::Cancelled("indexer::WorkspaceIndex", "stopped while integrating files",
-                              "none: the index is closing, the files stay pending");
-    }
-    std::vector<std::shared_ptr<FileRecord>> upserts;
-    for (std::size_t i = 0; i < outcomes.size(); ++i) {
-        ExtractOutcome& outcome = outcomes[i];
-        const std::string& path = requests[i].path;
-        if (!outcome.problem.empty()) {
-            log(core::LogLevel::warn, "'" + path + "': " + outcome.problem);
-        }
-        switch (outcome.kind) {
-        case ExtractOutcome::Kind::source:
-        case ExtractOutcome::Kind::config:
-            if (ws_->generations().is_current(tickets[i])) {
-                upserts.push_back(std::move(outcome.record));
-            } else {
-                forced_.insert(path); // superseded mid-flight: integrate the newer bytes later
-            }
-            break;
-        case ExtractOutcome::Kind::cancelled:
-            forced_.insert(path);
-            break;
-        case ExtractOutcome::Kind::no_language:
-        case ExtractOutcome::Kind::vanished:
-            if (live_.holds(path)) {
-                removals.push_back(path);
-            }
-            break;
-        }
-    }
-    report.parsed = counters_.parsed.load() - parsed_before;
-    report.reused = counters_.reused.load() - reused_before;
-    report.failed = counters_.failed.load() - failed_before;
-    report.changed = upserts.size() + removals.size();
-    if (report.changed != 0) {
-        on_committer([&] { report.apply = live_.apply(upserts, removals); });
-    }
-    for (const std::string& problem : report.apply.problems) {
-        log(core::LogLevel::warn, problem);
-    }
-    integrated_ = since.epoch;
-    if (report.changed != 0) {
-        ++epoch_;
-        dirty_ = true;
-    }
-    publish(report.changed != 0);
-    report.snapshot = snapshot();
-    return report;
 }
 
 } // namespace ulsp::indexer

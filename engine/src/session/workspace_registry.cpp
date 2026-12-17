@@ -29,7 +29,9 @@ Lease& Lease::operator=(Lease&& other) noexcept {
     return *this;
 }
 
-WorkspaceRegistry::WorkspaceRegistry(RegistryOptions options) : options_(std::move(options)) {}
+WorkspaceRegistry::WorkspaceRegistry(RegistryOptions options) : options_(std::move(options)) {
+    options_.host.slots = std::make_shared<IndexSlots>(options_.concurrent_indexes);
+}
 
 WorkspaceRegistry::~WorkspaceRegistry() {
     std::map<fs::path, std::shared_ptr<WorkspaceHost>> hosts;

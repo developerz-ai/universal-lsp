@@ -14,6 +14,7 @@
 #ifndef ULSP_ENGINE_CACHE_ULIX_HPP
 #define ULSP_ENGINE_CACHE_ULIX_HPP
 
+#include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
 
 #include <cstdint>
@@ -55,6 +56,10 @@ private:
     std::vector<std::pair<std::uint32_t, std::string>> sections_;
 };
 
+/// Tells one ulix file from any other: of its header, which covers every section's
+/// checksum. `bytes` is a whole file, as UlixWriter makes it.
+core::Hash128 ulix_fingerprint(std::string_view bytes);
+
 class UlixFile {
 public:
     /// Maps and verifies the whole file. Throws `CacheRejected` for anything
@@ -66,6 +71,8 @@ public:
 
     /// A required section; `CacheRejected` when absent.
     std::string_view require(std::uint32_t id, std::string_view name) const;
+
+    core::Hash128 fingerprint() const { return ulix_fingerprint(file_.view()); }
 
     std::size_t size() const noexcept { return file_.view().size(); }
 

@@ -1,5 +1,6 @@
 #include "engine/mcp/code_tools.hpp"
 
+#include "engine/cache/byte_codec.hpp"
 #include "engine/session/workspace_host.hpp"
 
 #include <algorithm>
@@ -136,10 +137,16 @@ ToolResult run_tool(const ToolContext& ctx, rpc::RequestContext& request,
         session::WorkspaceHost& host = ctx.workspaces->workspace(project_path(arguments));
         // The deadline starts before the wait for an index: the whole answer fits in it.
         const Deadline deadline(*ctx.clock, ctx.deadline, request.stop());
+        auto before = host.latest();
         const auto ready = prepared(host, demand_of(arguments), request.stop(), ctx.deadline);
         const auto& snap = ready.snapshot;
-        const ToolEnv env{
-            snap, host.root(), deadline, ctx.session.get(), &host, host.status().cache_dir};
+        const ToolEnv env{snap,
+                          host.root(),
+                          deadline,
+                          ctx.session.get(),
+                          &host,
+                          host.status().cache_dir,
+                          std::move(before)};
         render::Frame frame = answer(env);
         if (ready.timed_out) {
             mark_cut_short(frame);
@@ -152,6 +159,9 @@ ToolResult run_tool(const ToolContext& ctx, rpc::RequestContext& request,
         throw;
     } catch (const IndexUnavailable& e) {
         return ToolResult{render::render(error_frame(e, e.retry_after())), true};
+    } catch (const cache::CacheRejected& e) {
+        // This answer met it; the workspace it came from is being rebuilt already.
+        return ToolResult{render::render(error_frame(e, loading_retry)), true};
     } catch (const core::Error& e) {
         return ToolResult{render::render(error_frame(e, std::nullopt)), true};
     }
@@ -173,8 +183,8 @@ void federate(const ToolContext& ctx, rpc::RequestContext& request, const ToolEn
             frame.body += "(still loading)\n";
             continue;
         }
-        const ToolEnv env{other.snapshot, host->root(), own.deadline,
-                          nullptr,        host.get(),   host->status().cache_dir};
+        const ToolEnv env{other.snapshot,           host->root(), own.deadline, nullptr, host.get(),
+                          host->status().cache_dir, nullptr};
         const render::Frame part = answer(env);
         frame.body += "index: " + render::freshness(other.snapshot->status()) + "\n" +
                       (part.body.empty() ? part.summary + "\n" : part.body);

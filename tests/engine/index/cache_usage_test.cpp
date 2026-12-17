@@ -106,7 +106,8 @@ TEST_F(CacheUsageTest, ACacheReopenedAfterDaysReconcilesWhatChangedMeanwhile) {
     auto warm = open();
     EXPECT_EQ(warm->load_report().source, LoadReport::Source::own);
     warm->reconcile();
-    EXPECT_EQ(warm->snapshot()->status().pending, std::vector<std::string>{"pkg/store.py"});
+    EXPECT_EQ(warm->snapshot()->status().pending, 1U);
+    EXPECT_TRUE(warm->pending().contains("pkg/store.py"));
     EXPECT_GE(usage().last_used, now_ - 1min) << "the open counted as a use";
     const auto report = warm->settle();
     EXPECT_EQ(indexer::resolve_symbol(*report.snapshot, "changed_while_closed").size(), 1U);

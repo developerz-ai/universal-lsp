@@ -103,6 +103,10 @@ std::string UlixWriter::bytes() const {
     return out;
 }
 
+core::Hash128 ulix_fingerprint(std::string_view bytes) {
+    return core::hash128(bytes.substr(0, header_size));
+}
+
 UlixFile UlixFile::open(const fs::path& path) {
     auto mapped = core::MappedFile::open(path);
     if (!mapped) {

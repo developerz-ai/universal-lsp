@@ -140,6 +140,34 @@ TEST_F(MemoryTest, WarmStartPhasesStayWithinTheirAllocationBudgets) {
     EXPECT_LT(checkpoint.bytes, 2'150'000U); // measured 1'868'301, most of it the search index
 }
 
+// A cold repository is integrated a chunk at a time. What a chunk costs is its own
+// files, never the backlog beside it: else the whole is quadratic in the files.
+TEST_F(MemoryTest, AChunkCostsTheSameHoweverManyFilesWait) {
+    const auto one_file_beside = [this](int waiting) {
+        fs::remove_all(repo());
+        for (int i = 0; i < waiting; ++i) {
+            spit(repo() / ("src/a_long_enough_directory_name/file_" + std::to_string(i) + ".ts"),
+                 "export const value = 1;\n");
+        }
+        auto o = options();
+        o.cache_dir.reset();
+        auto index = open(std::move(o));
+        index->reconcile();
+        const auto integrate = [&](int i) {
+            index->integrate_first(
+                {"src/a_long_enough_directory_name/file_" + std::to_string(i) + ".ts"});
+        };
+        integrate(0); // the first one takes in what the walk found
+        return count([&] { integrate(1); }).bytes;
+    };
+    (void)one_file_beside(10); // what this process builds once: the grammar's queries
+    const auto few = one_file_beside(100);
+    const auto many = one_file_beside(2100);
+    std::printf("measured: one file beside 100 waiting %llu B, beside 2100 %llu B\n",
+                static_cast<unsigned long long>(few), static_cast<unsigned long long>(many));
+    EXPECT_LT(many, few + 2000); // a byte a file would already be more than a counter
+}
+
 TEST(EngineQueryGraphMemory, PackedEdgesDoNotAllocateAnExpandedArrayOnAdoption) {
     constexpr std::uint32_t edges = 32768;
     const std::array<std::uint64_t, 2> ids{1, 2};

@@ -36,8 +36,9 @@ struct Folder {
     /// As of when the folder was added, like the index's own.
     workspace::Config config;
 
-    /// What a request answers from: the newest published snapshot, an evicted
-    /// workspace reloaded first. Null while the first load runs, when the
+    /// What a request answers from: the index caught up with the disk, an evicted
+    /// workspace reloaded first; while it is still indexing, the newest published
+    /// snapshot. Null while the first load runs, when the
     /// folder is unavailable, or when a reload outlasts the answer deadline.
     /// Counts as a use of the workspace. Throws Cancelled when `stop` fires.
     indexer::SnapshotPtr snapshot(const std::stop_token& stop) const;
@@ -50,7 +51,7 @@ struct Folder {
     indexer::SnapshotPtr peek() const;
 
 private:
-    /// The published snapshot; none after an eviction: what `prepare` gives.
+    /// What `prepare` gives, or the published snapshot while that would wait for indexing.
     indexer::SnapshotPtr published_or(const std::function<session::Answerable()>& prepare) const;
 };
 

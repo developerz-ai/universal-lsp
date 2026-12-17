@@ -27,8 +27,8 @@ public:
     /// `after` was published. An incomplete one is skipped (the next complete
     /// snapshot is diffed against the last complete one); an epoch that does
     /// not move forward (a reload of another process's checkpoint) restarts
-    /// the history. Call from one thread (the host's); `since` may run
-    /// concurrently.
+    /// the history, and so does a diff that throws. Call from one thread (the host's); `since` may
+    /// run concurrently.
     void record(const indexer::SnapshotPtr& after);
 
     /// Every definition changed after `epoch` up to and including `until`

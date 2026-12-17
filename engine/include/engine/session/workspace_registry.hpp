@@ -37,6 +37,8 @@ struct RegistryOptions {
     /// How long a workspace no client request names stays loaded, sessions
     /// attached or not (docs/engine/daemon.md, "Idle offload").
     std::chrono::milliseconds idle{std::chrono::hours{1}};
+    /// How many workspaces index in bulk at a time (index_slots.hpp).
+    std::size_t concurrent_indexes = IndexSlots::default_count;
 };
 
 /// A session's claim on one workspace; releasing it starts the grace period.

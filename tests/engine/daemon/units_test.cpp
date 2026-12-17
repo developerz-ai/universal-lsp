@@ -52,6 +52,34 @@ TEST(EngineDaemonUnits, PrioritizeOrdersByNearnessToTheFocusThenPath) {
               (std::vector<std::string>{"a/x.ts", "b/c/d/z.ts", "b/c/y.ts", "b/w.ts"}));
 }
 
+TEST(EngineDaemonUnits, BulkOrderHandsOutEveryPendingFileOnceNearestFirst) {
+    using session::PathSet;
+    PathSet pending{"a/x.ts", "b/c/y.ts", "b/c/d/z.ts", "b/w.ts"};
+    session::BulkOrder order;
+    order.focus({"b/c/d/q.ts"});
+    const auto take = [&](std::size_t n) {
+        const PathSet chunk = order.next(pending, n);
+        for (const std::string& path : chunk) {
+            pending.erase(path);
+        }
+        return chunk;
+    };
+    EXPECT_EQ(take(1), PathSet{"b/c/d/z.ts"});
+    pending.erase("b/c/y.ts"); // a request took it
+    pending.insert("b/c/d/new.ts");
+    EXPECT_EQ(take(2), (PathSet{"a/x.ts", "b/w.ts"}));
+    EXPECT_EQ(take(2), PathSet{"b/c/d/new.ts"}) << "what turned up comes after them";
+    EXPECT_TRUE(take(2).empty());
+
+    pending = {"a/x.ts", "b/w.ts", "c/v.ts"};
+    EXPECT_EQ(take(1), PathSet{"b/w.ts"});
+    order.focus({"c/u.ts"});
+    EXPECT_EQ(take(1), PathSet{"c/v.ts"}) << "a new focus orders the rest again";
+    pending.insert("b/w.ts"); // changed again: pending a second time
+    EXPECT_EQ(take(5), PathSet{"a/x.ts"});
+    EXPECT_EQ(take(5), PathSet{"b/w.ts"});
+}
+
 TEST(EngineDaemonUnits, DefaultBudgetIsAQuarterOfRamCappedAtFourGiB) {
     EXPECT_EQ(session::default_memory_budget(std::uint64_t{8} << 30), std::uint64_t{2} << 30);
     EXPECT_EQ(session::default_memory_budget(std::uint64_t{64} << 30), std::uint64_t{4} << 30);

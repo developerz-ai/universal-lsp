@@ -6,7 +6,9 @@
 #include <atomic>
 #include <condition_variable>
 #include <future>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -381,6 +383,39 @@ TEST(EngineDispatcher, ResponsesFromTheClientAreIgnored) {
     h.send(R"({"jsonrpc":"2.0","id":2,"error":{"code":-1,"message":"x"}})");
     h.settle();
     EXPECT_TRUE(h.out.all().empty());
+}
+
+// The daemon's connection goes with its dispatcher, and the callback closes it. A
+// client killed mid-request has the I/O thread destroy both while the worker that
+// finished last is still on its way into the callback: that killed the daemon.
+TEST(EngineDispatcher, ItsDestructorWaitsForTheIdleCallback) {
+    ulsp::core::FakeClock clock;
+    ulsp::core::Logger log(ulsp::test::quiet_log(), clock);
+    ulsp::test::CollectingSink out;
+    std::optional<ulsp::core::InteractivePool> pool(1);
+    auto dispatcher =
+        std::make_unique<ulsp::rpc::Dispatcher>(Protocol::mcp, *pool, out.sink(), log);
+    dispatcher->lifecycle().initialize_answered();
+    dispatcher->lifecycle().initialized();
+    std::promise<void> release;
+    dispatcher->add_notification("work",
+                                 [&](const ulsp::rpc::JsonValue&) { release.get_future().wait(); });
+    dispatcher->receive(R"({"jsonrpc":"2.0","method":"work"})");
+
+    std::promise<void> in_callback;
+    std::promise<void> destroyed;
+    auto gone = destroyed.get_future();
+    auto before_it_returned = std::future_status::ready;
+    dispatcher->when_idle([&] {
+        in_callback.set_value();
+        before_it_returned = gone.wait_for(std::chrono::milliseconds{200});
+    });
+    release.set_value();
+    in_callback.get_future().wait();
+    dispatcher.reset();
+    destroyed.set_value();
+    pool.reset(); // joined: the callback is over
+    EXPECT_EQ(before_it_returned, std::future_status::timeout);
 }
 
 TEST(EngineDispatcher, RegisteringTwiceOrTheCancelMethodIsABug) {

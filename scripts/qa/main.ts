@@ -50,6 +50,13 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./soak.ts')).soakMain(args),
   },
   {
+    usage: 'bin/qa load [minutes] [--repos N] [--agents N]',
+    about: 'one shared daemon, generated repos, agents that write then ask; p99 per repo',
+    valued: ['--repos', '--agents'],
+    args: [0, 1],
+    run: async (args) => (await import('./load.ts')).loadMain(args),
+  },
+  {
     usage: 'bin/qa sandbox',
     about: 'the test binaries in a container with no compilers, git or network',
     run: async (args) => (await import('./sandbox.ts')).sandboxMain(args),

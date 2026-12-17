@@ -13,6 +13,13 @@
 // (stat fast path) and the published status carries the pending files until
 // `settle` integrates them.
 //
+// The cache is never trusted past its first lie. Facts decode at first use, so an
+// entry that passed its checksums can still turn out undecodable inside a commit,
+// or in a query on another thread. From then on nothing read from that cache is
+// used: it is dropped, on disk too, and the workspace is indexed from source
+// (`catch_up`, and every integration, see to it). The rebuild reads no cache, so
+// it cannot meet the failure again.
+//
 // Driven by ONE owner thread (a CLI verb, the daemon loop, a test), which
 // must not be a worker of the pool. Readers on any thread call `snapshot()`.
 #ifndef ULSP_ENGINE_INDEX_WORKSPACE_INDEX_HPP
@@ -159,8 +166,14 @@ public:
     /// `wanted` now; every other pending file stays pending.
     SettleReport integrate_first(const std::set<std::string, std::less<>>& wanted);
 
+    /// What a request does first: takes in every change made to the disk before
+    /// it, debounced or not, and drops a cache some reader could not decode.
+    /// Publishes the new pending set; integrates nothing.
+    void catch_up();
+
     /// Moves watcher events into the workspace without integrating them;
-    /// publishes the new pending set when the disk moved.
+    /// publishes the new pending set when the disk moved. Drops an undecodable
+    /// cache, as `catch_up` does.
     void pump_events(std::chrono::milliseconds max_wait);
 
     /// A client opened / closed `path`: in-flight background work on it is superseded.
@@ -182,6 +195,10 @@ public:
 
     const LoadReport& load_report() const noexcept { return load_; }
 
+    /// Times a cache already opened was discarded: everything it answered is
+    /// pending again.
+    std::uint64_t discards() const noexcept { return discards_; }
+
     /// What the last `checkpoint()` wrote (zeros before the first).
     const cache::Written& last_written() const noexcept { return last_written_; }
 
@@ -195,6 +212,9 @@ public:
     std::uint64_t epoch() const noexcept { return epoch_; }
 
     std::uint64_t checkpoint_sequence() const noexcept { return sequence_; }
+
+    /// The files `snapshot()->status().pending` counts. The owner's thread only.
+    const std::set<std::string, std::less<>>& pending() const noexcept { return pending_; }
 
     /// Nothing pending: every change on disk is integrated.
     bool complete() const noexcept;
@@ -214,10 +234,21 @@ private:
     /// Publishes the current status; rebuilds the snapshot body only when
     /// `rebuilt` (files were integrated), else shares the published one.
     void publish(bool rebuilt);
-    std::vector<std::string> pending_paths() const;
+    /// Adds what the workspace saw change since the last call to the pending files.
+    void absorb();
     FactsLookup lookup() const;
     /// `only`: integrate just these of the pending files; the rest stay pending.
+    /// All or nothing: what it throws leaves every file it took pending.
     SettleReport integrate(const std::set<std::string, std::less<>>* only = nullptr);
+    SettleReport integrate_pending(const std::set<std::string, std::less<>>* only);
+    /// Takes the files to integrate (`only`, as above) out of the pending ones.
+    std::set<std::string, std::less<>> take_pending(const std::set<std::string, std::less<>>* only);
+    SettleReport integrate_files(const std::set<std::string, std::less<>>& paths);
+    /// Nothing the opened cache said is used from here on: back to an empty index
+    /// with every file pending. The overlay base goes too unless `keep_base`.
+    void discard_cache(const std::string& why, bool keep_base = false);
+    /// `discard_cache`, once a reader reported an entry that does not decode.
+    void discard_rejected();
 
     /// Runs `fn` on the committer strand and waits for it.
     template <class F>
@@ -239,9 +270,13 @@ private:
     LiveIndex live_;
     std::uint64_t epoch_ = 0;
     std::uint64_t sequence_ = 0;
-    workspace::Epoch integrated_{0};
-    /// Paths to (re-)extract regardless of the workspace's change log.
-    std::set<std::string, std::less<>> forced_;
+    /// The workspace epoch up to which its changes are in `pending_`.
+    workspace::Epoch absorbed_{0};
+    /// Files to integrate, sorted. The one such set: a chunk takes its own paths out
+    /// and leaves the rest where it is.
+    std::set<std::string, std::less<>> pending_;
+    /// The checkpoint on disk this index was opened from or wrote last.
+    std::optional<core::Hash128> own_checkpoint_;
     bool dirty_ = false;
     /// Facts of a checkpoint whose view could not be used, for reuse by content.
     cache::FactsMap reuse_;
@@ -255,6 +290,9 @@ private:
     /// The cache on disk is a complete, current checkpoint of this workspace.
     bool cache_complete_ = false;
     LoadReport load_;
+    /// Shared with every lazy entry of the cache in use, and of its base.
+    std::shared_ptr<DecodeHealth> health_ = std::make_shared<DecodeHealth>();
+    std::uint64_t discards_ = 0;
     ExtractCounters counters_;
     /// The trees of the files edited last: their next save reparses incrementally.
     RecentTrees recent_trees_;

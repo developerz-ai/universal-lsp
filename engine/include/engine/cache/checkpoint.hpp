@@ -89,6 +89,8 @@ struct CheckpointState {
 
 struct Written {
     std::uint64_t sequence = 0;
+    /// Which index.ulix this is (`discard_checkpoint`).
+    core::Hash128 fingerprint{};
     /// Everything written this time: new facts, a new pack, index.ulix.
     std::uint64_t bytes = 0;
     std::uint64_t facts_bytes = 0;
@@ -107,6 +109,11 @@ struct Written {
 /// write, write-half, fsync, rename, cleanup.
 Written write_checkpoint(const std::filesystem::path& dir, CheckpointState state,
                          const indexer::FactsLookup& base, const FaultHook& fault = {});
+
+/// Removes `dir`'s checkpoint if it still is the one with this fingerprint: under
+/// the writers' lock, so one that another process published since stays. Throws
+/// IoError when it cannot.
+void discard_checkpoint(const std::filesystem::path& dir, const core::Hash128& fingerprint);
 
 struct LoadedCheckpoint {
     CheckpointState state;
@@ -132,6 +139,9 @@ public:
 
     const CheckpointMeta& meta() const noexcept { return meta_; }
 
+    /// Which index.ulix this is (`discard_checkpoint`).
+    core::Hash128 fingerprint() const { return file_->index().fingerprint(); }
+
     const LanguageVersions& languages() const noexcept { return languages_; }
 
     std::vector<workspace::StoredFile> files() const;
@@ -139,7 +149,9 @@ public:
     /// The facts segments index.ulix names.
     std::vector<FactsSegment> segments() const;
 
-    LoadedCheckpoint load(const indexer::FactsLookup& base) const;
+    /// `health` (may be null) hears of an entry that does not decode later.
+    LoadedCheckpoint load(const indexer::FactsLookup& base,
+                          const std::shared_ptr<indexer::DecodeHealth>& health = {}) const;
 
 private:
     std::filesystem::path dir_;
@@ -153,9 +165,9 @@ private:
 bool stores_resolutions(const PackIndex& packs) noexcept;
 bool stores_search(const PackIndex& packs) noexcept;
 
-/// `CheckpointReader(dir).load(base)`.
-LoadedCheckpoint load_checkpoint(const std::filesystem::path& dir,
-                                 const indexer::FactsLookup& base);
+/// `CheckpointReader(dir).load(base, health)`.
+LoadedCheckpoint load_checkpoint(const std::filesystem::path& dir, const indexer::FactsLookup& base,
+                                 const std::shared_ptr<indexer::DecodeHealth>& health = {});
 
 /// Reads only META (cheap: for status and for following a base reference).
 CheckpointMeta read_meta(const std::filesystem::path& dir);

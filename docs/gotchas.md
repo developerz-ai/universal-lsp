@@ -95,3 +95,20 @@ direction: nothing errors.
 **Fix:** `changedFiles()` returns `UNKNOWN_BASE`, and `computeAffected` treats it
 as a full-gate path. Pinned by `scripts/lib/affected.test.ts`.
 _(2026-08)_
+
+---
+
+### The published Linux binary aborts on an exception that a `catch` is waiting for
+
+`terminate called after throwing an instance of …`, while the same steps on a local
+build print an error and go on.
+
+**Cause:** the exception crosses a C frame. `std::call_once` runs its function under
+`pthread_once`; the release binary is static musl, whose `pthread_once` has no unwind
+tables, so the unwinder stops there and calls `std::terminate`. glibc has the tables:
+no local build and no CI suite shows it. 0.4.1 and before lost the whole daemon to one
+undecodable cache entry this way.
+**Fix:** `core::Once` (`engine/include/engine/core/once.hpp`); `scripts/lint/no-call-once.ts`
+bans the other. For any other C function that calls back into C++, catch inside the
+callback. To see the stack: the release's `*-debug.tar.gz` in gdb as `symbol-file`.
+_(2026-12)_

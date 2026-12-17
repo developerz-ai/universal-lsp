@@ -16,6 +16,7 @@
 #define ULSP_ENGINE_INDEX_INDEX_SNAPSHOT_HPP
 
 #include "analysis/search/symbol_search.hpp"
+#include "engine/core/once.hpp"
 #include "engine/index/read_model.hpp"
 
 #include <atomic>
@@ -33,8 +34,10 @@ namespace ulsp::indexer {
 /// Carried by every answer: how far the snapshot is from the disk.
 struct IndexStatus {
     std::uint64_t epoch = 0;
-    /// Files known changed on disk and not integrated yet.
-    std::vector<std::string> pending;
+    /// How many files are known changed on disk and not integrated yet. Their names:
+    /// WorkspaceIndex::pending(). A copy in every snapshot would cost each chunk of a
+    /// cold index the whole backlog.
+    std::size_t pending = 0;
     /// The disk was walked and compared with this snapshot. False right after
     /// a warm start, until the stat reconcile finished.
     bool reconciled = false;
@@ -133,7 +136,7 @@ private:
     /// Everything but the status: immutable, shared by restatus'd snapshots.
     struct Body {
         std::shared_ptr<const ReadModel> model;
-        mutable std::once_flag search_once;
+        mutable core::Once search_once;
         mutable std::unique_ptr<analysis::search::SymbolSearch> search;
         mutable std::atomic<bool> search_ready{false}; // `search` is set for good
         mutable std::mutex names_mutex;

@@ -139,6 +139,12 @@ void Workspace::set_interactive(const std::string& path, bool interactive) {
     }
 }
 
+void Workspace::read_as(const std::string& path, core::Hash128 content) {
+    if (const auto id = table_.find(path)) {
+        table_.read_as(*id, content);
+    }
+}
+
 void Workspace::feed(const watch::WatchEvent& event) {
     using Kind = watch::WatchEvent::Kind;
     switch (event.kind) {

@@ -14,6 +14,7 @@
 #include "analysis/parse/interactive_tree.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/locals.hpp"
+#include "engine/core/once.hpp"
 #include "engine/lsp/document_store.hpp"
 #include "lsp/wire.hpp"
 
@@ -84,9 +85,9 @@ private:
     analysis::parse::TreeHandle tree_;
     const analysis::parse::LanguageRegistry* registry_;
     Locator locator_;
-    mutable std::once_flag facts_once_;
+    mutable core::Once facts_once_;
     mutable analysis::extract::FileFacts facts_;
-    mutable std::once_flag locals_once_;
+    mutable core::Once locals_once_;
     mutable std::optional<analysis::parse::LocalsIndex> locals_;
 };
 

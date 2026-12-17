@@ -81,8 +81,11 @@ module GraphLite
 
     def closed? = @lease.nil? || @lease.closed?
 
-    # A copy would be a second owner of one native handle, releasing it twice.
+    # A copy would be a second owner of one native handle, releasing it twice. Ruby
+    # has already copied the finalizer by now: drop it, or collecting this refused
+    # copy would release the handle under the original.
     def initialize_copy(_source)
+      ObjectSpace.undefine_finalizer(self)
       raise TypeError, "#{self.class.name} owns a native handle and cannot be copied"
     end
 

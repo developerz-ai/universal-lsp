@@ -17,6 +17,13 @@ ulsp_add_test(engine_cache_test
     LABELS  concurrency)
 target_compile_definitions(engine_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
+# A cache that passes its checksums and does not decode (docs/engine/cache.md).
+ulsp_add_test(engine_damaged_cache_test
+    SOURCES damaged_cache_test.cpp
+    LINK    ulsp::index
+    LABELS  concurrency)
+target_compile_definitions(engine_damaged_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
 # Cache hygiene: the last-use stamp and the sweep (docs/engine/cache.md).
 ulsp_add_test(engine_cache_usage_test
     SOURCES cache_usage_test.cpp
@@ -61,6 +68,10 @@ ulsp_add_test(engine_incremental_test
     SOURCES incremental_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_incremental_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+ulsp_add_test(engine_read_race_test
+    SOURCES read_race_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_read_race_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
 # Replaces the global allocator to count bytes per warm-start phase.
 ulsp_add_test(engine_memory_test

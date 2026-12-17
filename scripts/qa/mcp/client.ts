@@ -18,7 +18,7 @@ export class McpClient implements AsyncDisposable {
   readonly received: Received[] = [];
   readonly unparsable: string[] = [];
   private nextId = 1;
-  private waiters = new Map<string, (r: Received) => void>();
+  private waiters = new Map<string, (r: Received | null) => void>();
   private pump: Promise<void>;
   stderr = '';
 
@@ -104,14 +104,13 @@ export class McpClient implements AsyncDisposable {
         (r) => JSON.stringify((r.msg as { id?: Json }).id ?? null) === key && isResponse(r.msg),
       );
       if (already) return resolve(already);
-      const timer = setTimeout(() => {
-        this.waiters.delete(key);
-        resolve(null);
-      }, timeoutMs);
-      this.waiters.set(key, (r) => {
+      const settle = (r: Received | null) => {
         clearTimeout(timer);
+        this.waiters.delete(key);
         resolve(r);
-      });
+      };
+      const timer = setTimeout(() => settle(null), timeoutMs);
+      this.waiters.set(key, settle);
     });
   }
 
@@ -128,6 +127,11 @@ export class McpClient implements AsyncDisposable {
     this.send(body);
     const r = await this.wait(id, timeoutMs);
     return { id, ms: (r?.at ?? performance.now()) - started, msg: r?.msg ?? null };
+  }
+
+  /** Give up on every request in flight: each resolves now, as a timeout would. */
+  abandon(): void {
+    for (const settle of [...this.waiters.values()]) settle(null);
   }
 
   /** Close stdin and time the exit; null if it is still running after `limitMs`. */

@@ -59,7 +59,8 @@ public:
     virtual void poll(std::chrono::milliseconds timeout, std::vector<WatchEvent>& out) = 0;
 
     /// Delivers everything the backend still buffers for changes made before
-    /// this call (FSEvents batches by latency); a no-op where events are
+    /// this call (FSEvents delivers late: it waits for a marker of its own, and
+    /// reports the root as a `subtree` when that does not come); a no-op where events are
     /// queued synchronously by the writing syscall (inotify).
     virtual void flush() {}
 };

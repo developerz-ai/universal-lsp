@@ -11,6 +11,9 @@ it in step with the disk, including files written without an editor.
   (`ulsp impact <symbol>`, `git diff | ulsp impact --diff -`): what depends on it, a
   risk class, and the covering tests. `git diff | ulsp affected --diff -` prints only
   the test files to run.
+- **Use the graph to look ahead.** A bug in one caller is often in its siblings: check
+  every caller `impact` lists, fix the cause where they meet, and run the tests it names.
+  Before you finish, `impact` on your diff shows what you changed without meaning to.
 - Symbol lines carry a `#handle` that every tool accepts instead of a name.
 - `map` gives a ranked repo map for orientation; `structural_search`
   (`ulsp sg '<pattern>' --lang <id>`) matches code shapes with `$X` and `$$$`.

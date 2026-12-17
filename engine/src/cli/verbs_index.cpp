@@ -167,7 +167,7 @@ Answer verb_status(Session& s) {
     auto& index = s.open_for_query();
     const auto snap = index.snapshot();
     s.attach_index(*snap, true, true);
-    const std::size_t pending = snap->status().pending.size();
+    const std::size_t pending = snap->status().pending;
     const bool fresh = pending == 0;
     Answer a;
     a.summary = std::string("index ") + (fresh ? "fresh" : "stale") + ": " +

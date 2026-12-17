@@ -219,7 +219,7 @@ rpc::MutVal status(Service& service, rpc::RequestContext& context) {
         const indexer::SnapshotPtr snap = folder->peek();
         const std::string problem =
             folder->host == nullptr ? folder->problem : folder->host->status().problem;
-        const bool complete = snap && snap->status().reconciled && snap->status().pending.empty();
+        const bool complete = snap && snap->status().reconciled && snap->status().pending == 0;
         const bool evicted =
             folder->host != nullptr && folder->host->state() == session::HostState::evicted;
         out.set(entry, "state",
@@ -235,7 +235,7 @@ rpc::MutVal status(Service& service, rpc::RequestContext& context) {
             out.set(entry, "files", out.integer(static_cast<std::int64_t>(snap->files().size())));
             out.set(entry, "symbols", out.integer(static_cast<std::int64_t>(snap->symbol_count())));
             out.set(entry, "pending",
-                    out.integer(static_cast<std::int64_t>(snap->status().pending.size())));
+                    out.integer(static_cast<std::int64_t>(snap->status().pending)));
         }
         out.push(folders, entry);
     }

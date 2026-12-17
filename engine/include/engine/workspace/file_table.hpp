@@ -122,6 +122,10 @@ public:
     TableDelta apply(std::vector<ObservedFile> present, std::span<const std::string> gone,
                      std::int64_t verified_ns);
 
+    /// A later read of `file` found `content`: what the next `apply` compares
+    /// with. Its stat belongs to neither read, so `unchanged` is false until then.
+    void read_as(core::FileId file, core::Hash128 content);
+
     /// Live files at or under `dir` (workspace-relative, trailing '/'; "" = all).
     std::vector<core::FileId> live_under(std::string_view dir) const;
 

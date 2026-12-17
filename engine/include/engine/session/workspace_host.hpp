@@ -12,6 +12,10 @@
 // in priority-ordered chunks that grow geometrically, so a new request waits
 // for at most one chunk.
 //
+// A request answers from the disk as it was when it was asked: the watcher's
+// events are taken in first, however long their debounce still had to run. So the
+// debounce only decides how often the background works, never what is answered.
+//
 // Loading is lazy: nothing is read until the first request. A cold workspace
 // answers before it is fully indexed — `prepare` integrates the files the
 // request needs first (demand.hpp) and every answer's snapshot carries the
@@ -31,6 +35,7 @@
 #include "engine/index/workspace_index.hpp"
 #include "engine/session/change_log.hpp"
 #include "engine/session/demand.hpp"
+#include "engine/session/index_slots.hpp"
 #include "engine/workspace/gitignore.hpp"
 
 #include <atomic>
@@ -43,6 +48,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -82,7 +88,10 @@ struct HostOptions {
     std::size_t first_chunk = 64;
     std::size_t max_chunk = 2048;
     /// At most this many pending files: a request integrates them all, no scan.
+    /// More is bulk work, which takes a slot.
     std::size_t integrate_all_below = 256;
+    /// Shared by the hosts of one registry. Null: a host with slots of its own.
+    std::shared_ptr<IndexSlots> slots;
 };
 
 /// What the file watch and the walk could not do for a workspace
@@ -138,7 +147,9 @@ void drop_queries(const HostOptions& options) noexcept;
 /// never finished loading before the deadline.
 struct Answerable {
     indexer::SnapshotPtr snapshot;
-    /// The deadline passed first: the snapshot is the latest published one.
+    /// The deadline passed before the work was done: the snapshot is the latest published
+    /// one. Work done by the time it is looked at is an answer however late that look is:
+    /// the deadline bounds the waiting, and a complete answer is never thrown away.
     bool timed_out = false;
 };
 
@@ -268,6 +279,33 @@ private:
     auto post(F fn) -> std::future<decltype(fn(std::declval<const std::stop_token&>()))>;
     Answerable wait(std::future<indexer::SnapshotPtr> done, const std::stop_token& stop,
                     std::chrono::milliseconds deadline) const;
+
+    /// What one host task of a `settle` left to do.
+    struct SettleStep {
+        /// Null: not done, ask for the next step.
+        indexer::SnapshotPtr snapshot;
+        /// The rest is bulk work, and no slot is held for it here.
+        bool needs_slot = false;
+    };
+
+    /// Counts one `settle` as under way for its lifetime.
+    class SettleSpan {
+    public:
+        explicit SettleSpan(std::atomic<std::size_t>& settling) : settling_(settling) {
+            settling_.fetch_add(1);
+        }
+
+        ~SettleSpan() { settling_.fetch_sub(1); }
+
+        SettleSpan(const SettleSpan&) = delete;
+        SettleSpan& operator=(const SettleSpan&) = delete;
+        SettleSpan(SettleSpan&&) = delete;
+        SettleSpan& operator=(SettleSpan&&) = delete;
+
+    private:
+        std::atomic<std::size_t>& settling_;
+    };
+
     void run(const std::stop_token& stop);
     /// One unit of background work; false when there was none.
     bool background_step();
@@ -278,8 +316,15 @@ private:
     /// Drops the index, checkpointed first when this process writes.
     void close_index();
     void unload();
-    indexer::SnapshotPtr settle_now();
+    /// Integrates everything pending, or one chunk of it while that is bulk work:
+    /// with the caller's slot or the background's, else not at all. Done only when
+    /// nothing is pending afterwards. `first` takes in what changed on disk.
+    SettleStep settle_step(bool first, bool has_slot);
+    /// The background may integrate one more chunk of `pending` files: it holds a
+    /// slot, got one, or needs none.
+    bool may_index(std::size_t pending);
     indexer::SnapshotPtr demand(const Demand& demand, const std::stop_token& stop);
+    indexer::SnapshotPtr integrate_for(const Demand& demand, const std::stop_token& stop);
     const std::vector<std::string>& live_paths();
     void publish_status(std::string problem = {});
     /// The loaded workspace's health now; host thread only.
@@ -297,6 +342,8 @@ private:
     /// Calls of `wake`: an eviction that finds more than when it was asked for
     /// has unloaded a workspace someone works in.
     std::atomic<std::uint64_t> wakes_{0};
+    /// Calls of `settle` under way: they drive the bulk work, not the background.
+    std::atomic<std::size_t> settling_{0};
 
     /// Counts one background integration as begun for its lifetime.
     class IntegrationSpan {
@@ -339,7 +386,11 @@ private:
     // Host-thread state.
     std::stop_token stop_; // the host thread's own: this host is being destroyed
     std::unique_ptr<Loaded> loaded_;
-    PathSet focus_;
+    /// The background's, held from chunk to chunk. The host thread never waits for
+    /// one: a `settle` does that on its client's thread and keeps the slot there.
+    std::optional<IndexSlots::Slot> slot_;
+    /// What the bulk work takes next; its focus is what the last request was about.
+    BulkOrder order_;
     /// The files clients have open: told to every index this host opens.
     PathSet interactive_;
     /// The lowest epoch the next index may start from (IndexOptions::min_epoch).

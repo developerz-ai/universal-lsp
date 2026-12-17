@@ -19,8 +19,11 @@ class OverlayBase {
 public:
     /// Loads `dir`'s checkpoint and, transitively, the base it names (a
     /// worktree cache over a main checkout cache), at most `max_depth` deep.
-    /// Throws CacheRejected when any of them is unusable.
-    static std::unique_ptr<OverlayBase> open(const std::filesystem::path& dir);
+    /// Throws CacheRejected when any of them is unusable. `health` (may be null)
+    /// hears of an entry of any of them that does not decode later.
+    static std::unique_ptr<OverlayBase>
+    open(const std::filesystem::path& dir,
+         const std::shared_ptr<indexer::DecodeHealth>& health = {});
 
     static constexpr int max_depth = 4;
 
@@ -36,7 +39,9 @@ private:
 
     std::shared_ptr<const indexer::Extracted> find(const analysis::extract::FactsKey& key) const;
 
-    static std::unique_ptr<OverlayBase> open_at(const std::filesystem::path& dir, int depth);
+    static std::unique_ptr<OverlayBase>
+    open_at(const std::filesystem::path& dir, int depth,
+            const std::shared_ptr<indexer::DecodeHealth>& health);
 
     std::filesystem::path dir_;
     std::unique_ptr<OverlayBase> below_;

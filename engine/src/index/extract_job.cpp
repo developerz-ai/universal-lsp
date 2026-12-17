@@ -125,23 +125,20 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
         file = std::move(mapped).value();
     }
     const analysis::parse::Language* language = nullptr;
+    const core::Hash128 read = file ? core::hash128(file->view()) : req.content;
     try {
         language = detect_language(registry, req.path, req.language,
                                    file ? file->view() : std::string_view{});
     } catch (const core::ConfigError& e) {
-        return {ExtractOutcome::Kind::no_language, nullptr, false, e.what()};
+        return {ExtractOutcome::Kind::no_language, nullptr, false, e.what(), read};
     }
     if (language == nullptr) {
-        return {ExtractOutcome::Kind::no_language, nullptr, false, {}};
+        return {ExtractOutcome::Kind::no_language, nullptr, false, {}, read};
     }
     auto record = std::make_shared<FileRecord>();
     record->path = req.path;
-    record->content = req.content;
-    analysis::extract::FactsKey key{req.content, language->extractor_version()};
-    if (file) { // the bytes that named the language, should the file have moved on
-        key.content = core::hash128(file->view());
-        record->content = key.content;
-    }
+    record->content = read; // the bytes that named the language, should the file have moved on
+    analysis::extract::FactsKey key{read, language->extractor_version()};
     if (auto hit = lookup(key)) {
         record->extracted = std::move(hit);
         counters.reused.fetch_add(1, std::memory_order_relaxed);
@@ -173,7 +170,8 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
                 if (parsed.error().code() == core::ErrorCode::cancelled) {
                     return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
                 }
-                return {ExtractOutcome::Kind::no_language, nullptr, false, parsed.error().what()};
+                return {ExtractOutcome::Kind::no_language, nullptr, false, parsed.error().what(),
+                        key.content};
             }
             facts = std::move(parsed).value();
             if (facts.language.empty()) {

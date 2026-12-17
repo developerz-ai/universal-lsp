@@ -299,18 +299,18 @@ TEST_F(AgentQueries, SymbolDiffTellsSignatureFromBodyAndIgnoresMoves) {
 
     // A bulk edit published in chunks: the partial publish is never a baseline,
     // so the edits survive into the next complete one.
-    const auto at = [&](std::uint64_t epoch, std::vector<std::string> pending) {
+    const auto at = [&](std::uint64_t epoch, std::size_t pending) {
         auto status = after->status();
         status.epoch = epoch;
-        status.pending = std::move(pending);
+        status.pending = pending;
         return indexer::IndexSnapshot::restatus(*after, status);
     };
     const std::uint64_t e = before->status().epoch;
     session::ChangeLog log;
     log.record(before);
-    log.record(at(e + 1, {"src/log.ts"}));
-    log.record(at(e + 2, {}));
-    log.record(at(e + 3, {})); // nothing changed: the epoch advances, nothing retained
+    log.record(at(e + 1, 1));
+    log.record(at(e + 2, 0));
+    log.record(at(e + 3, 0)); // nothing changed: the epoch advances, nothing retained
     const auto since = log.since(e, e + 3);
     ASSERT_TRUE(since.has_value());
     EXPECT_EQ(since->size(), 4U);

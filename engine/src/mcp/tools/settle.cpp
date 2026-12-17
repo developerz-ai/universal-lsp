@@ -73,7 +73,7 @@ ToolSpec settle_tool(const ToolContext& ctx) {
                     render::Frame f;
                     const auto& now = env.snap->status();
                     if (epoch && now.epoch >= static_cast<std::uint64_t>(*epoch) &&
-                        now.pending.empty() && now.reconciled) {
+                        now.pending == 0 && now.reconciled) {
                         f.summary = "already at epoch " + std::to_string(now.epoch);
                         return f;
                     }
@@ -88,7 +88,7 @@ ToolSpec settle_tool(const ToolContext& ctx) {
                         f.next.push_back("settle " + detail::json_args({{"timeout_ms", "8000"}}));
                         return f;
                     }
-                    const auto d = delta(*env.snap, *after);
+                    const auto d = delta(env.before ? *env.before : *env.snap, *after);
                     f.summary = "epoch " + std::to_string(after->status().epoch) + ", " +
                                 std::to_string(d.changed.size()) + " files changed";
                     for (const auto& c : d.changed) {

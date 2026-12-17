@@ -72,12 +72,12 @@ TEST_F(RegistryTest, AColdRepoAnswersFromDemandBeforeItIsFullyIndexedThenSettles
     EXPECT_FALSE(first.timed_out);
     EXPECT_TRUE(finds(*first.snapshot, "alphaFn250"));
     EXPECT_TRUE(finds(*first.snapshot, "alphaFn249")) << "its import is integrated too";
-    EXPECT_GT(first.snapshot->status().pending.size(), 0U) << "answered before the full index";
+    EXPECT_GT(first.snapshot->status().pending, 0U) << "answered before the full index";
     EXPECT_LT(first.snapshot->files().size(), 400U);
 
     const auto settled = host.settle({}, deadline);
     ASSERT_FALSE(settled.timed_out);
-    EXPECT_EQ(settled.snapshot->status().pending.size(), 0U);
+    EXPECT_EQ(settled.snapshot->status().pending, 0U);
     EXPECT_EQ(settled.snapshot->files().size(), 401U); // + package.json
     EXPECT_EQ(host.state(), HostState::warm);
     EXPECT_EQ(host.status().role, session::CacheRole::writer);
@@ -127,7 +127,7 @@ TEST_F(RegistryTest, OverBudgetTheLeastRecentlyUsedEvictsAndReloadsWarmFromTheCa
     const auto took = std::chrono::steady_clock::now() - start;
     ASSERT_TRUE(reloaded.snapshot);
     EXPECT_TRUE(finds(*reloaded.snapshot, "alphaFn59"));
-    EXPECT_EQ(reloaded.snapshot->status().pending.size(), 0U) << "warm: nothing to re-index";
+    EXPECT_EQ(reloaded.snapshot->status().pending, 0U) << "warm: nothing to re-index";
     EXPECT_EQ(ta.host().state(), HostState::warm);
     RecordProperty(
         "reload_ms",
@@ -238,7 +238,7 @@ TEST_F(RegistryTest, ClosingDuringTheFirstIndexDoesNotFinishIt) {
         session::WorkspaceRegistry registry(o);
         const session::Lease lease = registry.acquire(repo("a"));
         cache_dir = lease.host().status().cache_dir;
-        EXPECT_TRUE(lease.host().settle({}, 0ms).timed_out); // queued, answered without it
+        EXPECT_TRUE(lease.host().settle({}, 20ms).timed_out); // queued, answered without it
         ASSERT_EQ(opening.get_future().wait_for(deadline), std::future_status::ready);
     }
     EXPECT_FALSE(fs::exists(cache_dir / "index.ulix")) << "the first index ran to the end";
@@ -385,6 +385,8 @@ TEST_F(RegistryTest, APathologicalWorkspaceDoesNotMoveAnothersP99) {
 TEST_F(RegistryTest, AWatchStormInOneWorkspaceDoesNotMoveAnothersP99) {
     test::make_chain_repo(repo("b"), "beta", 200);
     test::make_chain_repo(repo("a"), "alpha", 400);
+    // Short windows: the default debounce would spend 10 s of storm on one batch.
+    test::write_file(repo("a") / "ulsp.toml", "[watch]\nquiet_ms = 150\nmax_wait_ms = 1000\n");
     const core::SystemClock wall; // the watcher's debounce runs on real time
     auto o = options();
     o.host.clock = &wall;

@@ -74,6 +74,13 @@ drains.
   The rest integrates in priority-ordered chunks (doubling from 64 to 2048 files), each
   preemptible by the next request. Every answer's `index:` line counts the files
   still pending (`epoch N · pending K files`); `settle` waits for zero.
+- **At most two bulk indexes at a time**, process-wide (`session::IndexSlots`): ten cold
+  repositories opened together would otherwise share eight cores and the memory of ten
+  graphs. A workspace that waits still answers: what a request needs is integrated
+  without a slot (up to 256 files). A request that waits for a whole index (`settle`)
+  goes first: background work gives its slot back at its next chunk. It waits in line on
+  its client's thread, never on the host's, and leaves the line when its time is up: the
+  workspace keeps answering others meanwhile.
 - **Idle offload.** A workspace no client request used for `ULSP_WORKSPACE_IDLE_MS`
   (default 1 h) is unloaded with its sessions still attached
   ([below](#idle-offload)).

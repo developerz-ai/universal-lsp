@@ -60,6 +60,9 @@ struct ExtractOutcome {
     /// Why a read or an override failed (logged; the file is skipped), or
     /// why extraction failed (logged; the record carries it as `failure`).
     std::string problem;
+    /// Without a record: the hash of the bytes that decided it, all zero when
+    /// the file could not be read. With one, `record->content` says it.
+    core::Hash128 read{};
 };
 
 struct ExtractCounters {

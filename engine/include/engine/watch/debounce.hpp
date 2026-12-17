@@ -24,11 +24,13 @@
 
 namespace ulsp::watch {
 
+/// Long, so that an agent's burst of writes is one batch: a request never waits
+/// for either, it takes the pending events in itself (docs/engine/filesystem-changes.md).
 struct DebounceConfig {
     /// Resets on every event: a burst ends after this much silence.
-    std::chrono::milliseconds quiet{150};
+    std::chrono::milliseconds quiet{2500};
     /// Bounds the wait from a batch's first event, however long the burst.
-    std::chrono::milliseconds max_wait{1000};
+    std::chrono::milliseconds max_wait{10'000};
 };
 
 /// Open or visible in a client: reanalyse first. Everything else waits its turn.

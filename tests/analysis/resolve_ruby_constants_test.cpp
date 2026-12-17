@@ -49,21 +49,76 @@ TEST(RubyConstants, ASuperclassesConstantComesBeforeTheTopLevels) {
     expect(found, "c.rb:C::f -calls[resolved]-> base.rb:Base::Item::put");
 }
 
-// An `include` the class body runs under a condition may not run: with it
-// `Item` is M::Item, without it ::Item. Both are answers, neither certain.
-TEST(RubyConstants, AGuardedIncludeLeavesBothAnswers) {
+const std::string kShopIn = "  module Shop\n    class Repo\n      def find\n      end\n    end\n"
+                            "  end\nend\n";
+const std::string kTopShop = "module Shop\n  class Repo\n    def find\n    end\n  end\nend\n";
+
+// An `include` that is a statement of the class body runs; one anywhere else
+// in the body (an arm, a loop, a block, a rescue) may not: with it
+// `Shop::Repo` is B's, without it the top level's. Both answers, neither certain.
+TEST(RubyConstants, AnIncludeNotAStatementOfTheBodyLeavesBothAnswers) {
     for (const std::string include :
-         {"  include M if ENV['X']\n", "  if ENV['X']\n    include M\n  end\n",
-          "  unless ENV['X']\n    include M\n  end\n",
-          "  case ENV['X']\n  when 'a' then include M\n  end\n"}) {
-        const auto found =
-            edges({{"items.rb", kItems},
-                   {"c.rb", "class C\n" + include + "  def f\n    Item.new.put\n  end\nend\n"}});
-        expect(found, "c.rb:C::f -instantiates_candidate[heuristic of 2]-> items.rb:M::Item");
-        expect(found, "c.rb:C::f -instantiates_candidate[heuristic of 2]-> items.rb:Item");
-        expect_none(found, "c.rb:C::f -instantiates[resolved]");
+         {"  include B if ENV['X']\n", "  if ENV['X']\n    include B\n  end\n",
+          "  if ENV['X']\n  else\n    include B\n  end\n",
+          "  if ENV['X']\n  elsif ENV['Y']\n    include B\n  end\n",
+          "  unless ENV['X']\n    include B\n  end\n",
+          "  unless ENV['X']\n  else\n    include B\n  end\n",
+          "  case ENV['X']\n  when 'a' then include B\n  end\n",
+          "  case ENV['X']\n  when 'a'\n    include B\n  end\n",
+          "  case ENV['X']\n  when 'a'\n  else\n    include B\n  end\n",
+          "  begin\n    x\n  rescue\n    include B\n  end\n",
+          "  while ENV['X']\n    include B\n  end\n", "  [1].each { include B }\n",
+          "  [1].each do\n    include B\n  end\n"}) {
+        SCOPED_TRACE(include);
+        const auto found = edges(
+            {{"shop.rb", kTopShop},
+             {"b.rb", "module B\n" + kShopIn},
+             {"c.rb", "class C\n" + include + "  def f\n    Shop::Repo.new.find\n  end\nend\n"}});
+        expect(found, "c.rb:C::f -calls_candidate[heuristic of 2]-> b.rb:B::Shop::Repo::find");
+        expect(found, "c.rb:C::f -calls_candidate[heuristic of 2]-> shop.rb:Shop::Repo::find");
         expect_none(found, "c.rb:C::f -calls[resolved]");
+        expect_none(found, "c.rb:C::f -instantiates[resolved]");
     }
+}
+
+// A guarded `include` in a module the class includes: the class has its
+// constant only if it ran; without it, the superclass's answers.
+TEST(RubyConstants, AGuardedIncludeInAMixinKeepsTheSuperclassesAnswer) {
+    const auto found = edges(
+        {{"shop.rb", kTopShop},
+         {"n.rb", "module N\n" + kShopIn},
+         {"m.rb", "module M\n  include N if ENV['X']\nend\n"},
+         {"base.rb", "class Base\n" + kShopIn},
+         {"c.rb", "class C < Base\n  include M\n  def f\n    Shop::Repo.new.find\n  end\nend\n"}});
+    expect(found, "c.rb:C::f -instantiates_candidate[heuristic of 2]-> n.rb:N::Shop::Repo");
+    expect(found, "c.rb:C::f -instantiates_candidate[heuristic of 2]-> base.rb:Base::Shop::Repo");
+    expect_none(found, "-> shop.rb:Shop::Repo\n");
+    expect_none(found, "c.rb:C::f -calls[resolved]");
+}
+
+// With the superclass's answer behind a guarded include, the top level's is
+// none: the superclass always has it.
+TEST(RubyConstants, AGuardedIncludeKeepsTheSuperclassesAnswer) {
+    const auto found = edges(
+        {{"items.rb", kItems},
+         {"base.rb", "class Base\n  class Item\n  end\nend\n"},
+         {"c.rb", "class C < Base\n  include M if ENV['X']\n  def f\n    Item.new\n  end\nend\n"}});
+    expect(found, "c.rb:C::f -instantiates_candidate[heuristic of 2]-> items.rb:M::Item");
+    expect(found, "c.rb:C::f -instantiates_candidate[heuristic of 2]-> base.rb:Base::Item");
+    expect_none(found, "-> items.rb:Item\n");
+}
+
+// An `include` in a method of the class runs on its instance's singleton, if
+// ever: no base of the class.
+TEST(RubyConstants, AnIncludeInAMethodIsNoBaseOfTheClass) {
+    const std::string b = "module B\n  module Shop\n    class Repo\n      def find\n      end\n"
+                          "    end\n  end\nend\n";
+    const auto found =
+        edges({{"shop.rb", "module Shop\n  class Repo\n    def find\n    end\n  end\nend\n"},
+               {"b.rb", b},
+               {"c.rb", "class C\n  def setup\n    include B\n  end\n"
+                        "  def f\n    Shop::Repo.new.find\n  end\nend\n"}});
+    expect(found, "c.rb:C::f -calls[resolved]-> shop.rb:Shop::Repo::find");
 }
 
 const std::string kShop = "module Shop\n  class Repo\n    def find\n    end\n  end\nend\n";
@@ -154,6 +209,38 @@ TEST(RubyConstants, AClassesBasesAreWeighedOncePerClass) {
     };
     // 200 more references, each a few lookups: not 64 bases each.
     EXPECT_LT(examined(400) - examined(200), 200U * 16U);
+}
+
+// The top level's path past a guarded include is looked up once per file, and
+// no further than the candidate cap, however many references ask and however
+// many files reopen it. Beside the same class with the include a statement,
+// neither more references nor more reopenings cost more.
+TEST(RubyConstants, TheTopLevelPathPastAGuardedIncludeIsLookedUpOnce) {
+    const auto examined = [](const std::string& include, int files_reopening, int references) {
+        Files files;
+        for (int i = 0; i < files_reopening; ++i) {
+            files["shop" + std::to_string(i) + ".rb"] = kShop;
+        }
+        files["b.rb"] = "module B\n  module Shop\n    class Repo\n    end\n  end\nend\n";
+        std::string c = "class C\n" + include + "  def f\n";
+        for (int i = 0; i < references; ++i) {
+            c += "    Shop::Repo.new\n";
+        }
+        files["c.rb"] = c + "  end\nend\n";
+        graph::CodeGraph g;
+        test::load(g, files);
+        return static_cast<double>(g.resolver().stats().candidates_examined);
+    };
+    const std::string guarded = "  include B if ENV['X']\n";
+    const std::string always = "  include B\n";
+    const auto more_references = [&](const std::string& include) {
+        return examined(include, 100, 400) - examined(include, 100, 200);
+    };
+    EXPECT_LT(more_references(guarded), more_references(always) + 200 * 8);
+    const auto more_files = [&](const std::string& include) {
+        return examined(include, 400, 1) - examined(include, 200, 1);
+    };
+    EXPECT_LT(more_files(guarded), more_files(always) + 50);
 }
 
 // No ancestor holds it: the top level's, certain as before.

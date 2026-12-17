@@ -6,76 +6,29 @@
   arguments: (argument_list . (string (string_content) @import.source))) @import
 (class superclass: (superclass (constant) @name)) @reference.inherit
 (class superclass: (superclass (scope_resolution name: (constant) @name))) @reference.inherit
-; `include Comparable`, `extend Shop::Finders if x`: in a class body, or in
-; `X = Struct.new do`, the includer has a name. Under a condition (`if x`,
-; in an `if`, `unless` or `case`) the class may not have it: guarded.
+; `include Comparable` as a statement of a class, module or `class << self`
+; body: the includer has it. Anywhere else in the body (`include M if x`, an
+; arm, a loop, a block, a rescue) it may not run: guarded, below. In a method,
+; or outside any class, no class has it (extraction weighs where it sits).
 [
-  (class body: (body_statement [
+  (class body: (body_statement
     (call
       !receiver
       method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
       arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit
-    (_ body: (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded)
-    (_ (then (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded))
-    (case (when body: (then (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded)))
-  ]))
-  (module body: (body_statement [
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))
+  (module body: (body_statement
     (call
       !receiver
       method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
       arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit
-    (_ body: (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded)
-    (_ (then (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded))
-    (case (when body: (then (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded)))
-  ]))
-  (singleton_class body: (body_statement [
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))
+  (singleton_class body: (body_statement
     (call
       !receiver
       method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
       arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit
-    (_ body: (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded)
-    (_ (then (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded))
-    (case (when body: (then (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded)))
-  ]))
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))
 ]
 (assignment
   left: (constant)
@@ -86,12 +39,28 @@
       method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
       arguments: (argument_list
         [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))))
-; Anywhere else it has none: `Class.new { include M }`, `base.extend(M)`, a script,
-; a spec's block.
+; A statement of an anonymous class's block (`Class.new { include M }`): no
+; named class has it. Wins over `guarded` on the same call.
 (call
+  receiver: (constant) @_base (#any-of? @_base "Class" "Module" "Struct" "Data")
+  block: (_ body: (_ (call
+    !receiver
+    method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+    arguments: (argument_list
+      [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed)))
+; Called on something (`base.extend(M)`): what has it is not named.
+(call
+  receiver: (_)
   method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
   arguments: (argument_list
     [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed
+; Any other: guarded where a class body runs it; in a method, a script or a
+; spec's block, no class has it (extraction weighs where it sits).
+(call
+  !receiver
+  method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+  arguments: (argument_list
+    [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded
 (call
   receiver: [(constant) @name (scope_resolution name: (constant) @name)]
   method: (identifier) @_new (#eq? @_new "new")) @reference.instantiate

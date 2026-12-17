@@ -57,6 +57,7 @@ TEST(CppReceiverDoubt, AnInitializerIsReadBeforeItsOwnName) {
     EXPECT_EQ(in("void f(S& s, T& t) { auto l = [s = t] { s.m(); }; }"), "T::m");
     EXPECT_EQ(in("void f(S s) { auto l = [s = std::move(s)] { s.m(); }; }"), "S::m");
     EXPECT_EQ(in("void f(S& s) { auto l = [s = unknown()] { s.m(); }; }"), "");
+    EXPECT_EQ(in("void f(S& s, T& t) { auto l = [s = t, u = s] { u.m(); }; }"), "S::m");
     EXPECT_EQ(in("struct All { std::vector<S> items; };\n"
                  "void f(All& s) { for (auto& s : s.items) s.m(); }"),
               "S::m");
@@ -201,11 +202,44 @@ TEST(CppReceiverDoubt, AnAddressIsAPointerOnlyWithoutAnOperatorForIt) {
         EXPECT_EQ(in("struct A { void m(); T* operator&(); };\n" + f), "");
         EXPECT_EQ(in("struct A { void m(); T* operator &() { return nullptr; } };\n" + f), "");
         EXPECT_EQ(in("struct A { void m(); friend T* operator&(A&); };\n" + f), "");
+        EXPECT_EQ(in("struct A { void m(); T* operator&(void); };\n" + f), "");
+        EXPECT_EQ(in("struct A { void m(); template <class... X> T* operator&(X...); };\n" + f),
+                  "");
         EXPECT_EQ(in("struct A { void m(); }; T* operator&(A&);\n" + f), "");
         EXPECT_EQ(in("struct B { T* operator&(); }; struct A : B { void m(); };\n" + f), "");
         EXPECT_EQ(in("struct A : ext::Base { void m(); };\n" + f), "");
     }
     EXPECT_EQ(in("struct A { void m(); T* operator&(); }; void f(A* a) { (*&a)->m(); }"), "A::m");
+}
+
+// The library declares no `operator&` of its own; a program may for its types.
+TEST(CppReceiverDoubt, AnAddressOfALibraryObjectIsAPointerOnlyWithoutAnOperatorForIt) {
+    const std::string use = "void f(std::optional<S> o) { (&o)->value().m(); }";
+    EXPECT_EQ(in(use), "S::m");
+    EXPECT_EQ(in("T* operator&(std::optional<S>&);\n" + use), "");
+}
+
+// What the library's shortcut reads of a template must be all its arguments say.
+TEST(CppReceiverDoubt, ADeleterMayNameAnotherPointer) {
+    for (const std::string use : {"p->m(); }", "p.get()->m(); }", "(*p).m(); }"}) {
+        EXPECT_EQ(in("void f(std::unique_ptr<S> p) { " + use), "S::m") << use;
+        std::string held = "struct D { using pointer = T*; void operator()(T*); };\n";
+        held += "void f(std::unique_ptr<S, D> p) { ";
+        EXPECT_EQ(in(held + use), "") << use;
+    }
+}
+
+// `std::forward<S>(v)` is an `S`, whatever `v` is.
+TEST(CppReceiverDoubt, AnExplicitTemplateArgumentSaysWhatTheValueIs) {
+    const std::string derived = "struct V : S { void m(); };\n";
+    for (const std::string use :
+         {"std::forward<S>(v).m(); }", "std::move<S&>(v).m(); }", "std::as_const<S>(v).m(); }"}) {
+        EXPECT_EQ(in("struct V : S { void m(); };\nvoid f(V& v) { " + use), "S::m") << use;
+    }
+    EXPECT_EQ(in(derived + "void f(V& v) { std::forward<V&>(v).m(); }"), "V::m");
+    EXPECT_EQ(in(derived + "void f(V& v) { std::move(v).m(); }"), "V::m");
+    EXPECT_EQ(in(derived + "template <class X> void f(V& v) { std::forward<X>(v).m(); }"), "");
+    EXPECT_EQ(in(derived + "void f(V& v) { std::forward<S, T>(v).m(); }"), "");
 }
 
 TEST(CppReceiverDoubt, OnlyTheGlobalStdIsTheStandardLibrary) {
@@ -246,6 +280,33 @@ TEST(CppReceiverDoubt, AFieldHidesAMemberOfABase) {
     EXPECT_EQ(in(call + "struct B { S g(); }; struct D : B { Call g; };\n"
                         "void f(D d) { d.g().m(); }"),
               "");
+}
+
+// A name two bases supply is the one that dominates, or none ([class.member.lookup]):
+// which is not worked out, so neither is certain.
+TEST(CppReceiverDoubt, ANameTwoBasesSupplyIsNotCertain) {
+    for (const std::string order : {"B, C", "C, B"}) {
+        const std::string cls = "struct A { S f; S g(); void m(); };\nstruct B : virtual A {};\n"
+                                "struct C : virtual A { T f; T g(); void m(); };\n"
+                                "struct D : " +
+                                order + " { void h() { f.m(); } void k(); };\n";
+        EXPECT_EQ(in(cls + "void r(D d) { d.f.m(); d.g().m(); }"), "") << order;
+        EXPECT_EQ(in(cls + "void r(D d) { d.m(); }"), "") << order;
+        EXPECT_EQ(in(cls + "void D::k() { m(); }"), "") << order;
+        EXPECT_EQ(in(cls + "void D::k() { this->m(); }"), "") << order;
+        EXPECT_EQ(in(cls + "void D::k() { g().m(); }"), "") << order;
+    }
+    // Both reach the one `A`: it is that member, by either path.
+    const std::string shared = "struct A { S f; S g(); void m(); };\nstruct B : virtual A {};\n"
+                               "struct C : virtual A {}; struct D : B, C {};\n";
+    EXPECT_EQ(in(shared + "void r(D d) { d.f.m(); }"), "S::m");
+    EXPECT_EQ(in(shared + "void r(D d) { d.g().m(); }"), "S::m");
+    EXPECT_EQ(in(shared + "void r(D d) { d.m(); }"), "A::m");
+    // A base out of sight may have it too.
+    const std::string unseen = "struct A { S f; S g(); void m(); };\nstruct D : A, ext::B {};\n";
+    EXPECT_EQ(in(unseen + "void r(D d) { d.f.m(); }"), "");
+    EXPECT_EQ(in(unseen + "void r(D d) { d.g().m(); }"), "");
+    EXPECT_EQ(in(unseen + "void r(D d) { d.m(); }"), "");
 }
 
 TEST(CppReceiverDoubt, AUsingDeclarationPicksTheBase) {

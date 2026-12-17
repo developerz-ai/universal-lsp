@@ -281,9 +281,13 @@ files and rewrites only their edges.
   name is looked up where it is written, a local variable's type where that one
   is declared, and must be certain, then the class's member is `resolved`.
   Nothing is guessed past a type nobody spells, a class's own operator (an
-  `operator&` of its own, a base's or a free one included), a template argument,
-  a template with a specialization, or a field, member or alias whose `#if` does
+  `operator&` of its own, a base's or a free one included, also for a library
+  type; one is binary only when its parameters prove it), a template argument,
+  a template with a specialization, a smart pointer with a deleter, a name two
+  bases supply different declarations of or a base out of sight may (which one
+  dominates is not worked out), or a field, member or alias whose `#if` does
   not hold at the call: those calls go by the rules below, or are candidates.
+  `std::forward<S>(v)`, `std::move<S&>(v)`, `std::as_const<S>(v)` are an `S`.
   `std` is the standard library's only where no nearer namespace or alias is
   called that; a member of such a value is the library's and gets no candidates.
   `class X;` is indexed too: a member is looked for in the one definition with a

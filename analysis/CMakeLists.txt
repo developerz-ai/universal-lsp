@@ -65,6 +65,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/cpp_lookup.cpp
     src/resolve/cpp_names.cpp
     src/resolve/cpp_overloads.cpp
+    src/resolve/cpp_bases.cpp
     src/resolve/cpp_receivers.cpp
     src/resolve/cpp_standard.cpp
     src/resolve/facts_source.cpp

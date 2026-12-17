@@ -160,9 +160,11 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         arities_.function(node, source_);
         address_operator(node);
         break;
-    case Act::capture: {
+    case Act::capture: { // visible from the end of the list, not in the next initializer
         const auto value = field_of(node, Field::right);
-        hide(field_of(node, Field::left), ts_node_end_byte(node), "?",
+        const auto list = ts_node_parent(node);
+        hide(field_of(node, Field::left),
+             ts_node_end_byte(type_of(list) == "lambda_capture_specifier" ? list : node), "?",
              cpp_expression(value, source_), ts_node_start_byte(value));
         break;
     }
@@ -401,13 +403,10 @@ void Walk::address_operator(TSNode declarator) {
          up = ts_node_parent(up)) {
         member = type_of(up) != "friend_declaration";
     }
-    std::uint32_t parameters = 0;
-    const auto list = field_of(declarator, Field::parameters);
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
-        parameters += ts_node_is_extra(ts_node_named_child(list, i)) ? 0U : 1U;
-    }
-    if (parameters != (member ? 0U : 1U)) {
-        return; // `a & b`
+    // Only a proven `a & b` is passed over: `(void)` or a pack may be the unary one.
+    if (cpp_plain_parameters(field_of(declarator, Field::parameters), source_) ==
+        (member ? 1U : 2U)) {
+        return;
     }
     const auto at = ts_node_end_byte(name);
     locals_.add(CppLocals::Name{.text = spelled.substr(spelled.size() - 1),

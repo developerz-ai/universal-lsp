@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace ulsp::analysis::extract::detail {
@@ -57,6 +58,28 @@ inline TSNode field_of(TSNode node, Field field) {
         grammar = of;
     }
     return ts_node_child_by_field_id(node, ids[static_cast<std::size_t>(field)]);
+}
+
+/// How many parameters `list` declares, when each is one written out: none for
+/// `(void)`, a pack, `...` or what error recovery left.
+inline std::optional<std::uint32_t> cpp_plain_parameters(TSNode list, std::string_view source) {
+    std::uint32_t count = 0;
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
+        const auto parameter = ts_node_named_child(list, i);
+        if (ts_node_is_extra(parameter)) {
+            continue;
+        }
+        const auto kind = type_of(parameter);
+        const auto type = field_of(parameter, Field::type);
+        const bool lone_void = ts_node_is_null(field_of(parameter, Field::declarator)) &&
+                               !ts_node_is_null(type) && parse::node_text(type, source) == "void";
+        if (lone_void || ts_node_has_error(parameter) ||
+            (kind != "parameter_declaration" && kind != "optional_parameter_declaration")) {
+            return std::nullopt;
+        }
+        ++count;
+    }
+    return count;
 }
 
 /// `using`, its `namespace` or `enum` if any, and the name: a comment may stand

@@ -43,6 +43,21 @@ inline std::uint32_t skip_fwd(std::string_view s, std::uint32_t i, bool (*pred)(
     return i;
 }
 
+/// Whether a comment may stand between `before`, where a skip back over space
+/// from `at` stopped, and `at`: a `*/` ends there, or the skip crossed into a
+/// line with `//` or `#` in it. The token in front is then not known.
+inline bool comment_between(std::string_view s, std::uint32_t before, std::uint32_t at) {
+    if (before >= 2 && s[before - 1] == '/' && s[before - 2] == '*') {
+        return true;
+    }
+    if (s.substr(before, at - before).find('\n') == std::string_view::npos) {
+        return false;
+    }
+    const auto line = s.substr(0, before);
+    const auto text = line.substr(line.rfind('\n') + 1); // npos + 1: the first line
+    return text.find("//") != std::string_view::npos || text.find('#') != std::string_view::npos;
+}
+
 // Identifier ending at `end`, `@`/`@@` sigils included (Ruby instance variables).
 inline std::string_view ident_ending_at(std::string_view s, std::uint32_t end) {
     auto i = skip_back(s, end, ident);

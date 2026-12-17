@@ -55,7 +55,8 @@ std::string standard_step(Text type, Text step) {
         return {};
     }
     std::string first(arguments.front());
-    const bool pointer = one_of(name, kPointers) && !first.ends_with(']');
+    // `std::unique_ptr<S, D>` holds what `D::pointer` says, not an `S*`.
+    const bool pointer = one_of(name, kPointers) && arguments.size() == 1 && !first.ends_with(']');
     const bool indexed = one_of(name, kIndexed);
     if (pointer && step == "*") {
         return first;

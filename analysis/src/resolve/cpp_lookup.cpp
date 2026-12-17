@@ -179,6 +179,9 @@ CppFound CppLookup::class_level(SymRef cls, std::string_view name, RefContext co
     std::erase_if(members, [&](SymRef m) {
         return excluded(m.file, rec(m.file).surface().defs.range[m.def].bytes.begin, at);
     });
+    // The first base that has it, of which another may have one too.
+    out.uncertain =
+        out.uncertain || (!members.empty() && !lookup_.cpp_supplied(cls, name, context, 0));
     if (const auto here = defined_here(members)) {
         add_target(out, *here, at);
         return out;

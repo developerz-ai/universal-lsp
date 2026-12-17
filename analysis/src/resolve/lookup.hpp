@@ -371,7 +371,7 @@ private:
                                                    std::vector<std::uint32_t>& held) const;
     /// Where a lookup from `enclosing` is made: at_, unless that is elsewhere.
     std::uint32_t place(std::uint32_t enclosing) const;
-    // cpp_receivers.cpp
+    // cpp_receivers.cpp, cpp_bases.cpp
     struct CppValue;
     /// Member `name` of what `expression` (extract/cpp_types.hpp) gives; kind
     /// `none` when its class is not proven.
@@ -386,6 +386,11 @@ private:
     /// `name` in `cls` is a field, or a `using` takes it from another class than
     /// the one `found` is in.
     bool cpp_field_called(SymRef cls, std::string_view name, std::span<const SymRef> found);
+    /// The members `name` of `cls` or of every base that has some; nullopt when
+    /// two bases have other ones, or one out of sight may have some.
+    std::optional<std::vector<SymRef>> cpp_supplied(SymRef cls, std::string_view name,
+                                                    extract::RefContext context, int depth);
+    bool cpp_free_address();
     bool cpp_plain_address(SymRef cls, int depth);
     bool cpp_standard(const CppValue& value);
     /// `std`, named at `at` in `file`, is the standard library's namespace.

@@ -252,6 +252,22 @@ TEST(CppScopes, ALeadingColonColonStartsAtTheTop) {
               (Found{"m.cpp:f", "m.cpp:a::g"}));
 }
 
+// What a comment stands before `::` is not read: the path is neither the
+// global one nor one through the comment's last word.
+TEST(CppScopes, ACommentBeforeColonColonDoesNotMakeItGlobal) {
+    const std::string lib = "void f(); namespace ns { void f(); } namespace note { void f(); }\n";
+    for (const std::string call :
+         {"ns/**/::f(); }\n", "ns /* a */ ::f(); }\n", "ns // note\n::f(); }\n"}) {
+        auto code = lib + "void run() { ";
+        code += call;
+        const auto found = targets(code, "run");
+        EXPECT_FALSE(found.contains("m.cpp:f")) << call;
+        EXPECT_FALSE(found.contains("m.cpp:note::f")) << call;
+    }
+    EXPECT_FALSE(
+        targets(lib + "int run() { return /* a */ ::f(); }\n", "run").contains("m.cpp:ns::f"));
+}
+
 TEST(CppScopes, TheFirstSegmentIsTheNearestNamespace) {
     // `a` is `app::a`, though only the outer one has `g`.
     EXPECT_FALSE(targets("namespace a { void g(); }\n"
@@ -399,6 +415,15 @@ TEST(CppScopes, AnArrayBoundIsRead) {
     EXPECT_EQ(targets("enum { kSize = 4 };\nvoid run() { int a[kSize]; }\n", "run"),
               (Found{"m.cpp:kSize"}));
     EXPECT_EQ(targets("enum { n = 4 };\nvoid run(int n) { int a[n]; }\n", "run"), Found{});
+}
+
+// An init-capture is a name of the lambda's body: the next initializer
+// still sees the name outside ([expr.prim.lambda.capture]).
+TEST(CppScopes, AnInitCaptureIsNotSeenByTheNextInitializer) {
+    EXPECT_EQ(targets("int f();\nvoid run() { auto l = [f = 0, y = f()] { return y; }; }\n", "run"),
+              (Found{"m.cpp:f"}));
+    EXPECT_EQ(targets("int f();\nvoid run() { auto l = [f = 0] { return f(); }; }\n", "run"),
+              Found{});
 }
 
 } // namespace

@@ -141,7 +141,8 @@ void Generator::open_class(TSNode n, const NodeRule& r, int depth) {
         }
         const auto above = declared_constant(text(named(c).front()), false);
         if (above == kNoId) {
-            continue; // another file's
+            solver_.klass(sym).superclass_elsewhere = true; // another file's
+            continue;
         }
         if (const Term t = store_.term(above); t.kind == TermKind::statics && t.name != sym) {
             solver_.klass(sym).superclass = t.name;

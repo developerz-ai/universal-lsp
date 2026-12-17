@@ -138,7 +138,12 @@ return {
       "supervisorScope", "withContext", "runTest",
     },
     nodes = {
-      { node = "integer_literal", role = "literal", type = "Int" },
+      { node = "integer_literal", role = "literal", type = "Int", value = "2147483647" },
+      { node = "integer_literal", role = "literal", type = "Long" },
+      { node = "hex_literal", role = "literal", type = "Int", value = "2147483647" },
+      { node = "hex_literal", role = "literal", type = "Long" },
+      { node = "bin_literal", role = "literal", type = "Int", value = "2147483647" },
+      { node = "bin_literal", role = "literal", type = "Long" },
       { node = "long_literal", role = "literal", type = "Long" },
       { node = "real_literal", role = "literal", type = "Float", modifier = "f" },
       { node = "real_literal", role = "literal", type = "Double" },
@@ -165,7 +170,8 @@ return {
       { node = "multi_variable_declaration", role = "declares", names = "variable_declaration" },
       -- A lambda's parameter; elsewhere its parent's row reads it.
       { node = "variable_declaration", role = "parameter", name = "simple_identifier", annotation = ":" },
-      { node = "parameter", role = "parameter", name = "simple_identifier", annotation = ":" },
+      -- `modifier`: `vararg x: T` is an Array<T>, its modifiers the child before it.
+      { node = "parameter", role = "parameter", name = "simple_identifier", annotation = ":", modifier = "vararg" },
       { node = "class_parameter", role = "parameter", name = "simple_identifier", annotation = ":" },
       {
         node = "for_statement",

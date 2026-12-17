@@ -126,7 +126,10 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
         return store_.unknown();
     }
     if (ts_node_is_null(value)) {
-        (void)bind_target(target, kNoId, annotated, declares, global, depth + 1);
+        // PHP `static $x;`, `public $x;`: null until the first write, which
+        // every write after it agrees with.
+        const auto initial = rules_.agreeing_writes && annotated == kNoId ? nil() : kNoId;
+        (void)bind_target(target, initial, annotated, declares, global, depth + 1);
         return store_.unknown();
     }
     if (rules_.agreeing_writes) {

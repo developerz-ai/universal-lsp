@@ -119,8 +119,8 @@ def class Square @84:1-92:2 name@84:7-84:13 sig="class Square(override val name:
   def method Square.fits @91:5-91:64 name@91:15-91:19 sig="infix fun fits(other: Square): Boolean = side <= other.side"
 def module Registry @94:1-100:2 name@94:8-94:16 sig="object Registry : Iterable<Shape> {"
   def field Registry.shapes @95:5-95:48 name@95:17-95:23 vis=private sig="private val shapes = mutableListOf<Shape>()"
-  def method Registry.add @97:5-97:46 name@97:9-97:12 sig="fun add(shape: Shape) = shapes.add(shape)"
-  def method Registry.iterator @99:5-99:48 name@99:18-99:26 mods=override sig="override fun iterator() = shapes.iterator()"
+  def method Registry.add @97:5-97:46 name@97:9-97:12 type=mutableListOf() add() sig="fun add(shape: Shape) = shapes.add(shape)"
+  def method Registry.iterator @99:5-99:48 name@99:18-99:26 mods=override type=mutableListOf() iterator() sig="override fun iterator() = shapes.iterator()"
 def function Shape.doubled @102:1-102:41 name@102:11-102:18 sig="fun Shape.doubled(): Double = area() * 2"
 def variable label @104:1-104:24 name@104:11-104:16 sig="val Shape.label: String"
 def function largest @107:1-107:60 name@107:33-107:40 sig="fun <T : Comparable<T>> List<T>.largest(): T? = maxOrNull()"
@@ -224,7 +224,7 @@ ref call withIndex @127:35-127:44 in=total recv=shapes rtype=List
 ref write sum @128:9-128:12 in=total
 ref call double @128:16-128:22 in=total
 ref call scaled @128:23-128:29 in=total
-ref call forEach @130:11-130:18 in=total recv=extra rtype=Shape
+ref call forEach @130:11-130:18 in=total recv=extra rtype=Array
 ref write sum @130:21-130:24 in=total
 ref call abs @130:28-130:31 in=total
 ref call doubled @130:35-130:42 in=total recv=it
@@ -274,7 +274,6 @@ bind repo: Repo in=load
 bind id: Id in=load
 bind n: Int in=countdown
 bind shapes: List in=total
-bind extra: Shape in=total
 bind scale: Double in=total
 bind shape: Shape in=total
 bind v: Double in=total
@@ -299,6 +298,7 @@ Constructs.kt:Registry.add -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:Registry.iterator -calls_candidate[heuristic of 1]-> Constructs.kt:Registry.iterator
 Constructs.kt:Registry.shapes -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:Shape.describe -calls[resolved]-> Constructs.kt:Shape.area
+Constructs.kt:Shape.doubled -calls[resolved]-> Constructs.kt:Shape.area
 Constructs.kt:Shape.doubled -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:Square -extends[resolved]-> Constructs.kt:Shape
 Constructs.kt:Square -references[resolved]-> Constructs.kt:Square

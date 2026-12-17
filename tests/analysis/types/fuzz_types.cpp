@@ -326,6 +326,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     const auto id = input.substr(0, line);
     const auto body = input.substr(line + 1);
+    // ULSP_FUZZ_LANGUAGE holds for a replayed corpus too, not only for what
+    // the mutator draws: an entry of another subject is not run.
+    if (std::ranges::none_of(all_subjects(), [&](const Subject& s) { return s.id == id; })) {
+        return -1;
+    }
     if (id == kConstraints) {
         constraints(data + line + 1, body.size());
     } else if (has_builtin_type_rules(id)) {

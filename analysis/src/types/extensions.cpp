@@ -40,6 +40,15 @@ void Solver::leave_class() {
     here_ = within_[here_].outer;
 }
 
+void Solver::enter_function() {
+    within_.push_back({.klass = within_[here_].klass, .outer = here_, .function = true});
+    here_ = static_cast<std::uint32_t>(within_.size() - 1);
+}
+
+void Solver::local_extension(Sym klass, Sym member) {
+    local_extensions_.emplace_back(here_, extension_key(klass, member));
+}
+
 TermId Solver::extension(Sym klass, Sym member) {
     auto& all = extensions_[extension_key(klass, member)];
     const auto within = within_[here_].klass;
@@ -52,13 +61,15 @@ TermId Solver::extension(Sym klass, Sym member) {
     return fresh;
 }
 
-bool Solver::inherits(Sym klass, Sym from) const {
+int Solver::distance(Sym klass, Sym from) const {
+    int nearest = -1;
     std::vector<std::pair<Sym, int>> pending{{klass, 0}};
     while (!pending.empty()) {
         const auto [at, depth] = pending.back();
         pending.pop_back();
         if (at == from) {
-            return true;
+            nearest = nearest < 0 ? depth : std::min(nearest, depth);
+            continue;
         }
         if (const auto* info = find_class(at); info != nullptr && depth < kMaxBaseDepth) {
             for (const auto base : info->bases) {
@@ -66,7 +77,7 @@ bool Solver::inherits(Sym klass, Sym from) const {
             }
         }
     }
-    return false;
+    return nearest;
 }
 
 TermId Solver::seen_extension(const Constraint& c) {
@@ -87,14 +98,43 @@ TermId Solver::seen_extension(const Constraint& c) {
     }
     std::ranges::sort(receivers, {}, &Found::depth);
     for (auto at = c.first;; at = within_[at].outer) {
+        if (within_[at].function) {
+            // A local one of these, nearer than any other: which is meant
+            // depends on where the read is, and is not told.
+            const bool local = std::ranges::any_of(local_extensions_, [&](const auto& l) {
+                return l.first == at && std::ranges::any_of(receivers, [&](const Found& r) {
+                           return r.key == l.second;
+                       });
+            });
+            if (local) {
+                return store_.unknown();
+            }
+            continue;
+        }
+        const auto within = within_[at].klass;
         for (const auto& r : receivers) {
+            // Seen here: declared in this class or one above it, the nearest
+            // first (an override hides what it overrides). One declared in a
+            // class below this one may be what `this` dispatches to.
+            TermId best = kNoId;
+            int nearest = -1;
             for (const auto& e : extensions_.find(r.key)->second) {
-                const auto within = within_[at].klass;
-                const bool seen = within == kNoId ? e.within == kNoId
-                                                  : e.within != kNoId && inherits(within, e.within);
-                if (seen) {
-                    return e.type;
+                if (within == kNoId || e.within == kNoId) {
+                    if (within == kNoId && e.within == kNoId) {
+                        return e.type;
+                    }
+                    continue;
                 }
+                if (const auto d = distance(within, e.within);
+                    d >= 0 && (nearest < 0 || d < nearest)) {
+                    nearest = d;
+                    best = e.type;
+                } else if (d < 0 && distance(e.within, within) > 0) {
+                    return store_.unknown(); // an override below: dispatch decides
+                }
+            }
+            if (best != kNoId) {
+                return best;
             }
         }
         if (at == 0) {

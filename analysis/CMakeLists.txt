@@ -122,6 +122,7 @@ add_library(ulsp_analysis STATIC
     src/types/literals.cpp
     src/types/members.cpp
     src/types/members_gen.cpp
+    src/types/parameters.cpp
     src/types/parts.cpp
     src/types/receiver_methods.cpp
     src/types/render.cpp

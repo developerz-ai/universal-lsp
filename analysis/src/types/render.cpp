@@ -151,6 +151,8 @@ private:
         }
         case TermKind::union_: {
             // Sorted, the null-like last: `Store | None`, `number | undefined`.
+            // A function among them is parenthesized: `(() -> T)?` is a
+            // callback that may be null, `() -> T?` one whose result may be.
             std::vector<std::pair<bool, std::string>> parts;
             for (const auto m : store_.args(t)) {
                 auto part = spell(m, depth + 1);
@@ -158,15 +160,15 @@ private:
                     return {};
                 }
                 const bool null_like = std::ranges::find(nullish_, part) != nullish_.end();
+                if (store_.term(store_.shallow_const(m)).kind == TermKind::function) {
+                    part.insert(0, 1, '(');
+                    part += ')';
+                }
                 parts.emplace_back(null_like, std::move(part));
             }
             std::ranges::sort(parts);
             if (parts.size() == 2 && parts.back().first && !how_.optional.empty()) {
-                const auto& held = parts.front().second;
-                return (held.find(' ') != std::string::npos && !held.ends_with('>')
-                            ? "(" + held + ")"
-                            : held) +
-                       std::string(how_.optional);
+                return parts.front().second + std::string(how_.optional);
             }
             std::string out;
             for (const auto& p : parts) {
@@ -295,7 +297,7 @@ bool FileTypes::readable(const Site& site) const {
 }
 
 std::string FileTypes::foreign_path(TermId type) const {
-    type = store_.shallow_const(type);
+    type = present(type); // a call through what may be nil is made on what else it is
     if (exhausted() || store_.term(type).kind != TermKind::foreign) {
         return {};
     }
@@ -335,7 +337,7 @@ std::string_view FileTypes::external_callee(TermId type) const {
     if (exhausted()) {
         return {};
     }
-    const auto& t = store_.term(store_.shallow_const(type));
+    const auto& t = store_.term(present(type));
     return t.kind == TermKind::external ? store_.name(t.name) : std::string_view{};
 }
 

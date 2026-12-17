@@ -50,6 +50,8 @@ struct ClassInfo {
     TermId table = kNoId;
     /// Ruby: the class it inherits `new` from, when this file declares it.
     Sym superclass = kNoId;
+    /// Ruby: it inherits from a class of another file, whose `new` may be its own.
+    bool superclass_elsewhere = false;
     /// Python: what makes its instances, when they are not made the usual way.
     Sym metaclass = kNoId;
     /// Type parameters, in order: a member read through `C<A, B>` sees them
@@ -70,6 +72,9 @@ struct Builtins {
     /// JavaScript recursively unwraps promises and accepts plain values.
     bool javascript_await = false;
     bool python_mro = false;
+    /// `a?.b` is null too whatever `a` is (C#, Kotlin): the language types
+    /// it so. Elsewhere only where `a` may be null (TypeScript, PHP).
+    bool safe_calls_nullable = false;
     Sym then = kNoId;
     /// A member the file does not show is looked for in other files.
     bool open_classes = false;
@@ -108,7 +113,8 @@ public:
 
     /// Queues `result` = the one type all of `values` have.
     std::uint32_t agree(std::span<const TermId> values, TermId result, const Provenance& why);
-    /// A `narrow` constraint; `value` is read by Narrow::through only.
+    /// A `narrow` constraint; `value` is read by Narrow::through and the
+    /// `after_` ones only.
     std::uint32_t narrow(TermId from, Narrow part, TermId result, const Provenance& why,
                          TermId value = kNoId);
 
@@ -122,6 +128,14 @@ public:
     /// the extensions it declares are seen there.
     void enter_class(Sym klass);
     void leave_class();
+    /// The same for a function's body: a local extension is seen there only.
+    void enter_function();
+
+    void leave_function() { leave_class(); }
+
+    /// `fun Repo.find()` inside a function: where it is seen, which of the
+    /// two a call means is not told; unknown.
+    void local_extension(Sym klass, Sym member);
 
     /// The variable that is the type of the extension `member` of `klass`
     /// declared in the class around here, or in none.
@@ -217,7 +231,10 @@ public:
 
     Parts parts(TermId t);
     bool null_like(TermId t) const;
+    bool never(TermId t) const;
     bool null_like_or_never(TermId t) const;
+    /// The members of `p` that may be null or false.
+    std::vector<TermId> absent_part(const Parts& p) const;
 
     /// The constraints that shaped `t`'s variable, nearest first, at most `limit`.
     std::vector<std::uint32_t> explain(TermId t, std::size_t limit = 8) const;
@@ -279,12 +296,17 @@ private:
     TermId seen_extension(const Constraint& c);
     /// Every class last searched, and all above it, is in this file.
     bool searched_whole() const;
-    bool inherits(Sym klass, Sym from) const;
+    /// How many bases up from `klass` `from` is, or -1 when it is none of them.
+    int distance(Sym klass, Sym from) const;
     bool decide_narrow(const Constraint& c, std::uint32_t index);
     /// The constructor `klass` or a class above it defines itself (Ruby
     /// `def self.new`), or kNoId.
-    TermId own_constructor(Sym klass) const;
-    /// What calls `klass` is a metaclass of this file (Python `__call__`).
+    TermId own_constructor(Sym klass, bool& elsewhere) const;
+    /// What `klass` made by a constructor another file may declare is: the
+    /// resolver's to find, an instance where it finds none (`Repo . new()~.`).
+    TermId made_elsewhere(Sym klass, TermId itself);
+    /// A metaclass of `klass` may define `__call__` (Python): one of this file
+    /// that does, or another file's; `type` never does.
     bool made_by_metaclass(Sym klass);
     /// The `self` a method returned, seen from the call's receiver.
     TermId seen_from(std::uint32_t call, TermId result);
@@ -341,6 +363,8 @@ private:
     struct Within {
         Sym klass = kNoId;
         std::uint32_t outer = 0;
+        /// A function's body, not a class's.
+        bool function = false;
     };
 
     std::vector<Within> within_{{}}; // the first: in no class
@@ -350,6 +374,9 @@ private:
         Sym within = kNoId;
         TermId type = kNoId;
     };
+
+    /// (where, extension_key) of each local extension.
+    std::vector<std::pair<std::uint32_t, std::uint64_t>> local_extensions_;
 
     /// (class << 32 | member) -> its extensions.
     FlatMap<std::uint64_t, std::vector<Extension>> extensions_;

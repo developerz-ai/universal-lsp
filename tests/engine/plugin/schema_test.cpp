@@ -215,6 +215,10 @@ TEST(EnginePluginSchema, ABranchValueNeedsAlternatives) {
               expect("key 'types.nodes[1].value' is a branch's value where the first of its "
                      "`alternatives` is absent, and the row lists none (fix: list the "
                      "alternatives, or drop `value`)"));
+    EXPECT_EQ(load_error(types("{ node = 'integer', role = 'literal', type = 'int', "
+                               "value = '0x7f' }")),
+              expect("key 'types.nodes[1].value' is \"0x7f\", not the greatest number a literal of "
+                     "this row holds (fix: spell it in decimal digits, e.g. \"2147483647\")"));
     EXPECT_NO_THROW((void)test::from_files(
         {{"plugin.lua", types("{ node = 'if', role = 'branch' },"
                               "{ node = 'elvis', role = 'branch', value = 'condition', "

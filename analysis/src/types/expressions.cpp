@@ -63,7 +63,13 @@ TermId Generator::expr(TSNode n, int depth) {
             (void)expr(inner[i], depth + 1); // Lua `return a, b`: only `a` is the value
         }
         const auto held = inner.empty() ? store_.unknown() : expr(inner.front(), depth + 1);
-        return r->present.empty() ? held : narrowed(held, Narrow::present, n, "present");
+        // `x!`, `x!!` drop the null; `n++` in the same node gives `n` as it was.
+        bool narrows = false;
+        each_child(n, [&](TSNode c, const char*) {
+            narrows = narrows || (!r->present.empty() && text(c) == r->present &&
+                                  (inner.empty() || !ts_node_eq(c, inner.front())));
+        });
+        return narrows ? narrowed(held, Narrow::present, n, "present") : held;
     }
     case Role::cast: {
         if (!r->annotation.empty()) {

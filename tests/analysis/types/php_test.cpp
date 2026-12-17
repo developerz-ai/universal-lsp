@@ -80,7 +80,8 @@ TEST(TypesPhp, AValueSaysWhatALocalIs) {
     EXPECT_EQ(in_method("$y = null; $y ?"
                         "?= new Store(); $x = $y;",
                         "$x"),
-              "Store");
+              "Store | null")
+        << "one type for every read of $y, the first write's null among them";
     EXPECT_EQ(in_method("$x = $c ? $given : new Store();", "$x"), "Store");
     EXPECT_EQ(in_method("$x = $given ?: new Store();", "$x"), "Store");
     EXPECT_EQ(in_method("$x = $given ?? throw new Oops();", "$x"), "Store");
@@ -180,7 +181,9 @@ TEST(TypesPhp, AStaticLocalWithoutAValueIsWhatIsWrittenToIt) {
     const std::string text = kStore +
                              "function f() {\n  static $made;\n"
                              "  if (!$made) { $made = new Store(); }\n  return $made;\n}\n";
-    EXPECT_EQ(test::type_at(test::infer_text("php", text), text, "$made;\n}"), "Store");
+    // Null before the first call writes it. At the return it is a Store, but a
+    // name has one type wherever it is read: the null shows there too.
+    EXPECT_EQ(test::type_at(test::infer_text("php", text), text, "$made;\n}"), "Store | null");
     for (const std::string half : {"<?php static $n", "<?php static$n4", "<?php static $n;"}) {
         EXPECT_FALSE(test::infer_text("php", half).types->exhausted()) << half;
     }

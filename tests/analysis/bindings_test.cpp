@@ -82,6 +82,15 @@ TEST(Bindings, AnArrayOrAUnionIsNotItsFirstType) {
               (Lines{"a: Foo", "b: Foo", "c: Foo"}));
 }
 
+// What a vararg is spelled as is each of its elements; the name holds an array.
+TEST(Bindings, AVarargIsNotItsElementsType) {
+    EXPECT_EQ(binds("kotlin", "fun f(vararg a: Foo, b: Foo) {}\n"), Lines{"b: Foo"});
+    EXPECT_EQ(binds("java", "class A { void f(Foo... a, Foo b) {} }\n"), Lines{"b: Foo"});
+    EXPECT_EQ(binds("go", "package p\nfunc f(b Foo, a ...Foo) {}\n"), Lines{"b: Foo"});
+    EXPECT_EQ(binds("php", "<?php function f(Foo $b, Foo ...$a) {}\n"), Lines{"$b: Foo"});
+    EXPECT_EQ(binds("python", "def f(b: Foo, *a: Foo, **c: Foo): pass\n"), Lines{"b: Foo"});
+}
+
 TEST(Bindings, RubyConstantsAndMethodCallsAreNotTypes) {
     EXPECT_EQ(binds("ruby", "def f\n  api_key = ENV[\"API_KEY\"]\n"
                             "  region = ENV.fetch(\"REGION\", \"us\")\n  name = full_name\nend\n"),

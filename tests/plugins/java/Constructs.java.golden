@@ -79,7 +79,7 @@ def class Constructs @10:1-167:2 name@10:14-10:24 vis=public sig="public class C
     def method Constructs.Audited.level @95:9-95:31 name@95:13-95:18 sig="int level() default 1;"
   def class Constructs.Base @98:5-104:6 name@98:34-98:38 vis=public mods=static,abstract sig="public abstract static class Base<T extends Shape>"
     def method Constructs.Base.make @99:9-99:48 name@99:30-99:34 vis=protected mods=abstract sig="protected abstract T make(double size);"
-    def method Constructs.Base.with @101:9-103:10 name@101:22-101:26 vis=public sig="public <R> R with(Function<? super T, ? extends R> mapper)"
+    def method Constructs.Base.with @101:9-103:10 name@101:22-101:26 vis=public type=Function apply() sig="public <R> R with(Function<? super T, ? extends R> mapper)"
   def method Constructs.total @106:5-134:6 name@108:19-108:24 vis=public sig="@Audited(\"total\") @SuppressWarnings({\"unchecked\", \"rawt..."
     def class Constructs.total.Local @109:9-113:10 name@109:15-109:20 sig="class Local"
       def method Constructs.total.Local.twice @110:13-112:14 name@110:20-110:25 sig="double twice(double v)"

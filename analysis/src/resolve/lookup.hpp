@@ -328,6 +328,8 @@ private:
     std::optional<TypeIn> type_of(SymRef target);
     /// One hop of a member path (types::FileTypes::foreign_path).
     std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
+    /// Every hop of `path` from `at` (its type up to the first space).
+    std::optional<TypeIn> walk(TypeIn at, std::string_view path);
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
     std::optional<SymRef> proven_base(std::uint32_t ref);
@@ -468,6 +470,8 @@ private:
     /// Re-export statements (file << 32 | import) whose stems are in stems_.
     FlatSet<std::uint64_t> stemmed_;
     FlatSet<Sid> rust_stems_; // in stems_
+    /// Definitions whose type is a path, walked one inside another (type_of).
+    std::uint8_t walks_ = 0;
 };
 
 } // namespace ulsp::analysis::resolve

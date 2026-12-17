@@ -24,8 +24,8 @@ def class UsersController @17:8-24:2 name@17:14-17:29 mods=export sig="class Use
   def field UsersController.repo @18:15-18:54 name@18:32-18:36 vis=private mods=readonly sig="private readonly repo: Repository<User>"
   def method UsersController.show @21:3-23:4 name@21:9-21:13 mods=async type=Promise sig="async show(id: UserId): Promise<User>"
 def constant region @26:7-26:61 name@26:7-26:13 mods=const sig="region: string = process.env.AWS_REGION ?? \"eu-west-1\""
-def constant token @27:7-27:40 name@27:7-27:12 mods=const sig="token = Deno.env.get(\"API_TOKEN\")"
-def constant rows @28:7-28:51 name@28:7-28:11 mods=const sig="rows = supabase.from(\"profiles\").select(\"*\")"
+def constant token @27:7-27:40 name@27:7-27:12 mods=const type=Deno . env get() sig="token = Deno.env.get(\"API_TOKEN\")"
+def constant rows @28:7-28:51 name@28:7-28:11 mods=const type=supabase . from() select() sig="rows = supabase.from(\"profiles\").select(\"*\")"
 ref import Controller @1:10-1:20
 ref import Get @1:22-1:25
 ref import Repository @2:15-2:25

@@ -36,7 +36,7 @@ def function helper @41:1-46:4 name@41:16-41:22 vis=private sig="local function 
   def function helper.inner @42:3-44:6 name@42:18-42:23 vis=private sig="local function inner(x)"
 def function double @48:7-50:4 name@48:7-48:13 vis=file sig="double = function(v)"
 def function M.total @52:1-61:4 name@52:3-52:8 sig="M.total = function(shapes)"
-def function M.nested.deep.save @63:1-68:4 name@63:24-63:28 sig="function M.nested.deep.save(shape)"
+def function M.nested.deep.save @63:1-68:4 name@63:24-63:28 type=require() put() sig="function M.nested.deep.save(shape)"
 def function global_helper @70:1-77:4 name@70:10-70:23 sig="function global_helper()"
 def variable n @79:7-79:12 name@79:7-79:8 vis=file sig="n = 0"
 def variable LIMIT#1 @82:1-82:10 name@82:1-82:6 sig="LIMIT = 9"

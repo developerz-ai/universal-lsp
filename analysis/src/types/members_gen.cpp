@@ -54,7 +54,10 @@ std::string_view member_name(std::string_view spelled) {
 
 /// `= x`, read once when the instance is made; C#'s `=> x` is read each time.
 bool assigned(TSNode value) {
-    const auto before = ts_node_is_null(value) ? TSNode{} : ts_node_prev_sibling(value);
+    auto before = ts_node_is_null(value) ? TSNode{} : ts_node_prev_sibling(value);
+    while (!ts_node_is_null(before) && ts_node_is_extra(before)) {
+        before = ts_node_prev_sibling(before); // `= /* note */ x`
+    }
     return !ts_node_is_null(before) && std::string_view(ts_node_type(before)) == "=";
 }
 
@@ -111,7 +114,8 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     self_.push_back(is_static ? store_.statics(klass) : self);
     if (r->role == Role::field) {
         const auto s = slot(solver_, klass, member, is_static);
-        member_value(s, field(m, r->annotation), field(m, r->value), depth);
+        // TypeScript `title?: string`: an object may have none, read as undefined.
+        member_value(s, field(m, r->annotation), field(m, r->value), depth, optional(m, *r));
         site(name, SiteKind::name, s);
         site(name, SiteKind::def_type, s);
         self_.pop_back();
@@ -229,10 +233,12 @@ bool Generator::wrapped_member(TSNode m, Sym klass, TermId self, int depth) {
     return true;
 }
 
-void Generator::member_value(TermId slot, TSNode note, TSNode value, int depth) {
+void Generator::member_value(TermId slot, TSNode note, TSNode value, int depth, bool absent) {
     const bool annotated = !ts_node_is_null(note);
     if (annotated) {
-        equal(slot, annotation(note, depth + 1), note, "class.field");
+        const auto declared = annotation(note, depth + 1);
+        equal(slot, absent && !rules_.nullish.empty() ? or_null(declared) : declared, note,
+              "class.field");
     }
     if (!ts_node_is_null(value)) {
         const auto v = expr(value, depth + 1);

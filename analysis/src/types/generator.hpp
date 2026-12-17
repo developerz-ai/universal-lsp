@@ -213,8 +213,9 @@ private:
     void receiver_method(TSNode n, const NodeRule& r, TSNode receiver, int depth);
     /// The function takes the instance as a parameter of its own (Rust `&self`).
     bool takes_instance(TSNode m, const NodeRule& r);
-    /// A member `slot` declared with an annotation `note` and a `value`.
-    void member_value(TermId slot, TSNode note, TSNode value, int depth);
+    /// A member `slot` declared with an annotation `note` and a `value`;
+    /// `absent`: an object may not have it (`x?: T`).
+    void member_value(TermId slot, TSNode note, TSNode value, int depth, bool absent = false);
     /// `constructor(private repo: Repo)`: `repo` is a member too.
     void parameter_properties(TSNode m, const NodeRule& r, Sym klass, TermId f);
     /// A new entry in Checks::functions.
@@ -236,6 +237,11 @@ private:
 
     // values.cpp
     TermId nil();
+    /// A bare `return` gives a value: the language has no function without one.
+    bool bare_return_null() const;
+    /// The block may end without a `return` or a throw as its last statement.
+    /// An `if` whose every branch returns is taken to run off it too.
+    bool runs_off(TSNode block);
     /// `type`, or the first of the null-like ones.
     TermId or_null(TermId type);
     /// `n` as the last statement of a body: a `return` gives no value here.

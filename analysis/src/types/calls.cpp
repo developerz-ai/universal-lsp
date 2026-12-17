@@ -38,7 +38,7 @@ TermId Solver::seen_from(std::uint32_t call, TermId result) {
 bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
     const auto result = store_.shallow(c.b);
     TermId kept = kNoId;
-    std::vector<TermId> null_like; // of the types that say so; a bare null adds nothing
+    std::vector<TermId> nulls; // a path may give null: so may the value
     bool pending = false;
     for (std::uint32_t i = 0; i < c.count; ++i) {
         auto value = store_.shallow(call_args_[c.first + i]);
@@ -47,7 +47,7 @@ bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
         }
         if (store_.term(value).kind == TermKind::union_) {
             const auto p = parts(value);
-            null_like.insert(null_like.end(), p.null_like.begin(), p.null_like.end());
+            nulls.insert(nulls.end(), p.null_like.begin(), p.null_like.end());
             if (!p.null_like.empty()) {
                 value =
                     p.rest.empty() ? p.null_like.front() : store_.shallow(store_.union_of(p.rest));
@@ -58,8 +58,12 @@ bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
             pending = true;
             continue;
         }
-        if (null_like_or_never(value)) {
+        if (null_like(value)) {
+            nulls.push_back(value);
             continue;
+        }
+        if (never(value)) {
+            continue; // a path that never ends here
         }
         if (value == store_.unknown() || (kept != kNoId && kept != value)) {
             unify(c.b, store_.unknown(), index);
@@ -71,11 +75,10 @@ bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
         return false; // one never known leaves the result unknown
     }
     if (kept != kNoId) {
-        if (!null_like.empty()) {
-            null_like.push_back(kept);
-            kept = store_.union_of(null_like);
-        }
-        unify(c.b, kept, index);
+        nulls.push_back(kept);
+    }
+    if (!nulls.empty()) {
+        unify(c.b, store_.union_of(nulls), index);
     }
     return true;
 }
@@ -84,9 +87,27 @@ bool Solver::null_like(TermId t) const {
     return std::ranges::find(builtins_.nullish, t) != builtins_.nullish.end();
 }
 
-bool Solver::null_like_or_never(TermId t) const {
+bool Solver::never(TermId t) const {
     const Term& term = store_.term(t);
-    return null_like(t) || (term.kind == TermKind::prim && store_.name(term.name) == kNever);
+    return term.kind == TermKind::prim && store_.name(term.name) == kNever;
+}
+
+bool Solver::null_like_or_never(TermId t) const {
+    return null_like(t) || never(t);
+}
+
+std::vector<TermId> Solver::absent_part(const Parts& p) const {
+    auto kept = p.null_like;
+    for (const auto m : p.rest) {
+        const Term& t = store_.term(m);
+        const auto name = t.kind == TermKind::prim ? store_.name(t.name) : std::string_view{};
+        const bool boolean = name == "bool" || name == "boolean" || name == "Boolean";
+        if (boolean || t.kind == TermKind::external || t.kind == TermKind::foreign ||
+            t.kind == TermKind::unknown) {
+            kept.push_back(m); // may be false
+        }
+    }
+    return kept;
 }
 
 Solver::Parts Solver::parts(TermId t) {
@@ -126,18 +147,15 @@ bool Solver::decide_narrow(const Constraint& c, std::uint32_t index) {
         // Nothing to take away: the same value, with what explains it.
         unify(c.b, p.null_like.empty() ? c.a : type_of(p.rest), index);
         return true;
-    case Narrow::absent: {
-        auto kept = p.null_like;
-        for (const auto m : p.rest) {
-            const Term& t = store_.term(m);
-            const auto name = t.kind == TermKind::prim ? store_.name(t.name) : std::string_view{};
-            const bool boolean = name == "bool" || name == "boolean" || name == "Boolean";
-            if (boolean || t.kind == TermKind::external || t.kind == TermKind::foreign ||
-                t.kind == TermKind::unknown) {
-                kept.push_back(m); // may be false
-            }
-        }
-        unify(c.b, type_of(kept), index);
+    case Narrow::absent:
+        unify(c.b, type_of(absent_part(p)), index);
+        return true;
+    case Narrow::after_present:
+    case Narrow::after_absent: {
+        const bool runs = static_cast<Narrow>(c.member) == Narrow::after_present
+                              ? std::ranges::any_of(p.rest, [&](TermId m) { return !never(m); })
+                              : !absent_part(p).empty();
+        unify(c.b, runs ? call_args_[c.first] : store_.prim(kNever), index);
         return true;
     }
     case Narrow::through: {
@@ -147,8 +165,8 @@ bool Solver::decide_narrow(const Constraint& c, std::uint32_t index) {
             return false;
         }
         // What another file says it is has no null to show: the name is kept.
-        if (p.null_like.empty() || kind == TermKind::external || kind == TermKind::foreign ||
-            kind == TermKind::unknown) {
+        if ((p.null_like.empty() && !builtins_.safe_calls_nullable) || kind == TermKind::external ||
+            kind == TermKind::foreign || kind == TermKind::unknown) {
             unify(c.b, call_args_[c.first], index);
             return true;
         }
@@ -160,7 +178,8 @@ bool Solver::decide_narrow(const Constraint& c, std::uint32_t index) {
     return true;
 }
 
-TermId Solver::own_constructor(Sym klass) const {
+TermId Solver::own_constructor(Sym klass, bool& elsewhere) const {
+    elsewhere = false;
     for (int depth = 0; depth <= kMaxBaseDepth; ++depth) {
         const auto* info = find_class(klass);
         if (info == nullptr) {
@@ -169,9 +188,22 @@ TermId Solver::own_constructor(Sym klass) const {
         if (const auto it = info->statics.find(builtins_.constructor); it != info->statics.end()) {
             return it->second;
         }
+        elsewhere = info->superclass_elsewhere;
         klass = info->superclass;
     }
     return kNoId;
+}
+
+TermId Solver::made_elsewhere(Sym klass, TermId itself) {
+    const auto made = builtins_.constructor != kNoId ? builtins_.constructor
+                      : builtins_.python_mro         ? store_.intern("__new__")
+                                                     : kNoId;
+    if (made == kNoId) {
+        return store_.nominal(klass); // `new C()`: the language makes a C
+    }
+    // `~.`: where the class has no constructor of its own, an instance of it.
+    const auto step = std::string(store_.name(made)) + "()~" + std::string(kClassItself);
+    return foreign(itself, store_.intern(step));
 }
 
 bool Solver::made_by_metaclass(Sym klass) {
@@ -183,9 +215,13 @@ bool Solver::made_by_metaclass(Sym klass) {
             metaclasses.push_back(info->metaclass);
         }
     }
+    // `type` makes an instance the way `__new__` says; another file's
+    // metaclass may define `__call__`, which decides before `__new__` runs.
     const auto call = store_.intern("__call__");
+    const auto type = store_.intern("type");
     return std::ranges::any_of(metaclasses, [&](Sym meta) {
-        return find_class(meta) != nullptr && member_owner(meta, call, false) != kNoId;
+        return meta != type &&
+               (find_class(meta) == nullptr || member_owner(meta, call, false) != kNoId);
     });
 }
 
@@ -266,6 +302,9 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
     case ConstraintKind::call:
         if (term.kind == TermKind::statics) {
             if (builtins_.python_mro) {
+                if (made_by_metaclass(term.name)) {
+                    return true; // its `__call__` decides: unknown
+                }
                 bool local = false;
                 Sym owner = kNoId;
                 const auto create =
@@ -281,13 +320,10 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
                     unify(c.b, result, index);
                     return true;
                 }
-                if (made_by_metaclass(term.name)) {
-                    return true;
-                }
             }
             unify(c.b, instance(term.name, {}), index);
         } else if (foreign_type) {
-            unify(c.b, store_.args(callee)[0], index);
+            unify(c.b, made_elsewhere(store_.term(store_.args(callee)[0]).name, callee), index);
         } else if (term.kind == TermKind::foreign && !store_.name(term.name).ends_with(")")) {
             // `repo.find()`, Repo from another file: what `find` returns.
             const auto called = std::string(store_.name(term.name)) + "()";
@@ -321,9 +357,14 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
         return true;
     case ConstraintKind::construct:
         if (foreign_type) {
-            unify(c.b, store_.args(callee)[0], index);
+            unify(c.b, made_elsewhere(store_.term(store_.args(callee)[0]).name, callee), index);
         } else if (term.kind == TermKind::statics) {
-            const auto own = own_constructor(real(term.name));
+            bool elsewhere = false;
+            const auto own = own_constructor(real(term.name), elsewhere);
+            if (own == kNoId && elsewhere) {
+                unify(c.b, made_elsewhere(real(term.name), foreign_class(real(term.name))), index);
+                return true;
+            }
             if (own == kNoId) {
                 unify(c.b, instance(term.name, c), index);
                 return true;

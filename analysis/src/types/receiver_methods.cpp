@@ -102,10 +102,12 @@ void Generator::receiver_method(TSNode n, const NodeRule& r, TSNode receiver, in
     }
     if (extension) {
         // Seen in the class it is written in, or everywhere; a local one (in a
-        // function's body) is nobody's, for the rest of the file.
+        // function's body) only in that body, where it hides the others.
         if (klass != kNoId && fns_.empty()) {
             equal(solver_.extension(klass, store_.intern(text(name))), f, name,
                   "function.extension");
+        } else if (klass != kNoId) {
+            solver_.local_extension(klass, store_.intern(text(name)));
         }
     } else if (klass != kNoId) {
         const auto member = store_.intern(text(name));

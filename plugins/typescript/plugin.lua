@@ -302,8 +302,11 @@ return {
         annotation = "type",
         value = "value",
         modifier = "static",
+        optional = true,
+        operators = { "?" },
       },
-      { node = "property_signature", role = "field", name = "name", annotation = "type" },
+      -- `title?: string`: undefined where it is absent.
+      { node = "property_signature", role = "field", name = "name", annotation = "type", optional = true, operators = { "?" } },
 
       {
         node = "member_expression",

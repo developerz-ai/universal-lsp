@@ -194,7 +194,8 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     }
     if (!ts_node_is_null(ref) && !zero_width(ts_node_is_null(name) ? ref : name)) {
         refs_.push_back({ref_role.context, ts_node_is_null(name) ? ref : name, qualifier,
-                         qualifier_more, ref_role.label == ".unnamed", ref_role.label == ".also"});
+                         qualifier_more, ref_role.label == ".unnamed", ref_role.label == ".also",
+                         ref_role.label == ".guarded"});
     }
     if (!ts_node_is_null(test)) {
         tests_.push_back({test_role.kind == RoleKind::test_suite ? TestKind::suite : TestKind::test,

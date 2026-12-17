@@ -259,9 +259,9 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(refs.context) + v(refs.name) + v(refs.range) + v(refs.enclosing) +
            v(refs.keyword_calls) + v(refs.keyword_labels) + v(refs.receiver) +
            v(refs.receiver_is_path) + v(refs.receiver_type) + v(refs.receiver_via) +
-           v(imports.spec) + v(imports.range) + v(imports.first_bound) + v(imports.bound_count) +
-           v(imports.bound_names) + v(imports.reexport) + v(imports.visible) +
-           v(imports.exported_names) + v(namespace_directives.name) +
+           v(refs.guarded) + v(imports.spec) + v(imports.range) + v(imports.first_bound) +
+           v(imports.bound_count) + v(imports.bound_names) + v(imports.reexport) +
+           v(imports.visible) + v(imports.exported_names) + v(namespace_directives.name) +
            v(namespace_directives.statement) + v(namespace_directives.scope) + v(literals.label) +
            v(literals.value) + v(literals.range) + v(tests.kind) + v(tests.name) + v(tests.range) +
            v(tests.def) + v(bindings.name) + v(bindings.type) + v(bindings.scope) +

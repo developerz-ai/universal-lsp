@@ -117,12 +117,12 @@ bool Comparison::defs(const extract::Defs& a, const extract::Defs& b) {
 
 bool Comparison::refs(const extract::Refs& a, const extract::Refs& b) {
     const auto& [context, name, range, enclosing, keyword_labels, keyword_calls, receiver, is_path,
-                 receiver_type, receiver_via] = a;
+                 receiver_type, receiver_via, guarded] = a;
     return same(context, b.context) && same(name, b.name) && same(enclosing, b.enclosing) &&
            same(keyword_labels, b.keyword_labels) && same(keyword_calls, b.keyword_calls) &&
            same(receiver, b.receiver) && same(is_path, b.receiver_is_path) &&
            same(receiver_type, b.receiver_type) && same(receiver_via, b.receiver_via) &&
-           moved(range, b.range);
+           same(guarded, b.guarded) && moved(range, b.range);
 }
 
 bool Comparison::imports(const extract::Imports& a, const extract::Imports& b) {

@@ -371,6 +371,7 @@ void to_surface(FileFacts& f) {
     keep_rows(r.receiver_is_path, bases);
     keep_rows(r.receiver_type, bases);
     keep_rows(r.receiver_via, bases);
+    keep_rows(r.guarded, bases);
     // Their rows index the references just dropped.
     r.keyword_labels = {};
     r.keyword_calls = {};

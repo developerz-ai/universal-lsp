@@ -68,6 +68,7 @@ FileFacts sample_facts() {
     f.refs.receiver_is_path = {1, 0};
     f.refs.receiver_type = {label, {}};
     f.refs.receiver_via = {TypeVia::call_result, TypeVia::none};
+    f.refs.guarded = {0, 0};
 
     f.imports.spec = {label};
     f.imports.range = {range};

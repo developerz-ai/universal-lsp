@@ -315,7 +315,8 @@ files and rewrites only their edges.
   holds `Shop`). **Assumption:** an ancestor outside the workspace (a gem's `Minitest::Test`,
   `ActiveRecord::Base`) holds no constant the reference means, so the top level answers past it
   (`RubyConstants.AnAncestorOutsideTheWorkspaceIsAssumedToHoldNoConstant`). A base the workspace
-  has two classes of its name for may hold it: no certain answer. The type engine leaves such a
+  has two classes of its name for may hold it: no certain answer, and so does a guarded base
+  (`include M if x`, `@reference.inherit.guarded`): its answer and the one past it are candidates. The type engine leaves such a
   name to this lookup; where its file declares one only after the method, it stays unknown.
 - **Where an import is in view** (`Imports::visible`, `extract/import_scopes.cpp`): in the block,
   function body, class or inline module it is written in, for Python, ECMAScript's `require`, Lua,

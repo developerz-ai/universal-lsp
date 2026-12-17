@@ -7,7 +7,8 @@
 (class superclass: (superclass (constant) @name)) @reference.inherit
 (class superclass: (superclass (scope_resolution name: (constant) @name))) @reference.inherit
 ; `include Comparable`, `extend Shop::Finders if x`: in a class body, or in
-; `X = Struct.new do`, the includer has a name.
+; `X = Struct.new do`, the includer has a name. Under a condition (`if x`,
+; in an `if`, `unless` or `case`) the class may not have it: guarded.
 [
   (class body: (body_statement [
     (call
@@ -19,12 +20,17 @@
       !receiver
       method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
       arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit)
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded)
     (_ (then (call
       !receiver
       method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
       arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded))
+    (case (when body: (then (call
+      !receiver
+      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded)))
   ]))
   (module body: (body_statement [
     (call
@@ -36,12 +42,17 @@
       !receiver
       method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
       arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit)
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded)
     (_ (then (call
       !receiver
       method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
       arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded))
+    (case (when body: (then (call
+      !receiver
+      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded)))
   ]))
   (singleton_class body: (body_statement [
     (call
@@ -53,12 +64,17 @@
       !receiver
       method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
       arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit)
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded)
     (_ (then (call
       !receiver
       method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
       arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded))
+    (case (when body: (then (call
+      !receiver
+      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded)))
   ]))
 ]
 (assignment

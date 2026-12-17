@@ -25,6 +25,22 @@ bool class_like(DefKind kind) {
 
 } // namespace
 
+Outcome Lookup::ruby_maybe_past(SymRef owner, std::string_view text, RefContext context,
+                                std::uint32_t enclosing, std::vector<SymRef> found) {
+    if (self_.language != "ruby" ||
+        !ruby_doubts_.contains({consult(text), owner.file, owner.def, context})) {
+        return Outcome::of(std::move(found), Provenance::resolved);
+    }
+    auto past = nested(text, context, enclosing);
+    if (past.kind == Outcome::Kind::none) {
+        past = global(consult(text), context, false, false, enclosing);
+    }
+    found.insert(found.end(), past.targets.begin(), past.targets.end());
+    auto o = Outcome::of(std::move(found), Provenance::resolved);
+    o.demote();
+    return o;
+}
+
 Outcome Lookup::ruby_inherited_path(std::string_view receiver, std::string_view name,
                                     RefContext context, std::uint32_t enclosing) {
     const auto owner = owner_of(enclosing);
@@ -36,24 +52,29 @@ Outcome Lookup::ruby_inherited_path(std::string_view receiver, std::string_view 
     Outcome none; // stops the lookup short of the top level, certain of nothing
     none.kind = Outcome::Kind::parked;
     // A base the workspace has a class of its name for, but none proven: it
-    // may be one that holds the constant.
+    // may be one that holds the constant. Weighed once per class.
     const auto unpinned = [&] {
+        const auto [at, fresh] = ruby_unpinned_.try_emplace(owner->def, false);
+        if (!fresh) {
+            return at->second;
+        }
+        bool any = false;
         for (const auto r : self_.bases.find(owner->def)) {
-            if (proven_base(r)) {
+            ++ws_.candidates_examined;
+            if (any || proven_base(r)) {
                 continue;
             }
             const auto sid = ws_.strings.find(facts_.str(facts_.refs.name[r]));
             if (!sid) {
                 continue; // nothing of the workspace has its name: a gem's
             }
-            for (const auto& e : ws_.names.by_name(*sid)) {
+            any = std::ranges::any_of(ws_.names.by_name(*sid), [&](const NameEntry& e) {
                 ++ws_.candidates_examined;
-                if (e.family == self_.family && class_like(e.kind)) {
-                    return true;
-                }
-            }
+                return e.family == self_.family && class_like(e.kind);
+            });
         }
-        return false;
+        ruby_unpinned_[owner->def] = any;
+        return any;
     };
     const auto held = find_member(*owner, first, RefContext::type, 0, false);
     if (!held || held->empty()) {
@@ -84,8 +105,21 @@ Outcome Lookup::ruby_inherited_path(std::string_view receiver, std::string_view 
     if (o.kind == Outcome::Kind::none) {
         return none;
     }
-    if (held->size() > 1 ||
-        ruby_doubts_.contains({consult(first), owner->file, owner->def, RefContext::type})) {
+    if (ruby_doubts_.contains({consult(first), owner->file, owner->def, RefContext::type})) {
+        // An ancestor that may not be there: the top level's path is an answer too.
+        if (const auto qsid = ws_.strings.find(std::string(receiver) + std::string(self_.sep) +
+                                               std::string(name))) {
+            for (const auto& e : ws_.names.by_qname(*qsid)) {
+                ++ws_.candidates_examined;
+                if (e.family == self_.family && e.global && reachable(e) &&
+                    accepts(context, e.kind)) {
+                    o.targets.push_back(e.ref);
+                }
+            }
+        }
+        o = Outcome::of(std::move(o.targets), Provenance::resolved);
+        o.demote();
+    } else if (held->size() > 1) {
         o.demote();
     }
     return o;

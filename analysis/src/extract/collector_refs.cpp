@@ -168,6 +168,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
             f.refs.receiver_type.emplace_back();
             f.refs.receiver_via.push_back(TypeVia::none);
+            f.refs.guarded.push_back(r.guarded ? 1 : 0);
         }
     }
 }

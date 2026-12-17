@@ -116,6 +116,9 @@ std::string dump(const FileFacts& f, std::string_view source) {
                                                   : " rpath=") +
                    std::string(f.str(f.refs.receiver_type[i]));
         }
+        if (f.refs.guarded[i] != 0) {
+            out += " guarded";
+        }
         out += '\n';
     }
     for (std::size_t i = 0; i < f.bindings.size(); ++i) {

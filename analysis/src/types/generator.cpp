@@ -346,8 +346,9 @@ void Generator::visit(TSNode n, int depth) {
         return;
     case Role::return_: {
         if (!r->operators.empty() &&
-            std::ranges::find(r->operators, ts_node_type(ts_node_child(n, 0))) ==
-                r->operators.end()) {
+            (ts_node_child_count(n) == 0 ||
+             std::ranges::find(r->operators, ts_node_type(ts_node_child(n, 0))) ==
+                 r->operators.end())) {
             children(n, depth); // Kotlin `throw x`, `return@each x`: the same node
             return;
         }

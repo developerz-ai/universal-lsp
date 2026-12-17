@@ -138,6 +138,9 @@ struct Refs {
     /// `receiver_via` says; empty / none otherwise.
     std::vector<StrRef> receiver_type;
     std::vector<TypeVia> receiver_via;
+    /// 1 for a base the class may not have: an `include` its body runs under a
+    /// condition (Ruby `include M if x`, `@reference.inherit.guarded`).
+    std::vector<std::uint8_t> guarded;
 
     std::size_t size() const noexcept { return context.size(); }
 };

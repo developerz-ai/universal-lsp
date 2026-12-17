@@ -227,7 +227,11 @@ private:
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
     Outcome global(Sid name, extract::RefContext context, bool member, bool instance_only = false,
                    std::uint32_t enclosing = extract::kNone);
-    // ruby_constants.cpp: `path::name` through the ancestors of the class around it.
+    // ruby_constants.cpp: `found` in `owner`, and where an ancestor of it may not be there
+    // (`include M if x`), what the lookup finds past the class too, neither certain.
+    Outcome ruby_maybe_past(SymRef owner, std::string_view text, extract::RefContext context,
+                            std::uint32_t enclosing, std::vector<SymRef> found);
+    // `path::name` through the ancestors of the class around it.
     Outcome ruby_inherited_path(std::string_view path, std::string_view name,
                                 extract::RefContext context, std::uint32_t enclosing);
     // ruby_methods.cpp
@@ -277,6 +281,7 @@ private:
     FlatMap<RubyQuestion, std::optional<std::vector<SymRef>>> ruby_members_;
     /// Those whose answer a module that is not here may stand before.
     std::set<RubyQuestion> ruby_doubts_;
+    FlatMap<std::uint32_t, bool> ruby_unpinned_; // a class of this file -> a base may hold any name
 
     // Preserve the inheritance limit across a base type's named static imports.
     int member_depth_ = 0;

@@ -48,6 +48,7 @@ TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
     facts.refs.receiver_is_path.push_back(0);
     facts.refs.receiver_type.emplace_back();
     facts.refs.receiver_via.push_back(analysis::extract::TypeVia::none);
+    facts.refs.guarded.push_back(0);
     const RoundTrip trip(facts);
     const auto& extracted = trip.written;
     const auto& restored = trip.eager->facts();
@@ -67,7 +68,8 @@ TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
               extracted.facts().namespace_aliases.scope_kind);
 }
 
-// The last context, every TypeVia beside it and the path flag share one byte.
+// The last context, every TypeVia beside it, the path flag and the guarded
+// flag share one byte.
 TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
     using analysis::extract::RefContext;
     using analysis::extract::TypeVia;
@@ -84,6 +86,7 @@ TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
             facts.refs.receiver_is_path.push_back((c + via) % 2 == 0 ? 1 : 0);
             facts.refs.receiver_type.emplace_back();
             facts.refs.receiver_via.push_back(static_cast<TypeVia>(via));
+            facts.refs.guarded.push_back(c % 3 == 0 ? 1 : 0);
         }
     }
     const RoundTrip trip(facts);
@@ -91,6 +94,7 @@ TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
     EXPECT_EQ(restored.context, facts.refs.context);
     EXPECT_EQ(restored.receiver_via, facts.refs.receiver_via);
     EXPECT_EQ(restored.receiver_is_path, facts.refs.receiver_is_path);
+    EXPECT_EQ(restored.guarded, facts.refs.guarded);
 }
 
 // Every C++ column, from real source, through the eager decode and the lazy
@@ -191,6 +195,7 @@ TEST(FactsCodec, ValidatesEnclosingDefinitionIndices) {
             facts.refs.receiver_is_path.push_back(0);
             facts.refs.receiver_type.emplace_back();
             facts.refs.receiver_via.push_back(TypeVia::none);
+            facts.refs.guarded.push_back(0);
             facts.bindings.name.emplace_back();
             facts.bindings.type.emplace_back();
             facts.bindings.scope.push_back(scope);

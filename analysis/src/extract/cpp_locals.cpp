@@ -23,6 +23,7 @@ void drop_rows(Refs& refs, const std::vector<std::uint8_t>& drop) {
     keep(refs.receiver_is_path);
     keep(refs.receiver_type);
     keep(refs.receiver_via);
+    keep(refs.guarded);
 }
 
 } // namespace

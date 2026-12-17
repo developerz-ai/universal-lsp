@@ -39,6 +39,9 @@
 //   @reference.inherit.unnamed            what has the base has no name (Ruby's
 //                                         `Class.new { include M }`): no
 //                                         definition is credited with it
+//   @reference.inherit.guarded            a base the class may not have: an
+//                                         `include` its body runs under a
+//                                         condition (Ruby `include M if x`)
 //   @reference.write.also                 a second use of the name, beside the one
 //                                         another pattern reports (Ruby's
 //                                         `x.level += 1` calls `level`, then

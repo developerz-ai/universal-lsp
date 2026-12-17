@@ -279,7 +279,7 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         if (const auto owner = owner_of(enclosing);
             owner && (owner->file != file_ || !names_type)) {
             if (auto found = member_of(*owner, text, context, 0); !found.empty()) {
-                return Outcome::of(std::move(found), Provenance::resolved);
+                return ruby_maybe_past(*owner, text, context, enclosing, std::move(found));
             }
         }
     }

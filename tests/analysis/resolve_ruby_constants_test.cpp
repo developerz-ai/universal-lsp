@@ -49,15 +49,20 @@ TEST(RubyConstants, ASuperclassesConstantComesBeforeTheTopLevels) {
     expect(found, "c.rb:C::f -calls[resolved]-> base.rb:Base::Item::put");
 }
 
-// An `include` the class body runs under a condition is an ancestor too.
-TEST(RubyConstants, AGuardedIncludeIsAnAncestor) {
+// An `include` the class body runs under a condition may not run: with it
+// `Item` is M::Item, without it ::Item. Both are answers, neither certain.
+TEST(RubyConstants, AGuardedIncludeLeavesBothAnswers) {
     for (const std::string include :
-         {"  include M if true\n", "  if ENV['X']\n    include M\n  end\n"}) {
+         {"  include M if ENV['X']\n", "  if ENV['X']\n    include M\n  end\n",
+          "  unless ENV['X']\n    include M\n  end\n",
+          "  case ENV['X']\n  when 'a' then include M\n  end\n"}) {
         const auto found =
             edges({{"items.rb", kItems},
                    {"c.rb", "class C\n" + include + "  def f\n    Item.new.put\n  end\nend\n"}});
-        expect(found, "c.rb:C::f -instantiates[resolved]-> items.rb:M::Item");
-        expect_none(found, "-> items.rb:Item\n");
+        expect(found, "c.rb:C::f -instantiates_candidate[heuristic of 2]-> items.rb:M::Item");
+        expect(found, "c.rb:C::f -instantiates_candidate[heuristic of 2]-> items.rb:Item");
+        expect_none(found, "c.rb:C::f -instantiates[resolved]");
+        expect_none(found, "c.rb:C::f -calls[resolved]");
     }
 }
 
@@ -115,6 +120,40 @@ TEST(RubyConstants, APathStartsAtAnAncestorsConstant) {
                {"c.rb", "class C < Base\n  def f\n    Shop::Repo.new.find\n  end\nend\n"}});
     expect(found, "c.rb:C::f -calls[resolved]-> base.rb:Base::Shop::Repo::find");
     expect_none(found, "-> shop.rb:Shop::Repo::find");
+}
+
+// A path's first constant through a guarded include: the module's and the
+// top level's, neither certain.
+TEST(RubyConstants, AGuardedIncludeLeavesBothPaths) {
+    const auto found = edges(
+        {{"shop.rb", kShop},
+         {"b.rb", "module B\n  module Shop\n    class Repo\n      def find\n      end\n    end\n"
+                  "  end\nend\n"},
+         {"c.rb",
+          "class C\n  include B if ENV['X']\n  def f\n    Shop::Repo.new.find\n  end\nend\n"}});
+    expect(found, "c.rb:C::f -instantiates_candidate[heuristic of 2]-> b.rb:B::Shop::Repo");
+    expect(found, "c.rb:C::f -instantiates_candidate[heuristic of 2]-> shop.rb:Shop::Repo");
+    expect_none(found, "c.rb:C::f -calls[resolved]");
+}
+
+// Whether a class has a base that may hold a constant is asked once per
+// class, not once per reference in it.
+TEST(RubyConstants, AClassesBasesAreWeighedOncePerClass) {
+    const auto examined = [](int references) {
+        std::string c = "class C\n";
+        for (int i = 0; i < 64; ++i) {
+            c += "  include Gem" + std::to_string(i) + "\n";
+        }
+        c += "  def f\n";
+        for (int i = 0; i < references; ++i) {
+            c += "    Shop::Repo.new\n";
+        }
+        graph::CodeGraph g;
+        test::load(g, {{"shop.rb", kShop}, {"c.rb", c + "  end\nend\n"}});
+        return g.resolver().stats().candidates_examined;
+    };
+    // 200 more references, each a few lookups: not 64 bases each.
+    EXPECT_LT(examined(400) - examined(200), 200U * 16U);
 }
 
 // No ancestor holds it: the top level's, certain as before.

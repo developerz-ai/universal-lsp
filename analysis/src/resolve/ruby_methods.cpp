@@ -41,6 +41,7 @@ std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string
     const auto& o = rec(owner.file);
     Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
     std::vector<SymRef> mixed_in;
+    std::vector<SymRef> maybe; // through an `include` the class may not have run
     bool doubt = false;
     for (const auto r : o.bases.find(owner.def)) {
         const auto base = there.proven_base(r).value_or(owner);
@@ -63,12 +64,15 @@ std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string
         doubt = doubt || (mixin && std::ranges::any_of(*inherited, [&](SymRef m) {
                               return rec(m.file).is_static(m.def);
                           }));
-        auto& into = mixin ? mixed_in : found;
+        auto& into = o.surface().refs.guarded[r] != 0 ? maybe : mixin ? mixed_in : found;
         into.insert(into.end(), inherited->begin(), inherited->end());
     }
     if (!mixed_in.empty()) {
         found = std::move(mixed_in);
     }
+    // With it, its answer; without it, the others': both, neither certain.
+    doubt = doubt || !maybe.empty();
+    found.insert(found.end(), maybe.begin(), maybe.end());
     // Two modules may have it from the same third: once per way to it, the
     // answer would double with each layer.
     std::ranges::sort(found, {}, position);

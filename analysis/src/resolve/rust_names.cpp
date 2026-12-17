@@ -86,10 +86,9 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     const auto wanted = [&](std::uint32_t row) {
         return accepts(need.value_or(RefContext::type), defs.kind[row]);
     };
-    // An item of a function around the use, the innermost: of the function, then of
-    // the block in it. An item is seen in its own block alone.
-    std::vector<std::uint32_t> items; // several when `#[cfg]` picks one
-    std::pair<std::uint32_t, std::uint32_t> innermost{};
+    // The items of functions around the use, the innermost first: of the function,
+    // then of the block in it. An item is seen in its own block alone.
+    std::vector<std::pair<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t>> locals;
     auto macro = kNone; // `macro_rules!` is seen in the modules below it too
     for (const auto row : self_.by_name.find(name)) {
         const auto parent = defs.parent[row];
@@ -99,16 +98,22 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
             continue;
         }
         if (parent != kNone && defs.kind[parent] != DefKind::module && rust_space(parent) == here) {
-            const std::pair depth{parent, block.begin};
-            if (!items.empty() && depth > innermost) {
-                items.clear();
-            }
-            if (items.empty() || depth == innermost) {
-                items.push_back(row);
-                innermost = depth;
-            }
+            locals.push_back({{parent, block.begin}, row});
         } else if (defs.kind[row] == DefKind::macro) {
             macro = row;
+        }
+    }
+    std::ranges::sort(locals, std::greater{});
+    // The innermost level hides those around it, unless an `#[cfg]` may leave all of
+    // it out: then the next one out is an answer too, down to the module's.
+    std::vector<std::uint32_t> items; // several when `#[cfg]` picks one
+    bool settled = false;
+    for (std::size_t i = 0; i < locals.size() && !settled;) {
+        settled = true;
+        for (const auto level = locals[i].first; i < locals.size() && locals[i].first == level;
+             ++i) {
+            items.push_back(locals[i].second);
+            settled = settled && !self_.rust_conditional(locals[i].second);
         }
     }
 
@@ -167,11 +172,11 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
             return done(std::move(found));
         }
     }
-    if (!items.empty()) {
-        RustFound local;
-        for (const auto item : items) {
-            local.refs.push_back({file_, item});
-        }
+    RustFound local;
+    for (const auto item : items) {
+        local.refs.push_back({file_, item});
+    }
+    if (settled) {
         return done(std::move(local));
     }
     auto found = ws_.rust.item(here, text, need, here, trace);
@@ -180,6 +185,10 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     }
     if (!need && ws_.rust.undeclared(here, text)) {
         found.doubt = true;
+    }
+    if (!local.refs.empty()) {
+        found.add(local);
+        found.doubt = true; // every item around may be left out by its `#[cfg]`
     }
     return done(std::move(found));
 }

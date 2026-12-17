@@ -167,6 +167,27 @@ TEST(RustCfg, AnImportBesideADeclarationIsAnAlternative) {
     expect(found, "src/lib.rs:user::go -calls_candidate[heuristic of 2]-> src/win.rs:f");
 }
 
+// An item under `#[cfg]` may not be built: what it hides stays an answer beside it,
+// in a block as in a module, and alone it is a candidate, never certain.
+TEST(RustCfg, AConditionalItemHidesNothingForCertain) {
+    const auto found = edges(
+        {{"src/lib.rs", "mod a;\nuse crate::a::*;\nfn f() {}\n"
+                        "fn run() { #[cfg(windows)] fn f() {} f(); }\n"
+                        "fn nested() { fn h() {} { #[cfg(windows)]\n#[inline] fn h() {} h(); } }\n"
+                        "fn plain() { #[inline] fn f() {} f(); }\n"
+                        "#[cfg(windows)] fn g() {}\nfn module() { g(); }\n"
+                        "#[cfg(windows)] fn only() {}\nfn alone() { only(); }\n"},
+         {"src/a.rs", "pub fn g() {}\n"}});
+    expect_no(found, "src/lib.rs:run -calls[resolved]");
+    expect(found, "src/lib.rs:run -calls_candidate[heuristic of 2]-> src/lib.rs:f");
+    expect(found, "src/lib.rs:run -calls_candidate[heuristic of 2]-> src/lib.rs:run::f");
+    expect_no(found, "src/lib.rs:nested -calls[resolved]");
+    expect(found, "src/lib.rs:plain -calls[resolved]-> src/lib.rs:plain::f");
+    expect(found, "src/lib.rs:module -calls_candidate[heuristic of 2]-> src/lib.rs:g");
+    expect(found, "src/lib.rs:module -calls_candidate[heuristic of 2]-> src/a.rs:g");
+    expect(found, "src/lib.rs:alone -calls_candidate[heuristic of 1]-> src/lib.rs:only");
+}
+
 // ---- what is half typed
 
 TEST(RustHalfTyped, AGlobOfNoPathResolvesNothing) {

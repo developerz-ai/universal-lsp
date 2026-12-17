@@ -110,6 +110,24 @@ static Span rust_item_block(TSNode item, TSNode owner) {
     return {};
 }
 
+/// A Rust item under `#[cfg(...)]`: one of the attributes written right before it.
+static bool rust_conditional(TSNode item, std::string_view source) {
+    for (auto before = ts_node_prev_named_sibling(item); !ts_node_is_null(before);
+         before = ts_node_prev_named_sibling(before)) {
+        const std::string_view type = ts_node_type(before);
+        if (type == "attribute_item") {
+            const auto attribute = ts_node_named_child(before, 0);
+            const auto path = ts_node_named_child(attribute, 0);
+            if (!ts_node_is_null(path) && parse::node_text(path, source) == "cfg") {
+                return true;
+            }
+        } else if (type != "line_comment" && type != "block_comment") {
+            return false;
+        }
+    }
+    return false;
+}
+
 void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     auto& defs = f.defs;
     std::pmr::vector<std::uint32_t> stack(scratch_);
@@ -211,6 +229,10 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.parent.push_back(parent);
             defs.ordinal.push_back(ordinals[key]++);
             defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
+            if (f.language == "rust" && rust_conditional(d.node, source_)) {
+                defs.modifiers.back() =
+                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::conditional);
+            }
             if (f.language == "rust") {
                 defs.block.push_back(
                     rust_item_block(d.node, parent == kNone ? TSNode{} : rows.def_nodes[parent]));

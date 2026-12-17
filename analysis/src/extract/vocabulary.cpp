@@ -42,6 +42,7 @@ constexpr std::array kModifiers{
     std::pair{modifier::virtual_, std::string_view{"virtual"}},
     std::pair{modifier::final_, std::string_view{"final"}},
     std::pair{modifier::readonly_, std::string_view{"readonly"}},
+    std::pair{modifier::conditional, std::string_view{"cfg"}},
 };
 
 } // namespace

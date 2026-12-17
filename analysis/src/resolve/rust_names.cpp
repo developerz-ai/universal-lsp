@@ -5,6 +5,7 @@
 #include "records.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -104,6 +105,15 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
         }
     }
     std::ranges::sort(locals, std::greater{});
+    // A macro called where an item may stand, in a block around the use, may write an
+    // item of this name there: an answer from outside that block is no certain one.
+    std::optional<std::uint32_t> opaque; // where the innermost such block begins
+    for (const auto block : facts_.macro_blocks) {
+        if (block.begin <= at && at < block.end && block.begin >= opaque.value_or(0)) {
+            opaque = block.begin;
+        }
+    }
+    const auto outside = [&](std::uint32_t begin) { return opaque && begin < *opaque; };
     // The innermost level hides those around it, unless an `#[cfg]` may leave all of
     // it out: then the next one out is an answer too, down to the module's.
     std::vector<std::uint32_t> items; // several when `#[cfg]` picks one
@@ -168,8 +178,8 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
             continue;
         }
         if (!found.refs.empty() || found.external) {
-            found.doubt = found.doubt || (missed && !level.glob); // `#[cfg]`
-            return done(std::move(found));
+            found.doubt = found.doubt || (missed && !level.glob) || outside(level.begin);
+            return done(std::move(found)); // `missed`: an `#[cfg]` picks another `use`
         }
     }
     RustFound local;
@@ -177,6 +187,7 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
         local.refs.push_back({file_, item});
     }
     if (settled) {
+        local.doubt = outside(facts_.block_of(items.front()).begin);
         return done(std::move(local));
     }
     auto found = ws_.rust.item(here, text, need, here, trace);
@@ -190,6 +201,11 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
         found.add(local);
         found.doubt = true; // every item around may be left out by its `#[cfg]`
     }
+    // The macro called is none of the items it writes.
+    found.doubt = found.doubt || (opaque && std::ranges::any_of(found.refs, [&](SymRef ref) {
+                                      return ref.file != file_ || ref.def == kNone ||
+                                             defs.kind[ref.def] != DefKind::macro;
+                                  }));
     return done(std::move(found));
 }
 

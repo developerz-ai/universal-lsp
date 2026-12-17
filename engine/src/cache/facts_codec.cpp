@@ -217,6 +217,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, f.code_spans.text);
     columns::put_column(out, f.code_spans.line);
     columns::put_column(out, f.code_spans.section);
+    columns::put_column(out, f.macro_blocks);
 
     out.u32(static_cast<std::uint32_t>(digests.size()));
     for (const indexer::DefDigest& dg : digests) {
@@ -334,6 +335,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     const auto spans = f.code_spans.text.size();
     read_column(in, f.code_spans.line, spans, "code_spans.line");
     read_column(in, f.code_spans.section, spans, "code_spans.section");
+    columns::get_column(in, f.macro_blocks);
     detail::check_strings(in, f);
 }
 

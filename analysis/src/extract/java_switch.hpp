@@ -34,6 +34,8 @@ private:
 
     void read_declarations(TSNode root);
     void declare(TSNode name, Type type, TSNode scope, std::uint32_t from, bool member = false);
+    /// A pattern's `name`, where its match is proven.
+    void pattern(TSNode name, Type type, TSNode root);
     Type type_of(TSNode type, TSNode value) const;
     Type switched_over(TSNode selector);
     /// The declaration of `name`, the innermost around it.

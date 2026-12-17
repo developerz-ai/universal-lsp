@@ -3,6 +3,7 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
+#include "bindings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -18,16 +19,6 @@ Text kind(TSNode node) {
 
 TSNode field(TSNode node, Text name) {
     return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
-
-/// The nearest `block` around `node`, or what it is in when there is none.
-TSNode block_around(TSNode node) {
-    for (auto up = parse::parent_of(node); !ts_node_is_null(up); up = parse::parent_of(up)) {
-        if (kind(up) == "block") {
-            return up;
-        }
-    }
-    return parse::parent_of(node);
 }
 
 } // namespace
@@ -64,6 +55,16 @@ void JavaSwitches::declare(TSNode name, Type type, TSNode scope, std::uint32_t f
     }
 }
 
+void JavaSwitches::pattern(TSNode name, Type type, TSNode root) {
+    // Where the match is proven, as the compiler scopes it: an `if` with no `else`
+    // ends it, and so does a `case` of another switch.
+    if (const auto region = ts_node_is_null(name) ? Span{} : binding_region(root, name);
+        kind(name) == "identifier" && !region.empty()) {
+        variables_.add(parse::node_text(name, source_), region.begin, region.end,
+                       static_cast<std::uint32_t>(type));
+    }
+}
+
 void JavaSwitches::read_declarations(TSNode root) {
     read_ = true;
     parse::TreeCursor cursor(root);
@@ -97,13 +98,11 @@ void JavaSwitches::read_declarations(TSNode root) {
                 declare(ts_node_named_child(parameters, i), Type::unknown, node, begin);
             }
         } else if (type == "instanceof_expression") {
-            declare(field(node, "name"), type_of(field(node, "right"), {}), block_around(node),
-                    begin);
+            pattern(field(node, "name"), type_of(field(node, "right"), {}), root);
         } else if (type == "type_pattern" || type == "record_pattern_component") {
             const auto names = ts_node_named_child_count(node);
             if (names > 1) {
-                declare(ts_node_named_child(node, names - 1), Type::unknown, block_around(node),
-                        begin);
+                pattern(ts_node_named_child(node, names - 1), Type::unknown, root);
             }
         }
         more = ts_tree_cursor_goto_first_child(cursor.get());

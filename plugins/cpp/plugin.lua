@@ -29,6 +29,7 @@ return {
         "struct * : * {", "struct * : * * {", "struct * : * ::",
         "class * : * < * > {", "struct * : * < * > {", "class * : * < * > ,", "struct * : * < * > ,",
         "class * : * < * , * > {", "struct * : * < * , * > {",
+        "class * : * < * , * > ,", "struct * : * < * , * > ,",
         "template < >", "template < typename *", "template < class *",
         "enum class * {", "enum class * : * {",
       },

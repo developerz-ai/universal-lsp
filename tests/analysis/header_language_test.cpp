@@ -22,7 +22,8 @@ std::string_view header(std::string_view text, const parse::DetectOverrides& ove
 TEST(HeaderLanguage, ATemplatedBaseIsCpp) {
     for (const std::string_view text :
          {"struct D : Base<T> {\n};\n", "class D : Base<T> {};\n", "struct D : ns::Base<int> {};\n",
-          "class D : Base<T>, Other {};\n", "struct D : Base<A, B> {};\n"}) {
+          "class D : Base<T>, Other {};\n", "struct D : Base<A, B> {};\n",
+          "struct D : Pair<A, B>, Other {};\n", "class D : Pair<A, B>, Other {};\n"}) {
         EXPECT_EQ(header(text), "cpp") << text;
     }
 }
@@ -33,7 +34,8 @@ TEST(HeaderLanguage, ABitFieldThatComparesStaysC) {
          {"typedef unsigned class; struct S { class x : 1 < 2; };\n",
           "enum { N, M };\ntypedef unsigned class; struct S { class x : N < M; };\n",
           "typedef unsigned class; struct S { class x : N < M, y : 1; };\n",
-          "typedef unsigned class; struct S { class x : N < M > K; };\n"}) {
+          "typedef unsigned class; struct S { class x : N < M > K; };\n",
+          "typedef unsigned class; struct S { class x : N < M, y, z; };\n"}) {
         EXPECT_EQ(header(text), "c") << text;
     }
 }

@@ -19,9 +19,11 @@
 namespace ulsp::watch {
 namespace {
 
-/// Whether an access control list of `dir` lets some account add, remove or rename
-/// what is in it: the mode bits do not say. Only macOS keeps such lists on the paths
-/// it watches here; elsewhere no watcher uses markers.
+/// Whether an access control list of `dir` grants anything: what an entry allows, one
+/// that may rewrite the list could widen, so no allowing entry is trusted. Lists that
+/// only deny, as macOS puts on a home directory, take nothing away from the mode bits.
+/// Only macOS keeps such lists on the paths it watches here; elsewhere no watcher uses
+/// markers.
 bool lets_others_change(const std::filesystem::path& dir) {
 #if defined(__APPLE__)
     const std::unique_ptr<std::remove_pointer_t<acl_t>, decltype([](acl_t a) { ::acl_free(a); })>
@@ -29,22 +31,15 @@ bool lets_others_change(const std::filesystem::path& dir) {
     if (acl == nullptr) {
         return errno != ENOENT; // ENOENT: no list at all; any other failure, assume the worst
     }
-    bool lets = false;
     acl_entry_t entry = nullptr;
-    for (int which = ACL_FIRST_ENTRY; !lets && ::acl_get_entry(acl.get(), which, &entry) == 0;
+    for (int which = ACL_FIRST_ENTRY; ::acl_get_entry(acl.get(), which, &entry) == 0;
          which = ACL_NEXT_ENTRY) {
         acl_tag_t tag{};
-        acl_permset_t perms = nullptr;
-        if (::acl_get_tag_type(entry, &tag) != 0 || ::acl_get_permset(entry, &perms) != 0) {
-            lets = true;
-            break;
+        if (::acl_get_tag_type(entry, &tag) != 0 || tag != ACL_EXTENDED_DENY) {
+            return true;
         }
-        lets = tag == ACL_EXTENDED_ALLOW && (::acl_get_perm_np(perms, ACL_DELETE_CHILD) == 1 ||
-                                             ::acl_get_perm_np(perms, ACL_ADD_FILE) == 1 ||
-                                             ::acl_get_perm_np(perms, ACL_ADD_SUBDIRECTORY) == 1 ||
-                                             ::acl_get_perm_np(perms, ACL_DELETE) == 1);
     }
-    return lets;
+    return false;
 #else
     static_cast<void>(dir);
     return false;

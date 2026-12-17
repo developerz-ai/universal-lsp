@@ -55,6 +55,52 @@ TEST(PythonImports, OfAClassAreNotItsMethods) {
     expect_no(found, "u.py:C.m -calls[resolved]-> b.py:f");
 }
 
+// A class body is no scope of what is nested in it: a nested class skips it as a
+// method does.
+TEST(PythonImports, OfAClassAreNotItsNestedClasses) {
+    const auto found = edges({{"a.py", kPy},
+                              {"b.py", kPy},
+                              {"u.py", "from a import f\nclass Outer:\n    from b import f\n"
+                                       "    class Inner:\n        x = f()\n"
+                                       "        def m(self):\n            f()\n"}});
+    expect_no(found, "-> b.py:f");
+    expect(found, "u.py:Outer.Inner.m -calls[resolved]-> a.py:f");
+    expect(found, "u.py:Outer.Inner.x -calls[resolved]-> a.py:f");
+}
+
+// So is a class it declares: only its own body sees the name bare.
+TEST(PythonNames, OfAClassBodyAreNotSeenInWhatItHolds) {
+    const auto found = edges({{"u.py", "class Helper:\n    pass\n"
+                                       "class Outer:\n    class Helper:\n        pass\n"
+                                       "    made = Helper()\n"
+                                       "    class Inner:\n        x = Helper()\n"
+                                       "    def m(self):\n        Helper()\n"}});
+    expect(found, "u.py:Outer.made -calls[resolved]-> u.py:Outer.Helper");
+    expect(found, "u.py:Outer.Inner.x -calls[resolved]-> u.py:Helper");
+    expect(found, "u.py:Outer.m -calls[resolved]-> u.py:Helper");
+    expect_no(found, "Inner.x -calls[resolved]-> u.py:Outer.Helper");
+    expect_no(found, "Outer.m -calls[resolved]-> u.py:Outer.Helper");
+}
+
+// `from pkg import mod` is the package's `mod` when it has one; the submodule only
+// when it has none.
+TEST(PythonImports, APackagesOwnNameWinsOverItsSubmodule) {
+    const Files files{{"pkg/__init__.py", "class mod:\n    @staticmethod\n    def f(): ...\n"},
+                      {"pkg/mod.py", "def f(): ...\n"},
+                      {"u.py", "from pkg import mod\ndef go():\n    mod.f()\n"}};
+    const auto found = edges(files);
+    expect(found, "u.py:go -calls[resolved]-> pkg/__init__.py:mod.f");
+    expect_no(found, "-> pkg/mod.py:f");
+    auto plain = files;
+    plain["pkg/__init__.py"] = "\n";
+    expect(edges(plain), "u.py:go -calls[resolved]-> pkg/mod.py:f");
+    graph::CodeGraph g;
+    test::load(g, plain);
+    test::feed(g, "pkg/__init__.py", files.at("pkg/__init__.py"));
+    g.settle();
+    expect(test::reference_edges(g), "u.py:go -calls[resolved]-> pkg/__init__.py:mod.f");
+}
+
 TEST(PythonImports, TwoOfOneNameInOnePlaceAreCandidates) {
     const auto found = edges(
         {{"a.py", kPy},
@@ -114,6 +160,32 @@ TEST(ScriptImports, ARequireIsItsBlocks) {
         expect(found, call("outer", "a"));
         expect_no(found, call("outer", "b"));
         expect_no(found, call("other", ""));
+    }
+}
+
+// `var` belongs to its function, or the script: the block it is written in ends
+// before its name does. `let` and `const` end with their block.
+TEST(ScriptImports, AVarIsItsFunctions) {
+    const std::string lib = "export function f() {}\n";
+    for (const std::string ext : {".js", ".ts"}) {
+        SCOPED_TRACE(ext);
+        const auto found =
+            edges({{"a" + ext, lib},
+                   {"b" + ext, lib},
+                   {"u" + ext, "const x = require('./a');\n"
+                               "function run() { if (true) { var x = require('./b'); } x.f(); }\n"
+                               "function block() { if (true) { let x = require('./b'); } x.f(); }\n"
+                               "function other() { x.f(); }\n"
+                               "if (true) { var y = require('./b'); }\n"
+                               "function top() { y.f(); }\n"}});
+        const auto call = [&ext](const std::string& from, const std::string& to) {
+            return "u" + ext + ":" + from + " -calls[resolved]-> " + to + ext + ":f";
+        };
+        expect(found, call("run", "b"));
+        expect_no(found, call("run", "a"));
+        expect(found, call("block", "a"));
+        expect(found, call("other", "a"));
+        expect(found, call("top", "b"));
     }
 }
 

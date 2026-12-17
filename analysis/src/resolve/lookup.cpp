@@ -323,7 +323,9 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
                 continue; // a class does not see the methods of the one around it
             }
         }
-        if (!visible_from(parent, enclosing)) {
+        if (!visible_from(parent, enclosing) ||
+            (self_.language == "python" &&
+             python_class_skipped(defs, enclosing, [&](std::uint32_t p) { return p == parent; }))) {
             continue;
         }
         int depth = 0;

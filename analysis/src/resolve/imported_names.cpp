@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -120,20 +122,14 @@ std::uint32_t Lookup::place(std::uint32_t enclosing) const {
     return at_ >= around.begin && at_ < around.end ? at_ : around.begin;
 }
 
-/// `class C: from a import f` is seen in the body of C, not in its functions.
+/// `class C: from a import f` is seen in the body of C, not in its functions nor in
+/// the classes nested in it.
 static bool hidden_in_class(const extract::Defs& defs, extract::Span import,
                             std::uint32_t enclosing) {
-    bool in_function = false;
-    for (auto p = enclosing; p != extract::kNone; p = defs.parent[p]) {
+    return python_class_skipped(defs, enclosing, [&](std::uint32_t p) {
         const auto around = defs.range[p].bytes;
-        const auto kind = defs.kind[p];
-        if (around.begin < import.begin && import.end <= around.end) {
-            return in_function && kind == extract::DefKind::class_;
-        }
-        in_function =
-            in_function || kind == extract::DefKind::function || kind == extract::DefKind::method;
-    }
-    return false;
+        return around.begin < import.begin && import.end <= around.end;
+    });
 }
 
 std::span<const std::uint32_t> Lookup::imports_in_view(Sid name, std::uint32_t enclosing,
@@ -363,12 +359,19 @@ Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::strin
     const auto& targets = self_.imports[row].targets;
     const auto spec = self_.surface().str(self_.surface().imports.spec[row]);
     const auto package = spec.substr(spec.rfind('.') + 1);
-    for (const auto file : targets) {
-        // `from pkg import mod`: the file pkg/mod.py is the item itself.
+    // `from pkg import mod`: the package's own `mod` when it has one, else the file
+    // pkg/mod.py, as Python's import looks.
+    const auto submodule = [&](FileId file) {
         const auto path = ws_.files.path(file);
-        if (self_.language == "python" && paths::stem(path) == item &&
-            (package.empty() || paths::basename(paths::dirname(path)) == package)) {
-            return in_exports(std::array{file}, name, context);
+        return self_.language == "python" && paths::stem(path) == item &&
+               (package.empty() || paths::basename(paths::dirname(path)) == package);
+    };
+    if (const auto file = std::ranges::find_if(targets, submodule); file != targets.end()) {
+        std::vector<FileId> package_files;
+        std::ranges::remove_copy_if(targets, std::back_inserter(package_files), submodule);
+        if (in_exports(package_files, item, extract::RefContext::read).kind ==
+            Outcome::Kind::none) {
+            return in_exports(std::array{*file}, name, context);
         }
     }
     // `import { Repo } from './a'`: `Repo.find` is the class's, no `find` of a.ts.

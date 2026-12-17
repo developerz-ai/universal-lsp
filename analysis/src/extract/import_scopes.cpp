@@ -29,12 +29,38 @@ struct Blocks {
     bool from_statement; // what stands before it does not see it
 };
 
+bool script(Text language) {
+    static constexpr std::array scripts{Text{"javascript"}, Text{"typescript"}, Text{"tsx"},
+                                        Text{"vue"},        Text{"svelte"},     Text{"astro"},
+                                        Text{"html"}};
+    return std::ranges::find(scripts, language) != scripts.end();
+}
+
+/// JavaScript's `var` belongs to its function, or to the whole script: no block holds
+/// it.
+Span function_of(TSNode statement) {
+    static constexpr std::array functions{Text{"arrow_function"},
+                                          Text{"class_static_block"},
+                                          Text{"function"},
+                                          Text{"function_declaration"},
+                                          Text{"function_expression"},
+                                          Text{"generator_function"},
+                                          Text{"generator_function_declaration"},
+                                          Text{"method_definition"}};
+    for (auto up = parse::parent_of(statement); !ts_node_is_null(up); up = parse::parent_of(up)) {
+        if (std::ranges::find(functions, type_of(up)) != functions.end()) {
+            return {ts_node_start_byte(up), ts_node_end_byte(up)};
+        }
+    }
+    return {};
+}
+
 Blocks blocks_of(Text language) {
     static constexpr std::array elixir{Text{"do_block"},    Text{"else_block"},
                                        Text{"after_block"}, Text{"rescue_block"},
                                        Text{"catch_block"}, Text{"stab_clause"}};
     static constexpr std::array rust{Text{"block"}, Text{"declaration_list"}};
-    static constexpr std::array script{Text{"statement_block"}, Text{"switch_body"}};
+    static constexpr std::array script_blocks{Text{"statement_block"}, Text{"switch_body"}};
     static constexpr std::array block{Text{"block"}};
     static constexpr std::array zig{Text{"block"}, Text{"struct_declaration"},
                                     Text{"union_declaration"}, Text{"enum_declaration"},
@@ -58,11 +84,8 @@ Blocks blocks_of(Text language) {
     if (language == "gdscript") {
         return {godot, false};
     }
-    static constexpr std::array scripts{Text{"javascript"}, Text{"typescript"}, Text{"tsx"},
-                                        Text{"vue"},        Text{"svelte"},     Text{"astro"},
-                                        Text{"html"}};
-    if (std::ranges::find(scripts, language) != scripts.end()) {
-        return {script, false};
+    if (script(language)) {
+        return {script_blocks, false};
     }
     return {{}, false};
 }
@@ -70,6 +93,9 @@ Blocks blocks_of(Text language) {
 } // namespace
 
 Span visible_span(TSNode statement, Text language) {
+    if (script(language) && type_of(statement) == "variable_declaration") {
+        return function_of(statement);
+    }
     const auto blocks = blocks_of(language);
     if (blocks.types.empty()) {
         return {};

@@ -118,6 +118,23 @@ bool in_namespace(const extract::FileFacts& facts, std::uint32_t def);
 /// A method or a field: reached through a receiver or an implicit one.
 bool member_kind(extract::DefKind kind) noexcept;
 
+/// Python: a class body is a scope to its own statements alone, and a function or a
+/// class nested in it skips it. Whether the first definition around `enclosing` that
+/// `holds` is a class reached through such a nested one.
+template <class Holds>
+bool python_class_skipped(const extract::Defs& defs, std::uint32_t enclosing, const Holds& holds) {
+    bool nested = false;
+    for (auto p = enclosing; p != extract::kNone; p = defs.parent[p]) {
+        const auto kind = defs.kind[p];
+        if (holds(p)) {
+            return nested && kind == extract::DefKind::class_;
+        }
+        nested = nested || kind == extract::DefKind::function || kind == extract::DefKind::method ||
+                 kind == extract::DefKind::class_;
+    }
+    return false;
+}
+
 /// Which definition kinds a reference context can land on.
 bool accepts(extract::RefContext context, extract::DefKind kind) noexcept;
 

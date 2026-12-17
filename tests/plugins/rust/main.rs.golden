@@ -22,7 +22,7 @@ def function health @20:1-22:2 name@20:10-20:16 mods=async sig="async fn health(
 def function router @24:1-26:2 name@24:8-24:14 vis=public type=Router sig="pub fn router() -> Router"
 def function main @28:1-32:2 name@28:4-28:8 sig="fn main()"
 def module tests @35:1-42:2 name@35:5-35:10 mods=cfg sig="mod tests"
-  def function tests::shows_a_user @39:5-41:6 name@39:14-39:26 mods=async sig="async fn shows_a_user()"
+  def function tests::shows_a_user @39:5-41:6 name@39:14-39:26 mods=async,cfg sig="async fn shows_a_user()"
 ref import get @1:21-1:24 recv=routing
 ref import Router @1:26-1:32
 ref import env @2:10-2:13 recv=std

@@ -32,6 +32,7 @@ add_library(ulsp_analysis STATIC
     src/extract/lexical_hints.cpp
     src/extract/type_parameters.cpp
     src/extract/rules_from_plugin.cpp
+    src/extract/rust_attributes.cpp
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
     src/extract/vocabulary.cpp

@@ -125,6 +125,7 @@ return {
     visibility_calls = {
       "private", "protected", "public", "private_class_method", "public_class_method", "module_function",
     },
+    ancestor_calls = { "include", "prepend" },
     attributes = {
       { call = "attr_reader", prefix = "@", reads = true },
       { call = "attr_writer", prefix = "@", writes = true },

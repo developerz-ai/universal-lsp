@@ -262,6 +262,23 @@ TEST(TypesRuby, AMethodNamesAConstantOnlyWhereNoLaterOneHidesAnother) {
         << "M::Base hides ::Base from before ::Base exists";
 }
 
+// Ruby looks a constant up lexically, then in the class's ancestors, then at
+// the top level: before `Child::Item` is declared, a method of a class with
+// an ancestor may get the ancestor's `Item`, which this file may not show.
+TEST(TypesRuby, AMethodOfAClassWithAncestorsNamesNoConstantDeclaredAfterIt) {
+    const std::string body = "  def f = Item.new\n  EARLY = new.f\n  class Item\n  end\nend\n";
+    const std::string base = "class Base\n  class Item\n  end\nend\n";
+    EXPECT_EQ(stored(base + "class Child < Base\n" + body, "Child::f"), "")
+        << "Base::Item before Child::Item is declared";
+    EXPECT_EQ(
+        stored("module Mixin\n  class Item\n  end\nend\nclass Child\n  include Mixin\n" + body,
+               "Child::f"),
+        "")
+        << "Mixin::Item before Child::Item is declared";
+    EXPECT_EQ(stored(base + "class Child\n" + body, "Child::f"), "::Child::Item")
+        << "no ancestor: a forward reference";
+}
+
 // `class Base < Base` in a module reads its superclass before the class it
 // opens exists: the outer Base, never itself.
 TEST(TypesRuby, AClassIsNotItsOwnSuperclass) {

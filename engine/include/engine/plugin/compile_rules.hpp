@@ -258,6 +258,7 @@ struct TypeRuleTables {
     std::string constructor;
     std::vector<std::string> class_factories;
     std::vector<std::string> visibility_calls;
+    std::vector<std::string> ancestor_calls;
     std::vector<TypeAttributeRule> attributes;
     std::vector<std::string> never;
     std::vector<std::string> returns_receiver;

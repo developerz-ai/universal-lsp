@@ -307,8 +307,15 @@ TermId Generator::declared_constant(std::string_view name, bool absolute, Runs w
     // answer throughout. Where none of this file answers yet, a forward
     // reference as everywhere, the one declared later is the only one.
     const auto meant = named_at(when.to);
-    if (const auto first = named_at(when.from); first != paths.size() && first != meant) {
+    const auto first = named_at(when.from);
+    if (first != paths.size() && first != meant) {
         return store_.unknown(); // `::Base` before `M::Base` is declared, `M::Base` after
+    }
+    // Before the one declared later, an ancestor's is looked up ahead of the
+    // top level's: `Base::Item` in `Child < Base` until `Child::Item` exists.
+    if (first == paths.size() && meant != paths.size() && !absolute && !owners_.empty() &&
+        with_ancestors_.contains(owners_.back())) {
+        return store_.unknown();
     }
     if (meant == paths.size()) {
         return kNoId;
@@ -328,6 +335,17 @@ std::string Generator::type_path(std::string_view name, std::string_view owner) 
     path += owner.empty() ? "" : rules_.nested_types;
     path += name;
     return path;
+}
+
+bool Generator::adds_ancestor(TSNode body) {
+    if (rules_.ancestor_calls.empty()) {
+        return false;
+    }
+    return std::ranges::any_of(named(body), [this](TSNode m) {
+        const auto* r = rule(m);
+        return r != nullptr && r->role == Role::call && ts_node_is_null(field(m, r->object)) &&
+               listed(rules_.ancestor_calls, text(field(m, r->property)));
+    });
 }
 
 void Generator::first_declared(const std::string& path, std::uint32_t from) {
@@ -370,9 +388,13 @@ void Generator::find_declared_types(TSNode root) {
                 for (const auto c : r->extends.empty() ? std::vector<TSNode>{} : named(n)) {
                     if (ts_node_type(c) == r->extends) {
                         from = std::max(from, ts_node_end_byte(c));
+                        with_ancestors_.insert_or_assign(owner, true);
                     }
                 }
                 first_declared(owner, from);
+                if (adds_ancestor(field(n, r->body))) {
+                    with_ancestors_.insert_or_assign(owner, true);
+                }
             }
         }
         if (const auto name = factory_class(n); !ts_node_is_null(name)) {

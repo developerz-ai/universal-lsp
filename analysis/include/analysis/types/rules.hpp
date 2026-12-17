@@ -212,6 +212,9 @@ struct TypeRules {
     std::vector<std::string> class_factories;
     /// `private def find`: the definition, unchanged.
     std::vector<std::string> visibility_calls;
+    /// Calls in a class body that give it an ancestor whose constants its
+    /// methods see (Ruby `include`, `prepend`).
+    std::vector<std::string> ancestor_calls;
     std::vector<AttributeRule> attributes;
     /// Calls that do not return (`raise`).
     std::vector<std::string> never;

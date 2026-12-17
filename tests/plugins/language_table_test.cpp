@@ -79,10 +79,10 @@ std::string rules_bytes(const analysis::extract::ExtractionRules& r, std::string
 std::string type_bytes(const plugin::TypeRuleTables& tables) {
     const auto& [style, nodes, metatables, nullish, opaque, array_type, promise_type, primitives,
                  optional_type, union_type, object_members, nested_types, constructor,
-                 class_factories, visibility_calls, attributes, never, returns_receiver,
-                 rebinds_self, implicit_parameters, self_name, closed_classes, strict_arity,
-                 open_classes, agreeing_writes, self_calls, static_receivers, bare_members,
-                 properties_apart] = tables;
+                 class_factories, visibility_calls, ancestor_calls, attributes, never,
+                 returns_receiver, rebinds_self, implicit_parameters, self_name, closed_classes,
+                 strict_arity, open_classes, agreeing_writes, self_calls, static_receivers,
+                 bare_members, properties_apart] = tables;
     std::string out = style;
     frame(out, std::to_string(nodes.size()));
     for (const auto& rule : nodes) {
@@ -129,7 +129,7 @@ std::string type_bytes(const plugin::TypeRuleTables& tables) {
     }
     for (const auto* list :
          {&nullish, &opaque, &primitives, &object_members, &class_factories, &visibility_calls,
-          &never, &returns_receiver, &rebinds_self, &implicit_parameters}) {
+          &ancestor_calls, &never, &returns_receiver, &rebinds_self, &implicit_parameters}) {
         frame_all(out, *list);
     }
     frame(out, array_type);
@@ -233,6 +233,7 @@ TEST(LanguageTable, TheBytesOfATypesTable) {
     tables.constructor = "new";
     tables.class_factories = {"Struct.new"};
     tables.visibility_calls = {"private"};
+    tables.ancestor_calls = {"include"};
     tables.attributes = {{.call = "attr_reader", .prefix = "@", .reads = true, .writes = false},
                          {.call = "attr_writer", .prefix = "", .reads = false, .writes = true}};
     tables.never = {"raise"};
@@ -276,7 +277,8 @@ TEST(LanguageTable, TheBytesOfATypesTable) {
         "2:n07:binding7:generic2:t12:n22:a32:v42:n52:v62:l72:p82:r93:b103:t113:o123:p133:c143:a15"
         "3:f163:k173:s183:e193:m203:p213:a221:21:+1:-1:24:then4:else1:5"
         "1:112:setmetatable1:2"
-        "1:14:None1:13:Any1:23:int3:str1:17:__str__1:110:Struct.new1:17:private1:15:raise"
+        "1:14:None1:13:Any1:23:int3:str1:17:__str__1:110:Struct.new1:17:private1:17:include"
+        "1:15:raise"
         "1:16:freeze1:113:instance_eval1:12:_1"
         "4:list9:Awaitable8:Optional5:Union6:closed5:loose2:::3:new5:$this1:0"
         "1:211:attr_reader1:@1:111:attr_writer0:1:2";

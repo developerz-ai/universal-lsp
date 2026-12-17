@@ -40,7 +40,7 @@ ref call assert @32:5-32:11 in=CircleTest::test_area
 ref constant Shapes @32:12-32:18 in=CircleTest::test_area
 ref constant Circle @32:20-32:26 in=CircleTest::test_area recv=Shapes
 ref call unit @32:27-32:31 in=CircleTest::test_area recv=Shapes::Circle
-ref call area @32:32-32:36 in=CircleTest::test_area recv=Shapes::Circle.unit rpath=::Shapes::Circle . new()~.
+ref call area @32:32-32:36 in=CircleTest::test_area recv=Shapes::Circle.unit
 ref instantiate Struct @38:13-38:19 in=Gauge::Reading
 ref call new @38:20-38:23 in=Gauge::Reading recv=Struct
 ref call value @40:7-40:12 in=Gauge::Reading::rounded

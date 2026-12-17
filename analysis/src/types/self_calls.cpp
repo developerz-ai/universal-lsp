@@ -311,10 +311,13 @@ TermId Generator::declared_constant(std::string_view name, bool absolute, Runs w
     if (first != paths.size() && first != meant) {
         return store_.unknown(); // `::Base` before `M::Base` is declared, `M::Base` after
     }
-    // Before the one declared later, an ancestor's is looked up ahead of the
-    // top level's: `Base::Item` in `Child < Base` until `Child::Item` exists.
-    if (first == paths.size() && meant != paths.size() && !absolute && !owners_.empty() &&
-        with_ancestors_.contains(owners_.back())) {
+    // Ruby looks in the class's ancestors after its nesting and before the
+    // top level: where the nesting does not answer, at any point the code may
+    // run, the ancestor's may (`M::Item` in a class that includes M, or
+    // `Base::Item` in `Child < Base` until `Child::Item` exists). Which
+    // constants an ancestor holds, another file may say.
+    if (!absolute && !owners_.empty() && with_ancestors_.contains(owners_.back()) &&
+        first + 1 >= paths.size()) {
         return store_.unknown();
     }
     if (meant == paths.size()) {
@@ -341,11 +344,24 @@ bool Generator::adds_ancestor(TSNode body) {
     if (rules_.ancestor_calls.empty()) {
         return false;
     }
-    return std::ranges::any_of(named(body), [this](TSNode m) {
+    // Anywhere the body itself runs (`include M if x`, in an `if`), never in a
+    // method, class or module it declares.
+    std::vector<TSNode> pending = named(body);
+    while (!pending.empty() && !cancelled()) {
+        const auto m = pending.back();
+        pending.pop_back();
         const auto* r = rule(m);
-        return r != nullptr && r->role == Role::call && ts_node_is_null(field(m, r->object)) &&
-               listed(rules_.ancestor_calls, text(field(m, r->property)));
-    });
+        if (r != nullptr && (r->role == Role::function || r->role == Role::class_)) {
+            continue;
+        }
+        if (r != nullptr && r->role == Role::call && ts_node_is_null(field(m, r->object)) &&
+            listed(rules_.ancestor_calls, text(field(m, r->property)))) {
+            return true;
+        }
+        const auto inner = named(m);
+        pending.insert(pending.end(), inner.begin(), inner.end());
+    }
+    return false;
 }
 
 void Generator::first_declared(const std::string& path, std::uint32_t from) {

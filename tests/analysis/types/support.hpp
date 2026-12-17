@@ -17,14 +17,10 @@ struct Inferred {
     std::unique_ptr<types::FileTypes> types;
 };
 
-inline Inferred infer_text(std::string_view id, std::string_view text,
-                           std::uint64_t budget = types::kDefaultBudget) {
+/// `text` parsed as `id`, inferred with `rules` (a language's own, or edited).
+inline Inferred infer_with(const types::TypeRules& rules, std::string_view id,
+                           std::string_view text, std::uint64_t budget = types::kDefaultBudget) {
     const auto& lang = language(id);
-    const auto* rules = types::builtin_type_rules(id);
-    if (rules == nullptr) {
-        throw core::InvariantError("test::infer_text", "no type rules for " + std::string(id),
-                                   "use a Tier 3 language");
-    }
     auto tree = parse::parse({.language = lang.ts_language(),
                               .bytes = text,
                               .old_tree = nullptr,
@@ -32,8 +28,18 @@ inline Inferred infer_text(std::string_view id, std::string_view text,
                              {})
                     .value();
     auto types =
-        types::infer(*rules, ts_tree_root_node(tree.get()), text, {.budget = budget, .stop = {}});
+        types::infer(rules, ts_tree_root_node(tree.get()), text, {.budget = budget, .stop = {}});
     return {.tree = std::move(tree), .types = std::move(types)};
+}
+
+inline Inferred infer_text(std::string_view id, std::string_view text,
+                           std::uint64_t budget = types::kDefaultBudget) {
+    const auto* rules = types::builtin_type_rules(id);
+    if (rules == nullptr) {
+        throw core::InvariantError("test::infer_text", "no type rules for " + std::string(id),
+                                   "use a Tier 3 language");
+    }
+    return infer_with(*rules, id, text, budget);
 }
 
 /// The hover type at the first occurrence of `needle` (offset `shift` into it).

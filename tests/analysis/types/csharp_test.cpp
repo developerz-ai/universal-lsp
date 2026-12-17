@@ -151,4 +151,20 @@ TEST(TypesCSharp, OnlyTheNullForgivingOperatorDropsTheNull) {
     EXPECT_EQ(in_method("Store? s = null; var t = s!;", "t ="), "Store");
 }
 
+// `given?.Next()` is null whatever `given` is: that needs the language's null.
+// Rules handed straight to inference, past the plugin loader, are refused
+// at the safe call, never read as the first of no nullish types.
+TEST(TypesCSharp, ASafeCallWithoutANullishTypeIsRefused) {
+    auto rules = *types::builtin_type_rules("csharp");
+    rules.nullish.clear();
+    const std::string source =
+        kStore + "class Repo { void F(Store given) { var x = given?.Next(); } }\n";
+    try {
+        (void)test::infer_with(rules, "csharp", source);
+        FAIL() << "expected ConfigError";
+    } catch (const ulsp::core::ConfigError& e) {
+        EXPECT_NE(std::string(e.what()).find("types.nullish"), std::string::npos) << e.what();
+    }
+}
+
 } // namespace

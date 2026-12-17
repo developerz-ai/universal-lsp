@@ -47,8 +47,8 @@ TEST(MemberOrElse, AScopeFunctionOfAnotherFilesType) {
                                 "def standard = C.new.tap { 1 }.hit\n"}};
     EXPECT_EQ(calls(ruby, "app.rb:own").find("lib.rb:A#hit"), std::string::npos)
         << calls(ruby, "app.rb:own");
-    EXPECT_NE(calls(ruby, "app.rb:own").find("B"), std::string::npos) << calls(ruby, "app.rb:own");
-    EXPECT_NE(calls(ruby, "app.rb:standard").find("C"), std::string::npos)
+    EXPECT_NE(calls(ruby, "app.rb:own").find('B'), std::string::npos) << calls(ruby, "app.rb:own");
+    EXPECT_NE(calls(ruby, "app.rb:standard").find('C'), std::string::npos)
         << calls(ruby, "app.rb:standard");
 }
 

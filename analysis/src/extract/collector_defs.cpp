@@ -7,6 +7,7 @@
 #include "interner.hpp"
 #include "java_parameters.hpp"
 #include "ruby_functions.hpp"
+#include "rust_attributes.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -108,24 +109,6 @@ static Span rust_item_block(TSNode item, TSNode owner) {
         }
     }
     return {};
-}
-
-/// A Rust item under `#[cfg(...)]`: one of the attributes written right before it.
-static bool rust_conditional(TSNode item, std::string_view source) {
-    for (auto before = ts_node_prev_named_sibling(item); !ts_node_is_null(before);
-         before = ts_node_prev_named_sibling(before)) {
-        const std::string_view type = ts_node_type(before);
-        if (type == "attribute_item") {
-            const auto attribute = ts_node_named_child(before, 0);
-            const auto path = ts_node_named_child(attribute, 0);
-            if (!ts_node_is_null(path) && parse::node_text(path, source) == "cfg") {
-                return true;
-            }
-        } else if (type != "line_comment" && type != "block_comment") {
-            return false;
-        }
-    }
-    return false;
 }
 
 void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {

@@ -8,7 +8,7 @@ def method Circle::new @18:5-20:6 name@18:12-18:15 vis=public type=Circle sig="p
 def method Circle::area @24:5-26:6 name@24:8-24:12 sig="fn area(&self) -> f64"
 def function load @29:1-33:2 name@29:21-29:25 vis=internal mods=async sig="pub(crate) async fn load(map: &HashMap<String, Circle>) -> i..."
 def module tests @35:1-42:2 name@35:5-35:10 sig="mod tests"
-  def function tests::area_is_positive @39:5-41:6 name@39:8-39:24 sig="fn area_is_positive()"
+  def function tests::area_is_positive @39:5-41:6 name@39:8-39:24 mods=cfg sig="fn area_is_positive()"
 ref import HashMap @1:23-1:30 recv=std::collections
 ref import io @2:10-2:12 recv=std
 ref import Read @2:21-2:25

@@ -188,6 +188,40 @@ TEST(RustCfg, AConditionalItemHidesNothingForCertain) {
     expect(found, "src/lib.rs:alone -calls_candidate[heuristic of 1]-> src/lib.rs:only");
 }
 
+// Whatever attribute can take an item out of the build makes it conditional: a
+// `cfg` that `cfg_attr` applies, at any place in its list and at any depth, a test
+// that only `cfg(test)` builds, an inner `#![cfg]`.
+TEST(RustCfg, EveryAttributeThatCanRemoveAnItemMakesItConditional) {
+    for (const std::string attribute :
+         {"#[cfg_attr(windows, cfg(any()))]", "#[cfg_attr(unix, inline, cfg(any()))]",
+          "#[cfg_attr(all(unix, test), cfg_attr(windows, cfg(any())))]", "#[test]",
+          "#[tokio::test]", "#[bench]"}) {
+        SCOPED_TRACE(attribute);
+        const auto found =
+            edges({{"src/lib.rs", "fn f() {}\nfn run() { " + attribute + " fn f() {} f(); }\n"}});
+        expect_no(found, "src/lib.rs:run -calls[resolved]");
+        expect(found, "src/lib.rs:run -calls_candidate[heuristic of 2]-> src/lib.rs:f");
+    }
+    for (const std::string attribute :
+         {"#[cfg_attr(unix, inline)]", "#[cfg_attr(unix, doc = \"cfg(x)\")]", "#[inline]"}) {
+        SCOPED_TRACE(attribute);
+        expect(
+            edges({{"src/lib.rs", "fn f() {}\nfn run() { " + attribute + " fn f() {} f(); }\n"}}),
+            "src/lib.rs:run -calls[resolved]-> src/lib.rs:run::f");
+    }
+    const auto inner = edges({{"src/lib.rs", "mod a { #![cfg(windows)] pub fn g() {} }\n"
+                                             "fn run() { a::g(); }\n"}});
+    expect(inner, "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:a::g");
+}
+
+// Known limit, pinned: the facts expand no macro, so an item a macro writes into a
+// block is not seen, and the module's item stays the certain answer.
+TEST(RustCfg, AnItemAMacroWritesIsNotSeen) {
+    const auto found = edges({{"src/lib.rs", "macro_rules! def { () => { fn f() {} } }\n"
+                                             "fn f() {}\nfn run() { def!(); f(); }\n"}});
+    expect(found, "src/lib.rs:run -calls[resolved]-> src/lib.rs:f");
+}
+
 // ---- what is half typed
 
 TEST(RustHalfTyped, AGlobOfNoPathResolvesNothing) {

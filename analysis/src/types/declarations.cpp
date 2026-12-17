@@ -464,7 +464,9 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         }
     }
     scopes_.back().members = true;
-    scopes_.back().inherits = !solver_.klass(sym).bases.empty();
+    if ((declarator_rows_ || rules_.bare_members) && !solver_.klass(sym).bases.empty()) {
+        scopes_.back().inherits = self;
+    }
     const auto outer = std::exchange(header_, {});
     solver_.enter_class(sym);
     header_members(n, r, sym, self, depth);

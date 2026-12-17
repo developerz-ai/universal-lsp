@@ -196,6 +196,9 @@ bool Generator::optional(TSNode n, const NodeRule& r) {
 }
 
 TermId Generator::read_through(TSNode n, const NodeRule& r, TermId object, TermId type) {
+    if (!r.optional && through_.empty()) {
+        return type;
+    }
     const auto before = through_.find(object);
     if (before == through_.end() && !optional(n, r)) {
         return type;
@@ -440,11 +443,11 @@ TermId Generator::operation(TSNode n, int depth) {
     const auto& rows = by_node_.find(std::string_view(ts_node_type(n)))->second;
     const auto field_name = rule(n)->field;
     std::vector<std::string_view> operators;
-    for (const auto& c : all(n)) {
-        if (c.field != nullptr && c.field == field_name) {
-            operators.push_back(text(c.node));
+    each_child(n, [&](TSNode c, const char* held) {
+        if (held != nullptr && held == field_name) {
+            operators.push_back(text(c));
         }
-    }
+    });
     const NodeRule* sides = nullptr; // `a || b`: one of the two
     for (const auto* r : rows) {
         if (r->role == Role::operator_ && !r->alternatives.empty() && operators.size() == 1 &&

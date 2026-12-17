@@ -146,7 +146,7 @@ Generator::Binding* Generator::lookup(std::string_view name) {
                 return nullptr; // or the other object's: not known which
             }
             if (s->members && inherits && store_.term(it->second.type).kind != TermKind::statics) {
-                return nullptr; // the outer class's field, or an inherited one
+                return past_bases(name, s, it->second);
             }
             if (!isolated || it->second.constant) {
                 return &it->second;
@@ -154,9 +154,27 @@ Generator::Binding* Generator::lookup(std::string_view name) {
         }
         isolated = isolated || s->isolated;
         rebound = rebound || s->rebound;
-        inherits = inherits || s->inherits;
+        inherits = inherits || s->inherits != kNoId;
     }
     return nullptr;
+}
+
+Generator::Binding* Generator::past_bases(std::string_view name,
+                                          std::vector<Scope>::reverse_iterator around,
+                                          Binding outer) {
+    Binding* nearest = nullptr;
+    for (auto s = around; s != scopes_.rbegin();) {
+        --s;
+        if (s->inherits == kNoId) {
+            continue;
+        }
+        const auto read = store_.fresh_var(0);
+        solver_.add_read(s->inherits, store_.intern(name), read, why(TSNode{}, "member"),
+                         {.type = outer.type, .called = false});
+        outer = {.type = read, .annotated = true, .scheme = std::nullopt, .arity = kNoId};
+        nearest = &s->names.insert_or_assign(std::string(name), outer).first->second;
+    }
+    return nearest;
 }
 
 bool Generator::own_members() const {

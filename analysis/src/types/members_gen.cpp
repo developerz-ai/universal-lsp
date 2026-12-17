@@ -93,7 +93,8 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         // An index signature, a static block, a computed name: any member
         // may exist, so a missing one is never a diagnostic.
         checks_.open_classes.insert(klass);
-        with_header(r != nullptr && r->role == Role::scope, [&] { visit(m, depth); });
+        with_header(r != nullptr && r->role == Role::scope ? m : TSNode{},
+                    [&] { visit(m, depth); });
         return;
     }
     const bool is_static =
@@ -341,8 +342,9 @@ void Generator::header_members(TSNode n, const NodeRule& r, Sym sym, TermId self
     }
 }
 
-void Generator::with_header(bool initial, const std::function<void()>& body) {
-    if (!initial || header_.empty()) {
+void Generator::with_header(TSNode value, const std::function<void()>& body) {
+    const auto* r = header_.empty() || ts_node_is_null(value) ? nullptr : rule(value);
+    if (header_.empty() || !((r != nullptr && r->role == Role::scope) || assigned(value))) {
         body();
         return;
     }
@@ -368,7 +370,7 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
             }
             const auto s = field_slot(solver_, klass, property_symbol(text(name)), is_static);
             const auto value = field(d, dr->value);
-            with_header(assigned(value), [&] { member_value(s, note, value, depth); });
+            with_header(value, [&] { member_value(s, note, value, depth); });
             site(name, SiteKind::name, s);
             site(name, SiteKind::def_type, s);
         }
@@ -383,7 +385,7 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
     const auto s =
         field_slot(solver_, klass, property_symbol(text(target)), modified(m, r.modifier));
     const auto value = field(m, r.value);
-    with_header(assigned(value), [&] { member_value(s, field(m, r.annotation), value, depth); });
+    with_header(value, [&] { member_value(s, field(m, r.annotation), value, depth); });
     site(target, SiteKind::name, s);
     site(target, SiteKind::def_type, s);
 }

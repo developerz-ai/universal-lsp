@@ -49,6 +49,11 @@ inline std::uintptr_t stack_mark() noexcept {
 // well past ordinary source nesting; other walks keep the 200-node budget.
 inline constexpr int kMaxExprDepth = 64;
 
+/// ts_node_child and its like count from the first child every time. A node of
+/// this many children is read with a cursor, which steps from one sibling to
+/// the next; opening it costs more than the few short walks of a narrower one.
+inline constexpr std::uint32_t kWide = 6;
+
 /// How many arguments a declared function takes. `known` is false when the
 /// count is not certain: a rest or keyword-only parameter, a second
 /// declaration (an overload), a reassignment.
@@ -141,8 +146,9 @@ private:
         bool members = false;
         /// `self` is another object here: no member around it is meant.
         bool rebound = false;
-        /// A class with a base: what it inherits hides a class around it.
-        bool inherits = false;
+        /// The instance of a class with a base, whose methods read its members
+        /// by name: what it inherits hides the members of a class around it.
+        TermId inherits = kNoId;
     };
 
     struct Fn {
@@ -269,7 +275,7 @@ private:
     void header_members(TSNode n, const NodeRule& r, Sym sym, TermId self, int depth);
     /// Runs `body` where the header's parameters that are no members are names:
     /// the value of a field, Kotlin's `init`.
-    void with_header(bool initial, const std::function<void()>& body);
+    void with_header(TSNode value, const std::function<void()>& body);
     /// Tells the solver the name of every extension, before any member is read.
     void find_extensions(TSNode root);
     void bases(TSNode n, const NodeRule& r, Sym sym, int depth);
@@ -379,11 +385,32 @@ private:
     /// Every child of `n`, tokens included. ts_node_child(n, i) counts from the
     /// first one each time: a loop over it reads a wide node once per pair.
     std::vector<Child> all(TSNode n);
+
+    /// Calls `fn(node, field)` for each; a narrow node, the usual one, costs
+    /// no list. `fn` may read other nodes.
+    template <class Fn>
+    void each_child(TSNode n, Fn fn) {
+        const auto count = ts_node_is_null(n) ? 0U : ts_node_child_count(n);
+        if (count < kWide) {
+            for (std::uint32_t i = 0; i < count; ++i) {
+                fn(ts_node_child(n, i), ts_node_field_name_for_child(n, i));
+            }
+            return;
+        }
+        for (const auto& c : all(n)) {
+            fn(c.node, c.field);
+        }
+    }
+
     Provenance why(TSNode n, std::string_view rule) const;
     void equal(TermId a, TermId b, TSNode at, std::string_view rule);
     void flows(TermId a, TermId b, TSNode at, std::string_view rule);
     void site(TSNode n, SiteKind kind, TermId type);
     Binding* lookup(std::string_view name);
+    /// `outer`, a member of the class `around`, as read from here: an
+    /// inherited member of that name comes first, class by class inwards.
+    Binding* past_bases(std::string_view name, std::vector<Scope>::reverse_iterator around,
+                        Binding outer);
     /// The innermost parameter or alias, read on first use, or kNoId.
     TermId named_type(std::string_view name, int depth);
     /// The alias `name`, declared in scope `scope` and not read yet: its type.

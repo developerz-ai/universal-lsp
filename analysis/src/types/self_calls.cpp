@@ -144,7 +144,9 @@ void Generator::open_class(TSNode n, const NodeRule& r, int depth) {
             solver_.klass(sym).superclass_elsewhere = true; // another file's
             continue;
         }
-        if (const Term t = store_.term(above); t.kind == TermKind::statics && t.name != sym) {
+        if (const Term t = store_.term(above); t.kind != TermKind::statics) {
+            solver_.klass(sym).superclass_unknown = true; // `Alias = Base`: a value, solved later
+        } else if (t.name != sym) {
             solver_.klass(sym).superclass = t.name;
         }
     }

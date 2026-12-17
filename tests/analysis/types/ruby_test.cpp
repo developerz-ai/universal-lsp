@@ -197,6 +197,32 @@ TEST(TypesRuby, AClassWithItsOwnNewReturnsWhatThatDoes) {
     EXPECT_EQ(at(text + "made = B.new\nmade.get(1)\n", "made.get"), "Store");
 }
 
+// `new` is looked for no deeper than the search for any member: a class whose
+// chain runs past it may inherit a `self.new` that makes something else.
+TEST(TypesRuby, ANewPastTheSearchDepthIsUnknown) {
+    const auto made = [](int subclasses) {
+        std::string text = kStore + "class Base\n  def self.new = Store.new\nend\n";
+        std::string above = "Base";
+        for (int i = 1; i <= subclasses; ++i) {
+            const auto name = "C" + std::to_string(i);
+            text += "class " + name + " < " + above + "\nend\n";
+            above = name;
+        }
+        return at(text + "made = " + above + ".new\nmade.get(1)\n", "made.get");
+    };
+    EXPECT_EQ(made(8), "Store") << "Base is within the search";
+    EXPECT_EQ(made(9), "<none>") << "Base is past it: its `new` may decide";
+}
+
+// `class Child < Alias`: which class `Alias` names is a value, not known while
+// the class is read; Child inherits whatever `new` that class has.
+TEST(TypesRuby, ASuperclassNamedThroughAConstantMakesAnUnknownInstance) {
+    const std::string text = kStore + "class Base\n  def self.new = Store.new\nend\n"
+                                      "Alias = Base\nclass Child < Alias\nend\n"
+                                      "made = Child.new\nmade.get(1)\n";
+    EXPECT_EQ(at(text, "made.get"), "<none>");
+}
+
 TEST(TypesRuby, AModulesSelfIsWhoeverIncludesIt) {
     const std::string text = kStore + "module M\n  def held = Store.new\n"
                                       "  def f\n    it = held\n    it.get(1)\n  end\n"

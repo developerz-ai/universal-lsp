@@ -46,7 +46,7 @@ void Solver::enter_function() {
 }
 
 void Solver::local_extension(Sym klass, Sym member) {
-    local_extensions_.emplace_back(here_, extension_key(klass, member));
+    local_extensions_[extension_key(klass, member)].insert(here_);
 }
 
 TermId Solver::extension(Sym klass, Sym member) {
@@ -91,9 +91,15 @@ TermId Solver::seen_extension(const Constraint& c) {
     };
 
     std::vector<Found> receivers;
+    // The functions declaring a local one, of the class or of one above it.
+    std::vector<const FlatSet<std::uint32_t>*> locals;
     for (const auto& [klass, depth] : searched_) {
-        if (const auto key = extension_key(klass, c.member); extensions_.contains(key)) {
+        const auto key = extension_key(klass, c.member);
+        if (extensions_.contains(key)) {
             receivers.push_back({.key = key, .depth = depth});
+        }
+        if (const auto it = local_extensions_.find(key); it != local_extensions_.end()) {
+            locals.push_back(&it->second);
         }
     }
     std::ranges::sort(receivers, {}, &Found::depth);
@@ -101,13 +107,10 @@ TermId Solver::seen_extension(const Constraint& c) {
         if (within_[at].function) {
             // A local one of these, nearer than any other: which is meant
             // depends on where the read is, and is not told.
-            const bool local = std::ranges::any_of(local_extensions_, [&](const auto& l) {
-                return l.first == at && std::ranges::any_of(receivers, [&](const Found& r) {
-                           return r.key == l.second;
-                       });
-            });
-            if (local) {
-                return store_.unknown();
+            for (const auto* functions : locals) {
+                if (!step() || functions->contains(at)) {
+                    return store_.unknown();
+                }
             }
             continue;
         }

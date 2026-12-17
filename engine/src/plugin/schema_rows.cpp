@@ -227,6 +227,8 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"types.returns_receiver[]", string, false, "A method name, with no arguments but a block.", {}},
     {"types.rebinds_self", list, false, "Members whose block runs on another `self`, e.g. `instance_eval`.", {}},
     {"types.rebinds_self[]", string, false, "A method name.", {}},
+    {"types.implicit_parameters", list, false, "Names a block uses for its arguments without declaring them, e.g. Ruby `_1` and `it`: never a call when nothing binds them.", {}},
+    {"types.implicit_parameters[]", string, false, "A name.", {}},
     {"types.static_receivers", boolean, false, "A receiver no name of the file is (`Repo.Create()`) may be a type of another file: what its static members return is looked for there.", {}},
     {"types.bare_members", boolean, false, "A class's methods read its fields and properties without `this` (C#, Kotlin).", {}},
     {"types.self_name", string, false, "How a variable that is the instance a method runs on is spelled (PHP `$this`). In a class `self` and `static` are then the class and the one called, and what a method returns of the instance is its receiver.", {}},

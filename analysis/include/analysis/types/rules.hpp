@@ -219,6 +219,9 @@ struct TypeRules {
     std::vector<std::string> returns_receiver;
     /// Members whose block runs on another `self` (Ruby `instance_eval`).
     std::vector<std::string> rebinds_self;
+    /// Names a block may use for its arguments without declaring them (Ruby `_1`,
+    /// `it`): unbound, such a name is a value nothing here types, never a call.
+    std::vector<std::string> implicit_parameters;
     /// The variable that is the instance (PHP `$this`).
     std::string self_name;
     /// Classes declare every instance member: reading one a class and its

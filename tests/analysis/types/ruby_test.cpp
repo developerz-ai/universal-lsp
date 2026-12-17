@@ -28,6 +28,24 @@ std::string stored(std::string_view text, std::string_view name) {
 
 const std::string kStore = "class Store\n  def get(key) = key\n  def again = self\nend\n";
 
+// `_1`..`_9` and `it` are a block's own parameters, not methods of `self`: what one of
+// them is, nothing here says, and a call on it has no receiver to look a method up in.
+TEST(TypesRuby, ABlocksImplicitParameterIsNoCall) {
+    for (const std::string name : {"_1", "_2", "it"}) {
+        const auto f = test::extract("ruby", "class S\n  def area = 1\nend\n[S.new].each { " +
+                                                 name + ".area }\n");
+        bool seen = false;
+        for (std::uint32_t r = 0; r < f.refs.size(); ++r) {
+            if (f.str(f.refs.name[r]) == "area") {
+                seen = true;
+                EXPECT_NE(f.refs.receiver_via[r], extract::TypeVia::call_result) << name;
+                EXPECT_EQ(f.str(f.refs.receiver_type[r]), "") << name;
+            }
+        }
+        EXPECT_TRUE(seen) << name;
+    }
+}
+
 TEST(TypesRuby, AMethodReturnsItsLastExpression) {
     const auto result = [](const std::string& body) {
         return stored(kStore + "class A\n  def f(key)\n" + body + "  end\nend\n", "A::f");

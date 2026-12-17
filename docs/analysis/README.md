@@ -226,7 +226,7 @@ files and rewrites only their edges.
   `export { f as run } from` to `f`, ≤ 8 deep; a barrel's own definition shadows what it
   re-exports); Python
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
-  by `from . import x`; Rust: see *Rust paths* below; Go `go.mod` module path → package directory (no
+  by `from . import x`; Rust: see _Rust paths_ below; Go `go.mod` module path → package directory (no
   `_test.go`); Java package path → class file, `.*` → directory, a Kotlin
   `a.b.X` → a Kotlin or Java file declaring that qualified name. The resolver
   probes package directories and class owners under the importer's

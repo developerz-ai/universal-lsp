@@ -6,6 +6,8 @@
 #include "cpp_value.hpp"
 
 #include <algorithm>
+#include <cstdint>
+#include <map>
 #include <memory>
 #include <tuple>
 #include <utility>
@@ -29,6 +31,27 @@ typename Asked::mapped_type once(Asked& asked, SymRef cls, int depth, Answer ans
 }
 
 } // namespace
+
+/// The members a class supplies. Each class's own are made once a lookup, so
+/// two routes to one class give one pointer; what compares them otherwise
+/// counts every element it reads.
+struct Lookup::CppMembers {
+    std::vector<SymRef> members;
+    std::uint64_t* examined;
+
+    friend bool operator==(const CppMembers& a, const CppMembers& b) {
+        *a.examined += std::min(a.members.size(), b.members.size());
+        return a.members == b.members;
+    }
+};
+
+/// One lookup's answers: by (class, depth), and each class's own members by
+/// class alone, whatever depth it is asked from.
+struct Lookup::CppSupplyAsked {
+    CppAsked<CppSupplied> by_depth;
+    std::map<std::pair<FileId, std::uint32_t>, CppSupplied> own;
+    CppSupplied none;
+};
 
 /// The field `name` of `cls` or of the bases that have one; one whose type is
 /// not told, may not be there, or that two bases each supply another of, has an
@@ -132,27 +155,35 @@ std::vector<SymRef> Lookup::cpp_members(SymRef cls, std::string_view name, RefCo
 
 std::optional<std::vector<SymRef>> Lookup::cpp_supplied(SymRef cls, std::string_view name,
                                                         RefContext context) {
-    CppAsked<CppSupplied> asked;
+    CppSupplyAsked asked{.by_depth = {},
+                         .own = {},
+                         .none = std::make_shared<const CppMembers>(
+                             CppMembers{.members = {}, .examined = &ws_.candidates_examined})};
     const auto found = cpp_supplied(cls, name, context, 0, asked);
-    return found ? std::optional(*found) : std::nullopt;
+    return found ? std::optional(found->members) : std::nullopt;
 }
 
-/// Shared, not copied: a base every branch reaches gives each the one answer.
+/// Shared, not copied: a class every route reaches gives each the one answer.
 Lookup::CppSupplied Lookup::cpp_supplied(SymRef cls, std::string_view name, RefContext context,
-                                         int depth, CppAsked<CppSupplied>& asked) {
-    return once(asked, cls, depth, [&]() -> CppSupplied {
+                                         int depth, CppSupplyAsked& asked) {
+    return once(asked.by_depth, cls, depth, [&]() -> CppSupplied {
         constexpr int max_depth = 4;
         ++ws_.candidates_examined; // a class asked
         if (depth > max_depth) {
             return nullptr;
         }
-        if (auto own = direct_members(cls, name, context, false); !own.empty()) {
-            return std::make_shared<const std::vector<SymRef>>(std::move(own));
+        auto& own = asked.own[{cls.file, cls.def}];
+        if (!own) {
+            own = std::make_shared<const CppMembers>(
+                CppMembers{.members = direct_members(cls, name, context, false),
+                           .examined = &ws_.candidates_examined});
+        }
+        if (!own->members.empty()) {
+            return own;
         }
         const auto& record = rec(cls.file);
         Lookup there(ws_, cls.file, record.surface(), consulted_, stems_);
-        static const auto none = std::make_shared<const std::vector<SymRef>>();
-        CppSupplied found = none;
+        CppSupplied found = asked.none;
         for (const auto r : record.bases.find(cls.def)) {
             const auto base = there.proven_base(r);
             auto from = base && *base != cls ? cpp_supplied(*base, name, context, depth + 1, asked)
@@ -160,14 +191,11 @@ Lookup::CppSupplied Lookup::cpp_supplied(SymRef cls, std::string_view name, RefC
             if (!from) {
                 return nullptr; // out of sight
             }
-            if (from->empty() || from == found) {
-                continue; // nothing, or what another branch already gave
+            if (from->members.empty() || from == found) {
+                continue; // nothing, or what another route already gave
             }
-            if (!found->empty()) {
-                ws_.candidates_examined += from->size(); // each compared
-                if (*from != *found) {
-                    return nullptr; // two bases that each have one
-                }
+            if (!found->members.empty() && *from != *found) {
+                return nullptr; // two bases that each have one
             }
             found = std::move(from);
         }

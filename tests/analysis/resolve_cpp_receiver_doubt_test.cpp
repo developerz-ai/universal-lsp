@@ -450,4 +450,33 @@ TEST(CppReceiverDoubt, WhatASharedBaseSuppliesIsComparedOnce) {
     EXPECT_LT(shared(branches, overloads), plain + 20 * overloads);
 }
 
+/// `D` reaches the virtual base `A` by `n` routes, every other one through
+/// `V`, so `A` is asked at two depths; `A` has `overloads` more `m`s.
+std::uint64_t alternating(int n, int overloads) {
+    std::string code;
+    std::string more;
+    for (int i = 0; i < overloads; ++i) {
+        code += "struct U" + std::to_string(i) + ";\n";
+        more += " void m(U" + std::to_string(i) + "*);";
+    }
+    code += "struct A { void m();" + more + " };\nstruct V : virtual A {};\n";
+    std::string xs;
+    for (int i = 0; i < n; ++i) {
+        code += "struct X" + std::to_string(i) + (i % 2 == 0 ? " : virtual A {};\n" : " : V {};\n");
+        xs += (i == 0 ? "X" : ", X") + std::to_string(i);
+    }
+    code += "struct D : " + xs + " {};\nvoid r(D d) { d.m(); }\n";
+    graph::CodeGraph g;
+    test::load(g, {{"a.cpp", kTypes + code}});
+    EXPECT_NE(test::reference_edges(g).find("r -calls[resolved]-> a.cpp:A::m"), std::string::npos);
+    return g.resolver().stats().candidates_examined;
+}
+
+// One class's own members are one answer however deep it is asked from.
+TEST(CppReceiverDoubt, WhatABaseSuppliesAtTwoDepthsIsComparedOnce) {
+    constexpr int routes = 80;
+    constexpr int overloads = 80;
+    EXPECT_LT(alternating(routes, overloads), alternating(routes, 0) + 20 * overloads);
+}
+
 } // namespace

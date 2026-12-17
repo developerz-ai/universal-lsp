@@ -222,7 +222,8 @@
       (function_expression)
       (call_expression arguments: (arguments (identifier) @route.handler .))
       (call_expression)
-    ]) @definition.route)
+    ]) @definition.route
+  (#set! route.text "~app|~App|~outer|~route|~routes|~Route|~Routes|~server|~fastify .get('/ .get(\"/ .post('/ .post(\"/ .put('/ .put(\"/ .patch('/ .patch(\"/ .delete('/ .delete(\"/ .head('/ .head(\"/ .options('/ .options(\"/ .del('/ .del(\"/ .all('/ .all(\"/"))
 (call_expression
   function: (member_expression
     object: (call_expression
@@ -239,7 +240,8 @@
       (function_expression)
       (call_expression arguments: (arguments (identifier) @route.handler .))
       (call_expression)
-    ]) @definition.route)
+    ]) @definition.route
+  (#set! route.text "route ('/ (\"/"))
 (call_expression
   function: (member_expression
     object: (call_expression function: (member_expression object: (call_expression
@@ -256,7 +258,8 @@
       (function_expression)
       (call_expression arguments: (arguments (identifier) @route.handler .))
       (call_expression)
-    ]) @definition.route)
+    ]) @definition.route
+  (#set! route.text "route ('/ (\"/"))
 (call_expression
   function: (member_expression
     object: (call_expression function: (member_expression object: (call_expression function: (member_expression object: (call_expression
@@ -273,7 +276,8 @@
       (function_expression)
       (call_expression arguments: (arguments (identifier) @route.handler .))
       (call_expression)
-    ]) @definition.route)
+    ]) @definition.route
+  (#set! route.text "route ('/ (\"/"))
 (call_expression
   function: (member_expression
     object: [(identifier) (member_expression)] @route.on
@@ -303,7 +307,8 @@
         . [
           (string (string_fragment) @route.path)
           (array (string (string_fragment) @route.path))
-        ]?))) @definition.route) @route.handler
+        ]?))) @definition.route
+  (#set! route.text "@Get|@Post|@Put|@Patch|@Delete|@Options|@Head|@All (")) @route.handler
 (class_declaration
   (decorator
     (call_expression

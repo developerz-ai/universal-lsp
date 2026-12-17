@@ -62,4 +62,5 @@
             (navigation_expression
               suffix: (navigation_suffix suffix: (simple_identifier) @route.handler))
           ]) .)
-    ]) @definition.route)
+    ]) @definition.route
+  (#set! route.text "app|routes|router .get .post .put .patch .delete .head .options"))

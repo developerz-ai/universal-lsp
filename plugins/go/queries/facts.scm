@@ -89,7 +89,8 @@
             (selector_expression field: (field_identifier) @route.handler)
           ]))
       (call_expression)
-    ]) @definition.route)
+    ]) @definition.route
+  (#set! route.text "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|Any|Handle|HandleFunc ("))
 (call_expression
   function: (selector_expression
     operand: [(identifier) @route.on (selector_expression field: (field_identifier) @route.on)]
@@ -109,7 +110,8 @@
             (selector_expression field: (field_identifier) @route.handler)
           ]))
       (call_expression)
-    ]) @definition.route)
+    ]) @definition.route
+  (#set! route.text "Get|Post|Put|Patch|Delete|Head|Options (\"/ (`/"))
 ; r.HandleFunc("/users", list).Methods("GET", http.MethodPost)
 (call_expression
   function: (selector_expression

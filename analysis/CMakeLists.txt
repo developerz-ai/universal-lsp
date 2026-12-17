@@ -61,6 +61,7 @@ add_library(ulsp_analysis STATIC
     src/parse/parser_pool.cpp
     src/parse/query_runner.cpp
     src/parse/rooted_patterns.cpp
+    src/parse/route_patterns.cpp
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
     src/resolve/cpp_declarations.cpp

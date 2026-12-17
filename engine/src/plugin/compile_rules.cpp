@@ -215,6 +215,7 @@ CompletionRules completion(const Table& root) {
 std::vector<StringLiteralRule> string_literals(const Table& root, std::string_view source) {
     std::vector<StringLiteralRule> out;
     const auto list = tables_at(root, "string_literals");
+    out.reserve(list.size());
     for (std::size_t i = 0; i < list.size(); ++i) {
         out.push_back(
             {.kind = enum_of<LiteralKind>(literal_kind_names, *string_at(*list[i], "kind")),

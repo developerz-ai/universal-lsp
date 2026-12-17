@@ -209,7 +209,8 @@
       (string) @route.action
       (anonymous_function)
       (arrow_function)
-    ])) @definition.route)
+    ])) @definition.route
+  (#set! route.text "Route"))
 (member_call_expression
   object: [
     (scoped_call_expression scope: (name) @_r)
@@ -227,7 +228,8 @@
       (string) @route.action
       (anonymous_function)
       (arrow_function)
-    ])) @definition.route)
+    ])) @definition.route
+  (#set! route.text "Route"))
 (scoped_call_expression
   scope: (name) @_r (#eq? @_r "Route")
   name: (name) @_v (#eq? @_v "match")
@@ -242,7 +244,8 @@
       (string) @route.action
       (anonymous_function)
       (arrow_function)
-    ])) @definition.route)
+    ])) @definition.route
+  (#set! route.text "Route"))
 ; Route::resource('photos', PhotoController::class)->only(['index']): seven routes.
 (scoped_call_expression
   scope: (name) @_r (#eq? @_r "Route")
@@ -250,7 +253,8 @@
   arguments: (arguments
     . (argument (string) @route.path)
     . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller))) @definition.route
-  (#set! route.resources "laravel"))
+  (#set! route.resources "laravel")
+  (#set! route.text "Route"))
 (member_call_expression
   object: [
     (scoped_call_expression scope: (name) @_r)
@@ -261,14 +265,16 @@
   arguments: (arguments
     . (argument (string) @route.path)
     . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller))) @definition.route
-  (#set! route.resources "laravel"))
+  (#set! route.resources "laravel")
+  (#set! route.text "Route"))
 (scoped_call_expression
   scope: (name) @_r (#eq? @_r "Route")
   name: (name) @_v (#eq? @_v "apiResource")
   arguments: (arguments
     . (argument (string) @route.path)
     . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller))) @definition.route
-  (#set! route.resources "laravel.api"))
+  (#set! route.resources "laravel.api")
+  (#set! route.text "Route"))
 (member_call_expression
   object: [
     (scoped_call_expression scope: (name) @_r)
@@ -279,7 +285,8 @@
   arguments: (arguments
     . (argument (string) @route.path)
     . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller))) @definition.route
-  (#set! route.resources "laravel.api"))
+  (#set! route.resources "laravel.api")
+  (#set! route.text "Route"))
 (member_call_expression
   object: (_
     name: (name) @_v (#any-of? @_v "resource" "apiResource")
@@ -364,7 +371,8 @@
 (method_declaration
   attributes: (attribute_list
     (attribute_group
-      (attribute [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")) @definition.route))) @route.handler
+      (attribute [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")) @definition.route))
+  (#set! route.text "Route")) @route.handler
 (attribute
   [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
   parameters: (arguments

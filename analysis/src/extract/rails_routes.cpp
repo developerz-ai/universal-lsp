@@ -143,7 +143,8 @@ private:
         return module.empty() || name.empty() ? module + name : module + "/" + name;
     }
 
-    void serve(TSNode call, TSNode named, ServedPath one, const Scope& in, std::string controller) {
+    void serve(TSNode call, TSNode named, ServedPath one, const Scope& in,
+               const std::string& controller) {
         if (!one.action.empty() && !controller.empty()) {
             std::ranges::replace(one.action, '-', '_');
             one.controller = "::" + class_path(under(in.module, controller)) + "Controller";

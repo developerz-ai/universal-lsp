@@ -186,13 +186,15 @@
   (arguments
     . (string (quoted_content) @route.path)
     . (alias) @route.controller
-    . (atom) @route.action) @definition.route)
+    . (atom) @route.action) @definition.route
+  (#set! route.text "get|post|put|patch|delete|head|options \"/ (\"/"))
 (call
   target: (identifier) @_r (#eq? @_r "resources")
   (arguments
     . (string (quoted_content) @route.path)
     . (alias) @route.controller) @definition.route
-  (#set! route.resources "phoenix"))
+  (#set! route.resources "phoenix")
+  (#set! route.text "resources \"/ (\"/"))
 (arguments
   (keywords
     (pair

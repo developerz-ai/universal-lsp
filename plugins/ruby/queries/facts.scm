@@ -235,13 +235,15 @@
 ; (analysis/src/extract/rails_routes.cpp). Sinatra, Grape: get "/users/:id" do.
 (call
   method: (identifier) @_d (#eq? @_d "draw")
-  block: (_) @route.rails)
+  block: (_) @route.rails
+  (#set! route.text "draw do {"))
 (call
   !receiver
   method: (identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")
   arguments: (argument_list
     . (string (string_content) @route.path (#match? @route.path "^/")))
-  block: (_) @definition.route)
+  block: (_) @definition.route
+  (#set! route.text "get|post|put|patch|delete|head|options '/ \"/ ('/ (\"/"))
 (call
   !receiver
   method: (identifier) @_n (#eq? @_n "namespace")

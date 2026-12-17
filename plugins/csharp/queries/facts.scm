@@ -90,7 +90,8 @@
   (attribute_list
     (attribute
       name: (identifier) @route.method
-        (#any-of? @route.method "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")) @definition.route)) @route.handler
+        (#any-of? @route.method "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")) @definition.route)
+  (#set! route.text "HttpGet|HttpPost|HttpPut|HttpPatch|HttpDelete|HttpHead|HttpOptions")) @route.handler
 (attribute
   name: (identifier) @_a (#any-of? @_a "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")
   (attribute_argument_list . (attribute_argument (string_literal) @route.path))) @route.part
@@ -131,7 +132,8 @@
         (identifier) @route.handler
         (member_access_expression name: (identifier) @route.handler)
         (lambda_expression)
-      ])) @definition.route)
+      ])) @definition.route
+  (#set! route.text "MapGet|MapPost|MapPut|MapPatch|MapDelete ("))
 (variable_declarator
   name: (identifier) @route.binds
   (invocation_expression

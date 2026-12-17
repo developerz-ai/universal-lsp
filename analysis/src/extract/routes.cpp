@@ -287,6 +287,7 @@ void Routes::serve(RawRoute& route) const {
         return; // `get { ... }` under no path: not known to be a route
     }
     std::vector<std::string> paths;
+    paths.reserve(route.paths.size() + 1);
     for (const auto node : route.paths) {
         paths.push_back(literal(node));
     }

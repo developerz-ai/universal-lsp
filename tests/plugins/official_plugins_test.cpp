@@ -4,6 +4,7 @@
 // vendored grammar fails here, not in a user's editor. And the rule tables agree
 // with the queries that implement them.
 #include "analysis/grammars.hpp"
+#include "analysis/parse/route_patterns.hpp"
 #include "engine/plugin/official.hpp"
 #include "engine/plugin/registry.hpp"
 
@@ -139,6 +140,17 @@ TEST(PluginsOfficial, EveryDeclaredLiteralKindIsExtracted) {
                 << p.origin << ": string_literals declares " << kind
                 << " but queries/facts.scm has no @literal." << kind;
         }
+    }
+}
+
+// A route pattern that does not say what text it needs is run on every file, and
+// costs a tenth of an extraction there (analysis/parse/route_patterns.hpp).
+TEST(PluginsOfficial, EveryRoutePatternSaysTheTextItNeeds) {
+    for (const plugin::Plugin& p : plugin::load_official_plugins(shipped())) {
+        const auto split =
+            analysis::parse::split_route_patterns(p.manifest.query(plugin::QueryKind::facts));
+        EXPECT_FALSE(split.text.found_in("no framework is named here"))
+            << p.origin << ": a route pattern lacks (#set! route.text \"...\")";
     }
 }
 

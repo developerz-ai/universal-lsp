@@ -97,4 +97,5 @@
       (identifier) @route.handler
       (dot_index_expression field: (identifier) @route.handler)
       (function_definition)
-    ]) @definition.route)
+    ]) @definition.route
+  (#set! route.text "app :get :post :put :delete :match"))

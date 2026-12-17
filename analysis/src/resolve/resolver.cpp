@@ -324,6 +324,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
     ++files_resolved_;
 
     std::vector<ResolvedEdge> edges;
+    edges.reserve(facts.defs.size());
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         edges.push_back({.from_def = facts.defs.parent[d],
                          .to = {file, d},

@@ -28,6 +28,12 @@
 - Rails' `draw` block is read by an interpreter in C++, not by patterns: what a line
   means depends on every `namespace`, `scope` and `resources` around it.
 
+- The patterns of routes are a query of their own (`parse/route_patterns.hpp`), compiled
+  when a file first needs it and run only where the text each pattern names
+  (`#set! route.text`) occurs. In the one query every file runs through they cost 10.6%
+  of an extraction in repositories without a route; apart, 0.05% on 615 such files, and
+  130 to 150 million instructions, once, per language whose text sets the compile off.
+
 ## Consequences
 
 - Breaking for a plugin that declares `frameworks` or `@literal.route`: it is refused at

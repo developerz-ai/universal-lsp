@@ -76,7 +76,7 @@ target_compile_definitions(analysis_random_saves_test PRIVATE
     ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 ulsp_add_test(analysis_routes_test
-    SOURCES routes_test.cpp
+    SOURCES routes_test.cpp route_patterns_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_resolve_test

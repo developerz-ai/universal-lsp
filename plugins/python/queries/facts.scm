@@ -107,7 +107,8 @@
           (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "api_route" "websocket"))
       arguments: (argument_list
         . (string (string_content)? @route.path (#match? @route.path "^/"))))) @definition.route
-  definition: [(function_definition) (class_definition)] @route.handler)
+  definition: [(function_definition) (class_definition)] @route.handler
+  (#set! route.text "@.get|@.post|@.put|@.patch|@.delete|@.head|@.options|@.api_route|@.websocket ('/ (\"/ (r'/ (r\"/ ('' (\"\""))
 (decorated_definition
   (decorator
     (call
@@ -117,7 +118,8 @@
       arguments: (argument_list
         . (string (string_content)? @route.path (#match? @route.path "^/"))))) @definition.route
   definition: [(function_definition) (class_definition)] @route.handler
-  (#set! route.method "GET"))
+  (#set! route.method "GET")
+  (#set! route.text "@.route ('/ (\"/ (r'/ (r\"/ ('' (\"\""))
 (decorator
   (call
     arguments: (argument_list
@@ -140,7 +142,8 @@
       (keyword_argument
         name: (identifier) @_k (#any-of? @_k "view_func" "endpoint")
         value: [(identifier) @route.handler (attribute attribute: (identifier) @route.handler)])
-    ]) @definition.route)
+    ]) @definition.route
+  (#set! route.text "add_api_route|add_url_rule ("))
 ; router = APIRouter(prefix="/users"), app.include_router(router, prefix="/api").
 (assignment
   left: (identifier) @route.binds
@@ -178,7 +181,8 @@
               (attribute attribute: (identifier) @route.handler)
             ]
             attribute: (identifier) @_v (#eq? @_v "as_view")))
-      ]) @definition.route)))
+      ]) @definition.route))
+  (#set! route.text "urlpatterns"))
 (assignment
   left: (identifier) @_urls (#eq? @_urls "urlpatterns")
   right: (binary_operator left: (list (call
@@ -195,7 +199,8 @@
               (attribute attribute: (identifier) @route.handler)
             ]
             attribute: (identifier) @_v (#eq? @_v "as_view")))
-      ]) @definition.route))))
+      ]) @definition.route)))
+  (#set! route.text "urlpatterns"))
 (augmented_assignment
   left: (identifier) @_urls (#eq? @_urls "urlpatterns")
   right: (list (call
@@ -212,7 +217,8 @@
               (attribute attribute: (identifier) @route.handler)
             ]
             attribute: (identifier) @_v (#eq? @_v "as_view")))
-      ]) @definition.route)))
+      ]) @definition.route))
+  (#set! route.text "urlpatterns"))
 (augmented_assignment
   left: (identifier) @_urls (#eq? @_urls "urlpatterns")
   right: (binary_operator left: (list (call
@@ -229,4 +235,5 @@
               (attribute attribute: (identifier) @route.handler)
             ]
             attribute: (identifier) @_v (#eq? @_v "as_view")))
-      ]) @definition.route))))
+      ]) @definition.route)))
+  (#set! route.text "urlpatterns"))

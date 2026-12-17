@@ -61,7 +61,8 @@
           (constructor_invocation (user_type (type_identifier) @route.method))
           (user_type (type_identifier) @route.method)
         ]
-          (#any-of? @route.method "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping" "RequestMapping")) @definition.route)) @route.handler)
+          (#any-of? @route.method "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping" "RequestMapping")) @definition.route)) @route.handler
+  (#set! route.text "GetMapping|PostMapping|PutMapping|PatchMapping|DeleteMapping|RequestMapping"))
 (annotation
   (constructor_invocation
     (user_type (type_identifier) @_a (#any-of? @_a "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping" "RequestMapping"))
@@ -99,7 +100,8 @@
       (annotation
         (user_type
           (type_identifier) @route.method (#any-of? @route.method "GET" "POST" "PUT" "PATCH" "DELETE" "HEAD" "OPTIONS")))) @definition.route)
-    @route.handler)
+    @route.handler
+  (#set! route.text "@GET|@POST|@PUT|@PATCH|@DELETE|@HEAD|@OPTIONS"))
 (function_declaration
   (modifiers
     (annotation
@@ -134,10 +136,12 @@
   (simple_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")
   (call_suffix
     (value_arguments . (value_argument . (string_literal) @route.path (#match? @route.path "^./")))
-    (annotated_lambda)) @definition.route)
+    (annotated_lambda)) @definition.route
+  (#set! route.text "!get|!post|!put|!patch|!delete|!head|!options (\"/ {"))
 (call_expression
   (simple_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")
-  (call_suffix . (annotated_lambda)) @definition.route)
+  (call_suffix . (annotated_lambda)) @definition.route
+  (#set! route.text "!get|!post|!put|!patch|!delete|!head|!options (\"/ {"))
 (call_expression
   (simple_identifier) @_r (#eq? @_r "route")
   (call_suffix

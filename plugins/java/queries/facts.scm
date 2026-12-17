@@ -116,7 +116,8 @@
         (annotation name: (identifier) @route.method)
         (marker_annotation name: (identifier) @route.method)
       ] @definition.route
-        (#any-of? @route.method "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping" "RequestMapping"))) @route.handler)
+        (#any-of? @route.method "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping" "RequestMapping"))) @route.handler
+  (#set! route.text "GetMapping|PostMapping|PutMapping|PatchMapping|DeleteMapping|RequestMapping"))
 (annotation
   name: (identifier) @_a (#any-of? @_a "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping" "RequestMapping")
   arguments: (annotation_argument_list
@@ -151,7 +152,8 @@
     (modifiers
       (marker_annotation
         name: (identifier) @route.method (#any-of? @route.method "GET" "POST" "PUT" "PATCH" "DELETE" "HEAD" "OPTIONS"))) @definition.route)
-    @route.handler)
+    @route.handler
+  (#set! route.text "@GET|@POST|@PUT|@PATCH|@DELETE|@HEAD|@OPTIONS"))
 (method_declaration
   (modifiers
     (annotation

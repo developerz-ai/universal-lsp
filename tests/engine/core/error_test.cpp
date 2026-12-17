@@ -45,6 +45,9 @@ TEST(EngineError, ASourceFileIsRepositoryRelativeHoweverTheBuildSpelledIt) {
     EXPECT_EQ(repo_relative("engine/src/a.cpp"), "engine/src/a.cpp");
     EXPECT_EQ(repo_relative("/abs/engine/src/a.cpp"), "/abs/engine/src/a.cpp");
     EXPECT_EQ(repo_relative("..."), "...");
+    // A Windows build spells the same paths with backslashes.
+    EXPECT_EQ(repo_relative("..\\..\\engine\\src\\a.cpp"), "engine/src/a.cpp");
+    EXPECT_EQ(repo_relative(".\\engine\\src\\a.cpp"), "engine/src/a.cpp");
 }
 
 TEST(EngineError, OnlyABugOfOursAsksForAReport) {

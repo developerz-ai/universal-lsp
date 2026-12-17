@@ -1,5 +1,7 @@
 #include "engine/core/error.hpp"
 
+#include <algorithm>
+
 namespace ulsp::core {
 
 std::string_view to_string(ErrorCode code) noexcept {
@@ -51,18 +53,21 @@ std::string_view how_to_report(const std::exception& error) noexcept {
                : "This is a bug in ulsp: `ulsp report` in a shell packs the details for an issue.";
 }
 
-std::string_view source_file(const std::source_location& where) noexcept {
+std::string source_file(const std::source_location& where) {
     return repo_relative(where.file_name());
 }
 
-std::string_view repo_relative(std::string_view file) noexcept {
+std::string repo_relative(std::string_view file) {
+    std::string out(file);
+    std::ranges::replace(out, '\\', '/');
+    std::string_view rest = out;
     for (;;) { // cmake/BuildSpeed.cmake: the prefix map, and ccache's base directory
-        if (file.starts_with("./")) {
-            file.remove_prefix(2);
-        } else if (file.starts_with("../")) {
-            file.remove_prefix(3);
+        if (rest.starts_with("./")) {
+            rest.remove_prefix(2);
+        } else if (rest.starts_with("../")) {
+            rest.remove_prefix(3);
         } else {
-            return file;
+            return std::string(rest);
         }
     }
 }

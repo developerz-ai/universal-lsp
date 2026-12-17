@@ -90,13 +90,16 @@ where_made(const std::exception& error,
 /// to report it. "" otherwise.
 std::string_view how_to_report(const std::exception& error) noexcept;
 
-/// `where.file_name()` relative to the repository: "engine/src/core/log.cpp".
-std::string_view source_file(const std::source_location& where) noexcept;
+/// `where.file_name()` relative to the repository, with `/` on every platform:
+/// "engine/src/core/log.cpp". A Windows build spells it with `\`, which a log line
+/// would write into JSON as an escape and a report would not know as ours.
+std::string source_file(const std::source_location& where);
 
-/// `file` without the leading "./" and "../" a build gives it: -ffile-prefix-map
-/// leaves "./engine/…", and under ccache's CCACHE_BASEDIR, which hands the compiler
-/// paths relative to the build tree, "../../engine/…".
-std::string_view repo_relative(std::string_view file) noexcept;
+/// `file` relative to the repository, separators as `/`: without the leading "./"
+/// and "../" a build gives it (-ffile-prefix-map leaves "./engine/…"; ccache's
+/// CCACHE_BASEDIR hands the compiler paths relative to the build tree,
+/// "../../engine/…", and on Windows "..\..\engine\…").
+std::string repo_relative(std::string_view file);
 
 /// The failure arm of a `Result`, so `return fail(IoError{...});` reads as intent.
 template <class E>

@@ -410,7 +410,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     // the same name (`const plugin::Plugin* plugin`) is not its receiver.
     const auto receiver_binding =
         path ? extract::VisibleBinding{}
-             : facts_.binding_at(self_.bindings.find(receiver_sid), enclosing, at_);
+             : facts_.binding_at(bindings_around(receiver_sid, enclosing), enclosing, at_);
     if (const auto b = receiver_binding.row) {
         Provenance p = Provenance::resolved;
         auto type = facts_.str(facts_.bindings.type[*b]);

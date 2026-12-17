@@ -170,6 +170,21 @@ std::uint64_t work(const std::string& path, const std::string& text) {
     return g.resolver().stats().candidates_examined;
 }
 
+// Every function has a `repo` of its own, and an import of `f`.
+TEST(ImportWork, AFunctionReadsNoOtherFunctionsNames) {
+    const auto file = [](int n) {
+        std::string out = "class Repo:\n    def find(self): ...\n";
+        for (int i = 0; i < n; ++i) {
+            out += "def go" + std::to_string(i) + "():\n    from b import f\n    repo = Repo()\n" +
+                   "    f()\n    repo.gone()\n";
+        }
+        return out;
+    };
+    const auto few = work("a.py", file(40));
+    EXPECT_GT(few, 40U) << "nothing is looked up";
+    EXPECT_LT(work("a.py", file(400)), 12 * few);
+}
+
 TEST(ImportWork, ElixirReadsDefinitionsAndImportsOnce) {
     const auto file = [](int n) {
         std::string defs;

@@ -105,6 +105,8 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     for (std::uint32_t i = 0; i < b.size(); ++i) {
         bindings.emplace_back(ws.strings.intern(r.surface().str(b.name[i])), i);
     }
+    // Of one name, those of one scope together: Lookup::bindings_around.
+    std::ranges::stable_sort(bindings, {}, [&b](const auto& row) { return b.scope[row.second]; });
     r.bindings = Index(std::move(bindings));
     std::vector<std::pair<Sid, std::uint32_t>> bases;
     const auto& refs = r.surface().refs;

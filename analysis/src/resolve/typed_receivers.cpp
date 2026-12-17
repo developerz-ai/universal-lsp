@@ -1,6 +1,8 @@
 // Tier 3 receivers: members reached through a type the type engine proved.
 #include "lookup.hpp"
 
+#include <algorithm>
+
 namespace ulsp::analysis::resolve {
 namespace {
 
@@ -21,6 +23,21 @@ bool marks_statics(std::string_view language) {
 }
 
 } // namespace
+
+std::vector<std::uint32_t> Lookup::bindings_around(Sid name, std::uint32_t enclosing) const {
+    const auto rows = self_.bindings.find(name);
+    std::vector<std::uint32_t> out;
+    for (auto scope = enclosing; !rows.empty(); scope = facts_.defs.parent[scope]) {
+        const auto here = std::ranges::equal_range(
+            rows, scope, {}, [&](std::uint32_t row) { return facts_.bindings.scope[row]; });
+        out.insert(out.end(), here.begin(), here.end());
+        if (scope == extract::kNone) {
+            break;
+        }
+    }
+    ws_.candidates_examined += out.size();
+    return out;
+}
 
 std::optional<Lookup::TypeIn> Lookup::type_of(SymRef target) {
     if (target.def == extract::kNone) {

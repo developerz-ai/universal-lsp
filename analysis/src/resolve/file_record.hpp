@@ -144,7 +144,8 @@ struct FileRecord {
     Index exports;
     /// Some import statement re-exports (`export * from`): exports is not all.
     bool reexports = false;
-    /// Binding name -> rows of facts.bindings.
+    /// Binding name -> rows of facts.bindings, by scope (the one index whose rows are
+    /// not ascending).
     Index bindings;
     /// Owning declaration -> inheritance references in declared order.
     Index bases;

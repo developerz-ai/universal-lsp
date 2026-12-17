@@ -131,6 +131,16 @@ TEST_F(MarkerDirTest, OthersMayWriteBesideItOnlyWhereTheyCannotReplaceIt) {
     }
 }
 
+TEST_F(MarkerDirTest, NoDirectoryOnTheWayMayBeOpenToOthers) {
+    const fs::path open = tmp() / "open";
+    fs::create_directories(open / "mine");
+    fs::permissions(open / "mine", fs::perms::owner_all);
+    fs::permissions(open, fs::perms::owner_all | fs::perms::others_write);
+    EXPECT_THROW(markers_.emplace(open / "mine"), core::IoError) << "its parent is not";
+    fs::permissions(open, fs::perms::owner_all | fs::perms::others_write | fs::perms::sticky_bit);
+    EXPECT_NO_THROW(markers_.emplace(open / "mine"));
+}
+
 // A checkout is still served where nothing can be written: without markers.
 TEST_F(MarkerDirTest, AWatcherDoesWithoutWhereNoneCanBeMade) {
     EXPECT_EQ(watch::marker_dir_in(tmp() / "absent"), nullptr);

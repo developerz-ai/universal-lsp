@@ -28,15 +28,22 @@ MarkerDir::MarkerDir(const std::filesystem::path& parent) {
         fail(parent.string(), ec.message());
     }
 
-    struct stat around {};
+    // Every directory on the way: one another account could rename or replace would
+    // let it put a directory of its own where the markers are looked for.
+    for (std::filesystem::path at = real;; at = at.parent_path()) {
+        struct stat dir {};
 
-    if (::stat(real.c_str(), &around) != 0) {
-        fail(parent.string(), std::system_category().message(errno));
-    }
-    const bool others_write = (around.st_mode & (S_IWGRP | S_IWOTH)) != 0;
-    if ((around.st_uid != ::geteuid() && around.st_uid != 0) ||
-        (others_write && (around.st_mode & S_ISVTX) == 0)) {
-        fail(parent.string(), "other accounts can rename what is in it");
+        if (::stat(at.c_str(), &dir) != 0) {
+            fail(at.string(), std::system_category().message(errno));
+        }
+        const bool others_write = (dir.st_mode & (S_IWGRP | S_IWOTH)) != 0;
+        if ((dir.st_uid != ::geteuid() && dir.st_uid != 0) ||
+            (others_write && (dir.st_mode & S_ISVTX) == 0)) {
+            fail(at.string(), "another account can rename what is in it, or it");
+        }
+        if (at == at.root_path()) {
+            break;
+        }
     }
     path_ = (real / "ulsp-watch-XXXXXX").string();
     if (::mkdtemp(path_.data()) == nullptr) {

@@ -295,6 +295,22 @@ TEST(PhpUseFunction, NamesAFunctionInAnyCase) {
     expect(test::reference_edges(g), "index.php:go -calls[resolved]-> lib.php:App::FoRmAt");
 }
 
+// A namespace of several parts is `Shop\Data::open`, and a bare call is the function
+// always: a method of the name needs `$this->`.
+TEST(PhpUseFunction, OfANestedNamespaceIsNotHiddenByAMethod) {
+    graph::CodeGraph g;
+    test::load(
+        g, {{"lib.php", "<?php\nnamespace Shop\\Data;\nfunction open() {}\n"},
+            {"index.php", "<?php\nnamespace Shop\\Reports;\n"
+                          "use function Shop\\Data\\open;\nuse function SHOP\\data\\Open as o;\n"
+                          "class Report {\n  public function open(bool $warm) {}\n"
+                          "  public function chained() { open(); o(); }\n}\n"}});
+    const auto found = test::reference_edges(g);
+    expect(found, "index.php:Shop\\Reports::Report::chained -calls[resolved]-> "
+                  "lib.php:Shop\\Data::open");
+    expect_no(found, "-> index.php:Shop\\Reports::Report::open");
+}
+
 // Two files declare it (a polyfill, say): which one is loaded is not known.
 TEST(PhpUseFunction, DeclaredTwiceIsACandidate) {
     const std::string text = "<?php\nnamespace App;\nfunction format() {}\n";

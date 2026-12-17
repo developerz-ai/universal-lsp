@@ -109,14 +109,14 @@ void watch_import(Workspace& ws, std::string_view language, std::string_view spe
 /// How the spec of PHP's `use function A\\f` starts.
 inline constexpr std::string_view kPhpFunction = "function ";
 
-/// PHP's `\\App\\Text\\f` or `App\\Text\\f` as a qualified name: `App::Text::f`.
+/// PHP's `\\App\\Text\\f` or `App\\Text\\f` as the qualified name a declaration of it
+/// has: the namespace as written, then `::` and the name (`App\\Text::f`).
 inline std::string php_qualified(std::string_view name) {
     name.remove_prefix(name.starts_with('\\') ? 1 : 0);
-    std::string out;
-    for (const char c : name) {
-        out += c == '\\' ? std::string_view("::") : std::string_view(&c, 1);
-    }
-    return out;
+    const auto cut = name.rfind('\\');
+    return cut == std::string_view::npos
+               ? std::string(name)
+               : std::string(name.substr(0, cut)) + "::" + std::string(name.substr(cut + 1));
 }
 
 /// The files declaring function `A\\f`.

@@ -1,5 +1,6 @@
 // The definition rows of a file: one per name, in document order, each with its
 // owner and qualified name.
+#include "analysis/parse/parent_cache.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 #include "def_attributes.hpp"
@@ -95,6 +96,18 @@ void Collector::keep_defs(Rows& rows) {
             }
         }
     }
+}
+
+/// The innermost `block` around a Rust item, below `owner` (its parent definition's
+/// node; null at the top): all that sees it. Empty for an item in no block.
+static Span rust_item_block(TSNode item, TSNode owner) {
+    for (auto up = parse::parent_of(item); !ts_node_is_null(up) && !ts_node_eq(up, owner);
+         up = parse::parent_of(up)) {
+        if (std::string_view(ts_node_type(up)) == "block") {
+            return {ts_node_start_byte(up), ts_node_end_byte(up)};
+        }
+    }
+    return {};
 }
 
 void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
@@ -198,6 +211,10 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.parent.push_back(parent);
             defs.ordinal.push_back(ordinals[key]++);
             defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
+            if (f.language == "rust") {
+                defs.block.push_back(
+                    rust_item_block(d.node, parent == kNone ? TSNode{} : rows.def_nodes[parent]));
+            }
             if (f.language == "java") {
                 defs.static_parameters.push_back(
                     d.kind == DefKind::method && (head.modifiers & modifier::static_) != 0

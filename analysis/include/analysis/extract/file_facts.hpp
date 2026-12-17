@@ -99,6 +99,10 @@ struct Defs {
     std::vector<StrRef> type;
     /// Erased Java static method parameters. Absent for other languages.
     std::vector<StrRef> static_parameters;
+    /// Rust: the block an item of a function is written in, which alone sees it
+    /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). Empty for an item
+    /// in no block; absent when every one is.
+    std::vector<Span> block;
 
     std::size_t size() const noexcept { return kind.size(); }
 };
@@ -396,6 +400,9 @@ struct FileFacts {
     std::string_view str(StrRef ref) const {
         return std::string_view(strings).substr(ref.offset, ref.length);
     }
+
+    /// Defs::block of `def`: empty when the whole of its parent sees it.
+    Span block_of(std::uint32_t def) const { return defs.block.empty() ? Span{} : defs.block[def]; }
 
     std::string_view static_parameters(std::uint32_t def) const {
         return defs.static_parameters.empty() ? std::string_view{}

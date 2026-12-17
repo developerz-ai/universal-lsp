@@ -31,22 +31,35 @@ const std::string kF = "pub fn f() {}\n";
 
 // ---- the block an item is written in
 
-// The facts hold no item's block: where the module has the name too, a use away
-// from the item may be after its block ended, and is a candidate of both.
-TEST(RustItemBlocks, AnItemAwayFromItsBlockIsInDoubt) {
+// An item is seen in the block it is written in, all of it, and nowhere after.
+TEST(RustItemBlocks, AnItemEndsWithItsBlock) {
     const auto found = edges({{"src/lib.rs", "fn f() {}\n"
                                              "fn run() { { fn f() {} } f(); }\n"
-                                             "fn inner() { { fn f() {} f(); } }\n"
+                                             "fn inner() { { f(); fn f() {} } }\n"
                                              "fn alone() { { fn g() {} } g(); }\n"
                                              "fn deep() { fn f() { f(); } }\n"}});
-    for (const std::string from : {"run", "inner"}) {
-        expect_no(found, "src/lib.rs:" + from + " -calls[resolved]");
-        expect(found, "src/lib.rs:" + from + " -calls_candidate[heuristic of 2]-> src/lib.rs:f");
-        expect(found, "src/lib.rs:" + from +
-                          " -calls_candidate[heuristic of 2]-> src/lib.rs:" + from + "::f");
-    }
-    expect(found, "src/lib.rs:alone -calls[resolved]-> src/lib.rs:alone::g");
+    expect(found, "src/lib.rs:run -calls[resolved]-> src/lib.rs:f");
+    expect_no(found, "-> src/lib.rs:run::f");
+    expect(found, "src/lib.rs:inner -calls[resolved]-> src/lib.rs:inner::f");
+    expect_no(found, "src/lib.rs:inner -calls[resolved]-> src/lib.rs:f\n");
+    expect_no(found, "src/lib.rs:alone -calls");
     expect(found, "src/lib.rs:deep::f -calls[resolved]-> src/lib.rs:deep::f");
+}
+
+// Past its block a local item is gone: the name is the prelude's, never the item's.
+TEST(RustItemBlocks, AnExpiredItemLeavesThePreludesName) {
+    const auto found = edges({{"src/lib.rs", "fn run() { { fn drop(_: i32) {} } drop(1); }\n"}});
+    expect_no(found, "src/lib.rs:run -calls");
+}
+
+// A save that moves a call into or out of the block moves the answer.
+TEST(RustItemBlocks, ASaveThatMovesTheBlockMovesTheAnswer) {
+    graph::CodeGraph g;
+    test::load(g, {{"src/lib.rs", "fn f() {}\nfn run() { { fn f() {} f(); } }\n"}});
+    expect(test::reference_edges(g), "src/lib.rs:run -calls[resolved]-> src/lib.rs:run::f");
+    test::feed(g, "src/lib.rs", "fn f() {}\nfn run() { { fn f() {} } f(); }\n");
+    g.settle();
+    expect(test::reference_edges(g), "src/lib.rs:run -calls[resolved]-> src/lib.rs:f");
 }
 
 // ---- which file a module is
@@ -84,6 +97,37 @@ TEST(RustModuleFiles, ASaveOfTheDeclaringFileMovesTheAnswer) {
     g.settle();
     found = test::reference_edges(g);
     expect_no(found, "src/user.rs:go -calls[resolved]");
+}
+
+// `#[cfg(unix)] mod a { ... }` beside `#[cfg(windows)] mod a;`: which one is built
+// is the build's to say, so both are answers.
+TEST(RustModuleFiles, AnInlineAndAFileModuleOfOneNameAreCandidates) {
+    const auto found = edges({{"src/lib.rs", "#[cfg(unix)] mod a { pub fn f() {} }\n"
+                                             "#[cfg(windows)] mod a;\n"
+                                             "fn run() { crate::a::f(); }\n"},
+                              {"src/a.rs", kF}});
+    expect_no(found, "calls[resolved]");
+    expect(found, "src/lib.rs:run -calls_candidate[heuristic of 2]-> src/lib.rs:a::f");
+    expect(found, "src/lib.rs:run -calls_candidate[heuristic of 2]-> src/a.rs:f");
+}
+
+// Which crate a lib.rs is in reads the modules above it by qualified name, once each.
+TEST(RustModuleFiles, OwnershipReadsEachModuleOnce) {
+    const auto work = [](int n) {
+        std::map<std::string, std::string> files;
+        std::string root = "pub fn f() {}\n";
+        for (int i = 0; i < n; ++i) {
+            const auto name = "n" + std::to_string(i);
+            root += "mod " + name + " { mod lib; }\n";
+            files["src/" + name + "/lib.rs"] = "fn run() { crate::f(); }\n";
+        }
+        files["src/lib.rs"] = root;
+        graph::CodeGraph g;
+        test::load(g, files);
+        return g.resolver().stats().candidates_examined;
+    };
+    const auto few = work(40);
+    EXPECT_LT(work(400), 15 * few);
 }
 
 // ---- visibility

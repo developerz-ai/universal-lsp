@@ -73,22 +73,14 @@ private:
 };
 
 SymRef RustPaths::Query::ref_of(const RustSpace& space) const {
-    if (!space.inner.empty()) {
-        const auto& record = rec(space.file);
-        const auto& facts = record.surface();
-        const auto last = space.inner.rfind("::");
-        const auto name = ws_.strings.find(
-            std::string_view(space.inner).substr(last == std::string::npos ? 0 : last + 2));
-        if (name) {
-            for (const auto row : record.by_name.find(*name)) {
-                if (facts.defs.kind[row] == DefKind::module &&
-                    facts.str(facts.defs.qualified_name[row]) == space.inner) {
-                    return {space.file, row};
-                }
-            }
-        }
+    if (space.inner.empty()) {
+        return {space.file, kNone};
     }
-    return {space.file, kNone};
+    const auto cut = space.inner.rfind("::");
+    const auto row = paths_.module_row(
+        {space.file, cut == std::string::npos ? std::string{} : space.inner.substr(0, cut)},
+        std::string_view(space.inner).substr(cut == std::string::npos ? 0 : cut + 2));
+    return {space.file, row.value_or(kNone)};
 }
 
 void RustPaths::Query::declared(const RustSpace& in, std::string_view name, RustNeed need,
@@ -98,30 +90,30 @@ void RustPaths::Query::declared(const RustSpace& in, std::string_view name, Rust
     if (!need) {
         trace_->stems.insert(ws_.strings.intern(name));
     }
-    const auto sid = ws_.strings.find(name);
-    const auto whole = rust_joined(in.inner, name);
+    const auto sid = ws_.strings.find(rust_joined(in.inner, name));
+    const auto rows = sid ? record.rust_qualified.find(*sid) : std::span<const std::uint32_t>{};
     // The file of `mod name;`, or of no `mod` at all (a crate may be meant); never
-    // that of a `mod name { ... }`, beside which a file of its name is stray.
-    const bool inline_module =
-        sid && std::ranges::any_of(record.by_name.find(*sid), [&](std::uint32_t row) {
-            return facts.defs.kind[row] == DefKind::module &&
-                   facts.str(facts.defs.qualified_name[row]) == whole &&
-                   !rust_out_of_line(record, row);
-        });
-    const auto child = need || inline_module ? std::nullopt : paths_.layout_.child(in, name);
+    // that of a `mod name { ... }` alone, beside which a file of its name is stray.
+    // `#[cfg]` may keep both forms: then both are answers.
+    bool inline_module = false;
+    bool file_module = false;
+    for (const auto row : rows) {
+        if (facts.defs.kind[row] == DefKind::module) {
+            (rust_out_of_line(record, row) ? file_module : inline_module) = true;
+        }
+    }
+    const auto child =
+        need || (inline_module && !file_module) ? std::nullopt : paths_.layout_.child(in, name);
     if (child) {
         out.refs.push_back({*child, kNone});
     }
-    if (!sid) {
-        return;
-    }
-    for (const auto row : record.by_name.find(*sid)) {
+    for (const auto row : rows) {
         ++ws_.candidates_examined;
         const auto kind = facts.defs.kind[row];
         const auto around = facts.defs.parent[row];
-        if (facts.str(facts.defs.qualified_name[row]) != whole || member_kind(kind) ||
-            !(need ? accepts(*need, kind) : goes_on(kind)) || rust_associated(record, row) ||
-            (child && kind == DefKind::module)) {
+        if (member_kind(kind) || !(need ? accepts(*need, kind) : goes_on(kind)) ||
+            rust_associated(record, row) ||
+            (child && kind == DefKind::module && rust_out_of_line(record, row))) {
             continue;
         }
         const bool variant = around != kNone && facts.defs.kind[around] != DefKind::module;

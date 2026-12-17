@@ -103,7 +103,7 @@ private:
 
 bool Comparison::defs(const extract::Defs& a, const extract::Defs& b) {
     const auto& [kind, name, qualified, range, name_range, signature, doc, visibility, modifiers,
-                 parent, ordinal, type, static_parameters] = a;
+                 parent, ordinal, type, static_parameters, block] = a;
     // `doc` is text to show, no part of any lookup. Where a head ends against the end
     // of its definition is: a Rust `mod a;` is a file, `mod a {}` is not (rust_out_of_line).
     static_cast<void>(doc);
@@ -111,7 +111,8 @@ bool Comparison::defs(const extract::Defs& a, const extract::Defs& b) {
            same(visibility, b.visibility) && same(modifiers, b.modifiers) &&
            same(parent, b.parent) && same(ordinal, b.ordinal) && same(type, b.type) &&
            same(static_parameters, b.static_parameters) && moved(range, b.range) &&
-           moved(name_range, b.name_range) && moved(signature, b.signature);
+           moved(name_range, b.name_range) && moved(signature, b.signature) &&
+           moved(block, b.block);
 }
 
 bool Comparison::refs(const extract::Refs& a, const extract::Refs& b) {

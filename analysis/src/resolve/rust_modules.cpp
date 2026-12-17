@@ -83,15 +83,13 @@ bool RustPaths::undeclared(const RustSpace& in, std::string_view name) {
 std::optional<std::uint32_t> RustPaths::module_row(const RustSpace& in,
                                                    std::string_view name) const {
     const auto& record = ws_.records[in.file];
-    const auto& facts = record.surface();
-    const auto sid = ws_.strings.find(name);
+    const auto sid = ws_.strings.find(rust_joined(in.inner, name));
     if (!sid) {
         return std::nullopt;
     }
-    const auto whole = rust_joined(in.inner, name);
-    for (const auto row : record.by_name.find(*sid)) {
-        if (facts.defs.kind[row] == DefKind::module &&
-            facts.str(facts.defs.qualified_name[row]) == whole) {
+    for (const auto row : record.rust_qualified.find(*sid)) {
+        ++ws_.candidates_examined;
+        if (record.surface().defs.kind[row] == DefKind::module) {
             return row;
         }
     }

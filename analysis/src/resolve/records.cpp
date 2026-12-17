@@ -114,6 +114,14 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     }
     r.by_name = Index(std::move(by_name));
     r.exports = Index(std::move(exports));
+    if (r.language == "rust") {
+        std::vector<std::pair<Sid, std::uint32_t>> qualified;
+        qualified.reserve(defs.size());
+        for (std::uint32_t d = 0; d < defs.size(); ++d) {
+            qualified.emplace_back(r.def_qname[d], d);
+        }
+        r.rust_qualified = Index(std::move(qualified));
+    }
     r.reexports =
         std::ranges::any_of(r.surface().imports.reexport, [](std::uint8_t x) { return x != 0; });
     if (r.language == "cpp" || r.language == "c") {

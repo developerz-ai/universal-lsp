@@ -74,7 +74,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     // six calls into the tree per comparison, and the sort was most of finalize.
     struct Slot {
         std::uint64_t span; // span_key: start, then end
-        std::uint32_t rank; // also, context (most specific first), unowned, unnamed
+        std::uint32_t rank; // also, context (most specific first), unowned, guarded, unnamed
         std::uint32_t index;
     };
 
@@ -86,9 +86,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto less_specific =
             static_cast<std::uint32_t>(0xFF - ref_context_rank(r.context)) & 0xFFU;
         order.push_back({span_key(r.name),
-                         (std::uint32_t{r.also} << 16U) | (less_specific << 2U) |
-                             (std::uint32_t{ts_node_is_null(r.owner)} << 1U) |
-                             std::uint32_t{r.unnamed},
+                         (std::uint32_t{r.also} << 16U) | (less_specific << 3U) |
+                             (std::uint32_t{ts_node_is_null(r.owner)} << 2U) |
+                             (std::uint32_t{r.guarded} << 1U) | std::uint32_t{r.unnamed},
                          i});
     }
     std::ranges::sort(order, [](const Slot& a, const Slot& b) {
@@ -147,7 +147,11 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto receiver_name = type_parameter(receiver.text, r.name)
                                        ? intern("?" + std::string(receiver.text))
                                        : intern(receiver.text);
-        const bool owned = !stack.empty() && !r.unnamed;
+        // A guarded base (`include M` in an arm of a class body) is the class's
+        // around it; one in a method is no class's.
+        const bool in_method =
+            r.guarded && !stack.empty() && !owns_members(rows.kept[stack.back()]->kind);
+        const bool owned = !stack.empty() && !r.unnamed && !in_method;
         auto owner = owned ? rows.emitted[stack.back()] : kNone;
         if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner)) {
             owner = extended_type(f, r.owner, r.owner_more);
@@ -168,7 +172,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
             f.refs.receiver_type.emplace_back();
             f.refs.receiver_via.push_back(TypeVia::none);
-            f.refs.guarded.push_back(r.guarded ? 1 : 0);
+            f.refs.guarded.push_back(r.guarded && owned ? 1 : 0);
         }
     }
 }

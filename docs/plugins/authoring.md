@@ -205,10 +205,13 @@ Seven more captures say what a shape alone does not:
   base, the file refers to `M`, and a call in `M` that depends on its includers is a candidate. A
   plain `@reference.inherit` on the same name wins, so a broad `unnamed` pattern can follow the
   precise ones.
-- `@reference.inherit.guarded`: a base the class may not have, because its body runs the `include`
-  under a condition (Ruby `include M if x`, an `include` in an `if`, `unless` or `case`). A name the
-  base would answer gives two candidates, the base's and the one found without it; neither is
-  certain.
+- `@reference.inherit.guarded`: a base the class may not have. Capture it broadly: extraction gives
+  it to the class around it unless a method is nearer, where no class has it. A plain
+  `@reference.inherit` (Ruby: an `include` that is a statement of the class body) and an `unnamed`
+  one on the same call win over it, so a precise pattern needs no list of the arms it is not in
+  (`include M if x`, an `else`, a `rescue`, a loop, a block). A name the base would answer gives
+  candidates: the base's and what the lookup finds without it, which goes on past the class only
+  where nothing else in it answers; neither is certain.
 
 ### `locals` captures
 

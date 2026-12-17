@@ -41,21 +41,25 @@ std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string
     const auto& o = rec(owner.file);
     Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
     std::vector<SymRef> mixed_in;
-    std::vector<SymRef> maybe; // through an `include` the class may not have run
+    // Through an `include` that may not have run (`include M if x`), here or
+    // in a module included: an answer, never one that ends the search.
+    std::vector<SymRef> maybe;
     bool doubt = false;
     for (const auto r : o.bases.find(owner.def)) {
+        const bool guarded = o.surface().refs.guarded[r] != 0;
         const auto base = there.proven_base(r).value_or(owner);
         const auto inherited =
             base != owner ? ruby_member(base, name, context, depth + 1) : std::nullopt;
         if (!inherited) {
-            if (found.empty() && mixed_in.empty()) {
+            if (!guarded && found.empty() && mixed_in.empty()) {
                 ruby_members_[key] = std::nullopt;
                 return std::nullopt; // an unknown one may have it
             }
             doubt = true; // a module included later stands before what is known
             continue;
         }
-        doubt = doubt || ruby_doubts_.contains({std::get<0>(key), base.file, base.def, context});
+        const RubyQuestion asked{std::get<0>(key), base.file, base.def, context};
+        doubt = doubt || ruby_doubts_.contains(asked);
         // A module stands before the superclass, and of two modules the last
         // one included: `prepend` can change which, so each is an answer.
         const bool mixin = rec(base.file).surface().defs.kind[base.def] == DefKind::module;
@@ -64,13 +68,15 @@ std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string
         doubt = doubt || (mixin && std::ranges::any_of(*inherited, [&](SymRef m) {
                               return rec(m.file).is_static(m.def);
                           }));
-        auto& into = o.surface().refs.guarded[r] != 0 ? maybe : mixin ? mixed_in : found;
+        auto& into = guarded || ruby_open_.contains(asked) ? maybe : mixin ? mixed_in : found;
         into.insert(into.end(), inherited->begin(), inherited->end());
     }
     if (!mixed_in.empty()) {
         found = std::move(mixed_in);
     }
-    // With it, its answer; without it, the others': both, neither certain.
+    // With it, its answer; without it, the others', or none: then the search
+    // goes on past the class. Both, neither certain.
+    const bool open = found.empty() && !maybe.empty();
     doubt = doubt || !maybe.empty();
     found.insert(found.end(), maybe.begin(), maybe.end());
     // Two modules may have it from the same third: once per way to it, the
@@ -80,6 +86,9 @@ std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string
     found.erase(twice.begin(), twice.end());
     if (doubt && !found.empty()) {
         ruby_doubts_.insert(key);
+    }
+    if (open) {
+        ruby_open_.insert(key);
     }
     ruby_members_[key] = found;
     return found;

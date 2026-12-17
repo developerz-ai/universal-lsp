@@ -27,15 +27,29 @@ bool class_like(DefKind kind) {
 
 Outcome Lookup::ruby_maybe_past(SymRef owner, std::string_view text, RefContext context,
                                 std::uint32_t enclosing, std::vector<SymRef> found) {
-    if (self_.language != "ruby" ||
-        !ruby_doubts_.contains({consult(text), owner.file, owner.def, context})) {
+    const RubyQuestion asked{consult(text), owner.file, owner.def, context};
+    if (self_.language != "ruby" || !ruby_doubts_.contains(asked)) {
         return Outcome::of(std::move(found), Provenance::resolved);
     }
-    auto past = nested(text, context, enclosing);
-    if (past.kind == Outcome::Kind::none) {
-        past = global(consult(text), context, false, false, enclosing);
+    if (!ruby_open_.contains(asked)) { // an answer every run has, beside one that may be
+        auto o = Outcome::of(std::move(found), Provenance::resolved);
+        o.demote();
+        return o;
     }
-    found.insert(found.end(), past.targets.begin(), past.targets.end());
+    // What the lookup finds past the class: asked once per class, name and context.
+    std::string key(text);
+    key += ' ';
+    key += std::to_string(owner.def);
+    key += static_cast<char>('0' + static_cast<int>(context));
+    auto cached = ruby_top_.find(key);
+    if (cached == ruby_top_.end()) {
+        auto past = nested(text, context, enclosing);
+        if (past.kind == Outcome::Kind::none) {
+            past = global(consult(text), context, false, false, enclosing);
+        }
+        cached = ruby_top_.emplace(key, std::move(past.targets)).first;
+    }
+    found.insert(found.end(), cached->second.begin(), cached->second.end());
     auto o = Outcome::of(std::move(found), Provenance::resolved);
     o.demote();
     return o;
@@ -100,26 +114,41 @@ Outcome Lookup::ruby_inherited_path(std::string_view receiver, std::string_view 
             }
         }
     }
+    const RubyQuestion asked{consult(first), owner->file, owner->def, RefContext::type};
+    if (ruby_open_.contains(asked)) {
+        // Held only through an ancestor that may not be there: the search goes
+        // on to the top level's path, an answer too. Asked once per file.
+        std::string q(receiver);
+        q += self_.sep;
+        q += name;
+        q += static_cast<char>('0' + static_cast<int>(context));
+        auto cached = ruby_top_.find(q);
+        if (cached == ruby_top_.end()) {
+            std::vector<SymRef> top;
+            const auto qsid = ws_.strings.find(std::string_view(q).substr(0, q.size() - 1));
+            for (const auto& e : qsid ? ws_.names.by_qname(*qsid) : std::span<const NameEntry>{}) {
+                ++ws_.candidates_examined;
+                if (e.family == self_.family && e.global && reachable(e) &&
+                    accepts(context, e.kind)) {
+                    top.push_back(e.ref);
+                }
+                if (top.size() > kCandidateCap) {
+                    break; // past the cap: no certain answer, and no more to look at
+                }
+            }
+            cached = ruby_top_.emplace(q, std::move(top)).first;
+        }
+        found.insert(found.end(), cached->second.begin(), cached->second.end());
+        auto o = Outcome::of(std::move(found), Provenance::resolved);
+        o.demote();
+        return o;
+    }
     // The ancestor's holds the first name but not the rest: Ruby stops there.
     auto o = Outcome::of(std::move(found), Provenance::resolved);
     if (o.kind == Outcome::Kind::none) {
         return none;
     }
-    if (ruby_doubts_.contains({consult(first), owner->file, owner->def, RefContext::type})) {
-        // An ancestor that may not be there: the top level's path is an answer too.
-        if (const auto qsid = ws_.strings.find(std::string(receiver) + std::string(self_.sep) +
-                                               std::string(name))) {
-            for (const auto& e : ws_.names.by_qname(*qsid)) {
-                ++ws_.candidates_examined;
-                if (e.family == self_.family && e.global && reachable(e) &&
-                    accepts(context, e.kind)) {
-                    o.targets.push_back(e.ref);
-                }
-            }
-        }
-        o = Outcome::of(std::move(o.targets), Provenance::resolved);
-        o.demote();
-    } else if (held->size() > 1) {
+    if (held->size() > 1 || ruby_doubts_.contains(asked)) {
         o.demote();
     }
     return o;

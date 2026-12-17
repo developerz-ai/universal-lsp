@@ -40,8 +40,9 @@
 //                                         `Class.new { include M }`): no
 //                                         definition is credited with it
 //   @reference.inherit.guarded            a base the class may not have: an
-//                                         `include` its body runs under a
-//                                         condition (Ruby `include M if x`)
+//                                         `include` in its body that is no
+//                                         statement of it (an arm, a loop, a
+//                                         block); in a method, no class's
 //   @reference.write.also                 a second use of the name, beside the one
 //                                         another pattern reports (Ruby's
 //                                         `x.level += 1` calls `level`, then

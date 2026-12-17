@@ -281,6 +281,8 @@ private:
     FlatMap<RubyQuestion, std::optional<std::vector<SymRef>>> ruby_members_;
     /// Those whose answer a module that is not here may stand before.
     std::set<RubyQuestion> ruby_doubts_;
+    std::set<RubyQuestion> ruby_open_;           // the answer is a guarded base's only: may be none
+    StringMap<std::vector<SymRef>> ruby_top_;    // past a guarded base: what a name finds
     FlatMap<std::uint32_t, bool> ruby_unpinned_; // a class of this file -> a base may hold any name
 
     // Preserve the inheritance limit across a base type's named static imports.

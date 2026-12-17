@@ -44,37 +44,32 @@ void frame_all(std::string& out, const std::vector<std::string>& list) {
     }
 }
 
-/// The rules part of the hashed bytes, as 0.4.1 spelled it.
+/// The rules part of the hashed bytes: every field framed, every list behind its count.
 std::string rules_bytes(const analysis::extract::ExtractionRules& r, std::string_view types) {
     std::string out;
+    const auto number = [&out](auto value) {
+        frame(out, std::to_string(static_cast<std::int64_t>(value)));
+    };
     frame(out, r.qualifier);
     frame(out, r.setter_suffix);
+    number(r.keywords.size());
     for (const auto& k : r.keywords) {
-        frame(out, k.token + "/" + std::to_string(static_cast<int>(k.visibility)) + "/" +
-                       std::to_string(k.modifiers));
+        frame(out, k.token);
+        number(k.visibility);
+        number(k.modifiers);
     }
-    for (const auto& w : r.wrappers) {
-        frame(out, w);
-    }
-    frame(out, std::to_string(static_cast<int>(r.name_visibility)));
-    frame(out, std::to_string(r.match_limit));
+    frame_all(out, r.wrappers);
+    number(r.name_visibility);
+    number(r.match_limit);
     const auto& rc = r.receivers;
-    std::string receivers = "receivers/";
-    for (const auto& [set, letter] :
-         {std::pair{rc.arrow, 'a'}, std::pair{rc.colon, 'c'}, std::pair{rc.type_call, 't'},
-          std::pair{rc.literal, 'l'}, std::pair{rc.any_case_literal, 'L'},
-          std::pair{rc.new_method, 'n'}}) {
-        receivers += set ? std::string(1, letter) : std::string();
+    for (const bool set :
+         {rc.arrow, rc.colon, rc.type_call, rc.literal, rc.any_case_literal, rc.new_method,
+          rc.implicit_self, rc.directory_package, rc.members_only, rc.agreeing_writes}) {
+        frame(out, set ? "1" : "0");
     }
-    receivers += "/" + std::to_string(static_cast<int>(rc.declarations)) + "/";
-    receivers += rc.implicit_self ? "s" : "";
-    receivers += rc.directory_package ? "d" : "";
-    receivers += rc.members_only ? "m" : "";
-    receivers += rc.agreeing_writes ? "w" : "";
-    frame(out, receivers + "/" + std::to_string(static_cast<int>(rc.unseen_names)));
-    if (!types.empty()) {
-        frame(out, types);
-    }
+    number(rc.declarations);
+    number(rc.unseen_names);
+    frame(out, types);
     return out;
 }
 

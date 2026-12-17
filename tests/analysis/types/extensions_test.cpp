@@ -48,36 +48,35 @@ TEST(TypesExtensions, ALocalExtensionHidesOneOfASuperclass) {
 }
 
 // Each function's local extension is found where it is declared, not by
-// reading every other function's: four times the functions, four times the
-// work. Hand-built, so the count is the lookup's alone.
-TEST(TypesExtensions, LocalExtensionsCostWhatTheirFunctionsDo) {
+// reading every other function's: a read inside a function makes one check
+// per receiver class searched, here one. A scan of all local extensions
+// would make up to one per function, an uncounted one none: both fail.
+TEST(TypesExtensions, ALocalExtensionIsFoundWithOneCheckPerRead) {
     using namespace types;
-    const auto steps = [](int functions) {
-        TypeStore s;
-        Builtins builtins;
-        builtins.open_classes = true;
-        Solver solver(s, kDefaultBudget, builtins);
-        const auto repo = s.intern("Repo");
-        const auto find = s.intern("find");
-        (void)solver.klass(repo);
-        solver.extended(find);
-        solver.add(types::test::eq(solver.extension(repo, find), s.prim("Cache")));
-        std::vector<TermId> read;
-        for (int i = 0; i < functions; ++i) {
-            solver.enter_function();
-            solver.local_extension(repo, find);
-            read.push_back(s.fresh_var(0));
-            solver.add_read(s.nominal(repo), find, read.back(), types::test::here());
-            solver.leave_function();
-        }
-        solver.finish();
-        EXPECT_FALSE(solver.exhausted());
-        for (const auto r : read) {
-            EXPECT_EQ(types::test::show(s, solver, r), "unknown") << "its own local one hides it";
-        }
-        return static_cast<double>(solver.steps());
-    };
-    EXPECT_LT(steps(4000) / steps(1000), 4.5);
+    constexpr int functions = 1000;
+    TypeStore s;
+    Builtins builtins;
+    builtins.open_classes = true;
+    Solver solver(s, kDefaultBudget, builtins);
+    const auto repo = s.intern("Repo");
+    const auto find = s.intern("find");
+    (void)solver.klass(repo);
+    solver.extended(find);
+    solver.add(types::test::eq(solver.extension(repo, find), s.prim("Cache")));
+    std::vector<TermId> read;
+    for (int i = 0; i < functions; ++i) {
+        solver.enter_function();
+        solver.local_extension(repo, find);
+        read.push_back(s.fresh_var(0));
+        solver.add_read(s.nominal(repo), find, read.back(), types::test::here());
+        solver.leave_function();
+    }
+    solver.finish();
+    ASSERT_FALSE(solver.exhausted());
+    for (const auto r : read) {
+        EXPECT_EQ(types::test::show(s, solver, r), "unknown") << "its own local one hides it";
+    }
+    EXPECT_EQ(solver.local_extension_checks(), std::uint64_t{functions});
 }
 
 } // namespace

@@ -108,6 +108,7 @@ TermId Solver::seen_extension(const Constraint& c) {
             // A local one of these, nearer than any other: which is meant
             // depends on where the read is, and is not told.
             for (const auto* functions : locals) {
+                ++local_extension_checks_;
                 if (!step() || functions->contains(at)) {
                     return store_.unknown();
                 }

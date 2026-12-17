@@ -211,6 +211,10 @@ public:
 
     std::uint64_t steps() const noexcept { return steps_; }
 
+    /// Local extensions looked at by member reads: one per receiver class
+    /// searched in each enclosing function, never one per declared extension.
+    std::uint64_t local_extension_checks() const noexcept { return local_extension_checks_; }
+
     const std::vector<Constraint>& log() const noexcept { return log_; }
 
     const std::vector<TypeError>& errors() const noexcept { return errors_; }
@@ -346,6 +350,7 @@ private:
     std::uint64_t budget_;
     Builtins builtins_;
     std::uint64_t steps_ = 0;
+    std::uint64_t local_extension_checks_ = 0;
     bool exhausted_ = false;
     bool final_ = false;
     /// finish() got stuck once: generic member reads may now be decided.

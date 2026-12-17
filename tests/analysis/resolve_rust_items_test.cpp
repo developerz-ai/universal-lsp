@@ -281,19 +281,46 @@ TEST(RustMacroBlocks, AStandardMacroIsProvenBeforeItIsTrusted) {
     expect(kept, "src/lib.rs:value -calls[resolved]-> src/lib.rs:f");
 }
 
-// Which macro block holds a use is found without reading every block of the file.
+// Which macro block holds a use is found without reading every block of the file,
+// every import of it, or every block a nested one ended in.
 TEST(RustMacroBlocks, FindingTheBlockReadsFewOfThem) {
-    const auto work = [](int n) {
-        std::string text = "macro_rules! def { () => {} }\nfn f() {}\n";
-        for (int i = 0; i < n; ++i) {
-            text += "fn g" + std::to_string(i) + "() { def!(); f(); }\n";
-        }
+    const auto work = [](const std::string& text) {
         graph::CodeGraph g;
         test::load(g, {{"src/lib.rs", text}});
         return g.resolver().stats().candidates_examined;
     };
-    const auto few = work(40);
-    EXPECT_LT(work(400), 15 * few);
+    const std::string head = "mod m;\nmacro_rules! def { () => {} }\nfn f() {}\n";
+    const auto flat = [&](int n) {
+        std::string text = head;
+        for (int i = 0; i < n; ++i) {
+            text += "use crate::m::g" + std::to_string(i) + ";\n";
+            text += "fn g" + std::to_string(i) + "() { def!(); f(); }\n";
+            text += "fn p" + std::to_string(i) + "() { println!(\"x\"); f(); }\n";
+        }
+        return work(text);
+    };
+    // Each block holds the next, then calls `f` after it ended.
+    const auto nested = [&](int n) {
+        std::string text = head + "fn run() {";
+        for (int i = 0; i < n; ++i) {
+            text += " def!(); {";
+        }
+        for (int i = 0; i < n; ++i) {
+            text += " } f();\n";
+        }
+        return work(text + "}\n");
+    };
+    EXPECT_LT(flat(400), 15 * flat(40));
+    EXPECT_LT(nested(400), 15 * nested(40));
+}
+
+// A `mod` in a block is a scope of its own: a macro called around it writes no item
+// into it.
+TEST(RustMacroBlocks, AModuleInABlockIsNoPartOfIt) {
+    const auto found =
+        edges({{"src/lib.rs", "macro_rules! def { () => {} }\n"
+                              "fn run() { def!(); mod m { fn f() {} fn g() { f(); } } }\n"}});
+    expect(found, "src/lib.rs:run::m::g -calls[resolved]-> src/lib.rs:run::m::f");
 }
 
 // A path of any depth is read without recursion: one of 230 000 segments, a line

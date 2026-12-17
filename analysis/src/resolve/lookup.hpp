@@ -17,6 +17,7 @@
 #include "keyword_args_fwd.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
+#include "rust_macro_blocks.hpp"
 #include "rust_paths.hpp"
 
 #include <map>
@@ -440,11 +441,11 @@ private:
     RustSpace rust_space(std::uint32_t def) const;
     /// What `text` alone is inside `enclosing`.
     RustFound rust_visible(std::string_view text, RustNeed need, std::uint32_t enclosing);
-    /// Where the innermost block around `at` begins that calls a macro which may write
-    /// items into it.
+    /// Where the innermost block of the module around `at` begins that calls a macro
+    /// which may write items into it.
     std::optional<std::uint32_t> rust_macro_block(std::uint32_t at);
-    /// Standard macro `name` may be another one here.
-    bool rust_macro_renamed(Sid name, std::uint32_t at);
+    /// Standard macro `name` may be another one in this file.
+    bool rust_macro_renamed(Sid name);
     /// `path::name`.
     Outcome rust_path(std::string_view path, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
@@ -487,7 +488,8 @@ private:
     std::vector<std::string>& stems_;
     /// Re-export statements (file << 32 | import) whose stems are in stems_.
     FlatSet<std::uint64_t> stemmed_;
-    FlatSet<Sid> rust_stems_; // in stems_
+    FlatSet<Sid> rust_stems_;                     // in stems_
+    std::optional<RustOpaqueBlocks> rust_opaque_; // worked out at the first use
     /// Definitions whose type is a path, walked one inside another (type_of).
     std::uint8_t walks_ = 0;
 };

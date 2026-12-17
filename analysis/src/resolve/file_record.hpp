@@ -175,11 +175,10 @@ struct FileRecord {
     Index rust_qualified;
 
     /// Rust: each block of FileFacts::macro_blocks once, by where it begins, with the
-    /// nearest one around it (kNone at the top) and the standard macros it calls
-    /// (every other call makes it opaque whatever the names say).
+    /// standard macros it calls (every other call makes it opaque whatever the names
+    /// say).
     struct MacroBlock {
         extract::Span span;
-        std::uint32_t around = extract::kNone;
         bool opaque = false;
         std::vector<Sid> standard;
     };

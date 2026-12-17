@@ -79,50 +79,54 @@ void Lookup::rust_depend(RustTrace trace) {
 }
 
 std::optional<std::uint32_t> Lookup::rust_macro_block(std::uint32_t at) {
-    // The last block to begin at or before `at`; those around it that hold `at` are
-    // the ones around `at`, the innermost first.
-    const auto& blocks = self_.macro_blocks;
-    const auto after = std::ranges::upper_bound(blocks, at, {},
-                                                [](const auto& block) { return block.span.begin; });
-    auto b =
-        after == blocks.begin() ? kNone : static_cast<std::uint32_t>(after - blocks.begin() - 1);
-    for (; b != kNone; b = blocks[b].around) {
-        ++ws_.candidates_examined;
-        const auto& block = blocks[b];
-        if (at < block.span.end &&
-            (block.opaque || std::ranges::any_of(block.standard, [&](Sid name) {
-                 return rust_macro_renamed(name, at);
-             }))) {
-            return block.span.begin;
+    ++ws_.candidates_examined;
+    if (!rust_opaque_) {
+        // Once a file: which blocks may have items written into them, and the modules
+        // that start a scope of their own inside one.
+        std::vector<std::pair<Sid, bool>> renamed; // asked already
+        const auto is_renamed = [&](Sid name) {
+            const auto seen = std::ranges::find(renamed, name, &std::pair<Sid, bool>::first);
+            if (seen != renamed.end()) {
+                return seen->second;
+            }
+            return renamed.emplace_back(name, rust_macro_renamed(name)).second;
+        };
+        std::vector<extract::Span> blocks;
+        std::vector<bool> opaque;
+        for (const auto& block : self_.macro_blocks) {
+            blocks.push_back(block.span);
+            opaque.push_back(block.opaque || std::ranges::any_of(block.standard, is_renamed));
         }
+        std::vector<extract::Span> modules;
+        for (std::uint32_t row = 0; row < facts_.defs.size(); ++row) {
+            if (facts_.defs.kind[row] == DefKind::module) {
+                modules.push_back(facts_.defs.range[row].bytes);
+            }
+        }
+        rust_opaque_.emplace(blocks, opaque, modules);
     }
-    return std::nullopt;
+    return rust_opaque_->around(at);
 }
 
-bool Lookup::rust_macro_renamed(Sid name, std::uint32_t at) {
+bool Lookup::rust_macro_renamed(Sid name) {
     // `println!` is the standard one unless a macro of its name is declared in the
-    // workspace, or what is in view at `at` may bring another in: a `use` that binds
-    // the name, a glob through which the name leads anywhere or out of the workspace,
-    // or a crate named alone (`#[macro_use] extern crate`).
+    // workspace, or a `use` of this file may bring another in: one that binds the
+    // name, a glob through which the name leads anywhere or out of the workspace, or
+    // a crate named alone (`#[macro_use] extern crate`).
     const auto text = ws_.strings.str(name);
     consult(text);
     if (std::ranges::any_of(ws_.names.by_name(name),
                             [](const auto& e) { return e.kind == DefKind::macro; })) {
         return true;
     }
-    const auto& uses = ws_.rust.uses(file_);
-    bool renamed = std::ranges::any_of(
-        uses.all, [](const RustUse& use) { return use.path.size() == 1 && !use.glob; });
-    uses.named.around(name, at, [&](const auto&) {
-        renamed = true;
-        return false;
-    });
     RustTrace trace;
-    uses.globs.around(0, at, [&](const auto& entry) {
-        const auto through =
-            ws_.rust.through(file_, uses.all[entry.row], text, RefContext::call, trace);
-        renamed = renamed || !through.refs.empty() || through.external;
-        return !renamed;
+    const auto renamed = std::ranges::any_of(ws_.rust.uses(file_).all, [&](const RustUse& use) {
+        ++ws_.candidates_examined;
+        if (!use.glob) {
+            return use.path.size() == 1 || use.bound == text;
+        }
+        const auto through = ws_.rust.through(file_, use, text, RefContext::call, trace);
+        return !through.refs.empty() || through.external;
     });
     rust_depend(trace);
     return renamed;

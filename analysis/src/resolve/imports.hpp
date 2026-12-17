@@ -106,6 +106,10 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws);
 ImportResolution resolve_elixir(const ImportRequest& r, const Workspace& ws);
 void watch_import(Workspace& ws, std::string_view language, std::string_view spec,
                   ImportResolution& imp, FlatSet<Sid>& consulted);
+/// How the spec of PHP's `use function A\\f` starts.
+inline constexpr std::string_view kPhpFunction = "function ";
+/// The files declaring function `A\\f`.
+ImportResolution resolve_php_function(const ImportRequest& r, const Workspace& ws);
 /// PHP `use A\\B\\C`: composer.json PSR-4 rules. A `require` path is the
 /// plugin's.
 ImportResolution resolve_psr4(const ImportRequest& r, const FileSet& files,

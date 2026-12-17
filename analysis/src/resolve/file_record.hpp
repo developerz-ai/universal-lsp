@@ -110,6 +110,7 @@ struct FileRecord {
         const auto& f = surface();
         spec = spec.starts_with("static ") ? spec.substr(7) : spec;
         if (language == "php") {
+            spec = spec.starts_with("function ") ? spec.substr(9) : spec;
             if (spec.starts_with('\\')) {
                 spec.remove_prefix(1);
             }

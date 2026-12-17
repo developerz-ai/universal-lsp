@@ -170,6 +170,44 @@ std::uint64_t work(const std::string& path, const std::string& text) {
     return g.resolver().stats().candidates_examined;
 }
 
+// PSR-4 autoloads classes: a function is found by its name, wherever it is declared.
+TEST(PhpUseFunction, IsNotAClassImport) {
+    const std::string shapes = "<?php\nnamespace App;\nfunction area() {}\nfunction edge() {}\n"
+                               "class format {}\n";
+    graph::CodeGraph g;
+    test::load(g,
+               {{"composer.json", R"({"autoload": {"psr-4": {"App\\": "src/"}}})"},
+                {"lib/text.php", "<?php\nnamespace App;\nfunction format() {}\n"},
+                {"src/format.php", shapes},
+                {"src/LIMIT.php", "<?php\nnamespace App;\nconst LIMIT = 1;\n"},
+                {"index.php", "<?php\nnamespace Web;\nuse function App\\format as fmt, App\\area;\n"
+                              "use function App\\{edge as side, missing};\nuse const App\\LIMIT;\n"
+                              "use App\\format;\n"
+                              "function go(format $f) { fmt(); area(); side(); missing(); }\n"}});
+    EXPECT_EQ(test::reference_edges(g),
+              "index.php -imports[resolved]-> lib/text.php\n"
+              "index.php -imports[resolved]-> src/format.php\n"
+              "index.php:Web::go -calls[resolved]-> lib/text.php:App::format\n"
+              "index.php:Web::go -calls[resolved]-> src/format.php:App::area\n"
+              "index.php:Web::go -calls[resolved]-> src/format.php:App::edge\n"
+              "index.php:Web::go -references[resolved]-> src/format.php:App::format\n");
+}
+
+// Two files declare it (a polyfill, say): which one is loaded is not known.
+TEST(PhpUseFunction, DeclaredTwiceIsACandidate) {
+    const std::string text = "<?php\nnamespace App;\nfunction format() {}\n";
+    graph::CodeGraph g;
+    test::load(g,
+               {{"a.php", text},
+                {"b.php", text},
+                {"index.php", "<?php\nuse function App\\format;\nfunction go() { format(); }\n"}});
+    EXPECT_EQ(test::reference_edges(g),
+              "index.php -imports[resolved]-> a.php\n"
+              "index.php -imports[resolved]-> b.php\n"
+              "index.php:go -calls_candidate[heuristic of 2]-> a.php:App::format\n"
+              "index.php:go -calls_candidate[heuristic of 2]-> b.php:App::format\n");
+}
+
 // Every function has a `repo` of its own, and an import of `f`.
 TEST(ImportWork, AFunctionReadsNoOtherFunctionsNames) {
     const auto file = [](int n) {

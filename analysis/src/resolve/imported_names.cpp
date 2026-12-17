@@ -166,6 +166,14 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
     auto scope = extract::kNone;
     const bool scoped = !self_.import_scopes.empty();
     const auto in_scope = [&](std::uint32_t row) {
+        if (self_.language == "php") { // a function and a class can both be called `f`
+            const auto& facts = self_.surface();
+            const bool function =
+                facts.str(facts.imports.spec[row]).starts_with(detail::kPhpFunction);
+            if (function != (context == extract::RefContext::call)) {
+                return false;
+            }
+        }
         return !scoped || self_.import_scopes[row] == scope;
     };
     if (!rows.empty() && scoped) {

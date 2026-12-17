@@ -194,6 +194,8 @@ TEST(PhpReceivers, ABareCallIsNeverAMethod) {
     EXPECT_EQ(found.find("calls[resolved]-> b.php"), std::string::npos)
         << "`count()` is PHP's, not `$this->count()`\n"
         << found;
+    EXPECT_NE(found.find("b.php:B::Bag::go -calls[resolved]-> a.php:A::open\n"), std::string::npos)
+        << found;
 }
 
 // Only writes that agree give a name a type (`agreeing_writes`): the one `new`

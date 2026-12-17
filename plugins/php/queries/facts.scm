@@ -33,7 +33,7 @@
 ; use Shop\Money\Amount; — a class the autoloader finds, not a file. Each
 ; clause is its own import (`use A, B;`); `use X\Route as R;` binds R; a bare
 ; `use Foo;` is a global class (composer's "" prefix may map it). Left out:
-; `use function` / `use const` (PSR-4 autoloads classes only).
+; `use const`.
 (namespace_use_declaration
   (namespace_use_clause
     !type . (qualified_name (name) @import.name .) @import.source .) @import)
@@ -53,6 +53,28 @@
       !type . (qualified_name (name) @import.name .) @import.source .) @import
     (namespace_use_clause
       !type . [(name) (qualified_name)] @import.source
+      alias: (name) @import.name) @import]))
+; use function Shop\area, Shop\{first, second as other}; — found by the name a
+; file declares, not by PSR-4, which autoloads classes only.
+(namespace_use_declaration
+  (namespace_use_clause
+    type: "function" . (qualified_name (name) @import.name .) @import.source .) @import)
+(namespace_use_declaration
+  (namespace_use_clause
+    type: "function" . (name) @import.source @import.name .) @import)
+(namespace_use_declaration
+  (namespace_use_clause
+    type: "function" . [(name) (qualified_name)] @import.source
+    alias: (name) @import.name) @import)
+(namespace_use_declaration
+  type: "function"
+  (namespace_name) @import.prefix
+  body: (namespace_use_group [
+    (namespace_use_clause . (name) @import.source @import.name .) @import
+    (namespace_use_clause
+      . (qualified_name (name) @import.name .) @import.source .) @import
+    (namespace_use_clause
+      . [(name) (qualified_name)] @import.source
       alias: (name) @import.name) @import]))
 
 ; `__construct(private Repo $repo)` declares the property too.

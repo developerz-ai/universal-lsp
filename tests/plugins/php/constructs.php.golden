@@ -101,6 +101,9 @@ ref import Repo @7:19-7:23 in=Example\Shop recv=Example\Store
 ref import Row @8:29-8:32 in=Example\Shop
 ref import Kind @9:20-9:24 in=Example\Shop
 ref import Lvl @9:35-9:38 in=Example\Shop
+ref import helper @10:27-10:33 in=Example\Shop recv=Example\Util
+ref import first @11:28-11:33 in=Example\Shop
+ref import other @11:45-11:50 in=Example\Shop
 ref import __DIR__ @14:14-14:21 in=Example\Shop
 ref call define @18:1-18:7 in=Example\Shop
 ref call define @19:1-19:7 in=Example\Shop
@@ -181,6 +184,9 @@ import "Example\\Store\\Repo" @7:5-7:23 names=Repo
 import "Example\\Store\\Record" @8:5-8:32 names=Row
 import "Example\\Kinds\\Kind" @9:20-9:24 names=Kind
 import "Example\\Kinds\\Level" @9:26-9:38 names=Lvl
+import "function Example\\Util\\helper" @10:5-10:33 names=helper
+import "function Example\\Util\\first" @11:28-11:33 names=first
+import "function Example\\Util\\second" @11:35-11:50 names=other
 import "__DIR__/bootstrap.php" @14:1-14:40 names=__DIR__
 import "config.php" @15:1-15:21
 

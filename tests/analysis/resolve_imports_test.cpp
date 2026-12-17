@@ -376,19 +376,6 @@ TEST(Resolve, KotlinNamedImportsFindTheDeclaringFile) {
         << test::reference_edges(g);
 }
 
-// PSR-4 autoloads classes: `use function` / `use const` are not class imports.
-TEST(Resolve, PhpUseFunctionIsNotAClassImport) {
-    CodeGraph g;
-    test::load(g,
-               {{"composer.json", R"({"autoload": {"psr-4": {"App\\": "src/"}}})"},
-                {"src/format.php", "<?php\nnamespace App;\nfunction format() {}\n"},
-                {"src/LIMIT.php", "<?php\nnamespace App;\nconst LIMIT = 1;\n"},
-                {"index.php", "<?php\nuse function App\\format as fmt;\nuse const App\\LIMIT;\n"}});
-    for (const auto& line : g.dump_edges()) {
-        EXPECT_EQ(line.find("-imports"), std::string::npos) << line;
-    }
-}
-
 TEST(Resolve, KotlinDeclarationWinsOverANearerDirectoryWithoutTheName) {
     CodeGraph g;
     test::load(g,

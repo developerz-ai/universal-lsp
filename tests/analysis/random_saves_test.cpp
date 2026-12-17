@@ -77,7 +77,16 @@ TEST(RandomSavesOfScopedImports, LeaveWhatAFreshGraphSays) {
         {"u.py", "from a import f\ndef one():\n    from b import f, g\n    f()\n    g()\n"
                  "def two():\n    from b import make\n    make().go()\n    f()\n"
                  "class C:\n    from b import f\n    def m(self):\n        f()\n"}};
-    for (const auto& project : {rust, python}) {
+    const test::Project php{
+        {"composer.json", "{\"autoload\": {\"psr-4\": {\"App\\\\\": \"src/\"}}}"},
+        {"lib/text.php", "<?php\nnamespace App;\nfunction format() {}\nfunction area() {}\n"},
+        {"src/Shape.php", "<?php\nnamespace App;\nclass Shape { public function go() {} }\n"
+                          "function area(): Shape { return new Shape(); }\n"},
+        {"index.php",
+         "<?php\nnamespace Web;\nuse function App\\format as fmt;\n"
+         "use function App\\{area, gone as away};\nuse App\\Shape;\n"
+         "function go() { fmt(); area()->go(); away(); }\nfunction fmt2() { go(); }\n"}};
+    for (const auto& project : {rust, python, php}) {
         for (std::uint32_t seed = 1; seed <= 12; ++seed) {
             test::RandomSaves saves(project, seed);
             for (int edit = 0; edit < 60; ++edit) {

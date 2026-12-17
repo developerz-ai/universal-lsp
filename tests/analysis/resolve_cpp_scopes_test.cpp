@@ -266,6 +266,10 @@ TEST(CppScopes, ACommentBeforeColonColonDoesNotMakeItGlobal) {
     }
     EXPECT_FALSE(
         targets(lib + "int run() { return /* a */ ::f(); }\n", "run").contains("m.cpp:ns::f"));
+    // A line that is all comment or directive stands before nothing.
+    const std::string note = "  // a note longer than the reach of one look back, to be sure\n";
+    EXPECT_EQ(targets(lib + "void run() {\n" + note + note + "#ifdef X\n::f(); }\n", "run"),
+              (Found{"m.cpp:f"}));
 }
 
 TEST(CppScopes, TheFirstSegmentIsTheNearestNamespace) {

@@ -191,7 +191,9 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
     }
     constexpr std::string_view here = "__DIR__";
     const bool from_here = std::ranges::find(request.bound, here) != request.bound.end();
-    if (lang == "php" && request.spec.starts_with(detail::kPhpFunction)) {
+    // `use function A\f` binds a name; `require 'function x.php'` binds none.
+    if (lang == "php" && !request.bound.empty() && !from_here &&
+        request.spec.starts_with(detail::kPhpFunction)) {
         return detail::resolve_php_function(request, ws);
     }
     if (lang == "php" && !request.bound.empty() && !from_here) {

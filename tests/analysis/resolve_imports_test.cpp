@@ -114,6 +114,15 @@ TEST(Resolve, PhpRequireWithBackslashesIsAPath) {
         << test::reference_edges(g);
 }
 
+// A path may start like a `use function`: binding no name, it is a path still.
+TEST(Resolve, PhpRequireOfAFileNamedFunctionIsAPath) {
+    CodeGraph g;
+    test::load(g, {{"function helpers.php", "<?php\nfunction helper() {}\n"},
+                   {"index.php", "<?php\nrequire 'function helpers.php';\n"}});
+    EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> function helpers.php"))
+        << test::reference_edges(g);
+}
+
 // The workspace root is a valid PSR-4 directory, also spelled as its absolute
 // path. A `use` (it binds a name) goes to PSR-4 only, a `require` (it binds
 // none) to the file resolvers only: `use App\User` never takes `App/User.php`

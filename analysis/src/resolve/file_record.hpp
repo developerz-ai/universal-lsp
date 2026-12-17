@@ -27,6 +27,16 @@
 
 namespace ulsp::analysis::resolve {
 
+/// PHP's names of functions and namespaces are one in any case: the key they are
+/// found by. ASCII alone, as PHP folds them.
+inline std::string php_folded(std::string_view name) {
+    std::string out(name);
+    std::ranges::transform(out, out.begin(), [](char c) {
+        return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    });
+    return out;
+}
+
 /// Name -> rows, as two parallel arrays sorted by name (rows ascending within
 /// a name): 8 bytes a row. A hash map of vectors paid a bucket, a vector and
 /// its allocation per name, in every file — the resolver's largest table.
@@ -109,8 +119,11 @@ struct FileRecord {
     bool declares_import(std::string_view spec, std::uint32_t row) const {
         const auto& f = surface();
         spec = spec.starts_with("static ") ? spec.substr(7) : spec;
+        if (language == "php" && spec.starts_with(detail::kPhpFunction)) {
+            return php_folded(f.str(f.defs.qualified_name[row])) ==
+                   php_folded(detail::php_qualified(spec.substr(detail::kPhpFunction.size())));
+        }
         if (language == "php") {
-            spec = spec.starts_with("function ") ? spec.substr(9) : spec;
             if (spec.starts_with('\\')) {
                 spec.remove_prefix(1);
             }
@@ -139,6 +152,16 @@ struct FileRecord {
     std::vector<Sid> def_name;
     std::vector<Sid> def_qname;
     std::vector<Sid> def_type;
+
+    /// PHP functions whose name or qualified name has a capital, by their
+    /// php_folded() ones: indexed under both, in by_name and in Workspace::names.
+    struct Folded {
+        std::uint32_t def;
+        Sid name;
+        Sid qname;
+    };
+
+    std::vector<Folded> folded;
     /// Every definition, by name: local-scope lookup.
     Index by_name;
     /// Top-level definitions, by name: the module's export table.

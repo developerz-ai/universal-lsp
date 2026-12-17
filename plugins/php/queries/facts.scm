@@ -76,6 +76,17 @@
     (namespace_use_clause
       . [(name) (qualified_name)] @import.source
       alias: (name) @import.name) @import]))
+; use Shop\{Item, function open as load}; — a group of classes with a function in it.
+(namespace_use_declaration
+  !type
+  (namespace_name) @import.prefix
+  body: (namespace_use_group [
+    (namespace_use_clause type: "function" . (name) @import.source @import.name .) @import
+    (namespace_use_clause
+      type: "function" . (qualified_name (name) @import.name .) @import.source .) @import
+    (namespace_use_clause
+      type: "function" . [(name) (qualified_name)] @import.source
+      alias: (name) @import.name) @import]))
 
 ; `__construct(private Repo $repo)` declares the property too.
 (property_promotion_parameter

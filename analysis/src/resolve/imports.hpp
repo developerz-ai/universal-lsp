@@ -108,6 +108,17 @@ void watch_import(Workspace& ws, std::string_view language, std::string_view spe
                   ImportResolution& imp, FlatSet<Sid>& consulted);
 /// How the spec of PHP's `use function A\\f` starts.
 inline constexpr std::string_view kPhpFunction = "function ";
+
+/// PHP's `\\App\\Text\\f` or `App\\Text\\f` as a qualified name: `App::Text::f`.
+inline std::string php_qualified(std::string_view name) {
+    name.remove_prefix(name.starts_with('\\') ? 1 : 0);
+    std::string out;
+    for (const char c : name) {
+        out += c == '\\' ? std::string_view("::") : std::string_view(&c, 1);
+    }
+    return out;
+}
+
 /// The files declaring function `A\\f`.
 ImportResolution resolve_php_function(const ImportRequest& r, const Workspace& ws);
 /// PHP `use A\\B\\C`: composer.json PSR-4 rules. A `require` path is the

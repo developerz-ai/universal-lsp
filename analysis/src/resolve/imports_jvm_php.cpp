@@ -174,15 +174,13 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
 }
 
 ImportResolution resolve_php_function(const ImportRequest& r, const Workspace& ws) {
-    auto spec = r.spec.substr(kPhpFunction.size());
-    spec.remove_prefix(spec.starts_with('\\') ? 1 : 0);
-    const auto cut = spec.rfind('\\');
+    // A function's name is one in any case, its namespace's too: found by the folded
+    // name, which a declaration with capitals is indexed under as well.
+    const auto name = php_folded(php_qualified(r.spec.substr(kPhpFunction.size())));
+    const auto cut = name.rfind("::");
     ImportResolution out;
-    out.original = std::string(spec.substr(cut == std::string_view::npos ? 0 : cut + 1));
+    out.original = name.substr(cut == std::string::npos ? 0 : cut + 2);
     out.declaring_only = true;
-    const auto name = cut == std::string_view::npos
-                          ? out.original
-                          : std::string(spec.substr(0, cut)) + "::" + out.original;
     if (const auto sid = ws.strings.find(name)) {
         for (const auto& e : ws.names.by_qname(*sid)) {
             if (e.kind == extract::DefKind::function &&

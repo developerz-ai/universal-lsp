@@ -5,14 +5,51 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#if defined(__APPLE__)
+#include <sys/acl.h>
+#endif
 #include <unistd.h>
 
 #include <cerrno>
 #include <charconv>
+#include <memory>
 #include <system_error>
+#include <type_traits>
 
 namespace ulsp::watch {
 namespace {
+
+/// Whether an access control list of `dir` lets some account add, remove or rename
+/// what is in it: the mode bits do not say. Only macOS keeps such lists on the paths
+/// it watches here; elsewhere no watcher uses markers.
+bool lets_others_change(const std::filesystem::path& dir) {
+#if defined(__APPLE__)
+    const std::unique_ptr<std::remove_pointer_t<acl_t>, decltype([](acl_t a) { ::acl_free(a); })>
+        acl(::acl_get_link_np(dir.c_str(), ACL_TYPE_EXTENDED));
+    if (acl == nullptr) {
+        return errno != ENOENT; // ENOENT: no list at all; any other failure, assume the worst
+    }
+    bool lets = false;
+    acl_entry_t entry = nullptr;
+    for (int which = ACL_FIRST_ENTRY; !lets && ::acl_get_entry(acl.get(), which, &entry) == 0;
+         which = ACL_NEXT_ENTRY) {
+        acl_tag_t tag{};
+        acl_permset_t perms = nullptr;
+        if (::acl_get_tag_type(entry, &tag) != 0 || ::acl_get_permset(entry, &perms) != 0) {
+            lets = true;
+            break;
+        }
+        lets = tag == ACL_EXTENDED_ALLOW && (::acl_get_perm_np(perms, ACL_DELETE_CHILD) == 1 ||
+                                             ::acl_get_perm_np(perms, ACL_ADD_FILE) == 1 ||
+                                             ::acl_get_perm_np(perms, ACL_ADD_SUBDIRECTORY) == 1 ||
+                                             ::acl_get_perm_np(perms, ACL_DELETE) == 1);
+    }
+    return lets;
+#else
+    static_cast<void>(dir);
+    return false;
+#endif
+}
 
 [[noreturn]] void fail(const std::string& path, const std::string& why) {
     throw core::IoError("watch::MarkerDir", "cannot use a directory like '" + path + "': " + why,
@@ -38,7 +75,7 @@ MarkerDir::MarkerDir(const std::filesystem::path& parent) {
         }
         const bool others_write = (dir.st_mode & (S_IWGRP | S_IWOTH)) != 0;
         if ((dir.st_uid != ::geteuid() && dir.st_uid != 0) ||
-            (others_write && (dir.st_mode & S_ISVTX) == 0)) {
+            (others_write && (dir.st_mode & S_ISVTX) == 0) || lets_others_change(at)) {
             fail(at.string(), "another account can rename what is in it, or it");
         }
         if (at == at.root_path()) {

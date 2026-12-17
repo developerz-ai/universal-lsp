@@ -22,8 +22,8 @@ class MarkerDir {
 public:
     /// Makes it in `parent`. Throws IoError when it cannot, when what it opened is not a
     /// directory only this account can use, or when another account could put one in its
-    /// place, here or in any directory above: an event names a path, and a forged one
-    /// would pass for the marker.
+    /// place, here or in any directory above, by its mode or by an access control list: an event
+    /// names a path, and a forged one would pass for the marker.
     explicit MarkerDir(const std::filesystem::path& parent);
     /// Removes it if it is still the one at its path, and empty.
     ~MarkerDir();

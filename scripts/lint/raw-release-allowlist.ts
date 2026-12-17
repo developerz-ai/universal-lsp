@@ -12,6 +12,11 @@ export interface Allowed {
 
 export const ALLOWLIST: Allowed[] = [
   {
+    file: 'engine/src/watch/marker_dir.cpp',
+    code: 'const std::unique_ptr<std::remove_pointer_t<acl_t>, decltype([](acl_t a) { ::acl_free(a); })>',
+    reason: 'The unique_ptr deleter that owns a macOS ACL.',
+  },
+  {
     file: 'analysis/include/analysis/parse/ts_handles.hpp',
     code: '~TreeCursor() { ts_tree_cursor_delete(&cursor_); }',
     reason: 'TreeCursor is the wrapper for TSTreeCursor.',

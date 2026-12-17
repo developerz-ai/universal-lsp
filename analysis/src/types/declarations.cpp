@@ -150,12 +150,13 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     }
     receiver_first_ = kNoId; // a method without parameters leaves it to no one
     // A parameter spelled outside the list (`x => x`): no type, but declared,
-    // so the body never reads an outer `x` instead, and counted.
+    // so the body never reads an outer `x` instead, and counted. C#'s is the
+    // list itself, which parameters() declared and counted already.
     auto counted = arity;
     for (const auto c : named(n)) {
         const auto* cr = rule(c);
         if (cr != nullptr && cr->role == Role::identifier && !ts_node_eq(c, field(n, r.name)) &&
-            !ts_node_eq(c, field(n, r.body))) {
+            !ts_node_eq(c, field(n, r.body)) && !ts_node_eq(c, field(n, r.parameters))) {
             declare_unknown(c);
             ++counted.min;
             ++counted.max;

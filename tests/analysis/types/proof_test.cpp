@@ -216,7 +216,9 @@ TEST(TypesHeaders, AnInheritedNameHidesTheOuterClasss) {
     };
     EXPECT_EQ(java("class In"), "Store");
     EXPECT_EQ(java("class In extends Far"), "<none>") << "Far may have one";
-    EXPECT_EQ(java("class In extends Base"), "<none>");
+    EXPECT_EQ(java("class In extends Base"), "Cache");
+    EXPECT_EQ(java("static class Plain { int n; } class In extends Plain"), "Store")
+        << "this file shows that it has none";
     EXPECT_EQ(at("csharp",
                  kTwo + "class Outer { static Store s; class In : Far { void F() "
                         "{ var x = s; } } }\n",

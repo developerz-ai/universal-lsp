@@ -28,6 +28,12 @@ bool rust_associated(const FileRecord& r, std::uint32_t def) {
            name.substr(0, name.rfind(r.sep)) != facts.str(facts.defs.qualified_name[parent]);
 }
 
+bool rust_out_of_line(const FileRecord& r, std::uint32_t def) {
+    const auto& defs = r.surface().defs;
+    return r.language == "rust" && defs.kind[def] == DefKind::module &&
+           defs.signature[def].end == defs.range[def].bytes.end; // no body after the head
+}
+
 std::uint32_t Lookup::rust_around(std::uint32_t enclosing) const {
     const auto& range = facts_.defs.range;
     const auto holds = [&](std::uint32_t def) {
@@ -56,8 +62,12 @@ RustSpace Lookup::rust_space(std::uint32_t def) const {
 }
 
 void Lookup::rust_depend(RustTrace trace) {
+    const bool asks_roots = ws_.rust.asks_roots(file_);
     for (const std::string_view root : {"lib", "main"}) { // where the crate starts
         trace.stems.insert(ws_.strings.intern(root));
+        if (asks_roots) { // and whether a `mod lib;` above makes one no root
+            trace.names.insert(ws_.strings.intern(root));
+        }
     }
     consulted_.insert(trace.names.begin(), trace.names.end());
     for (const auto stem : trace.stems) {
@@ -152,11 +162,21 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
         }
     }
     if (!items.empty()) {
-        RustFound found;
+        RustFound local;
         for (const auto item : items) {
-            found.refs.push_back({file_, item});
+            local.refs.push_back({file_, item});
         }
-        return done(std::move(found));
+        // An item of a block is seen in that block alone, and which block the facts
+        // do not say: away from the item, what the module has is as likely meant.
+        const bool within = std::ranges::any_of(items, [&](std::uint32_t item) {
+            return defs.range[item].bytes.begin <= at && at < defs.range[item].bytes.end;
+        });
+        if (const auto outer = within ? RustFound{} : ws_.rust.item(here, text, need, here, trace);
+            !outer.refs.empty() || outer.external) {
+            local.add(outer);
+            local.doubt = true;
+        }
+        return done(std::move(local));
     }
     auto found = ws_.rust.item(here, text, need, here, trace);
     if (found.refs.empty() && !found.external && macro != kNone) {

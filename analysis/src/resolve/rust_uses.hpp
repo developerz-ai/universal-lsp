@@ -10,7 +10,9 @@
 #include "file_set.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -68,9 +70,16 @@ struct RustCrate {
 /// Where a file's modules are, worked out once per file.
 class RustLayout {
 public:
-    explicit RustLayout(const FileSet& files) : files_(files) {}
+    /// Whether the crate of `root` declares the module `path` (`tools`, `lib`) below it.
+    using Declares = std::function<bool(FileId root, std::span<const std::string> path)>;
 
-    void clear() { places_.clear(); }
+    RustLayout(const FileSet& files, Declares declares)
+        : files_(files), declares_(std::move(declares)) {}
+
+    void clear() {
+        places_.clear();
+        owned_.clear();
+    }
 
     const std::optional<RustCrate>& crate(FileId file) { return place(file).crate; }
 
@@ -84,17 +93,34 @@ public:
     /// `inner` is `outer` or a module inside it: it sees what is private there.
     bool inside(const RustSpace& inner, const RustSpace& outer);
 
+    /// Which crate `file` is in turned on what a crate above declares
+    /// (`mod tools { mod lib; }`): a change to one named lib or main can move it.
+    bool asks_roots(FileId file) { return place(file).asks_roots; }
+
 private:
     struct Place {
         std::optional<RustCrate> crate;
         bool root = false;
+        bool asks_roots = false;
         std::string dir; // module_dir() of the file's own module
     };
 
     const Place& place(FileId file);
+    std::optional<RustCrate> crate_of(FileId file, bool& asked);
+    std::vector<FileId> roots_in(std::string_view dir, bool& asked);
+    /// A lib.rs or main.rs that a crate above declares as a module: no root.
+    bool owned(FileId file, bool& asked);
 
     const FileSet& files_;
+    Declares declares_;
     std::unordered_map<FileId, Place> places_; // what it hands out stays where it is
+
+    struct Owned {
+        bool is = false;
+        bool asked = false; // what a crate above declares was read
+    };
+
+    std::unordered_map<FileId, Owned> owned_;
 };
 
 } // namespace ulsp::analysis::resolve

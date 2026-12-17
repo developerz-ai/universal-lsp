@@ -43,8 +43,12 @@
 (static_item name: (identifier) @name) @definition.constant
 (field_declaration name: (field_identifier) @name) @definition.field
 (use_declaration argument: (_) @import.source) @import
-; `pub use a::B;`: what the module shows of another.
-(use_declaration (visibility_modifier) argument: (_) @import.source) @import.reexport
+; `pub use a::B;`: what the module shows of another. `pub(self)` is private, and
+; `pub(super)` or `pub(in path)` shows it to some modules alone: no re-export, so
+; a path from outside never gets a certain answer through it.
+(use_declaration
+  (visibility_modifier) @_v (#not-match? @_v "^pub\\s*\\(\\s*(self|super|in)\\b")
+  argument: (_) @import.source) @import.reexport
 (use_declaration argument: (identifier) @import.name) @import
 (use_declaration argument: (scoped_identifier name: (identifier) @import.name)) @import
 (use_declaration argument: (use_as_clause alias: (identifier) @import.name)) @import

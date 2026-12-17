@@ -29,6 +29,12 @@ std::vector<Entry> entries(const FileRecord& r);
 /// reaches it, only its type's (`Self::Error`, `Line::new`).
 bool rust_associated(const FileRecord& r, std::uint32_t def);
 
+/// Rust: `mod name;`, whose items are in a file of their own. A `mod name { ... }`
+/// has them inline, and a file where its would be is a stray one. A head on lines
+/// of its own (`mod a\n;`) reads as inline: such a module finds no file, never a
+/// wrong one.
+bool rust_out_of_line(const FileRecord& r, std::uint32_t def);
+
 FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
                         std::string_view path);
 

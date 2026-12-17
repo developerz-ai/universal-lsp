@@ -49,10 +49,15 @@ struct RustTrace {
 /// name: a change to one can give any name.
 std::string rust_uses_of(std::string_view path);
 
+/// `inner::name`, or `name` in a file's own module.
+std::string rust_joined(std::string_view inner, std::string_view name);
+
 /// Answers for one state of the workspace: clear() when a file or its facts change.
 class RustPaths {
 public:
     explicit RustPaths(Workspace& ws);
+    RustPaths(const RustPaths&) = delete; // the layout asks this one
+    RustPaths& operator=(const RustPaths&) = delete;
 
     void clear();
     const RustUses& uses(FileId file);
@@ -74,6 +79,10 @@ public:
     RustFound files(FileId file, const RustUse& use, RustTrace& trace);
     /// `mod name` stands in `in`.
     bool declares(const RustSpace& in, std::string_view name) const;
+
+    /// Whether which crate `file` is in turned on a `mod` of a crate above it.
+    bool asks_roots(FileId file) { return layout_.asks_roots(file); }
+
     /// A file lies where module `name` of `in` would, and no `mod name` is there: by
     /// its bare name it may be a crate that is meant.
     bool undeclared(const RustSpace& in, std::string_view name);
@@ -90,6 +99,10 @@ private:
 
     template <class Ask>
     RustFound asked(RustTrace& trace, const Ask& ask);
+    /// The row of `mod name` in `in`.
+    std::optional<std::uint32_t> module_row(const RustSpace& in, std::string_view name) const;
+    /// `root` declares the module file at `path` below it, `mod` by `mod`.
+    bool declares_file(FileId root, std::span<const std::string> path);
 
     Workspace& ws_;
     RustLayout layout_;

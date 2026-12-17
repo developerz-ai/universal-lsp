@@ -440,6 +440,11 @@ private:
     RustSpace rust_space(std::uint32_t def) const;
     /// What `text` alone is inside `enclosing`.
     RustFound rust_visible(std::string_view text, RustNeed need, std::uint32_t enclosing);
+    /// Where the innermost block around `at` begins that calls a macro which may write
+    /// items into it.
+    std::optional<std::uint32_t> rust_macro_block(std::uint32_t at);
+    /// Standard macro `name` may be another one here.
+    bool rust_macro_renamed(Sid name, std::uint32_t at);
     /// `path::name`.
     Outcome rust_path(std::string_view path, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);

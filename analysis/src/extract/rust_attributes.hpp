@@ -7,6 +7,7 @@
 
 #include <tree_sitter/api.h>
 
+#include <memory_resource>
 #include <string_view>
 
 namespace ulsp::analysis::extract::detail {
@@ -17,10 +18,11 @@ namespace ulsp::analysis::extract::detail {
 /// `cfg(test)` builds. An attribute macro is taken to keep its item.
 bool rust_conditional(TSNode item, std::string_view source);
 
-/// FileFacts::macro_blocks: each block that calls a macro where an item may stand,
-/// as a statement. The standard macros that write no item (`println!`, `vec!`, ...)
-/// are left out; any other may write an item of any name into the block.
-void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view source);
+/// FileFacts::macro_blocks and macro_names: each block that calls a macro where an
+/// item may stand, as a statement, with the name when it may be a standard macro that
+/// writes no item (`println!`, `vec!`, ...): the resolver decides whether it is.
+void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view source,
+                            std::pmr::memory_resource* scratch);
 
 } // namespace ulsp::analysis::extract::detail
 

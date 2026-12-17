@@ -141,7 +141,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         detail::c_functions_into(facts, root, bytes);
     }
     if (facts.language == "rust") {
-        detail::rust_macro_blocks_into(facts, root, bytes);
+        detail::rust_macro_blocks_into(facts, root, bytes, context.scratch);
     }
     if (facts.language == "markdown" &&
         !detail::code_spans_into(facts, root, bytes, context.stop, context.scratch)) {
@@ -276,7 +276,8 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(cpp->arity.passed) + v(cpp->arity.function) + v(cpp->arity.least) +
            v(cpp->arity.most) + v(cpp->arity.parameters) + v(cpp->arity.shape) + v(cpp->angled) +
            v(bindings.at) + v(bindings.region) + v(code_spans.text) + v(code_spans.line) +
-           v(code_spans.section) + v(macro_blocks) + (cpp.allocated() ? sizeof(CppFacts) : 0);
+           v(code_spans.section) + v(macro_blocks) + v(macro_names) +
+           (cpp.allocated() ? sizeof(CppFacts) : 0);
 }
 
 } // namespace ulsp::analysis::extract

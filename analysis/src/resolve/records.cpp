@@ -121,6 +121,28 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
             qualified.emplace_back(r.def_qname[d], d);
         }
         r.rust_qualified = Index(std::move(qualified));
+        const auto& written = r.surface();
+        std::vector<std::uint32_t> open; // the blocks around the next one, nested
+        for (std::size_t i = 0; i < written.macro_blocks.size(); ++i) {
+            const auto span = written.macro_blocks[i];
+            if (r.macro_blocks.empty() || r.macro_blocks.back().span != span) {
+                while (!open.empty() && r.macro_blocks[open.back()].span.end <= span.begin) {
+                    open.pop_back();
+                }
+                r.macro_blocks.push_back({.span = span,
+                                          .around = open.empty() ? kNone : open.back(),
+                                          .opaque = false,
+                                          .standard = {}});
+                open.push_back(static_cast<std::uint32_t>(r.macro_blocks.size() - 1));
+            }
+            auto& block = r.macro_blocks.back();
+            const auto name = written.str(written.macro_names[i]);
+            if (name.empty()) {
+                block.opaque = true;
+            } else {
+                block.standard.push_back(ws.strings.intern(name));
+            }
+        }
     }
     r.reexports =
         std::ranges::any_of(r.surface().imports.reexport, [](std::uint8_t x) { return x != 0; });

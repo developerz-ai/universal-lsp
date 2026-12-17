@@ -386,8 +386,11 @@ struct FileFacts {
     Bindings bindings;
     CodeSpans code_spans;
     /// Rust: the blocks that call a macro where an item may stand, which may write any
-    /// item into them (rust_attributes.hpp).
+    /// item into them (rust_attributes.hpp), sorted; one row per block and name.
     std::vector<Span> macro_blocks;
+    /// The name of the macro called, when it may be a standard one that writes no item
+    /// (`println`); empty for any other.
+    std::vector<StrRef> macro_names;
     /// A query hit its match limit: some facts are missing.
     bool partial = false;
     /// The tree contains ERROR or MISSING nodes.

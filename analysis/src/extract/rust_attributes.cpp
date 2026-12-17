@@ -3,10 +3,13 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
+#include "interner.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::extract::detail {
@@ -24,15 +27,25 @@ struct Attribute {
     TSNode arguments{};
 };
 
-/// The segments of a path node: `tokio::test`, `::core::prelude::v1::test`.
+/// The segments of a path node: `tokio::test`, `::core::prelude::v1::test`. A path
+/// nests to the left one node per segment, so it is walked, not recursed.
 void segments_of(TSNode path, Text source, std::vector<Text>& out) {
-    if (type_of(path) == "scoped_identifier") {
-        segments_of(ts_node_child_by_field_name(path, "path", 4), source, out);
-        path = ts_node_child_by_field_name(path, "name", 4);
+    const auto first = out.size();
+    for (; type_of(path) == "scoped_identifier";
+         path = ts_node_child_by_field_name(path, "path", 4)) {
+        if (const auto name = ts_node_child_by_field_name(path, "name", 4);
+            !ts_node_is_null(name)) {
+            out.push_back(parse::node_text(name, source));
+        }
     }
     if (!ts_node_is_null(path)) {
         out.push_back(parse::node_text(path, source));
     }
+    std::reverse(out.begin() + static_cast<std::ptrdiff_t>(first), out.end());
+}
+
+bool comment(Text type) {
+    return type == "line_comment" || type == "block_comment";
 }
 
 /// `#[path(..)]`, as the tree has it.
@@ -55,6 +68,9 @@ std::vector<Attribute> applied(TSNode list, Text source) {
     for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
         const auto child = ts_node_child(list, i);
         const auto type = type_of(child);
+        if (comment(type)) {
+            continue; // `cfg_attr(unix, /* why */ cfg(..))`
+        }
         if (type == ",") {
             ++segment;
             path_ends = false;
@@ -101,13 +117,9 @@ bool removes(TSNode attribute_item, Text source) {
     return removes(standalone(attribute_item, source), source, 0);
 }
 
-bool comment(Text type) {
-    return type == "line_comment" || type == "block_comment";
-}
-
 /// The standard macros, which expand to an expression or a statement and write no
 /// item. Any other may write one: `thread_local!` and `include!` do.
-bool writes_no_item(Text name) {
+bool standard(Text name) {
     static constexpr std::array names{Text{"assert"},
                                       Text{"assert_eq"},
                                       Text{"assert_ne"},
@@ -164,18 +176,34 @@ bool rust_conditional(TSNode item, std::string_view source) {
     return false;
 }
 
-void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view source) {
+void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view source,
+                            std::pmr::memory_resource* scratch) {
+    Interner intern(facts.strings, scratch);
+    std::vector<std::pair<Span, StrRef>> calls;
     parse::TreeCursor cursor(root);
     for (bool more = true; more;) {
         const auto node = cursor.node();
         if (type_of(node) == "macro_invocation") {
+            // Where an item may stand: a statement (`m!(..);`, `m! { .. }`). A block's
+            // value (`{ m!(..) }`) is an expression, and writes none.
             auto around = parse::parent_of(node);
-            around = type_of(around) == "expression_statement" ? parse::parent_of(around) : around;
+            const auto list = ts_node_named_child(node, ts_node_named_child_count(node) - 1);
+            const auto next = type_of(ts_node_next_sibling(node));
+            const bool statement = next == ";" || next == "empty_statement" ||
+                                   (type_of(list) == "token_tree" &&
+                                    source.substr(ts_node_start_byte(list), 1) == "{");
+            if (type_of(around) == "expression_statement") {
+                around = parse::parent_of(around);
+            } else if (!statement) {
+                around = {};
+            }
             std::vector<Text> name;
             segments_of(ts_node_child_by_field_name(node, "macro", 5), source, name);
-            if (type_of(around) == "block" && !name.empty() && !writes_no_item(name.back())) {
-                facts.macro_blocks.push_back(
-                    {ts_node_start_byte(around), ts_node_end_byte(around)});
+            if (type_of(around) == "block" && !name.empty()) {
+                // A path (`a::m!`) names no standard macro; a bare one may.
+                const bool bare = name.size() == 1 && standard(name.back());
+                calls.push_back({{ts_node_start_byte(around), ts_node_end_byte(around)},
+                                 bare ? intern(name.back()) : StrRef{}});
             }
         }
         more = ts_tree_cursor_goto_first_child(cursor.get());
@@ -186,9 +214,16 @@ void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view sour
         }
         more = more || !ts_node_eq(cursor.node(), root);
     }
-    std::ranges::sort(facts.macro_blocks, {}, [](Span s) { return std::pair{s.begin, s.end}; });
-    const auto again = std::ranges::unique(facts.macro_blocks);
-    facts.macro_blocks.erase(again.begin(), again.end());
+    const auto key = [](const auto& call) {
+        return std::tuple{call.first.begin, call.first.end, call.second.offset, call.second.length};
+    };
+    std::ranges::sort(calls, {}, key);
+    const auto again = std::ranges::unique(calls, {}, key);
+    calls.erase(again.begin(), again.end());
+    for (const auto& [block, name] : calls) {
+        facts.macro_blocks.push_back(block);
+        facts.macro_names.push_back(name);
+    }
 }
 
 } // namespace ulsp::analysis::extract::detail

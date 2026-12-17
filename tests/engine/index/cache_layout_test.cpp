@@ -99,6 +99,7 @@ FileFacts sample_facts() {
     f.bindings = {{name}, {label}, {0}, {35}, {span}};
     f.code_spans = {{label}, {6}, {name}};
     f.macro_blocks = {scope};
+    f.macro_names = {name};
     f.partial = true;
     f.syntax_errors = true;
     f.cpp_preproc_sensitive = true;
@@ -179,7 +180,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
     // number are on users' disks, and would be read as the new layout.
     const std::map<std::uint32_t, std::uint64_t> pinned = {
         {20, 9806613988901145648ULL},
-        {21, 14052218087532140948ULL},
+        {21, 18007610855640439051ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

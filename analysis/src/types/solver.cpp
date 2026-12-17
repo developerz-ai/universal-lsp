@@ -1,5 +1,7 @@
 #include "analysis/types/solver.hpp"
 
+#include "engine/core/error.hpp"
+
 #include <algorithm>
 
 namespace ulsp::analysis::types {
@@ -50,6 +52,13 @@ std::uint32_t Solver::agree(std::span<const TermId> values, TermId result, const
 
 std::uint32_t Solver::narrow(TermId from, Narrow part, TermId result, const Provenance& why,
                              TermId value) {
+    if (part == Narrow::through && builtins_.safe_calls_nullable && builtins_.nullish.empty()) {
+        throw core::ConfigError("types::Solver::narrow",
+                                "a safe call (`a?.b`) is null whatever `a` is, but types.nullish "
+                                "lists no type for it to give",
+                                "list the language's null in types.nullish, e.g. { \"null\" }, "
+                                "or drop `optional` from the member and call rows");
+    }
     Constraint c{.kind = ConstraintKind::narrow,
                  .a = from,
                  .b = result,

@@ -323,6 +323,19 @@ TEST(RustMacroBlocks, AModuleInABlockIsNoPartOfIt) {
     expect(found, "src/lib.rs:run::m::g -calls[resolved]-> src/lib.rs:run::m::f");
 }
 
+// Whether a standard macro is the standard one is asked once a file: a `use` that
+// renames another to its name anywhere in the file makes every call of it a macro
+// that may write items, even where that `use` is not in view. Never wrong, only
+// less certain, and such a `use` is rare.
+TEST(RustMacroBlocks, AStandardMacroRenamedAnywhereInTheFileIsDistrustedEverywhere) {
+    const auto found = edges({{"src/lib.rs", "macro_rules! emit { ($x:expr) => {} }\n"
+                                             "fn f() {}\n"
+                                             "fn other() { use crate::emit as println; }\n"
+                                             "fn run() { println!(\"x\"); f(); }\n"}});
+    expect_no(found, "src/lib.rs:run -calls[resolved]-> src/lib.rs:f");
+    expect(found, "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:f");
+}
+
 // A path of any depth is read without recursion: one of 230 000 segments, a line
 // each so that the file is no minified one, nearly as long as a file read may be.
 TEST(RustMacroBlocks, ADeepPathIsReadWithoutRecursion) {

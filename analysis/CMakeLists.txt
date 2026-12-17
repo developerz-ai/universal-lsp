@@ -92,6 +92,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/reverse_names.cpp
     src/resolve/ruby_methods.cpp
     src/resolve/rust_names.cpp
+    src/resolve/rust_macro_blocks.cpp
     src/resolve/rust_modules.cpp
     src/resolve/rust_paths.cpp
     src/resolve/rust_uses.cpp

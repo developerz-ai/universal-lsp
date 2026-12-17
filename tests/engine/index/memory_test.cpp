@@ -143,7 +143,10 @@ TEST_F(MemoryTest, WarmStartPhasesStayWithinTheirAllocationBudgets) {
 // A cold repository is integrated a chunk at a time. What a chunk costs is its own
 // files, never the backlog beside it: else the whole is quadratic in the files.
 TEST_F(MemoryTest, AChunkCostsTheSameHoweverManyFilesWait) {
-    const auto one_file_beside = [this](int waiting) {
+    // One worker: a parser is built once per thread (parse/parser_pool.cpp), and with
+    // two the measured chunk may be the first job of the one the warm-up never used.
+    core::BackgroundPool one_thread{1};
+    const auto one_file_beside = [this, &one_thread](int waiting) {
         fs::remove_all(repo());
         for (int i = 0; i < waiting; ++i) {
             spit(repo() / ("src/a_long_enough_directory_name/file_" + std::to_string(i) + ".ts"),
@@ -151,6 +154,7 @@ TEST_F(MemoryTest, AChunkCostsTheSameHoweverManyFilesWait) {
         }
         auto o = options();
         o.cache_dir.reset();
+        o.pool = &one_thread;
         auto index = open(std::move(o));
         index->reconcile();
         const auto integrate = [&](int i) {

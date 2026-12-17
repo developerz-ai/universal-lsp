@@ -25,11 +25,10 @@ src/Reports/Report.php:Shop\Reports::Report::__construct -writes[resolved]-> src
 src/Reports/Report.php:Shop\Reports::Report::__construct -writes[resolved]-> src/Reports/Report.php:Shop\Reports::Report::shelf
 src/Reports/Report.php:Shop\Reports::Report::chained -calls[resolved]-> src/Data/Base.php:Shop\Data::Base::tag
 src/Reports/Report.php:Shop\Reports::Report::chained -calls[resolved]-> src/Data/Cache.php:Shop\Data::Cache::flush
+src/Reports/Report.php:Shop\Reports::Report::chained -calls[resolved]-> src/Data/Repo.php:Shop\Data::Repo::find
+src/Reports/Report.php:Shop\Reports::Report::chained -calls[resolved]-> src/Data/Repo.php:Shop\Data::open
 src/Reports/Report.php:Shop\Reports::Report::chained -calls[resolved]-> src/Data/Store.php:Shop\Data::Store::get
 src/Reports/Report.php:Shop\Reports::Report::chained -calls[resolved]-> src/Data/Store.php:Shop\Data::Store::shared
-src/Reports/Report.php:Shop\Reports::Report::chained -calls_candidate[heuristic of 1]-> src/Data/Repo.php:Shop\Data::Repo::find
-src/Reports/Report.php:Shop\Reports::Report::chained -calls_candidate[heuristic of 2]-> src/Data/Cache.php:Shop\Data::Cache::get
-src/Reports/Report.php:Shop\Reports::Report::chained -calls_candidate[heuristic of 2]-> src/Data/Store.php:Shop\Data::Store::get
 src/Reports/Report.php:Shop\Reports::Report::declared -calls[resolved]-> src/Data/Cache.php:Shop\Data::Cache::get
 src/Reports/Report.php:Shop\Reports::Report::declared -calls[resolved]-> src/Data/Cache.php:Shop\Data::Cache::put
 src/Reports/Report.php:Shop\Reports::Report::declared -calls[resolved]-> src/Data/Repo.php:Shop\Data::Repo::find

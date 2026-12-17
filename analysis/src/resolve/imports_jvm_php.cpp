@@ -173,6 +173,29 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
     return out;
 }
 
+ImportResolution resolve_php_function(const ImportRequest& r, const Workspace& ws) {
+    auto spec = r.spec.substr(kPhpFunction.size());
+    spec.remove_prefix(spec.starts_with('\\') ? 1 : 0);
+    const auto cut = spec.rfind('\\');
+    ImportResolution out;
+    out.original = std::string(spec.substr(cut == std::string_view::npos ? 0 : cut + 1));
+    out.declaring_only = true;
+    const auto name = cut == std::string_view::npos
+                          ? out.original
+                          : std::string(spec.substr(0, cut)) + "::" + out.original;
+    if (const auto sid = ws.strings.find(name)) {
+        for (const auto& e : ws.names.by_qname(*sid)) {
+            if (e.kind == extract::DefKind::function &&
+                ws.records[e.ref.file].language == r.language &&
+                std::ranges::find(out.targets, e.ref.file) == out.targets.end()) {
+                out.targets.push_back(e.ref.file);
+            }
+        }
+    }
+    out.external = out.targets.empty();
+    return out;
+}
+
 ImportResolution resolve_psr4(const ImportRequest& r, const FileSet& files,
                               const ProjectConfig& config) {
     ImportResolution out;

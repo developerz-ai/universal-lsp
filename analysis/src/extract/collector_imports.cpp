@@ -14,6 +14,25 @@
 namespace ulsp::analysis::extract::detail {
 namespace {
 
+/// `function ` or `const ` for a PHP clause that imports one, empty for a class. The
+/// word stands once, before every clause of the statement.
+std::string php_use_kind(TSNode clause) {
+    const auto word = [](TSNode node) {
+        constexpr std::string_view field = "type";
+        const auto type = ts_node_child_by_field_name(node, field.data(),
+                                                      static_cast<std::uint32_t>(field.size()));
+        return ts_node_is_null(type) ? std::string{} : std::string(ts_node_type(type)) + " ";
+    };
+    if (auto own = word(clause); !own.empty()) {
+        return own;
+    }
+    auto statement = parse::parent_of(clause);
+    const bool group = std::string_view(ts_node_type(statement)) == "namespace_use_group";
+    statement = group ? parse::parent_of(statement) : statement;
+    auto kind = word(statement);
+    return kind.empty() && !group ? word(ts_node_named_child(statement, 0)) : kind;
+}
+
 /// What joins `prefix` to the brace of the group `source` is in: the tokens
 /// between them, comments left out. Empty with no brace.
 std::string group_joint(std::string_view text, TSNode prefix, TSNode source) {
@@ -91,6 +110,9 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
                     break;
                 }
             }
+        }
+        if (std::string_view(ts_node_type(statement)) == "namespace_use_clause") {
+            spec.insert(0, php_use_kind(statement));
         }
         if (std::string_view(ts_node_type(statement)) == "import_alias") {
             spec.insert(0, "namespace ");

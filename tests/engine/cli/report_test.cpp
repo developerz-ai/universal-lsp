@@ -93,4 +93,20 @@ TEST(Report, TheIssueAddressFillsTheFormsFieldsAndStaysShort) {
     EXPECT_EQ(report::issue_url(nullptr).find("&crash="), std::string::npos);
 }
 
+TEST(Report, TheGhCommandPostsTheFileAsTheIssueBody) {
+    const ulsp::crash::CrashFile crash = ulsp::crash::parse_crash_file(
+        "crash-1-2.txt", "version: 0.4.1\nsignal: SIGSEGV (11)\nrequest: explore\nframes:\n");
+    EXPECT_EQ(report::gh_command("/r/it's here.md", &crash),
+              "gh issue create --repo developerz-ai/universal-lsp --title 'Crash: SIGSEGV (11) in "
+              "explore' --body-file '/r/it'\\''s here.md'");
+    EXPECT_TRUE(report::gh_command("/r/a.md", nullptr)
+                    .starts_with("gh issue create --repo developerz-ai/universal-lsp --title 'Bug "
+                                 "in ulsp "))
+        << report::gh_command("/r/a.md", nullptr);
+}
+
+TEST(Report, TheFileOpensWithAPlaceToSayWhatHappened) {
+    EXPECT_TRUE(report::what_happened().starts_with("\n## What happened\n\n<!--"));
+}
+
 } // namespace

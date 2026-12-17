@@ -138,7 +138,14 @@ TEST_F(CrashedBinary, NothingOfTheUsersReachesACrashFileAReportOrTheAddress) {
     const auto dead = scratch_.path() / "dead.md";
     const auto report = run({"report", "--out", dead.string()}, root);
     ASSERT_EQ(report.code, 0) << report.out;
-    const auto url = report.out.substr(report.out.find("https://"));
+    // The address line only: the terminal also shows the gh command, whose file is
+    // where the user put the report, on their own machine.
+    const auto from = report.out.find("https://");
+    const auto url = report.out.substr(from, report.out.find('\n', from) - from);
+    EXPECT_NE(report.out.find("gh issue create --repo developerz-ai/universal-lsp --title 'Crash: "
+                              "SIGSEGV (11) in daemon' --body-file "),
+              std::string::npos)
+        << report.out;
 
     ASSERT_EQ(crash_files().size(), 1U);
     const std::string crash = slurp(crashes() / crash_files()[0].name);
@@ -151,8 +158,8 @@ TEST_F(CrashedBinary, NothingOfTheUsersReachesACrashFileAReportOrTheAddress) {
     // It is still a report: the crash, its frames, the counts, the settings' names.
     const std::string text = slurp(dead);
     for (const std::string_view part :
-         {"signal: SIGSEGV (11)", "frames:\n  ", "| typescript | 2 |", "index.exclude", "1 layers",
-          "engine/src/daemon/server.cpp:", "Not running."}) {
+         {"## What happened\n", "signal: SIGSEGV (11)", "frames:\n  ", "| typescript | 2 |",
+          "index.exclude", "1 layers", "engine/src/daemon/server.cpp:", "Not running."}) {
         EXPECT_NE(text.find(part), std::string::npos) << part << " in\n" << text;
     }
     EXPECT_TRUE(url.starts_with(

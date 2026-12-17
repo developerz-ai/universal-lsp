@@ -166,6 +166,32 @@ std::string percent_encoded(std::string_view text) {
     return out;
 }
 
+constexpr std::string_view repository = "developerz-ai/universal-lsp";
+
+std::string field_of(const crash::CrashFile* crash, std::string_view key,
+                     std::string_view otherwise) {
+    const std::string_view value = crash != nullptr ? crash->field(key) : std::string_view{};
+    return std::string(value.empty() ? otherwise : value);
+}
+
+/// What the crashed process was doing: a request, else a verb, else the process.
+std::string crash_doing(const crash::CrashFile* crash) {
+    return field_of(crash, "request", field_of(crash, "verb", field_of(crash, "process", "ulsp")));
+}
+
+std::string crash_title(const crash::CrashFile* crash) {
+    return "Crash: " + field_of(crash, "signal", "unknown") + " in " + crash_doing(crash);
+}
+
+/// One argument for a POSIX shell, and for PowerShell when it holds no quote.
+std::string shell_quoted(std::string_view text) {
+    std::string out = "'";
+    for (const char c : text) {
+        out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    }
+    return out + "'";
+}
+
 std::string crash_text(const crash::CrashFile& file, std::size_t frames) {
     std::string out;
     for (const auto& [key, value] : file.fields) {
@@ -388,32 +414,40 @@ std::string index_section(const indexer::IndexStats& stats, std::string_view fre
 }
 
 std::string issue_url(const crash::CrashFile* crash) {
-    const auto of_crash = [crash](std::string_view key, std::string_view otherwise) {
-        const std::string_view value = crash != nullptr ? crash->field(key) : std::string_view{};
-        return std::string(value.empty() ? otherwise : value);
-    };
     const auto field = [](std::string_view name, const std::string& value) {
         return "&" + std::string(name) + "=" + percent_encoded(value);
     };
     // The build that crashed, which an update since may have replaced.
     std::string url =
-        "https://github.com/developerz-ai/universal-lsp/issues/new?template=bug.yml" +
-        field("version", of_crash("version", version_string()) + " (commit " +
-                             of_crash("commit", crash::build_commit()) + ", build " +
-                             of_crash("build", crash::build_id()) + ")") +
-        field("env", of_crash("platform", crash::build_platform()) + ", " + system_name());
+        "https://github.com/" + std::string(repository) + "/issues/new?template=bug.yml" +
+        field("version", field_of(crash, "version", version_string()) + " (commit " +
+                             field_of(crash, "commit", crash::build_commit()) + ", build " +
+                             field_of(crash, "build", crash::build_id()) + ")") +
+        field("env", field_of(crash, "platform", crash::build_platform()) + ", " + system_name());
     if (crash == nullptr) {
         return url;
     }
-    const std::string doing = of_crash("request", of_crash("verb", of_crash("process", "ulsp")));
-    url += field("title", "Crash: " + of_crash("signal", "unknown") + " in " + doing);
-    url += field("what", "ulsp crashed (" + of_crash("signal", "unknown") + ") in " + doing + ".");
+    url += field("title", crash_title(crash));
+    url += field("what", "ulsp crashed (" + field_of(crash, "signal", "unknown") + ") in " +
+                             crash_doing(crash) + ".");
     for (std::size_t frames = 24;; frames /= 2) {
         const std::string details = field("crash", crash_text(*crash, frames));
         if (url.size() + details.size() <= max_issue_url || frames == 0) {
             return url.size() + details.size() <= max_issue_url ? url + details : url;
         }
     }
+}
+
+std::string gh_command(const fs::path& file, const crash::CrashFile* crash) {
+    const std::string title =
+        crash != nullptr ? crash_title(crash) : "Bug in ulsp " + std::string(version_string());
+    return "gh issue create --repo " + std::string(repository) + " --title " + shell_quoted(title) +
+           " --body-file " + shell_quoted(file.string());
+}
+
+std::string what_happened() {
+    return "\n## What happened\n\n<!-- What you were doing, what you expected, and what ulsp did "
+           "instead. -->\n";
 }
 
 } // namespace ulsp::report

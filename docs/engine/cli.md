@@ -143,7 +143,8 @@ touched.
 
 `ulsp report [--out <file>] [--include-paths]` writes a Markdown file with the build, the
 newest crash files, the daemon's counters, setting names, the places of recent log lines
-and this workspace's counts, and prints the address of the issue form filled in. It holds
+and this workspace's counts, and prints the address of the issue form filled in and the
+`gh issue create` command that posts the file as an issue. It holds
 no source, query, file or symbol name, and sends nothing
 ([crash-reports.md](crash-reports.md)). `ulsp status` and `ulsp daemon status` say once
 that there is a new crash file (`data.crash` and `next` in `status --json`); their exit

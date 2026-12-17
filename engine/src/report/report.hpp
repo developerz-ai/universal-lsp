@@ -64,6 +64,14 @@ std::string index_section(const indexer::IndexStats& stats, std::string_view fre
 inline constexpr std::size_t max_issue_url = 6000; // GitHub refuses one past 8 KiB
 std::string issue_url(const crash::CrashFile* crash);
 
+/// The `gh` command that files the report at `file` as an issue's body: for whoever
+/// has a terminal and no browser, an agent included.
+std::string gh_command(const std::filesystem::path& file, const crash::CrashFile* crash);
+
+/// The report's first section: where its author says what happened, which the body
+/// `gh_command` posts would otherwise lack.
+std::string what_happened();
+
 /// "Linux 6.8.0 x86_64".
 std::string system_name();
 

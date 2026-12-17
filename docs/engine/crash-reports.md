@@ -1,7 +1,8 @@
 # Crash files and `ulsp report`
 
 A crash leaves a file. `ulsp report` turns it, and what else helps, into one file to
-attach to an issue, and prints the address of the issue form filled in. Nothing is ever
+attach to an issue, and prints two ways to file it: the address of the issue form filled
+in, and a `gh issue create` command that posts the file as the issue. Nothing is ever
 sent: the engine opens no connection for this
 ([ADR 0016](../architecture/decisions/0016-distribution-and-explicit-self-update.md)).
 
@@ -12,10 +13,13 @@ Tests: `tests/engine/crash/`, `tests/engine/cli/report_test.cpp`.
 ## For somebody whose `ulsp` crashed
 
 ```bash
-ulsp report                  # writes ./ulsp-report-<time>.md, prints an address
+ulsp report                  # writes ./ulsp-report-<time>.md, prints an address and a gh command
 ```
 
-Open the address, drop the file into the form, say what you were doing. After a crash of
+The file opens with a "What happened" section: say there what you were doing. Then open
+the address and drop the file into the form, or run the printed
+`gh issue create --repo developerz-ai/universal-lsp --title '…' --body-file '<file>'`,
+which needs no browser: the way for an agent. After a crash of
 the daemon, which has no terminal, the next `ulsp daemon status` or `ulsp status` says
 once that there is a crash file.
 
@@ -24,7 +28,7 @@ once that there is a crash file.
 | `--out <file>`    | Writes there. Never over a file that exists (exit 2).                                                                               |
 | `--root <path>`   | Counts for this workspace instead of the current directory.                                                                         |
 | `--include-paths` | Adds the workspace path, log messages and the files that failed. They can name files and symbols: read the file before you post it. |
-| `--json`          | The envelope of [cli.md](cli.md): `data.report` (the file), `data.url`, `data.crashes`, `data.include_paths`.                       |
+| `--json`          | The envelope of [cli.md](cli.md): `data.report` (the file), `data.url`, `data.gh`, `data.crashes`, `data.include_paths`.            |
 
 A crash that could be a vulnerability goes to [SECURITY.md](../../SECURITY.md) instead.
 

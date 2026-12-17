@@ -131,6 +131,7 @@ Answer verb_report(Session& s) {
     out.heading("# ulsp report\n\nMade by `ulsp report`" +
                 std::string(names != nullptr ? " --include-paths" : "") +
                 ". What is in it: docs/engine/crash-reports.md.\n");
+    out.heading(report::what_happened());
     out.section("Build", report::build_section());
     out.section("Crashes", report::crash_section(crashes));
     const auto ask = [&](std::string_view command) {
@@ -152,10 +153,13 @@ Answer verb_report(Session& s) {
                     (cache::usable(cache::read_marker(s.root())) ? "complete" : "not usable") +
                     "\n" + index_text(s, names));
 
-    const std::string url = report::issue_url(crashes.empty() ? nullptr : &crashes.front());
+    const crash::CrashFile* const newest = crashes.empty() ? nullptr : &crashes.front();
+    const std::string url = report::issue_url(newest);
+    const std::string gh = report::gh_command(file, newest);
     auto& d = s.doc();
     d.set(s.data(), "report", d.string(file.string()));
     d.set(s.data(), "url", d.string(url));
+    d.set(s.data(), "gh", d.string(gh));
     d.set(s.data(), "crashes", d.integer(static_cast<std::int64_t>(crashes.size())));
     d.set(s.data(), "include_paths", d.boolean(names != nullptr));
     Answer a;
@@ -174,7 +178,9 @@ Answer verb_report(Session& s) {
              : "It leaves out: source, queries, the names of files and symbols, your home "
                "directory "
                "and user name.\n") +
-        "\nNothing was sent. To file it, open this address and attach the file:\n\n" + url + "\n";
+        "\nNothing was sent. Say what happened at the top of the file, then file it, either\n"
+        "in a browser: open this address and attach the file,\n\n" +
+        url + "\n\nor with GitHub's CLI, the file becoming the issue's text:\n\n" + gh + "\n";
     return a;
 }
 

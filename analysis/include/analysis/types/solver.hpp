@@ -52,6 +52,9 @@ struct ClassInfo {
     Sym superclass = kNoId;
     /// Ruby: it inherits from a class of another file, whose `new` may be its own.
     bool superclass_elsewhere = false;
+    /// Ruby: it inherits from what a constant holds (`class Child < Alias`):
+    /// which class, and whose `new`, is not known while the class is read.
+    bool superclass_unknown = false;
     /// Python: what makes its instances, when they are not made the usual way.
     Sym metaclass = kNoId;
     /// Type parameters, in order: a member read through `C<A, B>` sees them
@@ -299,9 +302,19 @@ private:
     /// How many bases up from `klass` `from` is, or -1 when it is none of them.
     int distance(Sym klass, Sym from) const;
     bool decide_narrow(const Constraint& c, std::uint32_t index);
-    /// The constructor `klass` or a class above it defines itself (Ruby
-    /// `def self.new`), or kNoId.
-    TermId own_constructor(Sym klass, bool& elsewhere) const;
+
+    /// How `new` on a class makes its instance (Ruby).
+    struct Constructor {
+        /// What `klass` or a class above it defines itself (`def self.new`).
+        TermId own = kNoId;
+        /// None of this file's: a class above it is another file's.
+        bool elsewhere = false;
+        /// Not known here: past the search depth, or above a superclass named
+        /// through a constant (`class Child < Alias`).
+        bool unknown = false;
+    };
+
+    Constructor own_constructor(Sym klass) const;
     /// What `klass` made by a constructor another file may declare is: the
     /// resolver's to find, an instance where it finds none (`Repo . new()~.`).
     TermId made_elsewhere(Sym klass, TermId itself);
@@ -375,8 +388,8 @@ private:
         TermId type = kNoId;
     };
 
-    /// (where, extension_key) of each local extension.
-    std::vector<std::pair<std::uint32_t, std::uint64_t>> local_extensions_;
+    /// extension_key -> the functions (within_ indices) declaring it locally.
+    FlatMap<std::uint64_t, FlatSet<std::uint32_t>> local_extensions_;
 
     /// (class << 32 | member) -> its extensions.
     FlatMap<std::uint64_t, std::vector<Extension>> extensions_;

@@ -178,20 +178,25 @@ bool Solver::decide_narrow(const Constraint& c, std::uint32_t index) {
     return true;
 }
 
-TermId Solver::own_constructor(Sym klass, bool& elsewhere) const {
-    elsewhere = false;
+Solver::Constructor Solver::own_constructor(Sym klass) const {
     for (int depth = 0; depth <= kMaxBaseDepth; ++depth) {
         const auto* info = find_class(klass);
         if (info == nullptr) {
-            break;
+            return {};
         }
         if (const auto it = info->statics.find(builtins_.constructor); it != info->statics.end()) {
-            return it->second;
+            return {.own = it->second};
         }
-        elsewhere = info->superclass_elsewhere;
+        if (info->superclass_unknown) {
+            return {.unknown = true};
+        }
+        if (info->superclass_elsewhere) {
+            return {.elsewhere = true};
+        }
         klass = info->superclass;
     }
-    return kNoId;
+    // A class past the search may define a `new` of its own.
+    return find_class(klass) == nullptr ? Constructor{} : Constructor{.unknown = true};
 }
 
 TermId Solver::made_elsewhere(Sym klass, TermId itself) {
@@ -359,18 +364,20 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
         if (foreign_type) {
             unify(c.b, made_elsewhere(store_.term(store_.args(callee)[0]).name, callee), index);
         } else if (term.kind == TermKind::statics) {
-            bool elsewhere = false;
-            const auto own = own_constructor(real(term.name), elsewhere);
-            if (own == kNoId && elsewhere) {
+            const auto made_by = own_constructor(real(term.name));
+            if (made_by.unknown) {
+                return true; // unknown
+            }
+            if (made_by.elsewhere) {
                 unify(c.b, made_elsewhere(real(term.name), foreign_class(real(term.name))), index);
                 return true;
             }
-            if (own == kNoId) {
+            if (made_by.own == kNoId) {
                 unify(c.b, instance(term.name, c), index);
                 return true;
             }
             // `def self.new` gives whatever it returns.
-            const auto made = store_.shallow(own);
+            const auto made = store_.shallow(made_by.own);
             if (store_.term(made).kind == TermKind::var) {
                 return false;
             }

@@ -385,6 +385,9 @@ struct FileFacts {
     TestMarkers tests;
     Bindings bindings;
     CodeSpans code_spans;
+    /// Rust: the blocks that call a macro where an item may stand, which may write any
+    /// item into them (rust_attributes.hpp).
+    std::vector<Span> macro_blocks;
     /// A query hit its match limit: some facts are missing.
     bool partial = false;
     /// The tree contains ERROR or MISSING nodes.

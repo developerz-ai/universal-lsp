@@ -195,7 +195,8 @@ TEST(RustCfg, EveryAttributeThatCanRemoveAnItemMakesItConditional) {
     for (const std::string attribute :
          {"#[cfg_attr(windows, cfg(any()))]", "#[cfg_attr(unix, inline, cfg(any()))]",
           "#[cfg_attr(all(unix, test), cfg_attr(windows, cfg(any())))]", "#[test]",
-          "#[tokio::test]", "#[bench]"}) {
+          "#[tokio::test]", "#[bench]", "#[cfg_attr(windows, tokio::test)]",
+          "#[cfg_attr(unix, inline, ::core::prelude::v1::test)]"}) {
         SCOPED_TRACE(attribute);
         const auto found =
             edges({{"src/lib.rs", "fn f() {}\nfn run() { " + attribute + " fn f() {} f(); }\n"}});
@@ -214,12 +215,28 @@ TEST(RustCfg, EveryAttributeThatCanRemoveAnItemMakesItConditional) {
     expect(inner, "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:a::g");
 }
 
-// Known limit, pinned: the facts expand no macro, so an item a macro writes into a
-// block is not seen, and the module's item stays the certain answer.
-TEST(RustCfg, AnItemAMacroWritesIsNotSeen) {
-    const auto found = edges({{"src/lib.rs", "macro_rules! def { () => { fn f() {} } }\n"
-                                             "fn f() {}\nfn run() { def!(); f(); }\n"}});
-    expect(found, "src/lib.rs:run -calls[resolved]-> src/lib.rs:f");
+// A macro called where an item may stand can write any item into its block, as a
+// glob of unknown content would: what the block could hide is never certain there.
+// A block with no such call, an item written below the call, and the standard
+// macros, which write no item, keep their answers.
+TEST(RustCfg, AMacroCallInABlockMayHideAnyName) {
+    const auto found = edges({{"src/lib.rs", "macro_rules! def { () => { fn f() {} } }\nfn f() {}\n"
+                                             "fn run() { def!(); f(); }\n"
+                                             "fn braced() { def! {} f(); }\n"
+                                             "fn plain() { f(); }\n"
+                                             "fn printing() { println!(\"x\"); f(); }\n"
+                                             "fn outer() { { def!(); } f(); }\n"
+                                             "fn inside() { def!(); { fn f() {} f(); } }\n"}});
+    for (const std::string from : {"run", "braced"}) {
+        expect_no(found, "src/lib.rs:" + from + " -calls[resolved]-> src/lib.rs:f");
+        expect(found, "src/lib.rs:" + from + " -calls_candidate[heuristic of 1]-> src/lib.rs:f");
+        // The call names the macro itself, which is no item the call writes.
+        expect(found, "src/lib.rs:" + from + " -calls[resolved]-> src/lib.rs:def");
+    }
+    for (const std::string from : {"plain", "printing", "outer"}) {
+        expect(found, "src/lib.rs:" + from + " -calls[resolved]-> src/lib.rs:f");
+    }
+    expect(found, "src/lib.rs:inside -calls[resolved]-> src/lib.rs:inside::f");
 }
 
 // ---- what is half typed

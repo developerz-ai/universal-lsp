@@ -43,9 +43,37 @@ inline std::uint32_t skip_fwd(std::string_view s, std::uint32_t i, bool (*pred)(
     return i;
 }
 
-/// Whether a comment may stand between `before`, where a skip back over space
-/// from `at` stopped, and `at`: a `*/` ends there, or the skip crossed into a
-/// line with `//` or `#` in it. The token in front is then not known.
+/// skip_back() over space and over whole lines before `at` that are a `//`
+/// comment or a `#` one (a directive in C and C++): they stand before nothing.
+/// A few lines of a few `kReach` each, so a long one costs no more.
+inline std::uint32_t skip_back_lines(std::string_view s, std::uint32_t at) {
+    constexpr int max_lines = 8;
+    constexpr std::uint32_t max_line = 4 * kReach;
+    auto i = skip_back(s, at, space);
+    for (int n = 0;
+         n < max_lines && i > 0 && s.substr(i, at - i).find('\n') != std::string_view::npos; ++n) {
+        const std::uint32_t floor = i > max_line ? i - max_line : 0;
+        const auto newline = s.substr(floor, i - floor).rfind('\n');
+        if (newline == std::string_view::npos && floor > 0) {
+            break; // a line longer than that: read as code
+        }
+        const auto begin = newline == std::string_view::npos
+                               ? floor
+                               : floor + static_cast<std::uint32_t>(newline) + 1;
+        const auto text = s.substr(begin, i - begin);
+        const auto first = text.find_first_not_of(" \t");
+        if (first == std::string_view::npos ||
+            (!text.substr(first).starts_with("//") && text[first] != '#')) {
+            break;
+        }
+        i = skip_back(s, begin, space);
+    }
+    return i;
+}
+
+/// Whether a comment may stand between `before`, where skip_back_lines() from
+/// `at` stopped, and `at`: a `*/` ends there, or the skip crossed into a line
+/// with `//` or `#` after code. The token in front is then not known.
 inline bool comment_between(std::string_view s, std::uint32_t before, std::uint32_t at) {
     if (before >= 2 && s[before - 1] == '/' && s[before - 2] == '*') {
         return true;

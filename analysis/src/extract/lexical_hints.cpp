@@ -69,7 +69,7 @@ bool self_word(std::string_view w) {
 /// the global namespace. After a space stands an operator or a keyword, or
 /// else a name (`a ::f()`), of which nothing is said.
 bool starts_global(std::string_view s, std::uint32_t at) {
-    const auto before = skip_back(s, at, space);
+    const auto before = skip_back_lines(s, at);
     if (comment_between(s, before, at)) {
         return false; // `ns /**/ ::f()`
     }
@@ -86,7 +86,7 @@ bool starts_global(std::string_view s, std::uint32_t at) {
 
 /// The name in front of the access at `access`; none when a comment may hide it.
 std::string_view owner_before(std::string_view s, std::uint32_t access) {
-    const auto before = skip_back(s, access, space);
+    const auto before = skip_back_lines(s, access);
     return comment_between(s, before, access) ? std::string_view{} : ident_ending_at(s, before);
 }
 
@@ -235,7 +235,7 @@ Receiver receiver_before(std::string_view source, std::uint32_t at, MemberSyntax
         return {.text = source.substr(i, 2), .path = true};
     }
     const auto access = i;
-    i = skip_back(source, i, space);
+    i = skip_back_lines(source, i);
     if (comment_between(source, i, access)) {
         return {.text = "?", .path = path};
     }

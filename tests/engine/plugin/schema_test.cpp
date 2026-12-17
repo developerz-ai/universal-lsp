@@ -225,6 +225,44 @@ TEST(EnginePluginSchema, ABranchValueNeedsAlternatives) {
                               "alternatives = { 'body' } }")}}));
 }
 
+// A bound past 64 bits would hold no literal at all: the row would be skipped
+// for every number, `1` included, with nothing to say why.
+TEST(EnginePluginSchema, ALiteralBoundFitsSixtyFourBits) {
+    const auto types = [](const std::string& rows) {
+        return manifest("x", "  types = { style = 'csharp', nodes = {" + rows + "} },\n");
+    };
+    EXPECT_EQ(load_error(types("{ node = 'integer', role = 'literal', type = 'ulong', "
+                               "value = '18446744073709551616' }")),
+              expect("key 'types.nodes[1].value' is \"18446744073709551616\", more than 64 bits "
+                     "hold (fix: give a bound of at most \"18446744073709551615\")"));
+    EXPECT_NO_THROW((void)test::from_files(
+        {{"plugin.lua", types("{ node = 'integer', role = 'literal', type = 'ulong', "
+                              "value = '18446744073709551615' }")}}));
+}
+
+// `a?.b` in C# and Kotlin is null whatever `a` is: it gives the first of
+// `nullish`, so a safe-call row needs one.
+TEST(EnginePluginSchema, ASafeCallNeedsANullishType) {
+    const auto types = [](const std::string& nullish, const std::string& rows) {
+        return manifest("x",
+                        "  types = { style = 'kotlin', " + nullish + "nodes = {" + rows + "} },\n");
+    };
+    EXPECT_EQ(load_error(types("", "{ node = 'navigation_expression', role = 'member', "
+                                   "object = 'object', property = 'property', optional = true }")),
+              expect("key 'types.nodes[1].optional' is true, but types.nullish lists no type for "
+                     "a safe call to give (fix: list the language's null in types.nullish, e.g. "
+                     "{ \"null\" }, or drop optional)"));
+    EXPECT_EQ(load_error(types("", "{ node = 'call_expression', role = 'call', "
+                                   "callee = 'function', optional = true }")),
+              expect("key 'types.nodes[1].optional' is true, but types.nullish lists no type for "
+                     "a safe call to give (fix: list the language's null in types.nullish, e.g. "
+                     "{ \"null\" }, or drop optional)"));
+    EXPECT_NO_THROW((void)test::from_files(
+        {{"plugin.lua", types("nullish = { 'null' }, ",
+                              "{ node = 'navigation_expression', role = 'member', "
+                              "object = 'object', property = 'property', optional = true }")}}));
+}
+
 TEST(EnginePluginSchema, NoPluginLua) {
     try {
         (void)test::from_files({});

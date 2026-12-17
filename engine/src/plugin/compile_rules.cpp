@@ -1,6 +1,7 @@
 #include "engine/plugin/compile_rules.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <limits>
 #include <span>
 
@@ -341,6 +342,23 @@ TypeRuleTables types(const Table& table, std::string_view source) {
                     "is \"" + rule.value +
                         "\", not the greatest number a literal of this row holds",
                     "spell it in decimal digits, e.g. \"2147483647\"");
+        }
+        if (rule.role == "literal" && !rule.value.empty()) {
+            std::uint64_t bound = 0;
+            const auto* end = rule.value.data() + rule.value.size();
+            if (std::from_chars(rule.value.data(), end, bound).ec != std::errc{}) {
+                fail_at(source, item_key("types.nodes", i) + ".value",
+                        "is \"" + rule.value + "\", more than 64 bits hold",
+                        "give a bound of at most \"" +
+                            std::to_string(std::numeric_limits<std::uint64_t>::max()) + "\"");
+            }
+        }
+        if ((rule.role == "member" || rule.role == "call") && rule.optional &&
+            out.nullish.empty()) {
+            fail_at(
+                source, item_key("types.nodes", i) + ".optional",
+                "is true, but types.nullish lists no type for a safe call to give",
+                R"(list the language's null in types.nullish, e.g. { "null" }, or drop optional)");
         }
         if (rule.role == "branch" && !rule.value.empty() && rule.alternatives.empty()) {
             fail_at(source, item_key("types.nodes", i) + ".value",

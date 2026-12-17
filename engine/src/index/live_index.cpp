@@ -70,9 +70,10 @@ void LiveIndex::track_records() {
     }
 }
 
-void LiveIndex::drop_graph() {
+void LiveIndex::drop_graph(std::shared_ptr<const ReadModel> model) {
+    model_ = std::move(model); // building the graph may have made a new one
     adopted_node_end_ = std::max(adopted_node_end_, node_end());
-    adopted_resolutions_ = nullptr; // of a model that may be gone: resolve anew
+    adopted_resolutions_ = nullptr; // may be used up: resolve anew
     code_graph_.reset();
     rank_ = analysis::rank::PageRankJob{};
     track_records(); // the change was half in it
@@ -270,10 +271,11 @@ void LiveIndex::go_live(ApplyStats& stats) {
 ApplyStats LiveIndex::prepare() {
     ApplyStats stats;
     if (!code_graph_) {
+        const auto before = model_;
         try {
             go_live(stats);
         } catch (...) {
-            drop_graph();
+            drop_graph(before);
             throw;
         }
     }
@@ -282,10 +284,11 @@ ApplyStats LiveIndex::prepare() {
 
 ApplyStats LiveIndex::apply(const std::vector<std::shared_ptr<FileRecord>>& upserts,
                             const std::vector<std::string>& removals) {
+    const auto before = model_;
     try {
         return apply_changes(upserts, removals);
     } catch (...) {
-        drop_graph();
+        drop_graph(before);
         throw;
     }
 }

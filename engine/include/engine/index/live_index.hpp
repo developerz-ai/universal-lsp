@@ -114,8 +114,8 @@ private:
 
     ApplyStats apply_changes(const std::vector<std::shared_ptr<FileRecord>>& upserts,
                              const std::vector<std::string>& removals);
-    /// Back to the read model alone, after a change of the graph threw part way.
-    void drop_graph();
+    /// Back to `model` alone, the one before a change of the graph threw part way.
+    void drop_graph(std::shared_ptr<const ReadModel> model);
     void track(const RecordPtr& record);
     void untrack(const RecordPtr& record);
     /// `by_key_` from the read model's records.

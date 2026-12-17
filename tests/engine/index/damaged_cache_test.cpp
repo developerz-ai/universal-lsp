@@ -169,6 +169,10 @@ TEST_F(DamagedCacheTest, AnApplyThatThrowsLeavesTheLiveIndexAsItWas) {
     EXPECT_TRUE(live.holds("pkg/store.py"));
     EXPECT_GE(live.node_end(), node_end);
     EXPECT_EQ(edges(*live.publish({}, nullptr)), edges(*before));
+    // Again, when the apply first has to build its graph from the records.
+    const auto model = live.model();
+    EXPECT_THROW(live.apply({}, {"no/such.py"}), core::InvariantError);
+    EXPECT_EQ(live.model(), model) << "every symbol has another id now";
 
     live.apply({}, {"go/main.go"});
     fs::remove(repo() / "go/main.go");

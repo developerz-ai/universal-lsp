@@ -84,7 +84,21 @@ void walk(TSNode node, TSNode parent, Text language, Text source, Declared& out)
     const bool list =
         ts_node_is_named(node) &&
         (type == (python ? "type_parameter" : "type_parameters") || type == "type_parameter_list");
-    if (list && !ts_node_is_null(parent) && Text(ts_node_type(parent)) != "generic_type") {
+    // `type Box[T] = ...`: the alias's left declares over the alias.
+    auto scope = parent;
+    if (!ts_node_is_null(scope) && Text(ts_node_type(scope)) == "generic_type") {
+        auto left = scope;
+        auto statement = ts_node_parent(left);
+        if (!ts_node_is_null(statement) && Text(ts_node_type(statement)) == "type") {
+            left = statement;
+            statement = ts_node_parent(statement);
+        }
+        const bool alias = !ts_node_is_null(statement) &&
+                           Text(ts_node_type(statement)) == "type_alias_statement" &&
+                           ts_node_eq(ts_node_child_by_field_name(statement, "left", 4), left);
+        scope = alias ? statement : TSNode{};
+    }
+    if (list && !ts_node_is_null(scope)) {
         for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
             const auto item = ts_node_named_child(node, i);
             if (!Text(ts_node_type(item)).starts_with(python ? "type" : "type_parameter")) {
@@ -107,10 +121,10 @@ void walk(TSNode node, TSNode parent, Text language, Text source, Declared& out)
                 names.push_back(item);
             }
             for (const auto name : names) {
-                add(name, parent);
+                add(name, scope);
             }
         }
-        return; // a list inside this one declares nothing around it
+        // A list inside this one (in a bound) declares its own, over what it is in.
     }
     for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
         walk(ts_node_child(node, i), node, language, source, out);

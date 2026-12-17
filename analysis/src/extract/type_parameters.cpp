@@ -71,6 +71,25 @@ void receiver_names(TSNode method, const Add& add) {
 
 } // namespace
 
+TSNode type_parameter_scope(TSNode list) {
+    const auto around = parse::parent_of(list);
+    if (ts_node_is_null(around) || !is(around, "generic_type")) {
+        return around;
+    }
+    // Python's `list[T]` is a list too, and declares nothing; the left of
+    // `type Box[T] = ...` declares T over the alias.
+    auto left = around;
+    auto statement = parse::parent_of(left);
+    if (!ts_node_is_null(statement) && is(statement, "type")) {
+        left = statement;
+        statement = parse::parent_of(statement);
+    }
+    return !ts_node_is_null(statement) && is(statement, "type_alias_statement") &&
+                   ts_node_eq(field(statement, "left"), left)
+               ? statement
+               : TSNode{};
+}
+
 std::pmr::vector<TypeParameter> declared_type_parameters(std::span<const TSNode> lists,
                                                          std::string_view language,
                                                          std::string_view source,
@@ -83,21 +102,17 @@ std::pmr::vector<TypeParameter> declared_type_parameters(std::span<const TSNode>
     };
     // Python's list is a `type_parameter` of `type`s.
     const auto items = language == "python" ? Text("type") : Text("type_parameter");
-    std::uint32_t read_to = 0; // a list inside the last one declares nothing around it
     for (const auto list : lists) {
         if (is(list, "method_declaration")) {
             receiver_names(list, declare(list));
             continue;
         }
-        if (ts_node_start_byte(list) < read_to) {
+        // A list in another's bound (`<T extends <U>(x: U) => U>`) declares its own
+        // names over what it is in, as any list does.
+        const auto around = type_parameter_scope(list);
+        if (ts_node_is_null(around)) {
             continue;
         }
-        const auto around = parse::parent_of(list);
-        if (ts_node_is_null(around) ||
-            is(around, "generic_type")) { // Python's `list[T]` is one too
-            continue;
-        }
-        read_to = ts_node_end_byte(list);
         for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
             if (const auto item = ts_node_named_child(list, i);
                 Text(ts_node_type(item)).starts_with(items)) {

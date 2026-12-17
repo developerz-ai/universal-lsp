@@ -19,6 +19,10 @@ struct TypeParameter {
     Span scope;            // the declaration that has it
 };
 
+/// The node a type parameter list declares its names over: the declaration it is in;
+/// a null node when it declares nothing (Python's `list[T]`).
+TSNode type_parameter_scope(TSNode list);
+
 /// What `lists` declare: every node of one tree of `language` that
 /// parse::Queries::type_parameters() patterns match, in document order.
 std::pmr::vector<TypeParameter> declared_type_parameters(std::span<const TSNode> lists,

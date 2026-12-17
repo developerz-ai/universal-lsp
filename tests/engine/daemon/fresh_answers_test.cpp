@@ -151,6 +151,30 @@ private:
     }
 };
 
+// A writer still at work while a `settle` runs: what came in after its last files were
+// chosen is settled too, or the answer would say "done" beside files it knows changed.
+TEST_F(FreshAnswersTest, ASettledAnswerLeavesNoFileItKnowsChanged) {
+    std::atomic<int> to_write{0};
+    std::atomic<int> written{0};
+    options_.host.watcher = [&](const fs::path& opened) {
+        return std::make_unique<WriterAtWork>(watch::make_native_watcher(opened), [&] {
+            if (written < to_write) {
+                write_new(++written);
+            }
+        });
+    };
+    session::WorkspaceRegistry registry(options_);
+    const session::Lease lease = registry.acquire(root());
+    ASSERT_FALSE(lease.host().settle({}, deadline).timed_out);
+    for (const int more : {1, 2, 3, 4, 5}) {
+        to_write = written + more;
+        const auto answer = lease.host().settle({}, deadline);
+        ASSERT_FALSE(answer.timed_out);
+        EXPECT_EQ(answer.snapshot->status().pending, 0U) << "after " << more;
+        ASSERT_TRUE(test::wait_until([&] { return written == to_write; }));
+    }
+}
+
 // Nobody asks: nothing is indexed while the burst goes on, then all of it at once.
 TEST_F(BurstTest, WithoutARequestItWaitsUntilItIsQuiet) {
     test::write_file(root() / "src/new/old.ts", "export const old = 1;\n"); // watched already

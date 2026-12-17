@@ -274,6 +274,32 @@ TEST_F(SharedSlotsTest, WithEverySlotBusyAWorkspaceStillAnswersAndWaitsToIndexTh
         test::wait_until([&] { return registry.options().host.slots->try_take().has_value(); }));
 }
 
+// A chunk is often ready before a waiting request first looks at its clock and its
+// token: both are looked at between two chunks too, or the request runs past them.
+TEST_F(SharedSlotsTest, ASettleOutOfTimeOrStoppedPostsNoFurtherChunk) {
+    test::make_chain_repo(repo("a"), "alpha", 60);
+    auto o = options(1);
+    o.host.tick = 1h; // the background had its turn while the slot was taken
+    session::WorkspaceRegistry registry(std::move(o));
+    const session::Lease a = registry.acquire(repo("a"));
+    auto busy = registry.options().host.slots->try_take();
+    const auto before = a.host().prepare({{}, "alphaFn7"}, {}, deadline);
+    ASSERT_FALSE(before.timed_out);
+    busy.reset();
+    const std::size_t files = before.snapshot->files().size();
+
+    const auto late = a.host().settle({}, 0ms);
+    EXPECT_TRUE(late.timed_out);
+    EXPECT_EQ(late.snapshot->files().size(), files) << "indexed on after its deadline";
+
+    std::stop_source stopped;
+    stopped.request_stop();
+    EXPECT_THROW(static_cast<void>(a.host().settle(stopped.get_token(), deadline)),
+                 core::Cancelled);
+    EXPECT_EQ(a.host().latest()->files().size(), files) << "indexed on after its client left";
+    EXPECT_FALSE(a.host().settle({}, deadline).timed_out);
+}
+
 // The chunks of `a` are counted out: it stands still, its slot in hand, until `b`
 // is in line, does one more, and stands still again until `b` is done.
 TEST_F(SharedSlotsTest, ARequestForAWholeIndexTakesOverFromTheBackground) {

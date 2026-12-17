@@ -11,16 +11,21 @@ using namespace std::chrono_literals;
 /// How often a waiting request looks at its stop token.
 constexpr auto stop_poll = 20ms;
 
+/// False once `until` has passed. Throws Cancelled when `stop` fired.
+bool in_time(const std::stop_token& stop, std::chrono::steady_clock::time_point until) {
+    if (stop.stop_requested()) {
+        throw core::Cancelled("session::WorkspaceHost", "the request was cancelled",
+                              "expected after a client cancel");
+    }
+    return std::chrono::steady_clock::now() < until;
+}
+
 /// False when `until` passes first. Throws Cancelled when `stop` fires.
 template <class T>
 bool ready(const std::future<T>& done, const std::stop_token& stop,
            std::chrono::steady_clock::time_point until) {
     while (done.wait_for(stop_poll) != std::future_status::ready) {
-        if (stop.stop_requested()) {
-            throw core::Cancelled("session::WorkspaceHost", "the request was cancelled",
-                                  "expected after a client cancel");
-        }
-        if (std::chrono::steady_clock::now() >= until) {
+        if (!in_time(stop, until)) {
             return false;
         }
     }
@@ -63,6 +68,9 @@ Answerable WorkspaceHost::settle(const std::stop_token& stop, std::chrono::milli
     // Shared with the step in flight: a caller that gives up ends it after that chunk.
     std::shared_ptr<IndexSlots::Slot> slot;
     for (bool first = true;; first = false) {
+        if (!first && !in_time(stop, until)) { // each step may have been a quick one
+            return Answerable{latest(), true};
+        }
         touch();
         auto done = post([this, first, slot](const std::stop_token& /*host_stop*/) {
             SettleStep step = settle_step(first, slot != nullptr);

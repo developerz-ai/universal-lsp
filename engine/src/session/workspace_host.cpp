@@ -80,7 +80,6 @@ WorkspaceHost::SettleStep WorkspaceHost::settle_step(bool first, bool has_slot) 
         index.catch_up();
     }
     const auto is_bulk = [&] { return index.pending().size() > options_.integrate_all_below; };
-    const std::uint64_t discards = index.discards();
     if (is_bulk()) {
         if (!has_slot && !slot_) {
             publish_status();
@@ -94,7 +93,7 @@ WorkspaceHost::SettleStep WorkspaceHost::settle_step(bool first, bool has_slot) 
         return {nullptr, !slot_ && is_bulk()};
     }
     index.integrate_first(PathSet(index.pending()));
-    if (discards != index.discards()) { // a cache dropped on the way: all is pending again
+    if (!index.pending().empty()) { // changed meanwhile, or a cache was dropped on the way
         publish_status();
         return {nullptr, !slot_ && is_bulk()};
     }

@@ -315,8 +315,8 @@ private:
     void close_index();
     void unload();
     /// Integrates everything pending, or one chunk of it while that is bulk work:
-    /// with the caller's slot or the background's, else not at all. `first` takes
-    /// in what changed on disk.
+    /// with the caller's slot or the background's, else not at all. Done only when
+    /// nothing is pending afterwards. `first` takes in what changed on disk.
     SettleStep settle_step(bool first, bool has_slot);
     /// The background may integrate one more chunk of `pending` files: it holds a
     /// slot, got one, or needs none.

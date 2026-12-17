@@ -70,6 +70,7 @@ std::string rules_bytes(const analysis::extract::ExtractionRules& r, std::string
     receivers += rc.implicit_self ? "s" : "";
     receivers += rc.directory_package ? "d" : "";
     receivers += rc.members_only ? "m" : "";
+    receivers += rc.agreeing_writes ? "w" : "";
     frame(out, receivers + "/" + std::to_string(static_cast<int>(rc.unseen_names)));
     if (!types.empty()) {
         frame(out, types);

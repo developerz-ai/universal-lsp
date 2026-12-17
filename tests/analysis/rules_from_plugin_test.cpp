@@ -11,8 +11,15 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <map>
+#include <set>
 #include <string>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -128,6 +135,64 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     EXPECT_TRUE(g.new_method);
     EXPECT_EQ(g.declarations, extract::DeclarationOrder::name_type);
     EXPECT_FALSE(g.implicit_self || g.directory_package);
+}
+
+void change(bool& field) {
+    field = !field;
+}
+
+void change(std::uint32_t& field) {
+    ++field;
+}
+
+void change(std::string& field) {
+    field += "x";
+}
+
+void change(std::vector<std::string>& field) {
+    field.emplace_back("x");
+}
+
+void change(std::vector<extract::KeywordRule>& field) {
+    field.push_back({.token = "x", .visibility = {}, .modifiers = 0});
+}
+
+template <class Enum>
+    requires std::is_enum_v<Enum>
+void change(Enum& field) {
+    field = static_cast<Enum>(static_cast<int>(field) + 1);
+}
+
+/// The fingerprint after a change to each rule alone.
+template <std::size_t... I>
+std::set<std::string> fingerprints(std::index_sequence<I...>) {
+    std::set<std::string> out;
+    const auto one = [&out]<std::size_t N>(std::integral_constant<std::size_t, N>) {
+        extract::ExtractionRules rules;
+        // The bindings name every field: a new one stops this compiling. The queries are
+        // hashed as texts, beside the rules.
+        auto& [tags, facts, locals, injections, qualifier, setter, keywords, wrappers, names,
+               receivers, limit] = rules;
+        static_cast<void>(std::tie(tags, facts, locals, injections));
+        auto& [arrow, colon, type_call, literal, any_case, new_method, order, self, package,
+               members, unseen, agreeing] = receivers;
+        const auto all = std::tie(qualifier, setter, keywords, wrappers, names, limit, arrow, colon,
+                                  type_call, literal, any_case, new_method, order, self, package,
+                                  members, unseen, agreeing);
+        static_assert(std::tuple_size_v<decltype(all)> == sizeof...(I));
+        change(std::get<N>(all));
+        out.insert(extract::rules_fingerprint(rules, {}));
+    };
+    (one(std::integral_constant<std::size_t, I>{}), ...);
+    return out;
+}
+
+// A rule left out of the key serves the facts another rule extracted.
+TEST(RulesFromPlugin, EveryRuleIsPartOfTheFingerprint) {
+    constexpr std::size_t rules = 18;
+    auto all = fingerprints(std::make_index_sequence<rules>{});
+    all.insert(extract::rules_fingerprint({}, {}));
+    EXPECT_EQ(all.size(), rules + 1) << "two different rule sets have one fingerprint";
 }
 
 TEST(RulesFromPlugin, BuiltinRegistryServesEachLanguageFromItsPlugin) {

@@ -86,26 +86,36 @@ void append_framed(std::string& out, std::string_view part) {
 }
 
 std::string rules_fingerprint(const ExtractionRules& rules, std::string_view types) {
+    // The bindings name every field: one added to the rules stops this compiling until
+    // it is said where it goes.
+    const auto& [tags, facts, locals, injections, qualifier, setter_suffix, keywords, wrappers,
+                 name_visibility, receivers, match_limit] = rules;
+    static_cast<void>(tags); // the queries are hashed as texts (parse::extractor_version)
+    static_cast<void>(facts);
+    static_cast<void>(locals);
+    static_cast<void>(injections);
+    const auto& [arrow, colon, type_call, literal, any_case_literal, new_method, declarations,
+                 implicit_self, directory_package, members_only, unseen_names, agreeing_writes] =
+        receivers;
     std::string out;
-    append_framed(out, rules.qualifier);
-    append_framed(out, rules.setter_suffix);
-    for (const auto& k : rules.keywords) {
+    append_framed(out, qualifier);
+    append_framed(out, setter_suffix);
+    for (const auto& k : keywords) {
         append_framed(out, k.token + "/" + std::to_string(static_cast<int>(k.visibility)) + "/" +
                                std::to_string(k.modifiers));
     }
-    for (const auto& w : rules.wrappers) {
+    for (const auto& w : wrappers) {
         append_framed(out, w);
     }
-    append_framed(out, std::to_string(static_cast<int>(rules.name_visibility)));
-    append_framed(out, std::to_string(rules.match_limit));
-    const auto& rc = rules.receivers;
-    append_framed(out, std::string{"receivers/"} + (rc.arrow ? "a" : "") + (rc.colon ? "c" : "") +
-                           (rc.type_call ? "t" : "") + (rc.literal ? "l" : "") +
-                           (rc.any_case_literal ? "L" : "") + (rc.new_method ? "n" : "") + "/" +
-                           std::to_string(static_cast<int>(rc.declarations)) +
-                           (rc.implicit_self ? "/s" : "/") + (rc.directory_package ? "d" : "") +
-                           (rc.members_only ? "m" : "") + "/" +
-                           std::to_string(static_cast<int>(rc.unseen_names)));
+    append_framed(out, std::to_string(static_cast<int>(name_visibility)));
+    append_framed(out, std::to_string(match_limit));
+    append_framed(out, std::string{"receivers/"} + (arrow ? "a" : "") + (colon ? "c" : "") +
+                           (type_call ? "t" : "") + (literal ? "l" : "") +
+                           (any_case_literal ? "L" : "") + (new_method ? "n" : "") + "/" +
+                           std::to_string(static_cast<int>(declarations)) +
+                           (implicit_self ? "/s" : "/") + (directory_package ? "d" : "") +
+                           (members_only ? "m" : "") + (agreeing_writes ? "w" : "") + "/" +
+                           std::to_string(static_cast<int>(unseen_names)));
     if (!types.empty()) {
         append_framed(out, types);
     }

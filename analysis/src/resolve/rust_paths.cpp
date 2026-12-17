@@ -56,8 +56,9 @@ private:
     SymRef ref_of(const RustSpace& space) const;
     RustFound look(const RustSpace& in, std::string_view name, RustNeed need, bool inside,
                    bool glob);
+    /// `conditional`: some of what it adds is under an `#[cfg]`.
     void declared(const RustSpace& in, std::string_view name, RustNeed need, bool hidden,
-                  RustFound& out);
+                  bool& conditional, RustFound& out);
     RustFound imported(const RustSpace& in, std::string_view name, RustNeed need, bool inside,
                        bool through_globs);
     RustFound root(const RustSpace& from);
@@ -84,7 +85,7 @@ SymRef RustPaths::Query::ref_of(const RustSpace& space) const {
 }
 
 void RustPaths::Query::declared(const RustSpace& in, std::string_view name, RustNeed need,
-                                bool hidden, RustFound& out) {
+                                bool hidden, bool& conditional, RustFound& out) {
     const auto& record = rec(in.file);
     const auto& facts = record.surface();
     if (!need) {
@@ -97,15 +98,19 @@ void RustPaths::Query::declared(const RustSpace& in, std::string_view name, Rust
     // `#[cfg]` may keep both forms: then both are answers.
     bool inline_module = false;
     bool file_module = false;
+    bool conditional_file = false; // `#[cfg(..)] mod name;`
     for (const auto row : rows) {
         if (facts.defs.kind[row] == DefKind::module) {
-            (rust_out_of_line(record, row) ? file_module : inline_module) = true;
+            const bool file = rust_out_of_line(record, row);
+            (file ? file_module : inline_module) = true;
+            conditional_file = conditional_file || (file && record.rust_conditional(row));
         }
     }
     const auto child =
         need || (inline_module && !file_module) ? std::nullopt : paths_.layout_.child(in, name);
     if (child) {
         out.refs.push_back({*child, kNone});
+        conditional = conditional || conditional_file;
     }
     for (const auto row : rows) {
         ++ws_.candidates_examined;
@@ -121,6 +126,7 @@ void RustPaths::Query::declared(const RustSpace& in, std::string_view name, Rust
             continue; // a glob shows what is public alone
         }
         out.refs.push_back({in.file, row});
+        conditional = conditional || record.rust_conditional(row);
     }
 }
 
@@ -186,14 +192,16 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
 RustFound RustPaths::Query::look(const RustSpace& in, std::string_view name, RustNeed need,
                                  bool inside, bool glob) {
     RustFound out;
-    declared(in, name, need, glob && !inside, out);
+    bool conditional = false;
+    declared(in, name, need, glob && !inside, conditional, out);
     if (out.refs.empty()) {
         return imported(in, name, need, inside, true);
     }
     // A name both declared and imported by a `use` compiles only when an `#[cfg]`
-    // keeps one of them out: which one is the build's to say. A glob is shadowed.
-    const auto also = imported(in, name, need, inside, false);
-    if (also.external || std::ranges::any_of(also.refs, [&](SymRef ref) {
+    // keeps one of them out: which one is the build's to say. A glob is shadowed,
+    // unless the declaration is under an `#[cfg]` that may leave it out.
+    const auto also = imported(in, name, need, inside, conditional);
+    if (conditional || also.external || std::ranges::any_of(also.refs, [&](SymRef ref) {
             return std::ranges::find(out.refs, ref) == out.refs.end();
         })) {
         out.add(also);

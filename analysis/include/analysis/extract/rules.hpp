@@ -124,7 +124,11 @@ inline constexpr std::uint16_t override_ = 1U << 5U;
 inline constexpr std::uint16_t virtual_ = 1U << 6U;
 inline constexpr std::uint16_t final_ = 1U << 7U;
 inline constexpr std::uint16_t readonly_ = 1U << 8U;
+/// The ones a plugin keyword can name: the bits below this many.
 inline constexpr std::uint16_t count = 9;
+/// Built only under a condition the build decides (Rust `#[cfg(...)]`): extraction
+/// sets it from the item's attributes, no keyword does.
+inline constexpr std::uint16_t conditional = 1U << count;
 } // namespace modifier
 
 /// A token in a definition's head (before its name) that sets visibility or modifiers.

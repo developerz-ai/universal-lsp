@@ -195,6 +195,17 @@ TEST(RulesFromPlugin, EveryRuleIsPartOfTheFingerprint) {
     EXPECT_EQ(all.size(), rules + 1) << "two different rule sets have one fingerprint";
 }
 
+// Lists that differ are keys that differ, however their entries are spelled: each
+// list is framed by its length.
+TEST(RulesFromPlugin, NoTwoListsOfRulesShareAFingerprint) {
+    extract::ExtractionRules keyword;
+    keyword.keywords.push_back(
+        {.token = "static", .visibility = extract::Visibility::unspecified, .modifiers = 1});
+    extract::ExtractionRules wrapper;
+    wrapper.wrappers.emplace_back("static/0/1");
+    EXPECT_NE(extract::rules_fingerprint(keyword, {}), extract::rules_fingerprint(wrapper, {}));
+}
+
 TEST(RulesFromPlugin, BuiltinRegistryServesEachLanguageFromItsPlugin) {
     const auto& registry = parse::LanguageRegistry::builtin();
     for (const auto& lang : registry.languages()) {

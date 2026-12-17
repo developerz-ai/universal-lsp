@@ -141,6 +141,8 @@ private:
         bool members = false;
         /// `self` is another object here: no member around it is meant.
         bool rebound = false;
+        /// A class with a base: what it inherits hides a class around it.
+        bool inherits = false;
     };
 
     struct Fn {

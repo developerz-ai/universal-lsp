@@ -139,10 +139,14 @@ void Generator::site(TSNode n, SiteKind kind, TermId type) {
 Generator::Binding* Generator::lookup(std::string_view name) {
     bool isolated = false;
     bool rebound = false;
+    bool inherits = false;
     for (auto s = scopes_.rbegin(); s != scopes_.rend(); ++s) {
         if (const auto it = s->names.find(name); it != s->names.end()) {
             if (s->members && rebound) {
                 return nullptr; // or the other object's: not known which
+            }
+            if (s->members && inherits && store_.term(it->second.type).kind != TermKind::statics) {
+                return nullptr; // the outer class's field, or an inherited one
             }
             if (!isolated || it->second.constant) {
                 return &it->second;
@@ -150,6 +154,7 @@ Generator::Binding* Generator::lookup(std::string_view name) {
         }
         isolated = isolated || s->isolated;
         rebound = rebound || s->rebound;
+        inherits = inherits || s->inherits;
     }
     return nullptr;
 }

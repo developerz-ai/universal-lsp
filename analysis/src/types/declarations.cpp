@@ -54,11 +54,12 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
     const auto x = lookup(text(name))->type;
     const auto f = function(n, r, kNoId, depth, &result);
     auto arity = last_arity_;
-    if (rules_.style == Style::python &&
-        std::string_view(ts_node_type(ts_node_parent(n))) == "decorated_definition") {
-        arity.known = false;
-    }
-    equal(x, f, name, "function");
+    const bool decorated =
+        rules_.style == Style::python &&
+        std::string_view(ts_node_type(ts_node_parent(n))) == "decorated_definition";
+    arity.known = arity.known && !decorated;
+    // `@swap def make()`: the name is what `swap` gave.
+    equal(x, decorated ? store_.unknown() : f, name, "function");
     auto scheme = solver_.generalize(x);
     // The body may have declared names: look the binding up again.
     if (auto* again = lookup(text(name)); again != nullptr && again->type == x) {
@@ -72,8 +73,8 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
             checks_.functions[again->arity].known = false;
         }
     }
-    site(name, SiteKind::name, x);
-    site(name, SiteKind::def_type, result);
+    site(name, SiteKind::name, decorated ? f : x); // the hover of the definition itself
+    site(name, SiteKind::def_type, decorated ? store_.unknown() : result);
 }
 
 Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
@@ -463,6 +464,7 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         }
     }
     scopes_.back().members = true;
+    scopes_.back().inherits = !solver_.klass(sym).bases.empty();
     const auto outer = std::exchange(header_, {});
     solver_.enter_class(sym);
     header_members(n, r, sym, self, depth);

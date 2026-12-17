@@ -288,13 +288,16 @@ TEST(TypesRuby, AMethodOfAClassWithAncestorsNamesNoConstantDeclaredAfterIt) {
 
 // Ruby looks a constant up in the class's ancestors before the top level: in
 // a class with an ancestor, a name its own nesting does not answer may be the
-// ancestor's, which this file need not show. A nested class's `include` is
-// that class's alone.
+// ancestor's, which this file need not show. Left by name to the resolver,
+// which sees the ancestors (resolve_ruby_constants_test.cpp). A nested
+// class's `include` is that class's alone.
 TEST(TypesRuby, AnAncestorsConstantComesBeforeTheTopLevels) {
     const std::string items = "class Item\nend\nmodule M\n  class Item\n  end\nend\n";
-    EXPECT_EQ(stored(items + "class C\n  include M\n  def f = Item.new\nend\n", "C::f"), "")
-        << "M::Item, not ::Item";
-    EXPECT_EQ(stored(items + "class C < Object\n  def f = Item.new\nend\n", "C::f"), "")
+    EXPECT_EQ(stored(items + "class C\n  include M\n  def f = Item.new\nend\n", "C::f"),
+              "Item . new()~.")
+        << "M::Item, not ::Item: the resolver's to find";
+    EXPECT_EQ(stored(items + "class C < Object\n  def f = Item.new\nend\n", "C::f"),
+              "Item . new()~.")
         << "a superclass of another file may hold an Item";
     EXPECT_EQ(stored(items + "class C\n  def f = Item.new\nend\n", "C::f"), "::Item")
         << "no ancestor: the top level's";

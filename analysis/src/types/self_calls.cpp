@@ -312,13 +312,17 @@ TermId Generator::declared_constant(std::string_view name, bool absolute, Runs w
         return store_.unknown(); // `::Base` before `M::Base` is declared, `M::Base` after
     }
     // Ruby looks in the class's ancestors after its nesting and before the
-    // top level: where the nesting does not answer, at any point the code may
-    // run, the ancestor's may (`M::Item` in a class that includes M, or
-    // `Base::Item` in `Child < Base` until `Child::Item` exists). Which
-    // constants an ancestor holds, another file may say.
+    // top level: where the nesting does not answer, the ancestor's may
+    // (`M::Item` in a class that includes M). Which constants an ancestor
+    // holds, another file may say: the resolver, which sees them, decides
+    // (Lookup::chain, Lookup::qualified). Where this file declares one only
+    // after the method, which is meant depends on when it runs: unknown.
     if (!absolute && !owners_.empty() && with_ancestors_.contains(owners_.back()) &&
         first + 1 >= paths.size()) {
-        return store_.unknown();
+        if (first != meant) {
+            return store_.unknown(); // an ancestor's before this file declares one, that after
+        }
+        return kNoId; // another file's, as the resolver finds it: ancestors before the top level
     }
     if (meant == paths.size()) {
         return kNoId;

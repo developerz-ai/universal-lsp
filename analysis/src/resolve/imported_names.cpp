@@ -4,6 +4,7 @@
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
+#include "python_scopes.hpp"
 #include "records.hpp"
 
 #include <algorithm>

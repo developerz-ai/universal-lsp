@@ -119,23 +119,6 @@ bool in_namespace(const extract::FileFacts& facts, std::uint32_t def);
 /// A method or a field: reached through a receiver or an implicit one.
 bool member_kind(extract::DefKind kind) noexcept;
 
-/// Python: a class body is a scope to its own statements alone, and a function or a
-/// class nested in it skips it. Whether the first definition around `enclosing` that
-/// `holds` is a class reached through such a nested one.
-template <class Holds>
-bool python_class_skipped(const extract::Defs& defs, std::uint32_t enclosing, const Holds& holds) {
-    bool nested = false;
-    for (auto p = enclosing; p != extract::kNone; p = defs.parent[p]) {
-        const auto kind = defs.kind[p];
-        if (holds(p)) {
-            return nested && kind == extract::DefKind::class_;
-        }
-        nested = nested || kind == extract::DefKind::function || kind == extract::DefKind::method ||
-                 kind == extract::DefKind::class_;
-    }
-    return false;
-}
-
 /// Which definition kinds a reference context can land on.
 bool accepts(extract::RefContext context, extract::DefKind kind) noexcept;
 
@@ -244,6 +227,9 @@ private:
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
     Outcome global(Sid name, extract::RefContext context, bool member, bool instance_only = false,
                    std::uint32_t enclosing = extract::kNone);
+    // ruby_constants.cpp: `path::name` through the ancestors of the class around it.
+    Outcome ruby_inherited_path(std::string_view path, std::string_view name,
+                                extract::RefContext context, std::uint32_t enclosing);
     // ruby_methods.cpp
     /// find_member() for Ruby: one ancestor reached twice is asked once.
     std::optional<std::vector<SymRef>> ruby_member(SymRef owner, std::string_view name,

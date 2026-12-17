@@ -147,7 +147,9 @@ void drop_queries(const HostOptions& options) noexcept;
 /// never finished loading before the deadline.
 struct Answerable {
     indexer::SnapshotPtr snapshot;
-    /// The deadline passed first: the snapshot is the latest published one.
+    /// The deadline passed before the work was done: the snapshot is the latest published
+    /// one. Work done by the time it is looked at is an answer however late that look is:
+    /// the deadline bounds the waiting, and a complete answer is never thrown away.
     bool timed_out = false;
 };
 

@@ -58,13 +58,18 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    guards in CI: its diff is versions and prose (`scripts/lib/release-only.ts`), and
    `release.yml` requires green CI on every commit under the tag down to the last that
    was built and tested (`scripts/release/ci-passed.ts`).
-4. **Approve its waiting CI if the PR is still blocked.** `Aggregate CI` can be
-   green on the head commit and the PR blocked all the same: GitHub holds the
-   `pull_request` runs of a bot-opened PR as `action_required`, and the
-   dispatched run's check does not join the PR's own checks (seen on #235, which
-   became mergeable only once the held run passed). Read the diff (version files,
-   manifest, changelog, nothing else), then press "Approve workflows to run" on
-   the PR, or `gh api -X POST repos/{owner}/{repo}/actions/runs/<id>/approve`.
+4. **Its CI starts by itself.** GitHub holds the `pull_request` runs of a PR
+   `GITHUB_TOKEN` opened as `action_required`, with no jobs, and a dispatched run's
+   check never joins the PR's own (seen on #235, which became mergeable only once
+   the held run passed). So `release-please.yml` approves the held runs at the
+   PR's head instead of starting CI anywhere else. **If the release PR shows no
+   checks**, or none running: read the failed `dispatch` job of the latest
+   `Release PR` run on `main`, it names the fix. A held run: read the diff
+   (version files, manifest, changelog, nothing else), then press "Approve
+   workflows to run" on the PR, or
+   `gh api -X POST repos/{owner}/{repo}/actions/runs/<id>/approve`. No run at
+   all: close and reopen the PR, which starts one. Never `gh workflow run
+   ci.yml`: that run's `Aggregate CI` does not count for the PR.
 5. **Merge it when `main` is what you want to ship**, with its CI green. Squash,
    title untouched. With both release PRs open, merge one and wait for
    `release-please.yml` to refresh the other: they edit neighbouring lines of the
@@ -78,10 +83,9 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
 
 **No stored credential runs a release.** `release-please.yml` acts with the
 run's own `GITHUB_TOKEN`, which expires with the job. GitHub starts no workflow
-for a pull request or tag that token creates, so the workflow starts them
-itself with `gh workflow run`, GitHub's documented exception: `ci.yml` on the
-release PR's branch, so `Aggregate CI` runs on the PR's head commit (step 4 when
-the PR is blocked even so), and `release.yml` at each new tag. `release.yml` refuses to run
+for a tag that token creates, so the workflow starts `release.yml` at each new
+tag itself with `gh workflow run`, GitHub's documented exception, and approves
+the release PR's held `pull_request` runs (step 4). `release.yml` refuses to run
 from any ref that is not a `v*` or `graph-lite-v*` tag, and its `tag` input must
 name the same tag. npm publishes through trusted publishing (OIDC), not a token.
 A personal access token or an App key would expire or go stale and stop

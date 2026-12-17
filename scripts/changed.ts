@@ -28,8 +28,8 @@ const { GITHUB_OUTPUT, GITHUB_EVENT_NAME, GITHUB_SHA, GITHUB_REPOSITORY } = proc
 if (GITHUB_OUTPUT) {
   const event = GITHUB_EVENT_NAME as CiEvent;
   const tree = (await run(['git', 'rev-parse', 'HEAD^{tree}'])).stdout.trim();
-  // A run by hand has no base and runs everything, except on a release PR's branch, which
-  // release-please.yml starts by hand: what that adds to main is asked of its content.
+  // A run by hand has no base and runs everything, except on a release PR's branch: what that
+  // adds to main is asked of its content.
   const bump = await releaseOnly(event === 'workflow_dispatch' ? 'origin/main' : baseRef);
   const proof = event === 'push' ? await proven(tree) : undefined;
   const plan = planCi({

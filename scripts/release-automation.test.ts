@@ -71,7 +71,7 @@ describe('release PR workflow', () => {
       'pull-requests': 'write',
       issues: 'write',
     });
-    expect(dispatch?.permissions).toEqual({ actions: 'write' });
+    expect(dispatch?.permissions).toEqual({ actions: 'write', 'pull-requests': 'read' });
   });
 
   it('acts with GITHUB_TOKEN: no stored credential, nothing to expire', async () => {
@@ -85,13 +85,14 @@ describe('release PR workflow', () => {
     expect(await read('.github/workflows/release-please.yml')).not.toContain('secrets.');
   });
 
-  it('starts what GITHUB_TOKEN cannot: CI on each release PR, release.yml and images.yml at each tag', () => {
-    // A PR or tag made by GITHUB_TOKEN fires no workflow; a dispatch is the
-    // documented exception. Without these the release PR never gets its
-    // required check and the tag never becomes a release.
+  it('starts what GITHUB_TOKEN cannot: release.yml and images.yml at each tag', () => {
+    // A tag made by GITHUB_TOKEN fires no workflow; a dispatch is the documented
+    // exception. Without these the tag never becomes a release.
     expect(dispatch?.steps.every((s) => s.uses === undefined)).toBe(true);
     const run = dispatch?.steps.map((s) => s.run ?? '').join('\n') ?? '';
-    expect(run).toContain('gh workflow run ci.yml --ref "$branch"');
+    // A dispatched CI run never attaches to the release PR: its `Aggregate CI` is
+    // not the PR's. The PR's own pull_request run is the one, approved below.
+    expect(run).not.toContain('gh workflow run ci.yml');
     expect(run).toContain('gh workflow run release.yml --ref "$tag" -f tag="$tag"');
     expect(run).toContain('gh workflow run images.yml --ref "$ULSP_TAG"');
     expect(run).toContain('gh workflow run rust-truth.yml --ref "$ULSP_TAG"');
@@ -102,7 +103,7 @@ describe('release PR workflow', () => {
   });
 
   it('dispatch targets exist: each accepts workflow_dispatch', async () => {
-    const started = ['ci.yml', 'release.yml', 'images.yml', 'micro.yml', 'perf.yml'];
+    const started = ['release.yml', 'images.yml', 'micro.yml', 'perf.yml'];
     for (const file of [...started, 'rust-truth.yml']) {
       expect(Object.keys((await workflow(file)).on)).toContain('workflow_dispatch');
     }
@@ -146,6 +147,85 @@ describe('release-please config', () => {
   it('shows features, fixes, performance, reverts and docs; hides the rest', () => {
     const shown = config['changelog-sections'].filter((s) => !s.hidden).map((s) => s.type);
     expect(shown).toEqual(['feat', 'fix', 'perf', 'revert', 'docs']);
+  });
+});
+
+describe("the release PR's own CI", () => {
+  // GitHub holds a pull_request run of a PR GITHUB_TOKEN opened as `action_required`, with
+  // no jobs, until someone approves it; a dispatched run never joins the PR's checks. So
+  // the required `Aggregate CI` only ever comes from the held run: approve it.
+  const dispatch = releasePlease.jobs.dispatch as Job;
+  const step = dispatch.steps.find((s) => s.name === "Approve each release PR's held CI") as Step;
+  const SHA = 'abc123';
+
+  /** Runs the step against a fake `gh` that lists `runs` at the head; returns its exit code and calls. */
+  async function approve(runs: { id: number; path: string; conclusion: string | null }[][]) {
+    const dir = mkdtempSync(join(tmpdir(), 'ulsp-approve-'));
+    const log = join(dir, 'gh.log');
+    const count = join(dir, 'listed');
+    for (const [i, page] of runs.entries())
+      writeFileSync(join(dir, `runs${i}.json`), JSON.stringify({ workflow_runs: page }));
+    writeFileSync(
+      join(dir, 'gh'),
+      [
+        '#!/bin/sh',
+        `echo "$*" >> "${log}"`,
+        `case "$*" in *pulls/*) echo '{"head":{"sha":"${SHA}"}}' ;;`,
+        `  *runs\\?*) n=$(cat "${count}" 2>/dev/null || echo 0); echo $((n + 1)) > "${count}"`,
+        `    last=${runs.length - 1}; [ "$n" -gt "$last" ] && n=$last; cat "${dir}/runs$n.json" ;;`,
+        'esac',
+      ].join('\n'),
+    );
+    writeFileSync(join(dir, 'sleep'), '#!/bin/sh\n');
+    for (const bin of ['gh', 'sleep']) chmodSync(join(dir, bin), 0o755);
+    const proc = Bun.spawn(['bash', '-c', step.run ?? 'exit 99'], {
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        GH_REPO: 'o/r',
+        PRS: JSON.stringify([{ number: 7, headBranchName: 'release-please--x' }]),
+      },
+      stdout: 'pipe',
+      stderr: 'ignore',
+    });
+    const [code, out] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+    let calls: string[] = [];
+    try {
+      calls = readFileSync(log, 'utf8').trim().split('\n');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    return { code, out, approved: calls.filter((c) => c.startsWith('api -X POST')) };
+  }
+  const ci = '.github/workflows/ci.yml';
+  const title = '.github/workflows/pr-title.yml';
+
+  it('approves every held run at the head, once its CI run exists', async () => {
+    const { code, approved } = await approve([
+      [],
+      [
+        { id: 1, path: ci, conclusion: 'action_required' },
+        { id: 2, path: title, conclusion: 'action_required' },
+      ],
+    ]);
+    expect(code).toBe(0);
+    expect(approved).toEqual([
+      'api -X POST repos/o/r/actions/runs/1/approve',
+      'api -X POST repos/o/r/actions/runs/2/approve',
+    ]);
+  });
+
+  it('approves nothing when the run already started', async () => {
+    const { code, approved } = await approve([[{ id: 1, path: ci, conclusion: null }]]);
+    expect(code).toBe(0);
+    expect(approved).toEqual([]);
+  });
+
+  it('fails, naming the fix, when no CI run ever appears', async () => {
+    const { code, out, approved } = await approve([[{ id: 2, path: title, conclusion: null }]]);
+    expect(code).not.toBe(0);
+    expect(approved).toEqual([]);
+    expect(out).toContain('::error::release PR #7 has no CI run');
+    expect(out).toContain('close and reopen');
   });
 });
 

@@ -21,8 +21,8 @@ env:
   CPM_SOURCE_CACHE: ~/.cache/CPM
 
 concurrency:
-  # A superseded run cancels, on a pull request and on a release PR's branch, which
-  # release-please.yml starts by hand. A `main` run always finishes, one group per SHA.
+  # A superseded run cancels, on a pull request and on any branch run by hand. A `main`
+  # run always finishes, one group per SHA.
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 

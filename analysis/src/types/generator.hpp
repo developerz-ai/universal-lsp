@@ -279,7 +279,13 @@ private:
     void attribute_member(TSNode symbol, const AttributeRule& r, Sym klass, bool is_static);
     /// The class or constant of this file `name` means here, innermost
     /// first: its type, or kNoId.
-    TermId declared_constant(std::string_view name, bool absolute);
+    /// What `name` names to code that runs at byte `at` of the file
+    /// (kOnceLoaded: a method's body, run once called), or kNoId.
+    TermId declared_constant(std::string_view name, bool absolute, std::uint32_t at);
+    static constexpr std::uint32_t kOnceLoaded = UINT32_MAX;
+    /// The byte where code runs that reads a constant at `n`.
+    std::uint32_t runs_at(TSNode n) const;
+    void first_declared(const std::string& path, std::uint32_t from);
     std::string type_path(std::string_view name, std::string_view owner) const;
     void find_declared_types(TSNode root);
     /// The name of the class `n` makes (`Point = Struct.new(:x)`), or null.
@@ -433,6 +439,9 @@ private:
     /// Path -> the slot of a constant the file assigns, a class or not: each
     /// assignment is a write to it, and so is a class of that path.
     StringMap<TermId> constants_;
+    /// Path -> the first byte from which a class or constant of it exists:
+    /// what runs before that names an outer one, or none.
+    StringMap<std::uint32_t> declared_from_;
     /// Names of TypeRules::never that a method of this file has.
     StringMap<bool> own_never_;
     std::vector<std::string> owners_;

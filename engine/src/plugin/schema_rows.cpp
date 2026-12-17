@@ -206,7 +206,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"types.object_members", list, false, "With `closed_classes`: members every instance has, e.g. `toString`.", {}},
     {"types.object_members[]", string, false, "A member name.", {}},
     {"types.strict_arity", boolean, false, "A call passes what the function declares: a count outside its required and optional parameters is a diagnostic. Off for Lua, where a missing argument is nil.", {}},
-    {"types.nested_types", string, false, "What joins a nested type to the one around it (`::`, `.`): two nested types of one name are two types, and a type is looked up from the innermost class outwards.", {}},
+    {"types.nested_types", string, false, "What joins a nested type to the one around it (`::`, `.`): two nested types of one name are two types, and a type is looked up from the innermost class outwards. Outside a function's body, code runs as it is read (Ruby): only a type or constant declared before it counts.", {}},
     {"types.open_classes", boolean, false, "A class's members may be in other files (a Ruby class opened twice, a C# partial class, a base): a member its file does not show is looked for across the workspace.", {}},
     {"types.agreeing_writes", boolean, false, "Nothing declares a name's type: a name, a field and a function's result have one only when every value the file gives them has it, or is one of `nullish`, which the type then includes (Ruby).", {}},
     {"types.self_calls", boolean, false, "A bare name no local binds is a call on `self` (Ruby).", {}},

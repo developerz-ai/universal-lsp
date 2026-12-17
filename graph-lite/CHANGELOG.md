@@ -8,6 +8,13 @@ commit subjects that touched `graph-lite/` since the previous release; do not
 edit one by hand.
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.2...graph-lite-v0.2.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **macos:** read errors, unreadable snapshots and strict umasks behave as on Linux ([#332](https://github.com/developerz-ai/universal-lsp/issues/332)) ([f270185](https://github.com/developerz-ai/universal-lsp/commit/f270185ddf81f00951cd838328243156cd9dbc9a))
+
 ## [0.2.2](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.1...graph-lite-v0.2.2) (2026-12-15)
 
 

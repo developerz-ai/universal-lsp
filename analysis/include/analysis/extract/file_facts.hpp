@@ -73,6 +73,9 @@ enum class TypeVia : std::uint8_t {
 
 /// The step of a member path that is the class itself, not an instance.
 inline constexpr std::string_view kClassItself = ".";
+/// The receiver of a Java `case NAME:` when the type switched over is not told: NAME is
+/// a member of some enum, or a constant in view.
+inline constexpr std::string_view kCaseLabel = "?case";
 /// The `Defs::type` of a method that returns the object it is called on.
 inline constexpr std::string_view kSelfType = "self";
 
@@ -185,12 +188,17 @@ struct Imports {
     std::vector<std::uint32_t> first_bound;
     std::vector<std::uint32_t> bound_count;
     std::vector<StrRef> bound_names;
+    /// Per bound name, what the module calls it (`f` of `import { f as run }`, `g`
+    /// of `import { g }`). Empty when the name is the module itself (`import * as
+    /// ns`), a default export, or when `spec` says it: Python and ECMAScript only.
+    std::vector<StrRef> exported_names;
     /// 1 when the statement re-exports what it names (`export * from`,
     /// `export { a } from`): part of the file's export surface, not a binding.
     std::vector<std::uint8_t> reexport;
-    /// Elixir: the byte the names stop being visible at, the end of the block
-    /// the statement is in. kNone: the end of the file, or another rule's.
-    std::vector<std::uint32_t> visible_until;
+    /// Where the names are visible: the block, function body or class the
+    /// statement is in (extract/import_scopes.cpp). Empty: the whole file, or a
+    /// namespace's (C#, PHP), which the resolver reads from the definitions.
+    std::vector<Span> visible;
 
     std::size_t size() const noexcept { return spec.size(); }
 };

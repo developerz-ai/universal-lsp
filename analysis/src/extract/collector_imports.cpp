@@ -3,28 +3,16 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "collector.hpp"
 #include "def_attributes.hpp"
+#include "import_scopes.hpp"
 #include "interner.hpp"
 
 #include <algorithm>
-#include <array>
 #include <string>
 #include <string_view>
 #include <unordered_set>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
-
-/// Where the Elixir block `node` is in ends; kNone at the top level.
-std::uint32_t block_end(TSNode node) {
-    constexpr std::array<std::string_view, 6> blocks{"do_block",     "else_block",  "after_block",
-                                                     "rescue_block", "catch_block", "stab_clause"};
-    for (auto up = parse::parent_of(node); !ts_node_is_null(up); up = parse::parent_of(up)) {
-        if (std::ranges::find(blocks, ts_node_type(up)) != blocks.end()) {
-            return ts_node_end_byte(up);
-        }
-    }
-    return kNone;
-}
 
 /// What joins `prefix` to the brace of the group `source` is in: the tokens
 /// between them, comments left out. Empty with no brace.
@@ -92,6 +80,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             if (!ts_node_is_null(p.name) && seen.insert(span_key(p.name)).second) {
                 f.imports.bound_names.push_back(
                     intern(parse::node_text(p.name, source_).substr(p.name_at)));
+                f.imports.exported_names.push_back(intern(exported_name(p.name, source_)));
             }
         }
         const auto statement = imports_[i - 1].statement;
@@ -111,7 +100,11 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         }
         f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
-        f.imports.visible_until.push_back(f.language == "elixir" ? block_end(statement) : kNone);
+        // `require "strict"` binds nothing: what it runs, it runs for everyone. A Rust
+        // glob and an Elixir directive hold where they stand.
+        const bool binds =
+            f.imports.bound_names.size() != first || f.language == "rust" || f.language == "elixir";
+        f.imports.visible.push_back(binds ? visible_span(statement, f.language) : Span{});
         f.imports.range.push_back(range_of(statement));
         f.imports.first_bound.push_back(first);
         f.imports.bound_count.push_back(static_cast<std::uint32_t>(f.imports.bound_names.size()) -

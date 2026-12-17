@@ -56,6 +56,37 @@ TEST(RandomSavesOfHeaders, ChangeLanguageAndLeaveWhatAFreshGraphSays) {
     }
 }
 
+// Imports of one block, one inline module and one class, names that get another one
+// on the way, globs both ways: what a file depends on reaches through all of them.
+TEST(RandomSavesOfScopedImports, LeaveWhatAFreshGraphSays) {
+    const test::Project rust{
+        {"src/lib.rs",
+         "pub mod a;\npub mod b;\nmod face;\nuse crate::face::{run, Thing};\n"
+         "fn one() { use crate::b::f; f(); run(); }\nfn two() { f(); Thing::new(); }\n"
+         "mod tests {\n    use super::*;\n    fn t() { two(); run(); a::f(); }\n}\n"},
+        {"src/a.rs", "pub fn f() {}\npub fn g() {}\npub mod inner {\n    pub fn f() {}\n}\n"
+                     "pub use crate::b::*;\n"},
+        {"src/b.rs", "pub fn f() {}\npub struct Thing;\nimpl Thing { pub fn new() {} }\n"
+                     "pub use crate::a::g as h;\npub use crate::a::*;\n"},
+        {"src/face.rs", "pub use crate::a::{f as run, inner::f};\npub use crate::b::{Thing, h};\n"
+                        "use args::f as other;\nmod args;\nfn go() { other(); h(); }\n"},
+        {"src/face/args.rs", "use super::h;\npub fn f() { h(); super::go(); }\n"}};
+    const test::Project python{
+        {"a.py", "def f(): ...\nclass T:\n    def go(self): ...\n"},
+        {"b.py", "from a import f as g\nfrom a import T\ndef f(): ...\ndef make() -> T: ...\n"},
+        {"u.py", "from a import f\ndef one():\n    from b import f, g\n    f()\n    g()\n"
+                 "def two():\n    from b import make\n    make().go()\n    f()\n"
+                 "class C:\n    from b import f\n    def m(self):\n        f()\n"}};
+    for (const auto& project : {rust, python}) {
+        for (std::uint32_t seed = 1; seed <= 12; ++seed) {
+            test::RandomSaves saves(project, seed);
+            for (int edit = 0; edit < 60; ++edit) {
+                ASSERT_EQ(saves.step(), "") << "seed " << seed << ", edit " << edit;
+            }
+        }
+    }
+}
+
 std::vector<std::string> languages() {
     std::vector<std::string> out;
     for (const auto& entry : fs::directory_iterator(ULSP_ANALYSIS_FIXTURES)) {

@@ -4,8 +4,10 @@
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
+#include "records.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -21,40 +23,148 @@ Outcome static_import_outcome(std::vector<SymRef> members, bool external, Outcom
     return result;
 }
 
+/// One name, one binding: of two imports of it in one place (Python's `try` and
+/// `except ImportError`) the file does not say which one runs.
+bool binds_once(std::string_view language) {
+    return language == "python" || family(language) == "js" || language == "lua" ||
+           language == "luau" || language == "zig" || language == "gdscript";
+}
+
+/// What several imports of one name give together.
+class OneOf {
+public:
+    void external() { external_ = missed_ = true; }
+
+    void add(const Outcome& found) {
+        missed_ = missed_ || !found.certain();
+        refs_.insert(refs_.end(), found.targets.begin(), found.targets.end());
+    }
+
+    Outcome outcome() {
+        auto o = Outcome::of(std::move(refs_), graph::Provenance::resolved);
+        if (missed_) {
+            o.demote();
+        }
+        if (o.kind == Outcome::Kind::none && external_) {
+            o.kind = Outcome::Kind::external;
+        }
+        return o;
+    }
+
+private:
+    std::vector<SymRef> refs_;
+    bool external_ = false;
+    bool missed_ = false;
+};
+
 } // namespace
 
 void index_namespace_import_scopes(FileRecord& record) {
-    const bool rust = record.language == "rust";
-    if (record.language != "csharp" && record.language != "php" && !rust) {
+    if (record.language != "csharp" && record.language != "php") {
         return;
     }
     const auto& facts = record.surface();
-    std::vector<std::uint32_t> namespaces;
-    for (std::uint32_t row = 0; row < facts.defs.size(); ++row) {
-        const auto kind = facts.defs.kind[row];
-        if (kind == extract::DefKind::module ||
-            (rust && (kind == extract::DefKind::function || kind == extract::DefKind::method))) {
-            namespaces.push_back(row);
-        }
-    }
+    // Both tables are in document order, and a namespace's range holds its own.
     record.import_scopes.assign(facts.imports.size(), extract::kNone);
+    std::vector<std::uint32_t> open;
+    std::uint32_t next = 0;
     for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
-        const auto span = facts.imports.range[i].bytes;
-        for (const auto row : namespaces) {
-            const auto scope = facts.defs.range[row].bytes;
-            if (scope.begin <= span.begin && span.end <= scope.end) {
-                record.import_scopes[i] = row;
+        const auto at = facts.imports.range[i].bytes.begin;
+        for (; next < facts.defs.size() && facts.defs.range[next].bytes.begin <= at; ++next) {
+            if (facts.defs.kind[next] == extract::DefKind::module) {
+                open.push_back(next);
             }
         }
+        while (!open.empty() && facts.defs.range[open.back()].bytes.end <= at) {
+            open.pop_back();
+        }
+        record.import_scopes[i] = open.empty() ? extract::kNone : open.back();
     }
+}
+
+void index_imports(Workspace& ws, FileRecord& rec) {
+    const auto& facts = rec.surface();
+    rec.wildcard_imports.clear();
+    index_namespace_import_scopes(rec);
+    std::vector<std::pair<Sid, std::uint32_t>> by_name;
+    const auto& visible = facts.imports.visible;
+    const bool scoped =
+        std::ranges::any_of(visible, [](extract::Span span) { return !span.empty(); });
+    rec.scoped_imports = {};
+    for (std::uint32_t i = 0; i < rec.imports.size(); ++i) {
+        const auto bound = bound_names(facts, i);
+        for (const auto b : bound) {
+            by_name.emplace_back(ws.strings.intern(b), i);
+            if (scoped) {
+                rec.scoped_imports.add(by_name.back().first, visible[i].begin,
+                                       visible[i].empty() ? extract::kNone : visible[i].end, i);
+            }
+        }
+        const auto& res = rec.imports[i];
+        if (bound.empty() && !res.implicit_binding.empty()) {
+            by_name.emplace_back(ws.strings.intern(res.implicit_binding), i);
+        }
+        if (res.wildcard) {
+            rec.wildcard_imports.push_back(i);
+        }
+    }
+    rec.imports_by_name = Index(std::move(by_name));
+    rec.scoped_imports.index();
+}
+
+std::uint32_t Lookup::place(std::uint32_t enclosing) const {
+    if (enclosing == extract::kNone) {
+        return at_;
+    }
+    const auto around = facts_.defs.range[enclosing].bytes;
+    return at_ >= around.begin && at_ < around.end ? at_ : around.begin;
+}
+
+/// `class C: from a import f` is seen in the body of C, not in its functions.
+static bool hidden_in_class(const extract::Defs& defs, extract::Span import,
+                            std::uint32_t enclosing) {
+    bool in_function = false;
+    for (auto p = enclosing; p != extract::kNone; p = defs.parent[p]) {
+        const auto around = defs.range[p].bytes;
+        const auto kind = defs.kind[p];
+        if (around.begin < import.begin && import.end <= around.end) {
+            return in_function && kind == extract::DefKind::class_;
+        }
+        in_function =
+            in_function || kind == extract::DefKind::function || kind == extract::DefKind::method;
+    }
+    return false;
+}
+
+std::span<const std::uint32_t> Lookup::imports_in_view(Sid name, std::uint32_t enclosing,
+                                                       std::vector<std::uint32_t>& held) const {
+    if (self_.scoped_imports.empty()) {
+        return self_.imports_by_name.find(name);
+    }
+    extract::Span innermost;
+    self_.scoped_imports.around(name, place(enclosing), [&](const auto& entry) {
+        const extract::Span span{entry.begin, entry.end};
+        if (!held.empty() && span != innermost) {
+            return false;
+        }
+        if (self_.language != "python" || !hidden_in_class(facts_.defs, span, enclosing)) {
+            innermost = span;
+            held.push_back(entry.row);
+        }
+        return true;
+    });
+    std::ranges::reverse(held);
+    return held;
 }
 
 Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext context,
                          std::uint32_t enclosing) {
     std::vector<std::uint32_t> held;
     const auto rows = imports_in_view(name, enclosing, held);
+    OneOf one_of;
+    const bool exclusive = rows.size() > 1 && binds_once(self_.language);
     auto scope = extract::kNone;
-    const bool scoped = !self_.import_scopes.empty() && self_.language != "rust";
+    const bool scoped = !self_.import_scopes.empty();
     const auto in_scope = [&](std::uint32_t row) {
         return !scoped || self_.import_scopes[row] == scope;
     };
@@ -79,8 +189,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             if (!in_scope(i)) {
                 continue;
             }
-            ImportResolution one;
-            const auto& imp = import_of(i, text, one);
+            const auto& imp = self_.imports[i];
             const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
             if (self_.language == "java" && spec.starts_with("static ")) {
                 named_static = true;
@@ -94,6 +203,10 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                 continue;
             }
             if (imp.external) {
+                if (exclusive) {
+                    one_of.external();
+                    continue;
+                }
                 Outcome o;
                 o.kind = Outcome::Kind::external;
                 return o;
@@ -130,14 +243,20 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             }
             // A Swift import binds its module, whichever declaration it shows.
             const bool renamed = !imp.original.empty() && self_.language != "swift";
-            auto o = in_exports(imp.targets, renamed ? imp.original : text, context);
-            if (o.kind != Outcome::Kind::none) {
-                if (rows.size() > 1 && self_.language == "rust" &&
-                    self_.import_scopes[i] != extract::kNone) {
-                    o.demote(); // two blocks of one function, each its own `use`
-                }
+            const auto exported = exported_name(self_.surface(), i, text);
+            auto o = in_exports(imp.targets,
+                                renamed            ? imp.original
+                                : exported.empty() ? text
+                                                   : exported,
+                                context);
+            if (exclusive && o.kind != Outcome::Kind::over_cap) {
+                one_of.add(o);
+            } else if (o.kind != Outcome::Kind::none) {
                 return o;
             }
+        }
+        if (auto o = one_of.outcome(); o.kind != Outcome::Kind::none) {
+            return o;
         }
         // Calls can pass to on-demand imports when named imports are inapplicable.
         // The extracted call facts do not prove applicability.
@@ -153,6 +272,10 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
     std::vector<FileId> wild;
     for (const auto i : self_.wildcard_imports) {
         const auto& imp = self_.imports[i];
+        if (const auto seen = self_.surface().imports.visible[i];
+            !seen.empty() && (place(enclosing) < seen.begin || place(enclosing) >= seen.end)) {
+            continue;
+        }
         if ((self_.language == "java" || self_.language == "kotlin") && !imp.original.empty()) {
             const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
             if (self_.language == "java" && spec.starts_with("static ")) {
@@ -198,22 +321,66 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
 Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::RefContext context,
                                 std::uint32_t enclosing) {
     std::vector<std::uint32_t> held;
-    for (const auto row : imports_in_view(receiver, enclosing, held)) {
-        ImportResolution one;
-        const auto& imp = import_of(row, ws_.strings.str(receiver), one);
-        if (imp.external) {
+    const auto rows = imports_in_view(receiver, enclosing, held);
+    const bool exclusive = rows.size() > 1 && binds_once(self_.language);
+    OneOf one_of;
+    for (const auto row : rows) {
+        const auto& imp = self_.imports[row];
+        if (imp.external && !exclusive) {
             Outcome out;
             out.kind = Outcome::Kind::external;
             return out;
         }
+        if (imp.external) {
+            one_of.external();
+            continue;
+        }
         if (self_.language == "swift" && !imp.original.empty() && imp.original != name) {
             continue; // `import struct Geometry.Circle` shows no `Geometry.Square`
         }
-        if (auto out = in_exports(imp.targets, name, context); out.found()) {
+        const auto item = exported_name(self_.surface(), row, ws_.strings.str(receiver));
+        auto out = item.empty() ? in_exports(imp.targets, name, context)
+                                : item_member(row, item, name, context);
+        if (exclusive) {
+            one_of.add(out);
+        } else if (out.kind != Outcome::Kind::none) {
             return out;
         }
     }
-    return {};
+    return one_of.outcome();
+}
+
+Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::string_view name,
+                            extract::RefContext context) {
+    const auto& targets = self_.imports[row].targets;
+    const auto spec = self_.surface().str(self_.surface().imports.spec[row]);
+    const auto package = spec.substr(spec.rfind('.') + 1);
+    for (const auto file : targets) {
+        // `from pkg import mod`: the file pkg/mod.py is the item itself.
+        const auto path = ws_.files.path(file);
+        if (self_.language == "python" && paths::stem(path) == item &&
+            (package.empty() || paths::basename(paths::dirname(path)) == package)) {
+            return in_exports(std::array{file}, name, context);
+        }
+    }
+    // `import { Repo } from './a'`: `Repo.find` is the class's, no `find` of a.ts.
+    const auto type = in_exports(targets, item, extract::RefContext::type);
+    if (!type.found()) {
+        return {}; // a value, or a module's re-export: what the name alone says
+    }
+    std::vector<SymRef> members;
+    for (const auto owner : type.targets) {
+        const auto found = member_of(owner, name, context, 0);
+        members.insert(members.end(), found.begin(), found.end());
+    }
+    auto o = Outcome::of(std::move(members), graph::Provenance::resolved);
+    if (!type.certain()) {
+        o.demote();
+    }
+    if (o.kind == Outcome::Kind::none) {
+        o.kind = Outcome::Kind::parked; // another class called that may have it
+    }
+    return o;
 }
 
 } // namespace ulsp::analysis::resolve

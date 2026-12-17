@@ -37,12 +37,6 @@ Lookup::Reach Lookup::unseen(const NameEntry& e, std::uint32_t enclosing) const 
         return Reach::yes;
     }
     if (e.ref.file == file_) {
-        if (self_.language == "rust" &&
-            (rust_associated(self_, e.ref.def) ||
-             (value(e.kind) && !in_class(facts, e.ref.def) &&
-              !visible_from(facts.defs.parent[e.ref.def], enclosing)))) {
-            return Reach::no; // a type's own, or another module's
-        }
         return Reach::yes; // declared here after all: an OCaml or Elm variant, a YAML anchor
     }
     if (visibility == Visibility::private_) {

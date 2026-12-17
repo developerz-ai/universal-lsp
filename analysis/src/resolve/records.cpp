@@ -126,6 +126,30 @@ std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::
     return bound;
 }
 
+std::vector<std::string_view> python_members(const extract::FileFacts& facts, std::uint32_t i) {
+    const auto& im = facts.imports;
+    std::vector<std::string_view> out;
+    for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
+        if (im.exported_names[k].length != 0) {
+            out.push_back(facts.str(im.exported_names[k]));
+        } else if (facts.str(im.bound_names[k]) == "*") {
+            out.emplace_back("*");
+        }
+    }
+    return out;
+}
+
+std::string_view exported_name(const extract::FileFacts& facts, std::uint32_t i,
+                               std::string_view bound) {
+    const auto& im = facts.imports;
+    for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
+        if (facts.str(im.bound_names[k]) == bound) {
+            return facts.str(im.exported_names[k]);
+        }
+    }
+    return {};
+}
+
 std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
     std::vector<BaseEntry> out;
     const auto& refs = facts.refs;
@@ -160,11 +184,12 @@ std::vector<KeywordParameter> keyword_parameters(const extract::FileFacts& facts
     return out;
 }
 
-std::vector<std::pair<std::string, std::string>> import_bindings(const extract::FileFacts& facts) {
-    std::vector<std::pair<std::string, std::string>> out;
+std::vector<ImportBinding> import_bindings(const extract::FileFacts& facts) {
+    std::vector<ImportBinding> out;
     for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
         for (const auto b : bound_names(facts, i)) {
-            out.emplace_back(b, facts.str(facts.imports.spec[i]));
+            out.emplace_back(b, facts.str(facts.imports.spec[i]), exported_name(facts, i, b),
+                             facts.imports.visible[i].empty());
         }
     }
     std::ranges::sort(out);

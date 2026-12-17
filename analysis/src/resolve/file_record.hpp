@@ -10,6 +10,7 @@
 #include "analysis/resolve/facts_source.hpp"
 #include "analysis/resolve/types.hpp"
 #include "analysis/support/on_demand.hpp"
+#include "analysis/support/scoped_rows.hpp"
 #include "analysis/support/strings.hpp"
 #include "cpp_names.hpp"
 #include "imports.hpp"
@@ -158,6 +159,9 @@ struct FileRecord {
     std::vector<ImportResolution> imports;
     /// Bound name (written or implicit) -> import rows.
     Index imports_by_name;
+    /// Bound name -> import rows by where they are visible; empty when the whole
+    /// file sees every import.
+    ScopedRows<Sid> scoped_imports;
     // C# and PHP aliases are scoped by their namespace declaration.
     std::vector<std::uint32_t> import_scopes;
     std::vector<std::uint32_t> wildcard_imports;

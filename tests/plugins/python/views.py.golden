@@ -60,7 +60,7 @@ bind router: APIRouter
 bind user_id: int in=show_user
 import "os" @1:1-1:10 names=os
 import "fastapi" @2:1-2:30 names=APIRouter
-import ".models" @3:1-3:38 names=ModelBase
+import ".models" @3:1-3:38 names=ModelBase=Base
 test suite "TestViews" @42:1-45:28 def=TestViews
 test test "test_show_user" @43:5-45:28 def=TestViews.test_show_user
 literal env_var "DATABASE_URL" @6:27-6:41

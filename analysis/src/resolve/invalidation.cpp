@@ -60,7 +60,7 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record) {
     return {.source = record.source,
             .language = record.language,
             .entries = entries_seen(record),
-            .reexports = reexports_of(facts),
+            .reexports = reexports_of(ws.strings, facts),
             .imports = import_bindings(facts),
             .bases = inheritance(facts),
             .parameters = keyword_parameters(facts),
@@ -139,9 +139,9 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before, b
     // A name it imports now comes from elsewhere: a lookup made through this
     // file's scope (a Tier 3 member path, a callee's declared type) named
     // it, so whoever consulted that name resolves again.
-    for (const auto& [name, other] : changed(before.imports, after.imports)) {
-        dirty_readers(name);
-        dirty_readers(other);
+    for (const auto& binding : changed(before.imports, after.imports)) {
+        dirty_readers(std::get<0>(binding));
+        dirty_readers(std::get<1>(binding));
     }
     // A class whose bases changed answers member lookups differently:
     // whoever consulted it (or a base it gained or lost) resolves again.

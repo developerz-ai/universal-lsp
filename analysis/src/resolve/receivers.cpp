@@ -103,6 +103,9 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
                                                  {.offset = at_, .enclosing = enclosing}),
                                  RefContext::type);
         }
+        if (self_.language == "rust") {
+            return rust_path(parent, cpp_last(name), RefContext::type, enclosing);
+        }
         consult(cpp_last(name));
         return qualified(parent, cpp_last(name), RefContext::type, enclosing);
     }();
@@ -225,6 +228,12 @@ Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view 
     return result;
 }
 
+bool Lookup::unimported(const Outcome& o) const {
+    return (self_.unseen_names == extract::UnseenNames::module ||
+            self_.unseen_names == extract::UnseenNames::es_module) &&
+           o.targets.front().file != file_;
+}
+
 Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
                                std::uint32_t enclosing) {
     Provenance p = Provenance::resolved;
@@ -236,7 +245,7 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
         return {};
     }
     // A Lua class table or a namespace: `Account.deposit` by qualified name.
-    if (auto o = qualified(type, name, context, enclosing); o.certain()) {
+    if (auto o = qualified(type, name, context, enclosing); o.certain() && !unimported(o)) {
         return o;
     }
     return {};
@@ -306,6 +315,18 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     }
     if (receiver == "?") {
         return global(name_sid, context, true);
+    }
+    const bool rust = self_.language == "rust";
+    if (rust && path && receiver != "Self") {
+        return rust_path(receiver, name, context, enclosing);
+    }
+    if (receiver == extract::kCaseLabel) {
+        auto o = global(name_sid, context, true);
+        auto constant = by_name(name, context, enclosing);
+        o.targets.insert(o.targets.end(), constant.targets.begin(), constant.targets.end());
+        o = Outcome::of(std::move(o.targets), Provenance::heuristic);
+        o.demote();
+        return o;
     }
     if (elixir_module_name(receiver)) {
         return elixir_named(elixir_module(receiver, enclosing) + "." + std::string(name), context);
@@ -379,7 +400,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         return cpp_path(receiver, name, context, enclosing);
     }
     const auto receiver_sid = consult(receiver);
-    if (self_.language != "csharp") {
+    if (self_.language != "csharp" && !rust) { // a Rust value is no module of its name
         if (auto imported = imported_member(receiver_sid, name, context, enclosing);
             imported.kind != Outcome::Kind::none) {
             return imported;
@@ -444,25 +465,15 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             return alias;
         }
     }
-    if (self_.language == "rust") {
-        // `util::double()` after `mod util;`: the receiver is a child module
-        // file; `crate::util::double()` spells the module path whole.
-        const bool rooted = receiver.starts_with("crate::") || receiver.starts_with("self::") ||
-                            receiver.starts_with("super::");
-        const auto spec = (rooted ? "" : "self::") + std::string(receiver);
-        const auto mod = resolve_import(
-            {.language = "rust", .importer = ws_.files.path(file_), .spec = spec, .bound = {}},
-            ws_);
-        if (!mod.targets.empty() && mod.targets.front() != file_) {
-            if (auto o = in_exports(mod.targets, name, context); o.found()) {
-                return o;
-            }
+    if (!rust) {
+        auto o = qualified(receiver, name, context, enclosing);
+        o = path ? std::move(o) : members(std::move(o));
+        if (o.certain() && unimported(o) && self_.imports_by_name.find(receiver_sid).empty()) {
+            o.demote();
         }
-    }
-    if (auto o = path ? rust_own_type(receiver, qualified(receiver, name, context, enclosing))
-                      : members(qualified(receiver, name, context, enclosing));
-        o.kind != Outcome::Kind::none) {
-        return o;
+        if (o.kind != Outcome::Kind::none) {
+            return o;
+        }
     }
     // A receiver naming a type, or spelled as a path (`T::m`, `mod::f`), says
     // where `m` lives. Not found there — an external or unresolved T, or a T

@@ -71,6 +71,7 @@ std::optional<Lookup::TypeIn> Lookup::step(const TypeIn& in, std::string_view me
     const bool called = member.ends_with("()");
     const auto name = called ? member.substr(0, member.size() - 2) : member;
     Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
+    there.at_ = in.at;
     const auto o = there.member_of_type(in.type, name, called ? RefContext::call : RefContext::read,
                                         in.enclosing);
     if (otherwise && !o.found()) {
@@ -101,7 +102,7 @@ std::optional<Lookup::TypeIn> Lookup::step(const TypeIn& in, std::string_view me
     }
     if (const auto& facts = rec(target.file).surface();
         facts.str(facts.defs.type[target.def]) == extract::kSelfType) {
-        return TypeIn{.type = in.type, .file = in.file, .enclosing = in.enclosing};
+        return TypeIn{.type = in.type, .file = in.file, .enclosing = in.enclosing, .at = in.at};
     }
     return type_of(target);
 }
@@ -129,7 +130,7 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
         }
         at = type_of(callee.targets.front());
     } else {
-        at = TypeIn{.type = base, .file = file_, .enclosing = enclosing};
+        at = TypeIn{.type = base, .file = file_, .enclosing = enclosing, .at = at_};
     }
     while (at && !path.empty()) {
         const auto next = path.find(' ');
@@ -140,6 +141,7 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
         return {};
     }
     Lookup there(ws_, at->file, rec(at->file).surface(), consulted_, stems_);
+    there.at_ = at->at;
     return there.member_of_type(at->type, name, context, at->enclosing);
 }
 

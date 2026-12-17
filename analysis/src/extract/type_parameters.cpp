@@ -5,8 +5,6 @@
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 
-#include <algorithm>
-
 namespace ulsp::analysis::extract::detail {
 namespace {
 
@@ -112,15 +110,17 @@ std::pmr::vector<TypeParameter> declared_type_parameters(std::span<const TSNode>
 
 void Collector::find_type_parameters(std::span<const TSNode> lists, std::string_view language) {
     for (const auto& p : declared_type_parameters(lists, language, source_, scratch_)) {
-        type_parameters_[p.name].push_back(p.scope);
+        type_parameters_.add(p.name, p.scope.begin, p.scope.end, 0);
     }
 }
 
 bool Collector::type_parameter(std::string_view name, TSNode at) const {
-    const auto scopes = type_parameters_.find(name);
-    return scopes != type_parameters_.end() &&
-           std::ranges::any_of(scopes->second,
-                               [&](const Span& scope) { return contains(scope, at); });
+    bool found = false;
+    type_parameters_.around(name, ts_node_start_byte(at), [&](const auto&) {
+        found = true;
+        return false;
+    });
+    return found;
 }
 
 } // namespace ulsp::analysis::extract::detail

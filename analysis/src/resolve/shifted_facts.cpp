@@ -70,8 +70,13 @@ private:
 
     bool moved(const std::vector<Span>& a, const std::vector<Span>& b) {
         for (std::size_t i = 0; a.size() == b.size() && i < a.size(); ++i) {
+            if (a[i] == Span{} && b[i] == Span{}) {
+                continue; // no place: it cannot move
+            }
             shift_.at(a[i].begin, b[i].begin);
-            shift_.at(a[i].end, b[i].end);
+            if (a[i].end != extract::kNone || b[i].end != extract::kNone) { // the file's end
+                shift_.at(a[i].end, b[i].end);
+            }
         }
         return a.size() == b.size();
     }
@@ -120,10 +125,12 @@ bool Comparison::refs(const extract::Refs& a, const extract::Refs& b) {
 }
 
 bool Comparison::imports(const extract::Imports& a, const extract::Imports& b) {
-    const auto& [spec, range, first_bound, bound_count, bound_names, reexport, until] = a;
+    const auto& [spec, range, first_bound, bound_count, bound_names, exported_names, reexport,
+                 visible] = a;
     return same(spec, b.spec) && same(first_bound, b.first_bound) &&
            same(bound_count, b.bound_count) && same(bound_names, b.bound_names) &&
-           same(reexport, b.reexport) && moved(until, b.visible_until) && moved(range, b.range);
+           same(exported_names, b.exported_names) && same(reexport, b.reexport) &&
+           moved(visible, b.visible) && moved(range, b.range);
 }
 
 bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {

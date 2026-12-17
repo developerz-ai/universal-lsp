@@ -190,8 +190,8 @@ import "collections.abc" @6:1-6:29 names=collections.abc,json
 import "dataclasses" @7:1-7:41 names=dataclass,field
 import "typing" @8:1-8:56 names=Generic,Protocol,TypeVar,overload
 import "." @9:1-9:22 names=sibling
-import ".." @10:1-10:28 names=up
-import ".store" @11:1-11:39 names=Repo,Row
+import ".." @10:1-10:28 names=up=parent
+import ".store" @11:1-11:39 names=Repo,Row=Record
 import ".kinds" @12:1-12:21 names=*
 
 ## edges

@@ -26,8 +26,8 @@ ref call match @23:5-23:10 recv=app rpath=require() Application()
 ref call describe @25:1-25:9
 ref call it @26:3-26:5
 ref call render @27:7-27:13 recv=M
-import "lapis" @1:1-1:31 names=lapis
-import "app.util" @2:1-2:33 names=util
+import "lapis" @1:1-1:31 names=lapis in @0-
+import "app.util" @2:1-2:33 names=util in @31-
 test suite "render" @25:1-29:5
 test test "escapes" @26:3-28:7
 literal env_var "SECRET_KEY" @9:20-9:32

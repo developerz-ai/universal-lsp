@@ -35,6 +35,15 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
 /// The names import `i` binds.
 std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::uint32_t i);
 
+/// What Python's `from m import f as g, h` takes from `m`, as `m` calls it: any of
+/// them can be a file. `*` too; nothing of `import m as n`.
+std::vector<std::string_view> python_members(const extract::FileFacts& facts, std::uint32_t i);
+
+/// What the module calls the name import `i` binds as `bound`; empty when it is the
+/// module itself, or not told.
+std::string_view exported_name(const extract::FileFacts& facts, std::uint32_t i,
+                               std::string_view bound);
+
 /// Class name, base name, qualified class name, base qualifier, declared order.
 using BaseEntry = std::tuple<std::string, std::string, std::string, std::string, std::uint32_t>;
 std::vector<BaseEntry> inheritance(const extract::FileFacts& facts);
@@ -47,8 +56,12 @@ using KeywordParameter = std::tuple<std::string, std::string, std::uint32_t>;
 /// labels that named it.
 std::vector<KeywordParameter> keyword_parameters(const extract::FileFacts& facts);
 
-/// (bound name, spec) for each name a file's imports bind, sorted.
-std::vector<std::pair<std::string, std::string>> import_bindings(const extract::FileFacts& facts);
+/// Bound name, spec, what else decides what it means: the name there, whether the
+/// whole file sees it.
+using ImportBinding = std::tuple<std::string, std::string, std::string, bool>;
+
+/// One for each name a file's imports bind, sorted.
+std::vector<ImportBinding> import_bindings(const extract::FileFacts& facts);
 
 } // namespace ulsp::analysis::resolve
 

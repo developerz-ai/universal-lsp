@@ -32,9 +32,6 @@ struct ImportRequest {
     /// The names the statement binds (`from . import a, b`): Python binds
     /// submodules this way, so they can be files themselves.
     std::span<const std::string_view> bound;
-    /// Rust: how many inline `mod x { }` blocks enclose the `use`; `super`
-    /// leaves those before it leaves the file.
-    std::uint32_t inline_modules = 0;
     /// C/C++: `#include <...>`.
     bool angled = false;
 };
@@ -64,6 +61,8 @@ struct Workspace;
 struct FileRecord;
 
 void index_namespace_import_scopes(FileRecord& record);
+/// Rebuilds the per-import lookup tables from rec.imports.
+void index_imports(Workspace& ws, FileRecord& rec);
 
 class FactsSource;
 
@@ -88,15 +87,6 @@ void watch_java_bases(Workspace& ws, const FileRecord& record, const FactsSource
                       FlatSet<FileId>& dirty);
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
-/// `use a::{b, c::D}`: the files of every path in it.
-ImportResolution resolve_rust(const ImportRequest& r, const FileSet& files);
-/// ImportRequest::inline_modules of a Rust file's import.
-std::uint32_t inline_modules(const extract::FileFacts& facts, std::uint32_t import);
-/// The path of a braced Rust `use` that binds `bound`, resolved on its own. nullopt:
-/// not braced, or it binds no such name where this reads it.
-std::optional<ImportResolution> braced_use(const extract::FileFacts& facts, std::uint32_t import,
-                                           std::string_view bound, std::string_view importer,
-                                           const FileSet& files);
 ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 /// Appends the file at `path` to `out` when it exists and is not there yet.

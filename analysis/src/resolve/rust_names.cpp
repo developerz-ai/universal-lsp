@@ -1,14 +1,18 @@
 // Rust names: the items of an `impl` or a trait belong to the type and are
-// reached through a path, and a `use` inside a function is that function's own.
+// reached through a path, a `use` is its block's own, and a module sees nothing
+// of the one around it unless a `use` says so.
 #include "lookup.hpp"
 #include "records.hpp"
 
 #include <algorithm>
+#include <tuple>
+#include <utility>
 
 namespace ulsp::analysis::resolve {
 
 using extract::DefKind;
 using extract::kNone;
+using extract::RefContext;
 
 bool rust_associated(const FileRecord& r, std::uint32_t def) {
     if (r.language != "rust") {
@@ -24,63 +28,227 @@ bool rust_associated(const FileRecord& r, std::uint32_t def) {
            name.substr(0, name.rfind(r.sep)) != facts.str(facts.defs.qualified_name[parent]);
 }
 
-std::span<const std::uint32_t> Lookup::imports_in_view(Sid name, std::uint32_t enclosing,
-                                                       std::vector<std::uint32_t>& out) const {
-    const auto rows = self_.imports_by_name.find(name);
-    if (self_.language != "rust" || rows.empty()) {
-        return rows;
-    }
-    out.assign(rows.begin(), rows.end());
-    const auto in = [&](std::uint32_t scope) {
-        return [&, scope](std::uint32_t row) { return self_.import_scopes[row] == scope; };
+std::uint32_t Lookup::rust_around(std::uint32_t enclosing) const {
+    const auto& range = facts_.defs.range;
+    const auto holds = [&](std::uint32_t def) {
+        return def == kNone || (range[def].bytes.begin <= at_ && at_ < range[def].bytes.end);
     };
-    auto scope = enclosing;
-    while (scope != kNone && std::ranges::none_of(out, in(scope))) {
-        scope = facts_.defs.parent[scope];
+    if (at_ == kNone || holds(enclosing)) {
+        return enclosing;
     }
-    std::erase_if(out, [&](std::uint32_t row) { return self_.import_scopes[row] != scope; });
-    return out;
+    // `impl Area for shapes::Shape`: the type has the base, and names it out here.
+    const auto after =
+        std::ranges::upper_bound(range, at_, {}, [](const auto& r) { return r.bytes.begin; });
+    auto def =
+        after == range.begin() ? kNone : static_cast<std::uint32_t>(after - range.begin() - 1);
+    while (!holds(def)) {
+        def = facts_.defs.parent[def];
+    }
+    return def;
 }
 
-Outcome Lookup::rust_own_type(std::string_view receiver, Outcome found) const {
-    if (self_.language != "rust" || !found.found()) {
-        return found;
+RustSpace Lookup::rust_space(std::uint32_t def) const {
+    while (def != kNone && facts_.defs.kind[def] != DefKind::module) {
+        def = facts_.defs.parent[def];
     }
-    const auto name = ws_.strings.find(receiver);
-    const auto defines = [&](FileId file) {
-        const auto& r = rec(file);
-        return name && std::ranges::any_of(r.by_name.find(*name), [&](std::uint32_t row) {
-                   return accepts(extract::RefContext::type, r.surface().defs.kind[row]) &&
-                          !rust_associated(r, row);
-               });
-    };
-    if (!defines(file_) || std::erase_if(found.targets, [&](SymRef target) {
-                               return target.file != file_ && defines(target.file);
-                           }) == 0) {
-        return found;
-    }
-    return Outcome::of(std::move(found.targets), found.provenance);
+    return {file_, def == kNone ? std::string{}
+                                : std::string(facts_.str(facts_.defs.qualified_name[def]))};
 }
 
-Outcome Lookup::rust_use(Sid name, std::string_view text, extract::RefContext context,
-                         std::uint32_t enclosing) {
+void Lookup::rust_depend(RustTrace trace) {
+    for (const std::string_view root : {"lib", "main"}) { // where the crate starts
+        trace.stems.insert(ws_.strings.intern(root));
+    }
+    consulted_.insert(trace.names.begin(), trace.names.end());
+    for (const auto stem : trace.stems) {
+        if (rust_stems_.insert(stem).second) {
+            stems_.emplace_back(ws_.strings.str(stem));
+        }
+    }
+}
+
+RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32_t enclosing) {
+    const auto name = consult(text);
+    enclosing = rust_around(enclosing);
+    const auto at = place(enclosing);
+    const auto here = rust_space(enclosing);
     const auto& defs = facts_.defs;
-    const auto items = self_.by_name.find(name);
-    const auto uses = self_.imports_by_name.find(name);
-    for (auto scope = uses.empty() ? kNone : enclosing; scope != kNone;
-         scope = defs.parent[scope]) {
-        if (std::ranges::any_of(items,
-                                [&](std::uint32_t item) { return defs.parent[item] == scope; })) {
+    const auto wanted = [&](std::uint32_t row) {
+        return accepts(need.value_or(RefContext::type), defs.kind[row]);
+    };
+    // An item of a function around the use, the innermost.
+    std::vector<std::uint32_t> items; // several when `#[cfg]` picks one
+    auto macro = kNone;               // `macro_rules!` is seen in the modules below it too
+    for (const auto row : self_.by_name.find(name)) {
+        const auto parent = defs.parent[row];
+        if (!wanted(row) || rust_associated(self_, row) || !visible_from(parent, enclosing)) {
+            continue;
+        }
+        if (parent != kNone && defs.kind[parent] != DefKind::module && rust_space(parent) == here) {
+            if (!items.empty() && parent > defs.parent[items.front()]) {
+                items.clear();
+            }
+            if (items.empty() || parent == defs.parent[items.front()]) {
+                items.push_back(row);
+            }
+        } else if (defs.kind[row] == DefKind::macro) {
+            macro = row;
+        }
+    }
+
+    // The blocks around it, from the innermost out.
+    struct Step {
+        std::uint32_t begin;
+        std::uint32_t end;
+        bool glob;
+        const RustUse* use;
+    };
+
+    const auto& uses = ws_.rust.uses(file_);
+    std::vector<Step> steps;
+    const auto gather = [&](const auto& entry) {
+        if (const auto& use = uses.all[entry.row]; use.in_block && use.space == here.inner) {
+            steps.push_back({entry.begin, entry.end, use.glob, &use});
+        }
+        return true;
+    };
+    uses.named.around(name, at, gather);
+    uses.globs.around(0, at, gather);
+    std::ranges::stable_sort(steps, [](const Step& a, const Step& b) {
+        return std::tie(b.begin, a.glob) < std::tie(a.begin, b.glob);
+    });
+    RustTrace trace;
+    bool doubt = false;
+    const auto done = [&](RustFound found) {
+        rust_depend(trace);
+        found.doubt = found.doubt || doubt;
+        return found;
+    };
+    for (std::size_t i = 0; i < steps.size();) {
+        const auto level = steps[i];
+        if (!items.empty() && defs.range[items.front()].bytes.begin >= level.begin &&
+            defs.range[items.front()].bytes.end <= level.end) {
+            // Written in the block, or in one inside it that may have ended.
+            doubt = doubt || !level.glob;
             break;
         }
-        const auto kind = defs.kind[scope];
-        if ((kind == DefKind::function || kind == DefKind::method) &&
-            std::ranges::any_of(
-                uses, [&](std::uint32_t use) { return self_.import_scopes[use] == scope; })) {
-            return imported(name, text, context, enclosing);
+        RustFound found;
+        bool missed = false;
+        for (; i < steps.size() && steps[i].begin == level.begin && steps[i].glob == level.glob;
+             ++i) {
+            const auto& use = *steps[i].use;
+            const auto one = level.glob ? ws_.rust.through(file_, use, text, need, trace)
+                                        : ws_.rust.path(here, use.path, need, true, trace);
+            missed = missed || one.refs.empty();
+            found.add(one);
+        }
+        if (level.glob && found.refs.empty()) {
+            doubt = doubt || found.external; // it may have the name
+            continue;
+        }
+        if (!found.refs.empty() || found.external) {
+            found.doubt = found.doubt || (missed && !level.glob); // `#[cfg]`
+            return done(std::move(found));
         }
     }
-    return {};
+    if (!items.empty()) {
+        RustFound found;
+        for (const auto item : items) {
+            found.refs.push_back({file_, item});
+        }
+        return done(std::move(found));
+    }
+    auto found = ws_.rust.item(here, text, need, here, trace);
+    if (found.refs.empty() && !found.external && macro != kNone) {
+        found.refs = {{file_, macro}};
+    }
+    if (!need && ws_.rust.undeclared(here, text)) {
+        found.doubt = true;
+    }
+    return done(std::move(found));
+}
+
+Outcome Lookup::rust_outcome(RustFound found) const {
+    auto o = Outcome::of(std::move(found.refs), graph::Provenance::resolved);
+    if (o.kind == Outcome::Kind::none) {
+        o.kind = found.external ? Outcome::Kind::external : Outcome::Kind::parked;
+    } else if (found.doubt) {
+        o.demote();
+    }
+    return o;
+}
+
+Outcome Lookup::rust_path(std::string_view path, std::string_view name, RefContext context,
+                          std::uint32_t enclosing) {
+    consult(name);
+    std::vector<std::string> segments;
+    for (auto rest = path;;) {
+        const auto cut = rest.find("::");
+        segments.emplace_back(rest.substr(0, cut));
+        if (cut == std::string_view::npos) {
+            break;
+        }
+        rest.remove_prefix(cut + 2);
+    }
+    const auto here = rust_space(rust_around(enclosing));
+    const auto& first = segments.front();
+    RustTrace trace;
+    RustFound at;
+    if (first == "crate" || first == "self" || first == "super" || first.empty()) {
+        at = ws_.rust.path(here, segments, std::nullopt, false, trace);
+    } else {
+        const auto start = rust_visible(first, std::nullopt, enclosing);
+        at = ws_.rust.walk(start.refs, std::span(segments).subspan(1), std::nullopt, here, trace);
+        at.doubt = at.doubt || start.doubt;
+        at.external = at.external || start.external;
+    }
+    RustFound found{.refs = {}, .external = at.external, .doubt = at.doubt};
+    for (const auto ref : at.refs) {
+        const auto& facts = rec(ref.file).surface();
+        if (ref.def != kNone && facts.defs.kind[ref.def] != DefKind::module) {
+            found.add(
+                {.refs = member_of(ref, name, context, 0), .external = false, .doubt = false});
+            continue;
+        }
+        const RustSpace space{ref.file,
+                              ref.def == kNone
+                                  ? std::string{}
+                                  : std::string(facts.str(facts.defs.qualified_name[ref.def]))};
+        found.add(ws_.rust.item(space, name, context, here, trace));
+    }
+    rust_depend(trace);
+    return rust_outcome(std::move(found));
+}
+
+bool Lookup::rust_impl_of(SymRef member, SymRef type) {
+    const auto& facts = rec(type.file).surface();
+    Lookup there(ws_, member.file, rec(member.file).surface(), consulted_, stems_);
+    const auto found = there.rust_visible(facts.str(facts.defs.name[type.def]), std::nullopt,
+                                          rec(member.file).surface().defs.parent[member.def]);
+    return !found.doubt && found.refs == std::vector{type};
+}
+
+void Lookup::rust_imports(std::vector<ImportResolution>& imports) {
+    if (self_.language != "rust") {
+        return;
+    }
+    RustTrace trace;
+    for (auto& import : imports) {
+        import = {};
+        import.external = true;
+    }
+    for (const auto& use : ws_.rust.uses(file_).all) {
+        const auto found = ws_.rust.files(file_, use, trace);
+        auto& import = imports[use.row];
+        import.external = import.external && found.refs.empty();
+        for (const auto ref : found.refs) {
+            if (!found.doubt &&
+                std::ranges::find(import.targets, ref.file) == import.targets.end()) {
+                import.targets.push_back(ref.file);
+            }
+        }
+    }
+    rust_depend(trace);
 }
 
 } // namespace ulsp::analysis::resolve

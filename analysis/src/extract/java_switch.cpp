@@ -1,0 +1,165 @@
+#include "java_switch.hpp"
+
+#include "analysis/parse/parent_cache.hpp"
+#include "analysis/parse/query_runner.hpp"
+#include "analysis/parse/ts_handles.hpp"
+
+#include <algorithm>
+#include <array>
+
+namespace ulsp::analysis::extract::detail {
+namespace {
+
+using Text = std::string_view;
+
+Text kind(TSNode node) {
+    return ts_node_is_null(node) ? Text{} : Text(ts_node_type(node));
+}
+
+TSNode field(TSNode node, Text name) {
+    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
+}
+
+/// The nearest `block` around `node`, or what it is in when there is none.
+TSNode block_around(TSNode node) {
+    for (auto up = parse::parent_of(node); !ts_node_is_null(up); up = parse::parent_of(up)) {
+        if (kind(up) == "block") {
+            return up;
+        }
+    }
+    return parse::parent_of(node);
+}
+
+} // namespace
+
+JavaSwitches::Type JavaSwitches::type_of(TSNode type, TSNode value) const {
+    const auto spelled = kind(type);
+    if (spelled == "integral_type" || spelled == "floating_point_type" ||
+        spelled == "boolean_type") {
+        return Type::constant;
+    }
+    if (spelled != "type_identifier" && spelled != "scoped_type_identifier") {
+        return Type::unknown;
+    }
+    auto name = parse::node_text(type, source_);
+    if (name == "var") {
+        const auto given = kind(value);
+        return given == "string_literal" || given == "character_literal" ||
+                       given.ends_with("_integer_literal")
+                   ? Type::constant
+                   : Type::unknown;
+    }
+    constexpr Text lang = "java.lang.";
+    name.remove_prefix(name.starts_with(lang) ? lang.size() : 0);
+    static constexpr std::array constants{Text{"String"}, Text{"Integer"}, Text{"Character"},
+                                          Text{"Short"},  Text{"Byte"},    Text{"Object"}};
+    return std::ranges::find(constants, name) == constants.end() ? Type::enumeration
+                                                                 : Type::constant;
+}
+
+void JavaSwitches::declare(TSNode name, Type type, TSNode scope, std::uint32_t from, bool member) {
+    if (kind(name) == "identifier" && !ts_node_is_null(scope)) {
+        variables_.add(parse::node_text(name, source_), from, ts_node_end_byte(scope),
+                       static_cast<std::uint32_t>(type) | (member ? kField : 0U));
+    }
+}
+
+void JavaSwitches::read_declarations(TSNode root) {
+    read_ = true;
+    parse::TreeCursor cursor(root);
+    for (bool more = true; more;) {
+        const auto node = cursor.node();
+        const auto type = kind(node);
+        const auto begin = ts_node_start_byte(node);
+        if (type == "local_variable_declaration" || type == "field_declaration" ||
+            type == "constant_declaration") {
+            const auto scope = parse::parent_of(node);
+            const bool member = type != "local_variable_declaration";
+            for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
+                if (const auto one = ts_node_named_child(node, i);
+                    kind(one) == "variable_declarator") {
+                    declare(field(one, "name"), type_of(field(node, "type"), field(one, "value")),
+                            scope, member ? ts_node_start_byte(scope) : begin, member);
+                }
+            }
+        } else if (type == "formal_parameter") {
+            const auto scope = parse::parent_of(parse::parent_of(node));
+            declare(field(node, "name"), type_of(field(node, "type"), {}), scope,
+                    ts_node_start_byte(scope));
+        } else if (type == "enhanced_for_statement") {
+            declare(field(node, "name"), type_of(field(node, "type"), {}), node, begin);
+        } else if (type == "lambda_expression") {
+            const auto parameters = field(node, "parameters");
+            declare(parameters, Type::unknown, node, begin);
+            for (std::uint32_t i = 0; kind(parameters) == "inferred_parameters" &&
+                                      i < ts_node_named_child_count(parameters);
+                 ++i) {
+                declare(ts_node_named_child(parameters, i), Type::unknown, node, begin);
+            }
+        } else if (type == "instanceof_expression") {
+            declare(field(node, "name"), type_of(field(node, "right"), {}), block_around(node),
+                    begin);
+        } else if (type == "type_pattern" || type == "record_pattern_component") {
+            const auto names = ts_node_named_child_count(node);
+            if (names > 1) {
+                declare(ts_node_named_child(node, names - 1), Type::unknown, block_around(node),
+                        begin);
+            }
+        }
+        more = ts_tree_cursor_goto_first_child(cursor.get());
+        while (!more && !ts_tree_cursor_goto_next_sibling(cursor.get())) {
+            if (!ts_tree_cursor_goto_parent(cursor.get())) {
+                variables_.index();
+                return;
+            }
+        }
+        more = true;
+    }
+}
+
+std::optional<std::uint32_t> JavaSwitches::declared(TSNode name) {
+    if (!read_) {
+        read_declarations(ts_tree_root_node(name.tree));
+    }
+    std::optional<std::uint32_t> found;
+    variables_.around(parse::node_text(name, source_), ts_node_start_byte(name),
+                      [&](const auto& variable) {
+                          found = variable.row;
+                          return false;
+                      });
+    return found;
+}
+
+JavaSwitches::Type JavaSwitches::switched_over(TSNode selector) {
+    const auto found = kind(selector) == "identifier" ? declared(selector) : std::nullopt;
+    return found ? static_cast<Type>(*found & ~kField) : Type::unknown;
+}
+
+std::optional<Receiver> JavaSwitches::receiver(TSNode label) {
+    auto around = parse::parent_of(label);
+    if (kind(around) != "switch_label") {
+        return std::nullopt;
+    }
+    while (!ts_node_is_null(around) && kind(around) != "switch_expression" &&
+           kind(around) != "switch_statement") {
+        around = parse::parent_of(around);
+    }
+    auto selector = ts_node_is_null(around) ? around : field(around, "condition");
+    while (kind(selector) == "parenthesized_expression") {
+        selector = ts_node_named_child(selector, 0);
+    }
+    switch (switched_over(selector)) {
+    case Type::constant:
+        if (const auto own = declared(label); own && (*own & kField) == 0) {
+            return Receiver{.text = kLocal, .path = false};
+        }
+        return std::nullopt;
+    case Type::enumeration:
+        return Receiver{.text = parse::node_text(selector, source_), .path = false};
+    case Type::unknown:
+        break;
+    }
+    return Receiver{.text = kCaseLabel, .path = false};
+}
+
+} // namespace ulsp::analysis::extract::detail

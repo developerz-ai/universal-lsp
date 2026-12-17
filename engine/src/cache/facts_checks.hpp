@@ -53,6 +53,7 @@ inline void check_strings(const ByteReader& in, const analysis::extract::FileFac
                                                                    &f.refs.receiver_type,
                                                                    &f.imports.spec,
                                                                    &f.imports.bound_names,
+                                                                   &f.imports.exported_names,
                                                                    &f.namespace_directives.name,
                                                                    &f.namespace_aliases.name,
                                                                    &f.namespace_aliases.target,

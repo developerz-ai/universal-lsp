@@ -293,6 +293,31 @@ TEST(JavaNames, ACaseLabelIsTheSelectorsEnumMember) {
     EXPECT_EQ(found.find("Use.k -reads[heuristic]-> a/Light.java"), std::string::npos);
     EXPECT_EQ(found.find("Use.n -reads[resolved]"), std::string::npos) << found;
     EXPECT_EQ(found.find("Use.n -reads[heuristic]->"), std::string::npos) << found;
+    expect(found, "a/Use.java:Use.o -reads[resolved]-> a/Use.java:Use.MAX");
+}
+
+TEST(JavaNames, ACaseLabelIsAnEnumsOnlyWhenTheSelectorIsOne) {
+    const std::string use = "package a;\nclass Use extends Base {\n"
+                            "  static final int MAX = 1;\n  Color own;\n"
+                            "  void s(String s) { switch (s) { case NAME: } }\n"
+                            "  void l(int i) { final int MAX = 2; switch (i) { case MAX: } }\n"
+                            "  void q(int i) { switch (i) { case Limits.TOP: } }\n"
+                            "  void v() { var i = 1; switch (i) { case MAX: } }\n"
+                            "  void w() { switch (own) { case RED: } }\n"
+                            "  void x(Integer i) { switch ((i)) { case MAX: } }\n}\n";
+    const auto found =
+        edges({{"a/Base.java", "package a;\nclass Base { static final String NAME = \"\"; }\n"},
+               {"a/Color.java", "package a;\npublic enum Color { RED, MAX, NAME }\n"},
+               {"a/Limits.java", "package a;\nclass Limits { static final int TOP = 9; }\n"},
+               {"a/Use.java", use}});
+    expect(found, "a/Use.java:Use.s -reads[resolved]-> a/Base.java:Base.NAME");
+    for (const std::string from : {"v", "x"}) {
+        expect(found, "a/Use.java:Use." + from + " -reads[resolved]-> a/Use.java:Use.MAX");
+    }
+    expect(found, "a/Use.java:Use.w -reads[heuristic]-> a/Color.java:Color.RED");
+    expect_no(found, "Use.l -"); // its own MAX
+    expect_no(found, "Color.MAX");
+    expect_no(found, "Color.NAME");
 }
 
 TEST(JavaNames, AFactoryOfAClassFromAnotherFileGivesItsType) {
@@ -307,7 +332,14 @@ TEST(JavaNames, AFactoryOfAClassFromAnotherFileGivesItsType) {
     const auto found = edges(files);
     expect(found, "a/Use.java:Use.h -calls[resolved]-> a/Repo.java:Repo.find");
     expect(found, "a/Use.java:Use.g -calls[resolved]-> a/Repo.java:Repo.find");
-    EXPECT_EQ(found.find("Other.find\n"), found.find("Other.find\n", found.find("Use.f"))) << found;
+    for (const std::string from : {"g", "h"}) {
+        for (const std::string kind : {"calls[resolved]", "calls_candidate[heuristic of 1]",
+                                       "calls_candidate[heuristic of 2]"}) {
+            std::string edge = "Use.";
+            edge.append(from).append(" -").append(kind).append("-> a/Other.java:Other.find");
+            expect_no(found, edge);
+        }
+    }
     EXPECT_EQ(found.find("Use.f -calls[resolved]"), std::string::npos) << found;
 }
 

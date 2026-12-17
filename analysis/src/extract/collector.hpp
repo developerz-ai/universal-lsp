@@ -8,6 +8,7 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/locals.hpp"
+#include "analysis/support/scoped_rows.hpp"
 
 #include <cstddef>
 #include <memory_resource>
@@ -195,7 +196,7 @@ private:
     std::pmr::unordered_set<std::uint64_t> hidden_; // span_key of those that are one
 
     /// Name -> the declarations that have a type parameter of that name.
-    std::pmr::unordered_map<std::string_view, std::pmr::vector<Span>> type_parameters_;
+    ScopedRows<std::string_view> type_parameters_;
 
     struct {
         std::size_t defs = 0;

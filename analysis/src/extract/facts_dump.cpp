@@ -126,6 +126,10 @@ std::string dump(const FileFacts& f, std::string_view source) {
         }
         out += '\n';
     }
+    const auto span = [](Span at) {
+        return " @" + std::to_string(at.begin) + "-" +
+               (at.end == kNone ? std::string{} : std::to_string(at.end)) + '\n';
+    };
     const auto& im = f.imports;
     for (std::size_t i = 0; i < im.size(); ++i) {
         out += std::string(im.reexport[i] != 0 ? "reexport " : "import ") +
@@ -133,15 +137,14 @@ std::string dump(const FileFacts& f, std::string_view source) {
         if (im.bound_count[i] != 0) {
             out += " names=";
             for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
-                out +=
-                    (k == 0 ? "" : ",") + std::string(f.str(im.bound_names[im.first_bound[i] + k]));
+                const auto name = f.str(im.bound_names[im.first_bound[i] + k]);
+                const auto exported = f.str(im.exported_names[im.first_bound[i] + k]);
+                out += (k == 0 ? "" : ",") + std::string(name);
+                out += exported.empty() || exported == name ? "" : "=" + std::string(exported);
             }
         }
-        out += '\n';
+        out += im.visible[i].empty() ? "\n" : " in" + span(im.visible[i]);
     }
-    const auto span = [](Span at) {
-        return " @" + std::to_string(at.begin) + "-" + std::to_string(at.end) + '\n';
-    };
     const auto& usings = f.cpp->usings;
     for (std::size_t i = 0; i < usings.size(); ++i) {
         out += (usings.enumerators[i] != 0 ? "using enum " : "using ") +

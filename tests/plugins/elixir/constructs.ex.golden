@@ -109,15 +109,15 @@ ref type Err @113:23-113:26 in=Shop.Store.load
 ref call call @120:20-120:24 in=Shop.Store.fetch recv=GenServer
 ref type Entry @122:8-122:13 in=Shop.Store.fetch
 ref read names @126:32-126:37 in=Shop.Store.names
-import "Shop.Macros" @47:7-47:25
-import "GenServer" @55:3-55:37
-import "Shop.Macros" @56:3-56:28
-import "Shop.Macros" @57:3-57:44
-import "Enum" @58:3-58:32
-import "Shop.Shape" @59:15-59:20 names=Shape
-import "Shop.Area" @59:22-59:26 names=Area
-import "Shop.Error" @60:3-60:28 names=Err
-import "Logger" @62:3-62:17
+import "Shop.Macros" @47:7-47:25 in @1163-1257
+import "GenServer" @55:3-55:37 in @1295-3206
+import "Shop.Macros" @56:3-56:28 in @1332-3206
+import "Shop.Macros" @57:3-57:44 in @1360-3206
+import "Enum" @58:3-58:32 in @1404-3206
+import "Shop.Shape" @59:15-59:20 names=Shape in @1448-3206
+import "Shop.Area" @59:22-59:26 names=Area in @1455-3206
+import "Shop.Error" @60:3-60:28 names=Err in @1463-3206
+import "Logger" @62:3-62:17 in @1516-3206
 
 ## edges
 constructs.ex:Shop.Macros.__using__ -references[resolved]-> constructs.ex:Shop.Shape

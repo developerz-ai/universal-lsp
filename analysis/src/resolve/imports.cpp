@@ -172,7 +172,7 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
         return native([&] { return resolve_python(request, files); });
     }
     if (lang == "rust") {
-        return native([&] { return detail::resolve_rust(request, files); });
+        return native([] { return ImportResolution{}; }); // Lookup::rust_imports, once all are read
     }
     if (lang == "go") {
         return native([&] { return detail::resolve_go(request, files, config); });

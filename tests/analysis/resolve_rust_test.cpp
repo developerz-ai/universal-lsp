@@ -158,14 +158,22 @@ TEST(RustNames, ATypeOfThatNameInAnotherFileLendsNoMember) {
     EXPECT_TRUE(has(all, "src/lib.rs:run -calls[resolved]-> src/more.rs:Plain::extra")) << all;
 }
 
-TEST(RustNames, OneAliasTwiceInOneFunctionIsACandidate) {
+TEST(RustNames, OneAliasTwiceInOneFunctionIsEachBlocksOwn) {
     const auto all = edges({{"src/lib.rs", "mod seps;\n"
                                            "fn pick(a: bool) {\n"
                                            "    if a { use crate::seps::context as run; run(); }\n"
                                            "    else { use crate::seps::field as run; run(); }\n"
+                                           "}\n"
+                                           "fn one(a: bool) {\n"
+                                           "    if a { use crate::seps::context as run; run(); }\n"
+                                           "    else { use crate::seps::field as run; }\n"
                                            "}\n"},
                             {"src/seps.rs", "pub fn context() {}\npub fn field() {}\n"}});
-    EXPECT_EQ(all.find("pick -calls["), std::string::npos) << all;
+    for (const std::string target : {"context", "field"}) {
+        EXPECT_TRUE(has(all, "src/lib.rs:pick -calls[resolved]-> src/seps.rs:" + target)) << all;
+    }
+    EXPECT_TRUE(has(all, "src/lib.rs:one -calls[resolved]-> src/seps.rs:context")) << all;
+    EXPECT_FALSE(has(all, "src/lib.rs:one -calls[resolved]-> src/seps.rs:field")) << all;
 }
 
 TEST(RustNames, AUseInAFunctionHidesAnItemAround) {

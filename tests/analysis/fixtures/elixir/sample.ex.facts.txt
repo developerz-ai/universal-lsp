@@ -13,7 +13,7 @@ ref call new @14:34-14:37 in=Example.Shapes.Circle.many
 ref call new @27:33-27:36 in=Example.Shapes.CircleTest recv=Example.Shapes.Circle
 ref call assert @28:7-28:13 in=Example.Shapes.CircleTest
 ref call area @28:36-28:40 in=Example.Shapes.CircleTest recv=Example.Shapes.Circle
-import "Example.Shapes.Shape" @4:3-4:29 names=Shape
-import "ExUnit.Case" @23:3-23:18
+import "Example.Shapes.Shape" @4:3-4:29 names=Shape in @63-379
+import "ExUnit.Case" @23:3-23:18 in @422-593
 test suite "area/1" @25:3-30:6
 test test "is positive" @26:5-29:8

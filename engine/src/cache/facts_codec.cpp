@@ -193,7 +193,8 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, i.bound_count);
     columns::put_column(out, i.bound_names);
     columns::put_column(out, i.reexport);
-    columns::put_column(out, i.visible_until);
+    columns::put_column(out, i.visible);
+    columns::put_column(out, i.exported_names);
 
     encode_cpp(out, f);
 
@@ -302,7 +303,8 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     columns::get_column(in, i.bound_names);
     detail::check_bound_names(in, i);
     read_column(in, i.reexport, imports, "imports.reexport");
-    read_column(in, i.visible_until, imports, "imports.visible_until");
+    read_column(in, i.visible, imports, "imports.visible");
+    read_column(in, i.exported_names, i.bound_names.size(), "imports.exported_names");
 
     decode_cpp(in, f, include_once);
 

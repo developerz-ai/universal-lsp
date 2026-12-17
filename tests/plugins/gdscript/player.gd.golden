@@ -51,7 +51,7 @@ ref call get_parent @39:2-39:12 in=shoot
 ref call add_child @39:15-39:24 in=shoot recv=?
 ref call emit @45:8-45:12 in=take_damage recv=died
 import "res://weapons/bullet.gd" @9:1-9:50 names=Bullet
-import "res://weapons/trail.gd" @38:2-38:44 names=trail
+import "res://weapons/trail.gd" @38:2-38:44 names=trail in @611-714
 literal env_var "GAME_DIFFICULTY" @26:38-26:55
 
 ## edges

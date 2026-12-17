@@ -4,6 +4,7 @@
 #include "collector_nodes.hpp"
 #include "def_attributes.hpp"
 #include "interner.hpp"
+#include "java_switch.hpp"
 #include "keyword_owner.hpp"
 #include "lexical_hints.hpp"
 
@@ -66,33 +67,6 @@ std::uint32_t Collector::extended_type(const FileFacts& f, TSNode owner, TSNode 
     return kNone;
 }
 
-namespace {
-
-/// `case RED:` in Java's `switch (color)` is read as `color.RED`: the enum's
-/// own, whatever else is called RED. Any other selector is an expression.
-std::optional<Receiver> java_case_selector(TSNode label, std::string_view source) {
-    const auto type = [](TSNode n) { return std::string_view(ts_node_type(n)); };
-    auto around = parse::parent_of(label);
-    if (ts_node_is_null(around) || type(around) != "switch_label") {
-        return std::nullopt;
-    }
-    while (!ts_node_is_null(around) && type(around) != "switch_expression" &&
-           type(around) != "switch_statement") {
-        around = parse::parent_of(around);
-    }
-    if (ts_node_is_null(around)) {
-        return Receiver{.text = "?", .path = false};
-    }
-    constexpr std::string_view field = "condition";
-    const auto selector = ts_node_named_child(
-        ts_node_child_by_field_name(around, field.data(), static_cast<std::uint32_t>(field.size())),
-        0);
-    const bool named = !ts_node_is_null(selector) && type(selector) == "identifier";
-    return Receiver{.text = named ? parse::node_text(selector, source) : "?", .path = false};
-}
-
-} // namespace
-
 void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers,
                          Rows& rows) {
     // Document order, then the most specific context of a name first. The
@@ -122,6 +96,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     });
     const bool python = f.language == "python";
     const bool java = f.language == "java";
+    JavaSwitches switches(source_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
     const MemberSyntax syntax{.arrow = receivers.arrow,
                               .colon = receivers.colon,
@@ -148,9 +123,11 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         if (skip != skips_.end() && skip->begin <= at) {
             continue;
         }
-        const auto selector = java && r.context == RefContext::read
-                                  ? java_case_selector(r.name, source_)
-                                  : std::nullopt;
+        const auto selector =
+            java && r.context == RefContext::read ? switches.receiver(r.name) : std::nullopt;
+        if (selector && selector->text == JavaSwitches::kLocal) {
+            continue;
+        }
         const auto receiver =
             selector ? *selector
                      : receiver_before(source_, before_comments(r.name, source_), syntax);

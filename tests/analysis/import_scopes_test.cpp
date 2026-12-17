@@ -1,0 +1,186 @@
+// An import inside a function, a block or a class binds its name there alone,
+// in every language that allows one; which of several binds it, or none, is
+// never guessed.
+#include "project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using Files = std::map<std::string, std::string>;
+
+std::string edges(const Files& files) {
+    graph::CodeGraph g;
+    test::load(g, files);
+    return test::reference_edges(g);
+}
+
+void expect(const std::string& found, const std::string& line) {
+    EXPECT_NE(found.find(line + "\n"), std::string::npos) << line << "\n in\n" << found;
+}
+
+void expect_no(const std::string& found, const std::string& part) {
+    EXPECT_EQ(found.find(part), std::string::npos) << part << "\n in\n" << found;
+}
+
+const std::string kPy = "def f(): ...\nclass T:\n    def go(self): ...\n";
+
+TEST(PythonImports, AreTheFunctionsThatHasThem) {
+    const auto found = edges({{"a.py", kPy},
+                              {"b.py", kPy},
+                              {"u.py", "from a import f\n"
+                                       "def inner():\n    if 1:\n        from b import f\n"
+                                       "    def deep():\n        f()\n    f()\n"
+                                       "def outer():\n    f()\n"
+                                       "def alone():\n    import b\n    b.f()\n"
+                                       "def other():\n    b.f()\n"}});
+    expect(found, "u.py:inner -calls[resolved]-> b.py:f");
+    expect(found, "u.py:inner.deep -calls[resolved]-> b.py:f");
+    expect(found, "u.py:outer -calls[resolved]-> a.py:f");
+    expect_no(found, "u.py:outer -calls[resolved]-> b.py:f");
+    expect(found, "u.py:alone -calls[resolved]-> b.py:f");
+    expect_no(found, "u.py:other -calls[resolved]");
+}
+
+TEST(PythonImports, OfAClassAreNotItsMethods) {
+    const auto found = edges({{"a.py", kPy},
+                              {"b.py", kPy},
+                              {"u.py", "from a import f\nclass C:\n    from b import f\n"
+                                       "    x = f()\n    def m(self):\n        f()\n"}});
+    expect(found, "u.py:C.m -calls[resolved]-> a.py:f");
+    expect_no(found, "u.py:C.m -calls[resolved]-> b.py:f");
+}
+
+TEST(PythonImports, TwoOfOneNameInOnePlaceAreCandidates) {
+    const auto found = edges(
+        {{"a.py", kPy},
+         {"b.py", kPy},
+         {"u.py", "try:\n    from a import f\nexcept ImportError:\n    from b import f\n"
+                  "def go():\n    f()\n"},
+         {"v.py", "try:\n    from fastlib import f\nexcept ImportError:\n    from a import f\n"
+                  "def go():\n    f()\n"}});
+    expect(found, "u.py:go -calls_candidate[heuristic of 2]-> a.py:f");
+    expect(found, "u.py:go -calls_candidate[heuristic of 2]-> b.py:f");
+    expect(found, "v.py:go -calls_candidate[heuristic of 1]-> a.py:f");
+    expect_no(found, "go -calls[resolved]");
+}
+
+TEST(PythonImports, ATypeNamedInAFunctionIsThatFunctions) {
+    const auto found = edges({{"a.py", kPy},
+                              {"b.py", kPy},
+                              {"u.py", "from a import T\n"
+                                       "def one():\n    from b import T\n    t = T()\n    t.go()\n"
+                                       "def two():\n    t = T()\n    t.go()\n"}});
+    expect(found, "u.py:one -calls[resolved]-> b.py:T.go");
+    expect(found, "u.py:two -calls[resolved]-> a.py:T.go");
+    expect_no(found, "u.py:two -calls[resolved]-> b.py:T.go");
+}
+
+TEST(PythonImports, MovedIntoAFunctionTheyReachNoOtherFile) {
+    const std::string lib = "def make() -> T: ...\n";
+    graph::CodeGraph g;
+    test::load(g, {{"a.py", kPy},
+                   {"lib.py", "from a import T\n" + lib},
+                   {"u.py", "from lib import make\ndef go():\n    make().go()\n"}});
+    expect(test::reference_edges(g), "u.py:go -calls[resolved]-> a.py:T.go");
+    test::feed(g, "lib.py", lib + "def own():\n    from a import T\n");
+    g.settle();
+    expect_no(test::reference_edges(g), "u.py:go -calls[resolved]-> a.py:T.go");
+}
+
+TEST(ScriptImports, ARequireIsItsBlocks) {
+    const std::string lib = "export function f() {}\n";
+    for (const std::string ext : {".js", ".ts"}) {
+        SCOPED_TRACE(ext);
+        const auto found =
+            edges({{"a" + ext, lib},
+                   {"b" + ext, lib},
+                   {"u" + ext, "const x = require('./a');\n"
+                               "function inner() { const x = require('./b'); x.f(); }\n"
+                               "function named() { const { f } = require('./b'); f(); }\n"
+                               "function outer() { x.f(); }\n"
+                               "function other() { f(); }\n"}});
+        const auto call = [&ext](const std::string& from, const std::string& to) {
+            std::string line = "u";
+            line.append(ext).append(":").append(from).append(" -calls[resolved]");
+            return to.empty() ? line : line.append("-> ").append(to).append(ext).append(":f");
+        };
+        expect(found, call("inner", "b"));
+        expect(found, call("named", "b"));
+        expect(found, call("outer", "a"));
+        expect_no(found, call("outer", "b"));
+        expect_no(found, call("other", ""));
+    }
+}
+
+TEST(LuaImports, ALocalIsItsBlocks) {
+    const auto found = edges({{"a.lua", "function f() end\n"},
+                              {"b.lua", "function f() end\n"},
+                              {"u.lua", "local x = require(\"a\")\n"
+                                        "function inner()\n  local x = require(\"b\")\n"
+                                        "  x.f()\nend\nfunction outer()\n  x.f()\nend\n"}});
+    expect(found, "u.lua:inner -calls[resolved]-> b.lua:f");
+    expect(found, "u.lua:outer -calls[resolved]-> a.lua:f");
+    expect_no(found, "u.lua:outer -calls[resolved]-> b.lua:f");
+}
+
+TEST(ZigImports, AConstIsItsBlocks) {
+    const std::string lib = "pub fn f() void {}\n";
+    const auto found = edges({{"a.zig", lib},
+                              {"b.zig", lib},
+                              {"u.zig", "const x = @import(\"a.zig\");\n"
+                                        "fn inner() void { const y = @import(\"b.zig\"); y.f(); }\n"
+                                        "fn outer() void { x.f(); }\n"
+                                        "fn other() void { y.f(); }\n"}});
+    expect(found, "u.zig:inner -calls[resolved]-> b.zig:f");
+    expect(found, "u.zig:outer -calls[resolved]-> a.zig:f");
+    expect_no(found, "u.zig:other -calls[resolved]");
+}
+
+// ---- an imported name that gets another one
+
+TEST(RenamedImports, LeadToTheNameTheyRename) {
+    const auto python = edges({{"a.py", "def f(): ...\ndef run(): ...\n"},
+                               {"u.py", "from a import f as run\ndef go():\n    run()\n"}});
+    expect(python, "u.py:go -calls[resolved]-> a.py:f");
+    expect_no(python, "a.py:run");
+
+    const std::string lib = "export function f() {}\nexport function run() {}\n";
+    const auto script =
+        edges({{"a.ts", lib},
+               {"face.ts", "export { f as run } from './a';\n"},
+               {"u.ts", "import { f as run } from './a';\nfunction go() { run(); }\n"},
+               {"v.ts", "import { run } from './face';\nfunction go() { run(); }\n"},
+               {"w.js", "const { f: run } = require('./a');\nfunction go() { run(); }\n"}});
+    for (const std::string from : {"u.ts", "v.ts", "w.js"}) {
+        expect(script, from + ":go -calls[resolved]-> a.ts:f");
+    }
+    expect_no(script, "a.ts:run");
+}
+
+// ---- work
+
+std::uint64_t work(const std::string& path, const std::string& text) {
+    graph::CodeGraph g;
+    test::load(g, {{path, text}});
+    return g.resolver().stats().candidates_examined;
+}
+
+TEST(ImportWork, ElixirReadsDefinitionsAndImportsOnce) {
+    const auto file = [](int n) {
+        std::string defs;
+        std::string imports;
+        for (int i = 0; i < n; ++i) {
+            defs += "  def f" + std::to_string(i) + "(), do: 1\n";
+            imports += "  import Shop.M" + std::to_string(i) + "\n";
+        }
+        return "defmodule Shop.Orders do\n" + defs + imports + "end\n";
+    };
+    EXPECT_LT(work("a.ex", file(400)), 12 * work("a.ex", file(40)) + 1);
+}
+
+} // namespace

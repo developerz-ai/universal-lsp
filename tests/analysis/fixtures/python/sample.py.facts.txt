@@ -36,7 +36,7 @@ bind name: str in=Shape.__init__
 bind path: str in=load
 import "os" @1:1-1:10 names=os
 import "numpy" @2:1-2:19 names=np
-import "typing" @3:1-3:41 names=List,Opt
+import "typing" @3:1-3:41 names=List,Opt=Optional
 import ".models" @4:1-4:25 names=Base
 test test "test_load" @28:1-30:31 def=test_load
 test suite "TestShape" @33:1-35:21 def=TestShape

@@ -83,10 +83,11 @@ ulsp_add_test(analysis_resolve_test
             resolve_cpp_doubt_test.cpp resolve_cpp_visits_test.cpp
             resolve_cpp_includes_test.cpp resolve_cpp_scopes_test.cpp resolve_inheritance_test.cpp
             resolve_unseen_names_test.cpp resolve_rust_test.cpp capture_vocabulary_test.cpp
+            resolve_rust_uses_test.cpp import_scopes_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_inherited_test.cpp resolve_swift_test.cpp resolve_csharp_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp locals_test.cpp
-            language_names_test.cpp resolve_member_or_else_test.cpp
+            language_names_test.cpp resolve_member_or_else_test.cpp scoped_rows_test.cpp
             resolve_type_parameters_test.cpp
             resolve_cpp_receivers_test.cpp
     LINK    ulsp::analysis)

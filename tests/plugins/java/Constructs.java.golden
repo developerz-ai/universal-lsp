@@ -162,7 +162,6 @@ ref call stream @133:22-133:28 in=Constructs.total recv=items rtype=List
 ref call mapToDouble @133:31-133:42 in=Constructs.total recv=? rpath=List stream()
 ref read area @133:50-133:54 in=Constructs.total recv=Shape
 ref call sum @133:56-133:59 in=Constructs.total recv=? rpath=List stream() mapToDouble()
-ref read ON @139:18-139:20 in=Constructs.weight recv=n
 ref type Color @146:21-146:26 in=Constructs.tone
 ref read RED @149:18-149:21 in=Constructs.tone recv=color
 ref type String @156:12-156:18 in=Constructs.name

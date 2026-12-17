@@ -262,12 +262,10 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
 }
 
 Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t enclosing) {
-    const auto name = consult(text);
     if (self_.language == "rust") {
-        if (auto o = rust_use(name, text, context, enclosing); o.kind != Outcome::Kind::none) {
-            return o;
-        }
+        return rust_outcome(rust_visible(text, context, enclosing));
     }
+    const auto name = consult(text);
     if (auto o = local(name, context, enclosing); o.kind != Outcome::Kind::none) {
         return o;
     }
@@ -312,7 +310,7 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
     for (const auto d : rows) {
         const auto kind = defs.kind[d];
         const auto parent = defs.parent[d];
-        if (!accepts(context, kind) || rust_associated(self_, d)) {
+        if (!accepts(context, kind)) {
             continue;
         }
         if (member_kind(kind)) {
@@ -369,9 +367,6 @@ Outcome Lookup::same_module(Sid name, RefContext context) {
 }
 
 Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t enclosing) {
-    if (self_.language == "rust") {
-        return {}; // a module is one file's, and local() has searched it
-    }
     const auto& defs = facts_.defs;
     bool innermost = true; // the one class whose methods a bare Ruby name reaches
     for (auto scope = enclosing; scope != extract::kNone; scope = defs.parent[scope]) {

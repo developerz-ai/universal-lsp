@@ -211,7 +211,7 @@ bind id: Id in=load.named
 bind shop: Square in=Window
 import "node:fs" @2:1-2:26 names=fs
 import "node:path" @3:1-3:35 names=path
-import "./store" @4:1-4:57 names=Repo,Row,Rec
+import "./store" @4:1-4:57 names=Repo,Row,Rec=Record
 import "./kinds" @5:1-5:37 names=Kind
 import "./helper" @6:1-6:44 names=Default,helper
 import "./data.json" @7:1-7:38 names=json

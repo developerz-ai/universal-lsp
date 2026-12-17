@@ -17,6 +17,7 @@
 #include "keyword_args_fwd.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
+#include "rust_paths.hpp"
 
 #include <map>
 #include <memory>
@@ -35,7 +36,13 @@ struct CppUnit;
 class CppFunctions;
 
 struct Workspace {
-    explicit Workspace(std::string root) : config(std::move(root)) {}
+    explicit Workspace(std::string root) : config(std::move(root)), rust(*this) {}
+
+    Workspace(const Workspace&) = delete;
+    Workspace& operator=(const Workspace&) = delete;
+    Workspace(Workspace&&) = delete;
+    Workspace& operator=(Workspace&&) = delete;
+    ~Workspace() = default;
 
     StringPool strings;
     FileSet files;
@@ -57,10 +64,13 @@ struct Workspace {
     struct ExportWalk {
         std::vector<SymRef> defs;
         std::vector<std::uint64_t> missing; // file << 32 | import
+        std::vector<Sid> names;             // asked for under, where one was renamed
     };
 
     /// (files, name) -> its walk, for the same batch.
     std::map<std::pair<std::vector<FileId>, Sid>, ExportWalk> export_walks;
+    /// Where Rust paths lead, for the state of the files since the last change.
+    RustPaths rust;
     /// Root file -> its C/C++ translation unit, for the same batch.
     FlatMap<FileId, std::shared_ptr<CppUnit>> cpp_units;
     /// Qualified name -> the C/C++ functions its rows are, for the same batch.
@@ -110,7 +120,7 @@ bool accepts(extract::RefContext context, extract::DefKind kind) noexcept;
 
 /// `facts`' re-export statements (spec and names), in order: a change to
 /// them is a change to the file's export surface.
-std::vector<std::string> reexports_of(const extract::FileFacts& facts);
+std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFacts& facts);
 
 /// Every name `facts` (the file `importer`) re-exports: the names a
 /// `export { a } from` lists, every export of an `export * from` target
@@ -143,6 +153,10 @@ public:
     /// `alias S.Repo` after `alias Shop, as: S`: the files of `Shop.Repo`, set
     /// in `imports`, this file's (imports_elixir.cpp).
     void elixir_imports(std::vector<ImportResolution>& imports);
+
+    /// The files each `use` of this Rust file goes through, set in `imports`, this
+    /// file's (rust_names.cpp).
+    void rust_imports(std::vector<ImportResolution>& imports);
 
     /// A type name resolved to exactly one class-like definition, or nullopt.
     std::optional<SymRef> type_named(std::string_view name, std::uint32_t enclosing,
@@ -244,8 +258,11 @@ private:
     Outcome in_exports(std::span<const FileId> files, std::string_view name,
                        extract::RefContext context);
     void walk_exports(std::span<const FileId> files, Sid name, std::string_view text,
-                      std::uint32_t depth, std::vector<FileId>& visited,
+                      std::uint32_t depth, std::vector<std::pair<FileId, Sid>>& visited,
                       Workspace::ExportWalk& out);
+    /// This file's answer depends on the files a statement (file << 32 | import)
+    /// of another names.
+    void follow(std::uint64_t statement);
 
     FlatMap<CppQuestion, Outcome> cpp_answers_;
     FlatMap<std::uint32_t, bool> cpp_plain_;
@@ -278,6 +295,8 @@ private:
         std::string_view type;
         FileId file = 0;
         std::uint32_t enclosing = extract::kNone;
+        /// Byte offset it is read at; kNone: where `enclosing` starts.
+        std::uint32_t at = extract::kNone;
         /// The class itself: its static members, not an instance's.
         bool itself = false;
     };
@@ -334,11 +353,18 @@ private:
 
     Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context,
                             std::uint32_t enclosing);
-    // rust_names.cpp
-    /// The imports binding `name`; in Rust those of the innermost scope that
-    /// has one, kept in `held`.
+    /// `o`, found by its qualified name alone, is another file's in a language where a
+    /// file sees only what it imports.
+    bool unimported(const Outcome& o) const;
+    /// Member `name` of `item`, which import `row` takes from its module.
+    Outcome item_member(std::uint32_t row, std::string_view item, std::string_view name,
+                        extract::RefContext context);
+    /// The imports binding `name` that `enclosing` sees: those of the innermost
+    /// scope that has one, kept in `held`.
     std::span<const std::uint32_t> imports_in_view(Sid name, std::uint32_t enclosing,
                                                    std::vector<std::uint32_t>& held) const;
+    /// Where a lookup from `enclosing` is made: at_, unless that is elsewhere.
+    std::uint32_t place(std::uint32_t enclosing) const;
     // cpp_receivers.cpp
     struct CppValue;
     /// Member `name` of what `expression` (extract/cpp_types.hpp) gives; kind
@@ -353,18 +379,20 @@ private:
     SymRef cpp_definition(SymRef cls) const;
     /// `doubt`: a specialization of the class may be the one.
     std::optional<SymRef> cpp_class(const CppValue& value, bool& doubt);
-    // imports_rust.cpp
-    /// Import `row`; of `use a::{b, c::D}` the one path that binds `bound`, in `held`.
-    const ImportResolution& import_of(std::uint32_t row, std::string_view bound,
-                                      ImportResolution& held) const;
     // rust_names.cpp
-    /// `found` as `receiver::m` without the members of another file's type that
-    /// is only called as this file's `receiver` is.
-    Outcome rust_own_type(std::string_view receiver, Outcome found) const;
-    /// What a `use` in a function around `enclosing` binds `name` to, when no
-    /// item further in is called that.
-    Outcome rust_use(Sid name, std::string_view text, extract::RefContext context,
-                     std::uint32_t enclosing);
+    /// The definition the use at at_ is written in, when that is not `enclosing`.
+    std::uint32_t rust_around(std::uint32_t enclosing) const;
+    /// The module `def` is in, itself when it is one.
+    RustSpace rust_space(std::uint32_t def) const;
+    /// What `text` alone is inside `enclosing`.
+    RustFound rust_visible(std::string_view text, RustNeed need, std::uint32_t enclosing);
+    /// `path::name`.
+    Outcome rust_path(std::string_view path, std::string_view name, extract::RefContext context,
+                      std::uint32_t enclosing);
+    Outcome rust_outcome(RustFound found) const;
+    /// `member` is of an `impl` for `type`, not for one called the same.
+    bool rust_impl_of(SymRef member, SymRef type);
+    void rust_depend(RustTrace trace);
 
     /// A workspace-table entry this file may land on: not another file's
     /// internal-linkage definition, unless it is a header this file includes.
@@ -400,6 +428,7 @@ private:
     std::vector<std::string>& stems_;
     /// Re-export statements (file << 32 | import) whose stems are in stems_.
     FlatSet<std::uint64_t> stemmed_;
+    FlatSet<Sid> rust_stems_; // in stems_
 };
 
 } // namespace ulsp::analysis::resolve

@@ -74,7 +74,8 @@ FileFacts sample_facts() {
     f.imports.bound_count = {1};
     f.imports.bound_names = {name};
     f.imports.reexport = {1};
-    f.imports.visible_until = {77};
+    f.imports.visible = {{66, 77}};
+    f.imports.exported_names = {label};
 
     f.namespace_directives = {{name}, {span}, {scope}, {CppScope::space}};
     f.namespace_aliases = {{name}, {label}, {span}, {scope}, {CppScope::type}};
@@ -176,7 +177,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
     // number are on users' disks, and would be read as the new layout.
     const std::map<std::uint32_t, std::uint64_t> pinned = {
         {20, 9806613988901145648ULL},
-        {21, 8407715905368319323ULL},
+        {21, 7772810430425767233ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

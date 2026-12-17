@@ -242,6 +242,10 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
     if (!local.empty()) {
         return local;
     }
+    if (o.language == "rust") {
+        std::erase_if(out_of_line, [&](SymRef member) { return !rust_impl_of(member, owner); });
+        return out_of_line;
+    }
     // A member belongs to its own class declaration even when qualified names coincide.
     std::erase_if(out_of_line, [&](SymRef member) {
         const auto& target = rec(member.file);
@@ -324,8 +328,10 @@ std::optional<SymRef> Lookup::named_base(std::uint32_t ref) {
     }
     const auto receiver = consult(qualifier);
     const auto scope = enclosing == extract::kNone ? enclosing : facts.defs.parent[enclosing];
+    at_ = refs.range[ref].bytes.begin;
+    std::vector<std::uint32_t> held;
     if (local(receiver, extract::RefContext::read, scope).kind != Outcome::Kind::none ||
-        self_.imports_by_name.find(receiver).size() != 1) {
+        imports_in_view(receiver, scope, held).size() != 1) {
         return std::nullopt;
     }
     const auto base = imported_member(receiver, name, extract::RefContext::type, scope);

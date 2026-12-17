@@ -160,7 +160,7 @@ Generator::Binding* Generator::lookup(std::string_view name) {
 }
 
 Generator::Binding* Generator::past_bases(std::string_view name,
-                                          std::vector<Scope>::reverse_iterator around,
+                                          const std::vector<Scope>::reverse_iterator& around,
                                           Binding outer) {
     Binding* nearest = nullptr;
     for (auto s = around; s != scopes_.rbegin();) {

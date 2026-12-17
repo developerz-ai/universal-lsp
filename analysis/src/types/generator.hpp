@@ -142,7 +142,7 @@ private:
 
     /// assigned_names() of a block, read when a name of it is first asked for.
     struct Assigned {
-        TSNode block;
+        TSNode block{};
         std::optional<StringMap<bool>> names = std::nullopt;
     };
 
@@ -329,7 +329,7 @@ private:
 
     /// A child, with the field it is in (nullptr: none).
     struct Child {
-        TSNode node;
+        TSNode node{};
         const char* field = nullptr;
     };
 
@@ -360,7 +360,7 @@ private:
     Binding* lookup(std::string_view name);
     /// `outer`, a member of the class `around`, as read from here: an
     /// inherited member of that name comes first, class by class inwards.
-    Binding* past_bases(std::string_view name, std::vector<Scope>::reverse_iterator around,
+    Binding* past_bases(std::string_view name, const std::vector<Scope>::reverse_iterator& around,
                         Binding outer);
     /// The innermost parameter or alias, read on first use, or kNoId.
     TermId named_type(std::string_view name, int depth);

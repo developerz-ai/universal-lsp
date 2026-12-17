@@ -239,7 +239,7 @@ std::optional<Lookup::CppValue> Lookup::cpp_step(const CppValue& on, std::string
         }
         if (!pointer && !standard) {
             const auto cls = cpp_class(on, doubt);
-            if (!cls || doubt || !cpp_plain_address(*cls, 0)) {
+            if (!cls || doubt || !cpp_plain_address(*cls)) {
                 return std::nullopt;
             }
         }
@@ -266,7 +266,7 @@ std::optional<Lookup::CppValue> Lookup::cpp_step(const CppValue& on, std::string
     const bool call = step.ends_with("()");
     const auto name = step.substr(1, step.size() - (call ? 3 : 1));
     if (!call) {
-        return cpp_field(*cls, name, 0);
+        return cpp_field(*cls, name);
     }
     const auto members = cpp_members(*cls, name, RefContext::call, doubt);
     return doubt ? std::nullopt : cpp_value_of(members, true);
@@ -290,7 +290,7 @@ std::optional<Lookup::CppValue> Lookup::cpp_base(std::string_view base, std::uin
     const auto path = cpp_parent(spelled);
     if (const auto owner = owner_of(enclosing);
         owner && !call && path.empty() && !spelled.starts_with("::")) {
-        if (auto field = cpp_field(*owner, spelled, 0)) {
+        if (auto field = cpp_field(*owner, spelled)) {
             return field;
         }
     }

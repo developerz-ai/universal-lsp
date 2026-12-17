@@ -398,7 +398,13 @@ private:
                       extract::RefContext context, std::uint32_t enclosing);
     std::optional<CppValue> cpp_base(std::string_view base, std::uint32_t enclosing);
     std::optional<CppValue> cpp_step(const CppValue& on, std::string_view step);
-    std::optional<CppValue> cpp_field(SymRef cls, std::string_view name, int depth);
+    /// What one lookup of one name has had of each (class, depth) it asked: a
+    /// base every branch reaches is asked once, not once a branch.
+    template <class T>
+    using CppAsked = std::map<std::tuple<FileId, std::uint32_t, int>, T>;
+    std::optional<CppValue> cpp_field(SymRef cls, std::string_view name);
+    std::optional<CppValue> cpp_field(SymRef cls, std::string_view name, int depth,
+                                      CppAsked<std::optional<CppValue>>& asked);
     std::optional<CppValue> cpp_value_of(std::span<const SymRef> targets, bool call);
     std::vector<SymRef> cpp_members(SymRef cls, std::string_view name, extract::RefContext context,
                                     bool& doubt);
@@ -408,9 +414,13 @@ private:
     /// The members `name` of `cls` or of every base that has some; nullopt when
     /// two bases have other ones, or one out of sight may have some.
     std::optional<std::vector<SymRef>> cpp_supplied(SymRef cls, std::string_view name,
-                                                    extract::RefContext context, int depth);
+                                                    extract::RefContext context);
+    std::optional<std::vector<SymRef>>
+    cpp_supplied(SymRef cls, std::string_view name, extract::RefContext context, int depth,
+                 CppAsked<std::optional<std::vector<SymRef>>>& asked);
     bool cpp_free_address();
-    bool cpp_plain_address(SymRef cls, int depth);
+    bool cpp_plain_address(SymRef cls);
+    bool cpp_plain_address(SymRef cls, int depth, CppAsked<bool>& asked);
     bool cpp_standard(const CppValue& value);
     /// `std`, named at `at` in `file`, is the standard library's namespace.
     bool cpp_std_at(FileId file, std::uint32_t at, std::uint32_t enclosing);

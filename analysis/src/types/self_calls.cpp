@@ -39,7 +39,7 @@ TermId Generator::constant(TSNode n) {
     if (absolute) {
         name.remove_prefix(rules_.nested_types.size());
     }
-    if (const auto type = declared_constant(name, absolute); type != kNoId) {
+    if (const auto type = declared_constant(name, absolute, runs_at(n)); type != kNoId) {
         site(n, SiteKind::name, type);
         return type;
     }
@@ -132,7 +132,7 @@ void Generator::open_class(TSNode n, const NodeRule& r, int depth) {
         if (ts_node_type(c) != r.extends || named(c).empty()) {
             continue;
         }
-        const auto above = declared_constant(text(named(c).front()), false);
+        const auto above = declared_constant(text(named(c).front()), false, runs_at(n));
         if (above == kNoId) {
             solver_.klass(sym).superclass_elsewhere = true; // another file's
             continue;
@@ -273,7 +273,11 @@ void Generator::attribute_member(TSNode symbol, const AttributeRule& r, Sym klas
 
 // ---- types named by their path ----------------------------------------------
 
-TermId Generator::declared_constant(std::string_view name, bool absolute) {
+std::uint32_t Generator::runs_at(TSNode n) const {
+    return fns_.empty() ? ts_node_start_byte(n) : kOnceLoaded;
+}
+
+TermId Generator::declared_constant(std::string_view name, bool absolute, std::uint32_t at) {
     if (rules_.nested_types.empty()) {
         return kNoId;
     }
@@ -281,7 +285,11 @@ TermId Generator::declared_constant(std::string_view name, bool absolute) {
         name.remove_prefix(rules_.nested_types.size());
         absolute = true;
     }
-    const auto meant = [this](std::string_view path) {
+    const auto meant = [this, at](std::string_view path) {
+        if (const auto from = declared_from_.find(path);
+            from != declared_from_.end() && from->second > at) {
+            return kNoId; // declared after the code that reads it runs
+        }
         if (const auto it = constants_.find(path); it != constants_.end()) {
             return it->second; // assigned: the class of that name is one of its values
         }
@@ -308,6 +316,13 @@ std::string Generator::type_path(std::string_view name, std::string_view owner) 
     path += owner.empty() ? "" : rules_.nested_types;
     path += name;
     return path;
+}
+
+void Generator::first_declared(const std::string& path, std::uint32_t from) {
+    const auto [it, fresh] = declared_from_.emplace(path, from);
+    if (!fresh) {
+        it->second = std::min(it->second, from);
+    }
 }
 
 void Generator::find_declared_types(TSNode root) {
@@ -337,11 +352,13 @@ void Generator::find_declared_types(TSNode root) {
                 }
                 owner = type_path(text(name), owner);
                 declared_types_.emplace(owner, store_.intern(owner));
+                first_declared(owner, ts_node_start_byte(n));
             }
         }
         if (const auto name = factory_class(n); !ts_node_is_null(name)) {
             const auto path = type_path(text(name), owner);
             declared_types_.emplace(path, store_.intern(path));
+            first_declared(path, ts_node_end_byte(n));
         } else if (r != nullptr && r->role == Role::binding) {
             const auto target = field(n, r->name);
             if (const auto* tr = rule(target); tr != nullptr && tr->constant) {
@@ -349,6 +366,7 @@ void Generator::find_declared_types(TSNode root) {
                 if (!constants_.contains(path)) {
                     constants_.emplace(path, open_slot());
                 }
+                first_declared(path, ts_node_end_byte(n));
             }
         }
         for (const auto c : named(n)) {

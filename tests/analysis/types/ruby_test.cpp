@@ -233,6 +233,24 @@ TEST(TypesRuby, ASuperclassIsNamedFromOutsideTheClass) {
     EXPECT_EQ(at(text, "made.get"), "Child");
 }
 
+// A class statement, a class body and a script run as they are read: a
+// constant they name is whichever is declared by then, never one declared
+// later. A method's body runs once called, when the file has loaded.
+TEST(TypesRuby, ALaterDeclarationDoesNotChangeWhatAnEarlierStatementNamed) {
+    const std::string later = "  class Base\n    def self.new = Store.new\n  end\n";
+    const std::string text = kStore + "class Base\nend\nmodule M\n  class Child < Base\n  end\n" +
+                             later + "end\nmade = M::Child.new\nmade.get(1)\n";
+    EXPECT_EQ(at(text, "made.get"), "M::Child") << "the superclass is ::Base";
+    const std::string first =
+        kStore + "class Base\nend\nmodule M\n  FIRST = Base.new\n" + later + "end\n";
+    EXPECT_EQ(stored(first, "M::FIRST"), "::Base");
+    const std::string called = kStore +
+                               "class Base\nend\nmodule M\n  class A\n"
+                               "    def f = Base.new\n  end\n" +
+                               later + "end\n";
+    EXPECT_EQ(stored(called, "M::A::f"), "::Store") << "run once M::Base exists: its `new`";
+}
+
 TEST(TypesRuby, AModulesSelfIsWhoeverIncludesIt) {
     const std::string text = kStore + "module M\n  def held = Store.new\n"
                                       "  def f\n    it = held\n    it.get(1)\n  end\n"

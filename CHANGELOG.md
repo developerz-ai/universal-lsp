@@ -10,6 +10,27 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0](https://github.com/developerz-ai/universal-lsp/compare/v0.4.1...v0.5.0) (2026-12-17)
+
+
+### Features
+
+* **daemon:** one daemon survives killed clients, bad caches and ten projects at once ([#328](https://github.com/developerz-ai/universal-lsp/issues/328)) ([ae1890a](https://github.com/developerz-ai/universal-lsp/commit/ae1890ab2486a040638759ede58d43b0bebcc826))
+* **plugins:** load a language when it is first used ([#324](https://github.com/developerz-ai/universal-lsp/issues/324)) ([55aa700](https://github.com/developerz-ai/universal-lsp/commit/55aa7008482d6e3096bbc79c57a9c4871eafde5d))
+
+
+### Bug Fixes
+
+* **build:** keep a cached clang PCH inside its own checkout ([#331](https://github.com/developerz-ai/universal-lsp/issues/331)) ([fd31956](https://github.com/developerz-ai/universal-lsp/commit/fd319565ad161b2febf17c45498d620e8a5e28df))
+* **macos:** read errors, unreadable snapshots and strict umasks behave as on Linux ([#332](https://github.com/developerz-ai/universal-lsp/issues/332)) ([f270185](https://github.com/developerz-ai/universal-lsp/commit/f270185ddf81f00951cd838328243156cd9dbc9a))
+* **qa:** restore the nightly's Rust score, and compile its macOS tests ([#315](https://github.com/developerz-ai/universal-lsp/issues/315)) ([ca871a3](https://github.com/developerz-ai/universal-lsp/commit/ca871a3855a3d318e9cdbaab800aff67e917cd41))
+* **test:** the slot tests know their workspace by identity, not spelling ([#346](https://github.com/developerz-ai/universal-lsp/issues/346)) ([c911a11](https://github.com/developerz-ai/universal-lsp/commit/c911a11bdcb1cd841b151da09c1f33bab6908092))
+
+
+### Performance
+
+* warm queries and saves do half the work ([#323](https://github.com/developerz-ai/universal-lsp/issues/323)) ([b54d878](https://github.com/developerz-ai/universal-lsp/commit/b54d87875dfaaa3eb1f8c4343a11668b56c91fcd))
+
 ## [0.4.1](https://github.com/developerz-ai/universal-lsp/compare/v0.4.0...v0.4.1) (2026-12-16)
 
 

@@ -80,6 +80,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/imports_swift.cpp
     src/resolve/invalidation.cpp
     src/resolve/keyword_args.cpp
+    src/resolve/kotlin_members.cpp
     src/resolve/lookup.cpp
     src/resolve/paths.cpp
     src/resolve/project_config.cpp
@@ -90,6 +91,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/reexports.cpp
     src/resolve/resolver.cpp
     src/resolve/reverse_names.cpp
+    src/resolve/ruby_constants.cpp
     src/resolve/ruby_methods.cpp
     src/resolve/rust_names.cpp
     src/resolve/rust_macro_blocks.cpp

@@ -155,6 +155,13 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
         return o;
     };
     for (;;) {
+        // Ruby: the ancestors of the class around it, before the top level.
+        if (scope == extract::kNone && self_.language == "ruby") {
+            if (auto o = ruby_inherited_path(receiver, name, context, enclosing);
+                o.kind != Outcome::Kind::none) {
+                return o;
+            }
+        }
         auto o = in(self_.sep);
         if (o.kind == Outcome::Kind::none && self_.language == "php" && scope != extract::kNone) {
             o = in("\\");
@@ -169,63 +176,6 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
             scope = defs.parent[scope];
         } while (scope != extract::kNone && !class_like(defs.kind[scope]));
     }
-}
-
-Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view member,
-                                        RefContext context, std::uint32_t enclosing) {
-    const auto first_dot = type.find('.');
-    const auto first = type.substr(0, first_dot);
-    const auto lexical = by_name(first, RefContext::type, enclosing);
-    if (lexical.certain() && lexical.provenance == Provenance::resolved) {
-        auto owner = lexical.targets.front();
-        for (auto rest = type.substr(first_dot + 1); !rest.empty();) {
-            const auto dot = rest.find('.');
-            const auto nested = member_of(owner, rest.substr(0, dot), RefContext::type, 0);
-            if (nested.size() != 1) {
-                Outcome parked;
-                parked.kind = Outcome::Kind::parked;
-                return parked;
-            }
-            owner = nested.front();
-            if (dot == std::string_view::npos) {
-                break;
-            }
-            rest.remove_prefix(dot + 1);
-        }
-        auto result = Outcome::of(member_of(owner, member, context, 0), Provenance::heuristic);
-        if (result.kind == Outcome::Kind::none) {
-            result.kind = Outcome::Kind::parked;
-        }
-        return result;
-    }
-    // Use the same source-root search and declaration check as Kotlin imports.
-    // A qualified annotation cannot be satisfied by the bound short name.
-    const auto resolution = resolve_import(
-        {.language = self_.language, .importer = ws_.files.path(file_), .spec = type, .bound = {}},
-        ws_);
-    for (auto& stem : import_stems(type)) {
-        stems_.push_back(std::move(stem));
-    }
-    const auto leaf = consult(type.substr(type.rfind('.') + 1));
-    std::vector<SymRef> owners;
-    for (const auto file : resolution.targets) {
-        const auto& target = rec(file);
-        for (const auto row : target.by_name.find(leaf)) {
-            ++ws_.candidates_examined;
-            if (class_like(target.surface().defs.kind[row]) && target.declares_import(type, row)) {
-                owners.push_back({file, row});
-            }
-        }
-    }
-    std::vector<SymRef> members;
-    if (owners.size() == 1) {
-        members = member_of(owners.front(), member, context, 0);
-    }
-    auto result = Outcome::of(std::move(members), Provenance::heuristic);
-    if (result.kind == Outcome::Kind::none) {
-        result.kind = Outcome::Kind::parked;
-    }
-    return result;
 }
 
 bool Lookup::unimported(const Outcome& o) const {

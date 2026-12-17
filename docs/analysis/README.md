@@ -308,6 +308,15 @@ files and rewrites only their edges.
   module has itself when an includer overrides it. `Request.load` is certain for `def self.load` and
   for what `module_function` or `extend self` exposes, not for an instance method. `x.level = v`
   calls `level=`.
+- **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting
+  around a reference does not hold is looked for in the ancestors of the class around it (included
+  modules before the superclass, as `ruby_member` orders them), then at the top level, for a bare
+  name and for a path's first constant (`Shop::Repo` in `C < Base` is `Base::Shop::Repo` where Base
+  holds `Shop`). **Assumption:** an ancestor outside the workspace (a gem's `Minitest::Test`,
+  `ActiveRecord::Base`) holds no constant the reference means, so the top level answers past it
+  (`RubyConstants.AnAncestorOutsideTheWorkspaceIsAssumedToHoldNoConstant`). A base the workspace
+  has two classes of its name for may hold it: no certain answer. The type engine leaves such a
+  name to this lookup; where its file declares one only after the method, it stays unknown.
 - **Where an import is in view** (`Imports::visible`, `extract/import_scopes.cpp`): in the block,
   function body, class or inline module it is written in, for Python, ECMAScript's `require`, Lua,
   Zig, GDScript, Elixir and Rust; in its namespace for C# and PHP. The innermost scope that has the

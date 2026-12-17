@@ -215,7 +215,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"types.class_factories[]", string, false, "Receiver and method, as written.", {}},
     {"types.visibility_calls", list, false, "Calls in a class body around a definition that leave it as it is, e.g. `private def find`.", {}},
     {"types.visibility_calls[]", string, false, "A callee name.", {}},
-    {"types.ancestor_calls", list, false, "Calls in a class body that give the class an ancestor whose constants its methods see, after its own and before the top level's (Ruby `include`).", {}},
+    {"types.ancestor_calls", list, false, "Calls in a class body that give the class an ancestor whose constants its methods see, after its own and before the top level's (Ruby `include`). The type engine leaves a name read in such a class to the resolver, which looks in the ancestors the workspace shows; one outside it (a gem's class) is assumed to hold no constant (docs/analysis/README.md).", {}},
     {"types.ancestor_calls[]", string, false, "A callee name.", {}},
     {"types.attributes", list, false, "Calls in a class body whose symbols name methods that read a field, e.g. `attr_reader :store`.", {}},
     {"types.attributes[]", record, false, "One such call.", {}},

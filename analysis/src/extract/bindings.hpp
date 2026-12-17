@@ -29,6 +29,11 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
                                          std::span<const std::uint32_t> members,
                                          std::span<const TSNode> names, Interner& intern);
 
+/// Where the name `name` declares holds below `outer`, by its language's own rules: a
+/// Java pattern where its match is proven, a JavaScript `var` in its whole function.
+/// Empty when it declares nothing there.
+Span binding_region(TSNode outer, TSNode name);
+
 /// Fills Bindings::region. `defs` and `refs`: the node of each definition and
 /// the name of each reference; `made_by`: what bindings_into returned.
 void limit_bindings(FileFacts& f, std::span<const TSNode> defs, std::span<const TSNode> refs,

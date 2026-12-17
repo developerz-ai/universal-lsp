@@ -320,6 +320,22 @@ TEST(JavaNames, ACaseLabelIsAnEnumsOnlyWhenTheSelectorIsOne) {
     expect_no(found, "Color.NAME");
 }
 
+// A pattern binds where its match is proven, as the compiler has it: no further.
+TEST(JavaNames, APatternHidesALabelOnlyWhereItMatched) {
+    const auto found = edges(
+        {{"a/Use.java",
+          "package a;\nclass Use {\n  static final int MAX = 1;\n"
+          "  void after(Object o, int n) { if (o instanceof String MAX) {} "
+          "switch (n) { case MAX: break; } }\n"
+          "  void other(Object o, int n) { switch (o) { case String MAX -> {} default -> {} } "
+          "switch (n) { case MAX: } }\n"
+          "  void inside(Object o, int n) { if (o instanceof String MAX) { "
+          "switch (n) { case MAX: } } }\n}\n"}});
+    expect(found, "a/Use.java:Use.after -reads[resolved]-> a/Use.java:Use.MAX");
+    expect(found, "a/Use.java:Use.other -reads[resolved]-> a/Use.java:Use.MAX");
+    expect_no(found, "Use.inside -");
+}
+
 TEST(JavaNames, AFactoryOfAClassFromAnotherFileGivesItsType) {
     const Files lib{{"a/Repo.java",
                      "package a;\npublic class Repo { static Repo create() { return null; }\n"

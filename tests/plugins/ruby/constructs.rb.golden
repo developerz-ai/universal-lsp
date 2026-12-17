@@ -188,7 +188,7 @@ ref constant Shop @157:3-157:7 in=top_level
 ref instantiate Shape @157:9-157:14 in=top_level recv=Shop
 ref call new @157:15-157:18 in=top_level recv=Shop::Shape
 ref call then @157:26-157:30 in=top_level recv=? rtype=::Shop::Shape
-ref call area @157:36-157:40 in=top_level recv=_1 rcall=_1
+ref call area @157:36-157:40 in=top_level recv=_1
 ref constant Shop @160:1-160:5
 ref constant Square @160:7-160:13 recv=Shop
 ref call class_eval @160:14-160:24 recv=Shop::Square

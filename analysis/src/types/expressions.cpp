@@ -160,7 +160,8 @@ TermId Generator::identifier(TSNode n, const NodeRule& r) {
     }
     auto* b = lookup(text(n));
     if (b == nullptr) {
-        if (rules_.self_calls) {
+        if (rules_.self_calls && std::ranges::find(rules_.implicit_parameters, text(n)) ==
+                                     rules_.implicit_parameters.end()) {
             return self_call(n, {});
         }
         return store_.unknown(); // imported or global: the resolver's business

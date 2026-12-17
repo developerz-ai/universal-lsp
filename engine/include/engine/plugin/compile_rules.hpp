@@ -263,6 +263,7 @@ struct TypeRuleTables {
     std::vector<std::string> returns_receiver;
     /// Members whose block runs on another `self` (Ruby `instance_eval`).
     std::vector<std::string> rebinds_self;
+    std::vector<std::string> implicit_parameters;
     std::string self_name;
     bool closed_classes = false;
     bool strict_arity = false;

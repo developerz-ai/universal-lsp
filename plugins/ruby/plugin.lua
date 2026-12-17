@@ -135,6 +135,7 @@ return {
     never = { "raise", "fail", "throw", "exit", "abort" },
     returns_receiver = { "tap", "freeze", "itself" },
     rebinds_self = { "instance_eval", "instance_exec", "class_eval", "class_exec", "module_eval", "module_exec" },
+    implicit_parameters = { "_1", "_2", "_3", "_4", "_5", "_6", "_7", "_8", "_9", "it" },
     nodes = {
       { node = "integer", role = "literal", type = "Integer" },
       { node = "float", role = "literal", type = "Float" },

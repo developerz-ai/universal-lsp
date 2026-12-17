@@ -287,6 +287,7 @@ TypeRuleTables types(const Table& table, std::string_view source) {
     out.never = strings_at(table, "never");
     out.returns_receiver = strings_at(table, "returns_receiver");
     out.rebinds_self = strings_at(table, "rebinds_self");
+    out.implicit_parameters = strings_at(table, "implicit_parameters");
     out.static_receivers = flag_at(table, "static_receivers");
     out.bare_members = flag_at(table, "bare_members");
     out.self_name = text_at(table, "self_name");

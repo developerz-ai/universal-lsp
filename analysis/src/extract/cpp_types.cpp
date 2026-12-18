@@ -122,9 +122,11 @@ private:
         if (one_of(name, casts)) {
             return value_of(arguments);
         }
+        // `::std::move` is `std::move`: the library's names are asked by one spelling.
+        const auto library = Text(name).substr(Text(name).starts_with("::std::") ? 2 : 0);
         constexpr std::array<Text, 3> same{"std::move", "std::forward", "std::as_const"};
         const auto list = field_of(node, Field::arguments);
-        if (one_of(name, same)) {
+        if (one_of(library, same)) {
             // `std::forward<S>(v)` is an `S`, whatever `v` is.
             if (ts_node_named_child_count(list) != 1 ||
                 arguments.find_first_of(",.") != std::string::npos) {
@@ -136,10 +138,11 @@ private:
         }
         constexpr std::array<Text, 3> makers{"std::make_unique", "std::make_shared",
                                              "std::make_optional"};
-        auto whole = arguments.empty() ? name : name + "<" + arguments + ">";
-        if (one_of(name, makers)) {
-            return arguments.empty() ? std::string{} : value_of(whole);
+        if (one_of(library, makers)) {
+            return arguments.empty() ? std::string{}
+                                     : value_of(std::string(library) + "<" + arguments + ">");
         }
+        auto whole = arguments.empty() ? name : name + "<" + arguments + ">";
         return whole + "()"; // `Kept<int>()` may be a class's, and that one written out
     }
 

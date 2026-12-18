@@ -79,6 +79,9 @@ bool Lookup::cpp_specialized(std::string_view whole) {
 Lookup::CppValue Lookup::cpp_unaliased(CppValue value) {
     constexpr int max_depth = 4;
     for (int depth = 0; depth < max_depth && !value.cls; ++depth) {
+        if (value.text.starts_with("::std::")) {
+            value.text.erase(0, 2); // the library's names are asked by one spelling
+        }
         const auto stars = value.text.substr(std::min(value.text.find('*'), value.text.size()));
         const auto type = value.text.substr(0, value.text.size() - stars.size());
         if (auto made = standard_made(type); !made.empty()) {
@@ -253,6 +256,11 @@ std::optional<Lookup::CppValue> Lookup::cpp_step(const CppValue& on, std::string
         return out;
     }
     if (standard) {
+        // A `default_delete` written out may name another `pointer`: which
+        // one a `unique_ptr` holds is not read (the shortcut is the primary's).
+        if (on.text.starts_with("std::unique_ptr<") && cpp_specialized("std::default_delete")) {
+            return std::nullopt;
+        }
         const auto type = standard_step(on.text, step);
         return type.empty() ? std::nullopt : std::optional(on.spelled(type));
     }

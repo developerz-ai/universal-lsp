@@ -203,8 +203,11 @@ jobs:
           docker buildx imagetools create \
             -t "$IMAGE:sha-$GITHUB_SHA" -t "$IMAGE:$GITHUB_REF_NAME" "$IMAGE:src-$HASH"
 
-  # Moves `latest` to the newest stable release, once CI is green on it. Never "to this
-  # run's tag": a release re-run by hand must not take the channel back to an old version.
+  # `latest` follows release.yml, not CI: a release whose verification failed (CI, the Rust
+  # ground truth) stays a draft, and its image must not become the channel. The same
+  # promotion runs at the end of release.yml; whichever of the two finishes last promotes
+  # (scripts/release/promote-latest.sh). Never "to this run's tag": a re-run of an old
+  # release that takes a newer one's place in the lock promotes the newer one.
   promote:
     name: Promote latest
     needs: publish
@@ -213,15 +216,14 @@ jobs:
       group: promote-ulsp-latest
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 15
     permissions:
       contents: read
-      checks: read
+      actions: read
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # ci-passed.ts reads the commits under the tag
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -232,23 +234,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      # The verdict release.yml waits for too: an image is no more than what it was built from.
-      - name: CI passed on the tagged commit
+      - name: Move latest to the newest published release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bun run scripts/release/ci-passed.ts --sha "$GITHUB_SHA" --timeout-min 60
-      - name: Move latest to the newest stable release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ulsp"
-          newest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq '.[].name' |
-            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
-          if [ "$newest" != "$GITHUB_REF_NAME" ]; then
-            echo "::notice::$GITHUB_REF_NAME is not the newest stable release ($newest is): latest stays."
-            exit 0
-          fi
-          docker/smoke.sh "$image:$GITHUB_REF_NAME"
-          docker buildx imagetools create -t "$image:latest" "$image:$GITHUB_REF_NAME"
-          echo "::notice::latest -> $image:$GITHUB_REF_NAME"
+        run: scripts/release/promote-latest.sh

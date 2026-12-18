@@ -133,7 +133,7 @@ describe('release + image workflows', () => {
     // sign: cosign + attestations. npm: trusted publishing, and it runs no code from the tree.
     expect(jobsWith('release.yml', 'id-token')).toEqual(['sign', 'npm']);
     expect(jobsWith('release.yml', 'attestations')).toEqual(['sign']);
-    expect(jobsWith('release.yml', 'packages')).toEqual([]);
+    expect(jobsWith('release.yml', 'packages')).toEqual(['latest']);
 
     expect(jobsWith('images.yml', 'packages')).toEqual(['ci-image', 'build', 'publish', 'promote']);
     for (const scope of ['contents', 'id-token', 'attestations']) {
@@ -342,23 +342,51 @@ describe('release + image workflows', () => {
     expect(needsOf(release.homebrew)).toContain('manifests');
   });
 
-  it('moves latest in its own serialized job, to the newest stable release CI passed', () => {
-    const promote = parsed['images.yml'].jobs.promote as Job;
-    expect(promote.concurrency).toEqual({
-      group: 'promote-ulsp-latest',
-      'cancel-in-progress': false,
-    });
-    const script = promote.steps.map((step) => step.run ?? '').join('\n');
+  it('moves latest at both ends of a release, under one lock, to the newest published one', async () => {
+    // images.yml once the image is pushed, release.yml once the release is published:
+    // whichever finishes last promotes, and nothing waits for the other.
+    const ends = [
+      [parsed['images.yml'].jobs.promote, 'publish'],
+      [release.latest, 'publish'],
+    ] as const;
+    for (const [job, after] of ends) {
+      expect(needsOf(job)).toEqual([after]);
+      expect(job?.concurrency).toEqual({
+        group: 'promote-ulsp-latest',
+        'cancel-in-progress': false,
+      });
+      const runs = job?.steps.map((step) => step.run).filter((run) => run !== undefined);
+      expect(runs).toEqual(['scripts/release/promote-latest.sh']);
+      // A prerelease never takes it.
+      expect((job as Job & { if?: string }).if).toContain("!contains(github.ref_name, '-')");
+    }
+    // Never the run's own tag: whichever run holds the lock promotes the newest.
+    const script = await Bun.file(`${REPO_ROOT}/scripts/release/promote-latest.sh`).text();
+    expect(script).not.toContain('GITHUB_REF_NAME');
     const order = [
-      script.indexOf('scripts/release/ci-passed.ts --sha "$GITHUB_SHA"'),
-      script.indexOf('if [ "$newest" != "$GITHUB_REF_NAME" ]'),
-      script.indexOf('docker/smoke.sh "$image:$GITHUB_REF_NAME"'),
-      script.indexOf('-t "$image:latest"'),
+      script.indexOf('newest="$(bun run scripts/release/latest-image.ts)"'),
+      script.indexOf('docker buildx imagetools inspect "$image:$newest"'),
+      script.indexOf('docker/smoke.sh "$image:$newest"'),
+      script.indexOf('-t "$image:latest" "$image:$newest"'),
     ];
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    // A prerelease never takes it.
-    expect(promote.if).toContain("!contains(github.ref_name, '-')");
+  });
+
+  it('the promotion waits for nothing: a runner waiting is a runner the org lacks', async () => {
+    // Only release.yml's `verify` waits, for CI's verdict, and nothing is built before it.
+    const polls = /\bsleep\b|--timeout-min|\buntil\b|\bwhile\b/;
+    const script = await Bun.file(`${REPO_ROOT}/scripts/release/promote-latest.sh`).text();
+    const latest = await Bun.file(`${REPO_ROOT}/scripts/release/latest-image.ts`).text();
+    expect(
+      [script, latest].filter((text) => polls.test(text) || text.includes('Bun.sleep')),
+    ).toEqual([]);
+    const waiting = (['images.yml', 'release.yml'] as const).flatMap((file) =>
+      Object.entries(parsed[file].jobs)
+        .filter(([, job]) => job.steps.some((step) => polls.test(step.run ?? '')))
+        .map(([id]) => `${file}:${id}`),
+    );
+    expect(waiting).toEqual(['release.yml:verify']);
   });
 
   it('builds the engine image at a release only, and the toolchain image when its file changes', () => {

@@ -63,7 +63,7 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    check never joins the PR's own (seen on #235, which became mergeable only once
    the held run passed). So `release-please.yml` approves the held runs at the
    PR's head instead of starting CI anywhere else. **If the release PR shows no
-   checks**, or none running: read the failed `dispatch` job of the latest
+   checks**, or none running: read the failed `approve` job of the latest
    `Release PR` run on `main`, it names the fix. A held run: read the diff
    (version files, manifest, changelog, nothing else), then press "Approve
    workflows to run" on the PR, or
@@ -338,9 +338,13 @@ Pin `vX.Y.Z` or a digest. `latest` is a channel, not a version.
   image it built, on its own CPU, before pushing: `--version`, then an MCP
   `initialize` and a `status` call on a fixture workspace with the network
   removed. It will grow `init` and `explore` checks when those commands exist.
-- **`latest` moves only forward, to a green release.** The `promote` job is serialized
-  (`promote-ulsp-latest`), waits for CI's verdict on the tag, and moves `latest` only when the
-  tag is the newest stable version, so re-running an old release never takes it back.
+- **`latest` follows the published release.** `scripts/release/promote-latest.sh` moves it to
+  the newest published stable release whose release.yml `publish` job succeeded, so a release
+  whose CI or Rust ground truth failed, and stays a draft, never becomes the channel. It runs
+  at both ends, under one lock (`promote-ulsp-latest`): images.yml's `promote` once the image
+  is pushed, and release.yml's `latest` once the release is published. Whichever finishes
+  last promotes; the other skips, and nothing waits. It never picks "this run's tag", so
+  re-running an old release neither takes `latest` back nor skips a newer one.
 - **`ulsp-ci:<hash>`** is the toolchain image (`docker/ci.Dockerfile`: clang-18,
   gcc-13, clang-format-18, clang-tidy-18, cmake, ninja, ccache, mold, valgrind,
   the pinned bun). It is rebuilt only when that file changes.

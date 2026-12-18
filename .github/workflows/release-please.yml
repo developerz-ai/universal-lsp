@@ -11,7 +11,7 @@ name: Release PR
 # tag itself with `gh workflow run`, the documented exception; it builds, signs,
 # fills the draft and publishes it. A release PR that token opens or refreshes
 # does get its pull_request runs, held as `action_required` with no jobs until
-# approved; the `dispatch` job approves them. A dispatched CI run would never
+# approved; the `approve` job approves them. A dispatched CI run would never
 # join the PR's checks, so the required "Aggregate CI" can only come from there.
 on:
   push:
@@ -73,13 +73,15 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  # The only job that may start workflows. No checkout: `gh` and the values the
-  # job above handed it.
-  dispatch:
-    name: Approve the release PRs' CI and start the release at each new tag
+  # A release PR's pull_request runs are held for approval; this approves exactly those.
+  # Its own job: a PR it cannot help never stops `dispatch` from starting a tagged release.
+  # No checkout: `gh`, `jq` and the values the job above handed it.
+  approve:
+    name: Approve the release PRs' held runs
     needs: release-please
+    if: needs.release-please.outputs.prs != '' && needs.release-please.outputs.prs != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       actions: write
       pull-requests: read
@@ -87,35 +89,70 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       PRS: ${{ needs.release-please.outputs.prs }}
+    steps:
+      # Per PR: wait, up to 5 minutes, for a run of EACH expected workflow at the head
+      # (GitHub registers them seconds apart), then approve the held ones. A run counts only
+      # when it is of the PR's own branch and repository and of an expected workflow: a fork
+      # can push the same commit. Every PR is tried; any miss fails the job at the end.
+      - name: Approve each release PR's held runs
+        run: |
+          set -euo pipefail
+          expected='ci.yml pr-title.yml'
+          status=0
+          for number in $(jq -r '.[]?.number' <<< "${PRS:-[]}"); do
+            pull="$(gh api "repos/${GH_REPO}/pulls/${number}")"
+            sha="$(jq -r .head.sha <<< "$pull")"
+            branch="$(jq -r .head.ref <<< "$pull")"
+            repo="$(jq -r .head.repo.id <<< "$pull")"
+            if [ "$repo" != "$(jq -r .base.repo.id <<< "$pull")" ]; then
+              echo "::error::release PR #${number} is not from a branch of this repository: nothing approved."
+              status=1
+              continue
+            fi
+            for _ in $(seq 30); do
+              runs="$(gh api "repos/${GH_REPO}/actions/runs?event=pull_request&head_sha=${sha}&per_page=100" |
+                jq --arg branch "$branch" --argjson repo "$repo" --arg expected "$expected" '
+                  [.workflow_runs[]
+                   | select(.head_branch == $branch and .head_repository.id == $repo)
+                   | select(.path | ltrimstr(".github/workflows/") | IN($expected | split(" ")[]))]')"
+              missing=''
+              for file in $expected; do
+                jq -e --arg path ".github/workflows/${file}" 'any(.[]; .path == $path)' <<< "$runs" > /dev/null ||
+                  missing="${missing} ${file}"
+              done
+              [ -z "$missing" ] && break
+              sleep 10
+            done
+            for file in $missing; do
+              echo "::error::release PR #${number} has no ${file} run at ${sha} after 5 minutes, so its required check is absent. Start one: close and reopen the PR."
+              status=1
+            done
+            for id in $(jq -r '.[] | select(.conclusion == "action_required") | .id' <<< "$runs"); do
+              if gh api -X POST "repos/${GH_REPO}/actions/runs/${id}/approve"; then
+                echo "approved run ${id} of release PR #${number}"
+              else
+                echo "::error::could not approve run ${id} of release PR #${number}. Approve it by hand: Approve workflows to run on the PR, or gh api -X POST repos/${GH_REPO}/actions/runs/${id}/approve"
+                status=1
+              fi
+            done
+          done
+          exit "$status"
+
+  # The only job that may start workflows. No checkout: `gh` and the values the
+  # job above handed it.
+  dispatch:
+    name: Start the release at each new tag
+    needs: release-please
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
       ULSP_TAG: ${{ needs.release-please.outputs.ulsp_tag }}
       GRAPH_LITE_TAG: ${{ needs.release-please.outputs.graph_lite_tag }}
     steps:
-      # Waits for the head's CI run to exist (GitHub creates it within seconds of the push),
-      # then approves whatever is held there: CI and the PR title check.
-      - name: Approve each release PR's held CI
-        run: |
-          set -euo pipefail
-          for number in $(jq -r '.[]?.number' <<< "${PRS:-[]}"); do
-            sha="$(gh api "repos/${GH_REPO}/pulls/${number}" | jq -r .head.sha)"
-            ci=0
-            for _ in $(seq 30); do
-              runs="$(gh api "repos/${GH_REPO}/actions/runs?event=pull_request&head_sha=${sha}")"
-              ci="$(jq '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml")] | length' <<< "$runs")"
-              [ "$ci" != 0 ] && break
-              sleep 10
-            done
-            if [ "$ci" = 0 ]; then
-              echo "::error::release PR #${number} has no CI run at ${sha} after 5 minutes, so its required Aggregate CI is absent. Start one: close and reopen the PR."
-              exit 1
-            fi
-            for id in $(jq -r '.workflow_runs[] | select(.conclusion == "action_required") | .id' <<< "$runs"); do
-              gh api -X POST "repos/${GH_REPO}/actions/runs/${id}/approve" || {
-                echo "::error::could not approve run ${id} of release PR #${number}. Approve it by hand: Approve workflows to run on the PR, or gh api -X POST repos/${GH_REPO}/actions/runs/${id}/approve"
-                exit 1
-              }
-              echo "approved run ${id} of release PR #${number}"
-            done
-          done
       # images.yml publishes the vX.Y.Z image tag; it has no product beyond the
       # engine, so graph-lite tags start release.yml alone.
       - name: release.yml (and the engine image) at each new tag

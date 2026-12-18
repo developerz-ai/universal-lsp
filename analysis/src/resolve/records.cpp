@@ -205,10 +205,11 @@ std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
         if (refs.context[r] == extract::RefContext::inherit && owner != kNone) {
             out.emplace_back(facts.str(facts.defs.name[owner]), facts.str(refs.name[r]),
                              facts.str(facts.defs.qualified_name[owner]),
-                             facts.str(refs.receiver[r]), positions[owner]++);
+                             facts.str(refs.receiver[r]), positions[owner]++,
+                             refs.guarded[r] != 0);
         } else if (refs.context[r] == extract::RefContext::inherit && ruby) {
             out.emplace_back(std::string{}, facts.str(refs.name[r]), std::string{},
-                             facts.str(refs.receiver[r]), unnamed++);
+                             facts.str(refs.receiver[r]), unnamed++, refs.guarded[r] != 0);
         }
     }
     std::ranges::sort(out);

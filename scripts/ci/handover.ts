@@ -27,7 +27,15 @@
  *
  * NEVER FATAL on the way in: without a donor the job compiles, which is slow and not wrong.
  */
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -96,6 +104,10 @@ function layRegular(from: string, to: string): number {
     mkdirSync(dirname(target), { recursive: true });
     rmSync(target, { force: true });
     copyFileSync(source, target);
+    // The donor's times, not the copy's: a laid file is no use of this run's, and a
+    // copy made in the millisecond fetch marks would otherwise count as one.
+    const { atime, mtime } = statSync(source);
+    utimesSync(target, atime, mtime);
   }
   return refused;
 }

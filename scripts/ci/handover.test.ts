@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { chmodSync, lstatSync, mkdirSync, symlinkSync, utimesSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, statSync, symlinkSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
@@ -80,6 +80,10 @@ describe('the handover between CI runs', () => {
     const second = b.job('second');
     await second.write('a/manifestM', 'one entry', DAY);
     expect(await second.script('fetch', second.dir, 'objects-asan-1')).toContain('from run 11');
+    // Laid with the donor's time, never the copy's: else a copy made in the very
+    // millisecond fetch marks reads as this run's work.
+    const written = statSync(join(first.dir, 'b/soonStaleR')).mtimeMs;
+    expect(statSync(join(second.dir, 'b/soonStaleR')).mtimeMs).toBeLessThanOrEqual(written);
     expect(await second.read('b/newR')).toBe('compiled');
     expect(await second.read('a/manifestM')).toBe('two entries');
     // The next build hits one of the first job's objects and adds none.

@@ -2,6 +2,7 @@
 #include "../core/temp_dir.hpp"
 #include "crash/fields.hpp"
 #include "crash/record.hpp"
+#include "engine/core/private_dir.hpp"
 #include "engine/crash/build.hpp"
 #include "engine/crash/files.hpp"
 
@@ -171,8 +172,7 @@ TEST(CrashFiles, ACrashIsToldOnce) {
     const auto dir = crash::crash_dir(scratch.path());
     EXPECT_EQ(crash::new_crash_notice(dir), std::nullopt);
     EXPECT_FALSE(std::filesystem::exists(dir));
-    std::filesystem::create_directories(dir);
-    std::filesystem::permissions(dir, std::filesystem::perms::owner_all); // as a handler makes it
+    ASSERT_FALSE(ulsp::core::create_private_directories(dir)); // as crash::install makes it
     std::ofstream(dir / "crash-1000000001-5.txt")
         << "ulsp crash 1\ntime: 2026-12-16T21:30:00Z\nsignal: SIGSEGV (11)\nprocess: daemon\n";
     EXPECT_EQ(crash::new_crash_notice(dir),

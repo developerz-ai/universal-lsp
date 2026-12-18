@@ -372,9 +372,6 @@ PrivateDir::~PrivateDir() {
 
 std::error_code create_private_directories(const fs::path& dir) {
     std::error_code ec;
-#if defined(_WIN32)
-    fs::create_directories(dir, ec);
-#else
     if (fs::is_directory(dir, ec)) {
         return {};
     }
@@ -384,6 +381,26 @@ std::error_code create_private_directories(const fs::path& dir) {
         }
     }
     ec.clear();
+#if defined(_WIN32)
+    // Owner and list set at creation: an inherited list, or an elevated token's
+    // Administrators as owner, is what owner_controls_recovery refuses.
+    alignas(TOKEN_USER) UserSid user{};
+    if (!read_user_sid(user)) {
+        return std::make_error_code(std::errc::permission_denied);
+    }
+    try {
+        if (!create_private(dir, reinterpret_cast<TOKEN_USER*>(user.data())->User.Sid)) {
+            const DWORD failed = ::GetLastError();
+            std::error_code ignored;
+            if (failed == ERROR_ALREADY_EXISTS && fs::is_directory(dir, ignored)) {
+                return {}; // another process made it meanwhile
+            }
+            ec = {static_cast<int>(failed), std::system_category()};
+        }
+    } catch (const IoError&) {
+        return std::make_error_code(std::errc::permission_denied);
+    }
+#else
     if (::mkdir(dir.c_str(), S_IRWXU) != 0) {
         ec = {errno, std::generic_category()};
         std::error_code ignored;

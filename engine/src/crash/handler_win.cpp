@@ -6,6 +6,7 @@
 #if defined(_WIN32)
 #include "crash/record.hpp"
 #include "engine/core/handles.hpp"
+#include "engine/core/private_dir.hpp"
 #include "engine/crash/build.hpp"
 #include "engine/crash/crash.hpp"
 #include "engine/crash/files.hpp"
@@ -254,6 +255,9 @@ void install(const std::filesystem::path& dir) noexcept {
         return;
     }
     try {
+        // Made now, owner-only: the handler's own CreateDirectoryW, at crash time,
+        // is the fallback for one removed meanwhile.
+        (void)core::create_private_directories(dir);
         const auto state_dir = dir.parent_path();
         const std::array paths{state_dir.parent_path().wstring(), state_dir.wstring(),
                                dir.wstring()};

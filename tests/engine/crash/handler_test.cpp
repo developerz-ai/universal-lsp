@@ -133,7 +133,12 @@ TEST_F(CrashHandler, AnAbortNamesItsCaller) {
 
 TEST_F(CrashHandler, AStackOverflowIsHandledOnAStackOfItsOwn) {
     const Crash c = crash("overflow");
+    // macOS reports the stack's guard page as a bus error, Linux as a segfault.
+#if defined(__APPLE__)
+    EXPECT_EQ(WTERMSIG(c.status), SIGBUS);
+#else
     EXPECT_EQ(WTERMSIG(c.status), SIGSEGV);
+#endif
     expect_crashing_function(c);
 }
 

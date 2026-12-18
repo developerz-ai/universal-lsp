@@ -170,7 +170,7 @@ ulsp_add_test(analysis_incremental_facts_test
 # Hostile input for every compiled-in language: malformed, deeply nested, not
 # UTF-8, CRLF, astral-plane, truncated, mutated. No crash, well-formed facts.
 ulsp_add_test(analysis_robustness_test
-    SOURCES robustness_test.cpp facts_bounds_test.cpp
+    SOURCES robustness_test.cpp facts_bounds_test.cpp scope_walks_test.cpp
     LINK    ulsp::analysis)
 # Patterns that start at the root run apart from the rest: same matches.
 # and a node's parent comes off a cursor instead of a walk from the root: same parent.

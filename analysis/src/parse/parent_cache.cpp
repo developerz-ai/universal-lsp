@@ -2,6 +2,9 @@
 
 #include "engine/core/error.hpp"
 
+#include <algorithm>
+#include <utility>
+
 namespace ulsp::analysis::parse {
 namespace {
 
@@ -39,6 +42,9 @@ TSNode ParentCache::parent(TSNode node) {
         ts_tree_cursor_reset(cursor_->get(), ts_tree_root_node(node.tree)); // an injected tree
         above_.clear();
     }
+    if (const auto up = ancestor(node)) {
+        return *up;
+    }
     TSTreeCursor* at = cursor_->get();
     // Forward and up, as a walk in document order goes, until around the
     // node: the next node asked about is usually a little further on. (Up
@@ -75,6 +81,29 @@ TSNode ParentCache::parent(TSNode node) {
             return ts_node_parent(node);
         }
     }
+}
+
+// One of the cursor's ancestors: the one above it on the stack, and the cursor
+// stays. A walk from a statement up to its function and on to the next
+// statement would otherwise take the cursor up and back down, along the
+// block's children from its first: a scan of the block per statement.
+// Ancestors nest, so the stack is sorted by start, and among one start by
+// end, longest first; one span is a handful of nodes at most.
+std::optional<TSNode> ParentCache::ancestor(TSNode node) const {
+    const auto begin = ts_node_start_byte(node);
+    const auto end = ts_node_end_byte(node);
+    const auto outside = [](TSNode above, std::pair<std::uint32_t, std::uint32_t> span) {
+        const auto start = ts_node_start_byte(above);
+        return start < span.first || (start == span.first && ts_node_end_byte(above) > span.second);
+    };
+    auto at = std::lower_bound(above_.begin(), above_.end(), std::pair{begin, end}, outside);
+    for (; at != above_.end() && ts_node_start_byte(*at) == begin && ts_node_end_byte(*at) == end;
+         ++at) {
+        if (ts_node_eq(*at, node)) {
+            return at == above_.begin() ? TSNode{} : *(at - 1);
+        }
+    }
+    return std::nullopt;
 }
 
 TSNode parent_of(TSNode node) {

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <string>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -24,17 +25,25 @@ TSNode field(TSNode node, Text name) {
 
 /// The dotted name a type is spelled with, from its identifiers alone: `java . lang .
 /// Integer` is `java.lang.Integer`. Empty when anything else is in it (an annotation).
+/// A name nests one node per dot, as deep as the file spells it: walked on a
+/// stack of its own, not the thread's.
 std::string dotted(TSNode type, Text source) {
-    if (kind(type) == "type_identifier") {
-        return std::string(parse::node_text(type, source));
-    }
     std::string name;
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(type); ++i) {
-        const auto part = dotted(ts_node_named_child(type, i), source);
-        if (part.empty()) {
+    std::vector<TSNode> pending{type};
+    while (!pending.empty()) {
+        const auto node = pending.back();
+        pending.pop_back();
+        if (kind(node) == "type_identifier") {
+            name.append(name.empty() ? "" : ".").append(parse::node_text(node, source));
+            continue;
+        }
+        const auto count = ts_node_named_child_count(node);
+        if (count == 0) {
             return {};
         }
-        name.append(name.empty() ? "" : ".").append(part);
+        for (auto i = count; i > 0; --i) {
+            pending.push_back(ts_node_named_child(node, i - 1));
+        }
     }
     return name;
 }

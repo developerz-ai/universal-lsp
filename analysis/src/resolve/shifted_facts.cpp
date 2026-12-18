@@ -127,12 +127,13 @@ bool Comparison::refs(const extract::Refs& a, const extract::Refs& b) {
 
 bool Comparison::imports(const extract::Imports& a, const extract::Imports& b) {
     const auto& [spec, range, first_bound, bound_count, bound_names, exported_names, reexport,
-                 conditional, restriction, visible] = a;
+                 conditional, restriction, visible, bound_visible] = a;
     return same(spec, b.spec) && same(first_bound, b.first_bound) &&
            same(bound_count, b.bound_count) && same(bound_names, b.bound_names) &&
            same(exported_names, b.exported_names) && same(reexport, b.reexport) &&
            same(conditional, b.conditional) && same(restriction, b.restriction) &&
-           moved(visible, b.visible) && moved(range, b.range);
+           moved(visible, b.visible) && moved(bound_visible, b.bound_visible) &&
+           moved(range, b.range);
 }
 
 bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {

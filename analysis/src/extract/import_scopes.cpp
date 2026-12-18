@@ -3,6 +3,7 @@
 
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "analysis/parse/ts_handles.hpp"
 #include "collector_nodes.hpp"
 
 #include <algorithm>
@@ -94,52 +95,43 @@ Blocks blocks_of(Text language) {
     return {{}, false};
 }
 
-/// The names a Python import binds: `pkg` of `import pkg.sub`, `m` of `import x as m`,
-/// `f` of `from x import f`.
-std::vector<Text> python_bound(TSNode statement, Text source) {
-    std::vector<Text> out;
-    const auto from = field(statement, "module_name");
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(statement); ++i) {
-        const auto name = ts_node_named_child(statement, i);
-        if (!ts_node_is_null(from) && ts_node_eq(name, from)) {
-            continue;
-        }
-        if (type_of(name) == "aliased_import") {
-            out.push_back(parse::node_text(field(name, "alias"), source));
-        } else if (type_of(name) == "dotted_name") {
-            out.push_back(parse::node_text(ts_node_named_child(name, 0), source));
-        }
-    }
-    return out;
-}
-
-/// Python: `global` or `nonlocal` (the statement's type) of one of `names` in the
-/// body of one function or class, nested functions and classes left out; empty for none.
-Text python_declared(TSNode body, std::span<const Text> names, Text source) {
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(body); ++i) {
-        const auto child = ts_node_named_child(body, i);
-        const auto is = type_of(child);
-        if (is == "function_definition" || is == "class_definition" ||
-            is == "decorated_definition") {
-            continue;
-        }
-        if (is == "global_statement" || is == "nonlocal_statement") {
-            for (std::uint32_t k = 0; k < ts_node_named_child_count(child); ++k) {
-                const auto declared = parse::node_text(ts_node_named_child(child, k), source);
-                if (std::ranges::find(names, declared) != names.end()) {
-                    return is;
-                }
-            }
-        } else if (const auto inner = python_declared(child, names, source); !inner.empty()) {
-            return inner;
-        }
-    }
-    return {};
-}
-
 } // namespace
 
-Span visible_span(TSNode statement, Text language, Text source) {
+Text PythonDeclarations::declared(TSNode body, Text name) {
+    auto [at, fresh] = by_body_.try_emplace(body.id);
+    if (fresh) {
+        read(body, at->second);
+    }
+    const auto found = at->second.find(name);
+    return found == at->second.end() ? Text{} : found->second;
+}
+
+// One walk of the body, on a cursor (a body nests as deep as its expressions do),
+// over everything but the functions and classes in it: theirs are their own.
+void PythonDeclarations::read(TSNode body, Names& out) const {
+    parse::TreeCursor cursor(body);
+    for (bool more = ts_tree_cursor_goto_first_child(cursor.get()); more;) {
+        const auto node = cursor.node();
+        const auto is = type_of(node);
+        if (is == "global_statement" || is == "nonlocal_statement") {
+            for (std::uint32_t k = 0; k < ts_node_named_child_count(node); ++k) {
+                out.try_emplace(parse::node_text(ts_node_named_child(node, k), source_), is);
+            }
+        }
+        const bool inside = is != "function_definition" && is != "class_definition" &&
+                            is != "decorated_definition" && is != "global_statement" &&
+                            is != "nonlocal_statement";
+        more = inside && ts_tree_cursor_goto_first_child(cursor.get());
+        while (!more && !ts_tree_cursor_goto_next_sibling(cursor.get())) {
+            if (!ts_tree_cursor_goto_parent(cursor.get())) {
+                return;
+            }
+        }
+        more = true;
+    }
+}
+
+Span visible_span(TSNode statement, Text language, PythonDeclarations& python, Text name) {
     if (script(language) && type_of(statement) == "variable_declaration") {
         return function_of(statement);
     }
@@ -152,7 +144,6 @@ Span visible_span(TSNode statement, Text language, Text source) {
     if (blocks.types.empty()) {
         return {};
     }
-    std::vector<Text> names; // Python's, read at its first function or class
     bool nonlocal = false;
     for (auto up = parse::parent_of(statement); !ts_node_is_null(up); up = parse::parent_of(up)) {
         if (std::ranges::find(blocks.types, type_of(up)) == blocks.types.end()) {
@@ -164,8 +155,7 @@ Span visible_span(TSNode statement, Text language, Text source) {
                 continue;
             }
             // `global f` binds the module's `f`; `nonlocal f` the function's around.
-            names = names.empty() ? python_bound(statement, source) : names;
-            const auto declared = python_declared(up, names, source);
+            const auto declared = name.empty() ? Text{} : python.declared(up, name);
             if (declared == "global_statement") {
                 return {};
             }

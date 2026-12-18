@@ -79,6 +79,7 @@ std::string Collector::import_spec(TSNode prefix, TSNode source) const {
 }
 
 void Collector::add_imports(FileFacts& f, Interner& intern) {
+    PythonDeclarations python(source_);
     std::ranges::stable_sort(imports_, {},
                              [](const RawImportPiece& p) { return span_key(p.statement); });
     for (std::size_t i = 0; i < imports_.size();) {
@@ -134,7 +135,17 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         // glob and an Elixir directive hold where they stand.
         const bool binds =
             f.imports.bound_names.size() != first || f.language == "rust" || f.language == "elixir";
-        f.imports.visible.push_back(binds ? visible_span(statement, f.language, source_) : Span{});
+        const auto visible = binds ? visible_span(statement, f.language, python, {}) : Span{};
+        f.imports.visible.push_back(visible);
+        // A Python name declared `global` or `nonlocal` leaves the statement's
+        // scope; `import pkg.sub` binds `pkg`.
+        for (auto k = first; k < f.imports.bound_names.size(); ++k) {
+            const auto name = f.str(f.imports.bound_names[k]);
+            f.imports.bound_visible.push_back(
+                f.language == "python"
+                    ? visible_span(statement, f.language, python, name.substr(0, name.find('.')))
+                    : visible);
+        }
         f.imports.range.push_back(range_of(statement));
         f.imports.first_bound.push_back(first);
         f.imports.bound_count.push_back(static_cast<std::uint32_t>(f.imports.bound_names.size()) -

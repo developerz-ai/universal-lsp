@@ -263,9 +263,11 @@ std::vector<KeywordParameter> keyword_parameters(const extract::FileFacts& facts
 std::vector<ImportBinding> import_bindings(const extract::FileFacts& facts) {
     std::vector<ImportBinding> out;
     for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
-        for (const auto b : bound_names(facts, i)) {
+        const auto first = facts.imports.first_bound[i];
+        for (std::uint32_t k = 0; k < facts.imports.bound_count[i]; ++k) {
+            const auto b = facts.str(facts.imports.bound_names[first + k]);
             out.emplace_back(b, facts.str(facts.imports.spec[i]), exported_name(facts, i, b),
-                             facts.imports.visible[i].empty());
+                             facts.imports.bound_visible[first + k].empty());
         }
     }
     std::ranges::sort(out);

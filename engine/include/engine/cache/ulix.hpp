@@ -29,9 +29,10 @@
 
 namespace ulsp::cache {
 
-/// 21: cpp.hidden.type in FACTS entries (the types of C++ fields) and
-///     imports.conditional (a Rust `use` under `#[cfg]`) and imports.restriction
-///     (the module of a Rust `pub(super) use`).
+/// 21: cpp.hidden.type in FACTS entries (the types of C++ fields),
+///     imports.conditional (a Rust `use` under `#[cfg]`), imports.restriction
+///     (the module of a Rust `pub(super) use`) and imports.bound_visible (a
+///     Python name declared `global` or `nonlocal`).
 /// 20: cpp.arity.shape and cpp.angled in FACTS entries, the `defines` edge kind.
 /// 0.4.0 wrote that layout as 19. Guard: engine_cache_test
 /// CacheLayout.ChangesOnlyWithItsFormatNumber.

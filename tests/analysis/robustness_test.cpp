@@ -8,13 +8,10 @@
 #include "analysis/parse/parser_pool.hpp"
 #include "facts_invariants.hpp"
 #include "fixture_corpus.hpp"
+#include "small_stack.hpp"
 #include "support.hpp"
 
 #include <gtest/gtest.h>
-
-#if defined(__unix__) || defined(__APPLE__)
-#include <pthread.h>
-#endif
 
 #include <algorithm>
 #include <chrono>
@@ -335,28 +332,6 @@ TEST(RobustnessCorpus, AWideErrorNodeDoesNotCostAWalkPerDefinition) {
     test::expect_well_formed(facts.value(), text);
 }
 
-/// Runs `body` on a thread with a stack of `bytes` (POSIX; elsewhere on this
-/// thread, where Windows' own 1 MiB is the small stack already).
-template <class Body>
-void on_a_stack_of(std::size_t bytes, Body body) {
-#if defined(__unix__) || defined(__APPLE__)
-    pthread_attr_t attributes;
-    ASSERT_EQ(pthread_attr_init(&attributes), 0);
-    ASSERT_EQ(pthread_attr_setstacksize(&attributes, bytes), 0);
-    pthread_t thread{};
-    const auto run = [](void* arg) -> void* {
-        (*static_cast<Body*>(arg))();
-        return nullptr;
-    };
-    ASSERT_EQ(pthread_create(&thread, &attributes, run, &body), 0);
-    ASSERT_EQ(pthread_join(thread, nullptr), 0);
-    ASSERT_EQ(pthread_attr_destroy(&attributes), 0);
-#else
-    (void)bytes;
-    body();
-#endif
-}
-
 // Found on Windows, where a thread has 1 MiB of stack: `""""...` in Lua is
 // 5 000 chained calls, and Tier 3 followed them 200 levels down, each level
 // frames of several kilobytes in a debug build. The walk is bounded in bytes
@@ -371,7 +346,7 @@ TEST(RobustnessCorpus, DeepExpressionsFitASmallStack) {
 #else
     constexpr std::size_t kStack = 320U * 1024U;
 #endif
-    on_a_stack_of(kStack, [] {
+    test::on_a_stack_of(kStack, [] {
         for (const std::string_view id : {"lua", "typescript", "python", "java"}) {
             SCOPED_TRACE("language " + std::string(id));
             const auto& language = test::language(id);

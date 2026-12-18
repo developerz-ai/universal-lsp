@@ -58,32 +58,56 @@ export async function promotionTarget(
   return undefined;
 }
 
-async function api<T>(path: string): Promise<T> {
-  const res = await run(['gh', 'api', path]);
-  if (res.code !== 0) throw new Error(`gh api ${path}: ${res.stderr.trim()}`);
-  return JSON.parse(res.stdout) as T;
+/** A GET of one GitHub REST path; throws when it does not answer. */
+export type Api = (path: string) => Promise<unknown>;
+
+const PAGE = 100;
+
+/** Every item of a paginated list: pages are read to the first short one. */
+async function all<T>(api: Api, path: string, key: string): Promise<T[]> {
+  const items: T[] = [];
+  for (let page = 1; ; page++) {
+    const answer = (await api(`${path}&per_page=${PAGE}&page=${page}`)) as Record<string, T[]>;
+    const got = answer[key] ?? [];
+    items.push(...got);
+    if (got.length < PAGE) return items;
+  }
 }
 
-const releasesOf = (repo: string) => api<Release[]>(`repos/${repo}/releases?per_page=100`);
-
-/** The publish jobs of release.yml's runs at exactly `tag`. */
-async function publishJobs(repo: string, tag: string): Promise<Job[]> {
-  const { workflow_runs: runs } = await api<{
-    workflow_runs: Array<{ id: number; head_branch: string | null; path: string }>;
-  }>(
-    `repos/${repo}/actions/workflows/release.yml/runs?branch=${encodeURIComponent(tag)}&per_page=20`,
+/**
+ * Did release.yml publish `tag`: did its publish job succeed in ANY attempt of any of its runs
+ * at exactly that tag? The jobs API answers for the latest attempt unless asked for all, and a
+ * full re-run of a published release fails its publish job (it refuses to publish twice):
+ * asking the latest alone would forget the success and move `latest` back a release.
+ */
+export async function publishedByRelease(api: Api, repo: string, tag: string): Promise<boolean> {
+  const runs = await all<{ id: number; head_branch: string | null; path: string }>(
+    api,
+    `repos/${repo}/actions/workflows/release.yml/runs?branch=${encodeURIComponent(tag)}`,
+    'workflow_runs',
   );
-  const jobs: Job[] = [];
-  for (const r of runs.filter(
-    (r) => r.head_branch === tag && r.path === '.github/workflows/release.yml',
-  )) {
-    const { jobs: all } = await api<{ jobs: Array<Job & { name: string }> }>(
-      `repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`,
+  for (const r of runs) {
+    if (r.head_branch !== tag || r.path !== '.github/workflows/release.yml') continue;
+    const jobs = await all<Job & { name: string }>(
+      api,
+      `repos/${repo}/actions/runs/${r.id}/jobs?filter=all`,
+      'jobs',
     );
-    for (const { name, status, conclusion } of all)
-      if (name === PUBLISH_JOB) jobs.push({ status, conclusion });
+    if (
+      jobs.some(
+        (j) => j.name === PUBLISH_JOB && j.status === 'completed' && j.conclusion === 'success',
+      )
+    )
+      return true;
   }
-  return jobs;
+  return false;
+}
+
+/** GitHub's REST API, through the `gh` the runner has. */
+async function gh(path: string): Promise<unknown> {
+  const res = await run(['gh', 'api', path]);
+  if (res.code !== 0) throw new Error(`gh api ${path}: ${res.stderr.trim()}`);
+  return JSON.parse(res.stdout);
 }
 
 if (import.meta.main) {
@@ -91,10 +115,7 @@ if (import.meta.main) {
   cli({ usage: USAGE, about: 'Which release the image channel `latest` may point at.' });
   const repo = process.env.GITHUB_REPOSITORY;
   if (!repo) usageExit('GITHUB_REPOSITORY is not set (owner/name)', USAGE);
-  const tag = await promotionTarget(await releasesOf(repo), async (tag) =>
-    (await publishJobs(repo, tag)).some(
-      (j) => j.status === 'completed' && j.conclusion === 'success',
-    ),
-  );
+  const releases = (await gh(`repos/${repo}/releases?per_page=100`)) as Release[];
+  const tag = await promotionTarget(releases, (tag) => publishedByRelease(gh, repo, tag));
   if (tag !== undefined) console.log(tag);
 }

@@ -92,8 +92,9 @@ jobs:
     steps:
       # Per PR: wait, up to 5 minutes, for a run of EACH expected workflow at the head
       # (GitHub registers them seconds apart), then approve the held ones. A run counts only
-      # when it is of the PR's own branch and repository and of an expected workflow: a fork
-      # can push the same commit. Every PR is tried; any miss fails the job at the end.
+      # when it is of the PR's own branch and repository, lists the PR's number, and is of an
+      # expected workflow: a fork can push the same commit, and one branch can head a PR into
+      # another base too. Every PR is tried; any miss fails the job at the end.
       - name: Approve each release PR's held runs
         run: |
           set -euo pipefail
@@ -111,9 +112,10 @@ jobs:
             fi
             for _ in $(seq 30); do
               runs="$(gh api "repos/${GH_REPO}/actions/runs?event=pull_request&head_sha=${sha}&per_page=100" |
-                jq --arg branch "$branch" --argjson repo "$repo" --arg expected "$expected" '
+                jq --arg branch "$branch" --argjson repo "$repo" --argjson number "$number" --arg expected "$expected" '
                   [.workflow_runs[]
                    | select(.head_branch == $branch and .head_repository.id == $repo)
+                   | select(any(.pull_requests[]?; .number == $number))
                    | select(.path | ltrimstr(".github/workflows/") | IN($expected | split(" ")[]))]')"
               missing=''
               for file in $expected; do

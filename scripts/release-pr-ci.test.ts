@@ -41,6 +41,7 @@ interface Run {
   conclusion: string | null;
   head_branch?: string;
   head_repository?: { id: number };
+  pull_requests?: { number: number }[];
 }
 const held = (id: number, path: string, from: Partial<Run> = {}): Run => ({
   id,
@@ -59,7 +60,12 @@ async function approve(polls: Run[][], prs = [7]) {
   const dir = mkdtempSync(join(tmpdir(), 'ulsp-approve-'));
   const log = join(dir, 'gh.log');
   const count = join(dir, 'listed');
-  const own = { head_branch: BRANCH, head_repository: { id: REPO_ID } };
+  const own = {
+    head_branch: BRANCH,
+    head_repository: { id: REPO_ID },
+    // GitHub lists every open PR of the run's head; the fake has one listing for all of `prs`.
+    pull_requests: prs.map((number) => ({ number })),
+  };
   for (const [i, runs] of polls.entries())
     writeFileSync(
       join(dir, `runs${i}.json`),
@@ -138,6 +144,15 @@ describe("the release PR's held runs", () => {
         held(3, CI, { head_repository: { id: 99 } }),
         held(4, TITLE, { head_branch: 'other' }),
       ],
+    ]);
+    expect({ code, approved }).toEqual({ code: 0, approved: [1, 2] });
+  });
+
+  it("counts and approves only this PR's runs: not another PR's from the same branch and commit", async () => {
+    const other = { pull_requests: [{ number: 9 }] };
+    const { code, approved } = await approve([
+      [held(3, CI, other), held(4, TITLE, other)],
+      [held(3, CI, other), held(4, TITLE, other), held(1, CI), held(2, TITLE)],
     ]);
     expect({ code, approved }).toEqual({ code: 0, approved: [1, 2] });
   });

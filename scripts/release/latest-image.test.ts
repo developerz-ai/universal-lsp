@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'bun:test';
 
 import { REPO_ROOT } from '../lib/git.ts';
-import { PUBLISH_JOB, promotionTarget, type Release, stableNewestFirst } from './latest-image.ts';
+import {
+  type Api,
+  PUBLISH_JOB,
+  promotionTarget,
+  publishedByRelease,
+  type Release,
+  stableNewestFirst,
+} from './latest-image.ts';
 
 const out = (tag: string): Release => ({ tag_name: tag, draft: false, prerelease: false });
 const draft = (tag: string): Release => ({ ...out(tag), draft: true });
@@ -55,4 +62,38 @@ it("names release.yml's publish job as release.yml does", async () => {
     await Bun.file(`${REPO_ROOT}/.github/workflows/release.yml`).text(),
   ) as { jobs: Record<string, { name?: string }> };
   expect(release.jobs.publish?.name).toBe(PUBLISH_JOB);
+});
+
+describe("release.yml's verdict on a tag", () => {
+  const TAG = 'v1.2.0';
+  const run = { id: 5, head_branch: TAG, path: '.github/workflows/release.yml' };
+  const job = (name: string, conclusion: string) => ({ name, status: 'completed', conclusion });
+  /**
+   * GitHub's jobs API answers for the latest attempt unless asked for all, and pages by 100.
+   * Attempt 1 published the release; attempt 2, a full re-run, was refused: already published.
+   */
+  const api: Api = async (path) => {
+    if (path.startsWith(`repos/o/r/actions/workflows/release.yml/runs?branch=${TAG}`))
+      return { workflow_runs: path.includes('&page=1') ? [run] : [] };
+    const jobs = /^repos\/o\/r\/actions\/runs\/5\/jobs\?(.*)$/.exec(path)?.[1];
+    if (jobs === undefined) throw new Error(`unexpected request ${path}`);
+    const latest = [job(PUBLISH_JOB, 'failure')];
+    if (!jobs.includes('filter=all')) return { jobs: jobs.includes('&page=1') ? latest : [] };
+    const filler = Array.from({ length: 100 }, (_, i) => job(`build ${i}`, 'success'));
+    const pages = [filler, [job(PUBLISH_JOB, 'success'), ...latest]];
+    return { jobs: pages[Number(/&page=(\d+)/.exec(jobs)?.[1]) - 1] ?? [] };
+  };
+
+  it('is the success of any attempt, on any page: a refused re-run hides none', async () => {
+    expect(await publishedByRelease(api, 'o/r', TAG)).toBe(true);
+  });
+
+  it('is no success when no attempt published', async () => {
+    const failed: Api = async (path) => {
+      const answer = (await api(path)) as { jobs?: Array<{ conclusion: string }> };
+      if (answer.jobs) for (const j of answer.jobs) j.conclusion = 'failure';
+      return answer;
+    };
+    expect(await publishedByRelease(failed, 'o/r', TAG)).toBe(false);
+  });
 });

@@ -312,4 +312,16 @@ TEST(TypesPython, ConstructorFollowsProvenNewResultInsteadOfCalleeName) {
     EXPECT_EQ(test::type_at(in, text, "result ="), "Other");
 }
 
+// `import pkg.sub` binds `pkg`, `from pkg import f` binds `f`: a class of another
+// name an import spells is still that class. One an import binds is not.
+TEST(TypesPython, AnImportRebindsOnlyTheNameItBinds) {
+    const std::string text = "import pkg.sub\nfrom lib import thing\nimport other as Store\n"
+                             "class sub: pass\nclass lib: pass\nclass Store: pass\n"
+                             "made = sub()\nfrom_lib = lib()\nstore = Store()\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "made ="), "sub");
+    EXPECT_EQ(test::type_at(in, text, "from_lib ="), "lib");
+    EXPECT_EQ(test::type_at(in, text, "store ="), "<none>");
+}
+
 } // namespace

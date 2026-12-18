@@ -39,7 +39,7 @@
      value: (call_expression
        function: (identifier) @_req
        arguments: (arguments . (string) @import.source))))] @import
-  (#eq? @_req "require"))
+  (#eq? @_req "require") (#is-not? local @_req))
 (assignment_expression left: (identifier) @name) @reference.write
 ; A bare name that no parameter or local of a function declares.
 ([(identifier) (shorthand_property_identifier)] @name @reference.read (#is-not? local))
@@ -213,7 +213,7 @@
      value: (call_expression
        function: (identifier) @_req
        arguments: (arguments . (string) @import.source))))] @import
-  (#eq? @_req "require"))
+  (#eq? @_req "require") (#is-not? local @_req))
 ; `import("./lazy")`: the module is loaded when the call runs.
 (call_expression function: (import) arguments: (arguments . (string) @import.source)) @import
 

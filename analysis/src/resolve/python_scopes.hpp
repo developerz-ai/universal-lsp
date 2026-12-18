@@ -5,6 +5,7 @@
 #include "analysis/extract/file_facts.hpp"
 
 #include <cstdint>
+#include <string_view>
 
 namespace ulsp::analysis::resolve {
 
@@ -23,6 +24,13 @@ bool python_class_skipped(const extract::Defs& defs, std::uint32_t enclosing, co
                  kind == extract::DefKind::class_;
     }
     return false;
+}
+
+/// Python: a definition in a class body, which a bare name reaches only from that body
+/// (Lookup::local and Lookup::nested), never as a name of the workspace (Lookup::unseen).
+inline bool python_class_attribute(std::string_view language, const extract::Defs& defs,
+                                   std::uint32_t def) {
+    return language == "python" && defs.parent[def] != extract::kNone;
 }
 
 } // namespace ulsp::analysis::resolve

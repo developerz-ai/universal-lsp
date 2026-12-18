@@ -163,7 +163,8 @@ written here starts with `; Authored here: <why>`. Guard:
 Extraction reads `tags`, `facts`, `locals` and `injections`. A plugin without
 `tags` extracts with its grammar's own `tags.scm`. `locals` runs only when a
 `tags` or `facts` pattern uses `#is? local` / `#is-not? local` or captures
-`@reference.local`. `injections`
+`@reference.local`. The predicate tests `@name`, or the capture it names:
+`(#is-not? local @_req)` keeps a `require(...)` no parameter or local shadows. `injections`
 are analysed, not only highlighted: inject a region only when it really is that
 language (Rust macro token trees are not Rust items, so plugins/rust injects
 nothing). `facts` speaks the capture vocabulary in

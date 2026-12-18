@@ -253,11 +253,15 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             // A Swift import binds its module, whichever declaration it shows.
             const bool renamed = !imp.original.empty() && self_.language != "swift";
             const auto exported = exported_name(self_.surface(), i, text);
+            const bool by_default = exported == kDefaultExport;
             auto o = in_exports(imp.targets,
-                                renamed            ? imp.original
-                                : exported.empty() ? text
-                                                   : exported,
+                                renamed                          ? imp.original
+                                : exported.empty() || by_default ? text
+                                                                 : exported,
                                 context);
+            if (by_default) {
+                o.demote(); // the module's default is called that, most likely
+            }
             if (exclusive && o.kind != Outcome::Kind::over_cap) {
                 one_of.add(o);
             } else if (o.kind != Outcome::Kind::none) {
@@ -347,9 +351,14 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
         if (self_.language == "swift" && !imp.original.empty() && imp.original != name) {
             continue; // `import struct Geometry.Circle` shows no `Geometry.Square`
         }
-        const auto item = exported_name(self_.surface(), row, ws_.strings.str(receiver));
+        auto item = exported_name(self_.surface(), row, ws_.strings.str(receiver));
+        const bool by_default = item == kDefaultExport;
+        item = by_default ? ws_.strings.str(receiver) : item;
         auto out = item.empty() ? in_exports(imp.targets, name, context)
                                 : item_member(row, item, name, context);
+        if (by_default) {
+            out.demote();
+        }
         if (exclusive) {
             one_of.add(out);
         } else if (out.kind != Outcome::Kind::none) {

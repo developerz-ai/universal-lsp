@@ -126,7 +126,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         // glob and an Elixir directive hold where they stand.
         const bool binds =
             f.imports.bound_names.size() != first || f.language == "rust" || f.language == "elixir";
-        f.imports.visible.push_back(binds ? visible_span(statement, f.language) : Span{});
+        f.imports.visible.push_back(binds ? visible_span(statement, f.language, source_) : Span{});
         f.imports.range.push_back(range_of(statement));
         f.imports.first_bound.push_back(first);
         f.imports.bound_count.push_back(static_cast<std::uint32_t>(f.imports.bound_names.size()) -

@@ -6,6 +6,9 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+#include <vector>
+
 namespace {
 
 using namespace ulsp::analysis;
@@ -47,6 +50,20 @@ TEST(TypesExtensions, ALocalExtensionHidesOneOfASuperclass) {
     EXPECT_EQ(at(text, "y ="), "Cache") << "outside the function, the superclass's one";
 }
 
+// A nearer receiver ranks first only among extensions the call can take:
+// `r.find()` cannot take `Repo.find(n: Int)`. A read has no arguments to
+// tell, so where two seen take different ones it is unknown.
+TEST(TypesExtensions, AnExtensionOfANearerReceiverIsRankedOnlyAmongTheSame) {
+    const std::string head = "open class Base\nclass Repo : Base()\nopen class Cache\n"
+                             "class Store : Cache()\nfun Base.find(): Cache = Cache()\n";
+    const std::string reads = "fun f(r: Repo) { val x = r.find()\n val y = r.find(1) }\n";
+    const std::string different = head + "fun Repo.find(n: Int): Store = Store()\n" + reads;
+    EXPECT_EQ(at(different, "x ="), "<none>");
+    EXPECT_NE(at(different, "y ="), "Cache");
+    const std::string same = head + "fun Repo.find(): Store = Store()\n" + reads;
+    EXPECT_EQ(at(same, "x ="), "Store") << "the same arguments: the nearer receiver's";
+}
+
 // Each function's local extension is found where it is declared, not by
 // reading every other function's: a read inside a function makes one check
 // per receiver class searched, here one. A scan of all local extensions
@@ -77,6 +94,55 @@ TEST(TypesExtensions, ALocalExtensionIsFoundWithOneCheckPerRead) {
         EXPECT_EQ(types::test::show(s, solver, r), "unknown") << "its own local one hides it";
     }
     EXPECT_EQ(solver.local_extension_checks(), std::uint64_t{functions});
+}
+
+// Whether an extension of another class is seen from a read is a walk up the
+// reading class's bases: each one visited once, at its shortest distance, and
+// each visit a step of the budget. Walked by route, eight layers of shared
+// bases were exponential and free.
+TEST(TypesExtensions, ABaseIsVisitedOncePerWalkAndCharged) {
+    using namespace types;
+    constexpr int layers = kMaxBaseDepth;
+    constexpr int width = 3;
+    const auto steps = [](bool shared_bases) {
+        TypeStore s;
+        Builtins builtins;
+        builtins.open_classes = true;
+        Solver solver(s, kDefaultBudget, builtins);
+        const auto repo = s.intern("Repo");
+        const auto find = s.intern("find");
+        (void)solver.klass(repo);
+        solver.extended(find);
+        const auto other = s.intern("Other");
+        (void)solver.klass(other);
+        solver.enter_class(other);
+        solver.add(types::test::eq(solver.extension(repo, find), s.prim("Store")));
+        solver.leave_class();
+        std::vector<Sym> below;
+        for (int layer = 0; shared_bases && layer < layers; ++layer) {
+            std::vector<Sym> here;
+            for (int i = 0; i < width; ++i) {
+                here.push_back(s.intern("L" + std::to_string(layer) + "_" + std::to_string(i)));
+                solver.klass(here.back()).bases = below;
+            }
+            below = here;
+        }
+        const auto user = s.intern("User");
+        solver.klass(user).bases = below;
+        solver.enter_class(user);
+        const auto read = s.fresh_var(0);
+        solver.add_read(s.nominal(repo), find, read, types::test::here());
+        solver.leave_class();
+        solver.finish();
+        EXPECT_FALSE(solver.exhausted());
+        EXPECT_NE(types::test::show(s, solver, read), "Store") << "Other's, not seen from User";
+        return solver.steps();
+    };
+    const auto plain = steps(false);
+    const auto shared = steps(true);
+    constexpr std::uint64_t bases = std::uint64_t{layers} * width;
+    EXPECT_GE(shared, plain + bases) << "every base visited is charged";
+    EXPECT_LE(shared, plain + 4 * (bases + 1)) << "and visited once per walk, not per route";
 }
 
 } // namespace

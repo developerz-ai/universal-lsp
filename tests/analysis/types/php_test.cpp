@@ -111,6 +111,9 @@ TEST(TypesPhp, ANameWrittenToWithTwoTypesHasNone) {
     EXPECT_EQ(in_method("$given = $any; $x = $given;", "$x"), "<none>");
     EXPECT_EQ(in_method("$x = $c ? $given : new Cache();", "$x"), "<none>");
     EXPECT_EQ(in_method("$x = $any ?: new Store();", "$x"), "<none>") << "the condition itself";
+    EXPECT_EQ(in_method("$x = 0 ?: new Store();", "$x"), "<none>") << "0 is false to `?:`";
+    EXPECT_EQ(in_method("$x = '' ?: new Store();", "$x"), "<none>");
+    EXPECT_EQ(in_method("$x = 0 ?? new Store();", "$x"), "int") << "and no null to `??`";
     EXPECT_EQ(in_method("$x = $this->either;", "$x"), "Cache | Store");
     EXPECT_EQ(in_method("foreach ($any as $given) {} $x = $given;", "$x"), "<none>");
     EXPECT_EQ(in_method("foreach ($any as $k => $given) {} $x = $given;", "$x"), "<none>");

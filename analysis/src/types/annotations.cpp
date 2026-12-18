@@ -67,11 +67,18 @@ TermId Generator::annotation(TSNode n, int depth) {
             args.push_back(annotation(a, depth + 1));
         }
         const auto spelled = text(name);
-        if (!r->name.empty() && !r->arguments.empty() && ts_node_is_null(list)) {
-            // Kotlin's one node for `Repo`, `Box<Repo>` and `shop.data.Repo`.
-            const auto names = std::ranges::count_if(
-                inner, [&](TSNode c) { return ts_node_symbol(c) == ts_node_symbol(name); });
-            return names == 1 ? by_text(spelled) : store_.unknown();
+        if (!r->name.empty()) {
+            // Kotlin's one node for `Repo`, `Box<Repo>`, `shop.data.Repo` and
+            // `shop.Box<Repo>`: a second name is a path, whose first is no class.
+            const auto names = std::ranges::count_if(inner, [&](TSNode c) {
+                return !ts_node_is_null(name) && ts_node_symbol(c) == ts_node_symbol(name);
+            });
+            if (names != 1) {
+                return store_.unknown();
+            }
+            if (!r->arguments.empty() && ts_node_is_null(list)) {
+                return by_text(spelled);
+            }
         }
         if (!rules_.union_type.empty() && spelled == rules_.union_type) {
             return store_.union_of(args);

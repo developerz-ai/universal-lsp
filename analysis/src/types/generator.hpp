@@ -222,6 +222,8 @@ private:
     void parameter_properties(TSNode m, const NodeRule& r, Sym klass, TermId f);
     /// A new entry in Checks::functions.
     std::uint32_t declare_arity(const Arity& arity);
+    /// Whether a parameter's default `value` is the null literal.
+    bool null_default(TSNode value) const;
     void klass(TSNode n, const NodeRule& r, int depth);
     /// `type A = B` with B a type the annotation rows read: A is an alias.
     bool alias(TSNode n, const NodeRule& r);
@@ -241,6 +243,11 @@ private:
     TermId nil();
     /// A bare `return` gives a value: the language has no function without one.
     bool bare_return_null() const;
+    /// Whether a user type may define an operator's result (C# `operator ==`).
+    bool user_operators() const;
+    /// `result`, the type an operator row gives, where every operand is a
+    /// primitive or the language lets no user type define the operator.
+    TermId built_in(TermId result, std::span<const TermId> operands, TSNode at);
     /// The block may end without a `return` or a throw as its last statement.
     /// An `if` whose every branch returns is taken to run off it too.
     bool runs_off(TSNode block);

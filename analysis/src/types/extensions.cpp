@@ -4,6 +4,9 @@
 #include "analysis/types/solver.hpp"
 
 #include <algorithm>
+#include <optional>
+#include <utility>
+#include <vector>
 
 namespace ulsp::analysis::types {
 namespace {
@@ -61,23 +64,34 @@ TermId Solver::extension(Sym klass, Sym member) {
     return fresh;
 }
 
-int Solver::distance(Sym klass, Sym from) const {
-    int nearest = -1;
-    std::vector<std::pair<Sym, int>> pending{{klass, 0}};
-    while (!pending.empty()) {
-        const auto [at, depth] = pending.back();
-        pending.pop_back();
-        if (at == from) {
-            nearest = nearest < 0 ? depth : std::min(nearest, depth);
-            continue;
-        }
-        if (const auto* info = find_class(at); info != nullptr && depth < kMaxBaseDepth) {
+int Solver::distance(Sym klass, Sym from) {
+    // Breadth first, each base once: the first time `from` is met is at its
+    // shortest distance, and shared bases cost no more than distinct ones.
+    std::vector<Sym> layer{klass};
+    FlatSet<Sym> seen;
+    seen.insert(klass);
+    for (int depth = 0; !layer.empty(); ++depth) {
+        std::vector<Sym> next;
+        for (const auto at : layer) {
+            if (!step()) {
+                return -1; // exhausted: the caller reads that and gives unknown
+            }
+            if (at == from) {
+                return depth;
+            }
+            const auto* info = depth < kMaxBaseDepth ? find_class(at) : nullptr;
+            if (info == nullptr) {
+                continue;
+            }
             for (const auto base : info->bases) {
-                pending.emplace_back(base, depth + 1);
+                if (seen.insert(base).second) {
+                    next.push_back(base);
+                }
             }
         }
+        layer = std::move(next);
     }
-    return nearest;
+    return -1;
 }
 
 TermId Solver::seen_extension(const Constraint& c) {
@@ -103,6 +117,33 @@ TermId Solver::seen_extension(const Constraint& c) {
         }
     }
     std::ranges::sort(receivers, {}, &Found::depth);
+    // Ranked by receiver and scope only among extensions the call can take,
+    // which a read cannot tell: where another one seen takes other arguments,
+    // the call's decide (`Repo.find(n: Int)` beside `Base.find()`).
+    const auto chosen = [&](TermId best) {
+        const auto params = parameters(best);
+        if (!params) {
+            return store_.unknown();
+        }
+        std::vector<Sym> around;
+        for (auto at = c.first;; at = within_[at].outer) {
+            around.push_back(within_[at].klass);
+            if (at == 0) {
+                break;
+            }
+        }
+        for (const auto& r : receivers) {
+            for (const auto& e : extensions_.find(r.key)->second) {
+                const bool seen = e.within == kNoId || std::ranges::any_of(around, [&](Sym w) {
+                                      return w != kNoId && distance(w, e.within) >= 0;
+                                  });
+                if (exhausted_ || (seen && parameters(e.type) != params)) {
+                    return store_.unknown();
+                }
+            }
+        }
+        return best;
+    };
     for (auto at = c.first;; at = within_[at].outer) {
         if (within_[at].function) {
             // A local one of these, nearer than any other: which is meant
@@ -125,7 +166,7 @@ TermId Solver::seen_extension(const Constraint& c) {
             for (const auto& e : extensions_.find(r.key)->second) {
                 if (within == kNoId || e.within == kNoId) {
                     if (within == kNoId && e.within == kNoId) {
-                        return e.type;
+                        return chosen(e.type);
                     }
                     continue;
                 }
@@ -136,15 +177,34 @@ TermId Solver::seen_extension(const Constraint& c) {
                 } else if (d < 0 && distance(e.within, within) > 0) {
                     return store_.unknown(); // an override below: dispatch decides
                 }
+                if (exhausted_) {
+                    return store_.unknown();
+                }
             }
             if (best != kNoId) {
-                return best;
+                return chosen(best);
             }
         }
         if (at == 0) {
             return kNoId;
         }
     }
+}
+
+std::optional<std::vector<TermId>> Solver::parameters(TermId extension) const {
+    const auto type = store_.shallow(extension);
+    if (store_.term(type).kind != TermKind::function) {
+        return std::nullopt;
+    }
+    const auto sig = store_.args(type);
+    std::vector<TermId> out;
+    for (auto it = sig.begin(); it + 1 < sig.end(); ++it) {
+        out.push_back(store_.shallow(*it));
+        if (store_.term(out.back()).kind == TermKind::var) {
+            return std::nullopt; // not told: no two compare equal
+        }
+    }
+    return out;
 }
 
 bool Solver::searched_whole() const {

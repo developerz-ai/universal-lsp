@@ -57,6 +57,16 @@ TEST(TypesParameters, ADefaultIsTheValueAfterItsComment) {
     EXPECT_EQ(at("kotlin", header, "x ="), "Store") << "an initializer sees the header";
 }
 
+// PHP `Repo $r = null`: a call that leaves it out gives it null.
+TEST(TypesParameters, ANullDefaultMayBeWhatItHolds) {
+    const std::string php = "<?php\nclass Repo {}\n"
+                            "function f(Repo $r = null, bool $b = false, ?Repo $q = null) {\n"
+                            "  $x = $r; $y = $b; $z = $q; }\n";
+    EXPECT_EQ(at("php", php, "$x ="), "Repo | null");
+    EXPECT_EQ(at("php", php, "$y ="), "bool") << "false is a bool's own";
+    EXPECT_EQ(at("php", php, "$z ="), "Repo | null");
+}
+
 TEST(TypesParameters, ALambdasBareParameterIsDeclaredOnce) {
     // Counted twice, `f` took two arguments and the call below was one short.
     const std::string csharp = "class A { void F() { var f = x => x; f(1); } }\n";

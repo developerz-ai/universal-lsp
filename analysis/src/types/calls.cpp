@@ -110,6 +110,16 @@ std::vector<TermId> Solver::absent_part(const Parts& p) const {
     return kept;
 }
 
+bool Solver::may_be_falsy(const Parts& p) const {
+    // An object is true, whatever it holds; a scalar, an array or what is not
+    // known may be false.
+    return !p.null_like.empty() || std::ranges::any_of(p.rest, [&](TermId m) {
+        const auto kind = store_.term(m).kind;
+        return !never(m) && kind != TermKind::nominal && kind != TermKind::statics &&
+               kind != TermKind::function;
+    });
+}
+
 Solver::Parts Solver::parts(TermId t) {
     Parts out;
     std::vector<TermId> pending{store_.shallow(t)};
@@ -151,11 +161,20 @@ bool Solver::decide_narrow(const Constraint& c, std::uint32_t index) {
         unify(c.b, type_of(absent_part(p)), index);
         return true;
     case Narrow::after_present:
-    case Narrow::after_absent: {
-        const bool runs = static_cast<Narrow>(c.member) == Narrow::after_present
+    case Narrow::after_absent:
+    case Narrow::after_falsy: {
+        const auto narrow = static_cast<Narrow>(c.member);
+        const bool runs = narrow == Narrow::after_present
                               ? std::ranges::any_of(p.rest, [&](TermId m) { return !never(m); })
-                              : !absent_part(p).empty();
+                          : narrow == Narrow::after_absent ? !absent_part(p).empty()
+                                                           : may_be_falsy(p);
         unify(c.b, runs ? call_args_[c.first] : store_.prim(kNever), index);
+        return true;
+    }
+    case Narrow::built_in: {
+        const bool built_in = std::ranges::all_of(
+            p.rest, [&](TermId m) { return store_.term(m).kind == TermKind::prim; });
+        unify(c.b, built_in ? call_args_[c.first] : store_.unknown(), index);
         return true;
     }
     case Narrow::through: {

@@ -465,8 +465,12 @@ TermId Generator::operation(TSNode n, int depth) {
     if (sides != nullptr) {
         return branch(n, *sides, depth);
     }
+    std::vector<TermId> operands;
     for (const auto c : named(n)) {
-        (void)expr(c, depth + 1);
+        const auto operand = expr(c, depth + 1);
+        if (!ts_node_is_extra(c)) {
+            operands.push_back(operand);
+        }
     }
     for (const auto* r : rows) {
         if (r->role == Role::operator_ && r->alternatives.empty() &&
@@ -474,7 +478,7 @@ TermId Generator::operation(TSNode n, int depth) {
              (!operators.empty() && std::ranges::all_of(operators, [&](std::string_view op) {
                  return std::ranges::find(r->operators, op) != r->operators.end();
              })))) {
-            return store_.prim(r->type);
+            return built_in(store_.prim(r->type), operands, n);
         }
     }
     return store_.unknown();

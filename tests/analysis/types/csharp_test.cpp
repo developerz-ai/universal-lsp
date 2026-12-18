@@ -72,6 +72,18 @@ TEST(TypesCSharp, AMemberIsReadWithAndWithoutThis) {
         << "so does a pattern's name";
 }
 
+// A user type may declare `operator ==` with any result: a comparison is a
+// bool only where every operand is a built-in.
+TEST(TypesCSharp, AComparisonIsABoolOnlyBetweenBuiltIns) {
+    EXPECT_EQ(in_method("int a = 1; var x = a < 2;", "x ="), "bool");
+    EXPECT_EQ(in_method("string s = \"\"; var x = s == null || s != \"b\";", "x ="), "bool");
+    EXPECT_EQ(in_method("var x = given == given;", "x ="), "<none>");
+    EXPECT_EQ(in_method("var x = given != null;", "x ="), "<none>");
+    const std::string sql = "class A { void F(System.Data.SqlTypes.SqlInt32 a,\n"
+                            "    System.Data.SqlTypes.SqlInt32 b) { var x = a == b; } }\n";
+    EXPECT_EQ(test::type_at(test::infer_text("csharp", sql), sql, "x ="), "<none>");
+}
+
 TEST(TypesCSharp, WhatNothingProvesIsUnknown) {
     EXPECT_EQ(in_method("var x = Pick(\"a\");", "x ="), "<none>") << "overloads";
     EXPECT_EQ(in_method("var x = this.Pick(\"a\");", "x ="), "<none>") << "overloads";

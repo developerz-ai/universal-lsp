@@ -93,8 +93,8 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
                                     ? store_.nominal(store_.intern(rules_.array_type), element)
                                     : store_.unknown();
                 }
-                if (r->optional && !rules_.nullish.empty()) {
-                    annotated = or_null(annotated);
+                if ((r->optional || null_default(field(c, r->value))) && !rules_.nullish.empty()) {
+                    annotated = or_null(annotated); // PHP `Repo $r = null` holds null too
                 }
                 equal(p, annotated, note, "parameter");
             }
@@ -150,6 +150,12 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
         arity.known = false;
     }
     return arity;
+}
+
+bool Generator::null_default(TSNode value) const {
+    const auto* r = ts_node_is_null(value) ? nullptr : rule(value);
+    return r != nullptr && r->role == Role::literal && !rules_.nullish.empty() &&
+           r->type == rules_.nullish.front();
 }
 
 std::uint32_t Generator::declare_arity(const Arity& arity) {

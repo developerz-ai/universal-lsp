@@ -135,7 +135,8 @@ add_library(ulsp_analysis STATIC
     src/types/self_calls.cpp
     src/types/solver.cpp
     src/types/term.cpp
-    src/types/values.cpp)
+    src/types/values.cpp
+    src/types/wakeup.cpp)
 add_library(ulsp::analysis ALIAS ulsp_analysis)
 
 target_include_directories(ulsp_analysis PUBLIC

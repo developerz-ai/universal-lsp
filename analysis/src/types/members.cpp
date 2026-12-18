@@ -47,6 +47,7 @@ TermId Solver::find_member(Sym klass, Sym member, int depth, bool& local, Sym& o
         return kNoId;
     }
     searched_.insert_or_assign(klass, depth);
+    touched_classes_.push_back(klass);
     const auto it = classes_.find(klass);
     if (it == classes_.end()) {
         if (builtins_.python_mro && depth > 0) {
@@ -59,13 +60,16 @@ TermId Solver::find_member(Sym klass, Sym member, int depth, bool& local, Sym& o
     owner = klass;
     const ClassInfo& info = it->second;
     if (const auto m = info.members.find(member); m != info.members.end()) {
+        touched_terms_.push_back(m->second);
         return m->second;
     }
     if (info.table != kNoId) {
         const auto table = store_.shallow(info.table);
         if (store_.term(table).kind == TermKind::table) {
+            touched_tables_.push_back(store_.term(table).name);
             const auto& fields = tables_[store_.term(table).name];
             if (const auto f = fields.find(member); f != fields.end()) {
+                touched_terms_.push_back(f->second);
                 return f->second;
             }
         }
@@ -112,6 +116,7 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         const auto& fields = tables_[term.name];
         const auto f = fields.find(c.member);
         if (f == fields.end()) {
+            touched_tables_.push_back(term.name);
             return false; // a later write may add it
         }
         unify(c.b, f->second, index);
@@ -121,6 +126,7 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         bool local = false;
         Sym owner = kNoId;
         const auto klass = real(term.name);
+        touched_classes_.push_back(term.name); // a self type may name another class
         const auto found = find_member(klass, c.member, 0, local, owner);
         if (found != kNoId && owner == kNoId) {
             unify(c.b, found, index);
@@ -155,6 +161,8 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
     }
     case TermKind::statics: {
         const auto klass = real(term.name);
+        touched_classes_.push_back(term.name);
+        touched_classes_.push_back(klass);
         if (const auto* info = find_class(klass)) {
             if (const auto s = info->statics.find(c.member); s != info->statics.end()) {
                 unify(c.b, s->second, index);
@@ -295,6 +303,7 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
         }
         const auto fresh = store_.fresh_var(0);
         slots.emplace(c.member, fresh);
+        class_changed(term.name);
         unify(fresh, c.b, index);
     };
     switch (term.kind) {
@@ -308,6 +317,7 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
         }
         const auto fresh = store_.fresh_var(0);
         tables_[term.name].emplace(c.member, fresh);
+        table_changed(term.name);
         unify(fresh, c.b, index);
         return true;
     }

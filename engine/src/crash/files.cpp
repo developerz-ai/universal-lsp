@@ -21,19 +21,9 @@ constexpr std::size_t max_file_bytes = std::size_t{16} << 10;
 /// The file naming the newest crash `new_crash_notice` has told of.
 constexpr const char* told_file = "told";
 
-/// `crash-<unix seconds>-<pid>.txt`: the seconds have ten digits until the year
-/// 2286, so names sort by age.
-bool is_crash_name(const std::string& name) {
-    return name.starts_with("crash-") && name.ends_with(".txt") && name.size() < 64 &&
-           std::ranges::all_of(name, [](char c) {
-               return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.';
-           });
-}
-
 /// The crash files in `dir`, newest first: regular files only.
 std::vector<std::string> crash_names(const core::OwnedDir& dir) {
-    std::vector<std::string> names = dir.regular_files();
-    std::erase_if(names, [](const std::string& name) { return !is_crash_name(name); });
+    std::vector<std::string> names = dir.regular_files(detail::is_crash_file_name);
     std::ranges::sort(names, std::ranges::greater{});
     return names;
 }

@@ -1,4 +1,6 @@
 #include "crash/unwind.hpp"
+#include "engine/core/owned_file.hpp"
+#include "engine/core/private_dir.hpp"
 #include "engine/crash/build.hpp"
 #include "engine/crash/crash.hpp"
 #include "engine/crash/files.hpp"
@@ -111,9 +113,11 @@ constexpr std::array fatal_signals{FatalSignal{SIGSEGV, "SIGSEGV"}, FatalSignal{
 constexpr std::size_t signal_stack_bytes = std::size_t{64} << 10;
 
 constinit std::atomic<bool> installed{false};
-/// The directory and the two above it, outermost first: any may be missing on a
-/// machine that just got ulsp.
-constinit std::array<PathText, 3> directories;
+/// The crash directory, checked by core::OwnedDir at install (its ACL too, which
+/// a signal handler could not check) and held open from then on: the handler
+/// creates its file relative to it. Never closed: a crash during exit is
+/// recorded too, and a closed number could be reused for another directory.
+constinit std::atomic<int> crash_directory{-1};
 
 std::uint64_t now_ms() noexcept {
     timespec t{};
@@ -143,19 +147,15 @@ bool is_private(int directory) noexcept {
 }
 
 int open_in_private_directory(const char* name) noexcept {
-    const int directory =
-        ::open(directories.back().c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    const int directory = crash_directory.load();
     if (directory < 0 || !is_private(directory)) {
         return -1;
     }
     return ::openat(directory, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
 }
 
-/// Creates the crash file, its directories included; -1 when that fails.
+/// Creates the crash file; -1 when that fails.
 int create_file(const char* name) noexcept {
-    for (const PathText& directory : directories) {
-        (void)::mkdir(directory.c_str(), 0700);
-    }
     const int file = open_in_private_directory(name);
     if (file >= 0 || errno != EMFILE) {
         return file;
@@ -224,8 +224,8 @@ bool has_fault_address(int signal) noexcept {
 void record(void* context) noexcept {
     auto& h = handling;
     const std::int64_t now = ::time(nullptr);
-    h.name << "crash-" << static_cast<std::uint64_t>(now) << "-"
-           << static_cast<std::uint64_t>(::getpid()) << ".txt";
+    detail::crash_file_name(h.name, static_cast<std::uint64_t>(now),
+                            static_cast<std::uint64_t>(::getpid()));
     h.file = create_file(h.name.c_str());
 
     detail::Event event;
@@ -290,16 +290,16 @@ void* use_signal_stack() noexcept {
 }
 
 /// False when a path is longer than there is room for.
-bool prepare_directories(const std::filesystem::path& dir) {
-    const std::filesystem::path state_dir = dir.parent_path();
-    const std::array paths{state_dir.parent_path().string(), state_dir.string(), dir.string()};
-    for (std::size_t i = 0; i < paths.size(); ++i) {
-        directories.at(i) << paths.at(i);
-        if (directories.at(i).view() != paths.at(i)) {
-            return false;
-        }
+/// Makes the crash directory, owner-only, and holds it open once it proves ours
+/// and private. Not: the handler records nothing.
+void hold_directory(const std::filesystem::path& dir) {
+    if (core::create_private_directories(dir)) {
+        return; // nowhere to record: the handler writes nothing
     }
-    return true;
+    const auto owned = core::OwnedDir::open(dir);
+    if (owned) {
+        crash_directory = ::fcntl(owned->native(), F_DUPFD_CLOEXEC, 0);
+    }
 }
 
 } // namespace
@@ -309,9 +309,10 @@ void install(const std::filesystem::path& dir) noexcept {
         return;
     }
     try {
-        if (installed.load() || !prepare_directories(dir)) {
+        if (installed.load()) {
             return;
         }
+        hold_directory(dir);
     } catch (const std::exception&) {
         return; // no memory for a path: the process has other problems, and will say so
     }

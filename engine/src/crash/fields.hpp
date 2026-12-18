@@ -16,6 +16,10 @@ namespace ulsp::crash::detail {
 /// key and for `message`.
 bool well_formed(std::string_view key, std::string_view value) noexcept;
 
+/// Whether `name` is one `crash_file_name` (record.hpp) writes: `crash-`, the
+/// seconds, `-`, the pid, `.txt`, each number decimal without a leading zero.
+bool is_crash_file_name(std::string_view name) noexcept;
+
 } // namespace ulsp::crash::detail
 
 #endif // ULSP_ENGINE_SRC_CRASH_FIELDS_HPP

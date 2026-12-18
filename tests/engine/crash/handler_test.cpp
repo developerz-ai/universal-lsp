@@ -217,10 +217,18 @@ TEST_F(CrashHandler, FilesAreBoundedInNumber) {
     EXPECT_EQ(c.files.back().name, "crash-1000000015-7.txt");
 }
 
-TEST_F(CrashHandler, AProcessThatDoesNotCrashWritesNothing) {
+// The directory is made and checked at start (its ACL cannot be checked in a
+// signal handler); a process that does not crash leaves it empty.
+TEST_F(CrashHandler, AProcessThatDoesNotCrashWritesNoFile) {
     const Crash c = crash("not at all");
     EXPECT_EQ(WEXITSTATUS(c.status), 0);
-    EXPECT_FALSE(fs::exists(scratch_.path() / "cache"));
+    ASSERT_TRUE(fs::is_directory(dir_));
+    EXPECT_TRUE(fs::is_empty(dir_));
+
+    struct stat st {};
+
+    ASSERT_EQ(::stat(dir_.c_str(), &st), 0);
+    EXPECT_EQ(st.st_mode & 0777U, 0700U);
 }
 
 } // namespace

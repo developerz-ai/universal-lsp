@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -64,19 +65,32 @@ enum class Part : std::uint8_t { head, tail };
 std::optional<std::string> read_regular_file(const std::filesystem::path& path,
                                              std::size_t max_bytes, Part part = Part::head);
 
-/// A directory of this user's own that nobody else can write, held open. What it
-/// holds is listed, read, replaced and removed through the handle (openat,
-/// unlinkat, renameat; on Windows a handle that denies the directory's deletion
-/// and rename), so its name being swapped for a link afterwards moves nothing.
+/// A directory of this user's own that nobody else can write, held open. Every
+/// entry is listed, read, replaced and removed relative to the handle (openat,
+/// unlinkat, renameat; on Windows NtCreateFile with the handle as RootDirectory),
+/// never through a path, so a name on the way to it being swapped for a link
+/// afterwards moves nothing. A name with a separator, "." or ".." is refused.
 class OwnedDir {
 public:
-    /// nullopt unless `path` is such a directory itself, not a link to one. On
-    /// Windows: owned by this user, writable by nobody but it, SYSTEM and
-    /// Administrators.
+    /// nullopt unless `path` is such a directory itself, not a link to one: owned
+    /// by this user, writable by nobody else (POSIX mode bits, which on Linux
+    /// carry an ACL's mask; on macOS no extended ACL entry allows anything,
+    /// as only deny entries are trusted; on Windows owned by this user, writable by nobody but it,
+    /// SYSTEM and Administrators).
     static std::optional<OwnedDir> open(const std::filesystem::path& path);
 
-    /// The names of the regular files in it, sorted: no link, no FIFO.
-    std::vector<std::string> regular_files() const;
+    /// The names `wanted` accepts that are regular files in it, sorted: no link,
+    /// no FIFO, no directory. `wanted` sees each name first, so what it refuses
+    /// costs no system call.
+    std::vector<std::string>
+    regular_files(const std::function<bool(std::string_view)>& wanted) const;
+
+#if defined(_WIN32)
+    /// The handle, for a writer that cannot call this class (a crash handler).
+    void* native() const noexcept { return handle_.get(); }
+#else
+    int native() const noexcept { return handle_.get(); }
+#endif
 
     /// At most `max_bytes` of a regular file in it; nullopt for anything else.
     std::optional<std::string> read(std::string_view name, std::size_t max_bytes) const;

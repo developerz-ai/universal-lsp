@@ -164,4 +164,27 @@ bool well_formed(std::string_view key, std::string_view value) noexcept {
     return false; // `message` included: free text, kept in the file and never read back
 }
 
+bool is_crash_file_name(std::string_view name) noexcept {
+    // A decimal number as FixedText writes it: no sign, no leading zero.
+    const auto number = [](std::string_view& rest, std::size_t max_digits) {
+        std::size_t n = 0;
+        while (n < rest.size() && n <= max_digits && rest[n] >= '0' && rest[n] <= '9') {
+            ++n;
+        }
+        const bool ok = n >= 1 && n <= max_digits && (n == 1 || rest.front() != '0');
+        rest.remove_prefix(n);
+        return ok;
+    };
+    std::string_view rest = name;
+    if (!rest.starts_with("crash-")) {
+        return false;
+    }
+    rest.remove_prefix(6);
+    if (!number(rest, 20) || !rest.starts_with('-')) {
+        return false;
+    }
+    rest.remove_prefix(1);
+    return number(rest, 20) && rest == ".txt";
+}
+
 } // namespace ulsp::crash::detail

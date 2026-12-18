@@ -2,6 +2,7 @@
 
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/private_dir.hpp"
+#include "owned_read.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -14,7 +15,6 @@
 #endif
 #include <windows.h>
 #else
-#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -109,7 +109,7 @@ void NewFile::close() {
 namespace {
 
 #if defined(_WIN32)
-using Native = HANDLE;
+using Native = detail::NativeFile;
 
 /// Whether `file` is a regular file on disk, not a directory or a reparse point.
 bool regular(Native file) {
@@ -125,7 +125,7 @@ WinHandle open_existing(const fs::path& path) {
         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
 }
 #else
-using Native = int;
+using Native = detail::NativeFile;
 
 bool regular(Native file) {
     struct stat st {};
@@ -134,8 +134,11 @@ bool regular(Native file) {
 }
 #endif
 
-/// At most `max_bytes` of the regular file `file` is open on, from where `part` says.
-std::optional<std::string> read_open(Native file, std::size_t max_bytes, Part part) {
+} // namespace
+
+namespace detail {
+
+std::optional<std::string> read_open(NativeFile file, std::size_t max_bytes, Part part) {
     if (!regular(file)) {
         return std::nullopt;
     }
@@ -184,131 +187,23 @@ std::string staged_name(std::string_view name) {
     return std::string(name) + ".new-" + std::to_string(random()) + std::to_string(random());
 }
 
-} // namespace
+bool child_name(std::string_view name) noexcept {
+    return !name.empty() && name != "." && name != ".." &&
+           name.find_first_of(std::string_view("/\\\0", 3)) == std::string_view::npos;
+}
+
+} // namespace detail
 
 std::optional<std::string> read_regular_file(const fs::path& path, std::size_t max_bytes,
                                              Part part) {
 #if defined(_WIN32)
     const WinHandle file = open_existing(path);
-    return file ? read_open(file.get(), max_bytes, part) : std::nullopt;
+    return file ? detail::read_open(file.get(), max_bytes, part) : std::nullopt;
 #else
     // O_NONBLOCK: opening a FIFO with no writer returns at once; read_open refuses it.
     const UniqueFd file(::open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
-    return file.valid() ? read_open(file.get(), max_bytes, part) : std::nullopt;
+    return file.valid() ? detail::read_open(file.get(), max_bytes, part) : std::nullopt;
 #endif
-}
-
-std::optional<OwnedDir> OwnedDir::open(const fs::path& path) {
-    OwnedDir dir(path);
-#if defined(_WIN32)
-    // No FILE_SHARE_DELETE: while this is open the directory is neither renamed
-    // nor removed, so its path keeps naming it.
-    dir.handle_ = own_handle(
-        ::CreateFileW(path.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
-                      FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
-    if (!dir.handle_ || !owner_controls_recovery(dir.handle_.get(), true)) {
-        return std::nullopt;
-    }
-#else
-    dir.handle_ = UniqueFd(::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
-
-    struct stat st {};
-
-    if (!dir.handle_.valid() || ::fstat(dir.handle_.get(), &st) != 0 || !S_ISDIR(st.st_mode) ||
-        st.st_uid != ::geteuid() || (st.st_mode & 0022U) != 0) {
-        return std::nullopt;
-    }
-#endif
-    return dir;
-}
-
-std::vector<std::string> OwnedDir::regular_files() const {
-    std::vector<std::string> names;
-#if defined(_WIN32)
-    std::error_code ec;
-    for (fs::directory_iterator it(path_, ec), end; !ec && it != end; it.increment(ec)) {
-        if (it->symlink_status(ec).type() == fs::file_type::regular) {
-            names.push_back(path_to_utf8(it->path().filename()));
-        }
-    }
-#else
-    // A listing of its own: closedir closes the descriptor it is given.
-    UniqueFd listing(::openat(handle_.get(), ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-    DIR* const raw = listing.valid() ? ::fdopendir(listing.get()) : nullptr;
-    if (raw == nullptr) {
-        return names;
-    }
-    (void)listing.release();
-    const Handle<DIR, ::closedir> entries(raw);
-    while (const dirent* entry = ::readdir(entries.get())) {
-        struct stat st {};
-
-        if (::fstatat(handle_.get(), entry->d_name, &st, AT_SYMLINK_NOFOLLOW) == 0 &&
-            S_ISREG(st.st_mode)) {
-            names.emplace_back(entry->d_name);
-        }
-    }
-#endif
-    std::ranges::sort(names);
-    return names;
-}
-
-std::optional<std::string> OwnedDir::read(std::string_view name, std::size_t max_bytes) const {
-#if defined(_WIN32)
-    const WinHandle file = open_existing(path_ / path_from_utf8(name));
-    return file ? read_open(file.get(), max_bytes, Part::head) : std::nullopt;
-#else
-    const UniqueFd file(::openat(handle_.get(), std::string(name).c_str(),
-                                 O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
-    return file.valid() ? read_open(file.get(), max_bytes, Part::head) : std::nullopt;
-#endif
-}
-
-void OwnedDir::remove(std::string_view name) const noexcept {
-#if defined(_WIN32)
-    std::error_code ignored; // another process may have removed it
-    fs::remove(path_ / path_from_utf8(name), ignored);
-#else
-    (void)::unlinkat(handle_.get(), std::string(name).c_str(), 0);
-#endif
-}
-
-void OwnedDir::replace(std::string_view name, std::string_view text) const {
-    const std::string staged = staged_name(name);
-    bool done = false;
-#if defined(_WIN32)
-    const fs::path staged_path = path_ / path_from_utf8(staged);
-    const fs::path target = path_ / path_from_utf8(name);
-    try {
-        NewFile file(staged_path);
-        file.write(text);
-        file.close();
-        done = ::MoveFileExW(staged_path.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
-    } catch (const IoError&) {
-        done = false; // reported below, as one failure
-    }
-#else
-    UniqueFd file(::openat(handle_.get(), staged.c_str(),
-                           O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
-    done = file.valid();
-    for (std::string_view rest = text; done && !rest.empty();) {
-        const ssize_t put = ::write(file.get(), rest.data(), rest.size());
-        if (put < 0 && errno == EINTR) {
-            continue;
-        }
-        done = put > 0;
-        rest.remove_prefix(done ? static_cast<std::size_t>(put) : 0U);
-    }
-    done = done && file.close() &&
-           ::renameat(handle_.get(), staged.c_str(), handle_.get(), std::string(name).c_str()) == 0;
-#endif
-    if (!done) {
-        remove(staged);
-        throw IoError("core::OwnedDir",
-                      "cannot replace '" + text_of(path_ / path_from_utf8(name)) + "'",
-                      "make its directory writable, and free space on its disk");
-    }
 }
 
 } // namespace ulsp::core

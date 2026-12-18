@@ -215,7 +215,8 @@ std::string crash_section(const std::vector<crash::CrashFile>& files) {
     }
     std::string out;
     for (const auto& file : files) {
-        out += "`" + file.name + "`\n\n" + fenced(crash_text(file, file.frames.size())) + "\n";
+        // Not its file name: a name is anybody's to choose, the fields are checked.
+        out += fenced(crash_text(file, file.frames.size())) + "\n";
     }
     out.pop_back();
     return out;

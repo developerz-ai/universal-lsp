@@ -87,13 +87,17 @@ allowed to end the process mid-write).
 Every file ulsp writes that a user may share or that holds crash data is created owner-only
 from the start (`core::NewFile`: `0600`, on Windows an explicit owner-only DACL), never
 through a link. The crash directory is opened once as `core::OwnedDir`, which refuses a link
-and a directory anybody else can write (on Windows: owned by the user, write access for
-nobody but them, SYSTEM and Administrators), and everything in it is listed, read, pruned
-and replaced through that handle: a `crashes` swapped for a link to elsewhere prunes and
-reads nothing there. A log or a crash file is read only when it is a regular file, opened
-non-blocking (`core::read_regular_file`): never a link, never a FIFO that would hang the
-report. The Windows handler creates its file with the same owner-only descriptor, and only in
-a directory it has just verified and holds open.
+and a directory anybody else can write: POSIX mode bits (on Linux they carry a POSIX ACL's
+mask, so no ACL entry can write past them), on macOS also no extended ACL entry that
+allows anything (only deny entries are trusted), on Windows owned by the user and writable by nobody but them, SYSTEM
+and Administrators. Everything in it is reached relative to that handle, never through a
+path (`openat`, `unlinkat`, `renameat`; on Windows `NtCreateFile` with the handle as root,
+deletion and rename through the entry's own handle): a `crashes`, or a junction above it,
+swapped for a link to elsewhere prunes and reads nothing there. Only a name the handler writes
+is a crash file (`crash-<seconds>-<pid>.txt`, one formatter and one parser in `crash/`), and
+the report shows a crash's checked fields, never a file name. A log or a crash file is read
+only when it is a regular file, opened non-blocking (`core::read_regular_file`): never a
+link, never a FIFO that would hang the report.
 
 The report fences a log or a crash with more backticks than any run inside it, so no line
 can close the block. Every home directory the environment names (`HOME`, `USERPROFILE`) is
@@ -110,11 +114,13 @@ the address range of the code, and installs handlers for `SIGSEGV`, `SIGBUS`, `S
 `SIGABRT`) and `std::set_terminate`. It costs a few system calls per process and nothing
 per request; `crash::Doing` around a request and a parse is four stores.
 
-- **The file is created in the handler**, at a path prepared ahead:
-  `<cache base>/crashes/crash-<unix time>-<pid>.txt`, mode 0600 in a 0700 directory that
-  must be the user's own. `mkdir`, `open` and `write` are async-signal-safe, and this way
-  a process that does not crash writes nothing. The newest ten are kept
-  (older ones go at the next start).
+- **The file is created in the handler**, in a directory checked at start:
+  `crash::install` makes `<cache base>/crashes/` (0700, owner-only on Windows), checks it
+  as `core::OwnedDir` does (the ACL check cannot run in a signal handler) and holds it
+  open for the life of the process. The handler creates `crash-<unix time>-<pid>.txt`,
+  mode 0600, relative to that handle (`openat`; `NtCreateFile` on Windows). A process
+  that does not crash leaves the directory empty. The newest ten are kept (older ones go
+  at the next start).
 - **The first part is written before the stack is walked**: a walk that faults on a
   smashed stack loses the frames, not the file.
 - **The process dies of the same signal**, with the interrupted registers in the core

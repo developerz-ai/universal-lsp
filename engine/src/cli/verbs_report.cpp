@@ -27,35 +27,12 @@ namespace fs = std::filesystem;
 /// The crash files a report holds; older ones stay on disk.
 constexpr std::size_t crashes_reported = 3;
 
-std::string first_set(std::initializer_list<const char*> variables) {
-    for (const char* name : variables) {
-        if (const char* value = std::getenv(name); value != nullptr && *value != '\0') {
-            return value;
-        }
-    }
-    return {};
-}
-
-/// Every home directory the environment names (HOME may be a tools directory and
-/// USERPROFILE the profile, on Windows), each as written and resolved.
 report::Redactor redactor() {
-    std::vector<std::string> homes;
-    for (const char* variable : {"HOME", "USERPROFILE"}) {
-        const std::string home = first_set({variable});
-        if (home.empty()) {
-            continue;
-        }
-        homes.push_back(home);
-        std::error_code ec;
-        if (const fs::path resolved = fs::weakly_canonical(home, ec); !ec) {
-            homes.push_back(resolved.string());
-        }
-    }
-    std::string user = first_set({"USER", "LOGNAME", "USERNAME"});
-    if (user.empty() && !homes.empty()) {
-        user = fs::path(homes.front()).filename().string();
-    }
-    return {std::move(homes), user};
+    return report::redactor_for([](std::string_view name) -> std::optional<std::string> {
+        const char* value = std::getenv(std::string(name).c_str());
+        return value != nullptr && *value != '\0' ? std::optional<std::string>(value)
+                                                  : std::nullopt;
+    });
 }
 
 /// `--out`, or a new name in the current directory. Whether something is there is

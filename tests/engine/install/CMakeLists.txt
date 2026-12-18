@@ -33,3 +33,14 @@ ulsp_add_test(engine_install_plugin_command_test
     LABELS  concurrency)
 target_compile_definitions(engine_install_plugin_command_test PRIVATE
     ULSP_PLUGIN_FIXTURES="${PROJECT_SOURCE_DIR}/tests/engine/plugin/fixtures")
+
+# `ulsp update --rollback` over an interrupted install, the built binary end to end.
+if(NOT WIN32)
+    ulsp_add_test(engine_install_rollback_test
+        SOURCES rollback_test.cpp
+        LINK    ulsp::install)
+    target_compile_definitions(engine_install_rollback_test PRIVATE
+        ULSP_BINARY="$<TARGET_FILE:ulsp>")
+    target_include_directories(engine_install_rollback_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+    add_dependencies(engine_install_rollback_test ulsp)
+endif()

@@ -16,6 +16,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <winternl.h>
 
 #include <algorithm>
 #include <array>
@@ -23,7 +24,6 @@
 #include <bit>
 #include <csignal>
 #include <cstring>
-#include <cwchar>
 #include <exception>
 #include <iterator>
 #include <string>
@@ -129,12 +129,15 @@ constexpr bool sanitized = true; // its handlers say more than ours: install not
 constexpr bool sanitized = false;
 #endif
 
-constinit std::array<std::array<wchar_t, 1024>, 3> directories{};
 std::atomic<DWORD> crashing{0};
 LPTOP_LEVEL_EXCEPTION_FILTER runtime_filter = nullptr;
+/// The crash directory, checked at install (owned by this user, writable by
+/// nobody else) and held open from then on: the filter creates its file relative
+/// to it, never through a path. Never closed: a crash during exit is recorded too.
+/// Shared for deletion, so the directory can still be removed; then nothing is.
+constinit HANDLE crash_directory = nullptr;
 /// Owner-only, made by `install`: the handler creates nothing others may read.
-/// Empty (install could not build them): the handler writes nothing at all.
-core::WinLocal directory_security;
+/// Empty (install could not build it): the handler writes nothing at all.
 core::WinLocal file_security;
 
 std::string_view name_of(DWORD code) noexcept {
@@ -158,31 +161,29 @@ std::string_view name_of(DWORD code) noexcept {
 /// walked, which can fault again on a smashed stack. Empty when it cannot be made.
 core::WinHandle begin_record(const detail::Event& event) noexcept {
     static detail::RecordText text;
-    static std::array<wchar_t, 1152> path;
-    if (!directory_security || !file_security) {
+    static detail::FixedText<64> name;
+    static std::array<wchar_t, 64> wide;
+    if (crash_directory == nullptr || !file_security) {
         return {};
     }
-    SECURITY_ATTRIBUTES directory_attributes{sizeof(SECURITY_ATTRIBUTES), directory_security.get(),
-                                             FALSE};
-    for (const auto& directory : directories) {
-        ::CreateDirectoryW(directory.data(), &directory_attributes); // fails when it exists
-    }
-    // Held while the file is made: no FILE_SHARE_DELETE, so the directory checked is
-    // the one written in. Ours, writable by nobody else, or nothing is written.
-    const core::WinHandle pinned = core::own_handle(
-        ::CreateFileW(directories.back().data(), READ_CONTROL | FILE_READ_ATTRIBUTES,
-                      FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
-    if (!pinned || !core::owner_controls_recovery(pinned.get(), true)) {
-        return {};
-    }
-    (void)std::swprintf(path.data(), path.size(), L"%ls\\crash-%lld-%lu.txt",
-                        directories.back().data(), static_cast<long long>(event.unix_seconds),
-                        ::GetCurrentProcessId());
-    SECURITY_ATTRIBUTES file_attributes{sizeof(SECURITY_ATTRIBUTES), file_security.get(), FALSE};
-    core::WinHandle file = core::own_handle(
-        ::CreateFileW(path.data(), GENERIC_WRITE, FILE_SHARE_READ, &file_attributes, CREATE_NEW,
-                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    name.clear();
+    detail::crash_file_name(name, static_cast<std::uint64_t>(event.unix_seconds),
+                            ::GetCurrentProcessId());
+    const std::string_view ascii = name.view();
+    std::ranges::copy(ascii, wide.begin()); // digits and letters: ASCII
+    const auto bytes = static_cast<USHORT>(ascii.size() * sizeof(wchar_t));
+    UNICODE_STRING relative{bytes, bytes, wide.data()};
+    OBJECT_ATTRIBUTES attributes{};
+    InitializeObjectAttributes(&attributes, &relative, OBJ_CASE_INSENSITIVE, crash_directory,
+                               file_security.get());
+    IO_STATUS_BLOCK status{};
+    HANDLE raw = nullptr;
+    const NTSTATUS created = ::NtCreateFile(&raw, FILE_GENERIC_WRITE, &attributes, &status, nullptr,
+                                            FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_CREATE,
+                                            FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT |
+                                                FILE_SYNCHRONOUS_IO_NONALERT,
+                                            nullptr, 0);
+    core::WinHandle file = created < 0 ? core::WinHandle{} : core::own_handle(raw);
     text.clear();
     detail::write_head(text, state(), event, activity);
     DWORD put = 0;
@@ -293,22 +294,21 @@ void install(const std::filesystem::path& dir) noexcept {
         return;
     }
     try {
-        // Made now, owner-only: the handler's own CreateDirectoryW, at crash time,
-        // is the fallback for one removed meanwhile.
-        (void)core::create_private_directories(dir);
-        directory_security = core::owner_only_descriptor(true);
-        file_security = core::owner_only_descriptor(false);
-        const auto state_dir = dir.parent_path();
-        const std::array paths{state_dir.parent_path().wstring(), state_dir.wstring(),
-                               dir.wstring()};
-        for (std::size_t i = 0; i < paths.size(); ++i) {
-            if (paths.at(i).size() >= directories.at(i).size()) {
-                return;
+        // Not made, or not this user's alone: the filter then records nothing.
+        if (!core::create_private_directories(dir)) {
+            file_security = core::owner_only_descriptor(false);
+            core::WinHandle held = core::own_handle(::CreateFileW(
+                dir.c_str(),
+                FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_ADD_FILE | READ_CONTROL |
+                    FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+            if (held && core::owner_controls_recovery(held.get(), true)) {
+                crash_directory = held.release(); // for the life of the process
             }
-            std::ranges::copy(paths.at(i), directories.at(i).begin());
         }
     } catch (const std::exception&) {
-        return; // no memory for a path: the process has other problems, and will say so
+        return; // no memory for a descriptor: the process has other problems
     }
     auto& s = state();
     s.started_ms = ::GetTickCount64();

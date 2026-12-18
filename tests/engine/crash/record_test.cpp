@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -198,6 +199,41 @@ TEST(CrashFiles, TheToldMarkerNeverWritesThroughALink) {
     EXPECT_EQ(std::string(std::istreambuf_iterator<char>(victim), {}), "victim");
     EXPECT_FALSE(std::filesystem::is_symlink(dir / "told"));
     EXPECT_EQ(crash::new_crash_notice(dir), std::nullopt) << "told once, through the new file";
+}
+
+// One format: what the handler names a file is what the listing accepts, and
+// nothing else is a crash file, so no other name reaches a report.
+TEST(CrashFiles, OnlyTheNamesAHandlerWritesAreCrashFiles) {
+    for (const auto& [seconds, pid] : {std::pair<std::uint64_t, std::uint64_t>{0, 1},
+                                       {1797456600, 4242},
+                                       {UINT64_MAX, UINT64_MAX}}) {
+        detail::FixedText<64> name;
+        detail::crash_file_name(name, seconds, pid);
+        EXPECT_TRUE(detail::is_crash_file_name(name.view())) << name.view();
+    }
+    for (const std::string_view name :
+         {"crash-private-project.txt", "crash-1-2.txt.bak", "crash-01-2.txt", "crash-1-02.txt",
+          "crash--2.txt", "crash-1-.txt", "crash-1-2", "crash-1-2-3.txt", "Crash-1-2.txt",
+          "crash-123456789012345678901-2.txt", "crash-1.5-2.txt", "told", ""}) {
+        EXPECT_FALSE(detail::is_crash_file_name(name)) << name;
+    }
+}
+
+TEST(CrashFiles, ANameNotAHandlersIsNeitherListedNorPruned) {
+    const TempDir scratch;
+    const auto dir = crash::crash_dir(scratch.path());
+    std::filesystem::create_directories(dir);
+    std::filesystem::permissions(dir, std::filesystem::perms::owner_all);
+    std::ofstream(dir / "crash-private-project.txt") << "ulsp crash 1\nversion: 1.2.3\n";
+    for (int i = 0; i < 12; ++i) {
+        std::ofstream(dir / ("crash-10000000" + std::to_string(10 + i) + "-5.txt"))
+            << "ulsp crash 1\n";
+    }
+    crash::prune_crash_files(dir);
+    EXPECT_TRUE(std::filesystem::exists(dir / "crash-private-project.txt"));
+    for (const auto& file : crash::read_crash_files(dir)) {
+        EXPECT_NE(file.name, "crash-private-project.txt");
+    }
 }
 
 // The crash directory swapped for a link: nothing behind it is pruned, read or told.

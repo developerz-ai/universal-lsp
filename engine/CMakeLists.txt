@@ -39,6 +39,8 @@ add_library(ulsp_engine
     src/core/private_publish.cpp
     src/core/shell_word.cpp
     src/core/metrics.cpp
+    src/core/owned_dir_posix.cpp
+    src/core/owned_dir_win.cpp
     src/core/owned_file.cpp
     src/core/stdio.cpp
     src/core/strand.cpp

@@ -75,6 +75,14 @@ private:
     std::size_t size_ = 0;
 };
 
+/// A crash file's name: `crash-<unix seconds>-<pid>.txt`, both in decimal.
+/// `is_crash_file_name` (fields.hpp) accepts exactly these; the seconds have ten
+/// digits until 2286, so names sort by age.
+template <std::size_t N>
+void crash_file_name(FixedText<N>& out, std::uint64_t unix_seconds, std::uint64_t pid) noexcept {
+    out << "crash-" << unix_seconds << "-" << pid << ".txt";
+}
+
 /// The executable in memory. `base`: what to subtract from an address to get the
 /// one its symbols have.
 struct Module {

@@ -6,17 +6,28 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
+#if defined(__linux__)
+#include <sys/xattr.h>
+#endif
+#if defined(__APPLE__)
+#include <membership.h>
+#include <sys/acl.h>
+#endif
 #endif
 
 namespace {
@@ -103,6 +114,10 @@ fs::path private_dir(const fs::path& path) {
 }
 #endif
 
+bool any_name(std::string_view /*name*/) {
+    return true;
+}
+
 /// The directory, opened: a test that cannot open it stops here.
 OwnedDir opened(const fs::path& path) {
     std::optional<OwnedDir> dir = OwnedDir::open(path);
@@ -126,7 +141,7 @@ TEST(EngineOwnedDir, EverythingInItGoesThroughTheHandle) {
     owned.replace("told", "second");
     EXPECT_EQ(owned.read("told", 64), "second");
     std::ofstream(dir / "b") << "b";
-    EXPECT_EQ(owned.regular_files(), (std::vector<std::string>{"b", "told"}))
+    EXPECT_EQ(owned.regular_files(any_name), (std::vector<std::string>{"b", "told"}))
         << "no staged file is left behind";
     owned.remove("b");
     EXPECT_FALSE(fs::exists(dir / "b"));
@@ -152,7 +167,7 @@ TEST(EngineOwnedDir, ItsLinksAndFifosAreNeitherListedReadNorFollowed) {
     fs::create_symlink(scratch.path() / "victim", dir / "told");
     ASSERT_EQ(::mkfifo((dir / "fifo").c_str(), 0600), 0);
     const OwnedDir owned = opened(dir);
-    EXPECT_TRUE(owned.regular_files().empty());
+    EXPECT_TRUE(owned.regular_files(any_name).empty());
     EXPECT_EQ(owned.read("told", 64), std::nullopt);
     EXPECT_EQ(owned.read("fifo", 64), std::nullopt) << "and returns at once";
     owned.replace("told", "mine");
@@ -160,6 +175,87 @@ TEST(EngineOwnedDir, ItsLinksAndFifosAreNeitherListedReadNorFollowed) {
     EXPECT_FALSE(fs::is_symlink(dir / "told"));
     EXPECT_EQ(slurp(dir / "told"), "mine");
 }
+
+// What the predicate refuses is never looked at: a FIFO it refuses is not even
+// stat'ed, and a FIFO it accepts is still not a regular file.
+TEST(EngineOwnedDir, TheNamePredicateComesFirst) {
+    const TempDir scratch;
+    const auto dir = private_dir(scratch.path() / "d");
+    std::ofstream(dir / "a.txt") << "a";
+    std::ofstream(dir / "b.log") << "b";
+    ASSERT_EQ(::mkfifo((dir / "c.txt").c_str(), 0600), 0);
+    const OwnedDir owned = opened(dir);
+    std::vector<std::string> seen;
+    const auto names = owned.regular_files([&](std::string_view name) {
+        seen.emplace_back(name);
+        return name.ends_with(".txt");
+    });
+    EXPECT_EQ(names, std::vector<std::string>{"a.txt"});
+    EXPECT_NE(std::ranges::find(seen, "b.log"), seen.end());
+}
+
+TEST(EngineOwnedDir, ANameReachingOutsideIsRefused) {
+    const TempDir scratch;
+    const auto dir = private_dir(scratch.path() / "d");
+    std::ofstream(scratch.path() / "outside") << "theirs";
+    const OwnedDir owned = opened(dir);
+    EXPECT_EQ(owned.read("../outside", 64), std::nullopt);
+    owned.remove("../outside");
+    EXPECT_TRUE(fs::exists(scratch.path() / "outside"));
+    EXPECT_THROW(owned.replace("../outside", "mine"), ulsp::core::IoError);
+    EXPECT_EQ(slurp(scratch.path() / "outside"), "theirs");
+}
+
+#if defined(__linux__)
+// A POSIX ACL entry granting another account write access raises the ACL mask,
+// which is what the group bits of the mode show: the mode check refuses it.
+TEST(EngineOwnedDir, ALinuxAclGrantingOthersWriteIsSeenInTheMode) {
+    const TempDir scratch;
+    const auto dir = private_dir(scratch.path() / "d");
+
+    struct Entry {
+        std::uint16_t tag;
+        std::uint16_t perm;
+        std::uint32_t id;
+    };
+
+    struct Acl {
+        std::uint32_t version = 2;
+        std::array<Entry, 5> entries{};
+    } acl;
+
+    acl.entries = {Entry{0x01, 7, UINT32_MAX}, Entry{0x02, 7, 4242}, Entry{0x04, 0, UINT32_MAX},
+                   Entry{0x10, 7, UINT32_MAX}, Entry{0x20, 0, UINT32_MAX}};
+    if (::setxattr(dir.c_str(), "system.posix_acl_access", &acl, sizeof(acl), 0) != 0) {
+        GTEST_SKIP() << "no POSIX ACLs on this filesystem";
+    }
+    EXPECT_FALSE(OwnedDir::open(dir).has_value());
+}
+#endif
+
+#if defined(__APPLE__)
+// A 0700 directory whose extended ACL allows writing: the mode bits do not show
+// it, so the ACL is read on the opened handle. Any allowing entry is refused.
+TEST(EngineOwnedDir, AMacAclAllowingAnythingIsRefused) {
+    const TempDir scratch;
+    const auto dir = private_dir(scratch.path() / "d");
+    acl_t acl = ::acl_init(1);
+    acl_entry_t entry = nullptr;
+    acl_permset_t perms = nullptr;
+    uuid_t everyone{};
+    ASSERT_EQ(::mbr_gid_to_uuid(12, everyone), 0); // the group "everyone"
+    ASSERT_EQ(::acl_create_entry(&acl, &entry), 0);
+    ASSERT_EQ(::acl_set_tag_type(entry, ACL_EXTENDED_ALLOW), 0);
+    ASSERT_EQ(::acl_set_qualifier(entry, everyone), 0);
+    ASSERT_EQ(::acl_get_permset(entry, &perms), 0);
+    ASSERT_EQ(::acl_add_perm(perms, ACL_ADD_FILE), 0);
+    ASSERT_EQ(::acl_set_permset(entry, perms), 0);
+    const int set = ::acl_set_file(dir.c_str(), ACL_TYPE_EXTENDED, acl);
+    ::acl_free(acl);
+    ASSERT_EQ(set, 0);
+    EXPECT_FALSE(OwnedDir::open(dir).has_value());
+}
+#endif
 
 // The handle is the directory: renaming its name to a link elsewhere afterwards
 // moves nothing that is read or removed through it.

@@ -5,8 +5,10 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <filesystem>
 #include <optional>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -159,13 +161,19 @@ char32_t simple_fold(char32_t c) noexcept {
     return c; // U+0130 and U+0131 have no simple folding
 }
 
-Redactor::Redactor(std::vector<std::string> homes, std::string user)
-    : homes_(std::move(homes)), user_(std::move(user)) {
+Redactor::Redactor(std::vector<std::string> homes, std::vector<std::string> users)
+    : homes_(std::move(homes)), users_(std::move(users)) {
+    const auto longest_first = [](std::vector<std::string>& names) {
+        std::ranges::sort(names, [](const std::string& a, const std::string& b) {
+            return a.size() != b.size() ? a.size() > b.size() : a < b;
+        });
+        names.erase(std::unique(names.begin(), names.end()), names.end());
+    };
     // "/" is a container's, and everybody's; "" names nothing.
     std::erase_if(homes_, [](const std::string& home) { return home.size() <= 1; });
-    std::ranges::sort(
-        homes_, [](const std::string& a, const std::string& b) { return a.size() > b.size(); });
-    homes_.erase(std::unique(homes_.begin(), homes_.end()), homes_.end());
+    std::erase_if(users_, [](const std::string& user) { return user.empty(); });
+    longest_first(homes_);
+    longest_first(users_);
 }
 
 std::string Redactor::operator()(std::string text) const {
@@ -210,8 +218,36 @@ std::string Redactor::operator()(std::string text) const {
         any_windows = any_windows || is_windows(home);
         replace(home, is_windows(home), "~", false);
     }
-    replace(user_, any_windows, "<user>", true);
+    for (const std::string& user : users_) {
+        replace(user, any_windows, "<user>", true);
+    }
     return text;
+}
+
+Redactor redactor_for(const Environment& environment) {
+    namespace fs = std::filesystem;
+    std::vector<std::string> homes;
+    for (const std::string_view variable : {"HOME", "USERPROFILE"}) {
+        const auto home = environment(variable);
+        if (!home) {
+            continue;
+        }
+        homes.push_back(*home);
+        std::error_code ec;
+        if (const fs::path resolved = fs::weakly_canonical(*home, ec); !ec) {
+            homes.push_back(resolved.string());
+        }
+    }
+    std::vector<std::string> users;
+    for (const std::string_view variable : {"USER", "LOGNAME", "USERNAME"}) {
+        if (auto user = environment(variable)) {
+            users.push_back(std::move(*user));
+        }
+    }
+    if (users.empty() && !homes.empty()) {
+        users.push_back(fs::path(homes.front()).filename().string());
+    }
+    return {std::move(homes), std::move(users)};
 }
 
 } // namespace ulsp::report

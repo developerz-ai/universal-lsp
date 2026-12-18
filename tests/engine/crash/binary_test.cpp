@@ -9,9 +9,7 @@
 #include <signal.h>
 
 #include <algorithm>
-#include <array>
 #include <cctype>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -22,6 +20,7 @@ namespace {
 
 namespace fs = std::filesystem;
 using ulsp::test::wait_until;
+using ulsp::test::why_alive;
 using ulsp::test::write_file;
 
 constexpr std::string_view canary = "zqcanary";
@@ -29,25 +28,6 @@ constexpr std::string_view canary = "zqcanary";
 std::string slurp(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), {}};
-}
-
-/// Where a process that should have died is: its state, and on macOS a stack
-/// sample of every thread. For the failure message only.
-std::string why_alive(long long pid) {
-    const auto id = std::to_string(pid);
-    std::string command = "ps -o pid,stat,command -p " + id + " 2>&1";
-#if defined(__APPLE__)
-    command += "; /usr/bin/sample " + id + " 1 2>&1 | head -200";
-#endif
-    std::string out = "--- " + command + " ---\n";
-    if (FILE* pipe = ::popen(command.c_str(), "r")) {
-        std::array<char, 4096> chunk{};
-        while (const auto n = std::fread(chunk.data(), 1, chunk.size(), pipe)) {
-            out.append(chunk.data(), n);
-        }
-        ::pclose(pipe);
-    }
-    return out;
 }
 
 std::string lower(std::string text) {

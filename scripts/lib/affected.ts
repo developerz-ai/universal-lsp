@@ -63,6 +63,7 @@ export const MACOS_SOURCES = [
   'tests/engine/cli/serve_smoke_test.cpp',
   'tests/engine/core/owned_file_test.cpp',
   'tests/engine/core/private_dir_test.cpp',
+  'tests/engine/daemon/daemon_fixture.hpp',
   'tests/engine/daemon/local_stream_test.cpp',
   'tests/engine/daemon/process.hpp',
   'tests/engine/index/marker_',

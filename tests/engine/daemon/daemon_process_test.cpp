@@ -124,7 +124,7 @@ TEST_F(DaemonProcessTest, AClientOfAnotherVersionMakesTheDaemonHandOffAndDrain) 
     EXPECT_EQ(field(old_session.client->tool("status"), "pid"), old_pid);
 
     old_session.process->close_input();
-    EXPECT_EQ(old_session.process->wait(), 0);
+    EXPECT_EQ(old_session.process->wait(), 0) << why_running(*old_session.process);
     EXPECT_TRUE(test::wait_until([&] {
         return !alive(static_cast<ProcessId>(std::stoll(old_pid)));
     })) << "the old daemon exits once its last session ended";
@@ -222,7 +222,7 @@ TEST_F(DaemonProcessTest, StopDrainsAndAnIdleDaemonExitsByItself) {
         const ProcessId pid = daemon_pid();
         ASSERT_GT(pid, 0);
         session.process->close_input();
-        EXPECT_EQ(session.process->wait(), 0);
+        EXPECT_EQ(session.process->wait(), 0) << why_running(*session.process);
         EXPECT_TRUE(test::wait_until([&] { return !alive(pid); }))
             << "no session, workspace evicted after grace: the daemon exits";
         EXPECT_FALSE(daemon::connect_local(socket()));
@@ -234,7 +234,8 @@ TEST_F(DaemonProcessTest, StopDrainsAndAnIdleDaemonExitsByItself) {
     const auto stop = ulsp({"daemon", "stop"}, home());
     EXPECT_EQ(stop->read_line(10s), "draining");
     ASSERT_EQ(stop->wait(10s), 0);
-    EXPECT_EQ(session.process->wait(), 0) << "the daemon closed the session";
+    EXPECT_EQ(session.process->wait(), 0) << "the daemon closed the session\n"
+                                          << why_running(*session.process);
     EXPECT_TRUE(test::wait_until([&] { return !alive(pid); }));
     EXPECT_FALSE(daemon::connect_local(socket()));
 }
@@ -274,7 +275,7 @@ TEST_F(DaemonProcessTest, AnIdleWorkspaceIsOffloadedUnderAnAttachedSessionAndCom
     EXPECT_TRUE(answers("symbol", R"({"name":")" + handle.str() + R"("})", "alphaFn3"));
     EXPECT_EQ(daemon_pid(), pid) << "the attached session keeps the daemon up";
     session.process->close_input();
-    EXPECT_EQ(session.process->wait(), 0);
+    EXPECT_EQ(session.process->wait(), 0) << why_running(*session.process);
 }
 
 TEST_F(DaemonProcessTest, TwoTeamsOnTwoReposGetTheirOwnAnswersWithNoCrossTalk) {
@@ -310,7 +311,7 @@ TEST_F(DaemonProcessTest, TwoTeamsOnTwoReposGetTheirOwnAnswersWithNoCrossTalk) {
                     ADD_FAILURE() << "projectPath " << other << " answered:\n" << cross;
                 }
                 session.process->close_input();
-                EXPECT_EQ(session.process->wait(), 0);
+                EXPECT_EQ(session.process->wait(), 0) << why_running(*session.process);
             });
         }
     }
@@ -353,7 +354,7 @@ TEST_F(DaemonProcessTest, ADaemonSessionExploresTheRepositoryItsProjectPathNames
         << federated;
     EXPECT_NE(federated.find("betaFn3 src/d0/beta_3.ts:4"), std::string::npos) << federated;
     session.process->close_input();
-    EXPECT_EQ(session.process->wait(), 0);
+    EXPECT_EQ(session.process->wait(), 0) << why_running(*session.process);
 }
 
 TEST_F(DaemonProcessTest, LspClientsGetTheirWorkspaceFoldersOnTheFirstRequest) {

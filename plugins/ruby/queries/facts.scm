@@ -42,7 +42,8 @@
 ; A block whose `self` is not the class around it: a class with no name made
 ; by Class.new, Module.new, Struct.new or Data.define (`::Class.new` too) and
 ; no other call (`Class.tap { ... }` runs in the class around it), or one run
-; on another object (`x.instance_eval { ... }` and its kin). An `include`
+; on another object (`x.instance_eval { ... }` and its kin; `self.class_eval`
+; runs in the class around it, like a bare `class_eval`). An `include`
 ; anywhere in it is no enclosing class's (extraction). `X = Struct.new do`
 ; above names its class.
 (call
@@ -56,7 +57,7 @@
   method: (identifier) @_define (#eq? @_define "define")
   block: (_) @scope.other_self)
 (call
-  receiver: (_)
+  receiver: (_) @_on (#not-eq? @_on "self")
   method: (identifier) @_eval (#any-of? @_eval "instance_eval" "instance_exec" "class_eval"
     "class_exec" "module_eval" "module_exec")
   block: (_) @scope.other_self)

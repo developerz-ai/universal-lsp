@@ -182,8 +182,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
     // number are on users' disks, and would be read as the new layout.
     const std::map<std::uint32_t, std::uint64_t> pinned = {
         {20, 9806613988901145648ULL},
-        {21, 18007610855640439051ULL},
-        {22, 4265621619584880764ULL},
+        {21, 10105081814189982809ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

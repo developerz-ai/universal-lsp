@@ -111,12 +111,12 @@ std::vector<TermId> Solver::absent_part(const Parts& p) const {
 }
 
 bool Solver::may_be_falsy(const Parts& p) const {
-    // An object is true, whatever it holds; a scalar, an array or what is not
-    // known may be false.
+    // A class or a function is true; a scalar, an array, what is not known, and
+    // an object too: PHP's SimpleXMLElement is false when empty, and which
+    // classes extend it is not read (the PHP rules name no base clause).
     return !p.null_like.empty() || std::ranges::any_of(p.rest, [&](TermId m) {
         const auto kind = store_.term(m).kind;
-        return !never(m) && kind != TermKind::nominal && kind != TermKind::statics &&
-               kind != TermKind::function;
+        return !never(m) && kind != TermKind::statics && kind != TermKind::function;
     });
 }
 

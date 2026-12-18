@@ -127,6 +127,26 @@ TEST(TypesPhp, ANameWrittenToWithTwoTypesHasNone) {
     EXPECT_EQ(in_method("$x = $rest;", "$x"), "<none>") << "an array of them";
 }
 
+// An object may be false to `?:`: SimpleXMLElement, and what extends it, is
+// when empty. Which classes extend it the rules do not read, so no object is
+// proven true and the fallback stays reachable; where both sides agree, the
+// type is still theirs (`$given ?: new Store()`).
+TEST(TypesPhp, AnObjectNotKnownToBeTrueKeepsTheFallback) {
+    const std::string source = kStore + "class Feed extends SimpleXMLElement {}\n"
+                                        "class Own extends Store {}\ninterface Shape {}\n"
+                                        "function f(SimpleXMLElement $xml, Feed $feed, Own $own,"
+                                        " Shape $shape) {\n"
+                                        "  $x = $xml ?: new Store();\n"
+                                        "  $y = $feed ?: new Store();\n"
+                                        "  $w = $shape ?: new Store();\n"
+                                        "  $z = $own ?: new Cache();\n}\n";
+    const auto types = test::infer_text("php", source);
+    EXPECT_EQ(test::type_at(types, source, "$x ="), "<none>");
+    EXPECT_EQ(test::type_at(types, source, "$y ="), "<none>");
+    EXPECT_EQ(test::type_at(types, source, "$w ="), "<none>");
+    EXPECT_EQ(test::type_at(types, source, "$z ="), "<none>") << "Own's bases are not read";
+}
+
 TEST(TypesPhp, APropertyAndAMethodMayShareAName) {
     const std::string source = kStore + "class Both {\n"
                                         "  private ?Cache $item = null;\n"
@@ -134,8 +154,8 @@ TEST(TypesPhp, APropertyAndAMethodMayShareAName) {
                                         "  function f(Far $far) { $x = $this->item;\n"
                                         "    $y = $this->item(); $far->store->get(); } }\n";
     const auto types = test::infer_text("php", source);
-    EXPECT_EQ(test::type_at(types, source, "$x"), "Cache | null");
-    EXPECT_EQ(test::type_at(types, source, "$y"), "Store");
+    EXPECT_EQ(test::type_at(types, source, "$x ="), "Cache | null");
+    EXPECT_EQ(test::type_at(types, source, "$y ="), "Store");
     const auto f = test::extract("php", source);
     bool found = false;
     for (std::uint32_t r = 0; r < f.refs.size(); ++r) {

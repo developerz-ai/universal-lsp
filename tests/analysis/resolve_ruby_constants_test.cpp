@@ -140,8 +140,9 @@ TEST(RubyConstants, AnEvalBlocksIncludeIsNoBaseOfTheClassAroundIt) {
 // On `self` the block runs in the class around it: its guarded `include` is
 // that class's, as when written bare.
 TEST(RubyConstants, AnEvalBlockOnSelfKeepsItsIncludeInTheClass) {
-    for (const std::string eval : {"class_eval", "instance_eval"}) {
-        const auto block = "  self." + eval + " { include B if ENV['X'] }\n";
+    for (const std::string eval :
+         {"self.class_eval", "self.instance_eval", "(self).class_eval", "( self ).instance_eval"}) {
+        const auto block = "  " + eval + " { include B if ENV['X'] }\n";
         SCOPED_TRACE(block);
         const auto found = edges(
             {{"shop.rb", kTopShop},

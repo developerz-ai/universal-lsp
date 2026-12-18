@@ -122,17 +122,22 @@ TEST(RubyConstants, AnotherCallOnClassMakesNoAnonymousClass) {
 // `x.instance_eval { ... }` and its kin run the block with `self` = x: an
 // `include` there is x's, never the class around it.
 TEST(RubyConstants, AnEvalBlocksIncludeIsNoBaseOfTheClassAroundIt) {
-    for (const std::string eval : {"instance_eval", "class_eval", "module_eval", "class_exec",
-                                   "module_exec", "instance_exec"}) {
-        for (const std::string include : {"include B", "include B if ENV['X']"}) {
-            const auto block = "  Struct." + eval + " { " + include + " }\n";
-            SCOPED_TRACE(block);
-            const auto found = edges(
-                {{"shop.rb", kTopShop},
-                 {"b.rb", "module B\n" + kShopIn},
-                 {"c.rb", "class C\n" + block + "  def f\n    Shop::Repo.new.find\n  end\nend\n"}});
-            expect(found, "c.rb:C::f -calls[resolved]-> shop.rb:Shop::Repo::find");
-            expect_none(found, "-> b.rb:B::Shop::Repo");
+    // The parenthesized one is `Struct` between two comments, not `self`: a
+    // comment block ends at its own `=end` and never takes in code.
+    for (const std::string on : {"Struct", "(self\n=begin\na\n=end\nStruct\n=begin\nb\n=end\n)"}) {
+        for (const std::string eval : {"instance_eval", "class_eval", "module_eval", "class_exec",
+                                       "module_exec", "instance_exec"}) {
+            for (const std::string include : {"include B", "include B if ENV['X']"}) {
+                const auto block = "  " + on + "." + eval + " { " + include + " }\n";
+                SCOPED_TRACE(block);
+                const auto found =
+                    edges({{"shop.rb", kTopShop},
+                           {"b.rb", "module B\n" + kShopIn},
+                           {"c.rb", "class C\n" + block +
+                                        "  def f\n    Shop::Repo.new.find\n  end\nend\n"}});
+                expect(found, "c.rb:C::f -calls[resolved]-> shop.rb:Shop::Repo::find");
+                expect_none(found, "-> b.rb:B::Shop::Repo");
+            }
         }
     }
 }

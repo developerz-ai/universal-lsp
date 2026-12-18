@@ -472,29 +472,4 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
     return o;
 }
 
-Outcome Lookup::csharp_alias_member(Sid receiver_sid, std::string_view receiver,
-                                    std::string_view name, RefContext context,
-                                    std::uint32_t enclosing) {
-    if (self_.imports_by_name.find(receiver_sid).empty()) {
-        return {}; // a type by its own name: an instance, or the type itself
-    }
-    auto alias = imported(receiver_sid, receiver, RefContext::type, enclosing);
-    if (!alias.found()) {
-        return alias;
-    }
-    std::vector<SymRef> found;
-    for (const auto owner : alias.targets) {
-        auto members = member_of(owner, name, context, 0, true);
-        found.insert(found.end(), members.begin(), members.end());
-    }
-    auto result = Outcome::of(std::move(found), alias.provenance);
-    if (result.kind == Outcome::Kind::none) {
-        result.kind = Outcome::Kind::parked;
-    } else if (alias.kind == Outcome::Kind::candidates && result.certain()) {
-        // One surviving member cannot disambiguate the alias's owner.
-        result.kind = Outcome::Kind::candidates;
-    }
-    return result;
-}
-
 } // namespace ulsp::analysis::resolve

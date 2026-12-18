@@ -131,6 +131,36 @@ TEST_P(InstallUpdateTest, TheUsersOtherChangesSurviveUpdateAndUninstall) {
     EXPECT_EQ(slurp(claude_md()), "# Mine\n\n# Added after ulsp\n");
 }
 
+// An update that kept the user's change keeps no claim to the whole file: the
+// first install's bytes, written back by the user afterwards, are theirs now.
+TEST_P(InstallUpdateTest, AFileAnUpdateSharedWithTheUserIsNeverDeletedWhole) {
+    start(false);
+    run(old_plan("claude"));
+    const std::string first = slurp(config());
+    std::string text = first;
+    text.insert(text.find('{') + 1, "\n  \"theirs\": true,");
+    spit(config(), text);
+    run(new_plan("claude"));
+    ASSERT_NE(slurp(config()).find("\"theirs\""), std::string::npos);
+    spit(config(), first); // in place: the file the update published, rewritten
+    uninstall("claude");
+    EXPECT_TRUE(fs::exists(config())) << "uninstall deleted a file the user wrote";
+}
+
+// The advisory and the update read the same preflight: an update that would stop
+// at a later config is not offered because the first one is outdated.
+TEST_P(InstallUpdateTest, AnUpdateThatWouldStopIsNotAdvertised) {
+    start(true);
+    run(old_plan("claude"));
+    const auto last = records_ / "claude" / "1.orig";
+    ASSERT_TRUE(fs::exists(last)) << "the second config's saved original";
+    fs::remove(last);
+    EXPECT_TRUE(ulsp::install::outdated_clients(env_, launch_, records_).empty());
+    const auto before = snapshot(env_.home);
+    EXPECT_FALSE(ulsp::install::install_client(new_plan("claude"), records_, false));
+    EXPECT_EQ(snapshot(env_.home), before) << "nothing published before the stop";
+}
+
 TEST_P(InstallUpdateTest, AnEntryTheUserEditedIsLeftAndReportedTheOthersAreUpdated) {
     start(true);
     run(old_plan("claude"));

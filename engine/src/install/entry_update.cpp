@@ -79,12 +79,78 @@ core::Result<Update> plan_update(const RecordEntry& entry, const FileEdit& edit,
         return out; // up to date, at most laid out differently
     }
     out.entry_sha256 = entry_digest(edit, *text);
-    // A config the user changed elsewhere never counts as the one install wrote:
-    // restoring the original over it would lose their change. The old digest stays.
-    out.installed_sha256 =
-        as_installed ? update::sha256_hex(target.value()) : entry.installed_sha256;
+    // A config the user changed elsewhere is never again the one install wrote:
+    // no whole-file digest, so neither uninstall nor a later update can take the
+    // file as ours, even when its bytes come back to what a first install wrote.
+    out.installed_sha256 = as_installed ? update::sha256_hex(target.value()) : std::string();
     out.target = std::move(target).value();
     return out;
+}
+
+/// What an update finds, before it writes anything.
+struct Preflight {
+    std::vector<RecordEntry> entries;
+    std::vector<std::optional<ConfigFile>> lives;
+    std::vector<Update> updates;
+    std::string report; // what recovering a config did
+    std::string diffs;
+    std::string notes;
+    std::string unfinished; // an install that did not finish: what to tell the user
+    bool interrupted = false;
+    bool outdated = false;
+};
+
+/// Every config planned, the first failure an error: what `update_entries` acts on
+/// and `has_outdated_entry` answers from, so the advice never offers an update that
+/// would stop. With `recover`, a config an interrupted publication took is put back
+/// first; without, nothing is written.
+core::Result<Preflight> preflight(const ClientPlan& plan, const fs::path& dir, bool recover,
+                                  const InstallObserver& at) {
+    auto loaded = load_record(dir);
+    if (!loaded) {
+        return core::fail(loaded.error());
+    }
+    Preflight p;
+    p.entries = std::move(loaded).value();
+    p.lives.resize(p.entries.size());
+    p.updates.resize(p.entries.size());
+    for (std::size_t i = 0; i < p.entries.size(); ++i) {
+        auto read = recover ? open_or_recover(p.entries[i], i, dir, p.report, at)
+                            : open_config(p.entries[i].file, at);
+        if (!read) {
+            return core::fail(read.error());
+        }
+        const std::optional<ConfigFile>& slot = p.lives[i] = std::move(read).value();
+        if (!slot) {
+            p.notes.append(p.entries[i].file.string()).append(" is gone: its ulsp entry too\n");
+            continue;
+        }
+        const ConfigFile& live = *slot;
+        RecordEntry held = held_by(p.entries[i], live);
+        if (!is_published(held, live)) {
+            p.unfinished =
+                "an install for " + plan.client + " did not finish (record: " + dir.string() + ")";
+            return p;
+        }
+        p.interrupted = p.interrupted || p.entries[i].previous || !p.entries[i].applied;
+        held.applied = true;
+        p.entries[i] = std::move(held);
+        const FileEdit* edit = edit_for(plan, p.entries[i].file);
+        if (edit == nullptr) {
+            continue; // an entry this plan does not write, as another version's
+        }
+        auto planned = plan_update(p.entries[i], *edit, live, original_path(dir, i));
+        if (!planned) {
+            return core::fail(planned.error());
+        }
+        p.updates[i] = std::move(planned).value();
+        p.notes += p.updates[i].note;
+        if (const auto& target = p.updates[i].target) {
+            p.outdated = true;
+            p.diffs += unified_diff(p.entries[i].file.string(), live.bytes, *target);
+        }
+    }
+    return p;
 }
 
 } // namespace
@@ -94,59 +160,22 @@ core::Result<std::string> update_entries(const ClientPlan& plan, const fs::path&
                                          const InstallObserver& at) {
     const std::string reinstall = "`ulsp uninstall --client " + plan.client + "`, then `ulsp " +
                                   "install --client " + plan.client + "`";
-    auto loaded = load_record(dir);
-    if (!loaded) {
-        return core::fail(loaded.error());
+    auto checked = preflight(plan, dir, !dry_run, at);
+    if (!checked) {
+        return core::fail(checked.error());
     }
-    std::vector<RecordEntry> entries = std::move(loaded).value();
-    std::vector<std::optional<ConfigFile>> lives(entries.size());
-    std::vector<Update> updates(entries.size());
-    std::string report;
-    std::string diffs;
-    std::string notes;
-    bool interrupted = false;
-    bool outdated = false;
-    for (std::size_t i = 0; i < entries.size(); ++i) {
-        auto read = dry_run ? open_config(entries[i].file, at)
-                            : open_or_recover(entries[i], i, dir, report, at);
-        if (!read) {
-            return core::fail(read.error());
-        }
-        lives[i] = std::move(read).value();
-        if (!lives[i]) {
-            notes.append(entries[i].file.string()).append(" is gone: its ulsp entry too\n");
-            continue;
-        }
-        const ConfigFile& live = *lives[i];
-        RecordEntry held = held_by(entries[i], live);
-        if (!is_published(held, live)) {
-            report.append("an install for ").append(plan.client);
-            report.append(" did not finish (record: ").append(dir.string());
-            return report.append("); run ").append(reinstall).append("\n");
-        }
-        interrupted = interrupted || entries[i].previous || !entries[i].applied;
-        held.applied = true;
-        entries[i] = std::move(held);
-        const FileEdit* edit = edit_for(plan, entries[i].file);
-        if (edit == nullptr) {
-            continue; // an entry this plan does not write, as another version's
-        }
-        auto planned = plan_update(entries[i], *edit, live, original_path(dir, i));
-        if (!planned) {
-            return core::fail(planned.error());
-        }
-        updates[i] = std::move(planned).value();
-        notes += updates[i].note;
-        if (const auto& target = updates[i].target) {
-            outdated = true;
-            diffs += unified_diff(entries[i].file.string(), live.bytes, *target);
-        }
+    Preflight& p = checked.value();
+    std::vector<RecordEntry>& entries = p.entries;
+    std::string& report = p.report;
+    std::string& notes = p.notes;
+    if (!p.unfinished.empty()) {
+        return report + p.unfinished + "; run " + reinstall + "\n";
     }
     if (dry_run) {
-        return diffs + notes + "dry run: nothing written\n";
+        return p.diffs + notes + "dry run: nothing written\n";
     }
     const fs::path record = dir / "record.json";
-    if (interrupted) { // the record first: what is cleared next is its evidence
+    if (p.interrupted) { // the record first: what is cleared next is its evidence
         if (auto ok = write_file(record, record_json(entries)); !ok) {
             return core::fail(ok.error());
         }
@@ -158,21 +187,22 @@ core::Result<std::string> update_entries(const ClientPlan& plan, const fs::path&
     }
     const auto operation = config_operation_id();
     for (std::size_t i = 0; i < entries.size(); ++i) {
-        if (!updates[i].target) {
+        const std::optional<std::string>& target = p.updates[i].target;
+        if (!target) {
             continue;
         }
         RecordEntry& entry = entries[i];
         entry.previous = Generation{entry.installed_sha256, entry.entry_sha256, entry.identity};
-        entry.installed_sha256 = updates[i].installed_sha256;
-        entry.entry_sha256 = updates[i].entry_sha256;
+        entry.installed_sha256 = p.updates[i].installed_sha256;
+        entry.entry_sha256 = p.updates[i].entry_sha256;
         entry.applied = false;
         if (entry.operation.empty()) { // a v0.2 record
             entry.operation = operation;
         }
         const std::string retry = "run `ulsp install --client " + plan.client + "` again to finish";
         try {
-            if (auto ok = publish_entry(entries, i, *updates[i].target, lives[i], record,
-                                        recoveries, report, at);
+            if (auto ok =
+                    publish_entry(entries, i, *target, p.lives[i], record, recoveries, report, at);
                 !ok) {
                 return core::fail(core::IoError("install", ok.error().problem(), retry));
             }
@@ -183,7 +213,7 @@ core::Result<std::string> update_entries(const ClientPlan& plan, const fs::path&
         notify(at, InstallStep::settled, entry.file);
         report += "updated " + entry.file.string() + "\n";
     }
-    if (outdated) {
+    if (p.outdated) {
         return report + notes + "next: " + plan.next_steps + "\n";
     }
     for (const FileEdit& edit : plan.edits) {
@@ -198,32 +228,11 @@ core::Result<std::string> update_entries(const ClientPlan& plan, const fs::path&
 }
 
 core::Result<bool> has_outdated_entry(const ClientPlan& plan, const fs::path& dir) {
-    const auto loaded = load_record(dir);
-    if (!loaded) {
-        return core::fail(loaded.error());
+    const auto checked = preflight(plan, dir, false, {});
+    if (!checked) {
+        return core::fail(checked.error());
     }
-    const std::vector<RecordEntry>& entries = loaded.value();
-    for (std::size_t i = 0; i < entries.size(); ++i) {
-        const FileEdit* edit = edit_for(plan, entries[i].file);
-        const auto read = read_config(entries[i].file);
-        if (edit == nullptr || !read) {
-            continue;
-        }
-        const std::optional<ConfigFile>& current = read.value();
-        if (!current) {
-            continue;
-        }
-        const ConfigFile& live = *current;
-        const RecordEntry held = held_by(entries[i], live);
-        if (!is_published(held, live)) {
-            continue;
-        }
-        const auto planned = plan_update(held, *edit, live, original_path(dir, i));
-        if (planned && planned.value().target) {
-            return true;
-        }
-    }
-    return false;
+    return checked.value().unfinished.empty() && checked.value().outdated;
 }
 
 } // namespace ulsp::install

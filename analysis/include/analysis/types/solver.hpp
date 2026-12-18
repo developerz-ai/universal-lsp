@@ -20,6 +20,7 @@
 #include "analysis/types/term.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace ulsp::analysis::types {
@@ -246,6 +247,8 @@ public:
     bool null_like_or_never(TermId t) const;
     /// The members of `p` that may be null or false.
     std::vector<TermId> absent_part(const Parts& p) const;
+    /// Whether a member of `p` may be false as a condition reads it.
+    bool may_be_falsy(const Parts& p) const;
 
     /// The constraints that shaped `t`'s variable, nearest first, at most `limit`.
     std::vector<std::uint32_t> explain(TermId t, std::size_t limit = 8) const;
@@ -305,10 +308,14 @@ private:
     /// The extension of one of the classes last searched that is seen where
     /// `c` reads, the nearest one, or kNoId.
     TermId seen_extension(const Constraint& c);
+    /// The parameter types of an extension's function, each told; nullopt
+    /// when it is no function or one is a variable.
+    std::optional<std::vector<TermId>> parameters(TermId extension) const;
     /// Every class last searched, and all above it, is in this file.
     bool searched_whole() const;
-    /// How many bases up from `klass` `from` is, or -1 when it is none of them.
-    int distance(Sym klass, Sym from) const;
+    /// How many bases up from `klass` `from` is, or -1 when it is none of them
+    /// or the budget ran out. Each base visited is a step.
+    int distance(Sym klass, Sym from);
     bool decide_narrow(const Constraint& c, std::uint32_t index);
 
     /// How `new` on a class makes its instance (Ruby).

@@ -28,6 +28,36 @@ bool Generator::bare_return_null() const {
     return false;
 }
 
+bool Generator::user_operators() const {
+    switch (rules_.style) {
+    case Style::csharp:
+        return true;
+    case Style::python: // its rows list only `is`, `in` and `not`
+    case Style::ruby:
+    case Style::php:
+    case Style::typescript:
+    case Style::lua: // `__eq` and `__lt` results are made booleans
+    case Style::go:
+    case Style::java:
+    case Style::rust: // `PartialEq::eq` gives a bool
+    case Style::kotlin:
+        return false;
+    }
+    return false;
+}
+
+TermId Generator::built_in(TermId result, std::span<const TermId> operands, TSNode at) {
+    if (!user_operators()) {
+        return result;
+    }
+    for (const auto operand : operands) {
+        const auto out = store_.fresh_var(solver_.level());
+        solver_.narrow(operand, Narrow::built_in, out, why(at, "operator"), result);
+        result = out;
+    }
+    return result;
+}
+
 bool Generator::runs_off(TSNode block) {
     TSNode last{};
     for (const auto c : named(block)) {
@@ -109,6 +139,7 @@ TermId Generator::branch(TSNode n, const NodeRule& r, int depth) {
     std::vector<TermId> values;
     std::vector<TSNode> placed; // parts with neither a field nor a type of their own
     auto tested = field(n, r.present);
+    TSNode condition{}; // a `tested` read for truth, not for null
     std::vector<bool> present(r.alternatives.size(), false); // which alternatives it has
     for (std::size_t i = 0; i < r.alternatives.size(); ++i) {
         if (r.alternatives[i].find_first_of("*?:=") != std::string::npos) {
@@ -122,6 +153,7 @@ TermId Generator::branch(TSNode n, const NodeRule& r, int depth) {
         ts_node_is_null(field(n, r.alternatives.front()))) {
         tested = field(n, r.value); // PHP `$a ?: $b`: the condition, when it is something
         placed.push_back(tested);
+        condition = tested;
     }
     const auto excluded = field(n, r.absent);
     // What the sides after `a` of `a || b` or `a && b` are reached by.
@@ -146,7 +178,8 @@ TermId Generator::branch(TSNode n, const NodeRule& r, int depth) {
         auto v = value(c, depth + 1);
         if (ts_node_eq(c, tested)) {
             guard = v;
-            after = Narrow::after_absent;
+            // PHP `$a ?: $b` tests `$a` for truth, `$a ?? $b` for null.
+            after = ts_node_eq(c, condition) ? Narrow::after_falsy : Narrow::after_absent;
             v = narrowed(v, Narrow::present, c, "present");
         } else if (ts_node_eq(c, excluded)) {
             guard = v;

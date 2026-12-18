@@ -139,6 +139,17 @@ TEST(TypesKotlin, WhatIsStoredForOtherFiles) {
     EXPECT_EQ(stored("inline fun <reified R> make(of: Any): R = of as R\n", "make"), "");
 }
 
+// A qualified name is not read, with type arguments or without: its first
+// segment is a package, not the class.
+TEST(TypesKotlin, AQualifiedAnnotationIsUnknown) {
+    const std::string text = kStore + "class Box<T>(val value: T)\n"
+                                      "class W(val near: Box<Store>, val far: shop.Box<Store>,\n"
+                                      "        val plain: shop.Store)\n";
+    EXPECT_EQ(stored(text, "W.near"), "Box");
+    EXPECT_EQ(stored(text, "W.far"), "");
+    EXPECT_EQ(stored(text, "W.plain"), "");
+}
+
 TEST(TypesKotlin, HoverIsSpelledAsTheLanguageIs) {
     const std::string text = kStore + "fun all(n: Int): List<Store> = listOf()\n";
     const auto in = test::infer_text("kotlin", text);

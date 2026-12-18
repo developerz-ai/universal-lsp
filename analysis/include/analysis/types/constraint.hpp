@@ -63,8 +63,16 @@ enum class Narrow : std::uint8_t {
     /// never: the right of `a && b` runs only then.
     after_present,
     /// The type at `first` where a may be null or false, else never: the
-    /// right of `a || b`, `a ?? b`, `a ?: b`.
+    /// right of `a || b`, `a ?? b`, Kotlin `a ?: b`.
     after_absent,
+    /// The type at `first` where a may be false as a condition reads it, else
+    /// never: anything but an object may be (`0`, `''`, `[]`). The right of
+    /// PHP `a ?: b`.
+    after_falsy,
+    /// The type at `first` where every member of a is a primitive or null,
+    /// else unknown: C# `a == b`, which a user type's `operator ==` may give
+    /// another result.
+    built_in,
 };
 
 struct Constraint {

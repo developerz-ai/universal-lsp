@@ -51,39 +51,48 @@ const held = (id: number, path: string, from: Partial<Run> = {}): Run => ({
 });
 const started = (id: number, path: string): Run => ({ id, path, conclusion: null });
 
+/** One answer of the runs API: the runs at the head, or a failure (a 503). */
+type Listing = Run[] | 'down';
+
 /**
- * Runs the step against a fake `gh`: pull request #7 from BRANCH of this repository, and
- * one listing of the runs at its head per poll, the last repeated. Returns the exit code,
+ * Runs the step against a fake `gh`. Release PR #n is from BRANCH of this repository, at head
+ * `sha<n>`; each poll of the runs at a head takes the next listing of that PR's list, the last
+ * repeated. A run naming no pull request is listed as #n's alone. Returns the exit code,
  * stdout and every approval.
  */
-async function approve(polls: Run[][], prs = [7]) {
+async function approve(listings: Listing[] | Record<number, Listing[]>, prs = [7]) {
   const dir = mkdtempSync(join(tmpdir(), 'ulsp-approve-'));
   const log = join(dir, 'gh.log');
-  const count = join(dir, 'listed');
-  const own = {
-    head_branch: BRANCH,
-    head_repository: { id: REPO_ID },
-    // GitHub lists every open PR of the run's head; the fake has one listing for all of `prs`.
-    pull_requests: prs.map((number) => ({ number })),
-  };
-  for (const [i, runs] of polls.entries())
-    writeFileSync(
-      join(dir, `runs${i}.json`),
-      JSON.stringify({ workflow_runs: runs.map((r) => ({ ...own, ...r })) }),
-    );
-  const pull = {
-    head: { sha: 'abc123', ref: BRANCH, repo: { id: REPO_ID } },
-    base: { repo: { id: REPO_ID } },
-  };
-  writeFileSync(join(dir, 'pull.json'), JSON.stringify(pull));
+  const own = { head_branch: BRANCH, head_repository: { id: REPO_ID } };
+  for (const number of prs) {
+    const list = Array.isArray(listings) ? listings : (listings[number] ?? []);
+    for (const [i, runs] of list.entries())
+      writeFileSync(
+        join(dir, `runs${number}-${i}.json`),
+        runs === 'down'
+          ? 'down'
+          : JSON.stringify({ workflow_runs: runs.map((r) => ({ ...own, ...r })) }),
+      );
+    writeFileSync(join(dir, `last${number}`), String(list.length - 1));
+    const pull = {
+      head: { sha: `sha${number}`, ref: BRANCH, repo: { id: REPO_ID } },
+      base: { repo: { id: REPO_ID } },
+    };
+    writeFileSync(join(dir, `pull${number}.json`), JSON.stringify(pull));
+  }
   writeFileSync(
     join(dir, 'gh'),
     [
       '#!/bin/sh',
       `echo "$*" >> "${log}"`,
-      `case "$*" in *-X\\ POST*) exit 0 ;; *pulls/*) cat "${dir}/pull.json" ;;`,
-      `  *runs\\?*) n=$(cat "${count}" 2>/dev/null || echo 0); echo $((n + 1)) > "${count}"`,
-      `    last=${polls.length - 1}; [ "$n" -gt "$last" ] && n=$last; cat "${dir}/runs$n.json" ;;`,
+      `case "$*" in *-X\\ POST*) exit 0 ;; *pulls/*) cat "${dir}/pull\${2##*/}.json" ;;`,
+      '  *runs\\?*)',
+      '    pr=$(echo "$*" | sed -n "s/.*head_sha=sha\\([0-9]*\\).*/\\1/p")',
+      `    n=$(cat "${dir}/listed$pr" 2>/dev/null || echo 0); echo $((n + 1)) > "${dir}/listed$pr"`,
+      `    last=$(cat "${dir}/last$pr"); [ "$n" -gt "$last" ] && n=$last`,
+      `    file="${dir}/runs$pr-$n.json"`,
+      '    if [ "$(cat "$file")" = down ]; then echo "HTTP 503" >&2; exit 1; fi',
+      `    jq --argjson pr "$pr" '.workflow_runs |= map(.pull_requests //= [{number: $pr}])' "$file" ;;`,
       'esac',
     ].join('\n'),
   );
@@ -131,7 +140,7 @@ describe("the release PR's held runs", () => {
     const { code, out, approved } = await approve([[held(1, CI)]]);
     expect(code).not.toBe(0);
     expect(approved).toEqual([1]);
-    expect(out).toContain('::error::release PR #7 has no pr-title.yml run');
+    expect(out).toContain('::error::release PR #7: no pr-title.yml run');
     expect(out).toContain('close and reopen');
     expect(out).not.toContain('no ci.yml run');
   });
@@ -168,6 +177,30 @@ describe("the release PR's held runs", () => {
     const { code, approved } = await approve([[held(1, CI)]], [7, 8]);
     expect(code).not.toBe(0);
     expect(approved).toEqual([1, 1]);
+  });
+
+  it('retries a runs API that fails, within the five minutes', async () => {
+    const { code, approved } = await approve(['down', 'down', [held(1, CI), held(2, TITLE)]]);
+    expect({ code, approved }).toEqual({ code: 0, approved: [1, 2] });
+  });
+
+  it('records a PR whose polls all failed, goes on to the next, and fails at the end', async () => {
+    const { code, out, approved } = await approve(
+      { 7: ['down'], 8: [[held(1, CI), held(2, TITLE)]] },
+      [7, 8],
+    );
+    expect(code).not.toBe(0);
+    expect(approved).toEqual([1, 2]);
+    expect(out).toContain('::error::release PR #7: the runs API did not answer');
+    expect(out).not.toContain('release PR #8:');
+  });
+
+  it('approves no run that names several pull requests: which one it is for is unproven', async () => {
+    const shared = { pull_requests: [{ number: 7 }, { number: 9 }] };
+    const { code, out, approved } = await approve([[held(1, CI, shared), held(2, TITLE)]]);
+    expect(code).not.toBe(0);
+    expect(approved).toEqual([2]);
+    expect(out).toContain('::error::release PR #7: run 1 names several pull requests');
   });
 });
 

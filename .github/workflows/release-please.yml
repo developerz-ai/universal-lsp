@@ -92,53 +92,68 @@ jobs:
     steps:
       # Per PR: wait, up to 5 minutes, for a run of EACH expected workflow at the head
       # (GitHub registers them seconds apart), then approve the held ones. A run counts only
-      # when it is of the PR's own branch and repository, lists the PR's number, and is of an
-      # expected workflow: a fork can push the same commit, and one branch can head a PR into
-      # another base too. Every PR is tried; any miss fails the job at the end.
+      # when it is of the PR's own branch and repository, of an expected workflow, and names
+      # this PR and no other: a fork can push the same commit, one branch can head PRs into
+      # two bases, and a run that names several proves no one of them. A failed API call is
+      # retried within the 5 minutes. Whatever goes wrong for one PR is reported and the next
+      # PR is still tried; the job fails at the end.
       - name: Approve each release PR's held runs
         run: |
           set -euo pipefail
           expected='ci.yml pr-title.yml'
-          status=0
+          failed=0
+          fail() {
+            echo "::error::release PR #$1: $2"
+            failed=1
+          }
           for number in $(jq -r '.[]?.number' <<< "${PRS:-[]}"); do
-            pull="$(gh api "repos/${GH_REPO}/pulls/${number}")"
+            if ! pull="$(gh api "repos/${GH_REPO}/pulls/${number}")"; then
+              fail "$number" "cannot read the pull request: nothing approved. Re-run this job."
+              continue
+            fi
             sha="$(jq -r .head.sha <<< "$pull")"
             branch="$(jq -r .head.ref <<< "$pull")"
             repo="$(jq -r .head.repo.id <<< "$pull")"
             if [ "$repo" != "$(jq -r .base.repo.id <<< "$pull")" ]; then
-              echo "::error::release PR #${number} is not from a branch of this repository: nothing approved."
-              status=1
+              fail "$number" "not from a branch of this repository: nothing approved."
               continue
             fi
+            listing=''
             for _ in $(seq 30); do
-              runs="$(gh api "repos/${GH_REPO}/actions/runs?event=pull_request&head_sha=${sha}&per_page=100" |
-                jq --arg branch "$branch" --argjson repo "$repo" --argjson number "$number" --arg expected "$expected" '
+              if answer="$(gh api "repos/${GH_REPO}/actions/runs?event=pull_request&head_sha=${sha}&per_page=100")"; then
+                listing="$(jq --arg branch "$branch" --argjson repo "$repo" --arg expected "$expected" '
                   [.workflow_runs[]
                    | select(.head_branch == $branch and .head_repository.id == $repo)
-                   | select(any(.pull_requests[]?; .number == $number))
-                   | select(.path | ltrimstr(".github/workflows/") | IN($expected | split(" ")[]))]')"
-              missing=''
-              for file in $expected; do
-                jq -e --arg path ".github/workflows/${file}" 'any(.[]; .path == $path)' <<< "$runs" > /dev/null ||
-                  missing="${missing} ${file}"
-              done
-              [ -z "$missing" ] && break
+                   | select(.path | ltrimstr(".github/workflows/") | IN($expected | split(" ")[]))]' <<< "$answer")"
+                runs="$(jq --argjson number "$number" '[.[] | select((.pull_requests | length) == 1 and .pull_requests[0].number == $number)]' <<< "$listing")"
+                missing=''
+                for file in $expected; do
+                  jq -e --arg path ".github/workflows/${file}" 'any(.[]; .path == $path)' <<< "$runs" > /dev/null ||
+                    missing="${missing} ${file}"
+                done
+                [ -z "$missing" ] && break
+              fi
               sleep 10
             done
+            if [ -z "$listing" ]; then
+              fail "$number" "the runs API did not answer in 5 minutes: nothing approved. Re-run this job."
+              continue
+            fi
+            for id in $(jq -r --argjson number "$number" '.[] | select((.pull_requests | length) > 1 and any(.pull_requests[]; .number == $number)) | .id' <<< "$listing"); do
+              fail "$number" "run ${id} names several pull requests, so which one it is for is unproven: not approved. Read it, then approve it by hand."
+            done
             for file in $missing; do
-              echo "::error::release PR #${number} has no ${file} run at ${sha} after 5 minutes, so its required check is absent. Start one: close and reopen the PR."
-              status=1
+              fail "$number" "no ${file} run at ${sha} after 5 minutes, so its required check is absent. Start one: close and reopen the PR."
             done
             for id in $(jq -r '.[] | select(.conclusion == "action_required") | .id' <<< "$runs"); do
               if gh api -X POST "repos/${GH_REPO}/actions/runs/${id}/approve"; then
                 echo "approved run ${id} of release PR #${number}"
               else
-                echo "::error::could not approve run ${id} of release PR #${number}. Approve it by hand: Approve workflows to run on the PR, or gh api -X POST repos/${GH_REPO}/actions/runs/${id}/approve"
-                status=1
+                fail "$number" "could not approve run ${id}. Approve it by hand: Approve workflows to run on the PR, or gh api -X POST repos/${GH_REPO}/actions/runs/${id}/approve"
               fi
             done
           done
-          exit "$status"
+          exit "$failed"
 
   # The only job that may start workflows. No checkout: `gh` and the values the
   # job above handed it.

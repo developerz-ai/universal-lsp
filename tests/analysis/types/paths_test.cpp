@@ -25,11 +25,16 @@ std::string receiver_of(std::string_view language, const std::string& text,
     return "<no such call>";
 }
 
-TEST(TypesPaths, AReceiverThatMayBeNilIsCalledOnWhatElseItIs) {
-    EXPECT_EQ(receiver_of("ruby", "x = nil\nx = build\nx.hit\n", "hit"), "build");
-    EXPECT_EQ(receiver_of("ruby", "class Shelf\nend\nx = nil\nx = Shelf.new\nx.hit\n", "hit"),
+// Ruby's nil answers calls of its own (`nil.to_s`, and any a gem adds): a
+// receiver that may be nil says no one class. `&.` never sends to nil.
+TEST(TypesPaths, AReceiverThatMayBeNilIsNoProofOfItsClass) {
+    EXPECT_EQ(receiver_of("ruby", "x = nil\nx = build\nx.hit\n", "hit"), "");
+    EXPECT_EQ(receiver_of("ruby", "class Shelf\nend\nx = nil\nx = Shelf.new\nx.hit\n", "hit"), "");
+    EXPECT_EQ(receiver_of("ruby", "x = nil\nx = Far.new.freeze\nx.hit\n", "hit"), "");
+    EXPECT_EQ(receiver_of("ruby", "x = nil\nx = build\nx&.hit\n", "hit"), "build");
+    EXPECT_EQ(receiver_of("ruby", "class Shelf\nend\nx = nil\nx = Shelf.new\nx&.hit\n", "hit"),
               "::Shelf");
-    EXPECT_EQ(receiver_of("ruby", "x = nil\nx = Far.new.freeze\nx.hit\n", "hit"),
+    EXPECT_EQ(receiver_of("ruby", "x = nil\nx = Far.new.freeze\nx&.hit\n", "hit"),
               receiver_of("ruby", "x = Far.new.freeze\nx.hit\n", "hit"))
         << "a path from another file";
 }

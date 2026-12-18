@@ -364,4 +364,33 @@ TEST(RubyConstants, AnAncestorWithoutTheNameLeavesTheTopLevels) {
     expect(found, "c.rb:C::f -calls[resolved]-> shop.rb:Shop::Repo::find");
 }
 
+// `extend M` gives M's methods to the class itself: M is no ancestor its
+// instances' code looks a constant up in, nor is one `class << self` includes.
+TEST(RubyConstants, AnExtendedModulesConstantIsNotTheClasses) {
+    for (const std::string extend :
+         {"  extend M\n", "  class << self\n    include M\n  end\n",
+          "  class << self\n    extend M\n  end\n", "  extend M if ENV['X']\n"}) {
+        SCOPED_TRACE(extend);
+        const auto found = edges(
+            {{"shop.rb", kTopShop},
+             {"m.rb", "module M\n" + kShopIn},
+             {"c.rb", "class C\n" + extend + "  def f\n    Shop::Repo.new.find\n  end\nend\n"}});
+        expect(found, "c.rb:C::f -calls[resolved]-> shop.rb:Shop::Repo::find");
+        expect_none(found, "-> m.rb:M::Shop");
+    }
+}
+
+// The superclass's `Shop` holds no `Repo` of its own but inherits one: Ruby
+// looks the rest of the path up in that `Shop`'s ancestors, never the top level.
+TEST(RubyConstants, ThePathsRestIsLookedUpInItsOwnersAncestors) {
+    const auto found =
+        edges({{"catalog.rb", "class Catalog\n  class Repo\n    def find\n    end\n  end\nend\n"},
+               {"base.rb", "class Base\n  class Shop < Catalog\n  end\nend\n"},
+               {"shop.rb", kTopShop},
+               {"c.rb", "class C < Base\n  def f\n    Shop::Repo.new.find\n  end\nend\n"}});
+    expect(found, "c.rb:C::f -instantiates[resolved]-> catalog.rb:Catalog::Repo");
+    expect(found, "c.rb:C::f -calls[resolved]-> catalog.rb:Catalog::Repo::find");
+    expect_none(found, "-> shop.rb:");
+}
+
 } // namespace

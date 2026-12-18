@@ -253,8 +253,11 @@ private:
     /// true when each of those has one and all are known.
     bool ruby_on_self(SymRef owner, std::string_view name, extract::RefContext context, int depth,
                       RubySelf& self);
-    Outcome ruby_self_call(SymRef owner, std::string_view name, extract::RefContext context);
+    Outcome ruby_self_call(SymRef owner, std::string_view name, extract::RefContext context,
+                           bool on_class = false); // in a `def self.f`
     void ruby_class_call(std::string_view receiver, Outcome& o) const;
+    /// `cls` or a superclass may have a `new` from `extend M` (facts.scm).
+    bool ruby_extended(SymRef cls, int depth = 0);
     // imports_elixir.cpp
     /// `text` is how Elixir spells a module.
     bool elixir_module_name(std::string_view text) const;

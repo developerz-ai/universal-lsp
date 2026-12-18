@@ -55,6 +55,10 @@ struct ClassInfo {
     /// Ruby: it inherits from what a constant holds (`class Child < Alias`):
     /// which class, and whose `new`, is not known while the class is read.
     bool superclass_unknown = false;
+    /// Ruby: its body hands a class or module to a call the rules do not
+    /// describe (`extend Factory`), or to an ancestor call in `class << self`:
+    /// the class itself may have that one's `new`. The resolver says.
+    bool singleton_elsewhere = false;
     /// Python: what makes its instances, when they are not made the usual way.
     Sym metaclass = kNoId;
     /// Type parameters, in order: a member read through `C<A, B>` sees them

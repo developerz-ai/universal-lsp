@@ -256,6 +256,18 @@ TermId FileTypes::present(TermId type) const {
     return kept == kNoId ? type : kept;
 }
 
+bool FileTypes::null_answers(TermId type) const {
+    type = store_.shallow_const(type);
+    if (rules_.style != Style::ruby || store_.term(type).kind != TermKind::union_) {
+        return false;
+    }
+    return std::ranges::any_of(store_.args(type), [&](TermId m) {
+        const auto& t = store_.term(store_.shallow_const(m));
+        return t.kind == TermKind::prim &&
+               std::ranges::find(rules_.nullish, store_.name(t.name)) != rules_.nullish.end();
+    });
+}
+
 std::string FileTypes::nominal_name(TermId type) const {
     if (exhausted()) {
         return {};

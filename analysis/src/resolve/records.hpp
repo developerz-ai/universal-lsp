@@ -50,6 +50,9 @@ std::vector<std::string_view> python_members(const extract::FileFacts& facts, st
 std::string_view exported_name(const extract::FileFacts& facts, std::uint32_t i,
                                std::string_view bound);
 
+/// The innermost definition around byte `at`, or kNone.
+std::uint32_t definition_at(const extract::FileFacts& facts, std::uint32_t at);
+
 /// Class name, base name, qualified class name, base qualifier, declared order,
 /// and whether the class may not have it (Ruby `include M if x`).
 using BaseEntry =

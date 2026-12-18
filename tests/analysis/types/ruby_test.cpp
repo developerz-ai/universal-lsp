@@ -57,9 +57,10 @@ TEST(TypesRuby, AMethodReturnsItsLastExpression) {
     EXPECT_EQ(result("    case key\n    when 1 then Store.new\n    else Store.new\n    end\n"),
               "::Store");
     EXPECT_EQ(result("    return Store.new if key\n\n    Store.new\n"), "::Store");
-    // `nil` aside, and a branch that raises: a call on either is an error anyway.
-    EXPECT_EQ(result("    Store.new if key\n"), "::Store");
-    EXPECT_EQ(result("    return nil if key\n\n    Store.new\n"), "::Store");
+    // A branch that raises gives nothing to call. One that may give nil is no
+    // proof: nil answers calls of its own (`nil.to_s`).
+    EXPECT_EQ(result("    Store.new if key\n"), "");
+    EXPECT_EQ(result("    return nil if key\n\n    Store.new\n"), "");
     EXPECT_EQ(result("    raise \"no\" unless key\n    Store.new\n"), "::Store");
     EXPECT_EQ(result("    if key\n      raise \"no\"\n    else\n      Store.new\n    end\n"),
               "::Store");

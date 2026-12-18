@@ -108,9 +108,11 @@ return {
 
   -- Tier 3. Ruby declares no types: a local, an instance variable and a
   -- method's result have one only when every value this file gives them has
-  -- it, `nil` aside. Known are instances (`Store.new`, `new` in a class
-  -- method), what this class's methods and `attr_reader`s return, and, across
-  -- files, what a method's last line or `return`s agree on. Unknown:
+  -- it, `nil` aside; a call on one that may be nil names no class (nil answers
+  -- `to_s` and more), one through `&.` does. Known are instances (`Store.new`,
+  -- `new` in a class method), what this class's methods and `attr_reader`s
+  -- return, and, across files, what a method's last line or `return`s agree
+  -- on. Unknown:
   -- parameters, block arguments, an `attr_accessor`'s variable, a module's
   -- `self`, literals' methods, anything a gem or a DSL decides.
   types = {
@@ -150,7 +152,9 @@ return {
       { node = "scope_resolution", role = "identifier", constant = true },
       { node = "instance_variable", role = "member" },
       { node = "self", role = "self" },
-      { node = "call", role = "call", object = "receiver", property = "method", arguments = "arguments" },
+      -- `x&.m` (optional): sent to what `x` is besides nil.
+      { node = "call", role = "call", object = "receiver", property = "method", arguments = "arguments",
+        optional = true, operators = { "&." } },
 
       { node = "assignment", role = "binding", name = "left", value = "right", assign = true },
       {

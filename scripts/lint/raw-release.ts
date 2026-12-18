@@ -41,27 +41,37 @@ const RELEASES: RegExp[] = [
   /(?<!=\s*|operator\s*)\b(delete)\b(?:\s*\[\s*\])?\s+[\w*(:]/,
 ];
 const LOCK = /^\s*(?:\(void\)\s*)?([\w.>-]+?)(?:\.|->)((?:un)?lock(?:_shared)?)\s*\(\s*\)\s*;/;
-const LOCK_OWNER = /\bstd::(?:unique|shared)_lock(?:<[^;]*?>)?\s*[&(]?\s*(\w+)|[\n{}();]/g;
+const LOCK_OWNER =
+  /\bstd::(?:unique|shared)_lock(?:<[^;]*?>)?\s*[&(]?\s*(\w+)|\bstd::(?:recursive_|shared_|recursive_timed_|shared_timed_|timed_)?mutex\s*[&*]?\s*(\w+)|[\n{}();]/g;
 
 /** For each line, the std::unique_lock and std::shared_lock names the scopes around it declare. */
 function lockOwners(text: string): Array<Set<string>> {
-  const scopes: string[][] = [[]];
+  const scopes: Map<string, boolean>[] = [new Map()];
   const around: number[] = []; // the open parentheses each scope stands in: a lambda's body
-  let [parens, parameters] = [0, [] as string[]]; // a parameter belongs to the body that follows
-  const names = () => new Set(scopes.flat());
+  let [parens, parameters] = [0, new Map<string, boolean>()]; // a parameter belongs to the body that follows
+  const names = () =>
+    new Set(
+      [...new Map(scopes.flatMap((scope) => [...scope]))]
+        .filter(([, owner]) => owner)
+        .map(([name]) => name),
+    );
   const lines = [names()];
-  for (const [token, name] of text.matchAll(LOCK_OWNER)) {
-    if (name) (parens > 0 ? parameters : (scopes.at(-1) as string[])).push(name);
+  for (const [token, owner, mutex] of text.matchAll(LOCK_OWNER)) {
+    const name = owner ?? mutex;
+    // Whitespace in a declaration may span lines. Keep the line index aligned
+    // before adding the owner, whose name occurs at the end of this token.
+    if (name) for (const char of token) if (char === '\n') lines.push(names());
+    if (name) (parens > 0 ? parameters : scopes.at(-1))?.set(name, Boolean(owner));
     else if (token === '(') parens++;
     else if (token === ')') parens = Math.max(0, parens - 1);
     else if (token === '{') {
       scopes.push(parameters);
       around.push(parens);
-      [parens, parameters] = [0, []];
+      [parens, parameters] = [0, new Map()];
     } else if (token === '}' && scopes.length > 1) {
       scopes.pop();
       parens = around.pop() ?? 0;
-    } else if (token === ';' && parens === 0) parameters = [];
+    } else if (token === ';' && parens === 0) parameters = new Map();
     else if (token === '\n') lines.push(names());
   }
   return lines;

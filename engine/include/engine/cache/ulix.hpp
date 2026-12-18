@@ -28,6 +28,11 @@
 
 namespace ulsp::cache {
 
+/// 25: C++ binding cv qualifier flags in FACTS entries.
+/// 24: C++ parameter declaration offsets in FACTS entries.
+/// 23: C++ parameter type columns in FACTS entries.
+/// 22: C++ member type alias columns in FACTS entries.
+/// 21: C++ template parameter names and default type columns in FACTS entries.
 /// 20: cpp.arity.shape and cpp.angled in FACTS entries, the `defines` edge kind.
 /// 0.4.0 wrote that layout as 19. Guard: engine_cache_test
 /// CacheLayout.ChangesOnlyWithItsFormatNumber.
@@ -38,7 +43,7 @@ namespace ulsp::cache {
 /// 18: the C++ scope columns of FACTS entries, plus the namespace alias columns
 /// that #223 added without a bump. A format 16 or 17 cache may therefore hold
 /// either layout; nothing but this number tells them apart.
-inline constexpr std::uint32_t ulix_format = 20;
+inline constexpr std::uint32_t ulix_format = 25;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

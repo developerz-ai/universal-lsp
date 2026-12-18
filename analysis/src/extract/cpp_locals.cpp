@@ -1,6 +1,27 @@
 #include "cpp_locals.hpp"
 
 namespace ulsp::analysis::extract::detail {
+
+std::string_view floating_literal_type(std::string_view text) {
+    if (text.empty())
+        return "?";
+    std::string_view type = "@double";
+    if (text.back() == 'f' || text.back() == 'F') {
+        type = "@float";
+        text.remove_suffix(1);
+    } else if (text.back() == 'l' || text.back() == 'L') {
+        type = "@long double";
+        text.remove_suffix(1);
+    }
+    const bool hex = text.starts_with("0x") || text.starts_with("0X");
+    if ((hex && (text.find_first_of("pP") == text.npos ||
+                 text.find_first_not_of("0123456789abcdefABCDEFxXpP.+-'") != text.npos)) ||
+        (!hex && (text.find_first_of(".eE") == text.npos ||
+                  text.find_first_not_of("0123456789.eE+-'") != text.npos)))
+        return "?";
+    return type;
+}
+
 namespace {
 
 void drop_rows(Refs& refs, const std::vector<std::uint8_t>& drop) {
@@ -104,8 +125,6 @@ void CppLocals::bind_arguments(FileFacts& facts, Interner& intern) const {
             cpp.argument_call.push_back(r);
             cpp.argument_type.push_back(intern(type));
         };
-        bool known = false;
-        bool unknown = false;
         for (; a < arguments_.size() && arguments_[a].call == call; ++a) {
             auto type = arguments_[a].type;
             if (!arguments_[a].variable.empty()) {
@@ -114,14 +133,9 @@ void CppLocals::bind_arguments(FileFacts& facts, Interner& intern) const {
                     return true;
                 });
             }
-            unknown = unknown || type == "?";
-            if (known_call && !type.empty() && type != "?") {
-                known = true;
-                add(type);
+            if (known_call) {
+                add(type.empty() ? "?" : type);
             }
-        }
-        if (unknown && known) {
-            add("?");
         }
     }
 }

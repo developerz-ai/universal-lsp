@@ -103,7 +103,8 @@ resolve::MovedRows Materializer::sync_nodes(FileId file, std::string_view path,
     for (std::uint32_t d = 0; d < keys.size(); ++d) {
         const auto h = keys[d].hash();
         GraphId id = 0;
-        if (const auto old = before_by_key.find(h); old != before_by_key.end()) {
+        if (const auto old = before_by_key.find(h);
+            old != before_by_key.end() && old->second != 0) {
             id = old->second;
             before_by_key.erase(old);
             ++stats_.nodes_kept;
@@ -122,7 +123,9 @@ resolve::MovedRows Materializer::sync_nodes(FileId file, std::string_view path,
         hashes[d] = h;
     }
     for (const auto& [key, id] : before_by_key) {
-        remove_node(id, file);
+        if (id != 0) {
+            remove_node(id, file);
+        }
     }
     fn.keys = std::move(hashes);
     const auto before = std::exchange(fn.defs, std::move(defs));
@@ -134,6 +137,9 @@ resolve::MovedRows Materializer::moved_rows(FileId file, std::span<const GraphId
     resolve::MovedRows moved;
     FlatSet<FileId> readers;
     for (std::uint32_t d = 0; d < before.size(); ++d) {
+        if (before[d] == 0) {
+            continue;
+        }
         const auto now = owner_.find(before[d]);
         if (now != owner_.end() && now->second.def == d) {
             continue;
@@ -182,6 +188,26 @@ void Materializer::settle_kinds() {
     }
 }
 
+bool Materializer::set_definition_visible(SymRef ref, const extract::FileFacts& facts,
+                                          bool visible) {
+    auto& id = files_.at(ref.file).defs.at(ref.def);
+    if ((id != 0) == visible) {
+        return false;
+    }
+    FileWrite write(sink_);
+    if (visible) {
+        id = sink_.add_node(kind_of(facts, ref.def), Provenance::resolved);
+        owner_[id] = ref;
+        ++stats_.nodes_added;
+    } else {
+        remove_node(id, ref.file);
+        id = 0;
+    }
+    cut_.insert(ref.file);
+    write.commit();
+    return true;
+}
+
 void Materializer::remove_file(FileId file) {
     if (file >= files_.size() || files_[file].file == 0) {
         throw core::InvariantError("graph::Materializer::remove_file",
@@ -191,7 +217,9 @@ void Materializer::remove_file(FileId file) {
     FileWrite write(sink_);
     auto& fn = files_[file];
     for (const auto id : fn.defs) {
-        remove_node(id, file);
+        if (id != 0) {
+            remove_node(id, file);
+        }
     }
     remove_node(fn.file, file);
     fn = FileNodes{};
@@ -241,9 +269,11 @@ void Materializer::restore_nodes(FileId file, std::string_view path,
     fn.defs.assign(def_nodes.begin(), def_nodes.end());
     fn.keys.reserve(keys.size());
     for (std::uint32_t d = 0; d < keys.size(); ++d) {
-        restored_.emplace_back(def_nodes[d], node_kind(facts.defs.kind[d]));
         fn.keys.push_back(keys[d].hash());
-        owner_[def_nodes[d]] = {file, d};
+        if (def_nodes[d] != 0) {
+            restored_.emplace_back(def_nodes[d], node_kind(facts.defs.kind[d]));
+            owner_[def_nodes[d]] = {file, d};
+        }
     }
 }
 
@@ -270,6 +300,9 @@ void Materializer::restore_edges(FileId file, std::span<const resolve::ResolvedE
     unique.reserve(edges.size());
     for (const auto& e : edges) {
         const auto key = key_of(fn, e);
+        if (key.from == 0 || key.to == 0) {
+            continue;
+        }
         if (seen.insert(key).second) {
             unique.push_back({key.from, key.to, key.kind, key.provenance, key.candidates});
         }
@@ -303,7 +336,9 @@ Materializer::owned(const FileNodes& fn) const {
     };
     add(fn.file);
     for (const auto d : fn.defs) {
-        add(d);
+        if (d != 0) {
+            add(d);
+        }
     }
     return out;
 }
@@ -315,6 +350,9 @@ void Materializer::sync_edges(FileId file, std::span<const resolve::ResolvedEdge
     ankerl::unordered_dense::set<EdgeKey, EdgeKeyHash> next;
     for (const auto& e : edges) {
         const EdgeKey key = key_of(fn, e);
+        if (key.from == 0 || key.to == 0) {
+            continue;
+        }
         if (!next.insert(key).second) {
             continue;
         }

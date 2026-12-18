@@ -220,13 +220,26 @@ Outcome Lookup::cpp_find_bare(std::string_view text, RefContext context, std::ui
         parked.kind = Outcome::Kind::parked;
         return parked;
     }
-    // Not in view: whoever the name alone suggests, and never for certain
-    // unless it is this file's own.
+    // Not in view: name-only candidates are certain only in this file.
     auto o = chain(text, context, enclosing);
-    if (o.certain() &&
-        (o.targets.front().file != file_ || cpp().excluded(o.targets.front(), at_))) {
-        o.demote();
+    if (std::ranges::any_of(o.targets, [&](SymRef target) {
+            return (rec(target.file).surface().defs.modifiers[target.def] & extract::kCppFriend) !=
+                   0;
+        })) {
+        const auto provenance = o.provenance;
+        std::erase_if(o.targets, [&](SymRef target) {
+            return (rec(target.file).surface().defs.modifiers[target.def] & extract::kCppFriend) !=
+                   0;
+        });
+        if (o.targets.empty()) {
+            o.kind = Outcome::Kind::parked;
+            o.count = 0;
+            return o;
+        }
+        o = Outcome::of(std::move(o.targets), provenance);
     }
+    if (o.certain() && (o.targets.front().file != file_ || cpp().excluded(o.targets.front(), at_)))
+        o.demote();
     return o;
 }
 

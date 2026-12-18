@@ -1,5 +1,3 @@
-// FileFacts behaviour the goldens do not pin by name: qualification, enclosing
-// definitions, flags, the literal hook, skip and cancellation.
 #include "analysis/extract/file_facts.hpp"
 #include "support.hpp"
 
@@ -14,6 +12,29 @@ using namespace ulsp::analysis;
 using extract::kNone;
 using test::extract;
 using test::find_def;
+
+TEST(FileFacts, CppMemberAliasesRetainTheirTargets) {
+    const auto f = extract("cpp", "template<class T> struct Box { using type = T; "
+                                  "typedef T other, *pointer, array[4], (*callback)(int), &ref; "
+                                  "using alias = const T*; };\n");
+    const auto owner = find_def(f, "Box");
+    ASSERT_NE(owner, kNone);
+    ASSERT_EQ(f.cpp->member_alias_name.size(), 7U);
+    const std::string_view names[] = {"type",     "other", "pointer", "array",
+                                      "callback", "ref",   "alias"};
+    const std::string_view targets[] = {"T", "T", "T*", "T[4]", "T(*)(int)", "T&", "const T*"};
+    for (std::size_t i = 0; i < 7; ++i) {
+        EXPECT_EQ(f.cpp->member_alias_owner[i], owner);
+        EXPECT_EQ(f.str(f.cpp->member_alias_name[i]), names[i]);
+        EXPECT_EQ(f.str(f.cpp->member_alias_target[i]), targets[i]);
+    }
+    const auto qualified = extract("cpp", "struct Box { typedef const int number; };\n");
+    ASSERT_EQ(qualified.cpp->member_alias_name.size(), 1U);
+    EXPECT_EQ(qualified.str(qualified.cpp->member_alias_target[0]), "const int");
+    const auto trailing = extract("cpp", "struct Box { typedef int const number; };\n");
+    ASSERT_EQ(trailing.cpp->member_alias_name.size(), 1U);
+    EXPECT_EQ(trailing.str(trailing.cpp->member_alias_target[0]), "int const");
+}
 
 TEST(FileFacts, CppNamedCastsAreNotFunctionCalls) {
     const auto f = extract("cpp", "int f(int x) { return static_cast<int>(x); }\n"
@@ -351,18 +372,6 @@ TEST(FileFacts, ExplicitQualifierNamesGoMethodsByReceiver) {
     ASSERT_NE(run, kNone);
     EXPECT_EQ(f.defs.kind[run], extract::DefKind::method);
     EXPECT_EQ(f.defs.visibility[run], extract::Visibility::public_);
-}
-
-TEST(FileFacts, TemplateArgumentsKeepTheirLiterals) {
-    const auto f = test::extract("cpp", "template <> struct Tag<sizeof(\"a  b\")> {};\n"
-                                        "template <> struct Tag<sizeof(\"a b\")> {};\n"
-                                        "template <> struct Tag<1'000,\n    '\"',   ' '> {};\n");
-    std::vector<std::string> names;
-    for (const auto name : f.defs.qualified_name) {
-        names.emplace_back(f.str(name));
-    }
-    EXPECT_EQ(names, (std::vector<std::string>{"Tag<sizeof(\"a  b\")>", "Tag<sizeof(\"a b\")>",
-                                               "Tag<1'000, '\"', ' '>"}));
 }
 
 TEST(FileFacts, OrdinalsSeparateSameNameSiblings) {

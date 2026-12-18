@@ -1,6 +1,9 @@
 #include "records.hpp"
 
 #include "analysis/parse/language_registry.hpp"
+#include "cpp_paths.hpp"
+#include "engine/core/hash.hpp"
+#include "file_set.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -8,6 +11,7 @@
 namespace ulsp::analysis::resolve {
 
 using extract::kNone;
+using extract::Span;
 
 const extract::ExtractionRules& rules_of(std::string_view lang) {
     static const extract::ExtractionRules none;
@@ -169,6 +173,118 @@ std::vector<std::pair<std::string, std::string>> import_bindings(const extract::
     }
     std::ranges::sort(out);
     return out;
+}
+
+std::uint64_t include_signature(const StringPool& strings, const FileRecord& record,
+                                const FileSet& files) {
+    const auto& facts = record.surface();
+    const auto& owners = *record.cpp_owners;
+
+    struct Event {
+        std::uint32_t at;
+        bool ordered;
+        std::string text;
+    };
+
+    std::vector<Event> events;
+    const auto add = [&](std::uint32_t at, bool ordered, std::string_view what, auto&&... parts) {
+        std::string text(what);
+        ((text += '\x1f', text += parts), ...);
+        events.push_back({at, ordered, std::move(text)});
+    };
+    const auto kind = [](extract::CppScope scope) {
+        return std::to_string(static_cast<unsigned>(scope));
+    };
+    for (std::size_t i = 0; i < facts.imports.size(); ++i) {
+        const auto spec = facts.str(facts.imports.spec[i]);
+        if (!files.by_basename(paths::basename(spec)).empty()) {
+            add(facts.imports.range[i].bytes.begin, true, "include", spec);
+        }
+    }
+    const auto& directives = facts.namespace_directives;
+    for (std::size_t i = 0; i < directives.size(); ++i) {
+        add(directives.statement[i].begin, true, "directive", facts.str(directives.name[i]),
+            kind(directives.scope_kind[i]), strings.str(owners.directives[i]));
+    }
+    const auto& aliases = facts.namespace_aliases;
+    for (std::size_t i = 0; i < aliases.size(); ++i) {
+        add(aliases.statement[i].begin, true, "alias", facts.str(aliases.name[i]),
+            facts.str(aliases.target[i]), kind(aliases.scope_kind[i]),
+            strings.str(owners.aliases[i]));
+    }
+    const auto& usings = facts.cpp->usings;
+    for (std::size_t i = 0; i < usings.size(); ++i) {
+        add(usings.statement[i].begin, true, usings.enumerators[i] != 0 ? "enum" : "using",
+            facts.str(usings.path[i]), kind(usings.scope_kind[i]), strings.str(owners.usings[i]));
+    }
+    // Position decides nothing for these two: what they hold does.
+    for (const auto row : facts.cpp->inline_namespaces) {
+        add(facts.defs.range[row].bytes.begin, false, "inline",
+            facts.str(facts.defs.qualified_name[row]));
+    }
+    for (std::size_t i = 0; i < facts.cpp->template_definition.size(); ++i) {
+        const auto row = facts.cpp->template_definition[i];
+        add(facts.defs.range[row].bytes.begin, false, "template",
+            facts.str(facts.defs.qualified_name[row]), facts.str(facts.cpp->template_kinds[i]));
+    }
+    for (std::size_t i = 0; i < facts.cpp->template_default_owner.size(); ++i) {
+        const auto row = facts.cpp->template_definition[facts.cpp->template_default_owner[i]];
+        add(facts.defs.range[row].bytes.begin, false, "template default",
+            facts.str(facts.defs.qualified_name[row]),
+            std::to_string(facts.cpp->template_default_parameter[i]),
+            facts.str(facts.cpp->template_default_type[i]));
+    }
+    for (std::size_t i = 0; i < facts.cpp->template_parameter_owner.size(); ++i) {
+        const auto row = facts.cpp->template_definition[facts.cpp->template_parameter_owner[i]];
+        add(facts.defs.range[row].bytes.begin, false, "template parameter",
+            facts.str(facts.defs.qualified_name[row]),
+            std::to_string(facts.cpp->template_parameter_index[i]),
+            facts.str(facts.cpp->template_parameter_name[i]));
+    }
+    for (std::size_t i = 0; i < facts.cpp->member_alias_owner.size(); ++i) {
+        const auto row = facts.cpp->member_alias_owner[i];
+        add(facts.defs.range[row].bytes.begin, false, "member alias",
+            facts.str(facts.defs.qualified_name[row]), facts.str(facts.cpp->member_alias_name[i]),
+            facts.str(facts.cpp->member_alias_target[i]));
+    }
+    for (std::size_t i = 0; i < facts.cpp->conditionals.size(); ++i) {
+        const auto region = facts.cpp->conditionals[i];
+        add(region.begin, false, "#if", std::to_string(facts.cpp->condition[i]));
+        add(region.end, false, "#endif");
+    }
+    // What the regions hold, in one pass: both ascend, and regions nest.
+    std::vector<Span> open;
+    std::size_t region = 0;
+    const auto& regions = facts.cpp->conditionals;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        const auto at = facts.defs.range[d].bytes;
+        for (; region < regions.size() && regions[region].begin <= at.begin; ++region) {
+            open.push_back(regions[region]);
+        }
+        std::erase_if(open, [&](Span r) { return r.end <= at.begin; });
+        if (const auto around =
+                std::ranges::count_if(open, [&](Span r) { return at.end <= r.end; });
+            around != 0) {
+            add(at.begin, false, "guarded", facts.str(facts.defs.qualified_name[d]),
+                std::to_string(around));
+        }
+    }
+    std::ranges::stable_sort(events, {}, &Event::at);
+    std::uint64_t names = 0;
+    std::uint32_t next = 0;
+    std::string all(facts.cpp->include_once ? "once" : "");
+    all += facts.cpp_preproc_sensitive || facts.unparsed || facts.partial ? "?" : "";
+    for (const auto& event : events) {
+        while (next < facts.defs.size() && facts.defs.name_range[next].bytes.end <= event.at) {
+            names = names * 31 + core::hash64(facts.str(facts.defs.qualified_name[next++]));
+        }
+        all += '\n';
+        all += event.text;
+        if (event.ordered) {
+            all += '\x1f' + std::to_string(names);
+        }
+    }
+    return core::hash64(all);
 }
 
 } // namespace ulsp::analysis::resolve

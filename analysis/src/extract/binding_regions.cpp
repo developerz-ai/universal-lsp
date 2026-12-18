@@ -126,7 +126,12 @@ Declared pattern_regions(TSNode instance, Span block) {
     }
     // `if (!(o instanceof Repo r)) return;`: what follows in its block has `r`.
     const bool guards = type == "if_statement" && jumps(then) && in_block(up);
-    return {guards ? after : Span{}, {begin, block.end}};
+    const auto alternative = branches ? field(up, "alternative") : TSNode{};
+    const auto region = !ts_node_is_null(alternative)
+                            ? Span{ts_node_start_byte(alternative),
+                                   guards ? block.end : ts_node_end_byte(alternative)}
+                            : (guards ? after : Span{});
+    return {region, {begin, block.end}};
 }
 
 // The innermost block or closure between `outer` and `name` that declares it;

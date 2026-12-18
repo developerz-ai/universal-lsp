@@ -1,6 +1,7 @@
 // Overloads: a C++ call is certain only when its argument count, with defaults
 // and variadics, leaves exactly one function.
 #include "cpp_targets.hpp"
+#include "support.hpp"
 
 #include <gtest/gtest.h>
 
@@ -109,6 +110,18 @@ TEST(CppOverloads, DefaultsAndVariadicsCount) {
                        {"main.cpp", "#include \"f.hpp\"\nvoid f(int a, int b) {}\n"
                                     "void run() { f(1); }\n"}}),
               Targets{"main.cpp:2"});
+}
+
+TEST(CppOverloads, RawStringMarkersAreNotDirectives) {
+    for (const std::string marker : {"%:define X 1",
+                                     "?"
+                                     "?=if X",
+                                     "#def\\\nine X 1"}) {
+        SCOPED_TRACE(marker);
+        const auto source = "const char* text = R\"tag(\n" + marker + "\n)tag\";\n";
+        EXPECT_FALSE(test::extract("cpp", source).cpp_preproc_sensitive);
+        EXPECT_TRUE(test::extract("cpp", marker + "\n").cpp_preproc_sensitive);
+    }
 }
 
 // `b::f`'s default is not `a::f`'s, nor is one this file never reads.

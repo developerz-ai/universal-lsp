@@ -31,6 +31,14 @@ namespace ulsp::analysis::extract {
 
 inline constexpr std::uint32_t kNone = std::numeric_limits<std::uint32_t>::max();
 
+/// A positional C# record property whose base may already supply it.
+/// Persisted in Defs::modifiers for cross-file resolution.
+inline constexpr std::uint16_t kCsharpRecordPropertyCandidate = 1U << 9U;
+/// An explicitly declared C# property, distinct from a field.
+inline constexpr std::uint16_t kCsharpProperty = 1U << 10U;
+/// A function declared as a friend inside a C++ class.
+inline constexpr std::uint16_t kCppFriend = 1U << 11U;
+
 struct StrRef {
     std::uint32_t offset = 0;
     std::uint32_t length = 0;
@@ -154,6 +162,9 @@ struct Bindings {
     /// C++: byte offset of the type's name, the place it is looked up from.
     /// Absent for other languages.
     std::vector<std::uint32_t> at;
+    /// C++ receiver cv flags: const = 1, volatile = 2, unknown = 4.
+    /// One per binding for C++, absent for other languages.
+    std::vector<std::uint8_t> cpp_cv;
     /// The closure or block that declares the name, empty when all of `scope`
     /// sees it. Absent when that is so for every binding.
     std::vector<Span> region;
@@ -260,6 +271,12 @@ namespace cpp_shape {
 inline constexpr std::uint8_t body = 1;
 /// C: `static`. A C++ one is Visibility::file.
 inline constexpr std::uint8_t internal = 2;
+/// Member declaration has an rvalue ref-qualifier.
+inline constexpr std::uint8_t rvalue_qualified = 4;
+/// Member declaration has a const qualifier.
+inline constexpr std::uint8_t const_qualified = 8;
+/// A template head has only unconstrained type parameters and no requires-clause.
+inline constexpr std::uint8_t simple_template = 16;
 } // namespace cpp_shape
 
 /// How many arguments calls pass and functions take. A row the syntax does not
@@ -297,11 +314,31 @@ struct CppFacts {
     std::vector<std::uint32_t> condition;
     /// Definition rows of inline namespaces, sorted.
     std::vector<std::uint32_t> inline_namespaces;
+    /// Template definition rows and parameter kinds: t (type), v (value), m
+    /// (template); uppercase denotes a pack. Empty means an explicit specialization.
+    std::vector<std::uint32_t> template_definition;
+    std::vector<StrRef> template_kinds;
+    /// Named parameters, ordered by template row and parameter index. Unnamed ones are absent.
+    std::vector<std::uint32_t> template_parameter_owner;
+    std::vector<std::uint32_t> template_parameter_index;
+    std::vector<StrRef> template_parameter_name;
+    /// Sparse type and template defaults, indexed by template row and parameter index.
+    std::vector<std::uint32_t> template_default_owner;
+    std::vector<std::uint32_t> template_default_parameter;
+    std::vector<StrRef> template_default_type;
+    /// Member type aliases, indexed by the enclosing class definition row.
+    std::vector<std::uint32_t> member_alias_owner;
+    std::vector<StrRef> member_alias_name;
+    std::vector<StrRef> member_alias_target;
     /// Argument-dependent lookup: (call reference row, a class-typed
     /// argument's type as spelled), sorted by row; `?` for an argument whose
     /// type the file does not show.
     std::vector<std::uint32_t> argument_call;
     std::vector<StrRef> argument_type;
+    /// Definition indices and corresponding normalized declarator type spellings.
+    std::vector<std::uint32_t> parameter_owner;
+    std::vector<StrRef> parameter_type;
+    std::vector<std::uint32_t> parameter_offset;
     CppArity arity;
     /// Rows of the `#include <...>`s among the imports, sorted; the others are
     /// quoted.

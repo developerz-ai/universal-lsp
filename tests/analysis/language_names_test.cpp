@@ -177,6 +177,39 @@ TEST(ElixirNames, AnAliasChainAlsoGivesTheFileImportEdge) {
                                          "  alias S.Repo\n  def go(), do: Repo.get()\nend\n"}});
     expect(literal, "u.ex -imports[resolved]-> repo.ex");
     EXPECT_EQ(chained, literal);
+    const auto trailing = edges({{"repo.ex", kRepo},
+                                 {"u.ex", "defmodule U do\n  alias Shop, as: S\n"
+                                          "  alias S.Repo\n  def go(), do: Repo.get()\nend\n"
+                                          "alias Other.Module\n"}});
+    expect(trailing, "u.ex -imports[resolved]-> repo.ex");
+    expect(trailing, "u.ex:U.go -calls[resolved]-> repo.ex:Shop.Repo.get");
+}
+
+TEST(ElixirNames, ImportAliasesAreExpandedAtTheirDeclaration) {
+    const std::string other = "defmodule Other.Repo do\nend\n";
+    for (const std::string after : {"alias Other.Module\n", ""}) {
+        SCOPED_TRACE(after);
+        const auto found = edges({{"repo.ex", kRepo},
+                                  {"other.ex", other},
+                                  {"u.ex", "defmodule U do\n  alias Shop, as: S\n"
+                                           "  alias S.Repo\n  alias Other, as: S\nend\n" +
+                                               after}});
+        expect(found, "u.ex -imports[resolved]-> repo.ex");
+        expect_no(found, "u.ex -imports[resolved]-> other.ex");
+    }
+}
+
+TEST(ElixirNames, SingleSegmentAliasChainResolvesAtDeclaration) {
+    graph::CodeGraph g;
+    test::load(g, {{"shop.ex", "defmodule Shop do\nend\n"},
+                   {"other.ex", "defmodule Other do\nend\n"},
+                   {"u.ex", "defmodule U do\n  alias Shop, as: S\n"
+                            "  alias S, as: Store\n  alias Other, as: S\nend\n"}});
+    const auto& resolver = g.resolver();
+    const auto imports = resolver.resolution(*resolver.find("u.ex")).imports;
+    ASSERT_EQ(imports.size(), 3U);
+    EXPECT_EQ(imports[1].targets, std::vector<resolve::FileId>{*resolver.find("shop.ex")});
+    EXPECT_FALSE(imports[1].external);
 }
 
 TEST(ElixirNames, APrivateFunctionHasNoRemoteCaller) {
@@ -350,11 +383,18 @@ TEST(CSharpNames, ABaseSeenWithoutThePropertyLeavesItToTheRecord) {
     };
     EXPECT_TRUE(has("record Base(int Key);"));
     EXPECT_TRUE(has("record Base(int Key) { public int Other { get; } }"));
+    for (const std::string inherited :
+         {"record Base(int Id);", "record Base(int Key) { public int Id { get; } }"}) {
+        EXPECT_FALSE(has(inherited)) << inherited;
+    }
     for (const std::string unproven :
-         {"", "record Base(int Id);", "record Base(int Key) { public int Id { get; } }",
-          "record Base(int Key) : Root(Key);", "partial record Base(int Key);",
+         {"", "record Base(int Key) : Root(Key);", "partial record Base(int Key);",
           "class Outer { record Base(int Key); }"}) {
-        EXPECT_FALSE(has(unproven)) << unproven;
+        const auto facts =
+            test::extract("csharp", unproven + "\nrecord Item(int Id) : Base(Id);\n");
+        const auto candidate = test::find_def(facts, "Item.Id");
+        ASSERT_NE(candidate, extract::kNone) << unproven;
+        EXPECT_NE(facts.defs.modifiers[candidate] & extract::kCsharpRecordPropertyCandidate, 0);
     }
 }
 

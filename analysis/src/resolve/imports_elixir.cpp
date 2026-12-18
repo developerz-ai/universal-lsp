@@ -26,7 +26,8 @@ bool module_kind(DefKind kind) {
 
 /// The file-level counterpart of Lookup::elixir_module: the same alias chain
 /// on the spec's first segment, read from the importing file's import rows.
-std::string expand_import(std::string_view spec, std::string_view importer, const Workspace& ws) {
+std::string expand_import(std::string_view spec, std::string_view importer,
+                          std::optional<std::uint32_t> row, const Workspace& ws) {
     std::string whole(spec);
     const auto file = ws.files.find(importer);
     if (file == std::nullopt || !ws.files.live(*file) || *file >= ws.records.size() ||
@@ -35,13 +36,13 @@ std::string expand_import(std::string_view spec, std::string_view importer, cons
     }
     const auto& facts = *ws.records[*file].source->full();
     const auto& im = facts.imports;
-    // The spec is read at the end of the file: every alias above it is visible.
-    auto at = im.range.empty() ? std::uint32_t{0} : im.range.back().bytes.end;
+    // Read the directive at its own row, before its lexical scope has ended.
+    if (!row || *row >= im.size()) {
+        return whole;
+    }
+    auto at = im.range[*row].bytes.begin;
     for (std::uint32_t pass = 0; pass < 8; ++pass) {
         const auto dot = whole.find('.');
-        if (dot == std::string::npos) {
-            break;
-        }
         const auto prefix = std::string_view(whole).substr(0, dot);
         std::uint32_t from = 0;
         std::uint32_t alias = extract::kNone;
@@ -64,7 +65,8 @@ std::string expand_import(std::string_view spec, std::string_view importer, cons
         // `imp.original` is the fully expanded target of an alias row; using
         // it instead of re-parsing the written spec also handles chains of
         // aliases (`alias S.Repo` after `alias Shop, as: S`).
-        whole = ws.records[*file].imports[alias].original + whole.substr(dot);
+        whole = ws.records[*file].imports[alias].original +
+                (dot == std::string::npos ? std::string{} : whole.substr(dot));
         at = im.range[alias].bytes.begin;
     }
     return whole;
@@ -73,7 +75,7 @@ std::string expand_import(std::string_view spec, std::string_view importer, cons
 ImportResolution detail::resolve_elixir(const ImportRequest& r, const Workspace& ws) {
     ImportResolution out;
     out.original = std::string(r.spec);
-    const auto expanded = expand_import(r.spec, r.importer, ws);
+    const auto expanded = expand_import(r.spec, r.importer, r.row, ws);
     if (const auto sid = ws.strings.find(expanded)) {
         for (const auto& e : ws.names.by_qname(*sid)) {
             if (module_kind(e.kind) && ws.records[e.ref.file].language == r.language &&

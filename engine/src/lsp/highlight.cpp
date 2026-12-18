@@ -322,17 +322,23 @@ std::vector<Highlight> highlight_tree(HighlightRequest request, const parse::Lan
         request.to = std::max(request.to, out.back().end);
     }
     const auto queries = language.queries();
-    if (queries.injections() == nullptr || request.registry == nullptr ||
-        depth == kMaxInjectionDepth) {
+    const auto* injections = queries.injections();
+    if (injections == nullptr || request.registry == nullptr || depth == kMaxInjectionDepth) {
         return out;
     }
-    // A host capture can begin before the range (ERB's `<b>` around `[0, 9)`),
-    // so tree-sitter must see the whole tree. The guests it finds are still
-    // clipped to the range below: an injection outside it must not paint.
+    // Combined injections need every segment to parse their shared guest tree.
+    // Otherwise a byte range retains matches enclosing the requested bytes.
     parse::RunOptions injection_options{
         .match_limit = kMatchLimit, .stop = request.stop, .locals = nullptr};
-    const auto scan =
-        parse::find_injections(*queries.injections(), root, request.source, injection_options);
+    bool combined = false;
+    for (std::uint32_t i = 0; i < injections->pattern_count(); ++i) {
+        combined = combined || injections->property(i, "injection.combined").has_value();
+    }
+    if (!combined) {
+        injection_options.from = request.from;
+        injection_options.to = request.to;
+    }
+    const auto scan = parse::find_injections(*injections, root, request.source, injection_options);
     check(scan.run);
     std::vector<Guest> guests;
     for (const auto& region : scan.regions) {

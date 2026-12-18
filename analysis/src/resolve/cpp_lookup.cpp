@@ -1,5 +1,7 @@
 #include "cpp_lookup.hpp"
 
+#include "analysis/grammars.hpp"
+#include "analysis/parse/ts_handles.hpp"
 #include "cpp_entities.hpp"
 #include "cpp_paths.hpp"
 #include "lookup.hpp"
@@ -14,22 +16,106 @@ using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
 
-namespace {
+std::optional<std::size_t>
+cpp_syntax_arguments(std::string_view text, std::size_t open,
+                     const std::function<bool(std::size_t, std::string_view)>& visit) {
+    if (open >= text.size()) {
+        return std::nullopt;
+    }
+    const auto* grammar = find_grammar("cpp");
+    if (grammar == nullptr) {
+        return std::nullopt;
+    }
+    constexpr std::string_view prefix = "using __ulsp = __ulsp";
+    const std::string source = std::string(prefix) + std::string(text.substr(open)) + ";";
+    parse::ParserHandle parser{ts_parser_new()};
+    if (!ts_parser_set_language(parser.get(), grammar->language)) {
+        return std::nullopt;
+    }
+    parse::TreeHandle tree{ts_parser_parse_string(parser.get(), nullptr, source.data(),
+                                                  static_cast<std::uint32_t>(source.size()))};
+    if (!tree) {
+        return std::nullopt;
+    }
+    auto find_list = [&](auto&& self, TSNode node) -> TSNode {
+        if (std::string_view(ts_node_type(node)) == "template_argument_list" &&
+            ts_node_start_byte(node) == prefix.size()) {
+            return node;
+        }
+        for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
+            const auto found = self(self, ts_node_named_child(node, i));
+            if (!ts_node_is_null(found)) {
+                return found;
+            }
+        }
+        return TSNode{};
+    };
+    auto list = find_list(find_list, ts_tree_root_node(tree.get()));
+    if (!ts_node_is_null(list) && ts_node_has_error(list)) {
+        std::string repaired = source;
+        std::size_t start = prefix.size() + 1;
+        bool changed = false;
+        for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
+            const auto child = ts_node_child(list, i);
+            const auto kind = std::string_view(ts_node_type(child));
+            if (kind != "," && kind != ">") {
+                continue;
+            }
+            const auto end = ts_node_start_byte(child);
+            const auto arg = std::string_view(source).substr(start, end - start);
+            const std::string standalone = "using __ulsp = " + std::string(arg) + ";";
+            parse::TreeHandle type_tree{
+                ts_parser_parse_string(parser.get(), nullptr, standalone.data(),
+                                       static_cast<std::uint32_t>(standalone.size()))};
+            if (type_tree &&
+                cpp_valid_member_function(ts_tree_root_node(type_tree.get()), standalone) &&
+                end > start) {
+                std::fill(repaired.begin() + static_cast<std::ptrdiff_t>(start),
+                          repaired.begin() + static_cast<std::ptrdiff_t>(end), ' ');
+                repaired[start] = 'T';
+                changed = true;
+            }
+            start = end + 1;
+        }
+        if (changed) {
+            tree.reset(ts_parser_parse_string(parser.get(), nullptr, repaired.data(),
+                                              static_cast<std::uint32_t>(repaired.size())));
+            if (!tree)
+                return std::nullopt;
+            list = find_list(find_list, ts_tree_root_node(tree.get()));
+        }
+    }
+    if (ts_node_is_null(list) || ts_node_has_error(list)) {
+        return std::nullopt;
+    }
+    if (ts_node_child_count(list) == 0 ||
+        std::string_view(ts_node_type(ts_node_child(list, ts_node_child_count(list) - 1))) != ">") {
+        return std::nullopt;
+    }
+    std::size_t start = open + 1;
+    std::size_t index = 0;
+    for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
+        const auto child = ts_node_child(list, i);
+        const auto kind = std::string_view(ts_node_type(child));
+        if (kind == "," || kind == ">") {
+            const auto position = open + ts_node_start_byte(child) - prefix.size();
+            if (visit(index, text.substr(start, position - start))) {
+                ++index;
+            }
+            start = position + 1;
+            if (kind == ">") {
+                return position;
+            }
+        }
+    }
+    return std::nullopt;
+}
 
-/// Units kept between lookups of one batch: a file's own, and those of the
-/// files its receivers' types come from.
-constexpr std::size_t kMaxUnits = 64;
-
-bool class_kind(DefKind kind) {
+static bool class_kind(DefKind kind) {
     return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type;
 }
 
-/// `class X { ... }`, not the forward declaration `class X;`.
-bool has_body(const extract::FileFacts& facts, std::uint32_t def) {
-    return facts.defs.range[def].bytes.end > facts.defs.name_range[def].bytes.end;
-}
-
-std::shared_ptr<CppUnit> unit_of(Workspace& ws, FileId root) {
+static std::shared_ptr<CppUnit> unit_of(Workspace& ws, FileId root) {
     if (const auto it = ws.cpp_units.find(root); it != ws.cpp_units.end()) {
         return it->second;
     }
@@ -38,22 +124,14 @@ std::shared_ptr<CppUnit> unit_of(Workspace& ws, FileId root) {
         const auto& facts = ws.records[file].surface();
         unit->opaque =
             unit->opaque || facts.cpp_preproc_sensitive || facts.unparsed || facts.partial;
-        for (const auto row : facts.cpp->inline_namespaces) {
-            const std::string child(facts.str(facts.defs.qualified_name[row]));
-            auto& children = unit->inlined[std::string(cpp_parent(child))];
-            if (std::ranges::find(children, child) == children.end()) {
-                children.push_back(child);
-            }
-        }
+        cpp_collect_inline_namespaces(*unit, facts);
     }
-    if (ws.cpp_units.size() >= kMaxUnits) {
+    if (ws.cpp_units.size() >= 64) {
         ws.cpp_units.clear();
     }
     ws.cpp_units.emplace(root, unit);
     return unit;
 }
-
-} // namespace
 
 CppLookup::CppLookup(Lookup& lookup)
     : lookup_(lookup), ws_(lookup.ws_), root_(lookup.file_), unit_(unit_of(ws_, root_)) {}
@@ -329,91 +407,6 @@ CppFound CppLookup::unqualified(std::string_view name, RefContext context, Site 
     return out;
 }
 
-void CppLookup::associated(CppFound& found, std::uint32_t call, std::string_view name,
-                           const From& at) {
-    const auto function = [&](SymRef t) {
-        const auto kind = rec(t.file).surface().defs.kind[t.def];
-        return kind == DefKind::function || kind == DefKind::method;
-    };
-    if (found.hidden ||
-        (found.any() && !(found.in_namespace && std::ranges::all_of(found.targets, function)))) {
-        return; // a member, a local or a non-function: no argument-dependent lookup
-    }
-    const auto& cpp = *lookup_.facts_.cpp;
-    const auto rows = std::ranges::equal_range(cpp.argument_call, call);
-    std::vector<std::string> spaces;
-    bool unknown = false;
-    for (auto row = rows.begin(); row != rows.end(); ++row) {
-        const auto type = lookup_.facts_.str(
-            cpp.argument_type[static_cast<std::size_t>(row - cpp.argument_call.begin())]);
-        unknown = unknown || type == "?";
-        for (const auto path : cpp_names_in(type)) { // `std::vector<app::X>` has two
-            if (path.starts_with("std::")) {
-                continue;
-            }
-            bool known = false;
-            for (const auto& scope : resolve_path(path, at).found) {
-                if (!scope.type.empty()) {
-                    known = true;
-                    associated_spaces(scope.type.front(), spaces, unknown, 0);
-                }
-            }
-            unknown = unknown || !known;
-        }
-    }
-    CppFound added;
-    for (const auto& space : spaces) {
-        merge(added, declared(space, name, RefContext::call, at));
-    }
-    // What ordinary lookup found stays as certain as it was, and another
-    // file's declaration of this file's definition is no second function.
-    std::erase_if(added.targets, [&](SymRef t) {
-        return !function(t) || std::ranges::any_of(found.targets, [&](SymRef f) {
-            return f == t ||
-                   (f.file == root_ && t.file != root_ && same_function(f, t).value_or(false));
-        });
-    });
-    added.hidden = false;
-    if (!added.targets.empty()) {
-        added.uncertain = added.uncertain || unknown || !unit_->tu.complete();
-        add_definitions(added);
-        merge(found, std::move(added));
-    }
-}
-
-/// The namespaces `type` associates: its own and its bases'.
-void CppLookup::associated_spaces(SymRef type, std::vector<std::string>& spaces, bool& unknown,
-                                  int depth) {
-    constexpr int max_bases = 4;
-    const auto& record = rec(type.file);
-    const auto& facts = record.surface();
-    auto owner = facts.defs.parent[type.def];
-    while (owner != extract::kNone && facts.defs.kind[owner] != DefKind::module) {
-        owner = facts.defs.parent[owner];
-    }
-    std::string space(owner == extract::kNone ? std::string_view{}
-                                              : facts.str(facts.defs.qualified_name[owner]));
-    // An inline namespace is looked up with the one around it.
-    for (auto around = unit_->inlined.find(std::string(cpp_parent(space)));
-         !space.empty() && around != unit_->inlined.end() &&
-         std::ranges::find(around->second, space) != around->second.end();
-         around = unit_->inlined.find(std::string(cpp_parent(space)))) {
-        space = around->first;
-    }
-    if (std::ranges::find(spaces, space) == spaces.end()) {
-        spaces.push_back(std::move(space));
-    }
-    Lookup there(ws_, type.file, facts, lookup_.consulted_, lookup_.stems_);
-    for (const auto r : record.bases.find(type.def)) {
-        const auto base = depth < max_bases ? there.proven_base(r) : std::nullopt;
-        if (base && *base != type) {
-            associated_spaces(*base, spaces, unknown, depth + 1);
-        } else {
-            unknown = true;
-        }
-    }
-}
-
 CppFound CppLookup::qualified(std::string_view path, std::string_view name, RefContext context,
                               Site site, std::string* canonical) {
     const auto sid = lookup_.consult(name);
@@ -446,6 +439,22 @@ bool CppLookup::member_using(SymRef cls, std::string_view name) {
             return e.kind == CppName::Kind::using_name && e.file == cls.file && e.owner == owner &&
                    scope_kind(e) == CppScope::type;
         });
+}
+
+bool CppLookup::comma_uncertain(CppFound& candidates, CppFound& members, bool uncertain) {
+    const auto facts = [&](auto c) -> const auto& { return rec(c.file).surface(); };
+    const bool had_candidates = !candidates.targets.empty() || !members.targets.empty();
+    const auto filter = [&](auto& found) {
+        std::erase_if(found.targets, [&](auto c) { return cpp_undeducible_template(c); });
+        return std::ranges::any_of(
+            found.targets, [&](auto c) { return cpp_is_function_template(facts(c), c.def); });
+    };
+    const auto candidate_templates = filter(candidates);
+    const auto member_templates = filter(members);
+    const auto templates = candidate_templates || member_templates;
+    return uncertain || candidates.uncertain || candidates.hidden ||
+           (templates && (!members.targets.empty() || candidates.targets.size() != 1)) ||
+           (had_candidates && candidates.targets.empty() && members.targets.empty());
 }
 
 Outcome CppLookup::outcome(CppFound found, RefContext context) const {

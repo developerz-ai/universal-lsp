@@ -140,6 +140,9 @@ TEST(BindingRegions, AJavaPatternTypesOnlyWhatItsMatchProves) {
     // Proven: the match holds at the last `r.get()`.
     EXPECT_EQ(java_get("if (!(o instanceof Router r) || ok()) return;"), local);
     EXPECT_EQ(java_get("if (!(o instanceof Router r && ok())) { log(); throw x; }"), local);
+    EXPECT_EQ(java_get("if (!(o instanceof Router r)) { } else"), local);
+    EXPECT_EQ(java_get("if (!(o instanceof Router r) || ok()) { } else"), local);
+    EXPECT_EQ(java_get("if (!(o instanceof Router r)) { return; } else"), local);
     EXPECT_EQ(java_get("while (ok() && o instanceof Router r)"), local);
     EXPECT_EQ(java_get("boolean b = o instanceof Router r &&"), local);
     // Not: the field may be meant, so nothing is certain.

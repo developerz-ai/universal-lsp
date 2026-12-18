@@ -102,7 +102,12 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
     const auto base_flags = path_flags(path);
     const auto first = static_cast<Row>(size());
     const auto& d = facts.defs;
+    std::vector<Row> rows(d.size(), kNoRow);
     for (std::uint32_t i = 0; i < d.size(); ++i) {
+        if (!nodes.empty() && nodes[i] == 0) {
+            continue;
+        }
+        rows[i] = static_cast<Row>(size());
         name_sid.push_back(strings.intern(facts.str(d.name[i])));
         qname_sid.push_back(strings.intern(facts.str(d.qualified_name[i])));
         kind.push_back(graph::node_kind(d.kind[i]));
@@ -112,7 +117,7 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
         end_byte.push_back(d.range[i].bytes.end);
         start_line.push_back(d.range[i].start_line);
         end_line.push_back(d.range[i].end_line);
-        parent.push_back(d.parent[i] == extract::kNone ? kNoRow : first + d.parent[i]);
+        parent.push_back(d.parent[i] == extract::kNone ? kNoRow : rows[d.parent[i]]);
         node_id.push_back(nodes.empty() ? 0 : nodes[i]);
         doc_sid.push_back(strings.intern(doc_head_of(slice(text, d.doc[i]))));
         pr_score.push_back(0.0F);
@@ -121,8 +126,11 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
         flags.push_back(
             static_cast<std::uint8_t>(base_flags | (exported ? symbol_flags::exported : 0)));
     }
-    by_file_[strings.str(path_sid)] = {first, static_cast<Row>(d.size())};
-    live_ += d.size();
+    const auto count = static_cast<Row>(size()) - first;
+    if (count != 0) {
+        by_file_[strings.str(path_sid)] = {first, count};
+    }
+    live_ += count;
 }
 
 void SymbolTable::remove_file(std::string_view path) {

@@ -1,3 +1,4 @@
+#include "analysis/resolve/resolver.hpp"
 #include "cpp_paths.hpp"
 #include "lookup.hpp"
 
@@ -356,6 +357,18 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
     }
     const auto& o = rec(owner.file);
     auto found = direct_members(owner, name, context, static_only);
+    if (o.language == "csharp") {
+        for (auto& member : found) {
+            const auto& defs = rec(member.file).surface().defs;
+            if ((defs.modifiers[member.def] & extract::kCsharpRecordPropertyCandidate) != 0) {
+                const auto actual = csharp_record_property(member, depth);
+                if (!actual) {
+                    return std::nullopt;
+                }
+                member = *actual;
+            }
+        }
+    }
     const std::size_t declared = found.size();
     const bool java_static = static_only && o.language == "java";
     const bool java_overloads = java_static && context == RefContext::call;

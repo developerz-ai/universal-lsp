@@ -180,6 +180,9 @@ bind a: Shape in=shop
 bind b: Shape in=shop
 bind shapes: std::vector in=shop::total
 bind points: Stack in=shop::make
+bind kLimit: int in=shop
+bind counter: int in=shop
+bind sum: double in=shop::total
 import "shop/store.hpp" @2:1-3:1
 import "memory" @4:1-5:1
 import "string" @5:1-6:1

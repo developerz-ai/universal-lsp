@@ -467,7 +467,7 @@ std::string_view declared_name_after(std::string_view source, std::uint32_t end)
         return name; // `o instanceof Foo x && ...`, `case Foo x -> ...`
     }
     return next == ',' || next == ';' || next == ')' || next == '=' || next == '[' ||
-                   (next == ':' && !nullable)
+                   (next == ':' && two != "::" && !nullable)
                ? name
                : std::string_view{};
 }

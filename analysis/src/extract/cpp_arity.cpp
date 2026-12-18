@@ -1,6 +1,7 @@
 #include "cpp_arity.hpp"
 
 #include "cpp_declarators.hpp"
+#include "cpp_template_names.hpp"
 #include "engine/core/hash.hpp"
 
 #include <algorithm>
@@ -60,12 +61,23 @@ bool conditional(TSNode node) {
 
 /// Where a directive's `#` is, from `from` on: the first character of its line.
 std::size_t directive(std::string_view text, std::size_t from = 0) {
-    for (auto at = text.find('#', from); at != std::string_view::npos;
-         at = text.find('#', at + 1)) {
-        const auto before = text.substr(0, at).find_last_not_of(" \t");
-        if (before == std::string_view::npos || text[before] == '\n') {
-            return at;
+    for (std::size_t at = 0; at < text.size();) {
+        if (text.substr(at).starts_with("R\"")) {
+            const auto open = text.find('(', at + 2);
+            if (open != std::string_view::npos && open - at <= 18) {
+                const auto close = ")" + std::string(text.substr(at + 2, open - at - 2)) + "\"";
+                const auto end = text.find(close, open + 1);
+                at = end == std::string_view::npos ? text.size() : end + close.size();
+                continue;
+            }
         }
+        if (at >= from && text[at] == '#') {
+            const auto before = text.substr(0, at).find_last_not_of(" \t");
+            if (before == std::string_view::npos || text[before] == '\n') {
+                return at;
+            }
+        }
+        ++at;
     }
     return std::string_view::npos;
 }
@@ -110,7 +122,7 @@ std::optional<std::uint32_t> certain_parameters(TSNode list, std::string_view so
 
 /// A syntax error where the count is read. One in a default value is none: the
 /// grammar reads `= {}` as a literal that misses its type.
-bool misread(TSNode list) {
+bool misread(TSNode list, std::string_view source) {
     for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
         const auto parameter = ts_node_child(list, i);
         if (type_of(parameter) != "optional_parameter_declaration") {
@@ -122,12 +134,35 @@ bool misread(TSNode list) {
         const auto value = field_of(parameter, "default_value");
         for (std::uint32_t c = 0; c < ts_node_child_count(parameter); ++c) {
             const auto part = ts_node_child(parameter, c);
-            if (!ts_node_eq(part, value) && ts_node_has_error(part)) {
+            if (!ts_node_eq(part, value) && ts_node_has_error(part) &&
+                !(type_of(part) == "ERROR" && parse::node_text(part, source) == "*" &&
+                  !ts_node_is_null(value))) {
                 return true;
             }
         }
     }
     return false;
+}
+
+// An error in a default expression does not affect the parameter types.
+bool known_types(TSNode list) {
+    for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
+        const auto parameter = ts_node_child(list, i);
+        if (type_of(parameter) != "optional_parameter_declaration") {
+            if (ts_node_has_error(parameter)) {
+                return false;
+            }
+            continue;
+        }
+        const auto value = field_of(parameter, "default_value");
+        for (std::uint32_t c = 0; c < ts_node_child_count(parameter); ++c) {
+            const auto part = ts_node_child(parameter, c);
+            if (!ts_node_eq(part, value) && ts_node_has_error(part)) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 /// The tokens of a parameter that make its type: no name, no default value, no
@@ -246,12 +281,17 @@ void CppArities::function(TSNode node, std::string_view source) {
     }
     if (const auto certain = certain_parameters(list, source)) {
         if (*certain < kAnyArity) {
-            functions_.push_back({ts_node_start_byte(name), static_cast<std::uint8_t>(*certain),
-                                  kAnyArity, kUnknownParameters});
+            functions_.push_back({ts_node_start_byte(name),
+                                  static_cast<std::uint8_t>(*certain),
+                                  kAnyArity,
+                                  kUnknownParameters,
+                                  {},
+                                  0,
+                                  {}});
         }
         return;
     }
-    if (misread(list)) {
+    if (misread(list, source)) {
         return;
     }
     std::uint32_t least = 0;
@@ -259,6 +299,9 @@ void CppArities::function(TSNode node, std::string_view source) {
     bool variadic = false;
     bool maybe_none = false;
     std::string types;
+    std::vector<std::string> actual_types;
+    std::vector<std::uint32_t> offsets;
+    std::uint8_t qualifiers = 0;
     for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
         const auto parameter = ts_node_child(list, i);
         const auto kind = type_of(parameter);
@@ -269,7 +312,14 @@ void CppArities::function(TSNode node, std::string_view source) {
             continue; // `(void)`: no parameter
         }
         if (ts_node_is_named(parameter) || kind == "...") {
-            spell_type(parameter, false, source, types);
+            std::string spelling;
+            spell_type(parameter, false, source, spelling);
+            types += spelling;
+            if (kind == "parameter_declaration" || kind == "optional_parameter_declaration" ||
+                kind == "variadic_parameter_declaration") {
+                actual_types.push_back(std::move(spelling));
+                offsets.push_back(ts_node_start_byte(parameter));
+            }
             types += ',';
         }
         if (kind == "..." || kind == "variadic_parameter_declaration") {
@@ -284,6 +334,10 @@ void CppArities::function(TSNode node, std::string_view source) {
     }
     for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
         const auto after = ts_node_child(node, i);
+        if (type_of(after) == "ref_qualifier" && parse::node_text(after, source) == "&&")
+            qualifiers |= cpp_shape::rvalue_qualified;
+        if (type_of(after) == "type_qualifier" && parse::node_text(after, source) == "const")
+            qualifiers |= cpp_shape::const_qualified;
         if (type_of(after) == "type_qualifier" || type_of(after) == "ref_qualifier" ||
             type_of(after) == "requires_clause") {
             spell_type(after, false, source, types); // `at() const` overloads `at()`
@@ -294,9 +348,12 @@ void CppArities::function(TSNode node, std::string_view source) {
         least = 0;
     }
     if (most < kAnyArity) {
-        functions_.push_back({ts_node_start_byte(name), static_cast<std::uint8_t>(least),
-                              variadic ? kAnyArity : static_cast<std::uint8_t>(most),
-                              types_hash(types)});
+        functions_.push_back(
+            {ts_node_start_byte(name), static_cast<std::uint8_t>(least),
+             variadic ? kAnyArity : static_cast<std::uint8_t>(most),
+             known_types(list) ? types_hash(types) : kUnknownParameters,
+             known_types(list) ? std::move(actual_types) : std::vector<std::string>{}, qualifiers,
+             known_types(list) ? std::move(offsets) : std::vector<std::uint32_t>{}});
     }
 }
 
@@ -314,7 +371,9 @@ void CppArities::definition(TSNode node) {
 
 void CppArities::templated(TSNode node, std::string_view source) {
     std::string head;
-    spell_head(field_of(node, "parameters"), source, head);
+    const auto parameters = field_of(node, "parameters");
+    spell_head(parameters, source, head);
+    const bool simple = simple_template_head(node, parameters);
     for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
         if (const auto child = ts_node_named_child(node, i); type_of(child) == "requires_clause") {
             spell_type(child, false, source, head);
@@ -325,7 +384,7 @@ void CppArities::templated(TSNode node, std::string_view source) {
         if (const auto name = function_name(declared)) {
             auto signature = head;
             spell_result(declared, source, signature);
-            templated_.push_back({*name, std::move(signature)});
+            templated_.push_back({*name, std::move(signature), simple});
         }
     }
 }
@@ -395,9 +454,22 @@ void CppArities::finish(FileFacts& facts) {
                 parameters = types_hash(head->head + std::to_string(parameters));
             }
             out.parameters.push_back(parameters);
+            auto& cpp = facts.cpp.edit();
+            for (std::size_t i = 0; i < at->types.size(); ++i) {
+                const auto& type = at->types[i];
+                cpp.parameter_owner.push_back(d);
+                cpp.parameter_offset.push_back(at->offsets[i]);
+                cpp.parameter_type.push_back({static_cast<std::uint32_t>(facts.strings.size()),
+                                              static_cast<std::uint32_t>(type.size())});
+                facts.strings += type;
+            }
             out.shape.push_back(static_cast<std::uint8_t>(
                 (std::ranges::binary_search(defined_, at->name) ? cpp_shape::body : 0) |
-                (std::ranges::binary_search(internal_, at->name) ? cpp_shape::internal : 0)));
+                (std::ranges::binary_search(internal_, at->name) ? cpp_shape::internal : 0) |
+                at->qualifiers |
+                (head != templated_.end() && head->name == at->name && head->simple
+                     ? cpp_shape::simple_template
+                     : 0)));
         }
     }
 }

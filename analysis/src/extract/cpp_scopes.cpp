@@ -8,6 +8,7 @@
 #include "cpp_declarators.hpp"
 #include "cpp_locals.hpp"
 #include "cpp_regions.hpp"
+#include "cpp_template_names.hpp"
 #include "def_attributes.hpp"
 #include "interner.hpp"
 
@@ -46,6 +47,7 @@ private:
     void call_arguments(TSNode node);
     CppLocals::Argument argument(TSNode node) const;
     void match_inline_namespaces();
+    void class_template(TSNode node);
 
     std::string_view text(TSNode node) const { return parse::node_text(node, source_); }
 
@@ -63,6 +65,15 @@ private:
     CppLocals locals_;
     /// The first bytes of the inline namespaces' names.
     std::vector<std::uint32_t> inlined_;
+
+    struct ClassTemplate {
+        std::uint32_t at;
+        std::string kinds;
+        std::vector<std::pair<std::uint32_t, std::string_view>> defaults;
+        std::vector<std::pair<std::uint32_t, std::string_view>> names;
+    };
+
+    std::vector<ClassTemplate> templates_;
     CppArities arities_;
     CppRegions regions_;
 };
@@ -159,6 +170,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         break;
     case Act::template_:
         arities_.templated(node, source_);
+        class_template(node);
         push(span_of(node), CppScope::block, depth);
         scopes_.back().awaits_template_parameters = true;
         break;
@@ -346,9 +358,17 @@ CppLocals::Argument Walk::argument(TSNode node) const {
             return {0, type_of(callee) == "qualified_identifier" ? spelled_type(callee, source_)
                                                                  : "?"};
         }
+        if (kind == "number_literal") {
+            const auto value = text(at);
+            if (!value.empty() && value.find_first_not_of("0123456789") == value.npos &&
+                (value.size() < 5 || (value.size() == 5 && value <= "32767"))) {
+                return {0, "@int"};
+            }
+            return {0, floating_literal_type(value)};
+        }
         if (kind.ends_with("_literal") || kind == "true" || kind == "false" || kind == "null" ||
-            kind == "concatenated_string" || kind == "comment") {
-            return {0, {}};
+            kind == "concatenated_string") {
+            return {0, "?"};
         }
         if (kind != "pointer_expression" && kind != "parenthesized_expression") {
             return {0, "?"};
@@ -368,7 +388,10 @@ void Walk::call_arguments(TSNode node) {
     }
     const auto list = field_of(node, "arguments");
     for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
-        auto found = argument(ts_node_named_child(list, i));
+        const auto child = ts_node_named_child(list, i);
+        if (ts_node_is_extra(child))
+            continue;
+        auto found = argument(child);
         found.call = ts_node_start_byte(callee);
         locals_.add(found);
     }
@@ -384,14 +407,81 @@ void Walk::match_inline_namespaces() {
     }
 }
 
+void Walk::class_template(TSNode node) {
+    const auto list = field_of(node, "parameters");
+    if (ts_node_is_null(list) || ts_node_has_error(list)) {
+        return;
+    }
+    std::string kinds;
+    std::vector<std::pair<std::uint32_t, std::string_view>> defaults, names;
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
+        const auto parameter = ts_node_named_child(list, i);
+        if (ts_node_is_extra(parameter)) {
+            continue;
+        }
+        const auto kind = type_of(parameter);
+        if (auto name = template_parameter_name(parameter); !ts_node_is_null(name)) {
+            names.emplace_back(static_cast<std::uint32_t>(kinds.size()), text(name));
+        }
+        if (auto value = template_parameter_default(parameter); !ts_node_is_null(value)) {
+            defaults.emplace_back(static_cast<std::uint32_t>(kinds.size()), text(value));
+        }
+        char code = kind == "template_template_parameter_declaration" ? 'm'
+                    : kind.ends_with("type_parameter_declaration")    ? 't'
+                    : kind.ends_with("parameter_declaration")         ? 'v'
+                                                                      : '?';
+        bool pack = kind.starts_with("variadic_");
+        for (std::uint32_t j = 0; j < ts_node_child_count(parameter); ++j) {
+            const auto child = ts_node_child(parameter, j);
+            if (type_of(child) == "=") {
+                break;
+            }
+            if (type_of(child) == "..." || type_of(child) == "variadic_declarator" ||
+                (code == 'm' && type_of(child) == "variadic_type_parameter_declaration")) {
+                pack = true;
+            }
+        }
+        if (pack && code != '?') {
+            code = static_cast<char>(code - 'a' + 'A');
+        }
+        kinds += code;
+    }
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
+        const auto child = ts_node_named_child(node, i);
+        const auto name = template_declared_name(child);
+        if (!ts_node_is_null(name)) {
+            templates_.push_back({ts_node_start_byte(name), kinds, defaults, names});
+        }
+    }
+}
+
 void Walk::finish() {
     mark_scopes(statics_, Visibility::file, f_.defs);
     regions_.finish(cpp_, static_cast<std::uint32_t>(source_.size()));
     locals_.finish(f_, intern_, source_);
     arities_.finish(f_);
     match_inline_namespaces();
+    for (std::uint32_t d = 0; d < f_.defs.size(); ++d) {
+        for (const auto& [at, kinds, defaults, names] : templates_) {
+            if (f_.defs.name_range[d].bytes.begin == at) {
+                const auto owner = static_cast<std::uint32_t>(cpp_.template_definition.size());
+                cpp_.template_definition.push_back(d);
+                cpp_.template_kinds.push_back(intern_(kinds));
+                for (const auto& [parameter, name] : names) {
+                    cpp_.template_parameter_owner.push_back(owner);
+                    cpp_.template_parameter_index.push_back(parameter);
+                    cpp_.template_parameter_name.push_back(intern_(name));
+                }
+                for (const auto& [parameter, value] : defaults) {
+                    cpp_.template_default_owner.push_back(owner);
+                    cpp_.template_default_parameter.push_back(parameter);
+                    cpp_.template_default_type.push_back(intern_(value));
+                }
+            }
+        }
+    }
     cpp_.include_once = cpp_.include_once || regions_.read_once(source_);
-    f_.cpp_preproc_sensitive = f_.cpp_preproc_sensitive || disguised_directive(source_);
+    f_.cpp_preproc_sensitive = f_.cpp_preproc_sensitive || disguised_directive(source_, root_);
 }
 
 } // namespace

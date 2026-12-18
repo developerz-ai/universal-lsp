@@ -48,9 +48,16 @@ struct Psr4 {
     std::string dir;
 };
 
+enum class IncludeKind { quote, ordinary, system, uncertain_includer };
+
+struct IncludeDir {
+    std::string path;
+    IncludeKind kind;
+};
+
 struct CompileEntry {
     std::string file;
-    std::vector<std::string> include_dirs;
+    std::vector<IncludeDir> include_dirs;
 };
 
 class ProjectConfig {
@@ -76,9 +83,9 @@ public:
     /// The PSR-4 rules (`autoload` and `autoload-dev`) of the composer.json
     /// nearest above `file`, longest prefix first; empty when there is none.
     const std::vector<Psr4>& psr4_for(std::string_view file) const;
-    /// Include directories for `file`: its own compile entry, else every
-    /// entry's (a header has no entry of its own).
-    std::vector<std::string> include_dirs_for(std::string_view file) const;
+    /// Ordered include directories for each compile entry for `file`, or for
+    /// every entry when no entry names it (as is usual for headers).
+    std::vector<std::vector<IncludeDir>> include_dirs_for(std::string_view file) const;
 
 private:
     std::string relativize(std::string_view dir, std::string_view path) const;

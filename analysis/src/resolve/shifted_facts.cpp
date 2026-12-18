@@ -128,7 +128,12 @@ bool Comparison::imports(const extract::Imports& a, const extract::Imports& b) {
 
 bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {
     const auto& [usings, hidden, macro, macro_at, conditionals, condition, inline_namespaces,
-                 argument_call, argument_type, arity, angled, include_once] = a;
+                 template_definition, template_kinds, template_parameter_owner,
+                 template_parameter_index, template_parameter_name, template_default_owner,
+                 template_default_parameter, template_default_type, member_alias_owner,
+                 member_alias_name, member_alias_target, argument_call, argument_type,
+                 parameter_owner, parameter_type, parameter_offset, arity, angled, include_once] =
+        a;
     const auto& [call, passed, function, least, most, parameters, shape] = arity;
     const auto& [path, statement, scope, scope_kind, enumerators] = usings;
     const auto& [hidden_name, hidden_at, hidden_scope, hidden_kind] = hidden;
@@ -139,17 +144,30 @@ bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {
            moved(hidden_scope, b.hidden.scope) && same(macro, b.macro) &&
            moved(macro_at, b.macro_at) && moved(conditionals, b.conditionals) &&
            same(condition, b.condition) && same(inline_namespaces, b.inline_namespaces) &&
+           same(template_definition, b.template_definition) &&
+           same(template_kinds, b.template_kinds) &&
+           same(template_parameter_owner, b.template_parameter_owner) &&
+           same(template_parameter_index, b.template_parameter_index) &&
+           same(template_parameter_name, b.template_parameter_name) &&
+           same(template_default_owner, b.template_default_owner) &&
+           same(template_default_parameter, b.template_default_parameter) &&
+           same(template_default_type, b.template_default_type) &&
+           same(member_alias_owner, b.member_alias_owner) &&
+           same(member_alias_name, b.member_alias_name) &&
+           same(member_alias_target, b.member_alias_target) &&
            same(argument_call, b.argument_call) && same(argument_type, b.argument_type) &&
-           same(call, b.arity.call) && same(passed, b.arity.passed) &&
-           same(function, b.arity.function) && same(least, b.arity.least) &&
-           same(most, b.arity.most) && same(parameters, b.arity.parameters) &&
-           same(shape, b.arity.shape) && same(angled, b.angled) && include_once == b.include_once;
+           same(parameter_owner, b.parameter_owner) && same(parameter_type, b.parameter_type) &&
+           moved(parameter_offset, b.parameter_offset) && same(call, b.arity.call) &&
+           same(passed, b.arity.passed) && same(function, b.arity.function) &&
+           same(least, b.arity.least) && same(most, b.arity.most) &&
+           same(parameters, b.arity.parameters) && same(shape, b.arity.shape) &&
+           same(angled, b.angled) && include_once == b.include_once;
 }
 
 bool Comparison::bindings(const extract::Bindings& a, const extract::Bindings& b) {
-    const auto& [name, type, scope, at, region] = a;
+    const auto& [name, type, scope, at, cpp_cv, region] = a;
     return same(name, b.name) && same(type, b.type) && same(scope, b.scope) && moved(at, b.at) &&
-           moved(region, b.region);
+           same(cpp_cv, b.cpp_cv) && moved(region, b.region);
 }
 
 bool Comparison::files() {

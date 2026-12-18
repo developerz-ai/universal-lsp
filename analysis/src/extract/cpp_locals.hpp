@@ -14,6 +14,9 @@
 
 namespace ulsp::analysis::extract::detail {
 
+/// Recognize floating literals without guessing target-dependent types.
+std::string_view floating_literal_type(std::string_view text);
+
 /// Scopes nest, so the scopes of one name form a tree: a place is in the last
 /// one that opens before it, or in one around that. Reading a name costs a
 /// binary search and the nesting, however often the file declares it.

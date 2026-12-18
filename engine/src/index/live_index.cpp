@@ -145,8 +145,11 @@ std::vector<GraphEdge> LiveIndex::edges_of(FileId file) const {
     const auto edges = code_graph_->resolver().edges(file);
     out.reserve(edges.size());
     for (const auto& e : edges) {
-        out.push_back({materializer.node({file, e.from_def}), materializer.node(e.to), e.kind,
-                       e.provenance, e.candidates});
+        const auto from = materializer.node({file, e.from_def});
+        const auto to = materializer.node(e.to);
+        if (from != 0 && to != 0) {
+            out.push_back({from, to, e.kind, e.provenance, e.candidates});
+        }
     }
     return out;
 }
@@ -332,14 +335,9 @@ ApplyStats LiveIndex::apply(const std::vector<std::shared_ptr<FileRecord>>& upse
                                            "', which the read model does not hold",
                                        "keep the read model and the code graph in step");
         }
-        auto record = model.records[*index];
-        auto targets = keyword_targets(f);
-        if (targets != record->keyword_targets) {
-            auto updated = std::make_shared<FileRecord>(*record);
-            updated->keyword_targets = std::move(targets);
-            record = std::move(updated);
-        }
+        auto record = with_nodes(*model.records[*index]);
         change.upserts.push_back({std::move(record), edges_of(f)});
+        covered.insert(f);
     }
     change.pagerank = [this](std::uint64_t id) { return rank_.score(id); };
     change.rescored = rescored;

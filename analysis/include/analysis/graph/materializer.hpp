@@ -70,6 +70,9 @@ public:
     /// that own them are in take_cut_owners().
     void settle_kinds();
 
+    /// Update the visibility of a conditional definition. Returns true on change.
+    bool set_definition_visible(resolve::SymRef ref, const extract::FileFacts& facts, bool visible);
+
     /// Files whose out-edges were cut by a node removal since the last call.
     std::vector<resolve::FileId> take_cut_owners();
 

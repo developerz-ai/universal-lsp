@@ -197,12 +197,18 @@ TEST(CppEntity, ASecondDefinitionArrivingAndLeavingIsFollowed) {
     EXPECT_EQ(test::reference_edges(g), before);
 }
 
-/// `graph-lite.h` in a nested project's include directory, named bare.
+/// A nested include directory must be configured, not inferred from its name.
 TEST(CppEntity, ABareQuotedIncludeFindsTheOneIncludeDirectory) {
     Files files{{"lib/include/api.h", "#pragma once\nvoid f(int);\n"},
                 {"lib/src/api.cpp", "#include \"api.h\"\nvoid f(int n) {}\n"},
                 {"main.cpp", "#include \"api.h\"\nvoid run() { f(1); }\n"}};
-    EXPECT_EQ(targets(files), Targets{"lib/include/api.h:2"});
+    EXPECT_EQ(targets(files), Targets{"? lib/include/api.h:2"});
+    files["compile_commands.json"] =
+        R"([{"directory":"/ws","file":"main.cpp","command":"c++ -Ilib/include main.cpp"},{"directory":"/ws","file":"lib/src/api.cpp","command":"c++ -Ilib/include lib/src/api.cpp"}])";
+    graph::CodeGraph g(test::kFixtureRoot);
+    test::load(g, files);
+    EXPECT_EQ(targets(g), Targets{"lib/include/api.h:2"});
+    files.erase("compile_commands.json");
     files["old/include/api.h"] = "void f(int);\n";
     const auto two = edges(files);
     EXPECT_EQ(two.find("main.cpp: -imports["), std::string::npos) << two;
@@ -223,9 +229,8 @@ TEST(CppEntity, ABareAngledIncludeIsNotLookedForAcrossTheWorkspace) {
                         {"vendor/include/byteswap.h", "#pragma once\nint swap(int);\n"},
                         {"main.cpp", "#include " + include + "\nvoid run() { swap(1); }\n"}});
     };
-    EXPECT_EQ(target("\"own.h\""), Targets{"lib/include/own.h:2"});
-    for (const char* include :
-         {"<own.h>", "\"zlib.h\"", "<openssl/ssl.h>", "<byteswap.h>", "\"byteswap.h\""}) {
+    for (const char* include : {"\"own.h\"", "<own.h>", "\"zlib.h\"", "<openssl/ssl.h>",
+                                "<byteswap.h>", "\"byteswap.h\""}) {
         for (const auto& t : target(include)) {
             EXPECT_TRUE(t.starts_with("? ")) << include << ' ' << t;
         }
@@ -233,3 +238,17 @@ TEST(CppEntity, ABareAngledIncludeIsNotLookedForAcrossTheWorkspace) {
 }
 
 } // namespace
+
+TEST(CppVisits, QualifiedTemplateArgumentWithTriviaAssociatesNamespace) {
+    for (const std::string separator : {" :: ", " /*a*/ :: /*b*/ ", " //a\n :: "}) {
+        SCOPED_TRACE(separator);
+        const std::string source = "template<class> struct Box {};\n"
+                                   "namespace app { struct X {};\nvoid f(Box<X>); }\n"
+                                   "void f(...);\nvoid run(Box<app" +
+                                   separator + "X> x) { f(x); }\n";
+        const auto actual = ulsp::analysis::test::targets_in(source);
+        EXPECT_EQ(std::ranges::count(actual, "main.cpp:3") +
+                      std::ranges::count(actual, "? main.cpp:3"),
+                  1);
+    }
+}

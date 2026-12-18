@@ -4,6 +4,7 @@
 #include "engine/cache/column_codec.hpp"
 #include "facts_checks.hpp"
 #include "ref_flags.hpp"
+#include "template_facts_checks.hpp"
 
 #include <algorithm>
 #include <type_traits>
@@ -68,8 +69,22 @@ void cpp_columns(Cpp& cpp, Table&& table, Column&& column) {
     table(cpp.conditionals);
     column(cpp.condition, "cpp.condition");
     table(cpp.inline_namespaces);
+    table(cpp.template_definition);
+    column(cpp.template_kinds, "cpp.template_kinds");
+    table(cpp.template_parameter_owner);
+    column(cpp.template_parameter_index, "cpp.template_parameter_index");
+    column(cpp.template_parameter_name, "cpp.template_parameter_name");
+    table(cpp.template_default_owner);
+    column(cpp.template_default_parameter, "cpp.template_default_parameter");
+    column(cpp.template_default_type, "cpp.template_default_type");
+    table(cpp.member_alias_owner);
+    column(cpp.member_alias_name, "cpp.member_alias_name");
+    column(cpp.member_alias_target, "cpp.member_alias_target");
     table(cpp.argument_call);
     column(cpp.argument_type, "cpp.argument_type");
+    table(cpp.parameter_owner);
+    column(cpp.parameter_type, "cpp.parameter_type");
+    column(cpp.parameter_offset, "cpp.parameter_offset");
     table(cpp.arity.call);
     column(cpp.arity.passed, "cpp.arity.passed");
     table(cpp.arity.function);
@@ -124,12 +139,28 @@ void decode_cpp(ByteReader& in, FileFacts& f, bool include_once) {
     const auto past = [](const std::vector<std::uint32_t>& c, std::size_t size) {
         return std::ranges::any_of(c, [size](std::uint32_t row) { return row >= size; });
     };
-    if (past(cpp.inline_namespaces, f.defs.size()) || past(cpp.argument_call, f.refs.size()) ||
-        past(cpp.arity.call, f.refs.size()) || past(cpp.arity.function, f.defs.size()) ||
-        past(cpp.angled, f.imports.size()) || !std::ranges::is_sorted(cpp.angled) ||
-        !std::ranges::is_sorted(cpp.argument_call) || !std::ranges::is_sorted(cpp.arity.call) ||
-        !std::ranges::is_sorted(cpp.arity.function)) {
+    if (past(cpp.inline_namespaces, f.defs.size()) ||
+        past(cpp.template_definition, f.defs.size()) ||
+        past(cpp.member_alias_owner, f.defs.size()) || past(cpp.parameter_owner, f.defs.size()) ||
+        !std::ranges::is_sorted(cpp.parameter_owner) ||
+        !std::ranges::is_sorted(cpp.template_definition) ||
+        past(cpp.argument_call, f.refs.size()) || past(cpp.arity.call, f.refs.size()) ||
+        past(cpp.arity.function, f.defs.size()) || past(cpp.angled, f.imports.size()) ||
+        !std::ranges::is_sorted(cpp.angled) || !std::ranges::is_sorted(cpp.argument_call) ||
+        !std::ranges::is_sorted(cpp.arity.call) || !std::ranges::is_sorted(cpp.arity.function)) {
         in.fail("a C++ fact names no definition, reference or import row");
+    }
+    for (const auto owner : cpp.member_alias_owner) {
+        if (f.defs.kind[owner] != analysis::extract::DefKind::class_ &&
+            f.defs.kind[owner] != analysis::extract::DefKind::interface &&
+            f.defs.kind[owner] != analysis::extract::DefKind::type) {
+            in.fail("a C++ member alias names no type definition");
+        }
+    }
+    for (std::size_t row = 0; row < cpp.parameter_owner.size(); ++row) {
+        const auto span = f.defs.range[cpp.parameter_owner[row]].bytes;
+        if (cpp.parameter_offset[row] < span.begin || cpp.parameter_offset[row] >= span.end)
+            in.fail("a C++ parameter lies outside its function declaration");
     }
     const auto& usings = cpp.usings;
     for (std::size_t row = 0; row < usings.size(); ++row) {
@@ -209,6 +240,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, f.bindings.type);
     columns::put_column(out, f.bindings.scope);
     columns::put_column(out, f.bindings.at);
+    columns::put_column(out, f.bindings.cpp_cv);
     columns::put_column(out, f.bindings.region);
 
     columns::put_column(out, f.code_spans.text);
@@ -323,6 +355,10 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, f.bindings.scope, bindings, "bindings.scope");
     detail::check_definitions(in, f.bindings.scope, defs, "a binding's enclosing");
     read_column(in, f.bindings.at, f.language == "cpp" ? bindings : 0, "bindings.at");
+    read_column(in, f.bindings.cpp_cv, f.language == "cpp" ? bindings : 0, "bindings.cpp_cv");
+    if (std::ranges::any_of(f.bindings.cpp_cv, [](auto cv) { return cv > 7; })) {
+        in.fail("invalid C++ binding cv flags");
+    }
     read_optional(in, f.bindings.region, bindings, "bindings.region");
 
     columns::get_column(in, f.code_spans.text);
@@ -330,6 +366,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, f.code_spans.line, spans, "code_spans.line");
     read_column(in, f.code_spans.section, spans, "code_spans.section");
     detail::check_strings(in, f);
+    detail::check_template_facts(in, f);
 }
 
 template <class T>

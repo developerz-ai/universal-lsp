@@ -109,6 +109,10 @@ struct FactsChecker {
         for (const auto name : f.imports.bound_names) {
             str(name, "import bound name");
         }
+        ASSERT_EQ(f.bindings.cpp_cv.size(), f.language == "cpp" ? f.bindings.size() : 0U);
+        for (const auto cv : f.bindings.cpp_cv) {
+            EXPECT_LE(cv, 7);
+        }
         for (std::uint32_t b = 0; b < f.bindings.size(); ++b) {
             str(f.bindings.name[b], "binding name");
             str(f.bindings.type[b], "binding type");

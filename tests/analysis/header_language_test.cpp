@@ -60,6 +60,7 @@ TEST(HeaderLanguage, WhatCAllowsStaysC) {
           "static int f(int template, int b) { return template < 'a' > b; }\n",
           "struct s { class x : public; class const y : public; };\n",
           "struct s { class x : N; class y : N + 1; };\nint f(int c) { return c ? class : x; }\n",
+          "typedef int class; enum { N = 1, M = 2 }; struct S { class x : N < M; };\n",
           "#define std \"nop\"\nvoid f(int x) { asm(std :: \"r\"(x)); }\n"}) {
         EXPECT_EQ(header(text), "c") << text;
     }

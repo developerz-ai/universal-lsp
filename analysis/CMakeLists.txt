@@ -52,6 +52,8 @@ add_library(ulsp_analysis STATIC
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
     src/resolve/cpp_declarations.cpp
+    src/resolve/cpp_comma.cpp
+    src/resolve/cpp_decltype.cpp
     src/resolve/cpp_directives.cpp
     src/resolve/cpp_answers.cpp
     src/resolve/cpp_branches.cpp
@@ -59,6 +61,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/cpp_lookup.cpp
     src/resolve/cpp_names.cpp
     src/resolve/cpp_overloads.cpp
+    src/resolve/csharp_record_property.cpp
     src/resolve/facts_source.cpp
     src/resolve/file_set.cpp
     src/resolve/imported_names.cpp
@@ -79,6 +82,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/receiver_members.cpp
     src/resolve/records.cpp
     src/resolve/reexports.cpp
+    src/resolve/resolve_batch.cpp
     src/resolve/resolver.cpp
     src/resolve/reverse_names.cpp
     src/resolve/ruby_methods.cpp

@@ -1,5 +1,6 @@
 // The definition rows of a file: one per name, in document order, each with its
 // owner and qualified name.
+#include "analysis/parse/ts_handles.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 #include "def_attributes.hpp"
@@ -79,6 +80,7 @@ void Collector::keep_defs(Rows& rows) {
             // A second match on the same name contributes what the first lacked.
             RawDef& k = *rows.kept[it->second];
             k.section = k.section || d.section;
+            k.csharp_record_candidate = k.csharp_record_candidate || d.csharp_record_candidate;
             if (k.doc.empty()) {
                 k.doc = d.doc;
             }
@@ -103,6 +105,47 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     std::pmr::unordered_map<std::uint64_t, std::uint32_t> ordinals(scratch_);
     std::pmr::unordered_set<std::uint64_t> members(scratch_);
     std::pmr::unordered_set<std::uint32_t> module_functions(scratch_); // Ruby: where each starts
+    // Index the friend nodes and their two immediate descendant levels in one
+    // cursor walk per tree. ts_node_parent scans wide sibling lists from the
+    // start, making a parent lookup for each recovered definition quadratic.
+    std::pmr::unordered_multimap<std::uint64_t, TSNode> cpp_friends(scratch_);
+    if (f.language == "cpp") {
+        std::pmr::unordered_set<const TSTree*> trees(scratch_);
+        for (const auto* d : rows.kept) {
+            if (!trees.insert(d->node.tree).second) {
+                continue;
+            }
+            parse::TreeCursor cursor(ts_tree_root_node(d->node.tree));
+            std::uint32_t depth = 0;
+            std::pmr::vector<std::uint32_t> friends(scratch_);
+            for (;;) {
+                const auto node = cursor.node();
+                if (std::string_view(ts_node_type(node)) == "friend_declaration") {
+                    friends.push_back(depth);
+                }
+                if (!friends.empty() && depth - friends.back() < 3) {
+                    cpp_friends.emplace(span_key(node), node);
+                }
+                if (ts_tree_cursor_goto_first_child(cursor.get())) {
+                    ++depth;
+                    continue;
+                }
+                for (;;) {
+                    if (!friends.empty() && friends.back() == depth) {
+                        friends.pop_back();
+                    }
+                    if (ts_tree_cursor_goto_next_sibling(cursor.get())) {
+                        break;
+                    }
+                    if (!ts_tree_cursor_goto_parent(cursor.get())) {
+                        goto next_tree;
+                    }
+                    --depth;
+                }
+            }
+        next_tree:;
+        }
+    }
     // Per `kept`: its name was too long to give, or it is inside one whose was.
     std::pmr::vector<bool> unnamed(rows.kept.size(), false, scratch_);
     const auto key_of = [](StrRef qualified, DefKind kind) {
@@ -148,6 +191,24 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             q += parse::node_text(d.qualifier, source_);
         }
         auto head = head_attributes(d.node, d.name, source_, *d.rules);
+        if (f.language == "cpp") {
+            const auto [first, last] = cpp_friends.equal_range(span_key(d.node));
+            for (auto it = first; it != last; ++it) {
+                if (ts_node_eq(it->second, d.node)) {
+                    head.modifiers = static_cast<std::uint16_t>(head.modifiers | kCppFriend);
+                    break;
+                }
+            }
+        }
+        if (d.csharp_record_candidate) {
+            head.modifiers =
+                static_cast<std::uint16_t>(head.modifiers | kCsharpRecordPropertyCandidate);
+        }
+        if (f.language == "csharp" &&
+            (std::string_view(ts_node_type(d.node)) == "property_declaration" ||
+             (std::string_view(ts_node_type(d.node)) == "parameter" && d.kind == DefKind::field))) {
+            head.modifiers = static_cast<std::uint16_t>(head.modifiers | kCsharpProperty);
+        }
         if (f.language == "ruby") {
             if (d.kind == DefKind::module) {
                 ruby_module_functions(d.node, source_, module_functions);
@@ -191,7 +252,17 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.modifiers.push_back(head.modifiers);
             defs.parent.push_back(parent);
             defs.ordinal.push_back(ordinals[key]++);
-            defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
+            if ((f.language == "csharp" && (head.modifiers & kCsharpProperty) != 0) ||
+                (f.language == "cpp" && name_text.starts_with("operator"))) {
+                const auto type = ts_node_child_by_field_name(d.node, "type", 4);
+                if (ts_node_is_null(type)) {
+                    defs.type.emplace_back();
+                } else {
+                    defs.type.push_back(intern(parse::node_text(type, source_)));
+                }
+            } else {
+                defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
+            }
             if (f.language == "java") {
                 defs.static_parameters.push_back(
                     d.kind == DefKind::method && (head.modifiers & modifier::static_) != 0

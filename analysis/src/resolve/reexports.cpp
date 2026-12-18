@@ -122,7 +122,8 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
                 auto res = resolve_import({.language = r.language,
                                            .importer = ws_.files.path(f),
                                            .spec = r.surface().str(im.spec[i]),
-                                           .bound = {}},
+                                           .bound = {},
+                                           .row = i},
                                           ws_);
                 it = ws_.reexport_targets.emplace(key, std::move(res.targets)).first;
             }
@@ -152,8 +153,12 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
             if (im.bound_count[i] != 0 || depth == max_reexport_depth) {
                 continue;
             }
-            const auto res = resolve_import(
-                {.language = lang, .importer = path, .spec = f.str(im.spec[i]), .bound = {}}, ws);
+            const auto res = resolve_import({.language = lang,
+                                             .importer = path,
+                                             .spec = f.str(im.spec[i]),
+                                             .bound = {},
+                                             .row = i},
+                                            ws);
             for (const auto t : res.targets) {
                 const auto& target = ws.records[t];
                 if (!target.live || std::ranges::find(visited, t) != visited.end()) {

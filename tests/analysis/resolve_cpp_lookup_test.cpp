@@ -1,6 +1,7 @@
 // C++ name lookup rules no using-form suite pins: nearest scope first, aliases
 // bound where declared, inline namespaces, argument-dependent lookup, and the
 // evidence a certain edge needs.
+#include "cpp_targets.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
@@ -12,6 +13,23 @@ namespace {
 
 using namespace ulsp::analysis;
 using graph::CodeGraph;
+
+TEST(CppVisits, DecltypeCommaDeducibleTemplateRequiresProofOfViability) {
+    for (const auto* declaration :
+         {"template<class T> result::Z operator,(T, other::Y);",
+          "template<class T> requires false result::Z operator,(T, other::Y);",
+          "template<class T> typename T::missing operator,(T, other::Y);"}) {
+        const std::string source =
+            "namespace app { struct X {}; extern X value; }\n"
+            "namespace other { struct Y {}; extern Y value; }\n"
+            "namespace result { struct Z {}; void f(...); }\n" +
+            std::string(declaration) +
+            "\ntemplate<class> struct Box {};\nvoid f(...);\n"
+            "void run(Box<decltype((app::value, other::value))> x) { f(x); }\n";
+        EXPECT_EQ(ulsp::analysis::test::targets_in(source),
+                  (ulsp::analysis::test::Targets{"main.cpp:5", "main.cpp:6"}));
+    }
+}
 
 using Files = std::map<std::string, std::string>;
 

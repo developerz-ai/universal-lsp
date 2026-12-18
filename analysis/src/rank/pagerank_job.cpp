@@ -95,6 +95,9 @@ Csr PageRankJob::build(const graph::CodeGraph& g, std::vector<graph::GraphId>& i
         const auto defs = static_cast<std::uint32_t>(resolver.surface(f).defs.size());
         for (std::uint32_t d = 0; d <= defs; ++d) {
             const auto node = g.materializer().node({f, d == defs ? extract::kNone : d});
+            if (node == 0) {
+                continue;
+            }
             dense.emplace(node, static_cast<std::uint32_t>(ids.size()));
             ids.push_back(node);
         }
@@ -109,8 +112,11 @@ Csr PageRankJob::build(const graph::CodeGraph& g, std::vector<graph::GraphId>& i
         }
         for (const auto& e : resolver.edges(f)) {
             if (e.kind == EdgeKind::defines) {
-                defined.emplace_back(dense.at(g.materializer().node(e.to)),
-                                     dense.at(g.materializer().node({f, e.from_def})));
+                const auto to = g.materializer().node(e.to);
+                const auto from = g.materializer().node({f, e.from_def});
+                if (to != 0 && from != 0) {
+                    defined.emplace_back(dense.at(to), dense.at(from));
+                }
             }
         }
     }

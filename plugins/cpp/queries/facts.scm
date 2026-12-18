@@ -23,17 +23,35 @@
 (preproc_include path: (_) @import.source) @import
 (assignment_expression left: (identifier) @name) @reference.write
 (type_identifier) @name @reference.type
+; Primitive declaration types carry the type needed for binding analysis.
+(declaration type: (primitive_type) @name @reference.type)
+
+; Operator declarations participate in overload resolution even without a body.
+(declaration declarator: (function_declarator declarator: (operator_name) @name)
+  (#eq? @name "operator,")) @definition.function
+(declaration declarator: (reference_declarator (function_declarator declarator: (operator_name) @name))
+  (#eq? @name "operator,")) @definition.function
+(field_declaration declarator: (function_declarator declarator: (operator_name) @name)
+  (#eq? @name "operator,")) @definition.method
 
 (function_definition
   declarator: (function_declarator declarator: [(identifier) (field_identifier)] @name)) @definition.function
+(function_definition
+  declarator: (function_declarator declarator: (operator_name) @name)
+  (#eq? @name "operator,")) @definition.function
 (function_definition
   declarator: (function_declarator
     declarator: (qualified_identifier scope: (_) @qualifier name: (_) @name))) @definition.method
 (field_declaration_list
   (function_definition
     declarator: (function_declarator declarator: (field_identifier) @name)) @definition.method)
+(field_declaration_list
+  (function_definition declarator: (function_declarator declarator: (operator_name) @name)
+    (#eq? @name "operator,")) @definition.method)
 ; A specialization is a class beside the one it specializes: its arguments are
 ; part of its qualified name, and its head is no use of the template.
+(template_declaration (struct_specifier name: (type_identifier) @name !body) @definition.class)
+(template_declaration (union_specifier name: (type_identifier) @name !body) @definition.class)
 (class_specifier name: (template_type
     name: (type_identifier) @name arguments: (_) @name.arguments) body: (_)) @definition.class
 (struct_specifier name: (template_type

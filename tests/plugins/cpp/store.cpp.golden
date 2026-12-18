@@ -30,6 +30,7 @@ ref call EXPECT_EQ @30:5-30:14 in=TEST
 ref call size @30:17-30:21 in=TEST recv=s
 bind path: std::string in=app::Store::open
 bind path: std::string in=app::Store::open
+bind dir: char*  in=app::Store::open
 import "store.hpp" @1:1-2:1
 import "cstdlib" @3:1-4:1
 import "string" @4:1-5:1

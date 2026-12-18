@@ -57,7 +57,14 @@ std::vector<std::string> split_command(std::string_view command) {
     std::vector<std::string> out;
     std::string cur;
     char quote = 0;
-    for (const char c : command) {
+    for (std::size_t i = 0; i < command.size(); ++i) {
+        const char c = command[i];
+        if (c == '\\' && quote != '\'' && i + 1 < command.size() &&
+            (quote == 0 || command[i + 1] == '"' || command[i + 1] == '\\' ||
+             command[i + 1] == '$' || command[i + 1] == '`')) {
+            cur += command[++i];
+            continue;
+        }
         if (quote != 0) {
             if (c == quote) {
                 quote = 0;
@@ -229,8 +236,11 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
         std::size_t n = 0;
         yyjson_val* e = nullptr;
         yyjson_arr_foreach(root, i, n, e) {
-            const auto directory = relativize(dir, str(yyjson_obj_get(e, "directory")));
-            CompileEntry entry{.file = relativize(directory, str(yyjson_obj_get(e, "file"))),
+            const auto directory = workspace_dir(dir, str(yyjson_obj_get(e, "directory")));
+            const auto file = str(yyjson_obj_get(e, "file"));
+            CompileEntry entry{.file = directory || file.starts_with('/')
+                                           ? relativize(directory.value_or(""), file)
+                                           : "/",
                                .include_dirs = {}};
             std::vector<std::string> args;
             if (yyjson_val* a = yyjson_obj_get(e, "arguments"); yyjson_is_arr(a)) {
@@ -241,9 +251,50 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
                     args.emplace_back(str(v));
                 }
             } else {
-                args = split_command(str(yyjson_obj_get(e, "command")));
+                const auto command = str(yyjson_obj_get(e, "command"));
+                args = split_command(command);
+                // Shell expansion can supply options, not just directory names.
+                if (command.find_first_of("$`") != std::string_view::npos) {
+                    entry.include_dirs.push_back({"/", IncludeKind::uncertain_includer});
+                    entry.include_dirs.push_back({"/", IncludeKind::quote});
+                    entry.include_dirs.push_back({"/", IncludeKind::ordinary});
+                    entry.include_dirs.push_back({"/", IncludeKind::system});
+                }
+            }
+            // Response files can introduce roots in any search group or change
+            // the priority of a duplicate root. Their contents are not indexed.
+            if (std::ranges::any_of(args, [](const auto& arg) { return arg.starts_with('@'); })) {
+                entry.include_dirs.push_back({"/", IncludeKind::uncertain_includer});
+                entry.include_dirs.push_back({"/", IncludeKind::quote});
+                entry.include_dirs.push_back({"/", IncludeKind::ordinary});
+                entry.include_dirs.push_back({"/", IncludeKind::system});
             }
             for (std::size_t k = 0; k < args.size(); ++k) {
+                if (args[k].starts_with("-iwithprefix")) {
+                    entry.include_dirs.push_back({"/", IncludeKind::ordinary});
+                    if ((args[k] == "-iwithprefix" || args[k] == "-iwithprefixbefore") &&
+                        k + 1 < args.size()) {
+                        ++k;
+                    }
+                    continue;
+                }
+                // -I- also disables the quoted includer directory. Until the
+                // resolver models that rule, do not claim a configured match.
+                if (args[k] == "-I-") {
+                    entry.include_dirs.push_back({"/", IncludeKind::uncertain_includer});
+                    entry.include_dirs.insert(entry.include_dirs.begin(),
+                                              {"/", IncludeKind::ordinary});
+                    continue;
+                }
+                // Framework directories are searched alongside -I roots, but
+                // their header layout is not represented by the file index.
+                if (args[k].starts_with("-F") || args[k].starts_with("-iframework")) {
+                    entry.include_dirs.push_back({"/", IncludeKind::ordinary});
+                    if ((args[k] == "-F" || args[k] == "-iframework") && k + 1 < args.size()) {
+                        ++k;
+                    }
+                    continue;
+                }
                 for (const std::string_view flag : {"-I", "-iquote", "-isystem"}) {
                     std::string_view a = args[k];
                     if (!a.starts_with(flag)) {
@@ -253,12 +304,39 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
                     if (a.empty() && k + 1 < args.size()) {
                         a = args[++k];
                     }
-                    if (auto rel = relativize(directory, a); !rel.empty() || a == ".") {
-                        entry.include_dirs.push_back(std::move(rel));
+                    // Header maps and sysroot-relative paths are not workspace directories.
+                    if (auto rel = !a.ends_with(".hmap") && !a.starts_with('=') &&
+                                           !a.starts_with("$SYSROOT") &&
+                                           (directory || a.starts_with('/'))
+                                       ? workspace_dir(directory.value_or(""), a)
+                                       : std::nullopt) {
+                        entry.include_dirs.push_back(
+                            {std::move(*rel), flag == "-iquote"    ? IncludeKind::quote
+                                              : flag == "-isystem" ? IncludeKind::system
+                                                                   : IncludeKind::ordinary});
+                    } else {
+                        // An unindexed root may contain the header before a later workspace root.
+                        entry.include_dirs.push_back({"/", flag == "-iquote" ? IncludeKind::quote
+                                                           : flag == "-isystem"
+                                                               ? IncludeKind::system
+                                                               : IncludeKind::ordinary});
                     }
                     break;
                 }
             }
+            // GCC and Clang ignore -I when the same directory is also a system root.
+            // An external root's identity is unknown, so retain its uncertainty.
+            const auto roots = entry.include_dirs;
+            std::erase_if(entry.include_dirs, [&](const IncludeDir& candidate) {
+                return candidate.kind == IncludeKind::ordinary && candidate.path != "/" &&
+                       std::ranges::any_of(roots, [&](const IncludeDir& other) {
+                           return other.kind == IncludeKind::system && other.path == candidate.path;
+                       });
+            });
+            // The compilation environment is not recorded in the database.
+            // CPATH precedes system directories, so they cannot prove a match.
+            entry.include_dirs.insert(entry.include_dirs.begin(), {"/", IncludeKind::ordinary});
+            std::ranges::stable_sort(entry.include_dirs, {}, &IncludeDir::kind);
             entries.push_back(std::move(entry));
         }
         compile_dbs_[dir] = std::move(entries);
@@ -365,21 +443,18 @@ const std::vector<Psr4>& ProjectConfig::psr4_for(std::string_view file) const {
     }
 }
 
-std::vector<std::string> ProjectConfig::include_dirs_for(std::string_view file) const {
-    std::vector<std::string> all;
+std::vector<std::vector<IncludeDir>> ProjectConfig::include_dirs_for(std::string_view file) const {
+    std::vector<std::vector<IncludeDir>> all;
+    std::vector<std::vector<IncludeDir>> matching;
     for (const auto& [dir, entries] : compile_dbs_) {
         for (const auto& e : entries) {
             if (e.file == file) {
-                return e.include_dirs;
+                matching.push_back(e.include_dirs);
             }
-            for (const auto& inc : e.include_dirs) {
-                if (std::find(all.begin(), all.end(), inc) == all.end()) {
-                    all.push_back(inc);
-                }
-            }
+            all.push_back(e.include_dirs);
         }
     }
-    return all;
+    return matching.empty() ? all : matching;
 }
 
 } // namespace ulsp::analysis::resolve

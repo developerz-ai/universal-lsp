@@ -1,4 +1,6 @@
-// The columns of a stored FileFacts come back as they were written.
+#include "../../../analysis/src/resolve/file_record.hpp"
+#include "../../../analysis/src/resolve/file_set.hpp"
+#include "../../../analysis/src/resolve/shifted_facts.hpp"
 #include "engine/cache/column_codec.hpp"
 #include "engine/cache/facts_codec.hpp"
 #include "index_fixture.hpp"
@@ -67,7 +69,6 @@ TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
               extracted.facts().namespace_aliases.scope_kind);
 }
 
-// The last context, every TypeVia beside it and the path flag share one byte.
 TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
     using analysis::extract::RefContext;
     using analysis::extract::TypeVia;
@@ -93,13 +94,14 @@ TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
     EXPECT_EQ(restored.receiver_is_path, facts.refs.receiver_is_path);
 }
 
-// Every C++ column, from real source, through the eager decode and the lazy
-// surface another file's lookup reads.
 TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
     constexpr std::string_view source =
         "#pragma once\n#define LIMIT 4\n"
+        "template<template<class> class M = lib::X, int N = 1> struct Box { using type = M<int>; "
+        "};\n"
         "namespace lib { inline namespace v1 { class X {}; int f(X); } enum Color { red }; }\n"
         "using lib::f;\nusing Alias = int;\n#if LIMIT\nint extra;\n#endif\n"
+        "template<class T> lib::X operator,(T, lib::X);\n"
         "int run() { lib::X x; return f(x); }\n";
     const auto* cpp = analysis::parse::LanguageRegistry::builtin().find("cpp");
     ASSERT_NE(cpp, nullptr);
@@ -109,6 +111,11 @@ TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
     ASSERT_FALSE(want.cpp->hidden.name.empty());
     ASSERT_EQ(want.cpp->macro.size() + want.cpp->conditionals.size(), 2U);
     ASSERT_EQ(want.cpp->inline_namespaces.size() + want.cpp->argument_call.size(), 2U);
+    ASSERT_EQ(want.cpp->template_definition.size(), 2U);
+    ASSERT_EQ(want.str(want.defs.name[want.cpp->template_definition[1]]), "operator,");
+    ASSERT_TRUE(std::ranges::any_of(want.cpp->arity.shape, [](auto shape) {
+        return (shape & analysis::extract::cpp_shape::simple_template) != 0;
+    }));
     ASSERT_FALSE(want.bindings.at.empty());
 
     for (const auto* facts : {&trip.eager->facts(), &trip.lazy->surface()}) {
@@ -130,6 +137,24 @@ TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
         EXPECT_EQ(got.conditionals, want.cpp->conditionals);
         EXPECT_EQ(got.condition, want.cpp->condition);
         EXPECT_EQ(got.inline_namespaces, want.cpp->inline_namespaces);
+        EXPECT_EQ(got.template_definition, want.cpp->template_definition);
+        ASSERT_EQ(got.template_kinds.size(), 2U);
+        EXPECT_EQ(facts->str(got.template_kinds[0]), "mv");
+        EXPECT_EQ(facts->str(got.template_kinds[1]), "t");
+        EXPECT_EQ(got.template_parameter_owner, (std::vector<std::uint32_t>{0, 0, 1}));
+        EXPECT_EQ(got.template_parameter_index, (std::vector<std::uint32_t>{0, 1, 0}));
+        ASSERT_EQ(got.template_parameter_name.size(), 3U);
+        EXPECT_EQ(facts->str(got.template_parameter_name[0]), "M");
+        EXPECT_EQ(facts->str(got.template_parameter_name[1]), "N");
+        EXPECT_EQ(facts->str(got.template_parameter_name[2]), "T");
+        EXPECT_EQ(got.template_default_owner, (std::vector<std::uint32_t>{0}));
+        EXPECT_EQ(got.template_default_parameter, (std::vector<std::uint32_t>{0}));
+        ASSERT_EQ(got.template_default_type.size(), 1U);
+        EXPECT_EQ(facts->str(got.template_default_type[0]), "lib::X");
+        ASSERT_EQ(got.member_alias_owner.size(), 2U);
+        EXPECT_EQ(got.member_alias_owner, want.cpp->member_alias_owner);
+        EXPECT_EQ(facts->str(got.member_alias_name[0]), "type");
+        EXPECT_EQ(facts->str(got.member_alias_target[0]), "M<int>");
         EXPECT_EQ(got.arity.function, want.cpp->arity.function);
         EXPECT_EQ(got.arity.least, want.cpp->arity.least);
         EXPECT_EQ(got.arity.most, want.cpp->arity.most);
@@ -137,6 +162,7 @@ TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
         EXPECT_EQ(got.arity.shape, want.cpp->arity.shape);
         EXPECT_EQ(got.angled, want.cpp->angled);
         EXPECT_EQ(facts->bindings.at, want.bindings.at);
+        EXPECT_EQ(facts->bindings.cpp_cv, want.bindings.cpp_cv);
     }
     ASSERT_FALSE(want.bindings.region.empty());
     EXPECT_EQ(trip.eager->facts().bindings.region, want.bindings.region);
@@ -144,15 +170,13 @@ TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
     EXPECT_EQ(trip.eager->facts().cpp->argument_call, want.cpp->argument_call);
     EXPECT_EQ(trip.eager->facts().str(trip.eager->facts().cpp->argument_type.at(0)), "lib::X");
     ASSERT_EQ(want.cpp->arity.call.size(), 1U); // f(x)
-    ASSERT_EQ(want.cpp->arity.function.size(), 2U);
+    ASSERT_EQ(want.cpp->arity.function.size(), 3U);
     EXPECT_EQ(trip.eager->facts().cpp->arity.call, want.cpp->arity.call);
     EXPECT_EQ(trip.eager->facts().cpp->arity.passed, want.cpp->arity.passed);
-    // The surface keeps no such reference row to point at.
     EXPECT_TRUE(trip.lazy->surface().cpp->argument_call.empty());
     EXPECT_TRUE(trip.lazy->surface().cpp->arity.call.empty());
 }
 
-// The resolver holds a surface per file: one of another language pays a pointer.
 TEST(FactsCodec, OnlyACppFileCarriesCppFacts) {
     const auto trip = [](const char* language, std::string_view source) {
         const auto* found = analysis::parse::LanguageRegistry::builtin().find(language);
@@ -163,6 +187,115 @@ TEST(FactsCodec, OnlyACppFileCarriesCppFacts) {
     EXPECT_FALSE(python.eager->facts().cpp.allocated());
     EXPECT_FALSE(python.lazy->surface().cpp.allocated());
     EXPECT_TRUE(trip("cpp", "int run() { return helper(1); }\n").lazy->surface().cpp.allocated());
+}
+
+TEST(FactsCodec, PreservesCppParameterTypes) {
+    const auto* cpp = analysis::parse::LanguageRegistry::builtin().find("cpp");
+    ASSERT_NE(cpp, nullptr);
+    const auto facts =
+        analysis::extract::extract_file_facts(
+            *cpp, "void f(const ns::Box& x, int* p, int n = 1, int (*cb)(double)) {}", {})
+            .value();
+    const RoundTrip trip(facts);
+    for (const auto* restored : {&trip.eager->facts(), &trip.lazy->surface()}) {
+        ASSERT_EQ(restored->cpp->parameter_type.size(), 4U);
+        EXPECT_EQ(restored->cpp->parameter_offset, (std::vector<std::uint32_t>{7, 25, 33, 44}));
+        EXPECT_EQ(restored->str(restored->cpp->parameter_type[0]), "const ns :: Box & ");
+        EXPECT_EQ(restored->str(restored->cpp->parameter_type[1]), "int * ");
+        EXPECT_EQ(restored->str(restored->cpp->parameter_type[2]), "int ");
+        EXPECT_EQ(restored->str(restored->cpp->parameter_type[3]), "int ( * ) ( double ) ");
+    }
+    auto changed = facts;
+    ++changed.cpp.edit().parameter_offset[0];
+    EXPECT_FALSE(analysis::resolve::only_shifted(facts, changed));
+}
+
+TEST(FactsCodec, PreservesAllCppBindingCvFlags) {
+    const auto* cpp = analysis::parse::LanguageRegistry::builtin().find("cpp");
+    ASSERT_NE(cpp, nullptr);
+    const auto facts =
+        analysis::extract::extract_file_facts(*cpp,
+                                              "struct X {}; void f(X a, const X& b, volatile X& c, "
+                                              "const volatile X& d) {}",
+                                              {})
+            .value();
+    ASSERT_GE(facts.bindings.size(), 4U);
+    const auto expected = facts.bindings.cpp_cv;
+    for (const auto flag : {0U, 1U, 2U, 3U}) {
+        EXPECT_NE(std::find(expected.begin(), expected.end(), flag), expected.end());
+    }
+    const RoundTrip trip(facts);
+    EXPECT_EQ(trip.eager->facts().bindings.cpp_cv, expected);
+    EXPECT_EQ(trip.lazy->surface().bindings.cpp_cv, expected);
+    EXPECT_EQ(trip.lazy->facts().bindings.cpp_cv, expected);
+}
+
+TEST(FactsCodec, PreservesOperatorReturnType) {
+    const auto* cpp = analysis::parse::LanguageRegistry::builtin().find("cpp");
+    ASSERT_NE(cpp, nullptr);
+    const auto facts = analysis::extract::extract_file_facts(
+                           *cpp, "struct X {}; X operator,(X a, X b) { return a; }", {})
+                           .value();
+    const RoundTrip trip(facts);
+    bool found = false;
+    for (std::size_t i = 0; i < facts.defs.size(); ++i) {
+        if (facts.str(facts.defs.name[i]) == "operator,") {
+            found = true;
+            EXPECT_EQ(facts.str(facts.defs.type[i]), "X");
+            EXPECT_EQ(trip.eager->facts().str(trip.eager->facts().defs.type[i]), "X");
+        }
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST(FactsCodec, PreservesFixedParameterOfVariadicFunction) {
+    const auto* cpp = analysis::parse::LanguageRegistry::builtin().find("cpp");
+    ASSERT_NE(cpp, nullptr);
+    const auto facts =
+        analysis::extract::extract_file_facts(*cpp,
+                                              "struct X { static int member; void f(const int* "
+                                              "value, ...) const && {} }; int X::member = 0;",
+                                              {})
+            .value();
+    const RoundTrip trip(facts);
+    for (const auto* restored : {&trip.eager->facts(), &trip.lazy->surface()}) {
+        ASSERT_EQ(restored->cpp->parameter_type.size(), 1U);
+        EXPECT_EQ(restored->str(restored->cpp->parameter_type[0]), "const int * ");
+        EXPECT_EQ(restored->cpp->arity.shape[0] & 12, 12);
+        for (const auto name : restored->bindings.name)
+            EXPECT_NE(restored->str(name), "X");
+    }
+}
+
+TEST(FactsCodec, ConditionalParametersDoNotClaimConcreteTypes) {
+    const auto* cpp = analysis::parse::LanguageRegistry::builtin().find("cpp");
+    ASSERT_NE(cpp, nullptr);
+    const auto facts = analysis::extract::extract_file_facts(*cpp, R"cpp(void f(int n,
+#if FEATURE
+float x
+#else
+double x
+#endif
+) {})cpp",
+                                                             {})
+                           .value();
+    ASSERT_GT(facts.defs.size(), 0U);
+    const RoundTrip trip(facts);
+    for (const auto* restored : {&trip.eager->facts(), &trip.lazy->surface()}) {
+        EXPECT_TRUE(restored->cpp->parameter_type.empty());
+    }
+}
+
+TEST(FactsCodec, MalformedParameterDoesNotClaimConcreteTypes) {
+    const auto* cpp = analysis::parse::LanguageRegistry::builtin().find("cpp");
+    ASSERT_NE(cpp, nullptr);
+    const auto facts =
+        analysis::extract::extract_file_facts(*cpp, "void f(int x, broken @ value) {}", {}).value();
+    ASSERT_GT(facts.defs.size(), 0U);
+    const RoundTrip trip(facts);
+    for (const auto* restored : {&trip.eager->facts(), &trip.lazy->surface()}) {
+        EXPECT_TRUE(restored->cpp->parameter_type.empty());
+    }
 }
 
 TEST(FactsCodec, ValidatesEnclosingDefinitionIndices) {
@@ -230,7 +363,38 @@ void expect_refused(const char* what, analysis::extract::FileFacts facts) {
     EXPECT_THROW(lazy->facts(), cache::CacheRejected);
 }
 
-// The resolver reads one column by another's rows, unchecked: none may point past it.
+TEST(FactsCodec, RejectsInvalidMemberAliasOwner) {
+    const auto* cpp = analysis::parse::LanguageRegistry::builtin().find("cpp");
+    ASSERT_NE(cpp, nullptr);
+    auto facts =
+        analysis::extract::extract_file_facts(*cpp, "struct Box { using type = int; };", {})
+            .value();
+    ASSERT_EQ(facts.cpp->member_alias_owner.size(), 1U);
+    facts.cpp.edit().member_alias_owner[0] = static_cast<std::uint32_t>(facts.defs.size());
+    expect_refused("member alias owner", std::move(facts));
+}
+
+TEST(FactsCodec, RejectsMalformedMemberAliasColumns) {
+    const auto* cpp = analysis::parse::LanguageRegistry::builtin().find("cpp");
+    ASSERT_NE(cpp, nullptr);
+    const auto valid =
+        analysis::extract::extract_file_facts(*cpp, "struct Box { using type = int; };", {})
+            .value();
+    ASSERT_EQ(valid.cpp->member_alias_owner.size(), 1U);
+    auto bad = valid;
+    bad.cpp.edit().member_alias_name[0] = {static_cast<std::uint32_t>(bad.strings.size()), 1};
+    expect_refused("member alias name out of bounds", bad);
+    bad = valid;
+    bad.cpp.edit().member_alias_target[0] = {static_cast<std::uint32_t>(bad.strings.size()), 1};
+    expect_refused("member alias target out of bounds", bad);
+    bad = valid;
+    bad.cpp.edit().member_alias_name.clear();
+    expect_refused("member alias name column length", bad);
+    bad = valid;
+    bad.cpp.edit().member_alias_target.clear();
+    expect_refused("member alias target column length", bad);
+}
+
 TEST(FactsCodec, RefusesColumnsThatPointPastEachOther) {
     using analysis::extract::FileFacts;
     const auto facts = [](const char* language, std::string_view source) {
@@ -251,6 +415,12 @@ TEST(FactsCodec, RefusesColumnsThatPointPastEachOther) {
     };
     expect_refused("a C++ binding without its offset",
                    broken(cpp, [](FileFacts& f) { f.bindings.at.clear(); }));
+    expect_refused("a C++ binding without its cv flags",
+                   broken(cpp, [](FileFacts& f) { f.bindings.cpp_cv.clear(); }));
+    expect_refused("invalid cv flags", broken(cpp, [](FileFacts& f) { f.bindings.cpp_cv[0] = 8; }));
+    expect_refused("cv flags in another language", broken(python, [](FileFacts& f) {
+                       f.bindings.cpp_cv.resize(f.bindings.size());
+                   }));
     expect_refused("an offset in another language",
                    broken(python, [](FileFacts& f) { f.bindings.at.resize(f.bindings.size()); }));
     expect_refused("a parent that is no row",
@@ -261,6 +431,45 @@ TEST(FactsCodec, RefusesColumnsThatPointPastEachOther) {
                    broken(python, [](FileFacts& f) { f.imports.bound_count[0] = 3; }));
     expect_refused("a test on no definition",
                    broken(python, [](FileFacts& f) { f.tests.def[0] = 99; }));
+}
+
+TEST(FactsCodec, RefusesMalformedTemplateMetadata) {
+    const auto* cpp = analysis::parse::LanguageRegistry::builtin().find("cpp");
+    const auto valid =
+        analysis::extract::extract_file_facts(*cpp, "template<class T> struct Box {};\n", {})
+            .value();
+    ASSERT_EQ(valid.cpp->template_definition.size(), 1U);
+    auto bad = valid;
+    bad.cpp.edit().template_kinds.clear();
+    expect_refused("missing kind", bad);
+    bad = valid;
+    bad.cpp.edit().template_definition[0] = static_cast<std::uint32_t>(bad.defs.size());
+    expect_refused("invalid definition", bad);
+    bad = valid;
+    bad.cpp.edit().template_definition.push_back(bad.cpp->template_definition[0]);
+    bad.cpp.edit().template_kinds.push_back(bad.cpp->template_kinds[0]);
+    expect_refused("duplicate definition", bad);
+    bad = valid;
+    bad.strings += "x";
+    bad.cpp.edit().template_kinds[0] = {static_cast<std::uint32_t>(bad.strings.size() - 1), 1};
+    expect_refused("invalid kind", bad);
+    bad = valid;
+    bad.cpp.edit().template_kinds[0] = {static_cast<std::uint32_t>(bad.strings.size()), 1};
+    expect_refused("invalid string", bad);
+    bad = valid;
+    bad.cpp.edit().template_parameter_owner[0] = 1;
+    expect_refused("invalid parameter owner", bad);
+    bad = valid;
+    bad.cpp.edit().template_parameter_index[0] = 1;
+    expect_refused("invalid parameter index", bad);
+    bad = valid;
+    bad.cpp.edit().template_parameter_name[0] = {};
+    expect_refused("empty parameter name", bad);
+    bad = valid;
+    bad.cpp.edit().template_parameter_owner.push_back(0);
+    bad.cpp.edit().template_parameter_index.push_back(0);
+    bad.cpp.edit().template_parameter_name.push_back(bad.cpp->template_parameter_name[0]);
+    expect_refused("duplicate parameter", bad);
 }
 
 TEST(FactsCodec, PreservesPreprocessorSensitivity) {

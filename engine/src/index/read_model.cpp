@@ -31,7 +31,11 @@ std::vector<std::uint64_t> nodes_of(const FileRecord& r) {
     }
     out.reserve(r.def_nodes.size() + 1);
     out.push_back(r.file_node);
-    out.insert(out.end(), r.def_nodes.begin(), r.def_nodes.end());
+    for (const auto node : r.def_nodes) {
+        if (node != 0) {
+            out.push_back(node);
+        }
+    }
     return out;
 }
 
@@ -200,8 +204,11 @@ void ReadModel::apply(const ReadModelChange& change) {
         graph.place(now->file_node, {index, kNoIndex});
         const auto first = static_cast<Row>(table.size());
         table.add_file(now->path, ex.facts(), {}, now->def_nodes);
+        Row row = first;
         for (std::uint32_t d = 0; d < defs; ++d) {
-            const Row row = first + d;
+            if (now->def_nodes[d] == 0) {
+                continue;
+            }
             const DefDigest& dg = ex.digests()[d];
             table.set_text_digest(row, dg.doc_head);
             table.pr_score.set(row, change.pagerank ? change.pagerank(now->def_nodes[d]) : 0.0F);
@@ -209,6 +216,7 @@ void ReadModel::apply(const ReadModelChange& change) {
             row_file.push_back(index);
             row_def.push_back(d);
             row_node.push_back(node);
+            ++row;
         }
     }
 

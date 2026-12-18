@@ -53,9 +53,10 @@ RefContext class_ref_context(TSNode node) {
 } // namespace
 
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
-    : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
-      imports_(scratch), tests_(scratch), literals_(scratch), skips_(scratch),
-      maybe_local_(scratch), hidden_(scratch), file_scopes_(scratch), global_scopes_(scratch) {}
+    : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch),
+      primitive_bindings_(scratch), params_(scratch), imports_(scratch), tests_(scratch),
+      literals_(scratch), skips_(scratch), maybe_local_(scratch), hidden_(scratch),
+      file_scopes_(scratch), global_scopes_(scratch) {}
 
 void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
@@ -174,12 +175,16 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     // Error recovery inserts zero-width MISSING nodes (`= None` gets a MISSING
     // identifier as its target): an empty name is neither a definition nor a
     // use, and a nameless definition has no key.
+    const auto record_property =
+        !ts_node_is_null(def) && !ts_node_is_null(name)
+            ? record_property_elsewhere(def, name, source_, csharp_records_)
+            : csharp::BaseProperty::no;
     if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name) &&
-        !record_property_elsewhere(def, name, source_)) {
+        record_property != csharp::BaseProperty::yes) {
         defs_.push_back({def_role.def_kind, def, name, qualifier, qualifier_more, doc, &rules,
                          from_rules, absolute, prefix, targets, def_role.label == ".section",
                          def_role.label == ".member", false, name_at, def_role.label == ".setter",
-                         name_arguments});
+                         name_arguments, record_property == csharp::BaseProperty::unknown});
     }
     if (!ts_node_is_null(def) && !ts_node_is_null(name_path)) {
         // `namespace a::b::c {` is `namespace a { namespace b { namespace c {`:
@@ -192,7 +197,10 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             }
         }
     }
-    if (!ts_node_is_null(ref) && !zero_width(ts_node_is_null(name) ? ref : name)) {
+    if (!ts_node_is_null(ref) && std::string_view(ts_node_type(ref)) == "primitive_type" &&
+        ref_role.context == RefContext::type) {
+        primitive_bindings_.push_back(ref);
+    } else if (!ts_node_is_null(ref) && !zero_width(ts_node_is_null(name) ? ref : name)) {
         refs_.push_back({ref_role.context, ts_node_is_null(name) ? ref : name, qualifier,
                          qualifier_more, ref_role.label == ".unnamed", ref_role.label == ".also"});
     }
@@ -238,8 +246,34 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     add_parameters(f, params_, intern, source_, scratch_);
 
     add_refs(f, intern, receivers, rows);
+    const auto reference_count = f.refs.size();
+    for (const auto node : primitive_bindings_) {
+        std::uint32_t scope = kNone;
+        for (std::uint32_t i = 0; i < rows.def_nodes.size(); ++i) {
+            if (contains(f.defs.range[i].bytes, node)) {
+                scope = i;
+            }
+        }
+        f.refs.context.push_back(RefContext::type);
+        f.refs.name.push_back(intern(parse::node_text(node, source_)));
+        f.refs.range.push_back(range_of(node));
+        f.refs.enclosing.push_back(scope);
+        f.refs.receiver.emplace_back();
+        f.refs.receiver_is_path.push_back(0);
+        f.refs.receiver_type.emplace_back();
+        f.refs.receiver_via.push_back(TypeVia::none);
+        rows.ref_nodes.push_back(node);
+    }
     limit_bindings(f, rows.def_nodes, rows.ref_nodes,
                    bindings_into(f, source_, receivers, rows.member_rows, rows.ref_nodes, intern));
+    f.refs.context.resize(reference_count);
+    f.refs.name.resize(reference_count);
+    f.refs.range.resize(reference_count);
+    f.refs.enclosing.resize(reference_count);
+    f.refs.receiver.resize(reference_count);
+    f.refs.receiver_is_path.resize(reference_count);
+    f.refs.receiver_type.resize(reference_count);
+    f.refs.receiver_via.resize(reference_count);
     add_imports(f, intern);
 
     // ---- tests and literals, document order.

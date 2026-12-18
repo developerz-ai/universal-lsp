@@ -14,6 +14,7 @@
 #include "analysis/resolve/project_config.hpp"
 #include "file_set.hpp"
 
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -31,6 +32,8 @@ struct ImportRequest {
     /// The names the statement binds (`from . import a, b`): Python binds
     /// submodules this way, so they can be files themselves.
     std::span<const std::string_view> bound;
+    /// The import's source row, absent for synthetic requests.
+    std::optional<std::uint32_t> row = std::nullopt;
     /// Rust: how many inline `mod x { }` blocks enclose the `use`; `super`
     /// leaves those before it leaves the file.
     std::uint32_t inline_modules = 0;

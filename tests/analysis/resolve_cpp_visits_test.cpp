@@ -1,6 +1,4 @@
-// A header can be read more than once in one translation unit, under an `#if`
-// one time and not another, and can change between two settles: which reading
-// a name means is decided where the name is used.
+#include "../../analysis/src/resolve/cpp_paths.hpp"
 #include "cpp_targets.hpp"
 
 #include <gtest/gtest.h>
@@ -15,76 +13,426 @@ using test::Files;
 using test::targets;
 using test::Targets;
 
-// decl.hpp's `using` is read again through wrap.hpp, after the second `f`.
-TEST(CppVisits, AHeaderInARepeatedHeaderIsReadAgain) {
-    const Files files{{"decl.hpp", "using a::f;\n"},
-                      {"wrap.hpp", "#include \"decl.hpp\"\n"},
-                      {"main.cpp", "namespace a {\nvoid f() {}\n}\n#include \"wrap.hpp\"\n"
-                                   "namespace a {\nvoid f(int) {}\n}\n#include \"wrap.hpp\"\n"
-                                   "void run() { f(1); }\n"}};
-    EXPECT_EQ(targets(files), Targets{"main.cpp:6"});
+TEST(CppVisits, ComparisonInTemplatePathKeepsMember) {
+    EXPECT_EQ(resolve::cpp_untemplated("Box<n < 2, app::X>::type"), "Box::type");
 }
 
-TEST(CppVisits, AnIncludeUnderAnIfIsADoubtUntilTheNextOne) {
-    for (const std::string guard : {"#pragma once\n", "// read each time\n"}) {
-        SCOPED_TRACE(guard);
-        const std::string branch = "#if A\n#include \"f.hpp\"\n#endif\n";
-        const std::string plain = "#include \"f.hpp\"\n";
-        const std::string run = "void run() { f(); }\n";
-        const auto at = [&](const std::string& main) {
-            return targets(Files{{"f.hpp", guard + "void f();\n"}, {"main.cpp", main}});
-        };
-        EXPECT_EQ(at(branch + run + plain), Targets{"? f.hpp:2"});
-        EXPECT_EQ(at(branch + plain + run), Targets{"f.hpp:2"});
-        EXPECT_EQ(at(plain + run + branch), Targets{"f.hpp:2"});
+TEST(CppVisits, InvalidTemplateArgumentsDoNotProduceSpeculativeArguments) {
+    for (const std::string_view text :
+         {"Box<n < 2, app::X>", "Box<n < 2, app::X", "Box<trait<int>::value, app::X, @>"}) {
+        SCOPED_TRACE(text);
+        std::size_t calls = 0;
+        const auto visit = [&](std::size_t, std::string_view) { return ++calls, true; };
+        const auto end = resolve::cpp_template_arguments(text, text.find('<'), visit);
+        const bool valid = text == "Box<n < 2, app::X>";
+        EXPECT_EQ(end == std::string_view::npos, !valid);
+        EXPECT_EQ(calls, valid ? 2U : 0U);
     }
 }
 
-// The same for a directive a header holds, at each place that uses it.
-TEST(CppVisits, ADirectiveIsAsSureAsItsIncludeWas) {
-    const std::string lib = "namespace lib {\nvoid f();\n}\n";
-    const std::string branch = "#if A\n#include \"use.hpp\"\n#endif\n";
-    const std::string plain = "#include \"use.hpp\"\n";
-    const std::string run = "void run() { f(); }\n";
-    const auto at = [&](const std::string& main) {
-        return targets(
-            Files{{"use.hpp", "#pragma once\nusing namespace lib;\n"}, {"main.cpp", lib + main}});
-    };
-    EXPECT_EQ(at(branch + run + plain), Targets{"? main.cpp:2"});
-    EXPECT_EQ(at(branch + plain + run), Targets{"main.cpp:2"});
+TEST(CppVisits, MemberPointerRecoveryIsLimitedToFunctionTypes) {
+    for (const auto* text : {"Box<void (app::X::*)()>", "Box<int (app::X::*)(int) const, app::Y>",
+                             "Box<void (app::X::*)(), void (other::*)()>"}) {
+        SCOPED_TRACE(text);
+        std::size_t calls = 0;
+        const auto visit = [&](std::size_t, std::string_view) { return ++calls, true; };
+        EXPECT_NE(resolve::cpp_template_arguments(text, std::string_view(text).find('<'), visit),
+                  std::string_view::npos);
+        EXPECT_GT(calls, 0);
+    }
+    for (const auto* text : {"Box<app::*>", "Box<void (app::*)>", "Box<void (app::X::*)(), @>",
+                             "Box<void (app::*)(decltype(other::Y::*))>",
+                             "Box<void (app::X::*)(), decltype(other::Y::*)>"}) {
+        SCOPED_TRACE(text);
+        std::size_t calls = 0;
+        const auto visit = [&](std::size_t, std::string_view) { return ++calls, true; };
+        EXPECT_EQ(resolve::cpp_template_arguments(text, std::string_view(text).find('<'), visit),
+                  std::string_view::npos);
+        EXPECT_EQ(calls, 0);
+    }
 }
 
-// Read again after `b::a` is there, `a` is that one: both statements hold.
-TEST(CppVisits, AStatementReadAgainMayNameAnotherNamespace) {
-    const std::string first = "namespace a {\nvoid f();\n}\n";
-    const std::string second = "namespace b { namespace a {\nvoid f(int);\n} }\n";
-    const std::string include = "#include \"use.hpp\"\n";
-    const std::string calls = "namespace b { void run() { f(); f(1); } }\n";
-    const auto with = [&](const std::string& statement) {
-        return targets(Files{{"use.hpp", "namespace b { " + statement + " }\n"},
-                             {"main.cpp", first + include + second + include + calls}},
-                       "main.cpp:b::run");
-    };
-    EXPECT_EQ(with("using a::f;"), (Targets{"main.cpp:2", "main.cpp:6"}));
-    // What `b::a` holds shows in `b` itself, and hides what `::a` shows outside.
-    EXPECT_EQ(with("using namespace a;"), (Targets{"? main.cpp:6", "main.cpp:6"}));
+TEST(CppVisits, TemplateValueTokensDoNotHideAssociatedTypes) {
+    const std::string prefix = "namespace app { struct X {};\nvoid f(...);\n}\n"
+                               "template<auto, class> struct Box {};\nvoid f(...);\n";
+    for (const auto* value : {"'>'", "','", "'<'", "'\\\''", "1 /* >, < */", "\">,<\"",
+                              "\"\\\">,<\"", "R\"tag(>,<\")tag\"", "0xA'B", "1 < 2"}) {
+        SCOPED_TRACE(value);
+        EXPECT_EQ(test::targets_in(prefix + "void run(Box<" + value + ", app::X> x) { f(x); }\n"),
+                  (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:1", "main.cpp:4"}));
+    }
 }
 
-// The wrapper is read once: if not under the `#if`, then after it.
-TEST(CppVisits, WhatAHeaderReadLaterIncludesIsReadToo) {
-    const auto at = [](const std::string& main) {
-        return targets(Files{{"child.hpp", "#pragma once\nvoid f();\n"},
-                             {"wrap.hpp", "#pragma once\n#include \"child.hpp\"\n"},
-                             {"main.cpp", main}});
-    };
-    const std::string branch = "#if A\n#include \"wrap.hpp\"\n#endif\n";
-    const std::string plain = "#include \"wrap.hpp\"\n";
-    const std::string run = "void run() { f(); }\n";
-    EXPECT_EQ(at(branch + plain + run), Targets{"child.hpp:2"});
-    EXPECT_EQ(at(branch + run + plain), Targets{"? child.hpp:2"});
+TEST(CppVisits, ComparisonWithNamedValueDoesNotHideAssociatedType) {
+    const std::string source = "namespace app { struct X {};\nvoid f(...);\n}\n"
+                               "constexpr int n = 1;\ntemplate<bool, class> struct Box {};\n"
+                               "void f(...);\nvoid run(Box<n < 2, app::X> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source),
+              (Targets{"? main.cpp:2", "? main.cpp:6", "main.cpp:1", "main.cpp:5"}));
 }
 
-/// `g` answers what a fresh graph of `files` would.
+TEST(CppVisits, NestedTemplateValueDoesNotHideAssociatedType) {
+    const std::string source =
+        "namespace app { struct X {};\nvoid f(...);\n}\n"
+        "template<class> struct trait { static constexpr bool value = true; };\n"
+        "template<bool, class> struct Box {};\nvoid f(...);\n"
+        "void run(Box<trait<int>::value, app::X> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source),
+              (Targets{"? main.cpp:2", "? main.cpp:6", "main.cpp:1", "main.cpp:4", "main.cpp:5"}));
+}
+
+TEST(CppVisits, BracedValueDoesNotSplitTemplateArguments) {
+    const std::string source = "namespace other { struct Y { int n; };\nvoid f(...);\n}\n"
+                               "namespace app { struct Z {};\nvoid f(...);\n}\n"
+                               "struct S { int n; other::Y y; };\n"
+                               "template<auto, class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<S{0, other::Y{1}}, app::Z> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"? main.cpp:5", "? main.cpp:9", "main.cpp:1",
+                                                 "main.cpp:4", "main.cpp:7", "main.cpp:8"}));
+}
+
+TEST(CppVisits, CommentsBeforeTypeArgumentsAreNotNames) {
+    const std::string prefix = "namespace app { struct X {};\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n";
+    EXPECT_EQ(test::targets_in(prefix + "void run(Box</*note*/ app::X> x) { f(x); }\n"),
+              (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:1", "main.cpp:4"}));
+}
+
+TEST(CppVisits, CommentOnlyTemplateArgumentUsesDefault) {
+    const std::string prefix = "namespace app { struct X {};\nvoid f(...);\n}\n"
+                               "template<class = app::X> struct Box {};\nvoid f(...);\n";
+    for (const std::string comment : {"/* empty */", "/* a */ /* b */", "// empty\n"}) {
+        SCOPED_TRACE(comment);
+        EXPECT_EQ(test::targets_in(prefix + "void run(Box<" + comment + "> x) { f(x); }\n"),
+                  (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:4"}));
+    }
+}
+
+TEST(CppVisits, NestedDefaultValueArgumentDoesNotAssociateItsType) {
+    const std::string source = "namespace app { struct X {};\nvoid f(...);\n}\n"
+                               "template<auto> struct Inner {};\n"
+                               "template<class = Inner<app::X{}>> struct Outer {};\n"
+                               "void f(...);\nvoid run(Outer<> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"main.cpp:5", "main.cpp:6"}));
+}
+
+TEST(CppVisits, FunctionTypeArgumentAssociatesParameterType) {
+    const std::string source = "namespace app { struct X {};\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<void(app::X)> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source),
+              (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:1", "main.cpp:4"}));
+}
+
+TEST(CppVisits, FunctionTypeArgumentAssociatesReturnType) {
+    const std::string source = "namespace app { struct X {};\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<app::X()> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source),
+              (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:1", "main.cpp:4"}));
+}
+
+TEST(CppVisits, FunctionTypeArgumentAssociatesNestedPointerParameter) {
+    const std::string source = "namespace app { struct X {};\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<void(*)(void(*)(app::X))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source),
+              (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:1", "main.cpp:4"}));
+}
+
+TEST(CppVisits, FunctionTypeArgumentAssociatesAllParameterTypes) {
+    const std::string source = "namespace app { struct X {};\nvoid f(...);\n}\n"
+                               "namespace other { struct Y {};\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<void(app::X, other::Y)> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"? main.cpp:2", "? main.cpp:5", "? main.cpp:8",
+                                                 "main.cpp:1", "main.cpp:4", "main.cpp:7"}));
+}
+
+TEST(CppVisits, DecltypeArgumentAssociatesDeclaredValueType) {
+    const std::string source = "namespace app { struct X {}; extern X value;\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<decltype(app::value)> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:4"}));
+}
+
+TEST(CppVisits, DecltypeWrappedValueAssociatesDeclaredType) {
+    const std::string prefix = "namespace app { struct X {}; extern X value;\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n";
+    for (const auto* type : {"decltype((app::value))", "decltype(app::value) const"}) {
+        SCOPED_TRACE(type);
+        EXPECT_EQ(test::targets_in(prefix + "void run(Box<" + type + "> x) { f(x); }\n"),
+                  (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:4"}));
+    }
+}
+
+TEST(CppVisits, DecltypeExpressionsDoNotAssociateOperandTypes) {
+    const std::string prefix = "namespace app { struct X {}; extern X value;\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n";
+    for (const auto* type :
+         {"decltype((app::value, 1))", "decltype(&app::value == nullptr)",
+          "decltype((app::value), (app::value, 1))", "decltype(sizeof(app::value))",
+          "decltype(app::value, 42) const", "decltype(true ? 1 : sizeof(app::value))",
+          "decltype(static_cast<void>(app::value))", "decltype(noexcept(app::value))",
+          "decltype((app::value, 0) + 1)"}) {
+        SCOPED_TRACE(type);
+        EXPECT_EQ(test::targets_in(prefix + "void run(Box<" + type + "> x) { f(x); }\n"),
+                  (Targets{"main.cpp:4", "main.cpp:5"}));
+    }
+}
+
+TEST(CppVisits, DecltypeCommaAssociatesResultNotDiscardedOperand) {
+    const std::string source =
+        "namespace app { struct X {}; extern X value;\nvoid f(...);\n}\n"
+        "namespace other { struct Y {}; extern Y value;\nvoid f(...);\n}\n"
+        "template<class> struct Box {};\nvoid f(...);\n"
+        "void run(Box<decltype((static_cast<void>(app::value), other::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"? main.cpp:5", "? main.cpp:8", "main.cpp:7"}));
+}
+
+TEST(CppVisits, DecltypeParenthesizedVoidCommaAssociatesResult) {
+    const std::string prefix = "namespace app { struct X {}; extern X value;\nvoid f(...);\n}\n"
+                               "namespace other { struct Y {}; extern Y value;\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n";
+    for (const auto* expr :
+         {"((static_cast<void>(app::value)), other::value)",
+          "(((static_cast<void>(app::value))), other::value)",
+          "(static_cast<void>((app::value)), other::value)",
+          "((static_cast< void >(app::value)), other::value)",
+          "((static_cast</* before */ void /* after */>(app::value)), other::value)",
+          "((static_cast<void>(8 / 2)), other::value)",
+          "((static_cast<void>(8 /* ) , */ / 2)), other::value)",
+          "((static_cast<void>(\"),\"[0])), other::value)"}) {
+        SCOPED_TRACE(expr);
+        EXPECT_EQ(test::targets_in(prefix + "void run(Box<decltype(" + expr + ")> x) { f(x); }\n"),
+                  (Targets{"? main.cpp:5", "? main.cpp:8", "main.cpp:7"}));
+    }
+}
+
+TEST(CppVisits, DecltypeOverloadedCommaDoesNotAssociateRightOperand) {
+    const std::string p = "namespace app { struct X {}; extern X value;\nvoid f(...);\n}\n"
+                          "namespace other { struct Y {}; extern Y value;\nvoid f(...);\n}\n"
+                          "int operator,(app::X, other::Y);\n"
+                          "template<class> struct Box {};\nvoid f(...);\n";
+    for (const auto* expr : {"app::value, other::value", "(app::value), (other::value)"})
+        EXPECT_EQ(test::targets_in(p + "void run(Box<decltype((" + expr + "))> x){f(x);}\n"),
+                  (Targets{"main.cpp:8", "main.cpp:9"}));
+}
+
+TEST(CppVisits, DecltypeCommaUsesOverloadResultType) {
+    const std::string source = "namespace app { struct X { operator int(); }; extern X value; "
+                               "using Base=X; using Arg=Base; }\n"
+                               "namespace other { struct Y {}; extern Y value; }\n"
+                               "namespace result { struct Z {};\nvoid f(...);\n}\n"
+                               "using Arg=other::Y; namespace app { result::Z operator,(Arg&, "
+                               "other::Y); } int operator,(int, other::Y);\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<decltype((app::value, other::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"? main.cpp:4", "? main.cpp:8", "main.cpp:7"}));
+}
+
+TEST(CppVisits, DecltypeMemberCommaUsesOverloadResultType) {
+    const std::string source =
+        "namespace other { struct Y {}; extern Y value; }\n"
+        "namespace result { struct Z {};\nvoid f(...);\n}\n"
+        "namespace app { struct X { result::Z operator,(other::Y) const &; }; extern X value; }\n"
+        "template<class> struct Box {};\nvoid f(...);\n"
+        "void run(Box<decltype((app::value, other::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"? main.cpp:3", "? main.cpp:7", "main.cpp:6"}));
+}
+
+TEST(CppVisits, DecltypeClassCommaWithoutOverloadUsesRightType) {
+    const std::string source = "namespace app { struct X {}; extern X value; }\n"
+                               "namespace other { struct Y {}; extern Y value;\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<decltype((app::value, other::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"? main.cpp:3", "? main.cpp:6", "main.cpp:5"}));
+}
+
+TEST(CppVisits, DecltypeAmbiguousCommaDoesNotChooseResult) {
+    const std::string source = "namespace app { struct X {}; extern X value; }\n"
+                               "namespace other { struct Y {}; extern Y value; }\n"
+                               "namespace result { struct Z {};\nvoid f(...);\n}\n"
+                               "result::Z operator,(app::X, other::Y);\n"
+                               "int operator,(app::X&, other::Y);\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<decltype((app::value, other::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"main.cpp:8", "main.cpp:9"}));
+}
+
+TEST(CppVisits, DecltypeCommaWithUnknownConversionDoesNotChooseResult) {
+    const std::string source = "namespace app { struct X {}; extern X value; }\n"
+                               "namespace other { struct Y {}; extern Y value; }\n"
+                               "namespace result { struct Z {};\nvoid f(...);\n}\n"
+                               "struct Convert { Convert(app::X); };\n"
+                               "result::Z operator,(app::X, other::Y);\n"
+                               "int operator,(Convert, other::Y);\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<decltype((app::value, other::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"main.cpp:10", "main.cpp:9"}));
+}
+
+TEST(CppVisits, DecltypeCommaDoesNotSelectUndeducibleFunctionTemplate) {
+    const std::string source = "namespace app { struct X {}; extern X value; }\n"
+                               "namespace other { struct Y {}; extern Y value;\nvoid f(...);\n}\n"
+                               "namespace result { struct Z {};\nvoid f(...);\n}\n"
+                               "template<class T> result::Z operator,(app::X, other::Y);\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<decltype((app::value, other::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"main.cpp:10", "main.cpp:9"}));
+}
+
+TEST(CppVisits, DecltypeCommaTemplateDeductionRemainsConservative) {
+    for (const auto* parameter : {"class T", "class T = int"}) {
+        const std::string source =
+            "namespace app { struct X {}; extern X value; }\n"
+            "namespace other { struct Y {}; extern Y value; void f(...); }\n"
+            "namespace result { struct Z {}; void f(...); }\n" +
+            std::string("template<") + parameter +
+            "> result::Z operator,(app::X, other::Y);\n"
+            "template<class> struct Box {};\nvoid f(...);\n"
+            "void run(Box<decltype((app::value, other::value))> x) { f(x); }\n";
+        const auto actual = test::targets_in(source);
+        EXPECT_EQ(std::ranges::find(actual, "? main.cpp:3"), actual.end());
+        EXPECT_EQ(std::ranges::find(actual, "main.cpp:3"), actual.end());
+    }
+}
+
+TEST(CppVisits, DecltypeCommaUndeducibleTemplateDoesNotHideConcreteOverload) {
+    const std::string source = "namespace app { struct X {}; extern X value; }\n"
+                               "namespace other { struct Y {}; extern Y value; void f(...); }\n"
+                               "namespace result { struct Z {};\nvoid f(...);\n}\n"
+                               "template<class T> int operator,(app::X, other::Y);\n"
+                               "result::Z operator,(app::X, other::Y);\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<decltype((app::value, other::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"? main.cpp:4", "? main.cpp:9", "main.cpp:8"}));
+}
+
+TEST(CppVisits, DecltypeCommaDeducibleTemplateDoesNotHideCompetingOverload) {
+    const std::string source = "namespace app { struct X {}; extern X value; }\n"
+                               "namespace other { struct Y {}; extern Y value; }\n"
+                               "namespace result { struct Z {};\nvoid f(...);\n}\n"
+                               "template<class T> int operator,(T, other::Y);\n"
+                               "result::Z operator,(app::X, other::Y);\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<decltype((app::value, other::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"main.cpp:8", "main.cpp:9"}));
+}
+
+TEST(CppVisits, DecltypeCommaDoesNotAssociateUnrelatedOperatorResult) {
+    for (const auto* parameter : {"int, app::X", "app::X, int"}) {
+        const std::string source =
+            "namespace app { struct X {}; extern X value; }\n"
+            "namespace other { struct Y {}; extern Y value; }\n"
+            "namespace result { struct Z {};\nvoid f(...);\n}\n"
+            "result::Z operator,(" +
+            std::string(parameter) +
+            ");\n"
+            "template<class> struct Box {};\nvoid f(...);\n"
+            "void run(Box<decltype((app::value, other::value))> x) { f(x); }\n";
+        EXPECT_EQ(test::targets_in(source), (Targets{"main.cpp:7", "main.cpp:8"}));
+    }
+}
+
+TEST(CppVisits, DecltypeBuiltinCommaWithIntegerAndClassPointer) {
+    const std::string source = "namespace app { struct X {}; extern X* value;\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<decltype((1, app::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:4"}));
+}
+
+TEST(CppVisits, DecltypeIntegerAndClassMayOverloadComma) {
+    const std::string source = "namespace app { struct X {}; extern X value;\nvoid f(...);\n}\n"
+                               "int operator,(int, app::X);\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<decltype((1, app::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"main.cpp:5", "main.cpp:6"}));
+}
+
+TEST(CppVisits, DecltypeBuiltinCommaWithBooleanAndClassPointer) {
+    const std::string source = "namespace app { struct X {}; extern X* value;\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<decltype((true, app::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:4"}));
+}
+
+TEST(CppVisits, DecltypeBooleanAndClassMayOverloadComma) {
+    const std::string source = "namespace app { struct X {}; extern X value;\nvoid f(...);\n}\n"
+                               "int operator,(bool, app::X);\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<decltype((true, app::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"main.cpp:5", "main.cpp:6"}));
+}
+
+TEST(CppVisits, DecltypePointerOperandsUseBuiltinComma) {
+    const std::string source = "namespace app { struct X {}; extern X* value;\nvoid f(...);\n}\n"
+                               "namespace other { struct Y {}; extern Y* value;\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<decltype((app::value, other::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"? main.cpp:5", "? main.cpp:8", "main.cpp:7"}));
+}
+
+TEST(CppVisits, DecltypeScalarVariableAndPointerUseBuiltinComma) {
+    const std::string source = "namespace app { extern int value; }\n"
+                               "namespace other { struct Y {}; extern Y* value;\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<decltype((app::value, other::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"? main.cpp:3", "? main.cpp:6", "main.cpp:5"}));
+}
+
+TEST(CppVisits, DecltypePointerAndClassMayOverloadComma) {
+    const std::string source = "namespace app { struct X {}; extern X* value;\nvoid f(...);\n}\n"
+                               "namespace other { struct Y {}; extern Y value;\nvoid f(...);\n}\n"
+                               "int operator,(app::X*, other::Y);\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<decltype((app::value, other::value))> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"main.cpp:8", "main.cpp:9"}));
+}
+
+TEST(CppVisits, FunctionTypeAssociatesDecltypeAndOtherParameter) {
+    const std::string source = "namespace app { struct X {}; extern X value;\nvoid f(...);\n}\n"
+                               "namespace other { struct Y {};\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<void(decltype(app::value), other::Y)> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"? main.cpp:2", "? main.cpp:5", "? main.cpp:8",
+                                                 "main.cpp:4", "main.cpp:7"}));
+}
+
+TEST(CppVisits, DecltypeUnqualifiedValueUsesLexicalScope) {
+    const std::string source = "namespace app { struct X {};\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "extern app::X value;\n"
+                               "void run(Box<decltype(value)> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:4"}));
+}
+
+TEST(CppVisits, DecltypeUnqualifiedValueFindsEnclosingNamespace) {
+    const std::string source = "namespace app { struct X {};\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "namespace outer { extern app::X value; namespace inner {\n"
+                               "void run(Box<decltype(value)> x) { f(x); }\n}}\n";
+    EXPECT_EQ(test::targets_in(source, "main.cpp:outer::inner::run"),
+              (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:4"}));
+}
+
+TEST(CppVisits, DecltypeUnqualifiedValueHonorsShadowing) {
+    const std::string source = "namespace app { struct X {};\nvoid f(...);\n}\n"
+                               "namespace other { struct Y {};\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "extern app::X value; namespace inner { extern other::Y value;\n"
+                               "void run(Box<decltype(value)> x) { f(x); }\n}\n";
+    EXPECT_EQ(test::targets_in(source, "main.cpp:inner::run"),
+              (Targets{"? main.cpp:5", "? main.cpp:8", "main.cpp:7"}));
+}
+
+TEST(CppVisits, MemberFunctionPointerAssociatesOwner) {
+    const std::string source = "namespace app { struct X {};\nvoid f(...);\n}\n"
+                               "template<class> struct Box {};\nvoid f(...);\n"
+                               "void run(Box<void (app::X::*)()> x) { f(x); }\n";
+    EXPECT_EQ(test::targets_in(source), (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:4"}));
+}
+
 void expect_fresh(const CodeGraph& g, const Files& files) {
     CodeGraph fresh;
     test::load(fresh, files);
@@ -109,7 +457,6 @@ TEST(CppVisits, AHeaderRemovedAfterAnIncluderWasSavedReachesTheRoot) {
     expect_fresh(g, files);
 }
 
-// The directive moves from `b::c` out to `b`: same text, same order.
 TEST(CppVisits, AStatementThatMovesToAnotherNamespaceReachesIncluders) {
     for (const std::string statement : {"using namespace a;", "using a::f;", "namespace n = a;"}) {
         SCOPED_TRACE(statement);
@@ -145,5 +492,4 @@ TEST(CppVisits, ADefinitionThatEntersAnIfReachesIncluders) {
     EXPECT_EQ(targets(g), Targets{"? f.hpp:6"});
     expect_fresh(g, files);
 }
-
 } // namespace

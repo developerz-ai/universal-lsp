@@ -2,7 +2,11 @@
 // which layout it has in that number alone, so a layout changed without it makes
 // the next release misread every cache the last one wrote: #223 did that, and
 // #312 did again (0.4.0 stopped on any workspace 0.3.0 had indexed).
+#include "../../../analysis/src/resolve/file_record.hpp"
+#include "../../../analysis/src/resolve/file_set.hpp"
 #include "../core/temp_dir.hpp"
+#include "analysis/parse/language_registry.hpp"
+#include "analysis/resolve/resolver.hpp"
 #include "analysis/search/symbol_search.hpp"
 #include "engine/cache/checkpoint.hpp"
 #include "engine/cache/cold_block.hpp"
@@ -88,13 +92,16 @@ FileFacts sample_facts() {
     cpp.inline_namespaces = {0};
     cpp.argument_call = {0};
     cpp.argument_type = {label};
+    cpp.parameter_owner = {0};
+    cpp.parameter_type = {label};
+    cpp.parameter_offset = {10};
     cpp.arity = {{0}, {3}, {0}, {1}, {kAnyArity}, {34}, {cpp_shape::body}};
     cpp.angled = {0};
     cpp.include_once = true;
 
     f.literals = {{label}, {{15, 5}}, {range}};
     f.tests = {{static_cast<TestKind>(1)}, {name}, {range}, {0}};
-    f.bindings = {{name}, {label}, {0}, {35}, {span}};
+    f.bindings = {{name}, {label}, {0}, {35}, {3}, {span}};
     f.code_spans = {{label}, {6}, {name}};
     f.partial = true;
     f.syntax_errors = true;
@@ -175,7 +182,8 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
     // Add a line for a new format. Never edit the last one: caches with its
     // number are on users' disks, and would be read as the new layout.
     const std::map<std::uint32_t, std::uint64_t> pinned = {
-        {20, 9806613988901145648ULL},
+        {20, 9806613988901145648ULL}, {21, 6196475791348078835ULL}, {22, 6944606254720704676ULL},
+        {23, 5230303277418853937ULL}, {24, 5443025932437314463ULL}, {25, 2194727880764681321ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});
@@ -188,6 +196,42 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
     EXPECT_EQ(layout_hash(dir.path()), pinned.rbegin()->second)
         << "what a checkpoint stores changed: raise `ulix_format` (engine/cache/ulix.hpp), "
            "then add its line here";
+}
+
+TEST(FactsCodec, MemberAliasTargetChangesIncludeSignature) {
+    namespace resolve = analysis::resolve;
+    const auto* cpp = analysis::parse::LanguageRegistry::builtin().find("cpp");
+    ASSERT_NE(cpp, nullptr);
+    const auto signature = [cpp](std::string_view text) {
+        auto facts = std::make_shared<analysis::extract::FileFacts>(
+            analysis::extract::extract_file_facts(*cpp, text, {}).value());
+        resolve::FileRecord file;
+        file.source = resolve::in_memory(facts);
+        analysis::StringPool strings;
+        resolve::FileSet files;
+        file.cpp_owners.edit() = resolve::cpp_owners(strings, *facts);
+        return resolve::include_signature(strings, file, files);
+    };
+    EXPECT_NE(signature("struct Box { using type = int; };"),
+              signature("struct Box { using type = long; };"));
+}
+
+TEST(FactsCodec, MemberAliasChangeReresolvesIncluder) {
+    namespace resolve = analysis::resolve;
+    const auto* cpp = analysis::parse::LanguageRegistry::builtin().find("cpp");
+    ASSERT_NE(cpp, nullptr);
+    const auto source = [cpp](std::string_view text) {
+        return resolve::in_memory(std::make_shared<analysis::extract::FileFacts>(
+            analysis::extract::extract_file_facts(*cpp, text, {}).value()));
+    };
+    resolve::Resolver resolver;
+    resolver.upsert("box.h", source("struct Box { using type = int; };"));
+    const auto dependent = resolver.upsert("main.cpp", source("#include \"box.h\"\nBox b;"));
+    resolver.resolve([](auto, auto) {});
+    resolver.upsert("box.h", source("struct Box { using type = long; };"));
+    std::vector<resolve::FileId> resolved;
+    resolver.resolve([&](auto file, auto) { resolved.push_back(file); });
+    EXPECT_NE(std::find(resolved.begin(), resolved.end(), dependent), resolved.end());
 }
 
 } // namespace

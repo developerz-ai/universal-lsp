@@ -8,6 +8,8 @@
 
 #include <cstdint>
 #include <string_view>
+#include <unordered_map>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 namespace csharp {
@@ -49,30 +51,63 @@ inline bool declares(TSNode type, std::string_view name, std::string_view source
 /// parts, proves nothing either.
 enum class BaseProperty : std::uint8_t { no, yes, unknown };
 
+class RecordIndex {
+public:
+    const std::vector<TSNode>& records(TSNode scope, std::string_view name,
+                                       std::string_view source) {
+        auto [it, inserted] = scopes_.try_emplace({scope.tree, scope.id});
+        if (inserted) {
+            parse::TreeCursor cursor(scope);
+            for (bool more = ts_tree_cursor_goto_first_child(cursor.get()); more;
+                 more = ts_tree_cursor_goto_next_sibling(cursor.get())) {
+                const auto node = cursor.node();
+                if (std::string_view(ts_node_type(node)) != "record_declaration") {
+                    continue;
+                }
+                const auto n = ts_node_child_by_field_name(node, "name", 4);
+                if (!ts_node_is_null(n)) {
+                    it->second[parse::node_text(n, source)].push_back(node);
+                }
+            }
+        }
+        const auto found = it->second.find(name);
+        return found == it->second.end() ? empty_ : found->second;
+    }
+
+private:
+    struct Key {
+        const void* tree;
+        const void* node;
+        bool operator==(const Key&) const = default;
+    };
+
+    struct Hash {
+        std::size_t operator()(const Key& key) const {
+            return std::hash<const void*>{}(key.tree) ^ std::hash<const void*>{}(key.node);
+        }
+    };
+
+    std::unordered_map<Key, std::unordered_map<std::string_view, std::vector<TSNode>>, Hash>
+        scopes_;
+    std::vector<TSNode> empty_;
+};
+
 inline BaseProperty base_property(TSNode record, std::string_view base, std::string_view name,
-                                  std::string_view source) {
+                                  std::string_view source, RecordIndex& index) {
     bool found = false;
     for (auto scope = parse::parent_of(record); !ts_node_is_null(scope);
          scope = parse::parent_of(scope)) {
-        parse::TreeCursor cursor(scope);
-        for (bool more = ts_tree_cursor_goto_first_child(cursor.get()); more;
-             more = ts_tree_cursor_goto_next_sibling(cursor.get())) {
-            const auto node = cursor.node();
-            if (std::string_view(ts_node_type(node)) != "record_declaration" ||
-                !named(node, base, source)) {
-                continue;
-            }
+        for (const auto node : index.records(scope, base, source)) {
             const auto any = [](TSNode) { return true; };
             if (found || any_child(node, "base_list", any) ||
                 any_child(node, "modifier",
-                          [&](TSNode m) { return parse::node_text(m, source) == "partial"; }) ||
-                any_child(node, "parameter_list", [&](TSNode list) {
+                          [&](TSNode m) { return parse::node_text(m, source) == "partial"; })) {
+                return BaseProperty::unknown;
+            }
+            if (declares(node, name, source) || any_child(node, "parameter_list", [&](TSNode list) {
                     return any_child(list, "parameter",
                                      [&](TSNode p) { return named(p, name, source); });
                 })) {
-                return BaseProperty::unknown;
-            }
-            if (declares(node, name, source)) {
                 return BaseProperty::yes;
             }
             found = true;
@@ -86,13 +121,15 @@ inline BaseProperty base_property(TSNode record, std::string_view base, std::str
 /// `parameter`, called `name`, is a record's and its property is another's:
 /// the body declares one, or `record Item(int Id) : Entity(Id)` hands it to
 /// the base, whose `Id` the record then has unless the base is seen without it.
-inline bool record_property_elsewhere(TSNode parameter, TSNode name, std::string_view source) {
+inline csharp::BaseProperty record_property_elsewhere(TSNode parameter, TSNode name,
+                                                      std::string_view source,
+                                                      csharp::RecordIndex& index) {
     if (std::string_view(ts_node_type(parameter)) != "parameter") {
-        return false;
+        return csharp::BaseProperty::no;
     }
     const auto record = parse::parent_of(parse::parent_of(parameter));
     if (ts_node_is_null(record) || std::string_view(ts_node_type(record)) != "record_declaration") {
-        return false;
+        return csharp::BaseProperty::no;
     }
     const auto text = parse::node_text(name, source);
     const auto handed = [&](TSNode argument) {
@@ -102,7 +139,7 @@ inline bool record_property_elsewhere(TSNode parameter, TSNode name, std::string
     };
     using csharp::any_child;
     if (csharp::declares(record, text, source)) {
-        return true;
+        return csharp::BaseProperty::yes;
     }
     auto verdict = csharp::BaseProperty::unknown;
     bool handed_to_base = false;
@@ -120,13 +157,13 @@ inline bool record_property_elsewhere(TSNode parameter, TSNode name, std::string
             if (ts_node_is_null(type)) {
                 verdict = csharp::BaseProperty::unknown;
             } else {
-                verdict =
-                    csharp::base_property(record, parse::node_text(type, source), text, source);
+                verdict = csharp::base_property(record, parse::node_text(type, source), text,
+                                                source, index);
             }
             return verdict != csharp::BaseProperty::no;
         });
     });
-    return handed_to_base && verdict != csharp::BaseProperty::no;
+    return handed_to_base ? verdict : csharp::BaseProperty::no;
 }
 
 } // namespace ulsp::analysis::extract::detail

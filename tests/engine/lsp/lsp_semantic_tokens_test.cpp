@@ -192,6 +192,21 @@ TEST(Highlight, ARangeDoesNotRunQueriesOverTheWholeFile) {
     EXPECT_EQ(painted(language, source, 5, 8), (Lines{"number 1"}));
 }
 
+TEST(Highlight, RangePreservesEnclosingAndCombinedInjections) {
+    auto spec = LanguageRegistry::builtin().find("json")->spec();
+    spec.highlights = "(number) @number";
+    spec.rules.injections_query =
+        R"(((array) @injection.content (#set! injection.language "javascript")))";
+    const Language enclosing(spec);
+    expect_ranges_agree(enclosing, R"({"x": [true, 1], "y": 2, "z": 3})");
+
+    spec.rules.injections_query =
+        R"(((string_content) @injection.content (#set! injection.language "javascript")
+             (#set! injection.combined)))";
+    const Language combined(spec);
+    expect_ranges_agree(combined, R"(["let x = ", "1; x + 2"])");
+}
+
 // Injections (nested ones too) and captures past its ends still split the tokens that
 // reach out of a range.
 TEST(Highlight, ARangeAnswersWhatTheWholeFileDoes) {

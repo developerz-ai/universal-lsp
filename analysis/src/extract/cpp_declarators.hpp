@@ -79,7 +79,7 @@ inline std::string_view spelled_type(TSNode type, std::string_view source) {
         return {};
     }
     const auto text = parse::node_text(type, source);
-    if (text.ends_with('>') && (kind == "template_type" || kind == "qualified_identifier")) {
+    if (kind == "template_type" || kind == "qualified_identifier") {
         return text;
     }
     const bool named = kind == "type_identifier" || kind == "qualified_identifier";
@@ -130,8 +130,21 @@ void declared_variables(TSNode declarator, Fn&& fn) {
 
 /// A directive the line-based reading of `#` cannot see: `%:define`, `??=if`,
 /// `#def\` spliced onto the next line.
-inline bool disguised_directive(std::string_view source) {
+inline bool disguised_directive(std::string_view source, TSNode root) {
     constexpr std::string_view blank = " \t";
+    const auto in_literal_or_comment = [&](std::size_t at) {
+        auto node = ts_node_descendant_for_byte_range(root, static_cast<std::uint32_t>(at),
+                                                      static_cast<std::uint32_t>(at + 1));
+        while (!ts_node_is_null(node)) {
+            const std::string_view kind = ts_node_type(node);
+            if (kind == "raw_string_literal" || kind == "string_literal" ||
+                kind == "char_literal" || kind == "comment") {
+                return true;
+            }
+            node = ts_node_parent(node);
+        }
+        return false;
+    };
     const auto starts_line = [&](std::size_t at) {
         while (at > 0 && blank.find(source[at - 1]) != std::string_view::npos) {
             --at;
@@ -142,7 +155,7 @@ inline bool disguised_directive(std::string_view source) {
                                               "?="}) {
         for (auto at = source.find(mark); at != std::string_view::npos;
              at = source.find(mark, at + 1)) {
-            if (starts_line(at)) {
+            if (starts_line(at) && !in_literal_or_comment(at)) {
                 return true;
             }
         }
@@ -156,7 +169,8 @@ inline bool disguised_directive(std::string_view source) {
         while (begin > 0 && blank.find(source[begin - 1]) != std::string_view::npos) {
             --begin;
         }
-        if (begin > 0 && source[begin - 1] == '#' && starts_line(begin - 1)) {
+        if (begin > 0 && source[begin - 1] == '#' && starts_line(begin - 1) &&
+            !in_literal_or_comment(begin - 1)) {
             return true;
         }
     }

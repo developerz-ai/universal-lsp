@@ -8,6 +8,7 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/locals.hpp"
+#include "csharp_records.hpp"
 
 #include <cstddef>
 #include <memory_resource>
@@ -122,6 +123,7 @@ private:
         std::uint32_t name_at = 0; // where the name starts in its node (`#strip! @name "^:"`)
         bool setter = false;       // @definition.method.setter: the name gets `setter_suffix`
         TSNode arguments{};        // @name.arguments: end the qualified name; may be null
+        bool csharp_record_candidate = false;
     };
 
     struct RawRef {
@@ -181,6 +183,7 @@ private:
     std::pmr::memory_resource* scratch_;
     std::pmr::vector<RawDef> defs_;
     std::pmr::vector<RawRef> refs_;
+    std::pmr::vector<TSNode> primitive_bindings_;
     std::pmr::vector<RawParam> params_; // @parameter + @parameter.list
     std::pmr::vector<RawImportPiece> imports_;
     std::pmr::vector<RawTest> tests_;
@@ -188,6 +191,7 @@ private:
     std::pmr::vector<Span> skips_;                  // `@reference.skip`: nothing in them is a use
     std::pmr::vector<TSNode> maybe_local_;          // `@reference.local`
     std::pmr::unordered_set<std::uint64_t> hidden_; // span_key of those that are one
+    csharp::RecordIndex csharp_records_;
 
     struct {
         std::size_t defs = 0;

@@ -10,6 +10,7 @@
 #define ULSP_ANALYSIS_SRC_RESOLVE_CPP_LOOKUP_HPP
 
 #include "cpp_names.hpp"
+#include "cpp_paths.hpp"
 #include "translation_unit.hpp"
 
 #include <functional>
@@ -72,6 +73,12 @@ struct CppUnit {
 };
 
 class CppLookup {
+    bool comma_uncertain(CppFound& candidates, CppFound& members, bool uncertain);
+    bool cpp_undeducible_template(SymRef candidate);
+    std::optional<std::string> comma_template_result(SymRef candidate, std::string_view left,
+                                                     std::string_view right, std::uint8_t left_cv,
+                                                     std::uint8_t right_cv);
+
 public:
     /// The place a name is looked up from.
     struct Site {
@@ -147,6 +154,7 @@ private:
     const FileRecord& rec(FileId file) const;
 
     From from(Site site) const;
+    extract::VisibleBinding local_binding(std::string_view name, const From& at) const;
     /// The one out-of-line definition in the looking file of what `members`
     /// declare once.
     std::optional<SymRef> defined_here(std::span<const SymRef> members) const;
@@ -166,7 +174,16 @@ private:
                           extract::RefContext context, const From& at, bool qualified,
                           std::vector<std::string>& seen);
     void associated(CppFound& found, std::uint32_t call, std::string_view name, const From& at);
-    void associated_spaces(SymRef type, std::vector<std::string>& spaces, bool& unknown, int depth);
+    bool possible_function_type(std::string_view text, const From& at);
+    void associated_spaces(SymRef type, std::vector<std::string>& spaces, bool& unknown, int depth,
+                           CppFound& friends, std::string_view name, const From& at);
+    void associated_friends(CppFound& found, SymRef type, std::string_view name, const From& at);
+    void template_defaults(SymRef symbol, std::size_t parameter, const From& at,
+                           const std::function<void(std::string_view, const From&)>& visit) const;
+    std::optional<std::string> comma_type(std::string_view expression, std::size_t comma,
+                                          const From& at);
+    std::optional<std::string> parameter_alias(std::string_view name, SymRef candidate,
+                                               std::uint32_t offset, const From& at);
     std::optional<SymRef> class_named(const std::string& qualified, const From& at) const;
 
     // cpp_declarations.cpp
@@ -214,6 +231,221 @@ private:
     FileId root_;
     std::shared_ptr<CppUnit> unit_;
 };
+
+inline std::optional<std::string>
+cpp_substitute_comma_result(std::string_view spelling, const std::vector<std::string_view>& names,
+                            const std::vector<std::string>& deduced) {
+    const auto open = spelling.find('<');
+    if (open != spelling.npos && spelling.ends_with('>')) {
+        std::string substituted;
+        bool replaced = false;
+        for (std::size_t i = 0; i < spelling.size();) {
+            const auto c = static_cast<unsigned char>(spelling[i]);
+            if (std::isalpha(c) || c == '_') {
+                const auto start = i++;
+                while (
+                    i < spelling.size() &&
+                    (std::isalnum(static_cast<unsigned char>(spelling[i])) || spelling[i] == '_'))
+                    ++i;
+                const auto token = spelling.substr(start, i - start);
+                const auto parameter = std::ranges::find(names, token);
+                if (parameter == names.end())
+                    substituted += token;
+                else {
+                    auto before = start;
+                    while (before > 0 &&
+                           std::isspace(static_cast<unsigned char>(spelling[before - 1])))
+                        --before;
+                    auto after = i;
+                    while (after < spelling.size() &&
+                           std::isspace(static_cast<unsigned char>(spelling[after])))
+                        ++after;
+                    if ((before > 0 && spelling[before - 1] == ':') ||
+                        (after < spelling.size() && spelling[after] == ':'))
+                        return {};
+                    const auto& actual =
+                        deduced[static_cast<std::size_t>(parameter - names.begin())];
+                    substituted += actual;
+                    if (actual.ends_with('&') && after < spelling.size() &&
+                        spelling[after] == '&') {
+                        i = after + 1;
+                        if (i < spelling.size() && spelling[i] == '&')
+                            ++i;
+                    }
+                    replaced = true;
+                }
+            } else if (std::isspace(c) || c == ':' || c == '<' || c == '>' || c == ',' ||
+                       c == '&') {
+                substituted += spelling[i++];
+            } else {
+                return {};
+            }
+        }
+        if (replaced)
+            return substituted;
+    }
+    return {};
+}
+
+inline std::optional<std::string>
+CppLookup::comma_template_result(SymRef candidate, std::string_view left, std::string_view right,
+                                 std::uint8_t left_cv, std::uint8_t right_cv) {
+    const auto& facts = rec(candidate.file).surface();
+    const auto& cpp = *facts.cpp;
+    const auto arity = std::ranges::lower_bound(cpp.arity.function, candidate.def);
+    const auto head = std::ranges::lower_bound(cpp.template_definition, candidate.def);
+    if (arity == cpp.arity.function.end() || *arity != candidate.def ||
+        head == cpp.template_definition.end() || *head != candidate.def)
+        return {};
+    const auto a = static_cast<std::size_t>(arity - cpp.arity.function.begin());
+    const auto row = static_cast<std::size_t>(head - cpp.template_definition.begin());
+    const auto kinds = facts.str(cpp.template_kinds[row]);
+    if (!(cpp.arity.shape[a] & extract::cpp_shape::simple_template) || cpp.arity.most[a] != 2 ||
+        kinds.empty() || kinds.size() > 2 || kinds.find_first_not_of('t') != kinds.npos)
+        return {};
+    std::vector<std::string_view> names(kinds.size());
+    for (std::size_t i = 0; i < cpp.template_parameter_owner.size(); ++i)
+        if (cpp.template_parameter_owner[i] == row &&
+            cpp.template_parameter_index[i] < names.size())
+            names[cpp.template_parameter_index[i]] = facts.str(cpp.template_parameter_name[i]);
+    if (std::ranges::any_of(names, [](auto name) { return name.empty(); }))
+        return {};
+    std::vector<std::string> deduced(names.size());
+    std::size_t index = 0;
+    for (std::size_t i = 0; i < cpp.parameter_owner.size(); ++i) {
+        if (cpp.parameter_owner[i] != candidate.def)
+            continue;
+        if (index >= 2)
+            return {};
+        std::string parameter;
+        for (char c : facts.str(cpp.parameter_type[i]))
+            if (c != ' ' && c != '\t' && c != '\r' && c != '\n')
+                parameter += c;
+        const bool rvalue = parameter.ends_with("&&");
+        if (rvalue)
+            parameter.resize(parameter.size() - 2);
+        const bool reference = rvalue || parameter.ends_with('&');
+        if (!rvalue && reference)
+            parameter.pop_back();
+        bool is_const = false;
+        if (parameter.starts_with("const"))
+            parameter.erase(0, 5), is_const = true;
+        if (parameter.ends_with("const"))
+            parameter.resize(parameter.size() - 5), is_const = true;
+        bool is_volatile = false;
+        if (parameter.starts_with("volatile"))
+            parameter.erase(0, 8), is_volatile = true;
+        if (parameter.ends_with("volatile"))
+            parameter.resize(parameter.size() - 8), is_volatile = true;
+        const auto argument = index++ == 0 ? left : right;
+        const auto cv = index == 1 ? left_cv : right_cv;
+        const auto name = std::ranges::find(names, parameter);
+        if (cv & 4U)
+            return {};
+        if (name != names.end()) {
+            if (rvalue && (is_const || is_volatile))
+                return {};
+            std::string actual;
+            if (reference && (cv & 1U) && !is_const)
+                actual += "const ";
+            if (reference && (cv & 2U) && !is_volatile)
+                actual += "volatile ";
+            actual += argument;
+            if (rvalue)
+                actual += '&';
+            auto& value = deduced[static_cast<std::size_t>(name - names.begin())];
+            if (!value.empty() && value != actual)
+                return {};
+            value = std::move(actual);
+        } else if (rvalue || (reference && (cv & 2U) && !is_volatile) ||
+                   (reference && (cv & 1U) && !is_const) || parameter != argument) {
+            return {};
+        }
+    }
+    if (index != 2 || std::ranges::any_of(deduced, [](const auto& value) { return value.empty(); }))
+        return {};
+    const auto spelling = facts.str(facts.defs.type[candidate.def]);
+    const auto result = std::ranges::find(names, spelling);
+    if (result != names.end())
+        return deduced[static_cast<std::size_t>(result - names.begin())];
+    if (auto substituted = cpp_substitute_comma_result(spelling, names, deduced))
+        return substituted;
+    // Only reuse a concrete result whose identity is already established by an operand.
+    if (spelling == left || spelling == right)
+        return std::string(spelling);
+    return {};
+}
+
+inline extract::VisibleBinding CppLookup::local_binding(std::string_view name,
+                                                        const From& at) const {
+    const auto& facts = rec(at.file).surface();
+    std::uint32_t enclosing = extract::kNone;
+    for (std::uint32_t i = 0; i < facts.defs.size(); ++i) {
+        const auto range = facts.defs.range[i].bytes;
+        if (range.begin <= at.offset && at.offset < range.end &&
+            (enclosing == extract::kNone ||
+             range.end - range.begin <
+                 facts.defs.range[enclosing].bytes.end - facts.defs.range[enclosing].bytes.begin)) {
+            enclosing = i;
+        }
+    }
+    std::vector<std::uint32_t> rows;
+    for (std::uint32_t i = 0; i < facts.bindings.size(); ++i) {
+        const auto scope = facts.bindings.scope[i];
+        if (scope != extract::kNone && scope < facts.defs.size() &&
+            facts.defs.kind[scope] != extract::DefKind::module &&
+            facts.defs.kind[scope] != extract::DefKind::class_ &&
+            facts.defs.kind[scope] != extract::DefKind::interface &&
+            facts.defs.kind[scope] != extract::DefKind::type &&
+            facts.str(facts.bindings.name[i]) == name && i < facts.bindings.at.size() &&
+            facts.bindings.at[i] < at.offset) {
+            rows.push_back(i);
+        }
+    }
+    return facts.binding_at(rows, enclosing, at.offset);
+}
+
+inline std::optional<std::string> CppLookup::parameter_alias(std::string_view name,
+                                                             SymRef candidate, std::uint32_t offset,
+                                                             const From& at) {
+    const auto& facts = rec(candidate.file).surface();
+    From site{.file = candidate.file,
+              .offset = offset,
+              .point = unit_->tu.last_in(candidate.file, offset, at.point),
+              .owner =
+                  std::string(cpp_parent(facts.str(facts.defs.qualified_name[candidate.def])))};
+    std::string current(name);
+    std::vector<SymRef> seen;
+    for (int depth = 0; depth < 16; ++depth) {
+        const auto found = resolve_path(current, site);
+        if (found.uncertain || found.found.size() != 1 || found.found[0].type.size() != 1)
+            return {};
+        const auto symbol = found.found[0].type[0];
+        if (std::ranges::find(seen, symbol) != seen.end())
+            return {};
+        seen.push_back(symbol);
+        const auto& source = rec(symbol.file).surface();
+        bool alias = false;
+        for (std::size_t i = 0; i < source.cpp->member_alias_owner.size(); ++i) {
+            if (source.cpp->member_alias_owner[i] != symbol.def ||
+                source.str(source.cpp->member_alias_name[i]) !=
+                    source.str(source.defs.name[symbol.def]))
+                continue;
+            current = source.str(source.cpp->member_alias_target[i]);
+            const auto start = source.defs.range[symbol.def].bytes.begin;
+            site = {.file = symbol.file,
+                    .offset = start,
+                    .point = unit_->tu.last_in(symbol.file, start, site.point),
+                    .owner = std::string(
+                        cpp_parent(source.str(source.defs.qualified_name[symbol.def])))};
+            alias = true;
+            break;
+        }
+        if (!alias)
+            return std::string(source.str(source.defs.qualified_name[symbol.def]));
+    }
+    return {};
+}
 
 } // namespace ulsp::analysis::resolve
 

@@ -15,8 +15,7 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-/// A candidate edge's count as ResolvedEdge holds it. The edge tag's limit
-/// (graph::tag), checked where the count is made.
+/// A candidate count, bounded by graph::tag when it is made.
 std::uint16_t candidate_count(std::uint32_t count) {
     if (count > 0xffffU) {
         throw core::InvariantError("resolve::Resolver",
@@ -35,7 +34,6 @@ core::InvariantError not_live(const char* seam, FileId file) {
             "use an id from upsert()/find() that has not been removed"};
 }
 
-/// The order edges are kept in.
 constexpr auto edge_order = [](const ResolvedEdge& e) {
     return std::tuple{e.from_def, e.to.file, e.to.def, e.kind, e.provenance, e.candidates};
 };
@@ -258,39 +256,6 @@ void Resolver::mark_dirty(FileId file) {
     }
 }
 
-void Resolver::resolve(const EdgeSink& sink) {
-    ws_->reexport_targets.clear();
-    ws_->export_walks.clear();
-    ws_->cpp_units.clear();
-    ws_->cpp_functions.clear();
-    if (all_dirty_) {
-        all_dirty_ = false;
-        for (FileId f = 0; f < file_end(); ++f) {
-            dirty_.push_back(f);
-        }
-    }
-    std::ranges::sort(dirty_);
-    const auto dup = std::ranges::unique(dirty_);
-    dirty_.erase(dup.begin(), dup.end());
-    const auto files = std::move(dirty_);
-    dirty_.clear();
-    // Every file's imports first: a reference can be resolved through another
-    // file's scope (a type a callee there declares, Tier 3 member paths), and
-    // that lookup must not depend on which file happened to come first.
-    std::vector<std::vector<std::string>> stems(files.size());
-    for (std::size_t i = 0; i < files.size(); ++i) {
-        if (live(files[i])) {
-            stems[i] = resolve_imports(files[i]);
-        }
-    }
-    for (std::size_t i = 0; i < files.size(); ++i) {
-        if (live(files[i])) {
-            resolve_file(files[i], std::move(stems[i]));
-            sink(files[i], ws_->records[files[i]].edges);
-        }
-    }
-}
-
 std::vector<std::string> Resolver::resolve_imports(FileId file) {
     auto& ws = *ws_;
     auto& rec = ws.records[file];
@@ -319,6 +284,7 @@ std::vector<std::string> Resolver::resolve_imports(FileId file) {
                                   .importer = path,
                                   .spec = spec,
                                   .bound = bound,
+                                  .row = i,
                                   .inline_modules = inline_modules,
                                   .angled = std::ranges::binary_search(facts.cpp->angled, i)},
                                  ws);
@@ -373,6 +339,11 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
         }
     }
     Lookup lookup(ws, file, facts, consulted, stems);
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if ((facts.defs.modifiers[d] & extract::kCsharpRecordPropertyCandidate) != 0) {
+            lookup.csharp_record_property({file, d});
+        }
+    }
     rec.parked = rec.over_cap = rec.external = 0;
     rec.keyword_targets.clear();
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {

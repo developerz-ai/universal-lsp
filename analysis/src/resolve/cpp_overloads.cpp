@@ -1,6 +1,8 @@
 // Which functions of one name a C++ call can mean: those whose parameter list
 // takes as many arguments as the call passes.
 #include "cpp_lookup.hpp"
+#include "cpp_paths.hpp"
+#include "file_record.hpp"
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -8,6 +10,53 @@
 #include <tuple>
 
 namespace ulsp::analysis::resolve {
+bool CppLookup::cpp_undeducible_template(SymRef candidate) {
+    const auto& facts = rec(candidate.file).surface();
+    const auto def = candidate.def;
+    const auto& cpp = *facts.cpp;
+    const auto it = std::ranges::lower_bound(cpp.template_definition, def);
+    if (it == cpp.template_definition.end() || *it != def)
+        return false;
+    const auto arity = std::ranges::lower_bound(cpp.arity.function, def);
+    if (arity == cpp.arity.function.end() || *arity != def)
+        return false;
+    const auto arity_row = static_cast<std::size_t>(arity - cpp.arity.function.begin());
+    if (cpp.arity.parameters[arity_row] == extract::kUnknownParameters ||
+        std::ranges::count(cpp.parameter_owner, def) != cpp.arity.most[arity_row])
+        return false;
+    const auto row = static_cast<std::size_t>(it - cpp.template_definition.begin());
+    const auto kinds = facts.str(cpp.template_kinds[row]);
+    for (std::size_t p = 0; p < kinds.size(); ++p) {
+        if (kinds[p] != 't')
+            continue;
+        bool defaulted = false;
+        for (std::size_t i = 0; i < cpp.template_default_owner.size(); ++i)
+            defaulted |=
+                cpp.template_default_owner[i] == row && cpp.template_default_parameter[i] == p;
+        if (defaulted)
+            continue;
+        std::string_view name;
+        for (std::size_t i = 0; i < cpp.template_parameter_owner.size(); ++i)
+            if (cpp.template_parameter_owner[i] == row && cpp.template_parameter_index[i] == p)
+                name = facts.str(cpp.template_parameter_name[i]);
+        if (name.empty())
+            continue;
+        bool seen = false;
+        for (std::size_t i = 0; i < cpp.parameter_owner.size(); ++i) {
+            if (cpp.parameter_owner[i] != def)
+                continue;
+            const auto text = facts.str(cpp.parameter_type[i]);
+            if (text.empty())
+                return false;
+            const auto names = cpp_names_in(text);
+            seen |= std::ranges::find(names, name) != names.end();
+        }
+        if (!seen)
+            return true;
+    }
+    return false;
+}
+
 namespace {
 
 using extract::CppArity;
@@ -76,6 +125,59 @@ bool Lookup::takes_arguments(SymRef target) {
 void Lookup::keep_viable(std::vector<SymRef>& targets) {
     if (passed_ && std::ranges::any_of(targets, [&](SymRef t) { return takes_arguments(t); })) {
         std::erase_if(targets, [&](SymRef t) { return !takes_arguments(t); });
+    }
+    if (!passed_ || targets.size() != 2) {
+        return;
+    }
+    const auto& calls = *facts_.cpp;
+    const auto ref = std::ranges::lower_bound(facts_.refs.range, at_, {},
+                                              [](const auto& r) { return r.bytes.begin; });
+    if (ref == facts_.refs.range.end() || ref->bytes.begin != at_) {
+        return;
+    }
+    const auto call = static_cast<std::uint32_t>(ref - facts_.refs.range.begin());
+    const auto args = std::ranges::equal_range(calls.argument_call, call);
+    if (static_cast<std::size_t>(args.end() - args.begin()) != *passed_) {
+        return;
+    }
+    const auto parameters = [&](SymRef target) {
+        const auto& facts = rec(target.file).surface();
+        const auto& cpp = *facts.cpp;
+        std::vector<std::string_view> out;
+        if (std::ranges::binary_search(cpp.template_definition, target.def)) {
+            return out;
+        }
+        for (std::size_t i = 0; i < cpp.parameter_owner.size(); ++i) {
+            if (cpp.parameter_owner[i] == target.def) {
+                out.push_back(facts.str(cpp.parameter_type[i]));
+            }
+        }
+        return out;
+    };
+    const auto left = parameters(targets[0]);
+    const auto right = parameters(targets[1]);
+    if (left.size() != *passed_ || right.size() != left.size()) {
+        return;
+    }
+    int winner = -1;
+    for (std::size_t i = 0; i < left.size(); ++i) {
+        if (left[i] == right[i]) {
+            continue;
+        }
+        const auto arg =
+            facts_.str(calls.argument_type[static_cast<std::size_t>(args.begin() -
+                                                                    calls.argument_call.begin()) +
+                                           i]);
+        const int better = arg == "@int" && left[i] == "int " && right[i] == "double "   ? 0
+                           : arg == "@int" && right[i] == "int " && left[i] == "double " ? 1
+                                                                                         : -1;
+        if (better < 0 || (winner >= 0 && winner != better)) {
+            return;
+        }
+        winner = better;
+    }
+    if (winner >= 0) {
+        targets.erase(targets.begin() + (winner == 0 ? 1 : 0));
     }
 }
 

@@ -60,6 +60,72 @@ bool element_of(TSNode type) {
     return around == "array_type" || around == "lookup_type";
 }
 
+std::uint8_t binding_cv(TSNode node, std::string_view source) {
+    for (auto parent = parse::parent_of(node); !ts_node_is_null(parent);
+         parent = parse::parent_of(parent)) {
+        const std::string_view kind = ts_node_type(parent);
+        if (kind != "parameter_declaration" && kind != "declaration" &&
+            kind != "field_declaration") {
+            continue;
+        }
+        std::uint8_t cv = 0;
+        for (std::uint32_t i = 0; i < ts_node_named_child_count(parent); ++i) {
+            const auto child = ts_node_named_child(parent, i);
+            const std::string_view child_kind = ts_node_type(child);
+            if (child_kind == "type_qualifier") {
+                const auto text = source.substr(
+                    ts_node_start_byte(child), ts_node_end_byte(child) - ts_node_start_byte(child));
+                if (text == "const")
+                    cv |= 1;
+                if (text == "volatile")
+                    cv |= 2;
+            }
+        }
+        return cv;
+    }
+    return 4;
+}
+
+std::string_view cpp_declarator_name(TSNode node, std::string_view source) {
+    auto parent = parse::parent_of(node);
+    while (!ts_node_is_null(parent)) {
+        const std::string_view kind = ts_node_type(parent);
+        if (kind == "call_expression" || kind == "new_expression" || kind == "init_declarator" ||
+            kind == "template_argument_list" || kind == "template_parameter_list" ||
+            kind == "function_definition") {
+            return {};
+        }
+        if (kind == "parameter_declaration" || kind == "declaration" ||
+            kind == "field_declaration") {
+            auto declarator = ts_node_child_by_field_name(parent, "declarator", 10);
+            while (!ts_node_is_null(declarator)) {
+                const std::string_view part = ts_node_type(declarator);
+                if (part == "function_declarator") {
+                    return {};
+                }
+                if (part == "identifier" || part == "field_identifier") {
+                    return source.substr(ts_node_start_byte(declarator),
+                                         ts_node_end_byte(declarator) -
+                                             ts_node_start_byte(declarator));
+                }
+                auto inner = ts_node_child_by_field_name(declarator, "declarator", 10);
+                for (std::uint32_t i = 0;
+                     ts_node_is_null(inner) && i < ts_node_named_child_count(declarator); ++i) {
+                    const auto child = ts_node_named_child(declarator, i);
+                    const std::string_view child_kind = ts_node_type(child);
+                    if (child_kind.ends_with("declarator") || child_kind.ends_with("identifier")) {
+                        inner = child;
+                    }
+                }
+                declarator = inner;
+            }
+            return {};
+        }
+        parent = parse::parent_of(parent);
+    }
+    return {};
+}
+
 } // namespace
 
 std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
@@ -88,6 +154,8 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
         made_by.push_back(row);
         if (cpp) {
             f.bindings.at.push_back(at);
+            f.bindings.cpp_cv.push_back(
+                f.refs.context[row] == RefContext::type ? binding_cv(names[row], source) : 4);
         }
     };
     // Where the last `Type name` declared its name: an initializer right after
@@ -219,8 +287,25 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
                 add(name, type, scope, range.begin);
             }
             if (rules.declarations == DeclarationOrder::type_name) {
-                const auto name = declared_name_after(source, range.end);
+                auto name = declared_name_after(source, range.end);
+                auto following = source.substr(range.end);
+                following.remove_prefix(
+                    std::min(following.find_first_not_of(" \t\r\n"), following.size()));
+                if (cpp && name.empty() &&
+                    (following.starts_with("const") || following.starts_with("volatile") ||
+                     following.starts_with('*') || following.starts_with('&'))) {
+                    name = cpp_declarator_name(names[i], source);
+                }
                 declared = name.empty() ? declared : name.data();
+                if (cpp && !name.empty() && name.data() >= source.data() + range.end) {
+                    const auto between = source.substr(
+                        range.end,
+                        static_cast<std::size_t>(name.data() - source.data()) - range.end);
+                    if (between.find('*') != std::string_view::npos &&
+                        between.find_first_not_of("* \t\n\r") == std::string_view::npos) {
+                        type.append(between);
+                    }
+                }
                 add(name, type, scope, range.begin);
             } else if (rules.declarations == DeclarationOrder::name_type) {
                 add(go_declared_name_before(source, range.begin), type, scope, range.begin);

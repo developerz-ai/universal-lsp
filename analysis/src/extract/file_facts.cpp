@@ -9,6 +9,7 @@
 #include "collector.hpp"
 #include "cpp_arity.hpp"
 #include "cpp_scopes.hpp"
+#include "interner.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -17,6 +18,124 @@
 
 namespace ulsp::analysis::extract {
 namespace {
+
+void member_aliases(FileFacts& facts, TSNode root, std::string_view source,
+                    std::pmr::memory_resource* scratch) {
+    detail::Interner intern(facts.strings, scratch);
+    parse::TreeCursor cursor(root);
+    bool more = true;
+    while (more) {
+        const auto node = cursor.node();
+        const std::string_view kind(ts_node_type(node));
+        if ((kind == "alias_declaration" || kind == "type_definition") &&
+            !ts_node_has_error(node)) {
+            const auto target = ts_node_child_by_field_name(node, "type", 4);
+            const auto parent = ts_node_parent(node);
+            if (!ts_node_is_null(target) && kind == "alias_declaration" &&
+                (std::string_view(ts_node_type(parent)) == "translation_unit" ||
+                 (std::string_view(ts_node_type(parent)) == "declaration_list" &&
+                  std::string_view(ts_node_type(ts_node_parent(parent))) ==
+                      "namespace_definition"))) {
+                const auto name = ts_node_child_by_field_name(node, "name", 4);
+                for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+                    if (!ts_node_is_null(name) &&
+                        facts.defs.name_range[d].bytes.begin == ts_node_start_byte(name)) {
+                        auto& cpp = facts.cpp.edit();
+                        cpp.member_alias_owner.push_back(d);
+                        cpp.member_alias_name.push_back(intern(parse::node_text(name, source)));
+                        cpp.member_alias_target.push_back(intern(parse::node_text(target, source)));
+                        break;
+                    }
+                }
+            }
+            if (!ts_node_is_null(target) &&
+                std::string_view(ts_node_type(parent)) == "field_declaration_list") {
+                const auto owner_node = ts_node_parent(parent);
+                const auto owner_name = ts_node_child_by_field_name(owner_node, "name", 4);
+                for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+                    if (!ts_node_is_null(owner_name) &&
+                        facts.defs.name_range[d].bytes.begin == ts_node_start_byte(owner_name)) {
+                        for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
+                            const char* field = ts_node_field_name_for_child(node, i);
+                            if (field == nullptr ||
+                                std::string_view(field) !=
+                                    (kind == "alias_declaration" ? "name" : "declarator")) {
+                                continue;
+                            }
+                            const auto declarator = ts_node_child(node, i);
+                            auto name = declarator;
+                            while (!ts_node_is_null(name) &&
+                                   std::string_view(ts_node_type(name)) != "type_identifier") {
+                                auto inner = ts_node_child_by_field_name(name, "declarator", 10);
+                                for (std::uint32_t j = 0;
+                                     ts_node_is_null(inner) && j < ts_node_named_child_count(name);
+                                     ++j) {
+                                    const auto child = ts_node_named_child(name, j);
+                                    const std::string_view child_kind(ts_node_type(child));
+                                    if (child_kind.ends_with("declarator") ||
+                                        child_kind == "type_identifier") {
+                                        inner = child;
+                                    }
+                                }
+                                name = inner;
+                            }
+                            if (ts_node_is_null(name)) {
+                                continue;
+                            }
+                            std::string spelling(parse::node_text(target, source));
+                            if (kind == "type_definition") {
+                                auto begin = ts_node_start_byte(node) + 7; // skip `typedef`
+                                const auto end = ts_node_start_byte(target);
+                                while (begin < end &&
+                                       (source[begin] == ' ' || source[begin] == '\t' ||
+                                        source[begin] == '\n' || source[begin] == '\r')) {
+                                    ++begin;
+                                }
+                                spelling.insert(0, source.substr(begin, end - begin));
+                                const auto after = ts_node_end_byte(target);
+                                const auto first =
+                                    ts_node_child_by_field_name(node, "declarator", 10);
+                                auto suffix =
+                                    source.substr(after, ts_node_start_byte(first) - after);
+                                while (!suffix.empty() &&
+                                       (suffix.back() == ' ' || suffix.back() == '\t' ||
+                                        suffix.back() == '\n' || suffix.back() == '\r')) {
+                                    suffix.remove_suffix(1);
+                                }
+                                spelling.append(suffix);
+                            }
+                            if (kind == "type_definition" && !ts_node_eq(name, declarator)) {
+                                const auto text = parse::node_text(declarator, source);
+                                const auto pos =
+                                    ts_node_start_byte(name) - ts_node_start_byte(declarator);
+                                spelling.append(text.substr(0, pos));
+                                spelling.append(text.substr(pos + ts_node_end_byte(name) -
+                                                            ts_node_start_byte(name)));
+                                while (!spelling.empty() && spelling.back() == ' ') {
+                                    spelling.pop_back();
+                                }
+                            }
+                            auto& cpp = facts.cpp.edit();
+                            cpp.member_alias_owner.push_back(d);
+                            cpp.member_alias_name.push_back(intern(parse::node_text(name, source)));
+                            cpp.member_alias_target.push_back(intern(spelling));
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        if (ts_tree_cursor_goto_first_child(cursor.get())) {
+            continue;
+        }
+        while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
+            if (!ts_tree_cursor_goto_parent(cursor.get())) {
+                more = false;
+                break;
+            }
+        }
+    }
+}
 
 core::Cancelled cancelled() {
     return {"extract::extract_file_facts", "stop requested during extraction",
@@ -127,6 +246,9 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     if (facts.language == "cpp" &&
         !detail::cpp_scopes_into(facts, root, bytes, context.stop, context.scratch)) {
         return core::fail(cancelled());
+    }
+    if (facts.language == "cpp") {
+        member_aliases(facts, root, bytes, context.scratch);
     }
     if (facts.language == "c") {
         detail::c_functions_into(facts, root, bytes);
@@ -259,11 +381,16 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(cpp->usings.enumerators) + v(cpp->hidden.name) + v(cpp->hidden.at) +
            v(cpp->hidden.scope) + v(cpp->hidden.scope_kind) + v(cpp->macro) + v(cpp->macro_at) +
            v(cpp->conditionals) + v(cpp->condition) + v(cpp->inline_namespaces) +
-           v(cpp->argument_call) + v(cpp->argument_type) + v(cpp->arity.call) +
+           v(cpp->template_definition) + v(cpp->template_kinds) + v(cpp->template_parameter_owner) +
+           v(cpp->template_parameter_index) + v(cpp->template_parameter_name) +
+           v(cpp->template_default_owner) + v(cpp->template_default_parameter) +
+           v(cpp->template_default_type) + v(cpp->member_alias_owner) + v(cpp->member_alias_name) +
+           v(cpp->member_alias_target) + v(cpp->argument_call) + v(cpp->argument_type) +
+           v(cpp->parameter_owner) + v(cpp->parameter_type) + v(cpp->arity.call) +
            v(cpp->arity.passed) + v(cpp->arity.function) + v(cpp->arity.least) +
            v(cpp->arity.most) + v(cpp->arity.parameters) + v(cpp->arity.shape) + v(cpp->angled) +
-           v(bindings.at) + v(bindings.region) + v(code_spans.text) + v(code_spans.line) +
-           v(code_spans.section) + (cpp.allocated() ? sizeof(CppFacts) : 0);
+           v(bindings.at) + v(bindings.cpp_cv) + v(bindings.region) + v(code_spans.text) +
+           v(code_spans.line) + v(code_spans.section) + (cpp.allocated() ? sizeof(CppFacts) : 0);
 }
 
 } // namespace ulsp::analysis::extract

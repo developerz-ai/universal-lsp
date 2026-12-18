@@ -41,6 +41,9 @@ private:
         std::uint8_t least;
         std::uint8_t most;
         std::uint32_t parameters;
+        std::vector<std::string> types;
+        std::uint8_t qualifiers = 0;
+        std::vector<std::uint32_t> offsets;
     };
 
     std::vector<Call> calls_;
@@ -49,6 +52,7 @@ private:
     struct Template {
         std::uint32_t name;
         std::string head;
+        bool simple;
     };
 
     /// Name starts of the functions defined, of those under a `template` with

@@ -71,7 +71,7 @@ public:
     using EdgeSink = std::function<void(FileId, std::span<const ResolvedEdge>)>;
     /// Re-resolves every dirty file, in FileId order, handing each its full
     /// edge list. Edges point at (file, def) of the current facts.
-    void resolve(const EdgeSink& sink);
+    void resolve(const EdgeSink& sink, const std::function<void()>& imports_ready = {});
 
     /// Files (re-)resolved so far: the incremental-cost counter, O(1).
     std::uint64_t files_resolved() const noexcept { return files_resolved_; }
@@ -89,6 +89,10 @@ public:
     const extract::FileFacts& surface(FileId file) const;
     std::span<const ResolvedEdge> edges(FileId file) const;
     std::span<const KeywordTarget> keyword_targets(FileId file) const;
+
+    /// False only when a positional record property is proven to belong to a base.
+    /// Call after resolve(), when imports have been indexed.
+    bool owns_csharp_record_property(SymRef candidate);
 
 private:
     /// A file's imports, resolved and indexed; returns their spec stems.

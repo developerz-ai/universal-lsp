@@ -44,7 +44,7 @@ ulsp_add_test(analysis_file_facts_golden_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_file_facts_test
-    SOURCES file_facts_test.cpp code_spans_test.cpp injections_test.cpp
+    SOURCES file_facts_test.cpp file_facts_template_test.cpp code_spans_test.cpp injections_test.cpp
     LINK    ulsp::analysis)
 
 # Ordinary Swift compiler-directive inputs at the scanner's keyword boundary.
@@ -80,8 +80,9 @@ ulsp_add_test(analysis_resolve_test
             resolve_cpp_using_test.cpp resolve_cpp_using_extra_test.cpp resolve_cpp_lookup_test.cpp
             resolve_cpp_overloads_test.cpp resolve_cpp_entity_test.cpp
             resolve_cpp_class_names_test.cpp
-            resolve_cpp_doubt_test.cpp resolve_cpp_visits_test.cpp
-            resolve_cpp_includes_test.cpp resolve_inheritance_test.cpp
+            resolve_cpp_doubt_test.cpp resolve_cpp_visits_test.cpp resolve_cpp_alias_visits_test.cpp
+            resolve_cpp_template_default_visits_test.cpp resolve_cpp_member_pointer_visits_test.cpp
+            resolve_cpp_includes_test.cpp resolve_cpp_include_framework_test.cpp resolve_inheritance_test.cpp
             resolve_unseen_names_test.cpp capture_vocabulary_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_inherited_test.cpp resolve_swift_test.cpp resolve_csharp_test.cpp

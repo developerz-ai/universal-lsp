@@ -107,12 +107,82 @@ TEST(CSharpNamespaces, ATypeNothingShowsIsNotGuessed) {
 }
 
 TEST(CSharpResolve, ARecordParameterUsesItsInheritedPropertyAcrossFiles) {
-    const auto found = edges({{"base.cs", "public record Base(int Id);\n"},
-                              {"item.cs", "public record Item(int Id) : Base(Id);\n"},
-                              {"use.cs", "public class Use { int Id(Item i) => i.Id; }\n"}});
+    graph::CodeGraph g;
+    test::load(g, {{"base.cs", "public record Base(int Id);\n"},
+                   {"item.cs", "public record Item(int Id) : Base(Id);\n"},
+                   {"use.cs", "public class Use { int Id(Item i) => i.Id; }\n"}});
+    const auto found = test::reference_edges(g);
     // Base supplies the positional property, so the derived record inherits it.
+    EXPECT_TRUE(g.node("base.cs", "Base.Id").has_value());
+    EXPECT_FALSE(g.node("item.cs", "Item.Id").has_value());
     expect(found, "use.cs:Use.Id -reads[heuristic]-> base.cs:Base.Id");
     EXPECT_EQ(found.find("-> item.cs:Item.Id\n"), std::string::npos) << found;
+}
+
+TEST(CSharpResolve, ARecordDeclaresAPropertyWhenItsBaseHasNoneAcrossFiles) {
+    graph::CodeGraph g;
+    test::load(g, {{"base.cs", "public record Base(int Other);\n"},
+                   {"item.cs", "public record Item(int Id) : Base(Id);\n"},
+                   {"use.cs", "public class Use { int Get(Item i) => i.Id; }\n"}});
+    const auto found = test::reference_edges(g);
+    EXPECT_FALSE(g.node("base.cs", "Base.Id").has_value());
+    EXPECT_TRUE(g.node("item.cs", "Item.Id").has_value());
+    expect(found, "use.cs:Use.Get -reads[heuristic]-> item.cs:Item.Id");
+}
+
+TEST(CSharpResolve, ARecordOwnsItsPropertyWhenImplementingAnInterfaceAcrossFiles) {
+    graph::CodeGraph g;
+    test::load(
+        g, {{"interface.cs", "namespace Lib { public interface I { public int Id { get; } } }\n"},
+            {"base.cs", "public record Base(int Other);\n"},
+            {"item.cs", "using Lib; public record Item(int Id) : Base(Id), I;\n"},
+            {"use.cs", "using Lib; public class Use { int Record(Item i) => i.Id; "
+                       "int Interface(I i) => i.Id; }\n"}});
+    EXPECT_TRUE(g.node("interface.cs", "Lib.I.Id").has_value());
+    EXPECT_TRUE(g.node("item.cs", "Item.Id").has_value());
+    const auto found = test::reference_edges(g);
+    expect(found, "item.cs:Item -extends[resolved]-> interface.cs:Lib.I");
+    expect(found, "use.cs:Use.Record -reads[heuristic]-> item.cs:Item.Id");
+    expect(found, "use.cs:Use.Interface -reads[heuristic]-> interface.cs:Lib.I.Id");
+}
+
+TEST(CSharpResolve, ImportedBaseOwnershipIsCorrectOnFirstSettle) {
+    graph::CodeGraph g;
+    test::feed(g, "base.cs", "namespace Lib { public record Base(int Id); }\n");
+    test::feed(g, "item.cs", "using Lib; public record Item(int Id) : Base(Id);\n");
+    test::feed(g, "use.cs", "public class Use { int Get(Item i) => i.Id; }\n");
+    g.settle();
+    EXPECT_FALSE(g.node("item.cs", "Item.Id").has_value());
+    const auto first = test::reference_edges(g);
+    expect(first, "use.cs:Use.Get -reads[heuristic]-> base.cs:Lib.Base.Id");
+    g.settle();
+    EXPECT_EQ(first, test::reference_edges(g));
+    EXPECT_FALSE(g.node("item.cs", "Item.Id").has_value());
+}
+
+TEST(CSharpResolve, ABasePropertyComingAndGoingUpdatesRecordOwnership) {
+    const std::string item = "public record Item(int Id) : Base(Id);\n";
+    const std::string user = "public class Use { int Get(Item i) => i.Id; }\n";
+    const std::string without = "public record Base(int Other);\n";
+    const std::string with = "public record Base(int Id);\n";
+    graph::CodeGraph g;
+    test::load(g, {{"base.cs", without}, {"item.cs", item}, {"use.cs", user}});
+    EXPECT_TRUE(g.node("item.cs", "Item.Id").has_value());
+    expect(test::reference_edges(g), "use.cs:Use.Get -reads[heuristic]-> item.cs:Item.Id");
+    test::feed(g, "base.cs", with);
+    g.settle();
+    EXPECT_FALSE(g.node("item.cs", "Item.Id").has_value());
+    EXPECT_EQ(test::reference_edges(g),
+              edges({{"base.cs", with}, {"item.cs", item}, {"use.cs", user}}));
+    test::feed(g, "base.cs", without);
+    g.settle();
+    EXPECT_TRUE(g.node("item.cs", "Item.Id").has_value());
+    EXPECT_EQ(test::reference_edges(g),
+              edges({{"base.cs", without}, {"item.cs", item}, {"use.cs", user}}));
+    g.remove("base.cs");
+    g.settle();
+    EXPECT_TRUE(g.node("item.cs", "Item.Id").has_value());
+    EXPECT_EQ(test::reference_edges(g), edges({{"item.cs", item}, {"use.cs", user}}));
 }
 
 TEST(CSharpNamespaces, ANamespaceComingAndGoingLeavesNothingStale) {

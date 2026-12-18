@@ -40,6 +40,46 @@ describe('rawReleases', () => {
       ]);
   });
 
+  it('recognizes owners in if initializers and multiline declarations', () => {
+    expect(
+      calls('void f() {\n std::unique_lock\n held(m);\n mutex.lock();\n held.unlock();\n}\n'),
+    ).toEqual(['lock']);
+    expect(
+      calls('void f() {\n if (std::unique_lock held(m); ready()) {\n  held.unlock();\n }\n}\n'),
+    ).toEqual([]);
+    expect(calls('void f() {\n std::unique_lock\n held(m);\n held.unlock();\n}\n')).toEqual([]);
+    expect(calls('void f() {\n std::unique_lock\n held(m);\n mutex.lock();\n}\n')).toEqual([
+      'lock',
+    ]);
+    expect(
+      calls(
+        'void f() {\n std::unique_lock\n held(m);\n held.unlock();\n}\nvoid g() {\n mutex.lock();\n}\n\n',
+      ),
+    ).toEqual(['lock']);
+    expect(
+      calls(
+        'void f() {\n std::unique_lock\n held(m);\n held.unlock();\n}\nvoid g() {\n mutex.lock();\n}\n',
+      ),
+    ).toEqual(['lock']);
+  });
+
+  it('flags a mutex shadowing an owner only inside its scope', () => {
+    const code = `void f() {
+  std::unique_lock held(m);
+  held.unlock();
+  {
+    std::mutex held;
+    held.lock();
+    held.unlock();
+  }
+  held.lock();
+}`;
+    expect(rawReleases(code)).toEqual([
+      { line: 6, call: 'lock', code: 'held.lock();' },
+      { line: 7, call: 'unlock', code: 'held.unlock();' },
+    ]);
+  });
+
   it('passes what only looks like one', () => {
     for (const code of [
       'stream.close(ignored);',

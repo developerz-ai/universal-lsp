@@ -473,27 +473,18 @@ TEST(Resolve, CppHeaderInternalOwnerMemberRequiresInclude) {
     }
 }
 
-/// With no compile_commands.json, a spec naming a directory finds the one
-/// header whose path ends in it; a bare name, two such headers, or a vendored
-/// copy of an installed library find none.
-TEST(Resolve, CppIncludeFindsTheOneHeaderEndingInItsPath) {
-    const auto imports = [](const std::map<std::string, std::string>& extra) {
-        std::map<std::string, std::string> files{
-            {"lib/include/lib/core/error.hpp", "class Error {};\n"},
-            {"lib/src/run.cpp", "#include \"lib/core/error.hpp\"\n"},
-            {"lib/src/bare.cpp", "#include \"error.hpp\"\n"}};
-        files.insert(extra.begin(), extra.end());
-        graph::CodeGraph g;
-        test::load(g, files);
-        return test::reference_edges(g);
-    };
-    EXPECT_EQ(imports({}), "lib/src/run.cpp -imports[resolved]-> lib/include/lib/core/error.hpp\n");
-    EXPECT_EQ(imports({{"old/include/lib/core/error.hpp", "class Error {};\n"}}), "");
-    // A vendored copy of an installed library cannot certify the unique suffix.
-    graph::CodeGraph vendored;
-    test::load(vendored, {{"vendor/foo/include/boost/x.hpp", "struct X {};\n"},
-                          {"lib/src/run.cpp", "#include <boost/x.hpp>\n"}});
-    EXPECT_EQ(test::reference_edges(vendored), "");
+TEST(Resolve, CppIncludeRequiresEvidenceForNestedIncludeRoot) {
+    for (const std::string path :
+         {"lib/include/boost/x.hpp", "contrib/boost-copy/include/boost/x.hpp",
+          "thirdparty/boost/x.hpp"}) {
+        CodeGraph g;
+        test::load(g, {{path, "struct X {};\n"}, {"src/run.cpp", "#include <boost/x.hpp>\n"}});
+        EXPECT_EQ(test::reference_edges(g), "") << path;
+    }
+    CodeGraph g;
+    test::load(g, {{"lib/include/lib/core/error.hpp", "class Error {};\n"},
+                   {"lib/src/run.cpp", "#include \"lib/core/error.hpp\"\n"}});
+    EXPECT_EQ(test::reference_edges(g), "");
 }
 
 } // namespace

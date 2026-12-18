@@ -17,6 +17,7 @@ ref type Circle @33:24-33:30 in=geo_helper recv=geo
 ref call area @34:15-34:19 in=geo_helper recv=c
 ref call geo_helper @38:5-38:15 in=TEST
 bind shapes: std::vector in=geo::total
+bind sum: double in=geo::total
 import "shape.hpp" @1:1-2:1
 import "vector" @3:1-4:1
 test test "(Geo, Area)" @37:1-39:2 def=TEST

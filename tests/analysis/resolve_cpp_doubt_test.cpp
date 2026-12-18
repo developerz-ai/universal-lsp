@@ -2,6 +2,7 @@
 // decides: each of these once had a certain edge to the wrong definition, or
 // none to the right one.
 #include "cpp_targets.hpp"
+#include "support.hpp"
 
 #include <gtest/gtest.h>
 
@@ -15,6 +16,20 @@ using test::targets;
 using test::Targets;
 using test::targets_in;
 
+TEST(CppDoubt, ClassTemplateParameterKinds) {
+    const auto f = test::extract("cpp", "template<class T, int N, template<class> class C, "
+                                        "class... R> struct Box {};\n");
+    ASSERT_EQ(f.cpp->template_definition, (std::vector<std::uint32_t>{test::find_def(f, "Box")}));
+    EXPECT_EQ(f.str(f.cpp->template_kinds.at(0)), "tvmT");
+    const auto nested = test::extract("cpp", "template<template<class...> class C, "
+                                             "template<class> class... Cs> struct Nested {};\n");
+    EXPECT_EQ(nested.str(nested.cpp->template_kinds.at(0)), "mM");
+    const auto defaults = test::extract("cpp", "template<class T = decltype(f(args...)), "
+                                               "class U = app::X, int N = f(args...)> "
+                                               "struct Defaults {};\n");
+    EXPECT_EQ(defaults.str(defaults.cpp->template_kinds.at(0)), "ttv");
+}
+
 TEST(CppDoubt, ARangeForVariableHidesAFunction) {
     EXPECT_EQ(targets_in("void f();\nvoid run(V v) { for (auto f : v) f(); }\n"), Targets{});
     EXPECT_EQ(targets_in("void f();\nvoid run(V v) { for (auto& [f, g] : v) { f(); } }\n"),
@@ -23,19 +38,228 @@ TEST(CppDoubt, ARangeForVariableHidesAFunction) {
     EXPECT_EQ(targets_in("V f();\nvoid run() { for (auto f : f()) {} }\n"), Targets{"main.cpp:1"});
     EXPECT_EQ(targets_in("V f();\nvoid run(V v) { for (auto f : v) {} f(); }\n"),
               Targets{"main.cpp:1"});
-}
 
-TEST(CppDoubt, ACommentInAScopedEnumImportsNothing) {
     const std::string use = "\nred };\nint run() { return red; }\n";
     EXPECT_EQ(targets_in("enum /* note */ class E {" + use), Targets{});
     EXPECT_EQ(targets_in("enum /* note */ E {" + use), Targets{"main.cpp:2"});
-}
 
-TEST(CppDoubt, ATemplateArgumentsNamespaceIsAssociated) {
     const std::string app = "namespace app {\nstruct X {};\nvoid f(const std::vector<X>&);\n}\n";
     // The global one is not the only `f` in question.
     EXPECT_EQ(targets_in(app + "void f(...);\nvoid run(std::vector<app::X> x) { f(x); }\n"),
               (Targets{"? main.cpp:3", "? main.cpp:5", "main.cpp:2"}));
+
+    EXPECT_EQ(targets_in("namespace value { constexpr int n = 1;\nvoid f(...);\n}\n"
+                         "template<int> struct Box {};\nvoid f(...);\n"
+                         "void run(Box<value::n> x) { f(x); }\n"),
+              (Targets{"main.cpp:4", "main.cpp:5"}));
+    EXPECT_EQ(targets_in("namespace value { struct X { static int n; };\nvoid f(...);\n}\n"
+                         "template<int*> struct Box {};\nvoid f(...);\n"
+                         "void run(Box<&value::X::n> x) { f(x); }\n"),
+              (Targets{"main.cpp:4", "main.cpp:5"}));
+    EXPECT_EQ(targets_in("namespace value { struct X {};\nvoid f(...);\n}\n"
+                         "template<int> struct Box {};\nvoid f(...);\n"
+                         "void run(Box<sizeof(value::X)> x) { f(x); }\n"),
+              (Targets{"main.cpp:1", "main.cpp:4", "main.cpp:5"}));
+
+    graph::CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace app { struct X {}; }\n"
+                                "template<int...> struct Pack {};\nvoid f(...);\n"
+                                "void run(Pack<sizeof(app::X)> x) { f(x); }\n"}});
+    const auto file = g.resolver().find("main.cpp");
+    ASSERT_TRUE(file);
+    const auto& facts = g.resolver().surface(*file);
+    bool saw_call = false;
+    bool saw_type_reference = false;
+    for (const auto& edge : g.resolver().edges(*file)) {
+        if (edge.from_def == extract::kNone || edge.to.def == extract::kNone ||
+            facts.str(facts.defs.qualified_name[edge.from_def]) != "run") {
+            continue;
+        }
+        const auto target =
+            g.resolver()
+                .surface(edge.to.file)
+                .str(g.resolver().surface(edge.to.file).defs.qualified_name[edge.to.def]);
+        if (target == "app::X") {
+            saw_type_reference = true;
+            EXPECT_FALSE(graph::is_call(edge.kind));
+        }
+        if (target == "f") {
+            saw_call = saw_call || graph::is_call(edge.kind);
+        }
+    }
+    EXPECT_TRUE(saw_type_reference);
+    EXPECT_TRUE(saw_call);
+
+    EXPECT_EQ(targets_in("namespace app { struct X {};\nvoid f(...);\n}\n"
+                         "template<int...> struct Pack {};\nvoid f(...);\n"
+                         "void run(Pack<1, sizeof(app::X)> x) { f(x); }\n"),
+              (Targets{"main.cpp:1", "main.cpp:4", "main.cpp:5"}));
+
+    // The enclosing specialization's argument is not associated; Inner's is.
+    EXPECT_EQ(targets_in("namespace app { struct X {};\nvoid f(...);\n}\n"
+                         "namespace other { struct Y {};\nvoid f(...);\n}\n"
+                         "template<class> struct Outer { template<class> struct Inner {}; };\n"
+                         "void f(...);\nvoid run(Outer<app::X>::Inner<other::Y> x) { f(x); }\n"),
+              (Targets{"? main.cpp:5", "? main.cpp:8", "main.cpp:1", "main.cpp:4", "main.cpp:7"}));
+    EXPECT_EQ(targets_in("namespace app { struct X {};\nvoid f(...);\n}\n"
+                         "namespace other { struct Y {};\nvoid f(...);\n}\n"
+                         "template<class> struct Outer { template<class> struct Inner {}; };\n"
+                         "void f(...);\nvoid run(Outer<app::X> ::Inner<other::Y> x) { f(x); }\n"),
+              (Targets{"? main.cpp:5", "? main.cpp:8", "main.cpp:1", "main.cpp:4", "main.cpp:7"}));
+
+    EXPECT_EQ(targets_in("namespace app { struct X {};\nvoid f(...);\n}\n"
+                         "template<class T = app::X> struct Box {};\nvoid f(...);\n"
+                         "void run(Box<> x) { f(x); }\n"),
+              (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:4"}));
+}
+
+TEST(CppDoubt, DefaultTypeUsesDeclarationScopeAndExplicitArgumentsOverrideIt) {
+    EXPECT_EQ(targets_in("namespace app { struct X {};\nvoid f(...);\n"
+                         "template<class T = X> struct Box {}; }\n"
+                         "namespace other { struct X {};\nvoid f(...);\n"
+                         "void run(app::Box<> x) { f(x); } }\n",
+                         "main.cpp:other::run"),
+              (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:3"}));
+    EXPECT_EQ(targets_in("namespace app { struct X {};\nvoid f(...);\n"
+                         "template<class T = X> struct Box {}; }\n"
+                         "namespace other { struct Y {};\nvoid f(...);\n"
+                         "void run(app::Box<Y> x) { f(x); } }\n",
+                         "main.cpp:other::run"),
+              (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:3", "main.cpp:4"}));
+
+    EXPECT_EQ(targets_in("namespace app { struct X {};\nvoid f(...);\n}\n"
+                         "namespace holder { struct H { using type = app::X; }; }\n"
+                         "template<class T, class U = typename T::type> struct Box {};\n"
+                         "void f(...);\nvoid run(Box<holder::H> x) { f(x); }\n"),
+              (Targets{"? main.cpp:2", "? main.cpp:6", "main.cpp:4", "main.cpp:5"}));
+
+    EXPECT_EQ(targets_in("namespace app { struct X {};\nvoid f(...);\n}\n"
+                         "namespace holder { struct H { using type = app::X; }; }\n"
+                         "template<class First, class Second, class U = typename Second::type> "
+                         "struct Box {};\n"
+                         "void f(...);\nvoid run(Box<int, holder::H> x) { f(x); }\n"),
+              (Targets{"? main.cpp:2", "? main.cpp:6", "main.cpp:4", "main.cpp:5"}));
+
+    const std::string prefix = "namespace app { struct X {};\nvoid f(...);\n}\n";
+    EXPECT_EQ(targets({{"forward.hpp", "namespace app { struct X {}; void f(...); }\n"
+                                       "template<class T = app::X> struct Box;\n"},
+                       {"main.cpp", "#include \"forward.hpp\"\ntemplate<class T> struct Box {};\n"
+                                    "void f(...);\nvoid run(Box<> x) { f(x); }\n"}},
+                      "main.cpp:run"),
+              (Targets{"? forward.hpp:1", "? main.cpp:3", "main.cpp:2"}));
+    EXPECT_EQ(targets_in(prefix + "namespace holder { struct H { using type = app::X; }; }\n"
+                                  "template<class T, class U = typename T::type> struct Box;\n"
+                                  "template<class A, class B> struct Box {};\n"
+                                  "void f(...);\nvoid run(Box<holder::H> x) { f(x); }\n"),
+              (Targets{"? main.cpp:2", "? main.cpp:7", "main.cpp:4", "main.cpp:6"}));
+    const std::string suffix = "\nvoid f(...);\nvoid run(Box<holder::H> x) { f(x); }\n";
+    EXPECT_EQ(
+        targets_in(prefix +
+                   "template<class T = app::X> struct Box;\ntemplate<class T> struct Box {};\n"
+                   "void f(...);\nvoid run(Box<> x) { f(x); }\n"),
+        (Targets{"? main.cpp:2", "? main.cpp:6", "main.cpp:5"}));
+    for (const std::string body :
+         {"namespace holder { using A = app::X; struct H { using type = A; }; }\n"
+          "template<class T, class U = typename T::type> struct Box {};",
+          "namespace holder { struct H { using A = app::X; using type = A; }; }\n"
+          "template<class T, class U = typename T::type> struct Box {};",
+          "namespace holder { struct H { using type = app::X; }; }\n"
+          "template<class> struct Wrap {}; template<class T, class U = Wrap<typename T::type>> "
+          "struct Box {};",
+          "namespace holder { struct H { using type = app::X; }; }\n"
+          "template<class T, class U = T, class V = typename U::type> struct Box {};"}) {
+        SCOPED_TRACE(body);
+        EXPECT_EQ(targets_in(prefix + body + suffix),
+                  (Targets{"? main.cpp:2", "? main.cpp:6", "main.cpp:4", "main.cpp:5"}));
+    }
+    EXPECT_EQ(targets_in(prefix + "namespace holder { struct H { using type = app::X; }; }\n"
+                                  "template<class T = holder::H, class U = typename T::type> "
+                                  "struct Box {};\nvoid f(...);\nvoid run(Box<> x) { f(x); }\n"),
+              (Targets{"? main.cpp:2", "? main.cpp:6", "main.cpp:5"}));
+    EXPECT_EQ(
+        targets_in(
+            "struct H { using A = B; using B = A; using type = A; };\ntemplate<class T, class U = "
+            "typename T::type> struct Box {};\nvoid f(...);\nvoid run(Box<H> x) { f(x); }\n"),
+        (Targets{"main.cpp:1", "main.cpp:2", "main.cpp:3"}));
+
+    EXPECT_EQ(targets_in("namespace app { struct X {};\nvoid f(...);\n}\n"
+                         "namespace other { struct Y {};\nvoid f(...);\n}\n"
+                         "template<class T = app::X> struct Box {};\nvoid f(...);\n"
+                         "void run(Box<other::Y> x) { f(x); }\n"),
+              (Targets{"? main.cpp:5", "? main.cpp:8", "main.cpp:4", "main.cpp:7"}));
+
+    EXPECT_EQ(targets_in("namespace app { struct X {};\nvoid f(...);\n}\n"
+                         "template<int, class> struct Box {};\nvoid f(...);\n"
+                         "void run(Box<1 << 2, app::X> x) { f(x); }\n"),
+              (Targets{"? main.cpp:2", "? main.cpp:5", "main.cpp:1", "main.cpp:4"}));
+}
+
+TEST(CppDoubt, TypeTemplatePacksAssociateNestedArguments) {
+    EXPECT_EQ(targets_in("namespace app { struct X {};\nvoid f(...);\n}\n"
+                         "template<class...> struct Pack {};\n"
+                         "template<class> struct Box {};\nvoid f(...);\n"
+                         "void run(Box<Pack<app::X>> x) { f(x); }\n"),
+              (Targets{"? main.cpp:2", "? main.cpp:6", "main.cpp:1", "main.cpp:4", "main.cpp:5"}));
+}
+
+TEST(CppDoubt, MissingTemplateDeclarationKeepsTypeCandidatesUncertain) {
+    EXPECT_EQ(targets_in("namespace app { struct X {};\nvoid f(...);\n}\n"
+                         "void f(...);\nvoid run(Missing<app::X> x) { f(x); }\n"),
+              (Targets{"? main.cpp:2", "? main.cpp:4", "main.cpp:1"}));
+}
+
+TEST(CppDoubt, AmbiguousTemplateDeclarationsPreserveTypeCandidates) {
+    EXPECT_EQ(
+        targets_in("namespace a { template<class> struct Box {}; }\n"
+                   "namespace b { template<int> struct Box {}; }\n"
+                   "namespace app { struct X {};\nvoid f(...);\n}\n"
+                   "using namespace a;\nusing namespace b;\n"
+                   "void f(...);\nvoid run(Box<app::X> x) { f(x); }\n"),
+        (Targets{"? main.cpp:1", "? main.cpp:2", "? main.cpp:4", "? main.cpp:8", "main.cpp:3"}));
+
+    for (const auto* declarations : {"namespace a { struct Box {}; }\n"
+                                     "namespace b { template<int> struct Box {}; }\n",
+                                     "namespace a { template<int> struct Box {}; }\n"
+                                     "namespace b { struct Box {}; }\n"}) {
+        EXPECT_EQ(targets_in(std::string(declarations) +
+                             "namespace app { struct X {};\nvoid f(...);\n}\n"
+                             "using namespace a;\nusing namespace b;\n"
+                             "void f(...);\nvoid run(Box<app::X> x) { f(x); }\n"),
+                  (Targets{"? main.cpp:1", "? main.cpp:2", "? main.cpp:4", "? main.cpp:8",
+                           "main.cpp:3"}));
+    }
+
+    for (const auto* declarations : {"namespace a { template<class> struct Box {}; }\n"
+                                     "namespace b { template<int> struct Box {}; }\n"
+                                     "namespace c { template<int> struct Box {}; }\n",
+                                     "namespace a { template<int> struct Box {}; }\n"
+                                     "namespace b { template<class> struct Box {}; }\n"
+                                     "namespace c { template<int> struct Box {}; }\n"}) {
+        EXPECT_EQ(targets_in(std::string(declarations) +
+                             "namespace app { struct X {};\nvoid f(...);\n}\n"
+                             "using namespace a; using namespace b; using namespace c;\n"
+                             "void f(...);\nvoid run(Box<app::X> x) { f(x); }\n"),
+                  (Targets{"? main.cpp:1", "? main.cpp:2", "? main.cpp:3", "? main.cpp:5",
+                           "? main.cpp:8", "main.cpp:4"}));
+    }
+
+    EXPECT_EQ(targets_in("namespace app { struct X {};\nvoid f(...);\n}\n"
+                         "void f(...);\nvoid run(Missing<sizeof(app::X)> x) { f(x); }\n"),
+              (Targets{"main.cpp:1", "main.cpp:4"}));
+    EXPECT_EQ(targets_in("namespace app { struct X {};\nvoid f(...);\n}\n"
+                         "void f(...);\nvoid run(Missing<app::X{}> x) { f(x); }\n"),
+              (Targets{"main.cpp:1", "main.cpp:4"}));
+}
+
+TEST(CppDoubt, RawStringDefaultDoesNotCreateConditionalParameters) {
+    for (const auto* value :
+         {"= R\"tag(\n#if FOO\n#endif\n)tag\"", "s = R\"tag(\n#if FOO\n#endif\n)tag\"",
+          "s = u8R\"(\n#if FOO\n#endif\n)\""}) {
+        SCOPED_TRACE(value);
+        EXPECT_EQ(targets_in(std::string("void f(int);\nvoid f(int, int, const char* ") + value +
+                             ");\nvoid run() { f(1); }\n"),
+                  (Targets{"main.cpp:1"}));
+    }
 }
 
 TEST(CppDoubt, ACommentInANamespaceAliasIsNotItsName) {
@@ -230,9 +454,16 @@ TEST(CppDoubt, ASystemHeaderIsNotTheWorkspacesCopy) {
     const std::string include = "#include <sys/types.h>\nvoid run() { f(); }\n";
     EXPECT_EQ(targets({{"vendor/compat/sys/types.h", "void f();\n"}, {"main.cpp", include}}),
               Targets{"? vendor/compat/sys/types.h:1"});
-    // One an include directory or the file's own holds is what is read.
+    // A conventional directory name alone does not establish a search path.
     EXPECT_EQ(targets({{"include/sys/types.h", "void f();\n"}, {"main.cpp", include}}),
-              Targets{"include/sys/types.h:1"});
+              Targets{"? include/sys/types.h:1"});
+    graph::CodeGraph g(test::kFixtureRoot);
+    test::load(g,
+               {{"include/sys/types.h", "void f();\n"},
+                {"main.cpp", include},
+                {"compile_commands.json",
+                 R"([{"directory":"/ws","file":"main.cpp","command":"c++ -Iinclude main.cpp"}])"}});
+    EXPECT_EQ(targets(g), Targets{"include/sys/types.h:1"});
 }
 
 TEST(CppDoubt, AMemberOfAnotherBranchHidesNothing) {
@@ -255,7 +486,7 @@ TEST(CppDoubt, AStaticFunctionOfAHeaderIsDefinedThere) {
 TEST(CppDoubt, AConfiguredIncludePathIsNotGuessedPast) {
     Files files{{"examples/archive/api/widget.hpp", "void f();\n"},
                 {"main.cpp", "#include <api/widget.hpp>\nvoid run() { f(); }\n"}};
-    EXPECT_EQ(targets(files), Targets{"examples/archive/api/widget.hpp:1"});
+    EXPECT_EQ(targets(files), Targets{"? examples/archive/api/widget.hpp:1"});
     files["compile_commands.json"] =
         R"([{"directory": "/ws", "file": "main.cpp", "command": "c++ -Iout main.cpp"}])";
     graph::CodeGraph g(test::kFixtureRoot);

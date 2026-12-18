@@ -1,6 +1,4 @@
-// C++ answers that depend on files a reference never names: a header edited,
-// deleted or arriving late re-resolves everything that includes it, however
-// indirectly, and an include closure past its budget proves nothing.
+// Include changes re-resolve dependents, and a closure past its budget proves nothing.
 #include "project.hpp"
 
 #include <gtest/gtest.h>
@@ -18,6 +16,166 @@ using Files = std::map<std::string, std::string>;
 bool has_edge(const CodeGraph& g, const std::string& line) {
     const auto edges = g.dump_edges();
     return std::ranges::find(edges, line) != edges.end();
+}
+
+TEST(ResolveIncludes, HeaderConflictingIncludeRootsAreNotCertain) {
+    CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g,
+        {{"shared.hpp", "#include <api.hpp>\n"},
+         {"a/api.hpp", "struct A {};\n"},
+         {"b/api.hpp", "struct B {};\n"},
+         {"one.cpp", "#include \"shared.hpp\"\n"},
+         {"two.cpp", "#include \"shared.hpp\"\n"},
+         {"compile_commands.json",
+          R"([{"directory":"/ws","file":"one.cpp","command":"c++ -Ia -Ib one.cpp"},{"directory":"/ws","file":"two.cpp","command":"c++ -Ib -Ia two.cpp"}])"}});
+    EXPECT_FALSE(has_edge(g, "shared.hpp -imports[resolved]-> a/api.hpp"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "shared.hpp -imports[resolved]-> b/api.hpp"))
+        << test::reference_edges(g);
+}
+
+TEST(ResolveIncludes, MissingCompileEntryMatchIsNotCertain) {
+    CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g,
+        {{"shared.hpp", "#include <api.hpp>\n"},
+         {"a/api.hpp", "struct A {};\n"},
+         {"compile_commands.json",
+          R"([{"directory":"/ws","file":"one.cpp","command":"c++ -Ia one.cpp"},{"directory":"/ws","file":"two.cpp","command":"c++ -Ib two.cpp"}])"}});
+    EXPECT_FALSE(has_edge(g, "shared.hpp -imports[resolved]-> a/api.hpp"));
+}
+
+TEST(ResolveIncludes, ExternalRootBeforeWorkspaceRootIsNotCertain) {
+    CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g,
+        {{"main.cpp", "#include <api.hpp>\n"},
+         {"include/api.hpp", "struct A {};\n"},
+         {"compile_commands.json",
+          R"([{"directory":"/ws","file":"main.cpp","command":"c++ -I/opt/vendor -Iinclude main.cpp"}])"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp -imports[resolved]-> include/api.hpp"));
+}
+
+TEST(ResolveIncludes, HeaderMapOptionCanPrecedeWorkspaceSearchRoot) {
+    CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g,
+        {{"main.cpp", "#include <api.hpp>\n"},
+         {"include/api.hpp", "struct Workspace {};\n"},
+         {"compile_commands.json",
+          R"([{"directory":"/ws","file":"main.cpp","arguments":["clang++","-Ivendor.hmap","-Iinclude","main.cpp"]}])"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp -imports[resolved]-> include/api.hpp"));
+}
+
+TEST(ResolveIncludes, ShellExpandedSearchRootIsNotCertain) {
+    CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g,
+        {{"main.cpp", "#include <api.hpp>\n"},
+         {"include/api.hpp", "struct Workspace {};\n"},
+         {"compile_commands.json",
+          R"([{"directory":"/ws","file":"main.cpp","command":"c++ -I$VENDOR -Iinclude main.cpp"}])"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp -imports[resolved]-> include/api.hpp"));
+}
+
+TEST(ResolveIncludes, EscapedSpacesInCommandPreserveSearchRoots) {
+    CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g,
+        {{"main.cpp", "#include <api.hpp>\n"},
+         {"vendor dir/api.hpp", "struct Vendor {};\n"},
+         {"include/api.hpp", "struct Workspace {};\n"},
+         {"compile_commands.json",
+          R"([{"directory":"/ws","file":"main.cpp","command":"c++ -Ivendor\\ dir -Iinclude main.cpp"}])"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp -imports[resolved]-> vendor dir/api.hpp"));
+    EXPECT_FALSE(has_edge(g, "main.cpp -imports[resolved]-> include/api.hpp"));
+}
+
+TEST(ResolveIncludes, ResponseFileCanContainEarlierSearchRoots) {
+    CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g,
+        {{"main.cpp", "#include <api.hpp>\n"},
+         {"include/api.hpp", "struct Workspace {};\n"},
+         {"compile_commands.json",
+          R"([{"directory":"/ws","file":"main.cpp","arguments":["c++","@flags.rsp","-Iinclude","main.cpp"]}])"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp -imports[resolved]-> include/api.hpp"));
+}
+
+TEST(ResolveIncludes, ExternalCompileDirectoryDoesNotBecomeWorkspaceRoot) {
+    CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g,
+        {{"main.cpp", "#include <api.hpp>\n"},
+         {"include/api.hpp", "struct Workspace {};\n"},
+         {"compile_commands.json",
+          R"([{"directory":"/opt/build","file":"/ws/main.cpp","command":"c++ -Iinclude /ws/main.cpp"}])"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp -imports[resolved]-> include/api.hpp"));
+}
+
+TEST(ResolveIncludes, DuplicateSystemRootKeepsSystemPriority) {
+    CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g,
+        {{"main.cpp", "#include <api.hpp>\n"},
+         {"system/api.hpp", "struct System {};\n"},
+         {"ordinary/api.hpp", "struct Ordinary {};\n"},
+         {"compile_commands.json",
+          R"([{"directory":"/ws","file":"main.cpp","command":"c++ -Isystem -Iordinary -isystem system main.cpp"}])"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp -imports[resolved]-> ordinary/api.hpp"));
+    EXPECT_FALSE(has_edge(g, "main.cpp -imports[resolved]-> system/api.hpp"));
+}
+
+TEST(ResolveIncludes, CompilerSearchGroupsOverrideFlagOrder) {
+    CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g,
+        {{"angle.cpp", "#include <api.hpp>\n"},
+         {"quote.cpp", "#include \"api.hpp\"\n"},
+         {"ordinary/api.hpp", "struct Ordinary {};\n"},
+         {"quoted/api.hpp", "struct Quoted {};\n"},
+         {"system/api.hpp", "struct System {};\n"},
+         {"compile_commands.json",
+          R"([{"directory":"/ws","file":"angle.cpp","command":"c++ -iquote quoted -isystem system -Iordinary angle.cpp"},{"directory":"/ws","file":"quote.cpp","command":"c++ -Iordinary -iquote quoted -isystem system quote.cpp"}])"}});
+    EXPECT_TRUE(has_edge(g, "angle.cpp -imports[resolved]-> ordinary/api.hpp"));
+    EXPECT_TRUE(has_edge(g, "quote.cpp -imports[resolved]-> quoted/api.hpp"));
+    EXPECT_FALSE(has_edge(g, "angle.cpp -imports[resolved]-> quoted/api.hpp"));
+    EXPECT_FALSE(has_edge(g, "quote.cpp -imports[resolved]-> ordinary/api.hpp"));
+}
+
+TEST(ResolveIncludes, AngledHeadersRequireConfiguredSearchRoots) {
+    const Files files{{"src/main.cpp", "#include <boost/x.hpp>\n"},
+                      {"src/boost/x.hpp", "struct Local {};\n"},
+                      {"include/boost/x.hpp", "struct Included {};\n"},
+                      {"boost/x.hpp", "struct Root {};\n"}};
+    CodeGraph unconfigured(test::kFixtureRoot);
+    test::load(unconfigured, files);
+    EXPECT_EQ(test::reference_edges(unconfigured), "");
+
+    auto configured = files;
+    configured["compile_commands.json"] =
+        R"([{"directory":"/ws","file":"src/main.cpp","command":"c++ -Iinclude src/main.cpp"}])";
+    CodeGraph g(test::kFixtureRoot);
+    test::load(g, configured);
+    EXPECT_TRUE(has_edge(g, "src/main.cpp -imports[resolved]-> include/boost/x.hpp"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "src/main.cpp -imports[resolved]-> src/boost/x.hpp"));
+    EXPECT_FALSE(has_edge(g, "src/main.cpp -imports[resolved]-> boost/x.hpp"));
+}
+
+TEST(ResolveIncludes, QuotedHeadersSearchTheIncludersDirectoryFirst) {
+    CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g,
+        {{"src/main.cpp", "#include \"boost/x.hpp\"\n"},
+         {"src/boost/x.hpp", "struct Local {};\n"},
+         {"include/boost/x.hpp", "struct Included {};\n"},
+         {"compile_commands.json",
+          R"([{"directory":"/ws","file":"src/main.cpp","command":"c++ -Iinclude src/main.cpp"}])"}});
+    EXPECT_TRUE(has_edge(g, "src/main.cpp -imports[resolved]-> src/boost/x.hpp"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "src/main.cpp -imports[resolved]-> include/boost/x.hpp"));
 }
 
 /// The incrementally updated graph answers what a fresh one would.

@@ -83,7 +83,7 @@ extract::FileFacts extract_sample(std::string_view sample = kSample) {
     const plugin::Plugin p = plugin::load_plugin_dir(starlark_dir, shipped());
     const auto& grammar = std::get<plugin::OfficialGrammar>(p.manifest.grammar);
     const plugin::LanguageSpec& spec = p.manifest.languages.at(0);
-    const analysis::parse::Language language({
+    analysis::parse::LanguageSpec language_spec{
         .grammar = analysis::find_grammar(grammar.id),
         .rules = extract::rules_from_plugin(p),
         .highlights = extract::query_text(p.manifest.query(plugin::QueryKind::highlights)),
@@ -96,7 +96,8 @@ extract::FileFacts extract_sample(std::string_view sample = kSample) {
         .aliases = spec.aliases,
         .imports = p.rules.imports,
         .entrypoints = p.rules.entrypoints,
-    });
+    };
+    const analysis::parse::Language language(std::move(language_spec));
     EXPECT_NE(language.highlights(), nullptr) << "highlights.scm compiles against " << grammar.id;
     return extract::extract_file_facts(language, sample, {}).value();
 }

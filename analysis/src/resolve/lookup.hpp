@@ -143,6 +143,9 @@ public:
     std::optional<SymRef> type_named(std::string_view name, std::uint32_t enclosing,
                                      graph::Provenance& provenance);
 
+    /// The property this candidate denotes, or nullopt if its bases are unknown.
+    std::optional<SymRef> csharp_record_property(SymRef candidate, int depth = 0);
+
 private:
     /// Whether a name can mean a definition.
     enum class Reach : std::uint8_t { no, maybe, yes };

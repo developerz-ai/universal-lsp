@@ -110,6 +110,28 @@ describe('the manifest says which indexer builds what it reads', () => {
     [['javac', '-proc:none', '-J-javaagent:evil.jar', '-d', '{scratch}']],
     // The option belongs to javac, not to its environment.
     [['env', '-proc:none', 'javac', '-d', '{scratch}']],
+    // Only the variables a reader needs: any other (LD_PRELOAD, PYTHONPATH) runs code.
+    [['env', 'PYTHONSAFEPATH=1', 'LD_PRELOAD=/x.so', '{tools}/scip-python', 'index']],
+    [['env', 'NODE_OPTIONS=--require=./x.js', '{tools}/scip-typescript', 'index']],
+    [
+      [
+        'env',
+        'GOTOOLCHAIN=local',
+        'GOPROXY=off',
+        'GOFLAGS=-mod=mod',
+        'CGO_ENABLED=0',
+        'CC=./x',
+        GO,
+      ],
+    ],
+    // An argument file is arguments nobody read; only the source list bin/qa writes is one.
+    [['javac', '-proc:none', '-d', '{scratch}/classes', '@{root}/args.txt']],
+    [['javac', '-proc:none', '-d', '{scratch}/classes', '@{sources}', '-Xplugin:other']],
+    // An argument no reader is known to take is refused, not trusted.
+    [['{tools}/scip-ruby', 'lib', '--index-file', '{out}', '--evil']],
+    [['{tools}/scip-typescript', 'index', '--output', '{out}', '--infer-tsconfig']],
+    [['java', '-jar', '{tools}/scip-java', 'aggregate', '-Dx=y', '--output', '{out}']],
+    [['{tools}/scip-clang', '--compdb-path={compdb}', '--index-output-path={out}', '--x']],
   ])('%j must be declared, or named as a command that only reads', (command) => {
     expect(errors([command])).toContain('scip.runsProjectBuild must be true');
     expect(errors([command], true)).toBe('');

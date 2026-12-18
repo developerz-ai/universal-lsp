@@ -13,7 +13,7 @@ same renderers (`engine/render/answers.hpp`) the MCP tools use.
 | 1    | verdict false: `status --strict` stale, `cycles` / `check-layers` / `check-docs` / `sg --rules` found something, no such symbol / no path, `sg --rewrite` refused a file, an `ingest-*` that mapped nothing, `cache prune` left a cache that should go |
 | 2    | usage: unknown verb or flag, bad value, missing operand, not a directory                                                                                                                                                                               |
 | 3    | index unusable: none built, the checkpoint was rejected (run `ulsp init`), or a gate (`check-layers`, `check-docs`, `sg --rules`/`--rewrite`) saw files changed since the last sync (run `ulsp sync`)                                                  |
-| 4    | internal error (a bug: report it)                                                                                                                                                                                                                      |
+| 4    | internal error (a bug: `ulsp report`)                                                                                                                                                                                                                  |
 
 Pinned by `engine_cli_verbs_test.CliVerbs.ExitCodeTable`.
 
@@ -138,6 +138,17 @@ kind, keyed by path or symbol handle (so it survives line shifts).
 `ulsp bench [path] [--runs N]` times a cold index, a warm open, a no-op sync and the
 median of `search` and `explore` answers, in a throwaway cache: the user's index is not
 touched.
+
+## Reporting a bug
+
+`ulsp report [--out <file>] [--include-paths]` writes a Markdown file with the build, the
+newest crash files, the daemon's counters, setting names, the places of recent log lines
+and this workspace's counts, and prints the address of the issue form filled in and the
+`gh issue create` command that posts the file as an issue. It holds
+no source, query, file or symbol name, and sends nothing
+([crash-reports.md](crash-reports.md)). `ulsp status` and `ulsp daemon status` say once
+that there is a new crash file (`data.crash` and `next` in `status --json`); their exit
+codes do not change.
 
 ## Plugins
 

@@ -24,6 +24,13 @@ struct CreatedDir {
     std::string identity;
 };
 
+/// What proves which edit a config holds.
+struct Generation {
+    std::string installed_sha256;
+    std::string entry_sha256;
+    std::string identity;
+};
+
 struct RecordEntry {
     std::filesystem::path file;
     bool existed = false;
@@ -44,7 +51,25 @@ struct RecordEntry {
     /// staged in. Empty until just before publication, and again if refused.
     std::string identity;
     std::filesystem::path staging;
+    /// While an update replaces the ulsp entry: the edit it replaces, which the
+    /// config still holds until the fields above turn out to be published. Gone
+    /// once the update is confirmed. The saved original is neither's: it is what
+    /// the config was before the first install, whatever was updated since.
+    std::optional<Generation> previous;
 };
+
+/// `entry` as it was before the update it is in.
+inline RecordEntry before_update(RecordEntry entry) {
+    if (entry.previous) {
+        entry.installed_sha256 = std::move(entry.previous->installed_sha256);
+        entry.entry_sha256 = std::move(entry.previous->entry_sha256);
+        entry.identity = std::move(entry.previous->identity);
+        entry.applied = true; // only a published entry is updated
+        entry.staging.clear();
+        entry.previous.reset();
+    }
+    return entry;
+}
 
 inline std::string record_json(const std::vector<RecordEntry>& entries) {
     std::string out = "{\"files\":[";
@@ -65,7 +90,14 @@ inline std::string record_json(const std::vector<RecordEntry>& entries) {
                    json_quote(e.created_dirs[j].path.string()) +
                    ",\"identity\":" + json_quote(e.created_dirs[j].identity) + "}";
         }
-        out += "]}";
+        out += "]";
+        if (e.previous) {
+            out +=
+                ",\"previous\":{\"installed_sha256\":" + json_quote(e.previous->installed_sha256) +
+                ",\"raw_sha256\":" + json_quote(e.previous->entry_sha256) +
+                ",\"identity\":" + json_quote(e.previous->identity) + "}";
+        }
+        out += "}";
     }
     return out + "]}\n";
 }
@@ -94,10 +126,11 @@ inline core::Result<std::vector<RecordEntry>> load_record(const std::filesystem:
     std::size_t count = 0;
     yyjson_val* item = nullptr;
     yyjson_arr_foreach(files, index, count, item) {
-        const auto field = [item](const char* name) -> std::string {
-            const char* value = yyjson_get_str(yyjson_obj_get(item, name));
+        const auto text_of = [](yyjson_val* object, const char* name) -> std::string {
+            const char* value = yyjson_get_str(yyjson_obj_get(object, name));
             return value == nullptr ? "" : value;
         };
+        const auto field = [&](const char* name) { return text_of(item, name); };
         RecordEntry entry;
         entry.file = field("path");
         entry.installed_sha256 = field("installed_sha256");
@@ -109,6 +142,11 @@ inline core::Result<std::vector<RecordEntry>> load_record(const std::filesystem:
         const auto* applied = yyjson_obj_get(item, "applied");
         entry.applied = applied == nullptr || yyjson_get_bool(applied); // v0.2 records
         entry.created_container = yyjson_get_bool(yyjson_obj_get(item, "created_container"));
+        if (yyjson_val* previous = yyjson_obj_get(item, "previous"); yyjson_is_obj(previous)) {
+            entry.previous =
+                Generation{text_of(previous, "installed_sha256"), text_of(previous, "raw_sha256"),
+                           text_of(previous, "identity")};
+        }
         std::size_t d = 0;
         std::size_t dn = 0;
         yyjson_val* dir_item = nullptr;

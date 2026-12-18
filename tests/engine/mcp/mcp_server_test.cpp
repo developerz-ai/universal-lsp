@@ -1,4 +1,5 @@
 #include "../rpc/harness.hpp"
+#include "engine/crash/activity.hpp"
 #include "engine/mcp/server.hpp"
 #include "engine/mcp/tools.hpp"
 #include "engine/version.h"
@@ -7,6 +8,8 @@
 
 #include <chrono>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -41,13 +44,28 @@ ToolSpec failing_tool() {
     };
 }
 
-struct Session {
-    Session() : server(h.dispatcher, tools(h.clock)) {}
+/// Breaks an invariant, naming what a crash file would say the thread was doing.
+ToolSpec broken_tool() {
+    ToolSpec spec = failing_tool();
+    spec.name = "broken";
+    spec.handler = [](const JsonValue&, RequestContext&) -> ToolResult {
+        throw InvariantError("test tool", "doing " + std::string(ulsp::crash::activity.request),
+                             "a fix");
+    };
+    return spec;
+}
 
-    static ToolRegistry tools(const ulsp::core::Clock& clock) {
+struct Session {
+    explicit Session(std::vector<ToolSpec> more = {})
+        : server(h.dispatcher, tools(h.clock, std::move(more))) {}
+
+    static ToolRegistry tools(const ulsp::core::Clock& clock, std::vector<ToolSpec> more) {
         ToolRegistry registry;
         registry.add(ulsp::mcp::status_tool(clock));
         registry.add(failing_tool());
+        for (ToolSpec& spec : more) {
+            registry.add(std::move(spec));
+        }
         return registry;
     }
 
@@ -127,6 +145,19 @@ TEST(EngineMcpServer, AFailingToolIsAnIsErrorResultWithTheFix) {
     const std::string_view text =
         result.require("content").elements()[0].require("text").as_string();
     EXPECT_NE(text.find("run `ulsp index`"), std::string::npos) << text;
+    EXPECT_EQ(text.find("ulsp report"), std::string::npos) << "not a bug of ours: " << text;
+}
+
+TEST(EngineMcpServer, ABrokenInvariantNamesTheReportAndACrashWouldNameTheTool) {
+    Session s({broken_tool()});
+    const auto doc = parse(
+        s.call(R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"broken"}})"));
+    const auto result = doc.root().require("result");
+    EXPECT_TRUE(result.require("isError").as_bool());
+    const std::string_view text =
+        result.require("content").elements()[0].require("text").as_string();
+    EXPECT_NE(text.find("doing broken"), std::string::npos) << text;
+    EXPECT_NE(text.find("`ulsp report`"), std::string::npos) << text;
 }
 
 TEST(EngineMcpServer, NonObjectArgumentsAreAToolError) {

@@ -86,7 +86,7 @@ std::string_view instructions() {
 
 core::Result<ClientPlan> plan_client(std::string_view client, const Environment& env,
                                      const LaunchCommand& launch, bool hooks) {
-    ClientPlan plan{std::string(client), {}, {}};
+    ClientPlan plan{std::string(client), {}, {}, {}};
     if (hooks && client != "claude") {
         return core::fail(core::ConfigError(
             "ulsp install", "--hooks is for Claude Code only, not '" + std::string(client) + "'",

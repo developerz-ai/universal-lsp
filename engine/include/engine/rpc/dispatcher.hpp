@@ -175,6 +175,7 @@ private:
         RequestHandler request;
         NotificationHandler notification;
         MethodOptions options;
+        std::string_view name; // its key in `methods_`
     };
 
     void add(std::string method, Method entry);

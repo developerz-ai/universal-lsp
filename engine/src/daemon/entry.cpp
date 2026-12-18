@@ -6,6 +6,8 @@
 #include "engine/cache/location.hpp"
 #include "engine/cache/sweep.hpp"
 #include "engine/cli/cli.hpp"
+#include "engine/crash/crash.hpp"
+#include "engine/crash/files.hpp"
 #include "engine/daemon/service.hpp"
 #include "engine/daemon/socket_activation.hpp"
 #include "engine/runner/command_line.hpp"
@@ -15,6 +17,7 @@
 #include <charconv>
 #include <cstdlib>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <system_error>
 
@@ -43,6 +46,7 @@ session::RegistryOptions registry_options(const core::Clock& clock, core::Logger
 }
 
 int run_runner(rpc::Protocol protocol) {
+    crash::set_process("runner", rpc::to_string(protocol));
     const core::SystemClock clock;
     core::LogConfig quiet;
     quiet.min_level = core::LogLevel::warn;
@@ -58,6 +62,7 @@ int run_runner(rpc::Protocol protocol) {
 }
 
 int run_daemon() {
+    crash::set_process("daemon");
     const core::SystemClock clock;
     DaemonConfig config;
     config.cache_ttl = cache::cache_ttl_from_env(std::getenv("ULSP_CACHE_TTL"));
@@ -82,18 +87,51 @@ int run_daemon() {
     return serve_daemon(std::move(config), std::move(*instance), log, clock);
 }
 
+/// `daemon status`, `stats` or `stop`; after `status`, that the daemon (or any ulsp)
+/// crashed since the last time, which is when somebody asks.
+int run_control_command(std::string_view command) {
+    const int code = run_control(command, std::cout);
+    if (command == "status") {
+        const auto base = cache::cache_base(cache::cache_env_from_environment());
+        if (const auto crash = crash::new_crash_notice(crash::crash_dir(base))) {
+            std::cout << *crash << '\n';
+        }
+    }
+    return code;
+}
+
+/// For `ulsp report`, which must not hang on a daemon that does.
+std::string ask_daemon(std::string_view command) {
+    constexpr auto patience = 3s;
+    std::ostringstream out;
+    try {
+        (void)run_control(command, out, patience);
+    } catch (const core::Error& e) {
+        return "daemon: " + e.problem() + "\n";
+    }
+    return out.str();
+}
+
 int run_daemon_command(std::span<const std::string_view> args) {
     if (args.size() == 1 && args[0] == "run") {
         return run_daemon();
     }
     if (args.size() == 1 && (args[0] == "status" || args[0] == "stats" || args[0] == "stop")) {
-        return run_control(args[0], std::cout);
+        return run_control_command(args[0]);
     }
     std::cerr << "usage: ulsp daemon run|status|stats|stop\n";
     return 2;
 }
 
 } // namespace
+
+void record_crashes() noexcept {
+    try {
+        crash::install(crash::crash_dir(cache::cache_base(cache::cache_env_from_environment())));
+    } catch (const std::exception&) {
+        return; // no state directory to write to: the command itself says which variable is missing
+    }
+}
 
 std::chrono::milliseconds duration_from_env(const char* name, const char* value,
                                             std::chrono::milliseconds fallback) {
@@ -128,7 +166,7 @@ int run_main(std::span<const std::string_view> args) {
             return run_service_command(args.subspan(1), std::cout);
         }
         if (args.empty() || args[0] != "serve") {
-            return cli::run_main(args);
+            return cli::run_main(args, ask_daemon);
         }
         const auto command = runner::parse_command_line(args);
         if (!command) {
@@ -138,6 +176,7 @@ int run_main(std::span<const std::string_view> args) {
         if (command.value().no_daemon) {
             return run_runner(command.value().protocol);
         }
+        crash::set_process("shim", rpc::to_string(command.value().protocol));
         std::error_code ec;
         const fs::path cwd = fs::current_path(ec);
         return run_shim(command.value().protocol, ec ? fs::path("/") : cwd);

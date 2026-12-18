@@ -65,13 +65,19 @@ private:
 };
 
 #if defined(_WIN32)
+/// A security descriptor granting the current user full access and nobody else
+/// anything, inheriting nothing: for what ulsp creates that holds private data.
+/// With `directory`, what is created inside inherits the same. Throws IoError.
+WinLocal owner_only_descriptor(bool directory);
+
 /// Verifies the owner and effective grants on a pinned directory or file
 /// opened with READ_CONTROL and FILE_READ_ATTRIBUTES.
 bool owner_controls_recovery(void* handle, bool directory);
 #endif
 
 /// Creates `dir` and its missing parents for ulsp's own state: owner-only from
-/// creation on POSIX, whatever the umask. One that exists keeps its mode.
+/// creation, whatever the umask (POSIX) or inherited list (Windows: the user
+/// owns it and alone has access). One that exists keeps its access.
 std::error_code create_private_directories(const std::filesystem::path& dir);
 
 /// Gives `staged` the owner, mode and access control list of the regular file it

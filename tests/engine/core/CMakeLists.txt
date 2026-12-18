@@ -2,6 +2,10 @@ ulsp_add_test(engine_error_test
     SOURCES error_test.cpp
     LINK    ulsp::engine)
 
+ulsp_add_test(engine_owned_file_test
+    SOURCES owned_file_test.cpp
+    LINK    ulsp::engine)
+
 ulsp_add_test(engine_arena_test
     SOURCES arena_test.cpp
     LINK    ulsp::engine)

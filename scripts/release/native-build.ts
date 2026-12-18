@@ -208,7 +208,9 @@ async function buildTarget(target: NativeTarget): Promise<void> {
   const problem = hostProblem(target, process.platform, process.arch);
   if (problem) throw new Error(problem);
   const env = await toolchain();
-  await stream(['cmake', '--preset', 'release-static'], env);
+  // The commit a crash file names; Actions sets GITHUB_SHA.
+  const commit = `-DULSP_COMMIT=${env.GITHUB_SHA ?? 'unknown'}`;
+  await stream(['cmake', '--preset', 'release-static', commit], env);
   await stream(['cmake', '--build', '--preset', 'release-static'], env);
   const staged = await stage(target, env);
 

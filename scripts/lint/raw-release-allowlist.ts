@@ -17,9 +17,34 @@ export const ALLOWLIST: Allowed[] = [
     reason: 'The unique_ptr deleter that owns a macOS ACL.',
   },
   {
+    file: 'engine/src/core/owned_dir_posix.cpp',
+    code: 'const std::unique_ptr<std::remove_pointer_t<acl_t>, decltype([](acl_t a) { ::acl_free(a); })>',
+    reason: 'The unique_ptr deleter that owns the macOS ACL OwnedDir::open checks.',
+  },
+  {
+    file: 'engine/src/crash/handler_posix.cpp',
+    code: 'const std::unique_ptr<std::remove_pointer_t<acl_t>, decltype([](acl_t a) { ::acl_free(a); })>',
+    reason: 'The unique_ptr deleter that owns the empty ACL a crash file is given on macOS.',
+  },
+  {
     file: 'analysis/include/analysis/parse/ts_handles.hpp',
     code: '~TreeCursor() { ts_tree_cursor_delete(&cursor_); }',
     reason: 'TreeCursor is the wrapper for TSTreeCursor.',
+  },
+  {
+    file: 'engine/src/crash/handler_posix.cpp',
+    code: '::close(STDIN_FILENO);',
+    reason: 'A crash out of descriptors: the dying process frees two for its crash file.',
+  },
+  {
+    file: 'engine/src/crash/handler_posix.cpp',
+    code: '::close(STDOUT_FILENO);',
+    reason: 'The second one.',
+  },
+  {
+    file: 'engine/src/crash/handler_posix.cpp',
+    code: '::munmap(stack_, signal_stack_bytes);',
+    reason: "ThreadScope's destructor: it owns the thread's signal stack.",
   },
   {
     file: 'engine/src/cache/sweep.cpp',

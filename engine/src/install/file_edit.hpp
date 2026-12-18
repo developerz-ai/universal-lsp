@@ -6,6 +6,7 @@
 #include "engine/core/error.hpp"
 #include "engine/install/clients.hpp"
 #include "engine/update/verify.hpp"
+#include "json_scan.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -102,6 +103,46 @@ inline core::Result<std::string> remove_entry(const FileEdit& edit, std::string_
     }
     const std::span<const std::string> parent(json->path.data(), json->path.size() - 1);
     return remove_member(out.value(), parent, json->path.back());
+}
+
+/// `text` with its ulsp entry, which is there, replaced by the one `edit` writes: in
+/// the same place, every other byte as it was.
+inline core::Result<std::string> replace_entry(const FileEdit& edit, std::string_view text) {
+    const auto without = remove_entry(edit, text, false);
+    if (!without) {
+        return core::fail(without.error());
+    }
+    const auto written = apply_edit(edit, without.value());
+    if (!written) {
+        return core::fail(written.error());
+    }
+    const auto fresh = entry_text(edit, written.value());
+    if (!fresh) {
+        return core::fail(fresh.error());
+    }
+    std::size_t begin = 0;
+    std::size_t size = 0;
+    if (const auto* json = std::get_if<JsonEdit>(&edit.edit)) {
+        const auto found = detail::walk(text, json->path);
+        if (!found) {
+            return core::fail(found.error());
+        }
+        for (const detail::Member& member : found.value().objects.back().members) {
+            if (member.key == json->name) {
+                begin = member.value_begin;
+                size = member.value_end - member.value_begin;
+            }
+        }
+    } else if (const auto block = block_text(text, std::get<BlockEdit>(edit.edit).markers)) {
+        begin = static_cast<std::size_t>(block->data() - text.data());
+        size = block->size();
+    }
+    if (size == 0 || !fresh.value()) {
+        return core::fail(core::InvariantError("install::replace_entry",
+                                               "no " + entry_name(edit) + " to replace",
+                                               "check entry_owner before replacing an entry"));
+    }
+    return std::string(text).replace(begin, size, *fresh.value());
 }
 
 inline core::Result<bool> container_exists(const FileEdit& edit, std::string_view text) {

@@ -159,6 +159,7 @@ TEST(EngineDispatcher, HandlerErrorsMapToTheirCodes) {
     const auto out = h.out.wait_for(2);
     EXPECT_EQ(error_code(out[0]), code(ErrorCode::content_modified));
     EXPECT_EQ(error_code(out[1]), code(ErrorCode::internal_error));
+    EXPECT_NE(out[1].find("`ulsp report`"), std::string::npos) << out[1];
 }
 
 TEST(EngineDispatcher, OneLaneRunsInArrivalOrder) {

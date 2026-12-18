@@ -20,6 +20,7 @@ front-end. Depends on graph-lite; graph-lite never depends back.
 | [performance.md](performance.md)               | claiming a speed or memory number, or adding a bench      |
 | [cache.md](cache.md)                           | the engine cache, checkpoints, warm start, overlays       |
 | [cli.md](cli.md)                               | the `ulsp` verbs, exit codes, the `--json` envelope       |
+| [crash-reports.md](crash-reports.md)           | a crash file, `ulsp report`, or reading a user's crash    |
 | [qa.md](qa.md)                                 | `bin/qa`: smoke, MCP sessions, differential, soak         |
 | [evals.md](evals.md)                           | claiming an agent wins tokens or calls with ulsp          |
 | [releasing.md](releasing.md)                   | cutting a release, or touching `docker/` or its workflows |

@@ -152,6 +152,7 @@ jobs:
         with:
           context: .
           file: docker/release.Dockerfile
+          build-args: ULSP_COMMIT=${{ github.sha }}
           platforms: linux/${{ matrix.arch }}
           load: true
           # A plain single-platform manifest, so the two can be joined into one list.

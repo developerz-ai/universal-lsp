@@ -22,6 +22,7 @@
 
 #include <asio/io_context.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <functional>
@@ -121,6 +122,11 @@ std::optional<std::string> read_line(NativeHandle stream, std::size_t max);
 
 /// Writes all of `bytes`; false on error.
 bool write_all(NativeHandle stream, std::string_view bytes);
+
+/// From now on a read or a write on `stream` that waits longer than `patience`
+/// fails: a socket timeout on POSIX; on Windows the overlapped operation is
+/// cancelled and drained, and the call fails with ERROR_TIMEOUT.
+void limit_waits(NativeHandle stream, std::chrono::milliseconds patience);
 
 /// Ends the write half: the peer reads end-of-input while this side can still
 /// read its answers.

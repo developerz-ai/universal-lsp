@@ -99,10 +99,9 @@ TEST_P(InstallTest, InstallingTwiceIsReportedNotRepeated) {
     EXPECT_EQ(snapshot(env_.home), once);
 }
 
-// Up to 0.3.0 install registered one process per session. Installing again says
-// how to move that entry to the daemon; the user's own config still comes back
-// byte for byte afterwards.
-TEST_P(InstallTest, ARunnerEntryIsReportedOutdatedAndMovesToTheDaemon) {
+// Up to 0.3.0 install registered one process per session. Installing again moves
+// that entry to the daemon; the user's own config still comes back byte for byte.
+TEST_P(InstallTest, ARunnerEntryMovesToTheDaemon) {
     spit(env_.home / ".claude.json", "{\n  \"numStartups\": 1\n}\n");
     const auto before = snapshot(env_.home);
     const LaunchCommand runner{launch_.command, {"serve", "--mcp", "--no-daemon"}};
@@ -110,16 +109,8 @@ TEST_P(InstallTest, ARunnerEntryIsReportedOutdatedAndMovesToTheDaemon) {
         SCOPED_TRACE(client);
         ASSERT_TRUE(ulsp::install::install_client(plan_client(client, env_, runner).value(),
                                                   records_, false));
-        const auto installed = snapshot(env_.home);
-        const std::string again = install(client);
-        EXPECT_NE(again.find("to update it: `ulsp uninstall --client " + std::string(client)),
-                  std::string::npos)
-            << again;
-        EXPECT_EQ(snapshot(env_.home), installed);
-
-        uninstall(client);
-        install(client);
-        EXPECT_EQ(install(client).find("to update it"), std::string::npos);
+        EXPECT_NE(install(client).find("updated "), std::string::npos);
+        EXPECT_EQ(install(client).find("updated "), std::string::npos);
     }
     EXPECT_NE(slurp(env_.home / ".claude.json").find("\"args\": [\"serve\", \"--mcp\"]"),
               std::string::npos);

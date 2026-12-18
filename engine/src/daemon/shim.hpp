@@ -18,8 +18,10 @@ namespace ulsp::daemon {
 /// Serves stdin/stdout through the daemon until it ends the session; the exit code.
 int run_shim(rpc::Protocol protocol, const std::filesystem::path& cwd);
 
-/// `ulsp daemon status|stats|stop`: sends `command`, prints the answer. 1 when no daemon runs.
-int run_control(std::string_view command, std::ostream& out);
+/// `ulsp daemon status|stats|stop`: sends `command`, prints the answer. 1 when no
+/// daemon runs, or it lets a wait go past `patience` (`limit_waits`).
+int run_control(std::string_view command, std::ostream& out,
+                std::optional<std::chrono::milliseconds> patience = std::nullopt);
 
 } // namespace ulsp::daemon
 

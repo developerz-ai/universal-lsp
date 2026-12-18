@@ -1,6 +1,7 @@
 #include "engine/core/thread_pool.hpp"
 
 #include "engine/core/heap.hpp"
+#include "engine/crash/crash.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -104,6 +105,8 @@ Lane::Lane(std::size_t threads, bool lpt, Priority priority)
     threads_.reserve(threads);
     for (std::size_t slot = 0; slot < threads; ++slot) {
         threads_.emplace_back([this, slot, priority](const std::stop_token& stop) {
+            const crash::ThreadScope thread(priority == Priority::background ? "background worker"
+                                                                             : "worker");
             if (priority == Priority::background) {
                 lower_this_thread();
             }

@@ -6,6 +6,12 @@ body:
     attributes:
       value: |
         Security issue? **Do not file here** — see [SECURITY.md](../blob/main/SECURITY.md).
+
+        `ulsp report` writes a file to attach and prints this page's address with the
+        fields below filled in. It holds no source and no names of yours
+        ([what is in it](../blob/main/docs/engine/crash-reports.md)).
+  # `ulsp report` fills fields by `id` (engine/src/report/report.cpp, issue_url):
+  # renaming one breaks every released version's link.
   - type: textarea
     id: what
     attributes:
@@ -16,6 +22,7 @@ body:
     id: expected
     attributes:
       label: What you expected
+      description: For a crash, say what you were doing.
     validations: { required: true }
   - type: textarea
     id: repro
@@ -24,23 +31,35 @@ body:
       description: >
         A file that triggers it is worth more than a paragraph describing one.
         Include the language, the request, and the position if relevant.
+        "I cannot reproduce it" is fine for a crash with a report.
       placeholder: |
         1. …
         2. …
     validations: { required: true }
+  - type: textarea
+    id: crash
+    attributes:
+      label: Crash, if there was one
+      description: >
+        Filled in by `ulsp report`. Attach the file it wrote by dropping it into any
+        field above.
+      render: text
   - type: dropdown
     id: area
     attributes:
       label: Area
       options: [graph-lite, engine, analysis, plugins, build/CI, docs, not sure]
+      default: 6
     validations: { required: true }
   - type: input
     id: version
     attributes:
       label: Version / commit
+      description: "`ulsp --version`; for graph-lite, its tag or commit."
     validations: { required: true }
   - type: input
     id: env
     attributes:
-      label: OS, compiler, CMake version
-      placeholder: "Ubuntu 24.04, g++ 13.3, cmake 3.28"
+      label: System
+      description: The OS and CPU. For a build problem, also the compiler and CMake version.
+      placeholder: "linux-x64, Ubuntu 24.04"

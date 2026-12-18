@@ -86,6 +86,9 @@ plugins live here only because they ship with the engine.
 
 ## Reporting
 
+For a crash or wrong behaviour of `ulsp`, run `ulsp report` first: it writes the file to
+attach, the form's address filled in, and a `gh issue create` command that files it ([what is in it](docs/engine/crash-reports.md)).
+
 Bugs and features: the [bug report](.github/ISSUE_TEMPLATE/bug.yml),
 [feature request](.github/ISSUE_TEMPLATE/feature.yml) and
 [language plugin](.github/ISSUE_TEMPLATE/language-plugin.yml) templates. Security issues:

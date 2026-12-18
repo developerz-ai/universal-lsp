@@ -1,5 +1,6 @@
 #include "engine/mcp/server.hpp"
 
+#include "engine/crash/activity.hpp"
 #include "engine/mcp/tool_args.hpp"
 #include "engine/version.h"
 
@@ -210,6 +211,7 @@ rpc::MutVal McpServer::call_tool(rpc::RequestContext& context) const {
                             "unknown tool '" + std::string(name) + "'",
                             "call tools/list for the tool names this server has");
     }
+    const crash::Doing doing(&crash::Activity::request, entry->spec.name);
     const rpc::JsonValue arguments = context.params().field("arguments");
     ToolResult outcome;
     try {
@@ -222,7 +224,9 @@ rpc::MutVal McpServer::call_tool(rpc::RequestContext& context) const {
     } catch (const core::Cancelled&) {
         throw; // the dispatcher answers a cancelled request, not the tool
     } catch (const core::Error& e) {
-        outcome = ToolResult{e.what(), true};
+        const std::string_view bug = core::how_to_report(e);
+        outcome =
+            ToolResult{std::string(e.what()).append(bug.empty() ? "" : "\n").append(bug), true};
     }
     rpc::MutDoc& out = context.out();
     rpc::MutVal text = out.object();

@@ -35,15 +35,20 @@ TEST(EngineLog, WritesOneJsonObjectPerLineWithInjectedTime) {
     FakeClock clock;
     clock.advance(std::chrono::milliseconds{1'500});
     const auto file = dir.path() / "daemon.log";
+    const unsigned line = __LINE__ + 3;
     {
         Logger log(LogConfig{.file = file}, clock);
         log.log(LogLevel::info, "indexed", "req-7");
         log.log(LogLevel::warn, "slow");
     }
-    EXPECT_EQ(read(file),
-              "{\"ts\":\"1970-01-01T00:00:01.500Z\",\"level\":\"info\",\"req\":\"req-7\","
-              "\"msg\":\"indexed\"}\n"
-              "{\"ts\":\"1970-01-01T00:00:01.500Z\",\"level\":\"warn\",\"msg\":\"slow\"}\n");
+    const auto at = [](unsigned n) {
+        // A test file is not one the build ships: its place is "unknown".
+        return ",\"at\":\"unknown:" + std::to_string(n) + "\"";
+    };
+    EXPECT_EQ(read(file), "{\"ts\":\"1970-01-01T00:00:01.500Z\",\"level\":\"info\"" + at(line) +
+                              ",\"req\":\"req-7\",\"msg\":\"indexed\"}\n" +
+                              "{\"ts\":\"1970-01-01T00:00:01.500Z\",\"level\":\"warn\"" +
+                              at(line + 1) + ",\"msg\":\"slow\"}\n");
 }
 
 TEST(EngineLog, LevelsBelowTheMinimumAreDropped) {

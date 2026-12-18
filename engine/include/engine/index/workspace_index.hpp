@@ -46,6 +46,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <source_location>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -230,7 +231,8 @@ private:
     void adopt(cache::LoadedCheckpoint loaded);
     /// Queues what a partial checkpoint had not integrated.
     void queue_unfinished(const ReadModel& model);
-    void log(core::LogLevel level, const std::string& message) const;
+    void log(core::LogLevel level, const std::string& message,
+             std::source_location at = std::source_location::current()) const;
     /// Publishes the current status; rebuilds the snapshot body only when
     /// `rebuilt` (files were integrated), else shares the published one.
     void publish(bool rebuilt);

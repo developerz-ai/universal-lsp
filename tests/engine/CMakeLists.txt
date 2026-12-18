@@ -4,6 +4,7 @@ ulsp_add_test(engine_version_test
 
 add_subdirectory(cli)
 add_subdirectory(core)
+add_subdirectory(crash)
 add_subdirectory(daemon)
 add_subdirectory(dz_contract)
 add_subdirectory(edit)

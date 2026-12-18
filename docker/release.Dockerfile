@@ -38,9 +38,12 @@ COPY packaging/minisign.pub packaging/minisign.pub
 COPY packaging/systemd packaging/systemd
 COPY packaging/launchd packaging/launchd
 
+# The commit a crash file names (docs/engine/crash-reports.md).
+ARG ULSP_COMMIT=unknown
+
 # The pinned third-party archives (cmake/ThirdParty.cmake), cached across builds.
 RUN --mount=type=cache,target=/root/.cache/CPM \
-    CPM_SOURCE_CACHE=/root/.cache/CPM cmake --preset release-static \
+    CPM_SOURCE_CACHE=/root/.cache/CPM cmake --preset release-static "-DULSP_COMMIT=$ULSP_COMMIT" \
  && cmake --build --preset release-static
 
 # Split the symbols out, strip the binary, and leave a debuglink so gdb finds

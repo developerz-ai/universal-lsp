@@ -163,7 +163,14 @@ ToolResult run_tool(const ToolContext& ctx, rpc::RequestContext& request,
         // This answer met it; the workspace it came from is being rebuilt already.
         return ToolResult{render::render(error_frame(e, loading_retry)), true};
     } catch (const core::Error& e) {
-        return ToolResult{render::render(error_frame(e, std::nullopt)), true};
+        render::Frame frame = error_frame(e, std::nullopt);
+        if (const auto bug = core::how_to_report(e); !bug.empty()) {
+            if (auto* log = ctx.workspaces->registry().options().host.log) {
+                log->log(core::LogLevel::error, e.what(), {}, e.where());
+            }
+            frame.body.append(bug).append("\n");
+        }
+        return ToolResult{render::render(frame), true};
     }
 }
 

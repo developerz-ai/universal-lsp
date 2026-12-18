@@ -10,6 +10,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <source_location>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -24,9 +25,10 @@ static_assert(std::endian::native == std::endian::little,
 /// format or root. Always recoverable — the index is rebuilt from source.
 class CacheRejected : public core::IoError {
 public:
-    CacheRejected(std::string seam, std::string problem)
+    CacheRejected(std::string seam, std::string problem,
+                  std::source_location where = std::source_location::current())
         : core::IoError(std::move(seam), std::move(problem),
-                        "nothing to do: the index is discarded and rebuilt from source") {}
+                        "nothing to do: the index is discarded and rebuilt from source", where) {}
 };
 
 class ByteWriter {

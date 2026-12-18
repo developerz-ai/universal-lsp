@@ -59,6 +59,14 @@ TEST(Report, CaseFoldingCoversLatin1AndLatinExtendedA) {
     EXPECT_EQ(simple_fold(U'\u0131'), U'\u0131');
 }
 
+// macOS: $HOME under /var is /private/var once resolved, and the workspace root
+// a report prints is resolved. Either spelling is the home directory.
+TEST(Report, AHomeIsTakenOutAsWrittenAndAsResolved) {
+    const report::Redactor redact("/var/h/alice", "alice", "/private/var/h/alice");
+    EXPECT_EQ(redact("/private/var/h/alice/work /var/h/alice/x"), "~/work ~/x");
+    EXPECT_EQ(report::Redactor("/u/alice", "alice", "/u/alice")("/u/alice/a"), "~/a");
+}
+
 TEST(Report, AWorkspaceHashDependsOnTheReportsSalt) {
     EXPECT_EQ(report::hashed("/a", 1), report::hashed("/a", 1));
     EXPECT_NE(report::hashed("/a", 1), report::hashed("/a", 2));

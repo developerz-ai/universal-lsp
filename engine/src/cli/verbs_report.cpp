@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <system_error>
 
 namespace ulsp::cli {
 namespace {
@@ -40,7 +41,9 @@ report::Redactor redactor() {
     if (user.empty()) {
         user = fs::path(home).filename().string();
     }
-    return {home, user};
+    std::error_code ec;
+    const fs::path resolved = home.empty() ? fs::path() : fs::weakly_canonical(home, ec);
+    return {home, user, ec ? std::string() : resolved.string()};
 }
 
 /// `--out`, or a new name in the current directory. Whether something is there is

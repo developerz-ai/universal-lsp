@@ -22,6 +22,7 @@
 #include "engine/core/handles.hpp"
 
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -261,6 +262,22 @@ TEST(CrashSay, AFullPipeIsNotWaitedOn) {
     std::string got(501, '\0');
     EXPECT_EQ(::read(open_reader.get(), got.data(), got.size()), 500);
     EXPECT_EQ(::fcntl(open_writer.get(), F_GETFL) & O_NONBLOCK, 0) << "stderr's flags are restored";
+}
+#endif
+
+#if !defined(_WIN32)
+// A fault recurs when the handler returns; a signal another process sent does
+// not, so it must be raised again. Darwin's SI_USER is 0x10001: positive, like a
+// fault's code, and a daemon killed with SIGSEGV lived on because of it.
+TEST(CrashSignal, OnlyTheKernelsFaultCodesCountAsAFault) {
+    EXPECT_TRUE(detail::from_a_fault(SEGV_MAPERR));
+    EXPECT_TRUE(detail::from_a_fault(SEGV_ACCERR));
+    EXPECT_TRUE(detail::from_a_fault(BUS_ADRERR));
+    EXPECT_TRUE(detail::from_a_fault(ILL_ILLOPC));
+    EXPECT_TRUE(detail::from_a_fault(FPE_INTDIV));
+    EXPECT_FALSE(detail::from_a_fault(SI_USER)) << "kill()";
+    EXPECT_FALSE(detail::from_a_fault(SI_QUEUE)) << "sigqueue()";
+    EXPECT_FALSE(detail::from_a_fault(0));
 }
 #endif
 

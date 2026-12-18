@@ -125,8 +125,13 @@ std::string Redactor::operator()(std::string text) const {
             m = find(what, next);
         }
     };
-    if (home_.size() > 1) { // "/" is a container's, and everybody's
-        replace(home_, "~", false);
+    // The longer first: one spelling may contain the other.
+    const bool resolved_first = resolved_.size() > home_.size();
+    for (const std::string* home :
+         {resolved_first ? &resolved_ : &home_, resolved_first ? &home_ : &resolved_}) {
+        if (home->size() > 1) { // "/" is a container's, and everybody's
+            replace(*home, "~", false);
+        }
     }
     replace(user_, "<user>", true);
     return text;

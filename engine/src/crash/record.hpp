@@ -161,6 +161,11 @@ Termination claim_termination() noexcept;
 bool say(std::string_view text) noexcept;
 
 #if !defined(_WIN32)
+/// Whether a signal's `si_code` says the kernel raised it for an instruction (a
+/// fault, which recurs when the handler returns), not that a process sent it.
+/// Linux numbers a sender's codes 0 and below; Darwin from SI_USER (0x10001) up.
+bool from_a_fault(int si_code) noexcept;
+
 /// `say` to `fd`, which is non-blocking for the length of the write: EAGAIN
 /// skips the rest. The descriptor's own flags are restored.
 bool say_to(int fd, std::string_view text) noexcept;

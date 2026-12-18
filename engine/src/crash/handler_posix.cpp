@@ -52,6 +52,14 @@ bool say_to(int fd, std::string_view text) noexcept {
     return all;
 }
 
+bool from_a_fault(int si_code) noexcept {
+#if defined(__APPLE__)
+    return si_code > 0 && si_code < SI_USER;
+#else
+    return si_code > 0;
+#endif
+}
+
 bool say(std::string_view text) noexcept {
     return say_to(STDERR_FILENO, text);
 }
@@ -183,7 +191,8 @@ void die_on_return() noexcept {
         return;
     }
 #else
-    if (handling.info.si_code > 0 && handling.signal != SIGTRAP && handling.signal != SIGABRT) {
+    if (detail::from_a_fault(handling.info.si_code) && handling.signal != SIGTRAP &&
+        handling.signal != SIGABRT) {
         return; // the instruction runs again and faults again, unhandled
     }
 #endif
@@ -216,7 +225,7 @@ void record(void* context) noexcept {
     event.unix_seconds = now;
     event.uptime_ms = now_ms() - state().started_ms;
     const auto fault = reinterpret_cast<std::uintptr_t>(h.info.si_addr);
-    if (has_fault_address(h.signal) && h.info.si_code > 0) {
+    if (has_fault_address(h.signal) && detail::from_a_fault(h.info.si_code)) {
         event.fault = &fault; // a signal another process sent has none
     }
     detail::write_head(h.text, state(), event, activity);

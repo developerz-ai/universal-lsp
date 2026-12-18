@@ -13,13 +13,17 @@ namespace ulsp::report {
 /// simple case folding included, and with either separator. A POSIX one exactly.
 class Redactor {
 public:
-    Redactor(std::string home, std::string user) : home_(std::move(home)), user_(std::move(user)) {}
+    /// `resolved`: the home directory with its links resolved, when that is
+    /// another spelling of it (macOS: /var is /private/var).
+    Redactor(std::string home, std::string user, std::string resolved = {})
+        : home_(std::move(home)), user_(std::move(user)), resolved_(std::move(resolved)) {}
 
     std::string operator()(std::string text) const;
 
 private:
-    std::string home_; // becomes "~"
-    std::string user_; // as a word of its own becomes "<user>"
+    std::string home_;     // becomes "~"
+    std::string user_;     // as a word of its own becomes "<user>"
+    std::string resolved_; // becomes "~" too
 };
 
 /// Unicode simple case folding (CaseFolding.txt, status C and S) for ASCII,

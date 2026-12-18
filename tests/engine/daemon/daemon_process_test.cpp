@@ -124,7 +124,8 @@ TEST_F(DaemonProcessTest, AClientOfAnotherVersionMakesTheDaemonHandOffAndDrain) 
     EXPECT_EQ(field(old_session.client->tool("status"), "pid"), old_pid);
 
     old_session.process->close_input();
-    EXPECT_EQ(old_session.process->wait(), 0) << why_running(*old_session.process);
+    EXPECT_EQ(old_session.process->wait(), 0)
+        << why_running(*old_session.process, std::stoll(old_pid)); // not the successor
     EXPECT_TRUE(test::wait_until([&] {
         return !alive(static_cast<ProcessId>(std::stoll(old_pid)));
     })) << "the old daemon exits once its last session ended";

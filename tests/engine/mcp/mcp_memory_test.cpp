@@ -19,6 +19,7 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -133,34 +134,35 @@ std::int64_t live_bytes() {
     return g_live.load(std::memory_order_relaxed);
 }
 
-constexpr int measured_rounds = 90;
+constexpr int measured_rounds = 180;
 constexpr std::int64_t max_growth_per_round = 256;
-/// The window a growth is measured over: a multiple of the six files a round
-/// edits in turn, so a leak per edit of one of them shows in every window; and
-/// short against `measured_rounds`, so a one-off spans few of the windows.
-/// The session also holds the odd ~9 KB across a round end or two and lets it
-/// go: each such spike moves a few windows either way, and a one-off together
-/// with them must still stay under half (24 did not: 406 B/round once).
-constexpr std::size_t growth_window = 12;
+/// The rounds at each end whose samples give that end's level. The session
+/// holds the odd ~9 KB across a round end or a few and lets it go: a level is
+/// what it keeps, not what it happened to hold.
+constexpr std::size_t end_rounds = 12;
 
-/// Bytes the live heap gains a round, robust to a one-off: the median, over
-/// every `growth_window`-round window of `samples` (one per round end), of
-/// what the window gained. A steady leak shows in every window; one retained
-/// allocation only in the windows that span it, under half of them.
+/// Bytes the live heap gains a round, from the level of the first `end_rounds`
+/// samples (one per round end) to that of the last, over the rounds between:
+/// - the start level is their median: a dip or a spike there, under half of
+///   them, moves it no more than the noise does;
+/// - the end level is their lowest: what is held for fewer than all of them is
+///   let go within them, so it is not kept.
+/// A leak, steady or in bursts, adds up over the whole span; one retained
+/// allocation is divided by it, and `measured_rounds` makes the span long
+/// enough for 16 KiB to stay under budget on top of the settle log's filling.
+/// (A median of short windows missed bursts: most windows saw none.)
 std::int64_t growth_per_round(const std::vector<std::int64_t>& samples) {
-    if (samples.size() <= 3 * growth_window) {
+    if (samples.size() <= 2 * end_rounds) {
         throw std::invalid_argument("growth_per_round: " + std::to_string(samples.size()) +
-                                    " samples; a one-off shows in " +
-                                    std::to_string(growth_window) +
-                                    " windows, under half of them only past three times that");
+                                    " samples; needs more than twice " +
+                                    std::to_string(end_rounds));
     }
-    std::vector<std::int64_t> gains;
-    for (std::size_t i = 0; i + growth_window < samples.size(); ++i) {
-        gains.push_back(samples[i + growth_window] - samples[i]);
-    }
-    const auto middle = gains.begin() + static_cast<std::ptrdiff_t>(gains.size() / 2);
-    std::ranges::nth_element(gains, middle);
-    return *middle / static_cast<std::int64_t>(growth_window);
+    const auto ends = static_cast<std::ptrdiff_t>(end_rounds);
+    std::vector<std::int64_t> first(samples.begin(), samples.begin() + ends);
+    const auto middle = first.begin() + ends / 2;
+    std::ranges::nth_element(first, middle);
+    const std::int64_t last = *std::min_element(samples.end() - ends, samples.end());
+    return (last - *middle) / static_cast<std::int64_t>(samples.size() - end_rounds);
 }
 
 class McpMemoryTest : public McpFixture {
@@ -236,10 +238,13 @@ TEST_F(McpMemoryTest, TheSoakOpMixPlateausTheLiveHeapAndWritesNoCheckpointPerEdi
 
 // The estimator itself, on made-up round-end samples: what it must catch and
 // what it must shrug off.
+constexpr std::int64_t kib = 1024;
+
 std::vector<std::int64_t> flat_with_noise(std::int64_t per_round) {
     std::vector<std::int64_t> s;
     for (int i = 0; i <= measured_rounds; ++i) {
-        const std::int64_t noise = ((i * 7919) % 13 - 6) * 512; // -3 KB .. +3 KB, no trend
+        const std::int64_t noise =
+            ((i * 7919) % 13 - 6) * std::int64_t{512}; // -3 KB .. +3 KB, no trend
         s.push_back(4'000'000 + per_round * i + noise);
     }
     return s;
@@ -253,31 +258,58 @@ TEST(GrowthPerRound, ALeakOf512BytesARoundFails) {
     EXPECT_GE(growth_per_round(flat_with_noise(512)), max_growth_per_round);
 }
 
-TEST(GrowthPerRound, ALeakEverySixthRoundFails) {
-    // A leak per edit of one of the six files a round cycles through.
-    auto s = flat_with_noise(0);
-    for (std::size_t i = 1; i < s.size(); ++i) {
-        s[i] += static_cast<std::int64_t>(i / 6) * 6 * 512;
+TEST(GrowthPerRound, APeriodicLeakFailsWhateverItsPhase) {
+    // Retained in bursts: per edit of one of the six files a round cycles
+    // through, or a batch every so many rounds (8 KiB / 24 rounds is ~341 B).
+    struct Burst {
+        std::int64_t bytes;
+        std::size_t every;
+    };
+
+    for (const Burst burst :
+         {Burst{3 * kib, 6}, Burst{6 * kib, 12}, Burst{8 * kib, 24}, Burst{16 * kib, 48}}) {
+        for (std::size_t phase = 0; phase < burst.every; ++phase) {
+            auto s = flat_with_noise(0);
+            for (std::size_t i = 0; i < s.size(); ++i) {
+                s[i] += static_cast<std::int64_t>((i + phase) / burst.every) * burst.bytes;
+            }
+            EXPECT_GE(growth_per_round(s), max_growth_per_round)
+                << burst.bytes << " B every " << burst.every << " rounds, phase " << phase;
+        }
     }
-    EXPECT_GE(growth_per_round(s), max_growth_per_round);
 }
 
-TEST(GrowthPerRound, ATransientHeldAcrossTheLastRoundEndIsNoGrowth) {
+TEST(GrowthPerRound, ATransientHeldAcrossTheLastRoundEndsIsNoGrowth) {
     // What the session does here now and then, and the likely shape of the one
     // macOS failure (19.6 KB over 60 rounds, read off the last sample): ~9 KB
-    // held across a round end and let go in the next.
+    // held across a round end or a few and let go after.
     auto s = flat_with_noise(100);
-    for (const std::size_t at : {std::size_t{20}, std::size_t{55}, s.size() - 1}) {
-        s[at] += 9 * 1024;
+    for (const std::size_t at : {std::size_t{20}, std::size_t{55}}) {
+        s[at] += 9 * kib;
+    }
+    for (std::size_t i = s.size() - 5; i < s.size(); ++i) {
+        s[i] += 9 * kib;
     }
     EXPECT_LT(growth_per_round(s), max_growth_per_round);
 }
 
+TEST(GrowthPerRound, ADipOrASpikeInTheFirstRoundsIsNoGrowth) {
+    // Beside a one-off, so the start level has no slack to spare.
+    for (const std::int64_t held : {-16 * kib, 16 * kib}) {
+        auto s = flat_with_noise(100);
+        for (std::size_t i = 0; i < s.size(); ++i) {
+            s[i] += (i >= 3 && i < 6 ? held : 0) + (i >= s.size() / 2 ? 16 * kib : 0);
+        }
+        EXPECT_LT(growth_per_round(s), max_growth_per_round) << held << " B in rounds 3-5";
+    }
+}
+
 TEST(GrowthPerRound, OneRetained16KbAllocationAnywhereIsNoGrowth) {
+    // On top of what the settle log adds here while it fills (~100 B a round).
     for (std::size_t at = 1; at < flat_with_noise(0).size(); ++at) {
-        auto s = flat_with_noise(0);
+        auto s = flat_with_noise(100);
         for (std::size_t i = at; i < s.size(); ++i) {
-            s[i] += 16 * 1024;
+            s[i] += 16 * kib;
         }
         EXPECT_LT(growth_per_round(s), max_growth_per_round) << "16 KB kept from round " << at;
     }

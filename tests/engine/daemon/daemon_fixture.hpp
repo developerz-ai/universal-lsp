@@ -173,24 +173,30 @@ protected:
 #endif
     }
 
-    /// Why `shim` has not exited: its state and the daemon's, the daemon read
-    /// from its log (asking it would wait on the very thread that may be stuck).
+    /// Why `shim` has not exited: its state and that of the daemon it talks to.
     /// For a failure message only; "" once it has exited.
-    std::string why_running(Process& shim) const {
+    static std::string why_running(Process& shim, long long daemon) {
         if (!shim.running()) {
             return {};
         }
-        std::string out = "shim " + std::to_string(shim.pid()) + " still runs\n" +
-                          why_alive(static_cast<long long>(shim.pid()));
+        return "shim " + std::to_string(shim.pid()) + " still runs\n" +
+               why_alive(static_cast<long long>(shim.pid())) +
+               (daemon == 0 ? "no daemon start in daemon.log\n" : why_alive(daemon));
+    }
+
+    /// The same, for the daemon that started last, read from its log: asking it
+    /// would wait on the very thread that may be stuck. After a handoff that is
+    /// the successor: name the old daemon with the overload above.
+    std::string why_running(Process& shim) const {
         std::ifstream log(cache() / "ulsp" / "daemon.log");
         const std::string marker = " (pid ";
         long long daemon = 0;
         for (std::string line; std::getline(log, line);) {
             if (const auto at = line.rfind(marker); at != std::string::npos) {
-                daemon = std::atoll(line.c_str() + at + marker.size()); // the latest start
+                daemon = std::strtoll(line.c_str() + at + marker.size(), nullptr, 10);
             }
         }
-        return daemon == 0 ? out + "no daemon start in daemon.log\n" : out + why_alive(daemon);
+        return why_running(shim, daemon);
     }
 
     static bool terminate(ProcessId pid) {

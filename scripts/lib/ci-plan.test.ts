@@ -112,6 +112,18 @@ describe('which lanes a CI run needs', () => {
       expect(suite(file)).toEqual({ file, portability: ['macos-15'], macosEngine: true });
     const persistence = 'graph-lite/src/persistence_replace.cpp';
     expect(suite(persistence)).toMatchObject({ macosEngine: true });
+    // The build itself: a change to how the engine compiles can break only Apple's build.
+    for (const file of [
+      'CMakeLists.txt',
+      'cmake/Warnings.cmake',
+      'engine/CMakeLists.txt',
+      'CMakePresets.json',
+      'third_party/manifest.json',
+    ])
+      expect(suite(file)).toMatchObject({ file, macosEngine: true });
+    // CI's own files are no build input: the Linux lanes check them.
+    for (const file of ['.github/workflows/ci.yml', 'scripts/asan-shard.ts'])
+      expect(suite(file)).toMatchObject({ file, macosEngine: false });
     const model = 'graph-lite/src/model.cpp';
     expect(suite(model)).toEqual({
       file: model,

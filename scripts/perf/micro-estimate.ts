@@ -4,11 +4,12 @@
  *
  *   bun run scripts/perf/micro-estimate.ts      against $BASE_REF (default origin/main)
  *
- * The gate's pins hold for one compiler, the runner's, and another's counts cannot be compared
- * with them. So the affected kernels are measured twice here, at the merge base and as they
- * are now, with this machine's compiler, and each pin is moved by the same ratio. AN ESTIMATE:
- * two compilers do not answer a change alike, so a count close to its tolerance can fall on
- * the other side in CI, which decides.
+ * The gate's pins hold for one compiler, the runner's. On that toolchain the counts here are
+ * the runner's, so they are compared with the pins directly, as micro.yml does, and a refusal
+ * fails. Another compiler's counts cannot be compared with them: the affected kernels are
+ * measured twice, at the merge base and as they are now, and each pin is moved by the same
+ * ratio. That is ADVICE only, never a failure: two compilers do not answer a change alike, and
+ * with no count of the runner's own at the base the ratio can refuse what CI accepts.
  *
  * A change that reaches no kernel builds nothing. The base is measured once per commit and
  * compiler (tmp/micro).
@@ -18,10 +19,10 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { cli } from '../lib/cli.ts';
 import { run, runOrThrow } from '../lib/cmd.ts';
 import { changedFiles, REPO_ROOT } from '../lib/git.ts';
-import { fail, ok, step } from '../lib/log.ts';
+import { fail, ok, step, warn } from '../lib/log.ts';
 import { lockTree } from '../lib/tree-lock.ts';
 import { type Baseline, PerfGateError, parseBaseline } from './gate.ts';
-import { affectedKernels, KERNEL_SOURCES } from './micro.ts';
+import { affectedKernels, KERNEL_SOURCES, type Measured, verdicts } from './micro.ts';
 
 const PINS = 'bench/baselines/micro.json';
 const BENCH = 'build/perf/tests/engine/perf/engine_micro_bench';
@@ -53,7 +54,26 @@ export function likelyRefused(
   });
 }
 
-async function measure(bench: string, kernelsFrom: string): Promise<Counts> {
+type Pins = Baseline & { toolchain?: string };
+
+/** What micro.yml's own comparison refuses, on its toolchain: every row that is not ok. */
+export function refusedOnPins(now: Measured, pins: Pins): string[] {
+  return verdicts(now, pins)
+    .filter((row) => row.verdict !== 'ok')
+    .map((row) => `${row.metric}: ${row.measured} against its pin ${row.baseline}, ${row.verdict}`);
+}
+
+/** Binding on the pins' toolchain; otherwise the ratio estimate, which never fails a run. */
+export async function verdictOf(
+  now: Measured,
+  pins: Pins,
+  ratio: () => Promise<string[]>,
+): Promise<{ binding: boolean; refused: string[] }> {
+  if (now.toolchain === pins.toolchain) return { binding: true, refused: refusedOnPins(now, pins) };
+  return { binding: false, refused: await ratio() };
+}
+
+async function measure(bench: string, kernelsFrom: string): Promise<Measured> {
   // --record prints what was measured; no file there, so no other compiler's pin joins it.
   const argv = ['bun', 'run', 'scripts/perf/micro.ts', '--bench', bench, '--record'];
   const done = await run(
@@ -61,8 +81,9 @@ async function measure(bench: string, kernelsFrom: string): Promise<Counts> {
     REPO_ROOT,
   );
   if (done.code !== 0) throw new PerfGateError(`${bench}: ${done.stderr}${done.stdout}`);
-  const { metrics } = JSON.parse(done.stdout) as Baseline;
-  return Object.fromEntries(Object.entries(metrics).map(([name, { value }]) => [name, value]));
+  const { metrics, toolchain } = JSON.parse(done.stdout) as Baseline & { toolchain: string };
+  const counts = Object.entries(metrics).map(([name, { value }]) => [name, value]);
+  return { toolchain, metrics: Object.fromEntries(counts) };
 }
 
 async function build(root: string): Promise<string> {
@@ -93,7 +114,7 @@ async function measureBase(commit: string): Promise<Counts> {
   mkdirSync(tree, { recursive: true });
   try {
     await output(['sh', '-c', 'git archive "$1" | tar -x -C "$2"', 'sh', commit, tree]);
-    const counts = { ...all, ...(await measure(await build(tree), commit)) };
+    const counts = { ...all, ...(await measure(await build(tree), commit)).metrics };
     await Bun.write(known, JSON.stringify(counts));
     return counts;
   } finally {
@@ -116,19 +137,32 @@ async function main(): Promise<number> {
   step(`micro kernels this change can move: ${reached.join(', ')}`);
   using _held = await lockTree('perf', 'micro-estimate.ts');
   const now = await measure(await build(REPO_ROOT), commit);
-  const base = await measureBase(commit);
-  const refused = likelyRefused(
-    base,
-    now,
-    parseBaseline(JSON.parse(await output(['git', 'show', `${commit}:${PINS}`])), PINS).metrics,
-    parseBaseline(await Bun.file(`${REPO_ROOT}/${PINS}`).json(), PINS).metrics,
+  const pins = parseBaseline(await Bun.file(`${REPO_ROOT}/${PINS}`).json(), PINS) as Pins;
+  const { binding, refused } = await verdictOf(now, pins, async () =>
+    likelyRefused(
+      await measureBase(commit),
+      now.metrics,
+      parseBaseline(JSON.parse(await output(['git', 'show', `${commit}:${PINS}`])), PINS).metrics,
+      pins.metrics,
+    ),
   );
   if (refused.length === 0) {
-    ok('the Micro gate would likely pass (an estimate: CI pins another compiler)');
+    ok(
+      binding
+        ? `the Micro gate passes on its own toolchain (${pins.toolchain})`
+        : `the Micro gate would likely pass (an estimate: CI pins ${pins.toolchain}, this is ${now.toolchain})`,
+    );
+    return 0;
+  }
+  if (!binding) {
+    warn(
+      `the Micro gate might refuse this change; advice only, as ${now.toolchain} is not the ` +
+        `pins' ${pins.toolchain}, and CI decides:\n   ${refused.join('\n   ')}`,
+    );
     return 0;
   }
   fail(
-    `the Micro gate would likely refuse this change:\n   ${refused.join('\n   ')}\n` +
+    `the Micro gate refuses this change on its own toolchain:\n   ${refused.join('\n   ')}\n` +
       'A regression: fix it. Meant: re-pin from the block a CI run prints, and say why in the PR.',
   );
   return 1;

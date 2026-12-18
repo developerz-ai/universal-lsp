@@ -16,8 +16,10 @@
 // is not a git checkout) are copied into a scratch directory, the cache lives
 // in a scratch XDG_CACHE_HOME, and every verb runs with --no-marker. Times are
 // wall clock, spawn included; RSS is the peak resident set (`/usr/bin/time -f %M`). Macro
-// numbers are a release trend, never a PR gate (runner noise); the JSON is
-// what `scripts/perf/gate.ts` compares with bench/baselines/<name>.json.
+// numbers are a release trend, not an ordinary PR's gate (runner noise); the JSON is
+// what `scripts/perf/gate.ts` compares with bench/baselines/<name>.json. The exception: a
+// PR that touches the gate itself (bench/**, scripts/perf/**, perf.yml) runs perf.yml,
+// whose comparison fails on a regression, so a re-pin is proven before it lands.
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';

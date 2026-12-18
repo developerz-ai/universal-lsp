@@ -80,10 +80,10 @@ when this machine has no tool for one:
 - **clang-tidy** (`bin/dev tidy --changed --enforced`): the checks whose findings fail a run
   (`WarningsAsErrors` in `.clang-tidy`), on the sources the change reaches. Without
   `--enforced` the same command prints the advisory ones too, for a third more time.
-- **the Micro gate, estimated** (`scripts/perf/micro-estimate.ts`), when the change reaches a
-  kernel. The pins belong to the runner's compiler, so it measures those kernels here at the
-  merge base and now, and moves each pin by the same ratio. A count near its tolerance can
-  still fall on the other side in CI.
+- **the Micro gate** (`scripts/perf/micro-estimate.ts`), when the change reaches a kernel. On
+  the pins' toolchain (`toolchain` in `bench/baselines/micro.json`) it compares with the pins
+  directly, as CI does, and fails as CI would. On another compiler it measures those kernels
+  at the merge base and now, moves each pin by the same ratio, and only warns: CI decides.
 
 The pinned
 clang-tidy 18 cannot read the C++ library of a much newer GCC, so the driver tries the
@@ -187,15 +187,17 @@ the instructions each function runs, under callgrind.
 each kind of change), and every other job follows its outputs. Minutes are billed per job,
 rounded up; nothing runs on a schedule.
 
-| The run is for                          | It runs                                                                      |
-| --------------------------------------- | ---------------------------------------------------------------------------- |
-| a docs-only change                      | detect, the guards, the aggregate                                            |
-| a pull request that builds              | + clang dev suite, 3 ASan shards, the release build, clang-tidy as needed    |
-| … naming Windows, graph-lite, the build | + the Windows engine suite, graph-lite standalone on macOS                   |
-| … naming code macOS runs differently    | + the engine suite on macOS                                                  |
-| its merge to `main`, same tree          | + gcc dev suite, Windows (if the PR had none), and the objects of the caches |
-| any other push to `main`                | everything, both compilers, clang-tidy on every source                       |
-| a release PR, and its merge             | detect, the guards, the aggregate                                            |
+| The run is for                                 | It runs                                                                         |
+| ---------------------------------------------- | ------------------------------------------------------------------------------- |
+| a docs-only change                             | detect, the guards, the aggregate                                               |
+| a pull request that builds                     | + clang dev suite, 3 ASan shards, the release build, clang-tidy as needed       |
+| … naming a Windows-only source                 | + the Windows engine suite                                                      |
+| … touching graph-lite                          | + the Windows engine suite, graph-lite standalone on macOS                      |
+| … changing the build (CMake, third-party pins) | + the Windows engine suite, graph-lite standalone and the engine suite on macOS |
+| … naming code macOS runs differently           | + the engine suite on macOS                                                     |
+| its merge to `main`, same tree                 | + gcc dev suite, Windows (if the PR had none), and the objects of the caches    |
+| any other push to `main`                       | everything, both compilers, clang-tidy on every source                          |
+| a release PR, and its merge                    | detect, the guards, the aggregate                                               |
 
 Where the shortcuts come from, and what holds them:
 
@@ -205,13 +207,19 @@ Where the shortcuts come from, and what holds them:
   tag on every platform, and refuses it unless every commit under it, down to the last that
   CI built and tested, is green (`scripts/release/ci-passed.ts`).
 - **A merge does not repeat its pull request.** A green run leaves an artifact named after the
-  git tree it checked out. A squash merge onto that same base puts the same tree on `main`
-  (29 of the 30 merges before 2026-12-16), and the push run then skips the lanes that already
-  judged it. It believes only the last run of the PR that was merged as this commit, from a
-  branch of this repository (`scripts/lib/verified-tree.ts`). Any doubt runs everything.
+  git tree it checked out and the base it tested it on. A squash merge onto that same base puts
+  the same tree on `main` (29 of the 30 merges before 2026-12-16), and the push run then skips
+  the lanes that already judged it. It believes only the last run of the PR that was merged as
+  this commit, from its branch of this repository, over the push's own `before`: over another
+  base the diff, and so the lanes the PR ran, differ (`scripts/lib/verified-tree.ts`). Any
+  doubt runs everything.
 - **The next push of a pull request starts from the last one's results**: compiled objects and
-  clang-tidy verdicts travel as artifacts (`scripts/ci/handover.ts`), after a red run too.
-  Objects never go to `main`'s caches that way; `main` compiles its own.
+  clang-tidy verdicts travel as artifacts (`scripts/ci/handover.ts`), after a red run too, and
+  only regular files are laid from them. Each clang-tidy shard hands on its own verdicts; the
+  first also carries the donor's.
+- **`main`'s caches hold only `main`'s own work.** `handover.ts` refuses to fetch outside a
+  pull request, so nothing a PR made reaches a directory `main` saves. A proven merge compiles
+  its own objects (`fill`, which waits for the guards and which `Aggregate CI` does not wait for).
 - **No lane starts before the guards are green.** They take half a minute. Waiting for the
   build as well would start the longest lane minutes later on every green run.
 - **The archives hold one build.** `main` trims each ccache to the objects its build used

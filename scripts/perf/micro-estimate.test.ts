@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
-import { likelyRefused } from './micro-estimate.ts';
+import { likelyRefused, refusedOnPins, verdictOf } from './micro-estimate.ts';
 
 const pin = (value: number, tolerance = 0.03) => ({ value, tolerance, better: 'lower' as const });
 const judge = (base: number, now: number, pinned: number, repinned = pinned) =>
@@ -30,5 +30,37 @@ describe('the estimate of the Micro gate', () => {
   it('refuses an allocation where there was none', () => {
     expect(judge(0, 0, 0)).toEqual([]);
     expect(judge(0, 3, 0)).toHaveLength(1);
+  });
+});
+
+describe("on the runner's own toolchain", () => {
+  const pins = {
+    corpus: 'micro',
+    box: 'ci',
+    toolchain: 'gcc 15.2.0',
+    metrics: { 'k.x': pin(1000) },
+  };
+  const now = (count: number, toolchain = 'gcc 15.2.0') => ({
+    toolchain,
+    metrics: { 'k.x': count },
+  });
+
+  it('compares with the pin directly, as micro.yml does, with no ratio', () => {
+    // The ratio would read 980 -> 1020 as +4.1% from the pin; CI counts 1020, +2%.
+    expect(judge(980, 1020, 1000)).toHaveLength(1);
+    expect(refusedOnPins(now(1020), pins)).toEqual([]);
+    expect(refusedOnPins(now(1040), pins)).toEqual(['k.x: 1040 against its pin 1000, regressed']);
+  });
+
+  it('fails only on a direct comparison; a ratio from another compiler is advice', async () => {
+    const ratio = async () => ['ratio line'];
+    expect(await verdictOf(now(1040), pins, ratio)).toEqual({
+      binding: true,
+      refused: ['k.x: 1040 against its pin 1000, regressed'],
+    });
+    expect(await verdictOf(now(1040, 'gcc 16.1.0'), pins, ratio)).toEqual({
+      binding: false,
+      refused: ['ratio line'],
+    });
   });
 });

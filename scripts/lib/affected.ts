@@ -66,14 +66,23 @@ export const MACOS_SOURCES = [
 ];
 
 /**
+ * How the C++ is built: the CMake files anywhere and the pinned third-party code. A change here
+ * can break one platform's build alone.
+ */
+const isBuildInput = (file: string): boolean =>
+  /(?:^|\/)CMakeLists\.txt$|\.cmake$/.test(file) ||
+  ['CMakePresets.json', 'cmake/', 'third_party/'].some((path) => file.startsWith(path));
+
+/**
  * Does the change need the engine's suite run on macOS? ~15 minutes of the dearest runner, on
- * every event only for a diff that names code macOS runs differently. A release runs it
- * before it publishes, whatever changed (release.yml `macos`).
+ * every event only for a diff that names code macOS runs differently, or changes how the code
+ * is built. A release runs it before it publishes, whatever changed (release.yml `macos`).
  */
 export const macosEngine = (changedFiles: readonly string[]): boolean =>
   changedFiles.some(
     (file) =>
       file === UNKNOWN_BASE ||
+      isBuildInput(file) ||
       (MACOS_SOURCES.some((path) => file.startsWith(path)) &&
         !WINDOWS_SOURCE.test(file) &&
         !LINUX_SOURCE.test(file)),

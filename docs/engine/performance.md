@@ -27,11 +27,11 @@ Numeric targets for spec §13. Pinned 2026-12-07 by
 
 ## Gates
 
-| Kind                                                          | Gate                                          |
-| ------------------------------------------------------------- | --------------------------------------------- |
-| Micro benches (instruction counts)                            | PR gate ±3%, affected benches only            |
-| Deterministic counters (B/node, allocs, peak RSS, fixed seed) | PR gate ±2%                                   |
-| Macro (corpus index, query replay)                            | Release trend, alert at ±10%; never a PR gate |
+| Kind                                                          | Gate                                                                               |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Micro benches (instruction counts)                            | PR gate ±3%, affected benches only                                                 |
+| Deterministic counters (B/node, allocs, peak RSS, fixed seed) | PR gate ±2%                                                                        |
+| Macro (corpus index, query replay)                            | Release trend, alert at ±10%; a PR gate only for a PR that touches the gate itself |
 
 When you add a bench for a target above, follow
 [slice 23](../plans/2026/12/07/101-finish-engine-replace-codegraph/23-perf-benchmarks.md)

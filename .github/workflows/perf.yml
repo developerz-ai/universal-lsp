@@ -84,10 +84,11 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           mkdir -p tmp/history
-          # Runs at an engine tag only: a run by hand on a branch is not history.
-          gh run list -R "$REPO" --workflow perf.yml --event workflow_dispatch --status success --limit 40 \
-            --json databaseId,createdAt,headSha,headBranch \
-            -q '[.[] | select(.headBranch | test("^v[0-9]"))][:14][] | "\(.databaseId) \(.createdAt)_\(.headSha[0:9])"' |
+          # One run per engine release tag: a run by hand on a branch is not history, and a tag
+          # dispatched twice counts once (scripts/perf/release-runs.ts).
+          gh run list -R "$REPO" --workflow perf.yml --event workflow_dispatch --status success --limit 100 \
+            --json databaseId,createdAt,headSha,headBranch |
+            bun run scripts/perf/release-runs.ts |
             while read -r id run; do
               gh run download "$id" -R "$REPO" -n perf -D "tmp/history/$run" ||
                 echo "::notice::run $id has no perf artifact (expired or failed before upload)"

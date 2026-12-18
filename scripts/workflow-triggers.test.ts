@@ -24,6 +24,18 @@ const workflows = await Promise.all(
 export const eventsOf = (on: string | string[] | Record<string, unknown>): string[] =>
   typeof on === 'string' ? [on] : Array.isArray(on) ? on : Object.keys(on);
 
+/**
+ * Does a `cancel-in-progress` cancel a pull request's superseded run? Literal `true`, or an
+ * expression reviewed to be true on every pull request. Any other string is not enough:
+ * `${{ false }}` is a nonempty string too, and GitHub leaves the old run going.
+ */
+const CANCELS_ON_PULLS: Record<string, string> = {
+  // A pull request's ref is refs/pull/<n>/merge.
+  ['$' + "{{ github.ref != 'refs/heads/main' }}"]: 'ci.yml',
+};
+const cancelsOnPulls = (value: boolean | string | undefined): boolean =>
+  value === true || (typeof value === 'string' && value in CANCELS_ON_PULLS);
+
 describe('workflow triggers', () => {
   it('reads every shape of `on:`', () => {
     for (const yaml of ['on: schedule', 'on: [push, schedule]', "on: {schedule: [{cron: '* *'}]}"])
@@ -51,10 +63,21 @@ describe('workflow triggers', () => {
       const group = concurrency?.group ?? '';
       const perPull = /github\.ref\b|github\.event\.pull_request\.number/.test(group);
       expect({ file, perPull }).toEqual({ file, perPull: true });
-      expect({ file, cancels: Boolean(concurrency?.['cancel-in-progress']) }).toEqual({
+      expect({ file, cancels: cancelsOnPulls(concurrency?.['cancel-in-progress']) }).toEqual({
         file,
         cancels: true,
       });
     }
+  });
+
+  it('reads only literal true, or a reviewed expression, as cancelling', () => {
+    for (const no of [
+      '$' + '{{ false }}',
+      'false',
+      '$' + "{{ github.ref == 'refs/heads/main' }}",
+      false,
+    ])
+      expect({ no, cancels: cancelsOnPulls(no) }).toEqual({ no, cancels: false });
+    expect(cancelsOnPulls(true)).toBe(true);
   });
 });

@@ -7,6 +7,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -159,6 +160,35 @@ TEST(RubyConstants, AnEvalBlockOnSelfKeepsItsIncludeInTheClass) {
         expect(found, "c.rb:C::f -instantiates_candidate[heuristic of 2]-> b.rb:B::Shop::Repo");
         expect(found, "c.rb:C::f -instantiates_candidate[heuristic of 2]-> shop.rb:Shop::Repo");
         expect_none(found, "c.rb:C::f -calls[resolved]");
+    }
+}
+
+// Every mix of Ruby's two comment forms around a parenthesized receiver: it is
+// `self` only when nothing but comments and spaces surround `self`.
+TEST(RubyConstants, CommentsAroundAParenthesizedReceiverNeverChangeWhatItIs) {
+    const std::vector<std::string> gaps{"",
+                                        " ",
+                                        "\n",
+                                        " # c\n",
+                                        "\n=begin\n=end\n",
+                                        "\n=begin x\n=ending\n=end y\n",
+                                        "\n=begin\n=end\n# c\n=begin\tz\n=end\n"};
+    const auto run = [](const std::string& on) {
+        const auto block = "  " + on + ".class_eval { include B if ENV['X'] }\n";
+        SCOPED_TRACE(block);
+        return edges(
+            {{"shop.rb", kTopShop},
+             {"b.rb", "module B\n" + kShopIn},
+             {"c.rb", "class C\n" + block + "  def f\n    Shop::Repo.new.find\n  end\nend\n"}});
+    };
+    for (const auto& before : gaps) {
+        for (const auto& after : gaps) {
+            const auto self = run("(" + before + "self" + after + "\n)");
+            expect(self, "c.rb:C::f -instantiates_candidate[heuristic of 2]-> b.rb:B::Shop::Repo");
+            const auto other = run("(" + before + "self\n" + after + "Struct" + before + "\n)");
+            expect(other, "c.rb:C::f -calls[resolved]-> shop.rb:Shop::Repo::find");
+            expect_none(other, "-> b.rb:B::Shop::Repo");
+        }
     }
 }
 

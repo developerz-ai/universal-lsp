@@ -5,6 +5,8 @@ import { type Api, provenBy } from './verified-tree.ts';
 const COMMIT = 'c'.repeat(40);
 const TREE = '7'.repeat(40);
 const HEAD = 'a'.repeat(40);
+/** Main before the merge: the base the pull request's run was tested on. */
+const BASE = 'e'.repeat(40);
 
 /** What GitHub answers after a squash merge of PR 7, whose last run was green. */
 function answers() {
@@ -14,16 +16,17 @@ function answers() {
       merged_at: '2026-12-16T17:33:50Z' as string | null,
       merge_commit_sha: COMMIT as string | null,
       base: { ref: 'main', repo: { id: 1 } },
-      head: { sha: HEAD, repo: { id: 1 } as { id: number } | null },
+      head: { sha: HEAD, ref: 'feat/x', repo: { id: 1 } as { id: number } | null },
     },
     artifact: {
-      name: `verified-tree-${TREE}`,
+      name: `verified-tree-${TREE}-${BASE}`,
       expired: false,
       workflow_run: { id: 99, head_sha: HEAD, head_repository_id: 1 },
     },
     run: {
       path: '.github/workflows/ci.yml',
       event: 'pull_request',
+      head_branch: 'feat/x',
       status: 'completed',
       conclusion: 'success' as string | null,
     },
@@ -41,14 +44,17 @@ const apiOf =
 
 describe('a tree its pull request already proved', () => {
   it('is proven by the green run of the merged pull request, and names both', async () => {
-    expect(await provenBy(apiOf(answers()), 'o/r', COMMIT, TREE)).toEqual({ pull: 7, run: 99 });
+    expect(await provenBy(apiOf(answers()), 'o/r', COMMIT, TREE, BASE)).toEqual({
+      pull: 7,
+      run: 99,
+    });
   });
 
   const unproven = (what: string, change: (a: ReturnType<typeof answers>) => void) =>
     it(`is not proven by ${what}`, async () => {
       const given = answers();
       change(given);
-      expect(await provenBy(apiOf(given), 'o/r', COMMIT, TREE)).toBeUndefined();
+      expect(await provenBy(apiOf(given), 'o/r', COMMIT, TREE, BASE)).toBeUndefined();
     });
   unproven('a red run', (a) => {
     a.run.conclusion = 'failure';
@@ -73,7 +79,14 @@ describe('a tree its pull request already proved', () => {
     a.artifact.expired = true;
   });
   unproven('an artifact of another tree', (a) => {
-    a.artifact.name = `verified-tree-${'8'.repeat(40)}`;
+    a.artifact.name = `verified-tree-${'8'.repeat(40)}-${BASE}`;
+  });
+  // Another base is another diff: the run chose its lanes for changes this push may not have.
+  unproven('a run of the same tree tested on another base', (a) => {
+    a.artifact.name = `verified-tree-${TREE}-${'f'.repeat(40)}`;
+  });
+  unproven("another pull request's run at the same commit", (a) => {
+    a.run.head_branch = 'feat/y';
   });
   unproven('a pull request that was not merged as this commit', (a) => {
     a.pull.merge_commit_sha = 'd'.repeat(40);
@@ -96,7 +109,8 @@ describe('a tree its pull request already proved', () => {
     const never: Api = async (path) => {
       throw new Error(`asked ${path}`);
     };
-    expect(await provenBy(never, 'o/r', 'main', TREE)).toBeUndefined();
-    expect(await provenBy(never, 'o/r', COMMIT, '')).toBeUndefined();
+    expect(await provenBy(never, 'o/r', 'main', TREE, BASE)).toBeUndefined();
+    expect(await provenBy(never, 'o/r', COMMIT, '', BASE)).toBeUndefined();
+    expect(await provenBy(never, 'o/r', COMMIT, TREE, '0'.repeat(39))).toBeUndefined();
   });
 });

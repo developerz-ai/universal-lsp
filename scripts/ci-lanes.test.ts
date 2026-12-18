@@ -51,8 +51,10 @@ describe('the lanes of a CI run', () => {
     // The guards take half a minute and the lanes a hundred: none starts over a tree the
     // guards refuse. Not over `build` too: the longest lane would then start minutes later,
     // and ASan, though never red alone in 30 failed runs, is red beside a build it ran with.
-    for (const id of ['build', 'sanitizers', 'release', 'portability', 'tidy'])
+    for (const id of ['build', 'sanitizers', 'release', 'portability', 'tidy', 'fill'])
       expect({ id, needs: ciJobs[id]?.needs }).toEqual({ id, needs: ['detect', 'guards'] });
+    // Filling main's caches is no verdict on the commit: the required check never waits for it.
+    expect(ciJobs.ci?.needs).not.toContain('fill');
     // Each output is one changed.ts or tidy.ts writes: a misspelled one is empty, and reads as
     // "this lane is not needed".
     const outputs = ciJobs.detect?.outputs ?? {};
@@ -74,7 +76,10 @@ describe('the lanes of a CI run', () => {
     const steps = ciJobs.ci?.steps ?? [];
     const proof = steps.at(-1);
     expect(proof?.uses).toStartWith('actions/upload-artifact@');
-    expect(proof?.with?.name).toBe(`${VERIFIED_PREFIX}$` + '{{ needs.detect.outputs.tree }}');
+    // The tree and the base it was tested on: a push reuses the verdict only from the same base,
+    // where the pull request's diff, and so its lanes, are the push's (verified-tree.ts).
+    const output = (name: string) => '$' + `{{ needs.detect.outputs.${name} }}`;
+    expect(proof?.with?.name).toBe(`${VERIFIED_PREFIX}${output('tree')}-${output('base')}`);
     // No status function in the condition: GitHub then adds success(), over every grade above.
     expect(proof?.if).toBe("github.event_name == 'pull_request'");
     const grades = steps.filter((s) => s.name?.startsWith('Grade '));
@@ -88,16 +93,28 @@ describe('the lanes of a CI run', () => {
       steps.filter((s) => hands(s)).map((s) => ({ id, run: s.run ?? '', if: s.if })),
     );
     expect(fetches.length).toBeGreaterThan(0);
-    // Objects: pull requests only. Off one, only clang-tidy's verdicts are taken.
-    const offPulls = fetches.filter((s) => !s.if?.includes("github.event_name == 'pull_request'"));
-    expect(offPulls.map(({ id, run }) => [id, run])).toEqual([
-      ['detect', "bun run scripts/ci/handover.ts fetch build/dev/tidy-cache 'objects-tidy-*'"],
-      ['fill', "bun run scripts/ci/handover.ts fetch build/dev/tidy-cache 'objects-tidy-*'"],
-    ]);
+    // Pull requests only, objects and verdicts alike: handover.ts refuses any other event, and
+    // the step must not ask it to.
+    const offPulls = fetches.filter(
+      (s) =>
+        s.run.includes('handover.ts fetch') &&
+        !s.if?.includes("github.event_name == 'pull_request'"),
+    );
+    expect(offPulls).toEqual([]);
     // Given after red tests too, and not when nothing was fetched before it.
     const packs = fetches.filter((s) => s.run.includes('handover.ts pack'));
-    expect(packs.map(({ id }) => id)).toEqual(['build', 'sanitizers', 'release', 'tidy']);
-    for (const pack of packs)
-      expect(pack.if).toBe('$' + "{{ !cancelled() && github.event_name == 'pull_request' }}");
+    expect(packs.map(({ id }) => id)).toEqual(['build', 'sanitizers', 'release', 'tidy', 'tidy']);
+    const given = "!cancelled() && github.event_name == 'pull_request'";
+    for (const pack of packs.slice(0, 3)) expect(pack.if).toBe('$' + `{{ ${given} }}`);
+    // Six shards, one donor: the first carries its verdicts on, the rest only their own.
+    const shards = packs.slice(3).map(({ run, if: when }) => [when, run]);
+    const tidyPack =
+      'bun run scripts/ci/handover.ts pack build/dev/tidy-cache "$RUNNER_TEMP/handover"';
+    expect(shards).toEqual([
+      ['$' + `{{ ${given} && strategy.job-index == 0 }}`, `${tidyPack} --keep`],
+      ['$' + `{{ ${given} && strategy.job-index != 0 }}`, `${tidyPack} --keep --own`],
+    ]);
+    // Main's caches take nothing a pull request made, through the proof either.
+    expect(detector).toContain('donor_runs=$' + '{JSON.stringify(await donors(event))}');
   });
 });

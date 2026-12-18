@@ -31,7 +31,11 @@ if (GITHUB_OUTPUT) {
   // A run by hand has no base and runs everything, except on a release PR's branch: what that
   // adds to main is asked of its content.
   const bump = await releaseOnly(event === 'workflow_dispatch' ? 'origin/main' : baseRef);
-  const proof = event === 'push' ? await proven(tree) : undefined;
+  // What a pull request's run was tested over: the merge commit's first parent. Its proof is
+  // named after it, and a push believes only the proof over its own `before` (verified-tree.ts).
+  const base =
+    event === 'pull_request' ? (await run(['git', 'rev-parse', 'HEAD^1'])).stdout.trim() : '';
+  const proof = event === 'push' ? await proven(tree, baseRef) : undefined;
   const plan = planCi({
     event,
     changed: files,
@@ -48,13 +52,14 @@ if (GITHUB_OUTPUT) {
     GITHUB_OUTPUT,
     `${[
       `tree=${tree}`,
+      `base=${base}`,
       `build_needed=${plan.build}`,
       `compilers=${JSON.stringify(plan.compilers)}`,
       `subsystems=${plan.subsystems.join(',')}`,
       `portability_runners=${JSON.stringify(plan.portability)}`,
       `macos_engine=${plan.macosEngine}`,
       `tidy_scope=${plan.tidy ?? ''}`,
-      `donor_runs=${JSON.stringify(proof ? [proof.run] : await donors(event))}`,
+      `donor_runs=${JSON.stringify(await donors(event))}`,
       `fill=${plan.fill}`,
     ].join('\n')}\n`,
   );
@@ -67,10 +72,10 @@ async function api(path: string): Promise<unknown> {
   return JSON.parse(answer.stdout);
 }
 
-/** The run that proved this tree. An error is no proof: it costs a full run, never a check. */
-async function proven(tree: string): Promise<Proof | undefined> {
+/** The run that proved this tree over `before`. An error is no proof: it costs a full run. */
+async function proven(tree: string, before: string): Promise<Proof | undefined> {
   try {
-    return await provenBy(api, GITHUB_REPOSITORY ?? '', GITHUB_SHA ?? '', tree);
+    return await provenBy(api, GITHUB_REPOSITORY ?? '', GITHUB_SHA ?? '', tree, before);
   } catch (error) {
     console.log(`::warning::cannot ask whether this tree is proven, so every lane runs: ${error}`);
     return undefined;

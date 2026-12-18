@@ -28,6 +28,7 @@ interface Job {
   'runs-on'?: string;
   needs?: string | string[];
   if?: string;
+  'continue-on-error'?: boolean;
   steps: Step[];
   strategy?: { matrix: Record<string, unknown> };
 }
@@ -151,8 +152,11 @@ describe('CI parity', () => {
     const jobs = [...jobsBlock.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)].map((m) => m[1]);
     const needed = [ciJobs.ci?.needs ?? []].flat();
 
-    // Every job except the aggregate itself must be in its needs list.
-    expect(jobs.filter((j) => j !== 'ci' && !needed.includes(j))).toEqual([]);
+    // Every job except the aggregate itself must be in its needs list, but `fill`: filling
+    // main's caches is no verdict on the commit, so the required check never waits for it.
+    const noVerdict = ['ci', 'fill'];
+    expect(jobs.filter((j) => !noVerdict.includes(j) && !needed.includes(j))).toEqual([]);
+    expect(ciJobs.fill?.['continue-on-error']).toBe(true);
   });
 
   it('caches are restored on every run and saved only by a push to main', () => {

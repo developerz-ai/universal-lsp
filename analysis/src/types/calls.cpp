@@ -197,13 +197,15 @@ bool Solver::decide_narrow(const Constraint& c, std::uint32_t index) {
     return true;
 }
 
-Solver::Constructor Solver::own_constructor(Sym klass) const {
+Solver::Constructor Solver::own_constructor(Sym klass) {
     for (int depth = 0; depth <= kMaxBaseDepth; ++depth) {
+        touched_classes_.push_back(klass);
         const auto* info = find_class(klass);
         if (info == nullptr) {
             return {};
         }
         if (const auto it = info->statics.find(builtins_.constructor); it != info->statics.end()) {
+            touched_terms_.push_back(it->second);
             return {.own = it->second};
         }
         if (info->singleton_elsewhere) {

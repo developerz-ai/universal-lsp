@@ -195,6 +195,12 @@ void die_on_return() noexcept {
         handling.signal != SIGABRT) {
         return; // the instruction runs again and faults again, unhandled
     }
+    // Sent, not a fault: end here. A signal raised while blocked waits for the
+    // handler's return, and macOS was seen not to deliver it then (the daemon
+    // lived on after `kill -SEGV`), so unblock it and let it act now.
+    ::pthread_sigmask(SIG_UNBLOCK, &only, nullptr);
+    ::raise(handling.signal);
+    ::_exit(128 + handling.signal); // unreachable while the default action ends us
 #endif
     ::raise(handling.signal);
 }

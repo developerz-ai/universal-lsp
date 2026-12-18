@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
 import { PINNED_CLANG_TIDY } from './prereqs.ts';
-import { IGNORE_GCC_PCH } from './tidy-gcc.ts';
 import { tidyArgv } from './tidy-scope.ts';
 
 describe('tidyArgv', () => {
@@ -15,21 +14,23 @@ describe('tidyArgv', () => {
     expect(tidyArgv('engine/src/x.cpp', ['--', '-std=c++20'])).toEqual([
       PINNED_CLANG_TIDY,
       '-p',
-      'build/dev',
+      'build/dev/tidy-db',
       'engine/src/x.cpp',
-      IGNORE_GCC_PCH,
       '--',
       '-std=c++20',
     ]);
   });
 
-  it('runs the pinned binary against the dev compile database', () => {
+  it('silences no compiler warning: a database clang can read is the fix (tidy-db.ts)', () => {
+    expect(tidyArgv('engine/src/x.cpp', []).join(' ')).not.toMatch(/-Wno-|-w\b/);
+  });
+
+  it("runs the pinned binary against the dev tree's database, without its compiled headers", () => {
     expect(tidyArgv('engine/src/x.cpp', ['--extra-arg=-v'])).toEqual([
       PINNED_CLANG_TIDY,
       '-p',
-      'build/dev',
+      'build/dev/tidy-db',
       'engine/src/x.cpp',
-      IGNORE_GCC_PCH,
       '--extra-arg=-v',
     ]);
   });

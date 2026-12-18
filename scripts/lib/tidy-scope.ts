@@ -30,10 +30,11 @@
  */
 import { computeAffected, UNKNOWN_BASE } from './affected.ts';
 import { PINNED_CLANG_TIDY } from './prereqs.ts';
-import { IGNORE_GCC_PCH } from './tidy-gcc.ts';
 
-/** The build tree whose compile_commands.json clang-tidy reads. */
+/** The build tree clang-tidy takes its compile flags from. */
 export const TIDY_BUILD_DIR = 'build/dev';
+/** Where its database is rewritten for clang-tidy, precompiled headers as text (tidy-db.ts). */
+export const TIDY_DB_DIR = `${TIDY_BUILD_DIR}/tidy-db`;
 
 /** The one kind of file nothing includes. */
 const TRANSLATION_UNIT = /\.(?:cpp|cc|c)$/;
@@ -54,6 +55,7 @@ export const TIDY_DRIVER = [
   'scripts/lib/scratch.ts',
   'scripts/lib/file-changed.ts',
   'scripts/lib/tidy-cache.ts',
+  'scripts/lib/tidy-db.ts',
   'scripts/lib/tidy-gcc.ts',
   'scripts/lib/tidy-scope.ts',
 ];
@@ -284,9 +286,8 @@ export function shardFiles(files: string[], { index, count }: Shard, costs: Tidy
 export const tidyArgv = (file: string, extra: string[]) => [
   PINNED_CLANG_TIDY,
   '-p',
-  TIDY_BUILD_DIR,
+  TIDY_DB_DIR,
   /^[@-]/.test(file) ? `./${file}` : file,
-  IGNORE_GCC_PCH,
   ...extra,
 ];
 

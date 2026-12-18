@@ -57,6 +57,7 @@ import {
   TidyCache,
   treeLinks,
 } from './lib/tidy-cache.ts';
+import { writePchFreeDatabase } from './lib/tidy-db.ts';
 import { gccArgs, TidyGccError } from './lib/tidy-gcc.ts';
 import {
   enforcedChecks,
@@ -67,6 +68,7 @@ import {
   runCosts,
   shardFiles,
   TIDY_BUILD_DIR,
+  TIDY_DB_DIR,
   type TidyArgs,
   TidyUsageError,
   tidyArgv,
@@ -91,14 +93,19 @@ try {
 const { mode, jobs, shard, plan, enforced, extra } = args;
 const checks = enforced ? [enforcedChecks(await Bun.file(`${REPO_ROOT}/.clang-tidy`).text())] : [];
 
-const database = `${TIDY_BUILD_DIR}/compile_commands.json`;
-if (!plan && !existsSync(`${REPO_ROOT}/${database}`)) {
+const built = `${TIDY_BUILD_DIR}/compile_commands.json`;
+if (!plan && !existsSync(`${REPO_ROOT}/${built}`)) {
   fail(
-    `${database} is missing, so clang-tidy has no compile flags to parse with.\n` +
+    `${built} is missing, so clang-tidy has no compile flags to parse with.\n` +
       `Fix: bin/dev tidy, or: cmake --preset dev && cmake --build ${TIDY_BUILD_DIR} --target ulsp_generated`,
   );
   process.exit(1);
 }
+// What clang-tidy reads: the same flags, precompiled headers as text. Written before the run
+// begins, like the cache directory below: the copies are headers clang-tidy reads.
+const database = `${TIDY_DB_DIR}/compile_commands.json`;
+if (!plan)
+  await writePchFreeDatabase(`${REPO_ROOT}/${TIDY_BUILD_DIR}`, `${REPO_ROOT}/${TIDY_DB_DIR}`);
 // Made before the run begins: creating it moves its parent's change time, and a
 // header under that parent would then never be cached.
 if (!plan && extra.length === 0) mkdirSync(`${REPO_ROOT}/${TIDY_CACHE_DIR}`, { recursive: true });

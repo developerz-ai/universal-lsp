@@ -15,14 +15,6 @@ const PROBE =
   '#include <algorithm>\n#include <functional>\n#include <memory>\n#include <ranges>\n' +
   '#include <stop_token>\n#include <string>\n#include <unordered_map>\nint main() {}\n';
 
-/**
- * Reads a GCC-built precompiled header as the header it was built from. A dev tree GCC
- * compiled keeps GCC's `.gch` beside each `-include`d cmake_pch.hxx; clang cannot read one,
- * and the tree's `-Werror -Winvalid-pch` made that an error in every file whose flags came
- * from such a target. CI's tidy tree builds no header, so it parses the text, as this does.
- */
-export const IGNORE_GCC_PCH = '--extra-arg=-Wno-ignored-gch';
-
 export class TidyGccError extends Error {}
 
 /** Can the pinned clang-tidy parse the standard library it finds with `args`? */

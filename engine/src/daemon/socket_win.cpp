@@ -8,6 +8,7 @@
 // The blocking helpers wait on an event of their own whose low bit is set, so
 // no completion packet reaches the daemon's I/O context for them.
 #if defined(_WIN32)
+#include "daemon/pipe_patience_win.hpp"
 #include "daemon/socket.hpp"
 #include "daemon/socket_identity_win.hpp"
 #include "engine/core/error.hpp"
@@ -54,6 +55,7 @@ std::string os_error(DWORD code) {
 /// Closes a HANDLE; the one call site of CloseHandle in this file.
 void close_native(NativeHandle handle) {
     if (handle != nullptr && handle != INVALID_HANDLE_VALUE) {
+        patience().forget(handle);
         ::CloseHandle(handle);
     }
 }
@@ -113,7 +115,16 @@ std::optional<DWORD> blocking_io(NativeHandle handle, bool write, void* data, DW
             return std::nullopt;
         }
     }
-    ::WaitForSingleObject(event, INFINITE);
+    if (::WaitForSingleObject(event, patience().of(handle)) == WAIT_TIMEOUT) {
+        // A peer that accepted and never answers: cancel, and wait for the
+        // cancellation itself, or the kernel would write into `overlapped` and
+        // `data` after they are gone.
+        ::CancelIoEx(handle, &overlapped);
+        DWORD drained = 0;
+        (void)::GetOverlappedResult(handle, &overlapped, &drained, TRUE);
+        error = ERROR_TIMEOUT;
+        return std::nullopt;
+    }
     DWORD moved = 0;
     if (::GetOverlappedResult(handle, &overlapped, &moved, FALSE) == 0) {
         const DWORD code = ::GetLastError();
@@ -408,7 +419,11 @@ bool write_all(NativeHandle stream, std::string_view bytes) {
     return true;
 }
 
-void limit_waits(NativeHandle /*stream*/, std::chrono::milliseconds /*patience*/) {}
+void limit_waits(NativeHandle stream, std::chrono::milliseconds limit) {
+    // Below INFINITE: a limit that long is no limit, and must not mean "forever" by accident.
+    const auto ms = std::clamp<std::chrono::milliseconds::rep>(limit.count(), 0, INFINITE - 1);
+    patience().set(stream, static_cast<DWORD>(ms));
+}
 
 void close_write(NativeHandle stream) {
     // A zero-length message: the daemon's read completes with 0 bytes.

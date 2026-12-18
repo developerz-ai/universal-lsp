@@ -441,12 +441,15 @@ goes in others, with `@route.part` in place of `@definition.route`.
 | `@route.prefix` with `@route.path`                          | A region whose routes the path goes before. With `@route.binds`, the routes registered on that name (`api := r.Group("/api")`); with `@route.mounts`, those on that router or in the function of that name (`.nest("/api", users())`). |
 | `@route.prefix` with `@route.module` or `@route.controller` | What goes before the controllers named in the region, or the controller of the routes that name only an action.                                                                                                                        |
 | `(#set! route.resources "laravel")`                         | `rails`, `phoenix`, `laravel` or `laravel.api`: the seven routes of a resource; `@route.only` and `@route.except` hold the lists.                                                                                                      |
-| `(#set! route.text "get                                     | post ('/ (\"/")`                                                                                                                                                                                                                       | What a file must hold for the pattern to match: one of the words, then one of the tails, blanks between its characters skipped; no tail: the word is enough. `@GET` and `[get` stand right after that character, `@.get` in a decorator (`@app.get`), `!get` after no dot, `~outer` ends a longer word. Route patterns are a query of their own, run on such files only: they cost a tenth of an extraction. A pattern that says nothing is run on every file. |
+| `(#set! route.text "get                                     | post ('/ (\"/")`                                                                                                                                                                                                                       | What a file must hold for the pattern to match: one of the words, then one of the tails, blanks, comments between skipped; no tail: the word is enough. `@GET` and `[get` stand right after that character, `@.get` in a decorator (`@app.get`), `!get` after no dot, `~outer` ends a longer word. Route patterns are a query of their own, run on such files only: they cost a tenth of an extraction. A pattern that says nothing is run on every file. |
 | `@route.rails`                                              | A `routes.draw` block, read by Rails' own nesting rules (`analysis/src/extract/rails_routes.cpp`).                                                                                                                                     |
 
 A prefix is joined only when the same file states it. A router mounted by another
 file, Laravel's `/api` for `routes/api.php` or Django's `include()` leaves the path as
 this file writes it: it is then the end of the served path, not the whole.
+
+A router is the variable its name means where it is written, as the language's locals
+query tells: a parameter or an inner `api` of the same name is another router.
 
 Capture what states both ends. A path with no handler (`app.get("title")`, a test
 client's `client.get("/users")`) is not a route.
@@ -462,6 +465,9 @@ ends or the shape is not read yet:
   without the outer resource's path); Rails `mount`, `concern`, `devise_for`,
   `draw(:name)` files, and controllers whose file says an acronym (`MCPController`).
 - A Flask blueprint's prefix given to `register_blueprint`, Vapor paths in pieces.
+- A comment before a route's first argument (`app.get(/* x */ "/a", h)`): a pattern's
+  `.` anchors the path to the first named node, and a comment is one. Between the
+  router and its method, or after the path, a comment hides nothing.
 
 ## Completion
 

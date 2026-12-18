@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+
 namespace {
 
 using namespace ulsp::analysis::parse;
@@ -53,6 +55,29 @@ TEST(RoutePatterns, WhereAWordStandsNarrowsIt) {
     EXPECT_FALSE(found("!get {", "memo.get { call() }"));
     EXPECT_TRUE(found("~outer|app .get('/ .post('/", "userRouter\n  .post('/x', f)"));
     EXPECT_FALSE(found("~outer|app .get('/ .post('/", "client.get('/x') outer app.use('/x')"));
+}
+
+TEST(RoutePatterns, ACommentOrABlankInsideTheSyntaxHidesNoRoute) {
+    const auto found = [](std::string_view spec, std::string_view source) {
+        RouteText text;
+        text.need(spec);
+        return text.found_in(source);
+    };
+    EXPECT_TRUE(found("~outer|app .get('/", "router\n  // users\n  .get('/x', f)"));
+    EXPECT_TRUE(found("~outer|app .get('/", "app /* a */ . /* b */ get( /* c */ '/x', f)"));
+    EXPECT_TRUE(found("@.get ('/", "@app.get(  # one\n    '/x')"));
+    EXPECT_TRUE(found("app .get(\"/", "app -- the server\n  .get(\"/x\")"));
+    EXPECT_TRUE(found("[get (\"/", "#[ get(\"/x\")]"));
+    EXPECT_TRUE(found("@GET", "@ GET"));
+    EXPECT_TRUE(found("app .get('/", "app.get('/*', f)"));
+    EXPECT_TRUE(found("app .get('/", "app.get('//x', f)"));
+    EXPECT_FALSE(found("~outer|app .get('/", "app // .get('/x')\n"));
+    EXPECT_FALSE(found("~outer|app .get('/", "app /* .get('/x') */"));
+    EXPECT_FALSE(found("[get (\"/", "x = y\n get(\"/x\")"));
+    // A comment too long to look past lets the file through, and costs no more.
+    EXPECT_TRUE(found("app .get('/", "app /*" + std::string(2000, ' ') + "*/ .get('/x')"));
+    EXPECT_TRUE(found("app .get('/", "app // " + std::string(2000, 'x') + "\n.get('/x')"));
+    EXPECT_FALSE(found("app .get('/", "app // x"));
 }
 
 TEST(RoutePatterns, APatternThatSaysNothingIsAlwaysRun) {

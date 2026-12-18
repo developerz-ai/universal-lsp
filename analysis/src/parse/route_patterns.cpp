@@ -34,6 +34,39 @@ void split(std::string_view text, char separator, const F& each) {
     }
 }
 
+/// The longest comment a tail looks past: what is read after each word stays
+/// bounded, and the file is read once however many words a long comment follows.
+constexpr std::size_t kLongestComment = 1024;
+
+enum class Comment : std::uint8_t { none, skipped, too_long };
+
+/// Past a comment of any of the languages that starts `rest`: `// x`, `/* x */`,
+/// `# x`, `-- x`. What is no comment in one of them only lets more files
+/// through; a comment taken for code would hide a route.
+Comment skip_comment(std::string_view& rest) {
+    const bool block = rest.starts_with("/*");
+    if (!block && !rest.starts_with("//") && !rest.starts_with('#') && !rest.starts_with("--")) {
+        return Comment::none;
+    }
+    const auto near = rest.substr(0, kLongestComment);
+    const auto end = block ? near.find("*/", 2) : near.find('\n');
+    if (end == std::string_view::npos) {
+        if (near.size() == rest.size() && !block) {
+            rest = {}; // a line comment that ends the text
+            return Comment::skipped;
+        }
+        return Comment::too_long;
+    }
+    rest.remove_prefix(block ? end + 2 : end);
+    return Comment::skipped;
+}
+
+void skip_blanks(std::string_view& rest) {
+    while (!rest.empty() && is_space(rest.front())) {
+        rest.remove_prefix(1);
+    }
+}
+
 /// The value `pattern` sets for `route.text`, its escapes read.
 std::optional<std::string> needed_text(std::string_view pattern) {
     constexpr std::string_view key = "#set! route.text \"";
@@ -82,8 +115,10 @@ void RouteText::need(std::string_view spec) {
 bool RouteText::stands(std::string_view source, std::size_t start, const Word& word) {
     const auto before = start == 0 ? '\0' : source[start - 1];
     switch (word.place) {
-    case Place::after:
-        return before == word.before;
+    case Place::after: { // `@ GET`, `#[ get(`: blanks may stand between
+        const auto at = source.find_last_not_of(" \t\r\n", start == 0 ? 0 : start - 1);
+        return start != 0 && at != std::string_view::npos && source[at] == word.before;
+    }
     case Place::no_member:
         return before != '.';
     case Place::decorator: {
@@ -104,8 +139,17 @@ bool RouteText::follows(std::string_view source, std::size_t at, const Word& wor
     const auto holds = [&](std::string_view tail) {
         auto rest = source.substr(at);
         for (const char c : tail) {
-            while (!rest.empty() && is_space(rest.front())) {
-                rest.remove_prefix(1);
+            skip_blanks(rest);
+            // `'/*'` is a path: a comment is skipped only where `c` is not.
+            while (!rest.starts_with(c)) {
+                const auto comment = skip_comment(rest);
+                if (comment == Comment::too_long) {
+                    return true; // what follows it is not read: the file may hold one
+                }
+                if (comment == Comment::none) {
+                    break;
+                }
+                skip_blanks(rest);
             }
             if (!rest.starts_with(c)) {
                 return false;

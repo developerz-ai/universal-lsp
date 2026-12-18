@@ -5,6 +5,8 @@
 #include "def_attributes.hpp"
 #include "interner.hpp"
 
+#include <string_view>
+#include <unordered_map>
 #include <utility>
 
 namespace ulsp::analysis::extract::detail {
@@ -37,17 +39,20 @@ void Collector::find_routes() {
     if (routes_.empty()) {
         return;
     }
-    served_ = std::move(routes_).compose([&](std::string_view name) {
-        Span body;
-        bool several = false;
-        for (const auto& d : defs_) {
-            if ((d.kind == DefKind::function || d.kind == DefKind::method) &&
-                parse::node_text(d.name, source_) == name && span_of(d.node) != body) {
-                several = several || !body.empty();
-                body = span_of(d.node);
+    // The body of each function by its name: none when it names several.
+    std::unordered_map<std::string_view, Span> bodies;
+    for (const auto& d : defs_) {
+        if (d.kind == DefKind::function || d.kind == DefKind::method) {
+            const auto [it, first] =
+                bodies.try_emplace(parse::node_text(d.name, source_), span_of(d.node));
+            if (!first && it->second != span_of(d.node)) {
+                it->second = Span{};
             }
         }
-        return several ? Span{} : body;
+    }
+    served_ = std::move(routes_).compose([&](std::string_view name) {
+        const auto it = bodies.find(name);
+        return it == bodies.end() ? Span{} : it->second;
     });
     for (const auto& r : served_) {
         RawDef d{};

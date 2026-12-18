@@ -2,18 +2,36 @@
 // `resources` make of each line, by Rails' own rules. A line it does not read
 // (`mount`, `devise_for`, `concern`, a path built at run time) gives no route.
 #include "analysis/parse/parent_cache.hpp"
+#include "analysis/parse/ts_handles.hpp"
 #include "def_attributes.hpp"
 #include "routes.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <optional>
+#include <ranges>
 #include <utility>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
 
+/// `namespace`, `scope` and `resources` in one another: no real file comes
+/// near, and each one's paths are as long as the levels above it.
 constexpr int kDeepest = 64;
+
+/// The named children of `node`, in order: one cursor walk, not a search from
+/// the first child for each.
+std::vector<TSNode> named_children(TSNode node) {
+    std::vector<TSNode> out;
+    parse::TreeCursor cursor(node);
+    for (bool more = ts_tree_cursor_goto_first_child(cursor.get()); more;
+         more = ts_tree_cursor_goto_next_sibling(cursor.get())) {
+        if (const auto child = cursor.node(); ts_node_is_named(child)) {
+            out.push_back(child);
+        }
+    }
+    return out;
+}
 
 /// `admin/user_profiles` as `Admin::UserProfiles`.
 std::string class_path(std::string_view name) {
@@ -40,22 +58,34 @@ struct Scope {
     std::string controller; // of a `resources`, or `controller :x do`
     std::string member;     // the path of one of them, in a `resources`
     std::string nested;     // the path of what belongs to one of them
+    int depth = 0;          // the scopes this one is in
 };
 
 class Reader {
 public:
     explicit Reader(std::string_view source) : source_(source) {}
 
-    void block(TSNode node, const Scope& in, int depth) {
-        if (ts_node_is_null(node) || depth > kDeepest) {
-            return;
-        }
-        for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-            const auto child = ts_node_named_child(node, i);
-            if (type(child) == "call") {
-                call(child, in, depth + 1);
-            } else if (type(child) != "identifier") {
-                block(child, in, depth + 1); // `if Rails.env.development?`
+    /// Every line of `node` and of what is nested in it, in the order written,
+    /// with a stack of its own: how deep the source nests is no limit on it.
+    void read(TSNode node, const Scope& in) {
+        scopes_.push_back(in);
+        stack_.push_back({.node = node, .scope = 0, .call = false});
+        while (!stack_.empty()) {
+            const auto line = stack_.back();
+            stack_.pop_back();
+            if (line.call) {
+                const Scope there = scopes_[line.scope]; // a copy: scopes_ grows
+                call(line.node, there);
+                stack_.insert(stack_.end(), bodies_.rbegin(), bodies_.rend());
+                bodies_.clear();
+                continue;
+            }
+            const auto children = named_children(line.node);
+            for (const auto child : children | std::views::reverse) {
+                if (type(child) != "identifier") { // `if Rails.env.development?` is read
+                    stack_.push_back(
+                        {.node = child, .scope = line.scope, .call = type(child) == "call"});
+                }
             }
         }
     }
@@ -74,6 +104,12 @@ private:
         return ts_node_is_null(node) ? std::string_view{} : parse::node_text(node, source_);
     }
 
+    /// `"a#{b}"`: what it says is known when it runs. `'a#{b}'` says `a#{b}`.
+    static bool interpolated(TSNode string) {
+        const auto parts = named_children(string);
+        return std::ranges::any_of(parts, [](TSNode n) { return type(n) == "interpolation"; });
+    }
+
     /// `:users`, `"users"`; nullopt for what only running it tells.
     std::optional<std::string> word(TSNode node) const {
         if (ts_node_is_null(node)) {
@@ -82,7 +118,7 @@ private:
         if (type(node) == "simple_symbol") {
             return std::string(text(node).substr(1));
         }
-        if (type(node) == "string" && text(node).find("#{") == std::string_view::npos) {
+        if (type(node) == "string" && !interpolated(node)) {
             return std::string(unquote(text(node)));
         }
         return std::nullopt;
@@ -168,7 +204,7 @@ private:
         out_.push_back(std::move(route));
     }
 
-    void call(TSNode node, const Scope& in, int depth) {
+    void call(TSNode node, const Scope& in) {
         const auto name = text(field(node, "method"));
         const auto args = arguments(node);
         const auto body = field(node, "block");
@@ -185,20 +221,20 @@ private:
                 point(node, {}, {.method = "GET", .path = join_paths(in.path, {})}, *action, in);
             }
         } else if (name == "resources" || name == "resource") {
-            resources(node, name == "resource", args, body, in, depth);
+            resources(node, name == "resource", args, body, in);
         } else if (name == "namespace" || name == "scope" || name == "controller") {
-            inner(name, args, body, in, depth);
+            inner(name, args, body, in);
         } else if (name == "member") {
             auto there = in;
             there.path = in.member;
-            block(body, there, depth);
+            nest(body, there);
         } else if (name == "collection" || name == "constraints" || name == "defaults" ||
                    name == "authenticate" || name == "authenticated" || name == "unauthenticated") {
             auto there = in;
             if (name == "collection") {
                 there.nested = there.member = in.path;
             }
-            block(body, there, depth);
+            nest(body, there);
         }
     }
 
@@ -222,6 +258,9 @@ private:
         const auto to = word(option(args, "to"));
         const auto action = word(option(args, "action"));
         const auto controller = word(option(args, "controller"));
+        // `to: proc { }`, `action: "#{x}"`: a route, served by what only running it says.
+        const bool unread = (!ts_node_is_null(option(args, "to")) && !to) ||
+                            (!ts_node_is_null(option(args, "action")) && !action);
         const auto& base = in.member.empty()      ? in.path
                            : on == "collection"   ? in.path
                            : on == "member"       ? in.member
@@ -244,8 +283,8 @@ private:
             if (!path) {
                 continue;
             }
-            if (to || action) {
-                add(at, *path, to ? *to : *action);
+            if (to || action || unread) {
+                add(at, *path, unread ? std::string_view{} : to ? *to : *action);
                 continue;
             }
             auto bare = std::string_view(*path);
@@ -269,8 +308,7 @@ private:
         }
     }
 
-    void resources(TSNode node, bool one, const Arguments& args, TSNode body, const Scope& in,
-                   int depth) {
+    void resources(TSNode node, bool one, const Arguments& args, TSNode body, const Scope& in) {
         const auto only = words(option(args, "only"));
         const auto except = words(option(args, "except"));
         const auto base = in.member.empty() || in.path == in.member ? in.path : in.nested;
@@ -300,12 +338,11 @@ private:
                 }
                 serve(node, at, std::move(r), there, there.controller);
             }
-            block(body, there, depth);
+            nest(body, there);
         }
     }
 
-    void inner(std::string_view name, const Arguments& args, TSNode body, const Scope& in,
-               int depth) {
+    void inner(std::string_view name, const Arguments& args, TSNode body, const Scope& in) {
         auto there = in;
         const auto first = args.plain.empty() ? std::nullopt : word(args.plain.front());
         if (!args.plain.empty() && !first) {
@@ -329,29 +366,56 @@ private:
         there.member.clear();
         there.nested.clear();
         there.module = under(in.module, module.value_or(""));
-        block(body, there, depth);
+        nest(body, there);
     }
+
+    /// The lines of `body` are read in `there`, after the call's own.
+    void nest(TSNode body, Scope there) {
+        if (ts_node_is_null(body) || there.depth == kDeepest) {
+            return;
+        }
+        ++there.depth;
+        scopes_.push_back(std::move(there));
+        bodies_.push_back({.node = body, .scope = scopes_.size() - 1, .call = false});
+    }
+
+    /// A node to read, and the scope it is read in.
+    struct Line {
+        TSNode node;
+        std::size_t scope; // into scopes_
+        bool call;         // a line of its own, not what holds them
+    };
 
     std::string_view source_;
     std::vector<RawRoute> out_;
+    std::vector<Scope> scopes_;
+    std::vector<Line> stack_;  // what is still to read, the next on top
+    std::vector<Line> bodies_; // what the call just read nests, in order
 };
 
 } // namespace
 
 std::vector<RawRoute> rails_routes(TSNode block, std::string_view source) {
+    const auto field = [](TSNode node, std::string_view name) {
+        return ts_node_is_null(node)
+                   ? TSNode{}
+                   : ts_node_child_by_field_name(node, name.data(),
+                                                 static_cast<std::uint32_t>(name.size()));
+    };
+    const auto text = [&](TSNode node) {
+        return ts_node_is_null(node) ? std::string_view{} : parse::node_text(node, source);
+    };
     // `Admin::Engine.routes.draw`: an engine's controllers are in its module.
     Scope in;
-    constexpr std::string_view field = "receiver";
-    const auto receiver = ts_node_child_by_field_name(parse::parent_of(block), field.data(),
-                                                      static_cast<std::uint32_t>(field.size()));
-    if (!ts_node_is_null(receiver)) {
-        const auto on = parse::node_text(receiver, source);
-        if (const auto engine = on.find("::Engine."); engine != std::string_view::npos) {
-            in.module = std::string(on.substr(0, engine));
-        }
+    const auto routes = field(parse::parent_of(block), "receiver");
+    const auto engine = field(routes, "receiver");
+    if (text(field(routes, "method")) == "routes" && !ts_node_is_null(engine) &&
+        std::string_view(ts_node_type(engine)) == "scope_resolution" &&
+        text(field(engine, "name")) == "Engine") {
+        in.module = std::string(text(field(engine, "scope")));
     }
     Reader reader(source);
-    reader.block(block, in, 0);
+    reader.read(block, in);
     return reader.take();
 }
 

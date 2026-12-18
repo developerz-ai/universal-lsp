@@ -5,8 +5,9 @@
 // text can hold one.
 //
 // Which those are, each pattern says: `(#set! route.text "get|post ('/ (\"/")`,
-// one of the words, then one of the tails. Blanks between a tail's characters
-// are skipped in the source; without tails the word is enough. What a word
+// one of the words, then one of the tails. Blanks and comments between a
+// tail's characters are skipped in the source; without tails the word is
+// enough. What a word
 // starts with narrows it: `@GET` and `[get` come right after that character,
 // `@.get` in a decorator (`@app.get`), `!get` after no dot, `~outer` ends a
 // longer word. A pattern that says nothing is run on every file.

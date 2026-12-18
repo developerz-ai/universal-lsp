@@ -119,7 +119,7 @@ const CompiledQuery& Queries::routes() const {
                                    "this language's facts query has no route pattern",
                                    "ask has_routes() first");
     }
-    std::call_once(c.routes_once, [&c] {
+    c.routes_once.call([&c] {
         auto query = std::make_unique<const CompiledQuery>(
             c.language, c.routes, c.name + " facts query, patterns of routes");
         validate_vocabulary(*query);

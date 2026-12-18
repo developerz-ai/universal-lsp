@@ -82,8 +82,12 @@ std::string join_paths(std::string_view before, std::string_view path) {
     while (before.ends_with('/')) {
         before.remove_suffix(1);
     }
-    if (path.empty() || path == "/") {
-        return before.empty() ? "/" : join_paths({}, before);
+    if (path.empty() || path == "/") { // `before` alone, from the root
+        if (before.empty()) {
+            return "/";
+        }
+        return before.starts_with('^') || before.starts_with('/') ? std::string(before)
+                                                                  : "/" + std::string(before);
     }
     std::string out(before);
     if (!out.empty() && !out.starts_with('/')) {

@@ -25,6 +25,7 @@ add_library(ulsp_analysis STATIC
     src/extract/rails_routes.cpp
     src/extract/roles.cpp
     src/extract/route_names.cpp
+    src/extract/route_routers.cpp
     src/extract/routes.cpp
     src/extract/collector_routes.cpp
     src/extract/def_attributes.cpp

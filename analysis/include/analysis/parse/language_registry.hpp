@@ -26,6 +26,7 @@
 #include "analysis/parse/extractor_version.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/route_patterns.hpp"
+#include "engine/core/once.hpp"
 #include "engine/plugin/compile_rules.hpp"
 #include "engine/plugin/content_markers.hpp"
 
@@ -149,7 +150,7 @@ private:
         std::string name;   // the language's, for the route query's errors
         std::string routes; // its text
         RouteText route_text;
-        mutable std::once_flag routes_once;
+        mutable core::Once routes_once;
         mutable std::unique_ptr<const CompiledQuery> route_query;
     };
 

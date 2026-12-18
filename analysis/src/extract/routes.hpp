@@ -13,9 +13,15 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/query_runner.hpp"
 
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::extract::detail {
@@ -71,6 +77,32 @@ public:
 
     bool empty() const { return routes_.empty(); }
 
+    /// Some route is registered on a router this file may name by a variable.
+    bool names_routers() const;
+
+    /// Which variable each router's name added since the last call means where
+    /// it is written: `site(node)` is the position of its binding by the
+    /// language's locals query, nullopt for none. Without this, a name is
+    /// every router of that name.
+    template <class Site>
+    void bind(const Site& site) {
+        const auto add = [&](TSNode node) {
+            if (!ts_node_is_null(node)) {
+                const std::optional<std::uint32_t> at = site(node);
+                bound_.insert_or_assign(ts_node_start_byte(node), at ? *at : kUnbound);
+            }
+        };
+        for (; bound_routes_ < routes_.size(); ++bound_routes_) {
+            add(routes_[bound_routes_].on);
+        }
+        for (; bound_prefixes_ < prefixes_.size(); ++bound_prefixes_) {
+            const auto& p = prefixes_[bound_prefixes_];
+            add(p.on);
+            add(p.binds);
+            add(p.mounts);
+        }
+    }
+
     /// Merges the parts, joins prefixes and names each route; in document
     /// order. `function_body`: the range of the function called `name`, empty
     /// when the file has none or several.
@@ -83,20 +115,41 @@ public:
     }
 
 private:
+    static constexpr std::uint64_t kUnbound = std::numeric_limits<std::uint64_t>::max();
+
+    /// A router: its name, and the variable that name means where it is written.
+    using Router = std::pair<std::string_view, std::uint64_t>;
+
     std::string_view text(TSNode node) const;
+    Router router(TSNode name) const;
+    /// For each route, the indexes of the `regions` that hold it: one sweep.
+    std::vector<std::vector<std::uint32_t>> holders(std::span<const Span> regions) const;
+    void index_routers();
     std::string literal(TSNode node) const;
     std::vector<std::string> words(std::span<const TSNode> lists) const;
     std::vector<RawRoute> compose_all() &&;
     void merge();
-    std::string prefix_of(const RawRoute& route) const;
-    std::string router_prefix(std::string_view name, std::uint32_t at, int depth) const;
-    void serve(RawRoute& route) const;
-    void name_controller(const RawRoute& route, ServedPath& out) const;
+    std::string prefix_of(const RawRoute& route, std::span<const std::uint32_t> around) const;
+    std::string router_prefix(TSNode on, std::uint32_t at, bool self, int depth) const;
+    void serve(RawRoute& route, std::span<const std::uint32_t> around,
+               std::span<const std::uint32_t> named) const;
+    void name_controller(const RawRoute& route, std::span<const std::uint32_t> named,
+                         ServedPath& out) const;
 
     std::string_view source_;
     std::vector<RawRoute> routes_;
     std::vector<RawPrefix> prefixes_;
     std::vector<Span> mounted_; // per prefix: the body of the function it mounts
+
+    std::unordered_map<std::uint32_t, std::uint64_t> bound_; // by a name's start: its variable
+    std::size_t bound_routes_ = 0;
+    std::size_t bound_prefixes_ = 0;
+    /// The routers each prefix makes, in the order written; those made of a
+    /// name of their own (`api := api.Group(...)`), by name alone too.
+    std::map<Router, std::vector<const RawPrefix*>> made_;
+    std::map<std::string_view, std::vector<const RawPrefix*>> made_by_name_;
+    /// The prefix that mounts each router, null when two do.
+    std::map<Router, const RawPrefix*> mounted_by_;
 };
 
 /// The routes of one Rails `routes.draw do ... end` block, paths whole and

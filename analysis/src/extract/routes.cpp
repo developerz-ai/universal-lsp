@@ -1,5 +1,6 @@
 #include "routes.hpp"
 
+#include "analysis/parse/ts_handles.hpp"
 #include "collector_nodes.hpp"
 #include "def_attributes.hpp"
 
@@ -11,9 +12,6 @@
 
 namespace ulsp::analysis::extract::detail {
 namespace {
-
-/// Prefixes of prefixes (`v1 := api.Group("/v1")`), and no cycle.
-constexpr int kMostRouters = 8;
 
 std::uint32_t width(Span s) {
     return s.end - s.begin;
@@ -36,16 +34,36 @@ std::string Routes::literal(TSNode node) const {
     return std::string(unquote(text(node)));
 }
 
-/// The words in lists of them: `[:index, :show]`, `['index', 'show']`, `%i[index show]`.
+/// The words in lists of them, `[:index, :show]`, `['index', 'show']`,
+/// `%i[index show]`: from the leaves of their syntax, comments left out.
 std::vector<std::string> Routes::words(std::span<const TSNode> lists) const {
     std::vector<std::string> out;
-    for (const auto list : lists) {
+    const auto split = [&](std::string_view leaf) {
         std::string word;
-        for (const char c : std::string(text(list)) + " ") {
+        for (const char c : leaf) {
             if (std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_') {
                 word += c;
             } else if (!word.empty()) {
                 out.push_back(std::exchange(word, {}));
+            }
+        }
+        if (!word.empty()) {
+            out.push_back(std::move(word));
+        }
+    };
+    for (const auto list : lists) {
+        parse::TreeCursor cursor(list);
+        for (bool more = true; more;) {
+            const auto node = cursor.node();
+            const bool comment = ts_node_is_extra(node);
+            if (!comment && ts_tree_cursor_goto_first_child(cursor.get())) {
+                continue;
+            }
+            if (!comment) {
+                split(text(node));
+            }
+            while (!(more = ts_tree_cursor_goto_next_sibling(cursor.get())) &&
+                   ts_tree_cursor_goto_parent(cursor.get())) {
             }
         }
     }
@@ -157,60 +175,21 @@ void Routes::merge() {
     routes_ = std::move(out);
 }
 
-/// What goes before the paths registered on the router called `name` at byte
-/// `at`: where it was made, and where this file mounts it.
-std::string Routes::router_prefix(std::string_view name, std::uint32_t at, int depth) const {
-    if (name.empty() || depth == kMostRouters) {
-        return {};
-    }
-    const RawPrefix* made = nullptr; // the last before `at`: a name is used again
-    const RawPrefix* mounted = nullptr;
-    bool twice = false;
-    for (const auto& p : prefixes_) {
-        if (text(p.binds) == name && ts_node_start_byte(p.region) < at) {
-            made =
-                made == nullptr || ts_node_start_byte(p.region) > ts_node_start_byte(made->region)
-                    ? &p
-                    : made;
-        }
-        if (text(p.mounts) == name) {
-            twice = twice || mounted != nullptr;
-            mounted = &p;
-        }
-    }
-    std::string out = made == nullptr ? std::string{} : literal(made->path);
-    if (made != nullptr && !ts_node_is_null(made->on) && text(made->on) != name) {
-        const auto outer =
-            router_prefix(text(made->on), ts_node_start_byte(made->region), depth + 1);
-        out = outer.empty() ? out : join_paths(outer, out);
-    }
-    if (mounted != nullptr && !twice) { // mounted in two places: it has no one path
-        auto outer = literal(mounted->path);
-        if (!ts_node_is_null(mounted->on) && text(mounted->on) != name) {
-            const auto above =
-                router_prefix(text(mounted->on), ts_node_start_byte(mounted->region), depth + 1);
-            outer = above.empty() ? outer : join_paths(above, outer);
-        }
-        out = out.empty() ? outer : join_paths(outer, out);
-    }
-    return out;
-}
-
-std::string Routes::prefix_of(const RawRoute& route) const {
+std::string Routes::prefix_of(const RawRoute& route, std::span<const std::uint32_t> holding) const {
     struct Around {
         Span region;
         std::string path;
     };
 
     std::vector<Around> around;
-    for (std::size_t i = 0; i < prefixes_.size(); ++i) {
+    for (const auto i : holding) {
         const auto& p = prefixes_[i];
         const bool named = !ts_node_is_null(p.binds) || !ts_node_is_null(p.mounts);
         const auto region = named ? mounted_[i] : span_of(p.region);
         // `@RequestMapping({"/a", "/b"})`: two paths for one region, shown by the first.
         const bool again =
             std::ranges::any_of(around, [&](const Around& a) { return a.region == region; });
-        if (region.empty() || !contains(region, route.node) || ts_node_is_null(p.path) || again) {
+        if (ts_node_is_null(p.path) || again) {
             continue;
         }
         auto path = literal(p.path);
@@ -231,11 +210,12 @@ std::string Routes::prefix_of(const RawRoute& route) const {
     for (const auto& a : around) {
         out = out.empty() ? a.path : join_paths(out, a.path);
     }
-    const auto own = router_prefix(text(route.on), ts_node_start_byte(route.node), 0);
+    const auto own = router_prefix(route.on, ts_node_start_byte(route.node), false, 0);
     return out.empty() ? own : own.empty() ? out : join_paths(out, own);
 }
 
-void Routes::name_controller(const RawRoute& route, ServedPath& out) const {
+void Routes::name_controller(const RawRoute& route, std::span<const std::uint32_t> named,
+                             ServedPath& out) const {
     out.controller = literal(route.controller);
     if (out.action.empty()) {
         out.action = literal(route.action);
@@ -250,11 +230,8 @@ void Routes::name_controller(const RawRoute& route, ServedPath& out) const {
     }
     // The scopes around it, innermost first.
     std::vector<const RawPrefix*> around;
-    for (const auto& p : prefixes_) {
-        if ((!ts_node_is_null(p.module) || !ts_node_is_null(p.controller)) &&
-            contains(span_of(p.region), route.node)) {
-            around.push_back(&p);
-        }
+    for (const auto i : named) {
+        around.push_back(&prefixes_[i]);
     }
     std::ranges::sort(around, {}, [](const RawPrefix* p) { return width(span_of(p->region)); });
     for (const auto* p : around) {
@@ -271,7 +248,8 @@ void Routes::name_controller(const RawRoute& route, ServedPath& out) const {
     }
 }
 
-void Routes::serve(RawRoute& route) const {
+void Routes::serve(RawRoute& route, std::span<const std::uint32_t> around,
+                   std::span<const std::uint32_t> named) const {
     std::string methods;
     for (const auto node : route.methods) {
         const auto method = http_method(text(node));
@@ -282,7 +260,7 @@ void Routes::serve(RawRoute& route) const {
     if (methods.empty()) { // `HandleFunc`, `route`, `all`
         methods = route.method.empty() ? "ANY" : route.method;
     }
-    const auto before = route.whole ? std::string{} : prefix_of(route);
+    const auto before = route.whole ? std::string{} : prefix_of(route, around);
     if (route.paths.empty() && before.empty() && route.handlers.empty()) {
         return; // `get { ... }` under no path: not known to be a route
     }
@@ -307,13 +285,13 @@ void Routes::serve(RawRoute& route) const {
         }
         one.path = join_paths(before, path);
         if (route.resources.empty()) {
-            name_controller(route, one);
+            name_controller(route, named, one);
             route.served.push_back(std::move(one));
             continue;
         }
         for (auto& r :
              resource_routes(route.resources, one.path, words(route.only), words(route.except))) {
-            name_controller(route, r);
+            name_controller(route, named, r);
             route.served.push_back(std::move(r));
         }
     }
@@ -321,9 +299,23 @@ void Routes::serve(RawRoute& route) const {
 
 std::vector<RawRoute> Routes::compose_all() && {
     merge();
-    for (auto& r : routes_) {
-        if (r.served.empty()) {
-            serve(r);
+    index_routers();
+    // Where each prefix holds routes, and where each that names a controller does.
+    std::vector<Span> regions(prefixes_.size());
+    std::vector<Span> naming(prefixes_.size());
+    for (std::size_t i = 0; i < prefixes_.size(); ++i) {
+        const auto& p = prefixes_[i];
+        const bool named = !ts_node_is_null(p.binds) || !ts_node_is_null(p.mounts);
+        regions[i] = named ? mounted_[i] : span_of(p.region);
+        if (!ts_node_is_null(p.module) || !ts_node_is_null(p.controller)) {
+            naming[i] = span_of(p.region);
+        }
+    }
+    const auto around = holders(regions);
+    const auto named = holders(naming);
+    for (std::size_t r = 0; r < routes_.size(); ++r) {
+        if (routes_[r].served.empty()) {
+            serve(routes_[r], around[r], named[r]);
         }
     }
     std::erase_if(routes_, [](const RawRoute& r) { return r.served.empty(); });

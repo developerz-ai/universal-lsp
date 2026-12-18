@@ -9,6 +9,13 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#if defined(__APPLE__)
+#include <sys/acl.h>
+#include <sys/types.h>
+
+#include <memory>
+#include <type_traits>
+#endif
 #include <unistd.h>
 
 #include <algorithm>
@@ -118,6 +125,13 @@ constinit std::atomic<bool> installed{false};
 /// creates its file relative to it. Never closed: a crash during exit is
 /// recorded too, and a closed number could be reused for another directory.
 constinit std::atomic<int> crash_directory{-1};
+#if defined(__APPLE__)
+/// An empty extended ACL, as a filesec built at install: `fchmodx_np` hands it to
+/// the kernel as it is, where acl_set_fd_np would build one per call. Applied to
+/// each crash file before it is written, so an entry the directory passes on to
+/// new files (an inheritable grant added after install) never reaches one.
+constinit filesec_t no_extended_acl = nullptr;
+#endif
 
 std::uint64_t now_ms() noexcept {
     timespec t{};
@@ -151,7 +165,17 @@ int open_in_private_directory(const char* name) noexcept {
     if (directory < 0 || !is_private(directory)) {
         return -1;
     }
-    return ::openat(directory, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    const int file =
+        ::openat(directory, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+#if defined(__APPLE__)
+    if (file >= 0 && (no_extended_acl == nullptr || ::fchmodx_np(file, no_extended_acl) != 0)) {
+        // Inherited entries it cannot shed: it goes, empty. The descriptor stays
+        // open; the process is ending.
+        (void)::unlinkat(directory, name, 0);
+        return -1;
+    }
+#endif
+    return file;
 }
 
 /// Creates the crash file; -1 when that fails.
@@ -289,7 +313,6 @@ void* use_signal_stack() noexcept {
     return memory;
 }
 
-/// False when a path is longer than there is room for.
 /// Makes the crash directory, owner-only, and holds it open once it proves ours
 /// and private. Not: the handler records nothing.
 void hold_directory(const std::filesystem::path& dir) {
@@ -297,9 +320,21 @@ void hold_directory(const std::filesystem::path& dir) {
         return; // nowhere to record: the handler writes nothing
     }
     const auto owned = core::OwnedDir::open(dir);
-    if (owned) {
-        crash_directory = ::fcntl(owned->native(), F_DUPFD_CLOEXEC, 0);
+    if (!owned) {
+        return;
     }
+#if defined(__APPLE__)
+    const std::unique_ptr<std::remove_pointer_t<acl_t>, decltype([](acl_t a) { ::acl_free(a); })>
+        empty(::acl_init(0));
+    filesec_t security = ::filesec_init();
+    acl_t entries = empty.get();
+    if (!empty || security == nullptr ||
+        ::filesec_set_property(security, FILESEC_ACL, &entries) != 0) {
+        return; // a crash file could inherit what it must not: none is written
+    }
+    no_extended_acl = security; // for the life of the process
+#endif
+    crash_directory = ::fcntl(owned->native(), F_DUPFD_CLOEXEC, 0);
 }
 
 } // namespace

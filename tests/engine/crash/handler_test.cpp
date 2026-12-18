@@ -7,6 +7,10 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <membership.h>
+#include <sys/acl.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -216,6 +220,47 @@ TEST_F(CrashHandler, FilesAreBoundedInNumber) {
     EXPECT_EQ(c.files.size(), ulsp::crash::max_crash_files + 1);
     EXPECT_EQ(c.files.back().name, "crash-1000000015-7.txt");
 }
+
+#if defined(__APPLE__)
+// An entry the directory passes on to new files never reaches a crash file: the
+// handler gives each an empty extended ACL before writing it. A deny-only entry
+// passes the check at start, so the handler is what stands between it and the
+// file; an allowing one added after start gets the same treatment.
+TEST_F(CrashHandler, ACrashFileInheritsNoAclEntry) {
+    fs::create_directories(dir_);
+    fs::permissions(dir_, fs::perms::owner_all);
+    acl_t acl = ::acl_init(1);
+    acl_entry_t entry = nullptr;
+    acl_permset_t perms = nullptr;
+    acl_flagset_t flags = nullptr;
+    uuid_t everyone{};
+    ASSERT_EQ(::mbr_gid_to_uuid(12, everyone), 0); // the group "everyone"
+    ASSERT_EQ(::acl_create_entry(&acl, &entry), 0);
+    ASSERT_EQ(::acl_set_tag_type(entry, ACL_EXTENDED_DENY), 0);
+    ASSERT_EQ(::acl_set_qualifier(entry, everyone), 0);
+    ASSERT_EQ(::acl_get_permset(entry, &perms), 0);
+    ASSERT_EQ(::acl_add_perm(perms, ACL_WRITE_EXTATTRIBUTES), 0);
+    ASSERT_EQ(::acl_set_permset(entry, perms), 0);
+    ASSERT_EQ(::acl_get_flagset_np(entry, &flags), 0);
+    ASSERT_EQ(::acl_add_flag_np(flags, ACL_ENTRY_FILE_INHERIT), 0);
+    ASSERT_EQ(::acl_add_flag_np(flags, ACL_ENTRY_ONLY_INHERIT), 0);
+    ASSERT_EQ(::acl_set_flagset_np(entry, flags), 0);
+    const int set = ::acl_set_file(dir_.c_str(), ACL_TYPE_EXTENDED, acl);
+    ::acl_free(acl);
+    ASSERT_EQ(set, 0);
+
+    const Crash c = crash("null");
+    ASSERT_EQ(c.files.size(), 1U);
+    acl_t inherited = ::acl_get_file((dir_ / c.files[0].name).c_str(), ACL_TYPE_EXTENDED);
+    acl_entry_t first = nullptr;
+    const bool any =
+        inherited != nullptr && ::acl_get_entry(inherited, ACL_FIRST_ENTRY, &first) == 0;
+    if (inherited != nullptr) {
+        ::acl_free(inherited);
+    }
+    EXPECT_FALSE(any) << "the crash file kept an inherited ACL entry";
+}
+#endif
 
 // The directory is made and checked at start (its ACL cannot be checked in a
 // signal handler); a process that does not crash leaves it empty.

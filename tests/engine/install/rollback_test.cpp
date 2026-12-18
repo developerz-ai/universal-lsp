@@ -10,6 +10,7 @@
 #include <unistd.h>
 #endif
 
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -91,17 +92,25 @@ TEST_P(RollbackTest, ARollbackSettlesAnUpdateKilledAfterItsJournal) {
     const fs::path record = records_ / "claude" / "record.json";
     ASSERT_NE(slurp(record).find("\"previous\""), std::string::npos) << slurp(record);
 
-    // An installed binary with one an update replaced beside it.
+    // An installed binary with the one an update replaced beside it, told apart
+    // by bytes appended to the older one (an executable runs with them).
     const fs::path bin = root_.path() / "bin";
     fs::create_directories(bin);
     fs::copy_file(ULSP_BINARY, bin / "ulsp");
     fs::copy_file(ULSP_BINARY, bin / ".ulsp.previous");
+    std::ofstream(bin / ".ulsp.previous", std::ios::binary | std::ios::app)
+        << "\nthe previous build\n";
+    const std::string current = slurp(bin / "ulsp");
+    const std::string previous = slurp(bin / ".ulsp.previous");
+    ASSERT_NE(current, previous);
     ASSERT_EQ(ulsp(bin / "ulsp", {"update", "--rollback"}), 0);
+    EXPECT_TRUE(slurp(bin / "ulsp") == previous) << "the previous build is not the active one";
+    EXPECT_TRUE(slurp(bin / ".ulsp.previous") == current) << "the replaced build is not kept";
 
     const std::string settled = slurp(record);
     EXPECT_EQ(settled.find("\"previous\""), std::string::npos) << settled;
     EXPECT_EQ(settled.find("\"applied\":false"), std::string::npos) << settled;
-    // The binary now in place reads it, and gives the user's file back.
+    // The rolled-back build, now in place, reads it and gives the user's file back.
     ASSERT_EQ(ulsp(bin / "ulsp", {"uninstall", "--client", "claude"}), 0);
     EXPECT_EQ(snapshot(env_.home), before);
 }

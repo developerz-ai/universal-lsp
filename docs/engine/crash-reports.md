@@ -86,14 +86,20 @@ allowed to end the process mid-write).
 
 Every file ulsp writes that a user may share or that holds crash data is created owner-only
 from the start (`core::NewFile`: `0600`, on Windows an explicit owner-only DACL), never
-through a link. The crash directory is opened once as `core::OwnedDir`, which refuses a link
-and a directory anybody else can write: POSIX mode bits (on Linux they carry a POSIX ACL's
-mask, so no ACL entry can write past them), on macOS also no extended ACL entry that
-allows anything (only deny entries are trusted), on Windows owned by the user and writable by nobody but them, SYSTEM
-and Administrators. Everything in it is reached relative to that handle, never through a
-path (`openat`, `unlinkat`, `renameat`; on Windows `NtCreateFile` with the handle as root,
-deletion and rename through the entry's own handle): a `crashes`, or a junction above it,
-swapped for a link to elsewhere prunes and reads nothing there. Only a name the handler writes
+through a link. The crash directory is opened once as `core::OwnedDir`, and what is checked is
+the directory that open reaches: the last name itself is a directory, not a link (`O_NOFOLLOW`,
+`FILE_FLAG_OPEN_REPARSE_POINT`); it is owned by the user; nobody else can write it, by its
+mode bits (on Linux they carry a POSIX ACL's mask, so no ACL entry can write past them), on
+macOS also by its extended ACL (only deny entries are trusted), on Windows by its DACL (write
+access for nobody but the user, SYSTEM and Administrators). The names above it are resolved
+as usual at that moment: a directory a link or junction leads to is used when it passes
+those checks. The guarantee is about what changes after the handle is open: everything in
+the directory is reached relative to it, never through a path (`openat`, `unlinkat`,
+`renameat`; on Windows `NtCreateFile` with the handle as root, deletion and rename through
+the entry's own handle), so swapping the directory's name, or a link or junction above it,
+for one leading elsewhere moves nothing that is read, pruned or written. On macOS each crash
+file is also given an empty extended ACL before it is written, so an entry the directory
+would pass on to new files, added after the check, never reaches one. Only a name the handler writes
 is a crash file (`crash-<seconds>-<pid>.txt`, one formatter and one parser in `crash/`), and
 the report shows a crash's checked fields, never a file name. A log or a crash file is read
 only when it is a regular file, opened non-blocking (`core::read_regular_file`): never a

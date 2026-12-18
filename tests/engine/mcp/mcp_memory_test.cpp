@@ -162,7 +162,10 @@ std::int64_t growth_per_round(const std::vector<std::int64_t>& samples) {
     const auto middle = first.begin() + ends / 2;
     std::ranges::nth_element(first, middle);
     const std::int64_t last = *std::min_element(samples.end() - ends, samples.end());
-    return (last - *middle) / static_cast<std::int64_t>(samples.size() - end_rounds);
+    // From the start window's middle round to the end window's first: the
+    // rounds a steady leak has to grow from one level to the other.
+    const auto span = static_cast<std::int64_t>(samples.size() - end_rounds - end_rounds / 2);
+    return (last - *middle) / span;
 }
 
 class McpMemoryTest : public McpFixture {
@@ -256,6 +259,14 @@ TEST(GrowthPerRound, AFlatHeapWithNoiseIsNoGrowth) {
 
 TEST(GrowthPerRound, ALeakOf512BytesARoundFails) {
     EXPECT_GE(growth_per_round(flat_with_noise(512)), max_growth_per_round);
+}
+
+TEST(GrowthPerRound, ASteadyLeakJustOverBudgetFails) {
+    std::vector<std::int64_t> s;
+    for (int i = 0; i <= measured_rounds; ++i) {
+        s.push_back(4'000'000 + (max_growth_per_round + 4) * i);
+    }
+    EXPECT_EQ(growth_per_round(s), max_growth_per_round + 4);
 }
 
 TEST(GrowthPerRound, APeriodicLeakFailsWhateverItsPhase) {

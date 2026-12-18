@@ -163,6 +163,7 @@ RustUses::RustUses(StringPool& strings, const extract::FileFacts& facts) {
                 open.empty() ? std::string_view{} : facts.str(defs.qualified_name[open.back()]);
             use.in_block = !seen.empty() && seen.end != module_end;
             use.reexport = imports.reexport[row] != 0;
+            use.restriction = facts.str(imports.restriction[row]);
             use.conditional = imports.conditional[row] != 0;
             if (use.path.size() == 1 && !use.glob && imports.bound_count[row] == 1) {
                 // `extern crate a as b;`: the name is no part of the spec.
@@ -292,6 +293,63 @@ bool RustLayout::inside(const RustSpace& inner, const RustSpace& outer) {
     }
     const auto dir = module_dir(outer);
     return dir.empty() || module_dir(inner).starts_with(dir + "/");
+}
+
+int RustLayout::distance(const RustSpace& inner, const RustSpace& outer) {
+    if (inside(inner, outer)) {
+        return 0;
+    }
+    const auto& crate = this->crate(outer.file);
+    const auto& theirs = this->crate(inner.file);
+    if (!crate || !theirs || crate->dir != theirs->dir) {
+        return kFar;
+    }
+    const auto there = module_dir(inner);
+    auto dir = module_dir(outer);
+    for (int up = 1; dir != crate->dir && !dir.empty(); ++up) {
+        dir = std::string(paths::dirname(dir));
+        if (dir == crate->dir || there == dir || there.starts_with(dir + "/")) {
+            return up;
+        }
+    }
+    return kFar;
+}
+
+int RustLayout::reach(const RustSpace& space, std::string_view restriction) {
+    std::vector<std::string_view> path;
+    for (auto rest = restriction; !rest.empty();) {
+        const auto cut = rest.find("::");
+        path.push_back(rest.substr(0, cut));
+        rest = cut == std::string_view::npos ? std::string_view{} : rest.substr(cut + 2);
+    }
+    if (path.empty()) {
+        return 0;
+    }
+    if (path.front() == "self" || path.front() == "super") {
+        int up = 0;
+        for (const auto segment : path) {
+            if (segment == "super") {
+                ++up;
+            } else if (segment != "self") {
+                return 0; // `super::a`: no module above this one
+            }
+        }
+        return up;
+    }
+    // `crate::a::b`; a path from the root of the crate in 2015 (`a::b`) too.
+    const auto& crate = this->crate(space.file);
+    if (!crate) {
+        return 0;
+    }
+    const auto from_root = static_cast<int>(path.size()) - (path.front() == "crate" ? 1 : 0);
+    const auto dir = module_dir(space);
+    int depth = 0;
+    if (dir != crate->dir) {
+        const auto below =
+            std::string_view(dir).substr(crate->dir.empty() ? 0 : crate->dir.size() + 1);
+        depth = 1 + static_cast<int>(std::ranges::count(below, '/'));
+    }
+    return std::max(depth - from_root, 0);
 }
 
 } // namespace ulsp::analysis::resolve

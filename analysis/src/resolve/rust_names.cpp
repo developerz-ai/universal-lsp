@@ -240,7 +240,7 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
             const auto one = level.glob ? ws_.rust.through(file_, use, text, need, trace)
                                         : ws_.rust.path(here, use.path, need, use.bound, trace);
             missed = missed || one.refs.empty();
-            conditional = conditional || (use.conditional && !one.refs.empty());
+            conditional = conditional || use.conditional; // a crate not indexed too
             found.add(one);
         }
         if (level.glob && found.refs.empty()) {

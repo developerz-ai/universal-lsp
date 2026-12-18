@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -36,6 +37,9 @@ struct RustUse {
     /// In a block, not among the module's items: that block's own.
     bool in_block = false;
     bool reexport = false;
+    /// `pub(super) use`, `pub(in crate::a) use`: the module it is shown in, as
+    /// written (FileFacts::Imports::restriction); empty for any other.
+    std::string restriction = {};
     /// Under an `#[cfg]`: some builds leave it out, and what it hides is meant.
     bool conditional = false;
 };
@@ -94,6 +98,14 @@ public:
     std::optional<FileId> child(const RustSpace& space, std::string_view name);
     /// `inner` is `outer` or a module inside it: it sees what is private there.
     bool inside(const RustSpace& inner, const RustSpace& outer);
+    /// How many modules up from `outer` the nearest one that holds `inner` is: 0
+    /// when inside(inner, outer), kFar when no module of its crate does.
+    int distance(const RustSpace& inner, const RustSpace& outer);
+    /// How many modules up from `space` the module `restriction` names is (`super`
+    /// 1, `crate::a` from `crate::a::b` 1); 0 when it names none above it.
+    int reach(const RustSpace& space, std::string_view restriction);
+
+    static constexpr int kFar = std::numeric_limits<int>::max();
 
     /// Which crate `file` is in turned on what a crate above declares
     /// (`mod tools { mod lib; }`): a change to one named lib or main can move it.

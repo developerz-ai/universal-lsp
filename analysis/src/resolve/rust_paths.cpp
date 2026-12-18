@@ -54,12 +54,13 @@ private:
     }
 
     SymRef ref_of(const RustSpace& space) const;
-    RustFound look(const RustSpace& in, std::string_view name, RustNeed need, bool inside,
+    /// `distance`: RustLayout::distance of the one asking.
+    RustFound look(const RustSpace& in, std::string_view name, RustNeed need, int distance,
                    bool glob);
     /// `conditional`: some of what it adds is under an `#[cfg]`.
     void declared(const RustSpace& in, std::string_view name, RustNeed need, bool hidden,
                   bool& conditional, RustFound& out);
-    RustFound imported(const RustSpace& in, std::string_view name, RustNeed need, bool inside,
+    RustFound imported(const RustSpace& in, std::string_view name, RustNeed need, int distance,
                        bool through_globs);
     RustFound root(const RustSpace& from);
     std::vector<SymRef> parent(const RustSpace& space);
@@ -144,7 +145,7 @@ RustFound RustPaths::Query::through(FileId file, const RustUse& use, std::string
 }
 
 RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name, RustNeed need,
-                                     bool inside, bool through_globs) {
+                                     int distance, bool through_globs) {
     trace_->names.insert(ws_.strings.intern(rust_uses_of(ws_.files.path(in.file))));
     const auto& uses = paths_.uses(in.file);
     const auto module = ref_of(in);
@@ -155,9 +156,13 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
     const auto at = module.def == kNone
                         ? ScopedRows<Sid>::kOpen
                         : rec(in.file).surface().defs.range[module.def].bytes.end - 1;
+    // A restricted re-export is seen in the module it names and those inside it.
     const auto shown = [&](const RustUse& use) {
         ++ws_.candidates_examined;
-        return !use.in_block && use.space == in.inner && (use.reexport || inside);
+        return !use.in_block && use.space == in.inner &&
+               (use.reexport || distance == 0 ||
+                (!use.restriction.empty() &&
+                 distance <= paths_.layout_.reach(in, use.restriction)));
     };
     RustFound out;
     bool missed = false;
@@ -168,7 +173,8 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
             if (const auto& use = uses.all[entry.row]; shown(use)) {
                 const auto one = path(in, use.path, need, use.bound);
                 missed = missed || one.refs.empty();
-                conditional = conditional || (use.conditional && !one.refs.empty());
+                // Whatever it leads to, a crate not indexed too, the build may leave it out.
+                conditional = conditional || use.conditional;
                 out.add(one);
             }
             return true;
@@ -196,17 +202,17 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
 }
 
 RustFound RustPaths::Query::look(const RustSpace& in, std::string_view name, RustNeed need,
-                                 bool inside, bool glob) {
+                                 int distance, bool glob) {
     RustFound out;
     bool conditional = false;
-    declared(in, name, need, glob && !inside, conditional, out);
+    declared(in, name, need, glob && distance != 0, conditional, out);
     if (out.refs.empty()) {
-        return imported(in, name, need, inside, true);
+        return imported(in, name, need, distance, true);
     }
     // A name both declared and imported by a `use` compiles only when an `#[cfg]`
     // keeps one of them out: which one is the build's to say. A glob is shadowed,
     // unless the declaration is under an `#[cfg]` that may leave it out.
-    const auto also = imported(in, name, need, inside, conditional);
+    const auto also = imported(in, name, need, distance, conditional);
     if (conditional || also.external || std::ranges::any_of(also.refs, [&](SymRef ref) {
             return std::ranges::find(out.refs, ref) == out.refs.end();
         })) {
@@ -220,8 +226,8 @@ RustFound RustPaths::Query::item(const RustSpace& in, std::string_view name, Rus
                                  const RustSpace& from, bool glob) {
     constexpr int max_depth = 128; // a chain of re-exports, each with its path
     const auto sid = ws_.strings.intern(name);
-    const bool inside = paths_.layout_.inside(from, in);
-    const Key key{in, sid, need ? static_cast<int>(*need) : -1, inside, glob};
+    const int distance = paths_.layout_.distance(from, in);
+    const Key key{in, sid, need ? static_cast<int>(*need) : -1, distance, glob};
     if (const auto known = paths_.answers_.find(key); known != paths_.answers_.end()) {
         trace_->add(known->second.trace);
         return known->second.found;
@@ -245,7 +251,7 @@ RustFound RustPaths::Query::item(const RustSpace& in, std::string_view name, Rus
     answer.trace.names.insert(sid);
     auto* const around = std::exchange(trace_, &answer.trace);
     ++depth_;
-    answer.found = look(in, name, need, inside, glob);
+    answer.found = look(in, name, need, distance, glob);
     --depth_;
     trace_ = around;
     trace_->add(answer.trace);

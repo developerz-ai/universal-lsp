@@ -139,7 +139,8 @@ struct Refs {
     std::vector<StrRef> receiver_type;
     std::vector<TypeVia> receiver_via;
     /// 1 for a base the class may not have: an `include` its body runs under a
-    /// condition (Ruby `include M if x`, `@reference.inherit.guarded`).
+    /// condition (Ruby `include M if x`, `@reference.inherit.guarded`), or an
+    /// unnamed one (`extend M if x`, `@reference.inherit.unnamed.guarded`).
     std::vector<std::uint8_t> guarded;
 
     std::size_t size() const noexcept { return context.size(); }
@@ -207,6 +208,10 @@ struct Imports {
     /// 1 when an attribute may leave the statement out of the build (Rust
     /// `#[cfg(..)] use a::f;`): what it binds may be another's in some builds.
     std::vector<std::uint8_t> conditional;
+    /// The module a restricted re-export shows its names in, as a Rust path:
+    /// `super` for `pub(super) use`, `crate::a` for `pub(in crate::a) use`. Empty
+    /// for any other statement, `pub(self) use` too (a private one).
+    std::vector<StrRef> restriction;
     /// Where the names are visible: the block, function body or class the
     /// statement is in (extract/import_scopes.cpp). Empty: the whole file, or a
     /// namespace's (C#, PHP), which the resolver reads from the definitions.

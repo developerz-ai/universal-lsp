@@ -8,6 +8,7 @@
 #include <tree_sitter/api.h>
 
 #include <memory_resource>
+#include <string>
 #include <string_view>
 
 namespace ulsp::analysis::extract::detail {
@@ -18,9 +19,11 @@ namespace ulsp::analysis::extract::detail {
 /// `cfg(test)` builds. An attribute macro is taken to keep its item.
 bool rust_conditional(TSNode item, std::string_view source);
 
-/// The visibility of `item` shows it to some modules alone: `pub(self)`,
-/// `pub(super)`, `pub(in path)`. Read from the syntax, comments left out.
-bool rust_restricted(TSNode item);
+/// The module the visibility of `item` shows it in, as a path: `self` for
+/// `pub(self)` and `pub(in self)`, `super` for `pub(super)`, `crate::a` for
+/// `pub(in crate::a)`. Empty when it shows it to the whole crate or beyond (`pub`,
+/// `pub(crate)`, `pub(in crate)`), or has none. Read from the syntax, comments left out.
+std::string rust_restriction(TSNode item, std::string_view source);
 
 /// FileFacts::macro_blocks and macro_names: each block that calls a macro where an
 /// item may stand, as a statement, with the name when it may be a standard macro that

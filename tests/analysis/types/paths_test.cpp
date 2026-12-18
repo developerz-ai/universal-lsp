@@ -123,6 +123,11 @@ TEST(TypesPaths, ASkippedCallGivesNull) {
                  "x ="),
               "Shelf")
         << "TypeScript types it by the object: one never undefined is never skipped";
+    // Ruby's `&.` gives nil where the receiver is nil, whatever the call gives.
+    const std::string shelf = "class Shelf\n  def label\n    \"s\"\n  end\nend\n";
+    EXPECT_EQ(at("ruby", shelf + "x = nil\nx = Shelf.new\ny = x&.label\n", "y ="), "String | nil");
+    EXPECT_EQ(at("ruby", shelf + "x = Shelf.new\ny = x&.label\n", "y ="), "String")
+        << "never nil: never skipped";
 }
 
 TEST(TypesPaths, AnOptionalPropertyMayBeUndefined) {

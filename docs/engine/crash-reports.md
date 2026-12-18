@@ -99,7 +99,10 @@ the directory is reached relative to it, never through a path (`openat`, `unlink
 the entry's own handle), so swapping the directory's name, or a link or junction above it,
 for one leading elsewhere moves nothing that is read, pruned or written. On macOS each crash
 file is also given an empty extended ACL before it is written, so an entry the directory
-would pass on to new files, added after the check, never reaches one. Only a name the handler writes
+would pass on to new files, added after the check, never reaches one (defence in depth).
+Scope: only the directory's owner or root can change its permissions, and the check at start
+refuses a directory anyone else can; changes the owner makes to the directory's permissions
+after startup are the owner's own act, not something the crash files are protected from. Only a name the handler writes
 is a crash file (`crash-<seconds>-<pid>.txt`, one formatter and one parser in `crash/`), and
 the report shows a crash's checked fields, never a file name. A log or a crash file is read
 only when it is a regular file, opened non-blocking (`core::read_regular_file`): never a

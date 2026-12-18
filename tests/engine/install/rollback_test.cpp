@@ -3,6 +3,7 @@
 // the command settles it first. Removing that step (cli/main.cpp's hook, or its
 // call in engine/src/update/command.cpp) fails this test.
 #include "installer_fixture.hpp"
+#include "previous_record.hpp"
 
 #if !defined(_WIN32)
 #include <spawn.h>
@@ -91,6 +92,7 @@ TEST_P(RollbackTest, ARollbackSettlesAnUpdateKilledAfterItsJournal) {
     ASSERT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0) << "never journaled";
     const fs::path record = records_ / "claude" / "record.json";
     ASSERT_NE(slurp(record).find("\"previous\""), std::string::npos) << slurp(record);
+    ASSERT_NE(previous_format_problem(slurp(record)), "") << "the reader must refuse a journal";
 
     // An installed binary with the one an update replaced beside it, told apart
     // by bytes appended to the older one (an executable runs with them).
@@ -108,7 +110,7 @@ TEST_P(RollbackTest, ARollbackSettlesAnUpdateKilledAfterItsJournal) {
     EXPECT_TRUE(slurp(bin / ".ulsp.previous") == current) << "the replaced build is not kept";
 
     const std::string settled = slurp(record);
-    EXPECT_EQ(settled.find("\"previous\""), std::string::npos) << settled;
+    EXPECT_EQ(previous_format_problem(settled), "") << settled;
     EXPECT_EQ(settled.find("\"applied\":false"), std::string::npos) << settled;
     // The rolled-back build, now in place, reads it and gives the user's file back.
     ASSERT_EQ(ulsp(bin / "ulsp", {"uninstall", "--client", "claude"}), 0);

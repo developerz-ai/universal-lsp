@@ -222,43 +222,30 @@ TEST_F(CrashHandler, FilesAreBoundedInNumber) {
 }
 
 #if defined(__APPLE__)
-// An entry the directory passes on to new files never reaches a crash file: the
-// handler gives each an empty extended ACL before writing it. A deny-only entry
-// passes the check at start, so the handler is what stands between it and the
-// file; an allowing one added after start gets the same treatment.
-TEST_F(CrashHandler, ACrashFileInheritsNoAclEntry) {
-    fs::create_directories(dir_);
-    fs::permissions(dir_, fs::perms::owner_all);
-    acl_t acl = ::acl_init(1);
-    acl_entry_t entry = nullptr;
-    acl_permset_t perms = nullptr;
-    acl_flagset_t flags = nullptr;
-    uuid_t everyone{};
-    ASSERT_EQ(::mbr_gid_to_uuid(12, everyone), 0); // the group "everyone"
-    ASSERT_EQ(::acl_create_entry(&acl, &entry), 0);
-    ASSERT_EQ(::acl_set_tag_type(entry, ACL_EXTENDED_DENY), 0);
-    ASSERT_EQ(::acl_set_qualifier(entry, everyone), 0);
-    ASSERT_EQ(::acl_get_permset(entry, &perms), 0);
-    ASSERT_EQ(::acl_add_perm(perms, ACL_WRITE_EXTATTRIBUTES), 0);
-    ASSERT_EQ(::acl_set_permset(entry, perms), 0);
-    ASSERT_EQ(::acl_get_flagset_np(entry, &flags), 0);
-    ASSERT_EQ(::acl_add_flag_np(flags, ACL_ENTRY_FILE_INHERIT), 0);
-    ASSERT_EQ(::acl_add_flag_np(flags, ACL_ENTRY_ONLY_INHERIT), 0);
-    ASSERT_EQ(::acl_set_flagset_np(entry, flags), 0);
-    const int set = ::acl_set_file(dir_.c_str(), ACL_TYPE_EXTENDED, acl);
-    ::acl_free(acl);
-    ASSERT_EQ(set, 0);
-
-    const Crash c = crash("null");
+// The owner grants everyone read access to what is created in the crash
+// directory after the handler checked it: the crash file still gets no entry.
+// The handler strips it right after creating the file and before writing; if it
+// cannot, it removes the file and writes nothing (handler_posix.cpp).
+TEST_F(CrashHandler, AGrantAddedAfterStartReachesNoCrashFile) {
+    const Crash c = crash("grant-then-null");
+    ASSERT_TRUE(WIFSIGNALED(c.status)) << "the probe could not set the grant";
+    EXPECT_EQ(WTERMSIG(c.status), SIGSEGV);
+    const auto entries = [](const fs::path& path) {
+        acl_t acl = ::acl_get_file(path.c_str(), ACL_TYPE_EXTENDED);
+        std::size_t count = 0;
+        acl_entry_t entry = nullptr;
+        for (int which = ACL_FIRST_ENTRY;
+             acl != nullptr && ::acl_get_entry(acl, which, &entry) == 0; which = ACL_NEXT_ENTRY) {
+            ++count;
+        }
+        if (acl != nullptr) {
+            ::acl_free(acl);
+        }
+        return count;
+    };
+    ASSERT_EQ(entries(dir_), 1U) << "the grant is on the directory";
     ASSERT_EQ(c.files.size(), 1U);
-    acl_t inherited = ::acl_get_file((dir_ / c.files[0].name).c_str(), ACL_TYPE_EXTENDED);
-    acl_entry_t first = nullptr;
-    const bool any =
-        inherited != nullptr && ::acl_get_entry(inherited, ACL_FIRST_ENTRY, &first) == 0;
-    if (inherited != nullptr) {
-        ::acl_free(inherited);
-    }
-    EXPECT_FALSE(any) << "the crash file kept an inherited ACL entry";
+    EXPECT_EQ(entries(dir_ / c.files[0].name), 0U) << "the crash file inherited the grant";
 }
 #endif
 

@@ -12,6 +12,10 @@
 #include <sys/prctl.h>
 #endif
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <membership.h>
+#include <sys/acl.h>
+#endif
 
 #include <array>
 #include <atomic>
@@ -111,6 +115,31 @@ Function volatile nothing = nullptr;
     asm volatile(""); // not a tail call: this frame stays on the stack
 }
 
+#if defined(__APPLE__)
+/// Lets everyone read what is created in `dir` from now on: an inheritable grant
+/// the owner adds after the handler checked the directory.
+void grant_everyone_read(const char* dir) {
+    acl_t acl = ::acl_init(1);
+    acl_entry_t entry = nullptr;
+    acl_permset_t perms = nullptr;
+    acl_flagset_t flags = nullptr;
+    uuid_t everyone{};
+    const bool built =
+        ::mbr_gid_to_uuid(12, everyone) == 0 && ::acl_create_entry(&acl, &entry) == 0 &&
+        ::acl_set_tag_type(entry, ACL_EXTENDED_ALLOW) == 0 &&
+        ::acl_set_qualifier(entry, everyone) == 0 && ::acl_get_permset(entry, &perms) == 0 &&
+        ::acl_add_perm(perms, ACL_READ_DATA) == 0 && ::acl_set_permset(entry, perms) == 0 &&
+        ::acl_get_flagset_np(entry, &flags) == 0 &&
+        ::acl_add_flag_np(flags, ACL_ENTRY_FILE_INHERIT) == 0 &&
+        ::acl_add_flag_np(flags, ACL_ENTRY_ONLY_INHERIT) == 0 &&
+        ::acl_set_flagset_np(entry, flags) == 0 && ::acl_set_file(dir, ACL_TYPE_EXTENDED, acl) == 0;
+    ::acl_free(acl);
+    if (!built) {
+        std::_Exit(125); // the test sees no crash, and says so
+    }
+}
+#endif
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -122,8 +151,15 @@ int main(int argc, char** argv) {
 #endif
     ulsp::crash::install(argv[1]);
     ulsp::crash::set_process("cli", "probe");
+    std::string how = argv[2];
+#if defined(__APPLE__)
+    if (how == "grant-then-null") {
+        grant_everyone_read(argv[1]);
+        how = "null";
+    }
+#endif
     const auto base = ulsp::crash::detail::find_module().base;
-    const bool deep = std::string_view(argv[2]) == "overflow";
+    const bool deep = how == "overflow";
     std::printf("%jx\n",
                 static_cast<std::uintmax_t>(reinterpret_cast<std::uintptr_t>(
                                                 deep ? reinterpret_cast<void*>(overflow_the_stack)
@@ -134,7 +170,7 @@ int main(int argc, char** argv) {
         const ulsp::crash::ThreadScope thread("probe thread");
         const ulsp::crash::Doing request(&ulsp::crash::Activity::request, "tools/call");
         const ulsp::crash::Doing language(&ulsp::crash::Activity::language, "typescript");
-        crash_here(argv[2]);
+        crash_here(how);
     }).join();
     return 0;
 }

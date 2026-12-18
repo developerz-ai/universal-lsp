@@ -11,7 +11,15 @@
 #include <iterator>
 #include <system_error>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include "engine/core/handles.hpp"
+#include "engine/core/private_dir.hpp"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -69,9 +77,13 @@ std::string read_text(const fs::path& file) {
 /// writable by nobody else. Only there is `told` written.
 bool is_private_directory(const fs::path& dir) {
 #if defined(_WIN32)
-    std::error_code ec;
-    const auto status = fs::symlink_status(dir, ec);
-    return !ec && status.type() == fs::file_type::directory;
+    // The directory itself (a reparse point is refused), owned by this user, and
+    // writable by nobody but them, SYSTEM and Administrators.
+    const core::WinHandle handle = core::own_handle(::CreateFileW(
+        dir.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    return handle && core::owner_controls_recovery(handle.get(), true);
 #else
     struct stat st {};
 

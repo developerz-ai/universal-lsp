@@ -5,14 +5,12 @@
 #include "engine/version.h"
 
 #include <fcntl.h>
-#include <poll.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
-#include <climits>
 #include <csignal>
 #include <ctime>
 #include <exception>
@@ -26,23 +24,32 @@ namespace ulsp::crash {
 namespace detail {
 
 bool say_to(int fd, std::string_view text) noexcept {
+    // O_NONBLOCK for the length of this write: a full pipe is EAGAIN, which skips
+    // the rest, never a wait. Readiness from poll() would be no promise: another
+    // writer can fill the pipe between the poll and the write. The flag lives on
+    // the open file description, shared with whoever else holds this stderr (a
+    // dup() shares it too), so it is put back at once.
+    const int flags = ::fcntl(fd, F_GETFL);
+    const bool was_blocking = flags >= 0 && (flags & O_NONBLOCK) == 0;
+    if (flags < 0 || (was_blocking && ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0)) {
+        return false;
+    }
+    bool all = true;
     while (!text.empty()) {
-        pollfd target{fd, POLLOUT, 0};
-        if (::poll(&target, 1, 0) != 1 || (target.revents & POLLOUT) == 0) {
-            return false; // a full pipe, a stalled terminal: the process ends without it
-        }
-        // No more than PIPE_BUF: a pipe POLLOUT calls writable takes that much at once.
-        const std::size_t chunk = std::min<std::size_t>(text.size(), PIPE_BUF);
-        const ssize_t put = ::write(fd, text.data(), chunk);
+        const ssize_t put = ::write(fd, text.data(), text.size());
         if (put < 0 && errno == EINTR) {
             continue;
         }
         if (put <= 0) {
-            return false;
+            all = false; // EAGAIN: nobody reads; the crash file is the record
+            break;
         }
         text.remove_prefix(static_cast<std::size_t>(put));
     }
-    return true;
+    if (was_blocking) {
+        (void)::fcntl(fd, F_SETFL, flags);
+    }
+    return all;
 }
 
 bool say(std::string_view text) noexcept {

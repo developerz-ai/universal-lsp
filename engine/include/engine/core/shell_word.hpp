@@ -13,7 +13,8 @@ namespace ulsp::core {
 /// single-quoted otherwise (an embedded ' becomes '\'').
 std::string shell_word(std::string_view word);
 
-/// `word` as one PowerShell argument: single-quoted, an embedded ' doubled (a
+/// `word` as one PowerShell argument: single-quoted, each character PowerShell
+/// takes for a single quote doubled — ' and the typographic U+2018..U+201B (a
 /// backslash escapes nothing there).
 std::string powershell_word(std::string_view word);
 

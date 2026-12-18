@@ -153,7 +153,7 @@ TEST_F(CrashHandler, AnUncaughtEngineErrorSaysWhereItWasMadeAndKeepsItsMessageLo
     expect_crashing_function(c);
     const CrashFile& f = c.files[0];
     EXPECT_TRUE(f.field("exception").ends_with("(io)")) << c.raw;
-    EXPECT_TRUE(f.field("thrown_at").find("crash/probe.cpp:") != std::string_view::npos) << c.raw;
+    EXPECT_TRUE(f.field("thrown_at").starts_with("engine/src/core/owned_file.cpp:")) << c.raw;
     EXPECT_NE(c.raw.find("\nmessage: withheld (it may name a file)\n"), std::string::npos) << c.raw;
     EXPECT_EQ(f.field("message"), "") << "free text stays in the file";
     EXPECT_EQ(c.raw.find("canary"), std::string::npos) << c.raw;
@@ -173,6 +173,16 @@ TEST_F(CrashHandler, AStandardLibraryMessageIsKept) {
     EXPECT_EQ(c.files[0].field("exception"), "std::out_of_range");
     EXPECT_NE(c.raw.find("\nmessage: map::at\n"), std::string::npos) << c.raw;
     EXPECT_EQ(c.files[0].field("message"), "") << "free text stays in the file";
+}
+
+TEST_F(CrashHandler, TheFirstThreadToTerminateIsTheOneRecorded) {
+    const Crash c = crash("two-terminates");
+    EXPECT_EQ(WTERMSIG(c.status), SIGABRT);
+    ASSERT_EQ(c.files.size(), 1U);
+    EXPECT_EQ(c.files[0].field("exception"), "ulsp::test::SlowToDescribe") << c.raw;
+    EXPECT_EQ(c.files[0].field("thread"), "probe thread") << c.raw;
+    EXPECT_NE(c.err.find("ulsp: uncaught ulsp::test::SlowToDescribe: first"), std::string::npos)
+        << c.err;
 }
 
 TEST_F(CrashHandler, RunningOutOfDescriptorsDoesNotLoseTheFile) {

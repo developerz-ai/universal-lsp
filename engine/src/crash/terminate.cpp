@@ -76,6 +76,17 @@ void describe(State& s, const std::exception& e) {
 
 } // namespace
 
+namespace {
+
+[[noreturn]] void wait_for_the_end(State& s) noexcept {
+    s.parked.fetch_add(1);
+    for (;;) {
+        std::this_thread::sleep_for(std::chrono::hours{1});
+    }
+}
+
+} // namespace
+
 Termination claim_termination() noexcept {
     const std::uint64_t me = this_thread_id();
     std::uint64_t owner = 0;
@@ -91,9 +102,7 @@ void on_terminate() noexcept {
     if (claim == Termination::other) {
         // The first thread's abort ends the process with its record; an abort
         // here could come first and be recorded without that thread's exception.
-        for (;;) {
-            std::this_thread::sleep_for(std::chrono::hours{1});
-        }
+        wait_for_the_end(s);
     }
     if (claim == Termination::first) {
         capture_here(s.terminate_frames);

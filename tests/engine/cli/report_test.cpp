@@ -1,6 +1,7 @@
 // The parts `ulsp report` is made of. End to end, with a canary:
 // tests/engine/crash/binary_test.cpp.
 #include "../core/temp_dir.hpp"
+#include "engine/core/shell_word.hpp"
 #include "report/report.hpp"
 
 #include <gtest/gtest.h>
@@ -29,6 +30,35 @@ TEST(Report, AWindowsHomeIsTakenOutHoweverItIsSpelled) {
     EXPECT_EQ(report::Redactor("/u/alice", "alice")("/u/Alice/x"), "/u/Alice/x");
 }
 
+// Windows compares names with Unicode case folding, not just ASCII's.
+TEST(Report, AWindowsHomeMatchesBeyondAscii) {
+    const report::Redactor elodie("C:\\Users\\\u00C9lodie", "\u00C9lodie");
+    EXPECT_EQ(elodie("c:\\users\\\u00E9lodie\\x \u00C9LODIE's \u00E9lodie"),
+              "~\\x <user>'s <user>");
+    const report::Redactor lukasz("C:\\Users\\\u0141ukasz", "\u0141ukasz");
+    EXPECT_EQ(lukasz("C:\\USERS\\\u0142UKASZ\\y"), "~\\y");
+    const report::Redactor zoe("C:\\Users\\Zo\u00EB", "Zo\u00EB");
+    EXPECT_EQ(zoe("ZO\u00CB and zo\u00EB"), "<user> and <user>");
+    // A different letter stays: e is not \u00E9.
+    EXPECT_EQ(elodie("c:\\users\\elodie"), "c:\\users\\elodie");
+}
+
+TEST(Report, CaseFoldingCoversLatin1AndLatinExtendedA) {
+    using report::simple_fold;
+    EXPECT_EQ(simple_fold(U'A'), U'a');
+    EXPECT_EQ(simple_fold(U'\u00C9'), U'\u00E9');
+    EXPECT_EQ(simple_fold(U'\u00D7'), U'\u00D7') << "the multiplication sign has no case";
+    EXPECT_EQ(simple_fold(U'\u00DE'), U'\u00FE');
+    EXPECT_EQ(simple_fold(U'\u0100'), U'\u0101');
+    EXPECT_EQ(simple_fold(U'\u0139'), U'\u013A');
+    EXPECT_EQ(simple_fold(U'\u0141'), U'\u0142');
+    EXPECT_EQ(simple_fold(U'\u0178'), U'\u00FF');
+    EXPECT_EQ(simple_fold(U'\u017D'), U'\u017E');
+    EXPECT_EQ(simple_fold(U'\u017F'), U's');
+    EXPECT_EQ(simple_fold(U'\u0101'), U'\u0101');
+    EXPECT_EQ(simple_fold(U'\u0131'), U'\u0131');
+}
+
 TEST(Report, AWorkspaceHashDependsOnTheReportsSalt) {
     EXPECT_EQ(report::hashed("/a", 1), report::hashed("/a", 1));
     EXPECT_NE(report::hashed("/a", 1), report::hashed("/a", 2));
@@ -55,17 +85,17 @@ TEST(Report, ALogLineIsItsTimeLevelAndPlace) {
     const auto file = dir.path() / "x.log";
     const std::string line = R"({"ts":"2026-12-16T10:00:00.000Z","level":"warn",)";
     std::ofstream(file) << "half a line\"}\n"
-                        << line << R"("at":"engine/src/a.cpp:7","msg":"canary one"})" << "\n"
-                        << line << R"("at":"engine/src/a.cpp:7","msg":"canary two"})" << "\n"
+                        << line << R"("at":"engine/src/core/log.cpp:7","msg":"canary one"})" << "\n"
+                        << line << R"("at":"engine/src/core/log.cpp:7","msg":"canary two"})" << "\n"
                         << line << R"("at":"/u/ann/canary.cpp:7","msg":"x"})" << "\n"
                         << line << R"("msg":"from an older version"})" << "\n"
                         << R"({"ts":"canary","level":"warn","msg":"x"})" << "\n"
                         << R"({"ts":"2026","level":"canary","msg":"x"})" << "\n";
     EXPECT_EQ(report::log_section(file, nullptr),
-              "2026-12-16T10:00:00.000Z warn engine/src/a.cpp:7 (2 times)\n"
+              "2026-12-16T10:00:00.000Z warn engine/src/core/log.cpp:7 (2 times)\n"
               "2026-12-16T10:00:00.000Z warn (place unknown) (2 times)\n");
     const report::Redactor names("/u/ann", "ann");
-    EXPECT_NE(report::log_section(file, &names).find("a.cpp:7 canary two"), std::string::npos);
+    EXPECT_NE(report::log_section(file, &names).find("log.cpp:7 canary two"), std::string::npos);
     EXPECT_EQ(report::log_section(dir.path() / "none.log", nullptr), "");
 }
 
@@ -128,6 +158,19 @@ TEST(Report, TheGhCommandPostsTheFileAsTheIssueBody) {
 #else
     EXPECT_EQ(report::this_shell, Shell::posix);
 #endif
+}
+
+// PowerShell ends a single-quoted string at any of five quote characters, the
+// typographic ones too; doubling one is how it stays inside.
+TEST(Report, EveryQuotePowerShellEndsAStringAtIsDoubled) {
+    using ulsp::core::powershell_word;
+    for (const std::string_view quote : {"'", "\u2018", "\u2019", "\u201A", "\u201B"}) {
+        const std::string word = "a" + std::string(quote) + "b";
+        EXPECT_EQ(powershell_word(word), "'a" + std::string(quote) + std::string(quote) + "b'")
+            << word;
+    }
+    EXPECT_EQ(powershell_word("C:\\it\u2019s ok.md"), "'C:\\it\u2019\u2019s ok.md'");
+    EXPECT_EQ(powershell_word("\u2017\u201C"), "'\u2017\u201C'") << "not a single quote";
 }
 
 TEST(Report, TheFileOpensWithAPlaceToSayWhatHappened) {

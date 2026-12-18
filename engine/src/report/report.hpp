@@ -11,6 +11,7 @@
 #include "engine/core/clock.hpp"
 #include "engine/crash/files.hpp"
 #include "engine/index/index_stats.hpp"
+#include "report/redactor.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -21,20 +22,6 @@
 #include <vector>
 
 namespace ulsp::report {
-
-/// Takes the home directory and the user name out of text. A Windows home
-/// ("C:\\Users\\Ann") matches in any case and with either separator, as Windows
-/// resolves it; a POSIX one exactly.
-class Redactor {
-public:
-    Redactor(std::string home, std::string user) : home_(std::move(home)), user_(std::move(user)) {}
-
-    std::string operator()(std::string text) const;
-
-private:
-    std::string home_; // becomes "~"
-    std::string user_; // as a word of its own becomes "<user>"
-};
 
 /// A workspace root as 12 hex digits: the same within one report, and useless
 /// outside it — `salt` is random per report, so nobody can check a guessed path.

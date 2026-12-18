@@ -1,5 +1,6 @@
 #include "crash/fields.hpp"
 
+#include "engine/core/allowlist.hpp"
 #include "engine/core/error.hpp"
 
 #include <algorithm>
@@ -154,12 +155,8 @@ bool well_formed(std::string_view key, std::string_view value) noexcept {
     if (key == "thread") {
         return role(value);
     }
-    if (key == "request") { // an LSP method or an MCP tool
-        return all(value, 64,
-                   [](char c) {
-                       return lower(c) || upper(c) || digit(c) || c == '/' || c == '$' || c == '_';
-                   }) &&
-               value.front() != '/';
+    if (key == "request") { // an LSP or MCP method, or an MCP tool, that ulsp registers
+        return core::allowlist::request(value);
     }
     if (key == "language") {
         return all(value, 24, [](char c) { return lower(c) || digit(c) || c == '_'; });

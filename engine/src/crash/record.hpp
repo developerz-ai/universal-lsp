@@ -121,6 +121,8 @@ struct State {
     FixedText<1024> exception; // the exception, thrown_at and message lines
     Frames terminate_frames;
     std::atomic<std::uint64_t> terminating{0}; // the thread, see this_thread_id
+    /// Threads that reached std::terminate after it and wait for its abort.
+    std::atomic<std::uint32_t> parked{0};
 };
 
 State& state() noexcept;
@@ -159,8 +161,8 @@ Termination claim_termination() noexcept;
 bool say(std::string_view text) noexcept;
 
 #if !defined(_WIN32)
-/// `say` to `fd`: in chunks of at most PIPE_BUF, each only after poll() says it
-/// fits.
+/// `say` to `fd`, which is non-blocking for the length of the write: EAGAIN
+/// skips the rest. The descriptor's own flags are restored.
 bool say_to(int fd, std::string_view text) noexcept;
 #endif
 

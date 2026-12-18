@@ -42,7 +42,8 @@ TEST(EngineLog, WritesOneJsonObjectPerLineWithInjectedTime) {
         log.log(LogLevel::warn, "slow");
     }
     const auto at = [](unsigned n) {
-        return ",\"at\":\"tests/engine/core/log_test.cpp:" + std::to_string(n) + "\"";
+        // A test file is not one the build ships: its place is "unknown".
+        return ",\"at\":\"unknown:" + std::to_string(n) + "\"";
     };
     EXPECT_EQ(read(file), "{\"ts\":\"1970-01-01T00:00:01.500Z\",\"level\":\"info\"" + at(line) +
                               ",\"req\":\"req-7\",\"msg\":\"indexed\"}\n" +

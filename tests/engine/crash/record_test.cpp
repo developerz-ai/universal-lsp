@@ -110,11 +110,11 @@ TEST(CrashFiles, EachFieldIsCheckedAgainstItsOwnShape) {
          {"std::bad_alloc", "ulsp::core::IoError (io)", "class std::out_of_range",
           "ulsp::core::CodedError<(ulsp::core::ErrorCode)3> (io)", "not a std::exception",
           "none (std::terminate called)"}},
-        {"thrown_at", {"engine/src/cache/x.cpp:12"}},
+        {"thrown_at", {"engine/src/core/owned_file.cpp:12"}},
         {"process", {"cli", "daemon", "runner", "shim"}},
         {"verb", {"report", "daemon-status"}},
         {"thread", {"main", "background worker", "workspace host"}},
-        {"request", {"textDocument/hover", "$/cancelRequest", "explore"}},
+        {"request", {"textDocument/hover", "tools/call", "explore"}},
         {"language", {"go", "c_sharp", "cpp"}}};
     for (const auto& [key, values] : good) {
         for (const auto value : values) {
@@ -142,6 +142,8 @@ TEST(CrashFiles, EachFieldIsCheckedAgainstItsOwnShape) {
         {"verb", "/home/alice"},
         {"thread", "/home/alice"},
         {"request", "/home/alice/secret.txt"},
+        {"request", "notes/plans"},
+        {"thrown_at", "engine/src/private/plans.cpp:3"},
         {"language", "/home/alice"},
         {"secret", "x"}};
     for (const auto& [key, value] : bad) {
@@ -254,9 +256,11 @@ TEST(CrashSay, AFullPipeIsNotWaitedOn) {
     ASSERT_EQ(::pipe(open_ends.data()), 0);
     const ulsp::core::UniqueFd open_reader(open_ends[0]);
     const ulsp::core::UniqueFd open_writer(open_ends[1]);
-    EXPECT_TRUE(detail::say_to(open_writer.get(), std::string(10000, 'y')));
-    std::string got(10001, '\0');
-    EXPECT_EQ(::read(open_reader.get(), got.data(), got.size()), 10000);
+    // Less than any pipe holds (POSIX: at least PIPE_BUF), so it fits unread.
+    EXPECT_TRUE(detail::say_to(open_writer.get(), std::string(500, 'y')));
+    std::string got(501, '\0');
+    EXPECT_EQ(::read(open_reader.get(), got.data(), got.size()), 500);
+    EXPECT_EQ(::fcntl(open_writer.get(), F_GETFL) & O_NONBLOCK, 0) << "stderr's flags are restored";
 }
 #endif
 

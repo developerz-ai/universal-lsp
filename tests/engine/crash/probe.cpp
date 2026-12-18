@@ -3,6 +3,7 @@
 // Prints where that function is, as the crash file counts addresses.
 #include "crash/record.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/owned_file.hpp"
 #include "engine/crash/crash.hpp"
 
 #include <fcntl.h>
@@ -13,16 +14,36 @@
 #include <unistd.h>
 
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
+
+namespace ulsp::test {
+
+std::atomic<bool> first_describing{false};
+
+/// Described by the first terminate: what() holds the first thread inside its
+/// terminate handler until the second has reached its own and is waiting there.
+/// A second that does not wait aborts instead, and its record wins every time.
+struct SlowToDescribe : std::exception {
+    const char* what() const noexcept override {
+        first_describing.store(true);
+        while (ulsp::crash::detail::state().parked.load() == 0) {
+        }
+        return "first";
+    }
+};
+
+} // namespace ulsp::test
 
 namespace {
 
@@ -55,9 +76,20 @@ Function volatile nothing = nullptr;
     } else if (how == "abort") {
         std::abort();
     } else if (how == "engine-error") {
-        throw ulsp::core::IoError("probe", "cannot read /zq-canary/zq-canary.ts", "none");
+        // Made in the engine, as a real one is: its place is on the build's list.
+        const ulsp::core::NewFile file("/zq-canary/zq-canary.ts");
     } else if (how == "filesystem-error") {
         (void)std::filesystem::file_size("/zq-canary/zq-canary.ts");
+    } else if (how == "two-terminates") {
+        // A second thread terminates while this one's terminate is recording: it
+        // must wait, or its abort ends the process first, recorded without ours.
+        std::thread([] {
+            const ulsp::crash::ThreadScope thread("worker");
+            while (!ulsp::test::first_describing.load()) {
+            }
+            throw std::length_error("second");
+        }).detach();
+        throw ulsp::test::SlowToDescribe();
     } else if (how == "std-error") {
         throw std::out_of_range("map::at");
     } else if (how == "smashed-stack") {

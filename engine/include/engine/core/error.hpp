@@ -99,12 +99,12 @@ std::string source_file(const std::source_location& where);
 /// and "../" a build gives it (-ffile-prefix-map leaves "./engine/…"; ccache's
 /// CCACHE_BASEDIR hands the compiler paths relative to the build tree,
 /// "../../engine/…", and on Windows "..\..\engine\…"). "unknown" for any path
-/// not provably one of ours — a first directory of this repository's sources, no
-/// "..", a C++ file name — so a build without the prefix map never hands its
-/// builder's home directory to a log line or a crash file.
+/// that is not one of this build's own files (core/allowlist.hpp), so a build
+/// without the prefix map never hands its builder's home directory, and a test
+/// never its file, to a log line or a crash file.
 std::string repo_relative(std::string_view file);
 
-/// "engine/src/cache/x.cpp:12": a file `repo_relative` accepts, and a line.
+/// "engine/src/core/log.cpp:12": a file of this build (core/allowlist.hpp), and a line.
 bool is_source_place(std::string_view text) noexcept;
 
 /// The failure arm of a `Result`, so `return fail(IoError{...});` reads as intent.

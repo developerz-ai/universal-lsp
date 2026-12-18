@@ -57,29 +57,35 @@ directory, the user name, the host name, environment values, memory or register 
 This holds **by construction, not by filtering**. A message can name a file and no filter
 proves that it does not, so messages are not read at all: a log line is shown by its place
 in our source (`Logger::log` records its caller), an engine error by where it was made
-(`core::Error::where`; `core::source_file` gives a path under `engine/`, `analysis/`,
-`daemon/`, `cli/` or `tests/`, else `unknown`), a status line only when its key is on a
-list and its value is a number or a known word. A crash file is read back field by field,
-each value checked against the shape its handler writes (`crash/fields.cpp`); `message`,
-the one free-form field, stays in the file. That checks shape, not provenance: whoever can
-write the file can write a value of the right shape, but never a path or free text. The workspace hash is salted per report, so a guessed path cannot
+(`core::Error::where`), a status line only when its key is on a list and its value is a
+number or a known word. A name that reaches shareable output is on a list this repository
+wrote (`core/allowlist.hpp`): a source place names one of this build's own files, listed
+by `engine/CMakeLists.txt` at configure time (tests are not shipped and not on it; anything
+else is `unknown`), and a request is a method or tool ulsp registers
+(`scripts/lint/request-names.ts` keeps that list whole). A crash file is read back field by
+field (`crash/fields.cpp`): those two against the lists, the rest against the shape their
+handler writes; `message`, the one free-form field, stays in the file. Shape is not
+provenance: whoever can write the file can write a value that passes, but never a path or
+free text. The workspace hash is salted per report, so a guessed path cannot
 be checked against it. A wild pointer is not printed because it may be made of the user's
 bytes. `engine_crash_binary_test` crashes the real binary on a repository whose paths,
 symbols, contents and settings hold one word, and looks for that word.
 
 Adding a field: it must be a number, or a name this repository chose, and gets its
-shape in `crash/fields.cpp`. Give `crash::Activity` nothing else.
+check in `crash/fields.cpp`. Give `crash::Activity` nothing else.
 
 The terminal does get the whole message of an uncaught exception, as before, when stderr
-can take it without waiting: on the fatal path nothing blocks on a full pipe
-(`crash::detail::say`; on Windows only a console or a file is written). The first thread
+can take it without waiting: on the fatal path stderr is written with `O_NONBLOCK` set for
+the write alone, and `EAGAIN` skips the rest (`crash::detail::say`; on Windows only a
+console or a file is written). The first thread
 to reach `std::terminate` records it; another waits for that thread's abort.
 
 The files are opened as `core::NewFile` and `core::read_regular_file` do: the report is
 created exclusively, a crash file is read only when it is a regular file (never a link, never
 a FIFO that would block), and `told`, which says a crash was announced, is replaced by
 rename inside a crash directory that is a directory of the user's own that nobody else can
-write.
+write (on Windows: owned by the user, write access for nobody but them, SYSTEM and
+Administrators).
 
 ## How a crash is recorded
 
@@ -127,6 +133,10 @@ musl's does not save where it was called from.
 bun run scripts/symbolize.ts ulsp-report-20261216-213000.md   # or a crash file, or an issue's text in a file
 bun run scripts/symbolize.ts crash.txt --debug out/ulsp.debug # a build that is not a release
 ```
+
+A crash file is one record. In a report or an issue, a crash is a fenced block under a
+heading that starts with "Crash" (`## Crashes`, the form's `### Crash, if there was one`):
+a sample pasted anywhere else is not read.
 
 It downloads `ulsp-<platform>-debug.tar.gz` of the release the crash names (kept in
 `.cache/symbols/`), checks that the build id in it is the crash's, and prints function,

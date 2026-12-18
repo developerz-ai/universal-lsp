@@ -179,46 +179,6 @@ std::string crash_text(const crash::CrashFile& file, std::size_t frames) {
 
 } // namespace
 
-std::string Redactor::operator()(std::string text) const {
-    // A Windows path: a drive letter or a backslash in the home directory.
-    const bool windows =
-        home_.find('\\') != std::string::npos || (home_.size() > 1 && home_[1] == ':');
-    const auto lower = [](char c) {
-        return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-    };
-    const auto same = [&](char a, char b) {
-        if (!windows) {
-            return a == b;
-        }
-        const bool separators = (a == '/' || a == '\\') && (b == '/' || b == '\\');
-        return separators || lower(a) == lower(b);
-    };
-    const auto find = [&](std::string_view what, std::size_t from) {
-        const auto it = std::search(text.begin() + static_cast<std::ptrdiff_t>(from), text.end(),
-                                    what.begin(), what.end(), same);
-        return it == text.end() ? std::string::npos : static_cast<std::size_t>(it - text.begin());
-    };
-    const auto replace = [&](std::string_view what, std::string_view with, bool word) {
-        for (std::size_t at = what.empty() ? std::string::npos : find(what, 0);
-             at != std::string::npos; at = find(what, at)) {
-            const std::size_t end = at + what.size();
-            const bool inside = word && ((at > 0 && word_char(text[at - 1])) ||
-                                         (end < text.size() && word_char(text[end])));
-            if (inside) {
-                at = end;
-                continue;
-            }
-            text.replace(at, what.size(), with);
-            at += with.size();
-        }
-    };
-    if (home_.size() > 1) { // "/" is a container's, and everybody's
-        replace(home_, "~", false);
-    }
-    replace(user_, "<user>", true);
-    return text;
-}
-
 std::string hashed(std::string_view root, std::uint64_t salt) {
     std::string salted = std::to_string(salt);
     salted.append(1, '\0').append(root);

@@ -274,4 +274,21 @@ TEST(Resolve, JavaStaticImportsHideOnlyProvenExternalParameterTypes) {
     }
 }
 
+// A case label names a constant whenever the selector's type is a constant type,
+// however its name is spaced, and a local hides it only from its own declarator on.
+TEST(Resolve, JavaCaseLabelsReadTheFieldTheSelectorAllows) {
+    CodeGraph g;
+    test::load(g, {{"src/a/Use.java",
+                    "package a;\nclass Use {\n  static final int MAX = 1;\n"
+                    "  void spaced(java . lang . Integer n) { switch (n) { case MAX -> {} "
+                    "default -> {} } }\n"
+                    "  int later(int n) { final int first = switch (n) { case MAX -> 1; "
+                    "default -> 0; }, MAX = 2; return first + MAX; }\n}\n"}});
+    for (const auto* from : {"spaced", "later"}) {
+        EXPECT_TRUE(has_edge(g, std::string("src/a/Use.java:Use.") + from +
+                                    " -reads[resolved]-> src/a/Use.java:Use.MAX"))
+            << test::reference_edges(g);
+    }
+}
+
 } // namespace

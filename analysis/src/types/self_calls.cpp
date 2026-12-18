@@ -116,12 +116,18 @@ TermId Generator::message(TSNode n, const NodeRule& r, int depth) {
     }
     const auto out = store_.fresh_var(0);
     const bool gives_object = args.empty() && listed(rules_.returns_receiver, name);
-    // `x&.to_s` never sends to nil; `x.to_s` may (FileTypes::null_answers).
-    const auto on =
-        optional(n, r) ? narrowed(object, Narrow::present, n, "member.optional") : object;
+    // `x&.to_s` never sends to nil, and gives nil where `x` is; `x.to_s` may
+    // send to nil (FileTypes::null_answers).
+    const bool skipped = optional(n, r);
+    const auto on = skipped ? narrowed(object, Narrow::present, n, "member.optional") : object;
     const auto member = read_member(on, callee, n, false, gives_object);
     solver_.called_on(solver_.add_call(member, args, out, why(n, "call")), on);
-    return out;
+    if (!skipped) {
+        return out;
+    }
+    const auto result = store_.fresh_var(0);
+    solver_.narrow(object, Narrow::through, result, why(n, "member.optional"), out);
+    return result;
 }
 
 // ---- class bodies -----------------------------------------------------------

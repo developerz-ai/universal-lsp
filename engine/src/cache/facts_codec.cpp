@@ -197,6 +197,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, i.conditional);
     columns::put_column(out, i.restriction);
     columns::put_column(out, i.visible);
+    columns::put_column(out, i.bound_visible);
     columns::put_column(out, i.exported_names);
 
     encode_cpp(out, f);
@@ -312,6 +313,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, i.conditional, imports, "imports.conditional");
     read_column(in, i.restriction, imports, "imports.restriction");
     read_column(in, i.visible, imports, "imports.visible");
+    read_column(in, i.bound_visible, i.bound_names.size(), "imports.bound_visible");
     read_column(in, i.exported_names, i.bound_names.size(), "imports.exported_names");
 
     decode_cpp(in, f, include_once);

@@ -212,10 +212,15 @@ struct Imports {
     /// `super` for `pub(super) use`, `crate::a` for `pub(in crate::a) use`. Empty
     /// for any other statement, `pub(self) use` too (a private one).
     std::vector<StrRef> restriction;
-    /// Where the names are visible: the block, function body or class the
-    /// statement is in (extract/import_scopes.cpp). Empty: the whole file, or a
-    /// namespace's (C#, PHP), which the resolver reads from the definitions.
+    /// Where the statement is visible: the block, function body or class it is
+    /// in (extract/import_scopes.cpp). Empty: the whole file, or a namespace's
+    /// (C#, PHP), which the resolver reads from the definitions. What it binds
+    /// is visible where bound_visible says.
     std::vector<Span> visible;
+    /// Per bound name, where it is visible: the statement's `visible`, but for a
+    /// Python name declared `global` (the whole file) or `nonlocal` (the
+    /// function around) in the function the statement is in.
+    std::vector<Span> bound_visible;
 
     std::size_t size() const noexcept { return spec.size(); }
 };

@@ -104,6 +104,25 @@ TEST(PythonImports, AGlobalImportIsTheModules) {
     expect(found, "u.py:run -calls_candidate[heuristic of 2]-> b.py:f");
 }
 
+// `global f` is about `f` alone: what the same statement binds besides stays
+// `setup`'s, and `len` elsewhere is the builtin, not `a.len`.
+TEST(PythonImports, AGlobalEscapesWithItsNameAlone) {
+    const auto found = edges({{"a.py", "def f(): ...\ndef len(x): ...\n"},
+                              {"u.py", "def setup():\n    global f\n    from a import f, len\n"
+                                       "    len([])\n"
+                                       "def run():\n    f()\n    len([])\n"}});
+    expect(found, "u.py:setup -calls[resolved]-> a.py:len");
+    expect(found, "u.py:run -calls[resolved]-> a.py:f");
+    expect_no(found, "u.py:run -calls[resolved]-> a.py:len");
+    expect_no(found, "u.py:run -calls_candidate[heuristic of 1]-> a.py:len");
+    // `import pkg.sub` binds `pkg`: `global pkg` is about it.
+    const auto f =
+        test::extract("python", "def setup():\n    global pkg\n    import pkg.sub, other\n");
+    ASSERT_EQ(f.imports.bound_visible.size(), 2U);
+    EXPECT_TRUE(f.imports.bound_visible[0].empty()) << f.str(f.imports.bound_names[0]);
+    EXPECT_FALSE(f.imports.bound_visible[1].empty()) << f.str(f.imports.bound_names[1]);
+}
+
 TEST(PythonImports, ANonlocalImportIsTheEnclosingFunctions) {
     const auto found = edges({{"a.py", kPy},
                               {"b.py", kPy},

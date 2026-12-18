@@ -144,6 +144,12 @@ std::string dump(const FileFacts& f, std::string_view source) {
                 const auto exported = f.str(im.exported_names[im.first_bound[i] + k]);
                 out += (k == 0 ? "" : ",") + std::string(name);
                 out += exported.empty() || exported == name ? "" : "=" + std::string(exported);
+                const auto seen = im.bound_visible[im.first_bound[i] + k];
+                if (seen != im.visible[i]) { // a Python `global` or `nonlocal` name
+                    out += seen.empty()
+                               ? "@file"
+                               : "@" + std::to_string(seen.begin) + "-" + std::to_string(seen.end);
+                }
             }
         }
         out += im.visible[i].empty() ? "\n" : " in" + span(im.visible[i]);

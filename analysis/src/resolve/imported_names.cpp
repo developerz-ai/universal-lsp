@@ -90,7 +90,7 @@ void index_imports(Workspace& ws, FileRecord& rec) {
     rec.wildcard_imports.clear();
     index_namespace_import_scopes(rec);
     std::vector<std::pair<Sid, std::uint32_t>> by_name;
-    const auto& visible = facts.imports.visible;
+    const auto& visible = facts.imports.bound_visible;
     const bool scoped =
         std::ranges::any_of(visible, [](extract::Span span) { return !span.empty(); });
     rec.scoped_imports = {};
@@ -99,11 +99,12 @@ void index_imports(Workspace& ws, FileRecord& rec) {
         // PHP calls a function in any case: what `use function` binds is its folded name.
         const bool any_case = rec.language == "php" &&
                               facts.str(facts.imports.spec[i]).starts_with(detail::kPhpFunction);
-        for (const auto b : bound) {
+        for (std::uint32_t k = 0; k < bound.size(); ++k) {
+            const auto b = bound[k];
             by_name.emplace_back(ws.strings.intern(any_case ? php_folded(b) : std::string(b)), i);
-            if (scoped) {
-                rec.scoped_imports.add(by_name.back().first, visible[i].begin,
-                                       visible[i].empty() ? extract::kNone : visible[i].end, i);
+            if (const auto seen = visible[facts.imports.first_bound[i] + k]; scoped) {
+                rec.scoped_imports.add(by_name.back().first, seen.begin,
+                                       seen.empty() ? extract::kNone : seen.end, i);
             }
         }
         const auto& res = rec.imports[i];

@@ -101,6 +101,23 @@ TEST(RubyConstants, AnAnonymousClassesIncludeIsNoBaseOfTheClassAroundIt) {
     }
 }
 
+// Only a call that makes a class (Class.new, Module.new, Struct.new,
+// Data.define) has a block of its own class: `Class.tap { ... }` runs in the
+// class around it, so a guarded `include` there is that class's.
+TEST(RubyConstants, AnotherCallOnClassMakesNoAnonymousClass) {
+    for (const std::string block :
+         {"  Class.tap { include B if ENV['X'] }\n",
+          "  Struct.instance_eval do\n    include B if ENV['X']\n  end\n"}) {
+        SCOPED_TRACE(block);
+        const auto found = edges(
+            {{"shop.rb", kTopShop},
+             {"b.rb", "module B\n" + kShopIn},
+             {"c.rb", "class C\n" + block + "  def f\n    Shop::Repo.new.find\n  end\nend\n"}});
+        expect(found, "c.rb:C::f -instantiates_candidate[heuristic of 2]-> b.rb:B::Shop::Repo");
+        expect_none(found, "c.rb:C::f -calls[resolved]");
+    }
+}
+
 // A guarded `include` in a module the class includes: the class has its
 // constant only if it ran; without it, the superclass's answers.
 TEST(RubyConstants, AGuardedIncludeInAMixinKeepsTheSuperclassesAnswer) {

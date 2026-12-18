@@ -233,6 +233,24 @@ TEST(Saves, ANamespaceOpenedAgainAheadOfAnIncludeResolvesItsReaders) {
     EXPECT_GE(project.save("lib.hpp", late), 2U);
 }
 
+// `include M` and `include M if x` name the same base: whether it may not run
+// changes what another file's call through it is sure of (M's `run`, or the
+// superclass's).
+TEST(Saves, AnIncludeThatComesToBeGuardedResolvesItsReaders) {
+    const std::string plain = "class C < Base\n  include M\nend\n";
+    const std::string guarded = "class C < Base\n  include M if enabled?\nend\n";
+    Saves project({{"m.rb", "module M\n  def run\n  end\nend\n"},
+                   {"base.rb", "class Base\n  def run\n  end\nend\n"},
+                   {"c.rb", plain},
+                   {"app.rb", "def go\n  C.new.run\nend\n"}});
+    const std::string certain = "app.rb:go -calls[name_unique]-> m.rb:M::run\n";
+    EXPECT_NE(project.edges().find(certain), std::string::npos) << project.edges();
+    EXPECT_GE(project.save("c.rb", guarded), 2U);
+    EXPECT_EQ(project.edges().find(certain), std::string::npos) << project.edges();
+    EXPECT_GE(project.save("c.rb", plain), 2U);
+    EXPECT_NE(project.edges().find(certain), std::string::npos) << project.edges();
+}
+
 // One answer serves a whole function only while nothing in it says otherwise.
 TEST(SharedAnswers, ALocalDeclaredBetweenTwoUsesParts) {
     const auto edges = [](const std::string& body) {

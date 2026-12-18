@@ -50,8 +50,10 @@ std::vector<std::string_view> python_members(const extract::FileFacts& facts, st
 std::string_view exported_name(const extract::FileFacts& facts, std::uint32_t i,
                                std::string_view bound);
 
-/// Class name, base name, qualified class name, base qualifier, declared order.
-using BaseEntry = std::tuple<std::string, std::string, std::string, std::string, std::uint32_t>;
+/// Class name, base name, qualified class name, base qualifier, declared order,
+/// and whether the class may not have it (Ruby `include M if x`).
+using BaseEntry =
+    std::tuple<std::string, std::string, std::string, std::string, std::uint32_t, bool>;
 std::vector<BaseEntry> inheritance(const extract::FileFacts& facts);
 
 /// Owner's qualified name, parameter name and its FileFacts::params row: a

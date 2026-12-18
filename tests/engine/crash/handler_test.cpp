@@ -8,8 +8,12 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #if defined(__APPLE__)
+#include <fcntl.h>
 #include <membership.h>
 #include <sys/acl.h>
+#include <sys/types.h>
+
+#include <cerrno>
 #endif
 
 #include <algorithm>
@@ -20,6 +24,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -226,6 +231,30 @@ TEST_F(CrashHandler, FilesAreBoundedInNumber) {
 // directory after the handler checked it: the crash file still gets no entry.
 // The handler strips it right after creating the file and before writing; if it
 // cannot, it removes the file and writes nothing (handler_posix.cpp).
+/// What the handler does to a new crash file, done here to a file of its own in
+/// `dir`: "ok", or the errno that would make the handler write nothing.
+std::string strip_errno(const fs::path& dir) {
+    const fs::path file = dir / "strip-probe";
+    const int fd = ::open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (fd < 0) {
+        return "cannot create a file there: errno " + std::to_string(errno);
+    }
+    acl_t empty = ::acl_init(0);
+    filesec_t security = ::filesec_init();
+    std::string out = "ok";
+    if (empty == nullptr || security == nullptr ||
+        ::filesec_set_property(security, FILESEC_ACL, &empty) != 0) {
+        out = "cannot build the filesec: errno " + std::to_string(errno);
+    } else if (::fchmodx_np(fd, security) != 0) {
+        out = "fchmodx_np: errno " + std::to_string(errno);
+    }
+    ::filesec_free(security);
+    ::acl_free(empty);
+    ::close(fd);
+    fs::remove(file);
+    return out;
+}
+
 TEST_F(CrashHandler, AGrantAddedAfterStartReachesNoCrashFile) {
     const Crash c = crash("grant-then-null");
     ASSERT_TRUE(WIFSIGNALED(c.status)) << "the probe could not set the grant";
@@ -244,8 +273,20 @@ TEST_F(CrashHandler, AGrantAddedAfterStartReachesNoCrashFile) {
         return count;
     };
     ASSERT_EQ(entries(dir_), 1U) << "the grant is on the directory";
-    ASSERT_EQ(c.files.size(), 1U);
-    EXPECT_EQ(entries(dir_ / c.files[0].name), 0U) << "the crash file inherited the grant";
+    // Listed by hand: crash::read_crash_files refuses a directory whose ACL allows
+    // anything, which this one now does, and so reads nothing from it.
+    std::vector<fs::path> written;
+    std::string listing;
+    for (const auto& entry : fs::directory_iterator(dir_)) {
+        listing += entry.path().filename().string() + " ";
+        if (entry.path().filename().string().starts_with("crash-")) {
+            written.push_back(entry.path());
+        }
+    }
+    ASSERT_EQ(written.size(), 1U) << "in the directory: " << listing
+                                  << "; the handler's strip, repeated here: " << strip_errno(dir_);
+    EXPECT_EQ(entries(written[0]), 0U) << "the crash file inherited the grant";
+    EXPECT_NE(slurp(written[0]).find("signal: SIGSEGV (11)"), std::string::npos);
 }
 #endif
 

@@ -39,18 +39,27 @@
       method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
       arguments: (argument_list
         [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))))
-; A class with no name, made by Class.new, Module.new, Struct.new or
-; Data.define and no other call (`Class.tap { ... }` runs in the class around
-; it): an `include` anywhere in its block is no enclosing class's
-; (extraction). The one list of them; `X = Struct.new do` above names its class.
+; A block whose `self` is not the class around it: a class with no name made
+; by Class.new, Module.new, Struct.new or Data.define (`::Class.new` too) and
+; no other call (`Class.tap { ... }` runs in the class around it), or one run
+; on another object (`x.instance_eval { ... }` and its kin). An `include`
+; anywhere in it is no enclosing class's (extraction). `X = Struct.new do`
+; above names its class.
 (call
-  receiver: (constant) @_base (#any-of? @_base "Class" "Module" "Struct")
+  receiver: [(constant) @_base (scope_resolution !scope name: (constant) @_base)]
+  (#any-of? @_base "Class" "Module" "Struct")
   method: (identifier) @_new (#eq? @_new "new")
-  block: (_) @scope.anonymous)
+  block: (_) @scope.other_self)
 (call
-  receiver: (constant) @_base (#eq? @_base "Data")
+  receiver: [(constant) @_base (scope_resolution !scope name: (constant) @_base)]
+  (#eq? @_base "Data")
   method: (identifier) @_define (#eq? @_define "define")
-  block: (_) @scope.anonymous)
+  block: (_) @scope.other_self)
+(call
+  receiver: (_)
+  method: (identifier) @_eval (#any-of? @_eval "instance_eval" "instance_exec" "class_eval"
+    "class_exec" "module_eval" "module_exec")
+  block: (_) @scope.other_self)
 ; Called on something (`base.extend(M)`): what has it is not named.
 (call
   receiver: (_)

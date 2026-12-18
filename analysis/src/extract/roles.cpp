@@ -73,8 +73,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::file_scope;
         } else if (name == "scope.global") {
             r.kind = RoleKind::global_scope;
-        } else if (name == "scope.anonymous") {
-            r.kind = RoleKind::anonymous_scope;
+        } else if (name == "scope.other_self") {
+            r.kind = RoleKind::other_self_scope;
         } else if (name.starts_with("literal.")) {
             r.kind = RoleKind::literal;
             r.label = name.substr(8);

@@ -109,7 +109,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     std::uint32_t next_def = 0;
     std::pair previous{~std::uint64_t{0}, false};
     std::pmr::unordered_map<std::uint64_t, std::uint32_t> call_refs(scratch_);
-    NestedSpans anonymous(anonymous_); // asked in the order the references are walked
+    NestedSpans other_self(other_self_); // asked in the order the references are walked
     for (const auto& slot : order) {
         const RawRef& r = refs_[slot.index];
         const auto key = slot.span;
@@ -150,15 +150,15 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                                        ? intern("?" + std::string(receiver.text))
                                        : intern(receiver.text);
         // A guarded base (`include M` in an arm of a class body) is the class's
-        // around it; one in a method, or in a class with no name made in that
-        // body (`Class.new { include M if x }`), is no class's.
+        // around it; one in a method, or in a block whose `self` is another
+        // (`Class.new { include M if x }`, `x.instance_eval { ... }`), is no class's.
         const bool in_method =
             r.guarded && !stack.empty() && !owns_members(rows.kept[stack.back()]->kind);
-        const auto made = r.guarded && !stack.empty()
-                              ? anonymous.innermost(at, ts_node_end_byte(r.name))
-                              : std::nullopt;
-        const bool in_anonymous = made && made->begin >= rows.ranges[stack.back()].bytes.begin;
-        const bool owned = !stack.empty() && !r.unnamed && !in_method && !in_anonymous;
+        const auto block = r.guarded && !stack.empty()
+                               ? other_self.innermost(at, ts_node_end_byte(r.name))
+                               : std::nullopt;
+        const bool elsewhere = block && block->begin >= rows.ranges[stack.back()].bytes.begin;
+        const bool owned = !stack.empty() && !r.unnamed && !in_method && !elsewhere;
         auto owner = owned ? rows.emitted[stack.back()] : kNone;
         if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner)) {
             owner = extended_type(f, r.owner, r.owner_more);

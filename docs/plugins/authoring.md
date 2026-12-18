@@ -205,8 +205,9 @@ Seven more captures say what a shape alone does not:
   base, the file refers to `M`, and a call in `M` that depends on its includers is a candidate. A
   plain `@reference.inherit` on the same name wins, so a broad `unnamed` pattern can follow the
   precise ones.
-- `@scope.anonymous`: a class with no name (Ruby's `Class.new { ... }`, `Struct.new(:a) do`): a
-  guarded base taken anywhere in it belongs to no enclosing class.
+- `@scope.other_self`: a block whose `self` is not the class around it: a class with no name
+  (Ruby's `Class.new { ... }`, `Struct.new(:a) do`) or a block run on another object
+  (`x.instance_eval { ... }`). A guarded base taken anywhere in it belongs to no enclosing class.
 - `@reference.inherit.guarded`: a base the class may not have. Capture it broadly: extraction gives
   it to the class around it unless a method is nearer, where no class has it. A plain
   `@reference.inherit` (Ruby: an `include` that is a statement of the class body) and an `unnamed`

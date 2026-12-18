@@ -17,6 +17,8 @@
 #include <unistd.h>
 #endif
 
+#include <array>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -27,6 +29,39 @@
 #include <utility>
 
 namespace ulsp::test {
+
+/// Where a process that should have exited is: its state, and on macOS a stack
+/// sample of every thread. For a failure message only.
+inline std::string why_alive(long long pid) {
+    const auto id = std::to_string(pid);
+#if defined(_WIN32)
+    const std::string command = "tasklist /V /FI \"PID eq " + id + "\" 2>&1";
+#else
+    std::string command = "ps -o pid,stat,command -p " + id + " 2>&1";
+#if defined(__APPLE__)
+    command += "; /usr/bin/sample " + id + " 1 2>&1 | head -200";
+#endif
+#endif
+    std::string out = "--- " + command + " ---\n";
+#if defined(_WIN32)
+    FILE* pipe = ::_popen(command.c_str(), "r");
+#else
+    FILE* pipe = ::popen(command.c_str(), "r");
+#endif
+    if (pipe == nullptr) {
+        return out + "(cannot run it)\n";
+    }
+    std::array<char, 4096> chunk{};
+    while (const auto n = std::fread(chunk.data(), 1, chunk.size(), pipe)) {
+        out.append(chunk.data(), n);
+    }
+#if defined(_WIN32)
+    ::_pclose(pipe);
+#else
+    ::pclose(pipe);
+#endif
+    return out;
+}
 
 class DaemonWorld : public testing::Test {
 protected:
@@ -136,6 +171,32 @@ protected:
         stat >> pid_field >> comm >> state;
         return state != 'Z';
 #endif
+    }
+
+    /// Why `shim` has not exited: its state and that of the daemon it talks to.
+    /// For a failure message only; "" once it has exited.
+    static std::string why_running(Process& shim, long long daemon) {
+        if (!shim.running()) {
+            return {};
+        }
+        return "shim " + std::to_string(shim.pid()) + " still runs\n" +
+               why_alive(static_cast<long long>(shim.pid())) +
+               (daemon == 0 ? "no daemon start in daemon.log\n" : why_alive(daemon));
+    }
+
+    /// The same, for the daemon that started last, read from its log: asking it
+    /// would wait on the very thread that may be stuck. After a handoff that is
+    /// the successor: name the old daemon with the overload above.
+    std::string why_running(Process& shim) const {
+        std::ifstream log(cache() / "ulsp" / "daemon.log");
+        const std::string marker = " (pid ";
+        long long daemon = 0;
+        for (std::string line; std::getline(log, line);) {
+            if (const auto at = line.rfind(marker); at != std::string::npos) {
+                daemon = std::strtoll(line.c_str() + at + marker.size(), nullptr, 10);
+            }
+        }
+        return why_running(shim, daemon);
     }
 
     static bool terminate(ProcessId pid) {

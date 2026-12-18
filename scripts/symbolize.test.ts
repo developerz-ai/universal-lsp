@@ -87,6 +87,20 @@ describe('parseCrashes', () => {
     expect(crashes[0]?.frames).toEqual(['0x10', null]);
   });
 
+  it('reads frames only inside a frames: block, up to its end or fence', () => {
+    const block = crashText('ab'.repeat(20), '0x10').replace('ulsp crash 1\n', '');
+    const fenced = block.replace('end\n', '');
+    for (const text of [
+      // After `end`, and after the closing fence: notes, not frames.
+      `${block}\n## Workspace\n\n  0x20\n`,
+      `\`\`\`text\n${fenced}\`\`\`\n\nnotes:\n\n  0x20\n  outside\n`,
+      // Before `frames:`, an indented address is not a frame either.
+      `version: 1.2.3\n  0x30\n${block.replace('version: 1.2.3\n', '')}`,
+    ]) {
+      expect(parseCrashes(text).map((c) => c.frames)).toEqual([['0x10', null]]);
+    }
+  });
+
   // The text came from a public issue.
   it.each([
     ['version', '1.2.3/../../evil'],

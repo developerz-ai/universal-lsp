@@ -33,19 +33,32 @@ export interface Crash {
   frames: (string | null)[];
 }
 
-/** Every crash in `text`: a crash file's own, or the code blocks of a report. */
+/**
+ * Every crash in `text`: a crash file's own, or the code blocks of a report. A
+ * frame is read only inside a record's `frames:` block, which ends at `end`, at a
+ * Markdown fence or at any other line: an indented address in the notes around a
+ * crash is not one of its frames.
+ */
 export function parseCrashes(text: string): Crash[] {
   const crashes: Crash[] = [];
   let current: Crash | undefined;
+  let inFrames = false;
   for (const raw of text.split(/\r?\n/)) {
-    const field = /^(\w+): (.*)$/.exec(raw);
     const frame = /^ {2}(0x[0-9a-f]+|outside)$/.exec(raw);
+    if (inFrames && current && frame) {
+      current.frames.push(frame[1] === 'outside' ? null : (frame[1] as string));
+      continue;
+    }
+    inFrames = false;
+    const field = /^(\w+): (.*)$/.exec(raw);
     if (field?.[1] === 'version') {
       current = { fields: {}, frames: [] };
       crashes.push(current);
     }
     if (current && field) current.fields[field[1] as string] ??= field[2] as string;
-    if (current && frame) current.frames.push(frame[1] === 'outside' ? null : (frame[1] as string));
+    if (current && raw === 'frames:') inFrames = true;
+    // A record ends with its own `end` or its code block: what follows is not its.
+    if (raw === 'end' || raw.startsWith('```')) current = undefined;
   }
   return crashes.filter((crash) => crash.frames.length > 0);
 }

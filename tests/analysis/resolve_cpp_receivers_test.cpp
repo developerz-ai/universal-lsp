@@ -124,6 +124,46 @@ TEST(CppReceivers, TheStandardLibrarysHoldersGiveWhatTheyHold) {
     EXPECT_EQ(found.find("a.cpp:lib::run -calls"), std::string::npos) << found;
 }
 
+// `::std::` is the same library, spelled from the global namespace.
+TEST(CppReceivers, TheGlobalStdIsTheLibraryToo) {
+    for (const char* body : {"p->m();", "(*p).m();", "p.get()->m();"}) {
+        EXPECT_EQ(in("::std::unique_ptr<S> p", body), "S::m") << body;
+    }
+    EXPECT_EQ(in("const ::std::vector<S>& v", "v.front().m();"), "S::m");
+    EXPECT_EQ(in("", "auto p = ::std::make_unique<S>(); p->m();"), "S::m");
+}
+
+// A `default_delete` written out may say its `pointer` is another type: which
+// one a `unique_ptr` holds is then not read, for any of them.
+TEST(CppReceivers, ASpecializedDefaultDeleterMayNameAnotherPointer) {
+    const std::string derived = "namespace lib { struct D : S { void m() const; }; }\n"
+                                "namespace std { template <> struct default_delete<lib::S> {\n"
+                                "  using pointer = lib::D*; void operator()(lib::D*) const; }; }\n";
+    for (const char* body : {"p->m();", "(*p).m();", "p.get()->m();"}) {
+        EXPECT_EQ(
+            called(derived + "namespace lib { void run(std::unique_ptr<S> p) { " + body + " } }\n"),
+            "")
+            << body;
+        EXPECT_EQ(called("namespace lib { void run(std::unique_ptr<S> p) { " + std::string(body) +
+                         " } }\n"),
+                  "S::m")
+            << body;
+    }
+    EXPECT_EQ(called(derived + "namespace lib { void run(std::shared_ptr<S> p) { p->m(); } }\n"),
+              "S::m");
+    // One that another file writes out later reaches the call as well.
+    graph::CodeGraph g;
+    test::load(g, {{"s.hpp", kHeader},
+                   {"a.cpp", "#include \"s.hpp\"\nnamespace lib { void run(std::unique_ptr<S> "
+                             "p) { p->m(); } }\n"}});
+    EXPECT_NE(test::reference_edges(g).find("-calls[resolved]-> s.hpp:lib::S::m"),
+              std::string::npos);
+    test::feed(g, "d.hpp", "#pragma once\n#include \"s.hpp\"\n" + derived);
+    g.settle();
+    const auto found = test::reference_edges(g);
+    EXPECT_EQ(found.find("-calls[resolved]-> s.hpp:lib::S::m"), std::string::npos) << found;
+}
+
 TEST(CppReceivers, AFieldIsTypedInEveryBodyOfItsClass) {
     const std::string cls =
         "namespace lib { struct W { void in() { s_.m(); } void run(); void on();\n"

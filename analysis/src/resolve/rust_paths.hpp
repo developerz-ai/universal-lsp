@@ -65,10 +65,10 @@ public:
     /// What `name` is among the items of `in`, as `from` sees them.
     RustFound item(const RustSpace& in, std::string_view name, RustNeed need, const RustSpace& from,
                    RustTrace& trace);
-    /// What `path`, in `from`, leads to. `binds`: the whole path of a `use`, which a
-    /// name it binds itself is not the start of (`use log;`).
+    /// What `path`, in `from`, leads to. `binds`: the name a `use` binds by the whole
+    /// path, which is not its start (`use log;`); empty for any other path.
     RustFound path(const RustSpace& from, std::span<const std::string> path, RustNeed need,
-                   bool binds, RustTrace& trace);
+                   std::string_view binds, RustTrace& trace);
     /// What `rest` leads to from `at`, as `from` sees it.
     RustFound walk(std::vector<SymRef> at, std::span<const std::string> rest, RustNeed need,
                    const RustSpace& from, RustTrace& trace);
@@ -101,8 +101,9 @@ private:
     RustFound asked(RustTrace& trace, const Ask& ask);
     /// The row of `mod name` in `in`.
     std::optional<std::uint32_t> module_row(const RustSpace& in, std::string_view name) const;
-    /// `root` declares the module file at `path` below it, `mod` by `mod`.
-    bool declares_file(FileId root, std::span<const std::string> path);
+    /// `space` declares the module file at `path` below it, `mod` by `mod`, on some
+    /// branch an `#[cfg]` may pick.
+    bool declares_file(const RustSpace& space, std::span<const std::string> path);
 
     Workspace& ws_;
     RustLayout layout_;

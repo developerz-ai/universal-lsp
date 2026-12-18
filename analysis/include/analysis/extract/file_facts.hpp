@@ -204,6 +204,9 @@ struct Imports {
     /// 1 when the statement re-exports what it names (`export * from`,
     /// `export { a } from`): part of the file's export surface, not a binding.
     std::vector<std::uint8_t> reexport;
+    /// 1 when an attribute may leave the statement out of the build (Rust
+    /// `#[cfg(..)] use a::f;`): what it binds may be another's in some builds.
+    std::vector<std::uint8_t> conditional;
     /// Where the names are visible: the block, function body or class the
     /// statement is in (extract/import_scopes.cpp). Empty: the whole file, or a
     /// namespace's (C#, PHP), which the resolver reads from the definitions.

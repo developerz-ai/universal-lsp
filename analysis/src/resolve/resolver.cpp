@@ -76,6 +76,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
         held.live && held.source->surface().defs.size() == facts->surface().defs.size() &&
         only_shifted(*held.source->full(), *facts->full())) {
         held.source = std::move(facts); // rows, indexes, edges: all as they were
+        held.macro_blocks = rust_macro_blocks(ws.strings, held.surface()); // spans are not
         return id;
     }
     ws.rust.clear();

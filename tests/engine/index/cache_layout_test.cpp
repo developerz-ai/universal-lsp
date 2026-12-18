@@ -76,6 +76,7 @@ FileFacts sample_facts() {
     f.imports.bound_count = {1};
     f.imports.bound_names = {name};
     f.imports.reexport = {1};
+    f.imports.conditional = {1};
     f.imports.visible = {{66, 77}};
     f.imports.exported_names = {label};
 
@@ -182,6 +183,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
     const std::map<std::uint32_t, std::uint64_t> pinned = {
         {20, 9806613988901145648ULL},
         {21, 18007610855640439051ULL},
+        {22, 4265621619584880764ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

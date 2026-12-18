@@ -18,6 +18,10 @@ namespace ulsp::analysis::extract::detail {
 /// `cfg(test)` builds. An attribute macro is taken to keep its item.
 bool rust_conditional(TSNode item, std::string_view source);
 
+/// The visibility of `item` shows it to some modules alone: `pub(self)`,
+/// `pub(super)`, `pub(in path)`. Read from the syntax, comments left out.
+bool rust_restricted(TSNode item);
+
 /// FileFacts::macro_blocks and macro_names: each block that calls a macro where an
 /// item may stand, as a statement, with the name when it may be a standard macro that
 /// writes no item (`println!`, `vec!`, ...): the resolver decides whether it is.

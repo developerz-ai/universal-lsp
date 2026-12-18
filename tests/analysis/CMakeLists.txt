@@ -84,6 +84,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_cpp_includes_test.cpp resolve_cpp_scopes_test.cpp resolve_inheritance_test.cpp
             resolve_unseen_names_test.cpp resolve_rust_test.cpp capture_vocabulary_test.cpp
             resolve_rust_uses_test.cpp resolve_rust_items_test.cpp import_scopes_test.cpp
+            resolve_rust_doubt_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_ruby_constants_test.cpp
             resolve_inherited_test.cpp resolve_swift_test.cpp resolve_csharp_test.cpp

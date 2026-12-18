@@ -31,30 +31,37 @@ void RustTrace::add(const RustTrace& other) {
 
 RustPaths::RustPaths(Workspace& ws)
     : ws_(ws), layout_(ws.files, [this](FileId root, std::span<const std::string> path) {
-          return declares_file(root, path);
+          return declares_file({root, {}}, path);
       }) {}
 
-bool RustPaths::declares_file(FileId root, std::span<const std::string> path) {
-    RustSpace space{root, {}};
-    for (std::size_t i = 0; i < path.size(); ++i) {
-        const auto row = module_row(space, path[i]);
-        if (!row) {
-            return false;
-        }
-        if (!rust_out_of_line(ws_.records[space.file], *row)) {
-            space.inner = rust_joined(space.inner, path[i]);
-            continue;
-        }
-        if (i + 1 == path.size()) {
-            return true; // `mod lib;`: the file is that module
-        }
-        const auto file = layout_.child(space, path[i]);
-        if (!file) {
-            return false;
-        }
-        space = {*file, {}};
+bool RustPaths::declares_file(const RustSpace& space, std::span<const std::string> path) {
+    if (path.empty()) {
+        return false; // an inline module of the name: the file is a stray one
     }
-    return false; // an inline module of the name: the file is a stray one
+    const auto& record = ws_.records[space.file];
+    const auto sid = ws_.strings.find(rust_joined(space.inner, path.front()));
+    if (!sid) {
+        return false;
+    }
+    // `#[cfg]` may keep `mod a {}` and `mod a;` both: the file is the module of the
+    // build that declares it, whichever row comes first.
+    bool inline_module = false;
+    bool file_module = false;
+    for (const auto row : record.rust_qualified.find(*sid)) {
+        ++ws_.candidates_examined;
+        if (record.surface().defs.kind[row] == DefKind::module) {
+            (rust_out_of_line(record, row) ? file_module : inline_module) = true;
+        }
+    }
+    if (file_module && path.size() == 1) {
+        return true; // `mod lib;`: the file is that module
+    }
+    if (inline_module &&
+        declares_file({space.file, rust_joined(space.inner, path.front())}, path.subspan(1))) {
+        return true;
+    }
+    const auto file = file_module ? layout_.child(space, path.front()) : std::nullopt;
+    return file && declares_file({*file, {}}, path.subspan(1));
 }
 
 std::string rust_uses_of(std::string_view path) {

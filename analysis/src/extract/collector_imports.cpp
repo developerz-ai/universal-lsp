@@ -5,6 +5,7 @@
 #include "def_attributes.hpp"
 #include "import_scopes.hpp"
 #include "interner.hpp"
+#include "rust_attributes.hpp"
 
 #include <algorithm>
 #include <string>
@@ -117,11 +118,15 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         if (std::string_view(ts_node_type(statement)) == "import_alias") {
             spec.insert(0, "namespace ");
         }
+        const bool rust = f.language == "rust";
+        // `pub(super) use`, `pub(in a) use`: shown to some modules alone, no re-export.
+        reexport = reexport && !(rust && rust_restricted(statement));
         if (angled) {
             f.cpp.edit().angled.push_back(static_cast<std::uint32_t>(f.imports.spec.size()));
         }
         f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
+        f.imports.conditional.push_back(rust && rust_conditional(statement, source_) ? 1 : 0);
         // `require "strict"` binds nothing: what it runs, it runs for everyone. A Rust
         // glob and an Elixir directive hold where they stand.
         const bool binds =

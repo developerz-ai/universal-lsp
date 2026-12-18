@@ -163,7 +163,8 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     // The innermost level hides those around it, unless an `#[cfg]` may leave all of
     // it out: then the next one out is an answer too, down to the module's.
     std::vector<std::uint32_t> items; // several when `#[cfg]` picks one
-    bool settled = false;
+    std::vector<std::size_t> ends;    // of each level in `items`, the innermost first
+    bool settled = false;             // the last level holds for certain
     for (std::size_t i = 0; i < locals.size() && !settled;) {
         settled = true;
         for (const auto level = locals[i].first; i < locals.size() && locals[i].first == level;
@@ -171,6 +172,7 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
             items.push_back(locals[i].second);
             settled = settled && !self_.rust_conditional(locals[i].second);
         }
+        ends.push_back(items.size());
     }
 
     // The blocks around it, from the innermost out.
@@ -196,6 +198,8 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     });
     RustTrace trace;
     bool doubt = false;
+    // What a `use` an `#[cfg]` may leave out answered: the next answer out is one too.
+    RustFound kept;
     // In a block a macro may write any item into, only an item written in a block
     // inside it is certain: whatever else answers, it may write one that hides it.
     const auto nested = [&](SymRef ref) {
@@ -205,35 +209,59 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     };
     const auto done = [&](RustFound found) {
         rust_depend(trace);
+        if (!kept.refs.empty() || kept.external) {
+            found.add(kept);
+            found.doubt = true;
+        }
         found.doubt = found.doubt || doubt || (opaque && !std::ranges::all_of(found.refs, nested));
         return found;
     };
     for (std::size_t i = 0; i < steps.size();) {
         const auto level = steps[i];
-        if (!items.empty() && defs.range[items.front()].bytes.begin >= level.begin &&
-            defs.range[items.front()].bytes.end <= level.end) {
-            // Written in the block, or in one inside it that may have ended.
+        // The levels of items written in the block, or in one inside it that may have
+        // ended. One that holds for certain hides the `use`s of the block; items an
+        // `#[cfg]` may all leave out hide nothing, and are answers beside them.
+        std::size_t in = 0;
+        while (in < ends.size() &&
+               defs.range[items[in == 0 ? 0 : ends[in - 1]]].bytes.begin >= level.begin &&
+               defs.range[items[in == 0 ? 0 : ends[in - 1]]].bytes.end <= level.end) {
+            ++in;
+        }
+        if (in != 0 && in == ends.size() && settled) {
             doubt = doubt || !level.glob;
             break;
         }
         RustFound found;
         bool missed = false;
+        bool conditional = false;
         for (; i < steps.size() && steps[i].begin == level.begin && steps[i].glob == level.glob;
              ++i) {
             const auto& use = *steps[i].use;
             const auto one = level.glob ? ws_.rust.through(file_, use, text, need, trace)
-                                        : ws_.rust.path(here, use.path, need, true, trace);
+                                        : ws_.rust.path(here, use.path, need, use.bound, trace);
             missed = missed || one.refs.empty();
+            conditional = conditional || (use.conditional && !one.refs.empty());
             found.add(one);
         }
         if (level.glob && found.refs.empty()) {
             doubt = doubt || found.external; // it may have the name
             continue;
         }
-        if (!found.refs.empty() || found.external) {
-            found.doubt = found.doubt || (missed && !level.glob); // `#[cfg]`
+        if (found.refs.empty() && !found.external) {
+            continue;
+        }
+        found.doubt = found.doubt || (missed && !level.glob); // `#[cfg]`
+        if (in != 0) {
+            RustFound written{.refs = {}, .external = false, .doubt = true};
+            for (std::size_t k = 0; k < ends[in - 1]; ++k) {
+                written.refs.push_back({file_, items[k]});
+            }
+            found.add(written);
+        }
+        if (!conditional) {
             return done(std::move(found));
         }
+        kept.add(found); // the build may leave this `use` out: on to the next one
     }
     RustFound local;
     for (const auto item : items) {
@@ -283,7 +311,7 @@ Outcome Lookup::rust_path(std::string_view path, std::string_view name, RefConte
     RustTrace trace;
     RustFound at;
     if (first == "crate" || first == "self" || first == "super" || first.empty()) {
-        at = ws_.rust.path(here, segments, std::nullopt, false, trace);
+        at = ws_.rust.path(here, segments, std::nullopt, {}, trace);
     } else {
         const auto start = rust_visible(first, std::nullopt, enclosing);
         at = ws_.rust.walk(start.refs, std::span(segments).subspan(1), std::nullopt, here, trace);

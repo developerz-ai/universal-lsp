@@ -50,11 +50,9 @@ bool Lookup::ruby_extended(SymRef cls, int depth) {
             continue;
         }
         const auto& facts = rec(e.ref.file).surface();
-        const auto& refs = facts.refs;
-        for (std::uint32_t r = 0; r < refs.size(); ++r) {
-            if (refs.context[r] == RefContext::inherit && refs.enclosing[r] == extract::kNone &&
-                definition_at(facts, refs.range[r].bytes.begin) == e.ref.def &&
-                may_make(facts.str(refs.name[r]))) {
+        for (const auto r : rec(e.ref.file).extends.find(e.ref.def)) {
+            ++ws_.candidates_examined;
+            if (may_make(facts.str(facts.refs.name[r]))) {
                 return true;
             }
         }
@@ -207,22 +205,20 @@ Outcome Lookup::ruby_self_call(SymRef owner, std::string_view name, RefContext c
     if (on_class && self.found.empty()) {
         // `def self.open; tally; end`: what `extend M` in the class's body
         // gives the class itself (facts.scm credits it to no definition).
-        const auto& facts = rec(owner.file).surface();
-        const auto& refs = facts.refs;
-        Lookup there(ws_, owner.file, facts, consulted_, stems_);
+        const auto& record = rec(owner.file);
+        Lookup there(ws_, owner.file, record.surface(), consulted_, stems_);
         every = true;
-        for (std::uint32_t r = 0; r < refs.size(); ++r) {
-            if (refs.context[r] != RefContext::inherit || refs.enclosing[r] != extract::kNone ||
-                definition_at(facts, refs.range[r].bytes.begin) != owner.def) {
-                continue;
-            }
+        for (const auto r : record.extends.find(owner.def)) {
+            ++ws_.candidates_examined;
             const auto module = there.proven_base(r);
             const auto got = module ? ruby_member(*module, name, context, 1) : std::nullopt;
             every = every && got.has_value(); // a gem's may have it, and stand before
-            if (module && got) {
+            if (module && got && !got->empty()) {
                 self.found.insert(self.found.end(), got->begin(), got->end());
-                self.doubt = self.doubt || ruby_doubts_.contains(
-                                               {consult(name), module->file, module->def, context});
+                // `extend M if x`: the class may not have M's.
+                self.doubt =
+                    self.doubt || record.surface().refs.guarded[r] != 0 ||
+                    ruby_doubts_.contains({consult(name), module->file, module->def, context});
             }
         }
     }

@@ -35,12 +35,28 @@
         [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))))
 ; `extend M`, and any of the three in `class << self`: the class itself has
 ; M's methods, its instances do not, and M's constants are no ancestor's its
-; methods see. What has M is its singleton class, which no definition is.
+; methods see. What has M is its singleton class, which no definition is. As a
+; statement of a class or module body; anywhere else (`extend M if x`, an arm, a
+; block) it may not run: guarded, below.
+[
+  (class body: (body_statement
+    (call
+      !receiver
+      method: (identifier) @_m (#eq? @_m "extend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed))
+  (module body: (body_statement
+    (call
+      !receiver
+      method: (identifier) @_m (#eq? @_m "extend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed))
+]
 (call
   !receiver
   method: (identifier) @_m (#eq? @_m "extend")
   arguments: (argument_list
-    [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed
+    [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed.guarded
 (singleton_class body: (body_statement
   (call
     !receiver

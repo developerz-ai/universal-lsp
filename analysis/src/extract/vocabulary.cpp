@@ -120,7 +120,8 @@ std::optional<RefContext> ref_context_from_capture(std::string_view suffix) noex
     if (suffix == "class") {
         return RefContext::type;
     }
-    if (suffix == "implementation" || suffix == "inherit.unnamed" || suffix == "inherit.guarded") {
+    if (suffix == "implementation" || suffix == "inherit.unnamed" || suffix == "inherit.guarded" ||
+        suffix == "inherit.unnamed.guarded") {
         return RefContext::inherit;
     }
     if (suffix == "send") {

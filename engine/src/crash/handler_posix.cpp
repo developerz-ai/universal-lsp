@@ -191,13 +191,10 @@ void die_on_return() noexcept {
         return;
     }
 #else
-    if (detail::from_a_fault(handling.info.si_code) && handling.signal != SIGTRAP &&
-        handling.signal != SIGABRT) {
-        return; // the instruction runs again and faults again, unhandled
-    }
-    // Sent, not a fault: end here. A signal raised while blocked waits for the
-    // handler's return, and macOS was seen not to deliver it then (the daemon
-    // lived on after `kill -SEGV`), so unblock it and let it act now.
+    // End here, fault or not. Returning to fault again needs to know a fault from
+    // a sent signal, and macOS gives `kill -SEGV` a fault's si_code: the daemon
+    // lived on after one (CI stack sample, no thread in this handler). The crash
+    // file already holds the interrupted stack; only a core dump loses its registers.
     ::pthread_sigmask(SIG_UNBLOCK, &only, nullptr);
     ::raise(handling.signal);
     ::_exit(128 + handling.signal); // unreachable while the default action ends us

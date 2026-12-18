@@ -34,6 +34,17 @@ bool say_to(int fd, std::string_view text) noexcept {
     if (flags < 0 || (was_blocking && ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0)) {
         return false;
     }
+    // SIGPIPE blocked for the write: a reader that has gone is EPIPE, not the end of
+    // the process. One this write raises is taken back before the mask is.
+    sigset_t pipe_only;
+    sigemptyset(&pipe_only);
+    sigaddset(&pipe_only, SIGPIPE);
+    sigset_t before;
+    ::pthread_sigmask(SIG_BLOCK, &pipe_only, &before);
+    sigset_t pending;
+    sigemptyset(&pending);
+    ::sigpending(&pending);
+    const bool already_pending = sigismember(&pending, SIGPIPE) == 1;
     bool all = true;
     while (!text.empty()) {
         const ssize_t put = ::write(fd, text.data(), text.size());
@@ -41,11 +52,18 @@ bool say_to(int fd, std::string_view text) noexcept {
             continue;
         }
         if (put <= 0) {
-            all = false; // EAGAIN: nobody reads; the crash file is the record
+            all = false; // EAGAIN: nobody reads; EPIPE: nobody will
             break;
         }
         text.remove_prefix(static_cast<std::size_t>(put));
     }
+    sigemptyset(&pending);
+    ::sigpending(&pending);
+    if (!already_pending && sigismember(&pending, SIGPIPE) == 1) {
+        int taken = 0;
+        ::sigwait(&pipe_only, &taken); // pending: returns at once
+    }
+    ::pthread_sigmask(SIG_SETMASK, &before, nullptr);
     if (was_blocking) {
         (void)::fcntl(fd, F_SETFL, flags);
     }
@@ -161,18 +179,6 @@ struct Handling {
 
 constinit Handling handling;
 
-void say_where() noexcept {
-    static detail::FixedText<1280> message;
-    message << "ulsp: crashed. ";
-    if (handling.file >= 0) {
-        message << "Details: " << directories.back().view() << "/" << handling.name.view();
-    } else {
-        message << "No details: cannot write to " << directories.back().view();
-    }
-    message << "; run `ulsp report` to file a bug\n";
-    (void)detail::say(message.view()); // a note: the crash file is the record
-}
-
 /// Lets `handling.signal` end the process as if nobody had handled it. Returns:
 /// the signal arrives when the handler has, with the interrupted registers in the
 /// core dump, and (Linux) with the kernel's own description of it.
@@ -254,7 +260,6 @@ void on_signal(int signal, siginfo_t* info, void* context) {
             }
         }
         // The handler itself faulted: what is written stays, and the first signal counts.
-        say_where();
         die_on_return();
         sigset_t none;
         sigemptyset(&none);
@@ -264,7 +269,8 @@ void on_signal(int signal, siginfo_t* info, void* context) {
     handling.signal = signal;
     handling.info = *info;
     record(context);
-    say_where();
+    // Nothing on stderr: the crash file, and the next `ulsp status`, are the
+    // record. A write there could block, or die of SIGPIPE before the signal.
     die_on_return();
 }
 

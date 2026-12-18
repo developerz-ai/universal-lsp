@@ -17,6 +17,7 @@
 #include <optional>
 #include <random>
 #include <system_error>
+#include <vector>
 
 namespace ulsp::cli {
 namespace {
@@ -35,15 +36,26 @@ std::string first_set(std::initializer_list<const char*> variables) {
     return {};
 }
 
+/// Every home directory the environment names (HOME may be a tools directory and
+/// USERPROFILE the profile, on Windows), each as written and resolved.
 report::Redactor redactor() {
-    const std::string home = first_set({"HOME", "USERPROFILE"});
-    std::string user = first_set({"USER", "LOGNAME", "USERNAME"});
-    if (user.empty()) {
-        user = fs::path(home).filename().string();
+    std::vector<std::string> homes;
+    for (const char* variable : {"HOME", "USERPROFILE"}) {
+        const std::string home = first_set({variable});
+        if (home.empty()) {
+            continue;
+        }
+        homes.push_back(home);
+        std::error_code ec;
+        if (const fs::path resolved = fs::weakly_canonical(home, ec); !ec) {
+            homes.push_back(resolved.string());
+        }
     }
-    std::error_code ec;
-    const fs::path resolved = home.empty() ? fs::path() : fs::weakly_canonical(home, ec);
-    return {home, user, ec ? std::string() : resolved.string()};
+    std::string user = first_set({"USER", "LOGNAME", "USERNAME"});
+    if (user.empty() && !homes.empty()) {
+        user = fs::path(homes.front()).filename().string();
+    }
+    return {std::move(homes), user};
 }
 
 /// `--out`, or a new name in the current directory. Whether something is there is
@@ -108,8 +120,7 @@ std::string logs_text(const Session& s, const report::Redactor* names) {
          {std::pair{"daemon.log", base / "daemon.log"},
           std::pair{"this workspace's ulsp.log", s.cache_dir() / cache::log_file}}) {
         if (const auto lines = report::log_section(file, names); !lines.empty()) {
-            out +=
-                std::string(out.empty() ? "" : "\n") + title + ":\n\n```text\n" + lines + "```\n";
+            out += std::string(out.empty() ? "" : "\n") + title + ":\n\n" + report::fenced(lines);
         }
     }
     return out.empty() ? "None.\n" : out;

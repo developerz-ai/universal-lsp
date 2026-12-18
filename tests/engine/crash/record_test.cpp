@@ -200,6 +200,43 @@ TEST(CrashFiles, TheToldMarkerNeverWritesThroughALink) {
     EXPECT_EQ(crash::new_crash_notice(dir), std::nullopt) << "told once, through the new file";
 }
 
+// The crash directory swapped for a link: nothing behind it is pruned, read or told.
+TEST(CrashFiles, NothingIsPrunedThroughALinkedCrashDirectory) {
+    const TempDir scratch;
+    const auto elsewhere = scratch.path() / "elsewhere";
+    std::filesystem::create_directories(elsewhere);
+    std::filesystem::permissions(elsewhere, std::filesystem::perms::owner_all);
+    for (int i = 0; i < 11; ++i) {
+        std::ofstream(elsewhere / ("crash-10000000" + std::to_string(10 + i) + "-5.txt"))
+            << "ulsp crash 1\n";
+    }
+    const auto dir = crash::crash_dir(scratch.path());
+    std::filesystem::create_directory_symlink(elsewhere, dir);
+    crash::prune_crash_files(dir);
+    EXPECT_EQ(std::distance(std::filesystem::directory_iterator(elsewhere),
+                            std::filesystem::directory_iterator()),
+              11);
+    EXPECT_TRUE(crash::read_crash_files(dir).empty());
+    EXPECT_EQ(crash::new_crash_notice(dir), std::nullopt);
+    EXPECT_FALSE(std::filesystem::exists(elsewhere / "told"));
+}
+
+TEST(CrashFiles, AFullDirectoryIsPrunedToTheNewest) {
+    const TempDir scratch;
+    const auto dir = crash::crash_dir(scratch.path());
+    std::filesystem::create_directories(dir);
+    std::filesystem::permissions(dir, std::filesystem::perms::owner_all);
+    for (int i = 0; i < 12; ++i) {
+        std::ofstream(dir / ("crash-10000000" + std::to_string(10 + i) + "-5.txt"))
+            << "ulsp crash 1\n";
+    }
+    crash::prune_crash_files(dir);
+    const auto files = crash::read_crash_files(dir);
+    ASSERT_EQ(files.size(), crash::max_crash_files);
+    EXPECT_EQ(files.front().name, "crash-1000000021-5.txt");
+    EXPECT_EQ(files.back().name, "crash-1000000012-5.txt");
+}
+
 TEST(CrashFiles, NothingIsToldThroughADirectoryOthersCanWrite) {
     const TempDir scratch;
     const auto dir = crash::crash_dir(scratch.path());
@@ -269,6 +306,23 @@ TEST(CrashSay, AFullPipeIsNotWaitedOn) {
 // A fault recurs when the handler returns; a signal another process sent does
 // not, so it must be raised again. Darwin's SI_USER is 0x10001: positive, like a
 // fault's code, and a daemon killed with SIGSEGV lived on because of it.
+// A reader that has gone: the write fails with EPIPE, and the SIGPIPE it would
+// raise is neither delivered (this test would die of it) nor left pending.
+TEST(CrashSay, AClosedPipeRaisesNoSigpipe) {
+    std::array<int, 2> ends{};
+    ASSERT_EQ(::pipe(ends.data()), 0);
+    ::close(ends[0]);
+    const ulsp::core::UniqueFd writer(ends[1]);
+    EXPECT_FALSE(detail::say_to(writer.get(), "ulsp: uncaught x\n"));
+    sigset_t pending;
+    sigemptyset(&pending);
+    ASSERT_EQ(::sigpending(&pending), 0);
+    EXPECT_EQ(sigismember(&pending, SIGPIPE), 0);
+    sigset_t mask;
+    ASSERT_EQ(::pthread_sigmask(SIG_SETMASK, nullptr, &mask), 0);
+    EXPECT_EQ(sigismember(&mask, SIGPIPE), 0) << "the mask is as it was";
+}
+
 TEST(CrashSignal, OnlyTheKernelsFaultCodesCountAsAFault) {
     EXPECT_TRUE(detail::from_a_fault(SEGV_MAPERR));
     EXPECT_TRUE(detail::from_a_fault(SEGV_ACCERR));

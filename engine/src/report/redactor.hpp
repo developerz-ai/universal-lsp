@@ -5,30 +5,30 @@
 
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace ulsp::report {
 
-/// Takes the home directory and the user name out of text. A Windows home
-/// ("C:\\Users\\Ann") matches as Windows compares names: in any case, Unicode
-/// simple case folding included, and with either separator. A POSIX one exactly.
+/// Takes the home directories and the user name out of text. A Windows home
+/// ("C:\\Users\\Ann") matches as Windows compares names: in any case
+/// (CompareStringOrdinal on Windows, `simple_fold` elsewhere) and with either
+/// separator. A POSIX one exactly.
 class Redactor {
 public:
-    /// `resolved`: the home directory with its links resolved, when that is
-    /// another spelling of it (macOS: /var is /private/var).
-    Redactor(std::string home, std::string user, std::string resolved = {})
-        : home_(std::move(home)), user_(std::move(user)), resolved_(std::move(resolved)) {}
+    /// `homes`: every spelling of every home directory, as written and resolved
+    /// (HOME, USERPROFILE; macOS's /var is /private/var). Each becomes "~".
+    Redactor(std::vector<std::string> homes, std::string user);
 
     std::string operator()(std::string text) const;
 
 private:
-    std::string home_;     // becomes "~"
-    std::string user_;     // as a word of its own becomes "<user>"
-    std::string resolved_; // becomes "~" too
+    std::vector<std::string> homes_; // longest first: one may contain another
+    std::string user_;               // as a word of its own becomes "<user>"
 };
 
 /// Unicode simple case folding (CaseFolding.txt, status C and S) for ASCII,
-/// Latin-1 and Latin Extended-A: the letters of Western and Central European
-/// profile names. Anything else folds to itself.
+/// Latin-1, Latin Extended-A, Greek and Cyrillic. Anything else folds to itself;
+/// on Windows the system's own comparison covers every script.
 char32_t simple_fold(char32_t c) noexcept;
 
 } // namespace ulsp::report

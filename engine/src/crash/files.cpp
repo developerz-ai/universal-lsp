@@ -9,20 +9,6 @@
 #include <charconv>
 #include <exception>
 #include <iterator>
-#include <system_error>
-
-#if defined(_WIN32)
-#include "engine/core/handles.hpp"
-#include "engine/core/private_dir.hpp"
-
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
 
 namespace ulsp::crash {
 namespace {
@@ -44,18 +30,10 @@ bool is_crash_name(const std::string& name) {
            });
 }
 
-/// Newest first.
-std::vector<std::string> crash_names(const fs::path& dir) {
-    std::vector<std::string> names;
-    std::error_code ec;
-    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        auto name = it->path().filename().string();
-        // A link or a FIFO is nothing a handler made; read_text refuses one that
-        // takes this name after the listing.
-        if (is_crash_name(name) && it->symlink_status(ec).type() == fs::file_type::regular) {
-            names.push_back(std::move(name));
-        }
-    }
+/// The crash files in `dir`, newest first: regular files only.
+std::vector<std::string> crash_names(const core::OwnedDir& dir) {
+    std::vector<std::string> names = dir.regular_files();
+    std::erase_if(names, [](const std::string& name) { return !is_crash_name(name); });
     std::ranges::sort(names, std::ranges::greater{});
     return names;
 }
@@ -69,27 +47,8 @@ bool is_frame(std::string_view text) {
 }
 
 /// "" for anything but a regular file: a link, or a FIFO nobody writes to.
-std::string read_text(const fs::path& file) {
-    return core::read_regular_file(file, max_file_bytes).value_or("");
-}
-
-/// The crash directory as the handlers make it: a directory itself, ours, and
-/// writable by nobody else. Only there is `told` written.
-bool is_private_directory(const fs::path& dir) {
-#if defined(_WIN32)
-    // The directory itself (a reparse point is refused), owned by this user, and
-    // writable by nobody but them, SYSTEM and Administrators.
-    const core::WinHandle handle = core::own_handle(::CreateFileW(
-        dir.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
-    return handle && core::owner_controls_recovery(handle.get(), true);
-#else
-    struct stat st {};
-
-    return ::lstat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == ::geteuid() &&
-           (st.st_mode & 0022U) == 0;
-#endif
+std::string read_text(const core::OwnedDir& dir, std::string_view name) {
+    return dir.read(name, max_file_bytes).value_or("");
 }
 
 } // namespace
@@ -132,10 +91,18 @@ CrashFile parse_crash_file(std::string name, std::string_view text) {
     return out;
 }
 
+// Every one of these opens the directory once, as the handlers make it (ours,
+// writable by nobody else, not a link: core::OwnedDir), and works through that
+// handle: a crash directory swapped for a link reads, prunes and tells nothing.
+
 std::vector<CrashFile> read_crash_files(const fs::path& dir) {
     std::vector<CrashFile> out;
-    for (auto& name : crash_names(dir)) {
-        const auto text = read_text(dir / name);
+    const auto owned = core::OwnedDir::open(dir);
+    if (!owned) {
+        return out;
+    }
+    for (auto& name : crash_names(*owned)) {
+        const auto text = read_text(*owned, name);
         out.push_back(parse_crash_file(std::move(name), text));
     }
     return out;
@@ -143,10 +110,13 @@ std::vector<CrashFile> read_crash_files(const fs::path& dir) {
 
 void prune_crash_files(const fs::path& dir) noexcept {
     try {
-        const auto names = crash_names(dir);
+        const auto owned = core::OwnedDir::open(dir);
+        if (!owned) {
+            return;
+        }
+        const auto names = crash_names(*owned);
         for (std::size_t i = max_crash_files; i < names.size(); ++i) {
-            std::error_code ignored; // another process may have pruned it
-            fs::remove(dir / names[i], ignored);
+            owned->remove(names[i]);
         }
     } catch (const std::exception&) {
         return; // no memory to list ten names: pruned at the next start
@@ -155,13 +125,16 @@ void prune_crash_files(const fs::path& dir) noexcept {
 
 std::optional<std::string> new_crash_notice(const fs::path& dir) noexcept {
     try {
-        const auto names = crash_names(dir);
-        if (names.empty() || read_text(dir / told_file) == names.front() ||
-            !is_private_directory(dir)) {
+        const auto owned = core::OwnedDir::open(dir);
+        if (!owned) {
             return std::nullopt;
         }
-        core::replace_file(dir, told_file, names.front());
-        const auto crash = parse_crash_file(names.front(), read_text(dir / names.front()));
+        const auto names = crash_names(*owned);
+        if (names.empty() || read_text(*owned, told_file) == names.front()) {
+            return std::nullopt;
+        }
+        owned->replace(told_file, names.front());
+        const auto crash = parse_crash_file(names.front(), read_text(*owned, names.front()));
         std::string out = "note: ulsp crashed at " + std::string(crash.field("time"));
         out.append(" (").append(crash.field("signal")).append(", ");
         out.append(crash.field("process")).append("); `ulsp report` packs it for a bug report");

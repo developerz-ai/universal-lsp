@@ -132,6 +132,10 @@ constexpr bool sanitized = false;
 constinit std::array<std::array<wchar_t, 1024>, 3> directories{};
 std::atomic<DWORD> crashing{0};
 LPTOP_LEVEL_EXCEPTION_FILTER runtime_filter = nullptr;
+/// Owner-only, made by `install`: the handler creates nothing others may read.
+/// Empty (install could not build them): the handler writes nothing at all.
+core::WinLocal directory_security;
+core::WinLocal file_security;
 
 std::string_view name_of(DWORD code) noexcept {
     switch (code) {
@@ -155,16 +159,30 @@ std::string_view name_of(DWORD code) noexcept {
 core::WinHandle begin_record(const detail::Event& event) noexcept {
     static detail::RecordText text;
     static std::array<wchar_t, 1152> path;
+    if (!directory_security || !file_security) {
+        return {};
+    }
+    SECURITY_ATTRIBUTES directory_attributes{sizeof(SECURITY_ATTRIBUTES), directory_security.get(),
+                                             FALSE};
     for (const auto& directory : directories) {
-        ::CreateDirectoryW(directory.data(), nullptr);
+        ::CreateDirectoryW(directory.data(), &directory_attributes); // fails when it exists
+    }
+    // Held while the file is made: no FILE_SHARE_DELETE, so the directory checked is
+    // the one written in. Ours, writable by nobody else, or nothing is written.
+    const core::WinHandle pinned = core::own_handle(
+        ::CreateFileW(directories.back().data(), READ_CONTROL | FILE_READ_ATTRIBUTES,
+                      FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    if (!pinned || !core::owner_controls_recovery(pinned.get(), true)) {
+        return {};
     }
     (void)std::swprintf(path.data(), path.size(), L"%ls\\crash-%lld-%lu.txt",
                         directories.back().data(), static_cast<long long>(event.unix_seconds),
                         ::GetCurrentProcessId());
-    // %LOCALAPPDATA% grants its user alone, and the file inherits that.
-    core::WinHandle file =
-        core::own_handle(::CreateFileW(path.data(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                                       CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+    SECURITY_ATTRIBUTES file_attributes{sizeof(SECURITY_ATTRIBUTES), file_security.get(), FALSE};
+    core::WinHandle file = core::own_handle(
+        ::CreateFileW(path.data(), GENERIC_WRITE, FILE_SHARE_READ, &file_attributes, CREATE_NEW,
+                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
     text.clear();
     detail::write_head(text, state(), event, activity);
     DWORD put = 0;
@@ -185,10 +203,7 @@ void finish_record(const core::WinHandle& file, const detail::Frames& frames) no
         ::WriteFile(file.get(), text.view().data(), static_cast<DWORD>(text.view().size()), &put,
                     nullptr);
     }
-    static detail::FixedText<256> message;
-    message << "ulsp: crashed" << (file ? "" : "; no details could be written")
-            << ". Run `ulsp report` to file a bug\n";
-    (void)detail::say(message.view());
+    // Nothing on stderr: the crash file, and the next `ulsp status`, are the record.
 }
 
 detail::Event event_now() noexcept {
@@ -203,10 +218,25 @@ detail::Event event_now() noexcept {
     return event;
 }
 
-/// The first crash only: the process ends with it.
-bool claim() noexcept {
-    DWORD nobody = 0;
-    return crashing.compare_exchange_strong(nobody, ::GetCurrentThreadId());
+enum class Claim : std::uint8_t { first, again, other };
+
+/// The first crash records; the process ends with it. `again`: the recording
+/// thread itself faulted, and ends it now. `other`: another thread records.
+Claim claim() noexcept {
+    const DWORD me = ::GetCurrentThreadId();
+    DWORD owner = 0;
+    if (crashing.compare_exchange_strong(owner, me)) {
+        return Claim::first;
+    }
+    return owner == me ? Claim::again : Claim::other;
+}
+
+/// A thread that crashed while another records: returning would let Windows end
+/// the process before the record is written, so it waits for the end instead.
+[[noreturn]] void wait_for_the_recorder() noexcept {
+    for (;;) {
+        ::Sleep(INFINITE);
+    }
 }
 
 LONG WINAPI on_exception(EXCEPTION_POINTERS* pointers) {
@@ -216,7 +246,11 @@ LONG WINAPI on_exception(EXCEPTION_POINTERS* pointers) {
         // The C++ runtime's filter calls std::terminate: on_terminate, on_abort.
         return runtime_filter != nullptr ? runtime_filter(pointers) : EXCEPTION_CONTINUE_SEARCH;
     }
-    if (claim()) {
+    const Claim claimed = claim();
+    if (claimed == Claim::other) {
+        wait_for_the_recorder();
+    }
+    if (claimed == Claim::first) {
         detail::Event event = event_now();
         event.name = name_of(thrown.ExceptionCode);
         event.number = thrown.ExceptionCode;
@@ -235,8 +269,12 @@ LONG WINAPI on_exception(EXCEPTION_POINTERS* pointers) {
 }
 
 void on_abort(int /*signal*/) {
-    if (!claim()) {
-        return;
+    const Claim claimed = claim();
+    if (claimed == Claim::other) {
+        wait_for_the_recorder();
+    }
+    if (claimed == Claim::again) {
+        return; // the recorder's own abort: the process ends now
     }
     detail::Event event = event_now();
     event.name = "SIGABRT";
@@ -258,6 +296,8 @@ void install(const std::filesystem::path& dir) noexcept {
         // Made now, owner-only: the handler's own CreateDirectoryW, at crash time,
         // is the fallback for one removed meanwhile.
         (void)core::create_private_directories(dir);
+        directory_security = core::owner_only_descriptor(true);
+        file_security = core::owner_only_descriptor(false);
         const auto state_dir = dir.parent_path();
         const std::array paths{state_dir.parent_path().wstring(), state_dir.wstring(),
                                dir.wstring()};

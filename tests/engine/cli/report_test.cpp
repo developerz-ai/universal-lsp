@@ -6,6 +6,10 @@
 
 #include <gtest/gtest.h>
 
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
 #include <fstream>
 #include <string>
 
@@ -15,29 +19,29 @@ namespace report = ulsp::report;
 using ulsp::test::TempDir;
 
 TEST(Report, TheRedactorTakesOutTheHomeDirectoryAndTheUserAsAWord) {
-    const report::Redactor redact("/u/ann", "ann");
+    const report::Redactor redact({"/u/ann"}, "ann");
     EXPECT_EQ(redact("[/u/ann/x/annex.ts] ann's /mnt/ann/y"),
               "[~/x/annex.ts] <user>'s /mnt/<user>/y");
-    EXPECT_EQ(report::Redactor("/", "")("/a/b"), "/a/b");
+    EXPECT_EQ(report::Redactor({"/"}, "")("/a/b"), "/a/b");
 }
 
 TEST(Report, AWindowsHomeIsTakenOutHoweverItIsSpelled) {
-    const report::Redactor redact("C:\\Users\\alice", "alice");
+    const report::Redactor redact({"C:\\Users\\alice"}, "alice");
     EXPECT_EQ(redact("c:\\users\\ALICE\\x.ts C:/Users/alice/y.ts C:\\USERS\\ALICE"),
               "~\\x.ts ~/y.ts ~");
     EXPECT_EQ(redact("ALICE's alicex"), "<user>'s alicex");
     // A POSIX home is case-sensitive: /u/Alice is somebody else's.
-    EXPECT_EQ(report::Redactor("/u/alice", "alice")("/u/Alice/x"), "/u/Alice/x");
+    EXPECT_EQ(report::Redactor({"/u/alice"}, "alice")("/u/Alice/x"), "/u/Alice/x");
 }
 
 // Windows compares names with Unicode case folding, not just ASCII's.
 TEST(Report, AWindowsHomeMatchesBeyondAscii) {
-    const report::Redactor elodie("C:\\Users\\\u00C9lodie", "\u00C9lodie");
+    const report::Redactor elodie({"C:\\Users\\\u00C9lodie"}, "\u00C9lodie");
     EXPECT_EQ(elodie("c:\\users\\\u00E9lodie\\x \u00C9LODIE's \u00E9lodie"),
               "~\\x <user>'s <user>");
-    const report::Redactor lukasz("C:\\Users\\\u0141ukasz", "\u0141ukasz");
+    const report::Redactor lukasz({"C:\\Users\\\u0141ukasz"}, "\u0141ukasz");
     EXPECT_EQ(lukasz("C:\\USERS\\\u0142UKASZ\\y"), "~\\y");
-    const report::Redactor zoe("C:\\Users\\Zo\u00EB", "Zo\u00EB");
+    const report::Redactor zoe({"C:\\Users\\Zo\u00EB"}, "Zo\u00EB");
     EXPECT_EQ(zoe("ZO\u00CB and zo\u00EB"), "<user> and <user>");
     // A different letter stays: e is not \u00E9.
     EXPECT_EQ(elodie("c:\\users\\elodie"), "c:\\users\\elodie");
@@ -62,9 +66,43 @@ TEST(Report, CaseFoldingCoversLatin1AndLatinExtendedA) {
 // macOS: $HOME under /var is /private/var once resolved, and the workspace root
 // a report prints is resolved. Either spelling is the home directory.
 TEST(Report, AHomeIsTakenOutAsWrittenAndAsResolved) {
-    const report::Redactor redact("/var/h/alice", "alice", "/private/var/h/alice");
+    const report::Redactor redact({"/var/h/alice", "/private/var/h/alice"}, "alice");
     EXPECT_EQ(redact("/private/var/h/alice/work /var/h/alice/x"), "~/work ~/x");
-    EXPECT_EQ(report::Redactor("/u/alice", "alice", "/u/alice")("/u/alice/a"), "~/a");
+    EXPECT_EQ(report::Redactor({"/u/alice", "/u/alice"}, "alice")("/u/alice/a"), "~/a");
+}
+
+// Windows: HOME may be a tools directory and USERPROFILE a profile named before
+// the account was renamed. Every home the environment names goes.
+TEST(Report, EveryHomeTheEnvironmentNamesIsTakenOut) {
+    const report::Redactor redact({"/tools/home", "C:\\Users\\OldName"}, "newname");
+    EXPECT_EQ(redact("c:\\users\\oldname\\a /tools/home/b"), "~\\a ~/b");
+}
+
+TEST(Report, AWindowsHomeMatchesInCyrillicAndGreekToo) {
+    const report::Redactor ivan({"C:\\Users\\\u0418\u0432\u0430\u043D"},
+                                "\u0418\u0432\u0430\u043D");
+    EXPECT_EQ(ivan("C:\\Users\\\u0418\u0412\u0410\u041D\\x \u0438\u0432\u0430\u043D"),
+              "~\\x <user>");
+    const report::Redactor yolo({"C:\\Users\\\u0401\u043B\u043A\u0430"}, "x");
+    EXPECT_EQ(yolo("c:\\users\\\u0451\u041B\u041A\u0410"), "~");
+    const report::Redactor sofia({"C:\\Users\\\u03A3\u03BF\u03C6\u03AF\u03B1"}, "x");
+    EXPECT_EQ(sofia("C:\\USERS\\\u03C3\u039F\u03A6\u038A\u0391"), "~");
+}
+
+TEST(Report, ACodeBlockIsFencedLongerThanAnyBacktickRunInIt) {
+    EXPECT_EQ(report::fenced("a\n"), "```text\na\n```\n");
+    EXPECT_EQ(report::fenced("a\n```\n# Heading\n"), "````text\na\n```\n# Heading\n````\n");
+    EXPECT_EQ(report::fenced("x `````` y"), "```````text\nx `````` y\n```````\n")
+        << "and a last line without a newline ends before the fence";
+}
+
+TEST(Report, ALogThatIsAFifoIsNotWaitedOn) {
+#if !defined(_WIN32)
+    const TempDir dir;
+    // No writer will ever open it: a blocking open would hang the report here.
+    ASSERT_EQ(::mkfifo((dir.path() / "daemon.log").c_str(), 0600), 0);
+    EXPECT_EQ(report::log_section(dir.path() / "daemon.log", nullptr), "");
+#endif
 }
 
 TEST(Report, AWorkspaceHashDependsOnTheReportsSalt) {
@@ -102,7 +140,7 @@ TEST(Report, ALogLineIsItsTimeLevelAndPlace) {
     EXPECT_EQ(report::log_section(file, nullptr),
               "2026-12-16T10:00:00.000Z warn engine/src/core/log.cpp:7 (2 times)\n"
               "2026-12-16T10:00:00.000Z warn (place unknown) (2 times)\n");
-    const report::Redactor names("/u/ann", "ann");
+    const report::Redactor names({"/u/ann"}, "ann");
     EXPECT_NE(report::log_section(file, &names).find("log.cpp:7 canary two"), std::string::npos);
     EXPECT_EQ(report::log_section(dir.path() / "none.log", nullptr), "");
 }
@@ -145,6 +183,18 @@ TEST(Report, TheIssueAddressFillsTheFormsFieldsAndStaysShort) {
     }
     EXPECT_LE(report::issue_url(&crash).size(), report::max_issue_url);
     EXPECT_EQ(report::issue_url(nullptr).find("&crash="), std::string::npos);
+}
+
+// The crashed build is the crash file's: a field it lacks is unknown, never this
+// binary's, which may be another build since an update.
+TEST(Report, ACrashsMissingIdentityIsUnknownNotThisBuilds) {
+    const auto crash = ulsp::crash::parse_crash_file(
+        "crash-1-2.txt", "version: 0.4.1\nsignal: SIGSEGV (11)\nframes:\n");
+    const auto url = report::issue_url(&crash);
+    EXPECT_NE(url.find("&version=0.4.1%20%28commit%20unknown%2C%20build%20unknown%29&env="
+                       "unknown%2C%20"),
+              std::string::npos)
+        << url;
 }
 
 TEST(Report, TheGhCommandPostsTheFileAsTheIssueBody) {

@@ -8,6 +8,7 @@
 #include "file_edit.hpp"
 #include "install_steps.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <system_error>
 
@@ -42,13 +43,38 @@ std::error_code create_dirs(RecordEntry& entry) {
     return error;
 }
 
+/// `plan` with its `if_recorded` edit when the record in `dir` holds that file. Read
+/// under the install lock: an install that records the hook meanwhile is seen.
+core::Result<ClientPlan> as_recorded(const ClientPlan& plan, const fs::path& dir) {
+    ClientPlan out = plan;
+    out.if_recorded.reset();
+    if (!plan.if_recorded) {
+        return out;
+    }
+    const auto recorded = load_record(dir);
+    if (!recorded) {
+        return core::fail(recorded.error());
+    }
+    if (std::ranges::find(recorded.value(), plan.if_recorded->file, &RecordEntry::file) !=
+        recorded.value().end()) {
+        out.edits.push_back(*plan.if_recorded);
+    }
+    return out;
+}
+
 } // namespace
 
-core::Result<std::string> install_client(const ClientPlan& plan, const fs::path& records,
+core::Result<std::string> install_client(const ClientPlan& requested, const fs::path& records,
                                          bool dry_run, const InstallObserver& at) try {
-    const ClientInstallLock lease(
-        records.parent_path() / (records.filename().string() + "-locks") / plan.client, dry_run);
-    const fs::path dir = records / plan.client;
+    const ClientInstallLock lease(records.parent_path() / (records.filename().string() + "-locks") /
+                                      requested.client,
+                                  dry_run);
+    const fs::path dir = records / requested.client;
+    core::Result<ClientPlan> resolved = as_recorded(requested, dir);
+    if (!resolved) {
+        return core::fail(resolved.error());
+    }
+    const ClientPlan& plan = resolved.value();
     std::error_code error;
     if (fs::exists(dir / "record.json", error)) {
         return update_entries(plan, dir, records.parent_path() / "recoveries", dry_run, at);
@@ -153,19 +179,16 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
 }
 
 core::Result<ClientPlan> plan_install(std::string_view client, const Environment& env,
-                                      const LaunchCommand& launch, bool hooks,
-                                      const fs::path& records) {
-    if (!hooks && client == "claude") {
-        const auto hooked = plan_client(client, env, launch, true);
-        const auto recorded = load_record(records / client);
-        if (hooked && recorded) {
-            const fs::path& hook = hooked.value().edits.back().file;
-            for (const RecordEntry& entry : recorded.value()) {
-                hooks = hooks || entry.file == hook;
-            }
-        }
+                                      const LaunchCommand& launch, bool hooks) {
+    if (hooks || client != "claude") {
+        return plan_client(client, env, launch, hooks);
     }
-    return plan_client(client, env, launch, hooks);
+    core::Result<ClientPlan> plan = plan_client(client, env, launch, true);
+    if (plan) { // the hook is planned last; whether it is written is the record's to say
+        plan.value().if_recorded = std::move(plan.value().edits.back());
+        plan.value().edits.pop_back();
+    }
+    return plan;
 }
 
 std::vector<std::string> installed_clients(const fs::path& records) {
@@ -183,14 +206,34 @@ std::vector<std::string> outdated_clients(const Environment& env, const LaunchCo
                                           const fs::path& records) {
     std::vector<std::string> out;
     for (std::string& client : installed_clients(records)) {
-        const auto plan = plan_install(client, env, launch, false, records);
-        const auto outdated =
-            plan ? has_outdated_entry(plan.value(), records / client) : core::Result<bool>(false);
+        const auto plan = plan_install(client, env, launch, false);
+        const auto resolved =
+            plan ? as_recorded(plan.value(), records / client) : core::Result<ClientPlan>(plan);
+        const auto outdated = resolved ? has_outdated_entry(resolved.value(), records / client)
+                                       : core::Result<bool>(false);
         if (outdated && outdated.value()) {
             out.push_back(std::move(client));
         }
     }
     return out;
+}
+
+core::Result<std::string> settle_installs(const fs::path& records, const InstallObserver& at) try {
+    std::string report;
+    for (const std::string& client : installed_clients(records)) {
+        const ClientInstallLock lease(
+            records.parent_path() / (records.filename().string() + "-locks") / client, false);
+        core::Result<std::string> settled =
+            settle_entries(client, records / client, records.parent_path() / "recoveries", at);
+        if (!settled) {
+            return core::fail(settled.error());
+        }
+        report += settled.value();
+    }
+    return report;
+} catch (const core::IoError& e) { // another install holds the lock
+
+    return core::fail(e);
 }
 
 } // namespace ulsp::install

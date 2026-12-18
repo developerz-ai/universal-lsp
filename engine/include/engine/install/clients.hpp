@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -65,6 +66,9 @@ struct ClientPlan {
     std::vector<FileEdit> edits;
     /// What the user still has to do (restart the client, ...).
     std::string next_steps;
+    /// Written too when the install record, read under the install lock, already
+    /// holds its file: the hook a plain `install` keeps up to date.
+    std::optional<FileEdit> if_recorded;
 };
 
 /// `claude`, `codex`, `cursor`, `opencode`, `zed`, `vscode`.

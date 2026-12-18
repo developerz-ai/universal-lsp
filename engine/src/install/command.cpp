@@ -133,6 +133,14 @@ std::string entries_after_update(bool replaced) {
            names + "; `ulsp install --client <name>` updates it\n";
 }
 
+core::Result<std::string> settle_before_rollback() {
+    const auto state = update::state_dir();
+    if (!state) {
+        return core::fail(state.error());
+    }
+    return settle_installs(state.value() / "install");
+}
+
 std::optional<int> run_install_command(std::span<const std::string_view> args) {
     if (!args.empty() && args.front() == "plugin") {
         return run_plugin_command(args);
@@ -169,7 +177,7 @@ std::optional<int> run_install_command(std::span<const std::string_view> args) {
         core::Result<ClientPlan> plan =
             command.uninstall
                 ? plan_client(command.client, env.value(), launch, command.client == "claude")
-                : plan_install(command.client, env.value(), launch, command.hooks, records);
+                : plan_install(command.client, env.value(), launch, command.hooks);
         if (!plan) {
             return report(plan.error());
         }

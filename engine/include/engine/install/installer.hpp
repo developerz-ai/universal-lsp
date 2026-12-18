@@ -84,11 +84,12 @@ core::Result<std::string> install_client(const ClientPlan& plan,
                                          const std::filesystem::path& records, bool dry_run,
                                          const InstallObserver& at = {});
 
-/// `plan_client` for an install: with the hook also when the recorded install has it,
-/// so a plain `install` over it updates the hook rather than losing sight of it.
+/// `plan_client` for an install. Without `hooks`, Claude Code's hook is the plan's
+/// `if_recorded`: `install_client` writes it when the record, read under the install
+/// lock, holds it, so a plain `install` over it updates the hook rather than losing
+/// sight of it.
 core::Result<ClientPlan> plan_install(std::string_view client, const Environment& env,
-                                      const LaunchCommand& launch, bool hooks,
-                                      const std::filesystem::path& records);
+                                      const LaunchCommand& launch, bool hooks);
 
 /// The clients with an install record.
 std::vector<std::string> installed_clients(const std::filesystem::path& records);
@@ -97,6 +98,13 @@ std::vector<std::string> installed_clients(const std::filesystem::path& records)
 /// client whose files cannot be read is not listed.
 std::vector<std::string> outdated_clients(const Environment& env, const LaunchCommand& launch,
                                           const std::filesystem::path& records);
+
+/// Settles what an interrupted update of each installed client left pending: the
+/// record names the one generation each config holds, with no `previous` and no
+/// journal, as an older ulsp reads it. Run before the binary is rolled back. Returns
+/// the report; an install that did not finish is named, not an error.
+core::Result<std::string> settle_installs(const std::filesystem::path& records,
+                                          const InstallObserver& at = {});
 
 /// Reverses `install_client`. Not installed is reported, not an error.
 core::Result<std::string> uninstall_client(const ClientPlan& plan,

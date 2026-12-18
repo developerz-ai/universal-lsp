@@ -61,10 +61,55 @@ function machoUuid(view: DataView, bytes: Uint8Array): string {
   return '';
 }
 
-/** GUID and age of the CodeView record ("RSDS") that names an executable's PDB. */
-function peGuid(bytes: Uint8Array): string {
-  const at = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).indexOf('RSDS');
-  return at < 0 ? '' : hex(bytes.subarray(at + 4, at + 24));
+/**
+ * GUID and age of the CodeView record ("RSDS") that names an executable's PDB: the
+ * one its debug directory points at, as engine/src/crash/handler_win.cpp reads it
+ * from the image. Every offset is checked against the file before it is read.
+ */
+function peGuid(view: DataView, bytes: Uint8Array): string {
+  const need = (at: number, size: number) => {
+    if (!Number.isInteger(at) || at < 0 || at + size > bytes.length) {
+      throw new Error('the Windows executable is cut short or malformed');
+    }
+    return at;
+  };
+  const u16 = (at: number) => view.getUint16(need(at, 2), true);
+  const u32 = (at: number) => view.getUint32(need(at, 4), true);
+  const header = u32(0x3c);
+  if (u32(header) !== 0x4550) throw new Error('the Windows executable has no PE header');
+  const sections = u16(header + 6);
+  const optional = header + 24;
+  const magic = u16(optional);
+  if (magic !== 0x10b && magic !== 0x20b) {
+    throw new Error('the Windows executable has an unknown optional header');
+  }
+  const directories = optional + (magic === 0x20b ? 112 : 96);
+  const IMAGE_DIRECTORY_ENTRY_DEBUG = 6;
+  if (u32(directories - 4) <= IMAGE_DIRECTORY_ENTRY_DEBUG) return '';
+  const rva = u32(directories + IMAGE_DIRECTORY_ENTRY_DEBUG * 8);
+  const size = u32(directories + IMAGE_DIRECTORY_ENTRY_DEBUG * 8 + 4);
+  if (rva === 0 || size === 0) return '';
+  /** The file offset of an address in the image. */
+  const offset = (address: number) => {
+    const table = optional + u16(header + 20);
+    for (let i = 0; i < sections; i++) {
+      const section = table + i * 40;
+      const start = u32(section + 12);
+      const length = Math.max(u32(section + 8), u32(section + 16));
+      if (address >= start && address < start + length) {
+        return u32(section + 20) + (address - start);
+      }
+    }
+    throw new Error('the Windows executable has a debug directory in no section');
+  };
+  const IMAGE_DEBUG_TYPE_CODEVIEW = 2;
+  const directory = need(offset(rva), size);
+  for (let entry = directory; entry + 28 <= directory + size; entry += 28) {
+    if (u32(entry + 12) !== IMAGE_DEBUG_TYPE_CODEVIEW || u32(entry + 16) < 24) continue;
+    const record = need(u32(entry + 24), 24);
+    if (u32(record) === 0x53445352) return hex(bytes.subarray(record + 4, record + 24)); // RSDS
+  }
+  return '';
 }
 
 /** The build id of an ELF, Mach-O or PE file as the engine prints it; '' when it has none. */
@@ -73,6 +118,6 @@ export function buildId(bytes: Uint8Array): string {
   const magic = bytes.length >= 64 ? view.getUint32(0, true) : 0;
   if (magic === 0x464c457f) return elfBuildId(view, bytes);
   if (magic === 0xfeedfacf) return machoUuid(view, bytes);
-  if ((magic & 0xffff) === 0x5a4d) return peGuid(bytes);
+  if ((magic & 0xffff) === 0x5a4d) return peGuid(view, bytes);
   throw new Error('the symbols are neither ELF, Mach-O nor a Windows executable');
 }

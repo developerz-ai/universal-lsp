@@ -39,6 +39,10 @@ std::string daemon_section(std::string_view text, std::uint64_t salt);
 /// The names of the settings in force: ulsp.toml keys, environment variables.
 std::string settings_section(const std::filesystem::path& root);
 
+/// `text` as a Markdown code block whose fence is longer than any run of
+/// backticks in it, so nothing in it can close the block early.
+std::string fenced(std::string_view text);
+
 /// The end of a log file: time, level and place in this codebase per line, equal
 /// neighbours counted; with `names`, the messages too. "" when there is no log.
 std::string log_section(const std::filesystem::path& file, const Redactor* names);

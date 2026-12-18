@@ -153,7 +153,43 @@ core::Result<Preflight> preflight(const ClientPlan& plan, const fs::path& dir, b
     return p;
 }
 
+/// Records the generation each config holds when an update was interrupted, then
+/// clears the staging it left: the record first, as what is cleared is its evidence.
+core::Result<std::monostate> settle(Preflight& p, const fs::path& dir, const fs::path& recoveries,
+                                    const InstallObserver& at) {
+    const fs::path record = dir / "record.json";
+    if (p.interrupted) {
+        if (auto ok = write_file(record, record_json(p.entries)); !ok) {
+            return core::fail(ok.error());
+        }
+        notify(at, InstallStep::recorded, record);
+    }
+    for (RecordEntry& entry : p.entries) {
+        p.report += clear_staging(entry.file.parent_path(), entry.operation, recoveries);
+        entry.staging.clear();
+    }
+    return std::monostate{};
+}
+
 } // namespace
+
+core::Result<std::string> settle_entries(std::string_view client, const fs::path& dir,
+                                         const fs::path& recoveries, const InstallObserver& at) {
+    ClientPlan nothing; // settles; plans no update
+    nothing.client = client;
+    auto checked = preflight(nothing, dir, true, at);
+    if (!checked) {
+        return core::fail(checked.error());
+    }
+    Preflight& p = checked.value();
+    if (!p.unfinished.empty()) {
+        return p.report + p.unfinished + "; left as it is\n";
+    }
+    if (auto ok = settle(p, dir, recoveries, at); !ok) {
+        return core::fail(ok.error());
+    }
+    return p.report;
+}
 
 core::Result<std::string> update_entries(const ClientPlan& plan, const fs::path& dir,
                                          const fs::path& recoveries, bool dry_run,
@@ -174,17 +210,10 @@ core::Result<std::string> update_entries(const ClientPlan& plan, const fs::path&
     if (dry_run) {
         return p.diffs + notes + "dry run: nothing written\n";
     }
+    if (auto ok = settle(p, dir, recoveries, at); !ok) {
+        return core::fail(ok.error());
+    }
     const fs::path record = dir / "record.json";
-    if (p.interrupted) { // the record first: what is cleared next is its evidence
-        if (auto ok = write_file(record, record_json(entries)); !ok) {
-            return core::fail(ok.error());
-        }
-        notify(at, InstallStep::recorded, record);
-    }
-    for (RecordEntry& entry : entries) {
-        report += clear_staging(entry.file.parent_path(), entry.operation, recoveries);
-        entry.staging.clear();
-    }
     const auto operation = config_operation_id();
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const std::optional<std::string>& target = p.updates[i].target;

@@ -65,6 +65,11 @@ private:
 };
 
 #if defined(_WIN32)
+/// A security descriptor granting the current user full access and nobody else
+/// anything, inheriting nothing: for what ulsp creates that holds private data.
+/// With `directory`, what is created inside inherits the same. Throws IoError.
+WinLocal owner_only_descriptor(bool directory);
+
 /// Verifies the owner and effective grants on a pinned directory or file
 /// opened with READ_CONTROL and FILE_READ_ATTRIBUTES.
 bool owner_controls_recovery(void* handle, bool directory);

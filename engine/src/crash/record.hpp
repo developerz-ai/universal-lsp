@@ -156,7 +156,8 @@ enum class Termination : std::uint8_t {
 Termination claim_termination() noexcept;
 
 /// `text` on stderr, unless that could block: a full pipe nobody reads must not
-/// keep a crashing process alive and its core dump unwritten. Async-signal-safe.
+/// keep a process alive, and a reader that has gone raises no SIGPIPE. For
+/// std::terminate's line only: nothing on the signal path writes to stderr.
 /// False when not all of it was written.
 bool say(std::string_view text) noexcept;
 
@@ -166,8 +167,9 @@ bool say(std::string_view text) noexcept;
 /// Linux numbers a sender's codes 0 and below; Darwin from SI_USER (0x10001) up.
 bool from_a_fault(int si_code) noexcept;
 
-/// `say` to `fd`, which is non-blocking for the length of the write: EAGAIN
-/// skips the rest. The descriptor's own flags are restored.
+/// `say` to `fd`, which is non-blocking for the length of the write (EAGAIN
+/// skips the rest) with SIGPIPE blocked (EPIPE does too). The descriptor's flags
+/// and the thread's signal mask are restored.
 bool say_to(int fd, std::string_view text) noexcept;
 #endif
 

@@ -61,7 +61,7 @@ int set_notice(bool on) {
 }
 
 int run(const UpdateCommand& command, const std::filesystem::path& self,
-        const LastLine& last_line) {
+        const InstallHooks& install) {
     const Manager manager = detect_manager(self);
     const bool changes_binary =
         command.action == UpdateCommand::Action::rollback || !command.check_only;
@@ -71,6 +71,15 @@ int run(const UpdateCommand& command, const std::filesystem::path& self,
         return 2;
     }
     if (command.action == UpdateCommand::Action::rollback) {
+        // The binary rolled back to may predate what an interrupted `ulsp install`
+        // left journaled: settled first, its record reads the same to either.
+        if (install.before_rollback) {
+            const auto settled = install.before_rollback();
+            if (!settled) {
+                return report(settled.error());
+            }
+            std::cout << settled.value();
+        }
         if (auto rolled = rollback_binary(self); !rolled) {
             return report(rolled.error());
         }
@@ -111,8 +120,8 @@ int run(const UpdateCommand& command, const std::filesystem::path& self,
         break;
     }
     const bool updated = done.kind == UpdateOutcome::Kind::updated;
-    if (last_line && (updated || done.kind == UpdateOutcome::Kind::up_to_date)) {
-        std::cout << last_line(updated);
+    if (install.last_line && (updated || done.kind == UpdateOutcome::Kind::up_to_date)) {
+        std::cout << install.last_line(updated);
     }
     return 0;
 }
@@ -184,7 +193,7 @@ std::string_view update_usage() noexcept {
 }
 
 std::optional<int> run_update_command(std::span<const std::string_view> args,
-                                      const LastLine& last_line) {
+                                      const InstallHooks& install) {
     // Only the first argument names the verb: `ulsp plugin update` is the plugin command's.
     if (!args.empty() && args.front() == kRetiredVerb) {
         std::cerr << "ulsp: `" << kRetiredVerb << "` is now `ulsp update`\n";
@@ -216,7 +225,7 @@ std::optional<int> run_update_command(std::span<const std::string_view> args,
         if (!self) {
             return report(self.error());
         }
-        return run(command, self.value(), last_line);
+        return run(command, self.value(), install);
     } catch (const core::Error& e) {
         return report(e);
     }

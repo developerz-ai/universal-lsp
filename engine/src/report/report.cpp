@@ -5,6 +5,7 @@
 #include "engine/cache/ulix.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
+#include "engine/core/owned_file.hpp"
 #include "engine/core/shell_word.hpp"
 #include "engine/crash/build.hpp"
 #include "engine/rpc/json.hpp"
@@ -16,7 +17,6 @@
 #include <array>
 #include <charconv>
 #include <cstdlib>
-#include <fstream>
 #include <iterator>
 #include <thread>
 #include <utility>
@@ -215,8 +215,7 @@ std::string crash_section(const std::vector<crash::CrashFile>& files) {
     }
     std::string out;
     for (const auto& file : files) {
-        out +=
-            "`" + file.name + "`\n\n```text\n" + crash_text(file, file.frames.size()) + "```\n\n";
+        out += "`" + file.name + "`\n\n" + fenced(crash_text(file, file.frames.size())) + "\n";
     }
     out.pop_back();
     return out;
@@ -299,17 +298,27 @@ std::string settings_section(const fs::path& root) {
     return out.empty() ? "None set.\n" : out;
 }
 
+std::string fenced(std::string_view text) {
+    std::size_t longest = 0;
+    for (std::size_t run = 0; const char c : text) {
+        run = c == '`' ? run + 1 : 0;
+        longest = std::max(longest, run);
+    }
+    const std::string fence(std::max<std::size_t>(3, longest + 1), '`');
+    std::string out = fence + "text\n" + std::string(text);
+    if (!out.ends_with('\n')) {
+        out += '\n';
+    }
+    return out + fence + "\n";
+}
+
 std::string log_section(const fs::path& file, const Redactor* names) {
-    std::ifstream in(file, std::ios::binary | std::ios::ate);
-    if (!in) {
+    // Not a regular file (a FIFO nobody writes to, a link): no log.
+    const auto read = core::read_regular_file(file, log_tail_bytes, core::Part::tail);
+    if (!read) {
         return {};
     }
-    const auto size = static_cast<std::size_t>(in.tellg());
-    const std::size_t take = std::min(size, log_tail_bytes);
-    in.seekg(static_cast<std::streamoff>(size - take));
-    std::string tail(take, '\0');
-    in.read(tail.data(), static_cast<std::streamsize>(take));
-    tail.resize(static_cast<std::size_t>(in.gcount()));
+    const std::string& tail = *read;
 
     struct Run {
         LogLine line;
@@ -355,11 +364,11 @@ std::string index_section(const indexer::IndexStats& stats, std::string_view fre
         out += " |\n";
     }
     if (names != nullptr && !stats.failures.empty()) {
-        out += "\n```text\n";
+        std::string failed;
         for (const auto& failure : stats.failures) {
-            out += (*names)(failure.path + ": " + failure.reason) + "\n";
+            failed += (*names)(failure.path + ": " + failure.reason) + "\n";
         }
-        out += "```\n";
+        out += "\n" + fenced(failed);
     }
     return out;
 }
@@ -371,13 +380,17 @@ std::string issue_url(const crash::CrashFile* crash) {
         return "&" + std::string(name) + "=" +
                percent_encoded(std::string_view(value).substr(0, most));
     };
-    // The build that crashed, which an update since may have replaced.
+    // The build that crashed, which an update since may have replaced: what its
+    // file lacks is unknown, never this binary's. Without a crash, this build.
+    const auto identity = [crash](std::string_view key, std::string_view ours) {
+        return field_of(crash, key, crash != nullptr ? std::string_view("unknown") : ours);
+    };
     std::string url =
         "https://github.com/" + std::string(repository) + "/issues/new?template=bug.yml" +
-        field("version", field_of(crash, "version", version_string()) + " (commit " +
-                             field_of(crash, "commit", crash::build_commit()) + ", build " +
-                             field_of(crash, "build", crash::build_id()) + ")") +
-        field("env", field_of(crash, "platform", crash::build_platform()) + ", " + system_name());
+        field("version", identity("version", version_string()) + " (commit " +
+                             identity("commit", crash::build_commit()) + ", build " +
+                             identity("build", crash::build_id()) + ")") +
+        field("env", identity("platform", crash::build_platform()) + ", " + system_name());
     if (crash == nullptr) {
         return url;
     }

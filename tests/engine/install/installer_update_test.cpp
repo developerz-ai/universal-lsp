@@ -1,5 +1,6 @@
 // `ulsp install` over an entry an older ulsp wrote: replaced in place, one command,
 // and uninstall still gives back what was there before the first install.
+#include "engine/update/verify.hpp"
 #include "installer_fixture.hpp"
 
 #if !defined(_WIN32)
@@ -31,7 +32,7 @@ protected:
     }
 
     ClientPlan new_plan(std::string_view client, bool hooks = false) const {
-        return ulsp::install::plan_install(client, env_, launch_, hooks, records_).value();
+        return ulsp::install::plan_install(client, env_, launch_, hooks).value();
     }
 
     std::string run(const ClientPlan& plan, bool dry_run = false) const {
@@ -101,6 +102,18 @@ TEST_P(InstallUpdateTest, APlainInstallKeepsAndUpdatesTheHooks) {
     const auto undone = ulsp::install::uninstall_client(new_plan("claude"), records_, false);
     ASSERT_TRUE(undone);
     EXPECT_EQ(snapshot(env_.home), before);
+}
+
+// Planned before an older ulsp recorded its hook, run after: what is installed is
+// read under the install lock, so the hook is updated all the same.
+TEST_P(InstallUpdateTest, AHookRecordedAfterPlanningIsUpdatedToo) {
+    const auto fresh = installed(new_plan("claude", true), true);
+    start(true);
+    const ClientPlan plain = new_plan("claude");
+    run(old_plan("claude", true));
+    run(plain);
+    EXPECT_EQ(snapshot(env_.home), fresh);
+    EXPECT_TRUE(ulsp::install::outdated_clients(env_, launch_, records_).empty());
 }
 
 TEST_P(InstallUpdateTest, AnInstallWithoutHooksGetsNoneFromAnUpdate) {
@@ -286,6 +299,44 @@ TEST_P(InstallUpdateTest, AnUpdateKilledAtAnyStepUninstallsToTheOriginalOrIsFini
                     break;
                 }
             }
+        }
+    }
+}
+
+// Before the binary is rolled back: an update killed anywhere is settled into a
+// record of one generation, no `previous` and nothing unconfirmed, as an older ulsp
+// reads it.
+TEST_P(InstallUpdateTest, SettlingLeavesARecordAnOlderUlspReads) {
+    const auto old_home = installed(old_plan("claude", true), true);
+    for (int kill = 0;; ++kill) {
+        SCOPED_TRACE("step " + std::to_string(kill));
+        start(true);
+        const auto before = snapshot(env_.home);
+        run(old_plan("claude", true));
+        const bool dead = kill_at(
+            [&](const InstallObserver& at) {
+                return static_cast<bool>(
+                    ulsp::install::install_client(new_plan("claude"), records_, false, at));
+            },
+            kill);
+        const auto settled = ulsp::install::settle_installs(records_);
+        ASSERT_TRUE(settled) << settled.error().what();
+        const std::string record = slurp(records_ / "claude" / "record.json");
+        EXPECT_EQ(record.find("\"previous\""), std::string::npos) << record;
+        EXPECT_EQ(record.find("\"applied\":false"), std::string::npos) << record;
+        const auto now = snapshot(env_.home);
+        for (const auto& [rel, text] : now) {
+            if (old_home.contains(rel) && text != old_home.at(rel)) {
+                EXPECT_NE(record.find(ulsp::update::sha256_hex(text)), std::string::npos)
+                    << rel << ": the record holds what the config holds";
+            }
+        }
+        const auto undone =
+            ulsp::install::uninstall_client(new_plan("claude", true), records_, false);
+        ASSERT_TRUE(undone) << undone.error().what();
+        EXPECT_EQ(snapshot(env_.home), before) << undone.value();
+        if (!dead) {
+            break;
         }
     }
 }

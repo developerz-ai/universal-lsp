@@ -77,23 +77,9 @@ WinHandle open_parent(const fs::path& path) {
 }
 
 /// Grant the process user full access from creation, with no inherited ACL.
-bool create_private(const fs::path& dir, PSID user) {
-    LPWSTR spelling = nullptr;
-    if (ConvertSidToStringSidW(user, &spelling) == 0) {
-        throw IoError("core::PrivateDir", "cannot encode the current user SID",
-                      "run under a Windows account with a valid user SID");
-    }
-    const WinLocal owned_spelling(spelling);
-    const std::wstring sid(spelling);
-    const std::wstring dacl = L"O:" + sid + L"D:P(A;OICI;FA;;;" + sid + L")";
-    PSECURITY_DESCRIPTOR descriptor = nullptr;
-    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(dacl.c_str(), SDDL_REVISION_1,
-                                                             &descriptor, nullptr) == 0) {
-        throw IoError("core::PrivateDir", "cannot build an owner-only security descriptor",
-                      "run under a Windows account with a valid user SID");
-    }
-    const WinLocal owned_descriptor(descriptor);
-    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
+bool create_private(const fs::path& dir) {
+    const WinLocal descriptor = owner_only_descriptor(true);
+    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor.get(), FALSE};
     return CreateDirectoryW(dir.c_str(), &attributes) != 0;
 }
 
@@ -241,6 +227,30 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
 } // namespace
 
 #if defined(_WIN32)
+WinLocal owner_only_descriptor(bool directory) {
+    alignas(TOKEN_USER) UserSid user{};
+    LPWSTR spelling = nullptr;
+    if (!read_user_sid(user) ||
+        ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(user.data())->User.Sid, &spelling) ==
+            0) {
+        throw IoError("core::owner_only_descriptor", "cannot encode the current user SID",
+                      "run under a Windows account with a valid user SID");
+    }
+    const WinLocal owned_spelling(spelling);
+    const std::wstring sid(spelling);
+    // P: nothing inherited; OICI: what is created inside gets the same.
+    const std::wstring dacl =
+        L"O:" + sid + L"D:P(A;" + (directory ? L"OICI" : L"") + L";FA;;;" + sid + L")";
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(dacl.c_str(), SDDL_REVISION_1,
+                                                             &descriptor, nullptr) == 0) {
+        throw IoError("core::owner_only_descriptor",
+                      "cannot build an owner-only security descriptor",
+                      "run under a Windows account with a valid user SID");
+    }
+    return WinLocal(descriptor);
+}
+
 bool owner_controls_recovery(void* handle, bool directory) {
     BY_HANDLE_FILE_INFORMATION info{};
     alignas(TOKEN_USER) UserSid user{};
@@ -303,7 +313,7 @@ PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
         const auto name = std::string(prefix) + std::to_string(seed());
         fs::path candidate = base / name;
 #if defined(_WIN32)
-        if (!create_private(candidate, sid)) {
+        if (!create_private(candidate)) {
             continue;
         }
         // Hold the directory open without FILE_SHARE_DELETE so its name
@@ -384,12 +394,8 @@ std::error_code create_private_directories(const fs::path& dir) {
 #if defined(_WIN32)
     // Owner and list set at creation: an inherited list, or an elevated token's
     // Administrators as owner, is what owner_controls_recovery refuses.
-    alignas(TOKEN_USER) UserSid user{};
-    if (!read_user_sid(user)) {
-        return std::make_error_code(std::errc::permission_denied);
-    }
     try {
-        if (!create_private(dir, reinterpret_cast<TOKEN_USER*>(user.data())->User.Sid)) {
+        if (!create_private(dir)) {
             const DWORD failed = ::GetLastError();
             std::error_code ignored;
             if (failed == ERROR_ALREADY_EXISTS && fs::is_directory(dir, ignored)) {

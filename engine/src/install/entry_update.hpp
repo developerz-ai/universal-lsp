@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 namespace ulsp::install {
 
@@ -22,7 +23,14 @@ core::Result<std::string> update_entries(const ClientPlan& plan, const std::file
                                          const std::filesystem::path& recoveries, bool dry_run,
                                          const InstallObserver& at);
 
+/// Settles an update of `client` that did not finish, in the record at `dir`: see
+/// `settle_installs`. The caller holds the install lock.
+core::Result<std::string> settle_entries(std::string_view client, const std::filesystem::path& dir,
+                                         const std::filesystem::path& recoveries,
+                                         const InstallObserver& at);
+
 /// Whether `update_entries` would change anything. Reads only.
+
 core::Result<bool> has_outdated_entry(const ClientPlan& plan, const std::filesystem::path& dir);
 
 } // namespace ulsp::install

@@ -33,15 +33,40 @@ export interface Crash {
   frames: (string | null)[];
 }
 
+/** What engine/src/crash/record.hpp writes at most: frames, and digits a frame. */
+const MAX_FRAMES = 64;
+
+/**
+ * `text` safe to print: every control character (C0, DEL, C1) and every bidi
+ * control written as an escape. A crash report is a stranger's text; a field that
+ * reaches the terminal must not be able to drive it.
+ */
+export function inert(text: string): string {
+  const BIDI = [0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e];
+  let out = '';
+  for (const c of text) {
+    const code = c.codePointAt(0) as number;
+    const control = code < 0x20 || (code >= 0x7f && code <= 0x9f);
+    if (control) out += `\\x${code.toString(16).padStart(2, '0')}`;
+    else if (BIDI.includes(code) || (code >= 0x2066 && code <= 0x2069)) {
+      out += `\\u${code.toString(16).padStart(4, '0')}`;
+    } else out += c;
+  }
+  return out;
+}
+
 /** One record's lines, after its first: fields up to `frames:`, then frames up to `end`. */
 function parseRecord(lines: string[]): Crash {
   const crash: Crash = { fields: {}, frames: [] };
   let inFrames = false;
   for (const raw of lines) {
     if (inFrames) {
-      const frame = /^ {2}(0x[0-9a-f]+|outside)$/.exec(raw);
+      // At most 16 digits: an address, and an argument llvm-symbolizer can be given.
+      const frame = /^ {2}(0x[0-9a-f]{1,16}|outside)$/.exec(raw);
       if (!frame) break; // `end`, or anything else: the record is over
-      crash.frames.push(frame[1] === 'outside' ? null : (frame[1] as string));
+      if (crash.frames.length < MAX_FRAMES) {
+        crash.frames.push(frame[1] === 'outside' ? null : (frame[1] as string));
+      }
       continue;
     }
     if (raw === 'frames:') {
@@ -96,7 +121,7 @@ function checked(crash: Crash, name: string, shape: RegExp): string {
   const value = crash.fields[name] ?? '';
   if (!shape.test(value)) {
     throw new Error(
-      `the crash has no usable ${name} ('${value}'): it cannot be matched to a build`,
+      `the crash has no usable ${name} ('${inert(value)}'): it cannot be matched to a build`,
     );
   }
   return value;
@@ -181,7 +206,8 @@ async function thrownLine(crash: Crash): Promise<string[]> {
 }
 
 export async function symbolize(crash: Crash, debug?: string): Promise<string[]> {
-  const version = checked(crash, 'version', /^\d+\.\d+\.\d+$/);
+  // As engine/src/crash/fields.cpp accepts it: a release, or a prerelease's tag.
+  const version = checked(crash, 'version', /^\d+\.\d+\.\d+(?:[-+][a-z0-9.]{1,16})?$/);
   const platform = checked(crash, 'platform', new RegExp(`^(${TARGETS.join('|')})$`));
   const build = checked(crash, 'build', /^[0-9a-f]{16,64}$/);
 
@@ -196,7 +222,7 @@ export async function symbolize(crash: Crash, debug?: string): Promise<string[]>
   if (theirs !== build) {
     throw new Error(
       `the symbols are of another build, and would name the wrong functions.\n` +
-        `   crash:   ${build} (${version}, ${platform}, commit ${crash.fields.commit ?? 'unknown'})\n` +
+        `   crash:   ${build} (${version}, ${platform}, commit ${inert(crash.fields.commit ?? 'unknown')})\n` +
         `   symbols: ${theirs || 'no build id'} (${symbols})\n` +
         `   Pass the symbols of the crashed build with --debug.`,
     );
@@ -219,7 +245,7 @@ export async function symbolize(crash: Crash, debug?: string): Promise<string[]>
     ...about,
     ...(await thrownLine(crash)),
     ...(await stack(crash, symbols)),
-  ];
+  ].map(inert);
 }
 
 if (import.meta.main) {
@@ -240,7 +266,7 @@ if (import.meta.main) {
     try {
       console.log(`${(await symbolize(crash, values['--debug'])).join('\n')}\n`);
     } catch (error) {
-      fail((error as Error).message);
+      fail(inert((error as Error).message).replaceAll('\\x0a', '\n'));
       failed = true;
     }
   }

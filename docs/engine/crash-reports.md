@@ -74,18 +74,33 @@ symbols, contents and settings hold one word, and looks for that word.
 Adding a field: it must be a number, or a name this repository chose, and gets its
 check in `crash/fields.cpp`. Give `crash::Activity` nothing else.
 
-The terminal does get the whole message of an uncaught exception, as before, when stderr
-can take it without waiting: on the fatal path stderr is written with `O_NONBLOCK` set for
-the write alone, and `EAGAIN` skips the rest (`crash::detail::say`; on Windows only a
-console or a file is written). The first thread
-to reach `std::terminate` records it; another waits for that thread's abort.
+A fatal signal writes nothing to stderr: the crash file, and the next `ulsp status`, are the
+record. A write there can block on a pipe nobody reads, or end the process with `SIGPIPE`
+before its own signal does. The one line left on the fatal path is `std::terminate`'s, the
+whole message of an uncaught exception, as before: stderr is written with `O_NONBLOCK` and
+`SIGPIPE` blocked for the write alone (`EAGAIN` and `EPIPE` skip the rest, a `SIGPIPE` it
+raised is taken back; `crash::detail::say`; on Windows only a console or a file is written).
+The first thread to reach `std::terminate` or a fault records it; another waits for the
+process to end with that record (Windows too: a second faulting thread is parked, not
+allowed to end the process mid-write).
 
-The files are opened as `core::NewFile` and `core::read_regular_file` do: the report is
-created exclusively, a crash file is read only when it is a regular file (never a link, never
-a FIFO that would block), and `told`, which says a crash was announced, is replaced by
-rename inside a crash directory that is a directory of the user's own that nobody else can
-write (on Windows: owned by the user, write access for nobody but them, SYSTEM and
-Administrators).
+Every file ulsp writes that a user may share or that holds crash data is created owner-only
+from the start (`core::NewFile`: `0600`, on Windows an explicit owner-only DACL), never
+through a link. The crash directory is opened once as `core::OwnedDir`, which refuses a link
+and a directory anybody else can write (on Windows: owned by the user, write access for
+nobody but them, SYSTEM and Administrators), and everything in it is listed, read, pruned
+and replaced through that handle: a `crashes` swapped for a link to elsewhere prunes and
+reads nothing there. A log or a crash file is read only when it is a regular file, opened
+non-blocking (`core::read_regular_file`): never a link, never a FIFO that would hang the
+report. The Windows handler creates its file with the same owner-only descriptor, and only in
+a directory it has just verified and holds open.
+
+The report fences a log or a crash with more backticks than any run inside it, so no line
+can close the block. Every home directory the environment names (`HOME`, `USERPROFILE`) is
+taken out as written and as resolved (`/var` is `/private/var` on macOS), and a Windows home
+matches as Windows compares names: in any case, in any script (`CompareStringOrdinal`). A
+crash's build in the issue link is the crash file's own; a field it lacks is `unknown`,
+never the reporting binary's.
 
 ## How a crash is recorded
 
@@ -136,7 +151,10 @@ bun run scripts/symbolize.ts crash.txt --debug out/ulsp.debug # a build that is 
 
 A crash file is one record. In a report or an issue, a crash is a fenced block under a
 heading that starts with "Crash" (`## Crashes`, the form's `### Crash, if there was one`):
-a sample pasted anywhere else is not read.
+a sample pasted anywhere else is not read. A record is read as the engine writes it: at most
+64 frames of at most 16 hex digits, and a version that is a release or a prerelease. All it
+prints is inert: a control or bidi character from the record is written as an escape. A
+Windows build's id is the CodeView record its debug directory names, every offset checked.
 
 It downloads `ulsp-<platform>-debug.tar.gz` of the release the crash names (kept in
 `.cache/symbols/`), checks that the build id in it is the crash's, and prints function,

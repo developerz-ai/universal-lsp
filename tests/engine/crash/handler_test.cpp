@@ -109,8 +109,9 @@ TEST_F(CrashHandler, ANullDereferenceLeavesAFileAndDiesOfItsSignal) {
     EXPECT_EQ(st.st_mode & 0777U, 0600U);
     ASSERT_EQ(::stat(dir_.c_str(), &st), 0);
     EXPECT_EQ(st.st_mode & 0777U, 0700U);
-    EXPECT_EQ(c.err, "ulsp: crashed. Details: " + (dir_ / f.name).string() +
-                         "; run `ulsp report` to file a bug\n");
+    // Nothing on stderr: a write there can block or die of SIGPIPE before the
+    // signal ends the process. The file, and the next `ulsp status`, say it.
+    EXPECT_EQ(c.err, "");
 }
 
 TEST_F(CrashHandler, AFaultInsideTheCLibraryNamesItsCaller) {
@@ -149,7 +150,7 @@ TEST_F(CrashHandler, ASmashedStackLosesFramesNotTheFileNorTheSignal) {
     ASSERT_EQ(c.files.size(), 1U);
     EXPECT_EQ(c.files[0].field("signal"), "SIGSEGV (11)");
     EXPECT_EQ(c.files[0].field("thread"), "probe thread");
-    EXPECT_NE(c.err.find("run `ulsp report`"), std::string::npos) << c.err;
+    EXPECT_EQ(c.err, "");
 }
 
 TEST_F(CrashHandler, AnUncaughtEngineErrorSaysWhereItWasMadeAndKeepsItsMessageLocal) {
@@ -202,7 +203,7 @@ TEST_F(CrashHandler, ADirectoryOthersCanWriteIsNotUsed) {
     const Crash c = crash("null");
     EXPECT_EQ(WTERMSIG(c.status), SIGSEGV);
     EXPECT_TRUE(c.files.empty());
-    EXPECT_NE(c.err.find("No details: cannot write to"), std::string::npos) << c.err;
+    EXPECT_EQ(c.err, "");
 }
 
 TEST_F(CrashHandler, FilesAreBoundedInNumber) {

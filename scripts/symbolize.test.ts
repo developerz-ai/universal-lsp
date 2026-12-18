@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { run } from './lib/cmd.ts';
 import { scratchDir } from './lib/scratch.ts';
 import { buildId } from './lib/symbols.ts';
-import { parseCrashes, symbolize } from './symbolize.ts';
+import { inert, parseCrashes, symbolize } from './symbolize.ts';
 
 const SOURCE = `
 __attribute__((noinline)) int crashed_here(volatile int *p) {
@@ -125,5 +125,94 @@ describe('parseCrashes', () => {
     const [crash] = parseCrashes(crashText('ab'.repeat(20), '0x10'));
     (crash as { fields: Record<string, string> }).fields[field] = value;
     await expect(symbolize(crash as never)).rejects.toThrow(`no usable ${field}`);
+  });
+});
+
+/** A PE32+ whose debug directory names a CodeView record, with `RSDS` earlier too. */
+function pe(decoy: boolean): Uint8Array {
+  const bytes = new Uint8Array(0x400);
+  const view = new DataView(bytes.buffer);
+  bytes.set([0x4d, 0x5a]); // MZ
+  view.setUint32(0x3c, 0x80, true);
+  bytes.set([0x50, 0x45, 0, 0], 0x80); // PE\0\0
+  view.setUint16(0x86, 1, true); // one section
+  view.setUint16(0x94, 240, true); // optional header size
+  const optional = 0x98;
+  view.setUint16(optional, 0x20b, true); // PE32+
+  view.setUint32(optional + 108, 16, true); // data directories
+  view.setUint32(optional + 112 + 6 * 8, 0x1000, true); // debug: rva
+  view.setUint32(optional + 112 + 6 * 8 + 4, 28, true); // debug: size
+  const section = optional + 240;
+  view.setUint32(section + 8, 0x200, true);
+  view.setUint32(section + 12, 0x1000, true);
+  view.setUint32(section + 16, 0x200, true);
+  view.setUint32(section + 20, 0x200, true);
+  view.setUint32(0x200 + 12, 2, true); // IMAGE_DEBUG_TYPE_CODEVIEW
+  view.setUint32(0x200 + 16, 24, true);
+  view.setUint32(0x200 + 20, 0x1040, true);
+  view.setUint32(0x200 + 24, 0x240, true);
+  bytes.set(new TextEncoder().encode('RSDS'), 0x240);
+  for (let i = 0; i < 20; i++) bytes[0x244 + i] = 0x10 + i;
+  if (decoy) {
+    bytes.set(new TextEncoder().encode('RSDS'), 0x1c0);
+    bytes.fill(0xee, 0x1c4, 0x1d8);
+  }
+  return bytes;
+}
+
+describe('buildId of a Windows executable', () => {
+  const id = Array.from({ length: 20 }, (_, i) => (0x10 + i).toString(16)).join('');
+
+  it("is the CodeView record its debug directory names, not the first 'RSDS'", () => {
+    expect(buildId(pe(false))).toBe(id);
+    expect(buildId(pe(true))).toBe(id);
+  });
+
+  it('is refused when the debug directory points past the file', () => {
+    const bytes = pe(false);
+    new DataView(bytes.buffer).setUint32(0x200 + 24, 0x3f0, true);
+    expect(() => buildId(bytes)).toThrow(/cut short or malformed/);
+  });
+
+  it('is empty without a debug directory', () => {
+    const bytes = pe(true);
+    new DataView(bytes.buffer).setUint32(0x98 + 112 + 6 * 8, 0, true);
+    expect(buildId(bytes)).toBe('');
+  });
+});
+
+describe('a crash from a public issue', () => {
+  it('reaches the terminal inert: no control character survives', () => {
+    expect(inert('a\x1b[2Jb\x07\u009b\u202e\r')).toBe('a\\x1b[2Jb\\x07\\x9b\\u202e\\x0d');
+    expect(inert('plain text: (fine) é')).toBe('plain text: (fine) é');
+  });
+
+  it('names a bad field without its control characters', async () => {
+    const [crash] = parseCrashes(crashText('ab'.repeat(20), '0x10'));
+    (crash as { fields: Record<string, string> }).fields.version = '1.2.3\x1b]0;owned\x07';
+    const refused = symbolize(crash as never);
+    await expect(refused).rejects.toThrow('\\x1b]0;owned\\x07');
+    await expect(refused).rejects.not.toThrow('\x1b');
+  });
+
+  it('accepts a prerelease version, as the engine writes it', async () => {
+    const [crash] = parseCrashes(crashText('ab'.repeat(20), '0x10'));
+    (crash as { fields: Record<string, string> }).fields.version = '1.2.3-beta.1';
+    using scratch = scratchDir('symbolize-');
+    // Past the version check: the symbols given are what fails.
+    await expect(symbolize(crash as never, join(scratch.dir, 'none'))).rejects.toThrow(
+      /ENOENT|no such/i,
+    );
+  });
+
+  it('keeps at most 64 frames of at most 16 digits, as the engine writes them', () => {
+    const many = Array.from({ length: 70 }, (_, i) => `  0x${(i + 1).toString(16)}`).join('\n');
+    const text = crashText('ab'.repeat(20), '0x10').replace('  0x10\n  outside', many);
+    expect(parseCrashes(text)[0]?.frames.length).toBe(64);
+    const long = crashText('ab'.repeat(20), '0x10').replace(
+      '  0x10\n',
+      `  0x${'1'.repeat(17)}\n  0x10\n`,
+    );
+    expect(parseCrashes(long)).toEqual([]);
   });
 });

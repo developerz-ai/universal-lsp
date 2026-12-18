@@ -16,8 +16,8 @@ int main(int argc, char** argv) {
     ulsp::daemon::record_crashes();
     const std::span<char*> raw(argv, static_cast<std::size_t>(argc));
     const std::vector<std::string_view> args(raw.begin() + 1, raw.end());
-    if (const std::optional<int> code =
-            ulsp::update::run_update_command(args, ulsp::install::entries_after_update)) {
+    if (const std::optional<int> code = ulsp::update::run_update_command(
+            args, {ulsp::install::entries_after_update, ulsp::install::settle_before_rollback})) {
         return *code;
     }
     std::optional<int> code = ulsp::install::run_install_command(args);

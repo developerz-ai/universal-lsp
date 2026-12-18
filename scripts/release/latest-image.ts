@@ -63,16 +63,26 @@ export type Api = (path: string) => Promise<unknown>;
 
 const PAGE = 100;
 
-/** Every item of a paginated list: pages are read to the first short one. */
-async function all<T>(api: Api, path: string, key: string): Promise<T[]> {
+/**
+ * Every item of a paginated list, the answer itself or its `key`: pages are read to the first
+ * short one.
+ */
+async function all<T>(api: Api, path: string, key?: string): Promise<T[]> {
   const items: T[] = [];
+  const query = path.includes('?') ? '&' : '?';
   for (let page = 1; ; page++) {
-    const answer = (await api(`${path}&per_page=${PAGE}&page=${page}`)) as Record<string, T[]>;
-    const got = answer[key] ?? [];
+    const answer = await api(`${path}${query}per_page=${PAGE}&page=${page}`);
+    const got = (key === undefined ? answer : (answer as Record<string, T[]>)[key]) as T[];
+    if (!Array.isArray(got))
+      throw new Error(`${path}: expected a list${key === undefined ? '' : ` under '${key}'`}`);
     items.push(...got);
     if (got.length < PAGE) return items;
   }
 }
+
+/** Every release, all pages: engine and graph-lite releases share one list. */
+export const releasesOf = (api: Api, repo: string): Promise<Release[]> =>
+  all<Release>(api, `repos/${repo}/releases`);
 
 /**
  * Did release.yml publish `tag`: did its publish job succeed in ANY attempt of any of its runs
@@ -115,7 +125,8 @@ if (import.meta.main) {
   cli({ usage: USAGE, about: 'Which release the image channel `latest` may point at.' });
   const repo = process.env.GITHUB_REPOSITORY;
   if (!repo) usageExit('GITHUB_REPOSITORY is not set (owner/name)', USAGE);
-  const releases = (await gh(`repos/${repo}/releases?per_page=100`)) as Release[];
-  const tag = await promotionTarget(releases, (tag) => publishedByRelease(gh, repo, tag));
+  const tag = await promotionTarget(await releasesOf(gh, repo), (tag) =>
+    publishedByRelease(gh, repo, tag),
+  );
   if (tag !== undefined) console.log(tag);
 }

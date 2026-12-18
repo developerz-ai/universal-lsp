@@ -6,9 +6,13 @@ import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
 
+const IMAGE = 'ghcr.io/o/ulsp';
+const INSPECT = `buildx imagetools inspect ${IMAGE}:v1.2.0`;
+
 /**
- * promote-latest.sh against a fake `docker` whose registry answers `inspect` with `registry`,
- * and a fake `bun` that names v1.2.0 the target. Returns the exit code and every docker call.
+ * promote-latest.sh against a fake `bun` that names v1.2.0 the target, and a fake `docker`
+ * whose registry answers an `inspect` of v1.2.0 with `registry`, and of any other tag with an
+ * error no branch of the script expects. Returns the exit code and every docker call.
  */
 async function promote(registry: 'present' | 'absent' | 'down') {
   using scratch = scratchDir('ulsp-promote-');
@@ -22,7 +26,15 @@ async function promote(registry: 'present' | 'absent' | 'down') {
     down: 'echo "ERROR: unexpected status from HEAD request: 503 Service Unavailable" >&2; exit 1',
   }[registry];
   const scripts = {
-    'bin/docker': `#!/bin/sh\necho "$*" >> "${log}"\ncase "$*" in *inspect*) ${inspect} ;; esac\n`,
+    'bin/docker': [
+      '#!/bin/sh',
+      `echo "$*" >> "${log}"`,
+      'case "$*" in',
+      `  "${INSPECT}") ${inspect} ;;`,
+      '  *inspect*) echo "fake registry: no answer for $*" >&2; exit 7 ;;',
+      'esac',
+      '',
+    ].join('\n'),
     'bin/bun': '#!/bin/sh\necho v1.2.0\n',
     'docker/smoke.sh': `#!/bin/sh\necho "smoke $*" >> "${log}"\n`,
   };
@@ -44,18 +56,21 @@ async function promote(registry: 'present' | 'absent' | 'down') {
 describe('moving latest', () => {
   it('smokes the image, then retags it', async () => {
     const { code, calls } = await promote('present');
-    expect(code).toBe(0);
-    expect(calls.slice(1)).toEqual([
-      'smoke ghcr.io/o/ulsp:v1.2.0 1.2.0',
-      'buildx imagetools create -t ghcr.io/o/ulsp:latest ghcr.io/o/ulsp:v1.2.0',
-    ]);
+    expect({ code, calls }).toEqual({
+      code: 0,
+      calls: [
+        INSPECT,
+        `smoke ${IMAGE}:v1.2.0 1.2.0`,
+        `buildx imagetools create -t ${IMAGE}:latest ${IMAGE}:v1.2.0`,
+      ],
+    });
   });
 
   it('skips only when the registry says the image is not there: its own run promotes it', async () => {
     const { code, out, calls } = await promote('absent');
     expect(code).toBe(0);
     expect(out).toContain('has no image yet');
-    expect(calls).toHaveLength(1);
+    expect(calls).toEqual([INSPECT]);
   });
 
   it('fails, to be re-run, when the registry does not answer: latest must not stay stale', async () => {
@@ -63,6 +78,6 @@ describe('moving latest', () => {
     expect(code).not.toBe(0);
     expect(out).toContain('::error::');
     expect(out).toContain('Re-run this job');
-    expect(calls).toHaveLength(1);
+    expect(calls).toEqual([INSPECT]);
   });
 });

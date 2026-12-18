@@ -7,6 +7,7 @@ import {
   promotionTarget,
   publishedByRelease,
   type Release,
+  releasesOf,
   stableNewestFirst,
 } from './latest-image.ts';
 
@@ -95,5 +96,19 @@ describe("release.yml's verdict on a tag", () => {
       return answer;
     };
     expect(await publishedByRelease(failed, 'o/r', TAG)).toBe(false);
+  });
+});
+
+describe('the releases latest chooses from', () => {
+  it('are every page of them: a hundred newer graph-lite releases hide no engine one', async () => {
+    const graphLite = Array.from({ length: 100 }, (_, i) => out(`graph-lite-v0.${i}.0`));
+    const pages = [graphLite, [out('v1.2.0'), out('v1.1.0')]];
+    const api: Api = async (path) => {
+      const page = Number(/^repos\/o\/r\/releases\?per_page=100&page=(\d+)$/.exec(path)?.[1]);
+      if (!page) throw new Error(`unexpected request ${path}`);
+      return pages[page - 1] ?? [];
+    };
+    const releases = await releasesOf(api, 'o/r');
+    expect(stableNewestFirst(releases)).toEqual(['v1.2.0', 'v1.1.0']);
   });
 });

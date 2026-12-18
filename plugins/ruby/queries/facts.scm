@@ -39,15 +39,12 @@
       method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
       arguments: (argument_list
         [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))))
-; A statement of an anonymous class's block (`Class.new { include M }`): no
-; named class has it. Wins over `guarded` on the same call.
+; A class with no name (`Class.new { include M }`, `Struct.new(:a) do`): an
+; `include` anywhere in its block is no enclosing class's (extraction). The
+; one set of such calls: `X = Struct.new do` above names its class.
 (call
   receiver: (constant) @_base (#any-of? @_base "Class" "Module" "Struct" "Data")
-  block: (_ body: (_ (call
-    !receiver
-    method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-    arguments: (argument_list
-      [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed)))
+  block: (_) @scope.anonymous)
 ; Called on something (`base.extend(M)`): what has it is not named.
 (call
   receiver: (_)

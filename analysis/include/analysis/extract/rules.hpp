@@ -87,6 +87,9 @@
 //   @scope.global                         a region whose definitions every file
 //                                         sees without an import (TypeScript
 //                                         `declare global`): Visibility::global
+//   @scope.anonymous                      a class with no name (Ruby's
+//                                         `Class.new { ... }`): a guarded base
+//                                         taken in it is no enclosing class's
 //   @literal.<kind>                       a string worth linking; kind: one of
 //                                         plugin::literal_kind_names
 // Captures starting with `_` are predicate helpers. A `definition.`,

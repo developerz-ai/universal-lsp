@@ -342,9 +342,9 @@ TEST(RobustnessCorpus, AWideErrorNodeDoesNotCostAWalkPerDefinition) {
 // the input nests.
 TEST(RobustnessCorpus, DeepExpressionsFitASmallStack) {
 #if defined(ULSP_CORE_ASAN)
-    constexpr std::size_t kStack = 448U * 1024U; // redzones around every frame
+    constexpr std::size_t kStack = std::size_t{448} * 1024U; // redzones around every frame
 #else
-    constexpr std::size_t kStack = 320U * 1024U;
+    constexpr std::size_t kStack = std::size_t{320} * 1024U;
 #endif
     test::on_a_stack_of(kStack, [] {
         for (const std::string_view id : {"lua", "typescript", "python", "java"}) {

@@ -174,7 +174,9 @@ std::uint64_t layout_hash(const std::filesystem::path& dir) {
     }
     std::string all;
     for (const auto& [name, bytes] : files) {
-        all += name + ":" + std::to_string(bytes.size()) + ":" + bytes;
+        all += name;
+        all += ":" + std::to_string(bytes.size()) + ":";
+        all += bytes;
     }
     return core::hash64(all);
 }
@@ -184,7 +186,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
     // number are on users' disks, and would be read as the new layout.
     const std::map<std::uint32_t, std::uint64_t> pinned = {
         {20, 9806613988901145648ULL},
-        {21, 0ULL},
+        {21, 12483911457381390806ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

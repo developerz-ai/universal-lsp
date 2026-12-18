@@ -6,27 +6,21 @@
   arguments: (argument_list . (string (string_content) @import.source))) @import
 (class superclass: (superclass (constant) @name)) @reference.inherit
 (class superclass: (superclass (scope_resolution name: (constant) @name))) @reference.inherit
-; `include Comparable` as a statement of a class, module or `class << self`
-; body: the includer has it. Anywhere else in the body (`include M if x`, an
-; arm, a loop, a block, a rescue) it may not run: guarded, below. In a method,
-; or outside any class, no class has it (extraction weighs where it sits).
+; `include Comparable` as a statement of a class or module body: the includer
+; has it. Anywhere else in the body (`include M if x`, an arm, a loop, a block,
+; a rescue) it may not run: guarded, below. In a method, or outside any class,
+; no class has it (extraction weighs where it sits).
 [
   (class body: (body_statement
     (call
       !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      method: (identifier) @_m (#any-of? @_m "include" "prepend")
       arguments: (argument_list
         [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))
   (module body: (body_statement
     (call
       !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))
-  (singleton_class body: (body_statement
-    (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      method: (identifier) @_m (#any-of? @_m "include" "prepend")
       arguments: (argument_list
         [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))
 ]
@@ -36,9 +30,25 @@
     receiver: (constant) @_base (#any-of? @_base "Class" "Module" "Struct" "Data")
     block: (_ body: (_ (call
       !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      method: (identifier) @_m (#any-of? @_m "include" "prepend")
       arguments: (argument_list
         [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))))
+; `extend M`, and any of the three in `class << self`: the class itself has
+; M's methods, its instances do not, and M's constants are no ancestor's its
+; methods see. What has M is its singleton class, which no definition is.
+(call
+  !receiver
+  method: (identifier) @_m (#eq? @_m "extend")
+  arguments: (argument_list
+    [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed
+(singleton_class body: (body_statement
+  (call
+    !receiver
+    method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+    arguments: (argument_list
+      [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed))
+; One under a condition there is no class's either.
+(singleton_class body: (_) @scope.other_self)
 ; A block whose `self` is not the class around it: a class with no name made
 ; by Class.new, Module.new, Struct.new or Data.define (`::Class.new` too) and
 ; no other call (`Class.tap { ... }` runs in the class around it), or one run
@@ -73,7 +83,7 @@
 ; spec's block, no class has it (extraction weighs where it sits).
 (call
   !receiver
-  method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+  method: (identifier) @_m (#any-of? @_m "include" "prepend")
   arguments: (argument_list
     [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded
 (call

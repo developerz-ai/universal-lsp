@@ -42,7 +42,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts) {
             continue;
         }
         const auto it = receivers.find(key(refs.range[r].bytes));
-        if (it == receivers.end()) {
+        if (it == receivers.end() || types.null_answers(it->second->type)) {
             continue;
         }
         if (const auto name = types.nominal_name(it->second->type); !name.empty()) {
@@ -59,8 +59,8 @@ void annotate(const FileTypes& types, extract::FileFacts& facts) {
     auto& d = facts.defs;
     for (std::uint32_t i = 0; i < d.size(); ++i) {
         const auto it = defs.find(key(d.name_range[i].bytes));
-        if (it == defs.end()) {
-            continue;
+        if (it == defs.end() || types.null_answers(it->second->type)) {
+            continue; // what is called on it may be nil's
         }
         // A constant is made once, by the class whose body writes it.
         if (types.is_self(it->second->type) && d.kind[i] != extract::DefKind::constant) {

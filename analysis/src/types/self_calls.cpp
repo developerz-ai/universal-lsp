@@ -116,8 +116,11 @@ TermId Generator::message(TSNode n, const NodeRule& r, int depth) {
     }
     const auto out = store_.fresh_var(0);
     const bool gives_object = args.empty() && listed(rules_.returns_receiver, name);
-    const auto member = read_member(object, callee, n, false, gives_object);
-    solver_.called_on(solver_.add_call(member, args, out, why(n, "call")), object);
+    // `x&.to_s` never sends to nil; `x.to_s` may (FileTypes::null_answers).
+    const auto on =
+        optional(n, r) ? narrowed(object, Narrow::present, n, "member.optional") : object;
+    const auto member = read_member(on, callee, n, false, gives_object);
+    solver_.called_on(solver_.add_call(member, args, out, why(n, "call")), on);
     return out;
 }
 
@@ -211,6 +214,16 @@ void Generator::open_member(TSNode m, bool is_static, int depth) {
             }
             visit(m, depth); // `define_method(:f) { ... }`
             return;
+        }
+        // `extend Factory`, `class << self; include Factory; end`: the class
+        // itself may have Factory's `new` (ClassInfo::singleton_elsewhere).
+        const auto names_type = [&](TSNode a) {
+            const auto* ar = rule(a);
+            return ar != nullptr && ar->role == Role::identifier && ar->constant;
+        };
+        if ((is_static || !listed(rules_.ancestor_calls, callee)) &&
+            std::ranges::any_of(args, names_type)) {
+            solver_.klass(body.klass).singleton_elsewhere = true;
         }
     }
     visit(m, depth);

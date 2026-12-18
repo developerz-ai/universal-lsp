@@ -194,6 +194,18 @@ std::string_view exported_name(const extract::FileFacts& facts, std::uint32_t i,
     return {};
 }
 
+std::uint32_t definition_at(const extract::FileFacts& facts, std::uint32_t at) {
+    const auto& defs = facts.defs;
+    const auto next = std::ranges::upper_bound(
+        defs.range, at, {}, [](const extract::Range& r) { return r.bytes.begin; });
+    auto d = next == defs.range.begin() ? kNone
+                                        : static_cast<std::uint32_t>(next - defs.range.begin() - 1);
+    while (d != kNone && defs.range[d].bytes.end <= at) {
+        d = defs.parent[d];
+    }
+    return d;
+}
+
 std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
     std::vector<BaseEntry> out;
     const auto& refs = facts.refs;
@@ -205,11 +217,14 @@ std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
         if (refs.context[r] == extract::RefContext::inherit && owner != kNone) {
             out.emplace_back(facts.str(facts.defs.name[owner]), facts.str(refs.name[r]),
                              facts.str(facts.defs.qualified_name[owner]),
-                             facts.str(refs.receiver[r]), positions[owner]++,
-                             refs.guarded[r] != 0);
+                             facts.str(refs.receiver[r]), positions[owner]++, refs.guarded[r] != 0);
         } else if (refs.context[r] == extract::RefContext::inherit && ruby) {
-            out.emplace_back(std::string{}, facts.str(refs.name[r]), std::string{},
-                             facts.str(refs.receiver[r]), unnamed++, refs.guarded[r] != 0);
+            // `extend M` is credited to no class, but its readers are the
+            // class's around it (Lookup::ruby_extended).
+            const auto around = definition_at(facts, refs.range[r].bytes.begin);
+            out.emplace_back(around == kNone ? std::string{} : facts.str(facts.defs.name[around]),
+                             facts.str(refs.name[r]), std::string{}, facts.str(refs.receiver[r]),
+                             unnamed++, refs.guarded[r] != 0);
         }
     }
     std::ranges::sort(out);

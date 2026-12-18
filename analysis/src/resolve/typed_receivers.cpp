@@ -121,7 +121,12 @@ std::optional<Lookup::TypeIn> Lookup::step(const TypeIn& in, std::string_view me
     const auto o = there.member_of_type(in.type, name, called ? RefContext::call : RefContext::read,
                                         in.enclosing);
     if (otherwise && !o.found()) {
-        return otherwise;
+        // `extend Factory` may give the class a `new` of its own: unknown.
+        Provenance p = Provenance::resolved;
+        const auto cls = in.itself && !otherwise->itself && rec(in.file).language == "ruby"
+                             ? there.type_named(in.type, in.enclosing, p)
+                             : std::nullopt;
+        return cls && there.ruby_extended(*cls) ? std::nullopt : otherwise;
     }
     // A Ruby constant is one name in the whole program: the only class called
     // that is proof enough (Lookup::named_base).

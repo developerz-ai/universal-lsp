@@ -290,4 +290,83 @@ TEST(RubyMethods, ACallOnAClassIsNoInstanceMethod) {
     expect(found, "u.rb:User::go -calls[resolved]-> l.rb:Utils::escape");
 }
 
+// `extend Factory` gives the class Factory's `new`: what `C.new` makes is
+// Factory's to say, never surely an instance of C. In one file or across files.
+TEST(RubyMethods, AnExtendedModulesNewIsTheClasses) {
+    const std::string lib = "class Other\n  def hit\n  end\nend\n"
+                            "module Factory\n  def new\n    Other.new\n  end\nend\n";
+    const auto sure_of_c = [](const std::string& found) {
+        for (std::size_t at = 0; at < found.size();) {
+            const auto end = found.find('\n', at);
+            const auto line = found.substr(at, end - at);
+            at = end + 1;
+            if (line.find("go -calls[") != std::string::npos && line.ends_with("C::hit")) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const std::string use = "def go\n  C.new.hit\nend\n";
+    for (const std::string c :
+         {"class C\n  extend Factory\n  def hit\n  end\nend\n",
+          "class C\n  class << self\n    include Factory\n  end\n  def hit\n  end\nend\n",
+          "class Base\n  extend Factory\nend\nclass C < Base\n  def hit\n  end\nend\n"}) {
+        SCOPED_TRACE(c);
+        for (const auto& files :
+             {Files{{"a.rb", lib + c + use}}, Files{{"l.rb", lib}, {"c.rb", c}, {"u.rb", use}},
+              Files{{"l.rb", lib}, {"c.rb", c + use}}}) {
+            EXPECT_FALSE(sure_of_c(edges(files))) << edges(files);
+        }
+    }
+    // A call that hands over no module leaves the class's own `new`, as does a
+    // gem's module (none here has its name: assumed to have no `new`); and an
+    // `extend` that comes or goes later reaches the caller.
+    const std::string plain = "class C\n  validate :x\n  def hit\n  end\nend\n";
+    const std::string gem = "class C\n  extend Forwardable\n  def hit\n  end\nend\n";
+    for (const auto& c : {plain, gem}) {
+        EXPECT_TRUE(sure_of_c(edges({{"l.rb", lib}, {"c.rb", c + use}}))) << c;
+        EXPECT_TRUE(sure_of_c(edges({{"l.rb", lib}, {"c.rb", c}, {"u.rb", use}}))) << c;
+    }
+    graph::CodeGraph g;
+    test::load(g, {{"l.rb", lib}, {"c.rb", plain}, {"u.rb", use}});
+    test::feed(g, "c.rb", "class C\n  extend Factory\n  def hit\n  end\nend\n");
+    g.settle();
+    EXPECT_FALSE(sure_of_c(test::reference_edges(g))) << test::reference_edges(g);
+    test::feed(g, "c.rb", plain);
+    g.settle();
+    EXPECT_TRUE(sure_of_c(test::reference_edges(g))) << test::reference_edges(g);
+}
+
+// Ruby's `nil` has methods (`to_s`, `inspect`, any a gem adds to NilClass):
+// a value that may be nil sends to NilClass or to the class; `&.` never to nil.
+TEST(RubyMethods, AValueThatMayBeNilMayCallNilsMethod) {
+    const auto found =
+        edges({{"shelf.rb", "class Shelf\n  def to_s\n    ''\n  end\n  def hit\n  end\nend\n"},
+               {"u.rb", "def plain(flag)\n  x = (Shelf.new if flag)\n  x.to_s\nend\n"
+                        "def safe(flag)\n  x = (Shelf.new if flag)\n  x&.to_s\nend\n"
+                        "def own(flag)\n  x = (Shelf.new if flag)\n  x.hit\nend\n"}});
+    EXPECT_EQ(found.find("u.rb:plain -calls["), std::string::npos) << found;
+    EXPECT_EQ(found.find("u.rb:own -calls["), std::string::npos) << found;
+    expect(found, "u.rb:safe -calls[name_unique]-> shelf.rb:Shelf::to_s");
+    // Across files too: what a method that may give nil returns.
+    const auto across =
+        edges({{"shelf.rb", "class Shelf\n  def to_s\n    ''\n  end\nend\n"},
+               {"repo.rb", "class Repo\n  def find(flag)\n    Shelf.new if flag\n  end\nend\n"},
+               {"u.rb", "def plain(r)\n  Repo.new.find(1).to_s\nend\n"
+                        "def safe(r)\n  Repo.new.find(1)&.to_s\nend\n"}});
+    EXPECT_EQ(across.find("u.rb:plain -calls[name_unique]-> shelf"), std::string::npos) << across;
+    EXPECT_EQ(across.find("u.rb:plain -calls[resolved]-> shelf"), std::string::npos) << across;
+}
+
+// `extend Counted` gives the class itself Counted's methods: a bare call in a
+// `def self.f` reaches them, one in an instance method does not.
+TEST(RubyMethods, AnExtendedModulesMethodsAreTheClasssOwn) {
+    const auto found =
+        edges({{"m.rb", "module Counted\n  def tally\n  end\nend\n"},
+               {"c.rb", "class C\n  extend Counted\n  def self.open\n    tally\n  end\n"
+                        "  def ring\n    tally\n  end\nend\n"}});
+    expect(found, "c.rb:C::open -calls[resolved]-> m.rb:Counted::tally");
+    EXPECT_EQ(found.find("c.rb:C::ring -calls["), std::string::npos) << found;
+}
+
 } // namespace

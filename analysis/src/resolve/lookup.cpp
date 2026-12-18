@@ -199,7 +199,9 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     }
     if (self_.language == "ruby" && context == RefContext::call) {
         if (const auto owner = owner_of(refs.enclosing[ref])) {
-            if (auto o = ruby_self_call(*owner, text, context); o.kind != Outcome::Kind::none) {
+            const bool on_class = rec(file_).is_static(refs.enclosing[ref]);
+            if (auto o = ruby_self_call(*owner, text, context, on_class);
+                o.kind != Outcome::Kind::none) {
                 return o;
             }
         }

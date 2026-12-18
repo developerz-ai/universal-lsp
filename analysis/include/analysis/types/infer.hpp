@@ -106,6 +106,10 @@ public:
     /// The nominal name a receiver of `type` has ("Store" for
     /// `Store | undefined`), or empty.
     std::string nominal_name(TermId type) const;
+    /// A receiver of `type` may be the language's null, and that null answers
+    /// calls of its own (Ruby's `nil.to_s`; a gem may add any): no one class
+    /// has the member sent to it.
+    bool null_answers(TermId type) const;
     /// The callee of an external type, or empty.
     std::string_view external_callee(TermId type) const;
     /// A foreign type as the path the resolver follows: the base — a type

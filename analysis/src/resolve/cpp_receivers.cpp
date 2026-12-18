@@ -6,6 +6,7 @@
 #include "cpp_paths.hpp"
 #include "cpp_standard.hpp"
 #include "cpp_value.hpp"
+#include "records.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -16,23 +17,6 @@ namespace ulsp::analysis::resolve {
 using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
-
-namespace {
-
-/// The innermost definition around byte `at`.
-std::uint32_t definition_at(const extract::FileFacts& facts, std::uint32_t at) {
-    const auto& defs = facts.defs;
-    const auto next = std::ranges::upper_bound(
-        defs.range, at, {}, [](const extract::Range& r) { return r.bytes.begin; });
-    auto d = next == defs.range.begin() ? extract::kNone
-                                        : static_cast<std::uint32_t>(next - defs.range.begin() - 1);
-    while (d != extract::kNone && defs.range[d].bytes.end <= at) {
-        d = defs.parent[d];
-    }
-    return d;
-}
-
-} // namespace
 
 /// `std::` of `value` is the standard library's.
 bool Lookup::cpp_standard(const CppValue& value) {

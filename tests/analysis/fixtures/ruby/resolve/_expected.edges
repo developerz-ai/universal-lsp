@@ -4,8 +4,8 @@ app.rb -imports[resolved]-> lib/shapes.rb
 app.rb -instantiates[resolved]-> lib/shapes/circle.rb:Shapes::Circle
 app.rb -references[resolved]-> lib/shapes.rb:Shapes
 lib/depot.rb -imports[resolved]-> lib/traits.rb
+lib/depot.rb -references[resolved]-> lib/traits.rb:Traits::Counted
 lib/depot.rb -references[resolved]-> lib/traits.rb:Traits::Sized
-lib/depot.rb:Depot -extends[resolved]-> lib/traits.rb:Traits::Counted
 lib/depot.rb:Depot -extends[resolved]-> lib/traits.rb:Traits::Loud
 lib/depot.rb:Depot -extends[resolved]-> lib/traits.rb:Traits::Priced
 lib/depot.rb:Depot -references[resolved]-> lib/traits.rb:Traits

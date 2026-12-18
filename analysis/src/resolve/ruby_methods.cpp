@@ -2,6 +2,7 @@
 // with its ancestors, never the class that one is written in. In a module,
 // self is whatever includes the module.
 #include "lookup.hpp"
+#include "records.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -22,6 +23,53 @@ std::pair<FileId, std::uint32_t> position(SymRef s) {
 }
 
 } // namespace
+
+bool Lookup::ruby_extended(SymRef cls, int depth) {
+    constexpr int kMaxDepth = 8; // superclasses: far past a real chain, and a cycle ends
+    if (depth > kMaxDepth) {
+        return true; // not asked: it may be
+    }
+    // A module of the workspace called `name` has a `new`, or may: one of a
+    // gem (none here has its name) is assumed to have none, as its constants are.
+    const auto may_make = [&](std::string_view name) {
+        const auto sid = ws_.strings.find(name);
+        consult(name);
+        return sid && std::ranges::any_of(ws_.names.by_name(*sid), [&](const NameEntry& e) {
+                   ++ws_.candidates_examined;
+                   if (e.family != self_.family ||
+                       (e.kind != DefKind::class_ && e.kind != DefKind::module)) {
+                       return false;
+                   }
+                   const auto made = find_member(e.ref, "new", RefContext::call, 0, false);
+                   return !made || !made->empty();
+               });
+    };
+    for (const auto& e : ws_.names.by_qname(rec(cls.file).def_qname[cls.def])) {
+        ++ws_.candidates_examined;
+        if (e.family != self_.family || e.kind != DefKind::class_) {
+            continue;
+        }
+        const auto& facts = rec(e.ref.file).surface();
+        const auto& refs = facts.refs;
+        for (std::uint32_t r = 0; r < refs.size(); ++r) {
+            if (refs.context[r] == RefContext::inherit && refs.enclosing[r] == extract::kNone &&
+                definition_at(facts, refs.range[r].bytes.begin) == e.ref.def &&
+                may_make(facts.str(refs.name[r]))) {
+                return true;
+            }
+        }
+        // A superclass's singleton class is an ancestor of this one's.
+        Lookup there(ws_, e.ref.file, facts, consulted_, stems_);
+        for (const auto r : rec(e.ref.file).bases.find(e.ref.def)) {
+            const auto base = there.proven_base(r);
+            if (base && rec(base->file).surface().defs.kind[base->def] == DefKind::class_ &&
+                ruby_extended(*base, depth + 1)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string_view name,
                                                        RefContext context, int depth) {
@@ -151,10 +199,33 @@ bool Lookup::ruby_on_self(SymRef owner, std::string_view name, RefContext contex
     return every;
 }
 
-Outcome Lookup::ruby_self_call(SymRef owner, std::string_view name, RefContext context) {
+Outcome Lookup::ruby_self_call(SymRef owner, std::string_view name, RefContext context,
+                               bool on_class) {
     consult(name);
     RubySelf self;
-    const bool every = ruby_on_self(owner, name, context, 0, self);
+    bool every = ruby_on_self(owner, name, context, 0, self);
+    if (on_class && self.found.empty()) {
+        // `def self.open; tally; end`: what `extend M` in the class's body
+        // gives the class itself (facts.scm credits it to no definition).
+        const auto& facts = rec(owner.file).surface();
+        const auto& refs = facts.refs;
+        Lookup there(ws_, owner.file, facts, consulted_, stems_);
+        every = true;
+        for (std::uint32_t r = 0; r < refs.size(); ++r) {
+            if (refs.context[r] != RefContext::inherit || refs.enclosing[r] != extract::kNone ||
+                definition_at(facts, refs.range[r].bytes.begin) != owner.def) {
+                continue;
+            }
+            const auto module = there.proven_base(r);
+            const auto got = module ? ruby_member(*module, name, context, 1) : std::nullopt;
+            every = every && got.has_value(); // a gem's may have it, and stand before
+            if (module && got) {
+                self.found.insert(self.found.end(), got->begin(), got->end());
+                self.doubt = self.doubt || ruby_doubts_.contains(
+                                               {consult(name), module->file, module->def, context});
+            }
+        }
+    }
     auto o = Outcome::of(std::move(self.found), Provenance::resolved);
     if ((!every || self.doubt) && o.certain()) {
         o.demote(); // some includer's is not here, or a module that may have it

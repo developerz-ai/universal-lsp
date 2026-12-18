@@ -187,6 +187,9 @@ Solver::Constructor Solver::own_constructor(Sym klass) const {
         if (const auto it = info->statics.find(builtins_.constructor); it != info->statics.end()) {
             return {.own = it->second};
         }
+        if (info->singleton_elsewhere) {
+            return {.elsewhere = true};
+        }
         if (info->superclass_unknown) {
             return {.unknown = true};
         }

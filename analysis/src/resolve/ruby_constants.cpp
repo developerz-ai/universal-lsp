@@ -65,6 +65,40 @@ Outcome Lookup::ruby_inherited_path(std::string_view receiver, std::string_view 
     const auto first = receiver.substr(0, cut);
     Outcome none; // stops the lookup short of the top level, certain of nothing
     none.kind = Outcome::Kind::parked;
+    // Adds the rest of the path, then `name`, in `holder`: each name in its
+    // owner's ancestors, as Ruby looks. False where an unseen one may hold it.
+    bool unsure = false; // through an ancestor that may not be there
+    const auto rest_of = [&](SymRef holder, std::vector<SymRef>& found) {
+        auto rest = cut == std::string_view::npos ? std::string_view{}
+                                                  : receiver.substr(cut + self_.sep.size());
+        std::vector<SymRef> at{holder};
+        while (!at.empty()) {
+            const bool last = rest.empty();
+            const auto next = rest.find(self_.sep);
+            const auto segment = last ? name : rest.substr(0, next);
+            const auto asked = last ? context : RefContext::type;
+            std::vector<SymRef> held;
+            for (const auto h : at) {
+                const auto members = find_member(h, segment, asked, 0, false);
+                if (!members) {
+                    return false;
+                }
+                unsure = unsure || ruby_doubts_.contains({consult(segment), h.file, h.def, asked});
+                held.insert(held.end(), members->begin(), members->end());
+            }
+            if (last) {
+                found.insert(found.end(), held.begin(), held.end());
+                return true;
+            }
+            std::erase_if(held, [&](SymRef h) {
+                return !class_like(rec(h.file).surface().defs.kind[h.def]);
+            });
+            at = std::move(held);
+            rest = next == std::string_view::npos ? std::string_view{}
+                                                  : rest.substr(next + self_.sep.size());
+        }
+        return true;
+    };
     // A base the workspace has a class of its name for, but none proven: it
     // may be one that holds the constant. Weighed once per class.
     const auto unpinned = [&] {
@@ -103,15 +137,16 @@ Outcome Lookup::ruby_inherited_path(std::string_view receiver, std::string_view 
         }
         q += self_.sep;
         q += name;
+        const auto before = found.size();
         const auto qsid = ws_.strings.find(q);
-        if (!qsid) {
-            continue;
-        }
-        for (const auto& e : ws_.names.by_qname(*qsid)) {
+        for (const auto& e : qsid ? ws_.names.by_qname(*qsid) : std::span<const NameEntry>{}) {
             ++ws_.candidates_examined;
             if (e.family == self_.family && e.global && reachable(e) && accepts(context, e.kind)) {
                 found.push_back(e.ref);
             }
+        }
+        if (found.size() == before && !rest_of(a, found)) {
+            return none; // an ancestor the workspace does not show may hold it
         }
     }
     const RubyQuestion asked{consult(first), owner->file, owner->def, RefContext::type};
@@ -148,7 +183,7 @@ Outcome Lookup::ruby_inherited_path(std::string_view receiver, std::string_view 
     if (o.kind == Outcome::Kind::none) {
         return none;
     }
-    if (held->size() > 1 || ruby_doubts_.contains(asked)) {
+    if (held->size() > 1 || unsure || ruby_doubts_.contains(asked)) {
         o.demote();
     }
     return o;

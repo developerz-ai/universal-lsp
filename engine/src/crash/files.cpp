@@ -91,8 +91,11 @@ CrashFile parse_crash_file(std::string name, std::string_view text) {
     out.name = std::move(name);
     while (!text.empty()) {
         const auto end = std::min(text.find('\n'), text.size());
-        const std::string_view line = text.substr(0, end);
+        std::string_view line = text.substr(0, end);
         text.remove_prefix(std::min(end + 1, text.size()));
+        if (line.ends_with('\r')) { // a file that went through Windows text tools
+            line.remove_suffix(1);
+        }
         if (line.starts_with("  ")) {
             if (is_frame(line.substr(2)) && out.frames.size() < detail::max_frames) {
                 out.frames.emplace_back(line.substr(2));

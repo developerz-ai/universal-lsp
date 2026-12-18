@@ -79,6 +79,13 @@ TEST(CrashFiles, ReadingBackKeepsOnlyWhatAHandlerWrites) {
     EXPECT_EQ(f.frames, (std::vector<std::string>{"0x1f", "outside"}));
 }
 
+TEST(CrashFiles, AWindowsLineEndingReadsAsTheLineItEnds) {
+    const auto f = crash::parse_crash_file(
+        "crash-1-2.txt", "ulsp crash 1\r\nversion: 1.2.3\r\nframes:\r\n  0x1f\r\nend\r\n");
+    EXPECT_EQ(f.field("version"), "1.2.3");
+    EXPECT_EQ(f.frames, (std::vector<std::string>{"0x1f"}));
+}
+
 TEST(CrashFiles, ACrashIsToldOnce) {
     const TempDir scratch;
     const auto dir = crash::crash_dir(scratch.path());

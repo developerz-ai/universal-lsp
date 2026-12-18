@@ -7,6 +7,7 @@
 #include "java_switch.hpp"
 #include "keyword_owner.hpp"
 #include "lexical_hints.hpp"
+#include "nested_spans.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -108,6 +109,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     std::uint32_t next_def = 0;
     std::pair previous{~std::uint64_t{0}, false};
     std::pmr::unordered_map<std::uint64_t, std::uint32_t> call_refs(scratch_);
+    NestedSpans anonymous(anonymous_); // asked in the order the references are walked
     for (const auto& slot : order) {
         const RawRef& r = refs_[slot.index];
         const auto key = slot.span;
@@ -152,11 +154,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         // body (`Class.new { include M if x }`), is no class's.
         const bool in_method =
             r.guarded && !stack.empty() && !owns_members(rows.kept[stack.back()]->kind);
-        const bool in_anonymous =
-            r.guarded && !stack.empty() && std::ranges::any_of(anonymous_, [&](Span a) {
-                return a.begin >= rows.ranges[stack.back()].bytes.begin && a.begin <= at &&
-                       ts_node_end_byte(r.name) <= a.end;
-            });
+        const auto made = r.guarded && !stack.empty()
+                              ? anonymous.innermost(at, ts_node_end_byte(r.name))
+                              : std::nullopt;
+        const bool in_anonymous = made && made->begin >= rows.ranges[stack.back()].bytes.begin;
         const bool owned = !stack.empty() && !r.unnamed && !in_method && !in_anonymous;
         auto owner = owned ? rows.emitted[stack.back()] : kNone;
         if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner)) {

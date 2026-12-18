@@ -44,7 +44,7 @@ ulsp_add_test(analysis_file_facts_golden_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_file_facts_test
-    SOURCES file_facts_test.cpp code_spans_test.cpp injections_test.cpp
+    SOURCES file_facts_test.cpp code_spans_test.cpp injections_test.cpp nested_spans_test.cpp
     LINK    ulsp::analysis)
 
 # Ordinary Swift compiler-directive inputs at the scanner's keyword boundary.

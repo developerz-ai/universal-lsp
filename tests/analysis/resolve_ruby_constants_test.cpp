@@ -148,7 +148,8 @@ TEST(RubyConstants, AnEvalBlockOnSelfKeepsItsIncludeInTheClass) {
     for (const std::string eval :
          {"self.class_eval", "self.instance_eval", "(self).class_eval", "( self ).instance_eval",
           "(self # the class\n  ).class_eval", "( # it\n  self).class_eval",
-          "(\n=begin\nnote\n=end\nself\n  ).class_eval"}) {
+          "(\n=begin\nnote\n=end\nself\n  ).class_eval",
+          "(\n=begin\n=ending\n=end\nself\n).class_eval"}) {
         const auto block = "  " + eval + " { include B if ENV['X'] }\n";
         SCOPED_TRACE(block);
         const auto found = edges(

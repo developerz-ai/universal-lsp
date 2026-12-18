@@ -5,22 +5,20 @@
  * of its own making: GCC's, in a dev tree GCC built, is refused, and the tree's
  * `-Werror -Winvalid-pch` makes that an error in every file whose flags come from such a
  * target, headers included (they borrow a stand-in's). The copy has nothing beside it, so
- * clang parses the text, as in CI, whose tidy tree compiles no header at all.
+ * clang parses the text, as in CI, whose tidy tree compiles no header at all. A Clang tree
+ * names its compiled header outright (`-Xclang -include-pch -Xclang <file>.pch`): that goes,
+ * and the text include stays. Each command is rewritten as an argv, never as text: CMake
+ * quotes a path with a space in it.
  */
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-export interface CompileCommand {
-  directory: string;
-  file: string;
-  command?: string;
-  arguments?: string[];
-}
+import { argvOf, type CompileCommand } from './compile-commands.ts';
 
 export class TidyDbError extends Error {}
 
 /** The header CMake force-includes for a target's precompiled header. */
-const PCH = /\S*\/cmake_pch\.hxx(?=\s|$)/g;
+const isPchHeader = (arg: string) => arg.endsWith('/cmake_pch.hxx');
 
 /** `database` with each precompiled header renamed to a copy under `dir`, and the copies. */
 export function pchFree(
@@ -32,13 +30,27 @@ export function pchFree(
     if (!copies.has(header)) copies.set(header, `${dir}/pch/${copies.size}/cmake_pch.hxx`);
     return copies.get(header) as string;
   };
-  const rename = (text: string) => text.replace(PCH, copyOf);
+  const rewrite = (argv: readonly string[]): string[] => {
+    const out: string[] = [];
+    for (let i = 0; i < argv.length; i++) {
+      const arg = argv[i] as string;
+      if (arg === '-Xclang' && argv[i + 1] === '-include-pch' && argv[i + 2] === '-Xclang') {
+        i += 3; // -Xclang -include-pch -Xclang <file>
+        continue;
+      }
+      if (arg === '-include-pch') {
+        i += 1;
+        continue;
+      }
+      out.push(isPchHeader(arg) ? copyOf(arg) : arg);
+    }
+    return out;
+  };
   return {
-    database: database.map((entry) => ({
-      ...entry,
-      ...(entry.command !== undefined && { command: rename(entry.command) }),
-      ...(entry.arguments !== undefined && { arguments: entry.arguments.map(rename) }),
-    })),
+    database: database.map((entry) => {
+      const { command: _command, arguments: _arguments, ...rest } = entry;
+      return { ...rest, arguments: rewrite(argvOf(entry)) };
+    }),
     copies: [...copies],
   };
 }

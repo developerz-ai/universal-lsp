@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import type { CompileCommand } from './lib/compile-commands.ts';
 /**
  * Audits the asan build's compile_commands.json (scripts/lib/sanitizer-commands.ts):
  * clang everywhere, no -fno-sanitize group holding `function`, every grammar
@@ -10,7 +11,7 @@
  */
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, warn } from './lib/log.ts';
-import { auditCompileCommands, type CompileCommand } from './lib/sanitizer-commands.ts';
+import { auditCompileCommands } from './lib/sanitizer-commands.ts';
 
 const database = `${REPO_ROOT}/build/asan/compile_commands.json`;
 const file = Bun.file(database);

@@ -142,6 +142,7 @@ export const BUILD_LANE_SCRIPTS = [
   'scripts/lib/ci-plan.ts',
   'scripts/lib/cli.ts',
   'scripts/lib/cmd.ts',
+  'scripts/lib/compile-commands.ts',
   'scripts/lib/donor-runs.ts',
   'scripts/lib/dz-cutover.ts',
   'scripts/lib/gate.ts',

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { existsSync } from 'node:fs';
 
 import { run } from './cmd.ts';
+import type { CompileCommand } from './compile-commands.ts';
 import { fixture } from './fixture.ts';
 import { PINNED_CLANG_TIDY } from './prereqs.ts';
 import { pchFree, writePchFreeDatabase } from './tidy-db.ts';
@@ -10,6 +11,13 @@ import { gccArgs } from './tidy-gcc.ts';
 const PCH = '/b/tests/CMakeFiles/t.dir/cmake_pch.hxx';
 
 describe('the compile database clang-tidy reads', () => {
+  const copy = '/b/tidy-db/pch/0/cmake_pch.hxx';
+  const argvOf = (entry: CompileCommand) => {
+    const { database } = pchFree([entry], '/b/tidy-db');
+    expect(database[0]?.command).toBeUndefined();
+    return database[0]?.arguments;
+  };
+
   it('names a copy of each precompiled header, with no compiled one beside it', () => {
     const { database, copies } = pchFree(
       [
@@ -19,13 +27,51 @@ describe('the compile database clang-tidy reads', () => {
       ],
       '/b/tidy-db',
     );
-    const copy = '/b/tidy-db/pch/0/cmake_pch.hxx';
     expect(copies).toEqual([[PCH, copy]]);
-    expect(database.map((e) => e.command ?? e.arguments?.join(' '))).toEqual([
-      `c++ -Werror -include ${copy} -c /s/a.cpp`,
-      `c++ -include ${copy} /s/b.cpp`,
-      'c++ -include /s/own.h -c /s/c.cpp',
+    expect(database.map((e) => e.arguments)).toEqual([
+      ['c++', '-Werror', '-include', copy, '-c', '/s/a.cpp'],
+      ['c++', '-include', copy, '/s/b.cpp'],
+      ['c++', '-include', '/s/own.h', '-c', '/s/c.cpp'],
     ]);
+  });
+
+  it('reads a quoted path as the shell does: a checkout with a space in it', () => {
+    const spaced = '/my work/b/t.dir/cmake_pch.hxx';
+    const { copies, database } = pchFree(
+      [
+        {
+          directory: '/b',
+          file: '/s/a.cpp',
+          command: `c++ -include "${spaced}" -c "/my work/a.cpp"`,
+        },
+        { directory: '/b', file: '/s/b.cpp', command: `c++ -include '${spaced}' -c /s/b.cpp` },
+      ],
+      '/b/tidy-db',
+    );
+    expect(copies).toEqual([[spaced, copy]]);
+    expect(database.map((e) => e.arguments)).toEqual([
+      ['c++', '-include', copy, '-c', '/my work/a.cpp'],
+      ['c++', '-include', copy, '-c', '/s/b.cpp'],
+    ]);
+  });
+
+  it("drops a clang tree's compiled header and keeps its text, forwarded or not", () => {
+    const pch = `${PCH}.pch`;
+    const x = (flag: string) => ['-Xclang', flag];
+    expect(
+      argvOf({
+        directory: '/b',
+        file: '/s/a.cpp',
+        command: `clang++ -Winvalid-pch -Xclang -include-pch -Xclang ${pch} -Xclang -include -Xclang ${PCH} -c /s/a.cpp`,
+      }),
+    ).toEqual(['clang++', '-Winvalid-pch', ...x('-include'), ...x(copy), '-c', '/s/a.cpp']);
+    expect(
+      argvOf({
+        directory: '/b',
+        file: '/s/a.cpp',
+        arguments: ['clang++', '-include-pch', pch, '-include', PCH, '-c', '/s/a.cpp'],
+      }),
+    ).toEqual(['clang++', '-include', copy, '-c', '/s/a.cpp']);
   });
 });
 
@@ -36,11 +82,13 @@ const tools = Bun.which('g++') !== null && Bun.which(PINNED_CLANG_TIDY) !== null
 describe.skipIf(!tools)("a GCC-built tree's precompiled header", () => {
   it('is read as the header it was built from, as in CI where none was built', async () => {
     const fx = await fixture({
-      'b/cmake_pch.hxx': '#include <string>\n',
-      'a.cpp': 'int main() { std::string s; return static_cast<int>(s.size()); }\n',
+      'my work/b/cmake_pch.hxx': '#include <string>\n',
+      'my work/a.cpp': 'int main() { std::string s; return static_cast<int>(s.size()); }\n',
     });
+    // CMake quotes a path with a space in it: the checkout's own, here.
+    const root = `${fx.root}/my work`;
     try {
-      const header = `${fx.root}/b/cmake_pch.hxx`;
+      const header = `${root}/b/cmake_pch.hxx`;
       const built = await run([
         'g++',
         '-std=c++20',
@@ -51,22 +99,18 @@ describe.skipIf(!tools)("a GCC-built tree's precompiled header", () => {
         `${header}.gch`,
       ]);
       expect(built.code).toBe(0);
-      const flags = `-std=c++20 -Werror -Winvalid-pch -include ${header}`;
-      const entry = {
-        directory: fx.root,
-        file: `${fx.root}/a.cpp`,
-        command: `g++ ${flags} -c a.cpp`,
-      };
-      await Bun.write(`${fx.root}/b/compile_commands.json`, JSON.stringify([entry]));
+      const flags = `-std=c++20 -Werror -Winvalid-pch -include "${header}"`;
+      const entry = { directory: root, file: `${root}/a.cpp`, command: `g++ ${flags} -c a.cpp` };
+      await Bun.write(`${root}/b/compile_commands.json`, JSON.stringify([entry]));
       const gcc = await gccArgs();
       const tidy = (db: string) =>
-        run([PINNED_CLANG_TIDY, '-p', db, '--checks=-*,bugprone-*', ...gcc, `${fx.root}/a.cpp`]);
-      const refused = await tidy(`${fx.root}/b`);
+        run([PINNED_CLANG_TIDY, '-p', db, '--checks=-*,bugprone-*', ...gcc, `${root}/a.cpp`]);
+      const refused = await tidy(`${root}/b`);
       expect(refused.code).not.toBe(0);
       expect(refused.stdout + refused.stderr).toContain('is not a clang PCH file');
-      await writePchFreeDatabase(`${fx.root}/b`, `${fx.root}/b/tidy-db`);
-      expect(existsSync(`${fx.root}/b/tidy-db/pch/0/cmake_pch.hxx.gch`)).toBe(false);
-      expect((await tidy(`${fx.root}/b/tidy-db`)).code).toBe(0);
+      await writePchFreeDatabase(`${root}/b`, `${root}/b/tidy-db`);
+      expect(existsSync(`${root}/b/tidy-db/pch/0/cmake_pch.hxx.gch`)).toBe(false);
+      expect((await tidy(`${root}/b/tidy-db`)).code).toBe(0);
     } finally {
       fx.dispose();
     }

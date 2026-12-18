@@ -48,6 +48,7 @@ export const TIDY_DRIVER = [
   'scripts/lib/affected.ts',
   'scripts/lib/cli.ts',
   'scripts/lib/cmd.ts',
+  'scripts/lib/compile-commands.ts',
   'scripts/lib/git.ts',
   'scripts/lib/log.ts',
   'scripts/lib/pool.ts',

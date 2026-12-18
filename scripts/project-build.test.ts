@@ -103,12 +103,75 @@ describe('the manifest says which indexer builds what it reads', () => {
     [['env', 'GOPROXY=off', 'GOTOOLCHAIN=local', GO, 'CGO_ENABLED=0']],
     [['env', 'PYTHONSAFEPATH=1', 'PYTHONSAFEPATH=', '{tools}/scip-python', 'index']],
     // javac keeps the last -proc: and runs any -processor it is given.
-    [['javac', '-proc:none', '-proc:full', '-d', '{scratch}']],
-    [['javac', '-proc:full', '-proc:none', '-d', '{scratch}']],
-    [['javac', '-proc:none', '-processor', 'x.Evil', '-d', '{scratch}']],
-    [['javac', '-proc:none', '--processor-path', 'evil.jar', '-d', '{scratch}']],
-    [['javac', '-proc:none', '-processorpath', 'evil.jar', '-d', '{scratch}']],
-    [['javac', '-proc:none', '-J-javaagent:evil.jar', '-d', '{scratch}']],
+    [
+      [
+        'javac',
+        '-classpath',
+        '{scratch}/scip-plugin.jar',
+        '-proc:none',
+        '-proc:full',
+        '-d',
+        '{scratch}',
+      ],
+    ],
+    [
+      [
+        'javac',
+        '-classpath',
+        '{scratch}/scip-plugin.jar',
+        '-proc:full',
+        '-proc:none',
+        '-d',
+        '{scratch}',
+      ],
+    ],
+    [
+      [
+        'javac',
+        '-classpath',
+        '{scratch}/scip-plugin.jar',
+        '-proc:none',
+        '-processor',
+        'x.Evil',
+        '-d',
+        '{scratch}',
+      ],
+    ],
+    [
+      [
+        'javac',
+        '-classpath',
+        '{scratch}/scip-plugin.jar',
+        '-proc:none',
+        '--processor-path',
+        'evil.jar',
+        '-d',
+        '{scratch}',
+      ],
+    ],
+    [
+      [
+        'javac',
+        '-classpath',
+        '{scratch}/scip-plugin.jar',
+        '-proc:none',
+        '-processorpath',
+        'evil.jar',
+        '-d',
+        '{scratch}',
+      ],
+    ],
+    [
+      [
+        'javac',
+        '-classpath',
+        '{scratch}/scip-plugin.jar',
+        '-proc:none',
+        '-J-javaagent:evil.jar',
+        '-d',
+        '{scratch}',
+      ],
+    ],
     // The option belongs to javac, not to its environment.
     [['env', '-proc:none', 'javac', '-d', '{scratch}']],
     // Only the variables a reader needs: any other (LD_PRELOAD, PYTHONPATH) runs code.
@@ -126,10 +189,32 @@ describe('the manifest says which indexer builds what it reads', () => {
       ],
     ],
     // An argument file is arguments nobody read; only the source list bin/qa writes is one.
-    [['javac', '-proc:none', '-d', '{scratch}/classes', '@{root}/args.txt']],
-    [['javac', '-proc:none', '-d', '{scratch}/classes', '@{sources}', '-Xplugin:other']],
-    // scip-java's plugin only from the pinned JAR: without -classpath, javac looks for it on
-    // the default classpath, which is the project's directory.
+    [
+      [
+        'javac',
+        '-classpath',
+        '{scratch}/scip-plugin.jar',
+        '-proc:none',
+        '-d',
+        '{scratch}/classes',
+        '@{root}/args.txt',
+      ],
+    ],
+    [
+      [
+        'javac',
+        '-classpath',
+        '{scratch}/scip-plugin.jar',
+        '-proc:none',
+        '-d',
+        '{scratch}/classes',
+        '@{sources}',
+        '-Xplugin:other',
+      ],
+    ],
+    // Only the pinned JAR on the classpath: without -classpath javac searches the project's
+    // directory, where a plugin that auto-starts runs with no -Xplugin, named or not.
+    [['javac', '-proc:none', '-d', '{scratch}/classes', '@{sources}']],
     [['javac', '-proc:none', '-d', '{scratch}/classes', PLUGIN, '@{sources}']],
     [['javac', '-proc:none', '-classpath', '{root}/lib.jar', PLUGIN, '@{sources}']],
     [['javac', '-proc:none', '-classpath', '{scratch}/scip-plugin.jar:{root}', PLUGIN]],

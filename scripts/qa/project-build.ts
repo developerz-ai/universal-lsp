@@ -19,8 +19,6 @@ interface Reader {
   options?: Record<string, true | RegExp>;
   /** Options it must pass, exactly once. */
   required?: string[];
-  /** Words that may be given only with these options: what makes the word safe. */
-  needs?: Record<string, string[]>;
   /** Exact words it may be given anywhere after `starts`. */
   words?: string[];
 }
@@ -59,9 +57,10 @@ const READERS: Record<string, Reader> = {
     env: { GOTOOLCHAIN: 'local', GOPROXY: 'off', GOFLAGS: '-mod=mod', CGO_ENABLED: '0' },
     options: { '--module-version': LABEL, '--output': OUT },
   },
-  // No annotation processor: those are the project's and its dependencies' code. Only
-  // scip-java's own plugin, from the pinned download, is loaded: without -classpath javac
-  // would look for a plugin named scip on the default classpath, the project's directory.
+  // No annotation processor: those are the project's and its dependencies' code. The
+  // classpath is always the pinned plugin JAR alone: without -classpath javac searches the
+  // default classpath, the project's directory, where a plugin that auto-starts (JDK 14+)
+  // runs with no -Xplugin at all. Only scip-java's own plugin can load.
   javac: {
     options: {
       '-proc:none': true,
@@ -69,8 +68,7 @@ const READERS: Record<string, Reader> = {
       '-d': /^\{scratch\}\/classes$/,
       '-classpath': /^\{scratch\}\/scip-plugin\.jar$/,
     },
-    required: ['-proc:none'],
-    needs: { [SCIP_PLUGIN]: ['-classpath'] },
+    required: ['-proc:none', '-classpath'],
     words: [
       '-J--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED',
       SCIP_PLUGIN,
@@ -129,10 +127,7 @@ function onlyReads(reader: Reader, { assignments, args }: ReturnType<typeof pars
     }
     if (!(reader.words ?? []).includes(arg)) return false;
   }
-  const needed = Object.entries(reader.needs ?? {}).flatMap(([word, options]) =>
-    seen.has(word) ? options : [],
-  );
-  return [...(reader.required ?? []), ...needed].every((option) => seen.has(option));
+  return (reader.required ?? []).every((option) => seen.has(option));
 }
 
 /** The program of the first command that may run the project's code; undefined when all only read. */

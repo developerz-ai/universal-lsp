@@ -29,14 +29,14 @@ public:
     RustFound item(const RustSpace& in, std::string_view name, RustNeed need, const RustSpace& from,
                    bool glob = false);
     RustFound path(const RustSpace& from, std::span<const std::string> path, RustNeed need,
-                   bool binds);
+                   std::string_view binds);
     RustFound walk(std::vector<SymRef> at, std::span<const std::string> rest, RustNeed need,
                    const RustSpace& from);
     RustFound through(FileId file, const RustUse& use, std::string_view name, RustNeed need);
     RustFound files(FileId file, const RustUse& use);
 
     RustFound spaces(FileId file, const RustUse& use) {
-        return path({file, use.space}, use.path, std::nullopt, false);
+        return path({file, use.space}, use.path, std::nullopt, {});
     }
 
     /// Keeps the answers for later questions; not those a cycle or the limit cut
@@ -63,7 +63,8 @@ private:
                        bool through_globs);
     RustFound root(const RustSpace& from);
     std::vector<SymRef> parent(const RustSpace& space);
-    std::vector<SymRef> module_at(std::string_view dir, const std::optional<RustCrate>& crate);
+    std::vector<SymRef> module_at(std::string_view dir, const std::optional<RustCrate>& crate,
+                                  std::string_view name);
 
     RustPaths& paths_;
     Workspace& ws_;
@@ -133,7 +134,7 @@ void RustPaths::Query::declared(const RustSpace& in, std::string_view name, Rust
 RustFound RustPaths::Query::through(FileId file, const RustUse& use, std::string_view name,
                                     RustNeed need) {
     const RustSpace here{file, use.space};
-    const auto shown = path(here, use.path, std::nullopt, false);
+    const auto shown = path(here, use.path, std::nullopt, {});
     RustFound out{.refs = {}, .external = shown.external, .doubt = false};
     for (const auto ref : shown.refs) {
         out.add(item(space_of(ref), name, need, here, true));
@@ -160,18 +161,21 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
     };
     RustFound out;
     bool missed = false;
+    // An answer of a `use` an `#[cfg]` may leave out: what it hides may be meant.
+    bool conditional = false;
     if (const auto sid = ws_.strings.find(name)) {
         uses.named.around(*sid, at, [&](const auto& entry) {
             if (const auto& use = uses.all[entry.row]; shown(use)) {
-                const auto one = path(in, use.path, need, true);
+                const auto one = path(in, use.path, need, use.bound);
                 missed = missed || one.refs.empty();
+                conditional = conditional || (use.conditional && !one.refs.empty());
                 out.add(one);
             }
             return true;
         });
     }
-    if (!out.refs.empty() || out.external || !through_globs) {
-        out.doubt = out.doubt || missed; // `#[cfg]`: another `use` is meant elsewhere
+    if (!through_globs || ((!out.refs.empty() || out.external) && !conditional)) {
+        out.doubt = out.doubt || missed || conditional; // another `use` is meant elsewhere
         return out;
     }
     std::vector<const RustUse*> globs;
@@ -184,8 +188,10 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
     for (const auto* use : globs) {
         auto one = through(in.file, *use, name, need);
         one.external = false; // a crate's glob says nothing about this name
+        conditional = conditional || (use->conditional && !one.refs.empty());
         out.add(one);
     }
+    out.doubt = out.doubt || conditional;
     return out;
 }
 
@@ -279,30 +285,37 @@ RustFound RustPaths::Query::root(const RustSpace& from) {
     return out;
 }
 
+/// The modules at `dir` that declare `mod name`: of a file there, or inline in one
+/// above. Every one there when none declares it.
 std::vector<SymRef> RustPaths::Query::module_at(std::string_view dir,
-                                                const std::optional<RustCrate>& crate) {
+                                                const std::optional<RustCrate>& crate,
+                                                std::string_view name) {
+    std::vector<SymRef> out;
     if (crate && dir == crate->dir) {
-        std::vector<SymRef> out;
         for (const auto file : crate->roots) {
             out.push_back({file, kNone});
         }
-        return out;
-    }
-    for (const auto& file : {std::string(dir) + ".rs", std::string(dir) + "/mod.rs"}) {
-        if (const auto id = ws_.files.find(file)) {
-            return {{*id, kNone}};
+    } else {
+        for (const auto& file : {std::string(dir) + ".rs", std::string(dir) + "/mod.rs"}) {
+            if (const auto id = ws_.files.find(file)) {
+                out.push_back({*id, kNone});
+                break;
+            }
+        }
+        // `mod a { mod b; }`: src/a/b.rs is in a module that has no file, and a
+        // src/a.rs beside it is a stray one.
+        const auto base = paths::basename(dir);
+        for (auto ref :
+             dir.empty() ? std::vector<SymRef>{} : module_at(paths::dirname(dir), crate, base)) {
+            ref = ref_of({ref.file, rust_joined(space_of(ref).inner, base)});
+            if (ref.def != kNone && !rust_out_of_line(rec(ref.file), ref.def)) {
+                out.push_back(ref); // `mod a;` there is the file found above
+            }
         }
     }
-    if (dir.empty()) {
-        return {};
-    }
-    // `mod a { mod b; }`: src/a/b.rs is in a module that has no file.
-    auto out = module_at(paths::dirname(dir), crate);
-    for (auto& ref : out) {
-        ref = ref_of({ref.file, rust_joined(space_of(ref).inner, paths::basename(dir))});
-    }
-    std::erase_if(out, [](SymRef ref) { return ref.def == kNone; });
-    return out;
+    auto declaring = out;
+    std::erase_if(declaring, [&](SymRef ref) { return !paths_.declares(space_of(ref), name); });
+    return declaring.empty() ? out : declaring;
 }
 
 std::vector<SymRef> RustPaths::Query::parent(const RustSpace& space) {
@@ -314,11 +327,12 @@ std::vector<SymRef> RustPaths::Query::parent(const RustSpace& space) {
         return {};
     }
     const auto& crate = paths_.layout_.crate(space.file);
-    return module_at(paths::dirname(paths_.layout_.module_dir(space)), crate);
+    const auto dir = paths_.layout_.module_dir(space);
+    return module_at(paths::dirname(dir), crate, paths::basename(dir));
 }
 
 RustFound RustPaths::Query::path(const RustSpace& from, std::span<const std::string> path,
-                                 RustNeed need, bool binds) {
+                                 RustNeed need, std::string_view binds) {
     if (path.empty()) {
         return {}; // `use *;`, half typed: no path, so nothing it leads to
     }
@@ -352,7 +366,8 @@ RustFound RustPaths::Query::path(const RustSpace& from, std::span<const std::str
     // in this module or a crate called `a` (2018), or at this crate's root (2015).
     RustFound out;
     const bool at_root = from.inner.empty() && paths_.layout_.is_root(from.file);
-    if ((path.size() > 1 || !binds) && !first.empty()) { // `use a;` is no `a` of this module
+    // `use a;` is no `a` of this module, which it binds; `use a as b;` is (2018).
+    if ((path.size() > 1 || first != binds) && !first.empty()) {
         const auto here = item(from, first, std::nullopt, from);
         out = walk(here.refs, path.subspan(1), need, from);
         out.doubt = out.doubt || (here.doubt && !out.refs.empty());
@@ -389,8 +404,9 @@ RustFound RustPaths::Query::files(FileId file, const RustUse& use) {
     const RustSpace from{file, use.space};
     RustFound out;
     for (std::size_t length = use.path.size(); length > 0 && out.refs.empty(); --length) {
+        const bool whole = length == use.path.size() && !use.glob;
         out = path(from, std::span(use.path).first(length), std::nullopt,
-                   length == use.path.size() && !use.glob);
+                   whole ? std::string_view(use.bound) : std::string_view{});
     }
     for (auto& ref : out.refs) {
         ref.def = kNone;
@@ -414,7 +430,7 @@ RustFound RustPaths::item(const RustSpace& in, std::string_view name, RustNeed n
 }
 
 RustFound RustPaths::path(const RustSpace& from, std::span<const std::string> path, RustNeed need,
-                          bool binds, RustTrace& trace) {
+                          std::string_view binds, RustTrace& trace) {
     return asked(trace, [&](Query& q) { return q.path(from, path, need, binds); });
 }
 

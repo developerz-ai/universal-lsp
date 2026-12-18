@@ -48,12 +48,22 @@ bool comment(Text type) {
     return type == "line_comment" || type == "block_comment";
 }
 
+/// The first named child of `node` that is no comment: `#[/* why */ cfg(..)]`.
+TSNode first_named(TSNode node) {
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
+        if (const auto child = ts_node_named_child(node, i); !comment(type_of(child))) {
+            return child;
+        }
+    }
+    return {};
+}
+
 /// `#[path(..)]`, as the tree has it.
 Attribute standalone(TSNode attribute_item, Text source) {
     Attribute out;
-    const auto attribute = ts_node_named_child(attribute_item, 0);
+    const auto attribute = first_named(attribute_item);
     if (type_of(attribute) == "attribute") {
-        segments_of(ts_node_named_child(attribute, 0), source, out.path);
+        segments_of(first_named(attribute), source, out.path);
         out.arguments = ts_node_child_by_field_name(attribute, "arguments", 9);
     }
     return out;
@@ -171,6 +181,22 @@ bool rust_conditional(TSNode item, std::string_view source) {
             }
         } else if (!comment(type_of(child))) {
             break;
+        }
+    }
+    return false;
+}
+
+bool rust_restricted(TSNode item) {
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(item); ++i) {
+        const auto visibility = ts_node_named_child(item, i);
+        if (type_of(visibility) != "visibility_modifier") {
+            continue;
+        }
+        for (std::uint32_t k = 0; k < ts_node_child_count(visibility); ++k) {
+            const auto word = type_of(ts_node_child(visibility, k));
+            if (word == "self" || word == "super" || word == "in") {
+                return true;
+            }
         }
     }
     return false;

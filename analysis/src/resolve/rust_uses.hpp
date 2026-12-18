@@ -36,6 +36,8 @@ struct RustUse {
     /// In a block, not among the module's items: that block's own.
     bool in_block = false;
     bool reexport = false;
+    /// Under an `#[cfg]`: some builds leave it out, and what it hides is meant.
+    bool conditional = false;
 };
 
 /// The paths of one `use` as its text spells them. Pure.

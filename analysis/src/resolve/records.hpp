@@ -35,6 +35,11 @@ bool rust_associated(const FileRecord& r, std::uint32_t def);
 /// wrong one.
 bool rust_out_of_line(const FileRecord& r, std::uint32_t def);
 
+/// FileRecord::macro_blocks of a Rust file's facts. Read again whenever the facts
+/// are, a save that only moved the text included: the spans are where it is now.
+std::vector<FileRecord::MacroBlock> rust_macro_blocks(StringPool& strings,
+                                                      const extract::FileFacts& facts);
+
 FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
                         std::string_view path);
 

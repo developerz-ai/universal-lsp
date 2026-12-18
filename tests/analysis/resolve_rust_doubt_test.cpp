@@ -1,0 +1,186 @@
+// What a Rust answer may hide: an attribute a comment stands in, an `#[cfg]` on a
+// `use` or a `mod`, the module that owns a file, a save that only moved the text.
+// What cannot be proven is a candidate or nothing, never a certain edge.
+#include "project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using Files = std::map<std::string, std::string>;
+
+std::string edges(const Files& files) {
+    graph::CodeGraph g;
+    test::load(g, files);
+    return test::reference_edges(g);
+}
+
+void expect(const std::string& found, const std::string& line) {
+    EXPECT_NE(found.find(line + "\n"), std::string::npos) << line << "\n in\n" << found;
+}
+
+void expect_no(const std::string& found, const std::string& part) {
+    EXPECT_EQ(found.find(part), std::string::npos) << part << "\n in\n" << found;
+}
+
+const std::string kF = "pub fn f() {}\n";
+
+// ---- attributes and visibility, read from the syntax: a comment is no part of them
+
+TEST(RustDoubtSyntax, ACommentInAnAttributeHidesNoCfg) {
+    for (const std::string attribute :
+         {"#[/* reason */ cfg(windows)]", "#[ // why\n cfg(windows)]", "#[cfg /* x */ (windows)]",
+          "#[/* a */ cfg_attr(unix, cfg(any()))]"}) {
+        SCOPED_TRACE(attribute);
+        const auto found =
+            edges({{"src/lib.rs", "fn f() {}\nfn run() { " + attribute + " fn f() {} f(); }\n"}});
+        expect_no(found, "src/lib.rs:run -calls[resolved]");
+        expect(found, "src/lib.rs:run -calls_candidate[heuristic of 2]-> src/lib.rs:f");
+    }
+}
+
+TEST(RustDoubtSyntax, ACommentInAVisibilityHidesNoRestriction) {
+    for (const std::string vis : {"pub(/* parent only */ super) ", "pub(super /* x */) ",
+                                  "pub(// why\n self) ", "pub(/* a */ in crate) "}) {
+        SCOPED_TRACE(vis);
+        const auto found =
+            edges({{"src/lib.rs", "pub fn f() {}\nmod a { " + vis +
+                                      "use crate::f as g;\n}\nfn run() { a::g(); }\n"}});
+        expect_no(found, "src/lib.rs:run -calls[resolved]");
+    }
+    for (const std::string vis : {"pub(/* all */ crate) ", "pub /* x */ "}) {
+        SCOPED_TRACE(vis);
+        expect(edges({{"src/lib.rs", "pub fn f() {}\nmod a { " + vis +
+                                         "use crate::f as g;\n}\nfn run() { a::g(); }\n"}}),
+               "src/lib.rs:run -calls[resolved]-> src/lib.rs:f");
+    }
+}
+
+// ---- `#[cfg]` on a `use`, and on what hides one
+
+// A local item an `#[cfg]` may leave out hides no glob of its block.
+TEST(RustDoubtCfg, AConditionalLocalItemHidesNoGlobBesideIt) {
+    const auto found = edges(
+        {{"src/lib.rs", "mod a;\nfn run() { use crate::a::*; #[cfg(windows)] fn f() {} f(); }\n"
+                        "fn kept() { use crate::a::*; fn f() {} f(); }\n"},
+         {"src/a.rs", kF}});
+    expect_no(found, "src/lib.rs:run -calls[resolved]");
+    expect(found, "src/lib.rs:run -calls_candidate[heuristic of 2]-> src/a.rs:f");
+    expect(found, "src/lib.rs:run -calls_candidate[heuristic of 2]-> src/lib.rs:run::f");
+    expect(found, "src/lib.rs:kept -calls[resolved]-> src/lib.rs:kept::f");
+}
+
+// An explicit `use` an `#[cfg]` may leave out hides no glob: both are answers.
+TEST(RustDoubtCfg, AConditionalUseHidesNoGlob) {
+    const auto found =
+        edges({{"src/lib.rs", "mod a;\nmod b;\n"
+                              "mod facade { #[cfg(unix)] pub use crate::a::f;\n"
+                              "  pub use crate::b::*; }\n"
+                              "fn run() { crate::facade::f(); }\n"
+                              "fn local() { #[cfg(unix)] use crate::a::f;\n"
+                              "  use crate::b::*; f(); }\n"
+                              "mod plain { pub use crate::a::f; pub use crate::b::*; }\n"
+                              "fn go() { crate::plain::f(); }\n"},
+               {"src/a.rs", kF},
+               {"src/b.rs", kF}});
+    for (const std::string from : {"run", "local"}) {
+        SCOPED_TRACE(from);
+        expect_no(found, "src/lib.rs:" + from + " -calls[resolved]");
+        expect(found, "src/lib.rs:" + from + " -calls_candidate[heuristic of 2]-> src/a.rs:f");
+        expect(found, "src/lib.rs:" + from + " -calls_candidate[heuristic of 2]-> src/b.rs:f");
+    }
+    expect(found, "src/lib.rs:go -calls[resolved]-> src/a.rs:f");
+}
+
+// A `use` an `#[cfg]` may leave out is no certain answer even alone.
+TEST(RustDoubtCfg, AConditionalUseAloneIsACandidate) {
+    const auto found = edges({{"src/lib.rs", "mod a;\n#[cfg(unix)] use crate::a::f;\n"
+                                             "fn run() { f(); }\n"},
+                              {"src/a.rs", kF}});
+    expect(found, "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/a.rs:f");
+}
+
+// What another file's answer read changes with an `#[cfg]` added to a function or
+// a `use` there: that file resolves again, as a fresh index would.
+TEST(RustDoubtCfg, AddingACfgReachesTheReaders) {
+    graph::CodeGraph g;
+    test::load(g, {{"src/lib.rs", "mod a;\nmod b;\n"},
+                   {"src/a.rs", kF},
+                   {"src/b.rs", "pub use crate::a::f;\n"},
+                   {"src/user.rs", "fn go() { crate::a::f(); }\nfn via() { crate::b::f(); }\n"}});
+    auto found = test::reference_edges(g);
+    expect(found, "src/user.rs:go -calls[resolved]-> src/a.rs:f");
+    expect(found, "src/user.rs:via -calls[resolved]-> src/a.rs:f");
+    test::feed(g, "src/b.rs", "#[cfg(unix)] pub use crate::a::f;\n");
+    g.settle();
+    found = test::reference_edges(g);
+    expect(found, "src/user.rs:go -calls[resolved]-> src/a.rs:f");
+    expect(found, "src/user.rs:via -calls_candidate[heuristic of 1]-> src/a.rs:f");
+    test::feed(g, "src/a.rs", "#[cfg(unix)] pub fn f() {}\n");
+    g.settle();
+    found = test::reference_edges(g);
+    expect(found, "src/user.rs:go -calls_candidate[heuristic of 1]-> src/a.rs:f");
+}
+
+// ---- which module owns a file
+
+// `#[cfg]` keeps an inline `mod lib {}` and a `mod lib;`: the file is the module
+// on the branch that declares it, whichever row comes first.
+TEST(RustDoubtModules, EveryRowOfAModuleIsAskedWhetherItOwnsTheFile) {
+    const auto found =
+        edges({{"src/lib.rs", "pub fn f() {}\n"
+                              "mod tools { #[cfg(unix)] mod lib {} #[cfg(windows)] mod lib; }\n"},
+               {"src/tools/lib.rs", "fn f() {}\nfn run() { crate::f(); }\n"}});
+    expect(found, "src/tools/lib.rs:run -calls[resolved]-> src/lib.rs:f");
+    expect_no(found, "-> src/tools/lib.rs:f");
+}
+
+// `super` of src/a/b.rs is the module that declares `mod b;`: an inline `mod a`,
+// not a stray src/a.rs.
+TEST(RustDoubtModules, SuperIsTheModuleThatDeclaresTheFile) {
+    const auto found = edges({{"src/lib.rs", "mod a { fn f() {} mod b; }\n"},
+                              {"src/a.rs", "pub fn f() {}\n"},
+                              {"src/a/b.rs", "use super::f;\nfn run() { f(); super::f(); }\n"}});
+    expect(found, "src/a/b.rs:run -calls[resolved]-> src/lib.rs:a::f");
+    expect_no(found, "-> src/a.rs:f");
+    // A file module's `mod b;` is that file's: `mod a;` above it is no second parent.
+    const auto file = edges({{"src/lib.rs", "mod a;\n"},
+                             {"src/a/mod.rs", "pub fn f() {}\nmod b;\n"},
+                             {"src/a/b.rs", "fn run() { super::f(); }\n"}});
+    expect(file, "src/a/b.rs:run -calls[resolved]-> src/a/mod.rs:f");
+}
+
+// 2018: a one-segment `use` names an item of its own module first.
+TEST(RustDoubtModules, AOneSegmentUseNamesItsOwnModulesItem) {
+    const auto found = edges({{"src/lib.rs", "mod outer { mod inner { pub fn f() {} }\n"
+                                             "  use inner as alias;\n"
+                                             "  fn run() { alias::f(); } }\n"}});
+    expect(found, "src/lib.rs:outer::run -calls[resolved]-> src/lib.rs:outer::inner::f");
+}
+
+// ---- a save that only moves the text
+
+// Blank lines above a block that calls a macro move its span: a later answer reads
+// where the block is now, not where it was.
+TEST(RustDoubtSaves, AShiftedMacroBlockIsReadWhereItIsNow) {
+    graph::CodeGraph g;
+    const std::string body = "macro_rules! def { () => {} }\n"
+                             "fn run() { def!(); g(); }\n";
+    const std::string head = "mod a;\nuse crate::a::g;\n";
+    test::load(g, {{"src/lib.rs", head + body}, {"src/a.rs", "pub fn g() {}\n"}});
+    expect(test::reference_edges(g),
+           "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/a.rs:g");
+    test::feed(g, "src/lib.rs", head + std::string(200, '\n') + body);
+    g.settle();
+    test::feed(g, "src/a.rs", "pub(crate) fn g() {}\n"); // lib.rs resolves again
+    g.settle();
+    const auto found = test::reference_edges(g);
+    expect_no(found, "src/lib.rs:run -calls[resolved]");
+    expect(found, "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/a.rs:g");
+}
+
+} // namespace

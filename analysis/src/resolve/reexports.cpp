@@ -21,6 +21,7 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
                 continue;
             }
             std::string line(use.reexport ? "pub" : "");
+            line += use.conditional ? "#[cfg]" : "";
             for (const auto& part : use.path) {
                 line += part + "::";
             }

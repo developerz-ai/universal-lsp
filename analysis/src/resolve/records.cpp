@@ -17,8 +17,8 @@ const extract::ExtractionRules& rules_of(std::string_view lang) {
 
 // The modifier another file's lookup of `def` asks for, where there is one.
 static bool decides_lookups(const FileRecord& r, std::uint32_t def) {
-    if (r.language == "rust") { // a path through it reads its file, or its items
-        return rust_out_of_line(r, def);
+    if (r.language == "rust") { // a path through it reads its file, or its items; an
+        return rust_out_of_line(r, def) || r.rust_conditional(def); // `#[cfg]` doubts it
     }
     if (r.language == "php") {
         return (r.surface().defs.modifiers[def] & extract::modifier::final_) != 0;
@@ -52,6 +52,25 @@ std::vector<Entry> entries(const FileRecord& r) {
         entry(f.def, f.name, f.qname);
     }
     std::ranges::sort(out);
+    return out;
+}
+
+std::vector<FileRecord::MacroBlock> rust_macro_blocks(StringPool& strings,
+                                                      const extract::FileFacts& facts) {
+    std::vector<FileRecord::MacroBlock> out;
+    for (std::size_t i = 0; i < facts.macro_blocks.size(); ++i) {
+        const auto span = facts.macro_blocks[i];
+        if (out.empty() || out.back().span != span) {
+            out.push_back({.span = span, .opaque = false, .standard = {}});
+        }
+        auto& block = out.back();
+        const auto name = facts.str(facts.macro_names[i]);
+        if (name.empty()) {
+            block.opaque = true;
+        } else {
+            block.standard.push_back(strings.intern(name));
+        }
+    }
     return out;
 }
 
@@ -121,20 +140,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
             qualified.emplace_back(r.def_qname[d], d);
         }
         r.rust_qualified = Index(std::move(qualified));
-        const auto& written = r.surface();
-        for (std::size_t i = 0; i < written.macro_blocks.size(); ++i) {
-            const auto span = written.macro_blocks[i];
-            if (r.macro_blocks.empty() || r.macro_blocks.back().span != span) {
-                r.macro_blocks.push_back({.span = span, .opaque = false, .standard = {}});
-            }
-            auto& block = r.macro_blocks.back();
-            const auto name = written.str(written.macro_names[i]);
-            if (name.empty()) {
-                block.opaque = true;
-            } else {
-                block.standard.push_back(ws.strings.intern(name));
-            }
-        }
+        r.macro_blocks = rust_macro_blocks(ws.strings, r.surface());
     }
     r.reexports =
         std::ranges::any_of(r.surface().imports.reexport, [](std::uint8_t x) { return x != 0; });

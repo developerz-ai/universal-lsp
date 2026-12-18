@@ -163,6 +163,7 @@ RustUses::RustUses(StringPool& strings, const extract::FileFacts& facts) {
                 open.empty() ? std::string_view{} : facts.str(defs.qualified_name[open.back()]);
             use.in_block = !seen.empty() && seen.end != module_end;
             use.reexport = imports.reexport[row] != 0;
+            use.conditional = imports.conditional[row] != 0;
             if (use.path.size() == 1 && !use.glob && imports.bound_count[row] == 1) {
                 // `extern crate a as b;`: the name is no part of the spec.
                 use.bound = facts.str(imports.bound_names[imports.first_bound[row]]);

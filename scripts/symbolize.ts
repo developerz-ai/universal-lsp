@@ -33,32 +33,60 @@ export interface Crash {
   frames: (string | null)[];
 }
 
-/**
- * Every crash in `text`: a crash file's own, or the code blocks of a report. A
- * frame is read only inside a record's `frames:` block, which ends at `end`, at a
- * Markdown fence or at any other line: an indented address in the notes around a
- * crash is not one of its frames.
- */
-export function parseCrashes(text: string): Crash[] {
-  const crashes: Crash[] = [];
-  let current: Crash | undefined;
+/** One record's lines, after its first: fields up to `frames:`, then frames up to `end`. */
+function parseRecord(lines: string[]): Crash {
+  const crash: Crash = { fields: {}, frames: [] };
   let inFrames = false;
-  for (const raw of text.split(/\r?\n/)) {
-    const frame = /^ {2}(0x[0-9a-f]+|outside)$/.exec(raw);
-    if (inFrames && current && frame) {
-      current.frames.push(frame[1] === 'outside' ? null : (frame[1] as string));
+  for (const raw of lines) {
+    if (inFrames) {
+      const frame = /^ {2}(0x[0-9a-f]+|outside)$/.exec(raw);
+      if (!frame) break; // `end`, or anything else: the record is over
+      crash.frames.push(frame[1] === 'outside' ? null : (frame[1] as string));
       continue;
     }
-    inFrames = false;
-    const field = /^(\w+): (.*)$/.exec(raw);
-    if (field?.[1] === 'version') {
-      current = { fields: {}, frames: [] };
-      crashes.push(current);
+    if (raw === 'frames:') {
+      inFrames = true;
+      continue;
     }
-    if (current && field) current.fields[field[1] as string] ??= field[2] as string;
-    if (current && raw === 'frames:') inFrames = true;
-    // A record ends with its own `end` or its code block: what follows is not its.
-    if (raw === 'end' || raw.startsWith('```')) current = undefined;
+    const field = /^(\w+): (.*)$/.exec(raw);
+    if (field) crash.fields[field[1] as string] ??= field[2] as string;
+  }
+  return crash;
+}
+
+/**
+ * Every crash in `text`. A crash file (its first line `ulsp crash 1`) is one
+ * record. Anything else is Markdown, a report or an issue: a crash is a fenced
+ * block under a heading that starts with "Crash" (`## Crashes`, the issue form's
+ * `### Crash, if there was one`), so a sample in another section is not one.
+ */
+export function parseCrashes(text: string): Crash[] {
+  const lines = text.split(/\r?\n/);
+  if (lines[0] === 'ulsp crash 1') {
+    return [parseRecord(lines.slice(1))].filter((crash) => crash.frames.length > 0);
+  }
+  const crashes: Crash[] = [];
+  let inSection = false;
+  /** The open fence's lines; `inCrash` when it is a crash's. */
+  let block: string[] | undefined;
+  let inCrash = false;
+  for (const raw of lines) {
+    if (block) {
+      if (!raw.startsWith('```')) {
+        block.push(raw);
+      } else {
+        if (inCrash) crashes.push(parseRecord(block));
+        block = undefined;
+      }
+      continue;
+    }
+    const heading = /^#{1,6}\s+(.*)$/.exec(raw);
+    if (heading) {
+      inSection = /^crash/i.test(heading[1] as string);
+    } else if (raw.startsWith('```')) {
+      block = []; // inside any fence, a `#` line is code, not a heading
+      inCrash = inSection;
+    }
   }
   return crashes.filter((crash) => crash.frames.length > 0);
 }

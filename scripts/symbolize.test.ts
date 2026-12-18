@@ -88,17 +88,32 @@ describe('parseCrashes', () => {
   });
 
   it('reads frames only inside a frames: block, up to its end or fence', () => {
-    const block = crashText('ab'.repeat(20), '0x10').replace('ulsp crash 1\n', '');
-    const fenced = block.replace('end\n', '');
+    const file = crashText('ab'.repeat(20), '0x10');
+    const block = file.replace('ulsp crash 1\n', '').replace('end\n', '');
     for (const text of [
-      // After `end`, and after the closing fence: notes, not frames.
-      `${block}\n## Workspace\n\n  0x20\n`,
-      `\`\`\`text\n${fenced}\`\`\`\n\nnotes:\n\n  0x20\n  outside\n`,
-      // Before `frames:`, an indented address is not a frame either.
-      `version: 1.2.3\n  0x30\n${block.replace('version: 1.2.3\n', '')}`,
+      // A crash file: what follows its `end` is not its.
+      `${file}\n## Workspace\n\n  0x20\n`,
+      // A report: only the fenced block, not the notes after it.
+      `## Crashes\n\n\`\`\`text\n${block}\`\`\`\n\nnotes:\n\n  0x20\n  outside\n`,
+      // Before `frames:`, an indented address is not a frame.
+      file.replace('platform: linux-x64\n', 'platform: linux-x64\n  0x30\n'),
     ]) {
       expect(parseCrashes(text).map((c) => c.frames)).toEqual([['0x10', null]]);
     }
+  });
+
+  it("takes a report's crashes from its Crashes section only", () => {
+    const block = crashText('ab'.repeat(20), '0x10')
+      .replace('ulsp crash 1\n', '')
+      .replace('end\n', '');
+    const sample = crashText('cd'.repeat(20), '0x99').replace('ulsp crash 1\n', '');
+    const report =
+      `# ulsp report\n\n## What happened\n\nIt printed this:\n\n\`\`\`text\n# Crashes\n${sample}\`\`\`\n\n` +
+      `## Crashes\n\n\`\`\`text\n${block}\`\`\`\n\n## Logs\n\n\`\`\`text\n${sample}\`\`\`\n`;
+    expect(parseCrashes(report).map((c) => c.frames)).toEqual([['0x10', null]]);
+    // The issue form's own heading for the field ulsp report fills.
+    const issue = `### What happened\n\n\`\`\`text\n${sample}\`\`\`\n\n### Crash, if there was one\n\n\`\`\`text\n${block}\`\`\`\n`;
+    expect(parseCrashes(issue).map((c) => c.frames)).toEqual([['0x10', null]]);
   });
 
   // The text came from a public issue.

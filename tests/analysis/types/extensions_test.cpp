@@ -60,8 +60,17 @@ TEST(TypesExtensions, AnExtensionOfANearerReceiverIsRankedOnlyAmongTheSame) {
     const std::string different = head + "fun Repo.find(n: Int): Store = Store()\n" + reads;
     EXPECT_EQ(at(different, "x ="), "<none>");
     EXPECT_NE(at(different, "y ="), "Cache");
+    // The same parameter types are not the same applicability: names (`a =`),
+    // defaults and varargs differ too, and a read compares none of them.
     const std::string same = head + "fun Repo.find(): Store = Store()\n" + reads;
-    EXPECT_EQ(at(same, "x ="), "Store") << "the same arguments: the nearer receiver's";
+    EXPECT_EQ(at(same, "x ="), "<none>") << "another receiver's is another overload";
+    const std::string named = "open class Base\nclass Repo : Base()\nopen class Cache\n"
+                              "class Store : Cache()\nfun Base.find(a: Int): Cache = Cache()\n"
+                              "fun Repo.find(b: Int): Store = Store()\n"
+                              "fun f(r: Repo) { val x = r.find(a = 1) }\n";
+    EXPECT_EQ(at(named, "x ="), "<none>") << "only Base.find takes `a`";
+    const std::string alone = head + "fun f(r: Repo) { val x = r.find() }\n";
+    EXPECT_EQ(at(alone, "x ="), "Cache") << "one seen: that one";
 }
 
 // Each function's local extension is found where it is declared, not by

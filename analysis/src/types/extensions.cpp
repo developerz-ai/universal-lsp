@@ -118,9 +118,13 @@ TermId Solver::seen_extension(const Constraint& c) {
     }
     std::ranges::sort(receivers, {}, &Found::depth);
     // Ranked by receiver and scope only among extensions the call can take,
-    // which a read cannot tell: where another one seen takes other arguments,
-    // the call's decide (`Repo.find(n: Int)` beside `Base.find()`).
-    const auto chosen = [&](TermId best) {
+    // which a read cannot tell. One of another receiver seen beside it is an
+    // overload: the call's arguments decide, by type, by name (`r.find(a = 1)`
+    // takes `Base.find(a: Int)`, not `Repo.find(b: Int)`), by what has a default
+    // or takes a vararg, and a read compares none of those. Of the same
+    // receiver in another class, it is an override: the same function, unless
+    // it takes other types (`Repo.find(n: Int)` beside `Repo.find()`).
+    const auto chosen = [&](std::uint64_t key, TermId best) {
         const auto params = parameters(best);
         if (!params) {
             return store_.unknown();
@@ -137,7 +141,7 @@ TermId Solver::seen_extension(const Constraint& c) {
                 const bool seen = e.within == kNoId || std::ranges::any_of(around, [&](Sym w) {
                                       return w != kNoId && distance(w, e.within) >= 0;
                                   });
-                if (exhausted_ || (seen && parameters(e.type) != params)) {
+                if (exhausted_ || (seen && (r.key != key || parameters(e.type) != params))) {
                     return store_.unknown();
                 }
             }
@@ -166,7 +170,7 @@ TermId Solver::seen_extension(const Constraint& c) {
             for (const auto& e : extensions_.find(r.key)->second) {
                 if (within == kNoId || e.within == kNoId) {
                     if (within == kNoId && e.within == kNoId) {
-                        return chosen(e.type);
+                        return chosen(r.key, e.type);
                     }
                     continue;
                 }
@@ -182,7 +186,7 @@ TermId Solver::seen_extension(const Constraint& c) {
                 }
             }
             if (best != kNoId) {
-                return chosen(best);
+                return chosen(r.key, best);
             }
         }
         if (at == 0) {

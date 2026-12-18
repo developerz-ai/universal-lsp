@@ -59,7 +59,7 @@
   method: (identifier) @_define (#eq? @_define "define")
   block: (_) @scope.other_self)
 (call
-  receiver: (_) @_on (#not-match? @_on "^([(\\s]|#[^\\n]*(\\n|$)|=begin(\\s[^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*self([)\\s]|#[^\\n]*(\\n|$)|=begin(\\s[^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*$")
+  receiver: (_) @_on (#not-match? @_on "^([(\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*self([)\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*$")
   method: (identifier) @_eval (#any-of? @_eval "instance_eval" "instance_exec" "class_eval"
     "class_exec" "module_eval" "module_exec")
   block: (_) @scope.other_self)

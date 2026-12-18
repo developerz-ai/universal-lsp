@@ -19,6 +19,8 @@ interface Reader {
   options?: Record<string, true | RegExp>;
   /** Options it must pass, exactly once. */
   required?: string[];
+  /** Words that may be given only with these options: what makes the word safe. */
+  needs?: Record<string, string[]>;
   /** Exact words it may be given anywhere after `starts`. */
   words?: string[];
 }
@@ -28,6 +30,7 @@ const LABEL = /^[\w][\w.+@-]*$/;
 /** A directory of the project, relative: no option, no argument file, no way out. */
 const PROJECT_DIR = /^(?!.*(?:^|\/)\.\.(?:\/|$))[\w][\w./-]*$/;
 const OUT = /^\{out\}$/;
+const SCIP_PLUGIN = '-Xplugin:scip -sourceroot:{root} -targetroot:{scratch}/targetroot';
 
 const READERS: Record<string, Reader> = {
   // Starts `python -c` and pip for their search paths; without this, Python would import a
@@ -57,7 +60,8 @@ const READERS: Record<string, Reader> = {
     options: { '--module-version': LABEL, '--output': OUT },
   },
   // No annotation processor: those are the project's and its dependencies' code. Only
-  // scip-java's own plugin, from the pinned download, is loaded.
+  // scip-java's own plugin, from the pinned download, is loaded: without -classpath javac
+  // would look for a plugin named scip on the default classpath, the project's directory.
   javac: {
     options: {
       '-proc:none': true,
@@ -66,9 +70,10 @@ const READERS: Record<string, Reader> = {
       '-classpath': /^\{scratch\}\/scip-plugin\.jar$/,
     },
     required: ['-proc:none'],
+    needs: { [SCIP_PLUGIN]: ['-classpath'] },
     words: [
       '-J--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED',
-      '-Xplugin:scip -sourceroot:{root} -targetroot:{scratch}/targetroot',
+      SCIP_PLUGIN,
       '@{sources}',
     ],
   },
@@ -124,7 +129,10 @@ function onlyReads(reader: Reader, { assignments, args }: ReturnType<typeof pars
     }
     if (!(reader.words ?? []).includes(arg)) return false;
   }
-  return (reader.required ?? []).every((option) => seen.has(option));
+  const needed = Object.entries(reader.needs ?? {}).flatMap(([word, options]) =>
+    seen.has(word) ? options : [],
+  );
+  return [...(reader.required ?? []), ...needed].every((option) => seen.has(option));
 }
 
 /** The program of the first command that may run the project's code; undefined when all only read. */

@@ -73,6 +73,7 @@ describe("a corpus project's own build", () => {
 });
 
 const GO = '{tools}/scip-go';
+const PLUGIN = '-Xplugin:scip -sourceroot:{root} -targetroot:{scratch}/targetroot';
 
 describe('the manifest says which indexer builds what it reads', () => {
   const errors = (commands: string[][], runsProjectBuild?: boolean) => {
@@ -127,6 +128,11 @@ describe('the manifest says which indexer builds what it reads', () => {
     // An argument file is arguments nobody read; only the source list bin/qa writes is one.
     [['javac', '-proc:none', '-d', '{scratch}/classes', '@{root}/args.txt']],
     [['javac', '-proc:none', '-d', '{scratch}/classes', '@{sources}', '-Xplugin:other']],
+    // scip-java's plugin only from the pinned JAR: without -classpath, javac looks for it on
+    // the default classpath, which is the project's directory.
+    [['javac', '-proc:none', '-d', '{scratch}/classes', PLUGIN, '@{sources}']],
+    [['javac', '-proc:none', '-classpath', '{root}/lib.jar', PLUGIN, '@{sources}']],
+    [['javac', '-proc:none', '-classpath', '{scratch}/scip-plugin.jar:{root}', PLUGIN]],
     // An argument no reader is known to take is refused, not trusted.
     [['{tools}/scip-ruby', 'lib', '--index-file', '{out}', '--evil']],
     [['{tools}/scip-typescript', 'index', '--output', '{out}', '--infer-tsconfig']],

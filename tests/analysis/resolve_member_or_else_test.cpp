@@ -45,11 +45,12 @@ TEST(MemberOrElse, AScopeFunctionOfAnotherFilesType) {
                                 "  def hit = 1\nend\nclass C\n  def hit = 1\nend\n"},
                      {"app.rb", "def own = A.new.tap { 1 }.hit\n"
                                 "def standard = C.new.tap { 1 }.hit\n"}};
-    EXPECT_EQ(calls(ruby, "app.rb:own").find("lib.rb:A#hit"), std::string::npos)
-        << calls(ruby, "app.rb:own");
-    EXPECT_NE(calls(ruby, "app.rb:own").find('B'), std::string::npos) << calls(ruby, "app.rb:own");
-    EXPECT_NE(calls(ruby, "app.rb:standard").find('C'), std::string::npos)
-        << calls(ruby, "app.rb:standard");
+    // Every edge, exactly: `own` reaches B's `hit` and never A's; `standard`,
+    // with no `tap` of C's, C's (the only class called C proves it).
+    EXPECT_EQ(calls(ruby, "app.rb:own"),
+              "-calls[name_unique]-> lib.rb:A::tap\n-calls[resolved]-> lib.rb:B::hit\n");
+    EXPECT_EQ(calls(ruby, "app.rb:standard"), "-calls[name_unique]-> lib.rb:C::hit\n"
+                                              "-calls_candidate[heuristic of 1]-> lib.rb:A::tap\n");
 }
 
 TEST(MemberOrElse, AHeaderParameterComesAfterWhatTheBaseHas) {

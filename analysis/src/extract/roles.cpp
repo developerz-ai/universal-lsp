@@ -47,10 +47,11 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
         } else if (name.starts_with("reference.")) {
             r.kind = RoleKind::ref;
             r.context = ref_context_from_capture(name.substr(10)).value_or(RefContext::read);
-            r.label = name == "reference.inherit.unnamed"   ? ".unnamed"
-                      : name == "reference.inherit.guarded" ? ".guarded"
-                      : name == "reference.write.also"      ? ".also"
-                                                            : "";
+            r.label = name == "reference.inherit.unnamed"           ? ".unnamed"
+                      : name == "reference.inherit.guarded"         ? ".guarded"
+                      : name == "reference.inherit.unnamed.guarded" ? ".unnamed.guarded"
+                      : name == "reference.write.also"              ? ".also"
+                                                                    : "";
         } else if (name == "file.package") {
             r.kind = RoleKind::package;
         } else if (name == "import") {

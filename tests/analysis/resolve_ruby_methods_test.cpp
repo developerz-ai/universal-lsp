@@ -369,4 +369,41 @@ TEST(RubyMethods, AnExtendedModulesMethodsAreTheClasssOwn) {
     EXPECT_EQ(found.find("c.rb:C::ring -calls["), std::string::npos) << found;
 }
 
+// An `extend` the body may not run gives the class those methods or not: what it
+// answers is a candidate, never certain.
+TEST(RubyMethods, AnExtendUnderAConditionGivesCandidates) {
+    for (const std::string extend :
+         {"extend Counted if false", "extend Counted unless ENV['X']",
+          "if ENV['X']\n    extend Counted\n  end", "[1].each { extend Counted }",
+          "class << self\n    extend Counted if false\n  end"}) {
+        SCOPED_TRACE(extend);
+        const auto found = edges(
+            {{"m.rb", "module Counted\n  def tally\n  end\nend\n"},
+             {"c.rb", "class C\n  " + extend + "\n  def self.open\n    tally\n  end\nend\n"}});
+        EXPECT_EQ(found.find("c.rb:C::open -calls[resolved]"), std::string::npos) << found;
+        expect(found, "c.rb:C::open -calls_candidate[heuristic of 1]-> m.rb:Counted::tally");
+    }
+}
+
+// Each class's `extend`s are found once per file, not by reading every
+// inheritance of the file for each class asked about.
+TEST(RubyMethods, EachClassReadsItsOwnExtendsAlone) {
+    const auto examined = [](int classes) {
+        std::string text;
+        for (int i = 0; i < classes; ++i) {
+            const auto c = "C" + std::to_string(i);
+            text += "class " + c + "\n  extend Forwardable\n  def self.open\n    tally\n  end\n" +
+                    "  def hit\n  end\nend\ndef go" + std::to_string(i) + "\n  " + c +
+                    ".new.hit\nend\n";
+        }
+        graph::CodeGraph g;
+        test::load(g, {{"a.rb", text}});
+        return g.resolver().stats().candidates_examined;
+    };
+    // Linear in the classes: twice as many cost about twice as much, not four times.
+    const auto small = examined(100);
+    const auto large = examined(200);
+    EXPECT_LT(large, small * 3) << small << " then " << large;
+}
+
 } // namespace

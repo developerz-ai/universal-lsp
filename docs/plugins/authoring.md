@@ -216,6 +216,9 @@ Seven more captures say what a shape alone does not:
   (`include M if x`, an `else`, a `rescue`, a loop, a block). A name the base would answer gives
   candidates: the base's and what the lookup finds without it, which goes on past the class only
   where nothing else in it answers; neither is certain.
+- `@reference.inherit.unnamed.guarded`: an unnamed base the body may not run (Ruby's
+  `extend M if x`): what it gives the class is a candidate. A plain `unnamed` capture on the same
+  call wins, so the precise statement pattern comes with one broad guarded one.
 
 ### `locals` captures
 

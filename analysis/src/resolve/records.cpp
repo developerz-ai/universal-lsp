@@ -157,13 +157,23 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     std::ranges::stable_sort(bindings, {}, [&b](const auto& row) { return b.scope[row.second]; });
     r.bindings = Index(std::move(bindings));
     std::vector<std::pair<Sid, std::uint32_t>> bases;
+    std::vector<std::pair<Sid, std::uint32_t>> extends;
     const auto& refs = r.surface().refs;
     for (std::uint32_t i = 0; i < refs.size(); ++i) {
-        if (refs.context[i] == extract::RefContext::inherit && refs.enclosing[i] != kNone) {
+        if (refs.context[i] != extract::RefContext::inherit) {
+            continue;
+        }
+        if (refs.enclosing[i] != kNone) {
             bases.emplace_back(refs.enclosing[i], i);
+        } else if (r.language == "ruby") {
+            if (const auto around = definition_at(r.surface(), refs.range[i].bytes.begin);
+                around != kNone) {
+                extends.emplace_back(around, i);
+            }
         }
     }
     r.bases = Index(std::move(bases));
+    r.extends = Index(std::move(extends));
     return r;
 }
 

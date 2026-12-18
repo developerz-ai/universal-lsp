@@ -191,6 +191,9 @@ struct FileRecord {
     Index bindings;
     /// Owning declaration -> inheritance references in declared order.
     Index bases;
+    /// Ruby: the definition around an inheritance credited to none (`extend M` in
+    /// a class's body) -> those references in declared order.
+    Index extends;
     /// Ruby: what its classes inherit or include, name -> reference row. One
     /// with no enclosing definition has an includer nobody can name.
     std::vector<std::pair<Sid, std::uint32_t>> mixins;

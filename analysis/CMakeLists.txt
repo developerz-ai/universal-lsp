@@ -29,6 +29,7 @@ add_library(ulsp_analysis STATIC
     src/extract/file_facts.cpp
     src/extract/import_scopes.cpp
     src/extract/java_switch.cpp
+    src/extract/nested_spans.cpp
     src/extract/lexical_hints.cpp
     src/extract/type_parameters.cpp
     src/extract/rules_from_plugin.cpp

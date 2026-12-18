@@ -90,7 +90,9 @@ TEST(RubyConstants, AnAnonymousClassesIncludeIsNoBaseOfTheClassAroundIt) {
           "  Class.new do\n    include B if ENV['X']\n  end\n",
           "  Module.new do\n    if ENV['X']\n      include B\n    end\n  end\n",
           "  Struct.new(:a) do\n    [1].each do\n      include B if ENV['X']\n    end\n  end\n",
-          "  Data.define(:a) { include B if ENV['X'] }\n", "  Class.new { include B }\n"}) {
+          "  Data.define(:a) { include B if ENV['X'] }\n",
+          "  ::Class.new { include B if ENV['X'] }\n", "  ::Class.new { include B }\n",
+          "  ::Data.define(:a) { include B if ENV['X'] }\n", "  Class.new { include B }\n"}) {
         SCOPED_TRACE(made);
         const auto found = edges(
             {{"shop.rb", kTopShop},
@@ -105,9 +107,8 @@ TEST(RubyConstants, AnAnonymousClassesIncludeIsNoBaseOfTheClassAroundIt) {
 // Data.define) has a block of its own class: `Class.tap { ... }` runs in the
 // class around it, so a guarded `include` there is that class's.
 TEST(RubyConstants, AnotherCallOnClassMakesNoAnonymousClass) {
-    for (const std::string block :
-         {"  Class.tap { include B if ENV['X'] }\n",
-          "  Struct.instance_eval do\n    include B if ENV['X']\n  end\n"}) {
+    for (const std::string block : {"  Class.tap { include B if ENV['X'] }\n",
+                                    "  Struct.then do\n    include B if ENV['X']\n  end\n"}) {
         SCOPED_TRACE(block);
         const auto found = edges(
             {{"shop.rb", kTopShop},
@@ -115,6 +116,24 @@ TEST(RubyConstants, AnotherCallOnClassMakesNoAnonymousClass) {
              {"c.rb", "class C\n" + block + "  def f\n    Shop::Repo.new.find\n  end\nend\n"}});
         expect(found, "c.rb:C::f -instantiates_candidate[heuristic of 2]-> b.rb:B::Shop::Repo");
         expect_none(found, "c.rb:C::f -calls[resolved]");
+    }
+}
+
+// `x.instance_eval { ... }` and its kin run the block with `self` = x: an
+// `include` there is x's, never the class around it.
+TEST(RubyConstants, AnEvalBlocksIncludeIsNoBaseOfTheClassAroundIt) {
+    for (const std::string eval : {"instance_eval", "class_eval", "module_eval", "class_exec",
+                                   "module_exec", "instance_exec"}) {
+        for (const std::string include : {"include B", "include B if ENV['X']"}) {
+            const auto block = "  Struct." + eval + " { " + include + " }\n";
+            SCOPED_TRACE(block);
+            const auto found = edges(
+                {{"shop.rb", kTopShop},
+                 {"b.rb", "module B\n" + kShopIn},
+                 {"c.rb", "class C\n" + block + "  def f\n    Shop::Repo.new.find\n  end\nend\n"}});
+            expect(found, "c.rb:C::f -calls[resolved]-> shop.rb:Shop::Repo::find");
+            expect_none(found, "-> b.rb:B::Shop::Repo");
+        }
     }
 }
 

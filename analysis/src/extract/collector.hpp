@@ -54,7 +54,7 @@ enum class RoleKind : std::uint8_t {
     literal,
     file_scope,
     global_scope,
-    anonymous_scope,
+    other_self_scope,
 };
 
 /// A declared parameter's name, its parameter list, and whether its shape can
@@ -193,9 +193,9 @@ private:
     std::pmr::vector<RawImportPiece> imports_;
     std::pmr::vector<RawTest> tests_;
     std::pmr::vector<RawLiteral> literals_;
-    std::pmr::vector<Span> skips_;                  // `@reference.skip`: nothing in them is a use
-    std::pmr::vector<Span> anonymous_;              // `@scope.anonymous`: a class with no name
-    std::pmr::vector<TSNode> maybe_local_;          // `@reference.local`
+    std::pmr::vector<Span> skips_;         // `@reference.skip`: nothing in them is a use
+    std::pmr::vector<Span> other_self_;    // `@scope.other_self`: `self` is not the class around
+    std::pmr::vector<TSNode> maybe_local_; // `@reference.local`
     std::pmr::unordered_set<std::uint64_t> hidden_; // span_key of those that are one
 
     /// Name -> the declarations that have a type parameter of that name.

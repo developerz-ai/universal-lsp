@@ -54,7 +54,7 @@ RefContext class_ref_context(TSNode node) {
 
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
-      imports_(scratch), tests_(scratch), literals_(scratch), skips_(scratch), anonymous_(scratch),
+      imports_(scratch), tests_(scratch), literals_(scratch), skips_(scratch), other_self_(scratch),
       maybe_local_(scratch), hidden_(scratch), file_scopes_(scratch), global_scopes_(scratch) {}
 
 void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
@@ -143,8 +143,8 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         case RoleKind::ref_skip:
             skips_.push_back(span_of(c.node));
             break;
-        case RoleKind::anonymous_scope:
-            anonymous_.push_back(span_of(c.node));
+        case RoleKind::other_self_scope:
+            other_self_.push_back(span_of(c.node));
             break;
         case RoleKind::ref_local:
             maybe_local_.push_back(c.node);

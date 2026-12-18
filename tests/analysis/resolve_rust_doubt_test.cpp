@@ -43,20 +43,46 @@ TEST(RustDoubtSyntax, ACommentInAnAttributeHidesNoCfg) {
     }
 }
 
+// A restricted re-export is seen in the module its restriction names, and in every
+// module inside that one; `pub(self)` is no re-export at all.
 TEST(RustDoubtSyntax, ACommentInAVisibilityHidesNoRestriction) {
+    const auto source = [](const std::string& vis) {
+        return "pub fn f() {}\nmod outer { pub mod a { " + vis +
+               "use crate::f as g;\n}\nfn near() { a::g(); }\n}\n"
+               "fn far() { outer::a::g(); }\n";
+    };
     for (const std::string vis : {"pub(/* parent only */ super) ", "pub(super /* x */) ",
-                                  "pub(// why\n self) ", "pub(/* a */ in crate) "}) {
+                                  "pub(in /* a */ crate::outer) ", "pub(in super) "}) {
         SCOPED_TRACE(vis);
-        const auto found =
-            edges({{"src/lib.rs", "pub fn f() {}\nmod a { " + vis +
-                                      "use crate::f as g;\n}\nfn run() { a::g(); }\n"}});
-        expect_no(found, "src/lib.rs:run -calls[resolved]");
+        const auto found = edges({{"src/lib.rs", source(vis)}});
+        expect(found, "src/lib.rs:outer::near -calls[resolved]-> src/lib.rs:f");
+        expect_no(found, "src/lib.rs:far -calls[resolved]");
     }
-    for (const std::string vis : {"pub(/* all */ crate) ", "pub /* x */ "}) {
+    for (const std::string vis : {"pub(// why\n self) ", "pub(in self) "}) {
         SCOPED_TRACE(vis);
-        expect(edges({{"src/lib.rs", "pub fn f() {}\nmod a { " + vis +
-                                         "use crate::f as g;\n}\nfn run() { a::g(); }\n"}}),
-               "src/lib.rs:run -calls[resolved]-> src/lib.rs:f");
+        const auto found = edges({{"src/lib.rs", source(vis)}});
+        expect_no(found, "src/lib.rs:outer::near -calls[resolved]");
+        expect_no(found, "src/lib.rs:far -calls[resolved]");
+    }
+    for (const std::string vis :
+         {"pub(/* all */ crate) ", "pub /* x */ ", "pub(/* a */ in crate) "}) {
+        SCOPED_TRACE(vis);
+        const auto found = edges({{"src/lib.rs", source(vis)}});
+        expect(found, "src/lib.rs:outer::near -calls[resolved]-> src/lib.rs:f");
+        expect(found, "src/lib.rs:far -calls[resolved]-> src/lib.rs:f");
+    }
+}
+
+// The module a restriction names is found across files as within one.
+TEST(RustDoubtSyntax, ARestrictedReExportIsSeenAcrossFilesInItsModule) {
+    for (const std::string vis : {"pub(super) ", "pub(in crate::outer) "}) {
+        SCOPED_TRACE(vis);
+        const auto found = edges({{"src/lib.rs", "pub fn f() {}\nmod outer;\n"
+                                                 "fn far() { outer::a::g(); }\n"},
+                                  {"src/outer.rs", "pub mod a;\nfn near() { a::g(); }\n"},
+                                  {"src/outer/a.rs", vis + "use crate::f as g;\n"}});
+        expect(found, "src/outer.rs:near -calls[resolved]-> src/lib.rs:f");
+        expect_no(found, "src/lib.rs:far -calls[resolved]");
     }
 }
 
@@ -94,6 +120,24 @@ TEST(RustDoubtCfg, AConditionalUseHidesNoGlob) {
         expect(found, "src/lib.rs:" + from + " -calls_candidate[heuristic of 2]-> src/b.rs:f");
     }
     expect(found, "src/lib.rs:go -calls[resolved]-> src/a.rs:f");
+}
+
+// An `#[cfg]` `use` of a crate not indexed is an answer, and hides no glob beside it:
+// the build that leaves it out calls the glob's.
+TEST(RustDoubtCfg, AConditionalExternalUseHidesNoGlob) {
+    const auto found =
+        edges({{"src/lib.rs", "mod a;\n#[cfg(windows)] use dep::f;\nuse crate::a::*;\n"
+                              "fn run() { f(); }\n"
+                              "fn local() { #[cfg(windows)] use dep::f; use crate::a::*; f(); }\n"
+                              "mod facade { #[cfg(windows)] pub use dep::f;\n"
+                              "  pub use crate::a::*; }\n"
+                              "fn via() { crate::facade::f(); }\n"},
+               {"src/a.rs", kF}});
+    for (const std::string from : {"run", "local", "via"}) {
+        SCOPED_TRACE(from);
+        expect_no(found, "src/lib.rs:" + from + " -calls[resolved]");
+        expect(found, "src/lib.rs:" + from + " -calls_candidate[heuristic of 1]-> src/a.rs:f");
+    }
 }
 
 // A `use` an `#[cfg]` may leave out is no certain answer even alone.

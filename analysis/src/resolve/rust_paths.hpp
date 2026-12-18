@@ -89,8 +89,9 @@ public:
 
 private:
     class Query;
-    /// Space, name, need, whether what is private there is seen, through a glob.
-    using Key = std::tuple<RustSpace, Sid, int, bool, bool>;
+    /// Space, name, need, how many modules up from the space the one asking is
+    /// (RustLayout::distance: 0 sees what is private there), through a glob.
+    using Key = std::tuple<RustSpace, Sid, int, int, bool>;
 
     struct Answer {
         RustFound found;

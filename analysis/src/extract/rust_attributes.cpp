@@ -186,20 +186,33 @@ bool rust_conditional(TSNode item, std::string_view source) {
     return false;
 }
 
-bool rust_restricted(TSNode item) {
+std::string rust_restriction(TSNode item, std::string_view source) {
     for (std::uint32_t i = 0; i < ts_node_named_child_count(item); ++i) {
         const auto visibility = ts_node_named_child(item, i);
         if (type_of(visibility) != "visibility_modifier") {
             continue;
         }
-        for (std::uint32_t k = 0; k < ts_node_child_count(visibility); ++k) {
-            const auto word = type_of(ts_node_child(visibility, k));
-            if (word == "self" || word == "super" || word == "in") {
-                return true;
+        // `pub(super)` has the word as a child; `pub(in a::b)` the path, named.
+        std::vector<Text> path;
+        for (std::uint32_t k = 0; k < ts_node_child_count(visibility) && path.empty(); ++k) {
+            const auto child = ts_node_child(visibility, k);
+            const auto type = type_of(child);
+            if (type == "self" || type == "super" || type == "crate" || type == "identifier" ||
+                type == "scoped_identifier") {
+                segments_of(child, source, path);
             }
         }
+        if (path.empty() || (path.size() == 1 && path.front() == "crate")) {
+            return {}; // `pub`, `pub(crate)`, `pub(in crate)`
+        }
+        std::string out;
+        for (const auto segment : path) {
+            out += out.empty() ? "" : "::";
+            out += segment;
+        }
+        return out;
     }
-    return false;
+    return {};
 }
 
 void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view source,

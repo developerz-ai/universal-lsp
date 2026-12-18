@@ -119,14 +119,17 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             spec.insert(0, "namespace ");
         }
         const bool rust = f.language == "rust";
-        // `pub(super) use`, `pub(in a) use`: shown to some modules alone, no re-export.
-        reexport = reexport && !(rust && rust_restricted(statement));
+        // `pub(super) use`, `pub(in a) use`: shown in one module alone, no re-export;
+        // `pub(self) use` is a private one.
+        const auto restriction = rust ? rust_restriction(statement, source_) : std::string{};
+        reexport = reexport && restriction.empty();
         if (angled) {
             f.cpp.edit().angled.push_back(static_cast<std::uint32_t>(f.imports.spec.size()));
         }
         f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
         f.imports.conditional.push_back(rust && rust_conditional(statement, source_) ? 1 : 0);
+        f.imports.restriction.push_back(restriction == "self" ? StrRef{} : intern(restriction));
         // `require "strict"` binds nothing: what it runs, it runs for everyone. A Rust
         // glob and an Elixir directive hold where they stand.
         const bool binds =

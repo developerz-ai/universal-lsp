@@ -36,6 +36,7 @@ export const MACOS_SOURCES = [
   'engine/include/engine/watch/',
   'engine/src/cache/marker',
   'engine/src/cache/usage.cpp',
+  'engine/src/crash/',
   'engine/src/core/private_',
   'engine/src/core/stdio.cpp',
   'engine/src/core/thread_pool.cpp',

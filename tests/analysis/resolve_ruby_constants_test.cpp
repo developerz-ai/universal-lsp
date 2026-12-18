@@ -81,6 +81,26 @@ TEST(RubyConstants, AnIncludeNotAStatementOfTheBodyLeavesBothAnswers) {
     }
 }
 
+// An anonymous class made in the class body (`Class.new { ... }`) is a class
+// of its own: an `include` anywhere in its block, guarded or not, is no base
+// of the class around it.
+TEST(RubyConstants, AnAnonymousClassesIncludeIsNoBaseOfTheClassAroundIt) {
+    for (const std::string made :
+         {"  Class.new { include B if ENV['X'] }\n",
+          "  Class.new do\n    include B if ENV['X']\n  end\n",
+          "  Module.new do\n    if ENV['X']\n      include B\n    end\n  end\n",
+          "  Struct.new(:a) do\n    [1].each do\n      include B if ENV['X']\n    end\n  end\n",
+          "  Data.define(:a) { include B if ENV['X'] }\n", "  Class.new { include B }\n"}) {
+        SCOPED_TRACE(made);
+        const auto found = edges(
+            {{"shop.rb", kTopShop},
+             {"b.rb", "module B\n" + kShopIn},
+             {"c.rb", "class C\n" + made + "  def f\n    Shop::Repo.new.find\n  end\nend\n"}});
+        expect(found, "c.rb:C::f -calls[resolved]-> shop.rb:Shop::Repo::find");
+        expect_none(found, "-> b.rb:B::Shop::Repo");
+    }
+}
+
 // A guarded `include` in a module the class includes: the class has its
 // constant only if it ran; without it, the superclass's answers.
 TEST(RubyConstants, AGuardedIncludeInAMixinKeepsTheSuperclassesAnswer) {

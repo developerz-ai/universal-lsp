@@ -148,10 +148,16 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                                        ? intern("?" + std::string(receiver.text))
                                        : intern(receiver.text);
         // A guarded base (`include M` in an arm of a class body) is the class's
-        // around it; one in a method is no class's.
+        // around it; one in a method, or in a class with no name made in that
+        // body (`Class.new { include M if x }`), is no class's.
         const bool in_method =
             r.guarded && !stack.empty() && !owns_members(rows.kept[stack.back()]->kind);
-        const bool owned = !stack.empty() && !r.unnamed && !in_method;
+        const bool in_anonymous =
+            r.guarded && !stack.empty() && std::ranges::any_of(anonymous_, [&](Span a) {
+                return a.begin >= rows.ranges[stack.back()].bytes.begin && a.begin <= at &&
+                       ts_node_end_byte(r.name) <= a.end;
+            });
+        const bool owned = !stack.empty() && !r.unnamed && !in_method && !in_anonymous;
         auto owner = owned ? rows.emitted[stack.back()] : kNone;
         if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner)) {
             owner = extended_type(f, r.owner, r.owner_more);

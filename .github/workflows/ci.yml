@@ -21,16 +21,21 @@ env:
   CPM_SOURCE_CACHE: ~/.cache/CPM
 
 concurrency:
-  # Superseded PR pushes cancel; a `main` run always finishes, one group per SHA.
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A superseded run cancels, on a pull request and on any branch run by hand. A `main`
+  # run always finishes, one group per SHA.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-# BUDGET: a pull request's required check in 3 minutes when the ccache is warm.
-# That is `detect` (~15 s), then every lane at once, then the aggregate, so no
-# lane may pass ~2.5 minutes: the dev suite runs as 2 shards, the ASan suite as
-# 6 shards that each link only the test binaries they run, and the Windows cell
-# joins a pull request only for a diff that names Windows or graph-lite code
-# (scripts/lib/affected.ts). docs/standards/dev-loop.md has the measurements.
+# COST: what a run does is decided once, in `detect` (scripts/lib/ci-plan.ts), from the
+# commit's content. docs/standards/dev-loop.md has the measurements.
+#   a pull request       what its diff reaches: clang, ASan, the release build, clang-tidy
+#   its next push        the same, on the objects and lint verdicts the last one made
+#   its merge to main    what the pull request did not run (gcc, Windows), when the tree is the
+#                        one it proved, and the objects main's caches hold
+#   a version bump       the guards: release.yml builds and runs the tag
+# The lanes wait for the guards, half a minute, so a tree they refuse costs three jobs.
+# Nothing runs on a schedule. What is too slow for a pull request is `bin/check --deep`
+# (scripts/lib/deep.ts), run before a release.
 #
 # RUNNERS: ubuntu-latest, everywhere, deliberately — except the `portability`
 # job, which uses the release's macOS and Windows labels.
@@ -53,11 +58,23 @@ jobs:
     name: Detect affected subsystems
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      # The pull request of a commit, its runs and their artifacts (verified-tree.ts, donor-runs.ts).
+      actions: read
+      pull-requests: read
     outputs:
+      tree: ${{ steps.detect.outputs.tree }}
+      base: ${{ steps.detect.outputs.base }}
       build_needed: ${{ steps.detect.outputs.build_needed }}
+      compilers: ${{ steps.detect.outputs.compilers }}
       subsystems: ${{ steps.detect.outputs.subsystems }}
-      tidy_shards: ${{ steps.tidy.outputs.tidy_shards }}
       portability_runners: ${{ steps.detect.outputs.portability_runners }}
+      macos_engine: ${{ steps.detect.outputs.macos_engine }}
+      donor_runs: ${{ steps.detect.outputs.donor_runs }}
+      fill: ${{ steps.detect.outputs.fill }}
+      tidy_shards: ${{ steps.tidy.outputs.tidy_shards || '[]' }}
+      tidy_stale: ${{ steps.tidy.outputs.tidy_stale }}
     env:
       # A manual run has no `before`: the all-zero ref makes changed.ts widen to
       # the full gate, where an empty one would diff main against itself and
@@ -81,14 +98,30 @@ jobs:
       # selection reads as "skip the build" downstream, and CI then reports green
       # over a build it never ran — nothing errors, which is the dangerous shape.
       - id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bun run scripts/changed.ts
+      # What main's last clean run and this pull request's own last one already linted: the
+      # plan below counts only the rest.
+      - if: steps.detect.outputs.tidy_scope != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/dev/tidy-cache
+          key: tidy-${{ runner.os }}-${{ github.sha }}
+          restore-keys: tidy-${{ runner.os }}-
+      - if: github.event_name == 'pull_request' && steps.detect.outputs.tidy_scope != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DONOR_RUNS: ${{ steps.detect.outputs.donor_runs }}
+        run: bun run scripts/ci/handover.ts fetch build/dev/tidy-cache 'objects-tidy-*'
       # The `tidy` job's matrix: how many shards the clang-tidy selection needs,
       # `[]` when the change reaches no linted source. Same driver, same scope
       # and same base as the shards themselves, so plan and run cannot disagree.
       - id: tidy
         name: Plan clang-tidy shards
+        if: steps.detect.outputs.tidy_scope != ''
         env:
-          TIDY_SCOPE: ${{ github.event_name == 'pull_request' && '--changed' || '--all' }}
+          TIDY_SCOPE: ${{ steps.detect.outputs.tidy_scope }}
         run: bun run scripts/tidy.ts "$TIDY_SCOPE" --plan
 
   # Whole-tree lane. NOT gated on `detect` — a guard whose subject is the repo
@@ -165,16 +198,17 @@ jobs:
           PUBLIC_TREE_PRIVATE_WORDS_REQUIRED: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.actor != 'dependabot[bot]' && '1' || '' }}
         run: bun test scripts/ --parallel=4 --timeout 60000
 
-  # SHARDED: the dev suite is ~490 s of test time, 127 s on one 4-core runner
-  # after a 37 s warm build. Two shards, each building the whole tree (the links
-  # are cheap unsanitized) and running every 2nd test: `ctest -I <shard>,,2`.
-  # DEV_SHARDS is the stride; scripts/ci-shards.test.ts holds it to the matrix.
+  # One job per compiler, the whole suite in each: as two `ctest -I` shards it paid setup,
+  # compile and 240 links twice to save 80 s of tests.
   build:
-    name: Build + test (${{ matrix.compiler }} ${{ matrix.shard }}/2)
-    needs: detect
-    if: needs.detect.outputs.build_needed == 'true'
+    name: Build + test (${{ matrix.compiler }})
+    needs: [detect, guards]
+    if: needs.detect.outputs.compilers != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -183,10 +217,8 @@ jobs:
         # caught by neither in practice. A PR pays for one cell (clang); the gcc
         # cell joins in the merge queue, on main and on a manual run, so a
         # gcc-only break is caught before or at the merge, not a week later.
-        compiler: ${{ fromJSON(github.event_name == 'pull_request' && '["clang"]' || '["clang", "gcc"]') }}
-        shard: [1, 2]
+        compiler: ${{ fromJSON(needs.detect.outputs.compilers) }}
     env:
-      DEV_SHARDS: 2
       CC: ${{ matrix.compiler }}
       CXX: ${{ matrix.compiler == 'gcc' && 'g++' || 'clang++' }}
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
@@ -197,7 +229,7 @@ jobs:
           persist-credentials: false
       # ccache is picked up by cmake/BuildSpeed.cmake once it is on PATH.
       # The packages this job shares with the sanitizer job, as cached
-      # .debs (scripts/ci/apt-install.sh). The gcc cell's first shard saves them, as it does `deps`.
+      # .debs (scripts/ci/apt-install.sh). The gcc cell saves them, as it does `deps`.
       - id: image
         name: Runner image version
         run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
@@ -210,7 +242,7 @@ jobs:
         env:
           CACHED: ${{ steps.apt.outputs.cache-hit }}
         run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-build" ninja-build ccache mold
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true' && matrix.compiler == 'gcc' && matrix.shard == 1
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true' && matrix.compiler == 'gcc'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/apt-build
@@ -222,10 +254,15 @@ jobs:
       # would fill the repository's cache quota with entries no other branch can
       # read, and evict the main ones every branch restores from.
       #
-      # CCACHE_MAXSIZE is 3x or more one full build of the job's tree (measured,
-      # floors held by scripts/ci-shards.test.ts). A restored archive plus a build's
-      # misses must fit: at 300M every cache evicted mid-build the very objects
-      # it had restored and was about to hit — ASan ran at 2-16% hits.
+      # A pull request's objects go to its next push, and from its last run to main,
+      # as artifacts (scripts/ci/handover.ts).
+      #
+      # CCACHE_MAXSIZE is 2x or more one full build of the job's tree (floors held by
+      # scripts/ci-shards.test.ts). A restored archive plus a build's misses must fit:
+      # at 300M every cache evicted mid-build the very objects it had restored and was
+      # about to hit — ASan ran at 2-16% hits. What main saves is trimmed to the objects
+      # this build used: an archive that keeps every older build's fills the cap, costs
+      # every job its download, and three of them filled the repository's 10 GB.
       #
       # The ccache key carries the SHA, so every push would upload a new archive.
       # The counters are zeroed after the restore and the save is skipped when
@@ -247,8 +284,14 @@ jobs:
           path: .cache/ccache
           key: ccache-${{ runner.os }}-dev-${{ matrix.compiler }}-${{ github.sha }}
           restore-keys: ccache-${{ runner.os }}-dev-${{ matrix.compiler }}-
-      - name: Zero ccache statistics
-        run: ccache --zero-stats
+      - if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DONOR_RUNS: ${{ needs.detect.outputs.donor_runs }}
+        run: bun run scripts/ci/handover.ts fetch .cache/ccache objects-dev-${{ matrix.compiler }}
+      - id: zero
+        name: Zero ccache statistics
+        run: ccache --zero-stats && echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
       - name: Configure
         run: cmake --preset dev
       - name: Build
@@ -258,11 +301,9 @@ jobs:
       - name: Test
         # One worker per core: the test presets leave `jobs` unset (see
         # scripts/lib/presets.test.ts), and unset means serial.
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: CTEST_PARALLEL_LEVEL="$(nproc)" ctest --preset dev -I "$SHARD,,$DEV_SHARDS"
+        run: CTEST_PARALLEL_LEVEL="$(nproc)" ctest --preset dev
       # No test over the per-test budget: one slow test bounds the parallel
-      # suite. Reads the run above, so this shard's tests (scripts/lib/test-budget.ts).
+      # suite. Reads the run above (scripts/lib/test-budget.ts).
       - name: Per-test time budget
         run: bun run scripts/test-budget.ts
       - name: ccache statistics
@@ -274,14 +315,29 @@ jobs:
           if [ "$cleanups" != '0' ]; then
             echo "::warning::ccache evicted objects during this build ($cleanups cleanups): the restored archive plus this build no longer fit CCACHE_MAXSIZE, so restored objects were evicted before they could hit and the saved archive is partial. Fix: raise this job's CCACHE_MAXSIZE (scripts/ci-shards.test.ts holds the floors)."
           fi
+      # Red tests too: the push that fixes them compiles only the fix.
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: bun run scripts/ci/handover.ts pack .cache/ccache "$RUNNER_TEMP/handover"
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: objects-dev-${{ matrix.compiler }}
+          path: ${{ runner.temp }}/handover
+          compression-level: 0
+          retention-days: 5
+          overwrite: true
+          if-no-files-found: error
       # One cell saves the shared entry: two saving the same key race for it.
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.compiler == 'gcc' && matrix.shard == 1 && steps.deps.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.compiler == 'gcc' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: ${{ steps.deps.outputs.cache-primary-key }}
-      # One shard per compiler saves: both built the same objects.
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
+        env:
+          STARTED: ${{ steps.zero.outputs.at }}
+        run: ccache --evict-older-than "$(( $(date +%s) - STARTED ))s"
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/ccache
@@ -291,27 +347,28 @@ jobs:
   # hot paths are arena/pmr allocation and CSR indices, where a use-after-free
   # reads as a wrong answer rather than a crash.
   #
-  # SHARDED BY TEST BINARY: the suite is ~1800 s of test time under the
-  # sanitizers, and with a warm ccache the build is all link time: 240 sanitized
-  # executables, ~100 s. As two `ctest -I` shards each job linked all of them to
-  # run half the tests, and took 6 minutes. Now a shard owns whole test binaries
-  # (scripts/lib/asan-shards.ts, balanced by scripts/lib/asan-costs.json), links
-  # only those and runs their tests. Shard 1 builds the whole tree, as the local
-  # gate does, and runs every test no other shard owns — so a test the plan does
-  # not know still runs. Before its tests a shard checks that every suite it owns
-  # registered one (scripts/ci-shards.test.ts holds the shape). Six, because the
-  # costliest suite alone (analysis_resolve_test) is a sixth of the total: more
-  # shards would not shorten the longest. The job budget is at the tidy job.
+  # SHARDED BY TEST BINARY: with a warm ccache the build is all link time, 240 sanitized
+  # executables, and every `ctest -I` shard linked all of them to run a slice of the
+  # tests. So a shard owns whole test binaries (scripts/lib/asan-shards.ts, balanced by
+  # scripts/lib/asan-costs.json), links only those and runs their tests. Shard 1 builds the
+  # whole tree, as the local gate does, and runs every test no other shard owns — so a
+  # test the plan does not know still runs. Before its tests a shard checks that every
+  # suite it owns registered one (scripts/ci-shards.test.ts holds the shape). Three: each
+  # shard pays setup, and compiles the libraries again when a header changed. Six was for
+  # a suite compiled at -O0 (the asan preset is -O1 now).
   sanitizers:
     name: ASan + UBSan (${{ matrix.shard }}/${{ strategy.job-total }})
-    needs: detect
+    needs: [detect, guards]
     if: needs.detect.outputs.build_needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3]
     env:
       SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
@@ -332,6 +389,9 @@ jobs:
         env:
           CACHED: ${{ steps.apt.outputs.cache-hit }}
         run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-build" ninja-build ccache mold
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
       # Restore always, save on main only — see the build job. The dependency
       # cache is the build job's entry, restored here and never saved.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -344,13 +404,16 @@ jobs:
           path: .cache/ccache
           key: ccache-${{ runner.os }}-asan-${{ github.sha }}
           restore-keys: ccache-${{ runner.os }}-asan-
-      - name: Zero ccache statistics
-        run: ccache --zero-stats
+      - if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DONOR_RUNS: ${{ needs.detect.outputs.donor_runs }}
+        run: bun run scripts/ci/handover.ts fetch .cache/ccache objects-asan-${{ matrix.shard }}
+      - id: zero
+        name: Zero ccache statistics
+        run: ccache --zero-stats && echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
       - name: Configure
         run: cmake --preset asan
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version-file: .bun-version
       # Reads build/asan/compile_commands.json; fails here (CI) when it is absent.
       - name: Compile commands keep -fsanitize=function
         run: bun run scripts/sanitizer-commands.ts
@@ -371,7 +434,23 @@ jobs:
           if [ "$cleanups" != '0' ]; then
             echo "::warning::ccache evicted objects during this build ($cleanups cleanups): the restored archive plus this build no longer fit CCACHE_MAXSIZE, so restored objects were evicted before they could hit and the saved archive is partial. Fix: raise this job's CCACHE_MAXSIZE (scripts/ci-shards.test.ts holds the floors)."
           fi
+      # Red tests too: the push that fixes them compiles only the fix.
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: bun run scripts/ci/handover.ts pack .cache/ccache "$RUNNER_TEMP/handover"
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: objects-asan-${{ matrix.shard }}
+          path: ${{ runner.temp }}/handover
+          compression-level: 0
+          retention-days: 5
+          overwrite: true
+          if-no-files-found: error
       # Shard 1 saves: it alone built every object.
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && strategy.job-index == 0 && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
+        env:
+          STARTED: ${{ steps.zero.outputs.at }}
+        run: ccache --evict-older-than "$(( $(date +%s) - STARTED ))s"
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && strategy.job-index == 0 && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -384,10 +463,13 @@ jobs:
   # asan suites above stayed green. GCC because that is where it reproduced.
   release:
     name: Release build smoke
-    needs: detect
+    needs: [detect, guards]
     if: needs.detect.outputs.build_needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
     env:
       CC: gcc
       CXX: g++
@@ -424,8 +506,14 @@ jobs:
           path: .cache/ccache
           key: ccache-${{ runner.os }}-release-${{ github.sha }}
           restore-keys: ccache-${{ runner.os }}-release-
-      - name: Zero ccache statistics
-        run: ccache --zero-stats
+      - if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DONOR_RUNS: ${{ needs.detect.outputs.donor_runs }}
+        run: bun run scripts/ci/handover.ts fetch .cache/ccache objects-release
+      - id: zero
+        name: Zero ccache statistics
+        run: ccache --zero-stats && echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
       # The dependency cache is the build job's entry, restored and never saved.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -465,24 +553,41 @@ jobs:
           if [ "$cleanups" != '0' ]; then
             echo "::warning::ccache evicted objects during this build ($cleanups cleanups): the restored archive plus this build no longer fit CCACHE_MAXSIZE, so restored objects were evicted before they could hit and the saved archive is partial. Fix: raise this job's CCACHE_MAXSIZE (scripts/ci-shards.test.ts holds the floors)."
           fi
+      # Red tests too: the push that fixes them compiles only the fix.
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: bun run scripts/ci/handover.ts pack .cache/ccache "$RUNNER_TEMP/handover"
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: objects-release
+          path: ${{ runner.temp }}/handover
+          compression-level: 0
+          retention-days: 5
+          overwrite: true
+          if-no-files-found: error
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
+        env:
+          STARTED: ${{ steps.zero.outputs.at }}
+        run: ccache --evict-older-than "$(( $(date +%s) - STARTED ))s"
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
-  # Two portability slots for graph-lite changes, with the standalone build on
-  # both hosts. Windows also builds and tests the full engine: on main, in the
-  # merge queue and by hand for every build, on a pull request only when the
-  # diff names Windows or graph-lite code (`detect` decides: portabilityRunners
-  # in scripts/lib/affected.ts). Both use the release's compiler. The macOS
-  # engine suite runs nightly (nightly.yml `macos`).
+  # The macOS and Windows cells, both with the release's compiler; `detect` decides which
+  # run and on what (portabilityRunners and macosEngine in scripts/lib/affected.ts).
+  #   windows-2025  the full engine and its tests: after the merge for every build, on a
+  #                 pull request only when the diff names Windows or graph-lite code
+  #   macos-15      graph-lite standalone for a graph-lite change; the whole suite, on the
+  #                 FSEvents watcher and Apple's linker, for a diff that names code macOS
+  #                 runs differently. A release runs it whatever changed (release.yml `macos`)
   portability:
     name: Portability (${{ matrix.runner }})
-    needs: detect
+    needs: [detect, guards]
     if: needs.detect.outputs.portability_runners != '[]'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -513,9 +618,11 @@ jobs:
           path: .cache/ccache
           key: ccache-${{ runner.os }}-dev-clang-${{ github.sha }}
           restore-keys: ccache-${{ runner.os }}-dev-clang-
-      - name: Zero ccache statistics
+      - id: zero
+        name: Zero ccache statistics
         if: matrix.runner == 'windows-2025'
-        run: ccache --zero-stats
+        shell: bash
+        run: ccache --zero-stats && echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
       - name: Build graph-lite standalone
         if: contains(needs.detect.outputs.subsystems, 'graph-lite')
         shell: bash
@@ -526,6 +633,12 @@ jobs:
       - name: Build
         if: matrix.runner == 'windows-2025'
         run: bun run scripts/release/native-build.ts --windows-dev
+      - name: Engine suite (macOS)
+        if: matrix.runner == 'macos-15' && needs.detect.outputs.macos_engine == 'true'
+        run: |
+          set -euo pipefail
+          command -v ninja >/dev/null || brew install ninja
+          bun run scripts/release/native-build.ts --macos-dev
       - name: ccache statistics
         id: ccache-stats
         if: matrix.runner == 'windows-2025'
@@ -543,6 +656,11 @@ jobs:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: ${{ steps.deps.outputs.cache-primary-key }}
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.runner == 'windows-2025' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
+        shell: bash
+        env:
+          STARTED: ${{ steps.zero.outputs.at }}
+        run: ccache --evict-older-than "$(( $(date +%s) - STARTED ))s"
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.runner == 'windows-2025' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/ccache
@@ -552,28 +670,28 @@ jobs:
   # parallel mode: scripts/tidy.ts runs one process per file on every core. A
   # pull request lints only what its diff can reach (scripts/lib/tidy-scope.ts,
   # which widens to everything by itself on a build-config change or an unknown
-  # base); main, the merge queue and a manual run lint everything.
+  # base); the merge queue, a manual run and a push nobody proved lint everything.
+  # Of those files only the ones whose inputs changed since a clean run are linted:
+  # main's, and this pull request's own earlier ones.
   #
-  # JOB BUDGET: the org's free plan runs 20 jobs at once across every PR and
-  # release. A PR run is detect, guards, 2 dev shards, release, 6 ASan shards,
-  # the tidy shards its diff needs (1-2 for a change to a few sources, at most
-  # 6) and the aggregate: 13-14 jobs for an ordinary change and 11-12 at its
-  # peak, each done inside 3 minutes. The widest change (every tidy shard and
-  # both portability cells) is 20 jobs, 18 at its peak, held by
-  # scripts/ci-shards.test.ts. More shards shorten one PR and queue every other.
-  #
-  # A full run is ~9 000 s of per-file clang-tidy time, ~37 minutes on one
-  # 4-core runner. `detect` plans the shards (at most 6, ~1 600 s each) and each
-  # one lints its slice, balanced by the measured per-file costs in
+  # `detect` plans the shards from what is left to lint (at most 6) and each one
+  # lints its slice, balanced by the measured per-file costs in
   # scripts/lib/tidy-costs.json: split by file count, one shard drew the slow
   # engine sources and ran 13 minutes while another ran 7. A change that reaches
   # no linted source plans none, and this job is skipped.
+  #
+  # JOB BUDGET: the org's free plan runs 20 jobs at once across every PR and
+  # release; scripts/ci-shards.test.ts holds how many one pull request may take.
+  # More shards shorten one PR and queue every other.
   tidy:
     name: clang-tidy (${{ matrix.shard }})
-    needs: detect
+    needs: [detect, guards]
     if: needs.detect.outputs.tidy_shards != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -619,14 +737,34 @@ jobs:
           path: build/dev/tidy-cache
           key: tidy-${{ runner.os }}-${{ github.sha }}
           restore-keys: tidy-${{ runner.os }}-
+      - if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DONOR_RUNS: ${{ needs.detect.outputs.donor_runs }}
+        run: bun run scripts/ci/handover.ts fetch build/dev/tidy-cache 'objects-tidy-*'
       - name: Configure (for compile_commands.json)
         run: cmake --preset dev && cmake --build build/dev --target ulsp_generated
       - name: clang-tidy
         env:
           TIDY_SCOPE: ${{ github.event_name == 'pull_request' && '--changed' || '--all' }}
+          TIDY_STALE: ${{ needs.detect.outputs.tidy_stale }}
           BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
           SHARD: ${{ matrix.shard }}
-        run: bun run scripts/tidy.ts "$TIDY_SCOPE" --shard "$SHARD"
+        run: bun run scripts/tidy.ts "$TIDY_SCOPE" --shard "$SHARD" --enforced
+      # The clean verdicts of a red shard too: the push that fixes it lints only the fix.
+      # Each shard hands on its own verdicts; the first also carries the donor's, once.
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' && strategy.job-index == 0 }}
+        run: bun run scripts/ci/handover.ts pack build/dev/tidy-cache "$RUNNER_TEMP/handover" --keep
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' && strategy.job-index != 0 }}
+        run: bun run scripts/ci/handover.ts pack build/dev/tidy-cache "$RUNNER_TEMP/handover" --keep --own
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: objects-tidy-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/handover
+          retention-days: 5
+          overwrite: true
+          if-no-files-found: error
       # Each shard exports only its own files' entries (tidy.ts --shard); the
       # aggregate job merges them into the one cache every run restores. An
       # empty export (every store skipped) only costs the next run a re-lint:
@@ -644,6 +782,99 @@ jobs:
         with:
           path: ${{ runner.temp }}/apt-tidy
           key: ${{ steps.apt.outputs.cache-primary-key }}
+
+  # A push to main whose tree its pull request proved tests nothing that run tested, but
+  # every later pull request starts from main's caches, so main compiles what they hold:
+  # the objects, linking nothing. It compiles them itself and takes nothing from the pull
+  # request, objects or clang-tidy verdicts (scripts/ci/handover.ts holds that boundary).
+  # gcc's dev objects are the `build` job's. Not over a tree the guards refuse, and no
+  # verdict on the commit: `Aggregate CI` does not wait for it.
+  fill:
+    name: Fill main's caches (${{ matrix.cache }})
+    needs: [detect, guards]
+    if: needs.detect.outputs.fill == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # A cache that was not filled costs the next run minutes; it is no verdict on the commit.
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cache: dev-clang, preset: dev, cc: clang, cxx: clang++ }
+          - { cache: asan, preset: asan, cc: clang, cxx: clang++ }
+          - { cache: release, preset: release, cc: gcc, cxx: g++ }
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: image
+        name: Runner image version
+        run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - id: apt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-release
+          key: apt-release-${{ steps.image.outputs.version }}
+      - name: Install toolchain
+        env:
+          CACHED: ${{ steps.apt.outputs.cache-hit }}
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-release" ninja-build ccache mold valgrind
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true' && matrix.cache == 'release'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-release
+          key: ${{ steps.apt.outputs.cache-primary-key }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ccache-${{ runner.os }}-${{ matrix.cache }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-${{ matrix.cache }}-
+      - id: zero
+        name: Zero ccache statistics
+        run: ccache --zero-stats && echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - name: Configure
+        env:
+          PRESET: ${{ matrix.preset }}
+        run: cmake --preset "$PRESET"
+      - name: Build
+        env:
+          PRESET: ${{ matrix.preset }}
+        run: bun run scripts/ci/compile-objects.ts "$PRESET"
+      - name: ccache statistics
+        id: ccache-stats
+        run: |
+          ccache --show-stats
+          echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
+          cleanups=$(ccache --print-stats | awk '$1 == "cleanups_performed" { print $2 }')
+          if [ "$cleanups" != '0' ]; then
+            echo "::warning::ccache evicted objects during this build ($cleanups cleanups): the restored archive plus this build no longer fit CCACHE_MAXSIZE, so restored objects were evicted before they could hit and the saved archive is partial. Fix: raise this job's CCACHE_MAXSIZE (scripts/ci-shards.test.ts holds the floors)."
+          fi
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
+        env:
+          STARTED: ${{ steps.zero.outputs.at }}
+        run: ccache --evict-older-than "$(( $(date +%s) - STARTED ))s"
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
   # The one required check. `if: always()` plus an explicit grade, so a SKIPPED
   # upstream job can never be read as a pass by a status-check rule that only
@@ -719,3 +950,17 @@ jobs:
             exit 1
           fi
           echo "every shard clean: $TIDY_SHARDS"
+      # Last, so only when every grade is green: the tree this run proved. The push that
+      # merges it does not test it again (scripts/lib/verified-tree.ts).
+      - if: github.event_name == 'pull_request'
+        env:
+          TREE: ${{ needs.detect.outputs.tree }}
+        run: echo "$TREE" > "$RUNNER_TEMP/verified-tree"
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-tree-${{ needs.detect.outputs.tree }}-${{ needs.detect.outputs.base }}
+          path: ${{ runner.temp }}/verified-tree
+          retention-days: 30
+          overwrite: true
+          if-no-files-found: error

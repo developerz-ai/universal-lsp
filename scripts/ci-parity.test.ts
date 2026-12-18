@@ -28,6 +28,7 @@ interface Job {
   'runs-on'?: string;
   needs?: string | string[];
   if?: string;
+  'continue-on-error'?: boolean;
   steps: Step[];
   strategy?: { matrix: Record<string, unknown> };
 }
@@ -47,7 +48,7 @@ const allSteps = (
   )
 ).flatMap(stepsOf);
 /** The tidy job's clang-tidy step: the driver `bin/dev tidy` runs too. */
-const TIDY_COMMAND = 'bun run scripts/tidy.ts "$TIDY_SCOPE" --shard "$SHARD"';
+const TIDY_COMMAND = 'bun run scripts/tidy.ts "$TIDY_SCOPE" --shard "$SHARD" --enforced';
 /** The detect job's step that sizes the tidy job's matrix. */
 const TIDY_PLAN_COMMAND = 'bun run scripts/tidy.ts "$TIDY_SCOPE" --plan';
 const TIDY_SCOPE = '$' + "{{ github.event_name == 'pull_request' && '--changed' || '--all' }}";
@@ -60,10 +61,34 @@ const SHARDED: Record<string, string> = {
   'asan-test': 'CTEST_PARALLEL_LEVEL="$(nproc)" bun run scripts/asan-shard.ts test "$SHARD"',
 };
 
+/** Gate steps CI runs in another form, and the line of that form. */
+const OTHER_FORM: Record<string, [file: string, line: string]> = {
+  // The same driver and checks, split into shards.
+  tidy: ['ci.yml', TIDY_COMMAND],
+  // The gate itself, against the runner's own pins; here it can only be estimated.
+  micro: ['micro.yml', 'bun run scripts/perf/micro.ts --bench '],
+};
+
 describe('CI parity', () => {
+  it('a gate step CI runs in another form is run there, and names the tool it needs here', async () => {
+    for (const [id, [file, line]] of Object.entries(OTHER_FORM)) {
+      const yaml = await Bun.file(`${REPO_ROOT}/.github/workflows/${file}`).text();
+      const gate = GATE_STEPS.find((s) => s.id === id);
+      expect({ id, ci: yaml.includes(line), tool: gate?.tool !== undefined }).toEqual({
+        id,
+        ci: true,
+        tool: true,
+      });
+    }
+    const named = GATE_STEPS.filter((s) => s.tool !== undefined).map((s) => s.id);
+    expect(named).toEqual(Object.keys(OTHER_FORM));
+  });
+
   it('CI runs every local gate command, starting with the frozen dependency install', () => {
     expect(GATE_STEPS[0]?.argv.join(' ')).toBe('bun install --frozen-lockfile');
-    const missing = GATE_STEPS.filter((s) => !(s.id in SHARDED) && !ci.includes(stepCommand(s)));
+    const missing = GATE_STEPS.filter(
+      (s) => !(s.id in SHARDED || s.id in OTHER_FORM) && !ci.includes(stepCommand(s)),
+    );
     expect(missing.map(stepCommand)).toEqual([]);
   });
 
@@ -127,8 +152,11 @@ describe('CI parity', () => {
     const jobs = [...jobsBlock.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)].map((m) => m[1]);
     const needed = [ciJobs.ci?.needs ?? []].flat();
 
-    // Every job except the aggregate itself must be in its needs list.
-    expect(jobs.filter((j) => j !== 'ci' && !needed.includes(j))).toEqual([]);
+    // Every job except the aggregate itself must be in its needs list, but `fill`: filling
+    // main's caches is no verdict on the commit, so the required check never waits for it.
+    const noVerdict = ['ci', 'fill'];
+    expect(jobs.filter((j) => !noVerdict.includes(j) && !needed.includes(j))).toEqual([]);
+    expect(ciJobs.fill?.['continue-on-error']).toBe(true);
   });
 
   it('caches are restored on every run and saved only by a push to main', () => {
@@ -174,9 +202,12 @@ describe('CI parity', () => {
     for (const { steps } of jobs) {
       const order = [
         steps.findIndex((s) => ccache(s, 'restore')),
-        steps.findIndex((s) => s.run === 'ccache --zero-stats'),
+        steps.findIndex((s) => s.run?.startsWith('ccache --zero-stats && ') ?? false),
         steps.findIndex((s) => s.name === 'Build'),
         steps.findIndex((s) => s.id === 'ccache-stats'),
+        // Only what this build used is saved: three archives that each kept every older
+        // build's objects filled the repository's 10 GB.
+        steps.findIndex((s) => s.run?.startsWith('ccache --evict-older-than ') ?? false),
         steps.findIndex((s) => ccache(s, 'save')),
       ];
       expect(order).not.toContain(-1);
@@ -217,15 +248,6 @@ describe('CI parity', () => {
     }
     expect(await exitCode('success', { ...green, build: 'failure' })).toBe(1);
     expect(await exitCode('success', { ...green, sanitizers: 'cancelled' })).toBe(1);
-  });
-
-  it('a PR builds with clang; the merge queue, main and a manual run add gcc', () => {
-    // Anything that is not a pull_request gets both cells — the merge queue above
-    // all: it is the last point a gcc-only break can be stopped before main.
-    expect(ciJobs.build?.strategy?.matrix.compiler).toBe(
-      '$' +
-        `{{ fromJSON(github.event_name == 'pull_request' && '["clang"]' || '["clang", "gcc"]') }}`,
-    );
   });
 
   it('every action is pinned to a commit SHA, in every workflow', () => {
@@ -329,14 +351,18 @@ describe('CI parity', () => {
     // Plan and shards must compute one selection: same scope, same base. On a PR
     // detect's job-level BASE_REF is the base branch, as the shard's is.
     expect(plan?.id).toBe('tidy');
-    expect(plan?.env).toEqual({ TIDY_SCOPE });
+    expect(plan?.env).toEqual({ TIDY_SCOPE: '$' + '{{ steps.detect.outputs.tidy_scope }}' });
+    expect(plan?.if).toBe("steps.detect.outputs.tidy_scope != ''");
+    // The shards split by the plan's own list of what is left to lint: one that worked it out
+    // again could split another way, and a file would be in no shard.
+    expect(tidy?.env?.TIDY_STALE).toBe('$' + '{{ needs.detect.outputs.tidy_stale }}');
     expect(tidy?.env?.SHARD).toBe('$' + '{{ matrix.shard }}');
 
     const shards = '$' + '{{ fromJSON(needs.detect.outputs.tidy_shards) }}';
     expect(ciJobs.tidy?.strategy?.matrix.shard).toBe(shards);
     // An empty matrix fails the workflow; a change that reaches no source skips the job.
     expect(ciJobs.tidy?.if).toBe("needs.detect.outputs.tidy_shards != '[]'");
-    expect(ci).toContain('tidy_shards: $' + '{{ steps.tidy.outputs.tidy_shards }}');
+    expect(ci).toContain('tidy_shards: $' + "{{ steps.tidy.outputs.tidy_shards || '[]' }}");
 
     // The aggregate grades the shards: its first grade reads a skipped job as
     // fine, which is green over a matrix that never ran.
@@ -361,9 +387,9 @@ describe('CI parity', () => {
     }
     // detect failed: no plan at all, and the shards were skipped with it.
     expect(await exitCode('skipped', '')).toBe(1);
-    // Last and `always()`: a red job above must not hide the shards' verdict.
-    const names = job?.steps.map((s) => s.name) ?? [];
-    expect(names.at(-1)).toBe(grade?.name);
+    // The last grade and `always()`: a red job above must not hide the shards' verdict.
+    const names = job?.steps.map((s) => s.name).filter((name) => name?.startsWith('Grade '));
+    expect(names?.at(-1)).toBe(grade?.name);
     expect(grade?.if).toBe('always()');
     // actionlint is a whole-tree guard: it runs, unconditionally, in that lane.
     expect(ciJobs.guards?.steps.find((s) => s.name === 'actionlint')?.if).toBeUndefined();
@@ -385,12 +411,10 @@ describe('CI parity', () => {
     // A shard keeps only its own files' entries; the aggregate merges them. A shard
     // that saved by itself would publish a cache holding a sixth of the files.
     expect(steps.filter((s) => isCache(s, 'save'))).toEqual([]);
-    const upload = steps.find((s) => s.uses?.startsWith('actions/upload-artifact@'));
+    const upload = steps.find((s) => s.with?.name === 'tidy-cache-$' + '{{ strategy.job-index }}');
     expect(upload?.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'");
     // The shard's export, never the cache it pruned nothing from (tidy.ts --shard).
     expect(upload?.with?.path).toBe(TIDY_SHARD_EXPORT_DIR);
-    // One artifact per shard: a shared name would make the shards overwrite each other.
-    expect(upload?.with?.name).toBe('tidy-cache-$' + '{{ strategy.job-index }}');
     expect(steps.indexOf(upload as Step)).toBeGreaterThan(tidy);
 
     const aggregate = ciJobs.ci?.steps ?? [];

@@ -81,7 +81,7 @@ becomes complete while the cache on disk is not (readers and reloads start from 
 otherwise at most every 5 minutes while dirty — counted from the last checkpoint written
 or loaded warm — and on eviction and shutdown. Never per edit: a checkpoint rebuilds the
 search and encodes a pack, and an agent's edit storm paid that for every write (the
-nightly soak's RSS slope; `engine_mcp_memory_test` holds it). Readers lose nothing by
+soak's RSS slope; `engine_mcp_memory_test` holds it). Readers lose nothing by
 it: they integrate disk changes themselves (ADR 0015). A checkpoint writes:
 
 - **facts**: only facts no segment named by the previous checkpoint holds, as one new

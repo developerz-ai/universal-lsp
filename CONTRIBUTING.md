@@ -16,13 +16,13 @@ Read [`CLAUDE.md`](CLAUDE.md) before your first change. It is the contract.
 | A C++20 compiler           | GCC 13+ or Clang 16+                         |
 | clang-format-18            | the format gate; no other major is accepted  |
 | [Bun](https://bun.sh)      | the repo automation under `scripts/`         |
-| clang-tidy-18 _(optional)_ | local static analysis; CI runs it regardless |
+| clang-tidy-18 _(optional)_ | a step of `bin/check`; CI runs it regardless |
 
 ## Getting started
 
 ```bash
 bin/setup          # prerequisites → configure build/dev (clangd reads it via .clangd)
-bin/check          # the full gate — expect ~1 minute
+bin/check          # the full gate — 17 to 47 minutes
 bin/dev doctor     # one row per thing that can drift
 bun run scripts/help.ts
 ```
@@ -32,11 +32,11 @@ knowledge that is not in the repo, that is a bug in our DX — file it.
 
 ## The loop
 
-| After            | Run                         | Cost   |
-| ---------------- | --------------------------- | ------ |
-| each edit        | `bin/check --files <paths>` | < 3s   |
-| a slice compiles | `bin/check --changed`       | < 30s  |
-| before pushing   | `bin/check`                 | ~1 min |
+| After            | Run                         | Cost      |
+| ---------------- | --------------------------- | --------- |
+| each edit        | `bin/check --files <paths>` | < 3s      |
+| a slice compiles | `bin/check --changed`       | < 30s     |
+| before pushing   | `bin/check`                 | 17-47 min |
 
 Do **not** reflexively run the full gate — it configures five build trees (dev, dev-lite,
 graph-lite standalone, release, asan) and runs the suite twice, once under ASan +

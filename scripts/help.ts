@@ -14,6 +14,10 @@ export const CATALOG: Array<[string, string]> = [
   ['bin/check --files <paths>', 'tightest tier — format + guards on those files'],
   ['bin/check --changed', 'scoped tier — the affected subsystems only'],
   ['bin/check', 'full gate ≡ CI, sanitizers included. Once, before push'],
+  [
+    'bin/check --deep',
+    'before a release: fuzz, soak, TSan, SCIP, corpus smoke. Hours; no workflow runs them',
+  ],
   ['bin/fmt [--check] [files...]', 'clang-format every C/C++ source'],
   ['bun run scripts/lint/index.ts', 'repo guards only'],
   ['bun test scripts/', "the guards' own tests + the change detector's"],

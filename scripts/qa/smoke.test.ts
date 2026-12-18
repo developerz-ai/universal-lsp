@@ -323,16 +323,16 @@ describe('corpus manifest', () => {
     expect(errs).toContain('duplicate');
   });
 
-  it('only fetched rows run nightly', () => {
+  it('only fetched rows are in the deep run', () => {
     const m = base();
-    (m.repos[2] as CorpusRepo).nightly = true;
-    expect(validateManifest(m).join()).toContain('nightly');
+    (m.repos[2] as CorpusRepo).deep = true;
+    expect(validateManifest(m).join()).toContain('deep');
   });
 
   it('a scip indexer pins an exact version, and every download its digest and origin', () => {
     const m = base();
     const row = m.repos[0] as CorpusRepo;
-    const commands = [['{tools}/scip-python', 'index']];
+    const commands = [['{tools}/scip-ruby', 'lib']];
     row.scip = { indexer: '@sourcegraph/scip-python@0.6.8', commands };
     expect(validateManifest(m)).toEqual([]);
     row.scip = { indexer: '@sourcegraph/scip-python@latest', commands };
@@ -397,7 +397,7 @@ describe('corpus manifest', () => {
     ['subdir', null],
     ['subdir', 1],
     ['languages', [null]],
-    ['nightly', 'yes'],
+    ['deep', 'yes'],
     ['self', 'yes'],
     ['local', null],
   ])('names %s when it is %j', (field, value) => {
@@ -429,12 +429,12 @@ describe('corpus manifest', () => {
 });
 
 describe('the pinned manifest', () => {
-  it('is valid and names at least two nightly repos', async () => {
+  it('is valid and names at least two deep repos', async () => {
     const m = (await Bun.file(
       `${import.meta.dir}/../../tests/corpus/manifest.json`,
     ).json()) as Manifest;
     expect(validateManifest(m)).toEqual([]);
-    expect(m.repos.filter((r) => r.nightly).length).toBeGreaterThanOrEqual(2);
+    expect(m.repos.filter((r) => r.deep).length).toBeGreaterThanOrEqual(2);
   });
 
   it('gives a shell script its paths as arguments, so one with spaces stays whole', async () => {
@@ -448,11 +448,11 @@ describe('the pinned manifest', () => {
     for (const script of scripts) expect(script).not.toMatch(/[{}]/);
   });
 
-  it('pins a smoke baseline for every nightly repo at its current pin', async () => {
+  it('pins a smoke baseline for every deep repo at its current pin', async () => {
     const m = (await Bun.file(
       `${import.meta.dir}/../../tests/corpus/manifest.json`,
     ).json()) as Manifest;
-    for (const r of m.repos.filter((x) => x.nightly)) {
+    for (const r of m.repos.filter((x) => x.deep)) {
       const file = smokeBaselineFile(r.name);
       const pin = `${r.tag}@${r.commit?.slice(0, 12)}`;
       parseSmokeBaseline(await Bun.file(file).json(), file, smokeCorpus(r.name, pin));

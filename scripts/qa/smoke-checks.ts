@@ -54,7 +54,8 @@ export const smokeCorpus = (repo: string, pin: string) => `${repo} ${pin}`;
  */
 export function parseSmokeBaseline(raw: unknown, file: string, corpus: string): Baseline {
   const b = parseBaseline(raw, file);
-  const fix = 're-measure on the nightly runner and re-pin in a PR that says why';
+  const fix =
+    're-measure with `bin/check --deep` on an idle machine and re-pin in a PR that says why';
   if (b.corpus !== corpus) {
     throw new SmokeBaselineError(
       `${file}: pinned for "${b.corpus}", the run is "${corpus}" — the corpus pin moved; ${fix}`,
@@ -95,7 +96,7 @@ export interface QueryRun {
 
 /**
  * One timed step, run several times. `ms` is the median wall time, which is what the
- * budgets gate: one stalled write on a shared runner moves one sample (in 19 nightly
+ * budgets gate: one stalled write on a shared runner moves one sample (in 19 CI
  * runs, `sync` read 2.9x and 6.3x its usual time once while everything around it was
  * normal). It does not hide a slow machine, which moves every sample; `cpuMs` and the
  * runner's CPU are recorded beside it so that case can be told from a regression.

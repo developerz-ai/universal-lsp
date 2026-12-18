@@ -4,14 +4,18 @@ Two different questions wear the word "check", and answering the inner-loop one
 with the outer-loop command is the largest avoidable waste of wall clock here —
 an agent pays it on **every edit**.
 
-| Question                                          | Command                     | Cost   |
-| ------------------------------------------------- | --------------------------- | ------ |
-| did my last edit format + pass the guards?        | `bin/check --files <paths>` | < 3s   |
-| do the subsystems I touched still build and pass? | `bin/check --changed`       | < 30s  |
-| is the repo green?                                | `bin/check`                 | ~1 min |
+| Question                                          | Command                     | Cost      |
+| ------------------------------------------------- | --------------------------- | --------- |
+| did my last edit format + pass the guards?        | `bin/check --files <paths>` | < 3s      |
+| do the subsystems I touched still build and pass? | `bin/check --changed`       | < 30s     |
+| is the repo green?                                | `bin/check`                 | 17-47 min |
+| can this be released?                             | `bin/check --deep`          | hours     |
 
 `bin/check` configures five build trees (dev, graph-lite standalone, dev-lite, release,
-asan) and runs the suite twice, once under ASan and UBSan. Run it **once**, before pushing — in the background if that is slow.
+asan) and runs the suite twice, once under ASan and UBSan. Run it **once**, before pushing,
+in the background. Alone, before the 2026-12-16 rework, it took about 17 minutes on 8 cores and 23 GB, and 40 to 47
+on a machine shared with other builds; nobody has timed it since. An ASan suite at `-O1` and
+lighter links cut its largest parts, clang-tidy adds to it once per worktree.
 
 Every `bin/check` run writes its full output to its own file,
 `tmp/check/<start>-<pid>.log` in this checkout, and prints the path. Read that,
@@ -67,11 +71,21 @@ clangd needs nothing else: the committed `.clangd` reads the compile database
 ## Before you push
 
 ```bash
-bin/dev tidy --changed     # clang-tidy on the sources your change reaches, as CI runs it
 heavy bin/check            # the full gate, one at a time on this machine
 ```
 
-clang-tidy is not part of `bin/check`; CI runs it on every pull request. The pinned
+It holds the two checks a push used to find out about on GitHub, and says so on its last line
+when this machine has no tool for one:
+
+- **clang-tidy** (`bin/dev tidy --changed --enforced`): the checks whose findings fail a run
+  (`WarningsAsErrors` in `.clang-tidy`), on the sources the change reaches. Without
+  `--enforced` the same command prints the advisory ones too, for a third more time.
+- **the Micro gate** (`scripts/perf/micro-estimate.ts`), when the change reaches a kernel. On
+  the pins' toolchain (`toolchain` in `bench/baselines/micro.json`) it compares with the pins
+  directly, as CI does, and fails as CI would. On another compiler it measures those kernels
+  at the merge base and now, moves each pin by the same ratio, and only warns: CI decides.
+
+The pinned
 clang-tidy 18 cannot read the C++ library of a much newer GCC, so the driver tries the
 installed ones and takes the newest that parses (it prints which). When none does it stops
 and names the package to install.
@@ -79,7 +93,7 @@ and names the package to install.
 A source costs about 17 s of CPU the first time (measured: 11 files in 95 s with 4 workers
 on a busy 16-core machine) and nothing after, until one of its inputs changes: the same
 11 files took 8 s again, most of it finding the GCC. A change to a widely included header,
-the build or `ci.yml` reaches hundreds of sources: leave those to CI's shards.
+the build or `ci.yml` reaches hundreds of sources, once per worktree.
 
 ## When the tests wait for the disk
 
@@ -100,19 +114,19 @@ and the gate and CI keep saving to a real file system.
 Budgets, not rituals: every check has to earn its seconds, and a loop that runs
 over its budget is a bug to fix, not a cost to absorb.
 
-| Loop                                      | Budget                     | What keeps it there                                                                |
-| ----------------------------------------- | -------------------------- | ---------------------------------------------------------------------------------- |
-| Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache; low RAM: `bin/dev build dev-lite`, `ctest --preset dev-lite -R <regex>`    |
-| `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build                                           |
-| `bin/check --changed`                     | ≤ 30 s                     | scoped build + tests of the affected subsystems                                    |
-| Full `bin/check`                          | ≤ 3 min local, ≤ 5 min CI  | TSan and fuzzing stay out of it (`bin/dev tsan`, the `fuzz` preset)                |
-| Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                                |
-| A pull request's CI                       | p50 ≤ 3 min, p95 ≤ 5 min   | every lane ≤ 2.5 min warm: see [What makes CI fast here](#what-makes-ci-fast-here) |
+| Loop                                      | Budget                     | What keeps it there                                                             |
+| ----------------------------------------- | -------------------------- | ------------------------------------------------------------------------------- |
+| Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache; low RAM: `bin/dev build dev-lite`, `ctest --preset dev-lite -R <regex>` |
+| `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build                                        |
+| `bin/check --changed`                     | ≤ 30 s                     | scoped build + tests of the affected subsystems                                 |
+| Full `bin/check`                          | ≤ 10 min on 8 idle cores   | TSan and fuzzing stay out of it (`bin/check --deep`)                            |
+| Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                             |
+| A pull request's CI                       | p50 ≤ 6 min, p95 ≤ 11 min  | see [What CI runs](#what-ci-runs-and-what-it-costs)                             |
 
 `bin/dev doctor --timings` runs the first three loops and judges each against
 the number in this table (it reads the table, so edit budgets here). The rest are
-timed where they run: `time heavy bin/check`, the CI run page, and the daily
-`CI minutes` job summary. A miss is a defect.
+timed where they run: `time heavy bin/check`, the CI run page, and
+`bun run scripts/ci-minutes.ts` for a day's minutes by job. A miss is a defect.
 
 ## What makes a build fast here
 
@@ -130,14 +144,22 @@ the hash, depend mode), and `-ffile-prefix-map` keeps the absolute path out of
 the objects, so a fresh worktree's first build is ~97% hits. Two consequences:
 
 - Paths in debug info, `__FILE__` and sanitizer reports are relative to the repo
-  root (`./tests/graph-lite/store_test.cpp`). **Run gdb from the repo root.**
+  root (`./tests/graph-lite/store_test.cpp`). **Run gdb from the repo root**: a Debug
+  build's debug info is in `.dwo` files beside the objects, found from there. The test
+  binaries carry none, which is what keeps 200 links short and the tree small.
 - A compile definition holding an absolute path (`-DFIXTURE_DIR="/home/…"`) makes
   that one translation unit miss in every other checkout. Three do today.
 
 The test suites share one precompiled `gtest.h`. Clang omits header timestamps
 from that artifact so a cache hit remains usable across worktrees. Ninja still
-tracks the header dependencies. Links run at most one per 4 GB of RAM so a small
+tracks the header dependencies. Links run at most one per 2 GB of RAM so a small
 box does not swap.
+
+**The cache must hold every branch you build.** ccache's own default is 5 GiB, less than two
+branches' trees: `bin/check` and `bin/dev` raise it to 20 GB for their builds unless you chose
+a size (`scripts/lib/ccache-size.ts`). With `CCACHE_DIR` set, ccache reads
+`$CCACHE_DIR/ccache.conf` and not `~/.config/ccache/ccache.conf`: a size written in the
+latter then does nothing. `ccache --show-config | grep max_size` says which one counts.
 
 When a build feels slow, measure before guessing:
 
@@ -159,91 +181,93 @@ Nothing deletes directories in `/tmp` for you: `bin/dev disk` lists them.
 When `ulsp` itself is slow, `bin/dev profile status` (any `ulsp` command line) counts
 the instructions each function runs, under callgrind.
 
-## What makes CI fast here
+## What CI runs, and what it costs
 
-A pull request's required check is `detect` (~15 s), then every lane at once,
-then the aggregate: 3 minutes means no lane over ~2.5. Measured on warm PR run
-49279038442 (6.9 min, a two-file change) and what each lane is expected to take
-since the 2026-12-14 rework. **The "after" column is arithmetic over that run's
-step times, not yet a measured run**: read the next 20 PR runs before trusting it.
+`detect` decides once, from the commit's content (`scripts/lib/ci-plan.ts`, tested against
+each kind of change), and every other job follows its outputs. Minutes are billed per job,
+rounded up; nothing runs on a schedule.
 
-| Lane                  | Before (measured)               | After (expected) | What changed                                                     |
-| --------------------- | ------------------------------- | ---------------- | ---------------------------------------------------------------- |
-| Detect                | 16 s                            | 16 s             | —                                                                |
-| Format + guards       | 41 s                            | ~45 s            | —                                                                |
-| Build + test (clang)  | 191 s: build 37, tests 127      | ~140 s           | 2 shards of `ctest -I`                                           |
-| ASan + UBSan          | 368 s x 2: links 102, tests 239 | ~150-160 s x 6   | a shard owns whole test binaries and links only those            |
-| Release build smoke   | 62 s                            | 62 s             | —                                                                |
-| clang-tidy            | 77 s (1 shard)                  | 77 s             | —                                                                |
-| Portability (Windows) | 382 s: build ~110, tests ~200   | not on this PR   | on a PR only for Windows or graph-lite code; every build on main |
-| **Run, wall clock**   | **6.9 min**                     | **~3.0-3.2 min** |                                                                  |
+| The run is for                                 | It runs                                                                         |
+| ---------------------------------------------- | ------------------------------------------------------------------------------- |
+| a docs-only change                             | detect, the guards, the aggregate                                               |
+| a pull request that builds                     | + clang dev suite, 3 ASan shards, the release build, clang-tidy as needed       |
+| … naming a Windows-only source                 | + the Windows engine suite                                                      |
+| … touching graph-lite                          | + the Windows engine suite, graph-lite standalone on macOS                      |
+| … changing the build (CMake, third-party pins) | + the Windows engine suite, graph-lite standalone and the engine suite on macOS |
+| … naming code macOS runs differently           | + the engine suite on macOS                                                     |
+| its merge to `main`, same tree                 | + gcc dev suite, Windows (if the PR had none), and the objects of the caches    |
+| any other push to `main`                       | everything, both compilers, clang-tidy on every source                          |
+| a release PR, and its merge                    | detect, the guards, the aggregate                                               |
 
-A change that misses the ccache (a widely included header, a build-config file)
-still compiles everything in every lane: run 49229595205 took 16.3 min, with
-348 s of dev build, 401 s of ASan build per shard and six tidy shards of 7-11
-min. Nothing here shortens that compile; the p95 target is not met by this work.
+Where the shortcuts come from, and what holds them:
 
-Each of these has a guard in `scripts/`.
-
-- **ccache sized above one full build.** Every build job restores the newest
-  `main` archive (only a push to `main` saves). A cap below one build evicts
-  restored objects before the build reaches them: at 300M every job sat at
-  100-113% full and ASan hit 2-16%. `scripts/ci-shards.test.ts` holds each job's
-  `CCACHE_MAXSIZE` above its measured build, and the statistics step warns on any
-  eviction.
-- **The ASan suite is sharded by test binary**, six jobs (see
-  [testing.md](testing.md)). With a warm ccache an ASan build is link time, 240
-  sanitized executables in ~100 s; a `ctest -I` shard linked all of them to run
-  a slice. `scripts/lib/asan-shards.ts` gives each shard whole binaries,
-  balanced by `scripts/lib/asan-costs.json`; shard 1 builds the whole tree and
-  runs whatever no other shard owns. When the shards' Test steps drift more
-  than a minute apart: `gh run view <id> --log | bun run scripts/asan-costs.ts`.
-  The costliest suite, `analysis_resolve_test`, is a sixth of the suite's test
-  time by itself: a seventh shard would not shorten the longest one. Splitting
-  that suite would.
-- **The dev suite is two shards** of `ctest --preset dev -I I,,2`, each
-  building the whole tree (unsanitized links are 37 s).
-- **The Windows cell is not on every PR.** It is 6-12 minutes (run
-  49229595205: 758 s). `detect` plans it on a pull request only when the diff
-  names a Windows source (`WINDOWS_SOURCE` in `scripts/lib/affected.ts`, held
-  against every `if(WIN32)` source by `scripts/ci-portability.test.ts`) or
-  reaches graph-lite; main, the merge queue and a manual run build and test
-  Windows for every build. The cost: a Windows break in shared code (an
-  `#ifdef _WIN32` inside a common file) now shows on the push to `main`, not on
-  the PR. A release waits for that run, so it cannot ship.
-- **A job budget.** The org's free plan runs 20 jobs at once across every PR
-  and release. An ordinary PR run is 13-14 jobs (11-12 at its peak), each under
-  3 minutes; the widest (every tidy shard, both portability cells) is 20, 18 at
-  its peak, where it was 15 and 13. `scripts/ci-shards.test.ts` holds both. A
-  shard added shortens one PR and queues every other.
-- **clang-tidy shards are balanced by cost**, not file count: `detect` plans up
-  to six from `scripts/lib/tidy-costs.json`. When the shards' clang-tidy steps
-  drift more than a minute or two apart, refresh the table from two or more full
-  runs (each file costs its mean):
+- **A version bump builds nothing.** `scripts/lib/release-only.ts` compares both sides of every
+  changed file: only the product's own version, on the lines release-please marks, may
+  differ. The branch, author and title are not asked. `release.yml` then builds and runs the
+  tag on every platform, and refuses it unless every commit under it, down to the last that
+  CI built and tested, is green (`scripts/release/ci-passed.ts`).
+- **A merge does not repeat its pull request.** A green run leaves an artifact named after the
+  git tree it checked out and the base it tested it on. A squash merge onto that same base puts
+  the same tree on `main` (29 of the 30 merges before 2026-12-16), and the push run then skips
+  the lanes that already judged it. It believes only the last run of the PR that was merged as
+  this commit, from its branch of this repository, over the push's own `before`: over another
+  base the diff, and so the lanes the PR ran, differ (`scripts/lib/verified-tree.ts`). Any
+  doubt runs everything.
+- **The next push of a pull request starts from the last one's results**: compiled objects and
+  clang-tidy verdicts travel as artifacts (`scripts/ci/handover.ts`), after a red run too, and
+  only regular files are laid from them. Each clang-tidy shard hands on its own verdicts; the
+  first also carries the donor's.
+- **`main`'s caches hold only `main`'s own work.** `handover.ts` refuses to fetch outside a
+  pull request, so nothing a PR made reaches a directory `main` saves. A proven merge compiles
+  its own objects (`fill`, which waits for the guards and which `Aggregate CI` does not wait for).
+- **No lane starts before the guards are green.** They take half a minute. Waiting for the
+  build as well would start the longest lane minutes later on every green run.
+- **The archives hold one build.** `main` trims each ccache to the objects its build used
+  before it saves it. Untrimmed, every archive sat at its cap and three generations of them
+  filled the repository's 10 GB.
+- **clang-tidy shards are planned from what is left to lint**, at most six, balanced by
+  `scripts/lib/tidy-costs.json`. An all-cached run used to start six jobs of 30 s each. CI
+  passes `--enforced`: only the checks that can fail the run. When the shards drift more than
+  a minute or two apart, refresh the table from two or more full runs:
   `(gh run view <id> --log; gh run view <id2> --log) | bun run scripts/tidy-costs.ts`.
-- **clang-tidy replays unchanged files.** A file whose every input — the
-  binary, `.clang-tidy`/`.clang-format`, its compile flags, and each header its
-  last clean run opened (clang's `-H` trace) — is byte-identical is not linted
-  again: its clean output is replayed from `build/dev/tidy-cache`
-  (`scripts/lib/tidy-cache.ts`). Locally that is every `bin/dev tidy` after the
-  first; in CI each shard restores `main`'s cache, and only a clean full run on
-  `main` saves it (the aggregate job merges the shards' entries). A failure is
-  never cached, nor a run with extra clang-tidy arguments, and a new header
-  sharing a name with one a file opened re-lints that file. Suspect a stale
-  hit: `rm -rf build/dev/tidy-cache`.
+- **A clean clang-tidy verdict is replayed** while every input is byte-identical: the binary,
+  `.clang-tidy`/`.clang-format`, the compile flags and each header the last run opened
+  (`scripts/lib/tidy-cache.ts`). A failure is never cached. Suspect a stale hit:
+  `rm -rf build/dev/tidy-cache`.
+- **The ASan suite is sharded by test binary**, the dev suite not at all: see
+  [testing.md](testing.md). When the shards' Test steps drift more than a minute apart:
+  `gh run view <id> --log | bun run scripts/asan-costs.ts`.
+- **A Windows break in shared code shows on the push to `main`**, not on the PR: the cell is 8-20
+  minutes. `WINDOWS_SOURCE` and `MACOS_SOURCES` in `scripts/lib/affected.ts` say which files
+  bring the cells to a pull request; `scripts/ci-portability.test.ts` holds both lists
+  against the code.
+
+Billed minutes and wall time, medians over 52 runs of 2026-12-16, replayed step by step
+through the new layout. **The second numbers are arithmetic, not measured runs**: read the
+next 20 runs (`bun run scripts/ci-minutes.ts`) before trusting them.
+
+| A run for                                   | Minutes    | Wall, min    |
+| ------------------------------------------- | ---------- | ------------ |
+| docs only                                   | 3 → 3      | 1.1 → 1.1    |
+| engine PR, few objects changed              | 64 → ~42   | 7.4 → ~5.5   |
+| engine PR, a widely included header changed | 99 → ~71   | 10.5 → ~10.5 |
+| … with Windows beside it                    | 151 → ~113 | 15.3 → ~15.7 |
+| the next push of either                     | same → ~25 | same → ~5.5  |
+| the merge to `main`                         | 100 → ~28  | 12.6 → ~13   |
+| a release PR                                | 102 → 3    | 12.4 → ~1.2  |
 
 ## Presets
 
-| Preset     | For                                                        | Run it with                                                                                                                                                          |
-| ---------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dev`      | the gate: debug, warnings as errors, tests                 | `bin/dev test [regex]`                                                                                                                                               |
-| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets            | `bin/dev build dev-lite` then `ctest --preset dev-lite`                                                                                                              |
-| `asan`     | ASan + UBSan, part of the full gate                        | `bin/dev asan`                                                                                                                                                       |
-| `tsan`     | ThreadSanitizer; not in the gate, nightly on `concurrency` | `bin/dev tsan [regex]`                                                                                                                                               |
-| `fuzz`     | clang, the libFuzzer targets under ASan + UBSan            | `bin/dev fuzz <target> [secs]` (`fuzz_jsonrpc`, `fuzz_hook_pattern`, `fuzz_gitignore`, `fuzz_position`, `fuzz_extract`, `fuzz_types`, `fuzz_load`, `fuzz_roundtrip`) |
-| `trace`    | clang `-ftime-trace`, one JSON per object                  | `bin/dev build-times --trace`                                                                                                                                        |
-| `bench`    | Release with frame pointers, `graph_lite_bench`            | `bin/dev bench`                                                                                                                                                      |
-| `release`  | what ships                                                 | `bin/dev build release`                                                                                                                                              |
+| Preset     | For                                                         | Run it with                                                                                                                                                          |
+| ---------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dev`      | the gate: debug, warnings as errors, tests                  | `bin/dev test [regex]`                                                                                                                                               |
+| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets             | `bin/dev build dev-lite` then `ctest --preset dev-lite`                                                                                                              |
+| `asan`     | ASan + UBSan, part of the full gate                         | `bin/dev asan`                                                                                                                                                       |
+| `tsan`     | ThreadSanitizer; not in the gate; `--deep` on `concurrency` | `bin/dev tsan [regex]`                                                                                                                                               |
+| `fuzz`     | clang, the libFuzzer targets under ASan + UBSan             | `bin/dev fuzz <target> [secs]` (`fuzz_jsonrpc`, `fuzz_hook_pattern`, `fuzz_gitignore`, `fuzz_position`, `fuzz_extract`, `fuzz_types`, `fuzz_load`, `fuzz_roundtrip`) |
+| `trace`    | clang `-ftime-trace`, one JSON per object                   | `bin/dev build-times --trace`                                                                                                                                        |
+| `bench`    | Release with frame pointers, `graph_lite_bench`             | `bin/dev bench`                                                                                                                                                      |
+| `release`  | what ships                                                  | `bin/dev build release`                                                                                                                                              |
 
 `dev-lite` uses `-Og`, not `-O1`: at `-O1` gcc inlines the replaced `operator
 delete` in the two graph-lite allocation-probe tests and `-Wmismatched-new-delete`

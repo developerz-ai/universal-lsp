@@ -8,6 +8,8 @@
  *
  * Green locally ⇒ green CI. Anything else is a bug in this file.
  */
+import { PINNED_CLANG_TIDY } from './prereqs.ts';
+
 export type Scope = 'always' | 'build' | 'full';
 
 export interface GateStep {
@@ -23,6 +25,23 @@ export interface GateStep {
    * full   — the slow lane: sanitizers, the optimised build. Skipped by `--fast`, never by CI.
    */
   scope: Scope;
+  /** A program the step cannot run without. Missing, the step is reported as not run. */
+  tool?: { bin: string; fix: string };
+  /** Never run by `bin/check`: why, and where it does run. The verdict repeats it. */
+  leftOut?: string;
+}
+
+/** Why this machine does not run `step`; undefined when it does. */
+export function whyNotRun(
+  step: GateStep,
+  which: (bin: string) => string | null = Bun.which,
+): string | undefined {
+  if (step.leftOut !== undefined) return `${step.label}: ${step.leftOut}`;
+  if (step.tool === undefined || which(step.tool.bin) !== null) return undefined;
+  return (
+    `${step.label}: ${step.tool.bin} is not installed, so only CI will tell. ` +
+    `Fix: ${step.tool.fix}`
+  );
 }
 
 export const GATE_STEPS: GateStep[] = [
@@ -94,6 +113,22 @@ export const GATE_STEPS: GateStep[] = [
     tree: 'dev',
     argv: ['bun', 'run', 'scripts/test-budget.ts'],
     scope: 'build',
+  },
+  {
+    // Once, six red clang-tidy shards cost what this says before the push. The checks that can
+    // fail the run, on what the change reaches; an unchanged file is replayed.
+    id: 'tidy',
+    label: 'clang-tidy on what the change reaches',
+    argv: ['bin/dev', 'tidy', '--changed', '--enforced'],
+    tool: { bin: PINNED_CLANG_TIDY, fix: `sudo apt install ${PINNED_CLANG_TIDY}` },
+    scope: 'full',
+  },
+  {
+    id: 'micro',
+    label: 'micro kernels the change can move (estimate)',
+    argv: ['bun', 'run', 'scripts/perf/micro-estimate.ts'],
+    tool: { bin: 'valgrind', fix: 'sudo apt install valgrind' },
+    scope: 'full',
   },
   {
     id: 'standalone',

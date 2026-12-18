@@ -88,7 +88,7 @@ describe('micro gate: which kernels a change reaches', () => {
 
   it('micro.yml starts on every path a kernel depends on, or the gate never runs for it', async () => {
     const yml = await Bun.file(`${REPO_ROOT}/.github/workflows/micro.yml`).text();
-    const block = yml.slice(yml.indexOf('pull_request:'), yml.indexOf('schedule:'));
+    const block = yml.slice(yml.indexOf('pull_request:'), yml.indexOf('workflow_dispatch:'));
     const filters = [...block.matchAll(/^ {6}- (\S+)$/gm)].map((m) => m[1] ?? '');
     expect(filters.length).toBeGreaterThan(0);
     const covered = (source: string) =>

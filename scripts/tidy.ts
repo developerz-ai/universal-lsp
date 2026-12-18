@@ -13,10 +13,14 @@
  * a pull request.
  *
  * `--plan` lints nothing: it prints the selection and writes `tidy_shards`, the
- * job matrix CI splits it across, to $GITHUB_OUTPUT. `--shard I/N` then lints
- * one slice in each job. Both compute the same selection and balance it by the
- * measured per-file costs in scripts/lib/tidy-costs.json, so the shards cover
- * it exactly once and finish close together.
+ * job matrix CI splits it across, to $GITHUB_OUTPUT, with `tidy_stale`, the files
+ * it expects no cached verdict for. `--shard I/N` then lints one slice in each job,
+ * given that list as $TIDY_STALE. Both compute the same selection and balance it by
+ * the measured per-file costs in scripts/lib/tidy-costs.json, so the shards cover it
+ * exactly once and finish close together.
+ *
+ * `--enforced` leaves out the checks whose findings are only warnings: the verdict CI
+ * needs, for a third less time.
  *
  * One clang-tidy process per file, `-j` at a time (default: every core). The
  * tool has no parallel mode of its own, and run-clang-tidy only visits files
@@ -46,20 +50,25 @@ import {
   entriesInTree,
   fileHasher,
   INCLUDE_TRACE_ARGS,
+  likelyStale,
   splitIncludeTrace,
   TIDY_CACHE_DIR,
   TIDY_SHARD_EXPORT_DIR,
   TidyCache,
   treeLinks,
 } from './lib/tidy-cache.ts';
+import { writePchFreeDatabase } from './lib/tidy-db.ts';
 import { gccArgs, TidyGccError } from './lib/tidy-gcc.ts';
 import {
+  enforcedChecks,
   lintSources,
   parseTidyArgs,
   parseTidyCosts,
   planShards,
+  runCosts,
   shardFiles,
   TIDY_BUILD_DIR,
+  TIDY_DB_DIR,
   type TidyArgs,
   TidyUsageError,
   tidyArgv,
@@ -67,9 +76,11 @@ import {
 } from './lib/tidy-scope.ts';
 
 const USAGE =
-  'bin/dev tidy [--changed | --all] [-j N] [--plan | --shard I/N] [-- <clang-tidy args>]';
+  'bin/dev tidy [--changed | --all] [-j N] [--plan | --shard I/N] [--enforced] [-- <clang-tidy args>]';
 if (wantsHelp(process.argv.slice(2))) {
-  console.log(`usage: ${USAGE}\n\nclang-tidy over what the change reaches (default), or --all.`);
+  console.log(
+    `usage: ${USAGE}\n\nclang-tidy over what the change reaches (default), or --all.\n--enforced  only the checks that can fail the run, as CI does: a third less time`,
+  );
   process.exit(0);
 }
 let args: TidyArgs;
@@ -79,16 +90,22 @@ try {
   if (!(error instanceof TidyUsageError)) throw error;
   usageExit(error.message, USAGE);
 }
-const { mode, jobs, shard, plan, extra } = args;
+const { mode, jobs, shard, plan, enforced, extra } = args;
+const checks = enforced ? [enforcedChecks(await Bun.file(`${REPO_ROOT}/.clang-tidy`).text())] : [];
 
-const database = `${TIDY_BUILD_DIR}/compile_commands.json`;
-if (!plan && !existsSync(`${REPO_ROOT}/${database}`)) {
+const built = `${TIDY_BUILD_DIR}/compile_commands.json`;
+if (!plan && !existsSync(`${REPO_ROOT}/${built}`)) {
   fail(
-    `${database} is missing, so clang-tidy has no compile flags to parse with.\n` +
+    `${built} is missing, so clang-tidy has no compile flags to parse with.\n` +
       `Fix: bin/dev tidy, or: cmake --preset dev && cmake --build ${TIDY_BUILD_DIR} --target ulsp_generated`,
   );
   process.exit(1);
 }
+// What clang-tidy reads: the same flags, precompiled headers as text. Written before the run
+// begins, like the cache directory below: the copies are headers clang-tidy reads.
+const database = `${TIDY_DB_DIR}/compile_commands.json`;
+if (!plan)
+  await writePchFreeDatabase(`${REPO_ROOT}/${TIDY_BUILD_DIR}`, `${REPO_ROOT}/${TIDY_DB_DIR}`);
 // Made before the run begins: creating it moves its parent's change time, and a
 // header under that parent would then never be cached.
 if (!plan && extra.length === 0) mkdirSync(`${REPO_ROOT}/${TIDY_CACHE_DIR}`, { recursive: true });
@@ -116,9 +133,10 @@ if (all.length === 0) {
 
 let files = all;
 let reason = 'every source (--all)';
+const changed =
+  plan || mode === '--changed' ? await changedFiles(process.env.BASE_REF || 'origin/main') : [];
+const scope = tidyScope({ changed, files: all });
 if (mode === '--changed') {
-  const changed = await changedFiles(process.env.BASE_REF || 'origin/main');
-  const scope = tidyScope({ changed, files: all });
   files = scope.files;
   reason = scope.full ? `every source — ${scope.reason}` : scope.reason;
 }
@@ -128,16 +146,30 @@ const COSTS = 'scripts/lib/tidy-costs.json';
 const costs = parseTidyCosts(await Bun.file(`${REPO_ROOT}/${COSTS}`).json(), COSTS);
 
 if (plan) {
-  const shards = planShards(files, costs);
-  step(`clang-tidy plan: ${files.length} file(s), ${shards.length} shard(s) ${dim(reason)}`);
+  // A change that can reach every file may have moved what the entries do not show (a
+  // compile flag, a check): then nothing is expected from the cache.
+  const stale = scope.full
+    ? undefined
+    : await likelyStale(`${REPO_ROOT}/${TIDY_CACHE_DIR}`, REPO_ROOT, files, fileHasher());
+  const shards = planShards(files, runCosts(files, costs, stale));
+  step(
+    `clang-tidy plan: ${files.length} file(s), ${stale?.length ?? files.length} to lint, ` +
+      `${shards.length} shard(s) ${dim(reason)}`,
+  );
   // APPEND — $GITHUB_OUTPUT accumulates across every step in the job.
   if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `tidy_shards=${JSON.stringify(shards)}\n`);
+    appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      `tidy_shards=${JSON.stringify(shards)}\ntidy_stale=${JSON.stringify(stale ?? null)}\n`,
+    );
   }
   process.exit(0);
 }
 if (shard !== undefined) {
-  files = shardFiles(files, shard, costs);
+  // The plan's own list: a shard that worked it out again could split another way, and then
+  // a file would be in no shard.
+  const stale = (JSON.parse(process.env.TIDY_STALE || 'null') as string[] | null) ?? undefined;
+  files = shardFiles(files, shard, runCosts(files, costs, stale));
   reason = `shard ${shard.index}/${shard.count} of ${reason}`;
 }
 
@@ -178,7 +210,7 @@ if (extra.length === 0) {
   cache = new TidyCache({
     dir: `${REPO_ROOT}/${TIDY_CACHE_DIR}`,
     root: REPO_ROOT,
-    config: cacheConfig([version.stdout, ...gcc].join('\n'), configFiles, linksAtStart),
+    config: cacheConfig([version.stdout, ...gcc, ...checks].join('\n'), configFiles, linksAtStart),
     flags: compileFlags(commands, database),
     directory: compileDirectory(commands),
     hash: fileHasher(),
@@ -210,7 +242,10 @@ async function lint(file: string, useCache: boolean): Promise<Linted> {
   }
   const at = Date.now();
   // The include trace goes before `extra`: after a `--` there, it would be a compiler flag.
-  const result = await run(tidyArgv(file, [...INCLUDE_TRACE_ARGS, ...gcc, ...extra]), REPO_ROOT);
+  const result = await run(
+    tidyArgv(file, [...INCLUDE_TRACE_ARGS, ...gcc, ...checks, ...extra]),
+    REPO_ROOT,
+  );
   const { headers, rest: stderr } = splitIncludeTrace(result.stderr);
   const secs = dim(`${((Date.now() - at) / 1000).toFixed(1)}s`);
   // Printed whole, as each file finishes: interleaved output from N processes
@@ -260,7 +295,9 @@ const failed = results.filter((r) => r.code !== 0).map((r) => r.file);
 const total = dim(`${((Date.now() - started) / 1000).toFixed(1)}s`);
 if (failed.length > 0) {
   fail(`clang-tidy failed on ${failed.length} of ${files.length} file(s) ${total}`);
-  console.error(failed.map((f) => `  ${tidyArgv(f, [...gcc, ...extra]).join(' ')}`).join('\n'));
+  console.error(
+    failed.map((f) => `  ${tidyArgv(f, [...gcc, ...checks, ...extra]).join(' ')}`).join('\n'),
+  );
   process.exit(1);
 }
 const hits = results.filter((r) => r.cached).length;

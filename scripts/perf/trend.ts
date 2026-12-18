@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
- * The nightly trend (docs/engine/performance.md §Gates, macro row): this run's
- * bench result beside the last runs' on main, one row per metric, and an
+ * The release trend (docs/engine/performance.md §Gates, macro row): this run's
+ * bench result beside the last releases', one row per metric, and an
  * alert when a metric drifts more than 10% from the history's median. Never a
  * failure — runner noise is why macro numbers are a trend, not a gate
  * (scripts/perf/gate.ts is the gate) — but the alert lands as a workflow
@@ -68,7 +68,7 @@ export function markdownTrend(corpus: string, history: Point[], rows: TrendRow[]
   const heads = runs.map((p) => p.run.slice(0, 10));
   const pct = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%`;
   const out = [
-    `### perf trend: ${corpus} (${history.length} earlier runs on main)`,
+    `### perf trend: ${corpus} (${history.length} earlier releases)`,
     '',
     `| metric | ${[...heads, 'this run'].join(' | ')} | vs median | |`,
     `| --- | ${[...heads, 'this run'].map(() => '---').join(' | ')} | --- | --- |`,
@@ -134,7 +134,7 @@ async function main(argv: string[]): Promise<number> {
   for (const r of rows.filter((row) => row.alert)) {
     console.log(
       `::warning title=perf trend (${commandText(result.corpus)})::${commandText(
-        `${r.metric} moved ${((r.drift ?? 0) * 100).toFixed(1)}% from the median of the last ${history.length} runs on main`,
+        `${r.metric} moved ${((r.drift ?? 0) * 100).toFixed(1)}% from the median of the last ${history.length} releases`,
       )}`,
     );
   }

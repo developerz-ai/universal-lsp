@@ -37,13 +37,14 @@ file(READ "${ULSP_MANIFEST}" ULSP_MANIFEST_JSON)
 # code, not tree-sitter's or Lua's, and at -O0 they dominated the test suite —
 # compiling one grammar's queries (ts_query_new) ran ~10x slower, and dozens of
 # suites compile every language's. The sanitizers still instrument it, and the
-# release presets already optimise it, so this is the code that ships. MSVC is
-# excluded: its /O2 is rejected beside Debug's /RTC1.
+# release presets already optimise it, so this is the code that ships. Line tables
+# are enough of it in a stack trace. MSVC is excluded: its /O2 is rejected beside
+# Debug's /RTC1.
 function(ulsp_third_party_target target)
     get_target_property(_type ${target} TYPE)
     if(NOT _type STREQUAL "INTERFACE_LIBRARY")
         target_compile_options(${target} PRIVATE -w
-            $<$<AND:$<CONFIG:Debug>,$<NOT:$<C_COMPILER_ID:MSVC>>>:-O2>)
+            "$<$<AND:$<CONFIG:Debug>,$<NOT:$<C_COMPILER_ID:MSVC>>>:-O2;-g1>")
     endif()
 endfunction()
 

@@ -31,8 +31,10 @@
 import { computeAffected, UNKNOWN_BASE } from './affected.ts';
 import { PINNED_CLANG_TIDY } from './prereqs.ts';
 
-/** The build tree whose compile_commands.json clang-tidy reads. */
+/** The build tree clang-tidy takes its compile flags from. */
 export const TIDY_BUILD_DIR = 'build/dev';
+/** Where its database is rewritten for clang-tidy, precompiled headers as text (tidy-db.ts). */
+export const TIDY_DB_DIR = `${TIDY_BUILD_DIR}/tidy-db`;
 
 /** The one kind of file nothing includes. */
 const TRANSLATION_UNIT = /\.(?:cpp|cc|c)$/;
@@ -46,6 +48,7 @@ export const TIDY_DRIVER = [
   'scripts/lib/affected.ts',
   'scripts/lib/cli.ts',
   'scripts/lib/cmd.ts',
+  'scripts/lib/compile-commands.ts',
   'scripts/lib/git.ts',
   'scripts/lib/log.ts',
   'scripts/lib/pool.ts',
@@ -53,6 +56,7 @@ export const TIDY_DRIVER = [
   'scripts/lib/scratch.ts',
   'scripts/lib/file-changed.ts',
   'scripts/lib/tidy-cache.ts',
+  'scripts/lib/tidy-db.ts',
   'scripts/lib/tidy-gcc.ts',
   'scripts/lib/tidy-scope.ts',
 ];
@@ -207,13 +211,33 @@ export function parseTidyLog(log: string): TidyCosts {
 }
 
 /**
- * Summed per-file seconds one shard is planned to hold: ~8.5 minutes of a
- * 4-core runner's wall time (a shard runs ~0.32 s of wall per second of
- * cost). A full run is ~9 000 s, so 6 shards — the most the CI job budget
- * allows: every shard is a runner slot the org's other runs queue for.
+ * Summed per-file seconds one shard is planned to hold: ~4 minutes of a 4-core runner's wall
+ * time with `--enforced` (~0.23 s of wall per second of cost), beside ~45 s of setup. A full
+ * run is ~9 000 s, so 6 shards — the most the CI job budget allows: every shard is a runner
+ * slot the org's other runs queue for.
  */
-const SHARD_BUDGET_SECONDS = 1600;
+const SHARD_BUDGET_SECONDS = 1000;
 export const MAX_TIDY_SHARDS = 6;
+
+/** What replaying a cached verdict costs: a few hashes. */
+const REPLAY_SECONDS = 0.1;
+
+/**
+ * The table for one run: a file that is expected to be replayed from the cache costs next to
+ * nothing. `stale` is the rest, undefined when nothing is known about the cache. Both the
+ * plan and every shard must be given the same list, or their splits disagree.
+ */
+export function runCosts(
+  files: readonly string[],
+  costs: TidyCosts,
+  stale: readonly string[] | undefined,
+): TidyCosts {
+  const cost = costOf(costs);
+  const lint = stale === undefined ? undefined : new Set(stale);
+  return Object.fromEntries(
+    files.map((file) => [file, (lint?.has(file) ?? true) ? cost(file) : REPLAY_SECONDS]),
+  );
+}
 
 /** Each file's cost; an unmeasured file costs the median measured one. */
 function costOf(costs: TidyCosts): (file: string) => number {
@@ -263,15 +287,44 @@ export function shardFiles(files: string[], { index, count }: Shard, costs: Tidy
 export const tidyArgv = (file: string, extra: string[]) => [
   PINNED_CLANG_TIDY,
   '-p',
-  TIDY_BUILD_DIR,
+  TIDY_DB_DIR,
   /^[@-]/.test(file) ? `./${file}` : file,
   ...extra,
 ];
 
+/**
+ * The argument that leaves only the checks whose findings fail a run. `.clang-tidy` enables
+ * whole groups (`misc-*`) and makes errors of some (`WarningsAsErrors`); the others print
+ * warnings that nothing reads, for a third of the time (measured: 105 s of CPU against 75 for
+ * hierarchy.cpp, 80 against 55 for trace.cpp). CI's verdict is the same without them; a run
+ * by hand keeps them. A check enabled by its own name, outside a group, is refused: this
+ * would have to know it.
+ */
+export function enforcedChecks(config: string): string {
+  const groups = (text: string | undefined) =>
+    (text ?? '')
+      .split(',')
+      .map((check) => check.trim())
+      .filter((check) => check !== '' && !check.startsWith('-'));
+  // `Checks: >` folds the indented lines under it into one.
+  const enabled = groups(/^Checks: >\n((?: {2}.*\n)+)/m.exec(config)?.[1]?.replaceAll('\n', ' '));
+  const errors = groups(/^WarningsAsErrors: "([^"]*)"/m.exec(config)?.[1]);
+  const odd = [...enabled, ...errors].filter((check) => !/^[a-z-]+-\*$/.test(check));
+  const unknown = errors.filter((check) => !enabled.includes(check));
+  if (enabled.length === 0 || errors.length === 0 || odd.length > 0 || unknown.length > 0) {
+    throw new TidyUsageError(
+      `.clang-tidy: cannot tell the enforced checks (enabled [${enabled.join(', ')}], errors ` +
+        `[${errors.join(', ')}]). Fix: enforcedChecks in scripts/lib/tidy-scope.ts`,
+    );
+  }
+  const advisory = enabled.filter((check) => !errors.includes(check));
+  return `--checks=${advisory.map((check) => `-${check}`).join(',')}`;
+}
+
 export class TidyUsageError extends Error {
   constructor(problem: string) {
     super(
-      `${problem}\nusage: bun run scripts/tidy.ts [--changed | --all] [--shard I/N | --plan] [-j N] [-- <clang-tidy args>]`,
+      `${problem}\nusage: bun run scripts/tidy.ts [--changed | --all] [--shard I/N | --plan] [--enforced] [-j N] [-- <clang-tidy args>]`,
     );
     this.name = 'TidyUsageError';
   }
@@ -284,6 +337,8 @@ export interface TidyArgs {
   shard?: Shard;
   /** Lint nothing: report the selection and the shards CI should split it across. */
   plan: boolean;
+  /** Only the checks whose findings fail the run. */
+  enforced?: true;
   /** Everything after `--`, handed to each clang-tidy process. */
   extra: string[];
 }
@@ -301,6 +356,7 @@ export function parseTidyArgs(argv: string[], cores: number): TidyArgs {
   let jobs = cores;
   let shard: Shard | undefined;
   let plan = false;
+  let enforced = false;
   for (let i = 0; i < own.length; i += 1) {
     const arg = own[i] as string;
     if (arg === '--changed' || arg === '--all') {
@@ -323,6 +379,8 @@ export function parseTidyArgs(argv: string[], cores: number): TidyArgs {
       shard = { index, count };
     } else if (arg === '--plan') {
       plan = true;
+    } else if (arg === '--enforced') {
+      enforced = true;
     } else {
       throw new TidyUsageError(`unknown argument '${arg}'`);
     }
@@ -345,5 +403,12 @@ export function parseTidyArgs(argv: string[], cores: number): TidyArgs {
         `files. Fix: run ${PINNED_CLANG_TIDY} -p ${TIDY_BUILD_DIR} ${shared} <file> yourself.`,
     );
   }
-  return { mode: mode ?? '--changed', jobs, ...(shard && { shard }), plan, extra };
+  return {
+    mode: mode ?? '--changed',
+    jobs,
+    ...(shard && { shard }),
+    plan,
+    ...(enforced && { enforced }),
+    extra,
+  };
 }

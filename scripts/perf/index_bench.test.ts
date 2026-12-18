@@ -1,5 +1,5 @@
 // The macro bench's readers of its bench binaries (bench/index_bench.ts): a
-// format drift there turns into a "missing" metric on the nightly gate, far
+// format drift there turns into a "missing" metric on the release's gate, far
 // from the change that caused it.
 import { describe, expect, it } from 'bun:test';
 

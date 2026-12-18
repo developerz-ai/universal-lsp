@@ -2,7 +2,7 @@
  * How CI splits the ASan + UBSan suite across jobs: by TEST BINARY, not by test.
  *
  * WHY: with a warm ccache an ASan job's build is all link time — 240 sanitized
- * executables, ~100 s on a 4-core runner — and every `ctest -I` shard paid for
+ * executables — and every `ctest -I` shard paid for
  * all of it to run a slice of the tests. A shard that owns whole binaries links
  * only those, so both the link and the tests divide by the shard count.
  *
@@ -27,12 +27,12 @@ export interface Shard {
 }
 
 /**
- * What shard 1 pays that the others do not, in the costs' unit (seconds of test
- * time summed over a suite, ~4 of which pass per wall second on a 4-core
- * runner): linking the ~200 executables it does not run (~80 s of wall time,
- * run 49279038442) and the bare add_test tests.
+ * What shard 1 pays that the others do not, in the costs' unit (seconds of test time summed
+ * over a suite, ~4 of which pass per wall second on a 4-core runner): linking the executables
+ * it does not run, and the bare add_test tests. 80 s of wall time with full debug info in
+ * every link (run 49279038442); a link without it takes a third of the CPU time.
  */
-export const WHOLE_TREE_HANDICAP = 320;
+export const WHOLE_TREE_HANDICAP = 120;
 
 /** A suite the costs do not name yet: about twice the median of those they do (1.4 s). */
 export const UNMEASURED_COST = 3;
@@ -186,7 +186,7 @@ export const listedTests = (output: string) =>
 export function parseCtestLog(log: string): Record<string, number> {
   const tests = new Map<string, number[]>();
   for (const [, name = '', secs] of log.matchAll(
-    /Test\s+#\d+: (\S+) \.*\s*(?:Passed|\*\*\*\w+)\s+([\d.]+) sec/g,
+    /Test\s+#\d+: (\S+)(?: {2}# GetParam\(\) = .*?)? \.*\s*(?:Passed|\*\*\*\w+)\s+([\d.]+) sec/g,
   )) {
     tests.set(name, [...(tests.get(name) ?? []), Number(secs)]);
   }

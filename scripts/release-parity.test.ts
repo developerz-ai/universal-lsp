@@ -110,9 +110,8 @@ describe('release + image workflows', () => {
   });
 
   it('runs on exactly the runners decided here', () => {
-    // macOS and Windows are the most expensive minutes there are: the release,
-    // the nightly rehearsal of its native builds, and ci.yml's graph-lite
-    // portability cells (held by ci-parity.test.ts), nowhere else. A label
+    // macOS and Windows are the most expensive minutes there are: the release
+    // and ci.yml's portability cells (held by ci-parity.test.ts), nowhere else. A label
     // nothing serves leaves a job queued forever, so adding one is a decision
     // made in this file.
     expect(runnerLabels('release.yml')).toEqual([
@@ -134,7 +133,7 @@ describe('release + image workflows', () => {
     // sign: cosign + attestations. npm: trusted publishing, and it runs no code from the tree.
     expect(jobsWith('release.yml', 'id-token')).toEqual(['sign', 'npm']);
     expect(jobsWith('release.yml', 'attestations')).toEqual(['sign']);
-    expect(jobsWith('release.yml', 'packages')).toEqual([]);
+    expect(jobsWith('release.yml', 'packages')).toEqual(['latest']);
 
     expect(jobsWith('images.yml', 'packages')).toEqual(['ci-image', 'build', 'publish', 'promote']);
     for (const scope of ['contents', 'id-token', 'attestations']) {
@@ -180,29 +179,27 @@ describe('release + image workflows', () => {
     expect(presence).toContain(`for target in ${TARGETS.join(' ')};`);
   });
 
-  it("nightly rehearses the release's native builds: same matrix, same steps", () => {
-    // A break that only shows off Linux must be a red nightly, not a failed tag.
-    // The build is one script (scripts/release/native-build.ts); both jobs must
-    // run it the same way on the same runners, up to the build itself.
-    const nightly = Bun.YAML.parse(everyWorkflow['nightly.yml'] as string) as Workflow;
-    const shipped = parsed['release.yml'].jobs.native as Job;
-    const rehearsed = nightly.jobs.native as Job;
-    expect(rehearsed.strategy).toEqual(shipped.strategy as NonNullable<Job['strategy']>);
-    expect(rehearsed['runs-on']).toBe(shipped['runs-on']);
-    const build = shipped.steps.findIndex((s) => s.name === 'Build and smoke');
-    expect(build).toBeGreaterThan(-1);
-    expect(shipped.steps[build]?.run).toContain(
-      'bun run scripts/release/native-build.ts --target "$TARGET"',
+  it("runs the engine's suite on macOS before anything is signed", () => {
+    // No other lane is sure to: ci.yml's macOS cell runs it only for a diff that names code
+    // macOS runs differently, and the darwin builds above compile no test.
+    const { macos, native, sign } = parsed['release.yml'].jobs;
+    const arm = native?.strategy?.matrix?.include?.find((cell) => cell.target === 'darwin-arm64');
+    expect(macos?.['runs-on']).toBe(arm?.runner as string);
+    expect(macos?.if).toBe(native?.if as string);
+    expect(macos?.steps.at(-1)?.run).toContain(
+      'bun run scripts/release/native-build.ts --macos-dev',
     );
-    expect(rehearsed.steps.slice(0, build + 1)).toEqual(shipped.steps.slice(0, build + 1));
-    expect(rehearsed.steps.slice(build + 1)).toEqual([
-      {
-        name: 'Build and test Windows',
-        if: "matrix.target == 'windows-x64'",
-        run: 'bun run scripts/release/native-build.ts --windows-dev',
-      },
-    ]);
-    expect(Object.keys(nightly.on)).toContain('workflow_dispatch');
+    expect(macos?.steps.filter((step) => 'if' in step)).toEqual([]);
+    expect([sign?.needs].flat()).toContain('macos');
+  });
+
+  it('builds nothing before the Rust ground truth passed at an engine tag', async () => {
+    const { RUST_TRUTH_CHECK } = await import('./release/ci-passed.ts');
+    const { jobs } = Bun.YAML.parse(everyWorkflow['rust-truth.yml'] ?? '') as Workflow;
+    expect(Object.values(jobs).map((job) => job.name)).toEqual([RUST_TRUTH_CHECK]);
+    const wait = parsed['release.yml'].jobs.verify?.steps.at(-1);
+    expect(wait?.run).toContain(`ci-passed.ts --sha "$SHA" --check '${RUST_TRUTH_CHECK}'`);
+    expect(wait?.if).toBe("startsWith(github.ref_name, 'v')");
   });
 
   const release = parsed['release.yml'].jobs;
@@ -345,21 +342,63 @@ describe('release + image workflows', () => {
     expect(needsOf(release.homebrew)).toContain('manifests');
   });
 
-  it('promotes latest in its own serialized job, on the verdict of the real aggregate', () => {
-    const promote = parsed['images.yml'].jobs.promote as Job;
-    expect(promote.concurrency).toEqual({
-      group: 'promote-ulsp-latest',
-      'cancel-in-progress': false,
-    });
-    // The promotion reads ci.yml's aggregate job by NAME, and wakes on the CI
-    // workflow by NAME. Renaming either silently stops `latest` from moving.
-    const script = promote.steps.map((step) => step.run ?? '').join('\n');
-    expect(script).toContain(`select(.name == "${parsed['ci.yml'].jobs.ci?.name}")`);
-    expect(script).toContain('actions/workflows/ci.yml/runs');
-    expect(parsed['images.yml'].on.workflow_run?.workflows).toEqual([parsed['ci.yml'].name]);
-    // Smoke-tested before the channel moves.
-    expect(script).toContain('docker/smoke.sh');
-    expect(script.indexOf('docker/smoke.sh')).toBeLessThan(script.indexOf(':latest'));
+  it('moves latest at both ends of a release, under one lock, to the newest published one', async () => {
+    // images.yml once the image is pushed, release.yml once the release is published:
+    // whichever finishes last promotes, and nothing waits for the other.
+    const ends = [
+      [parsed['images.yml'].jobs.promote, 'publish'],
+      [release.latest, 'publish'],
+    ] as const;
+    for (const [job, after] of ends) {
+      expect(needsOf(job)).toEqual([after]);
+      expect(job?.concurrency).toEqual({
+        group: 'promote-ulsp-latest',
+        'cancel-in-progress': false,
+      });
+      const runs = job?.steps.map((step) => step.run).filter((run) => run !== undefined);
+      expect(runs).toEqual(['scripts/release/promote-latest.sh']);
+      // A prerelease never takes it.
+      expect((job as Job & { if?: string }).if).toContain("!contains(github.ref_name, '-')");
+    }
+    // Never the run's own tag: whichever run holds the lock promotes the newest.
+    const script = await Bun.file(`${REPO_ROOT}/scripts/release/promote-latest.sh`).text();
+    expect(script).not.toContain('GITHUB_REF_NAME');
+    const order = [
+      script.indexOf('newest="$(bun run scripts/release/latest-image.ts)"'),
+      script.indexOf('docker buildx imagetools inspect "$image:$newest"'),
+      script.indexOf('docker/smoke.sh "$image:$newest"'),
+      script.indexOf('-t "$image:latest" "$image:$newest"'),
+    ];
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it('the promotion waits for nothing: a runner waiting is a runner the org lacks', async () => {
+    // Only release.yml's `verify` waits, for CI's verdict, and nothing is built before it.
+    const polls = /\bsleep\b|--timeout-min|\buntil\b|\bwhile\b/;
+    const script = await Bun.file(`${REPO_ROOT}/scripts/release/promote-latest.sh`).text();
+    const latest = await Bun.file(`${REPO_ROOT}/scripts/release/latest-image.ts`).text();
+    expect(
+      [script, latest].filter((text) => polls.test(text) || text.includes('Bun.sleep')),
+    ).toEqual([]);
+    const waiting = (['images.yml', 'release.yml'] as const).flatMap((file) =>
+      Object.entries(parsed[file].jobs)
+        .filter(([, job]) => job.steps.some((step) => polls.test(step.run ?? '')))
+        .map(([id]) => `${file}:${id}`),
+    );
+    expect(waiting).toEqual(['release.yml:verify']);
+  });
+
+  it('builds the engine image at a release only, and the toolchain image when its file changes', () => {
+    const { on, jobs } = parsed['images.yml'];
+    expect(on).toEqual({
+      push: { branches: ['main'], paths: ['docker/ci.Dockerfile'] },
+      workflow_dispatch: null,
+    } as unknown as Workflow['on']);
+    const plan = jobs.plan?.steps.find((step) => step.id === 'plan')?.run ?? '';
+    const tagged = plan.indexOf('if [ "$GITHUB_REF_TYPE" = tag ]; then');
+    expect(tagged).toBeGreaterThan(plan.indexOf('ulsp_build=false'));
+    expect(plan.indexOf('ulsp_build=$(needs_build')).toBeGreaterThan(tagged);
   });
 
   it('every image is smoke-tested before it is pushed', () => {

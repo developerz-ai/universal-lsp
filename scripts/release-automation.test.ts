@@ -85,21 +85,26 @@ describe('release PR workflow', () => {
     expect(await read('.github/workflows/release-please.yml')).not.toContain('secrets.');
   });
 
-  it('starts what GITHUB_TOKEN cannot: CI on each release PR, release.yml and images.yml at each tag', () => {
-    // A PR or tag made by GITHUB_TOKEN fires no workflow; a dispatch is the
-    // documented exception. Without these the release PR never gets its
-    // required check and the tag never becomes a release.
+  it('starts what GITHUB_TOKEN cannot: release.yml and images.yml at each tag', () => {
+    // A tag made by GITHUB_TOKEN fires no workflow; a dispatch is the documented
+    // exception. Without these the tag never becomes a release.
     expect(dispatch?.steps.every((s) => s.uses === undefined)).toBe(true);
     const run = dispatch?.steps.map((s) => s.run ?? '').join('\n') ?? '';
-    expect(run).toContain('gh workflow run ci.yml --ref "$branch"');
+    // A dispatched CI run never attaches to the release PR: its `Aggregate CI` is
+    // not the PR's. The PR's own pull_request run is the one, approved below.
+    expect(run).not.toContain('gh workflow run ci.yml');
     expect(run).toContain('gh workflow run release.yml --ref "$tag" -f tag="$tag"');
     expect(run).toContain('gh workflow run images.yml --ref "$ULSP_TAG"');
+    expect(run).toContain('gh workflow run rust-truth.yml --ref "$ULSP_TAG"');
+    expect(run).toContain('for bench in micro.yml perf.yml; do');
+    expect(run).toContain('gh workflow run "$bench" --ref "$ULSP_TAG"');
     const needs = (j: Job | undefined) => (j as { needs?: string } | undefined)?.needs;
     expect(needs(dispatch)).toBe('release-please');
   });
 
-  it('dispatch targets exist: ci.yml, release.yml and images.yml accept workflow_dispatch', async () => {
-    for (const file of ['ci.yml', 'release.yml', 'images.yml']) {
+  it('dispatch targets exist: each accepts workflow_dispatch', async () => {
+    const started = ['release.yml', 'images.yml', 'micro.yml', 'perf.yml'];
+    for (const file of [...started, 'rust-truth.yml']) {
       expect(Object.keys((await workflow(file)).on)).toContain('workflow_dispatch');
     }
   });

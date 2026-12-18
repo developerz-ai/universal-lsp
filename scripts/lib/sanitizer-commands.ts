@@ -18,12 +18,7 @@
  *   parse through every scanner stops being the regression test for this.
  */
 
-export interface CompileCommand {
-  directory: string;
-  file: string;
-  command?: string;
-  arguments?: string[];
-}
+import { argvOf, type CompileCommand } from './compile-commands.ts';
 
 const SUPPRESSES_FUNCTION = /^-fno-sanitize=(?:.*,)?(?:function|undefined|all)(?:,|$)/;
 const KEEPS_FUNCTION = /^-fsanitize=(?:.*,)?(?:function|undefined|all)(?:,|$)/;
@@ -31,33 +26,6 @@ const SCANNER_TARGET = /(?:^|\/)ts_grammar_(.+?)_scanner\.dir\//;
 const FIX =
   "Fix the callee's type instead (cmake/Grammars.cmake force-includes a prototyped " +
   '`<symbol>_external_scanner_create(void)`). Check: scripts/sanitizer-commands.ts';
-
-/**
- * A `command` string split as a POSIX shell would (CMake quotes it that way on
- * Unix): '…' literal, "…" with `\` escapes, a bare `\` escaping one character.
- */
-export function shellWords(command: string): string[] {
-  const words: string[] = [];
-  // Separators are blanks and newlines only, never other Unicode whitespace.
-  const WORD_PART = /'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"|\\([\s\S])|([^ \t\n'"\\]+)|([ \t\n]+)/g;
-  let word: string | null = null;
-  for (const [, single, double, escaped, bare, space] of command.matchAll(WORD_PART)) {
-    if (space !== undefined) {
-      if (word !== null) words.push(word);
-      word = null;
-      continue;
-    }
-    if (escaped === '\n') continue; // a line continuation: joins, starts no word
-    // In "…" a backslash escapes only $ ` " \ and newline (a newline: removed).
-    const quoted = double?.replace(/\\([$`"\\\n])/g, (_, c: string) => (c === '\n' ? '' : c));
-    const part = single ?? quoted ?? escaped ?? bare;
-    word = (word ?? '') + part;
-  }
-  if (word !== null) words.push(word);
-  return words;
-}
-
-const argvOf = (c: CompileCommand) => c.arguments ?? shellWords(c.command ?? '');
 
 /** Every `-include` operand, joined (`-include<path>`) or split (`-include <path>`). */
 function forcedIncludes(argv: string[]): string[] {

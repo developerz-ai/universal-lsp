@@ -72,6 +72,18 @@ function(ulsp_cacheable_pch target)
     endif()
 endfunction()
 
+# Debug info of a Debug build stays beside its object (`x.cpp.dwo`) and out of the link.
+# Every test binary links the whole engine, so each of 200 carried its own copy of it:
+# 18 GB of a 20 GB dev tree, most of the link time and two thirds of its memory. gdb finds
+# the .dwo files by themselves, from the repo root. ELF only; a sanitized build keeps line
+# tables alone, inside (CMakePresets.json), because its reports read them from the binary.
+if(UNIX AND NOT APPLE AND ULSP_SANITIZE STREQUAL "OFF")
+    check_cxx_compiler_flag("-gsplit-dwarf" ULSP_HAS_SPLIT_DWARF)
+    if(ULSP_HAS_SPLIT_DWARF)
+        add_compile_options("$<$<CONFIG:Debug>:-gsplit-dwarf>")
+    endif()
+endif()
+
 # mold, else lld, else the toolchain's default linker. Finding the program is not
 # enough — the compiler driver has to accept `-fuse-ld=<name>` (gcc < 12.1 rejects
 # mold) — so the flag is link-checked before it is used. CMAKE_LINKER_TYPE would
@@ -109,8 +121,9 @@ foreach(linker IN LISTS ulsp_linker_candidates)
     endif()
 endforeach()
 
-# Links are the memory peak of a build. One per 4 GB of RAM keeps a small box out
-# of the OOM killer when ninja reaches twenty test binaries at once. CMake sees the
+# Links are the memory peak of a build. One per 2 GB of RAM keeps a small box out
+# of the OOM killer when ninja reaches twenty test binaries at once: the largest takes
+# 0.6 GB with mold (measured on analysis_resolve_test, 0.8 GB with its debug info). CMake sees the
 # machine's RAM, not a container's cap: bin/dev and bin/check pass the memory they
 # measured (scripts/lib/mem-budget.ts) in ULSP_MEMORY_BUDGET_MIB.
 if(NOT CMAKE_JOB_POOL_LINK)
@@ -121,7 +134,7 @@ if(NOT CMAKE_JOB_POOL_LINK)
         message(FATAL_ERROR
             "ULSP_MEMORY_BUDGET_MIB is '${ulsp_ram_mb}'; it must be a whole number of MiB.")
     endif()
-    math(EXPR ulsp_link_jobs "${ulsp_ram_mb} / 4096")
+    math(EXPR ulsp_link_jobs "${ulsp_ram_mb} / 2048")
     if(ulsp_link_jobs LESS 1)
         set(ulsp_link_jobs 1)
     endif()

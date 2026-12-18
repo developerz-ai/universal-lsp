@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
-import { auditCompileCommands, type CompileCommand, shellWords } from './sanitizer-commands.ts';
+import type { CompileCommand } from './compile-commands.ts';
+import { auditCompileCommands } from './sanitizer-commands.ts';
 
 const SAN = '-fsanitize=address,undefined -fno-sanitize-recover=all';
 const scanner = (id: string, flags = `-include/b/generated/scanner_prototypes/${id}.h ${SAN}`) => ({
@@ -103,25 +104,6 @@ describe('asan compile commands', () => {
     expect(auditCompileCommands([tu('/r/a.cpp')])).toEqual([
       expect.stringContaining('no grammar scanner'),
     ]);
-  });
-
-  it('splits words exactly as a POSIX shell', () => {
-    expect(shellWords(`cc -DNOTE=a\\ b '-DQ=x y' "-I/a b" x"y"'z'`)).toEqual([
-      'cc',
-      '-DNOTE=a b',
-      '-DQ=x y',
-      '-I/a b',
-      'xyz',
-    ]);
-    // Inside "…", a backslash escapes only $ ` " \ and newline; elsewhere it stays.
-    expect(
-      shellWords(String.raw`"g\o.h" "a\"b" "c\\d" "e\$f" "l\
-m"`),
-    ).toEqual([String.raw`g\o.h`, 'a"b', String.raw`c\d`, 'e$f', 'lm']);
-    // A bare backslash-newline joins lines and starts no word.
-    expect(shellWords('cc -include \\\n  /b/p.h -c')).toEqual(['cc', '-include', '/b/p.h', '-c']);
-    // Only blanks and newlines separate words: U+00A0 is part of one.
-    expect(shellWords('cc -I/a b\t-c\nx')).toEqual(['cc', '-I/a b', '-c', 'x']);
   });
 
   it("does not read `g\\o.h` as the go scanner's prototype", () => {

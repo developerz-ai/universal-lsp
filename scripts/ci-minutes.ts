@@ -3,16 +3,14 @@
  * Where the Actions minutes went (plan 101 slice 24, gold-standards cheap-CI
  * checklist): every job that COMPLETED in the report's window — every attempt
  * of a re-run included — rounded up to the minute per job as GitHub bills it,
- * summed per workflow + job. The daily `ci-minutes.yml` writes the table into
- * its job summary; nothing gates on it — it is the number to look at before
- * adding a lane.
+ * summed per workflow + job. Nothing gates on it, and no workflow runs it: it is the number
+ * to look at before adding a lane, and once in a while after.
  *
- * The window is whole UTC days ending at today 00:00Z, so consecutive daily
- * reports tile the timeline whatever minute the cron fires: a job lands in
- * exactly one. Runs are discovered by activity, not creation: a run created
- * days ago and re-run today has jobs in the window, so the listing reaches back
- * DISCOVERY_MS and keeps every run updated inside the window; a run older than
- * that is named as uncounted whenever the listing had more to show.
+ * The window is whole UTC days ending at today 00:00Z, so consecutive reports tile the
+ * timeline: a job lands in exactly one. Runs are discovered by activity, not creation: a run
+ * created days ago and re-run today has jobs in the window, so the listing reaches back
+ * DISCOVERY_MS and keeps every run updated inside the window; a run older than that is named
+ * as uncounted whenever the listing had more to show.
  *
  * Every API request — listing pages and job pages alike — spends one unit of a
  * budget well inside GITHUB_TOKEN's 1000 requests/hour. When it runs out the

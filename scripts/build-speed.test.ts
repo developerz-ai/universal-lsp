@@ -33,6 +33,8 @@ async function fixture() {
       `file(WRITE "${v('CMAKE_BINARY_DIR')}/launcher.txt" "${v('CMAKE_CXX_COMPILER_LAUNCHER')}")`,
       'get_directory_property(link_options LINK_OPTIONS)',
       `file(WRITE "${v('CMAKE_BINARY_DIR')}/link.txt" "${v('ULSP_LINKER')}|${v('link_options')}")`,
+      'get_directory_property(compile_options COMPILE_OPTIONS)',
+      `file(WRITE "${v('CMAKE_BINARY_DIR')}/compile.txt" "${v('compile_options')}")`,
       'get_property(pools GLOBAL PROPERTY JOB_POOLS)',
       `file(WRITE "${v('CMAKE_BINARY_DIR')}/pools.txt" "${v('pools')}")`,
       '',
@@ -67,6 +69,7 @@ async function fixture() {
       launcher: readFileSync(`${dir}/launcher.txt`, 'utf8'),
       linker,
       linkOptions,
+      compileOptions: readFileSync(`${dir}/compile.txt`, 'utf8'),
       pools: readFileSync(`${dir}/pools.txt`, 'utf8'),
     };
   };
@@ -203,13 +206,32 @@ describe('cmake/BuildSpeed.cmake', () => {
     }
   }, 120_000);
 
+  it.skipIf(process.platform !== 'linux')(
+    "keeps a Debug build's debug info out of the link, and a sanitized build's in it",
+    async () => {
+      const { root, configure } = await fixture();
+      try {
+        const [plain, sanitized] = await Promise.all([
+          configure(['-DULSP_SANITIZE=OFF']),
+          configure(['-DULSP_SANITIZE=address,undefined']),
+        ]);
+        expect(plain.compileOptions).toContain('$<$<CONFIG:Debug>:-gsplit-dwarf>');
+        // Its reports read the line tables from the binary.
+        expect(sanitized.compileOptions).not.toContain('-gsplit-dwarf');
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+    120_000,
+  );
+
   it('sizes the link pool from the memory budget, and refuses one that is not a number', async () => {
     const { root, configure } = await fixture();
     try {
       const pool = async (mib: string) =>
         (await configure([], { ULSP_MEMORY_BUDGET_MIB: mib })).pools;
       expect(await Promise.all([pool('10240'), pool('2048')])).toEqual([
-        'ulsp_link=2',
+        'ulsp_link=5',
         'ulsp_link=1',
       ]);
       // No budget (a bare `cmake --preset`): the machine's RAM, as before.

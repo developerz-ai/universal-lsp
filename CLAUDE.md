@@ -131,15 +131,20 @@ Two products, one repo, one direction of dependency.
 
 Three tiers. Run the tightest one that answers your question.
 
-| Tier      | Command                     | Scope                                           | Budget |
-| --------- | --------------------------- | ----------------------------------------------- | ------ |
-| Tightest  | `bin/check --files <paths>` | format + guards for those files                 | < 3s   |
-| Scoped    | `bin/check --changed`       | the affected subsystems, dependents included    | < 30s  |
-| Full gate | `bin/check`                 | everything, sanitizers included — the CI mirror | ~1 min |
+| Tier      | Command                     | Scope                                           | Budget    |
+| --------- | --------------------------- | ----------------------------------------------- | --------- |
+| Tightest  | `bin/check --files <paths>` | format + guards for those files                 | < 3s      |
+| Scoped    | `bin/check --changed`       | the affected subsystems, dependents included    | < 30s     |
+| Full gate | `bin/check`                 | everything, sanitizers included — the CI mirror | 17-47 min |
 
-**Do NOT reflexively run `bin/check`.** It configures four build trees (dev,
-graph-lite standalone, release, asan) and runs the suite twice, once under ASan +
-UBSan. Run it once, before pushing.
+**Do NOT reflexively run `bin/check`.** It configures five build trees (dev, dev-lite,
+graph-lite standalone, release, asan), runs the suite twice, once under ASan + UBSan, and
+clang-tidy on what the change reaches. Run it once, before pushing. A tool it lacks is named
+on its last line: that check ran nowhere yet.
+
+**Before a release: `bin/check --deep`.** Fuzzing, soak, TSan, SCIP ground truth, corpus
+smoke. Hours, and no workflow runs them: nothing on GitHub runs on a schedule. Rust's ground
+truth runs a corpus project's build scripts, so never here: `rust-truth.yml`, at the tag.
 
 **Fail one, fix one.** Stop at the first failure, fix it, re-run only that command.
 Never trust a piped exit code — `cmd | tail; echo $?` reports `tail`'s status.
@@ -163,7 +168,7 @@ bin/dev build-times [N]         # N slowest compiles in build/dev (--trace: cost
 bin/dev clean [preset|--all]    # delete build/<preset>, or all of build/
 bin/dev deps [--offline-check]  # prefetch pinned third-party archives into the CPM cache
 bin/dev doctor [--fix]          # one row per thing that can drift; --fix quarantines stale worktrees
-bin/check [--files … | --changed | --fast]
+bin/check [--files … | --changed | --fast | --deep]
 bin/fmt                         # clang-format --write over tracked C/C++
 bun run scripts/lint/index.ts   # repo guards only
 bun test scripts/               # the guards' own tests + the change detector's

@@ -7,11 +7,14 @@
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { Glob } from 'bun';
 
+import { ccacheEnv } from './lib/ccache-size.ts';
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
 import { attach, run, runOrThrow } from './lib/cmd.ts';
+import { fuzzTargets } from './lib/fuzz.ts';
 import { REPO_ROOT, workingTreeFiles } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
 import { planEnv, planWorkers } from './lib/mem-budget.ts';
+import { runPool } from './lib/pool.ts';
 import { presetNames } from './lib/presets.ts';
 import { languageParams, plainTests, suitesOf } from './lib/suites.ts';
 import { selectTargets } from './lib/test-targets.ts';
@@ -125,12 +128,32 @@ async function listChanges(before: Map<string, string>) {
   }
 }
 
-async function fuzz([target = '', secs = '60']: string[]) {
+async function fuzz([name = '', secs = '60']: string[]) {
   if (!/^[1-9]\d*$/.test(secs))
-    usageExit(`'${secs}' is not a number of seconds`, 'bin/dev fuzz <target> [seconds]');
+    usageExit(`'${secs}' is not a number of seconds`, 'bin/dev fuzz <target>|all [seconds]');
+  const targets = name === 'all' ? fuzzTargets() : [name];
   using held = await lock('fuzz');
   await configure('fuzz', held);
-  await compile('fuzz', held, '--target', target);
+  await compile('fuzz', held, '--target', ...targets);
+  const argvs = targets.map((target) => fuzzArgv(target, secs));
+  // Alone it keeps the terminal. Side by side each takes one core, and its output comes
+  // whole, at its end.
+  if (argvs.length === 1) process.exit(await attach(argvs[0] as string[], REPO_ROOT, held.fds));
+  const codes = await runPool(argvs, planWorkers().build, async (argv) => {
+    step(argv.join(' '));
+    const result = await run(argv, REPO_ROOT, undefined, undefined, held.fds);
+    if (result.code === 0) ok(`${argv[0]}: ${secs} s, no finding`);
+    else {
+      console.error(`${result.stdout}${result.stderr}`.trimEnd());
+      fail(`${argv[0]} exited ${result.code}; its input is in tmp/fuzz/crashes`);
+    }
+    return result.code;
+  });
+  process.exit(codes.some((code) => code !== 0) ? 1 : 0);
+}
+
+/** The command that fuzzes one built target, from every checked-in seed and its own finds. */
+function fuzzArgv(target: string, secs: string): string[] {
   const built = new Glob(`build/fuzz/tests/**/${target}`).scanSync({ cwd: REPO_ROOT });
   const binary = [...built].find((path) => (statSync(`${REPO_ROOT}/${path}`).mode & 0o100) !== 0);
   if (binary === undefined) {
@@ -143,13 +166,7 @@ async function fuzz([target = '', secs = '60']: string[]) {
     .map((part) => `tests/${part}/fuzz/corpus/${target}`)
     .filter((dir) => existsSync(`${REPO_ROOT}/${dir}`));
   const limits = [`-max_total_time=${secs}`, '-close_fd_mask=2'];
-  process.exit(
-    await attach(
-      [binary, ...limits, '-artifact_prefix=tmp/fuzz/crashes/', `tmp/fuzz/${target}`, ...seeds],
-      REPO_ROOT,
-      held.fds,
-    ),
-  );
+  return [binary, ...limits, '-artifact_prefix=tmp/fuzz/crashes/', `tmp/fuzz/${target}`, ...seeds];
 }
 
 /**
@@ -254,8 +271,10 @@ export const COMMANDS: Command[] = [
     },
   },
   {
-    usage: 'bin/dev fuzz <target> [seconds]',
-    about: 'one libFuzzer target under ASan + UBSan for 60 s; crashes land in tmp/fuzz/crashes',
+    usage: 'bin/dev fuzz <target>|all [seconds]',
+    about:
+      'one libFuzzer target under ASan + UBSan for 60 s, or every one side by side; ' +
+      'crashes land in tmp/fuzz/crashes',
     args: [1, 2],
     builds: true,
     run: ({ args }) => fuzz(args),
@@ -367,6 +386,6 @@ if (import.meta.main) {
   // `bin/dev run ulsp --help` asks ulsp: of a raw command's arguments only the first can be ours.
   const own = command.raw ? argv.slice(0, 1).filter((arg) => wantsHelp([arg])) : argv;
   const parsed = cli(command, own);
-  if (command.builds) Object.assign(process.env, planEnv(planWorkers()));
+  if (command.builds) Object.assign(process.env, planEnv(planWorkers()), await ccacheEnv());
   await command.run(parsed, argv);
 }

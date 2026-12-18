@@ -9,6 +9,7 @@ import {
   compileFlags,
   entriesInTree,
   fileHasher,
+  likelyStale,
   splitIncludeTrace,
   TIDY_CACHE_DIR,
   TidyCache,
@@ -313,6 +314,23 @@ describe('TidyCache', () => {
     expect(await cache().exportTo(['src/b.cpp', 'src/none.cpp'], join(root, 'out'))).toBe(1);
     expect(await readdir(join(root, 'out'))).toHaveLength(1);
     expect(await readdir(join(root, 'cache'))).toHaveLength(2);
+  });
+
+  it('likelyStale names the files with no entry or with an input that changed', async () => {
+    await tree({ ...FILES, 'src/b.cpp': 'int b;\n', 'build/dev/made.inc': '1\n' });
+    const stale = () =>
+      likelyStale(join(root, 'cache'), root, ['src/a.cpp', 'src/b.cpp'], fileHasher());
+    expect(await stale()).toEqual(['src/a.cpp', 'src/b.cpp']);
+    await cache().store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
+    await cache().store('src/b.cpp', [join(root, 'build/dev/made.inc')], CLEAN);
+    expect(await stale()).toEqual([]);
+    // Before anything is configured, what the build generates is not there to compare.
+    await rm(join(root, 'build'), { recursive: true });
+    expect(await stale()).toEqual([]);
+    await tree({ 'inc/a.hpp': 'int a; // edited\n' });
+    expect(await stale()).toEqual(['src/a.cpp']);
+    await rm(join(root, 'inc/a.hpp'));
+    expect(await stale()).toEqual(['src/a.cpp']);
   });
 
   it('resolves a relative trace path where the file compiles, or stores nothing', async () => {

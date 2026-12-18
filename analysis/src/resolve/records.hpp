@@ -45,8 +45,10 @@ std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::
 /// them can be a file. `*` too; nothing of `import m as n`.
 std::vector<std::string_view> python_members(const extract::FileFacts& facts, std::uint32_t i);
 
+inline constexpr std::string_view kDefaultExport = "default";
+
 /// What the module calls the name import `i` binds as `bound`; empty when it is the
-/// module itself, or not told.
+/// module itself, or not told. kDefaultExport for its default, whatever that is named.
 std::string_view exported_name(const extract::FileFacts& facts, std::uint32_t i,
                                std::string_view bound);
 

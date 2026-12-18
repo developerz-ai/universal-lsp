@@ -9,6 +9,7 @@
 #include <array>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -93,23 +94,83 @@ Blocks blocks_of(Text language) {
     return {{}, false};
 }
 
+/// The names a Python import binds: `pkg` of `import pkg.sub`, `m` of `import x as m`,
+/// `f` of `from x import f`.
+std::vector<Text> python_bound(TSNode statement, Text source) {
+    std::vector<Text> out;
+    const auto from = field(statement, "module_name");
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(statement); ++i) {
+        const auto name = ts_node_named_child(statement, i);
+        if (!ts_node_is_null(from) && ts_node_eq(name, from)) {
+            continue;
+        }
+        if (type_of(name) == "aliased_import") {
+            out.push_back(parse::node_text(field(name, "alias"), source));
+        } else if (type_of(name) == "dotted_name") {
+            out.push_back(parse::node_text(ts_node_named_child(name, 0), source));
+        }
+    }
+    return out;
+}
+
+/// Python: `global` or `nonlocal` (the statement's type) of one of `names` in the
+/// body of one function or class, nested functions and classes left out; empty for none.
+Text python_declared(TSNode body, std::span<const Text> names, Text source) {
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(body); ++i) {
+        const auto child = ts_node_named_child(body, i);
+        const auto is = type_of(child);
+        if (is == "function_definition" || is == "class_definition" ||
+            is == "decorated_definition") {
+            continue;
+        }
+        if (is == "global_statement" || is == "nonlocal_statement") {
+            for (std::uint32_t k = 0; k < ts_node_named_child_count(child); ++k) {
+                const auto declared = parse::node_text(ts_node_named_child(child, k), source);
+                if (std::ranges::find(names, declared) != names.end()) {
+                    return is;
+                }
+            }
+        } else if (const auto inner = python_declared(child, names, source); !inner.empty()) {
+            return inner;
+        }
+    }
+    return {};
+}
+
 } // namespace
 
-Span visible_span(TSNode statement, Text language) {
+Span visible_span(TSNode statement, Text language, Text source) {
     if (script(language) && type_of(statement) == "variable_declaration") {
         return function_of(statement);
+    }
+    // `for (let x = ...;;)`: the loop's own, not the block's it stands in.
+    if (const auto loop = parse::parent_of(statement);
+        script(language) && type_of(loop) == "for_statement") {
+        return {ts_node_start_byte(loop), ts_node_end_byte(loop)};
     }
     const auto blocks = blocks_of(language);
     if (blocks.types.empty()) {
         return {};
     }
+    std::vector<Text> names; // Python's, read at its first function or class
+    bool nonlocal = false;
     for (auto up = parse::parent_of(statement); !ts_node_is_null(up); up = parse::parent_of(up)) {
         if (std::ranges::find(blocks.types, type_of(up)) == blocks.types.end()) {
             continue;
         }
         if (language == "python") { // an `if` or a `try` is no scope
             const auto around = type_of(parse::parent_of(up));
-            if (around != "function_definition" && around != "class_definition") {
+            if (around != "function_definition" && (around != "class_definition" || nonlocal)) {
+                continue;
+            }
+            // `global f` binds the module's `f`; `nonlocal f` the function's around.
+            names = names.empty() ? python_bound(statement, source) : names;
+            const auto declared = python_declared(up, names, source);
+            if (declared == "global_statement") {
+                return {};
+            }
+            nonlocal = declared == "nonlocal_statement";
+            if (nonlocal) {
                 continue;
             }
         }
@@ -135,8 +196,8 @@ Text exported_name(TSNode name, Text source) {
                type_of(key) == "property_identifier") {
         from = key;
     }
-    const auto text = ts_node_is_null(from) ? Text{} : parse::node_text(from, source);
-    return text == "default" ? Text{} : text; // it has a name of its own there
+    // `default` stays: which definition that is, the module alone says.
+    return ts_node_is_null(from) ? Text{} : parse::node_text(from, source);
 }
 
 } // namespace ulsp::analysis::extract::detail

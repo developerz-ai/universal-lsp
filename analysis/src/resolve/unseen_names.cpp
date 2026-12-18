@@ -3,6 +3,7 @@
 // a rule of the language (plugins' `receivers.unseen_names`). `Event` in a
 // TypeScript module is the DOM's, however unique another module's `Event` is.
 #include "lookup.hpp"
+#include "python_scopes.hpp"
 #include "records.hpp"
 
 namespace ulsp::analysis::resolve {
@@ -32,6 +33,9 @@ bool value(DefKind kind) {
 Lookup::Reach Lookup::unseen(const NameEntry& e, std::uint32_t enclosing) const {
     const auto& there = rec(e.ref.file);
     const auto& facts = there.surface();
+    if (python_class_attribute(self_.language, facts.defs, e.ref.def)) {
+        return Reach::no; // `class Outer: class str` is no bare `str` past Outer's body
+    }
     const auto visibility = facts.defs.visibility[e.ref.def];
     if (visibility == Visibility::global) {
         return Reach::yes;

@@ -89,6 +89,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_inherited_test.cpp resolve_swift_test.cpp resolve_csharp_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp locals_test.cpp
             language_names_test.cpp resolve_member_or_else_test.cpp scoped_rows_test.cpp
+            import_bindings_test.cpp
             resolve_type_parameters_test.cpp
             resolve_cpp_receivers_test.cpp resolve_cpp_receiver_doubt_test.cpp
     LINK    ulsp::analysis)

@@ -92,7 +92,11 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
             found.push_back(ref);
         }
     }
-    return Outcome::of(std::move(found), Provenance::resolved);
+    auto o = Outcome::of(std::move(found), Provenance::resolved);
+    if (walk.guessed) {
+        o.demote();
+    }
+    return o;
 }
 
 void Lookup::follow(std::uint64_t statement) {
@@ -151,8 +155,13 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
                 out.missing.push_back(key);
             }
             const std::vector<FileId> targets = it->second; // the recursion may rehash the map
-            // `export { f as run } from`: there it is `f`.
-            const auto there = exported_name(r.surface(), i, name);
+            // `export { f as run } from`: there it is `f`. `export { default as run }`:
+            // the default is most likely called `run` there too, unproven.
+            auto there = exported_name(r.surface(), i, name);
+            if (there == kDefaultExport) {
+                out.guessed = true;
+                there = name;
+            }
             const auto next = there.empty() || there == name ? sid : ws_.strings.intern(there);
             if (next != sid) {
                 out.names.push_back(next);

@@ -375,8 +375,10 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
     const auto& defs = facts_.defs;
     bool innermost = true; // the one class whose methods a bare Ruby name reaches
     for (auto scope = enclosing; scope != extract::kNone; scope = defs.parent[scope]) {
-        if (!class_like(defs.kind[scope])) {
-            continue;
+        if (!class_like(defs.kind[scope]) ||
+            (self_.language == "python" &&
+             python_class_skipped(defs, enclosing, [&](std::uint32_t p) { return p == scope; }))) {
+            continue; // a method does not see its class body's names bare
         }
         std::string q(facts_.str(defs.qualified_name[scope]));
         q += self_.sep;

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <string>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -21,6 +22,23 @@ TSNode field(TSNode node, Text name) {
     return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
 }
 
+/// The dotted name a type is spelled with, from its identifiers alone: `java . lang .
+/// Integer` is `java.lang.Integer`. Empty when anything else is in it (an annotation).
+std::string dotted(TSNode type, Text source) {
+    if (kind(type) == "type_identifier") {
+        return std::string(parse::node_text(type, source));
+    }
+    std::string name;
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(type); ++i) {
+        const auto part = dotted(ts_node_named_child(type, i), source);
+        if (part.empty()) {
+            return {};
+        }
+        name.append(name.empty() ? "" : ".").append(part);
+    }
+    return name;
+}
+
 } // namespace
 
 JavaSwitches::Type JavaSwitches::type_of(TSNode type, TSNode value) const {
@@ -32,7 +50,11 @@ JavaSwitches::Type JavaSwitches::type_of(TSNode type, TSNode value) const {
     if (spelled != "type_identifier" && spelled != "scoped_type_identifier") {
         return Type::unknown;
     }
-    auto name = parse::node_text(type, source_);
+    auto spelling = dotted(type, source_);
+    Text name = spelling;
+    if (name.empty()) {
+        return Type::unknown;
+    }
     if (name == "var") {
         const auto given = kind(value);
         return given == "string_literal" || given == "character_literal" ||
@@ -79,8 +101,11 @@ void JavaSwitches::read_declarations(TSNode root) {
             for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
                 if (const auto one = ts_node_named_child(node, i);
                     kind(one) == "variable_declarator") {
+                    // A local is visible from its own declarator on, not from its
+                    // statement's start: `int a = switch (n) { case MAX -> 1; }, MAX = 2;`.
                     declare(field(one, "name"), type_of(field(node, "type"), field(one, "value")),
-                            scope, member ? ts_node_start_byte(scope) : begin, member);
+                            scope, member ? ts_node_start_byte(scope) : ts_node_start_byte(one),
+                            member);
                 }
             }
         } else if (type == "formal_parameter") {

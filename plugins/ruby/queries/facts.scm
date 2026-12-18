@@ -43,7 +43,7 @@
 ; by Class.new, Module.new, Struct.new or Data.define (`::Class.new` too) and
 ; no other call (`Class.tap { ... }` runs in the class around it), or one run
 ; on another object (`x.instance_eval { ... }` and its kin; `self.class_eval`,
-; `(self).class_eval` too, comments in the parentheses or not, runs in the
+; `(self).class_eval` too, with any `#` or `=begin` comments, runs in the
 ; class around it, like a bare
 ; `class_eval`). An `include`
 ; anywhere in it is no enclosing class's (extraction). `X = Struct.new do`
@@ -59,7 +59,7 @@
   method: (identifier) @_define (#eq? @_define "define")
   block: (_) @scope.other_self)
 (call
-  receiver: (_) @_on (#not-match? @_on "^([(\\s]|#[^\\n]*\\n)*self([)\\s]|#[^\\n]*(\\n|$))*$")
+  receiver: (_) @_on (#not-match? @_on "^([(\\s]|#[^\\n]*(\\n|$)|=begin[\\s\\S]*?\\n=end[^\\n]*(\\n|$))*self([)\\s]|#[^\\n]*(\\n|$)|=begin[\\s\\S]*?\\n=end[^\\n]*(\\n|$))*$")
   method: (identifier) @_eval (#any-of? @_eval "instance_eval" "instance_exec" "class_eval"
     "class_exec" "module_eval" "module_exec")
   block: (_) @scope.other_self)

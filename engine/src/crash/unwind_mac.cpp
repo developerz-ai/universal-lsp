@@ -22,6 +22,7 @@ struct Registers {
     std::uintptr_t pc = 0;
     std::uintptr_t lr = 0; // 0 where the architecture has none
     std::uintptr_t fp = 0;
+    std::uintptr_t sp = 0;
 };
 
 Registers registers_of(const ucontext_t& context) noexcept {
@@ -29,9 +30,11 @@ Registers registers_of(const ucontext_t& context) noexcept {
 #if defined(__aarch64__)
     return {static_cast<std::uintptr_t>(__darwin_arm_thread_state64_get_pc(s)),
             static_cast<std::uintptr_t>(__darwin_arm_thread_state64_get_lr(s)),
-            static_cast<std::uintptr_t>(__darwin_arm_thread_state64_get_fp(s))};
+            static_cast<std::uintptr_t>(__darwin_arm_thread_state64_get_fp(s)),
+            static_cast<std::uintptr_t>(__darwin_arm_thread_state64_get_sp(s))};
 #else
-    return {static_cast<std::uintptr_t>(s.__rip), 0, static_cast<std::uintptr_t>(s.__rbp)};
+    return {static_cast<std::uintptr_t>(s.__rip), 0, static_cast<std::uintptr_t>(s.__rbp),
+            static_cast<std::uintptr_t>(s.__rsp)};
 #endif
 }
 
@@ -90,6 +93,14 @@ void unwind(void* context, const Module& module, Frames& out) noexcept {
     std::uintptr_t fp = start.fp;
     if (!module.has_code(start.pc) && module.has_code(start.lr)) {
         out.add(start.lr - 1); // a leaf of the system's, or a call through null
+    }
+    // x86-64 has no link register: a call through null pushed its return address,
+    // and the callee never ran to push a frame, so the caller is at the stack's top
+    // and the frame pointer is still the caller's.
+    std::uintptr_t returned = 0;
+    if (start.pc == 0 && start.lr == 0 && read_memory(start.sp, &returned, sizeof(returned)) &&
+        module.has_code(returned)) {
+        out.add(returned - 1);
     }
     while (fp != 0 && fp % sizeof(void*) == 0 && out.count < max_frames) {
         std::array<std::uintptr_t, 2> record{}; // the caller's frame pointer, the return address

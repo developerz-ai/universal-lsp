@@ -43,11 +43,32 @@ TEST(EngineError, ASourceFileIsRepositoryRelativeHoweverTheBuildSpelledIt) {
     EXPECT_EQ(repo_relative("../../engine/src/a.cpp"), "engine/src/a.cpp");
     EXPECT_EQ(repo_relative("./../tests/x.cpp"), "tests/x.cpp");
     EXPECT_EQ(repo_relative("engine/src/a.cpp"), "engine/src/a.cpp");
-    EXPECT_EQ(repo_relative("/abs/engine/src/a.cpp"), "/abs/engine/src/a.cpp");
-    EXPECT_EQ(repo_relative("..."), "...");
     // A Windows build spells the same paths with backslashes.
     EXPECT_EQ(repo_relative("..\\..\\engine\\src\\a.cpp"), "engine/src/a.cpp");
     EXPECT_EQ(repo_relative(".\\engine\\src\\a.cpp"), "engine/src/a.cpp");
+    // Nothing that is not provably a path in this repository: a build without the
+    // prefix map would otherwise put its builder's home directory in crash files.
+    EXPECT_EQ(repo_relative("/home/alice/src/engine/src/a.cpp"), "unknown");
+    EXPECT_EQ(repo_relative("C:\\Users\\alice\\engine\\src\\a.cpp"), "unknown");
+    EXPECT_EQ(repo_relative("..."), "unknown");
+    EXPECT_EQ(repo_relative("vendor/x.cpp"), "unknown");
+    EXPECT_EQ(repo_relative("engine/../../../home/alice/a.cpp"), "unknown");
+    EXPECT_EQ(repo_relative("engine/src/a b.cpp"), "unknown");
+    EXPECT_EQ(repo_relative("engine/src/a.txt"), "unknown");
+    for (const char* ours : {"analysis/src/a.cpp", "daemon/main.cpp", "cli/main.cpp",
+                             "tests/engine/x_test.cpp", "engine/include/engine/a.hpp"}) {
+        EXPECT_EQ(repo_relative(ours), ours);
+    }
+}
+
+TEST(EngineError, ASourcePlaceIsAFileOfOursAndALine) {
+    using ulsp::core::is_source_place;
+    EXPECT_TRUE(is_source_place("engine/src/cache/x.cpp:12"));
+    EXPECT_FALSE(is_source_place("unknown:12"));
+    EXPECT_FALSE(is_source_place("engine/src/cache/x.cpp"));
+    EXPECT_FALSE(is_source_place("engine/src/cache/x.cpp:"));
+    EXPECT_FALSE(is_source_place("engine/src/cache/x.cpp:1a"));
+    EXPECT_FALSE(is_source_place("/home/alice/engine/x.cpp:3"));
 }
 
 TEST(EngineError, OnlyABugOfOursAsksForAReport) {

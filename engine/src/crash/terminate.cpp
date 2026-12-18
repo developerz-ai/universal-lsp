@@ -7,7 +7,7 @@
 #include "engine/core/handles.hpp"
 
 #include <array>
-#include <cstdio>
+#include <chrono>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -16,6 +16,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <typeinfo>
 #include <variant>
 
@@ -70,15 +71,31 @@ void describe(State& s, const std::exception& e) {
     }
     const bool literal = message_is_literal(typeid(e));
     s.exception << "\nmessage: " << (literal ? e.what() : "withheld (it may name a file)") << "\n";
-    std::fprintf(stderr, "ulsp: uncaught %s: %s\n", type.c_str(), e.what());
+    (void)say("ulsp: uncaught " + type + ": " + e.what() + "\n"); // never waits on stderr
 }
 
 } // namespace
 
+Termination claim_termination() noexcept {
+    const std::uint64_t me = this_thread_id();
+    std::uint64_t owner = 0;
+    if (state().terminating.compare_exchange_strong(owner, me)) {
+        return Termination::first;
+    }
+    return owner == me ? Termination::again : Termination::other;
+}
+
 void on_terminate() noexcept {
     State& s = state();
-    std::uint64_t nobody = 0;
-    if (s.terminating.compare_exchange_strong(nobody, this_thread_id())) {
+    const Termination claim = claim_termination();
+    if (claim == Termination::other) {
+        // The first thread's abort ends the process with its record; an abort
+        // here could come first and be recorded without that thread's exception.
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::hours{1});
+        }
+    }
+    if (claim == Termination::first) {
         capture_here(s.terminate_frames);
         if (const std::exception_ptr thrown = std::current_exception()) {
             try {

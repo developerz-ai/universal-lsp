@@ -38,11 +38,13 @@ add_library(ulsp_engine
     src/core/private_publish.cpp
     src/core/shell_word.cpp
     src/core/metrics.cpp
+    src/core/owned_file.cpp
     src/core/stdio.cpp
     src/core/strand.cpp
     src/core/string_store.cpp
     src/core/thread_pool.cpp
     src/crash/build.cpp
+    src/crash/fields.cpp
     src/crash/files.cpp
     src/crash/record.cpp
     src/crash/terminate.cpp

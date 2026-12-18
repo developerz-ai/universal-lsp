@@ -154,7 +154,8 @@ TEST_F(CrashHandler, AnUncaughtEngineErrorSaysWhereItWasMadeAndKeepsItsMessageLo
     const CrashFile& f = c.files[0];
     EXPECT_TRUE(f.field("exception").ends_with("(io)")) << c.raw;
     EXPECT_TRUE(f.field("thrown_at").find("crash/probe.cpp:") != std::string_view::npos) << c.raw;
-    EXPECT_EQ(f.field("message"), "withheld (it may name a file)");
+    EXPECT_NE(c.raw.find("\nmessage: withheld (it may name a file)\n"), std::string::npos) << c.raw;
+    EXPECT_EQ(f.field("message"), "") << "free text stays in the file";
     EXPECT_EQ(c.raw.find("canary"), std::string::npos) << c.raw;
     EXPECT_NE(c.err.find("zq-canary.ts"), std::string::npos) << "the terminal still says it";
 }
@@ -170,7 +171,8 @@ TEST_F(CrashHandler, AStandardLibraryMessageIsKept) {
     const Crash c = crash("std-error");
     expect_crashing_function(c);
     EXPECT_EQ(c.files[0].field("exception"), "std::out_of_range");
-    EXPECT_EQ(c.files[0].field("message"), "map::at");
+    EXPECT_NE(c.raw.find("\nmessage: map::at\n"), std::string::npos) << c.raw;
+    EXPECT_EQ(c.files[0].field("message"), "") << "free text stays in the file";
 }
 
 TEST_F(CrashHandler, RunningOutOfDescriptorsDoesNotLoseTheFile) {

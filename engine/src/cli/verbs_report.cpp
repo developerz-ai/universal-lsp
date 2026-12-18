@@ -4,6 +4,7 @@
 #include "cli/verbs.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/cache/marker.hpp"
+#include "engine/core/owned_file.hpp"
 #include "engine/crash/files.hpp"
 #include "engine/index/index_stats.hpp"
 #include "engine/render/text_frame.hpp"
@@ -12,10 +13,9 @@
 #include <chrono>
 #include <cstdlib>
 #include <format>
-#include <fstream>
+#include <memory>
 #include <optional>
 #include <random>
-#include <system_error>
 
 namespace ulsp::cli {
 namespace {
@@ -43,46 +43,43 @@ report::Redactor redactor() {
     return {home, user};
 }
 
-/// `--out`, or a new name in the current directory.
+/// `--out`, or a new name in the current directory. Whether something is there is
+/// decided by creating the file (Writer), never by a check before it.
 fs::path destination(const Session& s) {
     const auto now = std::chrono::floor<std::chrono::seconds>(s.env().clock.wall_now());
     const fs::path named =
         s.args().value("--out").value_or(std::format("ulsp-report-{:%Y%m%d-%H%M%S}.md", now));
-    const fs::path file = named.is_relative() ? s.env().cwd / named : named;
-    std::error_code ec;
-    if (fs::exists(fs::symlink_status(file, ec))) {
-        throw UsageError("'" + file.string() + "' exists", "pass --out with a new file name");
-    }
-    return file;
+    return named.is_relative() ? s.env().cwd / named : named;
 }
 
-/// The report file, written as it is put together: the index comes last, because
-/// reading a damaged one may be what crashes, and then the rest is on disk.
+/// The report file, created exclusively and written as it is put together: the
+/// index comes last, because reading a damaged one may be what crashes, and then
+/// the rest is on disk.
 class Writer {
 public:
-    explicit Writer(const fs::path& file) : file_(file), out_(file, std::ios::binary) {}
+    explicit Writer(const fs::path& file) : file_(create(file)) {}
 
     void section(std::string_view title, std::string_view text) {
-        out_ << "\n## " << title << "\n\n" << text;
-        check();
+        file_->write("\n## ");
+        file_->write(title);
+        file_->write("\n\n");
+        file_->write(text);
     }
 
-    void heading(std::string_view text) {
-        out_ << text;
-        check();
-    }
+    void heading(std::string_view text) { file_->write(text); }
+
+    void finish() { file_->close(); }
 
 private:
-    void check() {
-        out_.flush();
-        if (!out_) {
-            throw core::IoError("ulsp report", "cannot write " + file_.string(),
-                                "pass --out with a file in a writable directory");
+    static std::unique_ptr<core::NewFile> create(const fs::path& file) {
+        try {
+            return std::make_unique<core::NewFile>(file);
+        } catch (const core::FileExists&) {
+            throw UsageError("'" + file.string() + "' exists", "pass --out with a new file name");
         }
     }
 
-    const fs::path& file_;
-    std::ofstream out_;
+    std::unique_ptr<core::NewFile> file_;
 };
 
 std::string index_text(Session& s, const report::Redactor* names) {
@@ -152,6 +149,7 @@ Answer verb_report(Session& s) {
                     "\n- marker: " +
                     (cache::usable(cache::read_marker(s.root())) ? "complete" : "not usable") +
                     "\n" + index_text(s, names));
+    out.finish();
 
     const crash::CrashFile* const newest = crashes.empty() ? nullptr : &crashes.front();
     const std::string url = report::issue_url(newest);

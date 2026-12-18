@@ -1,14 +1,29 @@
 // The parts of a crash file that need no crash: formatting, reading back, the notice.
 #include "../core/temp_dir.hpp"
+#include "crash/fields.hpp"
 #include "crash/record.hpp"
 #include "engine/crash/build.hpp"
 #include "engine/crash/files.hpp"
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#if !defined(_WIN32)
+#include "engine/core/handles.hpp"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -79,6 +94,69 @@ TEST(CrashFiles, ReadingBackKeepsOnlyWhatAHandlerWrites) {
     EXPECT_EQ(f.frames, (std::vector<std::string>{"0x1f", "outside"}));
 }
 
+// Every value has the shape of what a handler writes for its key, or it is dropped.
+TEST(CrashFiles, EachFieldIsCheckedAgainstItsOwnShape) {
+    using crash::detail::well_formed;
+    const std::vector<std::pair<std::string_view, std::vector<std::string_view>>> good{
+        {"version", {"0.5.0", "1.2.3-rc.1"}},
+        {"commit", {"unknown", "abc1234", "0e2ed91fdeadbeef0e2ed91fdeadbeef0e2ed91f"}},
+        {"build", {"unknown", "223735796294bbb5768df9638128c440952fd46c"}},
+        {"platform", {"linux-x64", "darwin-arm64", "windows-x64", "unknown"}},
+        {"time", {"2026-12-16T21:30:00Z"}},
+        {"uptime_ms", {"0", "186"}},
+        {"signal", {"SIGSEGV (11)", "ACCESS_VIOLATION (3221225477)"}},
+        {"fault", {"0x18", "high"}},
+        {"exception",
+         {"std::bad_alloc", "ulsp::core::IoError (io)", "class std::out_of_range",
+          "ulsp::core::CodedError<(ulsp::core::ErrorCode)3> (io)", "not a std::exception",
+          "none (std::terminate called)"}},
+        {"thrown_at", {"engine/src/cache/x.cpp:12"}},
+        {"process", {"cli", "daemon", "runner", "shim"}},
+        {"verb", {"report", "daemon-status"}},
+        {"thread", {"main", "background worker", "workspace host"}},
+        {"request", {"textDocument/hover", "$/cancelRequest", "explore"}},
+        {"language", {"go", "c_sharp", "cpp"}}};
+    for (const auto& [key, values] : good) {
+        for (const auto value : values) {
+            EXPECT_TRUE(well_formed(key, value)) << key << ": " << value;
+        }
+    }
+    // A home path, a user's word or free text, each where a handler writes none.
+    const std::vector<std::pair<std::string_view, std::string_view>> bad{
+        {"version", "/home/alice/x"},
+        {"version", std::string_view("0.5.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")},
+        {"commit", "ann"},
+        {"build", "home"},
+        {"platform", "ann-x64"},
+        {"time", "2026-12-16 21:30"},
+        {"uptime_ms", "12a"},
+        {"signal", "SIGSEGV"},
+        {"signal", "ann (1)"},
+        {"fault", "0x2121797261636E61z"},
+        {"exception", "/home/alice/secret.txt"},
+        {"exception", "my secret plans"},
+        {"thrown_at", "/home/alice/engine/x.cpp:3"},
+        {"message", "out of range"},
+        {"message", "/home/alice/secret.txt"},
+        {"process", "ann"},
+        {"verb", "/home/alice"},
+        {"thread", "/home/alice"},
+        {"request", "/home/alice/secret.txt"},
+        {"language", "/home/alice"},
+        {"secret", "x"}};
+    for (const auto& [key, value] : bad) {
+        EXPECT_FALSE(well_formed(key, value)) << key << ": " << value;
+    }
+}
+
+TEST(CrashFiles, AMessageNeverLeavesTheCrashFile) {
+    const auto f =
+        crash::parse_crash_file("crash-1-2.txt", "ulsp crash 1\nexception: std::out_of_range\n"
+                                                 "message: /home/alice/secret.txt\nframes:\nend\n");
+    EXPECT_EQ(f.field("exception"), "std::out_of_range");
+    EXPECT_EQ(f.field("message"), "");
+}
+
 TEST(CrashFiles, AWindowsLineEndingReadsAsTheLineItEnds) {
     const auto f = crash::parse_crash_file(
         "crash-1-2.txt", "ulsp crash 1\r\nversion: 1.2.3\r\nframes:\r\n  0x1f\r\nend\r\n");
@@ -92,6 +170,7 @@ TEST(CrashFiles, ACrashIsToldOnce) {
     EXPECT_EQ(crash::new_crash_notice(dir), std::nullopt);
     EXPECT_FALSE(std::filesystem::exists(dir));
     std::filesystem::create_directories(dir);
+    std::filesystem::permissions(dir, std::filesystem::perms::owner_all); // as a handler makes it
     std::ofstream(dir / "crash-1000000001-5.txt")
         << "ulsp crash 1\ntime: 2026-12-16T21:30:00Z\nsignal: SIGSEGV (11)\nprocess: daemon\n";
     EXPECT_EQ(crash::new_crash_notice(dir),
@@ -101,6 +180,85 @@ TEST(CrashFiles, ACrashIsToldOnce) {
     std::ofstream(dir / "crash-1000000002-5.txt") << "ulsp crash 1\n";
     EXPECT_TRUE(crash::new_crash_notice(dir).has_value());
 }
+
+#if !defined(_WIN32)
+TEST(CrashFiles, TheToldMarkerNeverWritesThroughALink) {
+    const TempDir scratch;
+    const auto dir = crash::crash_dir(scratch.path());
+    std::filesystem::create_directories(dir);
+    std::filesystem::permissions(dir, std::filesystem::perms::owner_all);
+    std::ofstream(scratch.path() / "victim") << "victim";
+    std::filesystem::create_symlink(scratch.path() / "victim", dir / "told");
+    std::ofstream(dir / "crash-1000000001-5.txt") << "ulsp crash 1\n";
+    EXPECT_TRUE(crash::new_crash_notice(dir).has_value());
+    std::ifstream victim(scratch.path() / "victim");
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(victim), {}), "victim");
+    EXPECT_FALSE(std::filesystem::is_symlink(dir / "told"));
+    EXPECT_EQ(crash::new_crash_notice(dir), std::nullopt) << "told once, through the new file";
+}
+
+TEST(CrashFiles, NothingIsToldThroughADirectoryOthersCanWrite) {
+    const TempDir scratch;
+    const auto dir = crash::crash_dir(scratch.path());
+    std::filesystem::create_directories(dir);
+    std::filesystem::permissions(dir, std::filesystem::perms::owner_all |
+                                          std::filesystem::perms::others_write);
+    std::ofstream(dir / "crash-1000000001-5.txt") << "ulsp crash 1\n";
+    EXPECT_EQ(crash::new_crash_notice(dir), std::nullopt);
+    EXPECT_FALSE(std::filesystem::exists(dir / "told"));
+}
+
+TEST(CrashFiles, AFifoWithACrashNameIsSkippedNotWaitedOn) {
+    const TempDir scratch;
+    const auto dir = crash::crash_dir(scratch.path());
+    std::filesystem::create_directories(dir);
+    std::filesystem::permissions(dir, std::filesystem::perms::owner_all);
+    std::ofstream(dir / "crash-1000000001-5.txt") << "ulsp crash 1\nprocess: cli\n";
+    // No writer will ever open it: a blocking open would hang here.
+    ASSERT_EQ(::mkfifo((dir / "crash-1000000002-5.txt").c_str(), 0600), 0);
+    const auto files = crash::read_crash_files(dir);
+    ASSERT_EQ(files.size(), 1U);
+    EXPECT_EQ(files.front().field("process"), "cli");
+    EXPECT_TRUE(crash::new_crash_notice(dir).has_value()); // of the newest regular one
+}
+#endif
+
+TEST(CrashTerminate, TheFirstTerminatingThreadOwnsTheRecord) {
+    auto& terminating = detail::state().terminating;
+    ASSERT_EQ(terminating.load(), 0U);
+    EXPECT_EQ(detail::claim_termination(), detail::Termination::first);
+    EXPECT_EQ(detail::claim_termination(), detail::Termination::again);
+    detail::Termination second = detail::Termination::first;
+    std::thread([&] { second = detail::claim_termination(); }).join();
+    EXPECT_EQ(second, detail::Termination::other);
+    EXPECT_EQ(terminating.load(), detail::this_thread_id()) << "the first keeps it";
+    terminating.store(0);
+}
+
+#if !defined(_WIN32)
+// A reader that stopped reading: the crash note must give up, not wait for it.
+TEST(CrashSay, AFullPipeIsNotWaitedOn) {
+    std::array<int, 2> ends{};
+    ASSERT_EQ(::pipe(ends.data()), 0);
+    const ulsp::core::UniqueFd reader(ends[0]);
+    const ulsp::core::UniqueFd writer(ends[1]);
+    const int flags = ::fcntl(writer.get(), F_GETFL);
+    ASSERT_EQ(::fcntl(writer.get(), F_SETFL, flags | O_NONBLOCK), 0);
+    const std::string block(4096, 'x');
+    while (::write(writer.get(), block.data(), block.size()) > 0) {
+    }
+    ASSERT_EQ(::fcntl(writer.get(), F_SETFL, flags), 0) << "blocking again, as stderr is";
+    EXPECT_FALSE(detail::say_to(writer.get(), "ulsp: crashed\n"));
+
+    std::array<int, 2> open_ends{};
+    ASSERT_EQ(::pipe(open_ends.data()), 0);
+    const ulsp::core::UniqueFd open_reader(open_ends[0]);
+    const ulsp::core::UniqueFd open_writer(open_ends[1]);
+    EXPECT_TRUE(detail::say_to(open_writer.get(), std::string(10000, 'y')));
+    std::string got(10001, '\0');
+    EXPECT_EQ(::read(open_reader.get(), got.data(), got.size()), 10000);
+}
+#endif
 
 TEST(CrashBuild, SaysWhichBuildThisIs) {
     EXPECT_FALSE(crash::build_commit().empty());

@@ -5,6 +5,7 @@
 #include "engine/cache/ulix.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
+#include "engine/core/shell_word.hpp"
 #include "engine/crash/build.hpp"
 #include "engine/rpc/json.hpp"
 #include "engine/version.h"
@@ -36,11 +37,6 @@ namespace fs = std::filesystem;
 
 constexpr std::size_t log_lines = 60;
 constexpr std::size_t log_tail_bytes = std::size_t{64} << 10;
-
-bool digits(std::string_view text) {
-    return !text.empty() && text.size() <= 20 &&
-           std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
-}
 
 /// A count, or a version.
 bool number(std::string_view text) {
@@ -101,20 +97,6 @@ constexpr std::array<std::string_view, 12> status_words{"ok",      "true",   "fa
                                                         "runner",  "cold",   "none",   "warm",
                                                         "evicted", "writer", "reader", "indexing"};
 
-/// "engine/src/cache/x.cpp:12": a place in this codebase, nothing else. With the
-/// closed set of first directories, no path of the user's reads as one by accident.
-bool is_our_place(std::string_view at) {
-    const auto colon = at.rfind(':');
-    const bool ours = at.starts_with("engine/") || at.starts_with("analysis/") ||
-                      at.starts_with("daemon/") || at.starts_with("cli/");
-    return ours && colon != std::string_view::npos && digits(at.substr(colon + 1)) &&
-           at.substr(0, colon).ends_with("pp") &&
-           std::ranges::all_of(at.substr(0, colon), [](char c) {
-               return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '/' ||
-                      c == '.';
-           });
-}
-
 /// One log line as the report shows it, without its time; "" for a line that is
 /// not one of ours.
 struct LogLine {
@@ -138,7 +120,7 @@ std::optional<LogLine> read_log_line(std::string_view line, const Redactor* name
             return std::nullopt;
         }
         LogLine out{std::string(ts), std::string(level)};
-        out.text += at.is_string() && is_our_place(at.as_string())
+        out.text += at.is_string() && core::is_source_place(at.as_string())
                         ? " " + std::string(at.as_string())
                         : " (place unknown)";
         if (names != nullptr) {
@@ -183,15 +165,6 @@ std::string crash_title(const crash::CrashFile* crash) {
     return "Crash: " + field_of(crash, "signal", "unknown") + " in " + crash_doing(crash);
 }
 
-/// One argument for a POSIX shell, and for PowerShell when it holds no quote.
-std::string shell_quoted(std::string_view text) {
-    std::string out = "'";
-    for (const char c : text) {
-        out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    }
-    return out + "'";
-}
-
 std::string crash_text(const crash::CrashFile& file, std::size_t frames) {
     std::string out;
     for (const auto& [key, value] : file.fields) {
@@ -207,9 +180,27 @@ std::string crash_text(const crash::CrashFile& file, std::size_t frames) {
 } // namespace
 
 std::string Redactor::operator()(std::string text) const {
-    const auto replace = [&text](std::string_view what, std::string_view with, bool word) {
-        for (std::size_t at = text.find(what); !what.empty() && at != std::string::npos;
-             at = text.find(what, at)) {
+    // A Windows path: a drive letter or a backslash in the home directory.
+    const bool windows =
+        home_.find('\\') != std::string::npos || (home_.size() > 1 && home_[1] == ':');
+    const auto lower = [](char c) {
+        return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    };
+    const auto same = [&](char a, char b) {
+        if (!windows) {
+            return a == b;
+        }
+        const bool separators = (a == '/' || a == '\\') && (b == '/' || b == '\\');
+        return separators || lower(a) == lower(b);
+    };
+    const auto find = [&](std::string_view what, std::size_t from) {
+        const auto it = std::search(text.begin() + static_cast<std::ptrdiff_t>(from), text.end(),
+                                    what.begin(), what.end(), same);
+        return it == text.end() ? std::string::npos : static_cast<std::size_t>(it - text.begin());
+    };
+    const auto replace = [&](std::string_view what, std::string_view with, bool word) {
+        for (std::size_t at = what.empty() ? std::string::npos : find(what, 0);
+             at != std::string::npos; at = find(what, at)) {
             const std::size_t end = at + what.size();
             const bool inside = word && ((at > 0 && word_char(text[at - 1])) ||
                                          (end < text.size() && word_char(text[end])));
@@ -414,8 +405,11 @@ std::string index_section(const indexer::IndexStats& stats, std::string_view fre
 }
 
 std::string issue_url(const crash::CrashFile* crash) {
-    const auto field = [](std::string_view name, const std::string& value) {
-        return "&" + std::string(name) + "=" + percent_encoded(value);
+    // A field is cut before it is encoded; the crash's own, below, is cut by frames.
+    const auto field = [](std::string_view name, const std::string& value,
+                          std::size_t most = max_url_field) {
+        return "&" + std::string(name) + "=" +
+               percent_encoded(std::string_view(value).substr(0, most));
     };
     // The build that crashed, which an update since may have replaced.
     std::string url =
@@ -431,18 +425,19 @@ std::string issue_url(const crash::CrashFile* crash) {
     url += field("what", "ulsp crashed (" + field_of(crash, "signal", "unknown") + ") in " +
                              crash_doing(crash) + ".");
     for (std::size_t frames = 24;; frames /= 2) {
-        const std::string details = field("crash", crash_text(*crash, frames));
+        const std::string details = field("crash", crash_text(*crash, frames), max_issue_url);
         if (url.size() + details.size() <= max_issue_url || frames == 0) {
             return url.size() + details.size() <= max_issue_url ? url + details : url;
         }
     }
 }
 
-std::string gh_command(const fs::path& file, const crash::CrashFile* crash) {
+std::string gh_command(const fs::path& file, const crash::CrashFile* crash, Shell shell) {
+    const auto word = shell == Shell::powershell ? core::powershell_word : core::shell_word;
     const std::string title =
         crash != nullptr ? crash_title(crash) : "Bug in ulsp " + std::string(version_string());
-    return "gh issue create --repo " + std::string(repository) + " --title " + shell_quoted(title) +
-           " --body-file " + shell_quoted(file.string());
+    return "gh issue create --repo " + std::string(repository) + " --title " + word(title) +
+           " --body-file " + word(file.string());
 }
 
 std::string what_happened() {

@@ -20,6 +20,15 @@ TEST(Report, TheRedactorTakesOutTheHomeDirectoryAndTheUserAsAWord) {
     EXPECT_EQ(report::Redactor("/", "")("/a/b"), "/a/b");
 }
 
+TEST(Report, AWindowsHomeIsTakenOutHoweverItIsSpelled) {
+    const report::Redactor redact("C:\\Users\\alice", "alice");
+    EXPECT_EQ(redact("c:\\users\\ALICE\\x.ts C:/Users/alice/y.ts C:\\USERS\\ALICE"),
+              "~\\x.ts ~/y.ts ~");
+    EXPECT_EQ(redact("ALICE's alicex"), "<user>'s alicex");
+    // A POSIX home is case-sensitive: /u/Alice is somebody else's.
+    EXPECT_EQ(report::Redactor("/u/alice", "alice")("/u/Alice/x"), "/u/Alice/x");
+}
+
 TEST(Report, AWorkspaceHashDependsOnTheReportsSalt) {
     EXPECT_EQ(report::hashed("/a", 1), report::hashed("/a", 1));
     EXPECT_NE(report::hashed("/a", 1), report::hashed("/a", 2));
@@ -76,12 +85,13 @@ TEST(Report, SettingsAreNamesNeverValues) {
 
 TEST(Report, TheIssueAddressFillsTheFormsFieldsAndStaysShort) {
     ulsp::crash::CrashFile crash = ulsp::crash::parse_crash_file(
-        "crash-1-2.txt", "version: 0.4.1\ncommit: abc\nbuild: 12ab\nplatform: linux-x64\n"
+        "crash-1-2.txt", "version: 0.4.1\ncommit: abc1234\nbuild: 12ab34cd\nplatform: linux-x64\n"
                          "signal: SIGSEGV (11)\nrequest: explore\nframes:\n  0x1f\n");
     const auto url = report::issue_url(&crash);
-    EXPECT_TRUE(url.starts_with("https://github.com/developerz-ai/universal-lsp/issues/new?"
-                                "template=bug.yml&version=0.4.1%20%28commit%20abc%2C%20build%2012ab"
-                                "%29&env=linux-x64%2C%20"))
+    EXPECT_TRUE(
+        url.starts_with("https://github.com/developerz-ai/universal-lsp/issues/new?"
+                        "template=bug.yml&version=0.4.1%20%28commit%20abc1234%2C%20build%2012ab34cd"
+                        "%29&env=linux-x64%2C%20"))
         << url;
     EXPECT_NE(url.find("&title=Crash%3A%20SIGSEGV%20%2811%29%20in%20explore"), std::string::npos);
     EXPECT_NE(url.find("frames%3A%0A%20%200x1f%0A"), std::string::npos) << url;
@@ -90,19 +100,34 @@ TEST(Report, TheIssueAddressFillsTheFormsFieldsAndStaysShort) {
     }
     crash.fields.emplace_back("exception", std::string(2000, 'x'));
     EXPECT_LE(report::issue_url(&crash).size(), report::max_issue_url);
+    // Every field is bounded, not only the crash: a long version cannot push the
+    // address past what GitHub accepts once the frames are gone.
+    for (const char* key : {"version", "commit", "build", "platform", "signal", "request"}) {
+        crash.fields.emplace(crash.fields.begin(), key, std::string(5000, '%'));
+    }
+    EXPECT_LE(report::issue_url(&crash).size(), report::max_issue_url);
     EXPECT_EQ(report::issue_url(nullptr).find("&crash="), std::string::npos);
 }
 
 TEST(Report, TheGhCommandPostsTheFileAsTheIssueBody) {
     const ulsp::crash::CrashFile crash = ulsp::crash::parse_crash_file(
         "crash-1-2.txt", "version: 0.4.1\nsignal: SIGSEGV (11)\nrequest: explore\nframes:\n");
-    EXPECT_EQ(report::gh_command("/r/it's here.md", &crash),
+    using report::Shell;
+    EXPECT_EQ(report::gh_command("/r/it's here.md", &crash, Shell::posix),
               "gh issue create --repo developerz-ai/universal-lsp --title 'Crash: SIGSEGV (11) in "
               "explore' --body-file '/r/it'\\''s here.md'");
-    EXPECT_TRUE(report::gh_command("/r/a.md", nullptr)
+    // PowerShell has no backslash escape inside single quotes: it doubles the quote.
+    EXPECT_EQ(report::gh_command("C:\\r\\it's here.md", &crash, Shell::powershell),
+              "gh issue create --repo developerz-ai/universal-lsp --title 'Crash: SIGSEGV (11) in "
+              "explore' --body-file 'C:\\r\\it''s here.md'");
+    EXPECT_TRUE(report::gh_command("/r/a.md", nullptr, Shell::posix)
                     .starts_with("gh issue create --repo developerz-ai/universal-lsp --title 'Bug "
-                                 "in ulsp "))
-        << report::gh_command("/r/a.md", nullptr);
+                                 "in ulsp "));
+#if defined(_WIN32)
+    EXPECT_EQ(report::this_shell, Shell::powershell);
+#else
+    EXPECT_EQ(report::this_shell, Shell::posix);
+#endif
 }
 
 TEST(Report, TheFileOpensWithAPlaceToSayWhatHappened) {

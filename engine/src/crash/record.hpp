@@ -143,6 +143,27 @@ void write_time(RecordText& out, std::int64_t unix_seconds) noexcept;
 /// std::terminate: what was thrown and from where, then std::abort.
 [[noreturn]] void on_terminate() noexcept;
 
+enum class Termination : std::uint8_t {
+    first, // this thread records it, through to its abort
+    again, // this thread already does: a terminate inside the terminate handler
+    other, // another thread does: this one must wait for the process to end
+};
+
+/// Who records a std::terminate. One thread only, or a second one's abort could
+/// end the process first and be recorded without the first one's exception.
+Termination claim_termination() noexcept;
+
+/// `text` on stderr, unless that could block: a full pipe nobody reads must not
+/// keep a crashing process alive and its core dump unwritten. Async-signal-safe.
+/// False when not all of it was written.
+bool say(std::string_view text) noexcept;
+
+#if !defined(_WIN32)
+/// `say` to `fd`: in chunks of at most PIPE_BUF, each only after poll() says it
+/// fits.
+bool say_to(int fd, std::string_view text) noexcept;
+#endif
+
 /// Finds the executable. Not async-signal-safe: for `install`.
 Module find_module() noexcept;
 

@@ -1,15 +1,20 @@
 #include "engine/crash/files.hpp"
 
+#include "crash/fields.hpp"
 #include "crash/record.hpp"
+#include "engine/core/owned_file.hpp"
 
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <exception>
-#include <fstream>
 #include <iterator>
-#include <sstream>
 #include <system_error>
+
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace ulsp::crash {
 namespace {
@@ -21,12 +26,6 @@ constexpr std::size_t max_file_bytes = std::size_t{16} << 10;
 
 /// The file naming the newest crash `new_crash_notice` has told of.
 constexpr const char* told_file = "told";
-
-/// Every key write_head writes.
-constexpr std::array<std::string_view, 17> keys{
-    "version", "commit", "build",     "platform",  "time",    "uptime_ms",
-    "signal",  "fault",  "exception", "thrown_at", "message", "process",
-    "verb",    "thread", "request",   "language",  "frames"};
 
 /// `crash-<unix seconds>-<pid>.txt`: the seconds have ten digits until the year
 /// 2286, so names sort by age.
@@ -43,20 +42,14 @@ std::vector<std::string> crash_names(const fs::path& dir) {
     std::error_code ec;
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         auto name = it->path().filename().string();
-        if (is_crash_name(name)) {
+        // A link or a FIFO is nothing a handler made; read_text refuses one that
+        // takes this name after the listing.
+        if (is_crash_name(name) && it->symlink_status(ec).type() == fs::file_type::regular) {
             names.push_back(std::move(name));
         }
     }
     std::ranges::sort(names, std::ranges::greater{});
     return names;
-}
-
-bool plain(std::string_view value) {
-    constexpr std::string_view marks = " _.,:;()<>*&+/=-#{}[]~$";
-    return std::ranges::all_of(value, [&](char c) {
-        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-               marks.find(c) != std::string_view::npos;
-    });
 }
 
 bool is_frame(std::string_view text) {
@@ -67,12 +60,24 @@ bool is_frame(std::string_view text) {
                 text.data() + text.size());
 }
 
+/// "" for anything but a regular file: a link, or a FIFO nobody writes to.
 std::string read_text(const fs::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    std::string text(max_file_bytes, '\0');
-    in.read(text.data(), static_cast<std::streamsize>(text.size()));
-    text.resize(static_cast<std::size_t>(in.gcount()));
-    return text;
+    return core::read_regular_file(file, max_file_bytes).value_or("");
+}
+
+/// The crash directory as the handlers make it: a directory itself, ours, and
+/// writable by nobody else. Only there is `told` written.
+bool is_private_directory(const fs::path& dir) {
+#if defined(_WIN32)
+    std::error_code ec;
+    const auto status = fs::symlink_status(dir, ec);
+    return !ec && status.type() == fs::file_type::directory;
+#else
+    struct stat st {};
+
+    return ::lstat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == ::geteuid() &&
+           (st.st_mode & 0022U) == 0;
+#endif
 }
 
 } // namespace
@@ -108,7 +113,7 @@ CrashFile parse_crash_file(std::string name, std::string_view text) {
         }
         const auto key = line.substr(0, colon);
         const auto value = line.substr(colon + 2);
-        if (std::ranges::find(keys, key) != keys.end() && plain(value) && out.field(key).empty()) {
+        if (detail::well_formed(key, value) && out.field(key).empty()) {
             out.fields.emplace_back(key, value);
         }
     }
@@ -139,10 +144,11 @@ void prune_crash_files(const fs::path& dir) noexcept {
 std::optional<std::string> new_crash_notice(const fs::path& dir) noexcept {
     try {
         const auto names = crash_names(dir);
-        if (names.empty() || read_text(dir / told_file) == names.front()) {
+        if (names.empty() || read_text(dir / told_file) == names.front() ||
+            !is_private_directory(dir)) {
             return std::nullopt;
         }
-        std::ofstream(dir / told_file, std::ios::binary | std::ios::trunc) << names.front();
+        core::replace_file(dir, told_file, names.front());
         const auto crash = parse_crash_file(names.front(), read_text(dir / names.front()));
         std::string out = "note: ulsp crashed at " + std::string(crash.field("time"));
         out.append(" (").append(crash.field("signal")).append(", ");

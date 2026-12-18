@@ -22,7 +22,9 @@
 
 namespace ulsp::report {
 
-/// Takes the home directory and the user name out of text.
+/// Takes the home directory and the user name out of text. A Windows home
+/// ("C:\\Users\\Ann") matches in any case and with either separator, as Windows
+/// resolves it; a POSIX one exactly.
 class Redactor {
 public:
     Redactor(std::string home, std::string user) : home_(std::move(home)), user_(std::move(user)) {}
@@ -60,13 +62,22 @@ std::string index_section(const indexer::IndexStats& stats, std::string_view fre
                           const Redactor* names);
 
 /// The new-issue page with bug.yml's fields filled in from the newest crash (or,
-/// without one, the build): at most `max_issue_url` long.
+/// without one, the build): at most `max_issue_url` long, each field cut to
+/// `max_url_field` bytes before it is encoded.
 inline constexpr std::size_t max_issue_url = 6000; // GitHub refuses one past 8 KiB
+inline constexpr std::size_t max_url_field = 200;
 std::string issue_url(const crash::CrashFile* crash);
 
 /// The `gh` command that files the report at `file` as an issue's body: for whoever
 /// has a terminal and no browser, an agent included.
-std::string gh_command(const std::filesystem::path& file, const crash::CrashFile* crash);
+enum class Shell : std::uint8_t { posix, powershell };
+#if defined(_WIN32)
+inline constexpr Shell this_shell = Shell::powershell;
+#else
+inline constexpr Shell this_shell = Shell::posix;
+#endif
+std::string gh_command(const std::filesystem::path& file, const crash::CrashFile* crash,
+                       Shell shell = this_shell);
 
 /// The report's first section: where its author says what happened, which the body
 /// `gh_command` posts would otherwise lack.

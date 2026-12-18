@@ -174,9 +174,12 @@ std::string Logger::format(LogLevel level, std::string_view message, std::string
     constexpr std::string_view end = "\"}\n";
     constexpr std::string_view truncated_end = "\",\"truncated\":true}\n";
     const auto ts = std::chrono::floor<std::chrono::milliseconds>(clock_.wall_now());
-    std::string line = std::format(R"({{"ts":"{:%FT%T}Z","level":"{}","at":"{}:{}")", ts,
-                                   to_string(level), source_file(at), at.line());
-    bool complete = true;
+    std::string line =
+        std::format(R"({{"ts":"{:%FT%T}Z","level":"{}","at":")", ts, to_string(level));
+    // source_file admits no character JSON escapes; escaped and bounded all the same,
+    // so the record stays valid and its fixed part fits min_log_file_bytes.
+    bool complete = append_json_escaped(line, source_file(at), max_logged_place_bytes);
+    line += std::format(R"(:{}")", at.line());
     if (!request_id.empty()) {
         line += R"(,"req":")";
         complete = append_json_escaped(line, request_id, max_logged_request_id_bytes);

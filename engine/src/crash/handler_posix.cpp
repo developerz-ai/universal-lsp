@@ -5,12 +5,14 @@
 #include "engine/version.h"
 
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
+#include <climits>
 #include <csignal>
 #include <ctime>
 #include <exception>
@@ -21,6 +23,34 @@
 #endif
 
 namespace ulsp::crash {
+namespace detail {
+
+bool say_to(int fd, std::string_view text) noexcept {
+    while (!text.empty()) {
+        pollfd target{fd, POLLOUT, 0};
+        if (::poll(&target, 1, 0) != 1 || (target.revents & POLLOUT) == 0) {
+            return false; // a full pipe, a stalled terminal: the process ends without it
+        }
+        // No more than PIPE_BUF: a pipe POLLOUT calls writable takes that much at once.
+        const std::size_t chunk = std::min<std::size_t>(text.size(), PIPE_BUF);
+        const ssize_t put = ::write(fd, text.data(), chunk);
+        if (put < 0 && errno == EINTR) {
+            continue;
+        }
+        if (put <= 0) {
+            return false;
+        }
+        text.remove_prefix(static_cast<std::size_t>(put));
+    }
+    return true;
+}
+
+bool say(std::string_view text) noexcept {
+    return say_to(STDERR_FILENO, text);
+}
+
+} // namespace detail
+
 namespace {
 
 using detail::state;
@@ -125,7 +155,7 @@ void say_where() noexcept {
         message << "No details: cannot write to " << directories.back().view();
     }
     message << "; run `ulsp report` to file a bug\n";
-    write_all(STDERR_FILENO, message.view());
+    (void)detail::say(message.view()); // a note: the crash file is the record
 }
 
 /// Lets `handling.signal` end the process as if nobody had handled it. Returns:

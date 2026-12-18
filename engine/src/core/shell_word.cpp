@@ -15,4 +15,12 @@ std::string shell_word(std::string_view word) {
     return out + "'";
 }
 
+std::string powershell_word(std::string_view word) {
+    std::string out = "'";
+    for (const char c : word) {
+        out += c == '\'' ? std::string("''") : std::string(1, c);
+    }
+    return out + "'";
+}
+
 } // namespace ulsp::core

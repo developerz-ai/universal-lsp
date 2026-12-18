@@ -191,7 +191,26 @@ TEST_F(CrashedBinary, AReportNeedsNeitherAnIndexNorADaemon) {
     EXPECT_TRUE(file.filename().string().starts_with("ulsp-report-"));
     EXPECT_NE(slurp(file).find("None recorded."), std::string::npos);
     EXPECT_NE(slurp(file).find("- index: none usable\n"), std::string::npos);
+    const std::string before = slurp(file);
     EXPECT_EQ(run({"report", "--out", file.string()}, root).code, 2) << "never over a file";
+    EXPECT_EQ(slurp(file), before);
+}
+
+// The file is created with O_EXCL, so what is at --out is decided by that one call:
+// there is no check before it for anything to slip in after.
+TEST_F(CrashedBinary, AReportNeverWritesThroughALinkAtItsName) {
+    const auto root = repo("empty");
+    fs::create_directories(root);
+    const auto victim = scratch_.path() / "victim.txt";
+    std::ofstream(victim) << "victim";
+    const auto link = scratch_.path() / "link.md";
+    fs::create_symlink(victim, link);
+    EXPECT_EQ(run({"report", "--out", link.string()}, root).code, 2);
+    EXPECT_EQ(slurp(victim), "victim");
+    const auto dangling = scratch_.path() / "dangling.md";
+    fs::create_symlink(scratch_.path() / "created-through-the-link.md", dangling);
+    EXPECT_EQ(run({"report", "--out", dangling.string()}, root).code, 2);
+    EXPECT_FALSE(fs::exists(scratch_.path() / "created-through-the-link.md"));
 }
 
 TEST_F(CrashedBinary, AHungDaemonDoesNotHangTheReport) {

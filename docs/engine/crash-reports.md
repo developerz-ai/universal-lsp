@@ -25,7 +25,7 @@ once that there is a crash file.
 
 | Flag              | Does                                                                                                                                |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `--out <file>`    | Writes there. Never over a file that exists (exit 2).                                                                               |
+| `--out <file>`    | Creates it there, exclusively: never over a file or through a link that exists (exit 2).                                            |
 | `--root <path>`   | Counts for this workspace instead of the current directory.                                                                         |
 | `--include-paths` | Adds the workspace path, log messages and the files that failed. They can name files and symbols: read the file before you post it. |
 | `--json`          | The envelope of [cli.md](cli.md): `data.report` (the file), `data.url`, `data.gh`, `data.crashes`, `data.include_paths`.            |
@@ -43,13 +43,13 @@ A crash that could be a vulnerability goes to [SECURITY.md](../../SECURITY.md) i
 | Logs      | of the last 64 KiB of `daemon.log` and this workspace's `ulsp.log`, up to 60 lines each: time, level, and the line of _our_ source that logged it           |
 | Workspace | the workspace as a hash, index format numbers, epoch, pending files, and per language the number of files, symbols, parse errors, unparsed and failed files |
 
-| A crash file | Holds                                                                                                                                                                                                 |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| who          | `version`, `commit`, `build`, `platform`                                                                                                                                                              |
-| when         | `time` (UTC), `uptime_ms`                                                                                                                                                                             |
-| what         | `signal`; `fault`: the address when it is near null, else `high`; for a `std::terminate` the `exception` type, `thrown_at` (a line of our source) and `message` (when it is a literal, else withheld) |
-| where        | `process` (`cli`, `daemon`, `runner`, `shim`), `verb`, `thread` (its role), `request` (an LSP method or MCP tool name), `language` (of the file being parsed)                                         |
-| `frames`     | return addresses relative to the executable; `outside` for another module's                                                                                                                           |
+| A crash file | Holds                                                                                                                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| who          | `version`, `commit`, `build`, `platform`                                                                                                                                                                                             |
+| when         | `time` (UTC), `uptime_ms`                                                                                                                                                                                                            |
+| what         | `signal`; `fault`: the address when it is near null, else `high`; for a `std::terminate` the `exception` type, `thrown_at` (a line of our source) and `message` (when it is a literal, else withheld; never read back into a report) |
+| where        | `process` (`cli`, `daemon`, `runner`, `shim`), `verb`, `thread` (its role), `request` (an LSP method or MCP tool name), `language` (of the file being parsed)                                                                        |
+| `frames`     | return addresses relative to the executable; `outside` for another module's                                                                                                                                                          |
 
 Not in either: source code, queries, file names, symbol names, settings' values, the home
 directory, the user name, the host name, environment values, memory or register contents.
@@ -57,16 +57,29 @@ directory, the user name, the host name, environment values, memory or register 
 This holds **by construction, not by filtering**. A message can name a file and no filter
 proves that it does not, so messages are not read at all: a log line is shown by its place
 in our source (`Logger::log` records its caller), an engine error by where it was made
-(`core::Error::where`), a status line only when its key is on a list and its value is a
-number or a known word. The workspace hash is salted per report, so a guessed path cannot
+(`core::Error::where`; `core::source_file` gives a path under `engine/`, `analysis/`,
+`daemon/`, `cli/` or `tests/`, else `unknown`), a status line only when its key is on a
+list and its value is a number or a known word. A crash file is read back field by field,
+each value checked against the shape its handler writes (`crash/fields.cpp`); `message`,
+the one free-form field, stays in the file. That checks shape, not provenance: whoever can
+write the file can write a value of the right shape, but never a path or free text. The workspace hash is salted per report, so a guessed path cannot
 be checked against it. A wild pointer is not printed because it may be made of the user's
 bytes. `engine_crash_binary_test` crashes the real binary on a repository whose paths,
 symbols, contents and settings hold one word, and looks for that word.
 
-Adding a field: it must be a number, or a name this repository chose. Give
-`crash::Activity` nothing else.
+Adding a field: it must be a number, or a name this repository chose, and gets its
+shape in `crash/fields.cpp`. Give `crash::Activity` nothing else.
 
-The terminal does get the whole message of an uncaught exception, as before.
+The terminal does get the whole message of an uncaught exception, as before, when stderr
+can take it without waiting: on the fatal path nothing blocks on a full pipe
+(`crash::detail::say`; on Windows only a console or a file is written). The first thread
+to reach `std::terminate` records it; another waits for that thread's abort.
+
+The files are opened as `core::NewFile` and `core::read_regular_file` do: the report is
+created exclusively, a crash file is read only when it is a regular file (never a link, never
+a FIFO that would block), and `told`, which says a crash was announced, is replaced by
+rename inside a crash directory that is a directory of the user's own that nobody else can
+write.
 
 ## How a crash is recorded
 

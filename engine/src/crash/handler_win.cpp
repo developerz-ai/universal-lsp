@@ -5,6 +5,7 @@
 // unit for CI's clang-tidy, which lists every tracked source on Linux.
 #if defined(_WIN32)
 #include "crash/record.hpp"
+#include "engine/core/handles.hpp"
 #include "engine/crash/build.hpp"
 #include "engine/crash/crash.hpp"
 #include "engine/crash/files.hpp"
@@ -95,6 +96,20 @@ std::string_view find_build_id() noexcept {
     return id.view();
 }
 
+/// Only to a console or a file: a write to a pipe blocks while it is full, and
+/// Windows has no way to ask first.
+bool say(std::string_view text) noexcept {
+    HANDLE const err = ::GetStdHandle(STD_ERROR_HANDLE);
+    const DWORD type =
+        err == nullptr || err == INVALID_HANDLE_VALUE ? FILE_TYPE_UNKNOWN : ::GetFileType(err);
+    if (type != FILE_TYPE_CHAR && type != FILE_TYPE_DISK) {
+        return false;
+    }
+    DWORD put = 0;
+    return ::WriteFile(err, text.data(), static_cast<DWORD>(text.size()), &put, nullptr) != 0 &&
+           put == text.size();
+}
+
 void capture_here(Frames& out) noexcept {
     CONTEXT context;
     ::RtlCaptureContext(&context);
@@ -134,7 +149,9 @@ std::string_view name_of(DWORD code) noexcept {
     }
 }
 
-void record(const detail::Event& event, const detail::Frames& frames) noexcept {
+/// The crash file, created with its first part written: before the stack is
+/// walked, which can fault again on a smashed stack. Empty when it cannot be made.
+core::WinHandle begin_record(const detail::Event& event) noexcept {
     static detail::RecordText text;
     static std::array<wchar_t, 1152> path;
     for (const auto& directory : directories) {
@@ -144,21 +161,33 @@ void record(const detail::Event& event, const detail::Frames& frames) noexcept {
                         directories.back().data(), static_cast<long long>(event.unix_seconds),
                         ::GetCurrentProcessId());
     // %LOCALAPPDATA% grants its user alone, and the file inherits that.
-    HANDLE const file = ::CreateFileW(path.data(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                                      CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    core::WinHandle file =
+        core::own_handle(::CreateFileW(path.data(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                                       CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+    text.clear();
     detail::write_head(text, state(), event, activity);
     DWORD put = 0;
-    ::WriteFile(file, text.view().data(), static_cast<DWORD>(text.view().size()), &put, nullptr);
+    if (file) {
+        ::WriteFile(file.get(), text.view().data(), static_cast<DWORD>(text.view().size()), &put,
+                    nullptr);
+    }
+    return file;
+}
+
+/// The frames after the head, and the note on stderr.
+void finish_record(const core::WinHandle& file, const detail::Frames& frames) noexcept {
+    static detail::RecordText text;
     text.clear();
     detail::write_frames(text, state().module, frames);
-    ::WriteFile(file, text.view().data(), static_cast<DWORD>(text.view().size()), &put, nullptr);
-
+    DWORD put = 0;
+    if (file) {
+        ::WriteFile(file.get(), text.view().data(), static_cast<DWORD>(text.view().size()), &put,
+                    nullptr);
+    }
     static detail::FixedText<256> message;
-    message << "ulsp: crashed"
-            << (file == INVALID_HANDLE_VALUE ? "; no details could be written" : "")
+    message << "ulsp: crashed" << (file ? "" : "; no details could be written")
             << ". Run `ulsp report` to file a bug\n";
-    ::WriteFile(::GetStdHandle(STD_ERROR_HANDLE), message.view().data(),
-                static_cast<DWORD>(message.view().size()), &put, nullptr);
+    (void)detail::say(message.view());
 }
 
 detail::Event event_now() noexcept {
@@ -196,9 +225,10 @@ LONG WINAPI on_exception(EXCEPTION_POINTERS* pointers) {
         if (thrown.ExceptionCode == EXCEPTION_ACCESS_VIOLATION) {
             event.fault = &fault;
         }
+        const core::WinHandle file = begin_record(event);
         static detail::Frames frames;
         detail::walk(*pointers->ContextRecord, true, frames);
-        record(event, frames);
+        finish_record(file, frames);
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -210,10 +240,11 @@ void on_abort(int /*signal*/) {
     detail::Event event = event_now();
     event.name = "SIGABRT";
     event.number = SIGABRT;
+    const core::WinHandle file = begin_record(event);
     if (state().terminating.load() != detail::this_thread_id()) {
         detail::capture_here(state().terminate_frames);
     }
-    record(event, state().terminate_frames);
+    finish_record(file, state().terminate_frames);
 }
 
 } // namespace

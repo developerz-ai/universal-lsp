@@ -30,10 +30,13 @@ enum class LogLevel : std::uint8_t { trace, debug, info, warn, error };
 
 std::string_view to_string(LogLevel level) noexcept;
 
-/// The smallest size cap: room for one record's fixed fields, a request id cut
-/// to `max_logged_request_id_bytes`, and some message.
+/// The smallest size cap: room for one record's fixed fields (`at` cut to
+/// `max_logged_place_bytes`), a request id cut to `max_logged_request_id_bytes`,
+/// and some message.
 inline constexpr std::uint64_t min_log_file_bytes = 1024;
 inline constexpr std::size_t max_logged_request_id_bytes = 256;
+/// The source file of a record's `at`, escaped: a path `source_file` accepts is shorter.
+inline constexpr std::size_t max_logged_place_bytes = 256;
 
 struct LogConfig {
     /// Empty: write to stderr (rotation does not apply).

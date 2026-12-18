@@ -72,6 +72,8 @@ describe("a corpus project's own build", () => {
   });
 });
 
+const GO = '{tools}/scip-go';
+
 describe('the manifest says which indexer builds what it reads', () => {
   const errors = (commands: string[][], runsProjectBuild?: boolean) => {
     const row = { ...rows[0], scip: { indexer: 'tool@1.2.3', commands, runsProjectBuild } };
@@ -92,6 +94,22 @@ describe('the manifest says which indexer builds what it reads', () => {
     [['javac', '-d', '{scratch}']],
     [['java', '-jar', 'gradle-wrapper.jar']],
     [['{tools}/scip-python', 'index']],
+    // The effective value is the last assignment: the safe one first does not count.
+    [['env', 'CGO_ENABLED=0', 'CGO_ENABLED=1', 'GOPROXY=off', 'GOTOOLCHAIN=local', GO]],
+    [['env', 'CGO_ENABLED=0', 'GOPROXY=off', 'GOTOOLCHAIN=local', 'CGO_ENABLED=1', GO]],
+    [['env', 'CGO_ENABLED=0', 'GOPROXY=off', 'GOPROXY=direct', 'GOTOOLCHAIN=local', GO]],
+    // A guarded variable as an argument, not in the environment, guards nothing.
+    [['env', 'GOPROXY=off', 'GOTOOLCHAIN=local', GO, 'CGO_ENABLED=0']],
+    [['env', 'PYTHONSAFEPATH=1', 'PYTHONSAFEPATH=', '{tools}/scip-python', 'index']],
+    // javac keeps the last -proc: and runs any -processor it is given.
+    [['javac', '-proc:none', '-proc:full', '-d', '{scratch}']],
+    [['javac', '-proc:full', '-proc:none', '-d', '{scratch}']],
+    [['javac', '-proc:none', '-processor', 'x.Evil', '-d', '{scratch}']],
+    [['javac', '-proc:none', '--processor-path', 'evil.jar', '-d', '{scratch}']],
+    [['javac', '-proc:none', '-processorpath', 'evil.jar', '-d', '{scratch}']],
+    [['javac', '-proc:none', '-J-javaagent:evil.jar', '-d', '{scratch}']],
+    // The option belongs to javac, not to its environment.
+    [['env', '-proc:none', 'javac', '-d', '{scratch}']],
   ])('%j must be declared, or named as a command that only reads', (command) => {
     expect(errors([command])).toContain('scip.runsProjectBuild must be true');
     expect(errors([command], true)).toBe('');

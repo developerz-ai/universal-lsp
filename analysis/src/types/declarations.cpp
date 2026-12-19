@@ -135,8 +135,48 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
                            bool method) {
     solver_.enter();
     solver_.enter_function();
+
+    // PHP `function () use ($s, &$r)`: what an isolated body is given from
+    // around it, read there. A name given by reference is the variable itself;
+    // by value, a copy whose writes stay inside.
+    struct Given {
+        TSNode name;
+        TermId value;
+        std::optional<Binding> shared;
+    };
+
+    std::vector<Given> given;
+    for (std::uint32_t i = 0;
+         r.isolated && rules_.style == Style::php && i < ts_node_child_count(n); ++i) {
+        const auto clause = ts_node_child(n, i);
+        if (!ts_node_is_named(clause) || ts_node_field_name_for_child(n, i) != nullptr ||
+            rule(clause) != nullptr) {
+            continue;
+        }
+        for (const auto c : named(clause)) {
+            const bool by_reference = rule(c) == nullptr; // `&$r`: its variable inside
+            const auto parts = named(c);
+            const auto name = by_reference ? (parts.empty() ? TSNode{} : parts.front()) : c;
+            const auto* nr = ts_node_is_null(name) ? nullptr : rule(name);
+            if (nr == nullptr || nr->role != Role::identifier) {
+                continue;
+            }
+            const auto* outer = lookup(text(name));
+            given.push_back({.name = name,
+                             .value = identifier(name, *nr),
+                             .shared = by_reference && outer != nullptr ? std::optional{*outer}
+                                                                        : std::nullopt});
+        }
+    }
     const auto type_params = push_scope(field(n, r.type_parameters));
     scopes_.back().isolated = r.isolated;
+    for (const auto& g : given) {
+        if (g.shared) {
+            declare(text(g.name), *g.shared);
+        } else {
+            (void)write_name(g.name, g.value, kNoId, false);
+        }
+    }
     std::vector<TermId> params;
     if (self != kNoId) {
         params.push_back(self);
@@ -309,7 +349,10 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         checks_.open_classes.insert(sym); // other files can augment an interface
     }
     (void)solver_.klass(sym);
-    if (!scopes_.back().names.contains(text(name))) {
+    if (const auto rebind = scopes_.back().rebinds.find(text(name));
+        rebind != scopes_.back().rebinds.end() && rebind->second == ts_node_start_byte(n)) {
+        scopes_.back().names.at(std::string(text(name))).type = store_.statics(sym);
+    } else if (!scopes_.back().names.contains(text(name))) {
         declare(text(name), {.type = store_.statics(sym),
                              .annotated = true,
                              .scheme = std::nullopt,

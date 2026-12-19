@@ -180,9 +180,14 @@
 ; namespace in the string the constant is not the enclosing namespace's, which
 ; is where a definition would be put: none then. With named arguments
 ; (`define(value: 'red', constant_name: 'COLOR')`) the name is `constant_name`,
-; wherever it stands.
+; wherever it stands. A function name is any case (`DEFINE(...)`); after a
+; `use function` (`@_fn` is there) `define` may be another function
+; (`use function Vendor\noop as define`): none then either.
 ((program
   (namespace_definition)? @_ns
+  [(namespace_use_declaration type: "function")
+   (namespace_use_declaration (namespace_use_clause type: "function"))
+   (namespace_use_declaration body: (namespace_use_group (namespace_use_clause type: "function")))]? @_fn
   (expression_statement
     (function_call_expression
       function: (name) @_d
@@ -190,11 +195,15 @@
         (string (string_content) @name)
         (encapsed_string . (string_content) @name .)])))
     @definition.constant))
-  (#eq? @_d "define")
+  (#match? @_d "^[dD][eE][fF][iI][nN][eE]$")
   (#eq? @_ns "")
+  (#eq? @_fn "")
   (#not-match? @name "\\\\"))
 ((program
   (namespace_definition)? @_ns
+  [(namespace_use_declaration type: "function")
+   (namespace_use_declaration (namespace_use_clause type: "function"))
+   (namespace_use_declaration body: (namespace_use_group (namespace_use_clause type: "function")))]? @_fn
   (expression_statement
     (function_call_expression
       function: (name) @_d
@@ -203,7 +212,8 @@
           (string (string_content) @name)
           (encapsed_string . (string_content) @name .)])))
     @definition.constant))
-  (#eq? @_d "define")
+  (#match? @_d "^[dD][eE][fF][iI][nN][eE]$")
   (#eq? @_key "constant_name")
   (#eq? @_ns "")
+  (#eq? @_fn "")
   (#not-match? @name "\\\\"))

@@ -369,6 +369,20 @@ TEST(RubyMethods, AnExtendedModulesMethodsAreTheClasssOwn) {
     EXPECT_EQ(found.find("c.rb:C::ring -calls["), std::string::npos) << found;
 }
 
+// `extend` copies no `def self.tally`; `module_function` would, and the facts
+// tell the two apart no more than `include` does: a candidate, never certain.
+TEST(RubyMethods, AnExtendedModulesSingletonMethodIsNoCertainAnswer) {
+    for (const std::string own :
+         {"  def self.tally\n  end\n", "  module_function\n  def tally\n  end\n"}) {
+        SCOPED_TRACE(own);
+        const auto found = edges(
+            {{"m.rb", "module Counted\n" + own + "end\n"},
+             {"c.rb", "class C\n  extend Counted\n  def self.open\n    tally\n  end\nend\n"}});
+        EXPECT_EQ(found.find("c.rb:C::open -calls[resolved]"), std::string::npos) << found;
+        expect(found, "c.rb:C::open -calls_candidate[heuristic of 1]-> m.rb:Counted::tally");
+    }
+}
+
 // `Other.extend M` in C's body extends Other, not C. `self.extend M` is C's own,
 // however `self` is spelled.
 TEST(RubyMethods, AnExtendOnAnotherReceiverIsNoExtendOfTheClass) {

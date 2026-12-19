@@ -172,6 +172,27 @@ TEST(TypesPhp, AFunctionSeesNoNameAroundIt) {
     EXPECT_EQ(test::type_at(types, top, "$y"), "Store") << "a closure is given it";
 }
 
+// A closure's `$s` is its own unless `use` gives it: by value, a copy whose
+// writes stay inside; by reference (`&$r`), the variable itself. An arrow
+// function sees every name around it.
+TEST(TypesPhp, AClosureWritesOnlyWhatItIsGivenByReference) {
+    const std::string top = kStore + "$s = new Store();\n"
+                                     "$f = function () { $s = new Cache(); $in = $s; };\n"
+                                     "$g = function () use ($s) { $s = new Cache(); };\n"
+                                     "$h = function () { $w = $s; };\n"
+                                     "$x = $s;\n"
+                                     "$r = new Store();\n"
+                                     "$k = function () use (&$r) { $r = new Cache(); };\n"
+                                     "$z = $r;\n"
+                                     "$a = fn () => $s;\n$v = $a();\n";
+    const auto types = test::infer_text("php", top);
+    EXPECT_EQ(test::type_at(types, top, "$x"), "Store");
+    EXPECT_EQ(test::type_at(types, top, "$in"), "Cache");
+    EXPECT_EQ(test::type_at(types, top, "$w"), "<none>");
+    EXPECT_EQ(test::type_at(types, top, "$z"), "<none>") << "written with two types";
+    EXPECT_EQ(test::type_at(types, top, "$v"), "Store");
+}
+
 TEST(TypesPhp, ATraitAndAnAnonymousClassDoNotKnowTheirSelf) {
     const std::string source = kStore + "trait Named { public function n() { $x = $this;\n"
                                         "  $y = new self(); } }\n"

@@ -215,9 +215,13 @@ Outcome Lookup::ruby_self_call(SymRef owner, std::string_view name, RefContext c
             every = every && got.has_value(); // a gem's may have it, and stand before
             if (module && got && !got->empty()) {
                 self.found.insert(self.found.end(), got->begin(), got->end());
-                // `extend M if x`: the class may not have M's.
+                // `extend M if x`: the class may not have M's. `extend` copies
+                // no `def self.tally`, and one `module_function` exposes it
+                // does: the facts say the same of both.
                 self.doubt =
                     self.doubt || record.surface().refs.guarded[r] != 0 ||
+                    std::ranges::any_of(*got,
+                                        [&](SymRef m) { return rec(m.file).is_static(m.def); }) ||
                     ruby_doubts_.contains({consult(name), module->file, module->def, context});
             }
         }

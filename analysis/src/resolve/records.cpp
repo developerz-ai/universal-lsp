@@ -237,10 +237,14 @@ std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
         } else if (refs.context[r] == extract::RefContext::inherit && ruby) {
             // `extend M` is credited to no class, but its readers are the
             // class's around it (Lookup::ruby_extended); `other.extend M` no class's.
+            // Its qualified name tells `A::C`'s from `B::C`'s.
             const auto around =
                 refs.singleton[r] != 0 ? definition_at(facts, refs.range[r].bytes.begin) : kNone;
-            out.emplace_back(around == kNone ? std::string{} : facts.str(facts.defs.name[around]),
-                             facts.str(refs.name[r]), std::string{}, facts.str(refs.receiver[r]),
+            const auto name = [&](const auto& names) {
+                return around == kNone ? std::string{} : facts.str(names[around]);
+            };
+            out.emplace_back(name(facts.defs.name), facts.str(refs.name[r]),
+                             name(facts.defs.qualified_name), facts.str(refs.receiver[r]),
                              unnamed++, refs.guarded[r] != 0);
         }
     }

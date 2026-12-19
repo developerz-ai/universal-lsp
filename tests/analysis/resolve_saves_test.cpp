@@ -251,6 +251,24 @@ TEST(Saves, AnIncludeThatComesToBeGuardedResolvesItsReaders) {
     EXPECT_NE(project.edges().find(certain), std::string::npos) << project.edges();
 }
 
+// `extend M` moving from `A::C` to `B::C` names the same class and module: the
+// class it extends is part of the base, so a reader of `A::C.new` (which M's
+// `new` may answer) resolves again.
+TEST(Saves, AnExtendMovingToAnotherClassOfTheSameNameResolvesItsReaders) {
+    const std::string c = "  class C\n    def run\n    end\n  end\n";
+    const std::string ec = "  class C\n    extend M\n    def run\n    end\n  end\n";
+    const std::string in_a = "module A\n" + ec + "end\nmodule B\n" + c + "end\n";
+    const std::string in_b = "module A\n" + c + "end\nmodule B\n" + ec + "end\n";
+    Saves project({{"m.rb", "module M\n  def new\n  end\nend\n"},
+                   {"c.rb", in_a},
+                   {"app.rb", "def go\n  A::C.new.run\nend\n"}});
+    const std::string made = "app.rb:go -calls[resolved]-> c.rb:A::C::run\n";
+    EXPECT_EQ(project.edges().find(made), std::string::npos) << project.edges();
+    project.save("c.rb", in_b);
+    EXPECT_NE(project.edges().find(made), std::string::npos) << project.edges();
+    project.save("c.rb", in_a);
+}
+
 // One answer serves a whole function only while nothing in it says otherwise.
 TEST(SharedAnswers, ALocalDeclaredBetweenTwoUsesParts) {
     const auto edges = [](const std::string& body) {

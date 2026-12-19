@@ -3,6 +3,7 @@
 #include "generator.hpp"
 
 #include <algorithm>
+#include <optional>
 
 namespace ulsp::analysis::types::detail {
 
@@ -47,11 +48,12 @@ bool Generator::callable_companion(TSNode n, const NodeRule& r) {
     return false;
 }
 
-StringMap<bool> Generator::assigned_names(TSNode block) {
-    StringMap<bool> out;
+StringMap<std::uint32_t> Generator::assigned_names(TSNode block) {
+    StringMap<std::uint32_t> out;
     const auto add = [&](TSNode target) {
         if (const auto* r = rule(target); r != nullptr && r->role == Role::identifier) {
-            out.insert_or_assign(std::string(text(target)), true);
+            auto& last = out[std::string(text(target))];
+            last = std::max(last, ts_node_start_byte(target));
         }
     };
     std::vector<TSNode> pending = named(block);
@@ -95,14 +97,19 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
     }
     Assigned here{.block = block};
     auto& around = assigned == nullptr ? here : *assigned;
-    const auto seen = [&](TSNode name, TermId type) {
+    // Where the block last binds the name otherwise, or nothing.
+    const auto bound = [&](TSNode name) -> std::optional<std::uint32_t> {
         if (rules_.style != Style::python) {
-            return type; // a declared name is not assigned there
+            return std::nullopt; // a declared name is not assigned there
         }
         if (!around.names) {
             around.names = assigned_names(around.block);
         }
-        return around.names->contains(text(name)) ? store_.unknown() : type;
+        const auto at = around.names->find(text(name));
+        return at == around.names->end() ? std::nullopt : std::optional{at->second};
+    };
+    const auto seen = [&](TSNode name, TermId type) {
+        return bound(name) ? store_.unknown() : type;
     };
     for (const auto c : named(block)) {
         const auto* r = rule(c);
@@ -133,6 +140,14 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
             const bool function = known && !existing->second.constant;
             const auto type = store_.statics(
                 declare_nominal(name, !ts_node_is_null(field(c, r->type_parameters))));
+            // `import other as Store` then `class Store`: the class from its
+            // statement on, when nothing binds the name after it and it runs
+            // whenever the block does.
+            if (const auto last = bound(name);
+                last && depth == 0 && *last < ts_node_start_byte(c)) {
+                scopes_.back().rebinds.insert_or_assign(std::string(text(name)),
+                                                        ts_node_start_byte(c));
+            }
             declare(text(name), {.type = seen(name, type),
                                  .annotated = true,
                                  .scheme = std::nullopt,

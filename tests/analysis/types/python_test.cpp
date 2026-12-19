@@ -313,15 +313,31 @@ TEST(TypesPython, ConstructorFollowsProvenNewResultInsteadOfCalleeName) {
 }
 
 // `import pkg.sub` binds `pkg`, `from pkg import f` binds `f`: a class of another
-// name an import spells is still that class. One an import binds is not.
+// name an import spells is still that class. One an import binds is not, until
+// the class statement runs: from there on the name is the class again.
 TEST(TypesPython, AnImportRebindsOnlyTheNameItBinds) {
     const std::string text = "import pkg.sub\nfrom lib import thing\nimport other as Store\n"
+                             "early = Store()\n"
                              "class sub: pass\nclass lib: pass\nclass Store: pass\n"
                              "made = sub()\nfrom_lib = lib()\nstore = Store()\n";
     const auto in = test::infer_text("python", text);
     EXPECT_EQ(test::type_at(in, text, "made ="), "sub");
     EXPECT_EQ(test::type_at(in, text, "from_lib ="), "lib");
-    EXPECT_EQ(test::type_at(in, text, "store ="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "early ="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "store ="), "Store");
+}
+
+// A class the name is bound again after, or one that may not run, is not
+// what the name is past its statement.
+TEST(TypesPython, AClassBoundAgainLaterIsNotTheName) {
+    for (const std::string text :
+         {"class Store: pass\nimport other as Store\nstore = Store()\n",
+          "import other as Store\nclass Store: pass\nStore = make()\nstore = Store()\n",
+          "import other as Store\nif flag:\n    class Store: pass\nstore = Store()\n"}) {
+        SCOPED_TRACE(text);
+        const auto in = test::infer_text("python", text);
+        EXPECT_EQ(test::type_at(in, text, "store ="), "<none>");
+    }
 }
 
 } // namespace

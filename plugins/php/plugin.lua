@@ -230,7 +230,15 @@ return {
         modifier = "static",
         isolated = true,
       },
-      { node = "anonymous_function", role = "function", parameters = "parameters", result = "return_type", body = "body" },
+      -- A closure sees only what `use` gives it; an arrow function every name around it.
+      {
+        node = "anonymous_function",
+        role = "function",
+        parameters = "parameters",
+        result = "return_type",
+        body = "body",
+        isolated = true,
+      },
       { node = "arrow_function", role = "function", parameters = "parameters", result = "return_type", body = "body" },
       { node = "return_statement", role = "return" },
 

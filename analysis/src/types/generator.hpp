@@ -91,6 +91,9 @@ private:
         /// Aliases declared here and not read yet: their type node, read on
         /// first use so an alias may name one declared after it.
         StringMap<TSNode> pending_aliases;
+        /// Python: a class hoisted unknown that binds its name last, keyed to
+        /// its statement's byte: the name is that class from the statement on.
+        StringMap<std::uint32_t> rebinds;
         /// The local names around it are not seen from inside.
         bool isolated = false;
         /// A class's, holding its members' names.
@@ -145,13 +148,14 @@ private:
     /// assigned_names() of a block, read when a name of it is first asked for.
     struct Assigned {
         TSNode block{};
-        std::optional<StringMap<bool>> names = std::nullopt;
+        std::optional<StringMap<std::uint32_t>> names = std::nullopt;
     };
 
     void hoist(TSNode block, int depth, Assigned* assigned = nullptr);
-    /// Python: the names `block` imports or assigns. A class or function of
-    /// that name is not what the name is wherever it is read.
-    StringMap<bool> assigned_names(TSNode block);
+    /// Python: the names `block` imports or assigns, each with the start byte of
+    /// its last such binding. A class or function of that name is not what the
+    /// name is wherever it is read.
+    StringMap<std::uint32_t> assigned_names(TSNode block);
     /// `class A` has a companion that can be called (Kotlin).
     bool callable_companion(TSNode n, const NodeRule& r);
     /// `generic`: it has type parameters, so it may be spelled like the type

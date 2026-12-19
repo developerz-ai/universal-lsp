@@ -105,6 +105,12 @@ public:
     bool visible(FileId file, std::uint32_t offset, std::uint32_t from) const;
     /// `def` is in another branch of an `#if` than offset `at`.
     bool excluded(SymRef def, std::uint32_t at) const;
+    bool excluded(FileId file, std::uint32_t offset, std::uint32_t at) const;
+    /// An `#if` around `offset` that does not hold `at` too decides whether it is read.
+    bool conditional(FileId file, std::uint32_t offset, std::uint32_t at) const;
+
+    /// `std` means the standard library's namespace at `site`, not one of its own.
+    bool standard(Site site) { return standard(from(site)); }
 
     const TranslationUnit& unit() const { return unit_->tu; }
 
@@ -147,6 +153,7 @@ private:
     const FileRecord& rec(FileId file) const;
 
     From from(Site site) const;
+    bool standard(const From& at);
     /// The one out-of-line definition in the looking file of what `members`
     /// declare once.
     std::optional<SymRef> defined_here(std::span<const SymRef> members) const;

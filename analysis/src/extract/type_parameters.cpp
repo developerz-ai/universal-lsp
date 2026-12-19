@@ -1,0 +1,151 @@
+#include "type_parameters.hpp"
+
+#include "analysis/parse/parent_cache.hpp"
+#include "analysis/parse/query_runner.hpp"
+#include "collector.hpp"
+#include "collector_nodes.hpp"
+
+namespace ulsp::analysis::extract::detail {
+namespace {
+
+using Text = std::string_view;
+
+bool is(TSNode node, Text type) {
+    return Text(ts_node_type(node)) == type;
+}
+
+/// The names `parameter` declares: its `name` fields, or else the first
+/// identifier right in it, after a Java annotation or a Python `*`.
+template <class Add>
+void names_of(TSNode parameter, const Add& add) {
+    const auto identifier = [](TSNode n) {
+        const Text type = ts_node_type(n);
+        return type == "identifier" || type == "type_identifier";
+    };
+    const auto count = ts_node_named_child_count(parameter);
+    bool named = false;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto* field = ts_node_field_name_for_named_child(parameter, i);
+        // Go: `K, V any`. Swift calls the bound of `T: Shape` a name too.
+        if (const auto child = ts_node_named_child(parameter, i);
+            field != nullptr && Text(field) == "name" && identifier(child)) {
+            add(child);
+            named = true;
+        }
+    }
+    for (std::uint32_t i = 0; i < count && !named; ++i) {
+        if (const auto child = ts_node_named_child(parameter, i); identifier(child)) {
+            add(child);
+            named = true;
+        }
+    }
+    if (!named && identifier(parameter)) {
+        add(parameter);
+    }
+}
+
+TSNode field(TSNode node, Text name) {
+    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
+}
+
+/// The first named child of `node` that is no comment: `(/* receiver */ b Box[T])`.
+TSNode first_named(TSNode node) {
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
+        if (const auto child = ts_node_named_child(node, i); !is(child, "comment")) {
+            return child;
+        }
+    }
+    return {};
+}
+
+/// `T` of Go's `func (b *Box[T]) M()`: the receiver's type arguments declare it.
+template <class Add>
+void receiver_names(TSNode method, const Add& add) {
+    auto type = first_named(field(method, "receiver"));
+    type = ts_node_is_null(type) ? type : field(type, "type");
+    while (!ts_node_is_null(type) && (is(type, "pointer_type") || is(type, "parenthesized_type"))) {
+        type = first_named(type);
+    }
+    if (ts_node_is_null(type) || !is(type, "generic_type")) {
+        return;
+    }
+    const auto arguments = field(type, "type_arguments");
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(arguments); ++i) {
+        auto name = ts_node_named_child(arguments, i);
+        name = is(name, "type_elem") ? first_named(name) : name;
+        if (is(name, "type_identifier")) {
+            add(name);
+        }
+    }
+}
+
+} // namespace
+
+TSNode type_parameter_scope(TSNode list) {
+    const auto around = parse::parent_of(list);
+    if (ts_node_is_null(around) || !is(around, "generic_type")) {
+        return around;
+    }
+    // Python's `list[T]` is a list too, and declares nothing; the left of
+    // `type Box[T] = ...` declares T over the alias.
+    auto left = around;
+    auto statement = parse::parent_of(left);
+    if (!ts_node_is_null(statement) && is(statement, "type")) {
+        left = statement;
+        statement = parse::parent_of(statement);
+    }
+    return !ts_node_is_null(statement) && is(statement, "type_alias_statement") &&
+                   ts_node_eq(field(statement, "left"), left)
+               ? statement
+               : TSNode{};
+}
+
+std::pmr::vector<TypeParameter> declared_type_parameters(std::span<const TSNode> lists,
+                                                         std::string_view language,
+                                                         std::string_view source,
+                                                         std::pmr::memory_resource* scratch) {
+    std::pmr::vector<TypeParameter> out(scratch);
+    const auto declare = [&](TSNode scope) {
+        return [&out, source, scope](TSNode name) {
+            out.push_back({parse::node_text(name, source), span_of(scope)});
+        };
+    };
+    // Python's list is a `type_parameter` of `type`s.
+    const auto items = language == "python" ? Text("type") : Text("type_parameter");
+    for (const auto list : lists) {
+        if (is(list, "method_declaration")) {
+            receiver_names(list, declare(list));
+            continue;
+        }
+        // A list in another's bound (`<T extends <U>(x: U) => U>`) declares its own
+        // names over what it is in, as any list does.
+        const auto around = type_parameter_scope(list);
+        if (ts_node_is_null(around)) {
+            continue;
+        }
+        for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
+            if (const auto item = ts_node_named_child(list, i);
+                Text(ts_node_type(item)).starts_with(items)) {
+                names_of(item, declare(around));
+            }
+        }
+    }
+    return out;
+}
+
+void Collector::find_type_parameters(std::span<const TSNode> lists, std::string_view language) {
+    for (const auto& p : declared_type_parameters(lists, language, source_, scratch_)) {
+        type_parameters_.add(p.name, p.scope.begin, p.scope.end, 0);
+    }
+}
+
+bool Collector::type_parameter(std::string_view name, TSNode at) const {
+    bool found = false;
+    type_parameters_.around(name, ts_node_start_byte(at), [&](const auto&) {
+        found = true;
+        return false;
+    });
+    return found;
+}
+
+} // namespace ulsp::analysis::extract::detail

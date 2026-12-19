@@ -10,6 +10,8 @@ namespace {
 Builtins builtins_for(TypeStore& store, const TypeRules& rules) {
     Builtins b;
     b.python_mro = rules.style == Style::python;
+    b.safe_calls_nullable = rules.style == Style::csharp || rules.style == Style::kotlin;
+    b.overloads = rules.style == Style::kotlin;
     if (!rules.array_type.empty()) {
         b.array = store.intern(rules.array_type);
     }
@@ -19,6 +21,10 @@ Builtins builtins_for(TypeStore& store, const TypeRules& rules) {
         if (b.javascript_await) {
             b.then = store.intern("then");
         }
+    }
+    b.open_classes = rules.open_classes;
+    if (!rules.constructor.empty()) {
+        b.constructor = store.intern(rules.constructor);
     }
     for (const auto& n : rules.nullish) {
         b.nullish.push_back(store.prim(n));
@@ -55,6 +61,8 @@ std::string_view kind_name(SiteKind k) {
         return "member";
     case SiteKind::receiver:
         return "receiver";
+    case SiteKind::undecided:
+        return "undecided";
     case SiteKind::def_type:
         return "def";
     case SiteKind::declared:

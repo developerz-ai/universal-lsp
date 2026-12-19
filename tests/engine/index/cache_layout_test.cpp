@@ -51,6 +51,7 @@ FileFacts sample_facts() {
     f.defs.ordinal = {2};
     f.defs.type = {label};
     f.defs.static_parameters = {label};
+    f.defs.block = {scope};
 
     f.params.owner = {0};
     f.params.name = {label};
@@ -67,6 +68,8 @@ FileFacts sample_facts() {
     f.refs.receiver_is_path = {1, 0};
     f.refs.receiver_type = {label, {}};
     f.refs.receiver_via = {TypeVia::call_result, TypeVia::none};
+    f.refs.guarded = {0, 0};
+    f.refs.singleton = {1, 0};
 
     f.imports.spec = {label};
     f.imports.range = {range};
@@ -74,13 +77,17 @@ FileFacts sample_facts() {
     f.imports.bound_count = {1};
     f.imports.bound_names = {name};
     f.imports.reexport = {1};
-    f.imports.visible_until = {77};
+    f.imports.conditional = {1};
+    f.imports.restriction = {qualified};
+    f.imports.visible = {{66, 77}};
+    f.imports.bound_visible = {{66, 78}};
+    f.imports.exported_names = {label};
 
     f.namespace_directives = {{name}, {span}, {scope}, {CppScope::space}};
     f.namespace_aliases = {{name}, {label}, {span}, {scope}, {CppScope::type}};
     auto& cpp = f.cpp.edit();
     cpp.usings = {{qualified}, {span}, {scope}, {CppScope::block}, {1}};
-    cpp.hidden = {{name}, {31}, {scope}, {CppScope::anonymous}};
+    cpp.hidden = {{name}, {31}, {scope}, {CppScope::anonymous}, {label}};
     cpp.macro = {label};
     cpp.macro_at = {32};
     cpp.conditionals = {span};
@@ -96,6 +103,8 @@ FileFacts sample_facts() {
     f.tests = {{static_cast<TestKind>(1)}, {name}, {range}, {0}};
     f.bindings = {{name}, {label}, {0}, {35}, {span}};
     f.code_spans = {{label}, {6}, {name}};
+    f.macro_blocks = {scope};
+    f.macro_names = {name};
     f.partial = true;
     f.syntax_errors = true;
     f.cpp_preproc_sensitive = true;
@@ -166,7 +175,9 @@ std::uint64_t layout_hash(const std::filesystem::path& dir) {
     }
     std::string all;
     for (const auto& [name, bytes] : files) {
-        all += name + ":" + std::to_string(bytes.size()) + ":" + bytes;
+        all += name;
+        all += ":" + std::to_string(bytes.size()) + ":";
+        all += bytes;
     }
     return core::hash64(all);
 }
@@ -176,6 +187,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
     // number are on users' disks, and would be read as the new layout.
     const std::map<std::uint32_t, std::uint64_t> pinned = {
         {20, 9806613988901145648ULL},
+        {21, 15432030944394428014ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

@@ -63,6 +63,7 @@ void cpp_columns(Cpp& cpp, Table&& table, Column&& column) {
     column(cpp.hidden.at, "cpp.hidden.at");
     column(cpp.hidden.scope, "cpp.hidden.scope");
     column(cpp.hidden.scope_kind, "cpp.hidden.scope_kind");
+    column(cpp.hidden.type, "cpp.hidden.type");
     table(cpp.macro);
     column(cpp.macro_at, "cpp.macro_at");
     table(cpp.conditionals);
@@ -168,6 +169,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, d.ordinal);
     columns::put_column(out, d.type);
     columns::put_column(out, d.static_parameters);
+    columns::put_column(out, d.block);
 
     const auto& p = f.params;
     columns::put_column(out, p.owner);
@@ -184,6 +186,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, r.keyword_calls);
     columns::put_column(out, r.receiver);
     columns::put_column(out, r.receiver_type);
+    columns::put_column(out, r.singleton);
 
     const auto& i = f.imports;
     columns::put_column(out, i.spec);
@@ -192,7 +195,11 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, i.bound_count);
     columns::put_column(out, i.bound_names);
     columns::put_column(out, i.reexport);
-    columns::put_column(out, i.visible_until);
+    columns::put_column(out, i.conditional);
+    columns::put_column(out, i.restriction);
+    columns::put_column(out, i.visible);
+    columns::put_column(out, i.bound_visible);
+    columns::put_column(out, i.exported_names);
 
     encode_cpp(out, f);
 
@@ -214,6 +221,8 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, f.code_spans.text);
     columns::put_column(out, f.code_spans.line);
     columns::put_column(out, f.code_spans.section);
+    columns::put_column(out, f.macro_blocks);
+    columns::put_column(out, f.macro_names);
 
     out.u32(static_cast<std::uint32_t>(digests.size()));
     for (const indexer::DefDigest& dg : digests) {
@@ -252,6 +261,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, d.ordinal, defs, "defs.ordinal");
     read_column(in, d.type, defs, "defs.type");
     read_optional(in, d.static_parameters, defs, "defs.static_parameters");
+    read_optional(in, d.block, defs, "defs.block");
 
     auto& p = f.params;
     columns::get_column(in, p.owner);
@@ -291,6 +301,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     }
     read_column(in, r.receiver, refs, "refs.receiver");
     read_column(in, r.receiver_type, refs, "refs.receiver_type");
+    read_column(in, r.singleton, refs, "refs.singleton");
 
     auto& i = f.imports;
     columns::get_column(in, i.spec);
@@ -301,7 +312,11 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     columns::get_column(in, i.bound_names);
     detail::check_bound_names(in, i);
     read_column(in, i.reexport, imports, "imports.reexport");
-    read_column(in, i.visible_until, imports, "imports.visible_until");
+    read_column(in, i.conditional, imports, "imports.conditional");
+    read_column(in, i.restriction, imports, "imports.restriction");
+    read_column(in, i.visible, imports, "imports.visible");
+    read_column(in, i.bound_visible, i.bound_names.size(), "imports.bound_visible");
+    read_column(in, i.exported_names, i.bound_names.size(), "imports.exported_names");
 
     decode_cpp(in, f, include_once);
 
@@ -329,6 +344,8 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     const auto spans = f.code_spans.text.size();
     read_column(in, f.code_spans.line, spans, "code_spans.line");
     read_column(in, f.code_spans.section, spans, "code_spans.section");
+    columns::get_column(in, f.macro_blocks);
+    read_column(in, f.macro_names, f.macro_blocks.size(), "macro_names");
     detail::check_strings(in, f);
 }
 
@@ -362,6 +379,8 @@ void to_surface(FileFacts& f) {
     keep_rows(r.receiver_is_path, bases);
     keep_rows(r.receiver_type, bases);
     keep_rows(r.receiver_via, bases);
+    keep_rows(r.guarded, bases);
+    keep_rows(r.singleton, bases);
     // Their rows index the references just dropped.
     r.keyword_labels = {};
     r.keyword_calls = {};

@@ -3,10 +3,11 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "collector.hpp"
 #include "def_attributes.hpp"
+#include "import_scopes.hpp"
 #include "interner.hpp"
+#include "rust_attributes.hpp"
 
 #include <algorithm>
-#include <array>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -14,16 +15,23 @@
 namespace ulsp::analysis::extract::detail {
 namespace {
 
-/// Where the Elixir block `node` is in ends; kNone at the top level.
-std::uint32_t block_end(TSNode node) {
-    constexpr std::array<std::string_view, 6> blocks{"do_block",     "else_block",  "after_block",
-                                                     "rescue_block", "catch_block", "stab_clause"};
-    for (auto up = parse::parent_of(node); !ts_node_is_null(up); up = parse::parent_of(up)) {
-        if (std::ranges::find(blocks, ts_node_type(up)) != blocks.end()) {
-            return ts_node_end_byte(up);
-        }
+/// `function ` or `const ` for a PHP clause that imports one, empty for a class. The
+/// word stands once, before every clause of the statement.
+std::string php_use_kind(TSNode clause) {
+    const auto word = [](TSNode node) {
+        constexpr std::string_view field = "type";
+        const auto type = ts_node_child_by_field_name(node, field.data(),
+                                                      static_cast<std::uint32_t>(field.size()));
+        return ts_node_is_null(type) ? std::string{} : std::string(ts_node_type(type)) + " ";
+    };
+    if (auto own = word(clause); !own.empty()) {
+        return own;
     }
-    return kNone;
+    auto statement = parse::parent_of(clause);
+    const bool group = std::string_view(ts_node_type(statement)) == "namespace_use_group";
+    statement = group ? parse::parent_of(statement) : statement;
+    auto kind = word(statement);
+    return kind.empty() && !group ? word(ts_node_named_child(statement, 0)) : kind;
 }
 
 /// What joins `prefix` to the brace of the group `source` is in: the tokens
@@ -71,6 +79,7 @@ std::string Collector::import_spec(TSNode prefix, TSNode source) const {
 }
 
 void Collector::add_imports(FileFacts& f, Interner& intern) {
+    PythonDeclarations python(source_);
     std::ranges::stable_sort(imports_, {},
                              [](const RawImportPiece& p) { return span_key(p.statement); });
     for (std::size_t i = 0; i < imports_.size();) {
@@ -92,6 +101,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             if (!ts_node_is_null(p.name) && seen.insert(span_key(p.name)).second) {
                 f.imports.bound_names.push_back(
                     intern(parse::node_text(p.name, source_).substr(p.name_at)));
+                f.imports.exported_names.push_back(intern(exported_name(p.name, source_)));
             }
         }
         const auto statement = imports_[i - 1].statement;
@@ -103,15 +113,39 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
                 }
             }
         }
+        if (std::string_view(ts_node_type(statement)) == "namespace_use_clause") {
+            spec.insert(0, php_use_kind(statement));
+        }
         if (std::string_view(ts_node_type(statement)) == "import_alias") {
             spec.insert(0, "namespace ");
         }
+        const bool rust = f.language == "rust";
+        // `pub(super) use`, `pub(in a) use`: shown in one module alone, no re-export;
+        // `pub(self) use` is a private one.
+        const auto restriction = rust ? rust_restriction(statement, source_) : std::string{};
+        reexport = reexport && restriction.empty();
         if (angled) {
             f.cpp.edit().angled.push_back(static_cast<std::uint32_t>(f.imports.spec.size()));
         }
         f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
-        f.imports.visible_until.push_back(f.language == "elixir" ? block_end(statement) : kNone);
+        f.imports.conditional.push_back(rust && rust_conditional(statement, source_) ? 1 : 0);
+        f.imports.restriction.push_back(restriction == "self" ? StrRef{} : intern(restriction));
+        // `require "strict"` binds nothing: what it runs, it runs for everyone. A Rust
+        // glob and an Elixir directive hold where they stand.
+        const bool binds =
+            f.imports.bound_names.size() != first || f.language == "rust" || f.language == "elixir";
+        const auto visible = binds ? visible_span(statement, f.language, python, {}) : Span{};
+        f.imports.visible.push_back(visible);
+        // A Python name declared `global` or `nonlocal` leaves the statement's
+        // scope; `import pkg.sub` binds `pkg`.
+        for (auto k = first; k < f.imports.bound_names.size(); ++k) {
+            const auto name = f.str(f.imports.bound_names[k]);
+            f.imports.bound_visible.push_back(
+                f.language == "python"
+                    ? visible_span(statement, f.language, python, name.substr(0, name.find('.')))
+                    : visible);
+        }
         f.imports.range.push_back(range_of(statement));
         f.imports.first_bound.push_back(first);
         f.imports.bound_count.push_back(static_cast<std::uint32_t>(f.imports.bound_names.size()) -

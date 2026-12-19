@@ -262,7 +262,8 @@ bool Solver::shares_shape(TermId a, TermId b) {
     const auto xs = shapes_of(a);
     const auto ys = shapes_of(b);
     return std::ranges::any_of(xs, [&](TermId x) {
-        return std::ranges::any_of(ys, [&](TermId y) { return same_shape(x, y); });
+        return std::ranges::any_of(
+            ys, [&](TermId y) { return same_shape(x, y) && !store_.args(x).empty(); });
     });
 }
 

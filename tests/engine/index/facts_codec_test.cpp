@@ -1,10 +1,13 @@
 // The columns of a stored FileFacts come back as they were written.
+#include "cache/facts_checks.hpp"
 #include "engine/cache/column_codec.hpp"
 #include "engine/cache/facts_codec.hpp"
 #include "index_fixture.hpp"
 
 #include <cstring>
+#include <fstream>
 #include <memory>
+#include <sstream>
 
 namespace ulsp::test {
 namespace {
@@ -48,6 +51,8 @@ TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
     facts.refs.receiver_is_path.push_back(0);
     facts.refs.receiver_type.emplace_back();
     facts.refs.receiver_via.push_back(analysis::extract::TypeVia::none);
+    facts.refs.guarded.push_back(0);
+    facts.refs.singleton.push_back(0);
     const RoundTrip trip(facts);
     const auto& extracted = trip.written;
     const auto& restored = trip.eager->facts();
@@ -67,7 +72,8 @@ TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
               extracted.facts().namespace_aliases.scope_kind);
 }
 
-// The last context, every TypeVia beside it and the path flag share one byte.
+// The last context, every TypeVia beside it, the path flag and the guarded
+// flag share one byte.
 TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
     using analysis::extract::RefContext;
     using analysis::extract::TypeVia;
@@ -84,6 +90,8 @@ TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
             facts.refs.receiver_is_path.push_back((c + via) % 2 == 0 ? 1 : 0);
             facts.refs.receiver_type.emplace_back();
             facts.refs.receiver_via.push_back(static_cast<TypeVia>(via));
+            facts.refs.guarded.push_back(c % 3 == 0 ? 1 : 0);
+            facts.refs.singleton.push_back(c % 2 == 0 ? 1 : 0);
         }
     }
     const RoundTrip trip(facts);
@@ -91,6 +99,8 @@ TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
     EXPECT_EQ(restored.context, facts.refs.context);
     EXPECT_EQ(restored.receiver_via, facts.refs.receiver_via);
     EXPECT_EQ(restored.receiver_is_path, facts.refs.receiver_is_path);
+    EXPECT_EQ(restored.guarded, facts.refs.guarded);
+    EXPECT_EQ(restored.singleton, facts.refs.singleton);
 }
 
 // Every C++ column, from real source, through the eager decode and the lazy
@@ -191,6 +201,8 @@ TEST(FactsCodec, ValidatesEnclosingDefinitionIndices) {
             facts.refs.receiver_is_path.push_back(0);
             facts.refs.receiver_type.emplace_back();
             facts.refs.receiver_via.push_back(TypeVia::none);
+            facts.refs.guarded.push_back(0);
+            facts.refs.singleton.push_back(0);
             facts.bindings.name.emplace_back();
             facts.bindings.type.emplace_back();
             facts.bindings.scope.push_back(scope);
@@ -261,6 +273,54 @@ TEST(FactsCodec, RefusesColumnsThatPointPastEachOther) {
                    broken(python, [](FileFacts& f) { f.imports.bound_count[0] = 3; }));
     expect_refused("a test on no definition",
                    broken(python, [](FileFacts& f) { f.tests.def[0] = 99; }));
+}
+
+// A cached string reference the resolver reads through FileFacts::str is refused at
+// decode when it points past the pool: each column this format added, one by one.
+TEST(FactsCodec, RefusesEachNewStringColumnPastThePool) {
+    using analysis::extract::FileFacts;
+    using analysis::extract::StrRef;
+    const auto facts = [](const char* language, std::string_view source) {
+        const auto* found = analysis::parse::LanguageRegistry::builtin().find(language);
+        return analysis::extract::extract_file_facts(*found, source, {}).value();
+    };
+    const auto rust = facts("rust", "mod m { pub(super) use crate::a::b; }\n"
+                                    "fn f() { println!(\"x\"); }\n");
+    const auto js = facts("javascript", "import { f as run } from \"m\";\n");
+    const auto cpp = facts("cpp", "class A { int b; int c() { return b; } };\n");
+    const auto past = StrRef{.offset = 1U << 30U, .length = 5};
+    const auto check = [&](const char* what, const FileFacts& good,
+                           std::vector<StrRef>& (*column)(FileFacts&)) {
+        SCOPED_TRACE(what);
+        auto copy = good;
+        ASSERT_FALSE(column(copy).empty()) << "the fixture has no row to corrupt";
+        EXPECT_NO_THROW(RoundTrip(good).eager->facts());
+        column(copy).front() = past;
+        expect_refused(what, std::move(copy));
+    };
+    check("imports.restriction", rust, [](FileFacts& f) -> auto& { return f.imports.restriction; });
+    check("macro_names", rust, [](FileFacts& f) -> auto& { return f.macro_names; });
+    check("imports.exported_names", js,
+          [](FileFacts& f) -> auto& { return f.imports.exported_names; });
+    check("cpp hidden.type", cpp, [](FileFacts& f) -> auto& { return f.cpp.edit().hidden.type; });
+}
+
+// The decoder checks every string reference column file_facts.hpp declares.
+TEST(FactsCodec, ChecksEveryStringColumn) {
+    const std::ifstream header(std::string(ULSP_REPO_ROOT) +
+                               "/analysis/include/analysis/extract/file_facts.hpp");
+    ASSERT_TRUE(header) << "file_facts.hpp not found under " << ULSP_REPO_ROOT;
+    std::stringstream text;
+    text << header.rdbuf();
+    const auto declared = text.str();
+    std::size_t columns = 0;
+    for (auto at = declared.find("std::vector<StrRef> "); at != std::string::npos;
+         at = declared.find("std::vector<StrRef> ", at + 1)) {
+        ++columns;
+    }
+    const analysis::extract::FileFacts facts;
+    EXPECT_EQ(cache::detail::string_columns(facts).size(), columns)
+        << "a StrRef column of file_facts.hpp is missing from string_columns";
 }
 
 TEST(FactsCodec, PreservesPreprocessorSensitivity) {

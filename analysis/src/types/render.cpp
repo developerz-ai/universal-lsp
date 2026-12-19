@@ -1,6 +1,6 @@
-// Types spelled for people: TypeScript's syntax for TypeScript, LuaLS's for
-// Lua, Python's annotations for Python. Unknown is spelled `unknown` in all;
-// past a nesting depth, `…`.
+// Types spelled for people, the way each language's own tools spell them
+// (LuaLS for Lua, RBS for Ruby). Unknown is spelled `unknown` in all; past a
+// nesting depth, `…`.
 #include "analysis/types/infer.hpp"
 
 #include <algorithm>
@@ -12,10 +12,52 @@ constexpr int kMaxRenderDepth = 8;
 constexpr std::size_t kMaxRenderBytes = 4096;
 constexpr std::size_t kNodeCost = 16;
 
+/// What a style puts around the parts of a type.
+struct Spelling {
+    /// A class itself, not an instance.
+    std::string_view statics_open, statics_close;
+    /// Before a function's parameters, and between them and its result.
+    std::string_view function_open, function_result;
+    /// Around an array's element; both empty: spelled like any generic type.
+    std::string_view array_open, array_close;
+    std::string_view arguments_open, arguments_close;
+    /// After a type that may be null; empty: spelled like any union.
+    std::string_view optional = "";
+};
+
+constexpr Spelling spelling(Style style) {
+    switch (style) {
+    case Style::typescript:
+        return {"typeof ", "", "(", ") => ", "", "[]", "<", ">"};
+    case Style::lua:
+        return {"", "", "fun(", "): ", "", "", "<", ">"};
+    case Style::python:
+        return {"type[", "]", "(", ") -> ", "", "", "[", "]"};
+    case Style::ruby:
+        // RBS's "any arguments": a method's parameters have no type here.
+        return {"singleton(", ")", "(?", ") -> ", "", "", "[", "]"};
+    case Style::go:
+        return {"", "", "func(", ") ", "[]", "", "[", "]"};
+    case Style::java:
+        return {"Class<", ">", "(", ") -> ", "", "[]", "<", ">"};
+    case Style::rust:
+        return {"", "", "fn(", ") -> ", "", "", "<", ">"};
+    case Style::csharp:
+        return {"", "", "(", ") => ", "", "[]", "<", ">", "?"};
+    case Style::kotlin:
+        return {"", "", "(", ") -> ", "", "", "<", ">", "?"};
+    case Style::php:
+        return {"", "", "(", ") -> ", "", "", "<", ">"};
+    }
+    return {};
+}
+
 class Renderer {
 public:
     Renderer(const TypeStore& store, const Solver& solver, const TypeRules& rules)
-        : store_(store), solver_(solver), style_(rules.style), nullish_(rules.nullish) {}
+        : store_(store), solver_(solver), ts_(rules.style == Style::typescript),
+          ruby_(rules.style == Style::ruby), how_(spelling(rules.style)), array_(rules.array_type),
+          nullish_(rules.nullish) {}
 
     std::string render(TermId type) {
         auto out = spell(type, 0);
@@ -47,8 +89,6 @@ private:
                 return {};
             }
         }
-        const bool ts = style_ == Style::typescript;
-        const bool py = style_ == Style::python;
         switch (term.kind) {
         case TermKind::unknown:
         case TermKind::var:
@@ -58,19 +98,17 @@ private:
         case TermKind::prim:
             return std::string(store_.name(term.name));
         case TermKind::statics:
-            if (py) {
-                return "type[" + std::string(store_.name(term.name)) + "]";
-            }
-            return (ts ? "typeof " : "") + std::string(store_.display_name(term.name));
+            return std::string(how_.statics_open) + std::string(store_.display_name(term.name)) +
+                   std::string(how_.statics_close);
         case TermKind::nominal:
             return nominal(t, depth);
         case TermKind::function: {
             const auto args = store_.args(t);
-            std::string out = ts || py ? "(" : "fun(";
-            for (std::size_t i = 0; i + 1 < args.size() && !exhausted_; ++i) {
+            std::string out(how_.function_open);
+            for (std::size_t i = 0; i + 1 < args.size() && !exhausted_ && !ruby_; ++i) {
                 out += (i == 0 ? "" : ", ") + spell(args[i], depth + 1);
             }
-            return out + (ts ? ") => " : py ? ") -> " : "): ") + spell(args.back(), depth + 1);
+            return out + std::string(how_.function_result) + spell(args.back(), depth + 1);
         }
         case TermKind::record: {
             const auto labels = store_.labels(t);
@@ -82,7 +120,7 @@ private:
                     return {};
                 }
                 out += std::string(i == 0 ? ""
-                                   : ts   ? "; "
+                                   : ts_  ? "; "
                                           : ", ") +
                        std::string(label) + ": " + spell(args[i], depth + 1);
             }
@@ -113,6 +151,8 @@ private:
         }
         case TermKind::union_: {
             // Sorted, the null-like last: `Store | None`, `number | undefined`.
+            // A function among them is parenthesized: `(() -> T)?` is a
+            // callback that may be null, `() -> T?` one whose result may be.
             std::vector<std::pair<bool, std::string>> parts;
             for (const auto m : store_.args(t)) {
                 auto part = spell(m, depth + 1);
@@ -120,9 +160,16 @@ private:
                     return {};
                 }
                 const bool null_like = std::ranges::find(nullish_, part) != nullish_.end();
+                if (store_.term(store_.shallow_const(m)).kind == TermKind::function) {
+                    part.insert(0, 1, '(');
+                    part += ')';
+                }
                 parts.emplace_back(null_like, std::move(part));
             }
             std::ranges::sort(parts);
+            if (parts.size() == 2 && parts.back().first && !how_.optional.empty()) {
+                return parts.front().second + std::string(how_.optional);
+            }
             std::string out;
             for (const auto& p : parts) {
                 out += (out.empty() ? "" : " | ") + p.second;
@@ -140,25 +187,29 @@ private:
         if (args.empty()) {
             return name;
         }
-        if (style_ == Style::typescript && args.size() == 1 && store_.name(term.name) == "Array") {
+        if (args.size() == 1 && store_.name(term.name) == array_ &&
+            !(how_.array_open.empty() && how_.array_close.empty())) {
             auto element = spell(args[0], depth + 1);
             const auto kind = store_.term(store_.shallow_const(args[0])).kind;
-            if (kind == TermKind::union_ || kind == TermKind::function) {
+            if (how_.array_open.empty() &&
+                (kind == TermKind::union_ || kind == TermKind::function)) {
                 element = "(" + element + ")";
             }
-            return element + "[]";
+            return std::string(how_.array_open) + element + std::string(how_.array_close);
         }
-        const bool py = style_ == Style::python;
-        std::string out = name + (py ? "[" : "<");
+        std::string out = name + std::string(how_.arguments_open);
         for (std::size_t i = 0; i < args.size() && !exhausted_; ++i) {
             out += (i == 0 ? "" : ", ") + spell(args[i], depth + 1);
         }
-        return out + (py ? "]" : ">");
+        return out + std::string(how_.arguments_close);
     }
 
     const TypeStore& store_;
     const Solver& solver_;
-    Style style_;
+    bool ts_;
+    bool ruby_;
+    Spelling how_;
+    const std::string& array_;
     const std::vector<std::string>& nullish_;
     /// Tables being rendered, outermost first.
     std::vector<std::uint32_t> open_tables_;
@@ -184,52 +235,104 @@ std::string FileTypes::render(TermId type) const {
     return Renderer(store_, solver_, rules_).render(type);
 }
 
-std::string_view FileTypes::nominal_name(TermId type) const {
+TermId FileTypes::present(TermId type) const {
+    type = store_.shallow_const(type);
+    if (store_.term(type).kind != TermKind::union_) {
+        return type;
+    }
+    TermId kept = kNoId;
+    for (const auto m : store_.args(type)) {
+        const auto s = store_.shallow_const(m);
+        const auto& t = store_.term(s);
+        if (t.kind == TermKind::prim &&
+            std::ranges::find(rules_.nullish, store_.name(t.name)) != rules_.nullish.end()) {
+            continue;
+        }
+        if (kept != kNoId) {
+            return type;
+        }
+        kept = s;
+    }
+    return kept == kNoId ? type : kept;
+}
+
+bool FileTypes::null_answers(TermId type) const {
+    type = store_.shallow_const(type);
+    if (rules_.style != Style::ruby || store_.term(type).kind != TermKind::union_) {
+        return false;
+    }
+    return std::ranges::any_of(store_.args(type), [&](TermId m) {
+        const auto& t = store_.term(store_.shallow_const(m));
+        return t.kind == TermKind::prim &&
+               std::ranges::find(rules_.nullish, store_.name(t.name)) != rules_.nullish.end();
+    });
+}
+
+std::string FileTypes::nominal_name(TermId type) const {
     if (exhausted()) {
         return {};
     }
-    type = store_.shallow_const(type);
-    if (store_.term(type).kind == TermKind::union_) {
-        // `Store | undefined`: a member access goes to the one non-null-like member.
-        TermId kept = kNoId;
-        for (const auto m : store_.args(type)) {
-            const auto s = store_.shallow_const(m);
-            const auto& t = store_.term(s);
-            if (t.kind == TermKind::prim &&
-                std::ranges::find(rules_.nullish, store_.name(t.name)) != rules_.nullish.end()) {
-                continue;
-            }
-            if (kept != kNoId) {
-                return {};
-            }
-            kept = s;
-        }
-        if (kept == kNoId) {
-            return {};
-        }
-        type = kept;
+    const auto& t = store_.term(present(type));
+    return t.kind == TermKind::nominal ? path_name(t.name) : std::string{};
+}
+
+std::string FileTypes::path_name(Sym name) const {
+    name = solver_.is_self(name) ? solver_.real(name) : name;
+    if (store_.written_in(name) != kNoId) {
+        return std::string(store_.display_name(name)); // `readable` says where it means this type
+    }
+    // Persisted receiver facts do not carry a local type's lexical identity.
+    if (store_.is_scoped(name)) {
+        return {};
+    }
+    const auto path = store_.name(name);
+    if (path == "[]") {
+        return {}; // Java's `Store[]`: no class has its members
+    }
+    const bool rooted = rules_.nested_types != "::" || path.starts_with("::");
+    return (rooted ? "" : "::") + std::string(path);
+}
+
+bool FileTypes::is_self(TermId type) const {
+    const auto& t = store_.term(present(type));
+    return !exhausted() && t.kind == TermKind::nominal && solver_.is_self(t.name);
+}
+
+bool FileTypes::readable(const Site& site) const {
+    auto type = present(site.type);
+    while (store_.term(type).kind == TermKind::foreign) {
+        type = store_.shallow_const(store_.args(type)[0]);
     }
     const auto& t = store_.term(type);
-    // Persisted receiver facts do not carry a local type's lexical identity.
-    return t.kind == TermKind::nominal && !store_.is_scoped(t.name) ? store_.name(t.name)
-                                                                    : std::string_view{};
+    const auto from = t.kind == TermKind::nominal ? store_.written_in(t.name) : kNoId;
+    return from == kNoId || from == store_.nesting(site.place);
 }
 
 std::string FileTypes::foreign_path(TermId type) const {
-    type = store_.shallow_const(type);
+    type = present(type); // a call through what may be nil is made on what else it is
     if (exhausted() || store_.term(type).kind != TermKind::foreign) {
         return {};
     }
     std::vector<std::string_view> steps;
     for (; store_.term(type).kind == TermKind::foreign;
          type = store_.shallow_const(store_.args(type)[0])) {
-        steps.push_back(store_.name(store_.term(type).name));
+        auto step = store_.name(store_.term(type).name);
+        if (rules_.properties_apart && step.starts_with(kPropertyMark)) {
+            step.remove_prefix(kPropertyMark.size());
+        }
+        steps.push_back(step);
+    }
+    if (steps.front() == kClassItself) {
+        return {}; // a class, not an instance: its name says it already
     }
     std::string out;
     if (const auto& base = store_.term(type); base.kind == TermKind::external) {
         out = std::string(store_.name(base.name)) + "()";
     } else if (base.kind == TermKind::nominal) {
-        out = store_.name(base.name);
+        out = path_name(base.name);
+        if (out.empty()) {
+            return {};
+        }
     } else {
         return {};
     }
@@ -246,7 +349,7 @@ std::string_view FileTypes::external_callee(TermId type) const {
     if (exhausted()) {
         return {};
     }
-    const auto& t = store_.term(store_.shallow_const(type));
+    const auto& t = store_.term(present(type));
     return t.kind == TermKind::external ? store_.name(t.name) : std::string_view{};
 }
 

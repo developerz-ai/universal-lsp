@@ -1,5 +1,7 @@
 #include "cpp_locals.hpp"
 
+#include "text_scan.hpp"
+
 namespace ulsp::analysis::extract::detail {
 namespace {
 
@@ -21,13 +23,17 @@ void drop_rows(Refs& refs, const std::vector<std::uint8_t>& drop) {
     keep(refs.receiver_is_path);
     keep(refs.receiver_type);
     keep(refs.receiver_via);
+    keep(refs.guarded);
+    keep(refs.singleton);
 }
 
 } // namespace
 
 template <class Fn>
 void CppLocals::around(std::string_view text, std::uint32_t at, Fn&& fn) const {
-    by_name_.around(text, at, [&](std::uint32_t n) { return names_[n].at <= at && fn(n); });
+    by_name_.around(text, at, [&](std::uint32_t n) {
+        return names_[n].at <= at && !names_[n].function && fn(n);
+    });
 }
 
 bool CppLocals::doubtful(const Name& name, std::uint32_t at, const CppFacts& cpp) const {
@@ -59,6 +65,10 @@ void CppLocals::bind_references(FileFacts& facts, std::string_view source) {
         if (std::ranges::binary_search(declared, refs.range[r].bytes.begin)) {
             drop[r] = 1;
             continue;
+        }
+        if (refs.receiver_is_path[r] != 0) {
+            // `T` of `T::f`: what is inside another `T` is not meant.
+            use_heads(std::string(facts.str(refs.receiver[r])) + "::", refs.range[r].bytes.begin);
         }
         if (refs.receiver[r].length != 0 || refs.context[r] == RefContext::write) {
             continue;
@@ -146,8 +156,96 @@ void CppLocals::index(const CppFacts& cpp) {
     std::ranges::stable_sort(arguments_, {}, &Argument::call);
 }
 
+CppLocals::Value CppLocals::value(std::string_view expression, std::uint32_t at,
+                                  const CppFacts& cpp, int depth) const {
+    constexpr int max_depth = 8;
+    constexpr std::size_t max_text = 400;
+    const auto base = expression.substr(0, expression.find(' '));
+    if (depth > max_depth || expression.size() > max_text) {
+        return {{}, at};
+    }
+    Value out{std::string(expression), at};
+    if (base == "this" || base.ends_with("{}")) {
+        return out;
+    }
+    const bool call = base.ends_with("()");
+    const auto called = call ? base.substr(0, base.size() - 2) : base;
+    by_name_.around(called, at, [&](std::uint32_t n) {
+        const auto& name = names_[n];
+        if (name.at > at) {
+            return false;
+        }
+        if (name.function && call) {
+            return true; // the function itself
+        }
+        if (doubtful(name, at, cpp)) {
+            out.text = "?";
+            return true;
+        }
+        // Not told of a local function object.
+        auto inner = call ? Value{{}, at} : value(name.value, name.value_at, cpp, depth + 1);
+        if (!inner.text.empty() && inner.text != "?") {
+            inner.text += expression.substr(base.size());
+        }
+        out = std::move(inner);
+        return true;
+    });
+    return out;
+}
+
+bool CppLocals::rebound(std::string_view base, std::uint32_t from, std::uint32_t to,
+                        const FileFacts& facts) const {
+    const auto between = [&](const auto& rows, auto&& begin) {
+        const auto next = std::ranges::upper_bound(rows, from, {}, begin);
+        return next != rows.end() && begin(*next) < to;
+    };
+    if (between(facts.defs.range, [](const Range& r) { return r.bytes.begin; }) ||
+        between(facts.cpp->usings.statement, [](Span s) { return s.begin; }) ||
+        between(facts.namespace_aliases.statement, [](Span s) { return s.begin; }) ||
+        between(facts.namespace_directives.statement, [](Span s) { return s.begin; })) {
+        return true;
+    }
+    bool out = false; // a variable, an alias or a template parameter in the block
+    for (std::size_t i = 0; i < base.size() && !out;) {
+        const auto word = base.substr(i, skip_fwd(base, static_cast<std::uint32_t>(i), ident) - i);
+        by_name_.around(word, to, [&](std::uint32_t n) { return out = names_[n].at > from; });
+        i += std::max<std::size_t>(word.size(), 1);
+    }
+    return out;
+}
+
+std::string CppLocals::expanded(std::string_view expression, std::uint32_t at,
+                                const FileFacts& facts) const {
+    auto out = value(expression, at, *facts.cpp, 0);
+    if (out.at < at && !out.text.empty() && out.text != "?" &&
+        rebound(std::string_view(out.text).substr(0, out.text.find(' ')), out.at, at, facts)) {
+        out.text.insert(0, "@" + std::to_string(at - out.at) + " ");
+    }
+    return std::move(out.text);
+}
+
+void CppLocals::use_heads(std::string_view text, std::uint32_t at) {
+    for (std::size_t i = 0; i < text.size();) {
+        const auto word = text.substr(i, skip_fwd(text, static_cast<std::uint32_t>(i), ident) - i);
+        const bool head = i == 0 || text[i - 1] != ':';
+        i += std::max<std::size_t>(word.size(), 1);
+        if (head && !word.empty() && text.substr(i).starts_with("::")) {
+            around(word, at, [&](std::uint32_t n) {
+                names_[n].used = true;
+                return false;
+            });
+        }
+    }
+}
+
 void CppLocals::finish(FileFacts& facts, Interner& intern, std::string_view source) {
     index(*facts.cpp);
+    for (const auto& [text, at] : read_) {
+        use_heads(text, at);
+    }
+    for (const auto& name : names_) {
+        use_heads(name.value, name.value_at);
+    }
     bind_references(facts, source);
     bind_arguments(facts, intern);
     auto& hidden = facts.cpp.edit().hidden;
@@ -159,6 +257,16 @@ void CppLocals::finish(FileFacts& facts, Interner& intern, std::string_view sour
         hidden.at.push_back(name.at);
         hidden.scope.push_back(name.scope);
         hidden.scope_kind.push_back(name.kind);
+        std::string_view value = name.value;
+        if (name.kind == CppScope::type && value.ends_with("{}")) {
+            value.remove_suffix(2);
+        } else if (!value.starts_with('=')) {
+            value = {};
+        }
+        if (value.find(' ') != std::string_view::npos) {
+            value = {};
+        }
+        hidden.type.push_back(value.empty() ? StrRef{} : intern(value));
     }
 }
 

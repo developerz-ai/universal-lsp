@@ -9,6 +9,7 @@
 #include "collector.hpp"
 #include "cpp_arity.hpp"
 #include "cpp_scopes.hpp"
+#include "rust_attributes.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -56,9 +57,14 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
     options.match_limit = 2 * rules.match_limit; // tags.scm's matches and the facts query's
     // The root's type below the root: only an error recovery puts it there.
     bool root_type_nested = false;
+    std::pmr::vector<TSNode> type_parameters(context.scratch);
     status.fold(parse::run_query(query, root, source, options, [&](const parse::Match& m) {
         if (m.pattern == queries.root_sentinel()) {
             root_type_nested = root_type_nested || !ts_node_eq(m.captures.front().node, root);
+            return;
+        }
+        if (queries.type_parameters(m.pattern)) {
+            type_parameters.push_back(m.captures.front().node);
             return;
         }
         out.add(query, m, roles, rules, queries.from_rules(m.pattern));
@@ -74,6 +80,9 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
     }
     if (locals) {
         out.find_locals(*locals);
+    }
+    if (!status.cancelled) {
+        out.find_type_parameters(type_parameters, language.id());
     }
 }
 
@@ -130,6 +139,9 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     }
     if (facts.language == "c") {
         detail::c_functions_into(facts, root, bytes);
+    }
+    if (facts.language == "rust") {
+        detail::rust_macro_blocks_into(facts, root, bytes, context.scratch);
     }
     if (facts.language == "markdown" &&
         !detail::code_spans_into(facts, root, bytes, context.stop, context.scratch)) {
@@ -243,27 +255,31 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(defs.name) + v(defs.qualified_name) + v(defs.range) + v(defs.name_range) +
            v(defs.signature) + v(defs.doc) + v(defs.visibility) + v(defs.modifiers) +
            v(defs.parent) + v(defs.ordinal) + v(defs.type) + v(defs.static_parameters) +
-           v(params.owner) + v(params.name) + v(params.span) + v(params.keyword) + v(refs.context) +
-           v(refs.name) + v(refs.range) + v(refs.enclosing) + v(refs.keyword_calls) +
-           v(refs.keyword_labels) + v(refs.receiver) + v(refs.receiver_is_path) +
-           v(refs.receiver_type) + v(refs.receiver_via) + v(imports.spec) + v(imports.range) +
+           v(defs.block) + v(params.owner) + v(params.name) + v(params.span) + v(params.keyword) +
+           v(refs.context) + v(refs.name) + v(refs.range) + v(refs.enclosing) +
+           v(refs.keyword_calls) + v(refs.keyword_labels) + v(refs.receiver) +
+           v(refs.receiver_is_path) + v(refs.receiver_type) + v(refs.receiver_via) +
+           v(refs.guarded) + v(refs.singleton) + v(imports.spec) + v(imports.range) +
            v(imports.first_bound) + v(imports.bound_count) + v(imports.bound_names) +
-           v(imports.reexport) + v(imports.visible_until) + v(namespace_directives.name) +
-           v(namespace_directives.statement) + v(namespace_directives.scope) + v(literals.label) +
-           v(literals.value) + v(literals.range) + v(tests.kind) + v(tests.name) + v(tests.range) +
-           v(tests.def) + v(bindings.name) + v(bindings.type) + v(bindings.scope) +
+           v(imports.reexport) + v(imports.conditional) + v(imports.restriction) +
+           v(imports.visible) + v(imports.bound_visible) + v(imports.exported_names) +
+           v(namespace_directives.name) + v(namespace_directives.statement) +
+           v(namespace_directives.scope) + v(literals.label) + v(literals.value) +
+           v(literals.range) + v(tests.kind) + v(tests.name) + v(tests.range) + v(tests.def) +
+           v(bindings.name) + v(bindings.type) + v(bindings.scope) +
            v(namespace_directives.scope_kind) + v(namespace_aliases.name) +
            v(namespace_aliases.target) + v(namespace_aliases.statement) +
            v(namespace_aliases.scope) + v(namespace_aliases.scope_kind) + v(cpp->usings.path) +
            v(cpp->usings.statement) + v(cpp->usings.scope) + v(cpp->usings.scope_kind) +
            v(cpp->usings.enumerators) + v(cpp->hidden.name) + v(cpp->hidden.at) +
-           v(cpp->hidden.scope) + v(cpp->hidden.scope_kind) + v(cpp->macro) + v(cpp->macro_at) +
-           v(cpp->conditionals) + v(cpp->condition) + v(cpp->inline_namespaces) +
+           v(cpp->hidden.scope) + v(cpp->hidden.scope_kind) + v(cpp->hidden.type) + v(cpp->macro) +
+           v(cpp->macro_at) + v(cpp->conditionals) + v(cpp->condition) + v(cpp->inline_namespaces) +
            v(cpp->argument_call) + v(cpp->argument_type) + v(cpp->arity.call) +
            v(cpp->arity.passed) + v(cpp->arity.function) + v(cpp->arity.least) +
            v(cpp->arity.most) + v(cpp->arity.parameters) + v(cpp->arity.shape) + v(cpp->angled) +
            v(bindings.at) + v(bindings.region) + v(code_spans.text) + v(code_spans.line) +
-           v(code_spans.section) + (cpp.allocated() ? sizeof(CppFacts) : 0);
+           v(code_spans.section) + v(macro_blocks) + v(macro_names) +
+           (cpp.allocated() ? sizeof(CppFacts) : 0);
 }
 
 } // namespace ulsp::analysis::extract

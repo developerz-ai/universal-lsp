@@ -4,6 +4,8 @@
 #include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "paths.hpp"
+#include "python_scopes.hpp"
+#include "records.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -197,7 +199,9 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     }
     if (self_.language == "ruby" && context == RefContext::call) {
         if (const auto owner = owner_of(refs.enclosing[ref])) {
-            if (auto o = ruby_self_call(*owner, text, context); o.kind != Outcome::Kind::none) {
+            const bool on_class = rec(file_).is_static(refs.enclosing[ref]);
+            if (auto o = ruby_self_call(*owner, text, context, on_class);
+                o.kind != Outcome::Kind::none) {
                 return o;
             }
         }
@@ -261,6 +265,9 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
 }
 
 Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t enclosing) {
+    if (self_.language == "rust") {
+        return rust_outcome(rust_visible(text, context, enclosing));
+    }
     const auto name = consult(text);
     if (auto o = local(name, context, enclosing); o.kind != Outcome::Kind::none) {
         return o;
@@ -274,7 +281,7 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         if (const auto owner = owner_of(enclosing);
             owner && (owner->file != file_ || !names_type)) {
             if (auto found = member_of(*owner, text, context, 0); !found.empty()) {
-                return Outcome::of(std::move(found), Provenance::resolved);
+                return ruby_maybe_past(*owner, text, context, enclosing, std::move(found));
             }
         }
     }
@@ -319,7 +326,9 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
                 continue; // a class does not see the methods of the one around it
             }
         }
-        if (!visible_from(parent, enclosing)) {
+        if (!visible_from(parent, enclosing) ||
+            (self_.language == "python" &&
+             python_class_skipped(defs, enclosing, [&](std::uint32_t p) { return p == parent; }))) {
             continue;
         }
         int depth = 0;
@@ -366,14 +375,19 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
     const auto& defs = facts_.defs;
     bool innermost = true; // the one class whose methods a bare Ruby name reaches
     for (auto scope = enclosing; scope != extract::kNone; scope = defs.parent[scope]) {
-        if (!class_like(defs.kind[scope])) {
-            continue;
+        if (!class_like(defs.kind[scope]) ||
+            (self_.language == "python" &&
+             python_class_skipped(defs, enclosing, [&](std::uint32_t p) { return p == scope; }))) {
+            continue; // a method does not see its class body's names bare
         }
         std::string q(facts_.str(defs.qualified_name[scope]));
         q += self_.sep;
         q += text;
         const auto qsid = ws_.strings.find(q);
-        const bool own = std::exchange(innermost, false) || self_.language != "ruby";
+        // PHP has no bare call of a method: `count($x)` in a class is never
+        // its own `count`. Other languages (Solidity, Dart) do.
+        const bool own = self_.language != "php" &&
+                         (std::exchange(innermost, false) || self_.language != "ruby");
         if (!qsid) {
             continue;
         }
@@ -456,31 +470,6 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         o.provenance = Provenance::heuristic;
     }
     return o;
-}
-
-Outcome Lookup::csharp_alias_member(Sid receiver_sid, std::string_view receiver,
-                                    std::string_view name, RefContext context,
-                                    std::uint32_t enclosing) {
-    if (self_.imports_by_name.find(receiver_sid).empty()) {
-        return {}; // a type by its own name: an instance, or the type itself
-    }
-    auto alias = imported(receiver_sid, receiver, RefContext::type, enclosing);
-    if (!alias.found()) {
-        return alias;
-    }
-    std::vector<SymRef> found;
-    for (const auto owner : alias.targets) {
-        auto members = member_of(owner, name, context, 0, true);
-        found.insert(found.end(), members.begin(), members.end());
-    }
-    auto result = Outcome::of(std::move(found), alias.provenance);
-    if (result.kind == Outcome::Kind::none) {
-        result.kind = Outcome::Kind::parked;
-    } else if (alias.kind == Outcome::Kind::candidates && result.certain()) {
-        // One surviving member cannot disambiguate the alias's owner.
-        result.kind = Outcome::Kind::candidates;
-    }
-    return result;
 }
 
 } // namespace ulsp::analysis::resolve

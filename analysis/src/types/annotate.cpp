@@ -16,7 +16,10 @@ void annotate(const FileTypes& types, extract::FileFacts& facts) {
     FlatMap<std::uint64_t, const Site*> receivers;
     FlatMap<std::uint64_t, const Site*> defs;
     for (const auto& s : types.sites()) {
-        if (s.kind == SiteKind::receiver) {
+        if (!types.readable(s)) {
+            continue;
+        }
+        if (s.kind == SiteKind::receiver || s.kind == SiteKind::undecided) {
             receivers.emplace(key(s.span), &s);
         } else if (s.kind == SiteKind::def_type) {
             defs.emplace(key(s.span), &s);
@@ -39,7 +42,12 @@ void annotate(const FileTypes& types, extract::FileFacts& facts) {
             continue;
         }
         const auto it = receivers.find(key(refs.range[r].bytes));
-        if (it == receivers.end()) {
+        if (it != receivers.end() && it->second->kind == SiteKind::undecided) {
+            refs.receiver_type[r] = add(extract::kUndecided);
+            refs.receiver_via[r] = extract::TypeVia::type;
+            continue;
+        }
+        if (it == receivers.end() || types.null_answers(it->second->type)) {
             continue;
         }
         if (const auto name = types.nominal_name(it->second->type); !name.empty()) {
@@ -56,11 +64,16 @@ void annotate(const FileTypes& types, extract::FileFacts& facts) {
     auto& d = facts.defs;
     for (std::uint32_t i = 0; i < d.size(); ++i) {
         const auto it = defs.find(key(d.name_range[i].bytes));
-        if (it == defs.end()) {
-            continue;
+        if (it == defs.end() || types.null_answers(it->second->type)) {
+            continue; // what is called on it may be nil's
         }
-        if (const auto name = types.nominal_name(it->second->type); !name.empty()) {
+        // A constant is made once, by the class whose body writes it.
+        if (types.is_self(it->second->type) && d.kind[i] != extract::DefKind::constant) {
+            d.type[i] = add(extract::kSelfType);
+        } else if (const auto name = types.nominal_name(it->second->type); !name.empty()) {
             d.type[i] = add(name);
+        } else if (const auto path = types.foreign_path(it->second->type); !path.empty()) {
+            d.type[i] = add(path); // another file's members: the resolver walks them
         }
     }
 }

@@ -19,6 +19,26 @@ void add_entry(Names& map, Sid key, const NameEntry& entry) {
     }
 }
 
+template <class Key>
+void erase_refs(FlatMap<Key, std::vector<SymRef>>& map, Key key, FileId file) {
+    if (const auto it = map.find(key); it != map.end()) {
+        std::erase_if(it->second, [file](SymRef r) { return r.file == file; });
+        if (it->second.empty()) {
+            map.erase(it);
+        }
+    }
+}
+
+template <class Key>
+std::span<const SymRef> refs_of(const FlatMap<Key, std::vector<SymRef>>& map, Key key) {
+    const auto it = map.find(key);
+    return it == map.end() ? std::span<const SymRef>{} : std::span<const SymRef>(it->second);
+}
+
+std::uint64_t family_key(Sid family, Sid name) {
+    return (std::uint64_t{family} << 32U) | name;
+}
+
 void erase_file(Names& map, Sid key, FileId file) {
     const auto it = map.find(key);
     if (it != map.end() && it->second.erase_file(file)) {
@@ -65,15 +85,32 @@ void QualifiedNames::add(FileId file, const FileRecord& record) {
     if (!record.surface().package.empty()) {
         packages_[record.package].push_back(file);
     }
+    const auto entry = [&](std::uint32_t d) {
+        return NameEntry{.ref = {file, d},
+                         .kind = record.surface().defs.kind[d],
+                         .global = !nested_in_body(record.surface(), d),
+                         .file_local =
+                             record.surface().defs.visibility[d] == extract::Visibility::file,
+                         .family = record.family};
+    };
+    const auto& defs = record.surface().defs;
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
-        const NameEntry e{.ref = {file, d},
-                          .kind = record.surface().defs.kind[d],
-                          .global = !nested_in_body(record.surface(), d),
-                          .file_local =
-                              record.surface().defs.visibility[d] == extract::Visibility::file,
-                          .family = record.family};
-        add_entry(names_, record.def_name[d], e);
-        add_entry(qnames_, record.def_qname[d], e);
+        add_entry(names_, record.def_name[d], entry(d));
+        add_entry(qnames_, record.def_qname[d], entry(d));
+        if (defs.kind[d] == extract::DefKind::constant && !nested_in_body(record.surface(), d)) {
+            constants_[family_key(record.family, record.def_name[d])].push_back({file, d});
+        }
+        if ((defs.modifiers[d] & extract::modifier::receiver) != 0) {
+            extensions_[record.def_name[d]].push_back({file, d});
+        }
+    }
+    for (const auto& f : record.folded) {
+        if (f.name != record.def_name[f.def]) {
+            add_entry(names_, f.name, entry(f.def));
+        }
+        if (f.qname != record.def_qname[f.def]) {
+            add_entry(qnames_, f.qname, entry(f.def));
+        }
     }
     for (const auto& [name, ref] : record.mixins) {
         included_[name].push_back({file, ref});
@@ -96,6 +133,12 @@ void QualifiedNames::remove(FileId file, const FileRecord& record) {
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
         erase_file(names_, record.def_name[d], file);
         erase_file(qnames_, record.def_qname[d], file);
+        erase_refs(constants_, family_key(record.family, record.def_name[d]), file);
+        erase_refs(extensions_, record.def_name[d], file);
+    }
+    for (const auto& f : record.folded) {
+        erase_file(names_, f.name, file);
+        erase_file(qnames_, f.qname, file);
     }
     for (const auto& [name, ref] : record.mixins) {
         if (const auto it = included_.find(name); it != included_.end()) {
@@ -125,6 +168,14 @@ bool QualifiedNames::is_namespace(Sid qname) const {
 
 std::span<const NameEntry> QualifiedNames::by_qname(Sid qname) const {
     return find(qnames_, qname);
+}
+
+std::span<const SymRef> QualifiedNames::global_constants(Sid family, Sid name) const {
+    return refs_of(constants_, family_key(family, name));
+}
+
+std::span<const SymRef> QualifiedNames::extensions(Sid name) const {
+    return refs_of(extensions_, name);
 }
 
 std::span<const FileId> QualifiedNames::in_package(Sid package) const {

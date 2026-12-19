@@ -462,7 +462,7 @@ TEST(Resolve, CppHeaderInternalOwnerMemberRequiresInclude) {
                    {"included.cpp", "#include \"wrap.hpp\"\nvoid use(Box b) { b.run(); }\n"},
                    {"unseen.cpp", "void use(Box b) { b.run(); }\n"},
                    {"late.cpp", "void use(Box b) { b.run(); }\n#include \"box.hpp\"\n"}});
-    EXPECT_TRUE(has_edge(g, "included.cpp:use -calls[heuristic]-> box.hpp:Box::run"))
+    EXPECT_TRUE(has_edge(g, "included.cpp:use -calls[resolved]-> box.hpp:Box::run"))
         << test::reference_edges(g);
     for (const auto* file : {"unseen.cpp", "late.cpp"}) {
         for (const auto& edge : g.dump_edges()) {

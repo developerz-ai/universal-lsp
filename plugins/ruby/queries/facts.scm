@@ -6,60 +6,23 @@
   arguments: (argument_list . (string (string_content) @import.source))) @import
 (class superclass: (superclass (constant) @name)) @reference.inherit
 (class superclass: (superclass (scope_resolution name: (constant) @name))) @reference.inherit
-; `include Comparable`, `extend Shop::Finders if x`: in a class body, or in
-; `X = Struct.new do`, the includer has a name.
+; `include Comparable` as a statement of a class or module body: the includer
+; has it. Anywhere else in the body (`include M if x`, an arm, a loop, a block,
+; a rescue) it may not run: guarded, below. In a method, or outside any class,
+; no class has it (extraction weighs where it sits).
 [
-  (class body: (body_statement [
+  (class body: (body_statement
     (call
       !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit
-    (_ body: (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit)
-    (_ (then (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      method: (identifier) @_m (#any-of? @_m "include" "prepend")
       arguments: (argument_list
         [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))
-  ]))
-  (module body: (body_statement [
+  (module body: (body_statement
     (call
       !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit
-    (_ body: (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit)
-    (_ (then (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      method: (identifier) @_m (#any-of? @_m "include" "prepend")
       arguments: (argument_list
         [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))
-  ]))
-  (singleton_class body: (body_statement [
-    (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit
-    (_ body: (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit)
-    (_ (then (call
-      !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-      arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))
-  ]))
 ]
 (assignment
   left: (constant)
@@ -67,15 +30,103 @@
     receiver: (constant) @_base (#any-of? @_base "Class" "Module" "Struct" "Data")
     block: (_ body: (_ (call
       !receiver
-      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      method: (identifier) @_m (#any-of? @_m "include" "prepend")
       arguments: (argument_list
         [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))))
-; Anywhere else it has none: `Class.new { include M }`, `base.extend(M)`, a script,
-; a spec's block.
+; `extend M`, `self.extend M` (`self` with parentheses or comments about it), and
+; any of the three in `class << self`: the class itself has M's methods, its
+; instances do not, and M's constants are no ancestor's its methods see. What has
+; M is the singleton class of the class around, which no definition is. As a
+; statement of a class or module body; anywhere else (`extend M if x`, an arm, a
+; block) it may not run: guarded, below. `Other.extend M` is not that class's: an
+; unnamed base, further below.
+[
+  (class body: (body_statement
+    (call
+      !receiver
+      method: (identifier) @_m (#eq? @_m "extend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.singleton))
+  (module body: (body_statement
+    (call
+      !receiver
+      method: (identifier) @_m (#eq? @_m "extend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.singleton))
+  (class body: (body_statement
+    (call
+      receiver: (_) @_on (#match? @_on "^([(\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*self([)\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*$")
+      method: (identifier) @_m (#eq? @_m "extend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.singleton))
+  (module body: (body_statement
+    (call
+      receiver: (_) @_on (#match? @_on "^([(\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*self([)\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*$")
+      method: (identifier) @_m (#eq? @_m "extend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.singleton))
+]
 (call
-  method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+  !receiver
+  method: (identifier) @_m (#eq? @_m "extend")
+  arguments: (argument_list
+    [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.singleton.guarded
+(call
+  receiver: (_) @_on (#match? @_on "^([(\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*self([)\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*$")
+  method: (identifier) @_m (#eq? @_m "extend")
+  arguments: (argument_list
+    [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.singleton.guarded
+(singleton_class body: (body_statement
+  (call
+    !receiver
+    method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+    arguments: (argument_list
+      [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.singleton))
+; One under a condition there is no class's either.
+(singleton_class body: (_) @scope.other_self)
+; A block whose `self` is not the class around it: a class with no name made
+; by Class.new, Module.new, Struct.new or Data.define (`::Class.new` too) and
+; no other call (`Class.tap { ... }` runs in the class around it), or one run
+; on another object (`x.instance_eval { ... }` and its kin; `self.class_eval`,
+; `(self).class_eval` too, with any `#` or `=begin` comments, runs in the
+; class around it, like a bare
+; `class_eval`). An `include`
+; anywhere in it is no enclosing class's (extraction). `X = Struct.new do`
+; above names its class.
+(call
+  receiver: [(constant) @_base (scope_resolution !scope name: (constant) @_base)]
+  (#any-of? @_base "Class" "Module" "Struct")
+  method: (identifier) @_new (#eq? @_new "new")
+  block: (_) @scope.other_self)
+(call
+  receiver: [(constant) @_base (scope_resolution !scope name: (constant) @_base)]
+  (#eq? @_base "Data")
+  method: (identifier) @_define (#eq? @_define "define")
+  block: (_) @scope.other_self)
+(call
+  receiver: (_) @_on (#not-match? @_on "^([(\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*self([)\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*$")
+  method: (identifier) @_eval (#any-of? @_eval "instance_eval" "instance_exec" "class_eval"
+    "class_exec" "module_eval" "module_exec")
+  block: (_) @scope.other_self)
+; Called on something (`base.extend(M)`): what has it is not named. `self.extend
+; M` is the class's own, above; `self.include M` is not told from any other.
+(call
+  receiver: (_)
+  method: (identifier) @_m (#any-of? @_m "include" "prepend")
   arguments: (argument_list
     [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed
+(call
+  receiver: (_) @_on (#not-match? @_on "^([(\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*self([)\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*$")
+  method: (identifier) @_m (#eq? @_m "extend")
+  arguments: (argument_list
+    [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed
+; Any other: guarded where a class body runs it; in a method, a script or a
+; spec's block, no class has it (extraction weighs where it sits).
+(call
+  !receiver
+  method: (identifier) @_m (#any-of? @_m "include" "prepend")
+  arguments: (argument_list
+    [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.guarded
 (call
   receiver: [(constant) @name (scope_resolution name: (constant) @name)]
   method: (identifier) @_new (#eq? @_new "new")) @reference.instantiate
@@ -128,31 +179,16 @@
   (#strip! @name "^:"))
 
 ; `class Admin::UsersController`, `class A::B::C::D`: the path before the name
-; is its owner.
-((class
-  name: (scope_resolution scope: (_) @qualifier name: (constant) @name)) @definition.class
-  (#not-match? @qualifier "^::"))
-((module
-  name: (scope_resolution scope: (_) @qualifier name: (constant) @name)) @definition.module
-  (#not-match? @qualifier "^::"))
-; `class ::Rooted::Thing`, `class ::A::B::Thing`: owned by the path from the
-; root, whatever module the line is written in.
+; is its owner. `class ::A::B::Thing`, `class ::Thing`: one that starts with
+; `::` is the path from the root, whatever module the line is written in.
 (class
-  name: (scope_resolution
-    scope: [
-      (scope_resolution !scope name: (constant) @qualifier.absolute)
-      (scope_resolution
-        scope: (scope_resolution !scope name: (constant) @qualifier.absolute)
-        name: (constant) @qualifier)]
-    name: (constant) @name)) @definition.class
+  name: (scope_resolution scope: (_) @qualifier name: (constant) @name)) @definition.class
 (module
-  name: (scope_resolution
-    scope: [
-      (scope_resolution !scope name: (constant) @qualifier.absolute)
-      (scope_resolution
-        scope: (scope_resolution !scope name: (constant) @qualifier.absolute)
-        name: (constant) @qualifier)]
-    name: (constant) @name)) @definition.module
+  name: (scope_resolution scope: (_) @qualifier name: (constant) @name)) @definition.module
+(class
+  name: (scope_resolution !scope "::" @qualifier name: (constant) @name)) @definition.class
+(module
+  name: (scope_resolution !scope "::" @qualifier name: (constant) @name)) @definition.module
 
 ; `$verbose = false` at the top of a file declares the global.
 (program (assignment left: (global_variable) @name) @definition.variable)

@@ -56,13 +56,13 @@ def type Shop @54:6-60:2 name@54:6-54:10 vis=public sig="Shop struct {"
   def field Shop.items @58:2-58:20 name@58:2-58:7 vis=private sig="items map[ID]Shape"
   def field Shop.hook @59:2-59:39 name@59:2-59:6 vis=private sig="hook func(ctx context.Context) error"
 def type Stack @62:6-64:2 name@62:6-62:11 vis=public sig="Stack[T any] struct {"
-  def field Stack.items @63:2-63:11 name@63:2-63:7 vis=private type=Array sig="items []T"
+  def field Stack.items @63:2-63:11 name@63:2-63:7 vis=private sig="items []T"
 def function New @66:1-68:2 name@66:6-66:9 vis=public type=Shop sig="func New(name string) *Shop"
 def method Shop.Add @70:1-73:2 name@70:16-70:19 vis=public sig="func (s *Shop) Add(id ID, shape Shape)"
 def method Shop.Total @75:1-81:2 name@75:15-75:20 vis=public sig="func (s Shop) Total() (total float64)"
 def method Shop.String @83:1-83:59 name@83:13-83:19 vis=public sig="func (Shop) String() string"
 def method Stack.Push @85:1-87:2 name@85:20-85:24 vis=public sig="func (s *Stack[T]) Push(item T)"
-def function Map @89:1-95:2 name@89:6-89:9 vis=public type=Array sig="func Map[T, U any](in []T, f func(T) U) []U"
+def function Map @89:1-95:2 name@89:6-89:9 vis=public sig="func Map[T, U any](in []T, f func(T) U) []U"
 def function Sum @97:1-102:2 name@97:6-97:9 vis=public sig="func Sum[N Number](values ...N) (sum N)"
 def method Shop.Run @104:1-117:2 name@104:16-104:19 vis=public type=error sig="func (s *Shop) Run(ctx context.Context) error"
 def function init @119:1-121:2 name@119:6-119:10 vis=private sig="func init()"
@@ -90,7 +90,6 @@ ref type Shape @58:15-58:20 in=Shop.items
 ref type Context @59:25-59:32 in=Shop.hook recv=context
 ref type error @59:34-59:39 in=Shop.hook
 ref type any @62:14-62:17 in=Stack
-ref type T @63:10-63:11 in=Stack.items
 ref type string @66:15-66:21 in=New
 ref type Shop @66:24-66:28 in=New
 ref instantiate Shop @67:10-67:14 in=New
@@ -111,23 +110,14 @@ ref type Shop @83:7-83:11 in=Shop.String
 ref type string @83:22-83:28 in=Shop.String
 ref call Sprintf @83:42-83:49 in=Shop.String recv=fmt
 ref type Stack @85:10-85:15 in=Stack.Push
-ref type T @85:16-85:17 in=Stack.Push
-ref type T @85:30-85:31 in=Stack.Push
 ref call append @86:12-86:18 in=Stack.Push
 ref type any @89:15-89:18 in=Map
-ref type T @89:25-89:26 in=Map
-ref type T @89:35-89:36 in=Map
-ref type U @89:38-89:39 in=Map
-ref type U @89:43-89:44 in=Map
 ref call make @90:9-90:13 in=Map
-ref type U @90:16-90:17 in=Map
 ref call len @90:22-90:25 in=Map
 ref write out @92:3-92:6 in=Map
 ref call append @92:9-92:15 in=Map
 ref call f @92:21-92:22 in=Map
 ref type Number @97:12-97:18 in=Sum
-ref type N @97:30-97:31 in=Sum
-ref type N @97:38-97:39 in=Sum
 ref write sum @99:3-99:6 in=Sum
 ref type Shop @104:10-104:14 in=Shop.Run
 ref type Context @104:32-104:39 in=Shop.Run recv=context
@@ -158,9 +148,7 @@ bind s: Shop in=Shop.Total
 bind total: float64 in=Shop.Total
 bind v: float64 in=Shop.Total
 bind s: Stack in=Stack.Push
-bind item: T in=Stack.Push
 bind U: any in=Map
-bind sum: N in=Sum
 bind s: Shop in=Shop.Run
 bind p: Point in=Shop.Run
 import "context" @5:2-5:11

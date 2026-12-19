@@ -163,7 +163,8 @@ written here starts with `; Authored here: <why>`. Guard:
 Extraction reads `tags`, `facts`, `locals` and `injections`. A plugin without
 `tags` extracts with its grammar's own `tags.scm`. `locals` runs only when a
 `tags` or `facts` pattern uses `#is? local` / `#is-not? local` or captures
-`@reference.local`. `injections`
+`@reference.local`. The predicate tests `@name`, or the capture it names:
+`(#is-not? local @_req)` keeps a `require(...)` no parameter or local shadows. `injections`
 are analysed, not only highlighted: inject a region only when it really is that
 language (Rust macro token trees are not Rust items, so plugins/rust injects
 nothing). `facts` speaks the capture vocabulary in
@@ -196,6 +197,8 @@ Seven more captures say what a shape alone does not:
 - `@definition.<kind>.member`: written inside a function, owned by the class around it: a PHP
   promoted parameter, Ruby's `@radius = 1`. The first per qualified name is kept, and what the
   declaration refers to still belongs to the function.
+- A `@qualifier` that starts with the language's separator (Ruby `class ::Shop::Store`) is the path from
+  the root: the definitions around it are not part of the name.
 - `@reference.inherit` with a `@qualifier`: the base belongs to the type the qualifier names in this
   file: Swift's `extension Outer.Inner: Base`.
 - `@reference.inherit.unnamed`: something has the base, but nothing with a name: Ruby's
@@ -203,6 +206,23 @@ Seven more captures say what a shape alone does not:
   base, the file refers to `M`, and a call in `M` that depends on its includers is a candidate. A
   plain `@reference.inherit` on the same name wins, so a broad `unnamed` pattern can follow the
   precise ones.
+- `@scope.other_self`: a block whose `self` is not the class around it: a class with no name
+  (Ruby's `Class.new { ... }`, `Struct.new(:a) do`) or a block run on another object
+  (`x.instance_eval { ... }`). A guarded base taken anywhere in it belongs to no enclosing class.
+- `@reference.inherit.guarded`: a base the class may not have. Capture it broadly: extraction gives
+  it to the class around it unless a method is nearer, where no class has it. A plain
+  `@reference.inherit` (Ruby: an `include` that is a statement of the class body) and an `unnamed`
+  one on the same call win over it, so a precise pattern needs no list of the arms it is not in
+  (`include M if x`, an `else`, a `rescue`, a loop, a block). A name the base would answer gives
+  candidates: the base's and what the lookup finds without it, which goes on past the class only
+  where nothing else in it answers; neither is certain.
+- `@reference.inherit.singleton`: a base of the singleton class of the class around, which no
+  definition is: Ruby's `extend M` and `self.extend M` in a class body. What it gives the class
+  itself (`def self.f; m; end`) is answered through it. `other.extend M` is no `singleton`: it
+  is an `unnamed` base, never the class's.
+- `@reference.inherit.singleton.guarded`: one the body may not run (Ruby's `extend M if x`): what
+  it gives the class is a candidate. A plain `singleton` capture on the same call wins, so the
+  precise statement pattern comes with one broad guarded one.
 
 ### `locals` captures
 
@@ -550,7 +570,8 @@ Rules of thumb:
   outside what the function declares) and `closed_classes` (a member a class
   and every base lack; `object_members` lists what every instance has).
 - `plugins/lua`, `plugins/typescript` (and `tsx`), `plugins/python`,
-  `plugins/go`, `plugins/java` and `plugins/rust` are the worked examples. The
+  `plugins/go`, `plugins/java`, `plugins/rust`, `plugins/ruby`, `plugins/csharp`,
+  `plugins/kotlin` and `plugins/php` are the worked examples. The
   golden dumps under `tests/analysis/types/fixtures/` show what each produces,
   and `tests/analysis/types/<language>_test.cpp` what each leaves unknown.
 
@@ -571,6 +592,55 @@ Shapes the statically typed languages needed, each spelled with the keys above:
 | `for (Store each : all)` (Java)                 | A `declares` row with `annotation`: the name has the declared type instead of none, in a scope that ends with the node.                                                                                                       |
 | `&x` but not `<-ch` (Go `unary_expression`)     | A `transparent` row with `field` and `operators`: only those operators give the operand's type.                                                                                                                               |
 
+Where a grammar names no field (C# in places, Kotlin nearly everywhere), any key
+that takes a field also takes a path of steps joined by `/`. A step is a field,
+a child's node type, a token meaning the child after it, or `*` for the first
+named child: `names = "variable_declaration/variable_declarator"`,
+`value = "="`, `callee = "*"`. Other shapes C# and Kotlin needed:
+
+| Shape                                     | Key                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Repo.Create()` of another file's type    | `static_receivers`: the resolver must find the type and a static member of it, else the receiver is unknown.                                                                                                                                                                                                            |
+| `_store` for `this._store`                | `bare_members`: a class's fields and properties are names its methods see, wherever in the body they are declared. A local, a parameter or a lambda's parameter hides them.                                                                                                                                             |
+| `record Price(Store From)`                | `parameters` on the `class` row: the header's parameters are members. `names` limits them to those holding that child.                                                                                                                                                                                                  |
+| `async Task<Store> F()`                   | `promise_type = "Task"`: `await` gives the `Store`.                                                                                                                                                                                                                                                                     |
+| A block's last line is its value (Kotlin) | `sequence` and `branch` rows with `block = true`: the names declared in it end with it.                                                                                                                                                                                                                                 |
+| `repo.apply { put() }` (Kotlin)           | `arguments = "call_suffix/value_arguments"`: what else the suffix holds is a trailing lambda. `returns_receiver` gives the receiver back, unless its type has a member of that name: then that member's result. In a lambda given to a `rebinds_self` call no bare name is read as a member of the class around it.     |
+| `class Repo(IStore store)` (C#)           | `arguments` on the `class` row: the header's parameters are no members. A method reads one after what the class and its bases have; a field's initializer reads the parameter.                                                                                                                                          |
+| `Store?`, `x ?? y`, `x!!`, `x?.y`         | The annotation form `optional`. `present` on an `operator`, `branch` or `transparent` row: the part that is the value only when it is not null. `optional` on a `member`, `call` or `cast` row: null too when the object is, or when the value is no such type. A hover shows the null; a member read looks through it. |
+| `fun Store.twice()` (Kotlin)              | `object` on the `function` row: `this` is a `Store`. The function is no member of the class it is written in, and is seen in that class only; a top-level one is seen everywhere, after the type's own members.                                                                                                         |
+
+Shapes a language that declares no types needs (Ruby):
+
+| Shape                                            | Key                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A name is what it is assigned                    | `agreeing_writes`: a local, a field or a method's result has a type only when every value written to it has that type or is `nullish`, which the type then includes. One write nobody can read (a parameter, a pattern, `+=`) makes it unknown. The lexical hint (`x = Foo.new`) obeys it too. |
+| The last line is the result                      | A `sequence` row on each body, `names` = a child that gives no value (`ensure`); `alternatives` = children that may give the value instead (`rescue`).                                                                                                                                         |
+| `if`, `case`, `a ? b : c`, <code>a \|\| b</code> | A `branch` row with `alternatives` = the fields or child nodes holding a value; an `operator` row with `alternatives` = its operand fields. A branch ending in a call from `never` (`raise`) gives none.                                                                                       |
+| `a && b`                                         | An `operator` row with both sides in `alternatives` and `absent` = the left one: it is the value when it is null or false. `b` alone is the type only where `a` can be neither.                                                                                                                |
+| A bare name may be a method                      | `self_calls`: a name no local has is a call on `self`. `isolated` on a `function` or `class` row hides the locals around it. In a class body, a block runs on an unknown `self`; `rebinds_self` lists members that do the same.                                                                |
+| `module M` mixed into anything                   | `mixin` on the `class` row: `self` is unknown in its methods.                                                                                                                                                                                                                                  |
+| `Shop::Store`, reopened classes                  | `nested_types` = the separator, so types are named by path; `open_classes`, so a member this file does not declare is looked up in the others.                                                                                                                                                 |
+| `attr_reader :store`                             | `attributes`: the call, the field's `prefix`, and whether it `reads` or `writes`. A field anyone may write has no type.                                                                                                                                                                        |
+| `Store.new`, `Struct.new(:a)`                    | `constructor` and `class_factories`. A class that defines `self.new`, or inherits one from a class of the file, gives what that returns. A constant the file assigns again is every value it is given, the class of that name one of them.                                                     |
+
+PHP declares what members and parameters are and nothing about locals, so it
+takes `agreeing_writes` beside annotations, and a parameter's type is one more
+write to it:
+
+| Shape                             | Key                                                                                                                                                                   |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `$this`, `self`, `static`         | `self_name = "$this"`: that variable is the instance; in a class `self` is the class and `static` the one called, unknown in a trait (`mixin`) or an anonymous class. |
+| `$repo->store`, `$repo->store()`  | `properties_apart`: a property and a method may share a name.                                                                                                         |
+| `__construct(private Repo $repo)` | `property` on the `parameter` row: a member too, of that name.                                                                                                        |
+| `$a ?: $b`                        | `value` on the `branch` row: the value when the first of `alternatives` is absent.                                                                                    |
+
+A method that returns the instance it runs on is stored as `self`: the caller gets
+the type it called the method on, a subclass included. In Ruby that is a method
+ending in `self`, or in `new` in a class method; in PHP one that declares `static`
+or returns `$this`. PHP's `self` is not that: it is the class it is written in, so
+with `Base::build(): self`, `Child::build()` is a `Base`, and `new self` makes one.
+
 What a typed language must leave unknown, because saying more would be a guess:
 a literal whose type follows its use (Rust `1`, a Go untyped constant), a
 member a class of the file does not declare (a base, a trait or an `impl` in
@@ -579,8 +649,14 @@ another file may), anything read through a container the rules do not model
 pinned by tests: a pointer or reference reads as what it points to (`*Store`
 and `&Store` have `Store`'s methods), and a Go multi-value result reads as its
 first value (`s, err := New()` types `s`; the hover of `New` shows that one
-result). Hovers are spelled in the `style` the table names; there is no Go,
-Java or Rust spelling yet, so those three use `typescript`'s.
+result). Ruby adds two: a subclass that overrides a method or assigns an
+inherited field is not looked for, so a type is what the class itself gives, and
+a block is taken to run on the `self` around it unless `rebinds_self` or a class
+body says otherwise. A name of `never` is the usual one unless this file defines a method
+of that name. In C#, a header parameter is taken to be meant when no base the
+project holds has a member of that name. PHP shares the first, and adds one: a call that may rebind a
+variable it is given (`preg_match($p, $s, $m)`, `extract()`, `$$name = 1`) is not
+taken as a write. Hovers are spelled in the `style` the table names.
 
 ## Testing a plugin
 

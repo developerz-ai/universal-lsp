@@ -1,5 +1,7 @@
 #include "analysis/types/solver.hpp"
 
+#include "engine/core/error.hpp"
+
 #include <algorithm>
 
 namespace ulsp::analysis::types {
@@ -42,6 +44,38 @@ std::uint32_t Solver::add_call(TermId callee, std::span<const TermId> args, Term
                 .first = first,
                 .count = static_cast<std::uint32_t>(args.size()),
                 .why = why});
+}
+
+std::uint32_t Solver::agree(std::span<const TermId> values, TermId result, const Provenance& why) {
+    return add_call(result, values, result, why, ConstraintKind::agree);
+}
+
+std::uint32_t Solver::narrow(TermId from, Narrow part, TermId result, const Provenance& why,
+                             TermId value) {
+    if (part == Narrow::through && builtins_.safe_calls_nullable && builtins_.nullish.empty()) {
+        throw core::ConfigError("types::Solver::narrow",
+                                "a safe call (`a?.b`) is null whatever `a` is, but types.nullish "
+                                "lists no type for it to give",
+                                "list the language's null in types.nullish, e.g. { \"null\" }, "
+                                "or drop `optional` from the member and call rows");
+    }
+    Constraint c{.kind = ConstraintKind::narrow,
+                 .a = from,
+                 .b = result,
+                 .member = static_cast<Sym>(part),
+                 .first = static_cast<std::uint32_t>(call_args_.size()),
+                 .count = value == kNoId ? 0U : 1U,
+                 .why = why};
+    if (value != kNoId) {
+        call_args_.push_back(value);
+    }
+    return add(c);
+}
+
+Sym Solver::self_type(Sym klass) {
+    const auto name = store_.scoped_name(store_.name(klass), kNoId);
+    self_types_.insert_or_assign(name, klass);
+    return name;
 }
 
 const ClassInfo* Solver::find_class(Sym name) const {
@@ -323,6 +357,10 @@ bool Solver::try_waiting(std::uint32_t index) {
     case ConstraintKind::await_:
     case ConstraintKind::element:
         return decide_call(c, index);
+    case ConstraintKind::agree:
+        return decide_agree(c, index);
+    case ConstraintKind::narrow:
+        return decide_narrow(c, index);
     }
     return true;
 }

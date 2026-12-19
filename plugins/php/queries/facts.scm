@@ -33,7 +33,7 @@
 ; use Shop\Money\Amount; — a class the autoloader finds, not a file. Each
 ; clause is its own import (`use A, B;`); `use X\Route as R;` binds R; a bare
 ; `use Foo;` is a global class (composer's "" prefix may map it). Left out:
-; `use function` / `use const` (PSR-4 autoloads classes only).
+; `use const`.
 (namespace_use_declaration
   (namespace_use_clause
     !type . (qualified_name (name) @import.name .) @import.source .) @import)
@@ -53,6 +53,39 @@
       !type . (qualified_name (name) @import.name .) @import.source .) @import
     (namespace_use_clause
       !type . [(name) (qualified_name)] @import.source
+      alias: (name) @import.name) @import]))
+; use function Shop\area, Shop\{first, second as other}; — found by the name a
+; file declares, not by PSR-4, which autoloads classes only.
+(namespace_use_declaration
+  (namespace_use_clause
+    type: "function" . (qualified_name (name) @import.name .) @import.source .) @import)
+(namespace_use_declaration
+  (namespace_use_clause
+    type: "function" . (name) @import.source @import.name .) @import)
+(namespace_use_declaration
+  (namespace_use_clause
+    type: "function" . [(name) (qualified_name)] @import.source
+    alias: (name) @import.name) @import)
+(namespace_use_declaration
+  type: "function"
+  (namespace_name) @import.prefix
+  body: (namespace_use_group [
+    (namespace_use_clause . (name) @import.source @import.name .) @import
+    (namespace_use_clause
+      . (qualified_name (name) @import.name .) @import.source .) @import
+    (namespace_use_clause
+      . [(name) (qualified_name)] @import.source
+      alias: (name) @import.name) @import]))
+; use Shop\{Item, function open as load}; — a group of classes with a function in it.
+(namespace_use_declaration
+  !type
+  (namespace_name) @import.prefix
+  body: (namespace_use_group [
+    (namespace_use_clause type: "function" . (name) @import.source @import.name .) @import
+    (namespace_use_clause
+      type: "function" . (qualified_name (name) @import.name .) @import.source .) @import
+    (namespace_use_clause
+      type: "function" . [(name) (qualified_name)] @import.source
       alias: (name) @import.name) @import]))
 
 ; `__construct(private Repo $repo)` declares the property too.
@@ -145,15 +178,43 @@
 ; `define('SHOP_DEBUG', false);` at the top of a file with no namespace declares
 ; a global constant. After a `namespace` statement (`@_ns` is there) or with a
 ; namespace in the string the constant is not the enclosing namespace's, which
-; is where a definition would be put: none then. Nor with named arguments
-; (`define(value: 'red', constant_name: 'COLOR')`): the first is not the name.
+; is where a definition would be put: none then. With named arguments
+; (`define(value: 'red', constant_name: 'COLOR')`) the name is `constant_name`,
+; wherever it stands. A function name is any case (`DEFINE(...)`); after a
+; `use function` that binds `define` (`use function Vendor\noop as define`,
+; `use function Vendor\define`) it is another function: none then either. One
+; that binds another name (`use function Vendor\helper`) leaves the builtin.
 ((program
   (namespace_definition)? @_ns
+  [(namespace_use_declaration type: "function")
+   (namespace_use_declaration (namespace_use_clause type: "function"))
+   (namespace_use_declaration body: (namespace_use_group (namespace_use_clause type: "function")))]* @_fn
   (expression_statement
     (function_call_expression
       function: (name) @_d
-      arguments: (arguments . (argument !name (string (string_content) @name))))
+      arguments: (arguments . (argument !name [
+        (string (string_content) @name)
+        (encapsed_string . (string_content) @name .)])))
     @definition.constant))
-  (#eq? @_d "define")
+  (#match? @_d "^[dD][eE][fF][iI][nN][eE]$")
   (#eq? @_ns "")
+  (#not-match? @_fn "[\\\\\\s,{][dD][eE][fF][iI][nN][eE]\\s*[,;}]")
+  (#not-match? @name "\\\\"))
+((program
+  (namespace_definition)? @_ns
+  [(namespace_use_declaration type: "function")
+   (namespace_use_declaration (namespace_use_clause type: "function"))
+   (namespace_use_declaration body: (namespace_use_group (namespace_use_clause type: "function")))]* @_fn
+  (expression_statement
+    (function_call_expression
+      function: (name) @_d
+      arguments: (arguments
+        (argument name: (name) @_key [
+          (string (string_content) @name)
+          (encapsed_string . (string_content) @name .)])))
+    @definition.constant))
+  (#match? @_d "^[dD][eE][fF][iI][nN][eE]$")
+  (#eq? @_key "constant_name")
+  (#eq? @_ns "")
+  (#not-match? @_fn "[\\\\\\s,{][dD][eE][fF][iI][nN][eE]\\s*[,;}]")
   (#not-match? @name "\\\\"))

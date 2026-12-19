@@ -1,6 +1,5 @@
 // Import rules for the module systems that need build-file data or a module
-// tree: TS/JS (tsconfig, package.json), Rust (crate/mod tree), Go (go.mod),
-// Java/Kotlin (package directories), C/C++ (include paths).
+// tree: TS/JS (tsconfig, package.json), Go (go.mod), C/C++ (include paths).
 #include "analysis/index/symbol_table.hpp"
 #include "analysis/resolve/js_modules.hpp"
 #include "imports.hpp"
@@ -133,68 +132,6 @@ std::string replace_star(std::string_view target, std::string_view with) {
     return out;
 }
 
-// ---- Rust ----------------------------------------------------------------
-
-// The directory holding a crate's lib.rs / main.rs above `file`.
-std::optional<std::string> crate_root(const FileSet& files, std::string_view file) {
-    std::string_view dir = paths::dirname(file);
-    while (true) {
-        for (const std::string_view root : {"lib.rs", "main.rs"}) {
-            if (files.contains(dir.empty() ? std::string(root)
-                                           : std::string(dir) + "/" + std::string(root))) {
-                return std::string(dir);
-            }
-        }
-        if (dir.empty()) {
-            return std::nullopt;
-        }
-        dir = paths::dirname(dir);
-    }
-}
-
-// Where a module's children live: src/a.rs and src/a/mod.rs -> "src/a";
-// src/lib.rs -> "src".
-std::string module_dir(std::string_view file) {
-    const auto base = paths::basename(file);
-    if (base == "mod.rs" || base == "lib.rs" || base == "main.rs") {
-        return std::string(paths::dirname(file));
-    }
-    return std::string(paths::without_extension(file));
-}
-
-// The file defining the module whose children live in `dir`.
-std::optional<std::string> module_file(const FileSet& files, std::string_view dir,
-                                       std::string_view crate_dir) {
-    const std::string d(dir);
-    if (dir == crate_dir) {
-        for (const std::string_view root : {"lib.rs", "main.rs"}) {
-            auto p = d.empty() ? std::string(root) : d + "/" + std::string(root);
-            if (files.contains(p)) {
-                return p;
-            }
-        }
-    }
-    if (files.contains(d + ".rs")) {
-        return d + ".rs";
-    }
-    if (files.contains(d + "/mod.rs")) {
-        return d + "/mod.rs";
-    }
-    return std::nullopt;
-}
-
-std::vector<std::string_view> split(std::string_view s, std::string_view sep) {
-    std::vector<std::string_view> out;
-    while (true) {
-        const auto at = s.find(sep);
-        out.push_back(s.substr(0, at));
-        if (at == std::string_view::npos) {
-            return out;
-        }
-        s.remove_prefix(at + sep.size());
-    }
-}
-
 } // namespace
 
 } // namespace ulsp::analysis::resolve::detail
@@ -314,66 +251,6 @@ ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
     out.external = module.external;
     if (module.file) {
         out.targets.push_back(*module.file);
-    }
-    return out;
-}
-
-ImportResolution resolve_rust(const ImportRequest& r, const FileSet& files) {
-    ImportResolution out;
-    std::string_view spec = r.spec;
-    if (const auto as = spec.find(" as "); as != std::string_view::npos) {
-        spec = spec.substr(0, as);
-        out.original = std::string(split(spec, "::").back());
-    }
-    if (const auto group = spec.find("::{"); group != std::string_view::npos) {
-        spec = spec.substr(0, group);
-    }
-    if (spec.ends_with("::*")) {
-        out.wildcard = true;
-        spec.remove_suffix(3);
-    }
-    const auto crate = crate_root(files, r.importer);
-    if (!crate) {
-        out.external = true;
-        return out;
-    }
-    auto segs = split(spec, "::");
-    std::string dir;
-    std::size_t i = 0;
-    std::uint32_t inline_left = r.inline_modules;
-    if (segs[0] == "crate") {
-        dir = *crate;
-        i = 1;
-    } else if (segs[0] == "self" || segs[0] == "super") {
-        dir = module_dir(r.importer);
-        for (; i < segs.size() && (segs[i] == "self" || segs[i] == "super"); ++i) {
-            if (segs[i] == "super") {
-                if (inline_left > 0) {
-                    --inline_left; // leaving an inline `mod { }` stays in this file
-                } else {
-                    dir = std::string(paths::dirname(dir));
-                }
-            }
-        }
-    } else if (module_file(files, (crate->empty() ? "" : *crate + "/") + std::string(segs[0]),
-                           *crate)) {
-        dir = *crate; // 2015-style crate-relative path
-    } else {
-        out.external = true;
-        return out;
-    }
-    auto file = module_file(files, dir, *crate);
-    for (; i < segs.size(); ++i) {
-        const auto child = (dir.empty() ? "" : dir + "/") + std::string(segs[i]);
-        const auto f = module_file(files, child, *crate);
-        if (!f) {
-            break; // the rest names items inside `file`
-        }
-        dir = child;
-        file = f;
-    }
-    if (file) {
-        add_if(files, *file, out.targets);
     }
     return out;
 }

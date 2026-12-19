@@ -117,10 +117,11 @@ return {
   -- Overloads, inherited or interface members from another file, anonymous
   -- classes, wildcards and bounded type parameters are unknown.
   types = {
-    style = "typescript",
+    style = "java",
     opaque = { "var" },
     primitives = { "String" },
-    array_type = "Array",
+    array_type = "[]",
+    static_receivers = true,
     nodes = {
       { node = "decimal_integer_literal", role = "literal", type = "long", modifier = "l" },
       { node = "decimal_integer_literal", role = "literal", type = "int" },

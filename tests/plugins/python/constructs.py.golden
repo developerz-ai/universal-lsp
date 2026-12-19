@@ -105,8 +105,6 @@ ref import * @12:20-12:21
 ref type str @17:15-17:18 in=DEFAULT_NAME
 ref call TypeVar @19:5-19:12 in=T
 ref type Vector @21:20-21:26 in=Matrix
-ref type T @22:10-22:11 in=Box
-ref type T @22:20-22:21 in=Box
 ref inherit Protocol @25:13-25:21 in=Shape
 ref type float @26:23-26:28 in=Shape.area
 ref decorate dataclass @29:2-29:11
@@ -181,7 +179,6 @@ bind text: str in=Square.parse
 bind repo: Repo in=Square.save
 bind index: int in=Stack.get
 bind index: slice in=Stack.get
-bind extra: Shape in=total
 bind scale: float in=total
 bind shape: Shape in=total.scaled
 import "os" @4:1-4:10 names=os
@@ -190,8 +187,8 @@ import "collections.abc" @6:1-6:29 names=collections.abc,json
 import "dataclasses" @7:1-7:41 names=dataclass,field
 import "typing" @8:1-8:56 names=Generic,Protocol,TypeVar,overload
 import "." @9:1-9:22 names=sibling
-import ".." @10:1-10:28 names=up
-import ".store" @11:1-11:39 names=Repo,Row
+import ".." @10:1-10:28 names=up=parent
+import ".store" @11:1-11:39 names=Repo,Row=Record
 import ".kinds" @12:1-12:21 names=*
 
 ## edges

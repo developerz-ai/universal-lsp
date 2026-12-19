@@ -42,6 +42,10 @@ constexpr std::array kModifiers{
     std::pair{modifier::virtual_, std::string_view{"virtual"}},
     std::pair{modifier::final_, std::string_view{"final"}},
     std::pair{modifier::readonly_, std::string_view{"readonly"}},
+    std::pair{modifier::conditional, std::string_view{"cfg"}},
+    std::pair{modifier::relocated, std::string_view{"path"}},
+    std::pair{modifier::receiver, std::string_view{"receiver"}},
+    std::pair{modifier::beside, std::string_view{"beside"}},
 };
 
 } // namespace
@@ -119,7 +123,8 @@ std::optional<RefContext> ref_context_from_capture(std::string_view suffix) noex
     if (suffix == "class") {
         return RefContext::type;
     }
-    if (suffix == "implementation" || suffix == "inherit.unnamed") {
+    if (suffix == "implementation" || suffix == "inherit.unnamed" || suffix == "inherit.guarded" ||
+        suffix == "inherit.singleton" || suffix == "inherit.singleton.guarded") {
         return RefContext::inherit;
     }
     if (suffix == "send") {

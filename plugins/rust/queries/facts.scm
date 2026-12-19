@@ -43,6 +43,11 @@
 (static_item name: (identifier) @name) @definition.constant
 (field_declaration name: (field_identifier) @name) @definition.field
 (use_declaration argument: (_) @import.source) @import
+; `pub use a::B;`: what the module shows of another. `pub(self)` is private, and
+; `pub(super)` or `pub(in path)` shows it to some modules alone: no re-export, so
+; a path from outside never gets a certain answer through it. Which visibility
+; restricts is read from its syntax, comments left out (extract/rust_attributes.cpp).
+(use_declaration (visibility_modifier) argument: (_) @import.source) @import.reexport
 (use_declaration argument: (identifier) @import.name) @import
 (use_declaration argument: (scoped_identifier name: (identifier) @import.name)) @import
 (use_declaration argument: (use_as_clause alias: (identifier) @import.name)) @import
@@ -60,6 +65,14 @@
           (identifier) @import.name
           (scoped_identifier name: (identifier) @import.name)
           (use_as_clause alias: (identifier) @import.name)]))))) @import
+; `use crate::{a::B, {C, D}}`: braces that add no path.
+(use_declaration
+  argument: (scoped_use_list
+    list: (use_list
+      (use_list [
+        (identifier) @import.name
+        (scoped_identifier name: (identifier) @import.name)
+        (use_as_clause alias: (identifier) @import.name)])))) @import
 (use_declaration
   argument: (use_list [
     (identifier) @import.name

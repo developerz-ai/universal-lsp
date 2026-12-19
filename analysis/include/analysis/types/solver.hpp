@@ -20,6 +20,7 @@
 #include "analysis/types/term.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace ulsp::analysis::types {
@@ -48,6 +49,19 @@ struct ClassInfo {
     std::vector<TermId> base_types;
     /// Lua: the class table, whose fields are the shared methods.
     TermId table = kNoId;
+    /// Ruby: the class it inherits `new` from, when this file declares it.
+    Sym superclass = kNoId;
+    /// Ruby: it inherits from a class of another file, whose `new` may be its own.
+    bool superclass_elsewhere = false;
+    /// Ruby: it inherits from what a constant holds (`class Child < Alias`):
+    /// which class, and whose `new`, is not known while the class is read.
+    bool superclass_unknown = false;
+    /// Ruby: its body hands a class or module to a call the rules do not
+    /// describe (`extend Factory`), or to an ancestor call in `class << self`:
+    /// the class itself may have that one's `new`. The resolver says.
+    bool singleton_elsewhere = false;
+    /// Python: what makes its instances, when they are not made the usual way.
+    Sym metaclass = kNoId;
     /// Type parameters, in order: a member read through `C<A, B>` sees them
     /// replaced by A and B. Unknown for a bounded one.
     std::vector<TermId> params;
@@ -66,7 +80,17 @@ struct Builtins {
     /// JavaScript recursively unwraps promises and accepts plain values.
     bool javascript_await = false;
     bool python_mro = false;
+    /// `a?.b` is null too whatever `a` is (C#, Kotlin): the language types
+    /// it so. Elsewhere only where `a` may be null (TypeScript, PHP).
+    bool safe_calls_nullable = false;
     Sym then = kNoId;
+    /// A member the file does not show is looked for in other files.
+    bool open_classes = false;
+    /// The arguments pick between a member and the standard scope function
+    /// of that name (Kotlin `a.apply { }`), and a read does not compare them.
+    bool overloads = false;
+    /// The method that makes an instance of a class (Ruby `new`), or kNoId.
+    Sym constructor = kNoId;
 };
 
 class Solver {
@@ -75,12 +99,84 @@ public:
 
     TypeStore& store() noexcept { return store_; }
 
+    /// What a read of one of its members is a read of: the one member of a
+    /// union that is not null-like, `t` itself when it is no union.
+    TermId subject(TermId t);
+
     /// Queues a constraint; returns its index in the log.
     std::uint32_t add(Constraint constraint);
     /// Queues a call: `result` = `callee(args...)`; with `construct`,
     /// `result` = `new callee<args...>()`, the args being type arguments.
     std::uint32_t add_call(TermId callee, std::span<const TermId> args, TermId result,
                            const Provenance& why, ConstraintKind kind = ConstraintKind::call);
+
+    /// What a member read gives when the type it is read of has no such
+    /// member: `type`, or with `called` a function that returns it.
+    struct Otherwise {
+        TermId type = kNoId;
+        bool called = false;
+    };
+
+    /// Queues `out` = the member `member` of `object`.
+    std::uint32_t add_read(TermId object, Sym member, TermId out, const Provenance& why,
+                           Otherwise otherwise);
+    std::uint32_t add_read(TermId object, Sym member, TermId out, const Provenance& why);
+
+    /// Queues `result` = the one type all of `values` have.
+    std::uint32_t agree(std::span<const TermId> values, TermId result, const Provenance& why);
+    /// A `narrow` constraint; `value` is read by Narrow::through and the
+    /// `after_` ones only.
+    std::uint32_t narrow(TermId from, Narrow part, TermId result, const Provenance& why,
+                         TermId value = kNoId);
+
+    /// The class `name` itself, not in this file: its members are its own.
+    TermId foreign_class(Sym name);
+
+    /// A call through a receiver: a result that is `self` is that receiver.
+    void called_on(std::uint32_t call, TermId receiver) { receivers_.emplace(call, receiver); }
+
+    /// What is read from now on is read in `klass` too, until leave_class():
+    /// the extensions it declares are seen there.
+    void enter_class(Sym klass);
+    void leave_class();
+    /// The same for a function's body: a local extension is seen there only.
+    void enter_function();
+
+    void leave_function() { leave_class(); }
+
+    /// `fun Repo.find()` inside a function: where it is seen, which of the
+    /// two a call means is not told; unknown.
+    void local_extension(Sym klass, Sym member);
+
+    /// The variable that is the type of the extension `member` of `klass`
+    /// declared in the class around here, or in none.
+    TermId extension(Sym klass, Sym member);
+
+    /// Some type has an extension of this name: whether a member is meant is
+    /// known only once all are.
+    void extended(Sym member) { extended_.insert(member); }
+
+    /// One of them takes null (Kotlin `fun Store?.size()`): on a receiver that
+    /// may be null it is called, not the member, and on one that may not the
+    /// member. Which the receiver is, a fact persisted without null cannot say.
+    void extends_null(Sym member) { extended_for_null_.insert(member); }
+
+    bool extended_for_null(Sym member) const { return extended_for_null_.contains(member); }
+
+    /// The type `self` has in `klass`'s own methods: an instance of it or of
+    /// a class below it, so what a method returning it gives is its receiver.
+    Sym self_type(Sym klass);
+
+    /// The class a `self` type stands for; any other name is itself.
+    Sym real(Sym name) const {
+        if (self_types_.empty()) {
+            return name; // a language without `self_name`
+        }
+        const auto it = self_types_.find(name);
+        return it == self_types_.end() ? name : it->second;
+    }
+
+    bool is_self(Sym name) const { return self_types_.contains(name); }
 
     /// Resolve bindings already equated during a walk without deciding member
     /// reads or calls before the rest of the class declarations are known.
@@ -130,6 +226,10 @@ public:
 
     std::uint64_t steps() const noexcept { return steps_; }
 
+    /// Local extensions looked at by member reads: one per receiver class
+    /// searched in each enclosing function, never one per declared extension.
+    std::uint64_t local_extension_checks() const noexcept { return local_extension_checks_; }
+
     const std::vector<Constraint>& log() const noexcept { return log_; }
 
     const std::vector<TypeError>& errors() const noexcept { return errors_; }
@@ -143,7 +243,22 @@ public:
     Sym member_owner(Sym klass, Sym member, bool statics);
 
     /// `t` resolved, with null-like members dropped from a union.
-    TermId subject(TermId t);
+    /// The members of a union that are null-like, or that are not.
+    struct Parts {
+        std::vector<TermId> null_like;
+        std::vector<TermId> rest;
+        /// A member has no shape yet.
+        bool open = false;
+    };
+
+    Parts parts(TermId t);
+    bool null_like(TermId t) const;
+    bool never(TermId t) const;
+    bool null_like_or_never(TermId t) const;
+    /// The members of `p` that may be null or false.
+    std::vector<TermId> absent_part(const Parts& p) const;
+    /// Whether a member of `p` may be false as a condition reads it.
+    bool may_be_falsy(const Parts& p) const;
 
     /// The constraints that shaped `t`'s variable, nearest first, at most `limit`.
     std::vector<std::uint32_t> explain(TermId t, std::size_t limit = 8) const;
@@ -173,7 +288,9 @@ private:
     /// kept as a new one.
     void absorb(VarId root, TermId t, std::uint32_t reason);
     void infinite(VarId root, TermId t, std::uint32_t reason);
-    /// Whether some shape `a`'s class met is one `b`'s class met.
+    /// Whether some shape `a`'s class met is one `b`'s class met, and has
+    /// arguments to unify. Two plain `Store`s stay apart: a slot that is later
+    /// in conflict (an overload's result) says nothing of the field it was read of.
     bool shares_shape(TermId a, TermId b);
     bool occurs_and_adjust(VarId root, TermId t);
     /// Walks `t`: lowers every unbound variable to at most `level`, and says
@@ -192,6 +309,45 @@ private:
     bool read_member(const Constraint& c, std::uint32_t index);
     bool write_member(const Constraint& c, std::uint32_t index);
     bool decide_call(const Constraint& c, std::uint32_t index);
+    bool decide_agree(const Constraint& c, std::uint32_t index);
+    /// The member is another file's to know: the path to it, with what it is
+    /// when that file has none.
+    void read_elsewhere(TermId object, const Constraint& c, std::uint32_t index);
+    /// No class of this file has the member.
+    void read_missing(TermId object, const Constraint& c, std::uint32_t index);
+    /// The extension of one of the classes last searched that is seen where
+    /// `c` reads, the nearest one, or kNoId.
+    TermId seen_extension(const Constraint& c);
+    /// The parameter types of an extension's function, each told; nullopt
+    /// when it is no function or one is a variable.
+    std::optional<std::vector<TermId>> parameters(TermId extension) const;
+    /// Every class last searched, and all above it, is in this file.
+    bool searched_whole() const;
+    /// How many bases up from `klass` `from` is, or -1 when it is none of them
+    /// or the budget ran out. Each base visited is a step.
+    int distance(Sym klass, Sym from);
+    bool decide_narrow(const Constraint& c, std::uint32_t index);
+
+    /// How `new` on a class makes its instance (Ruby).
+    struct Constructor {
+        /// What `klass` or a class above it defines itself (`def self.new`).
+        TermId own = kNoId;
+        /// None of this file's: a class above it is another file's.
+        bool elsewhere = false;
+        /// Not known here: past the search depth, or above a superclass named
+        /// through a constant (`class Child < Alias`).
+        bool unknown = false;
+    };
+
+    Constructor own_constructor(Sym klass) const;
+    /// What `klass` made by a constructor another file may declare is: the
+    /// resolver's to find, an instance where it finds none (`Repo . new()~.`).
+    TermId made_elsewhere(Sym klass, TermId itself);
+    /// A metaclass of `klass` may define `__call__` (Python): one of this file
+    /// that does, or another file's; `type` never does.
+    bool made_by_metaclass(Sym klass);
+    /// The `self` a method returned, seen from the call's receiver.
+    TermId seen_from(std::uint32_t call, TermId result);
     /// An instance of `klass`, with `c`'s type arguments when it has them all.
     TermId instance(Sym klass, const Constraint& c);
     /// `member` of a type from another file; unknown past a few hops.
@@ -215,6 +371,7 @@ private:
     std::uint64_t budget_;
     Builtins builtins_;
     std::uint64_t steps_ = 0;
+    std::uint64_t local_extension_checks_ = 0;
     bool exhausted_ = false;
     bool final_ = false;
     /// finish() got stuck once: generic member reads may now be decided.
@@ -232,6 +389,38 @@ private:
     std::vector<TypeError> errors_;
 
     FlatMap<Sym, ClassInfo> classes_;
+    /// Self type -> its class.
+    FlatMap<Sym, Sym> self_types_;
+    /// Call constraint -> its receiver.
+    FlatMap<std::uint32_t, TermId> receivers_;
+    /// Call waiting for its result -> the signature its arguments went to.
+    FlatMap<std::uint32_t, TermId> signatures_;
+    /// Member read -> what it gives without the member.
+    FlatMap<std::uint32_t, Otherwise> otherwise_;
+
+    /// The classes around a read, innermost first: each names the next.
+    struct Within {
+        Sym klass = kNoId;
+        std::uint32_t outer = 0;
+        /// A function's body, not a class's.
+        bool function = false;
+    };
+
+    std::vector<Within> within_{{}}; // the first: in no class
+    std::uint32_t here_ = 0;
+
+    struct Extension {
+        Sym within = kNoId;
+        TermId type = kNoId;
+    };
+
+    /// extension_key -> the functions (within_ indices) declaring it locally.
+    FlatMap<std::uint64_t, FlatSet<std::uint32_t>> local_extensions_;
+
+    /// (class << 32 | member) -> its extensions.
+    FlatMap<std::uint64_t, std::vector<Extension>> extensions_;
+    FlatSet<Sym> extended_;
+    FlatSet<Sym> extended_for_null_;
     std::vector<std::vector<VarId>> method_params_;
     std::vector<FlatMap<Sym, TermId>> tables_;
     FlatMap<TermId, TermId> zonked_;

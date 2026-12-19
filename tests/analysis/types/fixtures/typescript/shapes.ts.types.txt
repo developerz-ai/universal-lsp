@@ -34,7 +34,7 @@ types typescript
 29:10-29:14 def unit: Circle  <- return@30:5 new@30:12
 30:16-30:22 name Circle: typeof Circle
 34:10-34:15 name build: (number, string) => Circle  <- function@34:10
-34:10-34:15 def build: Circle  <- return@36:3 result@21:21
+34:10-34:15 def build: Circle  <- call@39:13 call@56:14 result@34:39
 34:16-34:17 name n: number  <- parameter@34:17
 34:27-34:32 name label: string  <- default@34:35
 35:9-35:10 name c: Circle  <- binding@35:9 new@35:13
@@ -45,13 +45,13 @@ types typescript
 36:10-36:11 name c: Circle  <- binding@35:9 new@35:13
 36:12-36:18 member scaled: (number) => Circle  <- member@36:10 class.method@21:3
 36:12-36:18 receiver scaled: Circle  <- binding@35:9 new@35:13
-39:7-39:10 name big: Circle  <- binding@39:7 call@39:13 result@21:21
-39:7-39:10 def big: Circle  <- binding@39:7 call@39:13 result@21:21
-39:7-39:10 declared big: Circle  <- binding@39:7 call@39:13 result@21:21
+39:7-39:10 name big: Circle  <- binding@39:7 call@56:14 result@34:39
+39:7-39:10 def big: Circle  <- binding@39:7 call@56:14 result@34:39
+39:7-39:10 declared big: Circle  <- binding@39:7 call@56:14 result@34:39
 39:13-39:18 name build: (number, string) => Circle  <- function@34:10
-40:1-40:4 name big: Circle  <- binding@39:7 call@39:13 result@21:21
+40:1-40:4 name big: Circle  <- binding@39:7 call@56:14 result@34:39
 40:5-40:9 member area: () => number  <- member@40:1 class.method@6:3
-40:5-40:9 receiver area: Circle  <- binding@39:7 call@39:13 result@21:21
+40:5-40:9 receiver area: Circle  <- binding@39:7 call@56:14 result@34:39
 41:7-41:8 name u: Circle  <- binding@41:7 call@41:11 new@30:12
 41:7-41:8 def u: Circle  <- binding@41:7 call@41:11 new@30:12
 41:7-41:8 declared u: Circle  <- binding@41:7 call@41:11 new@30:12
@@ -95,20 +95,20 @@ types typescript
 51:8-51:12 member area: () => number  <- member@51:1 class.method@6:3
 51:8-51:12 receiver area: Circle | undefined  <- annotation@50:5
 53:10-53:18 name identity: (unknown) => unknown  <- function@53:10
-56:7-56:11 name same: Circle  <- binding@56:7 call@56:14 result@21:21
-56:7-56:11 def same: Circle  <- binding@56:7 call@56:14 result@21:21
-56:7-56:11 declared same: Circle  <- binding@56:7 call@56:14 result@21:21
+56:7-56:11 name same: Circle  <- binding@56:7 result@34:39
+56:7-56:11 def same: Circle  <- binding@56:7 result@34:39
+56:7-56:11 declared same: Circle  <- binding@56:7 result@34:39
 56:14-56:22 name identity: (unknown) => unknown  <- function@53:10
-56:23-56:26 name big: Circle  <- binding@39:7 call@39:13 result@21:21
+56:23-56:26 name big: Circle  <- binding@39:7 call@56:14 result@34:39
 57:16-57:20 name load: () => Promise<Circle>  <- function@57:16
 57:16-57:20 def load: Promise<Circle>
 58:14-58:20 name Circle: typeof Circle
 60:16-60:19 name run: () => Promise<unknown>  <- function@60:16
 60:16-60:19 def run: Promise<unknown>
-61:9-61:15 name loaded: Circle  <- binding@61:9 await@61:18 result@57:22
-61:9-61:15 def loaded: Circle  <- binding@61:9 await@61:18 result@57:22
-61:9-61:15 declared loaded: Circle  <- binding@61:9 await@61:18 result@57:22
+61:9-61:15 name loaded: Circle  <- binding@61:9 result@57:22
+61:9-61:15 def loaded: Circle  <- binding@61:9 result@57:22
+61:9-61:15 declared loaded: Circle  <- binding@61:9 result@57:22
 61:24-61:28 name load: () => Promise<Circle>  <- function@57:16
-62:3-62:9 name loaded: Circle  <- binding@61:9 await@61:18 result@57:22
+62:3-62:9 name loaded: Circle  <- binding@61:9 result@57:22
 62:10-62:14 member area: () => number  <- member@62:3 class.method@6:3
-62:10-62:14 receiver area: Circle  <- binding@61:9 await@61:18 result@57:22
+62:10-62:14 receiver area: Circle  <- binding@61:9 result@57:22

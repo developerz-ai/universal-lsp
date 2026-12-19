@@ -39,8 +39,8 @@ is expensive.
 
 ## Tier 3 today (plan 101 slice 20)
 
-TypeScript, Lua and Python, each from its plugin's `types` table
-(`plugins/{typescript,tsx,lua,python}/plugin.lua`). The engine lives in
+TypeScript, Lua, Python, Go, Java, Rust, Ruby, C#, Kotlin and PHP, each from its
+plugin's `types` table (`plugins/<language>/plugin.lua`). The engine lives in
 `analysis/src/types/` ([analysis README](../analysis/README.md#types-tier-3)):
 
 - **Terms** are hash-consed in a per-file arena; type variables are union-find
@@ -76,11 +76,20 @@ TypeScript, Lua and Python, each from its plugin's `types` table
 - **Members of types from other files** are a path the resolver follows:
   `repo.find().get()` with `Repo` imported types `get`'s receiver as
   `Repo find()`, and each hop is a certain lookup of the member and its
-  `Defs::type` in the file declaring it — or the whole path is unknown.
+  `Defs::type` in the file declaring it — or the whole path is unknown. A
+  name this file neither binds nor declares may be such a type:
+  `Repo.create().find()` is the path `Repo create()`, unknown when the resolver
+  finds no class `Repo`.
 - **Python with annotations**: parameters, returns, assignments, `list[T]`,
   `Optional[T]`, `A | None`; a class called is an instance, `self` is the
   instance; a decorated member is unknown (a decorator may make it anything),
   a name assigned two types is unknown.
+- **Ruby, with nothing declared**: a method returns its last expression, and a
+  local, an instance variable or a constant has a type when every value written
+  to it agrees. A parameter, an attribute anyone may write, a redefined method
+  and `self` in a module are unknown. `self` as a result is the object the
+  method is called on, so `Child.build` is a `Child`. What is not looked for is
+  in [authoring](../plugins/authoring.md): a subclass that overrides the method.
 - **Diagnostics, only when certain**: a call passing a count the declaration
   cannot take (TypeScript, Python; not Lua, where a missing argument is nil),
   and a member a class and all its bases lack (TypeScript; a base from another
@@ -98,7 +107,7 @@ edges (enclosing definition → definition), with and without the Tier 3 columns
 
 | Corpus                                                      | Tier 2 precision   | Tier 3 precision   | Recall 2 → 3    | Edges Tier 3 added (SCIP-confirmed) |
 | ----------------------------------------------------------- | ------------------ | ------------------ | --------------- | ----------------------------------- |
-| `tests/analysis/types/projects/typescript` (gated in ctest) | 100% (23/23)       | 100% (32/32)       | 52.3% → 72.7%   | 9 (9)                               |
+| `tests/analysis/types/projects/typescript` (gated in ctest) | 100% (22/22)       | 100% (32/32)       | 50% → 72.7%     | 10 (10)                             |
 | nestjs/nest v10.4.15 (`d0fb875e`), 1,778 files              | 93.64% (3884/4148) | 93.83% (4046/4312) | 28.55% → 29.74% | 164 (162)                           |
 
 On nest, Tier 3 also turns 214 candidate edges and 20 unresolved references

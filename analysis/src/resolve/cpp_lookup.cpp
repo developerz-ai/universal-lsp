@@ -24,11 +24,6 @@ bool class_kind(DefKind kind) {
     return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type;
 }
 
-/// `class X { ... }`, not the forward declaration `class X;`.
-bool has_body(const extract::FileFacts& facts, std::uint32_t def) {
-    return facts.defs.range[def].bytes.end > facts.defs.name_range[def].bytes.end;
-}
-
 std::shared_ptr<CppUnit> unit_of(Workspace& ws, FileId root) {
     if (const auto it = ws.cpp_units.find(root); it != ws.cpp_units.end()) {
         return it->second;
@@ -108,7 +103,7 @@ std::optional<SymRef> CppLookup::class_named(const std::string& qualified, const
         // still owns the members defined out of line here.
         const auto& facts = rec(e.ref.file).surface();
         const bool seen = shown(e.ref.file, facts.defs.name_range[e.ref.def].bytes.end, at);
-        const int rank = 1 + (seen ? 2 : 0) + (has_body(facts, e.ref.def) ? 1 : 0);
+        const int rank = 1 + (seen ? 2 : 0) + (cpp_has_body(facts, e.ref.def) ? 1 : 0);
         // Between equals the first path, whichever file was read first.
         if (!best || rank > best_rank ||
             (rank == best_rank && ws_.files.path(e.ref.file) < ws_.files.path(best->file))) {
@@ -159,19 +154,18 @@ CppFound CppLookup::class_level(SymRef cls, std::string_view name, RefContext co
         return e.file == cls.file && e.owner == owner && scope_kind(e) == CppScope::type;
     };
     const auto sid = ws_.strings.intern(name);
-    for (const auto& e : ws_.cpp_names.by_name(sid)) {
-        if (!mine(e)) {
-            continue;
-        }
-        if (e.kind == CppName::Kind::using_name) {
+    for (const auto& e : ws_.cpp_names.by_name(sid, CppName::Kind::using_name, cls.file, owner)) {
+        if (mine(e)) {
             merge(out, introduced(e, name, context, at));
-        } else if (e.kind == CppName::Kind::hidden) {
-            const auto declared_at = record.surface().cpp->hidden.at[e.row];
-            if (body.begin <= declared_at && declared_at <= body.end &&
-                !excluded(e.file, declared_at, at)) {
-                out.hidden = true;
-                out.conditional = out.conditional && in_conditional(e.file, declared_at, at);
-            }
+        }
+    }
+    for (const auto& e : ws_.cpp_names.by_name(sid, CppName::Kind::hidden, cls.file, owner)) {
+        ++ws_.candidates_examined;
+        const auto declared_at = record.surface().cpp->hidden.at[e.row];
+        if (mine(e) && body.begin <= declared_at && declared_at <= body.end &&
+            !excluded(e.file, declared_at, at)) {
+            out.hidden = true;
+            out.conditional = out.conditional && in_conditional(e.file, declared_at, at);
         }
     }
     merge(out, enumerators(sid, context, at, mine));
@@ -185,6 +179,9 @@ CppFound CppLookup::class_level(SymRef cls, std::string_view name, RefContext co
     std::erase_if(members, [&](SymRef m) {
         return excluded(m.file, rec(m.file).surface().defs.range[m.def].bytes.begin, at);
     });
+    // The first base that has it, of which another may have one too.
+    out.uncertain =
+        out.uncertain || (!members.empty() && !lookup_.cpp_supplied(cls, name, context));
     if (const auto here = defined_here(members)) {
         add_target(out, *here, at);
         return out;
@@ -348,7 +345,7 @@ void CppLookup::associated(CppFound& found, std::uint32_t call, std::string_view
             cpp.argument_type[static_cast<std::size_t>(row - cpp.argument_call.begin())]);
         unknown = unknown || type == "?";
         for (const auto path : cpp_names_in(type)) { // `std::vector<app::X>` has two
-            if (path.starts_with("std::")) {
+            if (path.starts_with("std::") && standard(at)) {
                 continue;
             }
             bool known = false;
@@ -441,11 +438,10 @@ CppFound CppLookup::qualified(std::string_view path, std::string_view name, RefC
 
 bool CppLookup::member_using(SymRef cls, std::string_view name) {
     const auto owner = rec(cls.file).def_qname[cls.def];
-    return std::ranges::any_of(
-        ws_.cpp_names.by_name(ws_.strings.intern(name)), [&](const CppName& e) {
-            return e.kind == CppName::Kind::using_name && e.file == cls.file && e.owner == owner &&
-                   scope_kind(e) == CppScope::type;
-        });
+    const auto usings =
+        ws_.cpp_names.by_name(ws_.strings.intern(name), CppName::Kind::using_name, cls.file, owner);
+    return std::ranges::any_of(usings,
+                               [&](const CppName& e) { return scope_kind(e) == CppScope::type; });
 }
 
 Outcome CppLookup::outcome(CppFound found, RefContext context) const {
@@ -459,7 +455,7 @@ Outcome CppLookup::outcome(CppFound found, RefContext context) const {
     // Forward declarations of a class whose body is in view add nothing.
     const auto bodied = [&](SymRef t) {
         const auto& facts = rec(t.file).surface();
-        return class_kind(facts.defs.kind[t.def]) && has_body(facts, t.def);
+        return class_kind(facts.defs.kind[t.def]) && cpp_has_body(facts, t.def);
     };
     const auto same = [&](SymRef t) {
         return class_kind(rec(t.file).surface().defs.kind[t.def]) &&

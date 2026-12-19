@@ -83,10 +83,10 @@ ref inherit Enumerable @62:13-62:23 in=Helpers.Nested
 ref call describe @67:28-67:36 in=Helpers.label
 ref call describe @69:19-69:27 in=Helpers.quoted
 ref call setup @71:18-71:23 in=Helpers.empty
-import "Phoenix.Router" @2:3-2:21
-import "Ecto.Schema" @12:3-12:18
-import "Phoenix.Controller" @20:3-20:25
-import "ExUnit.Case" @79:3-79:18
+import "Phoenix.Router" @2:3-2:21 in @30-214
+import "Ecto.Schema" @12:3-12:18 in @241-312
+import "Phoenix.Controller" @20:3-20:25 in @352-560
+import "ExUnit.Case" @79:3-79:18 in @1433-1605
 test test "runs" @81:3-81:23
 test test "with context" @83:3-83:36
 test test "with a map" @85:3-85:45

@@ -1,0 +1,92 @@
+types php
+7:7-7:11 name Repo: Repo
+9:27-9:33 name shared: Repo | null  <- class.field@9:20
+9:27-9:33 def shared: Repo | null  <- class.field@9:20
+10:20-10:25 name cache: Cache | null  <- class.field@10:12
+10:20-10:25 def cache: Cache | null  <- class.field@10:12
+12:21-12:32 name __construct: (Shelf, unknown) -> null
+12:21-12:32 def __construct: null  <- return@13:5
+12:56-12:62 name $shelf: Shelf  <- parameter@12:56
+12:57-12:62 def shelf: Shelf  <- class.field@12:50
+14:9-14:14 name $this: Repo
+14:16-14:21 member cache: Cache | null  <- member@14:9 class.field@10:12
+14:16-14:21 receiver cache: Repo
+17:28-17:34 name shared: () -> Repo
+17:28-17:34 def shared: Repo  <- result@17:38
+19:20-19:26 name static: Repo
+22:21-22:25 name find: (string) -> Shelf | null
+22:21-22:25 def find: Shelf | null  <- result@22:39
+22:33-22:36 name $id: string  <- parameter@22:33
+24:16-24:21 name $this: Repo
+24:23-24:28 member shelf: Shelf  <- member@24:16 class.field@12:50
+24:23-24:28 receiver shelf: Repo
+27:21-27:26 name spare: () -> Cache
+27:21-27:26 def spare: Cache  <- return@29:9
+32:21-32:25 name walk: (unknown, bool) -> string
+32:21-32:25 def walk: string  <- result@32:52
+32:44-32:49 name $warm: bool  <- parameter@32:44
+34:9-34:15 name $found: Shelf | null  <- assignment@34:9
+34:9-34:15 def $found: Shelf | null  <- assignment@34:9
+34:9-34:15 declared $found: Shelf | null  <- assignment@34:9
+34:18-34:23 name $this: Repo
+34:25-34:29 member find: (string) -> Shelf | null  <- member@34:18 class.method@22:21
+34:25-34:29 receiver find: Repo
+35:9-35:16 name $either: Cache | null  <- assignment@35:9
+35:9-35:16 def $either: Cache | null  <- assignment@35:9
+35:9-35:16 declared $either: Cache | null  <- assignment@35:9
+35:19-35:24 name $warm: bool  <- parameter@32:44
+35:27-35:32 name $this: Repo
+35:34-35:39 member cache: Cache | null  <- member@35:27 class.field@10:12
+35:34-35:39 receiver cache: Repo
+35:42-35:47 name $this: Repo
+35:49-35:54 member spare: () -> Cache  <- member@35:42 class.method@27:21
+35:49-35:54 receiver spare: Repo
+36:18-36:23 name $warm: bool  <- parameter@32:44
+36:26-36:31 name $this: Repo
+36:33-36:38 member cache: Cache | null  <- member@36:26 class.field@10:12
+36:33-36:38 receiver cache: Repo
+36:41-36:47 name $found: Shelf | null  <- assignment@34:9
+40:9-40:15 name $count: int  <- assignment@40:9
+40:9-40:15 def $count: int  <- assignment@40:9
+40:9-40:15 declared $count: int  <- assignment@40:9
+42:18-42:24 name $count: int  <- assignment@40:9
+43:9-43:15 name $inner: (Shelf) -> Shelf  <- assignment@43:9
+43:9-43:15 def $inner: (Shelf) -> Shelf  <- assignment@43:9
+43:9-43:15 declared $inner: (Shelf) -> Shelf  <- assignment@43:9
+43:28-43:30 name $s: Shelf  <- parameter@43:28
+43:35-43:37 name $s: Shelf  <- parameter@43:28
+44:16-44:20 name self: Repo
+44:22-44:28 member shared: () -> Repo  <- member@44:16 class.method@17:28
+44:22-44:28 receiver shared: Repo
+44:32-44:36 member find: (string) -> Shelf | null  <- member@44:16 class.method@22:21
+44:32-44:36 receiver find: Repo  <- call@44:16
+44:44-44:47 receiver get: Shelf | null  <- call@44:16 result@22:39
+48:10-48:14 name open: () -> Repo  <- function@48:10
+48:10-48:14 def open: Repo  <- result@48:18
+50:5-50:10 name $repo: Repo  <- assignment@50:5
+50:5-50:10 def $repo: Repo  <- assignment@50:5
+50:5-50:10 declared $repo: Repo  <- assignment@50:5
+50:13-50:17 name Repo: Repo
+50:19-50:25 member shared: () -> Repo  <- member@50:13 class.method@17:28
+50:19-50:25 receiver shared: Repo
+51:12-51:17 name $repo: Repo  <- assignment@50:5
+54:10-54:15 name shelf: () -> Shelf  <- function@54:10
+54:10-54:15 def shelf: Shelf  <- result@54:19
+56:12-56:17 name $made: Shelf | null  <- assignment@56:12
+56:12-56:17 def $made: Shelf | null  <- assignment@56:12
+56:12-56:17 declared $made: Shelf | null  <- assignment@56:12
+57:10-57:15 name $made: Shelf | null  <- assignment@56:12
+58:9-58:14 name $made: Shelf | null  <- assignment@56:12
+60:12-60:17 name $made: Shelf | null  <- assignment@56:12
+63:7-63:10 name Log: Log
+65:21-65:24 name add: (string) -> null
+65:21-65:24 def add: null  <- return@66:5
+65:32-65:37 name $line: string  <- parameter@65:32
+69:21-69:25 name both: () -> null
+69:21-69:25 def both: null  <- return@70:5
+71:9-71:14 name $this: Log
+71:16-71:19 member add: (string) -> null  <- member@71:9 class.method@65:21
+71:16-71:19 receiver add: Log
+72:9-72:14 name $this: Log
+72:16-72:19 member add: (string) -> null  <- member@72:9 class.method@65:21
+72:16-72:19 receiver add: Log

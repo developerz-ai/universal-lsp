@@ -4,6 +4,15 @@
 ; Shared with C.
 (call_expression function: (identifier) @name) @reference.call
 (call_expression function: (field_expression field: (field_identifier) @name)) @reference.call
+; `f<0>(x)`, `ns::f<T>()`, `x.f<T>()`; the named casts parse as the first.
+(call_expression function: (template_function name: (identifier) @name
+  (#not-any-of? @name "static_cast" "dynamic_cast" "const_cast" "reinterpret_cast"))) @reference.call
+(call_expression function: (qualified_identifier
+  name: (template_function name: (identifier) @name))) @reference.call
+(call_expression function: (qualified_identifier
+  name: (qualified_identifier name: (template_function name: (identifier) @name)))) @reference.call
+(call_expression function: (field_expression
+  field: (template_method name: (field_identifier) @name))) @reference.call
 (preproc_include path: (_) @import.source) @import
 (assignment_expression left: (identifier) @name) @reference.write
 (type_identifier) @name @reference.type
@@ -52,6 +61,15 @@
 (concept_definition name: (identifier) @name) @definition.type
 (init_declarator value: (identifier) @name) @reference.read
 (return_statement (identifier) @name) @reference.read
+(array_declarator size: (identifier) @name) @reference.read
+; `if (b) int x = 0;`: a declaration right after a condition parses as an
+; assignment behind an error that holds its type. It writes no `x` outside.
+(if_statement (ERROR) . consequence: (expression_statement
+  (assignment_expression left: (identifier) @reference.skip)))
+(while_statement (ERROR) . body: (expression_statement
+  (assignment_expression left: (identifier) @reference.skip)))
+(else_clause (ERROR) . (expression_statement
+  (assignment_expression left: (identifier) @reference.skip)))
 ; Using statements, namespace aliases and namespace-scope `static` are read off
 ; the tree with the scope each sits in (analysis/src/extract/cpp_scopes.cpp).
 

@@ -128,6 +128,7 @@ return {
     optional_type = "Optional",
     union_type = "Union",
     strict_arity = true,
+    static_receivers = true,
     nodes = {
       { node = "integer", role = "literal", type = "complex", modifier = "j" },
       { node = "integer", role = "literal", type = "int" },

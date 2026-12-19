@@ -30,7 +30,7 @@ enum class ConstraintKind : std::uint8_t {
     /// value -> annotated name). Unifies only when b is still unknown or has
     /// a's shape; a declared type is never overwritten by a value's.
     flows,
-    /// b = the member `member` of a.
+    /// b = the member `member` of a, read at `first` (Solver::enter_class).
     member_read,
     /// The member `member` of a receives a value of type b.
     member_write,
@@ -42,6 +42,37 @@ enum class ConstraintKind : std::uint8_t {
     await_,
     /// b = the element type of the array a.
     element,
+    /// b = the one type every value in [first, first + count) has, the
+    /// null-like ones aside; unknown when two differ or one is not known. A
+    /// value never learns its type from the others.
+    agree,
+    /// b = the part of a that `member`, a Narrow, names. Null-like members of
+    /// a declared type are kept in it (a hover shows them) and looked through
+    /// by every read of a member.
+    narrow,
+};
+
+enum class Narrow : std::uint8_t {
+    /// a, not null: `x!!`, the left side of `x ?? y`.
+    present,
+    /// a, null or false: the left side of `x && y`.
+    absent,
+    /// The type at `first`, or null when a may be: `a?.b`.
+    through,
+    /// The type at `first` where a may be something but null or false, else
+    /// never: the right of `a && b` runs only then.
+    after_present,
+    /// The type at `first` where a may be null or false, else never: the
+    /// right of `a || b`, `a ?? b`, Kotlin `a ?: b`.
+    after_absent,
+    /// The type at `first` where a may be false as a condition reads it, else
+    /// never: anything but an object may be (`0`, `''`, `[]`). The right of
+    /// PHP `a ?: b`.
+    after_falsy,
+    /// The type at `first` where every member of a is a primitive or null,
+    /// else unknown: C# `a == b`, which a user type's `operator ==` may give
+    /// another result.
+    built_in,
 };
 
 struct Constraint {

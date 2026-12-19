@@ -26,12 +26,20 @@
     (export_specifier name: (_) @import.name !alias)])
   source: (_)) @import.reexport
 (export_statement (namespace_export (_) @import.name) source: (_)) @import.reexport
-(lexical_declaration
-  (variable_declarator
-    name: (identifier) @import.name
-    value: (call_expression
-      function: (identifier) @_req (#eq? @_req "require")
-      arguments: (arguments . (string) @import.source)))) @import
+; `const`, `let` and `var` alike; where each holds is import_scopes.cpp's.
+([(lexical_declaration
+   (variable_declarator
+     name: (identifier) @import.name
+     value: (call_expression
+       function: (identifier) @_req
+       arguments: (arguments . (string) @import.source))))
+  (variable_declaration
+   (variable_declarator
+     name: (identifier) @import.name
+     value: (call_expression
+       function: (identifier) @_req
+       arguments: (arguments . (string) @import.source))))] @import
+  (#eq? @_req "require") (#is-not? local @_req))
 (assignment_expression left: (identifier) @name) @reference.write
 ; A bare name that no parameter or local of a function declares.
 ([(identifier) (shorthand_property_identifier)] @name @reference.read (#is-not? local))
@@ -189,14 +197,23 @@
       (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]
     value: (_) @_value) @definition.variable))])
   (#not-match? @_value "^require\\("))
-(lexical_declaration
-  (variable_declarator
-    name: (object_pattern [
-      (shorthand_property_identifier_pattern) @import.name
-      (pair_pattern value: (identifier) @import.name)])
-    value: (call_expression
-      function: (identifier) @_req (#eq? @_req "require")
-      arguments: (arguments . (string) @import.source)))) @import
+([(lexical_declaration
+   (variable_declarator
+     name: (object_pattern [
+       (shorthand_property_identifier_pattern) @import.name
+       (pair_pattern value: (identifier) @import.name)])
+     value: (call_expression
+       function: (identifier) @_req
+       arguments: (arguments . (string) @import.source))))
+  (variable_declaration
+   (variable_declarator
+     name: (object_pattern [
+       (shorthand_property_identifier_pattern) @import.name
+       (pair_pattern value: (identifier) @import.name)])
+     value: (call_expression
+       function: (identifier) @_req
+       arguments: (arguments . (string) @import.source))))] @import
+  (#eq? @_req "require") (#is-not? local @_req))
 ; `import("./lazy")`: the module is loaded when the call runs.
 (call_expression function: (import) arguments: (arguments . (string) @import.source)) @import
 

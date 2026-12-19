@@ -20,10 +20,10 @@ struct FileSurface {
     std::string language;
     std::vector<Entry> entries;
     std::vector<std::string> reexports;
-    std::vector<std::pair<std::string, std::string>> imports;
+    std::vector<ImportBinding> imports;
     std::vector<BaseEntry> bases;
     std::vector<KeywordParameter> parameters;
-    std::vector<std::pair<Sid, CppName>> cpp_names;
+    std::vector<CppNameEntry> cpp_names;
     std::uint64_t include_signature = 0;
 };
 

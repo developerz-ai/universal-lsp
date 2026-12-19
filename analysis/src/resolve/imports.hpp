@@ -14,6 +14,7 @@
 #include "analysis/resolve/project_config.hpp"
 #include "file_set.hpp"
 
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -31,9 +32,6 @@ struct ImportRequest {
     /// The names the statement binds (`from . import a, b`): Python binds
     /// submodules this way, so they can be files themselves.
     std::span<const std::string_view> bound;
-    /// Rust: how many inline `mod x { }` blocks enclose the `use`; `super`
-    /// leaves those before it leaves the file.
-    std::uint32_t inline_modules = 0;
     /// C/C++: `#include <...>`.
     bool angled = false;
 };
@@ -63,6 +61,8 @@ struct Workspace;
 struct FileRecord;
 
 void index_namespace_import_scopes(FileRecord& record);
+/// Rebuilds the per-import lookup tables from rec.imports.
+void index_imports(Workspace& ws, FileRecord& rec);
 
 class FactsSource;
 
@@ -87,7 +87,6 @@ void watch_java_bases(Workspace& ws, const FileRecord& record, const FactsSource
                       FlatSet<FileId>& dirty);
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
-ImportResolution resolve_rust(const ImportRequest& r, const FileSet& files);
 ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 /// Appends the file at `path` to `out` when it exists and is not there yet.
@@ -107,6 +106,21 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws);
 ImportResolution resolve_elixir(const ImportRequest& r, const Workspace& ws);
 void watch_import(Workspace& ws, std::string_view language, std::string_view spec,
                   ImportResolution& imp, FlatSet<Sid>& consulted);
+/// How the spec of PHP's `use function A\\f` starts.
+inline constexpr std::string_view kPhpFunction = "function ";
+
+/// PHP's `\\App\\Text\\f` or `App\\Text\\f` as the qualified name a declaration of it
+/// has: the namespace as written, then `::` and the name (`App\\Text::f`).
+inline std::string php_qualified(std::string_view name) {
+    name.remove_prefix(name.starts_with('\\') ? 1 : 0);
+    const auto cut = name.rfind('\\');
+    return cut == std::string_view::npos
+               ? std::string(name)
+               : std::string(name.substr(0, cut)) + "::" + std::string(name.substr(cut + 1));
+}
+
+/// The files declaring function `A\\f`.
+ImportResolution resolve_php_function(const ImportRequest& r, const Workspace& ws);
 /// PHP `use A\\B\\C`: composer.json PSR-4 rules. A `require` path is the
 /// plugin's.
 ImportResolution resolve_psr4(const ImportRequest& r, const FileSet& files,

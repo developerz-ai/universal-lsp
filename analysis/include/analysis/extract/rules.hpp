@@ -7,7 +7,9 @@
 //                                         kind: see DefKind (to_string names);
 //                                         @qualifier: an explicit owner (Go
 //                                         receiver, Rust impl type, C++ Foo::);
-//                                         a second one is joined after it;
+//                                         a second one is joined after it; one
+//                                         that starts with the separator
+//                                         (Ruby `::Foo`) is from the root;
 //                                         @qualifier.absolute: not under the
 //                                         enclosing definition (Elixir
 //                                         `defimpl Proto, for: T` is Proto.T);
@@ -37,6 +39,16 @@
 //   @reference.inherit.unnamed            what has the base has no name (Ruby's
 //                                         `Class.new { include M }`): no
 //                                         definition is credited with it
+//   @reference.inherit.guarded            a base the class may not have: an
+//                                         `include` in its body that is no
+//                                         statement of it (an arm, a loop, a
+//                                         block); in a method, no class's
+//   @reference.inherit.singleton          a base of the singleton class of the
+//                                         class around, credited to no
+//                                         definition (Ruby's `extend M`,
+//                                         `self.extend M`): Refs::singleton
+//   @reference.inherit.singleton.guarded  one the body may not run (Ruby's
+//                                         `extend M if x`)
 //   @reference.write.also                 a second use of the name, beside the one
 //                                         another pattern reports (Ruby's
 //                                         `x.level += 1` calls `level`, then
@@ -81,6 +93,11 @@
 //   @scope.global                         a region whose definitions every file
 //                                         sees without an import (TypeScript
 //                                         `declare global`): Visibility::global
+//   @scope.other_self                     a block whose `self` is not the class
+//                                         around it (Ruby's `Class.new { }`,
+//                                         `x.instance_eval { }`): a guarded
+//                                         base taken in it is no enclosing
+//                                         class's
 //   @literal.<kind>                       a string worth linking; kind: one of
 //                                         plugin::literal_kind_names
 // Captures starting with `_` are predicate helpers. A `definition.`,
@@ -122,7 +139,20 @@ inline constexpr std::uint16_t override_ = 1U << 5U;
 inline constexpr std::uint16_t virtual_ = 1U << 6U;
 inline constexpr std::uint16_t final_ = 1U << 7U;
 inline constexpr std::uint16_t readonly_ = 1U << 8U;
+/// The ones a plugin keyword can name: the bits below this many.
 inline constexpr std::uint16_t count = 9;
+/// Built only under a condition the build decides (Rust `#[cfg(...)]`): extraction
+/// sets it from the item's attributes, no keyword does.
+inline constexpr std::uint16_t conditional = 1U << count;
+/// A Rust module whose file a `#[path = ".."]` names (on it, or applied by a
+/// `cfg_attr`): not the file its name and place would make it.
+inline constexpr std::uint16_t relocated = 1U << (count + 1U);
+/// A Kotlin function or property declared with a receiver (`fun C.apply()`,
+/// `fun <T> Box<T>.size()`): an extension, called on a value; extraction sets it.
+inline constexpr std::uint16_t receiver = 1U << (count + 2U);
+/// A `relocated` Rust module whose `#[path]` names the file of its name
+/// (`a.rs`, `a/mod.rs`): that file, where the path is read from the module's directory.
+inline constexpr std::uint16_t beside = 1U << (count + 3U);
 } // namespace modifier
 
 /// A token in a definition's head (before its name) that sets visibility or modifiers.
@@ -183,6 +213,9 @@ struct ReceiverRules {
     /// A value's member (`x.f`, `x->f`) is never a free function (C, C++).
     bool members_only = false;
     UnseenNames unseen_names = UnseenNames::candidates;
+    /// The `types` table's key: a name has a type only when every value given
+    /// to it has that type (types::TypeRules::agreeing_writes).
+    bool agreeing_writes = false;
 };
 
 struct ExtractionRules {

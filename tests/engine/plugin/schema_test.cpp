@@ -204,6 +204,65 @@ TEST(EnginePluginSchema, TypeNodeWithTwoRoles) {
                               "{ node = 'integer', role = 'annotation', form = 'literal' }")}}));
 }
 
+// `value` is what a branch has where the first of its alternatives is absent:
+// with none, the row would ask for the first of nothing.
+TEST(EnginePluginSchema, ABranchValueNeedsAlternatives) {
+    const auto types = [](const std::string& rows) {
+        return manifest("x", "  types = { style = 'php', nodes = {" + rows + "} },\n");
+    };
+    EXPECT_EQ(load_error(types("{ node = 'conditional_expression', role = 'branch', "
+                               "value = 'condition' }")),
+              expect("key 'types.nodes[1].value' is a branch's value where the first of its "
+                     "`alternatives` is absent, and the row lists none (fix: list the "
+                     "alternatives, or drop `value`)"));
+    EXPECT_EQ(load_error(types("{ node = 'integer', role = 'literal', type = 'int', "
+                               "value = '0x7f' }")),
+              expect("key 'types.nodes[1].value' is \"0x7f\", not the greatest number a literal of "
+                     "this row holds (fix: spell it in decimal digits, e.g. \"2147483647\")"));
+    EXPECT_NO_THROW((void)test::from_files(
+        {{"plugin.lua", types("{ node = 'if', role = 'branch' },"
+                              "{ node = 'elvis', role = 'branch', value = 'condition', "
+                              "alternatives = { 'body' } }")}}));
+}
+
+// A bound past 64 bits would hold no literal at all: the row would be skipped
+// for every number, `1` included, with nothing to say why.
+TEST(EnginePluginSchema, ALiteralBoundFitsSixtyFourBits) {
+    const auto types = [](const std::string& rows) {
+        return manifest("x", "  types = { style = 'csharp', nodes = {" + rows + "} },\n");
+    };
+    EXPECT_EQ(load_error(types("{ node = 'integer', role = 'literal', type = 'ulong', "
+                               "value = '18446744073709551616' }")),
+              expect("key 'types.nodes[1].value' is \"18446744073709551616\", more than 64 bits "
+                     "hold (fix: give a bound of at most \"18446744073709551615\")"));
+    EXPECT_NO_THROW((void)test::from_files(
+        {{"plugin.lua", types("{ node = 'integer', role = 'literal', type = 'ulong', "
+                              "value = '18446744073709551615' }")}}));
+}
+
+// `a?.b` in C# and Kotlin is null whatever `a` is: it gives the first of
+// `nullish`, so a safe-call row needs one.
+TEST(EnginePluginSchema, ASafeCallNeedsANullishType) {
+    const auto types = [](const std::string& nullish, const std::string& rows) {
+        return manifest("x",
+                        "  types = { style = 'kotlin', " + nullish + "nodes = {" + rows + "} },\n");
+    };
+    EXPECT_EQ(load_error(types("", "{ node = 'navigation_expression', role = 'member', "
+                                   "object = 'object', property = 'property', optional = true }")),
+              expect("key 'types.nodes[1].optional' is true, but types.nullish lists no type for "
+                     "a safe call to give (fix: list the language's null in types.nullish, e.g. "
+                     "{ \"null\" }, or drop optional)"));
+    EXPECT_EQ(load_error(types("", "{ node = 'call_expression', role = 'call', "
+                                   "callee = 'function', optional = true }")),
+              expect("key 'types.nodes[1].optional' is true, but types.nullish lists no type for "
+                     "a safe call to give (fix: list the language's null in types.nullish, e.g. "
+                     "{ \"null\" }, or drop optional)"));
+    EXPECT_NO_THROW((void)test::from_files(
+        {{"plugin.lua", types("nullish = { 'null' }, ",
+                              "{ node = 'navigation_expression', role = 'member', "
+                              "object = 'object', property = 'property', optional = true }")}}));
+}
+
 TEST(EnginePluginSchema, NoPluginLua) {
     try {
         (void)test::from_files({});

@@ -37,8 +37,8 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
         if (class_like(defs.kind[p])) {
             return SymRef{file_, p};
         }
-        // A field too: a Swift extension's computed property has a body.
-        if (defs.kind[p] != DefKind::method && defs.kind[p] != DefKind::field) {
+        // A Swift extension's computed property, a Kotlin extension function.
+        if (!member_kind(defs.kind[p]) && defs.kind[p] != DefKind::function) {
             continue;
         }
         // An explicit qualifier names the owner when the nesting does not:
@@ -56,8 +56,14 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
             continue;
         }
         std::vector<SymRef> owners;
+        // `class X;` of a header is not the owner.
+        const bool cpp = self_.language == "cpp";
+        if (cpp) {
+            consult(cpp_last(q.substr(0, cut)));
+        }
         for (const auto& e : ws_.names.by_qname(*qsid)) {
-            if (e.family == self_.family && class_like(e.kind)) {
+            if (e.family == self_.family && class_like(e.kind) &&
+                (!cpp || cpp_has_body(rec(e.ref.file).surface(), e.ref.def))) {
                 owners.push_back(e.ref);
             }
         }
@@ -74,7 +80,20 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
 
 std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t enclosing,
                                          Provenance& provenance) {
-    const auto parent = cpp_parent(name); // `A::B`, as C++, Ruby and Rust spell it
+    if (self_.language != "cpp" && name.starts_with("::")) { // from the root, whatever is nearer
+        const auto path = name.substr(2);
+        consult(cpp_last(path));
+        const auto o =
+            qualified(cpp_parent(path), cpp_last(path), RefContext::type, extract::kNone);
+        if (!o.certain()) {
+            return std::nullopt;
+        }
+        provenance = o.provenance;
+        return o.targets.front();
+    }
+    // `A::B`, as C++, Ruby and Rust spell it; C++'s `::B` is in the global namespace.
+    const bool global = self_.language == "cpp" && name.starts_with("::") && name.rfind("::") == 0;
+    const auto parent = global ? name.substr(0, 2) : cpp_parent(name);
     auto o = [&] {
         if (parent.empty()) {
             return by_name(name, RefContext::type, enclosing);
@@ -83,6 +102,9 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
             return cpp().outcome(cpp().qualified(parent, cpp_last(name), RefContext::type,
                                                  {.offset = at_, .enclosing = enclosing}),
                                  RefContext::type);
+        }
+        if (self_.language == "rust") {
+            return rust_path(parent, cpp_last(name), RefContext::type, enclosing);
         }
         consult(cpp_last(name));
         return qualified(parent, cpp_last(name), RefContext::type, enclosing);
@@ -133,6 +155,13 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
         return o;
     };
     for (;;) {
+        // Ruby: the ancestors of the class around it, before the top level.
+        if (scope == extract::kNone && self_.language == "ruby") {
+            if (auto o = ruby_inherited_path(receiver, name, context, enclosing);
+                o.kind != Outcome::Kind::none) {
+                return o;
+            }
+        }
         auto o = in(self_.sep);
         if (o.kind == Outcome::Kind::none && self_.language == "php" && scope != extract::kNone) {
             o = in("\\");
@@ -149,61 +178,10 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
     }
 }
 
-Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view member,
-                                        RefContext context, std::uint32_t enclosing) {
-    const auto first_dot = type.find('.');
-    const auto first = type.substr(0, first_dot);
-    const auto lexical = by_name(first, RefContext::type, enclosing);
-    if (lexical.certain() && lexical.provenance == Provenance::resolved) {
-        auto owner = lexical.targets.front();
-        for (auto rest = type.substr(first_dot + 1); !rest.empty();) {
-            const auto dot = rest.find('.');
-            const auto nested = member_of(owner, rest.substr(0, dot), RefContext::type, 0);
-            if (nested.size() != 1) {
-                Outcome parked;
-                parked.kind = Outcome::Kind::parked;
-                return parked;
-            }
-            owner = nested.front();
-            if (dot == std::string_view::npos) {
-                break;
-            }
-            rest.remove_prefix(dot + 1);
-        }
-        auto result = Outcome::of(member_of(owner, member, context, 0), Provenance::heuristic);
-        if (result.kind == Outcome::Kind::none) {
-            result.kind = Outcome::Kind::parked;
-        }
-        return result;
-    }
-    // Use the same source-root search and declaration check as Kotlin imports.
-    // A qualified annotation cannot be satisfied by the bound short name.
-    const auto resolution = resolve_import(
-        {.language = self_.language, .importer = ws_.files.path(file_), .spec = type, .bound = {}},
-        ws_);
-    for (auto& stem : import_stems(type)) {
-        stems_.push_back(std::move(stem));
-    }
-    const auto leaf = consult(type.substr(type.rfind('.') + 1));
-    std::vector<SymRef> owners;
-    for (const auto file : resolution.targets) {
-        const auto& target = rec(file);
-        for (const auto row : target.by_name.find(leaf)) {
-            ++ws_.candidates_examined;
-            if (class_like(target.surface().defs.kind[row]) && target.declares_import(type, row)) {
-                owners.push_back({file, row});
-            }
-        }
-    }
-    std::vector<SymRef> members;
-    if (owners.size() == 1) {
-        members = member_of(owners.front(), member, context, 0);
-    }
-    auto result = Outcome::of(std::move(members), Provenance::heuristic);
-    if (result.kind == Outcome::Kind::none) {
-        result.kind = Outcome::Kind::parked;
-    }
-    return result;
+bool Lookup::unimported(const Outcome& o) const {
+    return (self_.unseen_names == extract::UnseenNames::module ||
+            self_.unseen_names == extract::UnseenNames::es_module) &&
+           o.targets.front().file != file_;
 }
 
 Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
@@ -212,8 +190,12 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
     if (const auto cls = type_named(type, enclosing, p)) {
         return Outcome::of(member_of(*cls, name, context, 0), p);
     }
+    // Rust shows a type a file can spell: one not found comes from a crate.
+    if (self_.language == "rust") {
+        return {};
+    }
     // A Lua class table or a namespace: `Account.deposit` by qualified name.
-    if (auto o = qualified(type, name, context, enclosing); o.certain()) {
+    if (auto o = qualified(type, name, context, enclosing); o.certain() && !unimported(o)) {
         return o;
     }
     return {};
@@ -228,7 +210,9 @@ Outcome Lookup::cpp_path(std::string_view receiver, std::string_view name, RefCo
     }
     std::string space;
     const CppLookup::Site site{.offset = at_, .enclosing = enclosing};
+    const bool hidden = cpp_hidden_head(cpp_join(receiver, name));
     if (auto found = cpp().qualified(receiver, name, context, site, &space); found.any()) {
+        found.uncertain = found.uncertain || hidden;
         return cpp().outcome(std::move(found), context);
     }
     // No include shows `name` there, or none shows the path. Spelled whole, a
@@ -239,7 +223,7 @@ Outcome Lookup::cpp_path(std::string_view receiver, std::string_view name, RefCo
         o.kind = Outcome::Kind::parked;
     }
     if (o.certain() &&
-        (o.targets.front().file != file_ || cpp().excluded(o.targets.front(), at_))) {
+        (hidden || o.targets.front().file != file_ || cpp().excluded(o.targets.front(), at_))) {
         o.demote();
     }
     return o;
@@ -262,16 +246,58 @@ Outcome Lookup::members(Outcome o) const {
 Outcome Lookup::member(std::string_view receiver, bool path, std::string_view name,
                        RefContext context, std::uint32_t enclosing, const TypeHint& hint) {
     const auto name_sid = consult(name);
-    if (hint.via != extract::TypeVia::none) {
+    if (hint.text == extract::kUndecided) { // the type does not decide whose member it is
+        auto o = member(receiver, path, name, context, enclosing, {});
+        o.demote();
+        return o;
+    }
+    if (hint.via != extract::TypeVia::none && self_.language == "cpp") {
+        if (auto o = cpp_typed(hint.text, name, context, enclosing);
+            o.kind != Outcome::Kind::none) {
+            ws_.typed_receivers += o.certain() ? 1U : 0U;
+            return o;
+        }
+    } else if (hint.via != extract::TypeVia::none) {
         // Tier 3 proved the receiver's type: it decides, even for an
         // expression receiver (`make().get()`).
         if (auto o = typed(hint, name, context, enclosing); o.certain()) {
+            // Kotlin: an extension of the type's (of `T?`, another file's) may be meant.
+            const auto t = o.targets.front();
+            const auto& owner = rec(t.file).surface();
+            const auto around = t.def == extract::kNone ? extract::kNone : owner.defs.parent[t.def];
+            if (self_.language == "kotlin" && around != extract::kNone &&
+                class_like(owner.defs.kind[around]) &&
+                kotlin_extensions(o.targets, owner.str(owner.defs.name[around]),
+                                  SymRef{t.file, around}, name, enclosing)) {
+                return Outcome::of(std::move(o.targets), Provenance::heuristic);
+            }
             ++ws_.typed_receivers;
             return o;
         }
     }
     if (receiver == "?") {
         return global(name_sid, context, true);
+    }
+    const bool rust = self_.language == "rust";
+    if (rust && path && receiver != "Self") {
+        return rust_path(receiver, name, context, enclosing);
+    }
+    if (receiver == extract::kCaseLabel) {
+        // Over a selector whose type is not told: a field, the constant in view, or any
+        // enum's constant of the name (`enum Integer { RED }` may be what is switched over).
+        auto o = global(name_sid, context, true);
+        auto constant = by_name(name, context, enclosing);
+        o.targets.insert(o.targets.end(), constant.targets.begin(), constant.targets.end());
+        const auto constants = ws_.names.global_constants(self_.family, name_sid);
+        for (std::size_t i = 0; i < constants.size() && o.targets.size() <= kCandidateCap; ++i) {
+            ++ws_.candidates_examined;
+            if (std::ranges::find(o.targets, constants[i]) == o.targets.end()) {
+                o.targets.push_back(constants[i]);
+            }
+        }
+        o = Outcome::of(std::move(o.targets), Provenance::heuristic);
+        o.demote();
+        return o;
     }
     if (elixir_module_name(receiver)) {
         return elixir_named(elixir_module(receiver, enclosing) + "." + std::string(name), context);
@@ -345,8 +371,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         return cpp_path(receiver, name, context, enclosing);
     }
     const auto receiver_sid = consult(receiver);
-    if (self_.language != "csharp") {
-        if (auto imported = imported_member(receiver_sid, name, context);
+    if (self_.language != "csharp" && !rust) { // a Rust value is no module of its name
+        if (auto imported = imported_member(receiver_sid, name, context, enclosing);
             imported.kind != Outcome::Kind::none) {
             return imported;
         }
@@ -355,7 +381,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     // the same name (`const plugin::Plugin* plugin`) is not its receiver.
     const auto receiver_binding =
         path ? extract::VisibleBinding{}
-             : facts_.binding_at(self_.bindings.find(receiver_sid), enclosing, at_);
+             : facts_.binding_at(bindings_around(receiver_sid, enclosing), enclosing, at_);
     if (const auto b = receiver_binding.row) {
         Provenance p = Provenance::resolved;
         auto type = facts_.str(facts_.bindings.type[*b]);
@@ -372,6 +398,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         at_ = here;
         if (cls) {
             if (auto found = member_of(*cls, name, context, 0); !found.empty()) {
+                // Kotlin: on a `C?` an extension of `C?` is meant, which the binding does not say.
+                if (self_.language == "kotlin") {
+                    kotlin_extensions(found, type, p == Provenance::resolved ? cls : std::nullopt,
+                                      name, enclosing);
+                }
                 // `using Base::f;` in the class names the member it means.
                 const bool named = self_.language == "cpp" && cpp().member_using(*cls, name);
                 return with(std::move(found), named ? Provenance::resolved : Provenance::heuristic);
@@ -410,25 +441,15 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             return alias;
         }
     }
-    if (self_.language == "rust") {
-        // `util::double()` after `mod util;`: the receiver is a child module
-        // file; `crate::util::double()` spells the module path whole.
-        const bool rooted = receiver.starts_with("crate::") || receiver.starts_with("self::") ||
-                            receiver.starts_with("super::");
-        const auto spec = (rooted ? "" : "self::") + std::string(receiver);
-        const auto mod = resolve_import(
-            {.language = "rust", .importer = ws_.files.path(file_), .spec = spec, .bound = {}},
-            ws_);
-        if (!mod.targets.empty() && mod.targets.front() != file_) {
-            if (auto o = in_exports(mod.targets, name, context); o.found()) {
-                return o;
-            }
+    if (!rust) {
+        auto o = qualified(receiver, name, context, enclosing);
+        o = path ? std::move(o) : members(std::move(o));
+        if (o.certain() && unimported(o) && self_.imports_by_name.find(receiver_sid).empty()) {
+            o.demote();
         }
-    }
-    if (auto o = path ? qualified(receiver, name, context, enclosing)
-                      : members(qualified(receiver, name, context, enclosing));
-        o.kind != Outcome::Kind::none) {
-        return o;
+        if (o.kind != Outcome::Kind::none) {
+            return o;
+        }
     }
     // A receiver naming a type, or spelled as a path (`T::m`, `mod::f`), says
     // where `m` lives. Not found there — an external or unresolved T, or a T

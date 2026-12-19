@@ -1,0 +1,1 @@
+{ "name": "example/shop", "autoload": { "psr-4": { "Shop\\": "src/" } } }

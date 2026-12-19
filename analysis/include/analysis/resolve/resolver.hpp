@@ -94,8 +94,6 @@ private:
     /// A file's imports, resolved and indexed; returns their spec stems.
     std::vector<std::string> resolve_imports(FileId file);
     void resolve_file(FileId file, std::vector<std::string> stems);
-    /// Rebuilds the per-import lookup tables from rec.imports.
-    void index_imports(FileId file);
 
     std::unique_ptr<Workspace> ws_;
     std::uint64_t files_resolved_ = 0;

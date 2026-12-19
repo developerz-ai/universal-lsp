@@ -1,5 +1,5 @@
 src/lib.rs -imports[resolved]-> src/shapes.rs
-src/lib.rs:total -calls[heuristic]-> src/shapes.rs:Circle::area
+src/lib.rs:total -calls[resolved]-> src/shapes.rs:Circle::area
 src/lib.rs:total -calls[resolved]-> src/shapes.rs:Circle::new
 src/lib.rs:total -calls[resolved]-> src/util.rs:double
 src/lib.rs:twice -calls[resolved]-> src/util.rs:double

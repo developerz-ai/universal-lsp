@@ -1,9 +1,7 @@
 #include "analysis/parse/language_registry.hpp"
 
 #include "analysis/extract/rules_from_plugin.hpp"
-#include "analysis/extract/vocabulary.hpp"
 #include "analysis/official_languages.hpp"
-#include "analysis/parse/rooted_patterns.hpp"
 #include "analysis/types/rules.hpp"
 #include "engine/core/error.hpp"
 #include "engine/plugin/official.hpp"
@@ -26,36 +24,6 @@ std::string lower(std::string_view s) {
     std::ranges::transform(out, out.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return out;
-}
-
-// A `definition.x` / `reference.x` / `literal.x` capture extraction cannot
-// classify is a rule-authoring bug; surface it when the language is first used.
-void validate_vocabulary(const CompiledQuery& q) {
-    for (std::uint32_t i = 0; i < q.capture_count(); ++i) {
-        const auto name = q.capture_name(i);
-        bool ok = true;
-        if (name == "import.namespace") {
-            throw core::ConfigError(
-                "parse::Language", q.what() + ": @import.namespace is no capture any more",
-                "remove it: C++'s `using namespace` is read without a query, and a statement "
-                "that loads a module is @import with @import.source");
-        }
-        if (name.starts_with("definition.")) {
-            ok = extract::def_kind_from_capture(name.substr(11)).has_value();
-        } else if (name.starts_with("reference.")) {
-            ok = name == "reference.skip" || name == "reference.local" ||
-                 extract::ref_context_from_capture(name.substr(10)).has_value();
-        } else if (name.starts_with("literal.")) {
-            ok = std::ranges::find(plugin::literal_kind_names, name.substr(8)) !=
-                 plugin::literal_kind_names.end();
-        }
-        if (!ok) {
-            throw core::ConfigError("parse::Language",
-                                    q.what() + ": unknown capture @" + std::string(name),
-                                    "use a kind/context from analysis/extract/vocabulary.hpp, "
-                                    "a literal kind from engine/plugin/compile_rules.hpp");
-        }
-    }
 }
 
 core::ConfigError conflict(std::string_view what, const std::string& key, const Language* first,
@@ -155,42 +123,6 @@ std::string modeline_name(std::string_view head) {
 }
 
 } // namespace
-
-// tags.scm and the facts query, each divided by where its patterns can start,
-// compiled as the two queries a file is run through.
-std::shared_ptr<Queries::Compiled> Language::compile_extraction(const TSLanguage* lang,
-                                                                const std::string& tags,
-                                                                const std::string& facts,
-                                                                const std::string& id) {
-    try {
-        const auto root = root_node_type(lang);
-        const auto tag_parts = split_rooted_patterns(tags, root);
-        const auto fact_parts = split_rooted_patterns(facts, root);
-        const bool divided = !tag_parts.rooted.empty() || !fact_parts.rooted.empty();
-        std::string anywhere = tag_parts.anywhere + '\n' + fact_parts.anywhere;
-        if (divided) {
-            anywhere += "\n(" + root + ") @_root\n";
-        }
-        auto c = std::make_shared<Queries::Compiled>(
-            CompiledQuery(lang, anywhere, id + " extraction query"));
-        validate_vocabulary(c->extraction);
-        c->first_fact = c->extraction.first_pattern_from(tag_parts.anywhere.size());
-        if (divided) {
-            c->root_sentinel = c->extraction.pattern_count() - 1;
-            const auto& rooted =
-                c->rooted.emplace(lang, tag_parts.rooted + '\n' + fact_parts.rooted,
-                                  id + " extraction query, patterns at the root");
-            validate_vocabulary(rooted);
-            c->rooted_first_fact = rooted.first_pattern_from(tag_parts.rooted.size());
-        }
-        return c;
-    } catch (const core::ConfigError&) {
-        // Name the file and the offset in it: one of the two fails alone.
-        validate_vocabulary(CompiledQuery(lang, tags, id + " tags.scm"));
-        validate_vocabulary(CompiledQuery(lang, facts, id + " facts query"));
-        throw;
-    }
-}
 
 Language::Language(LanguageSpec given)
     : spec_(std::move(given)), grammar_(spec_->grammar), origin_(spec_->origin) {

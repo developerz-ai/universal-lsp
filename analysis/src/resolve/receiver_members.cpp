@@ -242,6 +242,10 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
     if (!local.empty()) {
         return local;
     }
+    if (o.language == "rust") {
+        std::erase_if(out_of_line, [&](SymRef member) { return !rust_impl_of(member, owner); });
+        return out_of_line;
+    }
     // A member belongs to its own class declaration even when qualified names coincide.
     std::erase_if(out_of_line, [&](SymRef member) {
         const auto& target = rec(member.file);
@@ -290,7 +294,14 @@ std::optional<SymRef> Lookup::proven_base(std::uint32_t ref) {
     };
 
     const Open open(ws_.bases_open, (std::uint64_t{file_} << 32U) | ref);
-    return open.entered() ? named_base(ref) : std::nullopt;
+    const auto base = open.entered() ? named_base(ref) : std::nullopt;
+    if (base && self_.language == "cpp") {
+        const auto& facts = rec(base->file).surface();
+        if (cpp_specialized(facts.str(facts.defs.qualified_name[base->def]))) {
+            return std::nullopt; // `Box<int>` may be one written out for `int`
+        }
+    }
+    return base;
 }
 
 std::optional<SymRef> Lookup::named_base(std::uint32_t ref) {
@@ -324,11 +335,13 @@ std::optional<SymRef> Lookup::named_base(std::uint32_t ref) {
     }
     const auto receiver = consult(qualifier);
     const auto scope = enclosing == extract::kNone ? enclosing : facts.defs.parent[enclosing];
+    at_ = refs.range[ref].bytes.begin;
+    std::vector<std::uint32_t> held;
     if (local(receiver, extract::RefContext::read, scope).kind != Outcome::Kind::none ||
-        self_.imports_by_name.find(receiver).size() != 1) {
+        imports_in_view(receiver, scope, held).size() != 1) {
         return std::nullopt;
     }
-    const auto base = imported_member(receiver, name, extract::RefContext::type);
+    const auto base = imported_member(receiver, name, extract::RefContext::type, scope);
     if (!base.certain() || base.provenance != graph::Provenance::resolved) {
         return std::nullopt;
     }

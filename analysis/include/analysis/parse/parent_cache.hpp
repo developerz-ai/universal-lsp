@@ -30,6 +30,8 @@ public:
     TSNode parent(TSNode node);
 
 private:
+    std::optional<TSNode> ancestor(TSNode node) const;
+
     std::optional<TreeCursor> cursor_;
     std::vector<TSNode> above_; // the ancestors of the cursor's node, root first
 };

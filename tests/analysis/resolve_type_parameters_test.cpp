@@ -1,0 +1,149 @@
+// Type parameters (extract/type_parameters.cpp): `T` inside `Box<T>` is never
+// the workspace's own type `T`.
+#include "project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+
+std::string edges(const std::map<std::string, std::string>& files) {
+    graph::CodeGraph g;
+    test::load(g, files);
+    return test::reference_edges(g);
+}
+
+void expect(const std::string& found, const std::string& edge) {
+    EXPECT_NE(found.find(edge + "\n"), std::string::npos) << edge << "\n" << found;
+}
+
+void expect_no_type(const std::string& found, const std::string& type) {
+    EXPECT_EQ(found.find("references[resolved]-> " + type), std::string::npos) << found;
+    EXPECT_EQ(found.find("calls[heuristic]"), std::string::npos) << found;
+}
+
+TEST(TypeParameters, Java) {
+    const std::string t = "package a;\nclass T { void go() {} }\n";
+    const auto found = edges({{"a/T.java", t},
+                              {"a/Box.java", "package a;\nclass Box<T> { T item;\n"
+                                             "  void f(T x) { x.go(); item.go(); } }\n"},
+                              {"a/F.java", "package a;\nclass F {\n"
+                                           "  <@Ok T extends Box> T f(T x) { return x; } }\n"}});
+    expect_no_type(found, "a/T.java:T\n");
+    expect(found, "a/F.java:F.f -references[resolved]-> a/Box.java:Box");
+    // After the method the name is the class again.
+    expect(edges({{"a/T.java", t},
+                  {"a/F.java", "package a;\nclass F { <T> void f(T x) {}\n  void g(T x) {} }\n"}}),
+           "a/F.java:F.g -references[resolved]-> a/T.java:T");
+}
+
+TEST(TypeParameters, Go) {
+    const auto found =
+        edges({{"go.mod", "module ex.com/m\n"},
+               {"t.go", "package m\n\ntype T struct{}\n\nfunc (t T) Go() {}\n"},
+               {"box.go", "package m\n\ntype Box[K comparable, T any] struct{ item T }\n\n"
+                          "func F[K, T any](x T) { x.Go() }\n\n"
+                          "func (b *Box[K, T]) M(x T) { x.Go() }\n\n"
+                          "func (/* receiver */ b Box[K, T]) N(x T) { x.Go() }\n\n"
+                          "func (b * /* to */ ( /* a */ Box[K, T])) P(x T) { x.Go() }\n"}});
+    for (const auto* method : {"M", "N", "P"}) {
+        // `P` alone: the parenthesized receiver is not qualified, its T still declared.
+        EXPECT_EQ(found.find(std::string(method) + " -references[resolved]-> t.go:T\n"),
+                  std::string::npos)
+            << found;
+    }
+    expect(found, "t.go:T.Go -references[resolved]-> t.go:T");
+    EXPECT_EQ(found.find("box.go:F -references[resolved]-> t.go:T\n"), std::string::npos) << found;
+    EXPECT_EQ(found.find("box.go:Box.item -references"), std::string::npos) << found;
+}
+
+TEST(TypeParameters, CSharp) {
+    const auto found =
+        edges({{"t.cs", "namespace A; public class T { public void Go() {} }\n"},
+               {"box.cs", "namespace A; public class Box<T> where T : new() {\n"
+                          "  T item; void F(T x) { x.Go(); } void G<S>(S s) {} }\n"}});
+    expect_no_type(found, "t.cs:A.T\n");
+}
+
+TEST(TypeParameters, TypeScript) {
+    const auto found = edges({{"t.ts", "export class T { go() {} }\n"},
+                              {"box.ts", "import { T } from './t';\n"
+                                         "export class Box<T> { item: T; f(x: T) { x.go(); } }\n"
+                                         "export function g<T>(x: T) { x.go(); }\n"
+                                         "export function h(x: T) { x.go(); }\n"}});
+    EXPECT_EQ(found.find("calls[heuristic]"), std::string::npos) << found;
+    EXPECT_EQ(found.find("box.ts:g -references"), std::string::npos) << found;
+    EXPECT_EQ(found.find("box.ts:Box.item -references"), std::string::npos) << found;
+    expect(found, "box.ts:h -references[resolved]-> t.ts:T");
+    expect(found, "box.ts:h -calls[resolved]-> t.ts:T.go");
+}
+
+TEST(TypeParameters, Kotlin) {
+    const auto found =
+        edges({{"T.kt", "package a\nclass T { fun go() {} }\n"},
+               {"Box.kt", "package a\nclass Box<T>(val item: T) { fun f(x: T) { x.go() } }\n"
+                          "fun <T> g(x: T) { x.go() }\n"}});
+    expect_no_type(found, "T.kt:T\n");
+}
+
+TEST(TypeParameters, Rust) {
+    const auto found = edges({{"src/t.rs", "pub struct T;\nimpl T { pub fn new() -> T { T }\n"
+                                           "  pub fn go(&self) {} }\n"},
+                              {"src/lib.rs", "mod t;\nuse t::T;\npub struct Box<T> { item: T }\n"
+                                             "fn g<T: Default>(x: T) { x.go(); T::new(); }\n"
+                                             "fn h() { T::new(); }\n"}});
+    EXPECT_EQ(found.find("src/lib.rs:g -references"), std::string::npos) << found;
+    EXPECT_EQ(found.find("src/lib.rs:g -calls[resolved]"), std::string::npos) << found;
+    EXPECT_EQ(found.find("src/lib.rs:g -calls[heuristic]"), std::string::npos) << found;
+    EXPECT_EQ(found.find("src/lib.rs:Box::item -references"), std::string::npos) << found;
+    expect(found, "src/lib.rs:h -calls[resolved]-> src/t.rs:T::new");
+}
+
+TEST(TypeParameters, Python) {
+    const auto found = edges({{"t.py", "class T:\n    def go(self): ...\n"},
+                              {"box.py", "from t import T\n\n\ndef f[K, T](x: T):\n    x.go()\n\n\n"
+                                         "def g(x: T):\n    x.go()\n"}});
+    EXPECT_EQ(found.find("box.py:f -"), found.find("box.py:f -calls_candidate")) << found;
+    expect(found, "box.py:g -calls[resolved]-> t.py:T.go");
+    // The arguments of `list[T]` declare nothing.
+    expect(edges({{"t.py", "class T: ...\n"},
+                  {"u.py", "from t import T\n\n\ndef g(x: list[T]): ...\n"}}),
+           "u.py:g -references[resolved]-> t.py:T");
+}
+
+// A list nested in another's bound declares its own names, over the type it is in.
+TEST(TypeParameters, AListInABoundIsAList) {
+    const auto found = edges({{"u.ts", "export class U { go() {} }\n"},
+                              {"a.ts", "import { U } from './u';\n"
+                                       "export type A<T extends <U>(x: U) => U> = T;\n"
+                                       "export function h(x: U) { x.go(); }\n"}});
+    EXPECT_EQ(found.find("a.ts:A -references"), std::string::npos) << found;
+    expect(found, "a.ts:h -references[resolved]-> u.ts:U");
+}
+
+// `type Box[T] = ...` declares T over the alias, the left `Box[T]` included.
+TEST(TypeParameters, PythonTypeAlias) {
+    const auto found = edges({{"t.py", "class T: ...\n"},
+                              {"u.py", "from t import T\n\ntype Box[T] = list[T]\n"
+                                       "type Same = list[T]\n"}});
+    EXPECT_EQ(found.find("u.py:Box -references"), std::string::npos) << found;
+    expect(found, "u.py:Same -references[resolved]-> t.py:T");
+}
+
+/// The bound of a parameter is a type like any other.
+TEST(TypeParameters, ABoundIsStillRead) {
+    expect(edges({{"a.swift", "protocol Shape {}\nclass Box<T: Shape> { var item: T? }\n"}}),
+           "a.swift:Box -references[resolved]-> a.swift:Shape");
+    expect(edges({{"a.kt", "interface Shape\nclass Box<T : Shape>(val item: T)\n"}}),
+           "a.kt:Box -references[resolved]-> a.kt:Shape");
+    expect(edges({{"a.ts", "interface Shape {}\nclass Box<T extends Shape> { item?: T }\n"}}),
+           "a.ts:Box -references[resolved]-> a.ts:Shape");
+    expect(edges({{"Box.java", "interface Shape {}\nclass Box<T extends Shape> { T item; }\n"}}),
+           "Box.java:Box -references[resolved]-> Box.java:Shape");
+}
+
+} // namespace

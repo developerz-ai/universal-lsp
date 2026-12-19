@@ -168,6 +168,29 @@ TEST(ElixirNames, AnAliasIsReadThroughTheOnesBeforeIt) {
     expect(found, "u.ex:V.three -calls[resolved]-> c.ex:Shop.Repo.Cache.get");
 }
 
+TEST(ElixirNames, AnAliasReadThroughAnotherGivesTheFileImportToo) {
+    const auto user = [](const char* top) {
+        return "defmodule U do\n" + std::string(top) + "  def go(), do: Repo.get()\nend\n";
+    };
+    const auto whole = edges({{"repo.ex", kRepo}, {"u.ex", user("  alias Shop.Repo\n")}});
+    const std::string chain = user("  alias Shop, as: S\n  alias S.Repo\n");
+    expect(whole, "u.ex -imports[resolved]-> repo.ex");
+    EXPECT_EQ(edges({{"repo.ex", kRepo}, {"u.ex", chain}}), whole);
+    // `import` of an aliased name, and the module coming later.
+    const std::string imported =
+        "defmodule U do\n  alias Shop.Repo\n  import Repo\n  def go(), do: 1\nend\n";
+    graph::CodeGraph g;
+    test::load(g, {{"u.ex", chain}, {"v.ex", imported}});
+    test::feed(g, "repo.ex", kRepo);
+    g.settle();
+    const auto found = test::reference_edges(g);
+    expect(found, "u.ex -imports[resolved]-> repo.ex");
+    expect(found, "v.ex -imports[resolved]-> repo.ex");
+    g.remove("repo.ex");
+    g.settle();
+    EXPECT_EQ(test::reference_edges(g), "");
+}
+
 TEST(ElixirNames, APrivateFunctionHasNoRemoteCaller) {
     const std::string repo = "defmodule Shop.Repo do\n  def open(), do: secret()\n  def";
     const std::string rest = " secret(), do: 1\nend\n";
@@ -254,6 +277,100 @@ TEST(PhpNames, AMethodMadeFinalElsewhereIsKnown) {
 }
 
 // ---- Java, Kotlin
+
+TEST(JavaNames, ACaseLabelIsTheSelectorsEnumMember) {
+    const auto found =
+        edges({{"a/Color.java", "package a;\npublic enum Color { RED, GREEN }\n"},
+               {"a/Light.java", "package a;\npublic enum Light { RED, AMBER }\n"},
+               {"a/Use.java", "package a;\nclass Use {\n  static final int MAX = 1;\n"
+                              "  void k(Color c) { switch (c) { case RED: break; default: } }\n"
+                              "  int m(Light c) { return switch (c) { case RED, AMBER -> 1; }; }\n"
+                              "  void n() { switch (next()) { case RED: } }\n"
+                              "  void o(int i) { switch (i) { case MAX: } } }\n"}});
+    expect(found, "a/Use.java:Use.k -reads[heuristic]-> a/Color.java:Color.RED");
+    expect(found, "a/Use.java:Use.m -reads[heuristic]-> a/Light.java:Light.RED");
+    expect(found, "a/Use.java:Use.m -reads[heuristic]-> a/Light.java:Light.AMBER");
+    EXPECT_EQ(found.find("Use.k -reads[heuristic]-> a/Light.java"), std::string::npos);
+    EXPECT_EQ(found.find("Use.n -reads[resolved]"), std::string::npos) << found;
+    EXPECT_EQ(found.find("Use.n -reads[heuristic]->"), std::string::npos) << found;
+    expect(found, "a/Use.java:Use.o -reads[resolved]-> a/Use.java:Use.MAX");
+}
+
+TEST(JavaNames, ACaseLabelIsAnEnumsOnlyWhenTheSelectorIsOne) {
+    const std::string use = "package a;\nclass Use extends Base {\n"
+                            "  static final int MAX = 1;\n  Color own;\n"
+                            "  void s(java.lang.String s) { switch (s) { case NAME: } }\n"
+                            "  void l(int i) { final int MAX = 2; switch (i) { case MAX: } }\n"
+                            "  void q(int i) { switch (i) { case Limits.TOP: } }\n"
+                            "  void v() { var i = 1; switch (i) { case MAX: } }\n"
+                            "  void w() { switch (own) { case RED: } }\n"
+                            "  void x(java.lang.Integer i) { switch ((i)) { case MAX: } }\n}\n";
+    const auto found =
+        edges({{"a/Base.java", "package a;\nclass Base { static final String NAME = \"\"; }\n"},
+               {"a/Color.java", "package a;\npublic enum Color { RED, MAX, NAME }\n"},
+               {"a/Limits.java", "package a;\nclass Limits { static final int TOP = 9; }\n"},
+               {"a/Use.java", use}});
+    expect(found, "a/Use.java:Use.s -reads[resolved]-> a/Base.java:Base.NAME");
+    for (const std::string from : {"v", "x"}) {
+        expect(found, "a/Use.java:Use." + from + " -reads[resolved]-> a/Use.java:Use.MAX");
+    }
+    expect(found, "a/Use.java:Use.w -reads[heuristic]-> a/Color.java:Color.RED");
+    expect_no(found, "Use.l -"); // its own MAX
+    expect_no(found, "Color.MAX");
+    expect_no(found, "Color.NAME");
+}
+
+// A pattern binds where its match is proven, as the compiler has it: no further.
+TEST(JavaNames, APatternHidesALabelOnlyWhereItMatched) {
+    const auto found = edges(
+        {{"a/Use.java",
+          "package a;\nclass Use {\n  static final int MAX = 1;\n"
+          "  void after(Object o, int n) { if (o instanceof String MAX) {} "
+          "switch (n) { case MAX: break; } }\n"
+          "  void other(Object o, int n) { switch (o) { case String MAX -> {} default -> {} } "
+          "switch (n) { case MAX: } }\n"
+          "  void inside(Object o, int n) { if (o instanceof String MAX) { "
+          "switch (n) { case MAX: } } }\n}\n"}});
+    expect(found, "a/Use.java:Use.after -reads[resolved]-> a/Use.java:Use.MAX");
+    expect(found, "a/Use.java:Use.other -reads[resolved]-> a/Use.java:Use.MAX");
+    expect_no(found, "Use.inside -");
+}
+
+TEST(JavaNames, AFactoryOfAClassFromAnotherFileGivesItsType) {
+    const Files lib{{"a/Repo.java",
+                     "package a;\npublic class Repo { static Repo create() { return null; }\n"
+                     "  void find() {} }\n"},
+                    {"a/Other.java", "package a;\npublic class Other { void find() {} }\n"}};
+    auto files = lib;
+    files["a/Use.java"] = "package a;\nclass Use { void h() { var r = Repo.create(); r.find(); }\n"
+                          "  void g() { Repo.create().find(); }\n"
+                          "  void f() { var r = Missing.create(); r.find(); } }\n";
+    const auto found = edges(files);
+    expect(found, "a/Use.java:Use.h -calls[resolved]-> a/Repo.java:Repo.find");
+    expect(found, "a/Use.java:Use.g -calls[resolved]-> a/Repo.java:Repo.find");
+    for (const std::string from : {"g", "h"}) {
+        for (const std::string kind : {"calls[resolved]", "calls_candidate[heuristic of 1]",
+                                       "calls_candidate[heuristic of 2]"}) {
+            std::string edge = "Use.";
+            edge.append(from).append(" -").append(kind).append("-> a/Other.java:Other.find");
+            expect_no(found, edge);
+        }
+    }
+    EXPECT_EQ(found.find("Use.f -calls[resolved]"), std::string::npos) << found;
+}
+
+// The class itself is where a path starts, not one of the members it may have.
+TEST(JavaNames, AFactorysChainIsAsLongAsAnyOther) {
+    const auto found =
+        edges({{"a/Maker.java",
+                "package a;\npublic class Maker { static Maker create() { return null; }\n"
+                "  Maker a() { return this; } Maker b() { return this; }\n"
+                "  Maker c() { return this; } void go() {} }\n"},
+               {"a/Other.java", "package a;\npublic class Other { void go() {} }\n"},
+               {"a/Use.java",
+                "package a;\nclass Use { void f() { Maker.create().a().b().c().go(); } }\n"}});
+    expect(found, "a/Use.java:Use.f -calls[resolved]-> a/Maker.java:Maker.go");
+}
 
 TEST(JavaNames, APrivateMethodIsNotInherited) {
     const std::string util = "package p;\npublic class Util { public static void g() {} }\n";

@@ -54,7 +54,7 @@ RefContext class_ref_context(TSNode node) {
 
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
-      imports_(scratch), tests_(scratch), literals_(scratch), skips_(scratch),
+      imports_(scratch), tests_(scratch), literals_(scratch), skips_(scratch), other_self_(scratch),
       maybe_local_(scratch), hidden_(scratch), file_scopes_(scratch), global_scopes_(scratch) {}
 
 void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
@@ -143,6 +143,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         case RoleKind::ref_skip:
             skips_.push_back(span_of(c.node));
             break;
+        case RoleKind::other_self_scope:
+            other_self_.push_back(span_of(c.node));
+            break;
         case RoleKind::ref_local:
             maybe_local_.push_back(c.node);
             break;
@@ -194,7 +197,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     }
     if (!ts_node_is_null(ref) && !zero_width(ts_node_is_null(name) ? ref : name)) {
         refs_.push_back({ref_role.context, ts_node_is_null(name) ? ref : name, qualifier,
-                         qualifier_more, ref_role.label == ".unnamed", ref_role.label == ".also"});
+                         qualifier_more, ref_role.label == ".unnamed",
+                         ref_role.label.starts_with(".singleton"), ref_role.label == ".also",
+                         ref_role.label.ends_with(".guarded")});
     }
     if (!ts_node_is_null(test)) {
         tests_.push_back({test_role.kind == RoleKind::test_suite ? TestKind::suite : TestKind::test,
@@ -232,11 +237,15 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     Rows rows(scratch_);
     keep_defs(rows);
     add_defs(f, intern, rows);
+    if (std::ranges::all_of(f.defs.block, [](Span s) { return s.empty(); })) {
+        f.defs.block.clear(); // absent: no item is in a block
+    }
     mark_scopes(file_scopes_, Visibility::file, f.defs);
     mark_scopes(global_scopes_, Visibility::global, f.defs);
 
     add_parameters(f, params_, intern, source_, scratch_);
 
+    type_parameters_.index();
     add_refs(f, intern, receivers, rows);
     limit_bindings(f, rows.def_nodes, rows.ref_nodes,
                    bindings_into(f, source_, receivers, rows.member_rows, rows.ref_nodes, intern));

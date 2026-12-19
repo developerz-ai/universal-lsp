@@ -159,6 +159,7 @@ return {
     array_type = "Array",
     promise_type = "Promise",
     closed_classes = true,
+    static_receivers = true,
     strict_arity = true,
     object_members = {
       "constructor", "toString", "toLocaleString", "valueOf", "hasOwnProperty", "isPrototypeOf",
@@ -301,10 +302,20 @@ return {
         annotation = "type",
         value = "value",
         modifier = "static",
+        optional = true,
+        operators = { "?" },
       },
-      { node = "property_signature", role = "field", name = "name", annotation = "type" },
+      -- `title?: string`: undefined where it is absent.
+      { node = "property_signature", role = "field", name = "name", annotation = "type", optional = true, operators = { "?" } },
 
-      { node = "member_expression", role = "member", object = "object", property = "property" },
+      {
+        node = "member_expression",
+        role = "member",
+        object = "object",
+        property = "property",
+        optional = true,
+        operators = { "optional_chain" },
+      },
       { node = "call_expression", role = "call", callee = "function", arguments = "arguments" },
       {
         node = "new_expression",
@@ -343,7 +354,7 @@ return {
       },
       { node = "return_statement", role = "return" },
       { node = "parenthesized_expression", role = "transparent" },
-      { node = "non_null_expression", role = "transparent" },
+      { node = "non_null_expression", role = "transparent", present = "!" },
       { node = "satisfies_expression", role = "transparent" },
       { node = "as_expression", role = "cast" },
       { node = "await_expression", role = "await" },

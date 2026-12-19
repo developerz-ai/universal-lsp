@@ -35,6 +35,26 @@ TypeRules from_plugin(const plugin::TypeRuleTables& tables) {
     out.closed_classes = tables.closed_classes;
     out.object_members = tables.object_members;
     out.strict_arity = tables.strict_arity;
+    out.nested_types = tables.nested_types;
+    out.open_classes = tables.open_classes;
+    out.agreeing_writes = tables.agreeing_writes;
+    out.self_calls = tables.self_calls;
+    out.constructor = tables.constructor;
+    out.class_factories = tables.class_factories;
+    out.visibility_calls = tables.visibility_calls;
+    out.ancestor_calls = tables.ancestor_calls;
+    out.never = tables.never;
+    out.returns_receiver = tables.returns_receiver;
+    out.rebinds_self = tables.rebinds_self;
+    out.implicit_parameters = tables.implicit_parameters;
+    out.static_receivers = tables.static_receivers;
+    out.bare_members = tables.bare_members;
+    out.self_name = tables.self_name;
+    out.properties_apart = tables.properties_apart;
+    for (const auto& a : tables.attributes) {
+        out.attributes.push_back(
+            {.call = a.call, .prefix = a.prefix, .reads = a.reads, .writes = a.writes});
+    }
     for (const auto& m : tables.metatables) {
         out.metatables.push_back({.call = m.call, .argument = m.argument});
     }
@@ -64,10 +84,17 @@ TypeRules from_plugin(const plugin::TypeRuleTables& tables) {
                              .shorthand = n.shorthand,
                              .extends = n.extends,
                              .modifier = n.modifier,
+                             .present = n.present,
+                             .absent = n.absent,
                              .operators = n.operators,
+                             .alternatives = n.alternatives,
                              .assign = n.assign,
                              .optional = n.optional,
-                             .method = n.method});
+                             .method = n.method,
+                             .isolated = n.isolated,
+                             .constant = n.constant,
+                             .mixin = n.mixin,
+                             .block = n.block});
     }
     return out;
 }
@@ -79,6 +106,14 @@ std::string fingerprint(const TypeRules& rules) {
         out += ':';
         out += part;
     };
+    // Each list after its length: two lists side by side are never one longer one.
+    const auto add_all = [&](const std::vector<std::string>& list) {
+        add(std::to_string(list.size()));
+        for (const auto& s : list) {
+            add(s);
+        }
+    };
+    add(std::to_string(rules.nodes.size()));
     for (const auto& n : rules.nodes) {
         add(n.node);
         add(plugin::type_role_names[static_cast<std::size_t>(n.role)]);
@@ -87,24 +122,26 @@ std::string fingerprint(const TypeRules& rules) {
                               &n.names,    &n.values,    &n.local_under,     &n.parameters,
                               &n.result,   &n.body,      &n.type_parameters, &n.object,
                               &n.property, &n.callee,    &n.arguments,       &n.field,
-                              &n.key,      &n.shorthand, &n.extends,         &n.modifier}) {
+                              &n.key,      &n.shorthand, &n.extends,         &n.modifier,
+                              &n.present,  &n.absent}) {
             add(*f);
         }
-        for (const auto& op : n.operators) {
-            add(op);
-        }
-        add(std::to_string((n.assign ? 1 : 0) | (n.optional ? 2 : 0) | (n.method ? 4 : 0)));
+        add_all(n.operators);
+        add_all(n.alternatives);
+        add(std::to_string((n.assign ? 1 : 0) | (n.optional ? 2 : 0) | (n.method ? 4 : 0) |
+                           (n.isolated ? 8 : 0) | (n.constant ? 16 : 0) | (n.mixin ? 32 : 0) |
+                           (n.block ? 64 : 0)));
     }
+    add(std::to_string(rules.metatables.size()));
     for (const auto& m : rules.metatables) {
         add(m.call);
         add(std::to_string(m.argument));
     }
     for (const auto* list :
-         {&rules.nullish, &rules.opaque, &rules.primitives, &rules.object_members}) {
-        for (const auto& s : *list) {
-            add(s);
-        }
-        add("|");
+         {&rules.nullish, &rules.opaque, &rules.primitives, &rules.object_members,
+          &rules.class_factories, &rules.visibility_calls, &rules.ancestor_calls, &rules.never,
+          &rules.returns_receiver, &rules.rebinds_self, &rules.implicit_parameters}) {
+        add_all(*list);
     }
     add(rules.array_type);
     add(rules.promise_type);
@@ -112,6 +149,18 @@ std::string fingerprint(const TypeRules& rules) {
     add(rules.union_type);
     add(rules.closed_classes ? "closed" : "open");
     add(rules.strict_arity ? "strict" : "loose");
+    add(rules.nested_types);
+    add(rules.constructor);
+    add(rules.self_name);
+    add(std::to_string((rules.open_classes ? 1 : 0) | (rules.agreeing_writes ? 2 : 0) |
+                       (rules.self_calls ? 4 : 0) | (rules.static_receivers ? 8 : 0) |
+                       (rules.bare_members ? 16 : 0) | (rules.properties_apart ? 32 : 0)));
+    add(std::to_string(rules.attributes.size()));
+    for (const auto& a : rules.attributes) {
+        add(a.call);
+        add(a.prefix);
+        add(std::to_string((a.reads ? 1 : 0) | (a.writes ? 2 : 0)));
+    }
     return out;
 }
 

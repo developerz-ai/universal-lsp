@@ -82,6 +82,15 @@ TEST(Bindings, AnArrayOrAUnionIsNotItsFirstType) {
               (Lines{"a: Foo", "b: Foo", "c: Foo"}));
 }
 
+// What a vararg is spelled as is each of its elements; the name holds an array.
+TEST(Bindings, AVarargIsNotItsElementsType) {
+    EXPECT_EQ(binds("kotlin", "fun f(vararg a: Foo, b: Foo) {}\n"), Lines{"b: Foo"});
+    EXPECT_EQ(binds("java", "class A { void f(Foo... a, Foo b) {} }\n"), Lines{"b: Foo"});
+    EXPECT_EQ(binds("go", "package p\nfunc f(b Foo, a ...Foo) {}\n"), Lines{"b: Foo"});
+    EXPECT_EQ(binds("php", "<?php function f(Foo $b, Foo ...$a) {}\n"), Lines{"$b: Foo"});
+    EXPECT_EQ(binds("python", "def f(b: Foo, *a: Foo, **c: Foo): pass\n"), Lines{"b: Foo"});
+}
+
 TEST(Bindings, RubyConstantsAndMethodCallsAreNotTypes) {
     EXPECT_EQ(binds("ruby", "def f\n  api_key = ENV[\"API_KEY\"]\n"
                             "  region = ENV.fetch(\"REGION\", \"us\")\n  name = full_name\nend\n"),
@@ -235,6 +244,21 @@ TEST(Receivers, AConstructedValueIsItsType) {
     EXPECT_EQ(receiver_of("kotlin", "fun f() { geo.Circle(1).area() }\n", "area"), "?");
     // Calling a type constructs nothing in Java.
     EXPECT_EQ(receiver_of("java", "class A { void f() { Circle(1).area(); } }\n", "area"), "?");
+}
+
+TEST(Receivers, ACommentEndingInAWordAndADotIsNoReceiver) {
+    EXPECT_EQ(receiver_of("ruby", "def f\n  # Asks the store.\n  audit(1)\nend\n", "audit"), "");
+    EXPECT_EQ(
+        receiver_of("java",
+                    "class A { void f() {\n  // Asks it.\n  // The store.\n\n  audit(1);\n} }\n",
+                    "audit"),
+        "");
+    // A chain over lines is one, with a comment in it or not.
+    EXPECT_EQ(receiver_of("java", "class A { void f() { store.\n  audit(1); } }\n", "audit"),
+              "store");
+    EXPECT_EQ(receiver_of("java", "class A { void f() { store.\n  // Asks it.\n  audit(1); } }\n",
+                          "audit"),
+              "store");
 }
 
 TEST(Receivers, PhpNullsafeAccessIsAnAccess) {

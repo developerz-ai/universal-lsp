@@ -2,6 +2,7 @@
 // walk through it.
 #include "imports.hpp"
 #include "lookup.hpp"
+#include "records.hpp"
 
 #include <algorithm>
 
@@ -10,9 +11,24 @@ namespace ulsp::analysis::resolve {
 using extract::RefContext;
 using graph::Provenance;
 
-std::vector<std::string> reexports_of(const extract::FileFacts& facts) {
+std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFacts& facts) {
     std::vector<std::string> out;
     const auto& im = facts.imports;
+    if (facts.language == "rust") {
+        // A module inside this one sees what a private `use` shows too.
+        for (const auto& use : RustUses(strings, facts).all) {
+            if (use.in_block) {
+                continue;
+            }
+            std::string line(use.reexport ? "pub" : "");
+            line += use.conditional ? "#[cfg]" : "";
+            for (const auto& part : use.path) {
+                line += part + "::";
+            }
+            out.push_back(line + '\x1f' + use.bound + '\x1f' + use.space);
+        }
+        return out;
+    }
     for (std::uint32_t i = 0; i < im.size(); ++i) {
         if (im.reexport[i] == 0) {
             continue;
@@ -21,6 +37,8 @@ std::vector<std::string> reexports_of(const extract::FileFacts& facts) {
         for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
             line += '\x1f';
             line += facts.str(im.bound_names[im.first_bound[i] + k]);
+            line += '=';
+            line += facts.str(im.exported_names[im.first_bound[i] + k]);
         }
         out.push_back(std::move(line));
     }
@@ -60,19 +78,14 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
     auto it = ws_.export_walks.find(key);
     if (it == ws_.export_walks.end()) {
         Workspace::ExportWalk walk;
-        std::vector<FileId> visited;
+        std::vector<std::pair<FileId, Sid>> visited;
         walk_exports(files, sid, name, 0, visited, walk);
         it = ws_.export_walks.emplace(std::move(key), std::move(walk)).first;
     }
     const auto& walk = it->second;
+    consulted_.insert(walk.names.begin(), walk.names.end());
     for (const auto k : walk.missing) {
-        if (stemmed_.insert(k).second) {
-            const auto& r = rec(static_cast<FileId>(k >> 32U));
-            for (auto& s :
-                 import_stems(r.surface().str(r.surface().imports.spec[k & 0xFFFFFFFFU]))) {
-                stems_.push_back(std::move(s));
-            }
-        }
+        follow(k);
     }
     found.clear();
     for (const auto ref : walk.defs) {
@@ -80,20 +93,33 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
             found.push_back(ref);
         }
     }
-    return Outcome::of(std::move(found), Provenance::resolved);
+    auto o = Outcome::of(std::move(found), Provenance::resolved);
+    if (walk.guessed) {
+        o.demote();
+    }
+    return o;
+}
+
+void Lookup::follow(std::uint64_t statement) {
+    if (stemmed_.insert(statement).second) {
+        const auto& facts = rec(static_cast<FileId>(statement >> 32U)).surface();
+        for (auto& s : import_stems(facts.str(facts.imports.spec[statement & 0xFFFFFFFFU]))) {
+            stems_.push_back(std::move(s));
+        }
+    }
 }
 
 void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_view name,
-                          std::uint32_t depth, std::vector<FileId>& visited,
+                          std::uint32_t depth, std::vector<std::pair<FileId, Sid>>& visited,
                           Workspace::ExportWalk& out) {
     // A chain of barrels deeper than this is a cycle the visited set missed
     // or a pathological tree: past it the name stays unresolved, never guessed.
     constexpr std::uint32_t max_reexport_depth = 8;
     for (const auto f : files) {
-        if (std::ranges::find(visited, f) != visited.end()) {
+        if (std::ranges::find(visited, std::pair{f, sid}) != visited.end()) {
             continue;
         }
-        visited.push_back(f);
+        visited.emplace_back(f, sid);
         const auto& r = rec(f);
         if (!r.live) {
             continue;
@@ -130,13 +156,28 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
                 out.missing.push_back(key);
             }
             const std::vector<FileId> targets = it->second; // the recursion may rehash the map
-            walk_exports(targets, sid, name, depth + 1, visited, out);
+            // `export { f as run } from`: there it is `f`. `export { default as run }`:
+            // the default is most likely called `run` there too, unproven.
+            auto there = exported_name(r.surface(), i, name);
+            if (there == kDefaultExport) {
+                out.guessed = true;
+                there = name;
+            }
+            const auto next = there.empty() || there == name ? sid : ws_.strings.intern(there);
+            if (next != sid) {
+                out.names.push_back(next);
+            }
+            walk_exports(targets, next, next == sid ? name : there, depth + 1, visited, out);
         }
     }
 }
 
 void reexported_names(Workspace& ws, std::string_view importer, std::string_view language,
                       const extract::FileFacts& facts, FlatSet<Sid>& out) {
+    if (language == "rust") {
+        out.insert(ws.strings.intern(rust_uses_of(importer)));
+        return;
+    }
     constexpr std::uint32_t max_reexport_depth = 8;
     std::vector<FileId> visited;
     const auto walk = [&](const auto& self, std::string_view path, std::string_view lang,

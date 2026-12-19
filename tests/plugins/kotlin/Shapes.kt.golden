@@ -43,7 +43,7 @@ def class Color @13:1-20:2 name@13:12-13:17 sig="enum class Color(val rgb: Int) 
 def class Store @22:1-24:2 name@22:7-22:12 sig="class Store<T> {"
   def method Store.put @23:5-23:24 name@23:9-23:12 sig="fun put(item: T) {}"
 def class Cached @26:1-26:56 name@26:7-26:13 sig="class Cached(private val inner: Shape) : Shape by inner"
-  def field Cached.inner @26:14-26:38 name@26:26-26:31 vis=private sig="private val inner: Shape"
+  def field Cached.inner @26:14-26:38 name@26:26-26:31 vis=private type=Shape sig="private val inner: Shape"
 def module Orders @28:1-28:32 name@28:8-28:14 sig="object Orders : Table(\"orders\")"
 def class Circle @30:1-50:2 name@32:7-32:13 sig="@Audited"
   def field Circle.label @33:5-33:33 name@33:17-33:22 vis=private sig="private var label = \"circle\""
@@ -64,7 +64,6 @@ ref type Double @10:17-10:23 in=Shape.area
 ref type Int @13:27-13:30 in=Color.rgb
 ref type String @17:14-17:20 in=Color.hex
 ref type Color @19:17-19:22 in=Color.next
-ref type T @23:19-23:20 in=Store.put
 ref type Shape @26:33-26:38 in=Cached.inner
 ref inherit Shape @26:42-26:47 in=Cached
 ref inherit Table @28:17-28:22 in=Orders
@@ -92,22 +91,22 @@ ref type Int @53:31-53:34 in=Canvas.draw
 ref type Any @53:45-53:48 in=Canvas.draw
 ref call Store @54:21-54:26 in=Canvas.draw
 ref type Shape @54:27-54:32 in=Canvas.draw
-ref call put @55:15-55:18 in=Canvas.draw recv=store
+ref call put @55:15-55:18 in=Canvas.draw recv=store rtype=Store
 ref call Circle @55:19-55:25 in=Canvas.draw
 ref call pair @56:31-56:35 in=Canvas.draw
 ref call paint @58:13-58:18 in=Canvas.draw
-ref call forEach @60:16-60:23 in=Canvas.draw recv=points
+ref call forEach @60:16-60:23 in=Canvas.draw recv=points rtype=Map
 ref call paint @60:42-60:47 in=Canvas.draw
 ref type Circle @62:16-62:22 in=Canvas.draw
-ref call area @62:32-62:36 in=Canvas.draw recv=found
+ref call area @62:32-62:36 in=Canvas.draw recv=found rtype=Any
 ref call paint @65:13-65:18 in=Canvas.draw
 ref type IllegalStateException @66:25-66:46 in=Canvas.draw
-ref call printStackTrace @67:19-67:34 in=Canvas.draw recv=error
+ref call printStackTrace @67:19-67:34 in=Canvas.draw recv=error rtype=IllegalStateException
 ref call shapes @69:9-69:15 in=Canvas.draw
-ref call map @69:18-69:21 in=Canvas.draw recv=?
+ref call map @69:18-69:21 in=Canvas.draw recv=? rcall=shapes
 ref read area @69:29-69:33 in=Canvas.draw recv=Shape
 ref call shapes @70:9-70:15 in=Canvas.draw
-ref call forEach @70:18-70:25 in=Canvas.draw recv=?
+ref call forEach @70:18-70:25 in=Canvas.draw recv=? rcall=shapes
 ref read show @70:28-70:32 in=Canvas.draw recv=?
 ref type Int @73:26-73:29 in=Canvas.paint
 ref type Int @73:34-73:37 in=Canvas.paint
@@ -117,7 +116,6 @@ ref type Shape @82:17-82:22 in=show
 bind sides: Int in=Shape
 bind rgb: Int in=Color
 bind hex: String in=Color
-bind item: T in=Store.put
 bind inner: Shape in=Cached
 bind radius: Unit in=Circle
 bind sides: Int in=Circle
@@ -142,10 +140,10 @@ literal route "/c" @78:21-78:25
 ## edges
 Shapes.kt:Cached -extends[resolved]-> Shapes.kt:Shape
 Shapes.kt:Cached.inner -references[resolved]-> Shapes.kt:Shape
-Shapes.kt:Canvas.draw -calls[heuristic]-> Shapes.kt:Store.put
 Shapes.kt:Canvas.draw -calls[resolved]-> Shapes.kt:Canvas.paint
 Shapes.kt:Canvas.draw -calls[resolved]-> Shapes.kt:Circle
 Shapes.kt:Canvas.draw -calls[resolved]-> Shapes.kt:Store
+Shapes.kt:Canvas.draw -calls[resolved]-> Shapes.kt:Store.put
 Shapes.kt:Canvas.draw -calls_candidate[heuristic of 2]-> Shapes.kt:Circle.area
 Shapes.kt:Canvas.draw -calls_candidate[heuristic of 2]-> Shapes.kt:Shape.area
 Shapes.kt:Canvas.draw -reads[resolved]-> Shapes.kt:Shape.area

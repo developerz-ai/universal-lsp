@@ -65,9 +65,22 @@ enum class TypeVia : std::uint8_t {
     /// that function returns (its `Defs::type`, wherever it resolves).
     call_result,
     /// The text is a path through types from other files (types::FileTypes::
-    /// foreign_path): `Repo find()` is what `find` of `Repo` returns.
+    /// foreign_path): `Repo find()` is what `find` of `Repo` returns, and
+    /// `Repo . build()` what `build` of the class itself does. C++: an
+    /// expression (src/extract/cpp_types.hpp) of what the member is called on.
     member_path,
 };
+
+/// The step of a member path that is the class itself, not an instance.
+inline constexpr std::string_view kClassItself = ".";
+/// The receiver of a Java `case NAME:` when the type switched over is not told: NAME is
+/// a member of some enum, or a constant in view.
+inline constexpr std::string_view kCaseLabel = "?case";
+/// The receiver type of a member whose owner the type does not decide: a C++ `#if`
+/// gives the value two, a Kotlin `T?` may take an extension instead.
+inline constexpr std::string_view kUndecided = "?";
+/// The `Defs::type` of a method that returns the object it is called on.
+inline constexpr std::string_view kSelfType = "self";
 
 struct Defs {
     std::vector<DefKind> kind;
@@ -84,10 +97,15 @@ struct Defs {
     /// Declaration order among definitions sharing qualified name and kind (ADR 0009).
     std::vector<std::uint32_t> ordinal;
     /// Tier 3: a function's return type, a field's or variable's type, as a
-    /// nominal name the file spells; empty when unknown.
+    /// nominal name the file spells, a path through other files' members
+    /// (TypeVia::member_path's), or kSelfType; empty when unknown.
     std::vector<StrRef> type;
     /// Erased Java static method parameters. Absent for other languages.
     std::vector<StrRef> static_parameters;
+    /// Rust: the block an item of a function is written in, which alone sees it
+    /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). Empty for an item
+    /// in no block; absent when every one is.
+    std::vector<Span> block;
 
     std::size_t size() const noexcept { return kind.size(); }
 };
@@ -123,6 +141,15 @@ struct Refs {
     /// `receiver_via` says; empty / none otherwise.
     std::vector<StrRef> receiver_type;
     std::vector<TypeVia> receiver_via;
+    /// 1 for a base the class may not have: an `include` its body runs under a
+    /// condition (Ruby `include M if x`, `@reference.inherit.guarded`), or one of
+    /// its singleton class (`extend M if x`, `@reference.inherit.singleton.guarded`).
+    std::vector<std::uint8_t> guarded;
+    /// 1 for a base of the singleton class of the class around, credited to no
+    /// definition (Ruby `extend M`, `self.extend M` in its body,
+    /// `@reference.inherit.singleton`). 0 for any other: `other.extend M` is not
+    /// that class's.
+    std::vector<std::uint8_t> singleton;
 
     std::size_t size() const noexcept { return context.size(); }
 };
@@ -178,12 +205,30 @@ struct Imports {
     std::vector<std::uint32_t> first_bound;
     std::vector<std::uint32_t> bound_count;
     std::vector<StrRef> bound_names;
+    /// Per bound name, what the module calls it (`f` of `import { f as run }`, `g`
+    /// of `import { g }`, `default` of `import { default as h }`). Empty when the name
+    /// is the module itself (`import * as ns`), an unnamed default import (`import d
+    /// from`), or when `spec` says it: Python and ECMAScript only.
+    std::vector<StrRef> exported_names;
     /// 1 when the statement re-exports what it names (`export * from`,
     /// `export { a } from`): part of the file's export surface, not a binding.
     std::vector<std::uint8_t> reexport;
-    /// Elixir: the byte the names stop being visible at, the end of the block
-    /// the statement is in. kNone: the end of the file, or another rule's.
-    std::vector<std::uint32_t> visible_until;
+    /// 1 when an attribute may leave the statement out of the build (Rust
+    /// `#[cfg(..)] use a::f;`): what it binds may be another's in some builds.
+    std::vector<std::uint8_t> conditional;
+    /// The module a restricted re-export shows its names in, as a Rust path:
+    /// `super` for `pub(super) use`, `crate::a` for `pub(in crate::a) use`. Empty
+    /// for any other statement, `pub(self) use` too (a private one).
+    std::vector<StrRef> restriction;
+    /// Where the statement is visible: the block, function body or class it is
+    /// in (extract/import_scopes.cpp). Empty: the whole file, or a namespace's
+    /// (C#, PHP), which the resolver reads from the definitions. What it binds
+    /// is visible where bound_visible says.
+    std::vector<Span> visible;
+    /// Per bound name, where it is visible: the statement's `visible`, but for a
+    /// Python name declared `global` (the whole file) or `nonlocal` (the
+    /// function around) in the function the statement is in.
+    std::vector<Span> bound_visible;
 
     std::size_t size() const noexcept { return spec.size(); }
 };
@@ -245,6 +290,10 @@ struct HiddenNames {
     std::vector<std::uint32_t> at;
     std::vector<Span> scope;
     std::vector<CppScope> scope_kind;
+    /// A field's type as src/extract/cpp_types.hpp spells it; `=` with the type
+    /// an alias outside functions stands for, alone for a template parameter and
+    /// an alias that is not told; empty for the other names.
+    std::vector<StrRef> type;
 
     std::size_t size() const noexcept { return name.size(); }
 };
@@ -361,6 +410,12 @@ struct FileFacts {
     TestMarkers tests;
     Bindings bindings;
     CodeSpans code_spans;
+    /// Rust: the blocks that call a macro where an item may stand, which may write any
+    /// item into them (rust_attributes.hpp), sorted; one row per block and name.
+    std::vector<Span> macro_blocks;
+    /// The name of the macro called, when it may be a standard one that writes no item
+    /// (`println`); empty for any other.
+    std::vector<StrRef> macro_names;
     /// A query hit its match limit: some facts are missing.
     bool partial = false;
     /// The tree contains ERROR or MISSING nodes.
@@ -376,6 +431,9 @@ struct FileFacts {
     std::string_view str(StrRef ref) const {
         return std::string_view(strings).substr(ref.offset, ref.length);
     }
+
+    /// Defs::block of `def`: empty when the whole of its parent sees it.
+    Span block_of(std::uint32_t def) const { return defs.block.empty() ? Span{} : defs.block[def]; }
 
     std::string_view static_parameters(std::uint32_t def) const {
         return defs.static_parameters.empty() ? std::string_view{}

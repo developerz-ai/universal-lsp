@@ -1,0 +1,104 @@
+types csharp
+6:15-6:20 name Price: Price
+6:27-6:31 name From: Store
+6:27-6:31 def From: Store
+6:41-6:47 name Amount: decimal
+6:41-6:47 def Amount: decimal
+8:14-8:19 name Store: Store
+10:19-10:22 name Get: (string) => string
+10:19-10:22 def Get: string  <- result@10:12
+10:30-10:33 name key: string  <- parameter@10:23
+10:38-10:41 name key: string  <- parameter@10:23
+12:18-12:23 name Where: (string) => Store
+12:18-12:23 def Where: Store  <- result@12:12
+12:31-12:34 name key: string  <- parameter@12:24
+15:14-15:18 name Repo: Repo
+17:19-17:25 name _store: Store  <- class.field@17:13
+17:19-17:25 def _store: Store  <- class.field@17:13
+17:35-17:41 name _spare: Store  <- class.field@17:13
+17:35-17:41 def _spare: Store  <- class.field@17:13
+19:18-19:25 name Primary: Store  <- class.field@19:12
+19:18-19:25 def Primary: Store  <- class.field@19:12
+21:23-21:28 name Count: int  <- member@43:21 class.field@21:19
+21:23-21:28 def Count: int  <- member@43:21 class.field@21:19
+23:24-23:30 name Create: () => Repo
+23:24-23:30 def Create: Repo  <- call@38:20 result@23:19
+25:18-25:22 name Find: (string) => Store
+25:18-25:22 def Find: Store  <- result@25:12
+25:30-25:32 name id: string  <- parameter@25:23
+27:9-27:14 name Count: int  <- member@43:21 class.field@21:19
+28:21-28:27 member _spare: Store  <- member@28:16 class.field@17:13
+28:21-28:27 receiver _spare: Repo
+28:31-28:37 name _store: Store  <- class.field@17:13
+31:30-31:39 name LoadAsync: (string) => Task<Store>
+31:30-31:39 def LoadAsync: Task<Store>
+31:47-31:49 name id: string  <- parameter@31:40
+31:54-31:60 name _store: Store  <- class.field@17:13
+34:14-34:17 name App: App
+36:23-36:26 name Run: (Store[], List<Store>, object) => Task
+36:23-36:26 def Run: Task  <- result@36:18
+36:35-36:38 name all: Store[]  <- parameter@36:27
+36:52-36:56 name list: List<Store>  <- parameter@36:40
+36:65-36:68 name any: object  <- parameter@36:58
+38:13-38:17 name repo: Repo  <- binding@38:13 result@23:19
+38:13-38:17 def repo: Repo  <- binding@38:13 result@23:19
+38:13-38:17 declared repo: Repo  <- binding@38:13 result@23:19
+38:20-38:24 name Repo: Repo
+38:25-38:31 member Create: () => Repo  <- member@38:20 class.method@23:24
+38:25-38:31 receiver Create: Repo
+39:15-39:20 name found: Store  <- annotation@39:15
+39:15-39:20 def found: Store  <- annotation@39:15
+39:23-39:27 name repo: Repo  <- binding@38:13 result@23:19
+39:28-39:32 member Find: (string) => Store  <- member@39:23 class.method@25:18
+39:28-39:32 receiver Find: Repo  <- binding@38:13 result@23:19
+39:39-39:44 name other: Store  <- annotation@39:39
+39:39-39:44 def other: Store  <- annotation@39:39
+40:13-40:18 name again: Store?  <- binding@40:13 member.optional@40:21
+40:13-40:18 def again: Store?  <- binding@40:13 member.optional@40:21
+40:13-40:18 declared again: Store?  <- binding@40:13 member.optional@40:21
+40:21-40:26 name found: Store  <- annotation@39:15
+40:27-40:32 member Where: (string) => Store  <- member@40:21 class.method@12:18
+40:27-40:32 receiver Where: Store  <- annotation@39:15
+40:39-40:44 member Where: (string) => Store  <- member@40:21 class.method@12:18
+40:39-40:44 receiver Where: Store  <- call@40:21 result@12:12
+41:13-41:19 name loaded: Store  <- binding@41:13 result@31:18
+41:13-41:19 def loaded: Store  <- binding@41:13 result@31:18
+41:13-41:19 declared loaded: Store  <- binding@41:13 result@31:18
+41:28-41:32 name repo: Repo  <- binding@38:13 result@23:19
+41:33-41:42 member LoadAsync: (string) => Task<Store>  <- member@41:28 class.method@31:30
+41:33-41:42 receiver LoadAsync: Repo  <- binding@38:13 result@23:19
+42:13-42:18 name first: Store  <- binding@42:13 index@42:21
+42:13-42:18 def first: Store  <- binding@42:13 index@42:21
+42:13-42:18 declared first: Store  <- binding@42:13 index@42:21
+42:21-42:24 name all: Store[]  <- parameter@36:27
+43:13-43:18 name count: int  <- binding@43:13 class.field@21:19
+43:13-43:18 def count: int  <- binding@43:13 class.field@21:19
+43:13-43:18 declared count: int  <- binding@43:13 class.field@21:19
+43:21-43:25 name Repo: Repo
+43:26-43:31 member Count: int  <- class.field@21:19
+43:26-43:31 receiver Count: Repo
+44:13-44:18 name price: Price  <- binding@44:13 new@44:21
+44:13-44:18 def price: Price  <- binding@44:13 new@44:21
+44:13-44:18 declared price: Price  <- binding@44:13 new@44:21
+44:25-44:30 name Price: Price
+44:31-44:36 name found: Store  <- annotation@39:15
+45:13-45:17 name from: Store  <- binding@45:13 member@45:20
+45:13-45:17 def from: Store  <- binding@45:13 member@45:20
+45:13-45:17 declared from: Store  <- binding@45:13 member@45:20
+45:20-45:25 name price: Price  <- binding@44:13 new@44:21
+45:26-45:30 member From: Store  <- member@45:20
+45:26-45:30 receiver From: Price  <- binding@44:13 new@44:21
+46:24-46:28 name each: Store  <- annotation@46:24
+46:24-46:28 def each: Store  <- annotation@46:24
+46:32-46:36 name list: List<Store>  <- parameter@36:40
+46:38-46:42 name each: Store  <- annotation@46:24
+46:43-46:46 member Get: (string) => string  <- member@46:38 class.method@10:19
+46:43-46:46 receiver Get: Store  <- annotation@46:24
+47:13-47:16 name any: object  <- parameter@36:58
+47:26-47:31 name store: Store  <- annotation@47:26
+47:26-47:31 def store: Store  <- annotation@47:26
+47:33-47:38 name store: Store  <- annotation@47:26
+47:39-47:42 member Get: (string) => string  <- member@47:33 class.method@10:19
+47:39-47:42 receiver Get: Store  <- annotation@47:26
+48:9-48:13 name list: List<Store>  <- parameter@36:40
+48:14-48:21 receiver ForEach: List<Store>  <- parameter@36:40

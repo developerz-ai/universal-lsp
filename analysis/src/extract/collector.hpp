@@ -8,6 +8,7 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/locals.hpp"
+#include "analysis/support/scoped_rows.hpp"
 
 #include <cstddef>
 #include <memory_resource>
@@ -53,6 +54,7 @@ enum class RoleKind : std::uint8_t {
     literal,
     file_scope,
     global_scope,
+    other_self_scope,
 };
 
 /// A declared parameter's name, its parameter list, and whether its shape can
@@ -88,6 +90,9 @@ public:
     /// variable in `locals`, the index of their tree.
     void find_locals(const parse::LocalsIndex& locals);
 
+    /// Notes the type parameters `lists` declare (type_parameters.hpp).
+    void find_type_parameters(std::span<const TSNode> lists, std::string_view language);
+
     /// `receivers`: the host language's, for receivers and bindings.
     FileFacts finalize(std::string language, const ReceiverRules& receivers) &&;
 
@@ -99,6 +104,8 @@ private:
     void add_defs(FileFacts& f, Interner& intern, Rows& rows) const;
     // collector_refs.cpp
     void add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers, Rows& rows);
+    /// `name` at `at` is a type parameter of a declaration around it.
+    bool type_parameter(std::string_view name, TSNode at) const;
     std::uint32_t extended_type(const FileFacts& f, TSNode owner, TSNode more) const;
     // collector_imports.cpp
     std::string import_spec(TSNode prefix, TSNode source) const;
@@ -132,7 +139,10 @@ private:
         TSNode owner{};
         TSNode owner_more{};
         bool unnamed = false; // @reference.inherit.unnamed: no definition here has the base
+        /// @reference.inherit.singleton: the singleton class of the class around has it
+        bool singleton = false;
         bool also = false;    // @reference.<context>.also: beside another use of the name
+        bool guarded = false; // @reference.inherit.guarded: the body may not run it
     };
 
     struct RawImportPiece {
@@ -185,9 +195,13 @@ private:
     std::pmr::vector<RawImportPiece> imports_;
     std::pmr::vector<RawTest> tests_;
     std::pmr::vector<RawLiteral> literals_;
-    std::pmr::vector<Span> skips_;                  // `@reference.skip`: nothing in them is a use
-    std::pmr::vector<TSNode> maybe_local_;          // `@reference.local`
+    std::pmr::vector<Span> skips_;         // `@reference.skip`: nothing in them is a use
+    std::pmr::vector<Span> other_self_;    // `@scope.other_self`: `self` is not the class around
+    std::pmr::vector<TSNode> maybe_local_; // `@reference.local`
     std::pmr::unordered_set<std::uint64_t> hidden_; // span_key of those that are one
+
+    /// Name -> the declarations that have a type parameter of that name.
+    ScopedRows<std::string_view> type_parameters_;
 
     struct {
         std::size_t defs = 0;

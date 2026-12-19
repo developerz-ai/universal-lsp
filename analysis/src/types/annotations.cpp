@@ -35,6 +35,11 @@ TermId Generator::annotation(TSNode n, int depth) {
             return annotation(field(n, r->annotation), depth + 1); // Rust `&mut T`: its `type`
         }
         return inner.empty() ? store_.unknown() : annotation(inner.front(), depth + 1);
+    case AnnotationForm::optional: {
+        const auto held = r->annotation.empty() ? (inner.empty() ? TSNode{} : inner.front())
+                                                : field(n, r->annotation);
+        return or_null(annotation(held, depth + 1));
+    }
     case AnnotationForm::primitive: {
         const auto name = text(n);
         if (std::ranges::find(rules_.opaque, name) != rules_.opaque.end()) {
@@ -62,13 +67,25 @@ TermId Generator::annotation(TSNode n, int depth) {
             args.push_back(annotation(a, depth + 1));
         }
         const auto spelled = text(name);
+        if (!r->name.empty()) {
+            // Kotlin's one node for `Repo`, `Box<Repo>`, `shop.data.Repo` and
+            // `shop.Box<Repo>`: a second name is a path, whose first is no class.
+            const auto names = std::ranges::count_if(inner, [&](TSNode c) {
+                return !ts_node_is_null(name) && ts_node_symbol(c) == ts_node_symbol(name);
+            });
+            if (names != 1) {
+                return store_.unknown();
+            }
+            if (!r->arguments.empty() && ts_node_is_null(list)) {
+                return by_text(spelled);
+            }
+        }
         if (!rules_.union_type.empty() && spelled == rules_.union_type) {
             return store_.union_of(args);
         }
         if (!rules_.optional_type.empty() && spelled == rules_.optional_type && args.size() == 1 &&
             !rules_.nullish.empty()) {
-            args.push_back(store_.prim(rules_.nullish.front()));
-            return store_.union_of(args);
+            return or_null(args.front());
         }
         const auto base = by_text(spelled);
         if (store_.term(base).kind != TermKind::nominal) {
@@ -84,11 +101,8 @@ TermId Generator::annotation(TSNode n, int depth) {
         // `[` token per dimension (a `[` in a comment is none); without it
         // the array has one.
         std::ptrdiff_t rank = 0;
-        const auto dimensions = field(n, r->arguments);
-        for (std::uint32_t i = 0;
-             !ts_node_is_null(dimensions) && i < ts_node_child_count(dimensions); ++i) {
-            const auto token = ts_node_child(dimensions, i);
-            rank += !ts_node_is_named(token) && text(token) == "[" ? 1 : 0;
+        for (const auto& token : all(field(n, r->arguments))) {
+            rank += !ts_node_is_named(token.node) && text(token.node) == "[" ? 1 : 0;
         }
         rank = std::max<std::ptrdiff_t>(1, rank);
         auto out = annotation(inner.front(), depth + 1);

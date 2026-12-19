@@ -28,7 +28,8 @@ enum class Role : std::uint8_t {
     /// name unless the parent is `local_under`.
     binding,
     /// A parameter: `name` (empty: the node is the name) / `annotation` /
-    /// `value` (a default); `optional` adds the first nullish type.
+    /// `value` (a default); `optional` adds the first nullish type; `property`
+    /// makes it a member of the class too, of that name.
     parameter,
     /// `name` (absent: anonymous) / `parameters` / `result` / `body` /
     /// `type_parameters`; `modifier` marks a static method in a class body.
@@ -74,6 +75,12 @@ enum class Role : std::uint8_t {
     /// type: loop variables, catch parameters. Without it they would read
     /// as whatever an outer name of the same spelling is.
     declares,
+    /// Statements in order; the value is the last one's, or that of one of
+    /// `alternatives` (a `rescue`). `names`: a child type that gives none.
+    sequence,
+    /// The value is one of `alternatives`' (an `if`, a `case`, a ternary), or
+    /// `value` where the first of them is absent (`a ?: b`).
+    branch,
 };
 
 enum class AnnotationForm : std::uint8_t {
@@ -91,16 +98,29 @@ enum class AnnotationForm : std::uint8_t {
     union_,
     /// A literal type: a nullish name is that primitive, anything else unknown.
     literal,
+    /// Like a wrapper, or the first nullish type (`Store?`).
+    optional,
 };
 
-enum class Style : std::uint8_t { typescript, lua, python };
+enum class Style : std::uint8_t {
+    typescript,
+    lua,
+    python,
+    ruby,
+    go,
+    java,
+    rust,
+    csharp,
+    kotlin,
+    php
+};
 
 // The plugin schema spells roles, forms and styles; these enums follow its
 // name tables' order.
-static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::declares) + 1);
+static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::branch) + 1);
 static_assert(plugin::type_form_names.size() ==
-              static_cast<std::size_t>(AnnotationForm::literal) + 1);
-static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::python) + 1);
+              static_cast<std::size_t>(AnnotationForm::optional) + 1);
+static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::php) + 1);
 
 struct NodeRule {
     std::string node;
@@ -126,10 +146,23 @@ struct NodeRule {
     std::string shorthand;
     std::string extends;
     std::string modifier;
+    /// The alternative that is the value only when it is not null-like.
+    std::string present;
+    /// The alternative that is the value only when it is null-like or false.
+    std::string absent;
     std::vector<std::string> operators;
+    std::vector<std::string> alternatives;
     bool assign = false;
     bool optional = false;
     bool method = false;
+    /// The body sees no local name around it.
+    bool isolated = false;
+    /// An `identifier` that names a class or a constant.
+    bool constant = false;
+    /// A `class` whose methods run on whatever includes it.
+    bool mixin = false;
+    /// The names in it end with it.
+    bool block = false;
 
     friend bool operator==(const NodeRule&, const NodeRule&) = default;
 };
@@ -141,6 +174,16 @@ struct MetatableRule {
     std::uint32_t argument = 2;
 
     friend bool operator==(const MetatableRule&, const MetatableRule&) = default;
+};
+
+/// `attr_reader :store`: a method `store` reading the field `@store`.
+struct AttributeRule {
+    std::string call;
+    std::string prefix;
+    bool reads = false;
+    bool writes = false;
+
+    friend bool operator==(const AttributeRule&, const AttributeRule&) = default;
 };
 
 struct TypeRules {
@@ -158,15 +201,51 @@ struct TypeRules {
     /// `Optional[T]`: T or the first nullish type; `Union[A, B]`: A | B.
     std::string optional_type;
     std::string union_type;
+    /// Members every instance has (`toString`): never a diagnostic.
+    std::vector<std::string> object_members;
+    /// What joins a nested type's name to its owner's; empty: a type is its
+    /// own name alone.
+    std::string nested_types;
+    /// The method of a class that makes an instance of it (`new`).
+    std::string constructor;
+    /// `Point = Struct.new(:x)` declares a class.
+    std::vector<std::string> class_factories;
+    /// `private def find`: the definition, unchanged.
+    std::vector<std::string> visibility_calls;
+    /// Calls in a class body that give it an ancestor whose constants its
+    /// methods see (Ruby `include`, `prepend`).
+    std::vector<std::string> ancestor_calls;
+    std::vector<AttributeRule> attributes;
+    /// Calls that do not return (`raise`).
+    std::vector<std::string> never;
+    /// Members that return the object they are called on (`freeze`).
+    std::vector<std::string> returns_receiver;
+    /// Members whose block runs on another `self` (Ruby `instance_eval`).
+    std::vector<std::string> rebinds_self;
+    /// Names a block may use for its arguments without declaring them (Ruby `_1`,
+    /// `it`): unbound, such a name is a value nothing here types, never a call.
+    std::vector<std::string> implicit_parameters;
+    /// The variable that is the instance (PHP `$this`).
+    std::string self_name;
     /// Classes declare every instance member: reading one a class and its
     /// bases lack is a diagnostic (TypeScript; not Python, not Lua).
     bool closed_classes = false;
-    /// Members every instance has (`toString`): never a diagnostic.
-    std::vector<std::string> object_members;
     /// A call passes exactly what the declaration takes (TypeScript, Python;
     /// not Lua, where a missing argument is nil): a count outside it is a
     /// diagnostic.
     bool strict_arity = false;
+    /// A member a class of this file does not show may be in another file.
+    bool open_classes = false;
+    /// A name has a type only when every value given to it has that type.
+    bool agreeing_writes = false;
+    /// A bare name no local binds is a call on `self`.
+    bool self_calls = false;
+    /// `Repo.Create()` with `Repo` named nowhere in the file: a type of another.
+    bool static_receivers = false;
+    /// A class's methods read its fields and properties without `this`.
+    bool bare_members = false;
+    /// A property and a method may share a name (PHP).
+    bool properties_apart = false;
 
     friend bool operator==(const TypeRules&, const TypeRules&) = default;
 };

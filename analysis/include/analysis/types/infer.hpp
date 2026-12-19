@@ -28,6 +28,9 @@ enum class SiteKind : std::uint8_t {
     member,
     /// `x.m`, the span of `m`: the type of `x`.
     receiver,
+    /// `x.m`, the span of `m`: whose `m` it is, the type of `x` does not decide
+    /// (Kotlin: an extension of `T?` may be meant, a local one too).
+    undecided,
     /// A definition's name: a function's return type, a field's or
     /// variable's type.
     def_type,
@@ -38,6 +41,8 @@ enum class SiteKind : std::uint8_t {
 struct Site {
     extract::Span span;
     SiteKind kind = SiteKind::name;
+    /// Where the site looks a type's name up from (TypeStore::place).
+    std::uint16_t place = 0;
     /// The site's variable or term as generated: what `explain` starts from.
     TermId origin = 0;
     /// The solved type.
@@ -97,9 +102,17 @@ public:
     bool known(TermId type) const;
     /// `type` spelled the way the language's hovers spell it.
     std::string render(TermId type) const;
+    /// What `site`'s type is called means the same type where `site` is.
+    bool readable(const Site& site) const;
+    /// `type` is `self`: an instance of whatever the method is called on.
+    bool is_self(TermId type) const;
     /// The nominal name a receiver of `type` has ("Store" for
     /// `Store | undefined`), or empty.
-    std::string_view nominal_name(TermId type) const;
+    std::string nominal_name(TermId type) const;
+    /// A receiver of `type` may be the language's null, and that null answers
+    /// calls of its own (Ruby's `nil.to_s`; a gem may add any): no one class
+    /// has the member sent to it.
+    bool null_answers(TermId type) const;
     /// The callee of an external type, or empty.
     std::string_view external_callee(TermId type) const;
     /// A foreign type as the path the resolver follows: the base — a type
@@ -129,6 +142,13 @@ private:
                                             const InferOptions&);
 
     std::vector<Reason> explain(TermId origin) const;
+    /// `type` without its null-like members, when one other is left: what a
+    /// member read goes to (`Store | undefined`).
+    TermId present(TermId type) const;
+    /// A type's name as the resolver looks it up; empty when it cannot. A type
+    /// of this file in a language that names types by path is spelled from the
+    /// root (`::Shop::Store`): a nearer one may have the same name.
+    std::string path_name(Sym name) const;
 
     const TypeRules& rules_;
     TypeStore store_;

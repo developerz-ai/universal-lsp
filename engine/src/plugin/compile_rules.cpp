@@ -1,6 +1,7 @@
 #include "engine/plugin/compile_rules.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <limits>
 #include <span>
 
@@ -277,6 +278,28 @@ TypeRuleTables types(const Table& table, std::string_view source) {
     out.closed_classes = flag_at(table, "closed_classes");
     out.object_members = strings_at(table, "object_members");
     out.strict_arity = flag_at(table, "strict_arity");
+    out.nested_types = text_at(table, "nested_types");
+    out.open_classes = flag_at(table, "open_classes");
+    out.agreeing_writes = flag_at(table, "agreeing_writes");
+    out.self_calls = flag_at(table, "self_calls");
+    out.constructor = text_at(table, "constructor");
+    out.class_factories = strings_at(table, "class_factories");
+    out.visibility_calls = strings_at(table, "visibility_calls");
+    out.ancestor_calls = strings_at(table, "ancestor_calls");
+    out.never = strings_at(table, "never");
+    out.returns_receiver = strings_at(table, "returns_receiver");
+    out.rebinds_self = strings_at(table, "rebinds_self");
+    out.implicit_parameters = strings_at(table, "implicit_parameters");
+    out.static_receivers = flag_at(table, "static_receivers");
+    out.bare_members = flag_at(table, "bare_members");
+    out.self_name = text_at(table, "self_name");
+    out.properties_apart = flag_at(table, "properties_apart");
+    for (const Table* a : tables_at(table, "attributes")) {
+        out.attributes.push_back({.call = text_at(*a, "call"),
+                                  .prefix = text_at(*a, "prefix"),
+                                  .reads = flag_at(*a, "reads"),
+                                  .writes = flag_at(*a, "writes")});
+    }
     const auto nodes = tables_at(table, "nodes");
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         const Table& n = *nodes[i];
@@ -303,10 +326,47 @@ TypeRuleTables types(const Table& table, std::string_view source) {
                           .shorthand = text_at(n, "shorthand"),
                           .extends = text_at(n, "extends"),
                           .modifier = text_at(n, "modifier"),
+                          .present = text_at(n, "present"),
+                          .absent = text_at(n, "absent"),
                           .operators = strings_at(n, "operators"),
+                          .alternatives = strings_at(n, "alternatives"),
                           .assign = flag_at(n, "assign"),
                           .optional = flag_at(n, "optional"),
-                          .method = flag_at(n, "method")};
+                          .method = flag_at(n, "method"),
+                          .isolated = flag_at(n, "isolated"),
+                          .constant = flag_at(n, "constant"),
+                          .mixin = flag_at(n, "mixin"),
+                          .block = flag_at(n, "block")};
+        if (rule.role == "literal" && !rule.value.empty() &&
+            rule.value.find_first_not_of("0123456789") != std::string::npos) {
+            fail_at(source, item_key("types.nodes", i) + ".value",
+                    "is \"" + rule.value +
+                        "\", not the greatest number a literal of this row holds",
+                    "spell it in decimal digits, e.g. \"2147483647\"");
+        }
+        if (rule.role == "literal" && !rule.value.empty()) {
+            std::uint64_t bound = 0;
+            const auto* end = rule.value.data() + rule.value.size();
+            if (std::from_chars(rule.value.data(), end, bound).ec != std::errc{}) {
+                fail_at(source, item_key("types.nodes", i) + ".value",
+                        "is \"" + rule.value + "\", more than 64 bits hold",
+                        "give a bound of at most \"" +
+                            std::to_string(std::numeric_limits<std::uint64_t>::max()) + "\"");
+            }
+        }
+        if ((rule.role == "member" || rule.role == "call") && rule.optional &&
+            out.nullish.empty()) {
+            fail_at(
+                source, item_key("types.nodes", i) + ".optional",
+                "is true, but types.nullish lists no type for a safe call to give",
+                R"(list the language's null in types.nullish, e.g. { "null" }, or drop optional)");
+        }
+        if (rule.role == "branch" && !rule.value.empty() && rule.alternatives.empty()) {
+            fail_at(source, item_key("types.nodes", i) + ".value",
+                    "is a branch's value where the first of its `alternatives` is absent, and "
+                    "the row lists none",
+                    "list the alternatives, or drop `value`");
+        }
         for (std::size_t k = 0; k < i; ++k) {
             const auto& other = out.nodes[k];
             const bool operators = (other.role == "operator" && rule.role == "operator") ||

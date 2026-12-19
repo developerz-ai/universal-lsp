@@ -1,5 +1,6 @@
 #include "def_attributes.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
@@ -88,8 +89,7 @@ Span signature_span(TSNode def, TSNode name, std::string_view source) {
         end = ts_node_start_byte(body);
         // A comment between the head and the body is not part of the head.
         const auto after_name = ts_node_end_byte(name);
-        for (std::uint32_t i = 0; i < ts_node_child_count(def); ++i) {
-            const TSNode child = ts_node_child(def, i);
+        for (const TSNode child : parse::children(def)) {
             const auto start = ts_node_start_byte(child);
             if (start >= end) {
                 break;

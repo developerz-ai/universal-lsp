@@ -44,6 +44,7 @@ add_library(ulsp_analysis STATIC
     src/parse/injections.cpp
     src/parse/interactive_tree.cpp
     src/parse/language_registry.cpp
+    src/parse/leading_runs.cpp
     src/parse/locals.cpp
     src/parse/lua_pattern.cpp
     src/parse/parent_cache.cpp

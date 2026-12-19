@@ -1,5 +1,6 @@
 // The definition rows of a file: one per name, in document order, each with its
 // owner and qualified name.
+#include "analysis/parse/children.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 #include "def_attributes.hpp"
@@ -209,9 +210,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 rows.member_rows.push_back(first);
             }
         } else if (d.targets) {
-            for (std::uint32_t child = 0; child < ts_node_named_child_count(d.qualifier_more);
-                 ++child) {
-                const auto target = ts_node_named_child(d.qualifier_more, child);
+            for (const TSNode target : parse::named_children(d.qualifier_more)) {
                 if (!ts_node_is_extra(target) && !zero_width(target)) {
                     emit(target);
                 }

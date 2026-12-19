@@ -1,5 +1,6 @@
 #include "collector.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "bindings.hpp"
 #include "collector_nodes.hpp"
 #include "csharp_records.hpp"
@@ -22,13 +23,14 @@ std::pmr::vector<TSNode> named_leaves(TSNode node, std::pmr::memory_resource* sc
     while (!stack.empty()) {
         const TSNode n = stack.back();
         stack.pop_back();
-        const auto count = ts_node_named_child_count(n);
-        if (count == 0) {
+        if (ts_node_named_child_count(n) == 0) {
             out.push_back(n);
         }
-        for (auto i = count; i-- > 0;) {
-            stack.push_back(ts_node_named_child(n, i));
+        const auto first = stack.size();
+        for (const TSNode child : parse::named_children(n)) {
+            stack.push_back(child);
         }
+        std::reverse(stack.begin() + static_cast<std::ptrdiff_t>(first), stack.end());
     }
     return out;
 }

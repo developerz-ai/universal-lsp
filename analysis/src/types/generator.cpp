@@ -1,5 +1,6 @@
 #include "generator.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "engine/core/error.hpp"
 
@@ -105,11 +106,11 @@ std::vector<TSNode> Generator::fields(TSNode n, const std::string& name) const {
     if (name.empty() || ts_node_is_null(n)) {
         return out;
     }
-    const auto count = ts_node_child_count(n);
-    for (std::uint32_t i = 0; i < count; ++i) {
-        const char* held = ts_node_field_name_for_child(n, i);
-        if (held != nullptr && held == name && ts_node_is_named(ts_node_child(n, i))) {
-            out.push_back(ts_node_child(n, i));
+    auto children = parse::children(n);
+    for (auto child = children.begin(); child != children.end(); ++child) {
+        const char* held = child.field();
+        if (held != nullptr && held == name && ts_node_is_named(*child)) {
+            out.push_back(*child);
         }
     }
     return out;
@@ -126,8 +127,8 @@ std::vector<TSNode> Generator::named(TSNode n) {
     // is read with a cursor, which steps from one sibling to the next.
     constexpr std::uint32_t kWide = 4;
     if (count < kWide) {
-        for (std::uint32_t i = 0; i < count; ++i) {
-            if (const auto c = ts_node_named_child(n, i); !ts_node_is_extra(c)) {
+        for (const TSNode c : parse::named_children(n)) {
+            if (!ts_node_is_extra(c)) {
                 out.push_back(c);
             }
         }

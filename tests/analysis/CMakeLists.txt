@@ -163,11 +163,23 @@ ulsp_add_test(analysis_incremental_facts_test
 ulsp_add_test(analysis_robustness_test
     SOURCES robustness_test.cpp facts_bounds_test.cpp
     LINK    ulsp::analysis)
-# Patterns that start at the root run apart from the rest: same matches.
+# Patterns that start at the root run apart from the rest: same matches;
+# a leading run of siblings is read off the tree, not matched: same matches;
 # and a node's parent comes off a cursor instead of a walk from the root: same parent.
 ulsp_add_test(analysis_rooted_patterns_test
-    SOURCES rooted_patterns_test.cpp parent_cache_test.cpp
+    SOURCES rooted_patterns_test.cpp leading_runs_test.cpp parent_cache_test.cpp
     LINK    ulsp::analysis)
+# Extraction work grows with a run of comment lines, not with its square:
+# tree-sitter's child reads counted through the linker (GNU ld's --wrap).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    ulsp_add_test(analysis_sibling_runs_work_test
+        SOURCES sibling_runs_work_test.cpp
+        LINK    ulsp::analysis)
+    target_link_options(analysis_sibling_runs_work_test PRIVATE
+        -Wl,--wrap=ts_node_child
+        -Wl,--wrap=ts_node_named_child
+        -Wl,--wrap=ts_node_field_name_for_child)
+endif()
 foreach(_suite analysis_incremental_facts_test analysis_robustness_test
         analysis_rooted_patterns_test)
     target_compile_definitions(${_suite} PRIVATE

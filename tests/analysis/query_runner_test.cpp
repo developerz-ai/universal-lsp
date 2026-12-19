@@ -148,11 +148,12 @@ TEST_F(QueryRunner, SelectAdjacentDropsDetachedComments) {
 
 TEST_F(QueryRunner, HittingTheMatchLimitIsReported) {
     std::string text;
-    for (int i = 0; i < 2000; ++i) {
+    for (int i = 0; i < 20; ++i) {
         text += "# c\n";
     }
     text += "def f(): pass\n";
-    (void)names(R"(((comment)* @doc . (function_definition name: (identifier) @name)))", text,
+    // Every comment starts a match that waits for the definition after them all.
+    (void)names(R"(((comment) @c (function_definition name: (identifier) @name)))", text,
                 {.match_limit = 2, .stop = {}, .locals = nullptr});
     EXPECT_TRUE(last_.exceeded_match_limit);
     (void)names(R"((function_definition name: (identifier) @name))", kDefs);
@@ -161,12 +162,12 @@ TEST_F(QueryRunner, HittingTheMatchLimitIsReported) {
 
 TEST_F(QueryRunner, TheMatchLimitHoldsAfterARunWithAHigherOne) {
     std::string text;
-    for (int i = 0; i < 2000; ++i) {
+    for (int i = 0; i < 20; ++i) {
         text += "# c\n";
     }
     text += "def f(): pass\n";
     constexpr const char* query =
-        R"(((comment)* @doc . (function_definition name: (identifier) @name)))";
+        R"(((comment) @c (function_definition name: (identifier) @name)))";
     for (const std::uint32_t limit : {4096U, 2U, 4096U, 2U}) {
         (void)names(query, text, {.match_limit = limit, .stop = {}, .locals = nullptr});
         EXPECT_EQ(last_.exceeded_match_limit, limit == 2U) << limit;

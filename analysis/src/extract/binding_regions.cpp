@@ -1,5 +1,6 @@
 // Where a typed name is visible inside its function: `r Router` of a closure
 // says nothing about the `r` outside it.
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "bindings.hpp"
 
@@ -67,8 +68,7 @@ struct Declared {
 bool jumps(TSNode statement) {
     auto last = statement;
     if (std::string_view(ts_node_type(statement)) == "block") {
-        for (std::uint32_t i = 0; i < ts_node_named_child_count(statement); ++i) {
-            const auto child = ts_node_named_child(statement, i);
+        for (const TSNode child : parse::named_children(statement)) {
             last = ts_node_is_extra(child) ? last : child;
         }
     }

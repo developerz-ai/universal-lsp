@@ -1,4 +1,5 @@
 // Type annotations: the type a type node spells, by its row's form.
+#include "analysis/parse/children.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -85,9 +86,7 @@ TermId Generator::annotation(TSNode n, int depth) {
         // the array has one.
         std::ptrdiff_t rank = 0;
         const auto dimensions = field(n, r->arguments);
-        for (std::uint32_t i = 0;
-             !ts_node_is_null(dimensions) && i < ts_node_child_count(dimensions); ++i) {
-            const auto token = ts_node_child(dimensions, i);
+        for (const TSNode token : parse::children(dimensions)) {
             rank += !ts_node_is_named(token) && text(token) == "[" ? 1 : 0;
         }
         rank = std::max<std::ptrdiff_t>(1, rank);

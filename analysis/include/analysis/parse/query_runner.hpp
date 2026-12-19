@@ -7,6 +7,9 @@
 // Supported: #eq? #not-eq? #any-eq? #match? #not-match? #any-of? #not-any-of?
 // #is? / #is-not? local · #strip! · #select-adjacent! · #set-adjacent! · #set!
 //
+// A pattern that opens with a repeated sibling, `((comment)* @doc . NODE)`, is
+// compiled without it and its run read off the tree (parse/leading_runs.hpp).
+//
 // Bounded: every run sets a match limit. When tree-sitter drops in-progress
 // matches to stay under it, the run reports `exceeded_match_limit` and the
 // caller flags its result partial. Cancellation is checked by tree-sitter's
@@ -33,6 +36,7 @@
 namespace ulsp::analysis::parse {
 
 class LocalsIndex;
+struct LeadingRun;
 
 inline constexpr std::uint32_t kNoCapture = std::numeric_limits<std::uint32_t>::max();
 
@@ -131,18 +135,33 @@ public:
     std::uint32_t strip_front(std::uint32_t pattern, std::uint32_t capture,
                               std::string_view text) const;
 
+    /// A pattern's leading run, lifted out of what tree-sitter runs: `capture`
+    /// (kNoCapture when it has none) is on the node the run stands before.
+    struct Lead {
+        std::uint32_t capture = kNoCapture;
+        std::string type;
+    };
+
+    const Lead& lead(std::uint32_t pattern) const { return patterns_.at(pattern).lead; }
+
+    /// The node types of every lead, once each.
+    std::span<const std::string> lead_types() const noexcept { return lead_types_; }
+
 private:
     struct Pattern {
         std::vector<Predicate> predicates;
         std::vector<Property> properties;
+        Lead lead;
     };
 
     void read_predicates(std::uint32_t pattern);
+    void read_leads(std::span<const LeadingRun> runs);
 
     std::string what_;
     QueryHandle query_;
     std::vector<std::string> capture_names_;
     std::vector<Pattern> patterns_;
+    std::vector<std::string> lead_types_;
 };
 
 struct Capture {
@@ -156,7 +175,7 @@ struct Match {
 };
 
 /// Generous enough that no fixture or ordinary file reaches it; pathological
-/// input (thousands of in-progress `(comment)* .` matches) does, and is flagged.
+/// input (a match in progress from each of thousands of siblings) does, and is flagged.
 inline constexpr std::uint32_t kDefaultMatchLimit = 2048;
 
 struct RunOptions {

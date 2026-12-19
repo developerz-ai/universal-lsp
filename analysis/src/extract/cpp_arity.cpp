@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -81,13 +82,40 @@ int branches(std::string_view text) {
     return out;
 }
 
+/// The text of `node` with its raw strings blanked: a line of one that starts
+/// with `#` is text, no directive.
+std::string without_raw_strings(TSNode node, std::string_view source) {
+    std::string out(parse::node_text(node, source));
+    const auto base = ts_node_start_byte(node);
+    std::vector<TSNode> open{node};
+    while (!open.empty()) {
+        const auto at = open.back();
+        open.pop_back();
+        if (type_of(at) == "raw_string_literal") {
+            std::fill(out.begin() + (ts_node_start_byte(at) - base),
+                      out.begin() + (ts_node_end_byte(at) - base), ' ');
+            continue;
+        }
+        for (std::uint32_t i = 0; i < ts_node_named_child_count(at); ++i) {
+            open.push_back(ts_node_named_child(at, i));
+        }
+    }
+    return out;
+}
+
 /// The parameters of `list` outside the `#if`s in it, whose directives the
 /// grammar reads as errors, some inside a parameter; none when `list` has no
 /// `#if`, or another error too.
 std::optional<std::uint32_t> certain_parameters(TSNode list, std::string_view source) {
     if (directive(parse::node_text(list, source)) == std::string_view::npos) {
+        return std::nullopt; // the common case, before any copy
+    }
+    const auto blanked = without_raw_strings(list, source);
+    const std::string_view whole(blanked);
+    if (directive(whole) == std::string_view::npos) {
         return std::nullopt;
     }
+    const auto base = ts_node_start_byte(list);
     std::uint32_t out = 0;
     bool any = false;
     int depth = 0;
@@ -96,7 +124,8 @@ std::optional<std::uint32_t> certain_parameters(TSNode list, std::string_view so
         if (type_of(child) == "comment") {
             continue;
         }
-        const auto text = parse::node_text(child, source);
+        const auto text = whole.substr(ts_node_start_byte(child) - base,
+                                       ts_node_end_byte(child) - ts_node_start_byte(child));
         const bool split = directive(text) != std::string_view::npos;
         if (depth == 0 && !split && ts_node_has_error(child)) {
             return std::nullopt;

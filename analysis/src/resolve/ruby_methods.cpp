@@ -41,7 +41,8 @@ std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string
     const auto& o = rec(owner.file);
     Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
     std::vector<SymRef> mixed_in;
-    bool doubt = false;
+    bool doubt = false;       // about a module's answer: an unknown base may stand before it
+    bool super_doubt = false; // about the superclass's, which every module stands before
     for (const auto r : o.bases.find(owner.def)) {
         const auto base = there.proven_base(r).value_or(owner);
         const auto inherited =
@@ -54,15 +55,19 @@ std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string
             doubt = true; // a module included later stands before what is known
             continue;
         }
-        doubt = doubt || ruby_doubts_.contains({std::get<0>(key), base.file, base.def, context});
         // A module stands before the superclass, and of two modules the last
         // one included: `prepend` can change which, so each is an answer.
         const bool mixin = rec(base.file).surface().defs.kind[base.def] == DefKind::module;
+        bool& doubted = mixin ? doubt : super_doubt;
+        doubted =
+            doubted || ruby_doubts_.contains({std::get<0>(key), base.file, base.def, context});
         auto& into = mixin ? mixed_in : found;
         into.insert(into.end(), inherited->begin(), inherited->end());
     }
     if (!mixed_in.empty()) {
         found = std::move(mixed_in);
+    } else {
+        doubt = doubt || super_doubt;
     }
     // Two modules may have it from the same third: once per way to it, the
     // answer would double with each layer.

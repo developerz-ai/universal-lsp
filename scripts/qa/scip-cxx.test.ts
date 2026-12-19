@@ -112,6 +112,9 @@ describe("own_class: a class's own name inside its body", () => {
       'static C* m();',
       '$D:C#m().$m() { return static_cast<C&>(x); }',
       'void m(int n, C);',
+      'void m(C);',
+      'static void m(C);',
+      '$D:C#m().$m() { return sizeof(C); }',
     ]) {
       const certain = run(`class $D:C#$C {\n  ${body}\n};`, method, cls);
       expect(certain.adjustments.own_class).toBe(1);
@@ -175,6 +178,12 @@ describe("own_class: a class's own name inside its body", () => {
       'void m() { IGNORE(C); }', // whatever the macro makes of it
       'IGNORE(int, /* why */ C);',
       'void m() { ignore(1, C); }',
+      // #256: a lower-case macro inside an expression, where no declaration can be.
+      'void m() { int x = ignore(C); }',
+      'bool m() { return drop(1, C); }',
+      'void m() { if (!ignore(C)) {} }',
+      'void m() { f(1, ignore(C)); }',
+      'void m() { x = a && ignore(C); }',
       'DISALLOW_COPY(C);',
       'CHECK(sizeof(C) == 8);',
       'void m($R:other#C#$C& c);', // SCIP says which

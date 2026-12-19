@@ -1,12 +1,18 @@
 // Uses that a local variable of the same name takes (`@reference.local`):
 // after `const run = pick()`, `run()` calls nothing the index knows.
+#include "analysis/parse/locals.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 
+#include <tree_sitter/api.h>
+
 #include <algorithm>
 #include <compare>
+#include <optional>
 #include <span>
 #include <utility>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -24,16 +30,54 @@ struct Declared {
     friend auto operator<=>(const Declared&, const Declared&) = default;
 };
 
+/// The functions around `use` called where they are written, `(() => run())()`:
+/// the start of each, and of its block. They run before what follows them.
+std::vector<std::uint32_t> run_at_once(TSNode use) {
+    std::vector<std::uint32_t> out;
+    for (auto node = parse::parent_of(use); !ts_node_is_null(node); node = parse::parent_of(node)) {
+        const std::string_view type = ts_node_type(node);
+        if (type != "arrow_function" && type != "function_expression" && type != "function") {
+            continue;
+        }
+        auto callee = node;
+        auto up = parse::parent_of(node);
+        while (!ts_node_is_null(up) &&
+               std::string_view(ts_node_type(up)) == "parenthesized_expression") {
+            callee = up;
+            up = parse::parent_of(up);
+        }
+        if (ts_node_is_null(up) || std::string_view(ts_node_type(up)) != "call_expression" ||
+            !ts_node_eq(ts_node_child_by_field_name(up, "function", 8), callee)) {
+            continue;
+        }
+        out.push_back(ts_node_start_byte(node));
+        // A block body is a scope of its own; `() => () => f()` has a function there.
+        if (const auto body = ts_node_child_by_field_name(node, "body", 4);
+            !ts_node_is_null(body) && std::string_view(ts_node_type(body)) == "statement_block") {
+            out.push_back(ts_node_start_byte(body));
+        }
+    }
+    return out;
+}
+
 /// Whether a function around `use` sees `local` from outside: it runs later
-/// than where it is written.
-bool runs_later(const parse::LocalsIndex& locals, std::uint32_t use,
+/// than where it is written, unless it is called right there.
+bool runs_later(const parse::LocalsIndex& locals, TSNode use,
                 const parse::LocalsIndex::Definition& local) {
     const auto scopes = locals.scopes();
-    for (auto s = locals.scope_at(use); s != local.scope; s = scopes[s].parent) {
+    std::optional<std::vector<std::uint32_t>> at_once; // read when a function is met
+    for (auto s = locals.scope_at(ts_node_start_byte(use)); s != local.scope;
+         s = scopes[s].parent) {
         // A body that ends with the local's scope is that of the function the
         // local is a parameter of.
-        if (scopes[s].function &&
-            (scopes[s].parent != local.scope || scopes[s].end != scopes[local.scope].end)) {
+        if (!scopes[s].function ||
+            (scopes[s].parent == local.scope && scopes[s].end == scopes[local.scope].end)) {
+            continue;
+        }
+        if (!at_once) {
+            at_once = run_at_once(use);
+        }
+        if (std::ranges::find(*at_once, scopes[s].begin) == at_once->end()) {
             return true;
         }
     }
@@ -93,7 +137,7 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
         }
         const auto at = ts_node_start_byte(use);
         if (const auto first = assigned.find(local->position);
-            first != assigned.end() && (first->second < at || runs_later(locals, at, *local))) {
+            first != assigned.end() && (first->second < at || runs_later(locals, use, *local))) {
             continue;
         }
         // Between the local and the use, from the innermost scope out.

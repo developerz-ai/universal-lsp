@@ -157,6 +157,23 @@ TEST(BindingRegions, AJavaPatternTypesOnlyWhatItsMatchProves) {
     EXPECT_EQ(java_get("if (!(o instanceof Router r) && ok()) return;"), field);
 }
 
+// #256: where a negated match fails, it holds: the `else` has the pattern, and
+// what follows too when the `then` cannot complete.
+TEST(BindingRegions, ANegatedJavaPatternTypesItsElse) {
+    const std::string field = "[heuristic]-> A.java:Mux.get\n";
+    const std::string local = "[heuristic]-> A.java:Router.get\n";
+    EXPECT_EQ(java_get("if (!(o instanceof Router r)) { } else"), local);
+    EXPECT_EQ(java_get("if (!(o instanceof Router r)) { log(); } else { r.get(); }"),
+              local + "[heuristic of 2]-> A.java:Mux.get\n[heuristic of 2]-> A.java:Router.get\n")
+        << "the `else` has it; after the statement the match is unknown";
+    EXPECT_EQ(java_get("if (!(o instanceof Router r)) { } else if (ok())"), local);
+    EXPECT_EQ(java_get("if (!(o instanceof Router r)) { return; } else { }"), local);
+    EXPECT_EQ(java_get("if (!(o instanceof Router r) || ok()) { } else"), local);
+    EXPECT_EQ(java_get("Object x = !(o instanceof Router r) ? null :"), local);
+    // Not matched for certain in the `else`: there `r` is the field.
+    EXPECT_EQ(java_get("if (!(o instanceof Router r) && ok()) { } else"), field);
+}
+
 TEST(BindingRegions, AKotlinCatchParameterEndsWithItsBlock) {
     const std::string types = "class Mux { fun get() {} }\nclass Router { fun get() {} }\n";
     const auto found = edges("a.kt", types + "class A { val r: Mux = load()\n fun use() {\n"

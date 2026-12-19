@@ -40,6 +40,35 @@ describe('rawReleases', () => {
       ]);
   });
 
+  // #256: a condition's lock owns the whole statement, its `else` and an arm with no
+  // braces included; once it is over, the name is no owner.
+  it('takes a lock declared in a condition for the owner of the whole statement', () => {
+    const raw = 'void g(std::mutex& held) {\n  held.lock();\n}\n';
+    for (const owner of [
+      'void f() {\n  if (std::unique_lock held(m); ok) {\n  } else {\n    held.unlock();\n  }\n}\n',
+      'void f() {\n  if (std::unique_lock held(m); ok) {\n  } else if (x) {\n    held.unlock();\n  }\n}\n',
+      'void f() {\n  if (std::unique_lock held(m); ok)\n    held.unlock();\n}\n',
+      'void f() {\n  while (std::unique_lock held{m})\n    held.unlock();\n}\n',
+      'void f() {\n  switch (std::unique_lock held(m); n) {\n  case 1:\n    held.unlock();\n  }\n}\n',
+    ]) {
+      expect({ owner, found: rawReleases(owner) }).toEqual({ owner, found: [] });
+      expect(rawReleases(owner + raw)).toEqual([
+        { line: owner.split('\n').length + 1, call: 'lock', code: 'held.lock();' },
+      ]);
+    }
+  });
+
+  // #256: a declaration over two lines kept every later line one line behind.
+  it('keeps its lines when a lock is declared over two', () => {
+    for (const declaration of [
+      'std::unique_lock\n      held(m);',
+      'std::unique_lock<\n      std::mutex> held(m);',
+    ]) {
+      const text = `void f() {\n  ${declaration}\n  { std::unique_lock inner(m);\n    inner.unlock(); }\n  held.unlock();\n}\n`;
+      expect({ text, found: rawReleases(text) }).toEqual({ text, found: [] });
+    }
+  });
+
   it('passes what only looks like one', () => {
     for (const code of [
       'stream.close(ignored);',

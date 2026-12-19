@@ -86,7 +86,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_inherited_test.cpp resolve_swift_test.cpp resolve_csharp_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp locals_test.cpp
-            language_names_test.cpp
+            language_names_test.cpp known_limits_test.cpp
     LINK    ulsp::analysis)
 
 # Every object of the library in one link: a second definition of any function

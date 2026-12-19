@@ -7,6 +7,7 @@
 #include "analysis/parse/leading_runs.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "engine/core/error.hpp"
 #include "fixture_corpus.hpp"
 #include "support.hpp"
 
@@ -23,7 +24,10 @@
 namespace {
 
 using namespace ulsp::analysis;
-using parse::lift_leading_runs;
+
+parse::LiftedQuery lift_leading_runs(std::string_view query) {
+    return parse::lift_leading_runs(query, test::language("javascript").ts_language());
+}
 
 TEST(LeadingRuns, MovesTheCaptureOntoTheNodeAndKeepsTheLength) {
     const std::string query = "(identifier) @name\n"
@@ -53,9 +57,17 @@ TEST(LeadingRuns, OtherShapesAreLeftAsTheyAre) {
              "((comment)* @doc . (function_declaration)* @f)", // the node repeats
              "((comment)* @doc . (function_declaration)? @f)",
              "((comment (x))* @doc . (function_declaration) @f)", // not a plain node
-             "((comment) @doc . (function_declaration) @f)", "(comment)* @doc",
+             "((comment) @doc . (function_declaration) @f)",
+             "(comment)* @doc",
              "(program (comment)* @doc . (function_declaration) @f)", // not at the top
              "((comment)* @doc . (f) @f",                             // does not close
+             "((no_such_node)* @doc . (function_declaration) @f)",    // not in the grammar
+             "((_)* @doc . (function_declaration) @f)",               // any node
+             "((statement)* @doc . (function_declaration) @f)",       // a supertype
+             // The run's capture on a node too: lifting would take that one with it.
+             "((comment)* @doc . (function_declaration) @doc)",
+             "((comment)* @name . (function_declaration name: (identifier) @name))",
+             "((comment)* @doc . (function_declaration \"function\" @doc))",
          }) {
         const auto lifted = lift_leading_runs(query);
         EXPECT_EQ(lifted.text, query);
@@ -66,8 +78,21 @@ TEST(LeadingRuns, OtherShapesAreLeftAsTheyAre) {
 TEST(LeadingRuns, AQueryWithoutOneCompilesAsBefore) {
     const auto& language = test::language("javascript");
     const parse::CompiledQuery query(language.ts_language(), "(identifier) @name", "plain");
-    EXPECT_TRUE(query.lead_types().empty());
     EXPECT_EQ(query.lead(0).capture, parse::kNoCapture);
+}
+
+TEST(LeadingRuns, AnUnknownLeadFailsToCompileAsWritten) {
+    const auto& language = test::language("javascript");
+    EXPECT_THROW(parse::CompiledQuery(language.ts_language(),
+                                      "((no_such_node)* @doc . (function_declaration) @f)",
+                                      "unknown lead"),
+                 ulsp::core::ConfigError);
+}
+
+TEST(LeadingRuns, ACaptureInAPredicateOnlyStillLifts) {
+    const auto lifted = lift_leading_runs(
+        "((comment)* @doc . (function_declaration) @f (#select-adjacent! @doc @f))");
+    EXPECT_EQ(lifted.runs.size(), 1U);
 }
 
 // One match as text: pattern, then each capture by name and place, sorted.
@@ -113,7 +138,7 @@ Found as_written(const TSQuery* query, TSNode root) {
 
 // The lifted query by tree-sitter, its runs put back from the tree.
 Found lifted(const parse::CompiledQuery& query, TSNode root) {
-    parse::LeadingRunIndex runs(query.lead_types());
+    parse::LeadingRunIndex runs(root);
     const parse::QueryCursorHandle cursor(ts_query_cursor_new());
     ts_query_cursor_set_match_limit(cursor.get(), kLimit);
     ts_query_cursor_exec(cursor.get(), query.get(), root);
@@ -187,15 +212,14 @@ struct BothWays {
     parse::QueryHandle as_written;
 };
 
-std::vector<BothWays> both_ways(const parse::Language& language) {
+std::vector<BothWays> both_ways(const parse::Language& language,
+                                const std::vector<std::string_view>& texts) {
     std::vector<BothWays> out;
-    const auto& spec = language.spec();
-    for (const std::string_view text :
-         {spec.rules.tags_query.view(), spec.rules.facts_query.view()}) {
-        parse::CompiledQuery lifted(language.ts_language(), text, "lifted");
-        if (lifted.lead_types().empty()) {
+    for (const std::string_view text : texts) {
+        if (parse::lift_leading_runs(text, language.ts_language()).runs.empty()) {
             continue;
         }
+        parse::CompiledQuery lifted(language.ts_language(), text, "lifted");
         std::uint32_t offset = 0;
         TSQueryError error = TSQueryErrorNone;
         parse::QueryHandle query(ts_query_new(language.ts_language(), text.data(),
@@ -205,6 +229,11 @@ std::vector<BothWays> both_ways(const parse::Language& language) {
         out.push_back({std::move(lifted), std::move(query)});
     }
     return out;
+}
+
+std::vector<BothWays> both_ways(const parse::Language& language) {
+    const auto& spec = language.spec();
+    return both_ways(language, {spec.rules.tags_query.view(), spec.rules.facts_query.view()});
 }
 
 void expect_same(const parse::Language& language, const std::vector<BothWays>& queries,
@@ -228,7 +257,8 @@ TEST(LeadingRuns, OfficialQueriesFindWhatTheyFindAsWritten) {
         const auto& spec = language.spec();
         for (const std::string_view q :
              {spec.rules.tags_query.view(), spec.rules.facts_query.view()}) {
-            lifted_queries += lift_leading_runs(q).runs.empty() ? 0U : 1U;
+            lifted_queries +=
+                parse::lift_leading_runs(q, language.ts_language()).runs.empty() ? 0U : 1U;
         }
         expect_same(language, both_ways(language), sample.source, sample.language + " fixture");
     }
@@ -249,6 +279,42 @@ TEST(LeadingRuns, RandomMixesOfCommentsAndDefinitions) {
             expect_same(language, queries, text, std::string(mix.language) + " mix:\n" + text);
         }
     }
+}
+
+// One query whose runs are of two types, and a run's type that is itself the
+// node another run stands before: functions after comments, statements after
+// functions.
+TEST(LeadingRuns, RunsOfTwoTypesBeforeEachOther) {
+    const auto& language = test::language("javascript");
+    const auto queries = both_ways(language, {"((comment)* @doc . (function_declaration) @f)\n"
+                                              "((function_declaration)* @fs . "
+                                              "(expression_statement) @s)\n"});
+    ASSERT_EQ(queries.size(), 1U);
+    for (const std::string_view text : {"// a\n// b\nfunction f() {}\nfunction g() {}\nx();\n",
+                                        "// a\nfunction f() {}\n// b\nfunction g() {}\nx();\n",
+                                        "x();\n// a\nfunction f() {}\n"}) {
+        expect_same(language, queries, text, std::string(text));
+    }
+}
+
+// Run on one node, a pattern matches that node with no run: its siblings are
+// outside the subtree tree-sitter reads.
+TEST(LeadingRuns, ARunBeforeTheRootIsOutOfReach) {
+    const auto& language = test::language("javascript");
+    const auto queries = both_ways(language, {"((comment)* @doc . (function_declaration) @f)"});
+    ASSERT_EQ(queries.size(), 1U);
+    const std::string_view text = "// a\n// b\nfunction f() {}\n";
+    const auto tree = parse::parse({.language = language.ts_language(),
+                                    .bytes = text,
+                                    .old_tree = nullptr,
+                                    .included_ranges = {}},
+                                   {})
+                          .value();
+    const TSNode function = ts_node_named_child(ts_tree_root_node(tree.get()), 2);
+    ASSERT_STREQ(ts_node_type(function), "function_declaration");
+    const auto found = lifted(queries[0].lifted, function);
+    EXPECT_EQ(found, as_written(queries[0].as_written.get(), function));
+    EXPECT_EQ(found.size(), 1U);
 }
 
 } // namespace

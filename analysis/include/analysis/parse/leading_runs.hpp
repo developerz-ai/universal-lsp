@@ -42,19 +42,21 @@ struct LiftedQuery {
 
 /// Rewrites each top-level `((type)* @capture . NODE ...)` of `query` to
 /// `(NODE @capture ...)`. A pattern not of exactly that shape is left as it is:
-/// slower, never wrong. So is text this does not read as a sequence of patterns.
-LiftedQuery lift_leading_runs(std::string_view query);
+/// slower, never wrong. So is text this does not read as a sequence of patterns,
+/// a `type` that is not a plain named node of `language` (unknown, `_`, a
+/// supertype), and a `@capture` the rest of the pattern puts on a node too.
+LiftedQuery lift_leading_runs(std::string_view query, const TSLanguage* language);
 
-/// The runs before nodes of one tree. A node's parent comes from
-/// parse::parent_of: a step or two under the ParentCache extraction keeps,
+/// The runs before nodes of the subtree a query runs on. A node's parent comes
+/// from parse::parent_of: a step or two under the ParentCache extraction keeps,
 /// a walk from the root without one.
 class LeadingRunIndex {
 public:
-    /// A run is any sequence of named siblings whose type is one of `types`.
-    explicit LeadingRunIndex(std::span<const std::string> types) : types_(types) {}
+    /// `root` is the node the query runs on: its own siblings are not in reach.
+    explicit LeadingRunIndex(TSNode root) : root_(root) {}
 
     /// The longest run of named `type` siblings directly before `node`, in
-    /// document order; empty when there is none.
+    /// document order; empty when there is none, or `node` is the root.
     std::span<const TSNode> before(TSNode node, std::string_view type);
 
     /// In a match of a lifted pattern `capture` is on the node the run stands
@@ -75,21 +77,20 @@ private:
         }
     };
 
-    struct Range {
-        std::uint32_t begin;
-        std::uint32_t end;
+    struct Place {
+        std::uint32_t begin; // the parent's first named child in nodes_
+        std::uint32_t at;    // this one
     };
 
     static Key key(TSNode node) { return {node.id, ts_node_start_byte(node)}; }
 
-    /// Every run among `parent`'s children, by the node after it.
+    /// `parent`'s named children, each by its place among them.
     void read_children(TSNode parent);
 
-    std::span<const std::string> types_;
-    std::vector<TSNode> nodes_; // every run, one after another
-    std::unordered_map<Key, Range, KeyHash> runs_;
+    TSNode root_;
+    std::vector<TSNode> nodes_; // the named children of every parent read, one after another
+    std::unordered_map<Key, Place, KeyHash> places_;
     std::unordered_set<Key, KeyHash> parents_read_;
-    std::vector<TSNode> open_; // the run being read
 };
 
 } // namespace ulsp::analysis::parse

@@ -144,9 +144,6 @@ public:
 
     const Lead& lead(std::uint32_t pattern) const { return patterns_.at(pattern).lead; }
 
-    /// The node types of every lead, once each.
-    std::span<const std::string> lead_types() const noexcept { return lead_types_; }
-
 private:
     struct Pattern {
         std::vector<Predicate> predicates;
@@ -161,7 +158,6 @@ private:
     QueryHandle query_;
     std::vector<std::string> capture_names_;
     std::vector<Pattern> patterns_;
-    std::vector<std::string> lead_types_;
 };
 
 struct Capture {

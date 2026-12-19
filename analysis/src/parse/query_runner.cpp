@@ -224,7 +224,7 @@ bool progress_stop(TSQueryCursorState* state) {
 
 CompiledQuery::CompiledQuery(const TSLanguage* language, std::string_view source, std::string what)
     : what_(std::move(what)) {
-    const auto lifted = lift_leading_runs(source);
+    const auto lifted = lift_leading_runs(source, language);
     std::uint32_t error_offset = 0;
     TSQueryError error = TSQueryErrorNone;
     query_.reset(ts_query_new(language, lifted.text.data(),
@@ -271,9 +271,6 @@ void CompiledQuery::read_leads(std::span<const LeadingRun> runs) {
                 "make parse/query_scanner.hpp read patterns where tree-sitter does");
         }
         patterns_[pattern].lead = {.capture = capture_id(run.capture), .type = run.node_type};
-        if (std::ranges::find(lead_types_, run.node_type) == lead_types_.end()) {
-            lead_types_.push_back(run.node_type);
-        }
     }
 }
 
@@ -462,7 +459,7 @@ RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view so
         }
         if (const auto& lead = query.lead(match.pattern_index); lead.capture != kNoCapture) {
             if (!leads) {
-                leads.emplace(query.lead_types());
+                leads.emplace(root);
             }
             leads->put(lead.capture, lead.type, captures);
         }

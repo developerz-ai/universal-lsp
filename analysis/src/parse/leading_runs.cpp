@@ -41,8 +41,52 @@ std::optional<std::pair<std::size_t, std::string_view>> plain_node(std::string_v
     return std::pair{at + 1, name};
 }
 
+/// Whether `@capture` is on a node of `body` too (not counting a predicate's
+/// argument): its captures there would share the run's capture id.
+bool captured_in(std::string_view body, std::string_view capture) {
+    Scanner scanner(body);
+    while (scanner.skip_trivia()) {
+        const auto rest = scanner.rest();
+        if (rest.starts_with('"')) {
+            std::size_t end = 1; // past the string, whose text is no capture
+            while (end < rest.size() && rest[end] != '"') {
+                end += rest[end] == '\\' ? 2U : 1U;
+            }
+            scanner.skip(std::min(end + 1, rest.size()));
+            continue;
+        }
+        if (rest.starts_with('(')) {
+            auto inner = rest.substr(1);
+            inner.remove_prefix(std::min(inner.find_first_not_of(" \t\r\n"), inner.size()));
+            if (inner.starts_with('#')) {
+                (void)scanner.skip_group(); // a predicate: its captures are its arguments
+                continue;
+            }
+        }
+        if (rest.starts_with('@')) {
+            const auto name_at = scanner.at() + 1;
+            (void)scanner.skip_capture();
+            if (body.substr(name_at, scanner.at() - name_at) == capture) {
+                return true;
+            }
+            continue;
+        }
+        scanner.skip(1);
+    }
+    return false;
+}
+
+/// A lead tree-sitter matches by its type name alone: one the grammar has, and
+/// not a supertype (that one matches its subtypes, which the run index does not).
+bool liftable_type(const TSLanguage* language, std::string_view type) {
+    const TSSymbol symbol = ts_language_symbol_for_name(
+        language, type.data(), static_cast<std::uint32_t>(type.size()), true);
+    return symbol != 0 && ts_language_symbol_type(language, symbol) != TSSymbolTypeSupertype;
+}
+
 /// `pattern` rewritten, when it is `((type)* @capture . NODE ...)`.
-std::optional<std::string> lift(std::string_view pattern, LeadingRun& run) {
+std::optional<std::string> lift(std::string_view pattern, const TSLanguage* language,
+                                LeadingRun& run) {
     Scanner scanner(pattern);
     if (!pattern.starts_with('(')) {
         return std::nullopt;
@@ -53,8 +97,8 @@ std::optional<std::string> lift(std::string_view pattern, LeadingRun& run) {
     }
     const auto lead_at = scanner.at();
     const auto lead = plain_node(scanner.rest());
-    if (!lead) {
-        return std::nullopt;
+    if (!lead || !liftable_type(language, lead->second)) {
+        return std::nullopt; // unknown names fail to compile as written; `_` is any node
     }
     scanner.skip(lead->first);
     if (!scanner.skip_trivia() || !scanner.rest().starts_with('*')) {
@@ -84,6 +128,9 @@ std::optional<std::string> lift(std::string_view pattern, LeadingRun& run) {
     if (scanner.skip_trivia() && scanner.rest().find_first_of("*+?") == 0) {
         return std::nullopt; // the node repeats, or may be absent: not this shape
     }
+    if (captured_in(pattern.substr(node_at), capture)) {
+        return std::nullopt; // the run's capture would take that node's with it
+    }
 
     // The lead gives way to blanks, less the bytes `@capture` needs after the
     // node, so the pattern stays as long as it was.
@@ -100,7 +147,7 @@ std::optional<std::string> lift(std::string_view pattern, LeadingRun& run) {
 
 } // namespace
 
-LiftedQuery lift_leading_runs(std::string_view query) {
+LiftedQuery lift_leading_runs(std::string_view query, const TSLanguage* language) {
     LiftedQuery out{.text = std::string(query), .runs = {}};
     Scanner scanner(query);
     while (scanner.skip_trivia()) {
@@ -110,7 +157,7 @@ LiftedQuery lift_leading_runs(std::string_view query) {
             break; // unread from here on: left as it is
         }
         LeadingRun run{.pattern_start = start, .node_type = {}, .capture = {}};
-        if (auto lifted = lift(pattern, run)) {
+        if (auto lifted = lift(pattern, language, run)) {
             out.text.replace(start, pattern.size(), *lifted);
             out.runs.push_back(std::move(run));
         }
@@ -125,20 +172,17 @@ LiftedQuery lift_leading_runs(std::string_view query) {
 }
 
 void LeadingRunIndex::read_children(TSNode parent) {
-    open_.clear();
+    const auto begin = static_cast<std::uint32_t>(nodes_.size());
     for (const TSNode child : named_children(parent)) {
-        if (std::ranges::find(types_, std::string_view(ts_node_type(child))) != types_.end()) {
-            open_.push_back(child);
-        } else if (!open_.empty()) {
-            const auto begin = static_cast<std::uint32_t>(nodes_.size());
-            nodes_.insert(nodes_.end(), open_.begin(), open_.end());
-            runs_.emplace(key(child), Range{begin, static_cast<std::uint32_t>(nodes_.size())});
-            open_.clear();
-        }
+        places_.emplace(key(child), Place{begin, static_cast<std::uint32_t>(nodes_.size())});
+        nodes_.push_back(child);
     }
 }
 
 std::span<const TSNode> LeadingRunIndex::before(TSNode node, std::string_view type) {
+    if (ts_node_eq(node, root_)) {
+        return {}; // its siblings are outside what the query runs on
+    }
     const TSNode parent = parent_of(node);
     if (ts_node_is_null(parent)) {
         return {};
@@ -146,18 +190,16 @@ std::span<const TSNode> LeadingRunIndex::before(TSNode node, std::string_view ty
     if (parents_read_.insert(key(parent)).second) {
         read_children(parent);
     }
-    const auto found = runs_.find(key(node));
-    if (found == runs_.end()) {
-        return {};
+    const auto found = places_.find(key(node));
+    if (found == places_.end()) {
+        return {}; // an anonymous node: no named sibling run stands before it
     }
-    const std::span<const TSNode> run(nodes_.data() + found->second.begin,
-                                      found->second.end - found->second.begin);
-    // Of a run of several types, the part of `type` that ends at the node.
-    std::size_t first = run.size();
-    while (first > 0 && std::string_view(ts_node_type(run[first - 1])) == type) {
+    const auto [begin, at] = found->second;
+    auto first = at;
+    while (first > begin && std::string_view(ts_node_type(nodes_[first - 1])) == type) {
         --first;
     }
-    return run.subspan(first);
+    return {nodes_.data() + first, at - first};
 }
 
 void LeadingRunIndex::put(std::uint32_t capture, std::string_view type,

@@ -2,9 +2,12 @@
 //
 // A decision that waits parks its constraint on what could change its
 // answer: every variable its terms reach, bound or not (a binding is
-// flattened or poisoned, a root is linked under another), every class and
-// table it searched, and the end of the file (finish(), then generic reads),
-// which wakes them all. A change wakes what watches it, and only that.
+// flattened or poisoned, a root is linked under another), every class it
+// searched and the member it looked for there (or a table's field), and the
+// end of the file (finish(), then generic reads), which wakes them all. A
+// change wakes what watches it, and only that: a new member its readers, not
+// every read of its class. A member read or write waits on its receiver's
+// shape alone, never on what a `C<A, B>` receiver's arguments are.
 //
 // The order is the one retrying every waiting constraint in every pass would
 // give: a pass tries the ready constraints in log order; one woken ahead of
@@ -79,7 +82,8 @@ bool Solver::run_pass() {
         }
         next = i + 1;
         touched_classes_.clear();
-        touched_tables_.clear();
+        touched_members_.clear();
+        touched_fields_.clear();
         touched_terms_.clear();
         if (!try_waiting(i)) {
             park(i);
@@ -109,7 +113,7 @@ bool Solver::run_checks() {
             continue;
         }
         if (order < next) {
-            later.push_back({order, i}); // woken behind the cursor
+            later.emplace_back(order, i); // woken behind the cursor
             continue;
         }
         next = order + 1;
@@ -150,7 +154,7 @@ void Solver::make_check(std::uint32_t index) {
     state_[index] = State::check_ready;
     const auto order = checks_made_++;
     check_order_.emplace(index, order);
-    ready_checks_.push({order, index});
+    ready_checks_.emplace(order, index);
 }
 
 void Solver::park_check(std::uint32_t index) {
@@ -168,8 +172,12 @@ void Solver::park(std::uint32_t index) {
     state_[index] = State::parked;
     const auto park = ++parks_[index];
     const auto& c = log_[index];
-    watch_term(c.a, index);
-    watch_term(c.b, index);
+    if (c.kind == ConstraintKind::member_read || c.kind == ConstraintKind::member_write) {
+        watch_term(c.a, index, true); // decided by subject(c.a) alone
+    } else {
+        watch_term(c.a, index);
+        watch_term(c.b, index);
+    }
     for (std::uint32_t k = 0; k < c.count; ++k) {
         watch_term(call_args_[c.first + k], index);
     }
@@ -182,12 +190,15 @@ void Solver::park(std::uint32_t index) {
     for (const auto k : touched_classes_) {
         class_watch_[k].emplace_back(index, park);
     }
-    for (const auto t : touched_tables_) {
-        table_watch_[t].emplace_back(index, park);
+    for (const auto m : touched_members_) {
+        member_watch_[m].emplace_back(index, park);
+    }
+    for (const auto f : touched_fields_) {
+        field_watch_[f].emplace_back(index, park);
     }
 }
 
-void Solver::watch_term(TermId t, std::uint32_t index) {
+void Solver::watch_term(TermId t, std::uint32_t index, bool shape_only) {
     const auto park = parks_[index];
     watch_stack_.clear();
     watch_seen_.clear();
@@ -210,6 +221,9 @@ void Solver::watch_term(TermId t, std::uint32_t index) {
             }
             continue;
         }
+        if (shape_only && term.kind != TermKind::union_) {
+            continue;
+        }
         for (const auto a : store_.args(cur)) {
             watch_stack_.push_back(a);
         }
@@ -226,13 +240,17 @@ void Solver::wake(Watchers& watchers) {
             ready_.push(index);
         } else if (state_[index] == State::check_parked) {
             state_[index] = State::check_ready;
-            ready_checks_.push({check_order_.at(index), index});
+            ready_checks_.emplace(check_order_.at(index), index);
         }
     }
     watchers.clear();
 }
 
 namespace {
+
+std::uint64_t slot(std::uint32_t owner, Sym member) {
+    return (std::uint64_t{owner} << 32U) | member;
+}
 
 /// What watches `key`, no longer watching it.
 template <typename Key>
@@ -261,9 +279,23 @@ void Solver::class_changed(Sym klass) {
     wake(watchers);
 }
 
-void Solver::table_changed(std::uint32_t table) {
-    auto watchers = take(table_watch_, table);
+void Solver::member_added(Sym klass, Sym member) {
+    auto watchers = take(member_watch_, slot(klass, member));
     wake(watchers);
+}
+
+void Solver::field_added(std::uint32_t table, Sym member) {
+    auto watchers = take(field_watch_, slot(table, member));
+    wake(watchers);
+}
+
+void Solver::searched_class(Sym klass, Sym member) {
+    touched_classes_.push_back(klass); // its bases, table or self type may change
+    touched_members_.push_back(slot(klass, member));
+}
+
+void Solver::searched_table(std::uint32_t table, Sym member) {
+    touched_fields_.push_back(slot(table, member));
 }
 
 void Solver::wake_parked() {
@@ -281,7 +313,8 @@ void Solver::drop_queues() {
     ready_checks_ = {};
     var_watch_.clear();
     class_watch_.clear();
-    table_watch_.clear();
+    member_watch_.clear();
+    field_watch_.clear();
     open_flows_.clear();
     unlowered_.clear();
     lowered_.clear();

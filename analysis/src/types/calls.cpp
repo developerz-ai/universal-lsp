@@ -199,7 +199,7 @@ bool Solver::decide_narrow(const Constraint& c, std::uint32_t index) {
 
 Solver::Constructor Solver::own_constructor(Sym klass) {
     for (int depth = 0; depth <= kMaxBaseDepth; ++depth) {
-        touched_classes_.push_back(klass);
+        searched_class(klass, builtins_.constructor);
         const auto* info = find_class(klass);
         if (info == nullptr) {
             return {};

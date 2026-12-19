@@ -190,20 +190,40 @@ bool rust_conditional(TSNode item, std::string_view source) {
     return false;
 }
 
-bool rust_relocated(TSNode item, std::string_view source) {
+RustPath rust_relocated(TSNode item, std::string_view source) {
     static constexpr std::array names{Text{"path"}};
+    const auto name = parse::node_text(ts_node_child_by_field_name(item, "name", 4), source);
+    // `#[path = "a.rs"]` on `mod a`, spelled plainly: the file of its name.
+    const auto beside = [&](TSNode attribute_item) {
+        const auto attribute = first_named(attribute_item);
+        const auto value = ts_node_child_by_field_name(attribute, "value", 5);
+        if (type_of(value) != "string_literal" || ts_node_named_child_count(value) != 1 ||
+            type_of(ts_node_named_child(value, 0)) != "string_content") {
+            return false;
+        }
+        auto path = parse::node_text(ts_node_named_child(value, 0), source);
+        if (path.starts_with("./")) {
+            path.remove_prefix(2);
+        }
+        return !name.empty() && path.starts_with(name) &&
+               (path.substr(name.size()) == ".rs" || path.substr(name.size()) == "/mod.rs");
+    };
+    auto out = RustPath::none;
     for (auto before = ts_node_prev_named_sibling(item); !ts_node_is_null(before);
          before = ts_node_prev_named_sibling(before)) {
         const auto type = type_of(before);
         if (type == "attribute_item") {
-            if (applies(standalone(before, source), source, names, 0)) {
-                return true;
+            const auto attribute = standalone(before, source);
+            if (attribute.path.size() == 1 && attribute.path.front() == "path" && beside(before)) {
+                out = out == RustPath::none ? RustPath::beside : out;
+            } else if (applies(attribute, source, names, 0)) {
+                out = RustPath::elsewhere;
             }
         } else if (!comment(type)) {
             break;
         }
     }
-    return false;
+    return out;
 }
 
 std::string rust_restriction(TSNode item, std::string_view source) {

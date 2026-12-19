@@ -150,6 +150,12 @@ inline constexpr std::uint16_t conditional = 1U << count;
 /// A Rust module whose file a `#[path = ".."]` names (on it, or applied by a
 /// `cfg_attr`): not the file its name and place would make it.
 inline constexpr std::uint16_t relocated = 1U << (count + 1U);
+/// A Kotlin function or property declared with a receiver (`fun C.apply()`,
+/// `fun <T> Box<T>.size()`): an extension, called on a value; extraction sets it.
+inline constexpr std::uint16_t receiver = 1U << (count + 2U);
+/// A `relocated` Rust module whose `#[path]` names the file of its name
+/// (`a.rs`, `a/mod.rs`): that file, where the path is read from the module's directory.
+inline constexpr std::uint16_t beside = 1U << (count + 3U);
 } // namespace modifier
 
 /// A token in a definition's head (before its name) that sets visibility or modifiers.

@@ -120,13 +120,18 @@ std::optional<Lookup::TypeIn> Lookup::step(const TypeIn& in, std::string_view me
     there.at_ = in.at;
     const auto o = there.member_of_type(in.type, name, called ? RefContext::call : RefContext::read,
                                         in.enclosing);
-    // Kotlin: its own, an extension of that name (`fun C.apply(...)` of any
-    // file), or the standard scope function: the arguments decide, unread.
-    if (otherwise && called && rec(in.file).language == "kotlin" &&
-        (o.found() || std::ranges::any_of(ws_.names.by_name(consult(name)), [&](const auto& e) {
-             return e.family == self_.family && e.kind == DefKind::function;
-         }))) {
-        return std::nullopt;
+    // Kotlin: its own, an extension of that name the value may take where the
+    // call is, or the standard scope function: the arguments decide, unread.
+    if (otherwise && called && rec(in.file).language == "kotlin") {
+        auto p = Provenance::resolved;
+        auto cls = there.type_named(in.type, in.enclosing, p);
+        if (p != Provenance::resolved) {
+            cls.reset();
+        }
+        std::vector<SymRef> extensions;
+        if (o.found() || there.kotlin_extensions(extensions, in.type, cls, name, in.enclosing)) {
+            return std::nullopt;
+        }
     }
     if (otherwise && !o.found()) {
         // `extend Factory` may give the class a `new` of its own: unknown.

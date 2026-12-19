@@ -9,11 +9,13 @@ void Generator::find_extensions(TSNode root) {
     while (!pending.empty() && !cancelled()) {
         const auto n = pending.back();
         pending.pop_back();
+        // Every one, a local one in a body too: a read before it is generated
+        // must already wait for it.
         for (const auto c : named(n)) {
+            pending.push_back(c);
             const auto* r = rule(c);
-            if (r == nullptr || r->role == Role::class_) {
-                pending.push_back(c); // `class_body` has no row
-            } else if (r->role == Role::function && !ts_node_is_null(field(c, r->object))) {
+            if (r != nullptr && r->role == Role::function &&
+                !ts_node_is_null(field(c, r->object))) {
                 const auto name = store_.intern(text(field(c, r->name)));
                 solver_.extended(name);
                 const auto receiver = named(field(c, r->object));

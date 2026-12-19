@@ -246,7 +246,7 @@ Outcome Lookup::members(Outcome o) const {
 Outcome Lookup::member(std::string_view receiver, bool path, std::string_view name,
                        RefContext context, std::uint32_t enclosing, const TypeHint& hint) {
     const auto name_sid = consult(name);
-    if (self_.language == "cpp" && hint.text == "?") { // an `#if` decides whose member it is
+    if (hint.text == extract::kUndecided) { // the type does not decide whose member it is
         auto o = member(receiver, path, name, context, enclosing, {});
         o.demote();
         return o;
@@ -261,6 +261,16 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         // Tier 3 proved the receiver's type: it decides, even for an
         // expression receiver (`make().get()`).
         if (auto o = typed(hint, name, context, enclosing); o.certain()) {
+            // Kotlin: an extension of the type's (of `T?`, another file's) may be meant.
+            const auto t = o.targets.front();
+            const auto& owner = rec(t.file).surface();
+            const auto around = t.def == extract::kNone ? extract::kNone : owner.defs.parent[t.def];
+            if (self_.language == "kotlin" && around != extract::kNone &&
+                class_like(owner.defs.kind[around]) &&
+                kotlin_extensions(o.targets, owner.str(owner.defs.name[around]),
+                                  SymRef{t.file, around}, name, enclosing)) {
+                return Outcome::of(std::move(o.targets), Provenance::heuristic);
+            }
             ++ws_.typed_receivers;
             return o;
         }
@@ -278,13 +288,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         auto o = global(name_sid, context, true);
         auto constant = by_name(name, context, enclosing);
         o.targets.insert(o.targets.end(), constant.targets.begin(), constant.targets.end());
-        const auto entries = ws_.names.by_name(name_sid);
-        for (std::size_t i = 0; i < entries.size() && o.targets.size() <= kCandidateCap; ++i) {
+        const auto constants = ws_.names.global_constants(self_.family, name_sid);
+        for (std::size_t i = 0; i < constants.size() && o.targets.size() <= kCandidateCap; ++i) {
             ++ws_.candidates_examined;
-            if (const auto& e = entries[i];
-                e.family == self_.family && e.global && e.kind == DefKind::constant &&
-                std::ranges::find(o.targets, e.ref) == o.targets.end()) {
-                o.targets.push_back(e.ref);
+            if (std::ranges::find(o.targets, constants[i]) == o.targets.end()) {
+                o.targets.push_back(constants[i]);
             }
         }
         o = Outcome::of(std::move(o.targets), Provenance::heuristic);
@@ -390,6 +398,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         at_ = here;
         if (cls) {
             if (auto found = member_of(*cls, name, context, 0); !found.empty()) {
+                // Kotlin: on a `C?` an extension of `C?` is meant, which the binding does not say.
+                if (self_.language == "kotlin") {
+                    kotlin_extensions(found, type, p == Provenance::resolved ? cls : std::nullopt,
+                                      name, enclosing);
+                }
                 // `using Base::f;` in the class names the member it means.
                 const bool named = self_.language == "cpp" && cpp().member_using(*cls, name);
                 return with(std::move(found), named ? Provenance::resolved : Provenance::heuristic);

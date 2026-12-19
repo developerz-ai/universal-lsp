@@ -227,10 +227,18 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::conditional);
             }
-            if (f.language == "rust" && d.kind == DefKind::module &&
-                rust_relocated(d.node, source_)) {
+            if (const auto moved = f.language == "rust" && d.kind == DefKind::module
+                                       ? rust_relocated(d.node, source_)
+                                       : RustPath::none;
+                moved != RustPath::none) {
                 defs.modifiers.back() =
-                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::relocated);
+                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::relocated |
+                                               (moved == RustPath::beside ? modifier::beside : 0U));
+            }
+            if (f.language == "kotlin" &&
+                !ts_node_is_null(ts_node_child_by_field_name(d.node, "receiver", 8))) {
+                defs.modifiers.back() =
+                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::receiver);
             }
             if (f.language == "rust") {
                 defs.block.push_back(

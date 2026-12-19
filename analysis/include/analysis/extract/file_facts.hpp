@@ -76,6 +76,9 @@ inline constexpr std::string_view kClassItself = ".";
 /// The receiver of a Java `case NAME:` when the type switched over is not told: NAME is
 /// a member of some enum, or a constant in view.
 inline constexpr std::string_view kCaseLabel = "?case";
+/// The receiver type of a member whose owner the type does not decide: a C++ `#if`
+/// gives the value two, a Kotlin `T?` may take an extension instead.
+inline constexpr std::string_view kUndecided = "?";
 /// The `Defs::type` of a method that returns the object it is called on.
 inline constexpr std::string_view kSelfType = "self";
 

@@ -310,7 +310,10 @@ private:
                      std::uint32_t enclosing);
     Outcome kotlin_qualified_member(std::string_view type, std::string_view member,
                                     extract::RefContext context, std::uint32_t enclosing);
-
+    /// Kotlin: adds the extensions `name` of a `type` (`cls`) may mean at `enclosing`; any added.
+    bool kotlin_extensions(std::vector<SymRef>& out, std::string_view type,
+                           std::optional<SymRef> cls, std::string_view name,
+                           std::uint32_t enclosing);
     /// The bindings of `name` in the scopes around `enclosing`.
     std::vector<std::uint32_t> bindings_around(Sid name, std::uint32_t enclosing) const;
 

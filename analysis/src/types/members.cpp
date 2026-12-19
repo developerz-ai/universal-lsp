@@ -144,7 +144,7 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
             }
             return true;
         }
-        if (!extensions_.empty() && seen_extension(c) != kNoId) {
+        if ((!extensions_.empty() || !local_extensions_.empty()) && seen_extension(c) != kNoId) {
             return true; // the arguments decide between the two
         }
         if (alternative && builtins_.overloads && otherwise_.find(index)->second.called) {

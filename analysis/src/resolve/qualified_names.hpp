@@ -57,6 +57,11 @@ public:
     std::span<const NameEntry> by_name(Sid name) const;
     std::span<const NameEntry> by_qname(Sid qname) const;
     std::span<const FileId> in_package(Sid package) const;
+    /// The constants called `name` of a family's files, not in a body: what a
+    /// case label may read, without a row of another language's.
+    std::span<const SymRef> global_constants(Sid family, Sid name) const;
+    /// The definitions called `name` declared with a receiver (modifier::receiver).
+    std::span<const SymRef> extensions(Sid name) const;
     /// The Ruby references (`SymRef::def` is a reference row) that include or
     /// inherit something called `name`.
     std::span<const SymRef> included(Sid name) const;
@@ -67,6 +72,8 @@ private:
     FlatMap<Sid, NameEntries> names_;
     FlatMap<Sid, NameEntries> qnames_;
     FlatMap<Sid, std::vector<FileId>> packages_;
+    FlatMap<std::uint64_t, std::vector<SymRef>> constants_; // family << 32 | name
+    FlatMap<Sid, std::vector<SymRef>> extensions_;
     FlatMap<Sid, std::vector<SymRef>> included_;
 };
 

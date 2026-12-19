@@ -93,8 +93,27 @@ private:
 };
 
 inline BaseProperty base_property(TSNode record, std::string_view base, std::string_view name,
-                                  std::string_view source, RecordIndex& index) {
+                                  TSNode parameter, std::string_view source, RecordIndex& index) {
     bool found = false;
+    auto result = BaseProperty::unknown;
+    const auto type = ts_node_child_by_field_name(parameter, "type", 4);
+    const auto compatible = [&](TSNode member) {
+        const auto other = ts_node_child_by_field_name(member, "type", 4);
+        if (ts_node_is_null(type) || ts_node_is_null(other)) {
+            return false;
+        }
+        const auto text = parse::node_text(type, source);
+        // Only built-in types can be proven identical without workspace lookup.
+        constexpr std::string_view builtins[] = {"bool",  "byte",   "sbyte",   "short",  "ushort",
+                                                 "int",   "uint",   "long",    "ulong",  "char",
+                                                 "float", "double", "decimal", "string", "object"};
+        for (const auto builtin : builtins) {
+            if (text == builtin && text == parse::node_text(other, source)) {
+                return true;
+            }
+        }
+        return false;
+    };
     for (auto scope = parse::parent_of(record); !ts_node_is_null(scope);
          scope = parse::parent_of(scope)) {
         for (const auto node : index.records(scope, base, source)) {
@@ -104,16 +123,42 @@ inline BaseProperty base_property(TSNode record, std::string_view base, std::str
                           [&](TSNode m) { return parse::node_text(m, source) == "partial"; })) {
                 return BaseProperty::unknown;
             }
-            if (declares(node, name, source) || any_child(node, "parameter_list", [&](TSNode list) {
-                    return any_child(list, "parameter",
-                                     [&](TSNode p) { return named(p, name, source); });
-                })) {
-                return BaseProperty::yes;
-            }
             found = true;
+            result = BaseProperty::no;
+            any_child(node, "parameter_list", [&](TSNode list) {
+                return any_child(list, "parameter", [&](TSNode p) {
+                    if (!named(p, name, source)) {
+                        return false;
+                    }
+                    result = compatible(p) ? BaseProperty::yes : BaseProperty::unknown;
+                    return true;
+                });
+            });
+            any_child(node, "declaration_list", [&](TSNode body) {
+                return any_child(body, "property_declaration", [&](TSNode property) {
+                    if (!named(property, name, source)) {
+                        return false;
+                    }
+                    const auto inaccessible = any_child(property, "modifier", [&](TSNode modifier) {
+                        const auto text = parse::node_text(modifier, source);
+                        return text == "private" || text == "abstract" || text == "static";
+                    });
+                    const auto accessible = any_child(property, "modifier", [&](TSNode modifier) {
+                        const auto text = parse::node_text(modifier, source);
+                        return text == "public" || text == "protected";
+                    });
+                    result = accessible && !inaccessible && compatible(property)
+                                 ? BaseProperty::yes
+                                 : BaseProperty::unknown;
+                    return true;
+                });
+            });
+            if (result == BaseProperty::no && declares(node, name, source)) {
+                result = BaseProperty::unknown;
+            }
         }
     }
-    return found ? BaseProperty::no : BaseProperty::unknown;
+    return found ? result : BaseProperty::unknown;
 }
 
 } // namespace csharp
@@ -132,38 +177,28 @@ inline csharp::BaseProperty record_property_elsewhere(TSNode parameter, TSNode n
         return csharp::BaseProperty::no;
     }
     const auto text = parse::node_text(name, source);
-    const auto handed = [&](TSNode argument) {
-        const auto value = ts_node_named_child(argument, ts_node_named_child_count(argument) - 1);
-        return !ts_node_is_null(value) && std::string_view(ts_node_type(value)) == "identifier" &&
-               parse::node_text(value, source) == text;
-    };
     using csharp::any_child;
     if (csharp::declares(record, text, source)) {
         return csharp::BaseProperty::yes;
     }
     auto verdict = csharp::BaseProperty::unknown;
-    bool handed_to_base = false;
+    bool has_base = false;
     any_child(record, "base_list", [&](TSNode bases) {
+        has_base = true;
         return any_child(bases, "primary_constructor_base_type", [&](TSNode base) {
             const auto type = ts_node_child_by_field_name(base, "type", 4);
-            if (!any_child(base, "argument_list", [&](TSNode arguments) {
-                    return any_child(arguments, "argument", handed);
-                })) {
-                return false;
-            }
-            handed_to_base = true;
             // An unseen base may be another file's record with this property:
             // keep the parameter so its definition is not lost.
             if (ts_node_is_null(type)) {
                 verdict = csharp::BaseProperty::unknown;
             } else {
                 verdict = csharp::base_property(record, parse::node_text(type, source), text,
-                                                source, index);
+                                                parameter, source, index);
             }
             return verdict != csharp::BaseProperty::no;
         });
     });
-    return handed_to_base ? verdict : csharp::BaseProperty::no;
+    return has_base ? verdict : csharp::BaseProperty::no;
 }
 
 } // namespace ulsp::analysis::extract::detail

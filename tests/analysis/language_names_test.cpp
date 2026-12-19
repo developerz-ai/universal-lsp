@@ -212,6 +212,15 @@ TEST(ElixirNames, SingleSegmentAliasChainResolvesAtDeclaration) {
     EXPECT_FALSE(imports[1].external);
 }
 
+TEST(ElixirNames, LongAliasChainResolvesItsFileImport) {
+    std::string use = "defmodule U do\n  alias Shop, as: A0\n";
+    for (int i = 1; i <= 10; ++i) {
+        use += "  alias A" + std::to_string(i - 1) + ", as: A" + std::to_string(i) + "\n";
+    }
+    use += "  alias A10.Repo\nend\n";
+    expect(edges({{"repo.ex", kRepo}, {"u.ex", use}}), "u.ex -imports[resolved]-> repo.ex");
+}
+
 TEST(ElixirNames, APrivateFunctionHasNoRemoteCaller) {
     const std::string repo = "defmodule Shop.Repo do\n  def open(), do: secret()\n  def";
     const std::string rest = " secret(), do: 1\nend\n";
@@ -417,6 +426,24 @@ TEST(CSharpNames, ForwardingRecordsReuseBasesOnlyWithinTheirScope) {
         const auto own = test::find_def(facts, std::string("Own.") + std::string(name));
         ASSERT_NE(own, extract::kNone);
         EXPECT_EQ(facts.defs.modifiers[own] & extract::kCsharpRecordPropertyCandidate, 0);
+    }
+}
+
+TEST(CSharpNames, SameFileInheritedPropertiesRequireAProvenCompatibleType) {
+    const auto facts = test::extract("csharp", R"(
+        record Base(int Id);
+        record Compatible(int Id) : Base(0);
+        record Different(string Id) : Base(0);
+        record PrivateBase(int Key) { private int Id { get; } }
+        record PrivateChild(int Id) : PrivateBase(0);
+        abstract record AbstractBase(int Key) { public abstract int Id { get; } }
+        record AbstractChild(int Id) : AbstractBase(0);
+    )");
+    EXPECT_EQ(test::find_def(facts, "Compatible.Id"), extract::kNone);
+    for (const std::string_view name : {"Different.Id", "PrivateChild.Id", "AbstractChild.Id"}) {
+        const auto candidate = test::find_def(facts, name);
+        ASSERT_NE(candidate, extract::kNone) << name;
+        EXPECT_NE(facts.defs.modifiers[candidate] & extract::kCsharpRecordPropertyCandidate, 0);
     }
 }
 

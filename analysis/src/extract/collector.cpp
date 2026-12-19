@@ -247,17 +247,41 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
 
     add_refs(f, intern, receivers, rows);
     const auto reference_count = f.refs.size();
+    // Max-end tree over definition rows. Searching right first preserves the
+    // last containing row even when declaration ranges overlap.
+    std::size_t base = 1;
+    while (base < f.defs.size()) {
+        base *= 2;
+    }
+    std::pmr::vector<std::uint32_t> ends(base * 2, 0, scratch_);
+    for (std::size_t i = 0; i < f.defs.size(); ++i) {
+        ends[base + i] = f.defs.range[i].bytes.end;
+    }
+    for (std::size_t i = base; i-- > 1;) {
+        ends[i] = std::max(ends[i * 2], ends[i * 2 + 1]);
+    }
     for (const auto node : primitive_bindings_) {
-        std::uint32_t scope = kNone;
-        for (std::uint32_t i = 0; i < rows.def_nodes.size(); ++i) {
-            if (contains(f.defs.range[i].bytes, node)) {
-                scope = i;
+        const auto start = ts_node_start_byte(node);
+        const auto end = ts_node_end_byte(node);
+        const auto upper = std::ranges::upper_bound(f.defs.range, start, {},
+                                                    [](const auto& r) { return r.bytes.begin; });
+        const auto limit = static_cast<std::size_t>(upper - f.defs.range.begin());
+        const auto find = [&](const auto& self, std::size_t index, std::size_t left,
+                              std::size_t right) -> std::uint32_t {
+            if (left >= limit || ends[index] < end) {
+                return kNone;
             }
-        }
+            if (right - left == 1) {
+                return static_cast<std::uint32_t>(left);
+            }
+            const auto middle = (left + right) / 2;
+            const auto found = self(self, index * 2 + 1, middle, right);
+            return found != kNone ? found : self(self, index * 2, left, middle);
+        };
         f.refs.context.push_back(RefContext::type);
         f.refs.name.push_back(intern(parse::node_text(node, source_)));
         f.refs.range.push_back(range_of(node));
-        f.refs.enclosing.push_back(scope);
+        f.refs.enclosing.push_back(find(find, 1, 0, base));
         f.refs.receiver.emplace_back();
         f.refs.receiver_is_path.push_back(0);
         f.refs.receiver_type.emplace_back();

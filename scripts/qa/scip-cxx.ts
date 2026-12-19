@@ -102,6 +102,7 @@ function macroArgument(before: string, after: string): boolean {
     const callee = /(?:^|[^\w])(\w+)\s*$/.exec(before.slice(0, i))?.[1];
     if (!callee) continue;
     if (/^[A-Z_][A-Z0-9_]*$/.test(callee) && /[A-Z].*[A-Z]/.test(callee)) return true;
+    if (/(?:[=!?]|\breturn\b)\s*\w+\s*$/.test(before.slice(0, i))) return true;
     const starts = /(?:^|[;{}])\s*\w+\s*$/.test(before.slice(0, i));
     if (starts && /[(,]\s*$/.test(before) && /^\s*[,)]/.test(after)) return true;
   }

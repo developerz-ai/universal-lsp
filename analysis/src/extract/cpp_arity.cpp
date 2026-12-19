@@ -1,5 +1,6 @@
 #include "cpp_arity.hpp"
 
+#include "cpp_arity_directives.hpp"
 #include "cpp_declarators.hpp"
 #include "cpp_template_names.hpp"
 #include "engine/core/hash.hpp"
@@ -57,29 +58,6 @@ std::optional<std::uint32_t> function_name(TSNode node) {
 
 bool conditional(TSNode node) {
     return type_of(node).starts_with("preproc_");
-}
-
-/// Where a directive's `#` is, from `from` on: the first character of its line.
-std::size_t directive(std::string_view text, std::size_t from = 0) {
-    for (std::size_t at = 0; at < text.size();) {
-        if (text.substr(at).starts_with("R\"")) {
-            const auto open = text.find('(', at + 2);
-            if (open != std::string_view::npos && open - at <= 18) {
-                const auto close = ")" + std::string(text.substr(at + 2, open - at - 2)) + "\"";
-                const auto end = text.find(close, open + 1);
-                at = end == std::string_view::npos ? text.size() : end + close.size();
-                continue;
-            }
-        }
-        if (at >= from && text[at] == '#') {
-            const auto before = text.substr(0, at).find_last_not_of(" \t");
-            if (before == std::string_view::npos || text[before] == '\n') {
-                return at;
-            }
-        }
-        ++at;
-    }
-    return std::string_view::npos;
 }
 
 /// How many more `#if`s than `#endif`s `text` holds.
@@ -370,6 +348,19 @@ void CppArities::definition(TSNode node) {
 }
 
 void CppArities::templated(TSNode node, std::string_view source) {
+    // Class templates cannot contribute a function signature here. In particular,
+    // do not scan their bodies for constraints: nested templates are visited
+    // independently by the scope walk.
+    bool has_function = false;
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
+        if (function_name(ts_node_named_child(node, i))) {
+            has_function = true;
+            break;
+        }
+    }
+    if (!has_function) {
+        return;
+    }
     std::string head;
     const auto parameters = field_of(node, "parameters");
     spell_head(parameters, source, head);

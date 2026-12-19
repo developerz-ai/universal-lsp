@@ -48,6 +48,7 @@ const LOCK_OWNER =
 function lockOwners(text: string): Array<Set<string>> {
   const scopes: Map<string, boolean>[] = [new Map()];
   const around: number[] = []; // the open parentheses each scope stands in: a lambda's body
+  const initializers: Map<string, boolean>[] = [];
   let [parens, parameters] = [0, new Map<string, boolean>()]; // a parameter belongs to the body that follows
   const names = () =>
     new Set(
@@ -56,7 +57,8 @@ function lockOwners(text: string): Array<Set<string>> {
         .map(([name]) => name),
     );
   const lines = [names()];
-  for (const [token, owner, mutex] of text.matchAll(LOCK_OWNER)) {
+  for (const match of text.matchAll(LOCK_OWNER)) {
+    const [token, owner, mutex] = match;
     const name = owner ?? mutex;
     // Whitespace in a declaration may span lines. Keep the line index aligned
     // before adding the owner, whose name occurs at the end of this token.
@@ -66,11 +68,14 @@ function lockOwners(text: string): Array<Set<string>> {
     else if (token === ')') parens = Math.max(0, parens - 1);
     else if (token === '{') {
       scopes.push(parameters);
+      initializers.push(new Map(parameters));
       around.push(parens);
       [parens, parameters] = [0, new Map()];
     } else if (token === '}' && scopes.length > 1) {
       scopes.pop();
       parens = around.pop() ?? 0;
+      const initializer = initializers.pop();
+      if (/^\s*else\b/.test(text.slice(match.index + 1))) parameters = initializer ?? new Map();
     } else if (token === ';' && parens === 0) parameters = new Map();
     else if (token === '\n') lines.push(names());
   }

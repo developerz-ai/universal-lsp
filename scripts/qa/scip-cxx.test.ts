@@ -175,6 +175,7 @@ describe("own_class: a class's own name inside its body", () => {
       'void m() { IGNORE(C); }', // whatever the macro makes of it
       'IGNORE(int, /* why */ C);',
       'void m() { ignore(1, C); }',
+      'void m() { auto x = discard(C); }',
       'DISALLOW_COPY(C);',
       'CHECK(sizeof(C) == 8);',
       'void m($R:other#C#$C& c);', // SCIP says which

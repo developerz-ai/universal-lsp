@@ -59,7 +59,9 @@ std::optional<SymRef> Lookup::csharp_record_property(SymRef candidate, int depth
                 std::string_view{"decimal"}, std::string_view{"string"},
                 std::string_view{"object"}};
             if (std::ranges::find(builtins, left) != builtins.end() && left == right) {
-                return member;
+                return (base_facts.defs.modifiers[member.def] & extract::modifier::abstract_) != 0
+                           ? candidate
+                           : member;
             }
             Lookup base_lookup(ws_, member.file, base_facts, consulted_, stems_);
             auto left_provenance = graph::Provenance::resolved;
@@ -70,7 +72,9 @@ std::optional<SymRef> Lookup::csharp_record_property(SymRef candidate, int depth
             if (left_type && left_type == right_type &&
                 left_provenance == graph::Provenance::resolved &&
                 right_provenance == graph::Provenance::resolved) {
-                return member;
+                return (base_facts.defs.modifiers[member.def] & extract::modifier::abstract_) != 0
+                           ? candidate
+                           : member;
             }
             return std::nullopt;
         }

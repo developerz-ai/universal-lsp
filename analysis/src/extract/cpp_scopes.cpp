@@ -63,8 +63,7 @@ private:
     std::pmr::vector<Span> statics_;
     std::vector<Open> scopes_;
     CppLocals locals_;
-    /// The first bytes of the inline namespaces' names.
-    std::vector<std::uint32_t> inlined_;
+    std::vector<std::uint32_t> inlined_; // First bytes of the inline namespaces' names.
 
     struct ClassTemplate {
         std::uint32_t at;
@@ -461,22 +460,23 @@ void Walk::finish() {
     locals_.finish(f_, intern_, source_);
     arities_.finish(f_);
     match_inline_namespaces();
+    std::ranges::stable_sort(templates_, {}, &ClassTemplate::at);
     for (std::uint32_t d = 0; d < f_.defs.size(); ++d) {
-        for (const auto& [at, kinds, defaults, names] : templates_) {
-            if (f_.defs.name_range[d].bytes.begin == at) {
-                const auto owner = static_cast<std::uint32_t>(cpp_.template_definition.size());
-                cpp_.template_definition.push_back(d);
-                cpp_.template_kinds.push_back(intern_(kinds));
-                for (const auto& [parameter, name] : names) {
-                    cpp_.template_parameter_owner.push_back(owner);
-                    cpp_.template_parameter_index.push_back(parameter);
-                    cpp_.template_parameter_name.push_back(intern_(name));
-                }
-                for (const auto& [parameter, value] : defaults) {
-                    cpp_.template_default_owner.push_back(owner);
-                    cpp_.template_default_parameter.push_back(parameter);
-                    cpp_.template_default_type.push_back(intern_(value));
-                }
+        const auto at = f_.defs.name_range[d].bytes.begin;
+        auto it = std::ranges::lower_bound(templates_, at, {}, &ClassTemplate::at);
+        for (; it != templates_.end() && it->at == at; ++it) {
+            const auto owner = static_cast<std::uint32_t>(cpp_.template_definition.size());
+            cpp_.template_definition.push_back(d);
+            cpp_.template_kinds.push_back(intern_(it->kinds));
+            for (const auto& [parameter, name] : it->names) {
+                cpp_.template_parameter_owner.push_back(owner);
+                cpp_.template_parameter_index.push_back(parameter);
+                cpp_.template_parameter_name.push_back(intern_(name));
+            }
+            for (const auto& [parameter, value] : it->defaults) {
+                cpp_.template_default_owner.push_back(owner);
+                cpp_.template_default_parameter.push_back(parameter);
+                cpp_.template_default_type.push_back(intern_(value));
             }
         }
     }

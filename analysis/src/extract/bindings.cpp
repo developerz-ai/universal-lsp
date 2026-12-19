@@ -126,6 +126,39 @@ std::string_view cpp_declarator_name(TSNode node, std::string_view source) {
     return {};
 }
 
+std::size_t cpp_pointer_depth(TSNode node) {
+    for (auto parent = parse::parent_of(node); !ts_node_is_null(parent);
+         parent = parse::parent_of(parent)) {
+        const std::string_view kind = ts_node_type(parent);
+        if (kind == "parameter_declaration" || kind == "declaration" ||
+            kind == "field_declaration") {
+            auto declarator = ts_node_child_by_field_name(parent, "declarator", 10);
+            std::size_t depth = 0;
+            while (!ts_node_is_null(declarator)) {
+                const std::string_view part = ts_node_type(declarator);
+                if (part == "function_declarator")
+                    return 0;
+                if (part == "pointer_declarator")
+                    ++depth;
+                auto inner = ts_node_child_by_field_name(declarator, "declarator", 10);
+                for (std::uint32_t i = 0;
+                     ts_node_is_null(inner) && i < ts_node_named_child_count(declarator); ++i) {
+                    const auto child = ts_node_named_child(declarator, i);
+                    const std::string_view child_kind = ts_node_type(child);
+                    if (child_kind.ends_with("declarator") || child_kind.ends_with("identifier"))
+                        inner = child;
+                }
+                declarator = inner;
+            }
+            return depth;
+        }
+        if (kind == "function_definition" || kind == "call_expression" ||
+            kind == "template_argument_list" || kind == "template_parameter_list")
+            return 0;
+    }
+    return 0;
+}
+
 } // namespace
 
 std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
@@ -298,13 +331,7 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
                 }
                 declared = name.empty() ? declared : name.data();
                 if (cpp && !name.empty() && name.data() >= source.data() + range.end) {
-                    const auto between = source.substr(
-                        range.end,
-                        static_cast<std::size_t>(name.data() - source.data()) - range.end);
-                    if (between.find('*') != std::string_view::npos &&
-                        between.find_first_not_of("* \t\n\r") == std::string_view::npos) {
-                        type.append(between);
-                    }
+                    type.append(cpp_pointer_depth(names[i]), '*');
                 }
                 add(name, type, scope, range.begin);
             } else if (rules.declarations == DeclarationOrder::name_type) {

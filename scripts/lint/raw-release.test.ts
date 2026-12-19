@@ -63,6 +63,23 @@ describe('rawReleases', () => {
     ).toEqual(['lock']);
   });
 
+  it('keeps an if initializer in both branches but not after the statement', () => {
+    const code = `void f() {
+  if (std::unique_lock held(m); ready()) {
+    std::unique_lock branch(other);
+    held.unlock();
+  } else {
+    held.lock();
+    branch.lock();
+  }
+  held.lock();
+}`;
+    expect(rawReleases(code)).toEqual([
+      { line: 7, call: 'lock', code: 'branch.lock();' },
+      { line: 9, call: 'lock', code: 'held.lock();' },
+    ]);
+  });
+
   it('flags a mutex shadowing an owner only inside its scope', () => {
     const code = `void f() {
   std::unique_lock held(m);

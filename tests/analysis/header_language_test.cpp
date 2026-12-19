@@ -2,6 +2,7 @@
 // `content_markers`). Wrong is worse than unsure: what C allows never decides.
 #include "analysis/parse/language_registry.hpp"
 #include "engine/core/error.hpp"
+#include "support.hpp"
 
 #include <gtest/gtest.h>
 
@@ -13,6 +14,69 @@ namespace {
 using namespace ulsp::analysis;
 using parse::LanguageRegistry;
 using ulsp::plugin::ContentMarkers;
+
+TEST(ExtractionRegression, TemplateFactsStayWithTheirDefinitions) {
+    const auto f = test::extract("cpp", "template<class T> struct Outer {\n"
+                                        "  template<int N> struct Inner {};\n"
+                                        "};\n"
+                                        "template<class U, int N> struct Later {};\n");
+    ASSERT_EQ(f.cpp->template_definition.size(), 3U);
+    ASSERT_EQ(f.cpp->template_kinds.size(), 3U);
+    for (std::size_t i = 0; i < f.cpp->template_definition.size(); ++i) {
+        const auto def = f.cpp->template_definition[i];
+        ASSERT_LT(def, f.defs.size());
+        const auto name = f.str(f.defs.name[def]);
+        if (name == "Outer") {
+            EXPECT_EQ(f.str(f.cpp->template_kinds[i]), "t");
+        } else if (name == "Inner") {
+            EXPECT_EQ(f.str(f.cpp->template_kinds[i]), "v");
+        } else {
+            EXPECT_EQ(name, "Later");
+            EXPECT_EQ(f.str(f.cpp->template_kinds[i]), "tv");
+        }
+    }
+}
+
+TEST(ExtractionRegression, PrimitiveBindingsInsideNestedDefinitions) {
+    const auto f = test::extract("cpp", "struct Outer {\n"
+                                        "  int field;\n"
+                                        "  void method(int argument) { int local = argument; }\n"
+                                        "};\n");
+    bool found = false;
+    for (std::size_t i = 0; i < f.bindings.size(); ++i) {
+        if (f.str(f.bindings.name[i]) != "local")
+            continue;
+        found = true;
+        EXPECT_EQ(f.str(f.bindings.type[i]), "int");
+        ASSERT_LT(f.bindings.scope[i], f.defs.size());
+        EXPECT_EQ(f.str(f.defs.name[f.bindings.scope[i]]), "method");
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST(ExtractionRegression, RepeatedAliasesKeepTheirOwnersAndTargets) {
+    std::string source;
+    constexpr int count = 100;
+    for (int i = 0; i < count; ++i) {
+        const auto n = std::to_string(i);
+        source += "using Global" + n + " = int;\n";
+        source += "struct Box" + n + " { using Type = int; typedef int *Pointer; };\n";
+    }
+    const auto f = test::extract("cpp", source);
+    ASSERT_EQ(f.cpp->member_alias_owner.size(), 3U * count);
+    for (int i = 0; i < count; ++i) {
+        const auto n = std::to_string(i);
+        for (int j = 0; j < 3; ++j) {
+            const auto index = static_cast<std::size_t>(3 * i + j);
+            const auto owner = f.cpp->member_alias_owner[index];
+            ASSERT_LT(owner, f.defs.size());
+            EXPECT_EQ(f.str(f.defs.name[owner]), j == 0 ? "Global" + n : "Box" + n);
+            EXPECT_EQ(f.str(f.cpp->member_alias_name[index]),
+                      j == 0 ? "Global" + n : (j == 1 ? "Type" : "Pointer"));
+            EXPECT_EQ(f.str(f.cpp->member_alias_target[index]), j == 2 ? "int*" : "int");
+        }
+    }
+}
 
 std::string_view header(std::string_view text, const parse::DetectOverrides& overrides = {}) {
     const auto* lang = LanguageRegistry::builtin().detect("include/x.h", text, overrides);

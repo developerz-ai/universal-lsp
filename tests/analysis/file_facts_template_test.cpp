@@ -86,7 +86,68 @@ TEST(FileFacts, CppBindingCvQualifiers) {
     check("u", 3);
     check("v", 0);
     check("w", 1);
+    for (std::size_t i = 0; i < f.bindings.size(); ++i) {
+        const auto name = f.str(f.bindings.name[i]);
+        if (name == "t") {
+            EXPECT_EQ(f.str(f.bindings.type[i]), "X*");
+        }
+        if (name == "u" || name == "v" || name == "w") {
+            EXPECT_EQ(f.str(f.bindings.type[i]), "X**");
+        }
+    }
     EXPECT_TRUE(extract("python", "x = Store()\n").bindings.cpp_cv.empty());
+}
+
+TEST(FileFacts, ConstrainedLambdaDoesNotConstrainEnclosingTemplate) {
+    const auto f = extract("cpp", "template<class T> void f(T x) { "
+                                  "auto l = []<class U>(U y) requires true { return y; }; }\n"
+                                  "template<class T> void g(T x) requires true {}\n");
+    const auto& arity = f.cpp->arity;
+    bool found_f = false, found_g = false;
+    for (std::size_t i = 0; i < arity.function.size(); ++i) {
+        const auto name = f.str(f.defs.name[arity.function[i]]);
+        if (name == "f") {
+            found_f = true;
+            EXPECT_NE(arity.shape[i] & ulsp::analysis::extract::cpp_shape::simple_template, 0);
+        }
+        if (name == "g") {
+            found_g = true;
+            EXPECT_EQ(arity.shape[i] & ulsp::analysis::extract::cpp_shape::simple_template, 0);
+        }
+    }
+    EXPECT_TRUE(found_f);
+    EXPECT_TRUE(found_g);
+}
+
+TEST(FileFacts, ParameterCommentRawStringMarkerDoesNotHideDirective) {
+    const auto f = extract("cpp", "void f(int a /* R\"( */\n#if FEATURE\n, int b\n#endif\n);\n");
+    const auto& arity = f.cpp->arity;
+    ASSERT_EQ(arity.function.size(), 1U);
+    EXPECT_EQ(arity.least[0], 1);
+    EXPECT_EQ(arity.most[0], ulsp::analysis::extract::kAnyArity);
+}
+
+TEST(FileFacts, NestedClassTemplatesKeepFunctionTemplateShapes) {
+    const auto f = extract("cpp", "template<class T> struct Outer {\n"
+                                  "  template<class U> struct Inner {\n"
+                                  "    template<class V> void simple(V);\n"
+                                  "    template<class V> void constrained(V) requires true;\n"
+                                  "  };\n"
+                                  "};\n");
+    const auto& arity = f.cpp->arity;
+    bool simple = false, constrained = false;
+    for (std::size_t i = 0; i < arity.function.size(); ++i) {
+        const auto name = f.str(f.defs.name[arity.function[i]]);
+        if (name == "simple") {
+            simple = true;
+            EXPECT_NE(arity.shape[i] & ulsp::analysis::extract::cpp_shape::simple_template, 0);
+        } else if (name == "constrained") {
+            constrained = true;
+            EXPECT_EQ(arity.shape[i] & ulsp::analysis::extract::cpp_shape::simple_template, 0);
+        }
+    }
+    EXPECT_TRUE(simple);
+    EXPECT_TRUE(constrained);
 }
 
 } // namespace

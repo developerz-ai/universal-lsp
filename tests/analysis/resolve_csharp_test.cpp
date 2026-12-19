@@ -119,6 +119,44 @@ TEST(CSharpResolve, ARecordParameterUsesItsInheritedPropertyAcrossFiles) {
     EXPECT_EQ(found.find("-> item.cs:Item.Id\n"), std::string::npos) << found;
 }
 
+TEST(CSharpResolve, ARecordInheritsPropertyRegardlessOfBaseArgumentExpression) {
+    graph::CodeGraph g;
+    test::load(g, {{"base.cs", "public record Base(int Id);\n"},
+                   {"item.cs", "public record Item(int Id) : Base(Id + 1);\n"},
+                   {"use.cs", "public class Use { int Get(Item i) => i.Id; }\n"}});
+    EXPECT_FALSE(g.node("item.cs", "Item.Id").has_value());
+    expect(test::reference_edges(g), "use.cs:Use.Get -reads[heuristic]-> base.cs:Base.Id");
+}
+
+TEST(CSharpResolve, ARecordOverridesAnAbstractInheritedProperty) {
+    graph::CodeGraph g;
+    test::load(
+        g, {{"base.cs",
+             "public abstract record Base(int Other) { public abstract int Id { get; init; } }\n"},
+            {"item.cs", "public record Item(int Id) : Base(Id);\n"},
+            {"use.cs", "public class Use { int Get(Item i) => i.Id; }\n"}});
+    EXPECT_TRUE(g.node("item.cs", "Item.Id").has_value());
+    expect(test::reference_edges(g), "use.cs:Use.Get -reads[heuristic]-> item.cs:Item.Id");
+}
+
+TEST(CSharpResolve, APrivateBasePropertyDoesNotSuppressARecordProperty) {
+    graph::CodeGraph g;
+    test::load(g, {{"item.cs", "public record Base(int Key) { private int Id => Key; } "
+                               "public record Item(int Id) : Base(Id);\n"},
+                   {"use.cs", "public class Use { int Get(Item i) => i.Id; }\n"}});
+    EXPECT_TRUE(g.node("item.cs", "Item.Id").has_value());
+    expect(test::reference_edges(g), "use.cs:Use.Get -reads[heuristic]-> item.cs:Item.Id");
+}
+
+TEST(CSharpResolve, AQualifiedBaseSuppliesItsRecordProperty) {
+    graph::CodeGraph g;
+    test::load(g, {{"base.cs", "namespace Lib { public record Base(int Id); }\n"},
+                   {"item.cs", "public record Item(int Id) : Lib.Base(Id);\n"},
+                   {"use.cs", "public class Use { int Get(Item i) => i.Id; }\n"}});
+    EXPECT_FALSE(g.node("item.cs", "Item.Id").has_value());
+    expect(test::reference_edges(g), "use.cs:Use.Get -reads[heuristic]-> base.cs:Lib.Base.Id");
+}
+
 TEST(CSharpResolve, ARecordDeclaresAPropertyWhenItsBaseHasNoneAcrossFiles) {
     graph::CodeGraph g;
     test::load(g, {{"base.cs", "public record Base(int Other);\n"},

@@ -41,7 +41,7 @@ std::string expand_import(std::string_view spec, std::string_view importer,
         return whole;
     }
     auto at = im.range[*row].bytes.begin;
-    for (std::uint32_t pass = 0; pass < 8; ++pass) {
+    for (;;) {
         const auto dot = whole.find('.');
         const auto prefix = std::string_view(whole).substr(0, dot);
         std::uint32_t from = 0;
@@ -62,9 +62,8 @@ std::string expand_import(std::string_view spec, std::string_view importer,
             ws.records[*file].imports[alias].original.empty()) {
             break;
         }
-        // `imp.original` is the fully expanded target of an alias row; using
-        // it instead of re-parsing the written spec also handles chains of
-        // aliases (`alias S.Repo` after `alias Shop, as: S`).
+        // Each target is read at its declaration, so the position strictly
+        // decreases and even a long chain terminates without a depth limit.
         whole = ws.records[*file].imports[alias].original +
                 (dot == std::string::npos ? std::string{} : whole.substr(dot));
         at = im.range[alias].bytes.begin;

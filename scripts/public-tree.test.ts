@@ -131,7 +131,9 @@ export function candidates(cwd: string, patterns: readonly string[], noIndex = f
   // 1 is "nothing matched"; anything else is git failing, and a failed filter is never a pass.
   if (found.status !== 0 && found.status !== 1)
     throw new Error(`git grep failed (status ${found.status}): ${found.stderr}`);
-  return found.stdout.split('\0').filter((path) => path.length > 0 && !isGenerated(path));
+  return found.stdout
+    .split('\0')
+    .filter((path) => path.length > 0 && (!noIndex || !isGenerated(path)));
 }
 
 function wordList(raw: string | undefined): string[] {

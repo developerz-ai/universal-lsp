@@ -313,6 +313,15 @@ std::optional<SymRef> Lookup::named_base(std::uint32_t ref) {
         // called that is proof enough.
         return provenance == graph::Provenance::resolved || ruby ? base : std::nullopt;
     }
+    if (self_.language == "csharp") {
+        consult(name);
+        const auto base =
+            qualified(qualifier, name, RefContext::type,
+                      enclosing == extract::kNone ? enclosing : facts.defs.parent[enclosing]);
+        return base.certain() && base.provenance == graph::Provenance::resolved
+                   ? std::optional<SymRef>{base.targets.front()}
+                   : std::nullopt;
+    }
     if (self_.language == "cpp" || ruby) {
         at_ = refs.range[ref].bytes.begin;
         auto provenance = graph::Provenance::resolved;

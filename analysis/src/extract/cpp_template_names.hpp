@@ -17,6 +17,8 @@ inline bool simple_template_head(TSNode node, TSNode parameters) {
     const auto constrained = [&](const auto& self, TSNode n) -> bool {
         if (type_of(n) == "requires_clause")
             return true;
+        if (type_of(n) == "compound_statement")
+            return false;
         for (std::uint32_t i = 0; i < ts_node_named_child_count(n); ++i)
             if (self(self, ts_node_named_child(n, i)))
                 return true;

@@ -48,7 +48,9 @@ private:
         std::vector<std::string> tails;
     };
 
-    static bool stands(std::string_view source, std::size_t start, const Word& word);
+    /// `decorated`: the word follows a dot in a chain that starts at `@`.
+    static bool stands(std::string_view source, std::size_t start, const Word& word,
+                       bool decorated);
     static bool follows(std::string_view source, std::size_t at, const Word& word);
 
     /// By the character a word ends with: most words of a file are compared with none.

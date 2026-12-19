@@ -19,6 +19,10 @@ namespace {
 /// near, and each one's paths are as long as the levels above it.
 constexpr int kDeepest = 64;
 
+/// A controller or module only running the line names (`controller: pick()`):
+/// what it serves is not known. No class name holds it.
+constexpr std::string_view kUnread = "?";
+
 /// The named children of `node`, in order: one cursor walk, not a search from
 /// the first child for each.
 std::vector<TSNode> named_children(TSNode node) {
@@ -54,8 +58,8 @@ std::string class_path(std::string_view name) {
 /// Where a line is written.
 struct Scope {
     std::string path;
-    std::string module;     // `api/v1`
-    std::string controller; // of a `resources`, or `controller :x do`
+    std::string module;     // `api/v1`; kUnread in it: not known
+    std::string controller; // of a `resources`, or `controller :x do`; or kUnread
     std::string member;     // the path of one of them, in a `resources`
     std::string nested;     // the path of what belongs to one of them
     int depth = 0;          // the scopes this one is in
@@ -124,18 +128,24 @@ private:
         return std::nullopt;
     }
 
-    std::vector<std::string> words(TSNode list) const {
-        std::vector<std::string> out;
+    /// `:show`, `[:index, "show"]`, `%i[index show]`, `[]`; nullopt for a list
+    /// only running it says (`ACTIONS`, `[:index, more]`) and for none given.
+    std::optional<std::vector<std::string>> words(TSNode list) const {
         if (auto one = word(list)) {
-            out.push_back(std::move(*one));
-        } else if (!ts_node_is_null(list)) {
-            for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
-                const auto item = ts_node_named_child(list, i);
-                if (auto each = word(item)) {
-                    out.push_back(std::move(*each));
-                } else if (type(item).starts_with("bare_")) { // `%i[index show]`
-                    out.emplace_back(text(item));
-                }
+            return std::vector{std::move(*one)};
+        }
+        if (ts_node_is_null(list) || (type(list) != "array" && type(list) != "symbol_array" &&
+                                      type(list) != "string_array")) {
+            return std::nullopt;
+        }
+        std::vector<std::string> out;
+        for (const auto item : named_children(list)) {
+            if (auto each = word(item)) {
+                out.push_back(std::move(*each));
+            } else if (type(item).starts_with("bare_") && !interpolated(item)) { // `%i[index]`
+                out.emplace_back(text(item));
+            } else if (!ts_node_is_extra(item)) { // a comment says none
+                return std::nullopt;
             }
         }
         return out;
@@ -175,15 +185,28 @@ private:
         return {};
     }
 
+    /// An option's word: kUnread when it is given but only running it says
+    /// which, nullopt when it is not given.
+    std::optional<std::string> given(const Arguments& args, std::string_view name) const {
+        const auto value = option(args, name);
+        if (ts_node_is_null(value)) {
+            return std::nullopt;
+        }
+        return word(value).value_or(std::string(kUnread));
+    }
+
     static std::string under(const std::string& module, const std::string& name) {
         return module.empty() || name.empty() ? module + name : module + "/" + name;
     }
 
     void serve(TSNode call, TSNode named, ServedPath one, const Scope& in,
                const std::string& controller) {
-        if (!one.action.empty() && !controller.empty()) {
+        // `to: '/pages#about'`: from the top, whatever namespace it is in.
+        const auto path =
+            controller.starts_with('/') ? controller.substr(1) : under(in.module, controller);
+        if (!one.action.empty() && !controller.empty() && path.find(kUnread) == std::string::npos) {
             std::ranges::replace(one.action, '-', '_');
-            one.controller = "::" + class_path(under(in.module, controller)) + "Controller";
+            one.controller = "::" + class_path(path) + "Controller";
         } else {
             one.action.clear();
         }
@@ -217,9 +240,12 @@ private:
         } else if (name == "root") {
             auto to = option(args, "to");
             to = ts_node_is_null(to) && !args.plain.empty() ? args.plain.front() : to;
-            if (const auto action = word(to)) {
-                point(node, {}, {.method = "GET", .path = join_paths(in.path, {})}, *action, in);
-            }
+            auto there = in;
+            there.controller = given(args, "controller").value_or(in.controller);
+            // `to: proc { }`, `redirect('/x')`: `/` is served, by what only running it says.
+            const auto target = ts_node_is_null(to) ? word(option(args, "action")) : word(to);
+            point(node, {}, {.method = "GET", .path = join_paths(in.path, {})}, target.value_or(""),
+                  there);
         } else if (name == "resources" || name == "resource") {
             resources(node, name == "resource", args, body, in);
         } else if (name == "namespace" || name == "scope" || name == "controller") {
@@ -248,16 +274,16 @@ private:
 
     void verb(TSNode node, std::string_view name, const Arguments& args, const Scope& in) {
         std::string method = http_method(name);
-        if (const auto via = words(option(args, "via")); !via.empty()) {
+        if (const auto via = words(option(args, "via")); via && !via->empty()) {
             method.clear();
-            for (const auto& each : via) {
+            for (const auto& each : *via) {
                 method += (method.empty() ? "" : "|") + http_method(each);
             }
         }
         const auto on = word(option(args, "on"));
         const auto to = word(option(args, "to"));
         const auto action = word(option(args, "action"));
-        const auto controller = word(option(args, "controller"));
+        const auto controller = given(args, "controller");
         // `to: proc { }`, `action: "#{x}"`: a route, served by what only running it says.
         const bool unread = (!ts_node_is_null(option(args, "to")) && !to) ||
                             (!ts_node_is_null(option(args, "action")) && !action);
@@ -273,8 +299,8 @@ private:
         };
         for (const auto& [key, value] : args.pairs) { // `get "/y" => "pages#y"`
             if (type(key) == "string") {
-                if (const auto path = word(key), target = word(value); path && target) {
-                    add(key, *path, *target);
+                if (const auto path = word(key)) { // `=> redirect("/z")`: served, by nothing known
+                    add(key, *path, word(value).value_or(""));
                 }
             }
         }
@@ -290,8 +316,8 @@ private:
             auto bare = std::string_view(*path);
             bare.remove_prefix(bare.starts_with('/') ? 1 : 0);
             const auto slash = bare.find('/');
-            if (slash == std::string_view::npos && in.controller.empty() && in.path.size() > 1 &&
-                in.path.find_first_of(":*(") == std::string::npos) {
+            if (slash == std::string_view::npos && in.controller.empty() && !controller &&
+                in.path.size() > 1 && in.path.find_first_of(":*(") == std::string::npos) {
                 // `namespace :users do get :index`: the path says it, `users#index`.
                 auto root = in;
                 root.module.clear();
@@ -311,6 +337,17 @@ private:
     void resources(TSNode node, bool one, const Arguments& args, TSNode body, const Scope& in) {
         const auto only = words(option(args, "only"));
         const auto except = words(option(args, "except"));
+        // `only: []`, `only: :none`: what is nested in it, and no route of its own.
+        // `only: ACTIONS`: which routes are its own only running it says.
+        const bool none =
+            (!ts_node_is_null(option(args, "only")) && !only) ||
+            (!ts_node_is_null(option(args, "except")) && !except) ||
+            (only && (only->empty() || std::ranges::find(*only, "none") != only->end()));
+        const auto path = given(args, "path");
+        const auto param = given(args, "param");
+        if (path == kUnread || param == kUnread) {
+            return; // `path: "u#{x}"`: where it and what it nests are, only running it says
+        }
         const auto base = in.member.empty() || in.path == in.member ? in.path : in.nested;
         for (const auto at : args.plain) {
             const auto name = word(at);
@@ -318,21 +355,19 @@ private:
                 continue;
             }
             auto there = in;
-            there.module = under(in.module, word(option(args, "module")).value_or(""));
-            there.controller =
-                word(option(args, "controller")).value_or(one ? plural(*name) : *name);
-            there.path = join_paths(base, word(option(args, "path")).value_or(*name));
-            const auto id = word(option(args, "param")).value_or("id");
+            there.module = under(in.module, given(args, "module").value_or(""));
+            there.controller = given(args, "controller").value_or(one ? plural(*name) : *name);
+            there.path = join_paths(base, path.value_or(*name));
+            const auto id = param.value_or("id");
             there.member = one ? there.path : there.path + "/:" + id;
             there.nested = one ? there.path : there.path + "/:" + singular(*name) + "_" + id;
-            // `only: []`, `only: :none`: what is nested in it, and no route of its own.
-            const bool none = std::ranges::find(only, "none") != only.end() ||
-                              (only.empty() && text(option(args, "only")).starts_with('['));
-            auto served = resource_routes("rails", there.path, only, except);
-            for (auto& r : none ? std::vector<ServedPath>{} : served) {
-                if (const auto place = r.path.find("/:id"); place != std::string::npos) {
-                    r.path.replace(place, 4, one ? std::string{} : "/:" + id);
-                }
+            const std::vector<std::string> nothing;
+            auto served =
+                none ? std::vector<ServedPath>{}
+                     : resource_routes("rails", there.path, one ? "" : "/:" + id,
+                                       only ? std::optional(std::span(*only)) : std::nullopt,
+                                       except.value_or(nothing));
+            for (auto& r : served) {
                 if (one && r.action == "index") {
                     continue; // there is one of it: no list
                 }
@@ -344,12 +379,18 @@ private:
 
     void inner(std::string_view name, const Arguments& args, TSNode body, const Scope& in) {
         auto there = in;
-        const auto first = args.plain.empty() ? std::nullopt : word(args.plain.front());
+        auto first = args.plain.empty() ? std::nullopt : word(args.plain.front());
         if (!args.plain.empty() && !first) {
-            return; // `scope(prefix) do`: the paths under it are not known
+            if (name != "controller") {
+                return; // `scope(prefix) do`: the paths under it are not known
+            }
+            first = std::string(kUnread); // `controller pick() do`: the paths are, not whose
         }
-        auto path = word(option(args, "path"));
-        auto module = word(option(args, "module"));
+        auto path = given(args, "path");
+        if (path == kUnread) {
+            return; // `scope path: "/#{tenant}" do`
+        }
+        auto module = given(args, "module");
         if (name == "namespace") {
             path = path ? path : first;
             module = module ? module : first;
@@ -358,7 +399,7 @@ private:
         } else {
             there.controller = first.value_or("");
         }
-        if (const auto controller = word(option(args, "controller"))) {
+        if (const auto controller = given(args, "controller")) {
             there.controller = *controller;
         }
         const auto base = in.member.empty() || in.path == in.member ? in.path : in.nested;

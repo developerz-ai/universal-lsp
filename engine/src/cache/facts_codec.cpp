@@ -344,7 +344,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, f.routes.controller, routes, "routes.controller");
     read_column(in, f.routes.action, routes, "routes.action");
     read_column(in, f.routes.exact, routes, "routes.exact");
-    detail::check_definitions(in, f.routes.def, defs, "a route's");
+    detail::check_routes(in, f);
     detail::check_definitions(in, f.routes.handler, defs, "a route's handler's");
 
     columns::get_column(in, f.bindings.name);

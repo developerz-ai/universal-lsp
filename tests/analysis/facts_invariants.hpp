@@ -78,6 +78,11 @@ struct FactsChecker {
     }
 
     void all() const {
+        // A column only some languages fill is absent or has a cell per row: the
+        // cache refuses anything between.
+        for (const auto rows : {f.defs.block.size(), f.defs.static_parameters.size()}) {
+            EXPECT_TRUE(rows == 0 || rows == f.defs.size()) << rows << " of " << f.defs.size();
+        }
         for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
             range(f.defs.range[d], "def range");
             range(f.defs.name_range[d], "def name range");

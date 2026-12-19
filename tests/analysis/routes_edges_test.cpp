@@ -21,7 +21,7 @@ TEST(RouteEdges, ACommentInAListOfActionsNamesNoneOfThem) {
                       {"routes/web.php",
                        "<?php\nuse App\\U;\n"
                        "Route::resource('users', U::class)->only(['index', /* 'show', */]);\n"}}),
-              "GET /users -> app/U.php:App::U::index\n");
+              "GET /users ~ app/U.php:App::U::index\n");
     EXPECT_EQ(served({{"lib/router.ex", "defmodule MyWeb.Router do\n"
                                         "  scope \"/\", MyWeb do\n"
                                         "    resources \"/posts\", PostController,\n"
@@ -29,7 +29,7 @@ TEST(RouteEdges, ACommentInAListOfActionsNamesNoneOfThem) {
                                         "  end\nend\n"},
                       {"lib/post.ex", "defmodule MyWeb.PostController do\n"
                                       "  def index(c, p), do: c\n  def show(c, p), do: c\nend\n"}}),
-              "GET /posts -> lib/post.ex:MyWeb.PostController.index\n");
+              "GET /posts ~ lib/post.ex:MyWeb.PostController.index\n");
     EXPECT_EQ(served({{"app/users_controller.rb",
                        "class UsersController\n  def index; end\n  def show; end\nend\n"},
                       {"config/routes.rb", "Rails.application.routes.draw do\n"

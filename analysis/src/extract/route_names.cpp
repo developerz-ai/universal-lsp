@@ -131,7 +131,8 @@ std::string singular(std::string_view word) {
 }
 
 std::vector<ServedPath> resource_routes(std::string_view convention, std::string_view path,
-                                        std::span<const std::string> only,
+                                        std::optional<std::string_view> member,
+                                        std::optional<std::span<const std::string>> only,
                                         std::span<const std::string> except) {
     const bool laravel = convention.starts_with("laravel");
     const bool api = convention == "laravel.api";
@@ -141,16 +142,19 @@ std::vector<ServedPath> resource_routes(std::string_view convention, std::string
     // Laravel names the parameter after the resource: `photos/{photo}`.
     auto last = std::string(path.substr(path.rfind('/') + 1));
     std::ranges::replace(last, '-', '_');
-    const auto id = laravel ? "{" + singular(last) + "}" : std::string(":id");
+    const auto id = member    ? std::string(*member)
+                    : laravel ? "/{" + singular(last) + "}"
+                              : std::string("/:id");
     std::vector<ServedPath> out;
     for (const auto& s : all) {
-        if ((!only.empty() && !listed(only, s.action)) || listed(except, s.action) ||
+        if ((only && !listed(*only, s.action)) || listed(except, s.action) ||
             (api && (s.action == "create" || s.action == "edit"))) {
             continue;
         }
+        // The member's part goes in the action's own, not in what is before it.
         std::string below(s.below);
-        if (const auto at = below.find(":id"); at != std::string::npos) {
-            below.replace(at, 3, id);
+        if (const auto at = below.find("/:id"); at != std::string::npos) {
+            below.replace(at, 4, id);
         }
         out.push_back({.method = std::string(s.method),
                        .path = join_paths(path, below),

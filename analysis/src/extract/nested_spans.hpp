@@ -40,6 +40,16 @@ private:
     std::uint64_t checks_ = 0;
 };
 
+/// For each of `items`, in source order, the indexes of the `regions` that hold
+/// it, lowest first; an empty region holds nothing. One sweep: what is open is
+/// only ever what holds the last region opened.
+struct Holders {
+    std::vector<std::vector<std::uint32_t>> of; // per item
+    std::uint64_t checks = 0;                   // regions looked at: the work
+};
+
+Holders holders(std::span<const Span> regions, std::span<const Span> items);
+
 } // namespace ulsp::analysis::extract::detail
 
 #endif // ULSP_ANALYSIS_SRC_EXTRACT_NESTED_SPANS_HPP

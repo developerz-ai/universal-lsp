@@ -1,8 +1,10 @@
 // Which files the patterns of routes are run on (parse/route_patterns.hpp).
 #include "analysis/parse/route_patterns.hpp"
+#include "routes_served.hpp"
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <string>
 
 namespace {
@@ -78,6 +80,52 @@ TEST(RoutePatterns, ACommentOrABlankInsideTheSyntaxHidesNoRoute) {
     EXPECT_TRUE(found("app .get('/", "app /*" + std::string(2000, ' ') + "*/ .get('/x')"));
     EXPECT_TRUE(found("app .get('/", "app // " + std::string(2000, 'x') + "\n.get('/x')"));
     EXPECT_FALSE(found("app .get('/", "app // x"));
+}
+
+TEST(RoutePatterns, OnlyCapturesAndPredicatesCountNotCommentsOrStrings) {
+    const auto s = split_route_patterns("(a ; was @route.path\n) @reference.call\n"
+                                        "(b \"@route.x\") @reference.call\n");
+    EXPECT_TRUE(s.routes.empty());
+    EXPECT_EQ(s.rest,
+              "(a ; was @route.path\n) @reference.call\n(b \"@route.x\") @reference.call\n");
+    // A commented-out gate is none: the pattern runs everywhere.
+    const auto gate = split_route_patterns("(b) @definition.route\n"
+                                           "; (#set! route.text \"never\")\n");
+    EXPECT_TRUE(gate.text.found_in("app.get('/x')"));
+    const auto real =
+        split_route_patterns("((b) @definition.route (#set! route.text \"get ; x\"))\n");
+    EXPECT_TRUE(real.text.found_in("get ;"));
+    EXPECT_FALSE(real.text.found_in("app.post('/x')"));
+}
+
+TEST(RoutePatterns, ADecoratorsDotsMayHaveBlanksAround) {
+    const auto found = [](std::string_view spec, std::string_view source) {
+        RouteText text;
+        text.need(spec);
+        return text.found_in(source);
+    };
+    EXPECT_TRUE(found("@.get (\"/", "@app. get(\"/x\")"));
+    EXPECT_TRUE(found("@.get (\"/", "@ app .get(\"/x\")"));
+    EXPECT_TRUE(found("@.get (\"/", "@app\\\n  .get(\"/x\")"));
+    EXPECT_FALSE(found("@.get (\"/", "@app(x).get(\"/x\")"));
+    EXPECT_FALSE(found("@.get (\"/", "@app\nx.get(\"/x\")"));
+    // The query finds what the gate lets through.
+    EXPECT_EQ(
+        ulsp::analysis::test::served({{"main.py", "from fastapi import FastAPI\napp = FastAPI()\n"
+                                                  "@app. get(\"/x\")\ndef x():\n    pass\n"}}),
+        "GET /x -> main.py:x\n");
+}
+
+TEST(RoutePatterns, ALongChainIsReadOnce) {
+    RouteText text;
+    text.need("@.get (\"/");
+    std::string chain = "obj";
+    for (int i = 0; i < 50'000; ++i) {
+        chain += ".get";
+    }
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_FALSE(text.found_in(chain));
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds{1});
 }
 
 TEST(RoutePatterns, APatternThatSaysNothingIsAlwaysRun) {

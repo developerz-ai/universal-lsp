@@ -2,6 +2,7 @@
 // is made from and mounted on in this file, and what that puts before its paths
 // (routes.hpp).
 #include "collector_nodes.hpp"
+#include "nested_spans.hpp"
 #include "routes.hpp"
 
 #include <algorithm>
@@ -155,34 +156,12 @@ std::string Routes::router_prefix(TSNode on, std::uint32_t at, bool self, int de
 }
 
 std::vector<std::vector<std::uint32_t>> Routes::holders(std::span<const Span> regions) const {
-    std::vector<std::uint32_t> order;
-    for (std::uint32_t i = 0; i < regions.size(); ++i) {
-        if (!regions[i].empty()) {
-            order.push_back(i);
-        }
+    std::vector<Span> at; // routes_ are in document order
+    at.reserve(routes_.size());
+    for (const auto& r : routes_) {
+        at.push_back(span_of(r.node));
     }
-    // Outer before inner: a region opens before those in it.
-    std::ranges::stable_sort(
-        order, {}, [&](std::uint32_t i) { return std::pair{regions[i].begin, ~regions[i].end}; });
-    std::vector<std::vector<std::uint32_t>> out(routes_.size());
-    std::vector<std::uint32_t> open; // regions that begin before the route: each in the last
-    std::size_t next = 0;
-    for (std::size_t r = 0; r < routes_.size(); ++r) { // routes_ are in document order
-        const auto at = ts_node_start_byte(routes_[r].node);
-        for (; next < order.size() && regions[order[next]].begin <= at; ++next) {
-            open.push_back(order[next]);
-        }
-        while (!open.empty() && regions[open.back()].end <= at) {
-            open.pop_back(); // ends before this route, and so before every later one
-        }
-        for (const auto i : open) {
-            if (contains(regions[i], routes_[r].node)) {
-                out[r].push_back(i);
-            }
-        }
-        std::ranges::sort(out[r]); // in the order the prefixes are written
-    }
-    return out;
+    return detail::holders(regions, at).of; // in the order the prefixes are written
 }
 
 } // namespace ulsp::analysis::extract::detail

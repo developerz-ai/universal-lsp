@@ -157,9 +157,13 @@ private:
 std::vector<RawRoute> rails_routes(TSNode block, std::string_view source);
 
 /// The seven routes `resources` stands for, by convention: `rails`, `phoenix`
-/// or `laravel` (and `laravel.api`). `path` is the collection's.
+/// or `laravel` (and `laravel.api`). `path` is the collection's; `member` what
+/// stands for one of it after that (`/:slug`, `""` for a singular resource),
+/// nullopt for the convention's own. `only` absent is every action; given and
+/// empty, none.
 std::vector<ServedPath> resource_routes(std::string_view convention, std::string_view path,
-                                        std::span<const std::string> only,
+                                        std::optional<std::string_view> member,
+                                        std::optional<std::span<const std::string>> only,
                                         std::span<const std::string> except);
 
 /// `/a/` and `b` as `/a/b`; a regular expression (`^users/$`) stays as it is.

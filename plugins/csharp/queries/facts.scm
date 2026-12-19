@@ -100,25 +100,61 @@
   (attribute_argument_list
     . (attribute_argument
       (string_literal) @route.path.whole (#match? @route.path.whole "^.~?/")))) @route.part
+; An action's [Route("x")] beside its verb, in its list or another, either side;
+; `/x` or `~/x` stands alone.
 (method_declaration
   (attribute_list
     (attribute name: (identifier) @_v (#any-of? @_v "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")) @route.part)
   (attribute_list
     (attribute
-      name: (identifier) @_r (#eq? @_r "Route")
-      (attribute_argument_list . (attribute_argument (string_literal) @route.path)))))
+    name: (identifier) @_r (#eq? @_r "Route")
+    (attribute_argument_list . (attribute_argument (string_literal) @route.path)))))
 (method_declaration
   (attribute_list
     (attribute
-      name: (identifier) @_r (#eq? @_r "Route")
-      (attribute_argument_list . (attribute_argument (string_literal) @route.path))))
+    name: (identifier) @_r (#eq? @_r "Route")
+    (attribute_argument_list . (attribute_argument (string_literal) @route.path))))
   (attribute_list
     (attribute name: (identifier) @_v (#any-of? @_v "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")) @route.part))
+(attribute_list
+  (attribute name: (identifier) @_v (#any-of? @_v "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")) @route.part
+  (attribute
+    name: (identifier) @_r (#eq? @_r "Route")
+    (attribute_argument_list . (attribute_argument (string_literal) @route.path))))
+(attribute_list
+  (attribute
+    name: (identifier) @_r (#eq? @_r "Route")
+    (attribute_argument_list . (attribute_argument (string_literal) @route.path)))
+  (attribute name: (identifier) @_v (#any-of? @_v "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")) @route.part)
+(method_declaration
+  (attribute_list
+    (attribute name: (identifier) @_v (#any-of? @_v "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")) @route.part)
+  (attribute_list
+    (attribute
+    name: (identifier) @_r (#eq? @_r "Route")
+    (attribute_argument_list . (attribute_argument (string_literal) @route.path.whole (#match? @route.path.whole "^.~?/"))))))
+(method_declaration
+  (attribute_list
+    (attribute
+    name: (identifier) @_r (#eq? @_r "Route")
+    (attribute_argument_list . (attribute_argument (string_literal) @route.path.whole (#match? @route.path.whole "^.~?/")))))
+  (attribute_list
+    (attribute name: (identifier) @_v (#any-of? @_v "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")) @route.part))
+(attribute_list
+  (attribute name: (identifier) @_v (#any-of? @_v "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")) @route.part
+  (attribute
+    name: (identifier) @_r (#eq? @_r "Route")
+    (attribute_argument_list . (attribute_argument (string_literal) @route.path.whole (#match? @route.path.whole "^.~?/")))))
+(attribute_list
+  (attribute
+    name: (identifier) @_r (#eq? @_r "Route")
+    (attribute_argument_list . (attribute_argument (string_literal) @route.path.whole (#match? @route.path.whole "^.~?/"))))
+  (attribute name: (identifier) @_v (#any-of? @_v "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")) @route.part)
 (class_declaration
   (attribute_list
     (attribute
-      name: (identifier) @_r (#eq? @_r "Route")
-      (attribute_argument_list . (attribute_argument (string_literal) @route.path))))) @route.prefix
+    name: (identifier) @_r (#eq? @_r "Route")
+    (attribute_argument_list . (attribute_argument (string_literal) @route.path))))) @route.prefix
 ; Minimal APIs: app.MapGet("/users/{id}", show), on a MapGroup("/users") too.
 (invocation_expression
   function: (member_access_expression
@@ -134,6 +170,16 @@
         (lambda_expression)
       ])) @definition.route
   (#set! route.text "MapGet|MapPost|MapPut|MapPatch|MapDelete ("))
+; app.MapGroup("/api").MapGet("/items", Show): the group goes before the route.
+; Only the nearest: a group of a group written inline gives its own prefix alone.
+(invocation_expression
+  function: (member_access_expression
+    expression: (invocation_expression
+      function: (member_access_expression
+        name: (identifier) @_g (#eq? @_g "MapGroup"))
+      arguments: (argument_list . (argument (string_literal) @route.path)))
+    name: (identifier) @_m
+      (#any-of? @_m "MapGet" "MapPost" "MapPut" "MapPatch" "MapDelete"))) @route.prefix
 (variable_declarator
   name: (identifier) @route.binds
   (invocation_expression

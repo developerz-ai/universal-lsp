@@ -168,7 +168,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         }
         const auto count = owned ? rows.emitted_count[stack.back()] : 1U;
         for (std::uint32_t i = 0; i < count; ++i) {
-            f.refs.context.push_back(r.context);
+            f.refs.context.push_back(context);
             f.refs.name.push_back(name);
             rows.ref_nodes.push_back(r.name);
             f.refs.range.push_back(range);

@@ -171,8 +171,9 @@ What a web framework serves is a symbol of kind `route`, named by method and pat
 handle is taken. Its `calls` edge leads to the function that serves it, so
 `relations` of a handler lists its routes, `impact` of anything below one ends at the
 routes affected, and `path` goes from a route to a function. An action found by a
-naming convention (Rails `users#show`) is a `heuristic` edge. `rename` refuses a
-route: its name is no identifier. What is read of each framework, and what is not:
+naming convention (Rails `users#show`, a `resources` route's action) is a `heuristic`
+edge: `relations`, `impact` and `path` follow it only with `allow_heuristic: true`.
+`rename` refuses a route: its name is no identifier. What is read of each framework, and what is not:
 [Routes](../plugins/authoring.md#routes).
 
 ## `explore` layout (a public contract, ADR 0012)

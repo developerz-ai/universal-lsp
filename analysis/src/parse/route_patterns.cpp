@@ -67,17 +67,57 @@ void skip_blanks(std::string_view& rest) {
     }
 }
 
-/// The value `pattern` sets for `route.text`, its escapes read.
-std::optional<std::string> needed_text(std::string_view pattern) {
-    constexpr std::string_view key = "#set! route.text \"";
-    const auto at = pattern.find(key);
-    if (at == std::string_view::npos) {
-        return std::nullopt;
-    }
+/// A query string that starts `rest`, its escapes read; `rest` is left past it.
+std::string read_string(std::string_view& rest) {
     std::string out;
-    for (auto i = at + key.size(); i < pattern.size() && pattern[i] != '"'; ++i) {
-        i += pattern[i] == '\\' && i + 1 < pattern.size() ? 1U : 0U;
-        out += pattern[i];
+    std::size_t i = 1;
+    for (; i < rest.size() && rest[i] != '"'; ++i) {
+        i += rest[i] == '\\' && i + 1 < rest.size() ? 1U : 0U;
+        out += rest[i];
+    }
+    rest.remove_prefix(std::min(i + 1, rest.size()));
+    return out;
+}
+
+/// What a pattern's own syntax says of routes: its captures and its
+/// `(#set! route.text "...")`, not what a `;` comment or a string holds.
+struct OfRoutes {
+    bool makes = false; // captures what finds a route by itself
+    bool adds = false;  // captures some other `@route.*`
+    std::optional<std::string> text;
+};
+
+OfRoutes read_pattern(std::string_view rest) {
+    OfRoutes out;
+    while (!rest.empty()) {
+        const char c = rest.front();
+        if (c == '"') {
+            (void)read_string(rest);
+        } else if (c == ';') {
+            rest.remove_prefix(std::min(rest.find('\n'), rest.size()));
+        } else if (c == '@') {
+            rest.remove_prefix(1);
+            std::size_t end = 0;
+            while (end < rest.size() && in_capture_name(rest[end])) {
+                ++end;
+            }
+            const auto name = rest.substr(0, end);
+            out.makes = out.makes || name == "definition.route" || name == "route.rails";
+            out.adds = out.adds || name.starts_with("route.");
+            rest.remove_prefix(end);
+        } else if (c == '#' && rest.starts_with("#set!")) {
+            rest.remove_prefix(5);
+            skip_blanks(rest);
+            if (rest.starts_with("route.text") && rest.size() > 10 && is_space(rest[10])) {
+                rest.remove_prefix(10);
+                skip_blanks(rest);
+                if (rest.starts_with('"')) {
+                    out.text = read_string(rest);
+                }
+            }
+        } else {
+            rest.remove_prefix(1);
+        }
     }
     return out;
 }
@@ -112,7 +152,8 @@ void RouteText::need(std::string_view spec) {
     });
 }
 
-bool RouteText::stands(std::string_view source, std::size_t start, const Word& word) {
+bool RouteText::stands(std::string_view source, std::size_t start, const Word& word,
+                       bool decorated) {
     const auto before = start == 0 ? '\0' : source[start - 1];
     switch (word.place) {
     case Place::after: { // `@ GET`, `#[ get(`: blanks may stand between
@@ -121,13 +162,8 @@ bool RouteText::stands(std::string_view source, std::size_t start, const Word& w
     }
     case Place::no_member:
         return before != '.';
-    case Place::decorator: {
-        auto at = start;
-        while (at != 0 && (word_char(source[at - 1]) || source[at - 1] == '.')) {
-            --at;
-        }
-        return before == '.' && at != 0 && source[at - 1] == '@';
-    }
+    case Place::decorator:
+        return decorated;
     case Place::anywhere:
     case Place::ending:
         break;
@@ -165,11 +201,28 @@ bool RouteText::found_in(std::string_view source) const {
     if (always_) {
         return true;
     }
+    // Where the scan is in a decorator's chain, `@ app . get`: kept going
+    // forwards, so a long chain is read once, not again from each of its words.
+    enum class Chain : std::uint8_t { none, at, word, dot };
+    auto chain = Chain::none;
     for (std::size_t at = 0; at < source.size();) {
         if (!word_char(source[at])) {
-            ++at;
+            const char c = source[at++];
+            if (c == '@') {
+                chain = Chain::at;
+            } else if (c == '.') {
+                chain = chain == Chain::word ? Chain::dot : Chain::none;
+            } else if (c == '\\' && source.substr(at).starts_with('\n')) {
+                ++at; // a line continued
+            } else if (c == '\\' && source.substr(at).starts_with("\r\n")) {
+                at += 2;
+            } else if (c != ' ' && c != '\t') {
+                chain = Chain::none;
+            }
             continue;
         }
+        const bool decorated = chain == Chain::dot;
+        chain = chain == Chain::at || chain == Chain::dot ? Chain::word : Chain::none;
         const auto start = at;
         while (at < source.size() && word_char(source[at])) {
             ++at;
@@ -181,7 +234,7 @@ bool RouteText::found_in(std::string_view source) const {
         const auto word = source.substr(start, at - start);
         for (const auto& w : words) {
             const bool named = w.place == Place::ending ? word.ends_with(w.text) : word == w.text;
-            if (named && stands(source, start, w) && follows(source, at, w)) {
+            if (named && stands(source, start, w, decorated) && follows(source, at, w)) {
                 return true;
             }
         }
@@ -198,17 +251,15 @@ RouteSplit split_route_patterns(std::string_view query) {
             return {.rest = std::string(query), .routes = {}, .text = {}};
         }
         // What only adds to a route finds none by itself.
-        const bool makes = pattern.find("@definition.route") != std::string_view::npos ||
-                           pattern.find("@route.rails") != std::string_view::npos;
-        const bool of_route = makes || pattern.find("@route.") != std::string_view::npos;
-        if (makes) {
-            if (const auto text = needed_text(pattern)) {
-                out.text.need(*text);
+        const auto of = read_pattern(pattern);
+        if (of.makes) {
+            if (of.text) {
+                out.text.need(*of.text);
             } else {
                 out.text.need_all();
             }
         }
-        auto& part = of_route ? out.routes : out.rest;
+        auto& part = of.makes || of.adds ? out.routes : out.rest;
         part += pattern;
         part += '\n';
     }

@@ -185,7 +185,7 @@ private:
         explicit Rows(std::pmr::memory_resource* scratch)
             : by_name_span(scratch), by_node_span(scratch), kept(scratch), ranges(scratch),
               emitted(scratch), emitted_count(scratch), member_rows(scratch), def_nodes(scratch),
-              ref_nodes(scratch), ordinals(scratch) {}
+              ref_nodes(scratch), ordinals(scratch), line_starts(scratch) {}
 
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_name_span; // span_key -> `kept`
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_node_span;
@@ -199,6 +199,7 @@ private:
         std::pmr::vector<TSNode> def_nodes;                             // per row
         std::pmr::vector<TSNode> ref_nodes;                             // per row
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> ordinals; // by definition_key
+        std::pmr::vector<std::uint32_t> line_starts; // of the source, once a route asks
     };
 
     TSNode package_{};

@@ -79,7 +79,7 @@
 (singleton_class body: (body_statement
   (call
     !receiver
-    method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+    method: (identifier) @_m (#any-of? @_m "include" "prepend")
     arguments: (argument_list
       [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.singleton))
 ; One under a condition there is no class's either.
@@ -232,8 +232,10 @@
   right: (string) @literal.sql_table)
 
 ; Routes. Rails: what `routes.draw do ... end` says, read by Rails' own rules
-; (analysis/src/extract/rails_routes.cpp). Sinatra, Grape: get "/users/:id" do.
+; (analysis/src/extract/rails_routes.cpp); a `draw` on anything else
+; (`canvas.draw do`) is no router's. Sinatra, Grape: get "/users/:id" do.
 (call
+  receiver: [(call method: (identifier) @_r) (identifier) @_r] (#eq? @_r "routes")
   method: (identifier) @_d (#eq? @_d "draw")
   block: (_) @route.rails
   (#set! route.text "draw do {"))

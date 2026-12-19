@@ -5,6 +5,8 @@
 #include "def_attributes.hpp"
 #include "interner.hpp"
 
+#include <algorithm>
+#include <span>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
@@ -13,12 +15,13 @@ namespace ulsp::analysis::extract::detail {
 namespace {
 
 /// The source line a route starts on: `app.get("/users", show)`, whichever part
-/// of it the route encloses.
-Span line_of(TSNode node, std::string_view source) {
+/// of it the route encloses. `starts` is where each line of `source` begins:
+/// found once, not again from each of many routes on one long line.
+Span line_of(TSNode node, std::string_view source, std::span<const std::uint32_t> starts) {
     const auto at = ts_node_start_byte(node);
-    const auto before = source.rfind('\n', at == 0 ? 0 : at - 1);
-    auto begin = at == 0 || before == std::string_view::npos ? 0 : before + 1;
-    const auto end = std::min(source.find('\n', at), source.size());
+    const auto next = std::ranges::upper_bound(starts, at);
+    const auto begin = *(next - 1);
+    const auto end = next == starts.end() ? static_cast<std::uint32_t>(source.size()) : *next - 1;
     const auto text = source.substr(begin, end - begin);
     const auto first = text.find_first_not_of(" \t");
     const auto last = text.find_last_not_of(" \t\r");
@@ -70,6 +73,14 @@ void Collector::add_route(FileFacts& f, Interner& intern, Rows& rows, std::uint3
     const RawDef& d = *rows.kept[i];
     auto& defs = f.defs;
     const auto first = static_cast<std::uint32_t>(defs.size());
+    if (rows.line_starts.empty()) {
+        rows.line_starts.push_back(0);
+        for (auto at = source_.find('\n'); at != std::string_view::npos;
+             at = source_.find('\n', at + 1)) {
+            rows.line_starts.push_back(static_cast<std::uint32_t>(at + 1));
+        }
+    }
+    const auto signature = line_of(d.node, source_, rows.line_starts);
     for (const auto& one : d.route->served) {
         const auto name = intern(one.method + " " + one.path);
         defs.kind.push_back(DefKind::route);
@@ -78,7 +89,7 @@ void Collector::add_route(FileFacts& f, Interner& intern, Rows& rows, std::uint3
         defs.qualified_name.push_back(name);
         defs.range.push_back(rows.ranges[i]);
         defs.name_range.push_back(range_of(d.name));
-        defs.signature.push_back(line_of(d.node, source_));
+        defs.signature.push_back(signature);
         defs.doc.emplace_back();
         defs.visibility.push_back(Visibility::unspecified);
         defs.modifiers.push_back(0);
@@ -87,6 +98,9 @@ void Collector::add_route(FileFacts& f, Interner& intern, Rows& rows, std::uint3
         defs.type.emplace_back();
         if (f.language == "java") {
             defs.static_parameters.emplace_back();
+        }
+        if (f.language == "rust") {
+            defs.block.emplace_back(); // what sees a route is no question asked
         }
         if (!one.controller.empty()) {
             f.routes.def.push_back(static_cast<std::uint32_t>(defs.size() - 1));

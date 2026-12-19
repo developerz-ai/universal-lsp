@@ -276,9 +276,9 @@ TEST(Routes, LaravelAndSymfony) {
         "GET /list -> app/Http/UserController.php:App\\Http::UserController::index\n"
         "GET /old ~ app/Http/UserController.php:App\\Http::UserController::show\n"
         "GET /ping -> app/Http/Ping.php:App\\Http::Ping::__invoke\n"
-        "GET /users -> app/Http/UserController.php:App\\Http::UserController::index\n"
+        "GET /users ~ app/Http/UserController.php:App\\Http::UserController::index\n"
         "GET /users/{id} -> app/Http/UserController.php:App\\Http::UserController::show\n"
-        "GET /users/{user} -> app/Http/UserController.php:App\\Http::UserController::show\n"
+        "GET /users/{user} ~ app/Http/UserController.php:App\\Http::UserController::show\n"
         "GET|POST /m -> app/Http/UserController.php:App\\Http::UserController::index\n"
         "POST /admin/x -> routes/web.php:helper\n");
     EXPECT_EQ(served({{"C.php", "<?php\n#[Route('/shop')]\nclass C {\n"
@@ -301,7 +301,7 @@ TEST(Routes, Phoenix) {
                                       "  def show(conn, _), do: conn\nend\n"},
                       {"lib/post.ex", "defmodule MyWeb.PostController do\n"
                                       "  def index(conn, _), do: conn\nend\n"}}),
-              "GET /api/posts -> lib/post.ex:MyWeb.PostController.index\n"
+              "GET /api/posts ~ lib/post.ex:MyWeb.PostController.index\n"
               "GET /api/users/:id -> lib/user.ex:MyWeb.UserController.show\n");
 }
 

@@ -289,9 +289,13 @@ void Routes::serve(RawRoute& route, std::span<const std::uint32_t> around,
             route.served.push_back(std::move(one));
             continue;
         }
-        for (auto& r :
-             resource_routes(route.resources, one.path, words(route.only), words(route.except))) {
+        // `->only([])`: none. Absent: all of them.
+        const auto only = words(route.only);
+        const auto listed = route.only.empty() ? std::nullopt : std::optional(std::span(only));
+        for (auto& r : resource_routes(route.resources, one.path, std::nullopt, listed,
+                                       words(route.except))) {
             name_controller(route, named, r);
+            r.exact = false; // the source names the controller; its actions, the convention
             route.served.push_back(std::move(r));
         }
     }

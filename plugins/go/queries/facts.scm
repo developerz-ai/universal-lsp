@@ -73,7 +73,8 @@
 ; (`http.HandlerFunc(list)`) by its name; what another call returns serves none,
 ; and `nil` is no handler (ServeMux panics on it).
 ; A ServeMux pattern with a host (`GET api.example.com/x`) keeps it; its method
-; is read from the path only here (`route.servemux`).
+; is read from the path only here (`route.servemux`): any token before a space
+; or tab, as ServeMux reads it (`PROPFIND /dav`).
 (call_expression
   function: (selector_expression
     operand: [[(identifier) @route.on (selector_expression field: (field_identifier) @route.on)] (_)]
@@ -82,7 +83,7 @@
                               "Handle" "HandleFunc"))
   arguments: (argument_list
     . [(interpreted_string_literal) (raw_string_literal)] @route.path
-      (#match? @route.path "^.(/|(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|CONNECT|TRACE) +/)")
+      (#match? @route.path "^.(/|[-!#$%&'*+.^_`|~0-9A-Za-z]+[ \\t]+/)")
     [
       (identifier) @route.handler
       (selector_expression field: (field_identifier) @route.handler)
@@ -95,7 +96,7 @@
     field: (field_identifier) @route.method (#any-of? @route.method "Handle" "HandleFunc"))
   arguments: (argument_list
     . [(interpreted_string_literal) (raw_string_literal)] @route.path.whole
-      (#match? @route.path.whole "^.((GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|CONNECT|TRACE) +)?[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:[0-9]+)?/")
+      (#match? @route.path.whole "^.([-!#$%&'*+.^_`|~0-9A-Za-z]+[ \\t]+)?[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:[0-9]+)?/")
     [
       (identifier) @route.handler
       (selector_expression field: (field_identifier) @route.handler)

@@ -239,11 +239,18 @@ TEST(RouteForms, OnlyAspNetFillsItsTokens) {
               "GET /[action] -> a.py:show\n");
 }
 
-TEST(RouteForms, ServeMuxTakesEveryMethod) {
+TEST(RouteForms, ServeMuxTakesAnyMethodToken) {
     EXPECT_EQ(served({{"main.go", "package main\nfunc tunnel(w W, r R) {}\n"
                                   "func main() {\n  mux.HandleFunc(\"CONNECT /tunnel\", tunnel)\n"
-                                  "  mux.HandleFunc(\"TRACE /t\", tunnel)\n}\n"}}),
-              "CONNECT /tunnel -> main.go:tunnel\nTRACE /t -> main.go:tunnel\n");
+                                  "  mux.HandleFunc(\"TRACE /t\", tunnel)\n"
+                                  "  mux.HandleFunc(\"PROPFIND /dav\", tunnel)\n"
+                                  "  mux.HandleFunc(`GET\t/tab`, tunnel)\n"
+                                  "  mux.HandleFunc(\"PATCH api.example.com/h\", tunnel)\n"
+                                  "  r.GET(\"/a b\", tunnel)\n}\n"}}),
+              "CONNECT /tunnel -> main.go:tunnel\nGET /a b -> main.go:tunnel\n"
+              "GET /tab -> main.go:tunnel\n"
+              "PATCH api.example.com/h -> main.go:tunnel\nPROPFIND /dav -> main.go:tunnel\n"
+              "TRACE /t -> main.go:tunnel\n");
 }
 
 TEST(RouteForms, LaravelControllersOnlyWhereARouteTakesOne) {

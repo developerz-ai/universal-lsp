@@ -343,11 +343,13 @@ void Routes::serve(RawRoute& route, std::span<const std::uint32_t> around,
     }
     for (auto& written : paths) {
         auto method = methods;
-        // Go 1.22: `GET /users/{id}` is the pattern.
-        if (const auto space = written.find(' '); route.servemux && space != std::string::npos &&
-                                                  http_method(written.substr(0, space)) != "ANY") {
-            method = written.substr(0, space);
-            written.erase(0, written.find_first_not_of(' ', space));
+        // Go 1.22: `GET /users/{id}`, `PROPFIND /dav`: a pattern's method is
+        // whatever stands before its first space or tab, as ServeMux reads it;
+        // a path (`/a b`, Gin's) has none.
+        if (const auto gap = written.find_first_of(" \t");
+            route.servemux && gap != std::string::npos && written.find('/') > gap) {
+            method = written.substr(0, gap);
+            written.erase(0, written.find_first_not_of(" \t", gap));
         }
         if (written.starts_with("~/")) { // ASP.NET: from the root
             written.erase(0, 1);

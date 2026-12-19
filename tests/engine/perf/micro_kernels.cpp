@@ -270,7 +270,7 @@ public:
 
     std::uint64_t run() override {
         const auto types =
-            analysis::types::infer(*rules_, ts_tree_root_node(tree_.get()), text_, {});
+            analysis::types::infer(*index_, ts_tree_root_node(tree_.get()), text_, {});
         std::uint64_t sum = types->steps();
         for (const auto& site : types->sites()) {
             sum += types->known(site.type) ? site.span.begin : 0;
@@ -280,7 +280,7 @@ public:
 
 private:
     std::string text_;
-    const analysis::types::TypeRules* rules_ = analysis::types::builtin_type_rules("python");
+    const analysis::types::RuleIndex* index_ = analysis::types::builtin_rule_index("python");
     analysis::parse::TreeHandle tree_ =
         analysis::parse::parse(
             {.language = analysis::parse::LanguageRegistry::builtin().find("python")->ts_language(),

@@ -126,7 +126,7 @@ std::string_view Generator::literal(TSNode n) const {
     std::ranges::transform(prefix, prefix.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     const NodeRule* fallback = nullptr;
-    for (const auto* r : by_node_.find(std::string_view(ts_node_type(n)))->second) {
+    for (const auto* r : index_.all_rows(ts_node_type(n))) {
         if (r->role != Role::literal) {
             continue;
         }
@@ -313,7 +313,7 @@ TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
 }
 
 TermId Generator::operation(TSNode n, int depth) {
-    const auto& rows = by_node_.find(std::string_view(ts_node_type(n)))->second;
+    const auto rows = index_.all_rows(ts_node_type(n));
     const auto field_name = rule(n)->field;
     std::vector<std::string_view> operators;
     for (std::uint32_t i = 0; i < ts_node_child_count(n); ++i) {

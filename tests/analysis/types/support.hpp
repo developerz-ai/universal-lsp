@@ -20,8 +20,8 @@ struct Inferred {
 inline Inferred infer_text(std::string_view id, std::string_view text,
                            std::uint64_t budget = types::kDefaultBudget) {
     const auto& lang = language(id);
-    const auto* rules = types::builtin_type_rules(id);
-    if (rules == nullptr) {
+    const auto* index = types::builtin_rule_index(id);
+    if (index == nullptr) {
         throw core::InvariantError("test::infer_text", "no type rules for " + std::string(id),
                                    "use a Tier 3 language");
     }
@@ -32,7 +32,7 @@ inline Inferred infer_text(std::string_view id, std::string_view text,
                              {})
                     .value();
     auto types =
-        types::infer(*rules, ts_tree_root_node(tree.get()), text, {.budget = budget, .stop = {}});
+        types::infer(*index, ts_tree_root_node(tree.get()), text, {.budget = budget, .stop = {}});
     return {.tree = std::move(tree), .types = std::move(types)};
 }
 

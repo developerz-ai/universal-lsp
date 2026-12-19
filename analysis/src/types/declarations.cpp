@@ -437,7 +437,7 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     }
     auto& info = solver_.klass(sym);
     const auto self = store_.nominal(sym, info.params);
-    if (instance_parameters_) {
+    if (index_.instance_parameters()) {
         // Rust's `Self`: the type in an annotation, the class in `Self::new()`.
         scopes_.back().type_params.insert_or_assign("Self", self);
         declare("Self", {.type = store_.statics(sym),

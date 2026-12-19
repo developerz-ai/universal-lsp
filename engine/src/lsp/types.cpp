@@ -39,12 +39,12 @@ std::unique_ptr<analysis::types::FileTypes> infer_types(const DocView& view,
     if (view.language() == nullptr) {
         return nullptr;
     }
-    const auto* rules = analysis::types::builtin_type_rules(view.language()->id());
+    const auto* index = analysis::types::builtin_rule_index(view.language()->id());
     const auto tree = view.tree();
-    if (rules == nullptr || tree == nullptr) {
+    if (index == nullptr || tree == nullptr) {
         return nullptr;
     }
-    auto types = analysis::types::infer(*rules, ts_tree_root_node(tree.get()), view.text(),
+    auto types = analysis::types::infer(*index, ts_tree_root_node(tree.get()), view.text(),
                                         {.budget = analysis::types::kDefaultBudget, .stop = stop});
     if (stop.stop_requested()) {
         throw core::Cancelled("lsp::infer_types", "stop requested while inferring types",

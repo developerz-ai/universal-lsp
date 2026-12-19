@@ -82,7 +82,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         return;
     }
     const bool is_static =
-        (instance_parameters_ && r->role == Role::function && !takes_instance(m, *r)) ||
+        (index_.instance_parameters() && r->role == Role::function && !takes_instance(m, *r)) ||
         modified(m, r->modifier);
     std::string_view accessor;
     for (std::uint32_t i = 0; i < ts_node_child_count(m); ++i) {
@@ -246,7 +246,7 @@ bool Generator::takes_instance(TSNode m, const NodeRule& r) {
 }
 
 void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
-    if (!declarator_rows_) {
+    if (!index_.declarator_rows()) {
         return;
     }
     for (const auto m : members) {

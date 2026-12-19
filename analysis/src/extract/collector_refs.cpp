@@ -10,6 +10,7 @@
 #include "nested_spans.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -48,6 +49,18 @@ std::uint32_t before_comments(TSNode name, std::string_view source) {
         }
         at = ts_node_start_byte(node);
     }
+}
+
+/// Where `text` starts in `source`, or `otherwise` when it is not a piece of it
+/// (`?`, empty).
+std::uint32_t spelled_at(std::string_view text, std::string_view source, std::uint32_t otherwise) {
+    const auto* begin = source.data();
+    const auto* end = begin + source.size();
+    if (text.empty() || std::less<>{}(text.data(), begin) ||
+        !std::less_equal<>{}(text.data() + text.size(), end)) {
+        return otherwise;
+    }
+    return static_cast<std::uint32_t>(text.data() - begin);
 }
 
 } // namespace
@@ -146,9 +159,12 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto name = intern(parse::node_text(r.name, source_));
         const auto range = range_of(r.name);
         // `T::new()` in `fn f<T>()`: a receiver that names nothing.
-        const auto receiver_name = type_parameter(receiver.text, r.name)
-                                       ? intern("?" + std::string(receiver.text))
-                                       : intern(receiver.text);
+        const bool unnamed_receiver = type_parameter(receiver.text, r.name);
+        const auto receiver_name =
+            unnamed_receiver ? intern("?" + std::string(receiver.text)) : intern(receiver.text);
+        // Where it is spelled, kept: found again by a search, a long line of
+        // calls is read once per call (libc++'s rfind scans from the start).
+        const auto receiver_at = unnamed_receiver ? at : spelled_at(receiver.text, source_, at);
         // A guarded base (`include M` in an arm of a class body) is the class's
         // around it; one in a method, or in a block whose `self` is another
         // (`Class.new { include M if x }`, `x.instance_eval { ... }`), is no class's.
@@ -175,6 +191,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             f.refs.context.push_back(context);
             f.refs.name.push_back(name);
             rows.ref_nodes.push_back(r.name);
+            rows.receivers_at.push_back(receiver_at);
             f.refs.range.push_back(range);
             f.refs.enclosing.push_back(owner + i);
             if (python && r.context == RefContext::call) {

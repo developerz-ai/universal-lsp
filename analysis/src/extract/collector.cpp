@@ -260,7 +260,8 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     type_parameters_.index();
     add_refs(f, intern, receivers, rows);
     limit_bindings(f, rows.def_nodes, rows.ref_nodes,
-                   bindings_into(f, source_, receivers, rows.member_rows, rows.ref_nodes, intern));
+                   bindings_into(f, source_, receivers, rows.member_rows, rows.ref_nodes,
+                                 rows.receivers_at, intern));
     add_imports(f, intern);
 
     // ---- tests and literals, document order.

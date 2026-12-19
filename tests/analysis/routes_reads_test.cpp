@@ -8,10 +8,8 @@
 
 #include <gtest/gtest.h>
 
-#include <chrono>
 #include <string>
 #include <string_view>
-#include <utility>
 
 namespace {
 
@@ -90,40 +88,30 @@ TEST(RouteReads, AGroupOfAnInlineGroupGivesOnlyTheInnerPrefix) {
               "GET /v1/i -> Program.cs:Program.Show\n");
 }
 
-/// The routes of `text`, and how long reading it takes.
-std::pair<std::size_t, double> read(std::string_view language, const std::string& text) {
-    const auto start = std::chrono::steady_clock::now();
-    const auto f = test::extract(language, text);
-    const auto took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start);
+// One long line of routes, each a call: every route's signature is that line,
+// and placing each call's receiver (bindings) reads where it was spelled, never
+// searches the source for it again: libc++'s rfind of a string scans from the
+// file's start, 49 s for 20,000 of these on macOS. What guards that is the
+// signature of bindings_into, which is given the places; this pins the answer.
+// Blank lines first (what the minified check samples), or the file is not read.
+TEST(RouteReads, ManyRoutesOnOneLineAreReadOnce) {
+    constexpr std::size_t n = 5'000;
+    constexpr std::string_view route = "app.get('/x',show);";
+    std::string text = "function show() {}\n" + std::string(70'000, '\n');
+    const auto line = static_cast<std::uint32_t>(text.size());
+    for (std::size_t i = 0; i < n; ++i) {
+        text += route;
+    }
+    const auto f = test::extract("typescript", text);
     std::size_t routes = 0;
     for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
-        routes += f.defs.kind[d] == extract::DefKind::route ? 1U : 0U;
-    }
-    return {routes, took.count()};
-}
-
-/// Four times the routes take about four times as long (3.7 measured), not
-/// sixteen (9.4 with a rescan per route, past the fixed cost): whatever the build
-/// (sanitizers, a loaded machine), what grows is compared to itself.
-template <class Make>
-void expect_linear(std::string_view language, std::size_t n, const Make& make) {
-    const auto [few, small] = read(language, make(n));
-    const auto [many, large] = read(language, make(4 * n));
-    EXPECT_EQ(few, n);
-    EXPECT_EQ(many, 4 * n);
-    EXPECT_LT(large, 6 * small) << small << "s for " << n << ", " << large << "s for " << 4 * n;
-}
-
-// One long line of routes: each route's signature is the line, found once. Blank
-// lines first (what the minified check samples), or the file is not read at all.
-TEST(RouteReads, ManyRoutesOnOneLineAreReadOnce) {
-    expect_linear("typescript", 5'000, [](std::size_t n) {
-        std::string text = "function show() {}\n" + std::string(70'000, '\n');
-        for (std::size_t i = 0; i < n; ++i) {
-            text += "app.get('/x',show);";
+        if (f.defs.kind[d] == extract::DefKind::route) {
+            ++routes;
+            ASSERT_EQ(f.defs.signature[d],
+                      (extract::Span{line, static_cast<std::uint32_t>(text.size())}));
         }
-        return text;
-    });
+    }
+    EXPECT_EQ(routes, n);
 }
 
 } // namespace

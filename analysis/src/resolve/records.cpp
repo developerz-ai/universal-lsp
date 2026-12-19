@@ -241,7 +241,7 @@ std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
             const auto around =
                 refs.singleton[r] != 0 ? definition_at(facts, refs.range[r].bytes.begin) : kNone;
             const auto name = [&](const auto& names) {
-                return around == kNone ? std::string{} : facts.str(names[around]);
+                return around == kNone ? std::string_view{} : facts.str(names[around]);
             };
             out.emplace_back(name(facts.defs.name), facts.str(refs.name[r]),
                              name(facts.defs.qualified_name), facts.str(refs.receiver[r]),

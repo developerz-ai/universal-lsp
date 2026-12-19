@@ -165,6 +165,8 @@ export const compiler: Recognizer = (log) => {
   return { lines: cap([...found], 30, 0) };
 };
 
+const BASELINE = /^bench\/baselines\/[\w-]+\.json$/;
+
 const cells = (line: string) =>
   line
     .slice(1, -1)
@@ -215,8 +217,10 @@ export const perfGate: Recognizer = (log) => {
       lines.push(`the re-pin block does not parse as JSON: ${(error as Error).message}`);
       continue;
     }
-    // Log text is not trusted: only a plain bench/baselines/ file name is a target.
-    const target = /against (bench\/baselines\/[\w-]+\.json)\b/.exec(line)?.[1];
+    // Log text is not trusted: the whole field after "against", less the sentence's
+    // full stop, must be a plain bench/baselines/ name, or there is no target.
+    const field = /against (\S+)/.exec(line)?.[1]?.replace(/[.,:]$/, '');
+    const target = field !== undefined && BASELINE.test(field) ? field : undefined;
     saved.push({ name: `repin-${saved.length + 1}.json`, content, ...(target ? { target } : {}) });
     i = end;
   }

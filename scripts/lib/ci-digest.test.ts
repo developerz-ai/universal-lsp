@@ -181,6 +181,9 @@ describe('perfGate', () => {
       'bench/baselines/$(touch pwned).json',
       'bench/baselines/../../x.json',
       '/etc/x.json',
+      'bench/baselines/micro.json.bak',
+      'bench/baselines/micro.jsonx',
+      'bench/baselines/micro.json;x',
     ])
       expect(perfGate(block(hostile)).saved?.[0]?.target).toBeUndefined();
   });

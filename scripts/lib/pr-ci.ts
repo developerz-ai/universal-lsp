@@ -2,7 +2,7 @@
  * The failed CI jobs of a pull request's head, each with a short digest of its log
  * (scripts/lib/ci-digest.ts): what failed, without reading 12 000 lines.
  */
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { cleanLog, digest } from './ci-digest.ts';
@@ -82,6 +82,12 @@ export interface CiOptions {
   saveDir?: string;
 }
 
+/** The baseline files a re-pin may replace: those in bench/baselines/, by repo path. */
+export const baselines = () =>
+  readdirSync(join(REPO_ROOT, 'bench', 'baselines'))
+    .filter((name) => name.endsWith('.json'))
+    .map((name) => `bench/baselines/${name}`);
+
 const indent = (line: string) => `   ${line}`;
 
 /** Print one failed job and its digest; save what the digest says to save. */
@@ -103,8 +109,8 @@ async function reportJob(deps: Deps, repo: Repo, run: Run, job: Job, saveDir: st
     writeFileSync(path, block.content);
     const shown = relative(REPO_ROOT, path).startsWith('..') ? path : relative(REPO_ROOT, path);
     deps.out(indent(`re-pin block saved: ${shown}`));
-    // The log names the target: a command is printed only for a baseline that exists.
-    const known = block.target !== undefined && existsSync(join(REPO_ROOT, block.target));
+    // The log names the target: a command only for one of the baselines in this checkout.
+    const known = block.target !== undefined && baselines().includes(block.target);
     deps.out(
       indent(
         known

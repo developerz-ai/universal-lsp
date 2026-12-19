@@ -60,11 +60,16 @@ function github(world: World | (() => World)) {
                   originalLine: 1,
                   opening: { nodes: [{ body: `finding ${id}` }] },
                   latest: { nodes: [{ body: `finding ${id}`, viewerDidAuthor: false }] },
-                  count: { totalCount: 1 },
                 })),
               },
             },
           },
+        },
+      };
+    if (graphqlWith(args, 'node(id:'))
+      return {
+        data: {
+          node: { comments: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } },
         },
       };
     if (graphqlWith(args, 'mutation')) return { data: { done: {} } };
@@ -155,6 +160,15 @@ describe('bin/pr wait', () => {
     expect(fake.out.join('\n')).not.toContain('MERGE STATE');
   });
 
+  it('judges from the final read: an Aggregate CI that failed after the green one is red', async () => {
+    const reads = () => called(fake.calls, 'pr view').length;
+    const failed = [run('Build'), run('developerz.ai review'), run('Aggregate CI', 'failure')];
+    const fake = fakeGh(github(() => (reads() <= 1 ? {} : { checks: failed })));
+    expect(await wait(fake.deps, REPO, 7, { sha: HEAD, timeoutMs: 3_600_000 })).toBe(EXIT.refused);
+    expect(fake.out[0]).toBe('NOT GREEN Aggregate CI COMPLETED FAILURE');
+    expect(fake.out.at(-1)).toBe(`MERGE STATE CLEAN ${HEAD}`);
+  });
+
   it('times out with its own code', async () => {
     const fake = fakeGh(github({ checks: [run('Build', null, 'queued')] }));
     expect(await wait(fake.deps, REPO, 7, { timeoutMs: 3 * POLL_MS })).toBe(EXIT.timedOut);
@@ -202,6 +216,30 @@ describe('bin/pr merge', () => {
     expect(await merge(unreviewed.deps, REPO, 7, { wait: false, timeoutMs: 0 })).toBe(EXIT.refused);
     expect(unreviewed.out).toEqual(['NOT MERGING #7: developerz.ai review has not completed']);
     expect(called([...pending.calls, ...unreviewed.calls], 'pr merge')).toEqual([]);
+  });
+
+  it('refuses a review that was skipped or neutral: only SUCCESS is a pass', async () => {
+    for (const verdict of ['skipped', 'neutral']) {
+      const fake = fakeGh(
+        github({
+          checks: [run('Build'), run('developerz.ai review', verdict), run('Aggregate CI')],
+        }),
+      );
+      expect(await merge(fake.deps, REPO, 7, { wait: false, timeoutMs: 0 })).toBe(EXIT.refused);
+      expect(fake.out).toEqual([
+        `NOT MERGING #7: developerz.ai review is ${verdict.toUpperCase()}, not SUCCESS`,
+      ]);
+      expect(called(fake.calls, 'pr merge')).toEqual([]);
+    }
+  });
+
+  it('--wait does not merge when the deadline passes during the thread lookup', async () => {
+    const fake = fakeGh((args) => {
+      if (graphqlWith(args, 'reviewThreads')) fake.advance(2_000);
+      return github({})(args);
+    });
+    expect(await merge(fake.deps, REPO, 7, { wait: true, timeoutMs: 1_000 })).toBe(EXIT.timedOut);
+    expect(called(fake.calls, 'pr merge')).toEqual([]);
   });
 
   it('--wait refuses a failed Aggregate CI that a CLEAN state would let through', async () => {

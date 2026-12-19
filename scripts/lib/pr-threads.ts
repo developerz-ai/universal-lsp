@@ -12,18 +12,13 @@ export interface Thread {
   line: number | null;
   /** The finding: the first comment, without its `<!--` machine tail. */
   body: string;
-  /** The newest comment, and whether this gh user wrote it. */
-  latest: { body: string; mine: boolean };
-  /** How many comments it had when it was read. */
-  comments: number;
 }
 
 const THREADS = `query($owner:String!,$name:String!,$n:Int!,$c:String){
 repository(owner:$owner,name:$name){pullRequest(number:$n){reviewThreads(first:100,after:$c){
 pageInfo{hasNextPage endCursor}
 nodes{id isResolved path line originalLine
-opening:comments(first:1){nodes{body}} latest:comments(last:1){nodes{body viewerDidAuthor}}
-count:comments{totalCount}}}}}}`;
+opening:comments(first:1){nodes{body}}}}}}}`;
 
 interface ThreadNode {
   id: string;
@@ -32,8 +27,6 @@ interface ThreadNode {
   line: number | null;
   originalLine: number | null;
   opening: { nodes: Array<{ body: string }> };
-  latest: { nodes: Array<{ body: string; viewerDidAuthor: boolean }> };
-  count: { totalCount: number };
 }
 
 interface ThreadPage {
@@ -55,11 +48,6 @@ const toThread = (node: ThreadNode): Thread => ({
   path: node.path,
   line: node.line ?? node.originalLine,
   body: finding(node.opening.nodes[0]?.body ?? ''),
-  latest: {
-    body: node.latest.nodes[0]?.body ?? '',
-    mine: node.latest.nodes[0]?.viewerDidAuthor ?? false,
-  },
-  comments: node.count.totalCount,
 });
 
 /** Every review thread of PR `pr`, resolved ones included, all pages. */
@@ -180,27 +168,40 @@ export function planReplies(
 const REPLY = `mutation($t:ID!,$b:String!){
 addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$t,body:$b}){comment{id}}}`;
 const RESOLVE = `mutation($t:ID!){resolveReviewThread(input:{threadId:$t}){thread{isResolved}}}`;
-const RECENT = `query($t:ID!){node(id:$t){... on PullRequestReviewThread{
-comments(last:100){totalCount nodes{body viewerDidAuthor}}}}}`;
-
-/** GitHub keeps a body as sent, line endings aside. */
-const same = (a: string, b: string) => a.replaceAll('\r\n', '\n').trim() === b.trim();
+const COMMENTS = `query($t:ID!,$c:String){node(id:$t){... on PullRequestReviewThread{
+comments(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{body viewerDidAuthor}}}}}`;
 
 /**
- * Whether one of the comments added to `thread` since it was read is ours and says
- * `text`: a reply that landed although its request failed. Not only the newest: a
- * reviewer may have answered between the failed try and this look.
+ * What identifies one reply: the thread and the text, hidden in an HTML comment that
+ * travels in the body. A retry or a re-run finds it whatever else the thread gained or
+ * lost meanwhile; a count or a timestamp cannot tell that.
  */
-async function replied(deps: Deps, thread: Thread, text: string): Promise<boolean> {
-  type Recent = {
+export const marker = (threadId: string, text: string) =>
+  `<!-- bin/pr:${threadId}:${new Bun.CryptoHasher('sha256').update(text).digest('hex').slice(0, 12)} -->`;
+
+export const replyBody = (threadId: string, text: string) => `${text}\n\n${marker(threadId, text)}`;
+
+/** Whether a comment of ours on the thread carries `mark`: that reply is there. */
+async function posted(deps: Deps, threadId: string, mark: string): Promise<boolean> {
+  type Page = {
     node: {
-      comments: { totalCount: number; nodes: Array<{ body: string; viewerDidAuthor: boolean }> };
+      comments: {
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+        nodes: Array<{ body: string; viewerDidAuthor: boolean }>;
+      };
     };
   };
-  const { totalCount, nodes } = (await query<Recent>(deps, RECENT, { t: thread.id })).node.comments;
-  const added = totalCount - thread.comments;
-  if (added <= 0) return false;
-  return nodes.slice(-added).some((c) => c.viewerDidAuthor && same(c.body, text));
+  let cursor: string | null = null;
+  for (;;) {
+    const vars: Record<string, string> = { t: threadId, ...(cursor ? { c: cursor } : {}) };
+    const page: Page = await query<Page>(deps, COMMENTS, vars);
+    const { pageInfo, nodes } = page.node.comments;
+    if (nodes.some((c) => c.viewerDidAuthor && c.body.includes(mark))) return true;
+    if (!pageInfo.hasNextPage) return false;
+    if (pageInfo.endCursor === null || pageInfo.endCursor === cursor)
+      throw new PrError(`${threadId}: another page of comments but no cursor`);
+    cursor = pageInfo.endCursor;
+  }
 }
 
 /** Pause between two threads: GitHub's secondary limit counts writes per second. */
@@ -214,8 +215,7 @@ export interface ReplyResult {
 
 /**
  * Reply to each planned thread and resolve it. One failure is reported and the rest are
- * still attempted. A reply already there (an earlier run that failed to resolve) is not
- * posted twice.
+ * still attempted. A reply already there (by its marker) is never posted twice.
  */
 export async function postReplies(deps: Deps, plan: ReplyPlan): Promise<ReplyResult> {
   const result: ReplyResult = { posted: 0, skipped: plan.skip.length, failed: [] };
@@ -224,9 +224,11 @@ export async function postReplies(deps: Deps, plan: ReplyPlan): Promise<ReplyRes
   for (const [index, { reply, thread }] of plan.post.entries()) {
     if (index > 0) await deps.sleep(BETWEEN_MS);
     try {
-      if (!(thread.latest.mine && same(thread.latest.body, reply.text)))
-        await mutate(deps, REPLY, { t: thread.id, b: reply.text }, () =>
-          replied(deps, thread, reply.text),
+      const mark = marker(thread.id, reply.text);
+      // A re-run after a failed resolve finds its reply and only resolves.
+      if (!(await posted(deps, thread.id, mark)))
+        await mutate(deps, REPLY, { t: thread.id, b: replyBody(thread.id, reply.text) }, () =>
+          posted(deps, thread.id, mark),
         );
       await mutate(deps, RESOLVE, { t: thread.id });
       result.posted += 1;

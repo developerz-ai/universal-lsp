@@ -4,29 +4,26 @@ import { BACKOFF_MS, type Repo } from './gh.ts';
 import { type Answer, failure, fakeGh, graphqlWith, variable } from './gh-fake.ts';
 import {
   allThreads,
+  finding,
   formatThreads,
+  marker,
   parseReplies,
   planReplies,
   postReplies,
+  replyBody,
   type Thread,
   template,
 } from './pr-threads.ts';
 
 const REPO: Repo = { owner: 'acme', name: 'widget', slug: 'acme/widget' };
 
-const node = (
-  id: string,
-  resolved = false,
-  latest = { body: 'finding', viewerDidAuthor: false },
-) => ({
+const node = (id: string, resolved = false) => ({
   id,
   isResolved: resolved,
   path: `src/${id}.cpp`,
   line: 7,
   originalLine: 3,
   opening: { nodes: [{ body: `**bug** ${id} breaks\nsecond line<!-- machine: tail -->` }] },
-  latest: { nodes: [latest] },
-  count: { totalCount: 1 },
 });
 
 const page = (nodes: unknown[], next?: string) => ({
@@ -48,8 +45,6 @@ const thread = (id: string, resolved = false): Thread => ({
   path: `src/${id}.cpp`,
   line: 7,
   body: `**bug** ${id} breaks`,
-  latest: { body: 'finding', mine: false },
-  comments: 1,
 });
 
 describe('allThreads', () => {
@@ -137,108 +132,117 @@ describe('planReplies', () => {
   });
 });
 
+describe('marker', () => {
+  it('names the thread and the text, and hides behind the finding cut', () => {
+    const mark = marker('PRRT_a', 'fixed');
+    expect(mark).toMatch(/^<!-- bin\/pr:PRRT_a:[0-9a-f]{12} -->$/);
+    expect(marker('PRRT_a', 'fixed')).toBe(mark);
+    expect(marker('PRRT_a', 'fixed!')).not.toBe(mark);
+    expect(marker('PRRT_b', 'fixed')).not.toBe(mark);
+    expect(finding(replyBody('PRRT_a', 'fixed'))).toBe('fixed');
+  });
+});
+
 describe('postReplies', () => {
-  const planFor = (ids: string[], extra: Thread[] = []) =>
+  const planFor = (ids: string[]) =>
     planReplies(
       5,
       parseReplies(ids.map((id) => `${id}\treply to ${id}`).join('\n')).replies,
-      [...ids.map((id) => thread(id)), ...extra],
+      ids.map((id) => thread(id)),
       false,
     );
   const ok: Answer = { data: { x: {} } };
-
-  it('replies on the thread and resolves it, by thread id', async () => {
-    const fake = fakeGh(() => ok);
-    const result = await postReplies(fake.deps, planFor(['A']));
-    expect(result).toEqual({ posted: 1, skipped: 0, failed: [] });
-    expect(graphqlWith(fake.calls[0] as string[], 'addPullRequestReviewThreadReply')).toBe(true);
-    expect(variable(fake.calls[0] as string[], 't')).toBe('A');
-    expect(variable(fake.calls[0] as string[], 'b')).toBe('reply to A');
-    expect(graphqlWith(fake.calls[1] as string[], 'resolveReviewThread')).toBe(true);
-  });
-
-  it('waits out a secondary rate limit, and posts again when the first try did not land', async () => {
-    let replies = 0;
-    const fake = fakeGh((args) => {
-      if (graphqlWith(args, 'addPullRequestReviewThreadReply') && replies++ === 0)
-        return failure('HTTP 403: You have exceeded a secondary rate limit');
-      if (graphqlWith(args, 'node(id:')) return since([{ body: 'other', viewerDidAuthor: true }]);
-      return ok;
-    });
-    const result = await postReplies(fake.deps, planFor(['A']));
-    expect(result.posted).toBe(1);
-    expect(fake.slept).toEqual([BACKOFF_MS[0] as number]);
-    expect(replies).toBe(2);
-    expect(fake.err[0]).toContain('secondary rate limit');
-  });
-
-  /** The thread's comments as GitHub returns them after the first try: `added` since. */
-  const since = (added: Array<{ body: string; viewerDidAuthor: boolean }>) => ({
+  type Comment = { body: string; viewerDidAuthor: boolean };
+  /** One page of a thread's comments. */
+  const comments = (nodes: Comment[], next?: string) => ({
     data: {
       node: {
-        comments: {
-          totalCount: 1 + added.length,
-          nodes: [{ body: 'finding', viewerDidAuthor: false }, ...added],
-        },
+        comments: { pageInfo: { hasNextPage: next !== undefined, endCursor: next ?? null }, nodes },
       },
     },
   });
+  const ours = (id: string, text: string): Comment => ({
+    body: replyBody(id, text),
+    viewerDidAuthor: true,
+  });
+  const isLookup = (args: string[]) => graphqlWith(args, 'node(id:');
+  const replies = (calls: string[][]) =>
+    calls.filter((a) => graphqlWith(a, 'addPullRequestReviewThreadReply'));
 
-  it('stops retrying a write that a 502 landed', async () => {
+  it('replies with the marker on the thread and resolves it, by thread id', async () => {
+    const fake = fakeGh((args) => (isLookup(args) ? comments([]) : ok));
+    const result = await postReplies(fake.deps, planFor(['A']));
+    expect(result).toEqual({ posted: 1, skipped: 0, failed: [] });
+    const [sent] = replies(fake.calls) as [string[]];
+    expect(variable(sent, 't')).toBe('A');
+    expect(variable(sent, 'b')).toBe(`reply to A\n\n${marker('A', 'reply to A')}`);
+    expect(graphqlWith(fake.calls.at(-1) as string[], 'resolveReviewThread')).toBe(true);
+  });
+
+  it('waits out a secondary rate limit, and posts again when the first try did not land', async () => {
+    let tries = 0;
     const fake = fakeGh((args) => {
-      if (graphqlWith(args, 'addPullRequestReviewThreadReply')) return failure('HTTP 502');
-      if (graphqlWith(args, 'node(id:'))
-        return since([{ body: 'reply to A', viewerDidAuthor: true }]);
+      if (graphqlWith(args, 'addPullRequestReviewThreadReply') && tries++ === 0)
+        return failure('HTTP 403: You have exceeded a secondary rate limit');
+      // Ours with the same text, but on another thread: not this reply.
+      if (isLookup(args)) return comments([ours('Z', 'reply to A')]);
       return ok;
     });
     expect((await postReplies(fake.deps, planFor(['A']))).posted).toBe(1);
-    expect(
-      fake.calls.filter((a) => graphqlWith(a, 'addPullRequestReviewThreadReply')),
-    ).toHaveLength(1);
+    expect(fake.slept).toEqual([BACKOFF_MS[0] as number]);
+    expect(replies(fake.calls)).toHaveLength(2);
+    expect(fake.err[0]).toContain('secondary rate limit');
   });
 
-  it('finds a reply that landed with a 502 under a reviewer comment that came after it', async () => {
+  it('finds a reply a 502 landed by its marker, whatever else changed in the thread', async () => {
+    let landed = false;
     const fake = fakeGh((args) => {
-      if (graphqlWith(args, 'addPullRequestReviewThreadReply')) return failure('HTTP 502');
-      if (graphqlWith(args, 'node(id:'))
-        return since([
-          { body: 'reply to A', viewerDidAuthor: true },
-          { body: 'thanks, looks right', viewerDidAuthor: false },
-        ]);
-      return ok;
-    });
-    expect((await postReplies(fake.deps, planFor(['A']))).posted).toBe(1);
-    expect(
-      fake.calls.filter((a) => graphqlWith(a, 'addPullRequestReviewThreadReply')),
-    ).toHaveLength(1);
-  });
-
-  it('does not take an older identical reply for the one that just failed', async () => {
-    let replies = 0;
-    const fake = fakeGh((args) => {
-      if (graphqlWith(args, 'addPullRequestReviewThreadReply') && replies++ === 0)
+      if (graphqlWith(args, 'addPullRequestReviewThreadReply')) {
+        landed = true;
         return failure('HTTP 502');
-      if (graphqlWith(args, 'node(id:'))
-        // The thread's one comment before the try is ours with the same text; nothing since.
-        return {
-          data: {
-            node: {
-              comments: { totalCount: 1, nodes: [{ body: 'reply to A', viewerDidAuthor: true }] },
-            },
-          },
-        };
+      }
+      // After the 502: an older comment deleted, a reviewer answer after ours.
+      if (isLookup(args))
+        return comments(
+          landed
+            ? [ours('A', 'reply to A'), { body: 'thanks, looks right', viewerDidAuthor: false }]
+            : [
+                { body: 'finding', viewerDidAuthor: false },
+                { body: 'gone soon', viewerDidAuthor: false },
+              ],
+        );
       return ok;
     });
     expect((await postReplies(fake.deps, planFor(['A']))).posted).toBe(1);
-    expect(replies).toBe(2);
+    expect(replies(fake.calls)).toHaveLength(1);
+  });
+
+  it('reads every page of comments for the marker', async () => {
+    const fake = fakeGh((args) => {
+      if (!isLookup(args)) return ok;
+      return variable(args, 'c') === 'P2'
+        ? comments([ours('A', 'reply to A')])
+        : comments([{ body: 'finding', viewerDidAuthor: false }], 'P2');
+    });
+    await postReplies(fake.deps, planFor(['A']));
+    expect(replies(fake.calls)).toHaveLength(0);
+    expect(fake.calls.filter((a) => graphqlWith(a, 'resolveReviewThread'))).toHaveLength(1);
+  });
+
+  it('does not take a comment that only quotes the marker for ours', async () => {
+    const quoted = { body: `> ${replyBody('A', 'reply to A')}`, viewerDidAuthor: false };
+    const fake = fakeGh((args) => (isLookup(args) ? comments([quoted]) : ok));
+    await postReplies(fake.deps, planFor(['A']));
+    expect(replies(fake.calls)).toHaveLength(1);
   });
 
   it('reports a failed thread with its error, goes on with the rest', async () => {
-    const fake = fakeGh((args) =>
-      graphqlWith(args, 'addPullRequest') && variable(args, 't') === 'B'
+    const fake = fakeGh((args) => {
+      if (isLookup(args)) return comments([]);
+      return graphqlWith(args, 'addPullRequest') && variable(args, 't') === 'B'
         ? failure('GraphQL: Could not resolve to a node with the global id of B')
-        : ok,
-    );
+        : ok;
+    });
     const result = await postReplies(fake.deps, planFor(['A', 'B', 'C']));
     expect(result.posted).toBe(2);
     expect(result.failed.map((f) => f.id)).toEqual(['B']);
@@ -247,14 +251,6 @@ describe('postReplies', () => {
     expect(
       fake.calls.filter((a) => graphqlWith(a, 'resolveReviewThread')).map((a) => variable(a, 't')),
     ).toEqual(['A', 'C']);
-  });
-
-  it('only resolves a thread whose newest comment is already this reply', async () => {
-    const fake = fakeGh(() => ok);
-    const plan = planFor(['A']);
-    (plan.post[0] as { thread: Thread }).thread.latest = { body: 'reply to A', mine: true };
-    await postReplies(fake.deps, plan);
-    expect(fake.calls.map((a) => graphqlWith(a, 'resolveReviewThread'))).toEqual([true]);
   });
 
   it('never touches a resolved thread', async () => {

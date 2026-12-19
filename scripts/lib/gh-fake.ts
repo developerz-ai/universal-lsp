@@ -14,6 +14,8 @@ export interface FakeGh {
   out: string[];
   err: string[];
   slept: number[];
+  /** Move the clock, as a slow call would. */
+  advance(ms: number): void;
 }
 
 export const failure = (stderr: string, code = 1): RunResult => ({ code, stdout: '', stderr });
@@ -23,7 +25,16 @@ const isResult = (answer: Answer): answer is RunResult =>
 
 export function fakeGh(answer: (args: string[]) => Answer): FakeGh {
   let clock = 0;
-  const fake: FakeGh = { calls: [], out: [], err: [], slept: [], deps: undefined as never };
+  const fake: FakeGh = {
+    calls: [],
+    out: [],
+    err: [],
+    slept: [],
+    deps: undefined as never,
+    advance: (ms) => {
+      clock += ms;
+    },
+  };
   fake.deps = {
     gh: async (args) => {
       fake.calls.push(args);

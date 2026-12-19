@@ -96,22 +96,25 @@ export interface Poll {
   timeoutMs: number;
 }
 
-/** What was not green, the open threads, the merge state, after CI settled. */
-async function report(deps: Deps, repo: Repo, pr: number, state: PrState): Promise<number> {
+/**
+ * What is not green, the open threads, the merge state, once CI settled. Judged from a
+ * read taken now, not the snapshot that said "settled": a check can fail in between.
+ */
+async function report(deps: Deps, repo: Repo, pr: number, settledOn: PrState): Promise<number> {
+  const open = await openThreads(deps, repo, pr);
+  const state = await prState(deps, repo, pr);
+  // A push since the settled read: those checks are not this head's.
+  if (state.head !== settledOn.head) {
+    deps.out(`HEAD MOVED: #${pr} is at ${state.head} now, not ${settledOn.head}`);
+    return EXIT.headMoved;
+  }
   const red = notGreen(state.checks);
   for (const check of red)
     deps.out(`NOT GREEN ${check.name} ${check.status} ${check.conclusion || '-'}`);
   if (failedChecks(state.checks).length > 0)
     await ciReport(deps, repo, pr, { sha: state.head, rerun: false });
-  const open = await openThreads(deps, repo, pr);
   for (const line of formatThreads(open)) deps.out(line);
-  const fresh = await prState(deps, repo, pr);
-  // A push since the green read: those checks are not this head's.
-  if (fresh.head !== state.head) {
-    deps.out(`HEAD MOVED: #${pr} is at ${fresh.head} now, not ${state.head}`);
-    return EXIT.headMoved;
-  }
-  deps.out(`MERGE STATE ${fresh.mergeState} ${fresh.head}`);
+  deps.out(`MERGE STATE ${state.mergeState} ${state.head}`);
   return red.length === 0 && open.length === 0 ? EXIT.ok : EXIT.refused;
 }
 
@@ -124,7 +127,7 @@ async function poll(
   repo: Repo,
   pr: number,
   options: Poll,
-  done: (state: PrState) => Promise<number | 'wait'>,
+  done: (state: PrState, deadline: number) => Promise<number | 'wait'>,
 ): Promise<number> {
   const deadline = deps.now() + options.timeoutMs;
   let sha = options.sha;
@@ -144,7 +147,7 @@ async function poll(
       deps.out(`TIMED OUT after ${minute} poll(s): #${pr} has not settled`);
       return EXIT.timedOut;
     }
-    const verdict = await done(state);
+    const verdict = await done(state, deadline);
     if (verdict !== 'wait') return verdict;
     await deps.sleep(Math.max(0, Math.min(POLL_MS, deadline - deps.now())));
   }
@@ -175,8 +178,11 @@ function notReady(state: PrState): string | undefined {
   if (aggregate === undefined) return `${AGGREGATE_CHECK} has not reported`;
   if (!(aggregate.completed && aggregate.conclusion === 'SUCCESS'))
     return `${AGGREGATE_CHECK} is ${aggregate.completed ? aggregate.conclusion : aggregate.status}, not SUCCESS`;
-  if (named(state.checks, REVIEW_CHECK)?.completed !== true)
-    return `${REVIEW_CHECK} has not completed`;
+  // Skipped or neutral is no verdict: only a review that passed lets a PR merge.
+  const review = named(state.checks, REVIEW_CHECK);
+  if (review?.completed !== true) return `${REVIEW_CHECK} has not completed`;
+  if (review.conclusion !== 'SUCCESS')
+    return `${REVIEW_CHECK} is ${review.conclusion}, not SUCCESS`;
   const running = state.checks.filter((check) => !check.completed).length;
   if (running > 0) return `${running} check(s) still running`;
   if (state.mergeState !== 'CLEAN') return `merge state is ${state.mergeState}, not CLEAN`;
@@ -198,7 +204,7 @@ export async function merge(
     deps.out(`NOT MERGING #${pr}: ${why}`);
     return EXIT.refused;
   };
-  const decide = async (state: PrState): Promise<number | 'wait'> => {
+  const decide = async (state: PrState, deadline: number): Promise<number | 'wait'> => {
     const open = await openThreads(deps, repo, pr);
     if (open.length > 0) {
       for (const line of formatThreads(open)) deps.out(line);
@@ -211,11 +217,18 @@ export async function merge(
       );
     if (state.mergeState === 'DIRTY') return refuse('it conflicts with its base (DIRTY)');
     const blocker = notReady(state);
-    if (blocker === undefined) return squash(deps, repo, pr, state.head);
+    if (blocker === undefined) {
+      // The thread lookup takes time too: past the deadline, nothing merges.
+      if (options.wait && deps.now() >= deadline) {
+        deps.out(`TIMED OUT: the deadline passed before #${pr} could merge`);
+        return EXIT.timedOut;
+      }
+      return squash(deps, repo, pr, state.head);
+    }
     return options.wait ? 'wait' : refuse(blocker);
   };
   if (options.wait) return poll(deps, repo, pr, options, decide);
   const state = await prState(deps, repo, pr);
   if (state.state !== 'OPEN') throw new PrError(`#${pr} is ${state.state}, not open`);
-  return decide(state);
+  return decide(state, Number.POSITIVE_INFINITY);
 }

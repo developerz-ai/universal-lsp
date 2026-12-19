@@ -52,6 +52,13 @@ ulsp_add_test(analysis_swift_directive_test
     SOURCES swift_directive_test.cpp
     LINK    ulsp::analysis)
 
+# The Python scanner's comment-run patch: upstream's trees, linear lookahead.
+ulsp_add_test(analysis_python_comment_run_test
+    SOURCES python_comment_run_test.cpp
+    LINK    ulsp::analysis)
+target_compile_definitions(analysis_python_comment_run_test PRIVATE
+    ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+
 ulsp_add_test(analysis_bindings_test
     SOURCES bindings_test.cpp
     LINK    ulsp::analysis)

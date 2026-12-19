@@ -104,6 +104,13 @@ TEST(RuleIndex, ATreeOfAnotherGrammarIsRefused) {
                  ulsp::core::InvariantError);
 }
 
+// A null node has no tree to name a grammar: refused, not read through.
+TEST(RuleIndex, ANullRootIsRefused) {
+    const auto* python = types::builtin_rule_index("python");
+    ASSERT_NE(python, nullptr);
+    EXPECT_THROW(types::infer(*python, TSNode{}, "x = 1\n"), ulsp::core::InvariantError);
+}
+
 // Many workers infer through one index at once: the answers are the serial
 // ones, and the tsan build sees no race.
 TEST(RuleIndex, WorkersShareOneIndexAndAgreeWithASerialRun) {

@@ -142,7 +142,8 @@ private:
 /// Generates and solves `root`'s constraints through `index`, the language's
 /// shared rule index (builtin_rule_index). Never throws on input: a construct
 /// the rules do not describe is unknown, a pathological file exhausts its
-/// budget. Throws InvariantError when `root` is no tree of `index`'s grammar.
+/// budget. Throws InvariantError when `root` is null or no tree of `index`'s
+/// grammar.
 std::unique_ptr<FileTypes> infer(const RuleIndex& index, TSNode root, std::string_view source,
                                  const InferOptions& options = {});
 

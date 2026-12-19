@@ -71,9 +71,10 @@ FileTypes::FileTypes(const TypeRules& rules, std::uint64_t budget)
 
 std::unique_ptr<FileTypes> infer(const RuleIndex& index, TSNode root, std::string_view source,
                                  const InferOptions& options) {
-    if (ts_node_language(root) != index.language()) {
-        throw core::InvariantError("types::infer", "a tree of another grammar than the rules'",
-                                   "infer with the rule index of the tree's language");
+    if (ts_node_is_null(root) || ts_node_language(root) != index.language()) {
+        throw core::InvariantError("types::infer",
+                                   "a null root, or a tree of another grammar than the rules'",
+                                   "infer a parsed tree's root with its language's rule index");
     }
     const auto& rules = index.rules();
     auto out = std::make_unique<FileTypes>(rules, options.budget);

@@ -97,8 +97,8 @@ std::string without_raw_strings(TSNode node, std::string_view source) {
                       out.begin() + (ts_node_end_byte(at) - base), ' ');
             continue;
         }
-        for (std::uint32_t i = 0; i < ts_node_named_child_count(at); ++i) {
-            open.push_back(ts_node_named_child(at, i));
+        for (const TSNode child : parse::named_children(at)) {
+            open.push_back(child);
         }
     }
     return out;

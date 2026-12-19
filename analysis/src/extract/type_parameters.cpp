@@ -1,5 +1,6 @@
 #include "type_parameters.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
 
@@ -13,19 +14,20 @@ namespace {
 // `<T extends Shape>`; the bound is nested, never a direct child).
 template <typename Add>
 void list_names(TSNode list, std::string_view source, const Add& add) {
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
-        const auto entry = ts_node_named_child(list, i);
+    for (const TSNode entry : parse::named_children(list)) {
         if (!ts_node_is_null(ts_node_child_by_field_name(entry, "name", 4))) {
-            for (std::uint32_t c = 0; c < ts_node_child_count(entry); ++c) {
-                const char* field = ts_node_field_name_for_child(entry, c);
+            // One cursor step a child: its field name is the cursor's.
+            parse::TreeCursor cursor(entry);
+            for (bool more = ts_tree_cursor_goto_first_child(cursor.get()); more;
+                 more = ts_tree_cursor_goto_next_sibling(cursor.get())) {
+                const char* field = ts_tree_cursor_current_field_name(cursor.get());
                 if (field != nullptr && std::string_view(field) == "name") {
-                    add(parse::node_text(ts_node_child(entry, c), source));
+                    add(parse::node_text(ts_tree_cursor_current_node(cursor.get()), source));
                 }
             }
             continue;
         }
-        for (std::uint32_t c = 0; c < ts_node_named_child_count(entry); ++c) {
-            const auto part = ts_node_named_child(entry, c);
+        for (const TSNode part : parse::named_children(entry)) {
             const std::string_view kind = ts_node_type(part);
             if (kind == "type_identifier" || kind == "identifier") {
                 add(parse::node_text(part, source));
@@ -44,8 +46,7 @@ void receiver_names(TSNode receiver, std::string_view source, const Add& add) {
         const auto node = todo.back();
         todo.pop_back();
         const bool arguments = std::string_view(ts_node_type(node)) == "type_arguments";
-        for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-            const auto child = ts_node_named_child(node, i);
+        for (const TSNode child : parse::named_children(node)) {
             // `Box[T]`: the identifier, or the type element wrapping it.
             const auto named = std::string_view(ts_node_type(child)) == "type_elem" &&
                                        ts_node_named_child_count(child) == 1

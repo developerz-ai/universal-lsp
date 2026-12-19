@@ -55,11 +55,11 @@ plugin's `types` table (`plugins/<language>/plugin.lua`). The engine lives in
 - **A per-file step budget** (`kDefaultBudget`): exhausted means every type in
   the file is unknown, never a partial answer.
 - **A waiting constraint is retried when what it waits on changes** — a
-  variable its terms reach, a class or table it searched, the end of the file —
-  never on every solve. Each function solves once, so retrying them all made a
-  file of N functions with reads that wait until the end cost N² steps; the
-  wakeup keeps the old order, so the answers are the same
-  (`TypesScaling` in `analysis_types_solver_test`).
+  variable its terms reach, a class it searched and the member it looked for
+  there, the end of the file — never on every solve. Each function solves
+  once, so retrying them all made a file of N functions with reads that wait
+  until the end cost N² steps; the wakeup keeps the old order, so the answers
+  are the same (`TypesScaling`, `TypesWakeup` in `analysis_types_solver_test`).
 - **Unknown absorbs.** A conflict (`x = 1; x = "s"`) makes the variables
   involved unknown, never one side; a value flowing into a declared slot never
   rewrites it (subtyping is a check, not an equation). Solving is

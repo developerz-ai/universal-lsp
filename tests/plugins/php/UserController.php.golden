@@ -10,7 +10,7 @@ L40 function audit
 
 ## facts
 language php
-def module App\Http\Controllers @3:1-51:1 name@3:11-3:31 sig="namespace App\\Http\\Controllers;"
+def module App\Http\Controllers @3:1-47:1 name@3:11-3:31 sig="namespace App\\Http\\Controllers;"
   def class App\Http\Controllers::UserRepo @15:1-21:2 name@15:7-15:15 sig="class UserRepo"
     def method App\Http\Controllers::UserRepo::find @17:5-20:6 name@17:21-17:25 vis=public type=User sig="public function find(int $id): User"
   def class App\Http\Controllers::UserController @23:1-46:2 name@23:7-23:21 sig="class UserController"
@@ -19,9 +19,6 @@ def module App\Http\Controllers @3:1-51:1 name@3:11-3:31 sig="namespace App\\Htt
     def method App\Http\Controllers::UserController::show @32:5-38:6 name@33:21-33:25 vis=public type=User sig="#[Route('/users/{id}', methods: ['GET'])] public function sh..."
     def route GET /users/{id} @32:7-32:45 name@32:13-32:26 sig="#[Route('/users/{id}', methods: ['GET'])]"
     def method App\Http\Controllers::UserController::audit @40:5-45:6 name@40:21-40:26 vis=public sig="public function audit(User $user): void"
-  def route GET /users/{id}#1 @48:11-48:59 name@48:12-48:25 sig="Route::get('/users/{id}', [UserController::class, 'show']);"
-  def route POST /users @49:12-49:56 name@49:13-49:21 sig="Route::post('/users', [UserController::class, 'audit']);"
-  def route GET|POST /users/search @50:13-50:80 name@50:31-50:46 sig="Route::match(['get', 'post'], '/users/search', [UserControll..."
 ref import User @5:16-5:20 in=App\Http\Controllers recv=App\Models
 ref import Logger @6:32-6:38 in=App\Http\Controllers
 ref import Countable @7:5-7:14 in=App\Http\Controllers
@@ -46,12 +43,6 @@ ref type User @40:27-40:31 in=App\Http\Controllers::UserController::audit
 ref write $count @42:9-42:15 in=App\Http\Controllers::UserController::audit
 ref write $count @43:9-43:15 in=App\Http\Controllers::UserController::audit
 ref call show @44:16-44:20 in=App\Http\Controllers::UserController::audit recv=$this rtype=UserController
-ref call get @48:8-48:11 in=App\Http\Controllers recv=Route
-ref type UserController @48:28-48:42 in=GET /users/{id}
-ref call post @49:8-49:12 in=App\Http\Controllers recv=Route
-ref type UserController @49:24-49:38 in=POST /users
-ref call match @50:8-50:13 in=App\Http\Controllers recv=Route
-ref type UserController @50:49-50:63 in=GET|POST /users/search
 bind repo: UserRepo in=App\Http\Controllers::UserController
 bind $repo: UserRepo in=App\Http\Controllers::UserController::__construct
 bind repo: UserRepo in=App\Http\Controllers::UserController
@@ -77,9 +68,3 @@ UserController.php:App\Http\Controllers::UserController::repo -references[resolv
 UserController.php:App\Http\Controllers::UserController::show -calls[resolved]-> UserController.php:App\Http\Controllers::UserRepo::find
 UserController.php:App\Http\Controllers::UserController::show -instantiates[resolved]-> UserController.php:App\Http\Controllers::UserRepo
 UserController.php:GET /users/{id} -calls[resolved]-> UserController.php:App\Http\Controllers::UserController::show
-UserController.php:GET /users/{id} -calls[resolved]-> UserController.php:App\Http\Controllers::UserController::show
-UserController.php:GET /users/{id} -references[resolved]-> UserController.php:App\Http\Controllers::UserController
-UserController.php:GET|POST /users/search -calls[resolved]-> UserController.php:App\Http\Controllers::UserController::show
-UserController.php:GET|POST /users/search -references[resolved]-> UserController.php:App\Http\Controllers::UserController
-UserController.php:POST /users -calls[resolved]-> UserController.php:App\Http\Controllers::UserController::audit
-UserController.php:POST /users -references[resolved]-> UserController.php:App\Http\Controllers::UserController

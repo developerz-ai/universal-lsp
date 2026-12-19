@@ -42,8 +42,9 @@
   (call_suffix
     (value_arguments . (value_argument value: (line_string_literal) @literal.env_var))))
 
-; Routes. Vapor: app.get("health") { req in ... } or use: show. One path segment
-; only: app.get("users", ":id") spells the path in pieces.
+; Routes. Vapor: app.get("health") { req in ... }, or use: show or a closure. A
+; path in pieces (`app.get("users", ":id")`) is one path: the first piece here,
+; each one after it in the last pattern.
 (call_expression
   (navigation_expression
     target: (simple_identifier) @_r (#any-of? @_r "app" "routes" "router")
@@ -51,16 +52,35 @@
       suffix: (simple_identifier) @route.method
         (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")))
   (call_suffix
-    [
-      (value_arguments "(" . (value_argument value: (line_string_literal) @route.path) .)
-      (value_arguments
-        "(" . (value_argument value: (line_string_literal) @route.path)
-        . (value_argument
-          name: (value_argument_label) @_u (#match? @_u "^use")
-          value: [
-            (simple_identifier) @route.handler
-            (navigation_expression
-              suffix: (navigation_suffix suffix: (simple_identifier) @route.handler))
-          ]) .)
-    ]) @definition.route
+    (value_arguments . (value_argument !name value: (line_string_literal) @route.path.piece))
+    (lambda_literal)) @definition.route
+  (#set! route.text "app|routes|router .get .post .put .patch .delete .head .options"))
+(call_expression
+  (navigation_expression
+    target: (simple_identifier) @_r (#any-of? @_r "app" "routes" "router")
+    suffix: (navigation_suffix
+      suffix: (simple_identifier) @route.method
+        (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")))
+  (call_suffix
+    (value_arguments
+      . (value_argument !name value: (line_string_literal) @route.path.piece)
+      (value_argument
+        name: (value_argument_label) @_u (#match? @_u "^use")
+        value: [
+          (simple_identifier) @route.handler
+          (navigation_expression
+            suffix: (navigation_suffix suffix: (simple_identifier) @route.handler))
+          (lambda_literal)
+        ]) .)) @definition.route
+  (#set! route.text "app|routes|router .get .post .put .patch .delete .head .options"))
+(call_expression
+  (navigation_expression
+    target: (simple_identifier) @_r (#any-of? @_r "app" "routes" "router")
+    suffix: (navigation_suffix
+      suffix: (simple_identifier) @route.method
+        (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")))
+  (call_suffix
+    (value_arguments
+      (value_argument !name value: (line_string_literal))
+      . (value_argument !name value: (line_string_literal) @route.path.piece))) @route.part
   (#set! route.text "app|routes|router .get .post .put .patch .delete .head .options"))

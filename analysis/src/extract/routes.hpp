@@ -52,6 +52,7 @@ struct RawRoute {
     std::vector<TSNode> only;
     std::vector<TSNode> except;
     bool whole = false;             // @route.path.whole: no prefix goes before it
+    bool pieces = false;            // @route.path.piece: its paths are one, in pieces
     std::vector<ServedPath> served; // filled by compose()
 };
 

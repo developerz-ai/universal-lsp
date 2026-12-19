@@ -180,6 +180,22 @@
       arguments: (argument_list . (argument (string_literal) @route.path)))
     name: (identifier) @_m
       (#any-of? @_m "MapGet" "MapPost" "MapPut" "MapPatch" "MapDelete"))) @route.prefix
+
+; app.Map("/legacy", handler): every method. A path from the root only: a
+; mapper's Map("dto", x) is no route.
+(invocation_expression
+  function: (member_access_expression
+    expression: [(identifier) @route.on (_)]
+    name: (identifier) @_m (#eq? @_m "Map"))
+  arguments: (argument_list
+    . (argument (string_literal) @route.path (#match? @route.path "^\"/"))
+    . (argument
+      [
+        (identifier) @route.handler
+        (member_access_expression name: (identifier) @route.handler)
+        (lambda_expression)
+      ])) @definition.route
+  (#set! route.text "Map (\"/"))
 (variable_declarator
   name: (identifier) @route.binds
   (invocation_expression

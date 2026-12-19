@@ -35,7 +35,7 @@ TEST(Routes, Express) {
         "GET /users/:id -> src/auth.ts:auth -> src/users.ts:show\n"
         "POST /api/items -> src/users.ts:create\n"
         "POST /inline -> src/users.ts:create\n"
-        "PUT /wrapped -> src/users.ts:create\n");
+        "PUT /wrapped\n");
 }
 
 TEST(Routes, AParameterIsNotTheFunctionOfItsName) {
@@ -55,7 +55,7 @@ TEST(Routes, AParameterIsNotTheFunctionOfItsName) {
                          "def two(app):\n    show = make()\n    app.add_api_route('/y', show)\n"
                          "def three(app):\n    def inner(): pass\n"
                          "    app.add_api_route('/z', inner)\n"}}),
-        "ANY /x\nANY /y\nANY /z -> a.py:three.inner\n");
+        "GET /x\nGET /y\nGET /z -> a.py:three.inner\n");
     EXPECT_EQ(
         served({{"A.cs", "static class P { static void Show() {}\n"
                          "  static void A(Func<int> Show) { app.MapGet(\"/x\", Show); } }\n"}}),
@@ -89,8 +89,8 @@ TEST(Routes, FastApiFlaskAndDjango) {
                                  "app.include_router(router, prefix='/api')\n"
                                  "def load(id): pass\n"
                                  "app.add_api_route('/late', load, methods=['GET'])\n"}}),
-              "ANY /late -> api.py:load\n"
               "GET /api/users/{id} -> api.py:show\n"
+              "GET /late -> api.py:load\n"
               "POST /api/users -> api.py:create\n");
     EXPECT_EQ(served({{"web.py", "bp = Blueprint('x', __name__, url_prefix='/shop')\n"
                                  "@bp.route('/items')\n@login\ndef items(): pass\n"
@@ -243,6 +243,7 @@ TEST(Routes, LapisAndVapor) {
                                        "  app.post(\"made\", use: show)\n"
                                        "  app.get(\"users\", \":id\") { req in load() }\n}\n"}}),
               "GET /health -> routes.swift:load\n"
+              "GET /users/:id -> routes.swift:load\n"
               "POST /made -> routes.swift:show\n");
 }
 
@@ -397,6 +398,7 @@ TEST(Routes, WhatIsWrittenInARouteKeepsItsName) {
     const auto f = test::extract("typescript", "app.get('/x', () => { function inner() {} });\n");
     const auto inner = test::find_def(f, "inner");
     ASSERT_NE(inner, extract::kNone) << "not named after the route it is in";
+    ASSERT_LT(f.defs.parent[inner], f.defs.kind.size());
     EXPECT_EQ(f.defs.kind[f.defs.parent[inner]], extract::DefKind::route);
 }
 

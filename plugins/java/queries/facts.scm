@@ -108,18 +108,19 @@
 
 ; Routes. Spring: @GetMapping("/users/{id}") on a method of a class, not of an
 ; interface (a Feign client's); @RequestMapping on the class goes before it. A
-; path that is a constant is shown by its name.
+; path that is a constant is shown by its name. An annotation's name may be
+; qualified: @org.springframework.web.bind.annotation.GetMapping.
 (class_body
   (method_declaration
     (modifiers
       [
-        (annotation name: (identifier) @route.method)
-        (marker_annotation name: (identifier) @route.method)
+        (annotation name: [(identifier) @route.method (scoped_identifier name: (identifier) @route.method)])
+        (marker_annotation name: [(identifier) @route.method (scoped_identifier name: (identifier) @route.method)])
       ] @definition.route
         (#any-of? @route.method "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping" "RequestMapping"))) @route.handler
   (#set! route.text "GetMapping|PostMapping|PutMapping|PatchMapping|DeleteMapping|RequestMapping"))
 (annotation
-  name: (identifier) @_a (#any-of? @_a "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping" "RequestMapping")
+  name: [(identifier) @_a (scoped_identifier name: (identifier) @_a)] (#any-of? @_a "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping" "RequestMapping")
   arguments: (annotation_argument_list
     [
         (string_literal) @route.path
@@ -136,7 +137,7 @@
         ])
     ])) @route.part
 (annotation
-  name: (identifier) @_a (#eq? @_a "RequestMapping")
+  name: [(identifier) @_a (scoped_identifier name: (identifier) @_a)] (#eq? @_a "RequestMapping")
   arguments: (annotation_argument_list
     (element_value_pair
       key: (identifier) @_k (#eq? @_k "method")
@@ -150,20 +151,22 @@
 (class_body
   (method_declaration
     (modifiers
-      (marker_annotation
-        name: (identifier) @route.method (#any-of? @route.method "GET" "POST" "PUT" "PATCH" "DELETE" "HEAD" "OPTIONS"))) @definition.route)
+      [
+        (annotation name: [(identifier) @route.method (scoped_identifier name: (identifier) @route.method)])
+        (marker_annotation name: [(identifier) @route.method (scoped_identifier name: (identifier) @route.method)])
+      ] (#any-of? @route.method "GET" "POST" "PUT" "PATCH" "DELETE" "HEAD" "OPTIONS")) @definition.route)
     @route.handler
-  (#set! route.text "@GET|@POST|@PUT|@PATCH|@DELETE|@HEAD|@OPTIONS"))
+  (#set! route.text "@GET|@POST|@PUT|@PATCH|@DELETE|@HEAD|@OPTIONS|.GET|.POST|.PUT|.PATCH|.DELETE|.HEAD|.OPTIONS"))
 (method_declaration
   (modifiers
     (annotation
-      name: (identifier) @_a (#eq? @_a "Path")
+      name: [(identifier) @_a (scoped_identifier name: (identifier) @_a)] (#eq? @_a "Path")
       arguments: (annotation_argument_list
         [(string_literal) (identifier) (field_access)] @route.path))) @route.part)
 (class_declaration
   (modifiers
     (annotation
-      name: (identifier) @_a (#any-of? @_a "RequestMapping" "Path")
+      name: [(identifier) @_a (scoped_identifier name: (identifier) @_a)] (#any-of? @_a "RequestMapping" "Path")
       arguments: (annotation_argument_list
         [
         (string_literal) @route.path

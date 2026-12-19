@@ -433,7 +433,7 @@ goes in others, with `@route.part` in place of `@definition.route`.
 
 | Capture                                                     | Says                                                                                                                                                                                                                                   |
 | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@route.path`                                               | The path as written, quotes or not. Several: a route each. `@route.path.whole`: no prefix goes before it.                                                                                                                              |
+| `@route.path`                                               | The path as written, quotes or not. Several: a route each. `@route.path.whole`: no prefix goes before it, nor a `/` (a ServeMux host). `@route.path.piece`: all of them are one path, joined in order (Vapor's `"users", ":id"`).      |
 | `@route.method`                                             | The word that gives the method: `get`, `HttpGet`, `GetMapping`, `"GET"`. One that is none (`route`, `HandleFunc`) is `ANY`, or what `(#set! route.method "GET")` says.                                                                 |
 | `@route.handler`                                            | A name the route is given (middleware too: it runs), or the definition it decorates.                                                                                                                                                   |
 | `@route.controller`, `@route.action`                        | A type and its method, where a word names the method: `[UserController::class, 'show']`. One string with both (`'UserController@show'`) is a convention: its edge is `heuristic`.                                                      |
@@ -452,7 +452,9 @@ A router is the variable its name means where it is written, as the language's l
 query tells: a parameter or an inner `api` of the same name is another router.
 
 Capture what states both ends. A path with no handler (`app.get("title")`, a test
-client's `client.get("/users")`) is not a route.
+client's `client.get("/users")`) is not a route. A handler the source gives but does
+not name (`$handler`, `&health{}`, what `makeHandler(policy)` returns, a module's
+callbacks) makes a route with no edge: never the edge to an argument it was made from.
 
 What the official plugins leave out, because the source at hand does not state both
 ends or the shape is not read yet:
@@ -461,10 +463,12 @@ ends or the shape is not read yet:
   `{controller}/{action}`), or by a class of handlers (Flask's `MethodView`, a
   Django REST router, Fastify's `route({ ... })`).
 - Spring and JAX-RS annotations on an interface: there they describe a client as often.
-- Phoenix `live` and `forward`, and what is nested in a `resources` block (shown
-  without the outer resource's path); Rails `mount`, `concern`, `devise_for`,
+- What is nested in a Phoenix `resources` block (shown without the outer
+  resource's path); Rails `mount`, `concern`, `devise_for`,
   `draw(:name)` files, and controllers whose file says an acronym (`MCPController`).
-- A Flask blueprint's prefix given to `register_blueprint`, Vapor paths in pieces.
+- A Flask blueprint's prefix given to `register_blueprint`.
+- Which class a receiver names: `Route::get` is Laravel's even in a file that imports
+  another `Route`; a query cannot say "unless the file imports something else".
 - A comment before a route's first argument (`app.get(/* x */ "/a", h)`): a pattern's
   `.` anchors the path to the first named node, and a comment is one. Between the
   router and its method, or after the path, a comment hides nothing.

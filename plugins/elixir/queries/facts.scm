@@ -188,6 +188,21 @@
     . (alias) @route.controller
     . (atom) @route.action) @definition.route
   (#set! route.text "get|post|put|patch|delete|head|options \"/ (\"/"))
+; live "/dashboard", DashboardLive is a GET; forward "/api", ApiRouter takes every
+; method. The module serves them by callbacks of its own: no function is named.
+(call
+  target: (identifier) @_l (#eq? @_l "live")
+  (arguments
+    . (string (quoted_content) @route.path)
+    . (alias)) @definition.route
+  (#set! route.method "GET")
+  (#set! route.text "live \"/ (\"/"))
+(call
+  target: (identifier) @_f (#eq? @_f "forward")
+  (arguments
+    . (string (quoted_content) @route.path)
+    . (alias)) @definition.route
+  (#set! route.text "forward \"/ (\"/"))
 (call
   target: (identifier) @_r (#eq? @_r "resources")
   (arguments

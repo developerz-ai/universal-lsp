@@ -87,9 +87,10 @@ void Routes::add(const parse::CompiledQuery& query, const parse::Match& match) {
         const auto part = name.substr(6);
         if (part == "part") {
             route.node = c.node;
-        } else if (part == "path" || part == "path.whole") {
+        } else if (part == "path" || part == "path.whole" || part == "path.piece") {
             route.paths.push_back(c.node);
             route.whole = part == "path.whole";
+            route.pieces = route.pieces || part == "path.piece";
         } else if (part == "method") {
             route.methods.push_back(c.node);
         } else if (part == "handler") {
@@ -163,6 +164,7 @@ void Routes::merge() {
         add_nodes(to.handlers, r.handlers);
         to.declared = to.declared || r.declared;
         to.whole = to.whole || r.whole;
+        to.pieces = to.pieces || r.pieces;
         to.method = to.method.empty() ? r.method : to.method;
         to.resources = to.resources.empty() ? r.resources : to.resources;
         for (const auto& [mine, theirs] :
@@ -266,8 +268,18 @@ void Routes::serve(RawRoute& route, std::span<const std::uint32_t> around,
     }
     std::vector<std::string> paths;
     paths.reserve(route.paths.size() + 1);
+    if (route.pieces) { // Vapor's app.get("users", ":id"): one path
+        std::ranges::sort(route.paths, {}, [](TSNode n) { return ts_node_start_byte(n); });
+    }
     for (const auto node : route.paths) {
         paths.push_back(literal(node));
+    }
+    if (route.pieces && !paths.empty()) {
+        std::string one;
+        for (const auto& piece : paths) {
+            one = join_paths(one, piece);
+        }
+        paths = {std::move(one)};
     }
     if (paths.empty()) {
         paths.emplace_back();
@@ -283,7 +295,8 @@ void Routes::serve(RawRoute& route, std::span<const std::uint32_t> around,
         if (path.starts_with("~/")) { // ASP.NET: from the root
             path.erase(0, 1);
         }
-        one.path = join_paths(before, path);
+        // A whole path is as written: a ServeMux host (`api.example.com/x`) gets no `/`.
+        one.path = route.whole ? path : join_paths(before, path);
         if (route.resources.empty()) {
             name_controller(route, named, one);
             route.served.push_back(std::move(one));

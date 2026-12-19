@@ -131,13 +131,14 @@
           (string_literal) @route.path
           (collection_literal (string_literal) @route.path)
         ])))))) @route.prefix
-; Ktor: get("/users/{id}") { ... }, and get { ... } in a route("/users") { ... }.
+; Ktor: get("/users/{id}") { ... }, and get { ... } in a route("/users") { ... };
+; a path with no slash (`get("users")`) is under the route around it too.
 (call_expression
   (simple_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")
   (call_suffix
-    (value_arguments . (value_argument . (string_literal) @route.path (#match? @route.path "^./")))
+    (value_arguments . (value_argument . (string_literal) @route.path))
     (annotated_lambda)) @definition.route
-  (#set! route.text "!get|!post|!put|!patch|!delete|!head|!options (\"/ {"))
+  (#set! route.text "!get|!post|!put|!patch|!delete|!head|!options (\" {"))
 (call_expression
   (simple_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")
   (call_suffix . (annotated_lambda)) @definition.route

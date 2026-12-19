@@ -132,8 +132,9 @@
   macro: (identifier) @_m (#any-of? @_m "env" "option_env")
   (token_tree . (string_literal) @literal.env_var))
 
-; Routes. Axum: .route("/users/:id", get(show).post(update)); a function that
-; returns a router and is nested in this file has the path of its nest().
+; Routes. Axum: .route("/users/:id", get(show).post(update)), a route for each
+; link of the chain, eight at most; a function that returns a router and is
+; nested in this file has the path of its nest().
 (call_expression
   function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments
@@ -142,6 +143,7 @@
       function: [
         (identifier) @route.method
         (scoped_identifier name: (identifier) @route.method)
+        (field_expression value: (call_expression) field: (field_identifier) @route.method)
       ] (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
       arguments: (arguments [
             (identifier) @route.handler
@@ -157,6 +159,7 @@
       function: [
         (identifier) @route.method
         (scoped_identifier name: (identifier) @route.method)
+        (field_expression value: (call_expression) field: (field_identifier) @route.method)
       ] (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
       arguments: (arguments [
             (identifier) @route.handler
@@ -172,6 +175,7 @@
       function: [
         (identifier) @route.method
         (scoped_identifier name: (identifier) @route.method)
+        (field_expression value: (call_expression) field: (field_identifier) @route.method)
       ] (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
       arguments: (arguments [
             (identifier) @route.handler
@@ -183,39 +187,98 @@
   function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments
     . (string_literal) @route.path
-    . (call_expression
-      function: (field_expression field: (field_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any"))
+    . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
+      function: [
+        (identifier) @route.method
+        (scoped_identifier name: (identifier) @route.method)
+        (field_expression value: (call_expression) field: (field_identifier) @route.method)
+      ] (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
       arguments: (arguments [
             (identifier) @route.handler
             (scoped_identifier name: (identifier) @route.handler)
             (closure_expression)
-          ]) @definition.route))
+          ]) @definition.route))))))))
   (#set! route.text "route (\"/"))
 (call_expression
   function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments
     . (string_literal) @route.path
-    . (call_expression function: (field_expression value: (call_expression
-      function: (field_expression field: (field_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any"))
+    . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
+      function: [
+        (identifier) @route.method
+        (scoped_identifier name: (identifier) @route.method)
+        (field_expression value: (call_expression) field: (field_identifier) @route.method)
+      ] (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
       arguments: (arguments [
             (identifier) @route.handler
             (scoped_identifier name: (identifier) @route.handler)
             (closure_expression)
-          ]) @definition.route))))
+          ]) @definition.route))))))))))
+  (#set! route.text "route (\"/"))
+(call_expression
+  function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
+  arguments: (arguments
+    . (string_literal) @route.path
+    . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
+      function: [
+        (identifier) @route.method
+        (scoped_identifier name: (identifier) @route.method)
+        (field_expression value: (call_expression) field: (field_identifier) @route.method)
+      ] (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
+      arguments: (arguments [
+            (identifier) @route.handler
+            (scoped_identifier name: (identifier) @route.handler)
+            (closure_expression)
+          ]) @definition.route))))))))))))
+  (#set! route.text "route (\"/"))
+(call_expression
+  function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
+  arguments: (arguments
+    . (string_literal) @route.path
+    . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
+      function: [
+        (identifier) @route.method
+        (scoped_identifier name: (identifier) @route.method)
+        (field_expression value: (call_expression) field: (field_identifier) @route.method)
+      ] (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
+      arguments: (arguments [
+            (identifier) @route.handler
+            (scoped_identifier name: (identifier) @route.handler)
+            (closure_expression)
+          ]) @definition.route))))))))))))))
+  (#set! route.text "route (\"/"))
+(call_expression
+  function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
+  arguments: (arguments
+    . (string_literal) @route.path
+    . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
+      function: [
+        (identifier) @route.method
+        (scoped_identifier name: (identifier) @route.method)
+        (field_expression value: (call_expression) field: (field_identifier) @route.method)
+      ] (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
+      arguments: (arguments [
+            (identifier) @route.handler
+            (scoped_identifier name: (identifier) @route.handler)
+            (closure_expression)
+          ]) @definition.route))))))))))))))))
   (#set! route.text "route (\"/"))
 (call_expression
   function: (field_expression field: (field_identifier) @_n (#eq? @_n "nest"))
   arguments: (arguments
     . (string_literal) @route.path
     . (call_expression function: (identifier) @route.mounts))) @route.prefix
-; Actix, Rocket: #[get("/users/{id}")] on a function; Actix's
-; .route("/x", web::get().to(show)), web::resource("/x").route(web::get().to(show)).
+; Actix, Rocket: #[get("/users/{id}")] or #[actix_web::get(...)] on a function;
+; Actix's .route("/x", web::get().to(show)), web::resource("/x").route(web::get().to(show)).
 ((attribute_item
   (attribute
-    (identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
+    [
+      (identifier) @route.method
+      (scoped_identifier name: (identifier) @route.method)
+    ] (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
     arguments: (token_tree . (string_literal) @route.path))) @definition.route
   . (attribute_item)* . (function_item) @route.handler
-  (#set! route.text "[get|[post|[put|[patch|[delete|[head|[options|[any (\"/"))
+  (#set! route.text "[get|[post|[put|[patch|[delete|[head|[options|[any|:get|:post|:put|:patch|:delete|:head|:options|:any (\"/"))
 (call_expression
   function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments

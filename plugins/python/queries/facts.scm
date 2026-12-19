@@ -97,7 +97,8 @@
 (function_definition body: (block (return_statement . (identifier) @reference.parameter_read .)))
 
 ; Routes. FastAPI, Flask, aiohttp: @router.get("/users/{id}") on a function;
-; Flask's route() without `methods` is a GET.
+; Flask's route() without `methods` is a GET. The path by place, or as FastAPI's
+; `path=` and Flask's `rule=`.
 (decorated_definition
   (decorator
     (call
@@ -108,7 +109,20 @@
       arguments: (argument_list
         . (string (string_content)? @route.path (#match? @route.path "^/"))))) @definition.route
   definition: [(function_definition) (class_definition)] @route.handler
-  (#set! route.text "@.get|@.post|@.put|@.patch|@.delete|@.head|@.options|@.api_route|@.websocket ('/ (\"/ (r'/ (r\"/ ('' (\"\""))
+  (#set! route.text "@.get|@.post|@.put|@.patch|@.delete|@.head|@.options|@.api_route|@.websocket ('/ (\"/ (r'/ (r\"/ (R'/ (R\"/ ('' (\"\""))
+(decorated_definition
+  (decorator
+    (call
+      function: (attribute
+        object: [(identifier) @route.on (attribute attribute: (identifier) @route.on)]
+        attribute: (identifier) @route.method
+          (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "api_route" "websocket"))
+      arguments: (argument_list
+        (keyword_argument
+          name: (identifier) @_k (#eq? @_k "path")
+          value: (string (string_content)? @route.path (#match? @route.path "^/")))))) @definition.route
+  definition: [(function_definition) (class_definition)] @route.handler
+  (#set! route.text "@.get|@.post|@.put|@.patch|@.delete|@.head|@.options|@.api_route|@.websocket (path"))
 (decorated_definition
   (decorator
     (call
@@ -119,7 +133,20 @@
         . (string (string_content)? @route.path (#match? @route.path "^/"))))) @definition.route
   definition: [(function_definition) (class_definition)] @route.handler
   (#set! route.method "GET")
-  (#set! route.text "@.route ('/ (\"/ (r'/ (r\"/ ('' (\"\""))
+  (#set! route.text "@.route ('/ (\"/ (r'/ (r\"/ (R'/ (R\"/ ('' (\"\""))
+(decorated_definition
+  (decorator
+    (call
+      function: (attribute
+        object: [(identifier) @route.on (attribute attribute: (identifier) @route.on)]
+        attribute: (identifier) @_route (#eq? @_route "route"))
+      arguments: (argument_list
+        (keyword_argument
+          name: (identifier) @_k (#eq? @_k "rule")
+          value: (string (string_content)? @route.path (#match? @route.path "^/")))))) @definition.route
+  definition: [(function_definition) (class_definition)] @route.handler
+  (#set! route.method "GET")
+  (#set! route.text "@.route (rule"))
 (decorator
   (call
     arguments: (argument_list
@@ -130,6 +157,7 @@
           (tuple (string (string_content) @route.method))
           (set (string (string_content) @route.method))
         ])))) @route.part
+; add_api_route and add_url_rule: a GET unless `methods` says otherwise.
 (call
   function: (attribute
     object: [(identifier) @route.on (attribute attribute: (identifier) @route.on)]
@@ -143,7 +171,18 @@
         name: (identifier) @_k (#any-of? @_k "view_func" "endpoint")
         value: [(identifier) @route.handler (attribute attribute: (identifier) @route.handler)])
     ]) @definition.route
+  (#set! route.method "GET")
   (#set! route.text "add_api_route|add_url_rule ("))
+(call
+  function: (attribute attribute: (identifier) @_add (#any-of? @_add "add_api_route" "add_url_rule"))
+  arguments: (argument_list
+    (keyword_argument
+      name: (identifier) @_k (#eq? @_k "methods")
+      value: [
+        (list (string (string_content) @route.method))
+        (tuple (string (string_content) @route.method))
+        (set (string (string_content) @route.method))
+      ])) @route.part)
 ; router = APIRouter(prefix="/users"), app.include_router(router, prefix="/api").
 (assignment
   left: (identifier) @route.binds
@@ -163,77 +202,40 @@
     (keyword_argument
       name: (identifier) @_k (#eq? @_k "prefix")
       value: (string (string_content) @route.path)))) @route.prefix
-; Django: path("users/<int:id>/", views.show) in `urlpatterns`; what include()
-; names is another file's.
-(assignment
+; Django: path("users/<int:id>/", views.show) in `urlpatterns`, a list of its
+; own or one side of a `+`; what include() names is another file's.
+(_
   left: (identifier) @_urls (#eq? @_urls "urlpatterns")
-  right: (list (call
-    function: (identifier) @_p (#any-of? @_p "path" "re_path" "url")
-    arguments: (argument_list
-      . (string (string_content)? @route.path)
-      . [
-        (identifier) @route.handler
-        (attribute attribute: (identifier) @route.handler)
-        (call
-          function: (attribute
-            object: [
-              (identifier) @route.handler
-              (attribute attribute: (identifier) @route.handler)
-            ]
-            attribute: (identifier) @_v (#eq? @_v "as_view")))
-      ]) @definition.route))
-  (#set! route.text "urlpatterns"))
-(assignment
-  left: (identifier) @_urls (#eq? @_urls "urlpatterns")
-  right: (binary_operator left: (list (call
-    function: (identifier) @_p (#any-of? @_p "path" "re_path" "url")
-    arguments: (argument_list
-      . (string (string_content)? @route.path)
-      . [
-        (identifier) @route.handler
-        (attribute attribute: (identifier) @route.handler)
-        (call
-          function: (attribute
-            object: [
-              (identifier) @route.handler
-              (attribute attribute: (identifier) @route.handler)
-            ]
-            attribute: (identifier) @_v (#eq? @_v "as_view")))
-      ]) @definition.route)))
-  (#set! route.text "urlpatterns"))
-(augmented_assignment
-  left: (identifier) @_urls (#eq? @_urls "urlpatterns")
-  right: (list (call
-    function: (identifier) @_p (#any-of? @_p "path" "re_path" "url")
-    arguments: (argument_list
-      . (string (string_content)? @route.path)
-      . [
-        (identifier) @route.handler
-        (attribute attribute: (identifier) @route.handler)
-        (call
-          function: (attribute
-            object: [
-              (identifier) @route.handler
-              (attribute attribute: (identifier) @route.handler)
-            ]
-            attribute: (identifier) @_v (#eq? @_v "as_view")))
-      ]) @definition.route))
-  (#set! route.text "urlpatterns"))
-(augmented_assignment
-  left: (identifier) @_urls (#eq? @_urls "urlpatterns")
-  right: (binary_operator left: (list (call
-    function: (identifier) @_p (#any-of? @_p "path" "re_path" "url")
-    arguments: (argument_list
-      . (string (string_content)? @route.path)
-      . [
-        (identifier) @route.handler
-        (attribute attribute: (identifier) @route.handler)
-        (call
-          function: (attribute
-            object: [
-              (identifier) @route.handler
-              (attribute attribute: (identifier) @route.handler)
-            ]
-            attribute: (identifier) @_v (#eq? @_v "as_view")))
-      ]) @definition.route)))
+  right: [
+    (list (call
+      function: (identifier) @_p (#any-of? @_p "path" "re_path" "url")
+      arguments: (argument_list
+        . (string (string_content)? @route.path)
+        . [
+          (identifier) @route.handler
+          (attribute attribute: (identifier) @route.handler)
+          (call
+            function: (attribute
+              object: [
+                (identifier) @route.handler
+                (attribute attribute: (identifier) @route.handler)
+              ]
+              attribute: (identifier) @_v (#eq? @_v "as_view")))
+        ]) @definition.route))
+    (binary_operator (list (call
+      function: (identifier) @_p (#any-of? @_p "path" "re_path" "url")
+      arguments: (argument_list
+        . (string (string_content)? @route.path)
+        . [
+          (identifier) @route.handler
+          (attribute attribute: (identifier) @route.handler)
+          (call
+            function: (attribute
+              object: [
+                (identifier) @route.handler
+                (attribute attribute: (identifier) @route.handler)
+              ]
+              attribute: (identifier) @_v (#eq? @_v "as_view")))
+        ]) @definition.route)))
+  ]
   (#set! route.text "urlpatterns"))

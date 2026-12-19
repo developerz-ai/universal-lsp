@@ -47,6 +47,7 @@ def module Shop.Catalog @4:1-98:1 name@4:11-4:23 sig="namespace Shop.Catalog;"
   def class Shop.Catalog.Schema @78:1-87:2 name@78:21-78:27 vis=public mods=static sig="public static class Schema"
     def method Shop.Catalog.Schema.Configure @80:5-86:6 name@80:24-80:33 vis=public mods=static sig="public static void Configure(ModelBuilder builder, WebApplic..."
       def route GET /items/{id} @84:21-84:46 name@84:22-84:29 sig="group.MapGet(\"/{id}\", (int id) => id);"
+      def route ANY /legacy @85:16-85:41 name@85:17-85:26 sig="app.Map(\"/legacy\", () => \"gone\");"
   def class Shop.Catalog.CatalogTests @89:1-97:2 name@90:14-90:26 vis=public sig="[TestClass] public class CatalogTests"
     def method Shop.Catalog.CatalogTests.FindsAnItem @92:5-96:6 name@93:17-93:28 vis=public sig="[DataTestMethod] public void FindsAnItem(int id)"
 ref type Item @6:27-6:31 in=Shop.Catalog.Sold

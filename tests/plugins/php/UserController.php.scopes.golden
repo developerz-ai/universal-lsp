@@ -1,4 +1,4 @@
-program 1:1-51:1
+program 1:1-47:1
   declaration_list 16:1-21:2
     method_declaration 17:5-20:6
       bind $id @17:30 <- 19:25

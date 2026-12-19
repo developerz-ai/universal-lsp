@@ -25,6 +25,8 @@ def class UserController @14:1-32:2 name@14:13-14:27 mods=final sig="final class
 def function routes @34:1-40:2 name@34:6-34:12 sig="func routes(_ app: Application) throws"
   def route GET /health @36:12-36:38 name@36:13-36:21 sig="app.get(\"health\") { req in \"ok\" }"
   def route GET /status @37:12-37:42 name@37:13-37:21 sig="app.get(\"status\", use: healthHandler)"
+  def route POST /users/:id @38:13-38:57 name@38:14-38:21 sig="app.post(\"users\", \":id\") { req in users.show(1).id }"
+  def route GET /users/:id @39:12-39:48 name@39:13-39:20 sig="app.get(\"users\", \":id\", use: healthHandler)"
 def function showsAUser @42:1-45:2 name@42:12-42:22 sig="@Test func showsAUser()"
 ref type Int @5:21-5:24 in=UserRepo.find
 ref type User @5:29-5:33 in=UserRepo.find
@@ -48,8 +50,9 @@ ref call get @36:9-36:12 in=routes recv=app
 ref call get @37:9-37:12 in=routes recv=app
 ref call healthHandler @37:28-37:41 in=GET /status
 ref call post @38:9-38:13 in=routes recv=app
-ref call show @38:45-38:49 in=routes recv=users
+ref call show @38:45-38:49 in=POST /users/:id recv=users
 ref call get @39:9-39:12 in=routes recv=app
+ref call healthHandler @39:34-39:47 in=GET /users/:id
 ref decorate Test @42:2-42:6 in=showsAUser
 ref call UserController @43:22-43:36 in=showsAUser
 ref call UserRepo @43:43-43:51 in=showsAUser
@@ -70,6 +73,7 @@ import "Testing" @2:1-2:15
 test test "showsAUser" @42:1-45:2 def=showsAUser
 
 ## edges
+Routes.swift:POST /users/:id -calls[heuristic]-> Routes.swift:UserController.show
 Routes.swift:UserController.audit -calls[resolved]-> Routes.swift:UserController.show
 Routes.swift:UserController.audit -references[resolved]-> Routes.swift:User
 Routes.swift:UserController.init -references[resolved]-> Routes.swift:UserRepo
@@ -80,7 +84,6 @@ Routes.swift:UserController.show -calls[resolved]-> Routes.swift:UserRepo
 Routes.swift:UserController.show -references[resolved]-> Routes.swift:User
 Routes.swift:UserRepo.find -calls[resolved]-> Routes.swift:User
 Routes.swift:UserRepo.find -references[resolved]-> Routes.swift:User
-Routes.swift:routes -calls[heuristic]-> Routes.swift:UserController.show
 Routes.swift:routes -calls[resolved]-> Routes.swift:UserController
 Routes.swift:routes -calls[resolved]-> Routes.swift:UserRepo
 Routes.swift:showsAUser -calls[heuristic]-> Routes.swift:UserController.show

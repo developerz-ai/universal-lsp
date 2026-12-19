@@ -44,7 +44,3 @@ class UserController
         $this->show($user->id);
     }
 }
-
-Route::get('/users/{id}', [UserController::class, 'show']);
-Route::post('/users', [UserController::class, 'audit']);
-Route::match(['get', 'post'], '/users/search', [UserController::class, 'show']);

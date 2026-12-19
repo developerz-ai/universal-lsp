@@ -68,7 +68,11 @@
       (return_statement (expression_list . (interpreted_string_literal) @literal.sql_table)))))
 
 ; Routes. net/http, Gin, Echo, Gorilla: mux.HandleFunc("GET /users/{id}", show),
-; r.GET("/users/:id", auth, show); Chi and Fiber on what is called a router.
+; r.GET("/users/:id", auth, show); Chi and Fiber on what is called a router. A
+; handler of any shape (`&health{}`) serves the route, one named or converted
+; (`http.HandlerFunc(list)`) by its name; what another call returns serves none,
+; and `nil` is no handler (ServeMux panics on it).
+; A ServeMux pattern with a host (`GET api.example.com/x`) keeps it.
 (call_expression
   function: (selector_expression
     operand: [[(identifier) @route.on (selector_expression field: (field_identifier) @route.on)] (_)]
@@ -81,16 +85,21 @@
     [
       (identifier) @route.handler
       (selector_expression field: (field_identifier) @route.handler)
-      (func_literal)
-      (call_expression
-        arguments: (argument_list
-          [
-            (identifier) @route.handler
-            (selector_expression field: (field_identifier) @route.handler)
-          ]))
-      (call_expression)
-    ]) @definition.route
+      (_)
+    ] @_h (#not-eq? @_h "nil")) @definition.route
   (#set! route.text "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|Any|Handle|HandleFunc ("))
+(call_expression
+  function: (selector_expression
+    field: (field_identifier) @route.method (#any-of? @route.method "Handle" "HandleFunc"))
+  arguments: (argument_list
+    . [(interpreted_string_literal) (raw_string_literal)] @route.path.whole
+      (#match? @route.path.whole "^.((GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) +)?[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:[0-9]+)?/")
+    [
+      (identifier) @route.handler
+      (selector_expression field: (field_identifier) @route.handler)
+      (_)
+    ] @_h (#not-eq? @_h "nil")) @definition.route
+  (#set! route.text "Handle|HandleFunc ("))
 (call_expression
   function: (selector_expression
     operand: [(identifier) @route.on (selector_expression field: (field_identifier) @route.on)]
@@ -102,16 +111,20 @@
     [
       (identifier) @route.handler
       (selector_expression field: (field_identifier) @route.handler)
-      (func_literal)
-      (call_expression
-        arguments: (argument_list
-          [
-            (identifier) @route.handler
-            (selector_expression field: (field_identifier) @route.handler)
-          ]))
-      (call_expression)
-    ]) @definition.route
+      (_)
+    ] @_h (#not-eq? @_h "nil")) @definition.route
   (#set! route.text "Get|Post|Put|Patch|Delete|Head|Options (\"/ (`/"))
+; What a converter or adapter is given serves the route: http.HandlerFunc(list).
+(argument_list
+  (call_expression
+    function: [(identifier) @_w (selector_expression field: (field_identifier) @_w)]
+      (#any-of? @_w "HandlerFunc" "WrapF" "WrapH")
+    arguments: (argument_list
+      .
+      [
+        (identifier) @route.handler
+        (selector_expression field: (field_identifier) @route.handler)
+      ] .))) @route.part
 ; r.HandleFunc("/users", list).Methods("GET", http.MethodPost)
 (call_expression
   function: (selector_expression

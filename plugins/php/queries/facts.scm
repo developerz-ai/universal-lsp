@@ -194,8 +194,9 @@
   (#not-match? @name "\\\\"))
 
 ; Routes. Laravel: Route::get('/users/{id}', [UserController::class, 'show']),
-; with a closure, an invokable class or 'UserController@show'; after one or two
-; other calls (Route::middleware('auth')->get(...)).
+; with a closure, an invokable class or 'UserController@show', or a handler not
+; named here (`$handler`); after one or two other calls
+; (Route::middleware('auth')->get(...)).
 (scoped_call_expression
   scope: (name) @_r (#eq? @_r "Route")
   name: (name) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
@@ -209,6 +210,7 @@
       (string) @route.action
       (anonymous_function)
       (arrow_function)
+      (_)
     ])) @definition.route
   (#set! route.text "Route"))
 (member_call_expression
@@ -228,6 +230,7 @@
       (string) @route.action
       (anonymous_function)
       (arrow_function)
+      (_)
     ])) @definition.route
   (#set! route.text "Route"))
 (scoped_call_expression
@@ -244,7 +247,25 @@
       (string) @route.action
       (anonymous_function)
       (arrow_function)
+      (_)
     ])) @definition.route
+  (#set! route.text "Route"))
+; Route::view('/welcome', 'welcome') is a GET, Route::redirect('/old', '/new')
+; takes every method: a view and a destination are no function.
+(scoped_call_expression
+  scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @_v (#eq? @_v "view")
+  arguments: (arguments
+    . (argument [(string) (encapsed_string)] @route.path)
+    . (argument)) @definition.route
+  (#set! route.method "GET")
+  (#set! route.text "Route"))
+(scoped_call_expression
+  scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @_v (#any-of? @_v "redirect" "permanentRedirect")
+  arguments: (arguments
+    . (argument [(string) (encapsed_string)] @route.path)
+    . (argument)) @definition.route
   (#set! route.text "Route"))
 ; Route::resource('photos', PhotoController::class)->only(['index']): seven routes.
 (scoped_call_expression
@@ -367,7 +388,8 @@
   ]
   name: (name) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "head" "options" "any")
   arguments: (arguments) @route.prefix)
-; Symfony: #[Route('/users/{id}', methods: ['GET'])] on an action, after its class's.
+; Symfony: #[Route('/users/{id}', methods: ['GET'])] on an action, after its class's;
+; a named argument double-quoted when nothing is interpolated in it.
 (method_declaration
   attributes: (attribute_list
     (attribute_group
@@ -380,7 +402,7 @@
 (attribute
   [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
   parameters: (arguments
-    (argument name: (name) @_k (#eq? @_k "path") (string) @route.path))) @route.part
+    (argument name: (name) @_k (#eq? @_k "path") [(string) (encapsed_string . (string_content) .)] @route.path))) @route.part
 (attribute
   [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
   parameters: (arguments
@@ -388,7 +410,9 @@
       name: (name) @_k (#eq? @_k "methods")
       [
         (string) @route.method
-        (array_creation_expression (array_element_initializer (string) @route.method))
+        (encapsed_string . (string_content) .) @route.method
+        (array_creation_expression
+          (array_element_initializer [(string) (encapsed_string . (string_content) .)] @route.method))
       ]))) @route.part
 (class_declaration
   attributes: (attribute_list
@@ -403,4 +427,4 @@
       (attribute
         [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
         parameters: (arguments
-          (argument name: (name) @_k (#eq? @_k "path") (string) @route.path)))))) @route.prefix
+          (argument name: (name) @_k (#eq? @_k "path") [(string) (encapsed_string . (string_content) .)] @route.path)))))) @route.prefix

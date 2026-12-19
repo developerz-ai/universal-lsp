@@ -83,7 +83,8 @@ What runs today:
   `cold_init_ms_per_mloc`; warm restart → first answer — `warm_search_ms` (a whole CLI answer; `warm_open_ms` is the in-process open alone, before any query, so a bound on part of it);
   no-op sync — `noop_sync_ms`; single save — `settle_p50_ms` / `settle_p99_ms`; `explore`,
   `relations` / `impact` depth 5 — `explore_p99_ms`, `relations_p99_ms`, `impact_p99_ms`
-  (`engine_mcp_bench`, through the tool handlers); symbol search at 1M —
+  (`engine_mcp_bench`, through the tool handlers; each call keeps the fastest of 5 runs, so a
+  preempted call on a shared runner is not the p99, #348); symbol search at 1M —
   `search_exact_p99_ms`, `search_fuzzy_p99_ms` (`analysis_search_bench`, ripgrep cell);
   anon RSS — `live_anon_mb_per_mloc`; on-disk index — `cache_ratio`; binary —
   `binary_mb` (the stripped cap is `scripts/lint/binary-size.ts`); graph-lite rows —

@@ -60,6 +60,7 @@ function github(world: World | (() => World)) {
                   originalLine: 1,
                   opening: { nodes: [{ body: `finding ${id}` }] },
                   latest: { nodes: [{ body: `finding ${id}`, viewerDidAuthor: false }] },
+                  count: { totalCount: 1 },
                 })),
               },
             },
@@ -67,12 +68,18 @@ function github(world: World | (() => World)) {
         },
       };
     if (graphqlWith(args, 'mutation')) return { data: { done: {} } };
+    // GitHub's REST listings: 100 a page, `page` counted from 1.
+    const page = <T>(list: T[]) => {
+      const n = Number(/[?&]page=(\d+)/.exec(joined)?.[1] ?? 'missing');
+      if (!Number.isInteger(n)) throw new Error(`no page in ${joined}`);
+      return list.slice((n - 1) * 100, n * 100);
+    };
     if (joined.includes('/actions/runs?head_sha='))
-      return { total_count: (w.runs ?? []).length, workflow_runs: w.runs ?? [] };
+      return { total_count: (w.runs ?? []).length, workflow_runs: page(w.runs ?? []) };
     const jobs = /actions\/runs\/(\d+)\/jobs/.exec(joined)?.[1];
     if (jobs !== undefined) {
       const list = w.jobs?.[jobs] ?? [];
-      return { total_count: list.length, jobs: list };
+      return { total_count: list.length, jobs: page(list) };
     }
     if (joined.startsWith('run view')) return w.log ?? '';
     if (joined.startsWith('pr merge') || joined.startsWith('run rerun')) return '';
@@ -137,6 +144,17 @@ describe('bin/pr wait', () => {
     expect(fake.out).toContain('   ✖  `ctest --preset dev` exited 8');
   });
 
+  it('exits with its own code when a push lands between the green snapshot and the report', async () => {
+    const reads = () => called(fake.calls, 'pr view').length;
+    // The first read is green on HEAD; the report's own read sees the push.
+    const fake = fakeGh(github(() => (reads() <= 1 ? {} : { head: OTHER })));
+    expect(await wait(fake.deps, REPO, 7, { sha: HEAD, timeoutMs: 3_600_000 })).toBe(
+      EXIT.headMoved,
+    );
+    expect(fake.out.at(-1)).toBe(`HEAD MOVED: #7 is at ${OTHER} now, not ${HEAD}`);
+    expect(fake.out.join('\n')).not.toContain('MERGE STATE');
+  });
+
   it('times out with its own code', async () => {
     const fake = fakeGh(github({ checks: [run('Build', null, 'queued')] }));
     expect(await wait(fake.deps, REPO, 7, { timeoutMs: 3 * POLL_MS })).toBe(EXIT.timedOut);
@@ -165,6 +183,45 @@ describe('bin/pr merge', () => {
     expect(called(fake.calls, 'pr merge')).toEqual([
       ['pr', 'merge', '7', '--repo', 'acme/widget', '--squash', '--match-head-commit', HEAD],
     ]);
+  });
+
+  it('refuses a CLEAN PR whose checks never reported', async () => {
+    const fake = fakeGh(github({ checks: [] }));
+    expect(await merge(fake.deps, REPO, 7, { wait: false, timeoutMs: 0 })).toBe(EXIT.refused);
+    expect(fake.out).toEqual(['NOT MERGING #7: no check has reported on this head']);
+    expect(called(fake.calls, 'pr merge')).toEqual([]);
+  });
+
+  it('refuses a CLEAN PR until Aggregate CI succeeded and the review completed', async () => {
+    const pending = fakeGh(
+      github({ checks: [run('Build'), run('Aggregate CI', null, 'in_progress')] }),
+    );
+    expect(await merge(pending.deps, REPO, 7, { wait: false, timeoutMs: 0 })).toBe(EXIT.refused);
+    expect(pending.out).toEqual(['NOT MERGING #7: Aggregate CI is IN_PROGRESS, not SUCCESS']);
+    const unreviewed = fakeGh(github({ checks: [run('Build'), run('Aggregate CI')] }));
+    expect(await merge(unreviewed.deps, REPO, 7, { wait: false, timeoutMs: 0 })).toBe(EXIT.refused);
+    expect(unreviewed.out).toEqual(['NOT MERGING #7: developerz.ai review has not completed']);
+    expect(called([...pending.calls, ...unreviewed.calls], 'pr merge')).toEqual([]);
+  });
+
+  it('--wait refuses a failed Aggregate CI that a CLEAN state would let through', async () => {
+    const fake = fakeGh(
+      github({ checks: [run('developerz.ai review'), run('Aggregate CI', 'failure')] }),
+    );
+    expect(await merge(fake.deps, REPO, 7, { wait: true, timeoutMs: 3_600_000 })).toBe(
+      EXIT.refused,
+    );
+    expect(called(fake.calls, 'pr merge')).toEqual([]);
+  });
+
+  it('--wait never sleeps past its timeout, nor merges after it', async () => {
+    const reads = () => called(fake.calls, 'pr view').length;
+    const fake = fakeGh(
+      github(() => (reads() <= 1 ? { checks: [run('Build', null, 'queued'), ...GREEN] } : {})),
+    );
+    expect(await merge(fake.deps, REPO, 7, { wait: true, timeoutMs: 1_000 })).toBe(EXIT.timedOut);
+    expect(fake.slept).toEqual([1_000]);
+    expect(called(fake.calls, 'pr merge')).toEqual([]);
   });
 
   it('--wait polls until CLEAN, then merges', async () => {
@@ -214,7 +271,7 @@ describe('bin/pr ci', () => {
       expect(await ciReport(fake.deps, REPO, 7, { rerun: false, saveDir: dir })).toBe(1);
       expect(fake.calls[1]).toEqual([
         'api',
-        `repos/acme/widget/actions/runs?head_sha=${HEAD}&per_page=100`,
+        `repos/acme/widget/actions/runs?head_sha=${HEAD}&per_page=100&page=1`,
       ]);
       expect(called(fake.calls, 'run view')).toEqual([
         ['run', 'view', '11', '--repo', 'acme/widget', '--job', '5', '--log-failed'],
@@ -225,11 +282,44 @@ describe('bin/pr ci', () => {
         '   | types_python.allocs | 89023 | 13524 | -84.8% | ±2% | improved (re-pin) |',
       );
       const saved = join(dir, '11-5-repin-1.json');
-      expect(fake.out.at(-1)).toBe(
-        `   re-pin block saved: ${saved}; to apply: cp ${saved} bench/baselines/micro.json`,
-      );
+      expect(fake.out.slice(-2)).toEqual([
+        `   re-pin block saved: ${saved}`,
+        `   it replaces bench/baselines/micro.json: cp ${saved} bench/baselines/micro.json`,
+      ]);
       expect(JSON.parse(readFileSync(saved, 'utf8')).corpus).toBe('micro');
       expect(called(fake.calls, 'run rerun')).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('follows the pages of a run with more than 100 jobs', async () => {
+    const jobs = Array.from({ length: 101 }, (_, i) => ({
+      id: 100 + i,
+      name: `shard ${i}`,
+      status: 'completed',
+      conclusion: i === 100 ? 'failure' : 'success',
+      html_url: `j${i}`,
+    }));
+    const fake = fakeGh(github({ ...world(), jobs: { '11': jobs }, log: '' }));
+    expect(await ciReport(fake.deps, REPO, 7, { rerun: false, sha: OTHER })).toBe(1);
+    expect(fake.out).toContain('✖ Micro / shard 100 — failure — j100');
+    expect(called(fake.calls, 'api repos/acme/widget/actions/runs/11/jobs')).toHaveLength(2);
+  });
+
+  it('names a re-pin target the log made up as data, never as a command', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ulsp-pr-ci-'));
+    try {
+      const hostile = world().log?.replace(
+        'bench/baselines/micro.json',
+        'bench/baselines/nope.json',
+      );
+      const fake = fakeGh(github({ ...world(), log: hostile as string }));
+      await ciReport(fake.deps, REPO, 7, { rerun: false, saveDir: dir });
+      expect(fake.out.at(-1)).toBe(
+        '   it names no file of bench/baselines/ as its baseline: compare it by hand',
+      );
+      expect(fake.out.join('\n')).not.toContain('cp ');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -321,8 +411,10 @@ describe('bin/pr main', () => {
       expect(readFileSync(file, 'utf8')).toContain('# a.cpp:1 — finding T1\nT1\t\n');
       expect(readFileSync(file, 'utf8')).not.toContain('T2');
       expect(fake.out[0]).toBe('OPEN THREADS: 1');
+      writeFileSync(file, 'T1\thalf-written reply\n');
       expect(await main(['threads', '7', '--template', file], fake.deps)).toBe(EXIT.failed);
       expect(fake.err.at(-1)).toContain('exists; delete it or name another file');
+      expect(readFileSync(file, 'utf8')).toBe('T1\thalf-written reply\n');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

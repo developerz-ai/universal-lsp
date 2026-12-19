@@ -22,14 +22,19 @@ const clip = (line: string) => (line.length > WIDTH ? `${line.slice(0, WIDTH)}�
 function cap(lines: string[], head: number, tail: number): string[] {
   if (lines.length <= head + tail) return lines;
   const left = lines.length - head - tail;
-  return [...lines.slice(0, head), `… ${left} more line(s)`, ...lines.slice(-tail)];
+  // slice(-0) is the whole array: no tail is no tail.
+  return [
+    ...lines.slice(0, head),
+    `… ${left} more line(s)`,
+    ...(tail > 0 ? lines.slice(-tail) : []),
+  ];
 }
 
 /** A JSON block to save, so the re-pin it holds can be applied as printed. */
 export interface Saved {
   name: string;
   content: string;
-  /** The baseline file the block replaces, when the log names it. */
+  /** The baseline file the block replaces, when the log names one under bench/baselines/. */
   target?: string;
 }
 
@@ -74,7 +79,7 @@ function gtestBlock(lines: string[]): string[] {
 
 const CTEST_FAILED =
   /^\s*\d+\/\d+ Test +#\d+: .*\*\*\*(Failed|Timeout|Exception|Not Run)|^\s+\d+ - .+ \((Failed|Timeout|SEGFAULT|Subprocess aborted|Exception|Child aborted|ILLEGAL|BUS|OTHER_FAULT)\)/;
-const CTEST_SUMMARY = /^\d+% tests passed, \d+ tests? failed out of \d+/;
+const CTEST_SUMMARY = /^\d+% tests passed, [1-9]\d* tests? failed out of \d+/;
 const CTEST_PROGRESS = /^\s*(\d+\/\d+ Test +#\d+:|Start +\d+:)/;
 const GTEST_RUN = /^\[ RUN {6}\] (\S+)/;
 const GTEST_PASS = /^\[ {7}OK \] |^\[ {2}SKIPPED \] /;
@@ -210,7 +215,8 @@ export const perfGate: Recognizer = (log) => {
       lines.push(`the re-pin block does not parse as JSON: ${(error as Error).message}`);
       continue;
     }
-    const target = /against (\S+\.json)/.exec(line)?.[1];
+    // Log text is not trusted: only a plain bench/baselines/ file name is a target.
+    const target = /against (bench\/baselines\/[\w-]+\.json)\b/.exec(line)?.[1];
     saved.push({ name: `repin-${saved.length + 1}.json`, content, ...(target ? { target } : {}) });
     i = end;
   }

@@ -62,6 +62,16 @@ describe('ctest', () => {
     expect(found.at(-1)).toBe('  [  FAILED  ] S.T (5 ms)');
   });
 
+  it('ignores a summary with no failed test, so the fallback shows the real error', () => {
+    const log = ['100% tests passed, 0 tests failed out of 12', 'boom', '##[error]exit 1'];
+    expect(ctest(log).lines).toEqual([]);
+    expect(digest(log.join('\n')).lines.slice(0, 3)).toEqual([
+      '── last lines before the error',
+      '100% tests passed, 0 tests failed out of 12',
+      'boom',
+    ]);
+  });
+
   it('says so when a test never printed its end', () => {
     const found = ctest(['[ RUN      ] S.T', 'boom', '  Start  12: next.Test']).lines;
     expect(found).toEqual([
@@ -111,6 +121,14 @@ describe('compiler', () => {
     ]);
   });
 
+  it('prints 30 of 31 errors once, then how many it left out', () => {
+    const log = Array.from({ length: 31 }, (_, i) => `a.cpp:${i + 1}:1: error: e${i}`);
+    const found = compiler(log).lines;
+    expect(found).toHaveLength(31);
+    expect(found.at(-1)).toBe('… 1 more line(s)');
+    expect(new Set(found).size).toBe(found.length);
+  });
+
   it('keeps a biome error and its file, not its warnings', async () => {
     expect(compiler(await lines('biome')).lines).toEqual([
       'docs/engine/performance.md format: × Formatter would have printed the following content:',
@@ -145,6 +163,26 @@ describe('perfGate', () => {
       '| warm_search_rss_mb | 77.4 | 61.1 | -21.1% | ±15% | improved (re-pin) |',
     );
     expect(found.saved).toEqual([]);
+  });
+
+  it('takes a re-pin target only when it is a plain bench/baselines/ path', () => {
+    const block = (target: string) => [
+      '| metric | baseline | measured | delta | tolerance | verdict |',
+      '| a | 1 | 2 | +100% | ±1% | improved (re-pin) |',
+      `micro gate: moved against ${target}. Re-pin:`,
+      '{',
+      '  "metrics": {}',
+      '}',
+    ];
+    expect(perfGate(block('bench/baselines/micro.json')).saved?.[0]?.target).toBe(
+      'bench/baselines/micro.json',
+    );
+    for (const hostile of [
+      'bench/baselines/$(touch pwned).json',
+      'bench/baselines/../../x.json',
+      '/etc/x.json',
+    ])
+      expect(perfGate(block(hostile)).saved?.[0]?.target).toBeUndefined();
   });
 });
 

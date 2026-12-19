@@ -2,10 +2,11 @@
  * The failed CI jobs of a pull request's head, each with a short digest of its log
  * (scripts/lib/ci-digest.ts): what failed, without reading 12 000 lines.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { cleanLog, digest } from './ci-digest.ts';
+import { shellWord } from './cmd.ts';
 import { type Deps, GhError, PrError, type Repo, read } from './gh.ts';
 import { REPO_ROOT } from './git.ts';
 
@@ -36,13 +37,21 @@ async function headOf(deps: Deps, repo: Repo, pr: number): Promise<string> {
   return (JSON.parse(await read(deps, args)) as { headRefOid: string }).headRefOid;
 }
 
-/** One page of 100 is every run or job a head has; more means a listing we would cut. */
+/** Every item of a REST listing, page after page of 100, until `total_count` are in. */
 async function listed<T>(deps: Deps, path: string, key: string): Promise<T[]> {
-  const page = JSON.parse(await read(deps, ['api', path])) as Record<string, unknown>;
-  const items = page[key] as T[];
-  if ((page.total_count as number) > items.length)
-    throw new PrError(`${path}: ${page.total_count} ${key}, more than one page of 100 holds`);
-  return items;
+  const items: T[] = [];
+  for (let page = 1; ; page++) {
+    const answer = JSON.parse(await read(deps, ['api', `${path}&page=${page}`])) as {
+      total_count: number;
+    } & Record<string, T[]>;
+    const got = answer[key] ?? [];
+    items.push(...got);
+    if (items.length >= answer.total_count) return items;
+    if (got.length === 0)
+      throw new PrError(
+        `${path}: page ${page} is empty at ${items.length} of ${answer.total_count} ${key}`,
+      );
+  }
 }
 
 export const runsOn = (deps: Deps, repo: Repo, sha: string) =>
@@ -93,8 +102,16 @@ async function reportJob(deps: Deps, repo: Repo, run: Run, job: Job, saveDir: st
     const path = join(saveDir, `${run.id}-${job.id}-${block.name}`);
     writeFileSync(path, block.content);
     const shown = relative(REPO_ROOT, path).startsWith('..') ? path : relative(REPO_ROOT, path);
-    const apply = block.target ? `; to apply: cp ${shown} ${block.target}` : '';
-    deps.out(indent(`re-pin block saved: ${shown}${apply}`));
+    deps.out(indent(`re-pin block saved: ${shown}`));
+    // The log names the target: a command is printed only for a baseline that exists.
+    const known = block.target !== undefined && existsSync(join(REPO_ROOT, block.target));
+    deps.out(
+      indent(
+        known
+          ? `it replaces ${block.target}: cp ${shellWord(shown)} ${shellWord(block.target as string)}`
+          : 'it names no file of bench/baselines/ as its baseline: compare it by hand',
+      ),
+    );
   }
 }
 

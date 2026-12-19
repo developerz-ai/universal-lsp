@@ -26,6 +26,7 @@ const node = (
   originalLine: 3,
   opening: { nodes: [{ body: `**bug** ${id} breaks\nsecond line<!-- machine: tail -->` }] },
   latest: { nodes: [latest] },
+  count: { totalCount: 1 },
 });
 
 const page = (nodes: unknown[], next?: string) => ({
@@ -48,6 +49,7 @@ const thread = (id: string, resolved = false): Thread => ({
   line: 7,
   body: `**bug** ${id} breaks`,
   latest: { body: 'finding', mine: false },
+  comments: 1,
 });
 
 describe('allThreads', () => {
@@ -160,10 +162,7 @@ describe('postReplies', () => {
     const fake = fakeGh((args) => {
       if (graphqlWith(args, 'addPullRequestReviewThreadReply') && replies++ === 0)
         return failure('HTTP 403: You have exceeded a secondary rate limit');
-      if (graphqlWith(args, 'node(id:'))
-        return {
-          data: { node: { comments: { nodes: [{ body: 'other', viewerDidAuthor: true }] } } },
-        };
+      if (graphqlWith(args, 'node(id:')) return since([{ body: 'other', viewerDidAuthor: true }]);
       return ok;
     });
     const result = await postReplies(fake.deps, planFor(['A']));
@@ -173,19 +172,65 @@ describe('postReplies', () => {
     expect(fake.err[0]).toContain('secondary rate limit');
   });
 
+  /** The thread's comments as GitHub returns them after the first try: `added` since. */
+  const since = (added: Array<{ body: string; viewerDidAuthor: boolean }>) => ({
+    data: {
+      node: {
+        comments: {
+          totalCount: 1 + added.length,
+          nodes: [{ body: 'finding', viewerDidAuthor: false }, ...added],
+        },
+      },
+    },
+  });
+
   it('stops retrying a write that a 502 landed', async () => {
     const fake = fakeGh((args) => {
       if (graphqlWith(args, 'addPullRequestReviewThreadReply')) return failure('HTTP 502');
       if (graphqlWith(args, 'node(id:'))
+        return since([{ body: 'reply to A', viewerDidAuthor: true }]);
+      return ok;
+    });
+    expect((await postReplies(fake.deps, planFor(['A']))).posted).toBe(1);
+    expect(
+      fake.calls.filter((a) => graphqlWith(a, 'addPullRequestReviewThreadReply')),
+    ).toHaveLength(1);
+  });
+
+  it('finds a reply that landed with a 502 under a reviewer comment that came after it', async () => {
+    const fake = fakeGh((args) => {
+      if (graphqlWith(args, 'addPullRequestReviewThreadReply')) return failure('HTTP 502');
+      if (graphqlWith(args, 'node(id:'))
+        return since([
+          { body: 'reply to A', viewerDidAuthor: true },
+          { body: 'thanks, looks right', viewerDidAuthor: false },
+        ]);
+      return ok;
+    });
+    expect((await postReplies(fake.deps, planFor(['A']))).posted).toBe(1);
+    expect(
+      fake.calls.filter((a) => graphqlWith(a, 'addPullRequestReviewThreadReply')),
+    ).toHaveLength(1);
+  });
+
+  it('does not take an older identical reply for the one that just failed', async () => {
+    let replies = 0;
+    const fake = fakeGh((args) => {
+      if (graphqlWith(args, 'addPullRequestReviewThreadReply') && replies++ === 0)
+        return failure('HTTP 502');
+      if (graphqlWith(args, 'node(id:'))
+        // The thread's one comment before the try is ours with the same text; nothing since.
         return {
-          data: { node: { comments: { nodes: [{ body: 'reply to A', viewerDidAuthor: true }] } } },
+          data: {
+            node: {
+              comments: { totalCount: 1, nodes: [{ body: 'reply to A', viewerDidAuthor: true }] },
+            },
+          },
         };
       return ok;
     });
     expect((await postReplies(fake.deps, planFor(['A']))).posted).toBe(1);
-    expect(fake.calls.filter((a) => graphqlWith(a, 'addPullRequestReviewThreadReply')).length).toBe(
-      1,
-    );
+    expect(replies).toBe(2);
   });
 
   it('reports a failed thread with its error, goes on with the rest', async () => {

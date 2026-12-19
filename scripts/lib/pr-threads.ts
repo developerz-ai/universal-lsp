@@ -14,13 +14,16 @@ export interface Thread {
   body: string;
   /** The newest comment, and whether this gh user wrote it. */
   latest: { body: string; mine: boolean };
+  /** How many comments it had when it was read. */
+  comments: number;
 }
 
 const THREADS = `query($owner:String!,$name:String!,$n:Int!,$c:String){
 repository(owner:$owner,name:$name){pullRequest(number:$n){reviewThreads(first:100,after:$c){
 pageInfo{hasNextPage endCursor}
 nodes{id isResolved path line originalLine
-opening:comments(first:1){nodes{body}} latest:comments(last:1){nodes{body viewerDidAuthor}}}}}}}`;
+opening:comments(first:1){nodes{body}} latest:comments(last:1){nodes{body viewerDidAuthor}}
+count:comments{totalCount}}}}}}`;
 
 interface ThreadNode {
   id: string;
@@ -30,6 +33,7 @@ interface ThreadNode {
   originalLine: number | null;
   opening: { nodes: Array<{ body: string }> };
   latest: { nodes: Array<{ body: string; viewerDidAuthor: boolean }> };
+  count: { totalCount: number };
 }
 
 interface ThreadPage {
@@ -55,6 +59,7 @@ const toThread = (node: ThreadNode): Thread => ({
     body: node.latest.nodes[0]?.body ?? '',
     mine: node.latest.nodes[0]?.viewerDidAuthor ?? false,
   },
+  comments: node.count.totalCount,
 });
 
 /** Every review thread of PR `pr`, resolved ones included, all pages. */
@@ -175,19 +180,27 @@ export function planReplies(
 const REPLY = `mutation($t:ID!,$b:String!){
 addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$t,body:$b}){comment{id}}}`;
 const RESOLVE = `mutation($t:ID!){resolveReviewThread(input:{threadId:$t}){thread{isResolved}}}`;
-const LATEST = `query($t:ID!){node(id:$t){... on PullRequestReviewThread{
-comments(last:1){nodes{body viewerDidAuthor}}}}}`;
+const RECENT = `query($t:ID!){node(id:$t){... on PullRequestReviewThread{
+comments(last:100){totalCount nodes{body viewerDidAuthor}}}}}`;
 
 /** GitHub keeps a body as sent, line endings aside. */
 const same = (a: string, b: string) => a.replaceAll('\r\n', '\n').trim() === b.trim();
 
-/** Whether the newest comment on `id` is ours and says `text`: a reply that landed. */
-async function replied(deps: Deps, id: string, text: string): Promise<boolean> {
-  type Latest = {
-    node: { comments: { nodes: Array<{ body: string; viewerDidAuthor: boolean }> } };
+/**
+ * Whether one of the comments added to `thread` since it was read is ours and says
+ * `text`: a reply that landed although its request failed. Not only the newest: a
+ * reviewer may have answered between the failed try and this look.
+ */
+async function replied(deps: Deps, thread: Thread, text: string): Promise<boolean> {
+  type Recent = {
+    node: {
+      comments: { totalCount: number; nodes: Array<{ body: string; viewerDidAuthor: boolean }> };
+    };
   };
-  const latest = (await query<Latest>(deps, LATEST, { t: id })).node.comments.nodes[0];
-  return latest?.viewerDidAuthor === true && same(latest.body, text);
+  const { totalCount, nodes } = (await query<Recent>(deps, RECENT, { t: thread.id })).node.comments;
+  const added = totalCount - thread.comments;
+  if (added <= 0) return false;
+  return nodes.slice(-added).some((c) => c.viewerDidAuthor && same(c.body, text));
 }
 
 /** Pause between two threads: GitHub's secondary limit counts writes per second. */
@@ -213,7 +226,7 @@ export async function postReplies(deps: Deps, plan: ReplyPlan): Promise<ReplyRes
     try {
       if (!(thread.latest.mine && same(thread.latest.body, reply.text)))
         await mutate(deps, REPLY, { t: thread.id, b: reply.text }, () =>
-          replied(deps, thread.id, reply.text),
+          replied(deps, thread, reply.text),
         );
       await mutate(deps, RESOLVE, { t: thread.id });
       result.posted += 1;

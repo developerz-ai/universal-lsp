@@ -4,7 +4,7 @@
  * one checked replies file, wait for CI and the review, read why CI failed, merge.
  * Everything goes through the `gh` CLI (scripts/lib/gh.ts); no token passes through here.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
@@ -23,7 +23,8 @@ import {
 } from './lib/pr-threads.ts';
 
 export const EXIT_CODES = `exit codes:
-  0  done: listed, replied, merged; wait and ci: nothing failed and no thread is open
+  0  done: listed, replied, merged; wait and ci: nothing failed and no thread is open;
+     ci --full: the log was retrieved (it says nothing about CI or threads)
   1  a gh call failed (its command and stderr are printed), or a reply failed
   2  the command line is wrong; nothing was done
   3  refused or not ready: the replies file does not check out, the PR is not CLEAN,
@@ -62,8 +63,13 @@ export const COMMANDS: Command[] = [
       const open = await openThreads(deps, repo, pr);
       const file = values['--template'];
       if (file !== undefined) {
-        if (existsSync(file)) throw new PrError(`${file} exists; delete it or name another file`);
-        writeFileSync(file, template(pr, open));
+        try {
+          // 'wx': a file that appears after a check would still be truncated; this cannot.
+          writeFileSync(file, template(pr, open), { flag: 'wx' });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+          throw new PrError(`${file} exists; delete it or name another file`);
+        }
         deps.err(`wrote ${open.length} thread(s) to ${resolve(file)}`);
       }
       if (switches.has('--json')) deps.out(JSON.stringify(open, null, 2));

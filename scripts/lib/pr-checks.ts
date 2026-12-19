@@ -106,6 +106,11 @@ async function report(deps: Deps, repo: Repo, pr: number, state: PrState): Promi
   const open = await openThreads(deps, repo, pr);
   for (const line of formatThreads(open)) deps.out(line);
   const fresh = await prState(deps, repo, pr);
+  // A push since the green read: those checks are not this head's.
+  if (fresh.head !== state.head) {
+    deps.out(`HEAD MOVED: #${pr} is at ${fresh.head} now, not ${state.head}`);
+    return EXIT.headMoved;
+  }
   deps.out(`MERGE STATE ${fresh.mergeState} ${fresh.head}`);
   return red.length === 0 && open.length === 0 ? EXIT.ok : EXIT.refused;
 }
@@ -134,13 +139,14 @@ async function poll(
       deps.out(`#${pr} is ${state.state}`);
       return EXIT.refused;
     }
-    const verdict = await done(state);
-    if (verdict !== 'wait') return verdict;
+    // Before `done`: past the deadline nothing is decided, a merge least of all.
     if (deps.now() >= deadline) {
-      deps.out(`TIMED OUT after ${minute} min: #${pr} has not settled`);
+      deps.out(`TIMED OUT after ${minute} poll(s): #${pr} has not settled`);
       return EXIT.timedOut;
     }
-    await deps.sleep(POLL_MS);
+    const verdict = await done(state);
+    if (verdict !== 'wait') return verdict;
+    await deps.sleep(Math.max(0, Math.min(POLL_MS, deadline - deps.now())));
   }
 }
 
@@ -159,9 +165,28 @@ async function squash(deps: Deps, repo: Repo, pr: number, head: string): Promise
 }
 
 /**
- * Merge when GitHub says CLEAN and no thread is open; otherwise say why. `--wait` polls
- * until then, and stops at a failed check, an open thread or a conflict, none of which
- * waiting fixes.
+ * Why a PR with no open thread and no failed check cannot merge yet; undefined when it
+ * can. CLEAN alone is not enough: an empty rollup or a review that has not spoken can
+ * be CLEAN when those checks are not required.
+ */
+function notReady(state: PrState): string | undefined {
+  if (state.checks.length === 0) return 'no check has reported on this head';
+  const aggregate = named(state.checks, AGGREGATE_CHECK);
+  if (aggregate === undefined) return `${AGGREGATE_CHECK} has not reported`;
+  if (!(aggregate.completed && aggregate.conclusion === 'SUCCESS'))
+    return `${AGGREGATE_CHECK} is ${aggregate.completed ? aggregate.conclusion : aggregate.status}, not SUCCESS`;
+  if (named(state.checks, REVIEW_CHECK)?.completed !== true)
+    return `${REVIEW_CHECK} has not completed`;
+  const running = state.checks.filter((check) => !check.completed).length;
+  if (running > 0) return `${running} check(s) still running`;
+  if (state.mergeState !== 'CLEAN') return `merge state is ${state.mergeState}, not CLEAN`;
+  return undefined;
+}
+
+/**
+ * Merge when GitHub says CLEAN, Aggregate CI succeeded, the review completed and no
+ * thread is open; otherwise say why. `--wait` polls until then, and stops at a failed
+ * check, an open thread or a conflict, none of which waiting fixes.
  */
 export async function merge(
   deps: Deps,
@@ -179,16 +204,15 @@ export async function merge(
       for (const line of formatThreads(open)) deps.out(line);
       return refuse(`${open.length} review thread(s) open`);
     }
-    const ready = state.mergeState === 'CLEAN' && (!options.wait || settled(state.checks));
-    if (ready) return squash(deps, repo, pr, state.head);
-    if (!options.wait) return refuse(`merge state is ${state.mergeState}, not CLEAN`);
     const failed = failedChecks(state.checks);
     if (failed.length > 0)
       return refuse(
         `check(s) failed: ${failed.map((c) => `${c.name} ${c.conclusion}`).join(', ')}`,
       );
     if (state.mergeState === 'DIRTY') return refuse('it conflicts with its base (DIRTY)');
-    return 'wait';
+    const blocker = notReady(state);
+    if (blocker === undefined) return squash(deps, repo, pr, state.head);
+    return options.wait ? 'wait' : refuse(blocker);
   };
   if (options.wait) return poll(deps, repo, pr, options, decide);
   const state = await prState(deps, repo, pr);

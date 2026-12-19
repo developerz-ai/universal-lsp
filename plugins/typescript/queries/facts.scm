@@ -93,21 +93,6 @@
     property: (property_identifier) @_t (#eq? @_t "test"))
   arguments: (arguments . (string) @name)) @test
 
-; Routes. Express/Koa: app.get("/users/:id", handler) — a router-named
-; receiver and a path starting with "/", or it is not a route. NestJS:
-; @Get(":id") / @Controller("users") decorators.
-(call_expression
-  function: (member_expression
-    object: (identifier) @_app (#any-of? @_app "app" "router" "server" "api")
-    property: (property_identifier) @_verb
-      (#any-of? @_verb "get" "post" "put" "patch" "delete" "all" "use" "options" "head"))
-  arguments: (arguments . (string (string_fragment) @literal.route (#match? @literal.route "^/"))))
-(decorator
-  (call_expression
-    function: (identifier) @_d
-      (#any-of? @_d "Get" "Post" "Put" "Patch" "Delete" "All" "Options" "Head" "Controller")
-    arguments: (arguments . (string (string_fragment) @literal.route))))
-
 ; Environment variables: process.env.X, process.env["X"], Deno.env.get("X").
 (member_expression
   object: (member_expression
@@ -217,6 +202,170 @@
 ; `import("./lazy")`: the module is loaded when the call runs.
 (call_expression function: (import) arguments: (arguments . (string) @import.source)) @import
 
+; Routes. Express, Koa, Fastify, Hono: app.get("/users/:id", auth, show), on
+; what is called an app or a router, or on what this block makes one
+; (`const api = express.Router()`); router.route("/x").get(h).post(h), six
+; links at most; an app.use("/api", router) of this file goes before the
+; router's paths. What a call returns (`wrap(show)`) serves no named function.
+(call_expression
+  function: (member_expression
+    object: [
+      (identifier) @route.on
+      (member_expression property: (property_identifier) @route.on)
+    ]
+      (#match? @route.on "([aA]pp|[rR]outer|[rR]outes?|server|fastify)$")
+    property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
+  arguments: (arguments
+    . (string (string_fragment) @route.path (#match? @route.path "^/"))
+    [
+      (identifier) @route.handler
+      (member_expression property: (property_identifier) @route.handler)
+      (arrow_function)
+      (function_expression)
+      (call_expression)
+    ]) @definition.route
+  (#set! route.text "~app|~App|~outer|~route|~routes|~Route|~Routes|~server|~fastify .get('/ .get(\"/ .post('/ .post(\"/ .put('/ .put(\"/ .patch('/ .patch(\"/ .delete('/ .delete(\"/ .head('/ .head(\"/ .options('/ .options(\"/ .del('/ .del(\"/ .all('/ .all(\"/"))
+(_
+  [
+  (lexical_declaration (variable_declarator
+    name: (identifier) @_r
+    value: [
+      (call_expression function: [(identifier) @_f (member_expression property: (property_identifier) @_f)])
+      (new_expression constructor: [(identifier) @_f (member_expression property: (property_identifier) @_f)])
+    ]))
+  (variable_declaration (variable_declarator
+    name: (identifier) @_r
+    value: [
+      (call_expression function: [(identifier) @_f (member_expression property: (property_identifier) @_f)])
+      (new_expression constructor: [(identifier) @_f (member_expression property: (property_identifier) @_f)])
+    ]))
+  ]
+  (#any-of? @_f "Router" "express" "fastify" "Fastify" "Hono" "Koa" "Elysia")
+  (expression_statement (call_expression
+    function: (member_expression
+      object: (identifier) @route.on
+      property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
+    arguments: (arguments
+      . (string (string_fragment) @route.path (#match? @route.path "^/"))
+      [
+        (identifier) @route.handler
+        (member_expression property: (property_identifier) @route.handler)
+        (arrow_function)
+        (function_expression)
+        (call_expression)
+      ]) @definition.route))
+  (#eq? @_r @route.on)
+  (#set! route.text "Router|express|fastify|Fastify|Hono|Koa|Elysia ("))
+(call_expression
+  function: (member_expression
+    object: (call_expression
+      function: (member_expression
+        object: [(identifier) (member_expression)] @route.on
+        property: (property_identifier) @_route (#eq? @_route "route"))
+      arguments: (arguments . (string (string_fragment) @route.path (#match? @route.path "^/"))))
+    property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
+  arguments: (arguments
+    [
+      (identifier) @route.handler
+      (member_expression property: (property_identifier) @route.handler)
+      (arrow_function)
+      (function_expression)
+      (call_expression)
+    ]) @definition.route
+  (#set! route.text "route ('/ (\"/"))
+(call_expression
+  function: (member_expression
+    object: (call_expression function: (member_expression object: (call_expression
+      function: (member_expression
+        object: [(identifier) (member_expression)] @route.on
+        property: (property_identifier) @_route (#eq? @_route "route"))
+      arguments: (arguments . (string (string_fragment) @route.path (#match? @route.path "^/"))))))
+    property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
+  arguments: (arguments
+    [
+      (identifier) @route.handler
+      (member_expression property: (property_identifier) @route.handler)
+      (arrow_function)
+      (function_expression)
+      (call_expression)
+    ]) @definition.route
+  (#set! route.text "route ('/ (\"/"))
+(call_expression
+  function: (member_expression
+    object: (call_expression function: (member_expression object: (call_expression function: (member_expression object: (call_expression
+      function: (member_expression
+        object: [(identifier) (member_expression)] @route.on
+        property: (property_identifier) @_route (#eq? @_route "route"))
+      arguments: (arguments . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))
+    property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
+  arguments: (arguments
+    [
+      (identifier) @route.handler
+      (member_expression property: (property_identifier) @route.handler)
+      (arrow_function)
+      (function_expression)
+      (call_expression)
+    ]) @definition.route
+  (#set! route.text "route ('/ (\"/"))
+(call_expression
+  function: (member_expression
+    object: (call_expression function: (member_expression object: (call_expression function: (member_expression object: (call_expression function: (member_expression object: (call_expression
+      function: (member_expression
+        object: [(identifier) (member_expression)] @route.on
+        property: (property_identifier) @_route (#eq? @_route "route"))
+      arguments: (arguments . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))))
+    property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
+  arguments: (arguments
+    [
+      (identifier) @route.handler
+      (member_expression property: (property_identifier) @route.handler)
+      (arrow_function)
+      (function_expression)
+      (call_expression)
+    ]) @definition.route
+  (#set! route.text "route ('/ (\"/"))
+(call_expression
+  function: (member_expression
+    object: (call_expression function: (member_expression object: (call_expression function: (member_expression object: (call_expression function: (member_expression object: (call_expression function: (member_expression object: (call_expression
+      function: (member_expression
+        object: [(identifier) (member_expression)] @route.on
+        property: (property_identifier) @_route (#eq? @_route "route"))
+      arguments: (arguments . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))))))
+    property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
+  arguments: (arguments
+    [
+      (identifier) @route.handler
+      (member_expression property: (property_identifier) @route.handler)
+      (arrow_function)
+      (function_expression)
+      (call_expression)
+    ]) @definition.route
+  (#set! route.text "route ('/ (\"/"))
+(call_expression
+  function: (member_expression
+    object: (call_expression function: (member_expression object: (call_expression function: (member_expression object: (call_expression function: (member_expression object: (call_expression function: (member_expression object: (call_expression function: (member_expression object: (call_expression
+      function: (member_expression
+        object: [(identifier) (member_expression)] @route.on
+        property: (property_identifier) @_route (#eq? @_route "route"))
+      arguments: (arguments . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))))))))
+    property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
+  arguments: (arguments
+    [
+      (identifier) @route.handler
+      (member_expression property: (property_identifier) @route.handler)
+      (arrow_function)
+      (function_expression)
+      (call_expression)
+    ]) @definition.route
+  (#set! route.text "route ('/ (\"/"))
+(call_expression
+  function: (member_expression
+    object: [(identifier) (member_expression)] @route.on
+    property: (property_identifier) @_use (#eq? @_use "use"))
+  arguments: (arguments
+    . (string (string_fragment) @route.path (#match? @route.path "^/"))
+    (identifier) @route.mounts .)) @route.prefix
+
 ; TypeScript only (plugins/typescript, plugins/tsx).
 ; `import data = require("./data.json")`.
 (import_statement
@@ -280,3 +429,41 @@
   (call_expression function: (identifier) @reference.local)
   (new_expression constructor: (identifier) @reference.local)
 ]
+
+; NestJS: @Get(":id") on a method, @Controller("users") on its class.
+(class_body
+  (decorator
+    (call_expression
+      function: (identifier) @route.method (#any-of? @route.method "Get" "Post" "Put" "Patch" "Delete" "Options" "Head" "All")
+      arguments: (arguments
+        . [
+          (string (string_fragment) @route.path)
+          (array (string (string_fragment) @route.path))
+        ]?))) @definition.route
+  . (decorator)* . (method_definition) @route.handler
+  (#set! route.text "@Get|@Post|@Put|@Patch|@Delete|@Options|@Head|@All ("))
+(class_declaration
+  (decorator
+    (call_expression
+      function: (identifier) @_c (#eq? @_c "Controller")
+      arguments: (arguments
+        . [
+          (string (string_fragment) @route.path)
+          (object
+            (pair
+              key: (property_identifier) @_k (#eq? @_k "path")
+              value: (string (string_fragment) @route.path)))
+        ])))) @route.prefix
+(export_statement
+  (decorator
+    (call_expression
+      function: (identifier) @_c (#eq? @_c "Controller")
+      arguments: (arguments
+        . [
+          (string (string_fragment) @route.path)
+          (object
+            (pair
+              key: (property_identifier) @_k (#eq? @_k "path")
+              value: (string (string_fragment) @route.path)))
+        ])))
+  declaration: (class_declaration) @route.prefix)

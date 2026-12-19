@@ -167,8 +167,8 @@ bool Comparison::files() {
     const auto& a = before_;
     const auto& b = after_;
     const auto& [language, package, strings, defs_a, refs_a, params, imports_a, directives, aliases,
-                 cpp_a, literals, tests, bindings_a, code_spans, macro_blocks, macro_names, partial,
-                 syntax_errors, unparsed, preproc_sensitive, skip] = a;
+                 cpp_a, literals, tests, routes, bindings_a, code_spans, macro_blocks, macro_names,
+                 partial, syntax_errors, unparsed, preproc_sensitive, skip] = a;
     // Literals and Markdown code spans are searched, never resolved.
     static_cast<void>(strings); // through every StrRef
     static_cast<void>(literals);
@@ -177,6 +177,7 @@ bool Comparison::files() {
     const auto& [directive, statement, scope, scope_kind] = directives;
     const auto& [alias, target, alias_statement, alias_scope, alias_kind] = aliases;
     const auto& [test_kind, test_name, test_range, test_def] = tests;
+    const auto& [route_def, handler, controller, action, exact] = routes;
     return language == b.language && package == b.package && partial == b.partial &&
            syntax_errors == b.syntax_errors && unparsed == b.unparsed &&
            preproc_sensitive == b.cpp_preproc_sensitive && skip == b.skip && defs(defs_a, b.defs) &&
@@ -193,7 +194,9 @@ bool Comparison::files() {
            moved(alias_statement, b.namespace_aliases.statement) &&
            moved(alias_scope, b.namespace_aliases.scope) && same(test_kind, b.tests.kind) &&
            same(test_name, b.tests.name) && same(test_def, b.tests.def) &&
-           moved(test_range, b.tests.range) && shift_.keeps_order();
+           moved(test_range, b.tests.range) && same(route_def, b.routes.def) &&
+           same(handler, b.routes.handler) && same(controller, b.routes.controller) &&
+           same(action, b.routes.action) && same(exact, b.routes.exact) && shift_.keeps_order();
 }
 
 } // namespace

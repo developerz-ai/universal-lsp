@@ -93,36 +93,6 @@ return {
     functions = { "main", "handler", "bootstrap" },
   },
 
-  frameworks = {
-    {
-      name = "express",
-      detect = { "package.json" },
-      routes = {
-        { calls = { "app.get", "router.get" }, method = "GET" },
-        { calls = { "app.post", "router.post" }, method = "POST" },
-        { calls = { "app.put", "router.put" }, method = "PUT" },
-        { calls = { "app.patch", "router.patch" }, method = "PATCH" },
-        { calls = { "app.delete", "router.delete" }, method = "DELETE" },
-        { calls = { "app.all", "router.all", "app.use", "router.use" } },
-      },
-    },
-    -- Decorators: @Controller("users") on the class, @Get(":id") on the
-    -- handler method. The handler is the decorated method, not an argument:
-    -- a consumer finds no handler argument and leaves it unknown.
-    {
-      name = "nestjs",
-      detect = { "nest-cli.json" },
-      routes = {
-        { calls = { "Get" }, method = "GET" },
-        { calls = { "Post" }, method = "POST" },
-        { calls = { "Put" }, method = "PUT" },
-        { calls = { "Patch" }, method = "PATCH" },
-        { calls = { "Delete" }, method = "DELETE" },
-        { calls = { "All", "Controller" } },
-      },
-    },
-  },
-
   completion = {
     keywords = {
       "abstract", "any", "as", "async", "await", "boolean", "break", "case", "catch", "class",

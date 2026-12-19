@@ -30,6 +30,9 @@ void validate_vocabulary(const CompiledQuery& q) {
         } else if (name.starts_with("reference.")) {
             ok = name == "reference.skip" || name == "reference.local" ||
                  extract::ref_context_from_capture(name.substr(10)).has_value();
+        } else if (name.starts_with("route.")) {
+            ok = std::ranges::find(extract::route_captures, name.substr(6)) !=
+                 extract::route_captures.end();
         } else if (name.starts_with("literal.")) {
             ok = std::ranges::find(plugin::literal_kind_names, name.substr(8)) !=
                  plugin::literal_kind_names.end();
@@ -68,8 +71,10 @@ std::string type_parameter_patterns(const TSLanguage* language, std::string_view
 // compiled as the two queries a file is run through.
 std::shared_ptr<Queries::Compiled> Language::compile_extraction(const TSLanguage* lang,
                                                                 const std::string& tags,
-                                                                const std::string& facts,
+                                                                const std::string& all_facts,
                                                                 const std::string& id) {
+    auto routes = split_route_patterns(all_facts);
+    const auto& facts = routes.rest;
     try {
         const auto root = root_node_type(lang);
         const auto tag_parts = split_rooted_patterns(tags, root);
@@ -94,13 +99,33 @@ std::shared_ptr<Queries::Compiled> Language::compile_extraction(const TSLanguage
             validate_vocabulary(rooted);
             c->rooted_first_fact = rooted.first_pattern_from(tag_parts.rooted.size());
         }
+        c->language = lang;
+        c->name = id;
+        c->routes = std::move(routes.routes);
+        c->route_text = std::move(routes.text);
         return c;
     } catch (const core::ConfigError&) {
         // Name the file and the offset in it: one of the two fails alone.
         validate_vocabulary(CompiledQuery(lang, tags, id + " tags.scm"));
-        validate_vocabulary(CompiledQuery(lang, facts, id + " facts query"));
+        validate_vocabulary(CompiledQuery(lang, all_facts, id + " facts query"));
         throw;
     }
+}
+
+const CompiledQuery& Queries::routes() const {
+    const auto& c = *compiled_;
+    if (c.routes.empty()) {
+        throw core::InvariantError("parse::Queries::routes",
+                                   "this language's facts query has no route pattern",
+                                   "ask has_routes() first");
+    }
+    c.routes_once.call([&c] {
+        auto query = std::make_unique<const CompiledQuery>(
+            c.language, c.routes, c.name + " facts query, patterns of routes");
+        validate_vocabulary(*query);
+        c.route_query = std::move(query);
+    });
+    return *c.route_query;
 }
 
 } // namespace ulsp::analysis::parse

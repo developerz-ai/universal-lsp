@@ -147,13 +147,6 @@
           (binary_operator left: (call target: (identifier) @name) operator: "when")
         ])) @definition.function))
 
-; Routes. Phoenix: get "/users/:id", UserController, :show.
-(call
-  target: (identifier) @_v
-    (#any-of? @_v "get" "post" "put" "patch" "delete" "options" "head" "resources" "live"
-                  "forward")
-  (arguments . (string) @literal.route . (alias)))
-
 ; SQL table names: Ecto `schema "users" do`.
 (call
   target: (identifier) @_s (#eq? @_s "schema")
@@ -185,3 +178,53 @@
   (arguments
     (keywords
       (pair key: (keyword) @_t (#match? @_t "^to:") value: (alias) @name)))) @reference.read
+
+; Routes. Phoenix: get "/users/:id", UserController, :show, in a
+; scope "/api", MyAppWeb that goes before both; resources makes seven.
+(call
+  target: (identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")
+  (arguments
+    . (string (quoted_content) @route.path)
+    . (alias) @route.controller
+    . (atom) @route.action) @definition.route
+  (#set! route.text "get|post|put|patch|delete|head|options \"/ (\"/"))
+; live "/dashboard", DashboardLive is a GET; forward "/api", ApiRouter takes every
+; method. The module serves them by callbacks of its own: no function is named.
+(call
+  target: (identifier) @_l (#eq? @_l "live")
+  (arguments
+    . (string (quoted_content) @route.path)
+    . (alias)) @definition.route
+  (#set! route.method "GET")
+  (#set! route.text "live \"/ (\"/"))
+(call
+  target: (identifier) @_f (#eq? @_f "forward")
+  (arguments
+    . (string (quoted_content) @route.path)
+    . (alias)) @definition.route
+  (#set! route.text "forward \"/ (\"/"))
+(call
+  target: (identifier) @_r (#eq? @_r "resources")
+  (arguments
+    . (string (quoted_content) @route.path)
+    . (alias) @route.controller) @definition.route
+  (#set! route.resources "phoenix")
+  (#set! route.text "resources \"/ (\"/"))
+(arguments
+  (keywords
+    (pair
+      key: (keyword) @_k (#match? @_k "^only")
+      value: (list) @route.only))) @route.part
+(arguments
+  (keywords
+    (pair
+      key: (keyword) @_k (#match? @_k "^except")
+      value: (list) @route.except))) @route.part
+(call
+  target: (identifier) @_s (#eq? @_s "scope")
+  (arguments . (string (quoted_content) @route.path))
+  (do_block)) @route.prefix
+(call
+  target: (identifier) @_s (#eq? @_s "scope")
+  (arguments . (string) . (alias) @route.module)
+  (do_block)) @route.prefix

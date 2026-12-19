@@ -4,6 +4,7 @@
 // vendored grammar fails here, not in a user's editor. And the rule tables agree
 // with the queries that implement them.
 #include "analysis/grammars.hpp"
+#include "analysis/parse/route_patterns.hpp"
 #include "engine/plugin/official.hpp"
 #include "engine/plugin/registry.hpp"
 
@@ -128,8 +129,8 @@ bool has_capture(const std::string& query, std::string_view capture) {
 }
 
 // A table and the query that implements it are two spellings of one rule: a
-// `string_literals` kind or a framework's routes with no `@literal.<kind>`
-// capture in facts.scm would be a rule nothing extracts.
+// `string_literals` kind with no `@literal.<kind>` capture in facts.scm would be
+// a rule nothing extracts.
 TEST(PluginsOfficial, EveryDeclaredLiteralKindIsExtracted) {
     for (const plugin::Plugin& p : plugin::load_official_plugins(shipped())) {
         const auto& facts = p.manifest.query(plugin::QueryKind::facts);
@@ -139,10 +140,17 @@ TEST(PluginsOfficial, EveryDeclaredLiteralKindIsExtracted) {
                 << p.origin << ": string_literals declares " << kind
                 << " but queries/facts.scm has no @literal." << kind;
         }
-        const bool routes = std::ranges::any_of(
-            p.rules.frameworks, [](const plugin::FrameworkRules& f) { return !f.routes.empty(); });
-        EXPECT_EQ(routes, has_capture(facts, "literal.route"))
-            << p.origin << ": frameworks[].routes and @literal.route in facts.scm go together";
+    }
+}
+
+// A route pattern that does not say what text it needs is run on every file, and
+// costs a tenth of an extraction there (analysis/parse/route_patterns.hpp).
+TEST(PluginsOfficial, EveryRoutePatternSaysTheTextItNeeds) {
+    for (const plugin::Plugin& p : plugin::load_official_plugins(shipped())) {
+        const auto split =
+            analysis::parse::split_route_patterns(p.manifest.query(plugin::QueryKind::facts));
+        EXPECT_FALSE(split.text.found_in("no framework is named here"))
+            << p.origin << ": a route pattern lacks (#set! route.text \"...\")";
     }
 }
 

@@ -83,21 +83,6 @@ return {
     functions = { "main", "handler" },
   },
 
-  frameworks = {
-    {
-      name = "express",
-      detect = { "package.json" },
-      routes = {
-        { calls = { "app.get", "router.get" }, method = "GET" },
-        { calls = { "app.post", "router.post" }, method = "POST" },
-        { calls = { "app.put", "router.put" }, method = "PUT" },
-        { calls = { "app.patch", "router.patch" }, method = "PATCH" },
-        { calls = { "app.delete", "router.delete" }, method = "DELETE" },
-        { calls = { "app.all", "router.all", "app.use", "router.use" } },
-      },
-    },
-  },
-
   completion = {
     keywords = {
       "async", "await", "break", "case", "catch", "class", "const", "continue", "debugger",

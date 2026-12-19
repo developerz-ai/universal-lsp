@@ -94,26 +94,6 @@ return {
 
   entrypoints = { files = { "index.php", "public/index.php", "artisan", "bin/*" } },
 
-  frameworks = {
-    -- routes/web.php: Route::get('/users/{id}', [UserController::class, 'show']).
-    {
-      name = "laravel",
-      detect = { "artisan" },
-      routes = {
-        { calls = { "Route::get" }, method = "GET" },
-        { calls = { "Route::post" }, method = "POST" },
-        { calls = { "Route::put" }, method = "PUT" },
-        { calls = { "Route::patch" }, method = "PATCH" },
-        { calls = { "Route::delete" }, method = "DELETE" },
-        { calls = { "Route::options" }, method = "OPTIONS" },
-        { calls = { "Route::any", "Route::resource", "Route::apiResource", "Route::view", "Route::redirect" } },
-        { calls = { "Route::match" }, path_argument = 2, handler_argument = 3 },
-      },
-    },
-    -- #[Route('/users/{id}')] on the controller action.
-    { name = "symfony", detect = { "symfony.lock", "bin/console" }, routes = { { calls = { "Route" } } } },
-  },
-
   completion = {
     keywords = {
       "abstract", "and", "array", "as", "break", "callable", "case", "catch", "class", "clone",

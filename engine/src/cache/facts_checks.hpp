@@ -32,6 +32,15 @@ inline void check_parents(const ByteReader& in, const std::vector<std::uint32_t>
     }
 }
 
+/// A route row is about a route: what attaches it to its handler is a route's row.
+inline void check_routes(const ByteReader& in, const analysis::extract::FileFacts& f) {
+    if (std::ranges::any_of(f.routes.def, [&](std::uint32_t def) {
+            return def >= f.defs.size() || f.defs.kind[def] != analysis::extract::DefKind::route;
+        })) {
+        in.fail("a route row is about no route definition");
+    }
+}
+
 inline void check_bound_names(const ByteReader& in, const analysis::extract::Imports& imports) {
     for (std::size_t i = 0; i < imports.size(); ++i) {
         if (std::uint64_t{imports.first_bound[i]} + imports.bound_count[i] >
@@ -68,6 +77,8 @@ inline auto string_columns(const analysis::extract::FileFacts& f) {
                       &f.literals.label,
                       &f.literals.value,
                       &f.tests.name,
+                      &f.routes.controller,
+                      &f.routes.action,
                       &f.bindings.name,
                       &f.bindings.type,
                       &f.code_spans.text,

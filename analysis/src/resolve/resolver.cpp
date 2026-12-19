@@ -324,6 +324,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
     ++files_resolved_;
 
     std::vector<ResolvedEdge> edges;
+    edges.reserve(facts.defs.size());
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         edges.push_back({.from_def = facts.defs.parent[d],
                          .to = {file, d},
@@ -400,6 +401,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
         }
     }
     synthesize_tests(ws, file, lookup, edges);
+    synthesize_routes(file, facts, lookup, edges);
     cpp_definition_edges(ws, file, consulted, edges);
 
     std::ranges::sort(edges, {}, edge_order);

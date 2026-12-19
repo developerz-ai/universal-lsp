@@ -49,4 +49,27 @@ TEST(NestedSpans, WorkIsLinearInSpansAndQuestions) {
     EXPECT_LE(checks(10'000), 4U * 10'000U);
 }
 
+TEST(Holders, EveryRegionAroundEachItemLowestFirst) {
+    // [0 [10 20) 30) [40 50) and an empty one; the items in source order.
+    const std::vector<Span> regions{{40, 50}, {10, 20}, {0, 30}, {}};
+    const std::vector<Span> items{{5, 6}, {12, 14}, {12, 25}, {35, 36}, {41, 50}};
+    const auto found = ulsp::analysis::extract::detail::holders(regions, items).of;
+    using Indexes = std::vector<std::uint32_t>;
+    EXPECT_EQ(found, (std::vector<Indexes>{{2}, {1, 2}, {2}, {}, {0}}));
+}
+
+// 10,000 regions side by side, one item in each: a region that has ended is let
+// go of before the next opens, never looked at again for every item after it.
+TEST(Holders, WorkIsLinearInRegionsAndItems) {
+    std::vector<Span> regions;
+    std::vector<Span> items;
+    for (std::uint32_t i = 0; i < 10'000; ++i) {
+        regions.push_back({i * 10, i * 10 + 8});
+        items.push_back({i * 10 + 2, i * 10 + 4});
+    }
+    const auto found = ulsp::analysis::extract::detail::holders(regions, items);
+    EXPECT_EQ(found.of.back(), std::vector<std::uint32_t>{9'999});
+    EXPECT_LE(found.checks, 4U * 10'000U);
+}
+
 } // namespace

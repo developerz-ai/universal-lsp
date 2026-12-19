@@ -37,10 +37,10 @@ depend on what is installed on the machine (ADR
 [ADR 0005](../architecture/decisions/0005-language-tiers-deep-and-breadth.md)
 gives every language one of two declared depths:
 
-| Level   | Needs                                                                                                                                                 |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| T1+tags | identity, `languages`, `grammar`, and `queries` (at least `tags` and `highlights`). No C++.                                                           |
-| T2+T4   | the above plus `scopes`, `imports`, `receivers`, `test_markers`, `entrypoints`, `frameworks`, goldens and SCIP-measured accuracy (plan 101 slice 18). |
+| Level   | Needs                                                                                                                                   |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| T1+tags | identity, `languages`, `grammar`, and `queries` (at least `tags` and `highlights`). No C++.                                             |
+| T2+T4   | the above plus `scopes`, `imports`, `receivers`, `test_markers`, `entrypoints`, goldens and SCIP-measured accuracy (plan 101 slice 18). |
 
 Promotion from one to the other is a plugin change, never an engine change.
 What ships at which level: [languages.md](languages.md), generated from the
@@ -123,16 +123,16 @@ query text (`engine/src/plugin/manifest.cpp` `read_query`). A plugin in this rep
 keeps each query in a file: the build refuses inline text there. Capture names follow
 the Zed/Helix conventions, so existing query files port as they are.
 
-| Kind          | Drives                                                              | Key captures                                                      |
-| ------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `tags`        | definitions, references, symbol search                              | `@definition.<kind>`, `@reference.<kind>`, `@name`                |
-| `locals`      | scopes in query form                                                | `@local.scope`, `@local.definition`, `@local.reference`           |
-| `highlights`  | semantic tokens                                                     | `@keyword`, `@function`, ...                                      |
-| `folds`       | compiled and checked; folding ranges come from the tree (see below) | `@fold`                                                           |
-| `outline`     | compiled and checked; `plugins_golden_test` prints it               | `@item`, `@name`, `@context`                                      |
-| `injections`  | embedded languages                                                  | `@injection.content`, `@injection.language`                       |
-| `textobjects` | compiled and checked                                                | `@function.outer`, `@class.inner`, ...                            |
-| `facts`       | FileFacts beyond `tags`                                             | `@import`, `@test`, `@literal.<kind>`, `@qualifier`, `@name.path` |
+| Kind          | Drives                                                              | Key captures                                                                           |
+| ------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `tags`        | definitions, references, symbol search                              | `@definition.<kind>`, `@reference.<kind>`, `@name`                                     |
+| `locals`      | scopes in query form                                                | `@local.scope`, `@local.definition`, `@local.reference`                                |
+| `highlights`  | semantic tokens                                                     | `@keyword`, `@function`, ...                                                           |
+| `folds`       | compiled and checked; folding ranges come from the tree (see below) | `@fold`                                                                                |
+| `outline`     | compiled and checked; `plugins_golden_test` prints it               | `@item`, `@name`, `@context`                                                           |
+| `injections`  | embedded languages                                                  | `@injection.content`, `@injection.language`                                            |
+| `textobjects` | compiled and checked                                                | `@function.outer`, `@class.inner`, ...                                                 |
+| `facts`       | FileFacts beyond `tags`                                             | `@import`, `@test`, `@definition.route`, `@literal.<kind>`, `@qualifier`, `@name.path` |
 
 As of 2026-12 the LSP builds `documentSymbol` from the extracted definitions and
 `foldingRange` from the syntax tree (`engine/src/lsp/syntax.cpp`), not from
@@ -169,7 +169,7 @@ are analysed, not only highlighted: inject a region only when it really is that
 language (Rust macro token trees are not Rust items, so plugins/rust injects
 nothing). `facts` speaks the capture vocabulary in
 `analysis/include/analysis/extract/rules.hpp`; `@literal.<kind>` takes a
-`string_literals` kind (`route`, `env_var`, `sql_table`, ...), anything else is
+`string_literals` kind (`env_var`, `sql_table`, ...), anything else is
 refused when the language is first used. `@scope.file` marks a region whose
 definitions only their own file sees (a C++ anonymous namespace, a `static`
 function): no other file's lookup lands on them, except that such a definition in a
@@ -378,7 +378,7 @@ class-like definition, and the edge it gives is `heuristic`. Declare only what
 the language really spells: `type_call` in a language where `Foo(x)` may be a
 function (Go conversions, Rust enum variants) would bind a wrong type.
 
-## Agent facts: tests, entry points, frameworks, string literals
+## Agent facts: tests, entry points, string literals
 
 ```lua
 test_markers = {
@@ -388,12 +388,6 @@ test_markers = {
   annotations = { "Test" },
 },
 entrypoints = { files = { "main.lua", "bin/*.lua" }, functions = { "main" } },
-frameworks = {
-  { name = "lapis", detect = { "config.lua" },   -- empty detect: always on
-    routes = {
-      { calls = { "app:get" }, method = "GET" },  -- path_argument = 1, handler_argument = 2
-    } },
-},
 string_literals = {
   { kind = "env_var", calls = { "os.getenv" } }, -- argument = 1
 },
@@ -401,15 +395,84 @@ string_literals = {
 
 Argument positions count from 1, as Lua does. What reads them, as of 2026-12:
 
-| Table             | Read by                                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `entrypoints`     | `map --mode architecture` and `unreferenced` (`engine/src/index/architecture.cpp`)                                              |
-| `test_markers`    | validated only; tests come from `@test` / `@test.suite` captures in `facts`                                                     |
-| `frameworks`      | validated, and `plugins_official_test` requires `@literal.route` in `facts` when `routes` is set; routes come from that capture |
-| `string_literals` | validated, and `plugins_official_test` requires the matching `@literal.<kind>` in `facts`; mentions come from that capture      |
+| Table             | Read by                                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `entrypoints`     | `map --mode architecture` and `unreferenced` (`engine/src/index/architecture.cpp`)                                         |
+| `test_markers`    | validated only; tests come from `@test` / `@test.suite` captures in `facts`                                                |
+| `string_literals` | validated, and `plugins_official_test` requires the matching `@literal.<kind>` in `facts`; mentions come from that capture |
 
 Declare the table and write the capture: the table says what the language has, the
 capture is what extracts it.
+
+## Routes
+
+What a web framework serves is a definition of kind `route`, named by method and
+path (`GET /users/:id`), with a `calls` edge to the function that serves it. It is
+captured in `facts`, and nowhere else: no table of the plugin repeats it.
+
+```scheme
+; app.get("/users/:id", auth, users.show)
+(call_expression
+  function: (member_expression
+    object: (identifier) @route.on
+    property: (property_identifier) @route.method (#any-of? @route.method "get" "post"))
+  arguments: (arguments
+    . (string (string_fragment) @route.path (#match? @route.path "^/"))
+    [
+      (identifier) @route.handler
+      (member_expression property: (property_identifier) @route.handler)
+      (arrow_function)
+    ]) @definition.route)
+```
+
+`@definition.route` is the region whose references are the route's: the argument
+list, not the whole call, so `app.get` itself stays outside and a chain of calls
+does not nest. A closure in it needs no capture, its calls are already the route's.
+Several matches on one region are one route: what one pattern cannot hold at once
+goes in others, with `@route.part` in place of `@definition.route`.
+
+| Capture                                                     | Says                                                                                                                                                                                                                                   |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@route.path`                                               | The path as written, quotes or not. Several: a route each. `@route.path.whole`: no prefix goes before it, nor a `/` (a ServeMux host). `@route.path.piece`: all of them are one path, joined in order (Vapor's `"users", ":id"`).      |
+| `@route.method`                                             | The word that gives the method: `get`, `HttpGet`, `GetMapping`, `"GET"`. One that is none (`route`, `HandleFunc`) is `ANY`, or what `(#set! route.method "GET")` says.                                                                 |
+| `@route.handler`                                            | A name the route is given (middleware too: it runs), or the definition it decorates.                                                                                                                                                   |
+| `@route.controller`, `@route.action`                        | A type and its method, where a word names the method: `[UserController::class, 'show']`. One string with both (`'UserController@show'`) is a convention: its edge is `heuristic`.                                                      |
+| `@route.on`                                                 | The router it is registered on.                                                                                                                                                                                                        |
+| `@route.prefix` with `@route.path`                          | A region whose routes the path goes before. With `@route.binds`, the routes registered on that name (`api := r.Group("/api")`); with `@route.mounts`, those on that router or in the function of that name (`.nest("/api", users())`). |
+| `@route.prefix` with `@route.module` or `@route.controller` | What goes before the controllers named in the region, or the controller of the routes that name only an action.                                                                                                                        |
+| `(#set! route.resources "laravel")`                         | `rails`, `phoenix`, `laravel` or `laravel.api`: the seven routes of a resource, `heuristic` edges; `@route.only` and `@route.except` hold the lists (`only: []`: none).                                                                |
+| `(#set! route.servemux)`                                    | The path is a Go ServeMux pattern: a method before it (`GET /users/{id}`) is the route's. Elsewhere `GET started/` is a path.                                                                                                          |
+| `(#set! route.text "get                                     | post ('/ (\"/")`                                                                                                                                                                                                                       | What a file must hold for the pattern to match: one of the words, then one of the tails, blanks, comments between skipped; no tail: the word is enough. `@GET` and `[get` stand right after that character, `@.get` in a decorator (`@app.get`), `!get` after no dot, `~outer` ends a longer word. Route patterns are a query of their own, run on such files only: they cost a tenth of an extraction. A pattern that says nothing is run on every file. |
+| `@route.rails`                                              | A `routes.draw` block, read by Rails' own nesting rules (`analysis/src/extract/rails_routes.cpp`).                                                                                                                                     |
+
+A prefix is joined only when the same file states it. A router mounted by another
+file, Laravel's `/api` for `routes/api.php` or Django's `include()` leaves the path as
+this file writes it: it is then the end of the served path, not the whole.
+
+A router is the variable its name means where it is written, as the language's locals
+query tells: a parameter or an inner `api` of the same name is another router.
+
+Capture what states both ends. A path with no handler (`app.get("title")`, a test
+client's `client.get("/users")`) is not a route. A handler the source gives but does
+not name (`$handler`, `&health{}`, what `makeHandler(policy)` returns, a module's
+callbacks) makes a route with no edge: never the edge to an argument it was made from.
+
+What the official plugins leave out, because the source at hand does not state both
+ends or the shape is not read yet:
+
+- Routes made by where a file is (Next.js), by a name alone (ASP.NET's
+  `{controller}/{action}`), or by a class of handlers (Flask's `MethodView`, a
+  Django REST router, Fastify's `route({ ... })`).
+- Spring and JAX-RS annotations on an interface: there they describe a client as often.
+- What is nested in a Phoenix `resources` block (shown without the outer
+  resource's path); Rails `mount`, `concern`, `devise_for`,
+  `draw(:name)` files, and controllers whose file says an acronym (`MCPController`).
+- A Flask blueprint's prefix given to `register_blueprint`.
+- Which class a receiver names: `Route::get` is Laravel's even in a file that imports
+  another `Route`; a query cannot say "unless the file imports something else".
+- A comment before a route's first argument (`app.get(/* x */ "/a", h)`): a pattern's
+  `.` anchors the path to the first named node, and a comment is one. Between the
+  router and its method, or after the path, a comment hides nothing.
 
 ## Completion
 
@@ -662,8 +725,8 @@ taken as a write. Hovers are spelled in the `style` the table names.
 
 - `ulsp plugin check <dir>` (`plugin::check_plugin_dir`) for the load itself.
 - `plugins_official_test`: every query of every official plugin compiles
-  against its grammar; every `string_literals` kind and every framework with
-  `routes` has its `@literal.<kind>` capture in `facts.scm`; `typescript` and
+  against its grammar; every `string_literals` kind has its `@literal.<kind>`
+  capture in `facts.scm`; `typescript` and
   `tsx` (and the ECMAScript part of `javascript`) carry the same queries.
 - `plugins_language_table_test`: the table the build makes of the plugins says
   what each plugin says, and every language's extractor version hashes the same
@@ -686,18 +749,18 @@ taken as a write. Hovers are spelled in the `style` the table names.
 
 As of 2026-12. Every key is validated at load; this is which ones change an answer.
 
-| Key                                                                               | Read by                                                                                         |
-| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `languages`                                                                       | file detection (`analysis/src/parse/language_registry.cpp`)                                     |
-| `queries.tags`, `facts`, `locals`, `injections`                                   | extraction (`analysis/src/extract/rules_from_plugin.cpp`)                                       |
-| `queries.highlights`                                                              | semantic tokens (`engine/src/lsp/highlight.cpp`)                                                |
-| `extraction`, `receivers`                                                         | extraction and resolution (`rules_from_plugin.cpp`, `analysis/src/resolve/records.cpp`)         |
-| `imports.resolvers` (not `callback`), `imports.wildcard`                          | import resolution (`analysis/src/resolve/imports.cpp`)                                          |
-| `entrypoints`                                                                     | `engine/src/index/architecture.cpp`                                                             |
-| `completion`                                                                      | LSP completion (`engine/src/lsp/assist.cpp`)                                                    |
-| `types`                                                                           | Tier 3 (`analysis/src/types/rules.cpp`)                                                         |
-| `queries.folds`, `outline`, `textobjects`; `scopes`                               | checked against the grammar by `plugins_official_test`; `scopes` sets the level in languages.md |
-| `imports.calls`, `imports.nodes`, `test_markers`, `frameworks`, `string_literals` | validated; the matching `facts` capture is what extracts                                        |
+| Key                                                                 | Read by                                                                                         |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `languages`                                                         | file detection (`analysis/src/parse/language_registry.cpp`)                                     |
+| `queries.tags`, `facts`, `locals`, `injections`                     | extraction (`analysis/src/extract/rules_from_plugin.cpp`)                                       |
+| `queries.highlights`                                                | semantic tokens (`engine/src/lsp/highlight.cpp`)                                                |
+| `extraction`, `receivers`                                           | extraction and resolution (`rules_from_plugin.cpp`, `analysis/src/resolve/records.cpp`)         |
+| `imports.resolvers` (not `callback`), `imports.wildcard`            | import resolution (`analysis/src/resolve/imports.cpp`)                                          |
+| `entrypoints`                                                       | `engine/src/index/architecture.cpp`                                                             |
+| `completion`                                                        | LSP completion (`engine/src/lsp/assist.cpp`)                                                    |
+| `types`                                                             | Tier 3 (`analysis/src/types/rules.cpp`)                                                         |
+| `queries.folds`, `outline`, `textobjects`; `scopes`                 | checked against the grammar by `plugins_official_test`; `scopes` sets the level in languages.md |
+| `imports.calls`, `imports.nodes`, `test_markers`, `string_literals` | validated; the matching `facts` capture is what extracts                                        |
 
 ## A community plugin, end to end
 

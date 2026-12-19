@@ -70,6 +70,10 @@ void Collector::keep_defs(Rows& rows) {
                                ts_node_start_byte(b.name), b.setter, b.from_rules);
     });
     for (auto& d : defs_) {
+        if (d.route != nullptr) {
+            rows.kept.push_back(&d); // named by what it serves, not by a node
+            continue;
+        }
         // `attr_accessor :realm` defines `realm` and `realm=` on one name.
         const auto key = span_key(d.name) | (d.setter ? std::uint64_t{1} << 63U : 0U);
         const auto [it, inserted] =
@@ -114,14 +118,11 @@ static Span rust_item_block(TSNode item, TSNode owner) {
 void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     auto& defs = f.defs;
     std::pmr::vector<std::uint32_t> stack(scratch_);
-    std::pmr::unordered_map<std::uint64_t, std::uint32_t> ordinals(scratch_);
+    auto& ordinals = rows.ordinals;
     std::pmr::unordered_set<std::uint64_t> members(scratch_);
     std::pmr::unordered_set<std::uint32_t> module_functions(scratch_); // Ruby: where each starts
     // Per `kept`: its name was too long to give, or it is inside one whose was.
     std::pmr::vector<bool> unnamed(rows.kept.size(), false, scratch_);
-    const auto key_of = [](StrRef qualified, DefKind kind) {
-        return (std::uint64_t{qualified.offset} << 8U) | static_cast<std::uint8_t>(kind);
-    };
     for (std::uint32_t i = 0; i < rows.kept.size(); ++i) {
         const RawDef& d = *rows.kept[i];
         rows.ranges.push_back(d.section ? section_range(d.node) : range_of(d.node));
@@ -132,6 +133,12 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             stack.pop_back();
         }
         const auto around = stack.empty() ? kNone : rows.emitted[stack.back()];
+        if (d.route != nullptr) {
+            unnamed[i] = !stack.empty() && unnamed[stack.back()];
+            stack.push_back(i);
+            add_route(f, intern, rows, i, around);
+            continue;
+        }
         // What a definition without a name holds has no owner to be named
         // under: emitted, it would be the nearest named ancestor's.
         unnamed[i] = !stack.empty() && unnamed[stack.back()];
@@ -152,8 +159,12 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         if (rooted) {
             owner.remove_prefix(d.rules->qualifier.size()); // Ruby `class ::A::B`
         }
-        std::string q(parent != kNone && !d.absolute && !rooted ? f.str(defs.qualified_name[parent])
-                                                                : std::string_view{});
+        auto named = parent; // what is written in a route is not named after it
+        while (named != kNone && defs.kind[named] == DefKind::route) {
+            named = defs.parent[named];
+        }
+        std::string q(named != kNone && !d.absolute && !rooted ? f.str(defs.qualified_name[named])
+                                                               : std::string_view{});
         if (d.prefix) {
             std::string outer(parse::node_text(d.qualifier, source_));
             if (!q.empty()) {
@@ -195,7 +206,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 }
                 qualified = intern(full);
             }
-            const auto key = key_of(qualified, d.kind);
+            const auto key = definition_key(qualified, d.kind);
             if (d.member && !members.insert(key).second) {
                 return; // Ruby's `@radius = 2` after `@radius = 1`: the first declares it
             }

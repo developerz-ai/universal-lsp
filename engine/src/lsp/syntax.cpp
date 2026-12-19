@@ -202,6 +202,8 @@ std::int64_t symbol_kind(DefKind kind) noexcept {
         return 8;
     case DefKind::section:
         return 15;
+    case DefKind::route:
+        return 12;
     }
     return 13;
 }

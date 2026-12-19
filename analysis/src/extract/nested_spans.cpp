@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <tuple>
+#include <utility>
 
 namespace ulsp::analysis::extract::detail {
 
@@ -40,6 +41,46 @@ std::optional<Span> NestedSpans::innermost(std::uint32_t begin, std::uint32_t en
         }
     }
     return std::nullopt;
+}
+
+Holders holders(std::span<const Span> regions, std::span<const Span> items) {
+    std::vector<std::uint32_t> order;
+    for (std::uint32_t i = 0; i < regions.size(); ++i) {
+        if (!regions[i].empty()) {
+            order.push_back(i);
+        }
+    }
+    // Outer before inner: a region opens before those in it.
+    std::ranges::stable_sort(
+        order, {}, [&](std::uint32_t i) { return std::pair{regions[i].begin, ~regions[i].end}; });
+    Holders out;
+    out.of.resize(items.size());
+    std::vector<std::uint32_t> open; // each in the one before it
+    std::size_t next = 0;
+    for (std::size_t r = 0; r < items.size(); ++r) {
+        const auto at = items[r].begin;
+        for (; next < order.size() && regions[order[next]].begin <= at; ++next) {
+            // What has ended before this one opens is let go of first, or it
+            // is buried under it and looked at for every item after.
+            while (!open.empty() && regions[open.back()].end <= regions[order[next]].begin) {
+                ++out.checks;
+                open.pop_back();
+            }
+            open.push_back(order[next]);
+        }
+        while (!open.empty() && regions[open.back()].end <= at) {
+            ++out.checks;
+            open.pop_back(); // ends before this item, and so before every later one
+        }
+        for (const auto i : open) {
+            ++out.checks;
+            if (regions[i].begin <= items[r].begin && items[r].end <= regions[i].end) {
+                out.of[r].push_back(i);
+            }
+        }
+        std::ranges::sort(out.of[r]);
+    }
+    return out;
 }
 
 } // namespace ulsp::analysis::extract::detail

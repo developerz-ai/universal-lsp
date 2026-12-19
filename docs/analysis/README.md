@@ -37,6 +37,7 @@ include, rather than in `engine/core/handles.hpp`.
 | `parse/injections`                    | Embedded languages; guest trees parse the host text over included ranges, so offsets are host offsets                        |
 | `parse/interactive_tree`              | Open-document tree: incremental reparse of error-free text, full reparse of a tree with an error, every 50 edits and on save |
 | `parse/rooted_patterns`               | Query patterns that start at the tree's root, divided off to run with the cursor kept at the root's depth                    |
+| `parse/route_patterns`                | The patterns of routes, divided off into a query run only on files whose text can hold one                                   |
 | `parse/parent_cache`                  | A node's parent off a cursor that stays where the last question left it, not a walk from the root                            |
 | `extract/file_facts` · `collector`    | `(bytes, language) → FileFacts`, struct-of-arrays, arena scratch                                                             |
 | `extract/rules` · `rules_from_plugin` | What a language adds to `tags.scm`, compiled from its plugin (`plugins/<lang>/`); no per-language C++ data                   |
@@ -131,6 +132,11 @@ are and what they drag along:
   The type parameter lists (`class Box<T>`) come out of the same walk, through patterns
   added after the sentinel (`parse/extraction_query.cpp`); `type_parameter_lists_test` holds
   them to a plain walk of the tree.
+- **Routes apart.** The patterns of routes start at every call, and cost 10.6% of an
+  extraction in repositories with no route (2026-12, callgrind, 206 files of TypeScript,
+  Ruby, Python and Rust). They are a third query, compiled when a file first needs it
+  and run only where the text a pattern names occurs
+  (`parse/route_patterns`): 0.05% on 615 such files, and the compile, once per language.
 - **Parents off a cursor.** `ts_node_parent` walks from the root, so asking for the parent of
   every definition was quadratic in a file's depth or width: 20 000 unclosed `function f() {`
   took minutes in C++. `parse::parent_of` answers from a cursor left on the last node asked
@@ -412,8 +418,11 @@ files and rewrites only their edges.
 - **Synthesized**: test file → subject file by naming (`foo.test.ts`,
   `test_foo.py`, `FooTest.java`, `foo_test.go`, `foo_spec.rb`), preferring an
   imported subject; test function → subject function (`test_load` → `load`).
-  Only full pairs. Route → handler and emit → listen wait for plugin framework
-  rules (slice 17).
+  Only full pairs. A route's handler that no reference spells is linked here too
+  (`resolve/routes.cpp`): the function a decorator or an annotation is on
+  (`resolved`), and the action a string names by convention (`users#show`:
+  `heuristic`); every other handler is an ordinary reference in the route
+  ([Routes](../plugins/authoring.md#routes)). Emit → listen is not done.
 
 Goldens: `tests/analysis/fixtures/<language>/resolve/` is a small project;
 `_expected.edges` lists its edges (minus `contains`) with provenance, and

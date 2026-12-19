@@ -1,0 +1,23 @@
+## outline
+
+## facts
+language php
+def route GET /users/{id} @6:11-6:59 name@6:12-6:25 sig="Route::get('/users/{id}', [UserController::class, 'show']);"
+def route POST /users @7:12-7:56 name@7:13-7:21 sig="Route::post('/users', [UserController::class, 'audit']);"
+def route GET|POST /users/search @8:13-8:80 name@8:31-8:46 sig="Route::match(['get', 'post'], '/users/search', [UserControll..."
+def route GET /welcome @9:12-9:35 name@9:13-9:23 sig="Route::view('/welcome', 'welcome');"
+def route ANY /old @10:16-10:32 name@10:17-10:23 sig="Route::redirect('/old', '/new');"
+ref import UserController @3:26-3:40 recv=App\Http\Controllers
+ref import Route @4:32-4:37 recv=Illuminate\Support\Facades
+ref call get @6:8-6:11 recv=Route
+ref type UserController @6:28-6:42 in=GET /users/{id}
+ref call post @7:8-7:12 recv=Route
+ref type UserController @7:24-7:38 in=POST /users
+ref call match @8:8-8:13 recv=Route
+ref type UserController @8:49-8:63 in=GET|POST /users/search
+ref call view @9:8-9:12 recv=Route
+ref call redirect @10:8-10:16 recv=Route
+import "App\\Http\\Controllers\\UserController" @3:5-3:40 names=UserController
+import "Illuminate\\Support\\Facades\\Route" @4:5-4:37 names=Route
+
+## edges

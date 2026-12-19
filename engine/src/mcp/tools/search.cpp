@@ -76,7 +76,7 @@ ToolSpec search_tool(const ToolContext& ctx) {
         .input_schema =
             R"j({"type":"object","properties":{)j"
             R"j("query":{"type":"string","maxLength":2000},)j"
-            R"j("kind":{"type":"string","description":"function, method, class, ..."},)j"
+            R"j("kind":{"type":"string","description":"function, method, class, route, ..."},)j"
             R"j("lang":{"type":"string","description":"Language id: typescript, python, ..."},)j"
             R"j("path":{"type":"string","description":"Only paths starting with this prefix"},)j"
             R"j("limit":{"type":"integer","minimum":1,"maximum":100},)j"

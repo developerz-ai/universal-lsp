@@ -19,6 +19,7 @@ def method User.TableName @17:1-19:2 name@17:13-17:22 vis=public sig="func (User
 def function port @21:1-26:2 name@21:6-21:10 vis=private sig="func port() string"
 def function showUser @28:1-28:33 name@28:6-28:14 vis=private sig="func showUser(c *gin.Context)"
 def function Routes @30:1-37:2 name@30:6-30:12 vis=public sig="func Routes() *gin.Engine"
+  def route GET /users/:id @32:7-32:31 name@32:8-32:20 sig="r.GET(\"/users/:id\", showUser)"
 def function TestPort @39:1-41:2 name@39:6-39:14 vis=public sig="func TestPort(t *testing.T)"
 ref type int @13:7-13:10 in=User.ID
 ref type string @14:7-14:13 in=User.Name
@@ -30,6 +31,7 @@ ref type Context @28:22-28:29 in=showUser recv=gin
 ref type Engine @30:20-30:26 in=Routes recv=gin
 ref call Default @31:11-31:18 in=Routes recv=gin
 ref call GET @32:4-32:7 in=Routes recv=r rpath=gin . Default()
+ref call showUser @32:22-32:30 in=GET /users/:id
 ref call HandleFunc @33:7-33:17 in=Routes recv=http
 ref type string @34:15-34:21 in=Routes
 ref type string @34:22-34:28 in=Routes
@@ -45,10 +47,9 @@ import "github.com/gin-gonic/gin" @7:2-7:28
 test test "TestPort" @39:1-41:2 def=TestPort
 literal sql_table "users" @18:9-18:16
 literal env_var "PORT" @22:20-22:26
-literal route "/users/:id" @32:8-32:20
-literal route "GET /health" @33:18-33:31
 
 ## edges
+server.go:GET /users/:id -calls[resolved]-> server.go:showUser
 server.go:TestPort -calls[resolved]-> server.go:port
 server.go:TestPort -tests[synthesized]-> server.go:port
 server.go:User.TableName -references[resolved]-> server.go:User

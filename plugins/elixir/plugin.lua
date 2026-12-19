@@ -62,22 +62,6 @@ return {
 
   entrypoints = { files = { "mix.exs", "lib/**/application.ex" } },
 
-  frameworks = {
-    -- lib/*_web/router.ex: get "/users/:id", UserController, :show
-    {
-      name = "phoenix",
-      detect = { "mix.exs" },
-      routes = {
-        { calls = { "get" }, method = "GET" },
-        { calls = { "post" }, method = "POST" },
-        { calls = { "put" }, method = "PUT" },
-        { calls = { "patch" }, method = "PATCH" },
-        { calls = { "delete" }, method = "DELETE" },
-        { calls = { "resources", "live", "forward", "options", "head" } },
-      },
-    },
-  },
-
   completion = {
     keywords = {
       "after", "alias", "and", "case", "catch", "cond", "def", "defdelegate", "defexception",

@@ -10,6 +10,7 @@
 #include "nested_spans.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -48,6 +49,18 @@ std::uint32_t before_comments(TSNode name, std::string_view source) {
         }
         at = ts_node_start_byte(node);
     }
+}
+
+/// Where `text` starts in `source`, or `otherwise` when it is not a piece of it
+/// (`?`, empty).
+std::uint32_t spelled_at(std::string_view text, std::string_view source, std::uint32_t otherwise) {
+    const auto* begin = source.data();
+    const auto* end = begin + source.size();
+    if (text.empty() || std::less<>{}(text.data(), begin) ||
+        !std::less_equal<>{}(text.data() + text.size(), end)) {
+        return otherwise;
+    }
+    return static_cast<std::uint32_t>(text.data() - begin);
 }
 
 } // namespace
@@ -146,9 +159,12 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto name = intern(parse::node_text(r.name, source_));
         const auto range = range_of(r.name);
         // `T::new()` in `fn f<T>()`: a receiver that names nothing.
-        const auto receiver_name = type_parameter(receiver.text, r.name)
-                                       ? intern("?" + std::string(receiver.text))
-                                       : intern(receiver.text);
+        const bool unnamed_receiver = type_parameter(receiver.text, r.name);
+        const auto receiver_name =
+            unnamed_receiver ? intern("?" + std::string(receiver.text)) : intern(receiver.text);
+        // Where it is spelled, kept: found again by a search, a long line of
+        // calls is read once per call (libc++'s rfind scans from the start).
+        const auto receiver_at = unnamed_receiver ? at : spelled_at(receiver.text, source_, at);
         // A guarded base (`include M` in an arm of a class body) is the class's
         // around it; one in a method, or in a block whose `self` is another
         // (`Class.new { include M if x }`, `x.instance_eval { ... }`), is no class's.
@@ -159,18 +175,23 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                                : std::nullopt;
         const bool elsewhere = block && block->begin >= rows.ranges[stack.back()].bytes.begin;
         const bool owned = !stack.empty() && !r.unnamed && !r.singleton && !in_method && !elsewhere;
-        // In a method, or outside any class, no singleton class is the one around.
-        const bool singleton =
-            r.singleton && !stack.empty() && owns_members(rows.kept[stack.back()]->kind);
+        // In a method, or outside any class, no singleton class is the one around;
+        // nor in a block whose `self` is something else (`Class.new { extend M }`).
+        const bool singleton = r.singleton && !stack.empty() && !elsewhere &&
+                               owns_members(rows.kept[stack.back()]->kind);
+        // There M is named, and that is all: no definition has it.
+        const auto context =
+            (r.unnamed || r.singleton) && elsewhere ? RefContext::constant : r.context;
         auto owner = owned ? rows.emitted[stack.back()] : kNone;
         if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner)) {
             owner = extended_type(f, r.owner, r.owner_more);
         }
         const auto count = owned ? rows.emitted_count[stack.back()] : 1U;
         for (std::uint32_t i = 0; i < count; ++i) {
-            f.refs.context.push_back(r.context);
+            f.refs.context.push_back(context);
             f.refs.name.push_back(name);
             rows.ref_nodes.push_back(r.name);
+            rows.receivers_at.push_back(receiver_at);
             f.refs.range.push_back(range);
             f.refs.enclosing.push_back(owner + i);
             if (python && r.context == RefContext::call) {

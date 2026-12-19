@@ -273,6 +273,23 @@ TEST(FactsCodec, RefusesColumnsThatPointPastEachOther) {
                    broken(python, [](FileFacts& f) { f.imports.bound_count[0] = 3; }));
     expect_refused("a test on no definition",
                    broken(python, [](FileFacts& f) { f.tests.def[0] = 99; }));
+    const auto rust = facts("rust", "pub(in crate::a) use b::c;\n");
+    ASSERT_EQ(rust.imports.restriction.size(), 1U);
+    ASSERT_NE(rust.imports.restriction[0].length, 0U);
+    EXPECT_NO_THROW(RoundTrip(rust).eager->facts());
+    expect_refused("a restriction past the string pool", broken(rust, [](FileFacts& f) {
+                       f.imports.restriction[0].offset =
+                           static_cast<std::uint32_t>(f.strings.size());
+                   }));
+    const auto route = facts("python", "from fastapi import FastAPI\napp = FastAPI()\n"
+                                       "@app.get(\"/x\")\ndef x():\n    pass\n");
+    ASSERT_EQ(route.routes.size(), 1U);
+    ASSERT_NE(route.routes.handler[0], analysis::extract::kNone);
+    EXPECT_NO_THROW(RoundTrip(route).eager->facts());
+    expect_refused("a route row on its handler",
+                   broken(route, [](FileFacts& f) { f.routes.def[0] = f.routes.handler[0]; }));
+    expect_refused("a route row on no definition",
+                   broken(route, [](FileFacts& f) { f.routes.def[0] = analysis::extract::kNone; }));
 }
 
 // A cached string reference the resolver reads through FileFacts::str is refused at

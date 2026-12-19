@@ -47,8 +47,15 @@ TEST(TypeParameters, Go) {
                {"t.go", "package m\n\ntype T struct{}\n\nfunc (t T) Go() {}\n"},
                {"box.go", "package m\n\ntype Box[K comparable, T any] struct{ item T }\n\n"
                           "func F[K, T any](x T) { x.Go() }\n\n"
-                          "func (b *Box[K, T]) M(x T) { x.Go() }\n"}});
-    EXPECT_EQ(found.find("box.go:Box.M -references[resolved]-> t.go:T\n"), std::string::npos);
+                          "func (b *Box[K, T]) M(x T) { x.Go() }\n\n"
+                          "func (/* receiver */ b Box[K, T]) N(x T) { x.Go() }\n\n"
+                          "func (b * /* to */ ( /* a */ Box[K, T])) P(x T) { x.Go() }\n"}});
+    for (const auto* method : {"M", "N", "P"}) {
+        // `P` alone: the parenthesized receiver is not qualified, its T still declared.
+        EXPECT_EQ(found.find(std::string(method) + " -references[resolved]-> t.go:T\n"),
+                  std::string::npos)
+            << found;
+    }
     expect(found, "t.go:T.Go -references[resolved]-> t.go:T");
     EXPECT_EQ(found.find("box.go:F -references[resolved]-> t.go:T\n"), std::string::npos) << found;
     EXPECT_EQ(found.find("box.go:Box.item -references"), std::string::npos) << found;

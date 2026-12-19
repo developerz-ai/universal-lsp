@@ -247,11 +247,13 @@ TEST(RustReexports, ANewNameLeadsToTheOldOne) {
         SCOPED_TRACE(use);
         const auto found =
             edges({{"src/lib.rs", "mod a;\nmod b;\nmod face;\nuse crate::face::run;\n"
-                                  "fn main() { run(); crate::face::run(); }\n"},
+                                  "fn bare() { run(); }\nfn pathed() { crate::face::run(); }\n"},
                    {"src/a.rs", "pub fn f() {}\npub fn run() {}\n"},
                    {"src/b.rs", "pub use crate::a::f as go;\npub fn run() {}\n"},
                    {"src/face.rs", use + "\n"}});
-        expect(found, "src/lib.rs:main -calls[resolved]-> src/a.rs:f");
+        // Each spelling its own caller: one edge cannot stand for the other.
+        expect(found, "src/lib.rs:bare -calls[resolved]-> src/a.rs:f");
+        expect(found, "src/lib.rs:pathed -calls[resolved]-> src/a.rs:f");
         expect_no(found, "-> src/a.rs:run");
         expect_no(found, "-> src/b.rs:run");
     }

@@ -273,6 +273,41 @@ TEST(RustDoubtModules, AOneSegmentUseNamesItsOwnModulesItem) {
     expect(found, "src/lib.rs:outer::run -calls[resolved]-> src/lib.rs:outer::inner::f");
 }
 
+// `#[path]` puts a module's file where the layout cannot follow: the file of its
+// name is no answer, and none is certain. An attribute of any other name moves nothing.
+TEST(RustDoubtModules, APathAttributeMovesTheFileOutOfSight) {
+    const std::string use =
+        "use crate::a::f;\nfn bare() { f(); }\nfn pathed() { crate::a::f(); }\n";
+    for (const std::string attribute : {"#[path = \"real.rs\"]", "#[ /* why */ path = \"real.rs\"]",
+                                        "#[cfg_attr(unix, path = \"real.rs\")]"}) {
+        SCOPED_TRACE(attribute);
+        const auto found = edges({{"src/lib.rs", attribute + "\nmod a;\n" + use},
+                                  {"src/a.rs", kF},
+                                  {"src/real.rs", kF}});
+        expect_no(found, "calls[resolved]");
+        expect_no(found, "-> src/a.rs"); // the import of the file too
+    }
+    // On an inline module, it moves the files of the modules in it.
+    const auto inner = edges({{"src/lib.rs", "#[path = \"elsewhere\"]\nmod outer { pub mod a; }\n"
+                                             "fn run() { outer::a::f(); }\n"},
+                              {"src/outer/a.rs", kF},
+                              {"src/elsewhere/a.rs", kF}});
+    expect_no(inner, "calls[resolved]");
+    expect_no(inner, "-> src/outer/a.rs:f");
+    // The file of its name, and one below that, is no module of the crate: what they
+    // call through `crate::` is not certain either.
+    const auto stray = edges({{"src/lib.rs", "#[path = \"real.rs\"]\nmod a;\npub fn g() {}\n"},
+                              {"src/a.rs", "pub mod b;\npub fn h() { crate::g(); }\n"},
+                              {"src/a/b.rs", "pub fn i() { crate::g(); }\n"},
+                              {"src/real.rs", kF}});
+    expect_no(stray, "calls[resolved]");
+    const auto kept =
+        edges({{"src/lib.rs", "#[allow(dead_code)]\nmod a;\n" + use}, {"src/a.rs", kF}});
+    for (const std::string from : {"bare", "pathed"}) {
+        expect(kept, "src/lib.rs:" + from + " -calls[resolved]-> src/a.rs:f");
+    }
+}
+
 // ---- a save that only moves the text
 
 // Blank lines above a block that calls a macro move its span: a later answer reads

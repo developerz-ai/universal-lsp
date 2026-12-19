@@ -61,19 +61,26 @@ void walk(TSNode node, TSNode parent, Text language, Text source, Declared& out)
         const Text kind = ts_node_type(n);
         return kind == "identifier" || kind == "type_identifier";
     };
+    const auto first = [](TSNode n) { // a comment is none: `(/* receiver */ b B[T])`
+        for (std::uint32_t i = 0; i < ts_node_named_child_count(n); ++i) {
+            if (Text(ts_node_type(ts_node_named_child(n, i))) != "comment") {
+                return ts_node_named_child(n, i);
+            }
+        }
+        return TSNode{};
+    };
     if (language == "go" && type == "method_declaration") {
-        auto base = ts_node_named_child(ts_node_child_by_field_name(node, "receiver", 8), 0);
+        auto base = first(ts_node_child_by_field_name(node, "receiver", 8));
         base = ts_node_is_null(base) ? base : ts_node_child_by_field_name(base, "type", 4);
         while (!ts_node_is_null(base) && (Text(ts_node_type(base)) == "pointer_type" ||
                                           Text(ts_node_type(base)) == "parenthesized_type")) {
-            base = ts_node_named_child(base, 0);
+            base = first(base);
         }
         if (!ts_node_is_null(base) && Text(ts_node_type(base)) == "generic_type") {
             const auto arguments = ts_node_child_by_field_name(base, "type_arguments", 14);
             for (std::uint32_t i = 0; i < ts_node_named_child_count(arguments); ++i) {
                 auto name = ts_node_named_child(arguments, i);
-                name =
-                    Text(ts_node_type(name)) == "type_elem" ? ts_node_named_child(name, 0) : name;
+                name = Text(ts_node_type(name)) == "type_elem" ? first(name) : name;
                 if (Text(ts_node_type(name)) == "type_identifier") {
                     add(name, node);
                 }
@@ -190,7 +197,8 @@ const std::map<std::string, std::vector<std::string>>& odd() {
          {"package a\nfunc F[\n K comparable, V, W any,\n](x K) {}\n",
           "package a\ntype B [T any] struct{}\ntype C[T any] = B[T]\nvar x [N]int\n",
           "package a\nfunc (b * B[ K , _ ]) M() {}\nfunc (B[T]) N() {}\nfunc (b (*B[T])) O() "
-          "{}\n"}},
+          "{}\n",
+          "package a\nfunc (/* r */ b * /* p */ ( /* q */ B[K])) P() {}\n"}},
         {"csharp",
          {"class A < in T , [X] U > where T : B<U> { void F < V > () {} }",
           "delegate T D<T>(T x); interface I<out T> {} record R<T>(T X); struct S<T> {}",

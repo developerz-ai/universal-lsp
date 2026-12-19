@@ -115,6 +115,10 @@ struct FileRecord {
         return (surface().defs.modifiers[row] & extract::modifier::conditional) != 0;
     }
 
+    bool rust_relocated(std::uint32_t row) const {
+        return (surface().defs.modifiers[row] & extract::modifier::relocated) != 0;
+    }
+
     /// Reference `row` of `full` is `x.level = v`, a call of the setter.
     bool calls_setter(const extract::FileFacts& full, std::uint32_t row) const {
         return !setter_suffix.empty() && full.refs.context[row] == extract::RefContext::write &&

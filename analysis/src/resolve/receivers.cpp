@@ -273,9 +273,20 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         return rust_path(receiver, name, context, enclosing);
     }
     if (receiver == extract::kCaseLabel) {
+        // Over a selector whose type is not told: a field, the constant in view, or any
+        // enum's constant of the name (`enum Integer { RED }` may be what is switched over).
         auto o = global(name_sid, context, true);
         auto constant = by_name(name, context, enclosing);
         o.targets.insert(o.targets.end(), constant.targets.begin(), constant.targets.end());
+        const auto entries = ws_.names.by_name(name_sid);
+        for (std::size_t i = 0; i < entries.size() && o.targets.size() <= kCandidateCap; ++i) {
+            ++ws_.candidates_examined;
+            if (const auto& e = entries[i];
+                e.family == self_.family && e.global && e.kind == DefKind::constant &&
+                std::ranges::find(o.targets, e.ref) == o.targets.end()) {
+                o.targets.push_back(e.ref);
+            }
+        }
         o = Outcome::of(std::move(o.targets), Provenance::heuristic);
         o.demote();
         return o;

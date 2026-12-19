@@ -144,6 +144,9 @@ inline constexpr std::uint16_t count = 9;
 /// Built only under a condition the build decides (Rust `#[cfg(...)]`): extraction
 /// sets it from the item's attributes, no keyword does.
 inline constexpr std::uint16_t conditional = 1U << count;
+/// A Rust module whose file a `#[path = ".."]` names (on it, or applied by a
+/// `cfg_attr`): not the file its name and place would make it.
+inline constexpr std::uint16_t relocated = 1U << (count + 1U);
 } // namespace modifier
 
 /// A token in a definition's head (before its name) that sets visibility or modifiers.

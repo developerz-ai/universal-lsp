@@ -299,12 +299,12 @@ TEST(JavaNames, ACaseLabelIsTheSelectorsEnumMember) {
 TEST(JavaNames, ACaseLabelIsAnEnumsOnlyWhenTheSelectorIsOne) {
     const std::string use = "package a;\nclass Use extends Base {\n"
                             "  static final int MAX = 1;\n  Color own;\n"
-                            "  void s(String s) { switch (s) { case NAME: } }\n"
+                            "  void s(java.lang.String s) { switch (s) { case NAME: } }\n"
                             "  void l(int i) { final int MAX = 2; switch (i) { case MAX: } }\n"
                             "  void q(int i) { switch (i) { case Limits.TOP: } }\n"
                             "  void v() { var i = 1; switch (i) { case MAX: } }\n"
                             "  void w() { switch (own) { case RED: } }\n"
-                            "  void x(Integer i) { switch ((i)) { case MAX: } }\n}\n";
+                            "  void x(java.lang.Integer i) { switch ((i)) { case MAX: } }\n}\n";
     const auto found =
         edges({{"a/Base.java", "package a;\nclass Base { static final String NAME = \"\"; }\n"},
                {"a/Color.java", "package a;\npublic enum Color { RED, MAX, NAME }\n"},

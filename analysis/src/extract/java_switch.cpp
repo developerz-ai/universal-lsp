@@ -72,11 +72,16 @@ JavaSwitches::Type JavaSwitches::type_of(TSNode type, TSNode value) const {
                    : Type::unknown;
     }
     constexpr Text lang = "java.lang.";
-    name.remove_prefix(name.starts_with(lang) ? lang.size() : 0);
+    const bool qualified = name.starts_with(lang);
+    name.remove_prefix(qualified ? lang.size() : 0);
     static constexpr std::array constants{Text{"String"}, Text{"Integer"}, Text{"Character"},
                                           Text{"Short"},  Text{"Byte"},    Text{"Object"}};
-    return std::ranges::find(constants, name) == constants.end() ? Type::enumeration
-                                                                 : Type::constant;
+    if (std::ranges::find(constants, name) == constants.end()) {
+        return Type::enumeration;
+    }
+    // A simple `Integer` is java.lang's only when no type of the package, or one
+    // imported, shadows it (`enum Integer { RED }`): one file cannot prove that.
+    return qualified ? Type::constant : Type::unknown;
 }
 
 void JavaSwitches::declare(TSNode name, Type type, TSNode scope, std::uint32_t from, bool member) {
@@ -122,7 +127,9 @@ void JavaSwitches::read_declarations(TSNode root) {
             declare(field(node, "name"), type_of(field(node, "type"), {}), scope,
                     ts_node_start_byte(scope));
         } else if (type == "enhanced_for_statement") {
-            declare(field(node, "name"), type_of(field(node, "type"), {}), node, begin);
+            // In scope in the body alone: `for (int color : switch (color) {..})`.
+            declare(field(node, "name"), type_of(field(node, "type"), {}), node,
+                    ts_node_start_byte(field(node, "body")));
         } else if (type == "lambda_expression") {
             const auto parameters = field(node, "parameters");
             declare(parameters, Type::unknown, node, begin);

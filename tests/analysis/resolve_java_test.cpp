@@ -291,4 +291,47 @@ TEST(Resolve, JavaCaseLabelsReadTheFieldTheSelectorAllows) {
     }
 }
 
+// A simple `Integer` is java.lang's only when nothing in the package shadows it, which
+// one file cannot prove: its labels are candidates, never a certain constant or a local.
+TEST(Resolve, JavaCaseLabelsOfASimpleBoxedNameAreCandidates) {
+    for (const bool here : {true, false}) {
+        SCOPED_TRACE(here);
+        const std::string shadow = "enum Integer { RED }\n";
+        CodeGraph g;
+        test::load(
+            g,
+            {{"src/a/Use.java",
+              "package a;\n" + (here ? shadow : "") +
+                  "class Use {\n  static final int RED = 2;\n"
+                  "  void local(Integer n) { final int RED = 1; "
+                  "switch (n) { case RED -> {} default -> {} } }\n"
+                  "  void field(Integer n) { switch (n) { case RED -> {} default -> {} } }\n}\n"},
+             {"src/a/Other.java", "package a;\n" + (here ? "" : "public " + shadow)}});
+        const auto file = std::string(here ? "src/a/Use.java" : "src/a/Other.java");
+        for (const auto* from : {"local", "field"}) {
+            EXPECT_TRUE(has_edge(g, std::string("src/a/Use.java:Use.") + from +
+                                        " -reads_candidate[heuristic of 2]-> " + file +
+                                        ":Integer.RED"))
+                << test::reference_edges(g);
+            EXPECT_FALSE(has_edge(g, std::string("src/a/Use.java:Use.") + from +
+                                         " -reads[resolved]-> src/a/Use.java:Use.RED"))
+                << test::reference_edges(g);
+        }
+    }
+}
+
+// An enhanced for's variable is in scope in its body, not in the iterable it reads.
+TEST(Resolve, JavaEnhancedForVariableStartsAtItsBody) {
+    CodeGraph g;
+    test::load(g, {{"src/a/Color.java", "package a;\npublic enum Color { RED }\n"},
+                   {"src/a/Use.java",
+                    "package a;\nclass Use {\n  static final int RED = 1;\n  Color color;\n"
+                    "  void f() { for (int color : switch (color) { case RED -> new int[0]; "
+                    "default -> new int[0]; }) {} }\n}\n"}});
+    EXPECT_TRUE(has_edge(g, "src/a/Use.java:Use.f -reads[heuristic]-> src/a/Color.java:Color.RED"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "src/a/Use.java:Use.f -reads[resolved]-> src/a/Use.java:Use.RED"))
+        << test::reference_edges(g);
+}
+
 } // namespace

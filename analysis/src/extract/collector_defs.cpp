@@ -216,6 +216,11 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::conditional);
             }
+            if (f.language == "rust" && d.kind == DefKind::module &&
+                rust_relocated(d.node, source_)) {
+                defs.modifiers.back() =
+                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::relocated);
+            }
             if (f.language == "rust") {
                 defs.block.push_back(
                     rust_item_block(d.node, parent == kNone ? TSNode{} : rows.def_nodes[parent]));

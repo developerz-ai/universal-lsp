@@ -19,6 +19,10 @@ namespace ulsp::analysis::extract::detail {
 /// `cfg(test)` builds. An attribute macro is taken to keep its item.
 bool rust_conditional(TSNode item, std::string_view source);
 
+/// A `#[path = ".."]` before `item`, a `mod`, written on its own or applied by a
+/// `cfg_attr`: its file, and those of the modules in it, are not where the layout puts them.
+bool rust_relocated(TSNode item, std::string_view source);
+
 /// The module the visibility of `item` shows it in, as a path: `self` for
 /// `pub(self)` and `pub(in self)`, `super` for `pub(super)`, `crate::a` for
 /// `pub(in crate::a)`. Empty when it shows it to the whole crate or beyond (`pub`,

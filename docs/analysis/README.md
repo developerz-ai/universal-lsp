@@ -341,7 +341,9 @@ files and rewrites only their edges.
   reached with no `mod` naming it, gives candidates. A file no crate
   root is known to declare places only its own inline modules; past that the answer is a
   candidate, never certain and never dropped. An `#[cfg]` `use`
-  hides no glob, even one of a crate not indexed: both are candidates.
+  hides no glob, even one of a crate not indexed: both are candidates. A `#[path]` on a `mod`
+  (or on an inline module around it) puts its file out of sight: nothing in it is found, and
+  the file of its name is never taken for it.
 - **Rust names** (`resolve/rust_names.cpp`): the blocks outward, each with its own `use`s, then the
   module's items, its `use`s and its globs. A module sees nothing of the one around it without
   `use super::…`. No bare name reaches an item of an `impl` or a trait (`type Error`, `fn default`):
@@ -355,8 +357,9 @@ files and rewrites only their edges.
   reference and types no receiver, whatever type `T` the workspace has; `T::new()` stays unknown.
   C++ templates are its own lookup's.
 - **Java case labels** (`extract/java_switch.cpp`): `case RED:` is the enum's when the variable
-  switched over is declared as one, and an ordinary constant when it is a number or a string. A
-  selector whose type the file does not spell gives candidates, of both.
+  switched over is declared as one, and an ordinary constant when it is a number or a string
+  (`java.lang.String` spelled whole: a simple `String` may be a type of the package). A
+  selector whose type the file does not tell gives candidates, of both, any enum's constant included.
 - **Swift modules** (`resolve/imports_swift.cpp`) are SwiftPM targets, `Sources/<Target>/` or
   `Tests/<Target>/` of a package; one package inside another is told by its `Package.swift`. No
   manifest is read for dependencies, so what another package declares is only a candidate, and an

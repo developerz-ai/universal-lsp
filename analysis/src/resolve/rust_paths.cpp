@@ -44,7 +44,7 @@ void RustPaths::Query::declared(const RustSpace& in, std::string_view name, Rust
         }
     }
     const auto child =
-        need || (inline_module && !file_module) ? std::nullopt : paths_.layout_.child(in, name);
+        need || (inline_module && !file_module) ? std::nullopt : paths_.module_file(in, name);
     if (child) {
         out.refs.push_back({*child, kNone});
         // With no `mod name;` here the file is no module of this one: a crate may be meant.

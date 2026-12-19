@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <span>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -105,26 +106,29 @@ std::vector<Attribute> applied(TSNode list, Text source) {
     return out;
 }
 
-/// What an attribute does to its item, however it is written: on its own, or
-/// applied by a `cfg_attr` at any depth. The one reading of both.
-bool removes(const Attribute& attribute, Text source, int depth) {
+/// Whether an attribute named one of `names` is on its item, however it is written: on
+/// its own, or applied by a `cfg_attr` at any depth. The one reading of both.
+bool applies(const Attribute& attribute, Text source, std::span<const Text> names, int depth) {
     constexpr int max_depth = 16; // nobody nests cfg_attr this deep
     const auto name = attribute.path.empty() ? Text{} : attribute.path.back();
-    if (name == "cfg" || name == "test" || name == "bench") {
+    if (std::ranges::find(names, name) != names.end()) {
         return true;
     }
     if (name != "cfg_attr" || ts_node_is_null(attribute.arguments)) {
         return false;
     }
     if (depth == max_depth) {
-        return true; // unread: not proven built
+        return true; // unread: not proven absent
     }
-    return std::ranges::any_of(applied(attribute.arguments, source),
-                               [&](const Attribute& a) { return removes(a, source, depth + 1); });
+    return std::ranges::any_of(applied(attribute.arguments, source), [&](const Attribute& a) {
+        return applies(a, source, names, depth + 1);
+    });
 }
 
+/// `#[cfg]`, or a `#[test]`/`#[bench]` only `cfg(test)` builds.
 bool removes(TSNode attribute_item, Text source) {
-    return removes(standalone(attribute_item, source), source, 0);
+    static constexpr std::array names{Text{"cfg"}, Text{"test"}, Text{"bench"}};
+    return applies(standalone(attribute_item, source), source, names, 0);
 }
 
 /// The standard macros, which expand to an expression or a statement and write no
@@ -180,6 +184,22 @@ bool rust_conditional(TSNode item, std::string_view source) {
                 return true;
             }
         } else if (!comment(type_of(child))) {
+            break;
+        }
+    }
+    return false;
+}
+
+bool rust_relocated(TSNode item, std::string_view source) {
+    static constexpr std::array names{Text{"path"}};
+    for (auto before = ts_node_prev_named_sibling(item); !ts_node_is_null(before);
+         before = ts_node_prev_named_sibling(before)) {
+        const auto type = type_of(before);
+        if (type == "attribute_item") {
+            if (applies(standalone(before, source), source, names, 0)) {
+                return true;
+            }
+        } else if (!comment(type)) {
             break;
         }
     }

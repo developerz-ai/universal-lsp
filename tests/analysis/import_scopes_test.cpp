@@ -327,10 +327,13 @@ TEST(PhpUseFunction, OfANestedNamespaceIsNotHiddenByAMethod) {
             {"index.php", "<?php\nnamespace Shop\\Reports;\n"
                           "use function Shop\\Data\\open;\nuse function SHOP\\data\\Open as o;\n"
                           "class Report {\n  public function open(bool $warm) {}\n"
-                          "  public function chained() { open(); o(); }\n}\n"}});
+                          "  public function plain() { open(); }\n"
+                          "  public function renamed() { o(); }\n}\n"}});
     const auto found = test::reference_edges(g);
-    expect(found, "index.php:Shop\\Reports::Report::chained -calls[resolved]-> "
-                  "lib.php:Shop\\Data::open");
+    for (const std::string from : {"plain", "renamed"}) {
+        expect(found, "index.php:Shop\\Reports::Report::" + from +
+                          " -calls[resolved]-> lib.php:Shop\\Data::open");
+    }
     expect_no(found, "-> index.php:Shop\\Reports::Report::open");
 }
 

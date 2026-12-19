@@ -53,14 +53,14 @@ bool RustPaths::declares_file(const RustSpace& space, std::span<const std::strin
             (rust_out_of_line(record, row) ? file_module : inline_module) = true;
         }
     }
-    if (file_module && path.size() == 1) {
-        return true; // `mod lib;`: the file is that module
+    if (file_module && path.size() == 1 && module_file(space, path.front())) {
+        return true; // `mod lib;`: the file is that module, unless a `#[path]` moves it
     }
     if (inline_module &&
         declares_file({space.file, rust_joined(space.inner, path.front())}, path.subspan(1))) {
         return true;
     }
-    const auto file = file_module ? layout_.child(space, path.front()) : std::nullopt;
+    const auto file = file_module ? module_file(space, path.front()) : std::nullopt;
     return file && declares_file({*file, {}}, path.subspan(1));
 }
 
@@ -85,7 +85,7 @@ std::vector<RustSpace> RustPaths::modules_at(const RustSpace& space,
     if (inline_module) {
         out = modules_at({space.file, inner}, path.subspan(1));
     }
-    if (const auto file = file_module ? layout_.child(space, path.front()) : std::nullopt) {
+    if (const auto file = file_module ? module_file(space, path.front()) : std::nullopt) {
         for (auto& module : modules_at({*file, {}}, path.subspan(1))) {
             out.push_back(std::move(module));
         }
@@ -130,6 +130,25 @@ std::optional<std::uint32_t> RustPaths::module_row(const RustSpace& in,
         }
     }
     return std::nullopt;
+}
+
+std::optional<FileId> RustPaths::module_file(const RustSpace& in, std::string_view name) {
+    const auto& record = ws_.records[in.file];
+    const auto relocated = [&](std::string_view module) {
+        const auto sid = ws_.strings.find(module);
+        return sid && std::ranges::any_of(record.rust_qualified.find(*sid), [&](std::uint32_t row) {
+                   ++ws_.candidates_examined;
+                   return record.surface().defs.kind[row] == DefKind::module &&
+                          record.rust_relocated(row);
+               });
+    };
+    const auto own = rust_joined(in.inner, name);
+    for (auto cut = own.find("::"); cut != std::string::npos; cut = own.find("::", cut + 2)) {
+        if (relocated(std::string_view(own).substr(0, cut))) {
+            return std::nullopt;
+        }
+    }
+    return relocated(own) ? std::nullopt : layout_.child(in, name);
 }
 
 bool RustPaths::declares(const RustSpace& in, std::string_view name) const {

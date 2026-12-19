@@ -103,6 +103,9 @@ private:
     RustFound asked(RustTrace& trace, const Ask& ask);
     /// The row of `mod name` in `in`.
     std::optional<std::uint32_t> module_row(const RustSpace& in, std::string_view name) const;
+    /// The file of `mod name;` in `in`, where its layout tells it: none when a
+    /// `#[path]` on it, or on an inline module `in` is in, puts it elsewhere.
+    std::optional<FileId> module_file(const RustSpace& in, std::string_view name);
     /// `space` declares the module file at `path` below it, `mod` by `mod`, on some
     /// branch an `#[cfg]` may pick.
     bool declares_file(const RustSpace& space, std::span<const std::string> path);

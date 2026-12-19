@@ -76,7 +76,8 @@ std::string dump(const FileFacts& f, std::string_view source) {
         if (d.modifiers[i] != 0) {
             out += " mods=";
             bool first = true;
-            for (std::uint16_t b = 0; b <= modifier::count; ++b) { // `conditional` last
+            // `conditional` and `relocated` last
+            for (std::uint16_t b = 0; b <= modifier::count + 1; ++b) {
                 const auto bit = static_cast<std::uint16_t>(1U << b);
                 if ((d.modifiers[i] & bit) != 0) {
                     out += (first ? "" : ",") + std::string(modifier_name(bit));

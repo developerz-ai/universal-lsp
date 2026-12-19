@@ -15,7 +15,9 @@ ulsp_add_test(engine_cache_test
             facts_using_scope_test.cpp
     LINK    ulsp::index
     LABELS  concurrency)
-target_compile_definitions(engine_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+target_compile_definitions(engine_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"
+    ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}")
+target_include_directories(engine_cache_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 # A cache that passes its checksums and does not decode (docs/engine/cache.md).
 ulsp_add_test(engine_damaged_cache_test

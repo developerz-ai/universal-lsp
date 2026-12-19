@@ -538,7 +538,7 @@ jobs:
       # cells -O0), whose flow warnings are errors no other cell sees.
       # The standalone build sets no warnings of its own.
       - name: Configure graph-lite optimised
-        run: cmake -S graph-lite -B build/graph-lite-o3 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-Werror=null-dereference
+        run: cmake -S graph-lite -B build/graph-lite-o3 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DCMAKE_CXX_FLAGS=-Werror=null-dereference
       - name: Build graph-lite optimised
         run: cmake --build build/graph-lite-o3
       # Every binding (bindings/) against the standalone shared library. The

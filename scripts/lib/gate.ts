@@ -155,6 +155,7 @@ export const GATE_STEPS: GateStep[] = [
   },
   {
     // What an embedder builds: GCC's flow warnings at -O3, which no other tree compiles at.
+    // GCC by name: with CXX=clang++ the tree would compile clean of the warnings CI fails on.
     id: 'optimised',
     label: 'cmake configure (graph-lite -O3)',
     tree: 'graph-lite-o3',
@@ -167,9 +168,11 @@ export const GATE_STEPS: GateStep[] = [
       '-G',
       'Ninja',
       '-DCMAKE_BUILD_TYPE=Release',
+      '-DCMAKE_CXX_COMPILER=g++',
       '-DCMAKE_CXX_FLAGS=-Werror=null-dereference',
     ],
     scope: 'full',
+    tool: { bin: 'g++', fix: 'sudo apt install g++' },
   },
   {
     id: 'optimised-build',

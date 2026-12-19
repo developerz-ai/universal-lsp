@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { PORTABILITY_RUNNERS } from './lib/affected.ts';
 import { selection, shardArgv } from './lib/asan-shards.ts';
-import { GATE_STEPS, stepCommand } from './lib/gate.ts';
+import { GATE_STEPS, type GateStep, stepCommand } from './lib/gate.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { PINNED_CLANG_FORMAT, PINNED_CLANG_TIDY } from './lib/prereqs.ts';
 import { TIDY_CACHE_DIR, TIDY_SHARD_EXPORT_DIR } from './lib/tidy-cache.ts';
@@ -80,8 +80,16 @@ describe('CI parity', () => {
         tool: true,
       });
     }
-    const named = GATE_STEPS.filter((s) => s.tool !== undefined).map((s) => s.id);
-    expect(named).toEqual(Object.keys(OTHER_FORM));
+    // A step CI runs as written may name a tool too: then it is not run here without it.
+    const named = GATE_STEPS.filter((s) => s.tool !== undefined && !ci.includes(stepCommand(s)));
+    expect(named.map((s) => s.id)).toEqual(Object.keys(OTHER_FORM));
+  });
+
+  it('graph-lite -O3 is built by GCC whatever CXX says, and is not run here without it', () => {
+    const step = GATE_STEPS.find((s) => s.id === 'optimised');
+    expect(step?.argv).toContain('-DCMAKE_CXX_COMPILER=g++');
+    expect(step?.tool?.bin).toBe('g++');
+    expect(ci).toContain(stepCommand(step as GateStep));
   });
 
   it('CI runs every local gate command, starting with the frozen dependency install', () => {

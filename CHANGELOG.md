@@ -10,6 +10,14 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0](https://github.com/developerz-ai/universal-lsp/compare/v0.5.0...v0.6.0) (2026-12-19)
+
+
+### Features
+
+* **cli:** ulsp report turns a crash, logs and environment into a shareable issue ([#347](https://github.com/developerz-ai/universal-lsp/issues/347)) ([ee649fd](https://github.com/developerz-ai/universal-lsp/commit/ee649fd048b2be892cd3642adb9d5cbbb5081f38))
+* **scripts:** bin/pr works review threads and failing CI end to end ([#355](https://github.com/developerz-ai/universal-lsp/issues/355)) ([71f9e54](https://github.com/developerz-ai/universal-lsp/commit/71f9e54749759646ff6d732bece366d8b3e84890))
+
 ## [0.5.0](https://github.com/developerz-ai/universal-lsp/compare/v0.4.1...v0.5.0) (2026-12-17)
 
 

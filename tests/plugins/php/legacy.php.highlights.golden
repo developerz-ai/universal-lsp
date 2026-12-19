@@ -21,3 +21,8 @@
 7:24-7:28 type.defaultLibrary bool
 9:5-9:11 keyword return
 9:12-9:22 variable.readonly SHOP_DEBUG
+11:1-11:7 function define
+11:23-11:24 string '
+11:24-11:28 string SIZE
+11:28-11:29 string '
+11:38-11:39 number 3

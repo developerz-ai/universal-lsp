@@ -8,3 +8,4 @@ function shop_debug(): bool
 {
     return SHOP_DEBUG;
 }
+define(constant_name: 'SIZE', value: 3);

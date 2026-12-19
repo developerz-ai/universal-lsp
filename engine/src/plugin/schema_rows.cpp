@@ -119,18 +119,6 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"entrypoints.functions", list, false, "Function names that are entry points, e.g. `main`.", {}},
     {"entrypoints.functions[]", string, false, "A function name.", {}},
 
-    {"frameworks", list, false, "Framework conventions that synthesize edges, e.g. route string to handler.", {}},
-    {"frameworks[]", record, false, "One framework.", {}},
-    {"frameworks[].name", string, true, "Framework name, e.g. `lapis`.", {}},
-    {"frameworks[].detect", list, false, "File names at the workspace root that switch it on; empty: always on.", {}},
-    {"frameworks[].detect[]", string, false, "A file name.", {}},
-    {"frameworks[].routes", list, false, "Calls that register a route.", {}},
-    {"frameworks[].routes[]", record, false, "One route-registering call.", {}},
-    {"frameworks[].routes[].calls", list, true, "Callee names, e.g. `app:get`.", {}},
-    {"frameworks[].routes[].calls[]", string, false, "A callee name.", {}},
-    {"frameworks[].routes[].method", string, false, "HTTP method the call registers; default `ANY`.", {}},
-    {"frameworks[].routes[].path_argument", integer, false, "1-based argument holding the route string; default 1.", {}},
-    {"frameworks[].routes[].handler_argument", integer, false, "1-based argument holding the handler; default 2.", {}},
 
     {"completion", record, false, "Static completion sources.", {}},
     {"completion.keywords", list, false, "Language keywords.", {}},

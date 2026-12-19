@@ -49,13 +49,11 @@ TEST(EnginePluginSchema, WrongTypeNamesTheNestedKey) {
 }
 
 TEST(EnginePluginSchema, UnknownTopLevelKeyListsTheKnownOnes) {
-    EXPECT_EQ(
-        load_error(manifest("x", "  langauges = {},\n")),
-        expect(
-            "key 'langauges' is not a known key (fix: use one of: name, version, engine, "
-            "description, languages, grammar, queries, extraction, scopes, imports, "
-            "receivers, test_markers, entrypoints, frameworks, completion, string_literals, types "
-            "(docs/plugins/schema.md))"));
+    EXPECT_EQ(load_error(manifest("x", "  langauges = {},\n")),
+              expect("key 'langauges' is not a known key (fix: use one of: name, version, engine, "
+                     "description, languages, grammar, queries, extraction, scopes, imports, "
+                     "receivers, test_markers, entrypoints, completion, string_literals, types "
+                     "(docs/plugins/schema.md))"));
 }
 
 TEST(EnginePluginSchema, UnknownNestedKey) {
@@ -180,12 +178,11 @@ TEST(EnginePluginSchema, CallbackResolverNeedsItsFunction) {
                "is \"relative\" (fix: remove fn, or set kind = \"callback\")"));
 }
 
-TEST(EnginePluginSchema, RouteArgumentsAreLuaPositions) {
-    EXPECT_EQ(
-        load_error(manifest("x", "  frameworks = { { name = 'f', routes = { { calls = { 'get' "
-                                 "}, path_argument = 0 } } } },\n")),
-        expect("key 'frameworks[1].routes[1].path_argument' is 0, not an argument position "
-               "(fix: count arguments from 1, as Lua does)"));
+TEST(EnginePluginSchema, LiteralArgumentsAreLuaPositions) {
+    EXPECT_EQ(load_error(manifest("x", "  string_literals = { { kind = 'env_var', "
+                                       "calls = { 'getenv' }, argument = 0 } },\n")),
+              expect("key 'string_literals[1].argument' is 0, not an argument position "
+                     "(fix: count arguments from 1, as Lua does)"));
 }
 
 // One row per node type: the second of two would never be read, or read instead.

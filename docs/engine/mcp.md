@@ -164,6 +164,18 @@ session instead of resending it (`dedup: false` resends). `explore` does not by
 default: one dz session serves many independent prompts, and a reference to an
 answer the model never saw is a hole in its context.
 
+### Routes
+
+What a web framework serves is a symbol of kind `route`, named by method and path:
+`search {"query":"/users/:id"}` finds it, `GET /users/:id` is its name wherever a
+handle is taken. Its `calls` edge leads to the function that serves it, so
+`relations` of a handler lists its routes, `impact` of anything below one ends at the
+routes affected, and `path` goes from a route to a function. An action found by a
+naming convention (Rails `users#show`, a `resources` route's action) is a `heuristic`
+edge: `relations`, `impact` and `path` follow it only with `allow_heuristic: true`.
+`rename` refuses a route: its name is no identifier. What is read of each framework, and what is not:
+[Routes](../plugins/authoring.md#routes).
+
 ## `explore` layout (a public contract, ADR 0012)
 
 dz parses it with `developerz.ai packages/review/src/related-context.ts:373-460` and

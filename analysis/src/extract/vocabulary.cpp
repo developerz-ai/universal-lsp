@@ -18,6 +18,7 @@ constexpr std::array kDefKinds{
     std::pair{DefKind::variable, std::string_view{"variable"}},
     std::pair{DefKind::field, std::string_view{"field"}},
     std::pair{DefKind::section, std::string_view{"section"}},
+    std::pair{DefKind::route, std::string_view{"route"}},
 };
 
 constexpr std::array kRefContexts{

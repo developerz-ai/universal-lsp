@@ -26,6 +26,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r = {.kind = RoleKind::def, .def_kind = DefKind::module, .label = ".section"};
         } else if (name == "definition.method.setter") {
             r = {.kind = RoleKind::def, .def_kind = DefKind::method, .label = ".setter"};
+        } else if (name == "definition.route" || name.starts_with("route.")) {
+            r.kind = RoleKind::route;
         } else if (name.starts_with("definition.")) {
             r.kind = RoleKind::def;
             r.def_kind = def_kind_from_capture(name.substr(11)).value_or(DefKind::function);

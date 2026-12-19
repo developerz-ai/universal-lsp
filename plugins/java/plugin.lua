@@ -73,22 +73,6 @@ return {
     functions = { "main" },
   },
 
-  frameworks = {
-    -- @GetMapping("/users/{id}") on the handler method; @RequestMapping on the class.
-    {
-      name = "spring",
-      detect = { "pom.xml", "build.gradle", "build.gradle.kts" },
-      routes = {
-        { calls = { "GetMapping" }, method = "GET" },
-        { calls = { "PostMapping" }, method = "POST" },
-        { calls = { "PutMapping" }, method = "PUT" },
-        { calls = { "PatchMapping" }, method = "PATCH" },
-        { calls = { "DeleteMapping" }, method = "DELETE" },
-        { calls = { "RequestMapping" } },
-      },
-    },
-  },
-
   completion = {
     keywords = {
       "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const",

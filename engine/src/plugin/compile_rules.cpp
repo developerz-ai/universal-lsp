@@ -196,36 +196,6 @@ ImportRules imports(const Table& root, std::string_view source) {
     return out;
 }
 
-std::vector<FrameworkRules> frameworks(const Table& root, std::string_view source) {
-    std::vector<FrameworkRules> out;
-    const auto list = tables_at(root, "frameworks");
-    for (std::size_t i = 0; i < list.size(); ++i) {
-        FrameworkRules fw{.name = *string_at(*list[i], "name"),
-                          .detect = strings_at(*list[i], "detect"),
-                          .routes = {}};
-        const auto routes = tables_at(*list[i], "routes");
-        for (std::size_t r = 0; r < routes.size(); ++r) {
-            const std::string key = item_key(item_key("frameworks", i) + ".routes", r);
-            const std::string* method = string_at(*routes[r], "method");
-            RouteRule rule{
-                .calls = strings_at(*routes[r], "calls"),
-                .method = method == nullptr ? "ANY" : *method,
-                .path_argument = argument_index(*routes[r], "path_argument", 1, source, key),
-                .handler_argument = argument_index(*routes[r], "handler_argument", 2, source, key)};
-            if (rule.path_argument == rule.handler_argument) {
-                fail_at(source, key + ".handler_argument",
-                        "is the same argument as path_argument (" +
-                            std::to_string(rule.path_argument) + ")",
-                        "point path_argument at the route string and handler_argument at the "
-                        "handler");
-            }
-            fw.routes.push_back(std::move(rule));
-        }
-        out.push_back(std::move(fw));
-    }
-    return out;
-}
-
 CompletionRules completion(const Table& root) {
     CompletionRules out;
     const Table* table = table_at(root, "completion");
@@ -245,6 +215,7 @@ CompletionRules completion(const Table& root) {
 std::vector<StringLiteralRule> string_literals(const Table& root, std::string_view source) {
     std::vector<StringLiteralRule> out;
     const auto list = tables_at(root, "string_literals");
+    out.reserve(list.size());
     for (std::size_t i = 0; i < list.size(); ++i) {
         out.push_back(
             {.kind = enum_of<LiteralKind>(literal_kind_names, *string_at(*list[i], "kind")),
@@ -409,7 +380,6 @@ Rules compile_rules(const Table& root, std::string_view source) {
         rules.entrypoints = {.files = strings_at(*t, "files"),
                              .functions = strings_at(*t, "functions")};
     }
-    rules.frameworks = frameworks(root, source);
     rules.completion = completion(root);
     rules.string_literals = string_literals(root, source);
     if (const Table* t = table_at(root, "types")) {

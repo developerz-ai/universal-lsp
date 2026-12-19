@@ -153,6 +153,8 @@ NodeKind node_kind(extract::DefKind kind) noexcept {
         return NodeKind::field;
     case extract::DefKind::section:
         return NodeKind::doc_section;
+    case extract::DefKind::route:
+        return NodeKind::route;
     }
     return NodeKind::variable;
 }
@@ -162,7 +164,7 @@ std::optional<extract::DefKind> def_kind(NodeKind kind) noexcept {
          {extract::DefKind::function, extract::DefKind::method, extract::DefKind::class_,
           extract::DefKind::interface, extract::DefKind::module, extract::DefKind::type,
           extract::DefKind::constant, extract::DefKind::macro, extract::DefKind::variable,
-          extract::DefKind::field, extract::DefKind::section}) {
+          extract::DefKind::field, extract::DefKind::section, extract::DefKind::route}) {
         if (node_kind(d) == kind) {
             return d;
         }

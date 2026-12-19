@@ -53,18 +53,6 @@
 ((function_declaration name: (identifier) @name) @test
   (#match? @name "^(Test|Benchmark|Fuzz|Example)"))
 
-; Routes. net/http, Gin, Echo, Chi: mux.HandleFunc("/users/", h),
-; r.GET("/users/:id", h), Go 1.22 "GET /users/{id}" patterns.
-(call_expression
-  function: (selector_expression
-    field: (field_identifier) @_m
-      (#any-of? @_m "HandleFunc" "Handle" "GET" "POST" "PUT" "PATCH" "DELETE" "Any" "Group"
-                    "Get" "Post" "Put" "Patch" "Delete" "Route" "Mount"))
-  arguments: (argument_list
-    .
-    [(interpreted_string_literal) (raw_string_literal)] @literal.route
-    (#match? @literal.route "^.(/|(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /)")))
-
 ; Environment variables: os.Getenv("X"), os.LookupEnv("X").
 (call_expression
   function: (selector_expression
@@ -78,3 +66,118 @@
   body: (block
     (statement_list
       (return_statement (expression_list . (interpreted_string_literal) @literal.sql_table)))))
+
+; Routes. net/http, Gin, Echo, Gorilla: mux.HandleFunc("GET /users/{id}", show),
+; r.GET("/users/:id", auth, show); Chi and Fiber on what is called a router. A
+; handler of any shape (`&health{}`) serves the route, one named or converted
+; (`http.HandlerFunc(list)`) by its name; what another call returns serves none,
+; and `nil` is no handler (ServeMux panics on it).
+; A ServeMux pattern with a host (`GET api.example.com/x`) keeps it; its method
+; is read from the path only here (`route.servemux`): any token before a space
+; or tab, as ServeMux reads it (`PROPFIND /dav`).
+(call_expression
+  function: (selector_expression
+    operand: [[(identifier) @route.on (selector_expression field: (field_identifier) @route.on)] (_)]
+    field: (field_identifier) @route.method
+      (#any-of? @route.method "GET" "POST" "PUT" "PATCH" "DELETE" "HEAD" "OPTIONS" "Any"
+                              "Handle" "HandleFunc"))
+  arguments: (argument_list
+    . [(interpreted_string_literal) (raw_string_literal)] @route.path
+      (#match? @route.path "^.(/|[-!#$%&'*+.^_`|~0-9A-Za-z]+[ \\t]+/)")
+    [
+      (identifier) @route.handler
+      (selector_expression field: (field_identifier) @route.handler)
+      (_)
+    ] @_h (#not-eq? @_h "nil")) @definition.route
+  (#set! route.servemux)
+  (#set! route.text "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|Any|Handle|HandleFunc ("))
+(call_expression
+  function: (selector_expression
+    field: (field_identifier) @route.method (#any-of? @route.method "Handle" "HandleFunc"))
+  arguments: (argument_list
+    . [(interpreted_string_literal) (raw_string_literal)] @route.path.whole
+      (#match? @route.path.whole "^.([-!#$%&'*+.^_`|~0-9A-Za-z]+[ \\t]+)?[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:[0-9]+)?/")
+    [
+      (identifier) @route.handler
+      (selector_expression field: (field_identifier) @route.handler)
+      (_)
+    ] @_h (#not-eq? @_h "nil")) @definition.route
+  (#set! route.servemux)
+  (#set! route.text "Handle|HandleFunc ("))
+(call_expression
+  function: (selector_expression
+    operand: [(identifier) @route.on (selector_expression field: (field_identifier) @route.on)]
+      (#match? @route.on "^(r|g|api|app|mux|sub|v[0-9]+)$|([rR]outer|[rR]outes?|[gG]roup)$")
+    field: (field_identifier) @route.method
+      (#any-of? @route.method "Get" "Post" "Put" "Patch" "Delete" "Head" "Options"))
+  arguments: (argument_list
+    . [(interpreted_string_literal) (raw_string_literal)] @route.path (#match? @route.path "^./")
+    [
+      (identifier) @route.handler
+      (selector_expression field: (field_identifier) @route.handler)
+      (_)
+    ] @_h (#not-eq? @_h "nil")) @definition.route
+  (#set! route.text "Get|Post|Put|Patch|Delete|Head|Options (\"/ (`/"))
+; What a converter or adapter is given serves the route: http.HandlerFunc(list).
+(argument_list
+  (call_expression
+    function: [(identifier) @_w (selector_expression field: (field_identifier) @_w)]
+      (#any-of? @_w "HandlerFunc" "WrapF" "WrapH")
+    arguments: (argument_list
+      .
+      [
+        (identifier) @route.handler
+        (selector_expression field: (field_identifier) @route.handler)
+      ] .))) @route.part
+; r.HandleFunc("/users", list).Methods("GET", http.MethodPost)
+(call_expression
+  function: (selector_expression
+    operand: (call_expression arguments: (argument_list) @route.part)
+    field: (field_identifier) @_m (#eq? @_m "Methods"))
+  arguments: (argument_list
+    [
+      (interpreted_string_literal) @route.method
+      (selector_expression field: (field_identifier) @route.method)
+    ]))
+; api := r.Group("/api"); r.Route("/users", func(r chi.Router) { ... });
+; r.Mount("/admin", adminRouter()).
+(short_var_declaration
+  left: (expression_list . (identifier) @route.binds)
+  right: (expression_list . (call_expression
+    function: (selector_expression
+      operand: [(identifier) @route.on (selector_expression field: (field_identifier) @route.on)]
+      field: (field_identifier) @_g (#eq? @_g "Group"))
+    arguments: (argument_list . [(interpreted_string_literal) (raw_string_literal)] @route.path)))) @route.prefix
+(assignment_statement
+  left: (expression_list . (identifier) @route.binds)
+  right: (expression_list . (call_expression
+    function: (selector_expression
+      operand: [(identifier) @route.on (selector_expression field: (field_identifier) @route.on)]
+      field: (field_identifier) @_g (#eq? @_g "Group"))
+    arguments: (argument_list . [(interpreted_string_literal) (raw_string_literal)] @route.path)))) @route.prefix
+(short_var_declaration
+  left: (expression_list . (identifier) @route.binds)
+  right: (expression_list . (call_expression
+    function: (selector_expression
+      operand: (call_expression
+        function: (selector_expression
+          operand: [(identifier) @route.on (selector_expression field: (field_identifier) @route.on)]
+          field: (field_identifier) @_g (#eq? @_g "PathPrefix"))
+        arguments: (argument_list . [(interpreted_string_literal) (raw_string_literal)] @route.path)))))) @route.prefix
+(call_expression
+  function: (selector_expression field: (field_identifier) @_r (#any-of? @_r "Route" "Group"))
+  arguments: (argument_list . [(interpreted_string_literal) (raw_string_literal)] @route.path (func_literal) @route.prefix))
+(call_expression
+  function: (selector_expression
+    operand: [(identifier) @route.on (selector_expression field: (field_identifier) @route.on)]
+    field: (field_identifier) @_r (#eq? @_r "Mount"))
+  arguments: (argument_list
+    . [(interpreted_string_literal) (raw_string_literal)] @route.path
+    . [
+      (identifier) @route.mounts
+      (call_expression
+        function: [
+          (identifier) @route.mounts
+          (selector_expression field: (field_identifier) @route.mounts)
+        ])
+    ])) @route.prefix

@@ -414,8 +414,7 @@ TEST(RubyMethods, AnExtendOnAnotherReceiverIsNoExtendOfTheClass) {
 TEST(RubyMethods, AnExtendUnderAConditionGivesCandidates) {
     for (const std::string extend :
          {"extend Counted if false", "extend Counted unless ENV['X']",
-          "if ENV['X']\n    extend Counted\n  end", "[1].each { extend Counted }",
-          "class << self\n    extend Counted if false\n  end"}) {
+          "if ENV['X']\n    extend Counted\n  end", "[1].each { extend Counted }"}) {
         SCOPED_TRACE(extend);
         const auto found = edges(
             {{"m.rb", "module Counted\n  def tally\n  end\nend\n"},
@@ -423,6 +422,23 @@ TEST(RubyMethods, AnExtendUnderAConditionGivesCandidates) {
         EXPECT_EQ(found.find("c.rb:C::open -calls[resolved]"), std::string::npos) << found;
         expect(found, "c.rb:C::open -calls_candidate[heuristic of 1]-> m.rb:Counted::tally");
     }
+}
+
+// `class << self; extend M; end` gives M's methods to the singleton class's own
+// singleton class, not to C: `C.tally` is none of them. `include` there is C's.
+TEST(RubyMethods, AnExtendInTheSingletonClassIsNotTheClasss) {
+    const auto with = [](const std::string& body) {
+        return edges({{"m.rb", "module Counted\n  def tally\n  end\nend\n"},
+                      {"c.rb", "class C\n  class << self\n    " + body +
+                                   "\n  end\n  def self.run\n    tally\n  end\nend\n"}});
+    };
+    for (const std::string extend :
+         {"extend Counted", "extend Counted if false", "[1].each { extend Counted }"}) {
+        SCOPED_TRACE(extend);
+        const auto found = with(extend);
+        EXPECT_EQ(found.find("c.rb:C::run -calls"), std::string::npos) << found;
+    }
+    expect(with("include Counted"), "c.rb:C::run -calls[resolved]-> m.rb:Counted::tally");
 }
 
 // Each class's `extend`s are found once per file, not by reading every

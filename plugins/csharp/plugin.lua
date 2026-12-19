@@ -86,23 +86,6 @@ return {
 
   entrypoints = { files = { "Program.cs" }, functions = { "Main" } },
 
-  frameworks = {
-    -- [HttpGet("{id}")] on the action, [Route("api/users")] on the controller;
-    -- minimal APIs: app.MapGet("/users/{id}", handler).
-    {
-      name = "aspnetcore",
-      detect = { "Program.cs", "Startup.cs" },
-      routes = {
-        { calls = { "HttpGet", "app.MapGet", "group.MapGet" }, method = "GET" },
-        { calls = { "HttpPost", "app.MapPost", "group.MapPost" }, method = "POST" },
-        { calls = { "HttpPut", "app.MapPut", "group.MapPut" }, method = "PUT" },
-        { calls = { "HttpPatch", "app.MapPatch", "group.MapPatch" }, method = "PATCH" },
-        { calls = { "HttpDelete", "app.MapDelete", "group.MapDelete" }, method = "DELETE" },
-        { calls = { "Route", "app.Map" } },
-      },
-    },
-  },
-
   completion = {
     keywords = {
       "abstract", "as", "async", "await", "base", "bool", "break", "byte", "case", "catch",

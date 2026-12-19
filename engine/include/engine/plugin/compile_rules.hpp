@@ -52,10 +52,10 @@ enum class ResolverKind : std::uint8_t { relative, rooted, module, callback };
 inline constexpr std::array<std::string_view, 4> resolver_kind_names{"relative", "rooted", "module",
                                                                      "callback"};
 
-enum class LiteralKind : std::uint8_t { route, env_var, sql_table, topic, event, css_class };
+enum class LiteralKind : std::uint8_t { env_var, sql_table, topic, event, css_class };
 
-inline constexpr std::array<std::string_view, 6> literal_kind_names{
-    "route", "env_var", "sql_table", "topic", "event", "css_class"};
+inline constexpr std::array<std::string_view, 5> literal_kind_names{"env_var", "sql_table", "topic",
+                                                                    "event", "css_class"};
 
 /// `extraction.keywords[].visibility` values; a rule stores the index.
 inline constexpr std::array<std::string_view, 4> visibility_names{"public", "protected", "private",
@@ -120,19 +120,6 @@ struct TestMarkerRules {
 struct EntrypointRules {
     std::vector<std::string> files;
     std::vector<std::string> functions;
-};
-
-struct RouteRule {
-    std::vector<std::string> calls;
-    std::string method;              // "ANY" unless the plugin says otherwise
-    std::uint32_t path_argument = 1; // 1-based
-    std::uint32_t handler_argument = 2;
-};
-
-struct FrameworkRules {
-    std::string name;
-    std::vector<std::string> detect;
-    std::vector<RouteRule> routes;
 };
 
 struct Snippet {
@@ -285,7 +272,6 @@ struct Rules {
     ReceiverTable receivers;
     TestMarkerRules test_markers;
     EntrypointRules entrypoints;
-    std::vector<FrameworkRules> frameworks;
     CompletionRules completion;
     std::vector<StringLiteralRule> string_literals;
     /// Absent: the language has no Tier 3.

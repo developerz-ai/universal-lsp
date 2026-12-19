@@ -61,24 +61,6 @@ return {
     functions = { "main", "init" },
   },
 
-  frameworks = {
-    -- mux.HandleFunc("/users/{id}", show)
-    { name = "net/http", routes = { { calls = { "http.HandleFunc", "http.Handle", "mux.HandleFunc", "mux.Handle" } } } },
-    -- r.GET("/users/:id", show)
-    {
-      name = "gin",
-      detect = { "go.mod" },
-      routes = {
-        { calls = { "r.GET", "router.GET", "g.GET", "api.GET" }, method = "GET" },
-        { calls = { "r.POST", "router.POST", "g.POST", "api.POST" }, method = "POST" },
-        { calls = { "r.PUT", "router.PUT", "g.PUT", "api.PUT" }, method = "PUT" },
-        { calls = { "r.PATCH", "router.PATCH", "g.PATCH", "api.PATCH" }, method = "PATCH" },
-        { calls = { "r.DELETE", "router.DELETE", "g.DELETE", "api.DELETE" }, method = "DELETE" },
-        { calls = { "r.Any", "router.Any", "r.Group", "router.Group" } },
-      },
-    },
-  },
-
   completion = {
     keywords = {
       "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough",

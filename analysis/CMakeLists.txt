@@ -22,7 +22,12 @@ add_library(ulsp_analysis STATIC
     src/extract/cpp_receivers.cpp
     src/extract/cpp_scopes.cpp
     src/extract/cpp_types.cpp
+    src/extract/rails_routes.cpp
     src/extract/roles.cpp
+    src/extract/route_names.cpp
+    src/extract/route_routers.cpp
+    src/extract/routes.cpp
+    src/extract/collector_routes.cpp
     src/extract/def_attributes.cpp
     src/extract/facts_cache.cpp
     src/extract/facts_dump.cpp
@@ -57,6 +62,7 @@ add_library(ulsp_analysis STATIC
     src/parse/parser_pool.cpp
     src/parse/query_runner.cpp
     src/parse/rooted_patterns.cpp
+    src/parse/route_patterns.cpp
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
     src/resolve/cpp_declarations.cpp
@@ -93,6 +99,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/resolver.cpp
     src/resolve/reverse_names.cpp
     src/resolve/ruby_constants.cpp
+    src/resolve/routes.cpp
     src/resolve/ruby_methods.cpp
     src/resolve/rust_names.cpp
     src/resolve/rust_macro_blocks.cpp

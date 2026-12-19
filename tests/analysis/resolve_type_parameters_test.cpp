@@ -101,6 +101,14 @@ TEST(TypeParameters, Rust) {
     EXPECT_EQ(found.find("src/lib.rs:g -calls[heuristic]"), std::string::npos) << found;
     EXPECT_EQ(found.find("src/lib.rs:Box::item -references"), std::string::npos) << found;
     expect(found, "src/lib.rs:h -calls[resolved]-> src/t.rs:T::new");
+    const auto of_enum =
+        edges({{"src/t.rs", "pub struct T;\nimpl T { pub fn go(&self) {} }\n"},
+               {"src/lib.rs", "mod t;\nuse t::T;\npub enum Either<T> { Left(T) }\n"
+                              "impl<T> Either<T> { fn get(&self) -> T { loop {} }\n"
+                              "  fn on(&self, x: T) { x.go(); } }\n"
+                              "fn f(e: Either<u8>) { e.get().go(); }\n"}});
+    EXPECT_EQ(of_enum.find("calls[resolved]-> src/t.rs:T::go"), std::string::npos) << of_enum;
+    EXPECT_EQ(of_enum.find("calls[heuristic]-> src/t.rs:T::go"), std::string::npos) << of_enum;
 }
 
 TEST(TypeParameters, Python) {

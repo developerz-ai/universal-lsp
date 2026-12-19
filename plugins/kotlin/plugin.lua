@@ -65,35 +65,6 @@ return {
 
   entrypoints = { functions = { "main" } },
 
-  frameworks = {
-    -- @GetMapping("/users/{id}") on the handler; @RequestMapping on the class.
-    {
-      name = "spring",
-      detect = { "build.gradle.kts", "build.gradle", "pom.xml" },
-      routes = {
-        { calls = { "GetMapping" }, method = "GET" },
-        { calls = { "PostMapping" }, method = "POST" },
-        { calls = { "PutMapping" }, method = "PUT" },
-        { calls = { "PatchMapping" }, method = "PATCH" },
-        { calls = { "DeleteMapping" }, method = "DELETE" },
-        { calls = { "RequestMapping" } },
-      },
-    },
-    -- routing { get("/users/{id}") { ... } }: the handler is the trailing lambda.
-    {
-      name = "ktor",
-      detect = { "build.gradle.kts", "build.gradle" },
-      routes = {
-        { calls = { "get" }, method = "GET" },
-        { calls = { "post" }, method = "POST" },
-        { calls = { "put" }, method = "PUT" },
-        { calls = { "patch" }, method = "PATCH" },
-        { calls = { "delete" }, method = "DELETE" },
-        { calls = { "route" } },
-      },
-    },
-  },
-
   completion = {
     keywords = {
       "abstract", "actual", "annotation", "as", "break", "by", "catch", "class", "companion",

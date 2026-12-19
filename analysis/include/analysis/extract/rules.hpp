@@ -98,6 +98,9 @@
 //                                         `x.instance_eval { }`): a guarded
 //                                         base taken in it is no enclosing
 //                                         class's
+//   @definition.route + @route.<part>     a route and what it is made of
+//                                         (docs/plugins/authoring.md, Routes);
+//                                         parts: route_captures
 //   @literal.<kind>                       a string worth linking; kind: one of
 //                                         plugin::literal_kind_names
 // Captures starting with `_` are predicate helpers. A `definition.`,

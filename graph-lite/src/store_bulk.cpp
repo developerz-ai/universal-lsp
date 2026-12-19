@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <numeric>
 #include <utility>
 
 namespace graph_lite::internal {
@@ -55,9 +56,11 @@ private:
     void materialize() {
         if (!identity_)
             return;
-        order_.resize(size_);
-        for (size_t k = 0; k < size_; ++k)
-            order_[k] = static_cast<uint32_t>(k);
+        // Made at its size, not resized to it: g++-13 at -O3 takes the resize of
+        // a vector it knows to be empty for a write through null.
+        std::vector<uint32_t> order(size_);
+        std::iota(order.begin(), order.end(), uint32_t{0});
+        order_ = std::move(order);
         identity_ = false;
     }
 

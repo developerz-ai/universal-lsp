@@ -24,35 +24,6 @@
   (call_suffix
     (value_arguments . (value_argument (string_literal) @literal.env_var))))
 
-; Routes. Spring: @GetMapping("/users/{id}"), @RequestMapping(path = ["/a", "/b"]);
-; JAX-RS: @Path("/users").
-(annotation
-  (constructor_invocation
-    (user_type
-      (type_identifier) @_a
-        (#any-of? @_a "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping"
-                      "RequestMapping" "Path"))
-    (value_arguments (value_argument . (string_literal) @literal.route))))
-(annotation
-  (constructor_invocation
-    (user_type
-      (type_identifier) @_a
-        (#any-of? @_a "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping"
-                      "RequestMapping"))
-    (value_arguments
-      (value_argument
-        . (simple_identifier) @_k (#any-of? @_k "value" "path")
-        . [
-          (string_literal) @literal.route
-          (collection_literal (string_literal) @literal.route)
-        ]))))
-; Ktor: get("/users/{id}") { ... } with a trailing lambda handler.
-(call_expression
-  (simple_identifier) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "route")
-  (call_suffix
-    (value_arguments . (value_argument (string_literal) @literal.route))
-    (annotated_lambda)))
-
 ; SQL table names: JPA @Table(name = "users"); Exposed object Users : Table("users").
 (annotation
   (constructor_invocation
@@ -79,3 +50,101 @@
       (user_type . (type_identifier) @qualifier .)
       (nullable_type (user_type . (type_identifier) @qualifier .))])
     . (simple_identifier) @name) @definition.function)
+
+; Routes. Spring: @GetMapping("/users/{id}") on a method of a class, after its
+; class's @RequestMapping.
+(class_body
+  (function_declaration
+    (modifiers
+      (annotation
+        [
+          (constructor_invocation (user_type (type_identifier) @route.method))
+          (user_type (type_identifier) @route.method)
+        ]
+          (#any-of? @route.method "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping" "RequestMapping")) @definition.route)) @route.handler
+  (#set! route.text "GetMapping|PostMapping|PutMapping|PatchMapping|DeleteMapping|RequestMapping"))
+(annotation
+  (constructor_invocation
+    (user_type (type_identifier) @_a (#any-of? @_a "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping" "RequestMapping"))
+    (value_arguments
+      (value_argument
+        . [
+          (string_literal) @route.path
+          (collection_literal (string_literal) @route.path)
+        ])))) @route.part
+(annotation
+  (constructor_invocation
+    (user_type (type_identifier) @_a (#any-of? @_a "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping" "RequestMapping"))
+    (value_arguments
+      (value_argument
+        . (simple_identifier) @_k (#any-of? @_k "value" "path")
+        . [
+          (string_literal) @route.path
+          (collection_literal (string_literal) @route.path)
+        ])))) @route.part
+(annotation
+  (constructor_invocation
+    (user_type (type_identifier) @_a (#any-of? @_a "RequestMapping"))
+    (value_arguments
+      (value_argument
+        . (simple_identifier) @_k (#eq? @_k "method")
+        . [
+          (navigation_expression (navigation_suffix (simple_identifier) @route.method))
+          (collection_literal
+            (navigation_expression (navigation_suffix (simple_identifier) @route.method)))
+        ])))) @route.part
+; JAX-RS: @GET @Path("/{id}") on a method, @Path("/users") on its class.
+(class_body
+  (function_declaration
+    (modifiers
+      (annotation
+        (user_type
+          (type_identifier) @route.method (#any-of? @route.method "GET" "POST" "PUT" "PATCH" "DELETE" "HEAD" "OPTIONS")))) @definition.route)
+    @route.handler
+  (#set! route.text "@GET|@POST|@PUT|@PATCH|@DELETE|@HEAD|@OPTIONS"))
+(function_declaration
+  (modifiers
+    (annotation
+      (constructor_invocation
+        (user_type (type_identifier) @_a (#eq? @_a "Path"))
+        (value_arguments (value_argument . (string_literal) @route.path))))) @route.part)
+(class_declaration
+  (modifiers
+    (annotation
+      (constructor_invocation
+        (user_type (type_identifier) @_a (#any-of? @_a "RequestMapping" "Path"))
+        (value_arguments
+      (value_argument
+        . [
+          (string_literal) @route.path
+          (collection_literal (string_literal) @route.path)
+        ])))))) @route.prefix
+(class_declaration
+  (modifiers
+    (annotation
+      (constructor_invocation
+        (user_type (type_identifier) @_a (#any-of? @_a "RequestMapping" "Path"))
+        (value_arguments
+      (value_argument
+        . (simple_identifier) @_k (#any-of? @_k "value" "path")
+        . [
+          (string_literal) @route.path
+          (collection_literal (string_literal) @route.path)
+        ])))))) @route.prefix
+; Ktor: get("/users/{id}") { ... }, and get { ... } in a route("/users") { ... };
+; a path with no slash (`get("users")`) is under the route around it too.
+(call_expression
+  (simple_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")
+  (call_suffix
+    (value_arguments . (value_argument . (string_literal) @route.path))
+    (annotated_lambda)) @definition.route
+  (#set! route.text "!get|!post|!put|!patch|!delete|!head|!options (\" {"))
+(call_expression
+  (simple_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")
+  (call_suffix . (annotated_lambda)) @definition.route
+  (#set! route.text "!get|!post|!put|!patch|!delete|!head|!options (\"/ {"))
+(call_expression
+  (simple_identifier) @_r (#eq? @_r "route")
+  (call_suffix
+    (value_arguments . (value_argument . (string_literal) @route.path))
+    (annotated_lambda)) @route.prefix)

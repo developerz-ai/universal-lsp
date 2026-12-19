@@ -1,6 +1,7 @@
 #include "bindings.hpp"
 
 #include "analysis/parse/parent_cache.hpp"
+#include "engine/core/error.hpp"
 #include "lexical_hints.hpp"
 
 #include <map>
@@ -123,10 +124,16 @@ void drop_moot_writes(FileFacts& f, std::vector<std::uint32_t>& made_by) {
 
 } // namespace
 
-std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
-                                         const ReceiverRules& rules,
-                                         std::span<const std::uint32_t> members,
-                                         std::span<const TSNode> names, Interner& intern) {
+std::vector<std::uint32_t>
+bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
+              std::span<const std::uint32_t> members, std::span<const TSNode> names,
+              std::span<const std::uint32_t> receivers_at, Interner& intern) {
+    if (receivers_at.size() != f.refs.size()) {
+        throw core::InvariantError("extract::bindings_into",
+                                   std::to_string(receivers_at.size()) + " receiver places for " +
+                                       std::to_string(f.refs.size()) + " references",
+                                   "push one place per reference row, beside its name node");
+    }
     const ConstructionSyntax construction{.type_call = rules.type_call,
                                           .literal = rules.literal,
                                           .any_case_literal = rules.any_case_literal,
@@ -244,12 +251,8 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
         case RefContext::call:
         case RefContext::instantiate: {
             // `x = new Foo(`, `x = Foo::new(`: the construction starts at the
-            // receiver when there is one.
-            auto start = range.begin;
-            if (!receiver.empty() && receiver != "?") {
-                const auto at = source.rfind(receiver, range.begin);
-                start = at == std::string_view::npos ? start : static_cast<std::uint32_t>(at);
-            }
+            // receiver when there is one, where it was read.
+            const auto start = receivers_at[i];
             // The callee's name is not the type: the initializer has to be
             // constructor-shaped, read by the same seam as a write's.
             const auto lhs = assigned_name_before(source, start);

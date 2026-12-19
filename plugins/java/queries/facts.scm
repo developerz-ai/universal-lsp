@@ -90,30 +90,6 @@
     (annotation name: (identifier) @_a (#any-of? @_a "Test" "RepeatedTest" "ParameterizedTest")))
   name: (identifier) @name) @test
 
-; Routes. Spring: @GetMapping("/users/{id}"), @RequestMapping(path = "/users");
-; JAX-RS: @Path("/users").
-(annotation
-  name: (identifier) @_a
-    (#any-of? @_a "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping"
-                  "RequestMapping" "Path")
-  arguments: (annotation_argument_list
-    .
-    [
-      (string_literal) @literal.route
-      (element_value_array_initializer (string_literal) @literal.route)
-    ]))
-(annotation
-  name: (identifier) @_a
-    (#any-of? @_a "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping"
-                  "RequestMapping")
-  arguments: (annotation_argument_list
-    (element_value_pair
-      key: (identifier) @_k (#any-of? @_k "value" "path")
-      value: [
-        (string_literal) @literal.route
-        (element_value_array_initializer (string_literal) @literal.route)
-      ])))
-
 ; Environment variables: System.getenv("X").
 (method_invocation
   object: (identifier) @_s (#eq? @_s "System")
@@ -129,3 +105,80 @@
       value: (string_literal) @literal.sql_table)))
 
 (package_declaration [(identifier) (scoped_identifier)] @file.package)
+
+; Routes. Spring: @GetMapping("/users/{id}") on a method of a class, not of an
+; interface (a Feign client's); @RequestMapping on the class goes before it. A
+; path that is a constant is shown by its name. An annotation's name may be
+; qualified: @org.springframework.web.bind.annotation.GetMapping.
+(class_body
+  (method_declaration
+    (modifiers
+      [
+        (annotation name: [(identifier) @route.method (scoped_identifier name: (identifier) @route.method)])
+        (marker_annotation name: [(identifier) @route.method (scoped_identifier name: (identifier) @route.method)])
+      ] @definition.route
+        (#any-of? @route.method "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping" "RequestMapping"))) @route.handler
+  (#set! route.text "GetMapping|PostMapping|PutMapping|PatchMapping|DeleteMapping|RequestMapping"))
+(annotation
+  name: [(identifier) @_a (scoped_identifier name: (identifier) @_a)] (#any-of? @_a "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping" "RequestMapping")
+  arguments: (annotation_argument_list
+    [
+        (string_literal) @route.path
+        (identifier) @route.path
+        (field_access) @route.path
+        (element_value_array_initializer (string_literal) @route.path)
+      (element_value_pair
+        key: (identifier) @_k (#any-of? @_k "value" "path")
+        value: [
+        (string_literal) @route.path
+        (identifier) @route.path
+        (field_access) @route.path
+        (element_value_array_initializer (string_literal) @route.path)
+        ])
+    ])) @route.part
+(annotation
+  name: [(identifier) @_a (scoped_identifier name: (identifier) @_a)] (#eq? @_a "RequestMapping")
+  arguments: (annotation_argument_list
+    (element_value_pair
+      key: (identifier) @_k (#eq? @_k "method")
+      value: [
+        (identifier) @route.method
+        (field_access field: (identifier) @route.method)
+        (element_value_array_initializer (identifier) @route.method)
+        (element_value_array_initializer (field_access field: (identifier) @route.method))
+      ]))) @route.part
+; JAX-RS: @GET @Path("/{id}") on a method, @Path("/users") on its class.
+(class_body
+  (method_declaration
+    (modifiers
+      [
+        (annotation name: [(identifier) @route.method (scoped_identifier name: (identifier) @route.method)])
+        (marker_annotation name: [(identifier) @route.method (scoped_identifier name: (identifier) @route.method)])
+      ] (#any-of? @route.method "GET" "POST" "PUT" "PATCH" "DELETE" "HEAD" "OPTIONS")) @definition.route)
+    @route.handler
+  (#set! route.text "@GET|@POST|@PUT|@PATCH|@DELETE|@HEAD|@OPTIONS|.GET|.POST|.PUT|.PATCH|.DELETE|.HEAD|.OPTIONS"))
+(method_declaration
+  (modifiers
+    (annotation
+      name: [(identifier) @_a (scoped_identifier name: (identifier) @_a)] (#eq? @_a "Path")
+      arguments: (annotation_argument_list
+        [(string_literal) (identifier) (field_access)] @route.path))) @route.part)
+(class_declaration
+  (modifiers
+    (annotation
+      name: [(identifier) @_a (scoped_identifier name: (identifier) @_a)] (#any-of? @_a "RequestMapping" "Path")
+      arguments: (annotation_argument_list
+        [
+        (string_literal) @route.path
+        (identifier) @route.path
+        (field_access) @route.path
+        (element_value_array_initializer (string_literal) @route.path)
+          (element_value_pair
+            key: (identifier) @_k (#any-of? @_k "value" "path")
+            value: [
+        (string_literal) @route.path
+        (identifier) @route.path
+        (field_access) @route.path
+        (element_value_array_initializer (string_literal) @route.path)
+            ])
+        ])))) @route.prefix

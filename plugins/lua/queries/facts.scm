@@ -36,14 +36,6 @@
     field: (identifier) @_g (#eq? @_g "getenv"))
   arguments: (arguments . (string) @literal.env_var))
 
-; Routes. Lapis: app:get("/users/:id", handler); a path starts with "/"
-; (app:match may name the route first).
-(function_call
-  name: (method_index_expression
-    table: (identifier) @_app (#eq? @_app "app")
-    method: (identifier) @_m (#any-of? @_m "get" "post" "put" "delete" "match"))
-  arguments: (arguments (string) @literal.route (#match? @literal.route "^.\/")))
-
 ; `{ start = function() end }` and `M.x = function() end` are fields: no bare
 ; name reaches them.
 (table_constructor (field
@@ -92,3 +84,18 @@
       . name: (dot_index_expression table: (_) @qualifier field: (identifier) @name))
     (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
   @definition.field.member)
+
+; Routes. Lapis: app:get("/users/:id", handler); app:match may name the route first.
+(function_call
+  name: (method_index_expression
+    table: (identifier) @_app (#eq? @_app "app")
+    method: (identifier) @route.method
+      (#any-of? @route.method "get" "post" "put" "delete" "match"))
+  arguments: (arguments
+    (string) @route.path (#match? @route.path "^.\/")
+    [
+      (identifier) @route.handler
+      (dot_index_expression field: (identifier) @route.handler)
+      (function_definition)
+    ]) @definition.route
+  (#set! route.text "app :get :post :put :delete :match"))

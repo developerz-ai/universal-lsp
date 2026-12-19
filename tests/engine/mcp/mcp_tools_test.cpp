@@ -116,6 +116,30 @@ TEST_F(EngineMcpTools, ImpactAndRelationsFollowGuessesOnlyOnRequest) {
     EXPECT_TRUE(call("impact", R"({"handles":["Alpha.fetch"],"allow_heuristic":1})").is_error);
 }
 
+// A route is found by its path, reaches its handler, and is where the impact of
+// what the handler calls ends.
+TEST_F(EngineMcpTools, ARouteIsFoundAndEndsAnImpact) {
+    write_file("src/web.ts", "import { loadOne } from './web_store';\n"
+                             "export function showOne(req: unknown) { return loadOne(); }\n"
+                             "app.get('/accounts/:id', showOne);\n");
+    write_file("src/web_store.ts", "export function loadOne() { return 1; }\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    for (const std::string query : {"/accounts/:id", "GET /accounts/:id"}) {
+        const auto found = call("search", R"({"query":")" + query + R"("})");
+        EXPECT_NE(found.text.find("GET /accounts/:id"), std::string::npos) << found.text;
+    }
+    const auto callers = call("relations", R"({"handle":"showOne","direction":"callers"})");
+    EXPECT_NE(callers.text.find("GET /accounts/:id"), std::string::npos) << callers.text;
+    EXPECT_NE(callers.text.find("(1 certain, 0 uncertain)"), std::string::npos) << callers.text;
+    const auto impact = call("impact", R"({"handles":["loadOne"]})");
+    EXPECT_NE(impact.text.find("GET /accounts/:id"), std::string::npos) << impact.text;
+    const auto path = call("path", R"({"from":"GET /accounts/:id","to":"loadOne"})");
+    EXPECT_NE(path.text.find("2 hops from GET /accounts/:id to loadOne"), std::string::npos)
+        << path.text;
+    const auto renamed = call("rename", R"({"handle":"GET /accounts/:id","new_name":"x"})");
+    EXPECT_NE(renamed.text.find("status: refused"), std::string::npos) << renamed.text;
+}
+
 TEST_F(EngineMcpTools, RelationsImporters) {
     golden("tools/relations_importers.txt", "relations",
            R"({"handle":"parseConfig","direction":"importers"})");

@@ -36,6 +36,16 @@ def module Shop\Catalog @3:1-92:1 name@3:11-3:23 sig="namespace Shop\\Catalog;"
   def class Shop\Catalog::CatalogTest @61:1-74:2 name@61:7-61:18 sig="class CatalogTest extends TestCase"
     def method Shop\Catalog::CatalogTest::it_finds_an_item @63:5-68:6 name@64:21-64:37 vis=public sig="#[Test] public function it_finds_an_item(): void"
     def method Shop\Catalog::CatalogTest::testIsCountedOnce @70:5-73:6 name@71:21-71:38 vis=public sig="#[Test] public function testIsCountedOnce(): void"
+  def route GET /items @80:11-80:55 name@80:12-80:20 sig="Route::get(\"/items\", [ItemController::class, 'index']);"
+  def route GET /items/{id} @81:31-81:79 name@81:32-81:45 sig="Route::middleware('auth')->get('/items/{id}', [ItemControlle..."
+  def route POST /admin/items @82:49-82:93 name@82:50-82:58 sig="Route::prefix('admin')->middleware('auth')->post('/items', [..."
+  def route GET /photos @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
+  def route POST /photos @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
+  def route GET /photos/create @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
+  def route GET /photos/{photo}/edit @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
+  def route GET /photos/{photo} @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
+  def route PUT|PATCH /photos/{photo} @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
+  def route DELETE /photos/{photo} @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
 ref import Test @5:34-5:38 in=Shop\Catalog recv=PHPUnit\Framework\Attributes
 ref import ORM @6:29-6:32 in=Shop\Catalog
 ref inherit Model @16:20-16:25 in=Shop\Catalog::Item
@@ -62,16 +72,22 @@ ref call create @76:9-76:15 in=Shop\Catalog recv=Schema
 ref type Blueprint @76:35-76:44 in=Shop\Catalog
 ref call id @77:13-77:15 in=Shop\Catalog recv=$table rtype=Blueprint
 ref call get @80:8-80:11 in=Shop\Catalog recv=Route
-ref type ItemController @80:23-80:37 in=Shop\Catalog
+ref type ItemController @80:23-80:37 in=GET /items
 ref call middleware @81:8-81:18 in=Shop\Catalog recv=Route
 ref call get @81:28-81:31 in=Shop\Catalog recv=? rpath=Route . middleware()
-ref type ItemController @81:48-81:62 in=Shop\Catalog
+ref type ItemController @81:48-81:62 in=GET /items/{id}
 ref call prefix @82:8-82:14 in=Shop\Catalog recv=Route
 ref call middleware @82:25-82:35 in=Shop\Catalog recv=? rpath=Route . prefix()
 ref call post @82:45-82:49 in=Shop\Catalog recv=? rpath=Route . prefix() middleware()
-ref type ItemController @82:61-82:75 in=Shop\Catalog
+ref type ItemController @82:61-82:75 in=POST /admin/items
 ref call resource @83:8-83:16 in=Shop\Catalog recv=Route
-ref type PhotoController @83:27-83:42 in=Shop\Catalog
+ref type PhotoController @83:27-83:42 in=GET /photos
+ref type PhotoController @83:27-83:42 in=POST /photos
+ref type PhotoController @83:27-83:42 in=GET /photos/create
+ref type PhotoController @83:27-83:42 in=GET /photos/{photo}/edit
+ref type PhotoController @83:27-83:42 in=GET /photos/{photo}
+ref type PhotoController @83:27-83:42 in=PUT|PATCH /photos/{photo}
+ref type PhotoController @83:27-83:42 in=DELETE /photos/{photo}
 ref call describe @85:1-85:9 in=Shop\Catalog
 ref call it @86:5-86:7 in=Shop\Catalog
 ref call expect @87:9-87:15 in=Shop\Catalog
@@ -96,16 +112,15 @@ literal sql_table "items" @20:24-20:31
 literal sql_table "orders" @39:19-39:27
 literal sql_table "items" @57:26-57:33
 literal sql_table "items" @76:16-76:23
-literal route "/items" @80:12-80:20
-literal route "/items/{id}" @81:32-81:45
-literal route "/items" @82:50-82:58
-literal route "photos" @83:17-83:25
 literal env_var "CATALOG_REGION" @87:23-87:39
 
 ## edges
+catalog.php:GET /items -calls[resolved]-> catalog.php:Shop\Catalog::ItemController::index
+catalog.php:GET /items -references[resolved]-> catalog.php:Shop\Catalog::ItemController
+catalog.php:GET /items/{id} -references[resolved]-> catalog.php:Shop\Catalog::ItemController
+catalog.php:POST /admin/items -references[resolved]-> catalog.php:Shop\Catalog::ItemController
 catalog.php:Shop\Catalog -reads[resolved]-> catalog.php:Shop\Catalog::Item::LIMIT
 catalog.php:Shop\Catalog -references[resolved]-> catalog.php:Shop\Catalog::Item
-catalog.php:Shop\Catalog -references[resolved]-> catalog.php:Shop\Catalog::ItemController
 catalog.php:Shop\Catalog::CatalogTest::it_finds_an_item -calls[resolved]-> catalog.php:Shop\Catalog::Item::limit
 catalog.php:Shop\Catalog::CatalogTest::it_finds_an_item -instantiates[resolved]-> catalog.php:Shop\Catalog::Item
 catalog.php:Shop\Catalog::Item::limit -reads[resolved]-> catalog.php:Shop\Catalog::Item::LIMIT

@@ -53,6 +53,7 @@ export function fakeGh(answer: (args: string[]) => Answer): FakeGh {
     err: (line) => fake.err.push(line),
     // A checkout of its own per fake, removed when the test process ends.
     lockRoot: scratchDir('ulsp-pr-fake-').dir,
+    platform: process.platform,
   };
   return fake;
 }

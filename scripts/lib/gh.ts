@@ -20,6 +20,8 @@ export interface Deps {
   err(line: string): void;
   /** The checkout whose tmp/locks/ holds `bin/pr reply`'s per-PR lock (tree-lock.ts). */
   lockRoot: string;
+  /** Windows has no lock across processes here (tree-lock.ts): `reply` refuses there. */
+  platform: NodeJS.Platform;
 }
 
 export const realDeps: Deps = {
@@ -30,6 +32,7 @@ export const realDeps: Deps = {
   out: (line) => console.log(line),
   err: (line) => console.error(line),
   lockRoot: REPO_ROOT,
+  platform: process.platform,
 };
 
 /** The command as one would retype it; a long value (a query, a reply) shows its start. */

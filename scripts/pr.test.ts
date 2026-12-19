@@ -314,6 +314,15 @@ describe('bin/pr main', () => {
     }
   });
 
+  it('reply refuses on Windows, where nothing locks across processes, before reading anything', async () => {
+    const fake = fakeGh(github({ threads: [{ id: 'T1' }] }));
+    const deps = { ...fake.deps, platform: 'win32' as const };
+    expect(await main(['reply', '7', 'replies', '--repo', 'acme/widget'], deps)).toBe(EXIT.refused);
+    expect(fake.err.at(-1)).toContain('no lock across processes on Windows');
+    expect(fake.err.at(-1)).toContain('Linux, macOS or WSL');
+    expect(fake.calls).toEqual([]);
+  });
+
   it("shows gh's stderr and exits 1 when gh fails", async () => {
     const fake = fakeGh(() => failure('gh: Could not resolve to a Repository', 1));
     expect(await main(['threads', '7'], fake.deps)).toBe(EXIT.failed);

@@ -87,11 +87,23 @@ export const COMMANDS: Command[] = [
     valued: ['--repo'],
     args: [2, 2],
     async run({ args: [, file], switches }, deps, repo, pr) {
+      if (deps.platform === 'win32') {
+        deps.err(
+          '✖  bin/pr reply takes no lock across processes on Windows (tree-lock.ts), so two ' +
+            'runs could post the same reply. Run it from Linux, macOS or WSL. Nothing was posted.',
+        );
+        return EXIT.refused;
+      }
       const parsed = parseReplies(readFileSync(file as string, 'utf8'));
       // One reply run per PR, from its read of the threads to its last resolve: a second
       // waits here, then plans from what the first left. The kernel drops the lock with
       // its holder, so a killed run leaves nothing to clean up.
-      using _held = await lockTree(`pr-reply-${pr}`, `bin/pr reply ${pr}`, deps.lockRoot);
+      using _held = await lockTree(
+        `pr-reply-${pr}`,
+        `bin/pr reply ${pr}`,
+        deps.lockRoot,
+        (who) => `PR ${pr}'s replies are being posted by ${who}`,
+      );
       const threads = await allThreads(deps, repo, pr);
       const plan = planReplies(pr, parsed.replies, threads, switches.has('--partial'));
       const errors = [...parsed.errors, ...plan.errors];

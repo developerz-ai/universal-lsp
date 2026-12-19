@@ -238,27 +238,50 @@
       (_)
     ])) @definition.route
   (#set! route.text "Route"))
-; Only `C::class` names a controller, in any of the above: `C::HANDLER` is a
-; value, and its route is served by nothing named here.
-(arguments
-  . (argument)
-  . (argument [
+; Only `C::class` names a controller, for a verb's or a resource's second
+; argument and Route::match's third: `C::HANDLER` is a value, and its route is
+; served by nothing named here.
+(scoped_call_expression
+  scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "head" "options" "any" "resource" "apiResource")
+  arguments: (arguments
+    . (argument)
+    . (argument [
       (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .)
       (array_creation_expression
         . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .))
         . (array_element_initializer (string) @route.action))
-    ])
-  (#eq? @_c "class")) @route.part
-(arguments
-  . (argument)
-  . (argument)
-  . (argument [
+    ])) @route.part
+  (#eq? @_c "class"))
+(member_call_expression
+  object: [
+    (scoped_call_expression scope: (name) @_r)
+    (member_call_expression object: (scoped_call_expression scope: (name) @_r))
+  ]
+  (#eq? @_r "Route")
+  name: (name) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "head" "options" "any" "resource" "apiResource")
+  arguments: (arguments
+    . (argument)
+    . (argument [
       (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .)
       (array_creation_expression
         . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .))
         . (array_element_initializer (string) @route.action))
-    ])
-  (#eq? @_c "class")) @route.part
+    ])) @route.part
+  (#eq? @_c "class"))
+(scoped_call_expression
+  scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @_v (#eq? @_v "match")
+  arguments: (arguments
+    . (argument)
+    . (argument)
+    . (argument [
+      (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .)
+      (array_creation_expression
+        . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .))
+        . (array_element_initializer (string) @route.action))
+    ])) @route.part
+  (#eq? @_c "class"))
 ; Route::view('/welcome', 'welcome') is a GET, Route::redirect('/old', '/new')
 ; takes every method: a view and a destination are no function.
 (scoped_call_expression
@@ -276,13 +299,14 @@
     . (argument [(string) (encapsed_string)] @route.path)
     . (argument)) @definition.route
   (#set! route.text "Route"))
-; Route::resource('photos', PhotoController::class)->only(['index']): seven routes.
+; Route::resource('photos', PhotoController::class)->only(['index']): seven routes,
+; whatever names the controller (`Config::CONTROLLER`: served by none known).
 (scoped_call_expression
   scope: (name) @_r (#eq? @_r "Route")
   name: (name) @_v (#eq? @_v "resource")
   arguments: (arguments
     . (argument (string) @route.path)
-    . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))) @definition.route
+    . (argument)) @definition.route
   (#set! route.resources "laravel")
   (#set! route.text "Route"))
 (member_call_expression
@@ -294,7 +318,7 @@
   name: (name) @_v (#eq? @_v "resource")
   arguments: (arguments
     . (argument (string) @route.path)
-    . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))) @definition.route
+    . (argument)) @definition.route
   (#set! route.resources "laravel")
   (#set! route.text "Route"))
 (scoped_call_expression
@@ -302,7 +326,7 @@
   name: (name) @_v (#eq? @_v "apiResource")
   arguments: (arguments
     . (argument (string) @route.path)
-    . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))) @definition.route
+    . (argument)) @definition.route
   (#set! route.resources "laravel.api")
   (#set! route.text "Route"))
 (member_call_expression
@@ -314,7 +338,7 @@
   name: (name) @_v (#eq? @_v "apiResource")
   arguments: (arguments
     . (argument (string) @route.path)
-    . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))) @definition.route
+    . (argument)) @definition.route
   (#set! route.resources "laravel.api")
   (#set! route.text "Route"))
 (member_call_expression

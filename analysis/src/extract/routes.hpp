@@ -54,6 +54,7 @@ struct RawRoute {
     bool whole = false;             // @route.path.whole: no prefix goes before it
     bool pieces = false;            // @route.path.piece: its paths are one, in pieces
     bool servemux = false;          // `#set! route.servemux`: `GET /x` is a method and a path
+    bool tokens = false;            // `#set! route.tokens`: ASP.NET's `[action]` is filled
     std::vector<ServedPath> served; // filled by compose()
 };
 
@@ -67,6 +68,7 @@ struct RawPrefix {
     TSNode on{};
     TSNode module{};     // goes before a controller's name (Phoenix `scope "/", MyAppWeb`)
     TSNode controller{}; // of the routes that name only an action
+    bool tokens = false; // `#set! route.tokens`: ASP.NET's `[controller]` is filled
 };
 
 /// What one file says of its routes.
@@ -131,6 +133,11 @@ private:
     std::vector<std::string> words(std::span<const TSNode> lists) const;
     std::vector<RawRoute> compose_all() &&;
     void merge();
+    /// A prefix's path, its tokens filled.
+    std::string prefix_path(const RawPrefix& p) const;
+    /// The prefixes by the region they hold, each distinct path once: built once
+    /// per file, so a route reads its prefixes without comparing them again.
+    void group_prefixes(std::span<const Span> regions);
     /// The paths that go before the route's own: one for each way it is reached.
     std::vector<std::string> prefixes_of(const RawRoute& route,
                                          std::span<const std::uint32_t> around) const;
@@ -147,6 +154,16 @@ private:
     std::vector<RawRoute> routes_;
     std::vector<RawPrefix> prefixes_;
     std::vector<Span> mounted_; // per prefix: the body of the function it mounts
+
+    /// One region's prefixes: `@RequestMapping({"/a", "/b"})`, a router mounted twice.
+    struct PrefixGroup {
+        Span region;
+        std::vector<std::string> paths; // distinct, in the order written
+    };
+
+    static constexpr std::uint32_t kNoGroup = std::numeric_limits<std::uint32_t>::max();
+    std::vector<PrefixGroup> groups_;
+    std::vector<std::uint32_t> group_of_; // per prefix: its group; kNoGroup without a path
 
     std::unordered_map<std::uint32_t, std::uint64_t> bound_; // by a name's start: its variable
     std::size_t bound_routes_ = 0;

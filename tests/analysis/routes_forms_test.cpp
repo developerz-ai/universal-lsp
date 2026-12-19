@@ -190,7 +190,7 @@ TEST(RouteForms, OnePlaceUnderTwoPrefixesServesUnderBoth) {
                        "    .nest(\"/b\", api())\n}\n"
                        "fn api() -> Router { Router::new().route(\"/in\", put(save)) }\n"}}),
               "PUT /a/in -> src/main.rs:save\nPUT /b/in -> src/main.rs:save\n");
-    EXPECT_EQ(served({{"U.java", "@RequestMapping({\"/a\", \"/b\"})\nclass U {\n"
+    EXPECT_EQ(served({{"U.java", "@RequestMapping({\"/a\", \"/b\", \"/a\"})\nclass U {\n"
                                  "  @GetMapping(\"/x\") void x() {}\n}\n"}}),
               "GET /a/x -> U.java:U.x\nGET /b/x -> U.java:U.x\n");
 }
@@ -232,6 +232,26 @@ TEST(RouteForms, AKeywordPathAfterOtherArguments) {
     EXPECT_EQ(
         served({{"items.py", "@router.get(summary='s', path='/items')\ndef items(): pass\n"}}),
         "GET /items -> items.py:items\n");
+}
+
+TEST(RouteForms, OnlyAspNetFillsItsTokens) {
+    EXPECT_EQ(served({{"a.py", "@app.get('/[action]')\ndef show(): pass\n"}}),
+              "GET /[action] -> a.py:show\n");
+}
+
+TEST(RouteForms, ServeMuxTakesEveryMethod) {
+    EXPECT_EQ(served({{"main.go", "package main\nfunc tunnel(w W, r R) {}\n"
+                                  "func main() {\n  mux.HandleFunc(\"CONNECT /tunnel\", tunnel)\n"
+                                  "  mux.HandleFunc(\"TRACE /t\", tunnel)\n}\n"}}),
+              "CONNECT /tunnel -> main.go:tunnel\nTRACE /t -> main.go:tunnel\n");
+}
+
+TEST(RouteForms, LaravelControllersOnlyWhereARouteTakesOne) {
+    EXPECT_EQ(served({{"routes/web.php",
+                       "<?php\nclass C {\n  public function show() {}\n}\n"
+                       "Route::view('/x', 'welcome', [C::class, 'show']);\n"
+                       "Route::resource('users', Config::CONTROLLER)->only(['index']);\n"}}),
+              "GET /users\nGET /x\n");
 }
 
 } // namespace

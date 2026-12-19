@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <map>
+#include <set>
 #include <tuple>
 #include <utility>
 
@@ -126,10 +128,12 @@ void Routes::add(const parse::CompiledQuery& query, const parse::Match& match) {
             return;
         }
     }
+    const bool tokens = query.property(match.pattern, "route.tokens").has_value();
     if (is_prefix) {
         prefix.path = route.paths.empty() ? TSNode{} : route.paths.front();
         prefix.on = route.on;
         prefix.controller = route.controller;
+        prefix.tokens = tokens;
         prefixes_.push_back(prefix);
         return;
     }
@@ -142,6 +146,7 @@ void Routes::add(const parse::CompiledQuery& query, const parse::Match& match) {
     route.method = set("route.method");
     route.resources = set("route.resources");
     route.servemux = query.property(match.pattern, "route.servemux").has_value();
+    route.tokens = tokens;
     routes_.push_back(std::move(route));
 }
 
@@ -174,6 +179,7 @@ void Routes::merge() {
         to.whole = to.whole || r.whole;
         to.pieces = to.pieces || r.pieces;
         to.servemux = to.servemux || r.servemux;
+        to.tokens = to.tokens || r.tokens;
         to.method = to.method.empty() ? r.method : to.method;
         to.resources = to.resources.empty() ? r.resources : to.resources;
         for (const auto& [mine, theirs] :
@@ -186,46 +192,60 @@ void Routes::merge() {
     routes_ = std::move(out);
 }
 
-std::vector<std::string> Routes::prefixes_of(const RawRoute& route,
-                                             std::span<const std::uint32_t> holding) const {
-    struct Around {
-        Span region;
-        std::vector<std::string> paths; // each goes before: `.nest("/a", api()).nest("/b", api())`
-    };
+std::string Routes::prefix_path(const RawPrefix& p) const {
+    auto path = literal(p.path);
+    if (p.tokens) {
+        constexpr std::string_view field = "name";
+        auto name = text(ts_node_child_by_field_name(p.region, field.data(),
+                                                     static_cast<std::uint32_t>(field.size())));
+        if (constexpr std::string_view ending = "Controller"; name.ends_with(ending)) {
+            name.remove_suffix(ending.size());
+        }
+        fill_token(path, "[controller]", name);
+    }
+    return path;
+}
 
-    std::vector<Around> around;
-    for (const auto i : holding) {
-        const auto& p = prefixes_[i];
-        if (ts_node_is_null(p.path)) {
+void Routes::group_prefixes(std::span<const Span> regions) {
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> by_region;
+    std::vector<std::set<std::string>> seen;
+    group_of_.assign(prefixes_.size(), kNoGroup);
+    for (std::size_t i = 0; i < prefixes_.size(); ++i) {
+        if (ts_node_is_null(prefixes_[i].path)) {
             continue;
         }
-        const bool named = !ts_node_is_null(p.binds) || !ts_node_is_null(p.mounts);
-        const auto region = named ? mounted_[i] : span_of(p.region);
-        auto path = literal(p.path);
-        if (path.find('[') != std::string::npos) {
-            constexpr std::string_view field = "name";
-            auto name = text(ts_node_child_by_field_name(p.region, field.data(),
-                                                         static_cast<std::uint32_t>(field.size())));
-            if (constexpr std::string_view ending = "Controller"; name.ends_with(ending)) {
-                name.remove_suffix(ending.size());
-            }
-            fill_token(path, "[controller]", name);
+        const auto [at, added] = by_region.try_emplace({regions[i].begin, regions[i].end},
+                                                       static_cast<std::uint32_t>(groups_.size()));
+        if (added) {
+            groups_.push_back({regions[i], {}});
+            seen.emplace_back();
         }
-        // `@RequestMapping({"/a", "/b"})`, a router mounted twice: one region, several paths.
-        const auto same = std::ranges::find(around, region, &Around::region);
-        auto& paths =
-            same == around.end() ? around.emplace_back(Around{region, {}}).paths : same->paths;
-        if (std::ranges::find(paths, path) == paths.end()) {
-            paths.push_back(std::move(path));
+        auto path = prefix_path(prefixes_[i]);
+        if (seen[at->second].insert(path).second) {
+            groups_[at->second].paths.push_back(std::move(path));
+        }
+        group_of_[i] = at->second;
+    }
+}
+
+std::vector<std::string> Routes::prefixes_of(const RawRoute& route,
+                                             std::span<const std::uint32_t> holding) const {
+    std::vector<std::uint32_t> around;
+    for (const auto i : holding) {
+        if (group_of_[i] != kNoGroup) {
+            around.push_back(group_of_[i]);
         }
     }
+    std::ranges::sort(around);
+    const auto [first, last] = std::ranges::unique(around);
+    around.erase(first, last);
     std::ranges::sort(around, std::ranges::greater{},
-                      [](const Around& a) { return width(a.region); });
+                      [&](std::uint32_t g) { return width(groups_[g].region); });
     std::vector<std::string> out{std::string{}};
-    for (const auto& a : around) {
+    for (const auto g : around) {
         std::vector<std::string> longer;
         for (const auto& before : out) {
-            for (const auto& path : a.paths) {
+            for (const auto& path : groups_[g].paths) {
                 if (longer.size() < kMostPrefixes) {
                     longer.push_back(before.empty() ? path : join_paths(before, path));
                 }
@@ -312,7 +332,7 @@ void Routes::serve(RawRoute& route, std::span<const std::uint32_t> around,
     }
     // ASP.NET's `[action]`: the name of the action the route decorates.
     std::string_view action;
-    for (const auto handler : route.handlers) {
+    for (const auto handler : route.tokens ? std::span(route.handlers) : std::span<TSNode>{}) {
         constexpr std::string_view field = "name";
         const auto name = ts_node_child_by_field_name(handler, field.data(),
                                                       static_cast<std::uint32_t>(field.size()));
@@ -376,6 +396,7 @@ std::vector<RawRoute> Routes::compose_all() && {
             naming[i] = span_of(p.region);
         }
     }
+    group_prefixes(regions);
     const auto around = holders(regions);
     const auto named = holders(naming);
     for (std::size_t r = 0; r < routes_.size(); ++r) {

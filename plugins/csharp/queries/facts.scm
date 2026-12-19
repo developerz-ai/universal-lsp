@@ -86,11 +86,13 @@
 
 ; Routes. ASP.NET Core: [HttpGet("{id}")] on an action, after its controller's
 ; [Route("api/[controller]")]; a path that starts with `/` or `~/` stands alone.
+; `route.tokens`: `[controller]` and `[action]` are filled, here only.
 (method_declaration
   (attribute_list
     (attribute
       name: (identifier) @route.method
         (#any-of? @route.method "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")) @definition.route)
+  (#set! route.tokens)
   (#set! route.text "HttpGet|HttpPost|HttpPut|HttpPatch|HttpDelete|HttpHead|HttpOptions")) @route.handler
 (attribute
   name: (identifier) @_a (#any-of? @_a "HttpGet" "HttpPost" "HttpPut" "HttpPatch" "HttpDelete" "HttpHead" "HttpOptions")
@@ -154,7 +156,8 @@
   (attribute_list
     (attribute
     name: (identifier) @_r (#eq? @_r "Route")
-    (attribute_argument_list . (attribute_argument (string_literal) @route.path))))) @route.prefix
+    (attribute_argument_list . (attribute_argument (string_literal) @route.path))))
+  (#set! route.tokens)) @route.prefix
 ; Minimal APIs: app.MapGet("/users/{id}", show), on a MapGroup("/users") too.
 (invocation_expression
   function: (member_access_expression

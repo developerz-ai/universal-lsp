@@ -82,7 +82,7 @@
                               "Handle" "HandleFunc"))
   arguments: (argument_list
     . [(interpreted_string_literal) (raw_string_literal)] @route.path
-      (#match? @route.path "^.(/|(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) +/)")
+      (#match? @route.path "^.(/|(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|CONNECT|TRACE) +/)")
     [
       (identifier) @route.handler
       (selector_expression field: (field_identifier) @route.handler)
@@ -95,7 +95,7 @@
     field: (field_identifier) @route.method (#any-of? @route.method "Handle" "HandleFunc"))
   arguments: (argument_list
     . [(interpreted_string_literal) (raw_string_literal)] @route.path.whole
-      (#match? @route.path.whole "^.((GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) +)?[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:[0-9]+)?/")
+      (#match? @route.path.whole "^.((GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|CONNECT|TRACE) +)?[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:[0-9]+)?/")
     [
       (identifier) @route.handler
       (selector_expression field: (field_identifier) @route.handler)

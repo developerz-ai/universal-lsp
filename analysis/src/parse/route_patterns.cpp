@@ -187,6 +187,10 @@ bool RouteText::follows(std::string_view source, std::size_t at, const Word& wor
                 }
                 skip_blanks(rest);
             }
+            // `router?.get`, `$r?->get`: a member reached null-safe is that member.
+            if (c != '?' && rest.starts_with('?') && rest.substr(1).starts_with(c)) {
+                rest.remove_prefix(1);
+            }
             if (!rest.starts_with(c)) {
                 return false;
             }

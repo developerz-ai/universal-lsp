@@ -72,7 +72,8 @@
 ; handler of any shape (`&health{}`) serves the route, one named or converted
 ; (`http.HandlerFunc(list)`) by its name; what another call returns serves none,
 ; and `nil` is no handler (ServeMux panics on it).
-; A ServeMux pattern with a host (`GET api.example.com/x`) keeps it.
+; A ServeMux pattern with a host (`GET api.example.com/x`) keeps it; its method
+; is read from the path only here (`route.servemux`).
 (call_expression
   function: (selector_expression
     operand: [[(identifier) @route.on (selector_expression field: (field_identifier) @route.on)] (_)]
@@ -87,6 +88,7 @@
       (selector_expression field: (field_identifier) @route.handler)
       (_)
     ] @_h (#not-eq? @_h "nil")) @definition.route
+  (#set! route.servemux)
   (#set! route.text "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|Any|Handle|HandleFunc ("))
 (call_expression
   function: (selector_expression
@@ -99,6 +101,7 @@
       (selector_expression field: (field_identifier) @route.handler)
       (_)
     ] @_h (#not-eq? @_h "nil")) @definition.route
+  (#set! route.servemux)
   (#set! route.text "Handle|HandleFunc ("))
 (call_expression
   function: (selector_expression

@@ -195,18 +195,14 @@
 
 ; Routes. Laravel: Route::get('/users/{id}', [UserController::class, 'show']),
 ; with a closure, an invokable class or 'UserController@show', or a handler not
-; named here (`$handler`); after one or two other calls
-; (Route::middleware('auth')->get(...)).
+; named here (`$handler`; `C::HANDLER` too: only `::class` names a controller);
+; after one or two other calls (Route::middleware('auth')->get(...)).
 (scoped_call_expression
   scope: (name) @_r (#eq? @_r "Route")
   name: (name) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
   arguments: (arguments
     . (argument [(string) (encapsed_string)] @route.path)
     . (argument [
-      (array_creation_expression
-        . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller))
-        . (array_element_initializer (string) @route.action))
-      (class_constant_access_expression . [(name) (qualified_name)] @route.controller)
       (string) @route.action
       (anonymous_function)
       (arrow_function)
@@ -223,10 +219,6 @@
   arguments: (arguments
     . (argument [(string) (encapsed_string)] @route.path)
     . (argument [
-      (array_creation_expression
-        . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller))
-        . (array_element_initializer (string) @route.action))
-      (class_constant_access_expression . [(name) (qualified_name)] @route.controller)
       (string) @route.action
       (anonymous_function)
       (arrow_function)
@@ -240,16 +232,33 @@
     . (argument (array_creation_expression (array_element_initializer (string) @route.method)))
     . (argument (string) @route.path)
     . (argument [
-      (array_creation_expression
-        . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller))
-        . (array_element_initializer (string) @route.action))
-      (class_constant_access_expression . [(name) (qualified_name)] @route.controller)
       (string) @route.action
       (anonymous_function)
       (arrow_function)
       (_)
     ])) @definition.route
   (#set! route.text "Route"))
+; Only `C::class` names a controller, in any of the above: `C::HANDLER` is a
+; value, and its route is served by nothing named here.
+(arguments
+  . (argument)
+  . (argument [
+      (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .)
+      (array_creation_expression
+        . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .))
+        . (array_element_initializer (string) @route.action))
+    ])
+  (#eq? @_c "class")) @route.part
+(arguments
+  . (argument)
+  . (argument)
+  . (argument [
+      (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .)
+      (array_creation_expression
+        . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .))
+        . (array_element_initializer (string) @route.action))
+    ])
+  (#eq? @_c "class")) @route.part
 ; Route::view('/welcome', 'welcome') is a GET, Route::redirect('/old', '/new')
 ; takes every method: a view and a destination are no function.
 (scoped_call_expression
@@ -273,7 +282,7 @@
   name: (name) @_v (#eq? @_v "resource")
   arguments: (arguments
     . (argument (string) @route.path)
-    . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller))) @definition.route
+    . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))) @definition.route
   (#set! route.resources "laravel")
   (#set! route.text "Route"))
 (member_call_expression
@@ -285,7 +294,7 @@
   name: (name) @_v (#eq? @_v "resource")
   arguments: (arguments
     . (argument (string) @route.path)
-    . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller))) @definition.route
+    . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))) @definition.route
   (#set! route.resources "laravel")
   (#set! route.text "Route"))
 (scoped_call_expression
@@ -293,7 +302,7 @@
   name: (name) @_v (#eq? @_v "apiResource")
   arguments: (arguments
     . (argument (string) @route.path)
-    . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller))) @definition.route
+    . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))) @definition.route
   (#set! route.resources "laravel.api")
   (#set! route.text "Route"))
 (member_call_expression
@@ -305,7 +314,7 @@
   name: (name) @_v (#eq? @_v "apiResource")
   arguments: (arguments
     . (argument (string) @route.path)
-    . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller))) @definition.route
+    . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))) @definition.route
   (#set! route.resources "laravel.api")
   (#set! route.text "Route"))
 (member_call_expression
@@ -347,21 +356,21 @@
   object: (scoped_call_expression
     scope: (name) @_r (#eq? @_r "Route")
     name: (name) @_p (#eq? @_p "controller")
-    arguments: (arguments . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller))))
+    arguments: (arguments . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))))
   name: (name) @_g (#eq? @_g "group")
   arguments: (arguments (argument (anonymous_function) @route.prefix)))
 (member_call_expression
   object: (member_call_expression
     object: (scoped_call_expression scope: (name) @_r (#eq? @_r "Route"))
     name: (name) @_p (#eq? @_p "controller")
-    arguments: (arguments . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller))))
+    arguments: (arguments . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))))
   name: (name) @_g (#eq? @_g "group")
   arguments: (arguments (argument (anonymous_function) @route.prefix)))
 (member_call_expression
   object: (member_call_expression object: (scoped_call_expression
     scope: (name) @_r (#eq? @_r "Route")
     name: (name) @_p (#eq? @_p "controller")
-    arguments: (arguments . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller)))))
+    arguments: (arguments . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class")))))
   name: (name) @_g (#eq? @_g "group")
   arguments: (arguments (argument (anonymous_function) @route.prefix)))
 (scoped_call_expression

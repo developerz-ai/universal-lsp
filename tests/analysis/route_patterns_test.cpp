@@ -57,6 +57,8 @@ TEST(RoutePatterns, WhereAWordStandsNarrowsIt) {
     EXPECT_FALSE(found("!get {", "memo.get { call() }"));
     EXPECT_TRUE(found("~outer|app .get('/ .post('/", "userRouter\n  .post('/x', f)"));
     EXPECT_FALSE(found("~outer|app .get('/ .post('/", "client.get('/x') outer app.use('/x')"));
+    EXPECT_TRUE(found("~outer .get('/", "router?.get('/x', f)"));
+    EXPECT_FALSE(found("~outer .get('/", "router?get('/x', f)"));
 }
 
 TEST(RoutePatterns, ACommentOrABlankInsideTheSyntaxHidesNoRoute) {

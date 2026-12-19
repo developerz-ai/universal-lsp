@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 
 namespace {
@@ -106,6 +107,25 @@ TEST(RailsRoutes, OnlyARoutersDrawIsRead) {
                        "routes.draw do\n  get '/b', to: 'pages#a'\nend\n"}}),
               "GET /a ~ app/pages_controller.rb:PagesController::a\n"
               "GET /b ~ app/pages_controller.rb:PagesController::a\n");
+}
+
+TEST(RailsRoutes, NestedResourcesOfSeveralNamesGrowWithTheFileNotItsPower) {
+    // Each level names three resources: read once per name, level 8 alone is
+    // 3^8 routes. Each block is read a bounded number of times, so what a file
+    // gives grows with its lines.
+    std::string lines;
+    std::string ends;
+    for (int level = 0; level < 8; ++level) {
+        const auto n = std::to_string(level);
+        lines += "resources :a" + n + ", :b" + n + ", :c" + n + ", only: [:index] do\n";
+        ends += "end\n";
+    }
+    const auto out = served({{"config/routes.rb", draw(lines + ends)}});
+    EXPECT_LE(std::ranges::count(out, '\n'), 64 * 3 * 8);
+    // Two levels of two: every pairing, as Rails draws them.
+    EXPECT_EQ(served({{"config/routes.rb", draw("resources :a, :b, only: [] do\n"
+                                                "  resources :c, :d, only: [:index]\nend\n")}}),
+              "GET /a/:a_id/c\nGET /a/:a_id/d\nGET /b/:b_id/c\nGET /b/:b_id/d\n");
 }
 
 } // namespace

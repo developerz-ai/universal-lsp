@@ -10,6 +10,7 @@
 #include <cctype>
 #include <optional>
 #include <ranges>
+#include <unordered_map>
 #include <utility>
 
 namespace ulsp::analysis::extract::detail {
@@ -18,6 +19,12 @@ namespace {
 /// `namespace`, `scope` and `resources` in one another: no real file comes
 /// near, and each one's paths are as long as the levels above it.
 constexpr int kDeepest = 64;
+
+/// The times one block is read. `resources :a, :b do` reads its block once per
+/// name, so nested ones multiply: k names at each of d levels would be k^d
+/// reads of the innermost. Bounded per block, what a file gives grows with its
+/// lines; the pairings past the bound give no route.
+constexpr int kMostReads = 64;
 
 /// A controller or module only running the line names (`controller: pick()`):
 /// what it serves is not known. No class name holds it.
@@ -412,7 +419,8 @@ private:
 
     /// The lines of `body` are read in `there`, after the call's own.
     void nest(TSNode body, Scope there) {
-        if (ts_node_is_null(body) || there.depth == kDeepest) {
+        if (ts_node_is_null(body) || there.depth == kDeepest ||
+            ++reads_[ts_node_start_byte(body)] > kMostReads) {
             return;
         }
         ++there.depth;
@@ -430,8 +438,9 @@ private:
     std::string_view source_;
     std::vector<RawRoute> out_;
     std::vector<Scope> scopes_;
-    std::vector<Line> stack_;  // what is still to read, the next on top
-    std::vector<Line> bodies_; // what the call just read nests, in order
+    std::vector<Line> stack_;                      // what is still to read, the next on top
+    std::vector<Line> bodies_;                     // what the call just read nests, in order
+    std::unordered_map<std::uint32_t, int> reads_; // by a block's start: the times it was read
 };
 
 } // namespace

@@ -98,7 +98,7 @@
 
 ; Routes. FastAPI, Flask, aiohttp: @router.get("/users/{id}") on a function;
 ; Flask's route() without `methods` is a GET. The path by place, or as FastAPI's
-; `path=` and Flask's `rule=`.
+; `path=` and Flask's `rule=`, in any place: their gate is the decorator's call.
 (decorated_definition
   (decorator
     (call
@@ -122,7 +122,7 @@
           name: (identifier) @_k (#eq? @_k "path")
           value: (string (string_content)? @route.path (#match? @route.path "^/")))))) @definition.route
   definition: [(function_definition) (class_definition)] @route.handler
-  (#set! route.text "@.get|@.post|@.put|@.patch|@.delete|@.head|@.options|@.api_route|@.websocket (path"))
+  (#set! route.text "@.get|@.post|@.put|@.patch|@.delete|@.head|@.options|@.api_route|@.websocket ("))
 (decorated_definition
   (decorator
     (call
@@ -146,7 +146,7 @@
           value: (string (string_content)? @route.path (#match? @route.path "^/")))))) @definition.route
   definition: [(function_definition) (class_definition)] @route.handler
   (#set! route.method "GET")
-  (#set! route.text "@.route (rule"))
+  (#set! route.text "@.route ("))
 (decorator
   (call
     arguments: (argument_list

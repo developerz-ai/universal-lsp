@@ -17,10 +17,17 @@ std::uint32_t width(Span s) {
     return s.end - s.begin;
 }
 
-/// ASP.NET: `api/[controller]` on `UsersController` is `api/Users`.
+/// The paths one route may be served under, its prefixes multiplied: each
+/// region's alternatives times the next's. Bounded, what a file gives grows
+/// with its lines; the combinations past the bound give no route.
+constexpr std::size_t kMostPrefixes = 16;
+
+/// ASP.NET: `api/[controller]` on `UsersController` is `api/Users`; `[action]`
+/// on `List()` is `List`.
 void fill_token(std::string& path, std::string_view token, std::string_view name) {
-    if (const auto at = path.find(token); at != std::string::npos) {
+    for (auto at = path.find(token); at != std::string::npos; at = path.find(token, at)) {
         path.replace(at, token.size(), name);
+        at += name.size();
     }
 }
 
@@ -134,6 +141,7 @@ void Routes::add(const parse::CompiledQuery& query, const parse::Match& match) {
     };
     route.method = set("route.method");
     route.resources = set("route.resources");
+    route.servemux = query.property(match.pattern, "route.servemux").has_value();
     routes_.push_back(std::move(route));
 }
 
@@ -165,6 +173,7 @@ void Routes::merge() {
         to.declared = to.declared || r.declared;
         to.whole = to.whole || r.whole;
         to.pieces = to.pieces || r.pieces;
+        to.servemux = to.servemux || r.servemux;
         to.method = to.method.empty() ? r.method : to.method;
         to.resources = to.resources.empty() ? r.resources : to.resources;
         for (const auto& [mine, theirs] :
@@ -177,23 +186,21 @@ void Routes::merge() {
     routes_ = std::move(out);
 }
 
-std::string Routes::prefix_of(const RawRoute& route, std::span<const std::uint32_t> holding) const {
+std::vector<std::string> Routes::prefixes_of(const RawRoute& route,
+                                             std::span<const std::uint32_t> holding) const {
     struct Around {
         Span region;
-        std::string path;
+        std::vector<std::string> paths; // each goes before: `.nest("/a", api()).nest("/b", api())`
     };
 
     std::vector<Around> around;
     for (const auto i : holding) {
         const auto& p = prefixes_[i];
-        const bool named = !ts_node_is_null(p.binds) || !ts_node_is_null(p.mounts);
-        const auto region = named ? mounted_[i] : span_of(p.region);
-        // `@RequestMapping({"/a", "/b"})`: two paths for one region, shown by the first.
-        const bool again =
-            std::ranges::any_of(around, [&](const Around& a) { return a.region == region; });
-        if (ts_node_is_null(p.path) || again) {
+        if (ts_node_is_null(p.path)) {
             continue;
         }
+        const bool named = !ts_node_is_null(p.binds) || !ts_node_is_null(p.mounts);
+        const auto region = named ? mounted_[i] : span_of(p.region);
         auto path = literal(p.path);
         if (path.find('[') != std::string::npos) {
             constexpr std::string_view field = "name";
@@ -204,16 +211,33 @@ std::string Routes::prefix_of(const RawRoute& route, std::span<const std::uint32
             }
             fill_token(path, "[controller]", name);
         }
-        around.push_back({region, std::move(path)});
+        // `@RequestMapping({"/a", "/b"})`, a router mounted twice: one region, several paths.
+        const auto same = std::ranges::find(around, region, &Around::region);
+        auto& paths =
+            same == around.end() ? around.emplace_back(Around{region, {}}).paths : same->paths;
+        if (std::ranges::find(paths, path) == paths.end()) {
+            paths.push_back(std::move(path));
+        }
     }
     std::ranges::sort(around, std::ranges::greater{},
                       [](const Around& a) { return width(a.region); });
-    std::string out;
+    std::vector<std::string> out{std::string{}};
     for (const auto& a : around) {
-        out = out.empty() ? a.path : join_paths(out, a.path);
+        std::vector<std::string> longer;
+        for (const auto& before : out) {
+            for (const auto& path : a.paths) {
+                if (longer.size() < kMostPrefixes) {
+                    longer.push_back(before.empty() ? path : join_paths(before, path));
+                }
+            }
+        }
+        out = std::move(longer);
     }
     const auto own = router_prefix(route.on, ts_node_start_byte(route.node), false, 0);
-    return out.empty() ? own : own.empty() ? out : join_paths(out, own);
+    for (auto& before : out) {
+        before = before.empty() ? own : own.empty() ? before : join_paths(before, own);
+    }
+    return out;
 }
 
 void Routes::name_controller(const RawRoute& route, std::span<const std::uint32_t> named,
@@ -262,8 +286,10 @@ void Routes::serve(RawRoute& route, std::span<const std::uint32_t> around,
     if (methods.empty()) { // `HandleFunc`, `route`, `all`
         methods = route.method.empty() ? "ANY" : route.method;
     }
-    const auto before = route.whole ? std::string{} : prefix_of(route, around);
-    if (route.paths.empty() && before.empty() && route.handlers.empty()) {
+    const auto befores =
+        route.whole ? std::vector<std::string>{std::string{}} : prefixes_of(route, around);
+    const bool prefixed = std::ranges::any_of(befores, [](const auto& b) { return !b.empty(); });
+    if (route.paths.empty() && !prefixed && route.handlers.empty()) {
         return; // `get { ... }` under no path: not known to be a route
     }
     std::vector<std::string> paths;
@@ -284,33 +310,55 @@ void Routes::serve(RawRoute& route, std::span<const std::uint32_t> around,
     if (paths.empty()) {
         paths.emplace_back();
     }
-    for (auto& path : paths) {
-        ServedPath one{.method = methods, .path = {}, .controller = {}, .action = {}};
-        // Go 1.22: `GET /users/{id}` is the pattern.
-        if (const auto space = path.find(' ');
-            space != std::string::npos && http_method(path.substr(0, space)) != "ANY") {
-            one.method = path.substr(0, space);
-            path.erase(0, path.find_first_not_of(' ', space));
+    // ASP.NET's `[action]`: the name of the action the route decorates.
+    std::string_view action;
+    for (const auto handler : route.handlers) {
+        constexpr std::string_view field = "name";
+        const auto name = ts_node_child_by_field_name(handler, field.data(),
+                                                      static_cast<std::uint32_t>(field.size()));
+        if (!ts_node_is_null(name)) {
+            action = text(name);
+            break;
         }
-        if (path.starts_with("~/")) { // ASP.NET: from the root
-            path.erase(0, 1);
+    }
+    for (auto& written : paths) {
+        auto method = methods;
+        // Go 1.22: `GET /users/{id}` is the pattern.
+        if (const auto space = written.find(' '); route.servemux && space != std::string::npos &&
+                                                  http_method(written.substr(0, space)) != "ANY") {
+            method = written.substr(0, space);
+            written.erase(0, written.find_first_not_of(' ', space));
+        }
+        if (written.starts_with("~/")) { // ASP.NET: from the root
+            written.erase(0, 1);
         }
         // A whole path is as written: a ServeMux host (`api.example.com/x`) gets no `/`.
-        one.path = route.whole ? path : join_paths(before, path);
-        if (route.resources.empty()) {
-            name_controller(route, named, one);
-            route.served.push_back(std::move(one));
-            continue;
+        for (const auto& before : befores) {
+            serve_at(route, named, method, route.whole ? written : join_paths(before, written),
+                     action);
         }
-        // `->only([])`: none. Absent: all of them.
-        const auto only = words(route.only);
-        const auto listed = route.only.empty() ? std::nullopt : std::optional(std::span(only));
-        for (auto& r : resource_routes(route.resources, one.path, std::nullopt, listed,
-                                       words(route.except))) {
-            name_controller(route, named, r);
-            r.exact = false; // the source names the controller; its actions, the convention
-            route.served.push_back(std::move(r));
-        }
+    }
+}
+
+void Routes::serve_at(RawRoute& route, std::span<const std::uint32_t> named,
+                      const std::string& method, std::string path, std::string_view action) const {
+    if (!action.empty()) {
+        fill_token(path, "[action]", action);
+    }
+    ServedPath one{.method = method, .path = std::move(path), .controller = {}, .action = {}};
+    if (route.resources.empty()) {
+        name_controller(route, named, one);
+        route.served.push_back(std::move(one));
+        return;
+    }
+    // `->only([])`: none. Absent: all of them.
+    const auto only = words(route.only);
+    const auto listed = route.only.empty() ? std::nullopt : std::optional(std::span(only));
+    for (auto& r :
+         resource_routes(route.resources, one.path, std::nullopt, listed, words(route.except))) {
+        name_controller(route, named, r);
+        r.exact = false; // the source names the controller; its actions, the convention
+        route.served.push_back(std::move(r));
     }
 }
 

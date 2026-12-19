@@ -183,4 +183,55 @@ TEST(RouteForms, VaporClosuresAndPathsInPieces) {
               "POST /a/b -> routes.swift:load\n");
 }
 
+TEST(RouteForms, OnePlaceUnderTwoPrefixesServesUnderBoth) {
+    EXPECT_EQ(served({{"src/main.rs",
+                       "fn save() {}\nfn app() -> Router {\n"
+                       "  Router::new()\n    .nest(\"/a\", api())\n"
+                       "    .nest(\"/b\", api())\n}\n"
+                       "fn api() -> Router { Router::new().route(\"/in\", put(save)) }\n"}}),
+              "PUT /a/in -> src/main.rs:save\nPUT /b/in -> src/main.rs:save\n");
+    EXPECT_EQ(served({{"U.java", "@RequestMapping({\"/a\", \"/b\"})\nclass U {\n"
+                                 "  @GetMapping(\"/x\") void x() {}\n}\n"}}),
+              "GET /a/x -> U.java:U.x\nGET /b/x -> U.java:U.x\n");
+}
+
+TEST(RouteForms, AspNetActionTokenIsTheActionsName) {
+    EXPECT_EQ(served({{"Users.cs", "[Route(\"api/[controller]/[action]\")]\n"
+                                   "public class UsersController {\n"
+                                   "  [HttpGet] public void List() {}\n"
+                                   "  [HttpPost(\"[action]/{id}\")] public void Save() {}\n}\n"}}),
+              "GET /api/Users/List -> Users.cs:UsersController.List\n"
+              "POST /api/Users/Save/Save/{id} -> Users.cs:UsersController.Save\n");
+}
+
+TEST(RouteForms, AMethodInThePathIsServeMuxsAlone) {
+    EXPECT_EQ(served({{"shop/urls.py", "def view(request): pass\n"
+                                       "urlpatterns = [path('GET started/', view)]\n"}}),
+              "ANY /GET started/ -> shop/urls.py:view\n");
+}
+
+TEST(RouteForms, ARouterReachedByOptionalChaining) {
+    for (const std::string file : {"a.js", "a.ts", "a.tsx"}) {
+        EXPECT_EQ(served({{file, "function show() {}\nrouter?.get('/x', show);\n"}}),
+                  "GET /x -> " + file + ":show\n");
+    }
+}
+
+TEST(RouteForms, AClassConstantOtherThanClassNamesNoController) {
+    EXPECT_EQ(served({{"routes/web.php", "<?php\nclass C {\n  const HANDLER = 'x';\n"
+                                         "  public function __invoke() {}\n}\n"
+                                         "Route::get('/x', C::HANDLER);\n"
+                                         "Route::get('/y', [C::HANDLER, 'show']);\n"
+                                         "Route::get('/z', C::class);\n"}}),
+              "GET /x\nGET /y\nGET /z -> routes/web.php:C::__invoke\n");
+}
+
+TEST(RouteForms, AKeywordPathAfterOtherArguments) {
+    EXPECT_EQ(served({{"api.py", "@app.route(methods=['POST'], rule='/x')\ndef x(): pass\n"}}),
+              "POST /x -> api.py:x\n");
+    EXPECT_EQ(
+        served({{"items.py", "@router.get(summary='s', path='/items')\ndef items(): pass\n"}}),
+        "GET /items -> items.py:items\n");
+}
+
 } // namespace

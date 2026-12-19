@@ -53,6 +53,7 @@ struct RawRoute {
     std::vector<TSNode> except;
     bool whole = false;             // @route.path.whole: no prefix goes before it
     bool pieces = false;            // @route.path.piece: its paths are one, in pieces
+    bool servemux = false;          // `#set! route.servemux`: `GET /x` is a method and a path
     std::vector<ServedPath> served; // filled by compose()
 };
 
@@ -130,10 +131,15 @@ private:
     std::vector<std::string> words(std::span<const TSNode> lists) const;
     std::vector<RawRoute> compose_all() &&;
     void merge();
-    std::string prefix_of(const RawRoute& route, std::span<const std::uint32_t> around) const;
+    /// The paths that go before the route's own: one for each way it is reached.
+    std::vector<std::string> prefixes_of(const RawRoute& route,
+                                         std::span<const std::uint32_t> around) const;
     std::string router_prefix(TSNode on, std::uint32_t at, bool self, int depth) const;
     void serve(RawRoute& route, std::span<const std::uint32_t> around,
                std::span<const std::uint32_t> named) const;
+    /// The route served at `path` (or the convention's routes under it).
+    void serve_at(RawRoute& route, std::span<const std::uint32_t> named, const std::string& method,
+                  std::string path, std::string_view action) const;
     void name_controller(const RawRoute& route, std::span<const std::uint32_t> named,
                          ServedPath& out) const;
 

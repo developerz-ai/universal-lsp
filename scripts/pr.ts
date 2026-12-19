@@ -5,12 +5,13 @@
  * Everything goes through the `gh` CLI (scripts/lib/gh.ts); no token passes through here.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
 import { type Deps, detectRepo, GhError, PrError, type Repo, realDeps } from './lib/gh.ts';
 import { EXIT, merge, parseDuration, wait } from './lib/pr-checks.ts';
 import { ciReport } from './lib/pr-ci.ts';
+import { takeLock } from './lib/pr-lock.ts';
 import {
   allThreads,
   formatThreads,
@@ -102,7 +103,21 @@ export const COMMANDS: Command[] = [
         deps.out(`dry run: ${plan.post.length} to post, ${plan.skip.length} to skip; nothing sent`);
         return EXIT.ok;
       }
-      const result = await postReplies(deps, plan);
+      const lockPath = join(deps.lockDir, `pr-reply-${pr}.lock`);
+      // The real clock: the lock is aged by its file time.
+      const lock = takeLock(lockPath, Date.now());
+      if ('heldBy' in lock) {
+        deps.err(
+          `✖  another bin/pr reply ${pr} holds ${lockPath}: ${lock.heldBy}. Nothing was posted.`,
+        );
+        return EXIT.refused;
+      }
+      let result: Awaited<ReturnType<typeof postReplies>>;
+      try {
+        result = await postReplies(deps, plan);
+      } finally {
+        lock.release();
+      }
       deps.out(
         `${result.posted} posted+resolved, ${result.skipped} skipped, ${result.failed.length} failed`,
       );

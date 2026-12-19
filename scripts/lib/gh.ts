@@ -3,6 +3,7 @@
  * call is injected (`Deps.gh`), so a test answers it with canned JSON and records it.
  * A failure carries gh's own stderr; nothing here swallows it.
  */
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { type RunResult, run, shellWord } from './cmd.ts';
@@ -18,6 +19,8 @@ export interface Deps {
   now(): number;
   out(line: string): void;
   err(line: string): void;
+  /** Where `bin/pr reply` keeps its per-PR lock (scripts/lib/pr-lock.ts). */
+  lockDir: string;
 }
 
 export const realDeps: Deps = {
@@ -27,6 +30,7 @@ export const realDeps: Deps = {
   now: () => Date.now(),
   out: (line) => console.log(line),
   err: (line) => console.error(line),
+  lockDir: join(REPO_ROOT, 'tmp'),
 };
 
 /** The command as one would retype it; a long value (a query, a reply) shows its start. */

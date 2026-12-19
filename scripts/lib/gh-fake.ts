@@ -4,6 +4,7 @@
  */
 import type { RunResult } from './cmd.ts';
 import type { Deps } from './gh.ts';
+import { scratchDir } from './scratch.ts';
 
 /** An object answers as gh's JSON on stdout, a string as raw stdout, a RunResult as is. */
 export type Answer = RunResult | string | object;
@@ -50,6 +51,8 @@ export function fakeGh(answer: (args: string[]) => Answer): FakeGh {
     now: () => clock,
     out: (line) => fake.out.push(line),
     err: (line) => fake.err.push(line),
+    // A directory of its own per fake, removed when the test process ends.
+    lockDir: scratchDir('ulsp-pr-fake-').dir,
   };
   return fake;
 }

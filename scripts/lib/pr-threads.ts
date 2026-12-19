@@ -179,10 +179,16 @@ comments(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{body viewerDi
 export const marker = (threadId: string, text: string) =>
   `<!-- bin/pr:${threadId}:${new Bun.CryptoHasher('sha256').update(text).digest('hex').slice(0, 12)} -->`;
 
+/** GitHub keeps a body as sent, line endings aside. */
+const same = (a: string, b: string) => a.replaceAll('\r\n', '\n').trim() === b.trim();
+
 export const replyBody = (threadId: string, text: string) => `${text}\n\n${marker(threadId, text)}`;
 
-/** Whether a comment of ours on the thread carries `mark`: that reply is there. */
-async function posted(deps: Deps, threadId: string, mark: string): Promise<boolean> {
+/**
+ * Whether a comment of ours on the thread is exactly `body`, marker and text: that
+ * reply is there. One edited since keeps its marker but not its text, and does not count.
+ */
+async function posted(deps: Deps, threadId: string, body: string): Promise<boolean> {
   type Page = {
     node: {
       comments: {
@@ -196,7 +202,7 @@ async function posted(deps: Deps, threadId: string, mark: string): Promise<boole
     const vars: Record<string, string> = { t: threadId, ...(cursor ? { c: cursor } : {}) };
     const page: Page = await query<Page>(deps, COMMENTS, vars);
     const { pageInfo, nodes } = page.node.comments;
-    if (nodes.some((c) => c.viewerDidAuthor && c.body.includes(mark))) return true;
+    if (nodes.some((c) => c.viewerDidAuthor && same(c.body, body))) return true;
     if (!pageInfo.hasNextPage) return false;
     if (pageInfo.endCursor === null || pageInfo.endCursor === cursor)
       throw new PrError(`${threadId}: another page of comments but no cursor`);
@@ -224,12 +230,10 @@ export async function postReplies(deps: Deps, plan: ReplyPlan): Promise<ReplyRes
   for (const [index, { reply, thread }] of plan.post.entries()) {
     if (index > 0) await deps.sleep(BETWEEN_MS);
     try {
-      const mark = marker(thread.id, reply.text);
+      const body = replyBody(thread.id, reply.text);
       // A re-run after a failed resolve finds its reply and only resolves.
-      if (!(await posted(deps, thread.id, mark)))
-        await mutate(deps, REPLY, { t: thread.id, b: replyBody(thread.id, reply.text) }, () =>
-          posted(deps, thread.id, mark),
-        );
+      if (!(await posted(deps, thread.id, body)))
+        await mutate(deps, REPLY, { t: thread.id, b: body }, () => posted(deps, thread.id, body));
       await mutate(deps, RESOLVE, { t: thread.id });
       result.posted += 1;
       deps.out(`✔  ${thread.id} ${where(thread)}: replied and resolved`);

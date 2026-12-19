@@ -111,10 +111,18 @@ async function report(deps: Deps, repo: Repo, pr: number, settledOn: PrState): P
   const red = notGreen(state.checks);
   for (const check of red)
     deps.out(`NOT GREEN ${check.name} ${check.status} ${check.conclusion || '-'}`);
-  if (failedChecks(state.checks).length > 0)
+  let last = state;
+  if (failedChecks(state.checks).length > 0) {
     await ciReport(deps, repo, pr, { sha: state.head, rerun: false });
+    // Fetching logs takes a while; a push meanwhile makes all of this the old head's.
+    last = await prState(deps, repo, pr);
+    if (last.head !== state.head) {
+      deps.out(`HEAD MOVED: #${pr} is at ${last.head} now, not ${state.head}`);
+      return EXIT.headMoved;
+    }
+  }
   for (const line of formatThreads(open)) deps.out(line);
-  deps.out(`MERGE STATE ${state.mergeState} ${state.head}`);
+  deps.out(`MERGE STATE ${last.mergeState} ${last.head}`);
   return red.length === 0 && open.length === 0 ? EXIT.ok : EXIT.refused;
 }
 
@@ -204,11 +212,18 @@ export async function merge(
     deps.out(`NOT MERGING #${pr}: ${why}`);
     return EXIT.refused;
   };
-  const decide = async (state: PrState, deadline: number): Promise<number | 'wait'> => {
+  const decide = async (seen: PrState, deadline: number): Promise<number | 'wait'> => {
     const open = await openThreads(deps, repo, pr);
     if (open.length > 0) {
       for (const line of formatThreads(open)) deps.out(line);
       return refuse(`${open.length} review thread(s) open`);
+    }
+    // Checks can rerun while the threads are read: judge from a read taken after that.
+    // GitHub enforces Aggregate CI and the review at merge time as well (branch rules).
+    const state = await prState(deps, repo, pr);
+    if (state.head !== seen.head) {
+      deps.out(`HEAD MOVED: #${pr} is at ${state.head} now, not ${seen.head}`);
+      return EXIT.headMoved;
     }
     const failed = failedChecks(state.checks);
     if (failed.length > 0)

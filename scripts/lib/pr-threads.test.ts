@@ -229,6 +229,16 @@ describe('postReplies', () => {
     expect(fake.calls.filter((a) => graphqlWith(a, 'resolveReviewThread'))).toHaveLength(1);
   });
 
+  it('posts again over a reply that was edited but kept its marker', async () => {
+    const edited = {
+      body: `changed my mind\n\n${marker('A', 'reply to A')}`,
+      viewerDidAuthor: true,
+    };
+    const fake = fakeGh((args) => (isLookup(args) ? comments([edited]) : ok));
+    await postReplies(fake.deps, planFor(['A']));
+    expect(replies(fake.calls)).toHaveLength(1);
+  });
+
   it('does not take a comment that only quotes the marker for ours', async () => {
     const quoted = { body: `> ${replyBody('A', 'reply to A')}`, viewerDidAuthor: false };
     const fake = fakeGh((args) => (isLookup(args) ? comments([quoted]) : ok));

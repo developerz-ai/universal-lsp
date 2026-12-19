@@ -50,6 +50,8 @@ TEST(TypesLimits, DeepNestingIsUnknownNotACrash) {
         {"python", "x = ", "f(", ")"},
         {"python", "", "(a, ", "b)", " = 1\n"},
         {"python", "x: ", "list[int, ", "int]"},
+        {"python", "", "{", "}"},
+        {"python", "", "(a, ", "b)"},
         {"typescript", "let x: ", "Array<A | ", "A>"},
         {"typescript", "let ", "{ b, a: ", "{ c } }", " = d;\n"},
         {"typescript", "x = ", "class { a = 1 + ", "1 }"},

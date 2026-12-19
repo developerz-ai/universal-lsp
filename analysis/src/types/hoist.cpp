@@ -92,14 +92,20 @@ StringMap<std::uint32_t> Generator::assigned_names(TSNode block) {
 }
 
 void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
-    if (depth > 2 || rules_.self_calls) {
+    // Python: every block under try, except, else, finally, with, for, while
+    // and if is its function's scope, however deep.
+    const bool python = rules_.style == Style::python;
+    if ((depth > 2 && !python) || rules_.self_calls) {
         return; // methods and constants are no names of a scope there
+    }
+    if (too_deep(depth) || cancelled()) {
+        return; // no deeper than the walk reads
     }
     Assigned here{.block = block};
     auto& around = assigned == nullptr ? here : *assigned;
     // Where the block last binds the name otherwise, or nothing.
     const auto bound = [&](TSNode name) -> std::optional<std::uint32_t> {
-        if (rules_.style != Style::python) {
+        if (!python) {
             return std::nullopt; // a declared name is not assigned there
         }
         if (!around.names) {
@@ -113,7 +119,7 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
     };
     for (const auto c : named(block)) {
         const auto* r = rule(c);
-        if (r == nullptr) {
+        if (r == nullptr || (python && r->role == Role::declares)) {
             hoist(c, depth + 1, &around); // through wrappers: `export function f`
             continue;
         }

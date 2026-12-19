@@ -6,6 +6,10 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+#include <utility>
+#include <vector>
+
 namespace {
 
 using namespace ulsp::analysis;
@@ -337,6 +341,40 @@ TEST(TypesPython, AClassBoundAgainLaterIsNotTheName) {
         SCOPED_TRACE(text);
         const auto in = test::infer_text("python", text);
         EXPECT_EQ(test::type_at(in, text, "store ="), "<none>");
+    }
+}
+
+// A class or def under try, except, else, finally, with, for or while may not
+// run: with the name bound elsewhere too, the name is neither. Bound nowhere
+// else, the class is still the name.
+TEST(TypesPython, AConditionalStatementDoesNotRebindAName) {
+    const std::vector<std::string> blocks = {
+        "try:\n    pass\nexcept E:\n    @\n",
+        "try:\n    @\nexcept E:\n    pass\n",
+        "try:\n    pass\nexcept E:\n    pass\nelse:\n    @\n",
+        "try:\n    pass\nfinally:\n    @\n",
+        "with ctx:\n    @\n",
+        "for i in xs:\n    @\n",
+        "while flag:\n    @\n",
+        "if flag:\n    pass\nelse:\n    @\n",
+    };
+    const auto fill = [](std::string block, const std::string& statement) {
+        return block.replace(block.find('@'), 1, statement);
+    };
+    for (const auto& block : blocks) {
+        for (const auto& [statement, binding] : std::vector<std::pair<std::string, std::string>>{
+                 {"class Store: pass", "import other as Store\n"},
+                 {"class Store: pass", "Store = make()\n"},
+                 {"def Store() -> int: return 1", "import other as Store\n"}}) {
+            const auto text = binding + fill(block, statement) + "store = Store()\n";
+            SCOPED_TRACE(text);
+            const auto in = test::infer_text("python", text);
+            EXPECT_EQ(test::type_at(in, text, "store ="), "<none>");
+        }
+        const auto alone = fill(block, "class Store: pass") + "store = Store()\n";
+        SCOPED_TRACE(alone);
+        const auto in = test::infer_text("python", alone);
+        EXPECT_EQ(test::type_at(in, alone, "store ="), "Store");
     }
 }
 

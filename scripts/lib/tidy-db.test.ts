@@ -124,7 +124,7 @@ describe.skipIf(!tools)("a GCC-built tree's precompiled header", () => {
       ]),
     });
     try {
-      expect(writePchFreeDatabase(`${fx.root}/b`, `${fx.root}/b/tidy-db`)).rejects.toThrow(
+      await expect(writePchFreeDatabase(`${fx.root}/b`, `${fx.root}/b/tidy-db`)).rejects.toThrow(
         `${PCH} is missing`,
       );
     } finally {

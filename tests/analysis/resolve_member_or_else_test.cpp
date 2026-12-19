@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <map>
 #include <string>
 #include <string_view>
@@ -78,29 +79,75 @@ TEST(MemberOrElse, AScopeFunctionOfAnotherFilesType) {
                                               "-calls_candidate[heuristic of 1]-> lib.rb:A::tap\n");
 }
 
-// Only an extension a C can take, seen where the call is, may be the `apply`
-// meant: a function of no receiver, one of another type, or one written in
-// another class, never.
+// One rule, whatever an extension's file, visibility or imports: an `apply` a C
+// may take (of C, of a base, of a receiver no class here is called, generic, or
+// written in a class) leaves the standard one unproven. A function of no
+// receiver, or one of a class C is proven not to be, leaves it certain.
 TEST(MemberOrElse, AnApplyNoReceiverTakesLeavesTheStandardOne) {
     const Files files{{"Lib.kt", "class B { fun hit() {} }\nclass C { fun hit() {} }\n"
                                  "class D { fun hit() {} }\n"},
                       {"Other.kt", "fun apply() {}\n"
-                                   "fun D.apply(block: () -> Unit): B = B()\n"
-                                   "class Tools { fun C.apply(block: () -> Unit): B = B() }\n"},
+                                   "fun D.apply(block: () -> Unit): B = B()\n"},
                       {"App.kt", "fun standard(c: C) { c.apply { }.hit() }\n"}};
     EXPECT_NE(calls(files, "App.kt:standard").find("-calls[resolved]-> Lib.kt:C.hit\n"),
               std::string::npos)
         << calls(files, "App.kt:standard");
-    // One a C may take: of a type the file cannot see is not C's, or generic.
     for (const auto* ext : {"fun Any.apply(block: () -> Unit): B = B()\n",
                             "fun <T> T.apply(block: () -> Unit): B = B()\n",
+                            "private fun C.apply(block: () -> Unit): B = B()\n",
+                            "class Tools { fun C.apply(block: () -> Unit): B = B() }\n",
                             "class C2 { fun C.apply(block: () -> Unit): B = B()\n"
                             "  fun standard(c: C) { c.apply { }.hit() } }\n"}) {
         auto taken = files;
         taken["Other.kt"] = ext;
         const auto from =
-            taken["Other.kt"].starts_with("class") ? "Other.kt:C2.standard" : "App.kt:standard";
+            taken["Other.kt"].starts_with("class C2") ? "Other.kt:C2.standard" : "App.kt:standard";
         EXPECT_FALSE(claims(calls(taken, from), ".hit")) << ext << calls(taken, from);
+    }
+    // Typed where `make` is declared, the value may take the caller's own extension.
+    const Files made{{"Lib.kt", "class B { fun hit() {} }\nclass C { fun hit() {} }\n"
+                                "fun make(): C = C()\n"},
+                     {"App.kt", "fun C.apply(block: () -> Unit): B = B()\n"
+                                "fun g() { make().apply { }.hit() }\n"}};
+    EXPECT_FALSE(claims(calls(made, "App.kt:g"), ".hit")) << calls(made, "App.kt:g");
+}
+
+// A member of a base, and an extension of the value's own class in another
+// file: the extension is checked against the value's hierarchy, not the
+// member's class. Both are candidates, neither certain.
+TEST(MemberOrElse, AnExtensionOfTheValuesClassBesideAnInheritedMember) {
+    const Files files{{"Lib.kt", "open class Base { fun hit() {} }\nclass Derived : Base()\n"},
+                      {"Ext.kt", "fun Derived?.hit() {}\n"},
+                      {"App.kt", "fun f(x: Derived?) { x.hit() }\n"}};
+    const auto found = calls(files, "App.kt:f");
+    EXPECT_FALSE(claims(found, ".hit")) << found;
+    for (const auto* target : {" Lib.kt:Base.hit\n", " Ext.kt:Derived.hit\n"}) {
+        EXPECT_NE(found.find(std::string("-calls_candidate[heuristic of 2]->") + target),
+                  std::string::npos)
+            << found;
+    }
+}
+
+/// The work one caller adds to `files`, with `n` extension files beside them.
+std::uint64_t caller_work(const Files& files, const std::string& extension, int n) {
+    auto all = files;
+    for (int i = 0; i < n; ++i) {
+        all["e" + std::to_string(i) + ".kt"] = "package e" + std::to_string(i) + "\n" + extension;
+    }
+    CodeGraph without;
+    test::load(without, all);
+    all["App.kt"] = "fun f(c: C) { c.hit()\n  c.apply { }.hit() }\n";
+    CodeGraph with;
+    test::load(with, all);
+    return with.resolver().stats().candidates_examined -
+           without.resolver().stats().candidates_examined;
+}
+
+// Whether one may apply stops at the first; the candidates stop one past the cap.
+TEST(MemberOrElse, ExtensionsAreAskedForBoundedWork) {
+    const Files lib{{"Lib.kt", "class C { fun hit() {} }\n"}};
+    for (const auto* extension : {"fun Any.apply(block: () -> Unit) {}\n", "fun C.hit() {}\n"}) {
+        EXPECT_EQ(caller_work(lib, extension, 400), caller_work(lib, extension, 200)) << extension;
     }
 }
 

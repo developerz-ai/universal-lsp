@@ -76,87 +76,66 @@ Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view 
     return result;
 }
 
-bool Lookup::kotlin_extensions(std::vector<SymRef>& out, std::string_view type,
-                               std::optional<SymRef> cls, std::string_view name,
-                               std::uint32_t enclosing) {
-    // A class and its bases; `whole` false when a base is not proven, which may be any type.
-    struct Ancestry {
-        std::vector<SymRef> all;
-        bool whole = true;
-    };
-
-    const auto ancestry = [&](SymRef of) {
-        constexpr std::size_t kMost = 16; // a hierarchy, not a cycle in broken source
-        Ancestry known{.all = {of}};
-        for (std::size_t i = 0; i < known.all.size(); ++i) {
-            const auto& o = rec(known.all[i].file);
-            Lookup there(ws_, known.all[i].file, o.surface(), consulted_, stems_);
-            for (const auto r : o.bases.find(known.all[i].def)) {
-                const auto base = known.all.size() < kMost ? there.proven_base(r) : std::nullopt;
-                known.whole = known.whole && base.has_value();
-                if (base && std::ranges::find(known.all, *base) == known.all.end()) {
-                    known.all.push_back(*base);
-                }
-            }
-        }
-        return known;
-    };
-    const auto takes = [](const Ancestry& a, SymRef t) {
-        return !a.whole || std::ranges::find(a.all, t) != a.all.end();
-    };
+bool Lookup::kotlin_extensions(std::string_view type, std::uint32_t enclosing,
+                               std::string_view name, std::vector<SymRef>* out) {
+    // One conservative rule, whatever the extension's file, visibility or imports: it
+    // may be meant unless its receiver is proven another class than the value's.
     const auto extensions = ws_.names.extensions(consult(name));
     if (extensions.empty()) {
         return false;
     }
-    const auto value = cls ? std::optional<Ancestry>(ancestry(*cls)) : std::nullopt;
-    // Where the call is: the definitions around it, innermost first, and what
-    // each class of those is.
-    std::vector<std::uint32_t> around;
-    std::vector<Ancestry> classes;
-    for (auto p = enclosing; p != extract::kNone; p = facts_.defs.parent[p]) {
-        around.push_back(p);
-        if (class_like(facts_.defs.kind[p])) {
-            classes.push_back(ancestry({file_, p}));
+    // The value's own hierarchy, by name: a library type's is its name alone.
+    constexpr std::size_t kMost = 16; // a hierarchy, not a cycle in broken source
+    std::vector<std::string_view> hierarchy{type.substr(type.rfind('.') + 1)};
+    bool open = false; // a base not proven: any named receiver may be it
+    auto p = Provenance::resolved;
+    if (const auto cls = type_named(type, enclosing, p); cls && p == Provenance::resolved) {
+        std::vector<SymRef> all{*cls};
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            const auto& o = rec(all[i].file);
+            Lookup there(ws_, all[i].file, o.surface(), consulted_, stems_);
+            for (const auto r : o.bases.find(all[i].def)) {
+                const auto base = all.size() < kMost ? there.proven_base(r) : std::nullopt;
+                open = open || !base;
+                if (base && std::ranges::find(all, *base) == all.end()) {
+                    all.push_back(*base);
+                    const auto& f = rec(base->file).surface();
+                    hierarchy.push_back(f.str(f.defs.name[base->def]));
+                }
+            }
         }
     }
-    bool any = false;
-    for (const auto e : extensions) {
-        ++ws_.candidates_examined;
-        const auto& r = rec(e.file);
-        if (r.family != self_.family) {
-            continue;
-        }
-        const auto& facts = r.surface();
-        // One written in a function is seen only in it; one in a class, in it
-        // or in a class that may derive from it.
-        const auto parent = facts.defs.parent[e.def];
-        if (parent != extract::kNone &&
-            !(e.file == file_ && std::ranges::find(around, parent) != around.end()) &&
-            !(class_like(facts.defs.kind[parent]) &&
-              std::ranges::any_of(classes,
-                                  [&](const auto& c) { return takes(c, {e.file, parent}); }))) {
-            continue;
-        }
-        // `fun C.apply()`: of a receiver its name is qualified by, which a
-        // value of another class proven not to be one cannot take. Any other
-        // (`fun <T> Box<T>.apply()`, one in a class) may take any value.
+    // `fun C.m()` names its receiver: of the value's hierarchy, `Any`, or any where a
+    // base is not proven. Any other (`fun <T> Box<T>.m()`, one written in a class)
+    // may take any value.
+    const auto takes = [&](SymRef e) {
+        const auto& facts = rec(e.file).surface();
         const auto q = facts.str(facts.defs.qualified_name[e.def]);
+        const auto parent = facts.defs.parent[e.def];
         const auto parent_q = parent == extract::kNone
                                   ? std::string_view{}
                                   : facts.str(facts.defs.qualified_name[parent]);
-        if (const auto cut = q.rfind('.');
-            value && cut != std::string_view::npos && q.substr(0, cut) != parent_q &&
-            q.substr(0, cut).substr(q.substr(0, cut).rfind('.') + 1) != type) {
-            Lookup there(ws_, e.file, facts, consulted_, stems_);
-            auto p = graph::Provenance::resolved;
-            const auto receiver = there.type_named(q.substr(0, cut), parent, p);
-            if (receiver && p == graph::Provenance::resolved && !takes(*value, *receiver)) {
-                continue;
-            }
+        const auto cut = q.rfind('.');
+        if (cut == std::string_view::npos || q.substr(0, cut) == parent_q || open) {
+            return true;
         }
-        if (std::ranges::find(out, e) == out.end()) {
-            out.push_back(e);
-            any = true;
+        const auto receiver = q.substr(0, cut).substr(q.substr(0, cut).rfind('.') + 1);
+        return receiver == "Any" || std::ranges::find(hierarchy, receiver) != hierarchy.end();
+    };
+    bool any = false;
+    const std::size_t full = out == nullptr ? 0 : out->size() + kCandidateCap + 1;
+    for (const auto e : extensions) {
+        ++ws_.candidates_examined;
+        if (rec(e.file).family != self_.family || !takes(e)) {
+            continue;
+        }
+        any = true;
+        if (out == nullptr) {
+            return true; // asked only whether: the first answers
+        }
+        out->push_back(e);
+        if (out->size() >= full) {
+            break; // past the cap: no candidate set either way
         }
     }
     return any;

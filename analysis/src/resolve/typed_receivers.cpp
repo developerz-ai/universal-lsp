@@ -120,18 +120,11 @@ std::optional<Lookup::TypeIn> Lookup::step(const TypeIn& in, std::string_view me
     there.at_ = in.at;
     const auto o = there.member_of_type(in.type, name, called ? RefContext::call : RefContext::read,
                                         in.enclosing);
-    // Kotlin: its own, an extension of that name the value may take where the
-    // call is, or the standard scope function: the arguments decide, unread.
-    if (otherwise && called && rec(in.file).language == "kotlin") {
-        auto p = Provenance::resolved;
-        auto cls = there.type_named(in.type, in.enclosing, p);
-        if (p != Provenance::resolved) {
-            cls.reset();
-        }
-        std::vector<SymRef> extensions;
-        if (o.found() || there.kotlin_extensions(extensions, in.type, cls, name, in.enclosing)) {
-            return std::nullopt;
-        }
+    // Kotlin: its own, an extension of that name the value may take, or the
+    // standard scope function: the arguments decide, unread.
+    if (otherwise && called && rec(in.file).language == "kotlin" &&
+        (o.found() || there.kotlin_extensions(in.type, in.enclosing, name, nullptr))) {
+        return std::nullopt;
     }
     if (otherwise && !o.found()) {
         // `extend Factory` may give the class a `new` of its own: unknown.
@@ -173,8 +166,20 @@ std::optional<Lookup::TypeIn> Lookup::step(const TypeIn& in, std::string_view me
 
 Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext context,
                       std::uint32_t enclosing) {
+    // Kotlin: an extension the value may take (of `T?`, of a base) is meant as
+    // much as the member: never certain then, both candidates.
+    const auto or_extensions = [&](Lookup& at, std::string_view type, std::uint32_t scope) {
+        auto o = at.member_of_type(type, name, context, scope);
+        if (auto all = o.targets; o.certain() && at.self_.language == "kotlin" &&
+                                  at.kotlin_extensions(type, scope, name, &all)) {
+            if (auto both = Outcome::of(std::move(all), Provenance::heuristic); !both.certain()) {
+                return both; // an extension is the member itself (`fun Json.str()`) otherwise
+            }
+        }
+        return o;
+    };
     if (hint.via == extract::TypeVia::type) {
-        return member_of_type(hint.text, name, context, enclosing);
+        return or_extensions(*this, hint.text, enclosing);
     }
     // `repo = makeRepo(); repo.find()`: the callee, proven, and its declared
     // type. A path (`makeRepo() find()`, `Repo store`) then walks members of
@@ -204,7 +209,7 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
     }
     Lookup there(ws_, at->file, rec(at->file).surface(), consulted_, stems_);
     there.at_ = at->at;
-    return there.member_of_type(at->type, name, context, at->enclosing);
+    return or_extensions(there, at->type, at->enclosing);
 }
 
 } // namespace ulsp::analysis::resolve

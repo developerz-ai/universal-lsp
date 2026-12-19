@@ -261,18 +261,10 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         // Tier 3 proved the receiver's type: it decides, even for an
         // expression receiver (`make().get()`).
         if (auto o = typed(hint, name, context, enclosing); o.certain()) {
-            // Kotlin: an extension of the type's (of `T?`, another file's) may be meant.
-            const auto t = o.targets.front();
-            const auto& owner = rec(t.file).surface();
-            const auto around = t.def == extract::kNone ? extract::kNone : owner.defs.parent[t.def];
-            if (self_.language == "kotlin" && around != extract::kNone &&
-                class_like(owner.defs.kind[around]) &&
-                kotlin_extensions(o.targets, owner.str(owner.defs.name[around]),
-                                  SymRef{t.file, around}, name, enclosing)) {
-                return Outcome::of(std::move(o.targets), Provenance::heuristic);
-            }
             ++ws_.typed_receivers;
             return o;
+        } else if (o.found() && self_.language == "kotlin") {
+            return o; // the type's member, and the extensions the value may take
         }
     }
     if (receiver == "?") {
@@ -400,8 +392,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             if (auto found = member_of(*cls, name, context, 0); !found.empty()) {
                 // Kotlin: on a `C?` an extension of `C?` is meant, which the binding does not say.
                 if (self_.language == "kotlin") {
-                    kotlin_extensions(found, type, p == Provenance::resolved ? cls : std::nullopt,
-                                      name, enclosing);
+                    kotlin_extensions(type, enclosing, name, &found);
                 }
                 // `using Base::f;` in the class names the member it means.
                 const bool named = self_.language == "cpp" && cpp().member_using(*cls, name);

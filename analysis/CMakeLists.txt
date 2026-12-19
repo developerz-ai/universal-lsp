@@ -98,6 +98,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/rust_macro_blocks.cpp
     src/resolve/rust_modules.cpp
     src/resolve/rust_paths.cpp
+    src/resolve/rust_places.cpp
     src/resolve/rust_uses.cpp
     src/resolve/shifted_facts.cpp
     src/resolve/synthesize.cpp

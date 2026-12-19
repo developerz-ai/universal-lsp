@@ -1,8 +1,8 @@
 #include "rust_paths.hpp"
 
 #include "lookup.hpp"
-#include "paths.hpp"
 #include "records.hpp"
+#include "rust_query.hpp"
 #include "rust_uses.hpp"
 
 #include <algorithm>
@@ -21,76 +21,8 @@ bool goes_on(DefKind kind) {
 
 } // namespace
 
-/// One question and the ones it asks in turn. A re-export that leads back to a
-/// question still open adds nothing to it.
-class RustPaths::Query {
-public:
-    Query(RustPaths& paths, RustTrace& trace) : paths_(paths), ws_(paths.ws_), trace_(&trace) {}
-
-    RustFound item(const RustSpace& in, std::string_view name, RustNeed need, const RustSpace& from,
-                   bool glob = false);
-    RustFound path(const RustSpace& from, std::span<const std::string> path, RustNeed need,
-                   std::string_view binds);
-    RustFound walk(std::vector<SymRef> at, std::span<const std::string> rest, RustNeed need,
-                   const RustSpace& from);
-    RustFound through(FileId file, const RustUse& use, std::string_view name, RustNeed need);
-    RustFound files(FileId file, const RustUse& use);
-
-    RustFound spaces(FileId file, const RustUse& use) {
-        return path({file, use.space}, use.path, std::nullopt, {});
-    }
-
-    /// Keeps the answers for later questions; not those a cycle or the limit cut
-    /// short, which are this question's alone.
-    void keep();
-
-private:
-    const FileRecord& rec(FileId file) const { return ws_.records[file]; }
-
-    RustSpace space_of(SymRef ref) const {
-        const auto& facts = rec(ref.file).surface();
-        return {ref.file, ref.def == kNone
-                              ? std::string{}
-                              : std::string(facts.str(facts.defs.qualified_name[ref.def]))};
-    }
-
-    SymRef ref_of(const RustSpace& space) const;
-    /// `from`: the module asking; `inside`: RustLayout::inside(from, in).
-    RustFound look(const RustSpace& in, std::string_view name, RustNeed need, const RustSpace& from,
-                   bool inside, bool glob);
-    /// `conditional`: some of what it adds is under an `#[cfg]`.
-    void declared(const RustSpace& in, std::string_view name, RustNeed need, bool hidden,
-                  bool& conditional, RustFound& out);
-    RustFound imported(const RustSpace& in, std::string_view name, RustNeed need,
-                       const RustSpace& from, bool inside, bool through_globs);
-    /// RustLayout::sees, and what it read: the modules that declare either file.
-    RustSees sees(const RustSpace& from, const RustSpace& in, std::string_view restriction);
-    RustFound root(const RustSpace& from);
-    std::vector<SymRef> parent(const RustSpace& space);
-    std::vector<SymRef> module_at(std::string_view dir, const std::optional<RustCrate>& crate,
-                                  std::string_view name);
-
-    RustPaths& paths_;
-    Workspace& ws_;
-    RustTrace* trace_;                          // of the innermost question being answered
-    std::map<Key, std::optional<Answer>> open_; // nullopt: being answered
-    int depth_ = 0;
-    bool cut_ = false;
-};
-
-SymRef RustPaths::Query::ref_of(const RustSpace& space) const {
-    if (space.inner.empty()) {
-        return {space.file, kNone};
-    }
-    const auto cut = space.inner.rfind("::");
-    const auto row = paths_.module_row(
-        {space.file, cut == std::string::npos ? std::string{} : space.inner.substr(0, cut)},
-        std::string_view(space.inner).substr(cut == std::string::npos ? 0 : cut + 2));
-    return {space.file, row.value_or(kNone)};
-}
-
 void RustPaths::Query::declared(const RustSpace& in, std::string_view name, RustNeed need,
-                                bool hidden, bool& conditional, RustFound& out) {
+                                RustSees private_seen, bool& conditional, RustFound& out) {
     const auto& record = rec(in.file);
     const auto& facts = record.surface();
     if (!need) {
@@ -115,7 +47,8 @@ void RustPaths::Query::declared(const RustSpace& in, std::string_view name, Rust
         need || (inline_module && !file_module) ? std::nullopt : paths_.layout_.child(in, name);
     if (child) {
         out.refs.push_back({*child, kNone});
-        conditional = conditional || conditional_file;
+        // With no `mod name;` here the file is no module of this one: a crate may be meant.
+        conditional = conditional || conditional_file || !file_module;
     }
     for (const auto row : rows) {
         ++ws_.candidates_examined;
@@ -127,11 +60,13 @@ void RustPaths::Query::declared(const RustSpace& in, std::string_view name, Rust
             continue;
         }
         const bool variant = around != kNone && facts.defs.kind[around] != DefKind::module;
-        if (hidden && !variant && facts.defs.visibility[row] == extract::Visibility::unspecified) {
+        const bool hidden = private_seen != RustSees::yes && !variant &&
+                            facts.defs.visibility[row] == extract::Visibility::unspecified;
+        if (hidden && private_seen == RustSees::no) {
             continue; // a glob shows what is public alone
         }
         out.refs.push_back({in.file, row});
-        conditional = conditional || record.rust_conditional(row);
+        conditional = conditional || record.rust_conditional(row) || hidden;
     }
 }
 
@@ -149,19 +84,13 @@ RustFound RustPaths::Query::through(FileId file, const RustUse& use, std::string
 
 RustSees RustPaths::Query::sees(const RustSpace& from, const RustSpace& in,
                                 std::string_view restriction) {
-    for (const auto* space : {&from, &in}) {
-        const auto dir = paths_.layout_.module_dir({space->file, {}});
-        for (std::string_view rest = dir; !rest.empty();) {
-            const auto cut = rest.find('/');
-            trace_->names.insert(ws_.strings.intern(rest.substr(0, cut)));
-            rest = cut == std::string_view::npos ? std::string_view{} : rest.substr(cut + 1);
-        }
-    }
+    depend_on_place(from.file);
+    depend_on_place(in.file);
     return paths_.layout_.sees(from, in, restriction);
 }
 
 RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name, RustNeed need,
-                                     const RustSpace& from, bool inside, bool through_globs) {
+                                     const RustSpace& from, RustSees inside, bool through_globs) {
     trace_->names.insert(ws_.strings.intern(rust_uses_of(ws_.files.path(in.file))));
     const auto& uses = paths_.uses(in.file);
     const auto module = ref_of(in);
@@ -179,10 +108,10 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
         if (use.in_block || use.space != in.inner) {
             return RustSees::no;
         }
-        if (use.reexport || inside) {
+        if (use.reexport || inside == RustSees::yes) {
             return RustSees::yes;
         }
-        return use.restriction.empty() ? RustSees::no : sees(from, in, use.restriction);
+        return use.restriction.empty() ? inside : sees(from, in, use.restriction);
     };
     RustFound out;
     bool missed = false;
@@ -224,10 +153,10 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
 }
 
 RustFound RustPaths::Query::look(const RustSpace& in, std::string_view name, RustNeed need,
-                                 const RustSpace& from, bool inside, bool glob) {
+                                 const RustSpace& from, RustSees inside, bool glob) {
     RustFound out;
     bool conditional = false;
-    declared(in, name, need, glob && !inside, conditional, out);
+    declared(in, name, need, glob ? inside : RustSees::yes, conditional, out);
     if (out.refs.empty()) {
         return imported(in, name, need, from, inside, true);
     }
@@ -248,9 +177,15 @@ RustFound RustPaths::Query::item(const RustSpace& in, std::string_view name, Rus
                                  const RustSpace& from, bool glob) {
     constexpr int max_depth = 128; // a chain of re-exports, each with its path
     const auto sid = ws_.strings.intern(name);
-    const bool inside = paths_.layout_.inside(from, in);
-    const Key key{in,     sid,  need ? static_cast<int>(*need) : -1,
-                  inside, glob, paths_.uses(in.file).restricted ? from : RustSpace{}};
+    depend_on_place(from.file);
+    depend_on_place(in.file);
+    const auto inside = paths_.layout_.inside(from, in);
+    const Key key{in,
+                  sid,
+                  need ? static_cast<int>(*need) : -1,
+                  static_cast<int>(inside),
+                  glob,
+                  paths_.uses(in.file).restricted ? from : RustSpace{}};
     if (const auto known = paths_.answers_.find(key); known != paths_.answers_.end()) {
         trace_->add(known->second.trace);
         return known->second.found;
@@ -290,76 +225,6 @@ void RustPaths::Query::keep() {
     }
 }
 
-RustFound RustPaths::Query::root(const RustSpace& from) {
-    RustFound out;
-    const auto& crate = paths_.layout_.crate(from.file);
-    if (!crate) {
-        return out;
-    }
-    for (const auto file : crate->roots) {
-        out.refs.push_back({file, kNone});
-    }
-    if (out.refs.size() > 1) {
-        // lib.rs and main.rs are two crates: the one that declares the module is meant.
-        std::string_view below = ws_.files.path(from.file);
-        below.remove_prefix(crate->dir.empty() ? 0 : crate->dir.size() + 1);
-        const auto module = paths::without_extension(below.substr(0, below.find('/')));
-        trace_->names.insert(ws_.strings.intern(module));
-        auto declaring = out.refs;
-        std::erase_if(declaring,
-                      [&](SymRef ref) { return !paths_.declares({ref.file, {}}, module); });
-        out.doubt = declaring.size() != 1;
-        out.refs = out.doubt ? out.refs : declaring;
-    }
-    return out;
-}
-
-/// The modules at `dir` that declare `mod name`: of a file there, or inline in one
-/// above. Every one there when none declares it.
-std::vector<SymRef> RustPaths::Query::module_at(std::string_view dir,
-                                                const std::optional<RustCrate>& crate,
-                                                std::string_view name) {
-    std::vector<SymRef> out;
-    if (crate && dir == crate->dir) {
-        for (const auto file : crate->roots) {
-            out.push_back({file, kNone});
-        }
-    } else {
-        for (const auto& file : {std::string(dir) + ".rs", std::string(dir) + "/mod.rs"}) {
-            if (const auto id = ws_.files.find(file)) {
-                out.push_back({*id, kNone});
-                break;
-            }
-        }
-        // `mod a { mod b; }`: src/a/b.rs is in a module that has no file, and a
-        // src/a.rs beside it is a stray one.
-        const auto base = paths::basename(dir);
-        for (auto ref :
-             dir.empty() ? std::vector<SymRef>{} : module_at(paths::dirname(dir), crate, base)) {
-            ref = ref_of({ref.file, rust_joined(space_of(ref).inner, base)});
-            if (ref.def != kNone && !rust_out_of_line(rec(ref.file), ref.def)) {
-                out.push_back(ref); // `mod a;` there is the file found above
-            }
-        }
-    }
-    auto declaring = out;
-    std::erase_if(declaring, [&](SymRef ref) { return !paths_.declares(space_of(ref), name); });
-    return declaring.empty() ? out : declaring;
-}
-
-std::vector<SymRef> RustPaths::Query::parent(const RustSpace& space) {
-    if (!space.inner.empty()) {
-        const auto cut = space.inner.rfind("::");
-        return {ref_of({space.file, cut == std::string::npos ? "" : space.inner.substr(0, cut)})};
-    }
-    if (paths_.layout_.is_root(space.file)) {
-        return {};
-    }
-    const auto& crate = paths_.layout_.crate(space.file);
-    const auto dir = paths_.layout_.module_dir(space);
-    return module_at(paths::dirname(dir), crate, paths::basename(dir));
-}
-
 RustFound RustPaths::Query::path(const RustSpace& from, std::span<const std::string> path,
                                  RustNeed need, std::string_view binds) {
     if (path.empty()) {
@@ -374,21 +239,22 @@ RustFound RustPaths::Query::path(const RustSpace& from, std::span<const std::str
     }
     if (first == "self" || first == "super") {
         std::vector<SymRef> at{ref_of(from)};
+        bool guessed = false; // a module above no root is known to declare
         std::size_t i = 0;
         for (; i < path.size() && (path[i] == "self" || path[i] == "super"); ++i) {
             if (path[i] == "super") {
                 std::vector<SymRef> up;
                 for (const auto ref : at) {
-                    for (const auto one : parent(space_of(ref))) {
-                        up.push_back(one);
-                    }
+                    const auto one = parent(space_of(ref));
+                    guessed = guessed || one.doubt;
+                    up.insert(up.end(), one.refs.begin(), one.refs.end());
                 }
                 at = std::move(up);
             }
         }
         const bool several = at.size() > 1; // lib.rs and main.rs, for one
         auto out = walk(std::move(at), path.subspan(i), need, from);
-        out.doubt = out.doubt || (several && !out.refs.empty());
+        out.doubt = out.doubt || ((several || guessed) && !out.refs.empty());
         return out;
     }
     // Which crate `a::b` starts in is the edition's to say, and no source file does:

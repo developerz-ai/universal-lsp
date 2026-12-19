@@ -64,6 +64,35 @@ bool RustPaths::declares_file(const RustSpace& space, std::span<const std::strin
     return file && declares_file({*file, {}}, path.subspan(1));
 }
 
+std::vector<RustSpace> RustPaths::modules_at(const RustSpace& space,
+                                             std::span<const std::string> path) {
+    if (path.empty()) {
+        return {space};
+    }
+    const auto& record = ws_.records[space.file];
+    const auto inner = rust_joined(space.inner, path.front());
+    const auto sid = ws_.strings.find(inner);
+    std::vector<RustSpace> out;
+    bool inline_module = false;
+    bool file_module = false;
+    for (const auto row :
+         sid ? record.rust_qualified.find(*sid) : std::span<const std::uint32_t>{}) {
+        ++ws_.candidates_examined;
+        if (record.surface().defs.kind[row] == DefKind::module) {
+            (rust_out_of_line(record, row) ? file_module : inline_module) = true;
+        }
+    }
+    if (inline_module) {
+        out = modules_at({space.file, inner}, path.subspan(1));
+    }
+    if (const auto file = file_module ? layout_.child(space, path.front()) : std::nullopt) {
+        for (auto& module : modules_at({*file, {}}, path.subspan(1))) {
+            out.push_back(std::move(module));
+        }
+    }
+    return out;
+}
+
 std::string rust_uses_of(std::string_view path) {
     return "use " + std::string(path);
 }

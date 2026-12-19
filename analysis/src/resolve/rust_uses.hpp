@@ -109,8 +109,10 @@ public:
     std::string module_dir(const RustSpace& space);
     /// The file of module `name` declared in `space` (`mod name;`).
     std::optional<FileId> child(const RustSpace& space, std::string_view name);
-    /// `inner` is `outer` or a module inside it: it sees what is private there.
-    bool inside(const RustSpace& inner, const RustSpace& outer);
+    /// `inner` is `outer` or a module inside it, in the same crate: it sees what
+    /// is private there. Where the crate of either is not known, and they are not
+    /// in one file, or they share only some of their crates, maybe.
+    RustSees inside(const RustSpace& inner, const RustSpace& outer);
     /// What crate roots declare `space`, and its path below them.
     RustModule module_of(const RustSpace& space);
     /// `from` is inside the module `restriction` names from `in` (`super`,

@@ -138,6 +138,31 @@ void split(std::string_view text, std::string_view separator, std::vector<std::s
     }
 }
 
+/// `here` is the module at `target` or one inside it, `target` a path of the crates
+/// of `there`. Two modules no crate is known for are placed against each other only
+/// within one file (`same_file`), where their paths are the file's.
+RustSees under_module(const RustModule& here, const RustModule& there, bool same_file,
+                      std::span<const std::string> target) {
+    if (here.roots.empty() || there.roots.empty()) {
+        if (!here.roots.empty() || !there.roots.empty() || !same_file) {
+            return RustSees::maybe;
+        }
+    } else {
+        const auto theirs = [&](FileId root) {
+            return std::ranges::find(there.roots, root) != there.roots.end();
+        };
+        if (std::ranges::none_of(here.roots, theirs)) {
+            return RustSees::no; // another crate's module
+        }
+        if (!std::ranges::all_of(here.roots, theirs)) {
+            return RustSees::maybe; // in one crate it is, in another it is not
+        }
+    }
+    const bool prefix = target.size() <= here.path.size() &&
+                        std::ranges::equal(target, std::span(here.path).first(target.size()));
+    return prefix ? RustSees::yes : RustSees::no;
+}
+
 std::string under(std::string_view dir, std::string_view name) {
     return dir.empty() ? std::string(name) : std::string(dir) + "/" + std::string(name);
 }
@@ -295,16 +320,9 @@ std::optional<FileId> RustLayout::child(const RustSpace& space, std::string_view
     return beside ? beside : files_.find(base + "/mod.rs");
 }
 
-bool RustLayout::inside(const RustSpace& inner, const RustSpace& outer) {
-    if (inner.file == outer.file) {
-        return outer.inner.empty() || inner.inner == outer.inner ||
-               inner.inner.starts_with(outer.inner + "::");
-    }
-    if (is_root(inner.file)) {
-        return false; // a root is in no other file's module
-    }
-    const auto dir = module_dir(outer);
-    return dir.empty() || module_dir(inner).starts_with(dir + "/");
+RustSees RustLayout::inside(const RustSpace& inner, const RustSpace& outer) {
+    const auto there = module_of(outer);
+    return under_module(module_of(inner), there, inner.file == outer.file, there.path);
 }
 
 RustModule RustLayout::module_of(const RustSpace& space) {
@@ -369,28 +387,11 @@ RustSees RustLayout::sees(const RustSpace& from, const RustSpace& in,
         // `crate::a::b`; a path from the root of the crate in 2015 (`a::b`) too.
         target.assign(named.begin() + (named.front() == "crate" ? 1 : 0), named.end());
     }
-    if (here.roots.empty() || there.roots.empty()) {
-        // Placed within one file alone: of the same file, the paths there decide.
-        if (!here.roots.empty() || !there.roots.empty() || from.file != in.file) {
-            return RustSees::maybe;
-        }
-        if (above) {
-            return RustSees::yes;
-        }
-    } else {
-        const auto theirs = [&](FileId root) {
-            return std::ranges::find(there.roots, root) != there.roots.end();
-        };
-        if (std::ranges::none_of(here.roots, theirs)) {
-            return RustSees::no; // another crate's module
-        }
-        if (!std::ranges::all_of(here.roots, theirs)) {
-            return RustSees::maybe; // in one crate it is, in another it is not
-        }
+    if (above) { // above the top of `in`'s file: all of it, and no more is known
+        return here.roots.empty() && there.roots.empty() && from.file == in.file ? RustSees::yes
+                                                                                 : RustSees::maybe;
     }
-    const bool prefix = target.size() <= here.path.size() &&
-                        std::ranges::equal(target, std::span(here.path).first(target.size()));
-    return prefix ? RustSees::yes : RustSees::no;
+    return under_module(here, there, from.file == in.file, target);
 }
 
 } // namespace ulsp::analysis::resolve

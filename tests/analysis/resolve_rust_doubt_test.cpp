@@ -194,7 +194,7 @@ TEST(RustDoubtCfg, AConditionalUseAloneIsACandidate) {
 // a `use` there: that file resolves again, as a fresh index would.
 TEST(RustDoubtCfg, AddingACfgReachesTheReaders) {
     graph::CodeGraph g;
-    test::load(g, {{"src/lib.rs", "mod a;\nmod b;\n"},
+    test::load(g, {{"src/lib.rs", "mod a;\nmod b;\nmod user;\n"},
                    {"src/a.rs", kF},
                    {"src/b.rs", "pub use crate::a::f;\n"},
                    {"src/user.rs", "fn go() { crate::a::f(); }\nfn via() { crate::b::f(); }\n"}});
@@ -238,6 +238,31 @@ TEST(RustDoubtModules, SuperIsTheModuleThatDeclaresTheFile) {
                              {"src/a/mod.rs", "pub fn f() {}\nmod b;\n"},
                              {"src/a/b.rs", "fn run() { super::f(); }\n"}});
     expect(file, "src/a/b.rs:run -calls[resolved]-> src/a/mod.rs:f");
+}
+
+// A module is the crate roots that declare it and its path below them: a file only
+// lib.rs declares is no module of main.rs's crate, though both are in src/.
+TEST(RustDoubtModules, AModuleOnlyLibDeclaresIsNoneOfMains) {
+    const auto found = edges({{"src/lib.rs", "mod a;\nfn near() { crate::a::g(); }\n"},
+                              {"src/main.rs", "fn main() { crate::a::f(); crate::a::g(); }\n"},
+                              {"src/a.rs", "pub fn g() {}\nfn f() {}\n"}});
+    expect(found, "src/lib.rs:near -calls[resolved]-> src/a.rs:g");
+    expect_no(found, "src/main.rs:main -calls[resolved]");
+}
+
+// A file no `mod` declares (src/a/x.rs, and a.rs has no `mod x;`) has no known
+// crate: the module above it is a guess, and what it reaches there a candidate.
+TEST(RustDoubtModules, AFileNoModDeclaresReachesCandidatesAlone) {
+    const auto found =
+        edges({{"src/lib.rs", "mod a;\n"},
+               {"src/a.rs", "fn f() {}\n"},
+               {"src/a/x.rs", "use super::*;\nfn run() { super::f(); }\nfn bare() { f(); }\n"
+                              "fn root() { crate::a::f(); }\n"}});
+    for (const std::string from : {"run", "bare", "root"}) {
+        SCOPED_TRACE(from);
+        expect_no(found, "src/a/x.rs:" + from + " -calls[resolved]");
+        expect(found, "src/a/x.rs:" + from + " -calls_candidate[heuristic of 1]-> src/a.rs:f");
+    }
 }
 
 // 2018: a one-segment `use` names an item of its own module first.

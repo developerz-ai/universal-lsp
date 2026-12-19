@@ -335,7 +335,10 @@ files and rewrites only their edges.
   may be crates.io's). A `pub(super) use` or `pub(in crate::a) use` re-exports to the module it
   names and those inside it (`Imports::restriction`); `pub(self) use` to none. A module is its
   crate roots and its path below them (`RustLayout::module_of`): the caller is inside when it
-  shares the crate root and the restriction's whole path is a prefix of its own. A file no crate
+  shares the crate root and the restriction's whole path is a prefix of its own. The same model
+  decides what is private to a module (`RustLayout::inside`), which root `crate::` names, and
+  the module `super` is (the one whose `mod` declares the file); a file no `mod` declares, or
+  reached with no `mod` naming it, gives candidates. A file no crate
   root is known to declare places only its own inline modules; past that the answer is a
   candidate, never certain and never dropped. An `#[cfg]` `use`
   hides no glob, even one of a crate not indexed: both are candidates.

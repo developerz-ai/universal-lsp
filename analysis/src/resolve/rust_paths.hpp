@@ -89,10 +89,10 @@ public:
 
 private:
     class Query;
-    /// Space, name, need, the one asking is inside the space (RustLayout::inside:
-    /// it sees what is private there), through a glob, and the module asking where
-    /// the space's file has a restricted re-export (who sees one turns on it).
-    using Key = std::tuple<RustSpace, Sid, int, bool, bool, RustSpace>;
+    /// Space, name, need, whether the one asking is inside the space (a RustSees of
+    /// RustLayout::inside: it sees what is private there), through a glob, and the module asking
+    /// where the space's file has a restricted re-export (who sees one turns on it).
+    using Key = std::tuple<RustSpace, Sid, int, int, bool, RustSpace>;
 
     struct Answer {
         RustFound found;
@@ -106,6 +106,9 @@ private:
     /// `space` declares the module file at `path` below it, `mod` by `mod`, on some
     /// branch an `#[cfg]` may pick.
     bool declares_file(const RustSpace& space, std::span<const std::string> path);
+    /// The modules at `path` below `space`, `mod` by `mod`: inline, or the file of
+    /// `mod a;`; on every branch an `#[cfg]` may pick.
+    std::vector<RustSpace> modules_at(const RustSpace& space, std::span<const std::string> path);
 
     Workspace& ws_;
     RustLayout layout_;

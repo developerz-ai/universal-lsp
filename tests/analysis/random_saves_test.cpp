@@ -84,9 +84,10 @@ const test::Project kScopedPhp{
                   "use function App\\{area, gone as away};\nuse App\\Shape;\n"
                   "function go() { fmt(); area()->go(); away(); }\nfunction fmt2() { go(); }\n"}};
 
-/// Seeds `first` to `first + 5`, sixty saves each: a few seconds of work, one test.
-void saves_leave_a_fresh_graph(const test::Project& project, std::uint32_t first) {
-    for (std::uint32_t seed = first; seed < first + 6; ++seed) {
+/// Seeds `first` on, `seeds` of them, sixty saves each: a few seconds of work, one test.
+void saves_leave_a_fresh_graph(const test::Project& project, std::uint32_t first,
+                               std::uint32_t seeds = 6) {
+    for (std::uint32_t seed = first; seed < first + seeds; ++seed) {
         test::RandomSaves saves(project, seed);
         for (int edit = 0; edit < 60; ++edit) {
             ASSERT_EQ(saves.step(), "") << "seed " << seed << ", edit " << edit;
@@ -120,31 +121,31 @@ TEST(RandomSavesOfScopedImports, PhpLaterSeeds) {
 
 // Routes and what serves them, each way an edge out of one is made: a name, a
 // closure, a decorated function, an action named by convention, and prefixes
-// from elsewhere in the file.
-TEST(RandomSavesOfRoutes, LeaveWhatAFreshGraphSays) {
-    const test::Project project{
-        {"config/routes.rb",
-         "Rails.application.routes.draw do\n  get 'about', to: 'pages#about'\n"
-         "  namespace :api do\n    resources :users, only: [:show]\n  end\nend\n"},
-        {"app/pages_controller.rb", "class PagesController\n  def about\n    load_page\n  end\n"
-                                    "  def load_page\n  end\nend\n"},
-        {"app/api/users_controller.rb",
-         "module Api\n  class UsersController\n    def show\n    end\n  end\nend\n"},
-        {"web/api.py", "from web.store import load\nrouter = APIRouter(prefix='/shop')\n\n\n"
-                       "@router.get('/{id}')\ndef show(id):\n    return load(id)\n\n\n"
-                       "def other():\n    pass\n"},
-        {"web/store.py", "def load(id):\n    return id\n"},
-        {"src/app.ts", "import { show } from './users';\nimport { auth } from './auth';\n"
-                       "const router = express.Router();\nrouter.get('/:id', auth, show);\n"
-                       "app.use('/users', router);\napp.post('/in', () => { show(); });\n"},
-        {"src/users.ts", "export function show() {}\nexport function list() {}\n"},
-        {"src/auth.ts", "export function auth() {}\n"}};
-    for (std::uint32_t seed = 1; seed <= 8; ++seed) {
-        test::RandomSaves saves(project, seed);
-        for (int edit = 0; edit < 60; ++edit) {
-            ASSERT_EQ(saves.step(), "") << "seed " << seed << ", edit " << edit;
-        }
-    }
+// from elsewhere in the file. Each save rebuilds a fresh graph to compare: four
+// seeds a test keeps each under the per-test budget.
+const test::Project kRoutes{
+    {"config/routes.rb", "Rails.application.routes.draw do\n  get 'about', to: 'pages#about'\n"
+                         "  namespace :api do\n    resources :users, only: [:show]\n  end\nend\n"},
+    {"app/pages_controller.rb", "class PagesController\n  def about\n    load_page\n  end\n"
+                                "  def load_page\n  end\nend\n"},
+    {"app/api/users_controller.rb",
+     "module Api\n  class UsersController\n    def show\n    end\n  end\nend\n"},
+    {"web/api.py", "from web.store import load\nrouter = APIRouter(prefix='/shop')\n\n\n"
+                   "@router.get('/{id}')\ndef show(id):\n    return load(id)\n\n\n"
+                   "def other():\n    pass\n"},
+    {"web/store.py", "def load(id):\n    return id\n"},
+    {"src/app.ts", "import { show } from './users';\nimport { auth } from './auth';\n"
+                   "const router = express.Router();\nrouter.get('/:id', auth, show);\n"
+                   "app.use('/users', router);\napp.post('/in', () => { show(); });\n"},
+    {"src/users.ts", "export function show() {}\nexport function list() {}\n"},
+    {"src/auth.ts", "export function auth() {}\n"}};
+
+TEST(RandomSavesOfRoutes, FirstSeedsLeaveWhatAFreshGraphSays) {
+    saves_leave_a_fresh_graph(kRoutes, 1, 4);
+}
+
+TEST(RandomSavesOfRoutes, LaterSeedsLeaveWhatAFreshGraphSays) {
+    saves_leave_a_fresh_graph(kRoutes, 5, 4);
 }
 
 std::vector<std::string> languages() {

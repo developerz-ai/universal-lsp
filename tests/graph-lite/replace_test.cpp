@@ -50,9 +50,12 @@ void save(const graph_lite_graph* g, const std::string& path) {
     ASSERT_EQ(graph_lite_save(g, path.c_str(), nullptr), GRAPH_LITE_OK) << path;
 }
 
-GraphPtr reloaded(const graph_lite_graph* g, const TempFile& file) {
-    save(g, file.path);
-    return load(file.path);
+// Saves to a fresh `name` in `dir` and loads it back. Never the same name twice:
+// Windows refuses to overwrite an existing destination (persistence.md).
+GraphPtr reloaded(const graph_lite_graph* g, const TempFile& dir, const std::string& name) {
+    const std::string path = (dir.directory / name).string();
+    save(g, path);
+    return load(path);
 }
 
 // a -> x, x -> b, x -> x, c -> x, x -> c, b -> c; x is named.
@@ -157,7 +160,7 @@ TEST_F(GraphLiteReplace, SaveLoadAndCompactionKeepTheReplacement) {
     const graph_lite_id y = replace_directly(g.get(), sample);
     const std::string expected = dump(g.get(), kKeys);
 
-    const GraphPtr again = reloaded(g.get(), scratch);
+    const GraphPtr again = reloaded(g.get(), scratch, "again.glite");
     EXPECT_EQ(dump(again.get(), kKeys), expected);
     graph_lite_tag tag = 0;
     EXPECT_EQ(graph_lite_node_tag(again.get(), sample.x, &tag), GRAPH_LITE_ERR_NOT_FOUND);
@@ -325,7 +328,7 @@ TEST_F(GraphLiteReplace, RepeatedReplacementMatchesAModel) {
             ASSERT_EQ(graph_lite_compact(g.get()), GRAPH_LITE_OK);
             break;
         case 1:
-            g = reloaded(g.get(), scratch);
+            g = reloaded(g.get(), scratch, "round" + std::to_string(round) + ".glite");
             break;
         default:
             break;

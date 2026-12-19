@@ -5,7 +5,8 @@ import { join } from 'node:path';
 
 import { failure, fakeGh, graphqlWith } from './lib/gh-fake.ts';
 import { EXIT, merge, POLL_MS, wait } from './lib/pr-checks.ts';
-import { called, GREEN, github, HEAD, OTHER, REPO, run } from './lib/pr-world.ts';
+import { called, GREEN, github, HEAD, OTHER, REPO, run, type World } from './lib/pr-world.ts';
+import { HELD_ENV } from './lib/tree-lock.ts';
 import { main } from './pr.ts';
 
 describe('bin/pr wait', () => {
@@ -275,17 +276,40 @@ describe('bin/pr main', () => {
     }
   });
 
-  it('reply refuses while another run holds the PR lock, and posts nothing', async () => {
+  it('a second reply waits for the first, then reads the threads again and skips what it resolved', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ulsp-pr-'));
+    const inherited = process.env[HELD_ENV];
+    delete process.env[HELD_ENV]; // bin/check may run this holding locks of its own.
+    const world: World = { threads: [{ id: 'T1' }] };
+    const fake = fakeGh(github(() => world));
+    // The first run: another process holding PR 7's reply lock until its stdin closes.
+    const first = Bun.spawn(
+      [
+        process.execPath,
+        '-e',
+        `import { lockTree } from ${JSON.stringify(`${import.meta.dir}/lib/tree-lock.ts`)};
+         using lock = await lockTree('pr-reply-7', 'bin/pr reply 7', ${JSON.stringify(fake.deps.lockRoot)});
+         console.log('held'); await Bun.stdin.text();`,
+      ],
+      { env: { ...process.env, [HELD_ENV]: '' }, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' },
+    );
     try {
-      writeFileSync(join(dir, 'r'), 'T1\tfixed\n');
-      const fake = fakeGh(github({ threads: [{ id: 'T1' }] }));
-      writeFileSync(join(fake.deps.lockDir, 'pr-reply-7.lock'), '{"pid":4242}\n');
-      expect(await main(['reply', '7', join(dir, 'r')], fake.deps)).toBe(EXIT.refused);
-      expect(fake.err.at(-1)).toContain('another bin/pr reply 7 holds');
-      expect(fake.err.at(-1)).toContain('{"pid":4242}');
+      writeFileSync(join(dir, 'r'), 'T1\tfixed in a different way\n');
+      const out = first.stdout.getReader();
+      expect(new TextDecoder().decode((await out.read()).value)).toBe('held\n');
+      const second = main(['reply', '7', join(dir, 'r'), '--repo', 'acme/widget'], fake.deps);
+      expect(await Promise.race([second, Bun.sleep(400)])).toBeUndefined();
+      // Waiting, it has read nothing: its plan will be made under the lock.
+      expect(fake.calls).toEqual([]);
+      world.threads = [{ id: 'T1', resolved: true }]; // what the first run did
+      first.stdin.end();
+      expect(await second).toBe(EXIT.ok);
       expect(fake.calls.some((args) => graphqlWith(args, 'mutation'))).toBe(false);
+      expect(fake.out.at(-1)).toBe('0 posted+resolved, 1 skipped, 0 failed');
     } finally {
+      first.kill();
+      if (inherited === undefined) delete process.env[HELD_ENV];
+      else process.env[HELD_ENV] = inherited;
       rmSync(dir, { recursive: true, force: true });
     }
   });

@@ -51,8 +51,8 @@ export function fakeGh(answer: (args: string[]) => Answer): FakeGh {
     now: () => clock,
     out: (line) => fake.out.push(line),
     err: (line) => fake.err.push(line),
-    // A directory of its own per fake, removed when the test process ends.
-    lockDir: scratchDir('ulsp-pr-fake-').dir,
+    // A checkout of its own per fake, removed when the test process ends.
+    lockRoot: scratchDir('ulsp-pr-fake-').dir,
   };
   return fake;
 }

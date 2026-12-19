@@ -5,13 +5,12 @@
  * Everything goes through the `gh` CLI (scripts/lib/gh.ts); no token passes through here.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
 import { type Deps, detectRepo, GhError, PrError, type Repo, realDeps } from './lib/gh.ts';
 import { EXIT, merge, parseDuration, wait } from './lib/pr-checks.ts';
 import { ciReport } from './lib/pr-ci.ts';
-import { takeLock } from './lib/pr-lock.ts';
 import {
   allThreads,
   formatThreads,
@@ -22,6 +21,7 @@ import {
   template,
   where,
 } from './lib/pr-threads.ts';
+import { lockTree } from './lib/tree-lock.ts';
 
 export const EXIT_CODES = `exit codes:
   0  done: listed, replied, merged; wait and ci: nothing failed and no thread is open;
@@ -88,6 +88,10 @@ export const COMMANDS: Command[] = [
     args: [2, 2],
     async run({ args: [, file], switches }, deps, repo, pr) {
       const parsed = parseReplies(readFileSync(file as string, 'utf8'));
+      // One reply run per PR, from its read of the threads to its last resolve: a second
+      // waits here, then plans from what the first left. The kernel drops the lock with
+      // its holder, so a killed run leaves nothing to clean up.
+      using _held = await lockTree(`pr-reply-${pr}`, `bin/pr reply ${pr}`, deps.lockRoot);
       const threads = await allThreads(deps, repo, pr);
       const plan = planReplies(pr, parsed.replies, threads, switches.has('--partial'));
       const errors = [...parsed.errors, ...plan.errors];
@@ -103,21 +107,7 @@ export const COMMANDS: Command[] = [
         deps.out(`dry run: ${plan.post.length} to post, ${plan.skip.length} to skip; nothing sent`);
         return EXIT.ok;
       }
-      const lockPath = join(deps.lockDir, `pr-reply-${pr}.lock`);
-      // The real clock: the lock is aged by its file time.
-      const lock = takeLock(lockPath, Date.now());
-      if ('heldBy' in lock) {
-        deps.err(
-          `✖  another bin/pr reply ${pr} holds ${lockPath}: ${lock.heldBy}. Nothing was posted.`,
-        );
-        return EXIT.refused;
-      }
-      let result: Awaited<ReturnType<typeof postReplies>>;
-      try {
-        result = await postReplies(deps, plan);
-      } finally {
-        lock.release();
-      }
+      const result = await postReplies(deps, plan);
       deps.out(
         `${result.posted} posted+resolved, ${result.skipped} skipped, ${result.failed.length} failed`,
       );

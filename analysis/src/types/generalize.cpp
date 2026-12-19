@@ -12,17 +12,6 @@ constexpr int kMaxDepth = 64;
 
 } // namespace
 
-void Solver::lower_waiting_levels() {
-    for (const auto i : waiting_) {
-        const auto& c = log_[i];
-        (void)scan(c.a, level_, kNoId);
-        (void)scan(c.b, level_, kNoId);
-        for (std::uint32_t k = 0; k < c.count; ++k) {
-            (void)scan(call_args_[c.first + k], level_, kNoId);
-        }
-    }
-}
-
 Scheme Solver::generalize(TermId type) {
     solve();
     Scheme s{.body = type, .quantified = {}};

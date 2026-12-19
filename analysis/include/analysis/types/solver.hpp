@@ -13,6 +13,12 @@
 // - Member, call, await and element constraints wait until their subject has
 //   a shape; equalities are drained first, then the waiting constraints, in
 //   passes, until nothing moves. What still waits at the end is unknown.
+// - A waiting constraint is retried only when what it waits on changes
+//   (wakeup.cpp): a variable its terms reach, a class or table it searched,
+//   or the end of the file. Never on every solve: each function solves once,
+//   and a read that waits until the end of the file would be retried by every
+//   function after it. A woken constraint is tried in the pass it would have
+//   been tried in had every waiting one been retried: same results, same order.
 #ifndef ULSP_ANALYSIS_TYPES_SOLVER_HPP
 #define ULSP_ANALYSIS_TYPES_SOLVER_HPP
 
@@ -20,7 +26,10 @@
 #include "analysis/types/term.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <queue>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::types {
@@ -192,8 +201,10 @@ public:
     TermId method(std::span<const TermId> params, TermId result,
                   std::span<const TermId> type_params);
 
-    /// A class the file declares, created on first use.
-    ClassInfo& klass(Sym name) { return classes_[name]; }
+    /// A class the file declares, created on first use. What waits on the
+    /// class is retried at the next solve: change it through this reference
+    /// before then, never keep it across a solve.
+    ClassInfo& klass(Sym name);
 
     bool is_class(Sym name) const { return classes_.contains(name); }
 
@@ -224,9 +235,9 @@ public:
 
     const std::vector<TypeError>& errors() const noexcept { return errors_; }
 
-    /// The constraints still waiting after solve(): a member read whose
-    /// member no class gave, a call whose callee has no shape.
-    const std::vector<std::uint32_t>& undecided() const noexcept { return waiting_; }
+    /// The constraints still waiting after solve(), in log order: a member
+    /// read whose member no class gave, a call whose callee has no shape.
+    std::vector<std::uint32_t> undecided() const;
 
     /// The class declaring `member` for a `klass` receiver (its bases
     /// searched; statics are not inherited), or kNoId.
@@ -295,6 +306,31 @@ private:
     /// True when the waiting constraint `index` was decided (and can go).
     bool try_waiting(std::uint32_t index);
     void lower_waiting_levels();
+    // wakeup.cpp
+    /// One pass over the ready constraints, in log order; true if one was decided.
+    bool run_pass();
+    /// The ready checks, in the order they became checks; true if one unified.
+    bool run_checks();
+    /// The flows a stuck solve forces, in log order; none is waiting after.
+    std::vector<std::uint32_t> forced_flows();
+    bool waiting(std::uint32_t index) const;
+    /// `index` waits again: until a variable its terms reach, or a class or
+    /// table its decision searched, changes.
+    void park(std::uint32_t index);
+    void park_check(std::uint32_t index);
+    void make_check(std::uint32_t index);
+    /// Registers `index` on every variable `t` reaches, bound or not.
+    void watch_term(TermId t, std::uint32_t index);
+    /// (index, parking): a parked constraint, as a watch names it.
+    using Watchers = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
+    void wake(Watchers& watchers);
+    /// `root`'s binding, class or shapes changed; a class or a table grew.
+    void changed(VarId root);
+    void class_changed(Sym klass);
+    void table_changed(std::uint32_t table);
+    /// What only the end of the file decides: every waiting constraint again.
+    void wake_parked();
+    void drop_queues();
     // members.cpp
     bool read_member(const Constraint& c, std::uint32_t index);
     bool write_member(const Constraint& c, std::uint32_t index);
@@ -329,7 +365,7 @@ private:
         bool unknown = false;
     };
 
-    Constructor own_constructor(Sym klass) const;
+    Constructor own_constructor(Sym klass);
     /// What `klass` made by a constructor another file may declare is: the
     /// resolver's to find, an instance where it finds none (`Repo . new()~.`).
     TermId made_elsewhere(Sym klass, TermId itself);
@@ -371,9 +407,40 @@ private:
     std::vector<Constraint> log_;
     std::vector<TermId> call_args_;
     std::vector<std::uint32_t> equalities_;
-    std::vector<std::uint32_t> waiting_;
-    /// Flows decided as checks only, retried while classes grow.
-    std::vector<std::uint32_t> checks_;
+
+    /// Where each constraint of the log stands (wakeup.cpp).
+    /// A check is a flow decided as a check only: it unifies once its sides
+    /// share a shape. Parked: until something it watches changes.
+    enum class State : std::uint8_t { done, ready, parked, check_ready, check_parked };
+
+    std::vector<State> state_;
+    /// Per constraint: times parked. A watch names its parking: one left
+    /// behind by an earlier parking never wakes it.
+    std::vector<std::uint32_t> parks_;
+    /// Per check: the order it became one in, which is the order checks are tried.
+    FlatMap<std::uint32_t, std::uint32_t> check_order_;
+    std::uint32_t checks_made_ = 0;
+    /// Ready constraints, smallest index first.
+    std::priority_queue<std::uint32_t, std::vector<std::uint32_t>, std::greater<>> ready_;
+    /// Ready checks: (order, index), first made first.
+    using Ranked = std::pair<std::uint32_t, std::uint32_t>;
+    std::priority_queue<Ranked, std::vector<Ranked>, std::greater<>> ready_checks_;
+    /// What parked constraints watch: a variable's root, a class, a table.
+    FlatMap<VarId, Watchers> var_watch_;
+    FlatMap<Sym, Watchers> class_watch_;
+    FlatMap<std::uint32_t, Watchers> table_watch_;
+    /// What the decision being tried searched: what it waits on if it waits.
+    std::vector<Sym> touched_classes_;
+    std::vector<std::uint32_t> touched_tables_;
+    std::vector<TermId> touched_terms_;
+    /// Waiting flows a stuck solve may still force: those whose slot was a
+    /// variable when last looked at. A slot with a shape never loses it.
+    std::vector<std::uint32_t> open_flows_;
+    /// Waiting constraints not lowered yet, and those lowered at each level.
+    std::vector<std::uint32_t> unlowered_;
+    std::vector<std::vector<std::uint32_t>> lowered_;
+    std::vector<TermId> watch_stack_; // scratch for watch_term
+    FlatSet<TermId> watch_seen_;
     /// Poisoned roots: one term per shape the class met.
     FlatMap<VarId, std::vector<TermId>> shapes_;
     std::vector<TypeError> errors_;

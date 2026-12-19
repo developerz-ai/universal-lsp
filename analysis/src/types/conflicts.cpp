@@ -82,6 +82,7 @@ TermId Solver::flat_binding(VarId root) {
     const auto flat = flatten(b, v.level, v.reason);
     if (flat != b) {
         store_.var(root).binding = flat;
+        changed(root);
     }
     return flat;
 }
@@ -120,6 +121,7 @@ void Solver::absorb(VarId root, TermId t, std::uint32_t reason) {
     }
     const auto flat = flatten(t, store_.var(root).level, reason);
     shapes_[root].push_back(flat);
+    changed(root); // a check reads the shapes
 }
 
 void Solver::join(VarId rx, VarId ry, std::uint32_t reason) {

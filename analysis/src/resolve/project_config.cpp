@@ -333,9 +333,17 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
                            return other.kind == IncludeKind::system && other.path == candidate.path;
                        });
             });
-            // The compilation environment is not recorded in the database.
-            // CPATH precedes system directories, so they cannot prove a match.
-            entry.include_dirs.insert(entry.include_dirs.begin(), {"/", IncludeKind::ordinary});
+            // A bare env -i command clears include environment variables. Other
+            // commands may inherit or set them, even when they contain env -i.
+            const bool clean_environment =
+                args.size() >= 3 && args[0] == "env" &&
+                (args[1] == "-i" || args[1] == "--ignore-environment") &&
+                !args[2].starts_with('-') && args[2].find('=') == std::string::npos &&
+                (args[2] == "c++" || args[2] == "g++" || args[2] == "gcc" || args[2] == "clang" ||
+                 args[2] == "clang++");
+            if (!clean_environment) {
+                entry.include_dirs.insert(entry.include_dirs.begin(), {"/", IncludeKind::ordinary});
+            }
             std::ranges::stable_sort(entry.include_dirs, {}, &IncludeDir::kind);
             entries.push_back(std::move(entry));
         }

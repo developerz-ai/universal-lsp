@@ -87,7 +87,7 @@ TEST(ResolveIncludes, EscapedSpacesInCommandPreserveSearchRoots) {
          {"vendor dir/api.hpp", "struct Vendor {};\n"},
          {"include/api.hpp", "struct Workspace {};\n"},
          {"compile_commands.json",
-          R"([{"directory":"/ws","file":"main.cpp","command":"c++ -Ivendor\\ dir -Iinclude main.cpp"}])"}});
+          R"([{"directory":"/ws","file":"main.cpp","command":"env -i c++ -Ivendor\\ dir -Iinclude main.cpp"}])"}});
     EXPECT_TRUE(has_edge(g, "main.cpp -imports[resolved]-> vendor dir/api.hpp"));
     EXPECT_FALSE(has_edge(g, "main.cpp -imports[resolved]-> include/api.hpp"));
 }
@@ -122,7 +122,7 @@ TEST(ResolveIncludes, DuplicateSystemRootKeepsSystemPriority) {
          {"system/api.hpp", "struct System {};\n"},
          {"ordinary/api.hpp", "struct Ordinary {};\n"},
          {"compile_commands.json",
-          R"([{"directory":"/ws","file":"main.cpp","command":"c++ -Isystem -Iordinary -isystem system main.cpp"}])"}});
+          R"([{"directory":"/ws","file":"main.cpp","command":"env -i c++ -Isystem -Iordinary -isystem system main.cpp"}])"}});
     EXPECT_TRUE(has_edge(g, "main.cpp -imports[resolved]-> ordinary/api.hpp"));
     EXPECT_FALSE(has_edge(g, "main.cpp -imports[resolved]-> system/api.hpp"));
 }
@@ -137,7 +137,7 @@ TEST(ResolveIncludes, CompilerSearchGroupsOverrideFlagOrder) {
          {"quoted/api.hpp", "struct Quoted {};\n"},
          {"system/api.hpp", "struct System {};\n"},
          {"compile_commands.json",
-          R"([{"directory":"/ws","file":"angle.cpp","command":"c++ -iquote quoted -isystem system -Iordinary angle.cpp"},{"directory":"/ws","file":"quote.cpp","command":"c++ -Iordinary -iquote quoted -isystem system quote.cpp"}])"}});
+          R"([{"directory":"/ws","file":"angle.cpp","command":"env -i c++ -iquote quoted -isystem system -Iordinary angle.cpp"},{"directory":"/ws","file":"quote.cpp","command":"env -i c++ -Iordinary -iquote quoted -isystem system quote.cpp"}])"}});
     EXPECT_TRUE(has_edge(g, "angle.cpp -imports[resolved]-> ordinary/api.hpp"));
     EXPECT_TRUE(has_edge(g, "quote.cpp -imports[resolved]-> quoted/api.hpp"));
     EXPECT_FALSE(has_edge(g, "angle.cpp -imports[resolved]-> quoted/api.hpp"));
@@ -155,7 +155,7 @@ TEST(ResolveIncludes, AngledHeadersRequireConfiguredSearchRoots) {
 
     auto configured = files;
     configured["compile_commands.json"] =
-        R"([{"directory":"/ws","file":"src/main.cpp","command":"c++ -Iinclude src/main.cpp"}])";
+        R"([{"directory":"/ws","file":"src/main.cpp","command":"env -i c++ -Iinclude src/main.cpp"}])";
     CodeGraph g(test::kFixtureRoot);
     test::load(g, configured);
     EXPECT_TRUE(has_edge(g, "src/main.cpp -imports[resolved]-> include/boost/x.hpp"))

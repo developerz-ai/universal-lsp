@@ -12,6 +12,7 @@
 
 #include "engine/core/error.hpp"
 
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
@@ -48,7 +49,7 @@ struct Psr4 {
     std::string dir;
 };
 
-enum class IncludeKind { quote, ordinary, system, uncertain_includer };
+enum class IncludeKind : std::uint8_t { quote, ordinary, system, uncertain_includer };
 
 struct IncludeDir {
     std::string path;

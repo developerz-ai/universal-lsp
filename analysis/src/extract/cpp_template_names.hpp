@@ -2,6 +2,7 @@
 #define ULSP_ANALYSIS_CPP_TEMPLATE_NAMES_HPP
 
 #include "collector_nodes.hpp"
+#include "cpp_declarators.hpp"
 
 namespace ulsp::analysis::extract::detail {
 

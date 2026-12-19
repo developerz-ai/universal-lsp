@@ -458,11 +458,12 @@ TEST(CppDoubt, ASystemHeaderIsNotTheWorkspacesCopy) {
     EXPECT_EQ(targets({{"include/sys/types.h", "void f();\n"}, {"main.cpp", include}}),
               Targets{"? include/sys/types.h:1"});
     graph::CodeGraph g(test::kFixtureRoot);
-    test::load(g,
-               {{"include/sys/types.h", "void f();\n"},
-                {"main.cpp", include},
-                {"compile_commands.json",
-                 R"([{"directory":"/ws","file":"main.cpp","command":"c++ -Iinclude main.cpp"}])"}});
+    test::load(
+        g,
+        {{"include/sys/types.h", "void f();\n"},
+         {"main.cpp", include},
+         {"compile_commands.json",
+          R"([{"directory":"/ws","file":"main.cpp","command":"env -i c++ -Iinclude main.cpp"}])"}});
     EXPECT_EQ(targets(g), Targets{"include/sys/types.h:1"});
 }
 

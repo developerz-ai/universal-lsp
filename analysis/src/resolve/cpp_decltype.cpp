@@ -250,15 +250,16 @@ void CppLookup::associated(CppFound& found, std::uint32_t call, std::string_view
                         return;
                     }
                 }
-                auto scopes = split == std::string_view::npos
-                                  ? Scopes{.found = {{.space = place.owner, .type = {}}}}
-                                  : resolve_path(expression.substr(0, split), place);
+                Scopes scopes;
                 if (split == std::string_view::npos) {
+                    scopes.found.push_back({.space = place.owner, .type = {}});
                     auto owner = place.owner;
                     while (!owner.empty()) {
                         owner = std::string(cpp_parent(owner));
                         scopes.found.push_back({.space = owner, .type = {}});
                     }
+                } else {
+                    scopes = resolve_path(expression.substr(0, split), place);
                 }
                 const auto value_name =
                     split == std::string_view::npos ? expression : expression.substr(split + 2);

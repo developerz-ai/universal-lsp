@@ -398,6 +398,28 @@ TEST(CSharpNames, ABaseSeenWithoutThePropertyLeavesItToTheRecord) {
     }
 }
 
+TEST(CSharpNames, ForwardingRecordsReuseBasesOnlyWithinTheirScope) {
+    const auto facts = test::extract("csharp", R"(
+        namespace Inherited {
+            record First(int Id) : Base(Id);
+            record Second(int Id) : Base(Id);
+            record Base(int Id);
+        }
+        namespace Own {
+            record First(int Id) : Base(Id);
+            record Second(int Id) : Base(Id);
+            record Base(int Key);
+        }
+    )");
+    for (const std::string_view name : {"First.Id", "Second.Id"}) {
+        EXPECT_EQ(test::find_def(facts, std::string("Inherited.") + std::string(name)),
+                  extract::kNone);
+        const auto own = test::find_def(facts, std::string("Own.") + std::string(name));
+        ASSERT_NE(own, extract::kNone);
+        EXPECT_EQ(facts.defs.modifiers[own] & extract::kCsharpRecordPropertyCandidate, 0);
+    }
+}
+
 TEST(CSharpNames, AQualifiedGenericTypeKeepsItsQualifier) {
     const auto facts = test::extract(
         "csharp", "class Store : Shop.IStore<Item> { Shop.List<Item> All() {\n"

@@ -448,7 +448,8 @@ void cpp_visit_type(std::string_view text, bool& unknown, int depth, F visit) {
 
 template <typename F>
 void cpp_member_arguments(std::string_view text, std::size_t open, std::string_view kinds,
-                          bool& unknown, std::string prefix, std::string_view path, F visit) {
+                          bool& unknown, const std::string& prefix, std::string_view path,
+                          F visit) {
     if (open == std::string_view::npos) {
         return;
     }

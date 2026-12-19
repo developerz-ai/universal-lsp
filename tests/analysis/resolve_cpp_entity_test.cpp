@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 
 namespace {
@@ -28,6 +29,19 @@ std::string edges(const Files& files) {
 
 bool defines(const Files& files) {
     return edges(files).find("-defines[") != std::string::npos;
+}
+
+TEST(ResolveIncludes, ClearingEnvironmentMustBeAnUnmodifiedEnvCommand) {
+    graph::CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g,
+        {{"main.cpp", "#include <api.hpp>\n"},
+         {"include/api.hpp", "struct Api {};\n"},
+         {"compile_commands.json",
+          R"([{"directory":"/ws","file":"main.cpp","arguments":["env","-i","CPLUS_INCLUDE_PATH=/elsewhere","c++","-Iinclude","main.cpp"]}])"}});
+    const auto found = g.dump_edges();
+    EXPECT_EQ(std::ranges::find(found, "main.cpp -imports[resolved]-> include/api.hpp"),
+              found.end());
 }
 
 TEST(CppEntity, ACallOfADeclaredFunctionDefinedOnceIsCertain) {
@@ -204,7 +218,7 @@ TEST(CppEntity, ABareQuotedIncludeFindsTheOneIncludeDirectory) {
                 {"main.cpp", "#include \"api.h\"\nvoid run() { f(1); }\n"}};
     EXPECT_EQ(targets(files), Targets{"? lib/include/api.h:2"});
     files["compile_commands.json"] =
-        R"([{"directory":"/ws","file":"main.cpp","command":"c++ -Ilib/include main.cpp"},{"directory":"/ws","file":"lib/src/api.cpp","command":"c++ -Ilib/include lib/src/api.cpp"}])";
+        R"([{"directory":"/ws","file":"main.cpp","command":"env -i c++ -Ilib/include main.cpp"},{"directory":"/ws","file":"lib/src/api.cpp","command":"env -i c++ -Ilib/include lib/src/api.cpp"}])";
     graph::CodeGraph g(test::kFixtureRoot);
     test::load(g, files);
     EXPECT_EQ(targets(g), Targets{"lib/include/api.h:2"});

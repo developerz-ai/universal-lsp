@@ -295,9 +295,12 @@ TEST_F(GraphLiteReplace, RepeatedReplacementMatchesAModel) {
     ASSERT_EQ(dump(g.get()), model.render());
 
     std::mt19937_64 random(20261219);
-    std::set<graph_lite_id> issued;
+    std::set<graph_lite_id> issued;       // node ids, every one ever handed out
+    std::set<graph_lite_id> issued_edges; // and edge ids: the model forgets removed ones
     for (const auto& [n, tag] : model.nodes)
         issued.insert(n);
+    for (const auto& [e, edge] : model.edges)
+        issued_edges.insert(e);
     for (int round = 0; round < 60; ++round) {
         auto victim = model.nodes.begin();
         std::advance(victim, static_cast<long>(random() % model.nodes.size()));
@@ -320,7 +323,9 @@ TEST_F(GraphLiteReplace, RepeatedReplacementMatchesAModel) {
         model.nodes[fresh] = tag;
         for (const Model::Edge& e : rewire) {
             const Model::Edge moved{e.from == old ? fresh : e.from, e.to == old ? fresh : e.to};
-            model.edges[add_edge(g.get(), moved.from, moved.to, kEdgeTag)] = moved;
+            const graph_lite_id edge = add_edge(g.get(), moved.from, moved.to, kEdgeTag);
+            ASSERT_TRUE(issued_edges.insert(edge).second) << "edge id " << edge << " issued twice";
+            model.edges[edge] = moved;
         }
 
         switch (random() % 4) {

@@ -2,11 +2,11 @@
 // INDENT / DEDENT lookahead at a comment line once the rest of the run cannot
 // change the answer. Two things pin it:
 //
-// - Same trees. python/comment_runs/trees.txt holds the S-expression of every
-//   listed file as the UNPATCHED scanner (tree-sitter-python v0.25.0) parsed
-//   it: the repo's Python fixtures, and python/comment_runs/*.py — comment runs
-//   at, above and below their block, at EOF, before except/else, in brackets
-//   and strings, after a syntax error, plus random comment/indent mixes.
+// - Same trees. python/comment_runs/trees.txt holds the S-expression and the
+//   node byte ranges of every listed file as the UNPATCHED scanner
+//   (tree-sitter-python v0.25.0) parsed it: the repo's Python fixtures, and
+//   python/comment_runs/*.py — comment runs at, above and below their block, at EOF, before
+//   except/else, in brackets and strings, after a syntax error, plus random comment/indent mixes.
 //   Never regenerate it from a patched build: it is the reference.
 // - Linear work. Each parse reads its input through a callback that hands out
 //   one byte per call, so the call count is every character the lexer and the
@@ -45,28 +45,53 @@ Parser python_parser() {
     return parser;
 }
 
+/// The S-expression, then on a line of its own `start-end` byte ranges of
+/// every node a tree cursor visits, in document order: the S-expression has
+/// none, and a node's range could move while its shape stays.
 std::string sexp(TSParser* parser, std::string_view text) {
     const Tree tree{ts_parser_parse_string(parser, nullptr, text.data(),
                                            static_cast<std::uint32_t>(text.size())),
                     ts_tree_delete};
-    const std::unique_ptr<char, decltype(&free)> s{ts_node_string(ts_tree_root_node(tree.get())),
-                                                   free};
-    return s.get();
+    const TSNode root = ts_tree_root_node(tree.get());
+    const std::unique_ptr<char, decltype(&free)> s{ts_node_string(root), free};
+    std::string out = s.get();
+    out += '\n';
+    TSTreeCursor cursor = ts_tree_cursor_new(root);
+    for (bool more = true, first = true; more; first = false) {
+        const TSNode node = ts_tree_cursor_current_node(&cursor);
+        out += first ? "" : " ";
+        out += std::to_string(ts_node_start_byte(node));
+        out += '-';
+        out += std::to_string(ts_node_end_byte(node));
+        if (ts_tree_cursor_goto_first_child(&cursor)) {
+            continue;
+        }
+        while (!ts_tree_cursor_goto_next_sibling(&cursor)) {
+            if (!ts_tree_cursor_goto_parent(&cursor)) {
+                more = false;
+                break;
+            }
+        }
+    }
+    ts_tree_cursor_delete(&cursor);
+    return out;
 }
 
-/// "== <path>\n<s-expression>\n" entries, path relative to ULSP_ANALYSIS_FIXTURES.
+/// "== <path>\n<s-expression>\n<ranges>\n" entries, path relative to
+/// ULSP_ANALYSIS_FIXTURES.
 std::map<std::string, std::string> golden_trees() {
     std::map<std::string, std::string> out;
     std::istringstream in(read_file(ULSP_ANALYSIS_FIXTURES "/python/comment_runs/trees.txt"));
     std::string header;
     std::string tree;
-    while (std::getline(in, header) && std::getline(in, tree)) {
+    std::string ranges;
+    while (std::getline(in, header) && std::getline(in, tree) && std::getline(in, ranges)) {
         if (!header.starts_with("== ")) {
             throw ulsp::core::InvariantError("python_comment_run_test",
                                              "trees.txt: expected '== <path>', got: " + header,
                                              "fix the golden's entry");
         }
-        out.emplace(header.substr(3), tree);
+        out.emplace(header.substr(3), tree.append("\n").append(ranges));
     }
     return out;
 }

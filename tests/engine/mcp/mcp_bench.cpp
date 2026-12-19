@@ -9,6 +9,9 @@
 // took relations from 0.06 to 1.69 ms on one commit (#348). A slower query is
 // slower in every pass, so the minimum keeps a real regression and drops that
 // noise; the passes are seconds apart, so one stall cannot reach all of them.
+// That gated p99 is best-of-5 replay latency. The first pass's p99 is printed
+// beside it, not gated: a cold first call is what warm_search_ms gates, and a
+// single pass's p99 is exactly the noise above.
 //
 //   ulsp init <root> && engine_mcp_bench <root> [samples]
 #include "analysis/parse/language_registry.hpp"
@@ -42,6 +45,7 @@ struct Tool {
     const mcp::ToolRegistry::Entry* entry;
     std::vector<std::string> calls; // each call's arguments
     std::vector<double> times;      // each call's fastest, in ms
+    std::vector<double> first;      // each call's first time, in ms
     std::size_t errors = 0;
 };
 
@@ -55,22 +59,30 @@ void pass(Tool& tool) {
                                       sink);
         const auto start = Clock::now();
         const auto result = tool.entry->spec.handler(doc.root().field("arguments"), ctx);
-        tool.times[i] = std::min(tool.times[i], ms(Clock::now() - start));
+        const double took = ms(Clock::now() - start);
+        tool.times[i] = std::min(tool.times[i], took);
+        if (tool.first.size() < tool.calls.size()) {
+            tool.first.push_back(took);
+        }
         tool.errors += result.is_error ? 1 : 0;
     }
 }
 
-/// The tool's p99, after printing its line.
+/// Quantile `q` of `t`, sorted.
+double at(const std::vector<double>& t, double q) {
+    return t[std::min(t.size() - 1, static_cast<std::size_t>(q * static_cast<double>(t.size())))];
+}
+
+/// The tool's best-of-5 p99, after printing its line.
 double report(const std::string& name, Tool& tool) {
     auto& t = tool.times;
     std::sort(t.begin(), t.end());
-    const auto at = [&](double q) {
-        return t[std::min(t.size() - 1,
-                          static_cast<std::size_t>(q * static_cast<double>(t.size())))];
-    };
-    std::printf("%-22s n=%zu p50=%.2f ms p99=%.2f ms max=%.2f ms errors=%zu\n", name.c_str(),
-                t.size(), at(0.5), at(0.99), t.back(), tool.errors);
-    return at(0.99);
+    std::sort(tool.first.begin(), tool.first.end());
+    std::printf("%-22s n=%zu best-of-%d p50=%.2f ms p99=%.2f ms max=%.2f ms; first pass p99=%.2f "
+                "ms; errors=%zu\n",
+                name.c_str(), t.size(), kPasses, at(t, 0.5), at(t, 0.99), t.back(),
+                at(tool.first, 0.99), tool.errors);
+    return at(t, 0.99);
 }
 
 } // namespace
@@ -120,9 +132,9 @@ int main(int argc, char** argv) {
                 snap->files().size(), snap->symbol_count(), snap->graph().edge_count(),
                 std::min(samples, rows.size()));
 
-    Tool relations{registry.find("relations"), {}, {}, 0};
-    Tool impact{registry.find("impact"), {}, {}, 0};
-    Tool explore{registry.find("explore"), {}, {}, 0};
+    Tool relations{registry.find("relations"), {}, {}, {}, 0};
+    Tool impact{registry.find("impact"), {}, {}, {}, 0};
+    Tool explore{registry.find("explore"), {}, {}, {}, 0};
     // Evenly spread over every eligible row, the last ones included.
     const std::size_t taken = std::min(samples, rows.size());
     for (std::size_t n = 0; n < taken; ++n) {

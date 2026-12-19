@@ -33,11 +33,10 @@ std::ptrdiff_t open_descriptors() {
 // One load, one out-of-editor edit integrated through the native watcher, one
 // eviction. The first cycle may open what the process keeps for good (the
 // compiled queries' files, a sanitizer's own); every later one returns to it.
+// Each measured cycle is a workspace never seen before, so one kept per
+// distinct path shows as surely as one kept per cycle.
 TEST(DaemonDescriptors, LoadingEditingAndEvictingAWorkspaceReturnsEveryDescriptor) {
     const test::TempDir scratch;
-    const fs::path repo = scratch.path() / "a";
-    test::make_chain_repo(repo, "alpha", 5);
-    test::write_file(repo / "ulsp.toml", "[watch]\nquiet_ms = 50\nmax_wait_ms = 200\n");
     const core::SystemClock wall; // the watcher's debounce runs on real time
     session::RegistryOptions o;
     o.host.registry = &analysis::parse::LanguageRegistry::builtin();
@@ -49,6 +48,9 @@ TEST(DaemonDescriptors, LoadingEditingAndEvictingAWorkspaceReturnsEveryDescripto
     session::WorkspaceRegistry registry(o);
 
     const auto cycle = [&](int round) {
+        const fs::path repo = scratch.path() / ("w" + std::to_string(round));
+        test::make_chain_repo(repo, "alpha", 5);
+        test::write_file(repo / "ulsp.toml", "[watch]\nquiet_ms = 50\nmax_wait_ms = 200\n");
         {
             const session::Lease lease = registry.acquire(repo);
             ASSERT_TRUE(lease.host().settle({}, 60s).snapshot);

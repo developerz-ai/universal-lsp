@@ -134,7 +134,6 @@ ref decorate RequestMapping @100:6-100:20 in=Canvas.one
 ref type Object @107:18-107:24 in=Pair.same
 ref type Pair @108:33-108:37 in=Pair.same
 ref call holds @108:51-108:56 in=Pair.same recv=pair
-bind item: T in=Store.put
 bind store: Store in=Circle
 bind store: Store in=Circle.Circle
 bind store: Store in=Circle

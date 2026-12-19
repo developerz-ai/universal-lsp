@@ -3,6 +3,7 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "lexical_hints.hpp"
 
+#include <optional>
 #include <string>
 
 namespace ulsp::analysis::extract::detail {
@@ -58,6 +59,87 @@ bool element_of(TSNode type) {
     }
     const std::string_view around = ts_node_is_null(parent) ? "" : ts_node_type(parent);
     return around == "array_type" || around == "lookup_type";
+}
+
+// The type parameter names a `type_parameters` list declares: `T` in Java's
+// `<T extends Shape>`, `K` and `T` in Go's `[K, T any]`. A list's entry names
+// itself by its `name` fields (Go) or by its first type identifier (Java).
+bool lists_type_parameter(TSNode list, std::string_view name, std::string_view source) {
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
+        const auto entry = ts_node_named_child(list, i);
+        if (!ts_node_is_null(ts_node_child_by_field_name(entry, "name", 4))) {
+            for (std::uint32_t c = 0; c < ts_node_child_count(entry); ++c) {
+                const char* field = ts_node_field_name_for_child(entry, c);
+                if (field != nullptr && std::string_view(field) == "name" &&
+                    parse::node_text(ts_node_child(entry, c), source) == name) {
+                    return true;
+                }
+            }
+            continue;
+        }
+        for (std::uint32_t c = 0; c < ts_node_named_child_count(entry); ++c) {
+            const auto part = ts_node_named_child(entry, c);
+            const std::string_view kind = ts_node_type(part);
+            if (kind == "type_identifier" || kind == "identifier") {
+                if (parse::node_text(part, source) == name) {
+                    return true;
+                }
+                break;
+            }
+        }
+    }
+    return false;
+}
+
+// Go's `func (b *Box[T]) Use(x T)`: the receiver's type arguments name the
+// method's type parameters.
+bool receiver_type_parameter(TSNode method, std::string_view name, std::string_view source) {
+    const auto receiver = ts_node_child_by_field_name(method, "receiver", 8);
+    if (ts_node_is_null(receiver)) {
+        return false;
+    }
+    std::vector<TSNode> todo{receiver};
+    while (!todo.empty()) {
+        const auto node = todo.back();
+        todo.pop_back();
+        const std::string_view kind = ts_node_type(node);
+        if (kind == "type_identifier" && parse::node_text(node, source) == name) {
+            const auto up = parse::parent_of(node);
+            const auto upper = ts_node_is_null(up) ? up : parse::parent_of(up);
+            const auto in_arguments = [](TSNode n) {
+                return !ts_node_is_null(n) && std::string_view(ts_node_type(n)) == "type_arguments";
+            };
+            if (in_arguments(up) || in_arguments(upper)) {
+                return true;
+            }
+        }
+        for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
+            todo.push_back(ts_node_named_child(node, i));
+        }
+    }
+    return false;
+}
+
+// `T x` where an enclosing declaration lists `T` as a type parameter: `T` is
+// no class of that name, and binding it would link `x.run()` to one.
+// The walk is bounded so that a type deep in nested code costs no more than
+// this: past it the name binds as it did before type parameters were known.
+constexpr int kTypeParameterReach = 64;
+
+bool names_type_parameter(TSNode type, std::string_view name, std::string_view source) {
+    int reach = kTypeParameterReach;
+    for (auto at = parse::parent_of(type); !ts_node_is_null(at) && reach-- > 0;
+         at = parse::parent_of(at)) {
+        const auto list = ts_node_child_by_field_name(at, "type_parameters", 15);
+        if (!ts_node_is_null(list) && lists_type_parameter(list, name, source)) {
+            return true;
+        }
+        if (std::string_view(ts_node_type(at)) == "method_declaration" &&
+            receiver_type_parameter(at, name, source)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -199,6 +281,19 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
         }
         case RefContext::type: {
             std::string type(f.str(f.refs.name[i])); // outlives add()s that grow f.strings
+            // Asked only where a binding would be added: most type references bind nothing.
+            const bool bare = receiver.empty();
+            auto bind_type = [&, parameter = std::optional<bool>{}](std::string_view name) mutable {
+                if (name.empty()) {
+                    return;
+                }
+                if (!parameter) {
+                    parameter = bare && names_type_parameter(names[i], type, source);
+                }
+                if (!*parameter) {
+                    add(name, type, scope, range.begin);
+                }
+            };
             // `x: Foo`, or a qualified `x: a.b.Foo`: the annotation starts
             // where the qualifier does.
             auto start = range.begin;
@@ -216,14 +311,14 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
             if (const auto name = annotated_name_before(source, start);
                 !name.empty() && (receiver.empty() || start != range.begin) &&
                 !element_of(names[i]) && !union_type(source, range.end)) {
-                add(name, type, scope, range.begin);
+                bind_type(name);
             }
             if (rules.declarations == DeclarationOrder::type_name) {
                 const auto name = declared_name_after(source, range.end);
                 declared = name.empty() ? declared : name.data();
-                add(name, type, scope, range.begin);
+                bind_type(name);
             } else if (rules.declarations == DeclarationOrder::name_type) {
-                add(go_declared_name_before(source, range.begin), type, scope, range.begin);
+                bind_type(go_declared_name_before(source, range.begin));
             }
             break;
         }

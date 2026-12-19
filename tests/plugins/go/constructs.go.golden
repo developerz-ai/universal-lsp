@@ -158,9 +158,7 @@ bind s: Shop in=Shop.Total
 bind total: float64 in=Shop.Total
 bind v: float64 in=Shop.Total
 bind s: Stack in=Stack.Push
-bind item: T in=Stack.Push
 bind U: any in=Map
-bind sum: N in=Sum
 bind s: Shop in=Shop.Run
 bind p: Point in=Shop.Run
 import "context" @5:2-5:11

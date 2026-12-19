@@ -1,5 +1,6 @@
 #include "analysis/types/infer.hpp"
 
+#include "engine/core/error.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -68,11 +69,16 @@ std::string_view kind_name(SiteKind k) {
 FileTypes::FileTypes(const TypeRules& rules, std::uint64_t budget)
     : rules_(rules), solver_(store_, budget, builtins_for(store_, rules)) {}
 
-std::unique_ptr<FileTypes> infer(const TypeRules& rules, TSNode root, std::string_view source,
+std::unique_ptr<FileTypes> infer(const RuleIndex& index, TSNode root, std::string_view source,
                                  const InferOptions& options) {
+    if (ts_node_language(root) != index.language()) {
+        throw core::InvariantError("types::infer", "a tree of another grammar than the rules'",
+                                   "infer with the rule index of the tree's language");
+    }
+    const auto& rules = index.rules();
     auto out = std::make_unique<FileTypes>(rules, options.budget);
     detail::Checks checks;
-    detail::Generator generator(rules, source, out->solver_, out->sites_, checks, options.stop);
+    detail::Generator generator(index, source, out->solver_, out->sites_, checks, options.stop);
     out->cancelled_ = !generator.run(root);
     if (!out->exhausted() && !ts_node_has_error(root)) {
         detail::check(checks, out->solver_, rules, out->diagnostics_);

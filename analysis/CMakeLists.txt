@@ -106,6 +106,7 @@ add_library(ulsp_analysis STATIC
     src/types/members.cpp
     src/types/members_gen.cpp
     src/types/render.cpp
+    src/types/rule_index.cpp
     src/types/rules.cpp
     src/types/solver.cpp
     src/types/term.cpp)

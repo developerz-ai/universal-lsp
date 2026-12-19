@@ -6,6 +6,7 @@
 #define ULSP_ANALYSIS_TYPES_INFER_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/types/rule_index.hpp"
 #include "analysis/types/rules.hpp"
 #include "analysis/types/solver.hpp"
 
@@ -125,7 +126,7 @@ public:
     std::uint64_t steps() const noexcept { return solver_.steps(); }
 
 private:
-    friend std::unique_ptr<FileTypes> infer(const TypeRules&, TSNode, std::string_view,
+    friend std::unique_ptr<FileTypes> infer(const RuleIndex&, TSNode, std::string_view,
                                             const InferOptions&);
 
     std::vector<Reason> explain(TermId origin) const;
@@ -138,10 +139,11 @@ private:
     bool cancelled_ = false;
 };
 
-/// Generates and solves `root`'s constraints. Never throws on input: a
-/// construct the rules do not describe is unknown, a pathological file
-/// exhausts its budget.
-std::unique_ptr<FileTypes> infer(const TypeRules& rules, TSNode root, std::string_view source,
+/// Generates and solves `root`'s constraints through `index`, the language's
+/// shared rule index (builtin_rule_index). Never throws on input: a construct
+/// the rules do not describe is unknown, a pathological file exhausts its
+/// budget. Throws InvariantError when `root` is no tree of `index`'s grammar.
+std::unique_ptr<FileTypes> infer(const RuleIndex& index, TSNode root, std::string_view source,
                                  const InferOptions& options = {});
 
 } // namespace ulsp::analysis::types

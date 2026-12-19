@@ -1,0 +1,86 @@
+// A language's type rules, indexed against its grammar: each node type's rows
+// by grammar symbol, and the grammar's field ids by name — what the constraint
+// generator asks for several times per node.
+//
+// It depends on the plugin's rules and the grammar alone, so it is built once,
+// when the language's plugin loads (official_languages.cpp), and shared by
+// every file and thread that infers types in that language. Immutable after
+// construction: reading it takes no lock.
+#ifndef ULSP_ANALYSIS_TYPES_RULE_INDEX_HPP
+#define ULSP_ANALYSIS_TYPES_RULE_INDEX_HPP
+
+#include "analysis/support/strings.hpp"
+#include "analysis/types/rules.hpp"
+
+#include <tree_sitter/api.h>
+
+#include <cstdint>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::analysis::types {
+
+class RuleIndex {
+public:
+    /// What one node type's rows say, by where the node sits.
+    struct Rows {
+        /// The row outside annotations, or null.
+        const NodeRule* outside = nullptr;
+        /// The `annotation` row, or null.
+        const NodeRule* annotation = nullptr;
+    };
+
+    /// Throws InvariantError for a null `language`.
+    RuleIndex(TypeRules rules, const TSLanguage* language);
+    // Holds pointers into its own rules: never copied, never moved.
+    RuleIndex(const RuleIndex&) = delete;
+    RuleIndex& operator=(const RuleIndex&) = delete;
+    RuleIndex(RuleIndex&&) = delete;
+    RuleIndex& operator=(RuleIndex&&) = delete;
+    ~RuleIndex() = default;
+
+    const TypeRules& rules() const noexcept { return rules_; }
+
+    /// The grammar the index was built against: infer() reads only its trees.
+    const TSLanguage* language() const noexcept { return language_; }
+
+    Rows rows(TSNode n) const;
+    /// Every row of node type `type`, in the order the plugin lists them.
+    std::span<const NodeRule* const> all_rows(std::string_view type) const;
+    /// The grammar's id for field `name`; 0 when it has none.
+    TSFieldId field_id(std::string_view name) const;
+
+    /// Some `parameter` row is the instance (`method`): a class function
+    /// without one is static, and `Self` names the class.
+    bool instance_parameters() const noexcept { return instance_parameters_; }
+
+    /// Some `binding` row reads declarators (`names` without `values`).
+    bool declarator_rows() const noexcept { return declarator_rows_; }
+
+    /// How many indexes this process has built: one per loaded plugin, never
+    /// one per file (rule_index_test holds it).
+    static std::uint64_t built() noexcept;
+
+private:
+    Rows rows_named(std::string_view type) const;
+
+    TypeRules rules_;
+    const TSLanguage* language_;
+    StringMap<std::vector<const NodeRule*>> by_node_;
+    /// Indexed by TSSymbol.
+    std::vector<Rows> by_symbol_;
+    StringMap<TSFieldId> fields_;
+    bool instance_parameters_ = false;
+    bool declarator_rows_ = false;
+};
+
+/// The indexed rules for `language_id`, or null: the language has no Tier 3.
+/// Built with the language's plugin, loaded when one of its files is first
+/// extracted (analysis/official_languages.hpp). Thread-safe; the pointer is
+/// valid for the process. Throws PluginError when the plugin does not load.
+const RuleIndex* builtin_rule_index(std::string_view language_id);
+
+} // namespace ulsp::analysis::types
+
+#endif // ULSP_ANALYSIS_TYPES_RULE_INDEX_HPP

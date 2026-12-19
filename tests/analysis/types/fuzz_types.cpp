@@ -115,7 +115,7 @@ void constraints(const std::uint8_t* data, std::size_t size) {
 void source(std::uint8_t mode, const std::uint8_t* data, std::size_t size) {
     const auto* id = (mode & 2U) != 0 ? "lua" : "typescript";
     const auto* language = parse::LanguageRegistry::builtin().find(id);
-    const auto* rules = builtin_type_rules(id);
+    const auto* index = builtin_rule_index(id);
     const std::string_view text(reinterpret_cast<const char*>(data), size);
     auto tree = parse::parse({.language = language->ts_language(),
                               .bytes = text,
@@ -124,7 +124,7 @@ void source(std::uint8_t mode, const std::uint8_t* data, std::size_t size) {
                              {})
                     .value();
     const auto types =
-        infer(*rules, ts_tree_root_node(tree.get()), text, {.budget = kBudget, .stop = {}});
+        infer(*index, ts_tree_root_node(tree.get()), text, {.budget = kBudget, .stop = {}});
     (void)types->dump(text);
     for (const auto& s : types->sites()) {
         if (s.span.end > text.size() || s.span.begin > s.span.end) {

@@ -29,7 +29,7 @@ void Generator::declare_unknown(TSNode pattern, int depth) {
 
 std::vector<TSNode> Generator::declarators(TSNode n, const NodeRule& r) {
     std::vector<TSNode> out;
-    if (!declarator_rows_ || r.names.empty() || !r.values.empty()) {
+    if (!index_.declarator_rows() || r.names.empty() || !r.values.empty()) {
         return out;
     }
     for (const auto c : named(n)) {

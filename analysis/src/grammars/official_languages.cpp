@@ -46,7 +46,10 @@ std::unique_ptr<const OfficialLanguage> load(const OfficialRow& row) {
                  .imports = std::move(plugin.rules.imports),
                  .entrypoints = std::move(plugin.rules.entrypoints)};
     if (plugin.rules.types) {
-        out->types = types::from_plugin(*plugin.rules.types);
+        // Indexed against the grammar once, here: every file of the language shares it.
+        const auto* grammar = out->spec.grammar;
+        out->types.emplace(types::from_plugin(*plugin.rules.types),
+                           grammar == nullptr ? nullptr : grammar->language);
     }
     out->completion = std::move(plugin.rules.completion);
     return out;
@@ -92,13 +95,18 @@ bool has_builtin_type_rules(std::string_view language_id) noexcept {
     return row != nullptr && row->types;
 }
 
-const TypeRules* builtin_type_rules(std::string_view language_id) {
+const RuleIndex* builtin_rule_index(std::string_view language_id) {
     const auto* row = find_official_row(language_id);
     if (row == nullptr || !row->types) {
         return nullptr;
     }
     const auto& types = official_language(*row).types;
     return types ? &*types : nullptr;
+}
+
+const TypeRules* builtin_type_rules(std::string_view language_id) {
+    const auto* index = builtin_rule_index(language_id);
+    return index == nullptr ? nullptr : &index->rules();
 }
 
 } // namespace types

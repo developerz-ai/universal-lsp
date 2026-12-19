@@ -13,6 +13,7 @@
 
 #include "analysis/parse/ts_handles.hpp"
 #include "analysis/types/infer.hpp"
+#include "analysis/types/rule_index.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -100,7 +101,7 @@ void check(const Checks& checks, Solver& solver, const TypeRules& rules,
 
 class Generator {
 public:
-    Generator(const TypeRules& rules, std::string_view source, Solver& solver,
+    Generator(const RuleIndex& index, std::string_view source, Solver& solver,
               std::vector<Site>& sites, Checks& checks, const std::stop_token& stop);
 
     /// Walks the tree from `root`; false when cancelled.
@@ -135,11 +136,7 @@ private:
         bool ignore_returns = false;
     };
 
-    /// What one node type's rows say, by where the node sits.
-    struct Rows {
-        const NodeRule* outside = nullptr;
-        const NodeRule* annotation = nullptr;
-    };
+    using Rows = RuleIndex::Rows;
 
     // generator.cpp: statements, declarations, functions, classes.
     void visit(TSNode n, int depth);
@@ -223,11 +220,7 @@ private:
     TermId operation(TSNode n, int depth);
 
     // Helpers.
-    /// Resolves the grammar's node types and field names once per file: the
-    /// walk asks for a node's rows and fields several times per node.
-    void index_language(const TSLanguage* language);
-    Rows rows_named(std::string_view type) const;
-    Rows rows(TSNode n) const;
+    Rows rows(TSNode n) const { return index_.rows(n); }
 
     /// The node's row outside annotations, or null.
     const NodeRule* rule(TSNode n) const { return rows(n).outside; }
@@ -271,6 +264,7 @@ private:
     /// is a metatable class, else `T` itself.
     TermId self_of(TSNode object, TermId object_type);
 
+    const RuleIndex& index_;
     const TypeRules& rules_;
     std::string_view source_;
     Solver& solver_;
@@ -285,17 +279,8 @@ private:
     Arity last_arity_;
     bool cancelled_ = false;
     std::uintptr_t stack_base_ = 0; // stack_mark() of run()
-    /// Some `parameter` row is the instance (`method`): a class function
-    /// without one is static, and `Self` names the class.
-    bool instance_parameters_ = false;
-    /// Some `binding` row reads declarators (`names` without `values`).
-    bool declarator_rows_ = false;
     std::uint32_t visited_ = 0;
 
-    StringMap<std::vector<const NodeRule*>> by_node_;
-    /// Indexed by TSSymbol.
-    std::vector<Rows> by_symbol_;
-    StringMap<TSFieldId> fields_;
     /// named()'s, reset per call: one allocation per file.
     std::optional<parse::TreeCursor> cursor_;
     StringMap<bool> metatable_classes_;

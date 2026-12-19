@@ -3,6 +3,7 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <span>
 
 namespace ulsp::analysis::resolve {
 
@@ -80,62 +81,70 @@ bool Lookup::kotlin_extensions(std::string_view type, std::uint32_t enclosing,
                                std::string_view name, std::vector<SymRef>* out) {
     // One conservative rule, whatever the extension's file, visibility or imports: it
     // may be meant unless its receiver is proven another class than the value's.
-    const auto extensions = ws_.names.extensions(consult(name));
-    if (extensions.empty()) {
+    const auto* extensions = ws_.names.extensions(consult(name));
+    if (extensions == nullptr) {
         return false;
     }
-    // The value's own hierarchy, by name: a library type's is its name alone.
+    // The value's own hierarchy, by name (as spelled, and as the classes are called):
+    // a library type's is its name alone. A base not proven may be any receiver.
     constexpr std::size_t kMost = 16; // a hierarchy, not a cycle in broken source
-    std::vector<std::string_view> hierarchy{type.substr(type.rfind('.') + 1)};
-    bool open = false; // a base not proven: any named receiver may be it
+    std::vector<std::string_view> hierarchy{type.substr(type.rfind('.') + 1), "Any"};
+    bool open = false;
     auto p = Provenance::resolved;
     if (const auto cls = type_named(type, enclosing, p); cls && p == Provenance::resolved) {
         std::vector<SymRef> all{*cls};
         for (std::size_t i = 0; i < all.size(); ++i) {
             const auto& o = rec(all[i].file);
+            hierarchy.push_back(o.surface().str(o.surface().defs.name[all[i].def]));
             Lookup there(ws_, all[i].file, o.surface(), consulted_, stems_);
             for (const auto r : o.bases.find(all[i].def)) {
                 const auto base = all.size() < kMost ? there.proven_base(r) : std::nullopt;
                 open = open || !base;
                 if (base && std::ranges::find(all, *base) == all.end()) {
                     all.push_back(*base);
-                    const auto& f = rec(base->file).surface();
-                    hierarchy.push_back(f.str(f.defs.name[base->def]));
                 }
             }
         }
     }
-    // `fun C.m()` names its receiver: of the value's hierarchy, `Any`, or any where a
-    // base is not proven. Any other (`fun <T> Box<T>.m()`, one written in a class)
-    // may take any value.
-    const auto takes = [&](SymRef e) {
-        const auto& facts = rec(e.file).surface();
-        const auto q = facts.str(facts.defs.qualified_name[e.def]);
-        const auto parent = facts.defs.parent[e.def];
-        const auto parent_q = parent == extract::kNone
-                                  ? std::string_view{}
-                                  : facts.str(facts.defs.qualified_name[parent]);
-        const auto cut = q.rfind('.');
-        if (cut == std::string_view::npos || q.substr(0, cut) == parent_q || open) {
-            return true;
-        }
-        const auto receiver = q.substr(0, cut).substr(q.substr(0, cut).rfind('.') + 1);
-        return receiver == "Any" || std::ranges::find(hierarchy, receiver) != hierarchy.end();
-    };
     bool any = false;
     const std::size_t full = out == nullptr ? 0 : out->size() + kCandidateCap + 1;
-    for (const auto e : extensions) {
-        ++ws_.candidates_examined;
-        if (rec(e.file).family != self_.family || !takes(e)) {
-            continue;
+    // True when done: asked only whether (the first answers), or past the cap.
+    const auto take = [&](std::span<const SymRef> bucket) {
+        for (const auto e : bucket) {
+            ++ws_.candidates_examined;
+            if (rec(e.file).family != self_.family) {
+                continue;
+            }
+            any = true;
+            if (out == nullptr) {
+                return true;
+            }
+            out->push_back(e);
+            if (out->size() >= full) {
+                return true;
+            }
         }
-        any = true;
-        if (out == nullptr) {
-            return true; // asked only whether: the first answers
+        return false;
+    };
+    // Only the buckets of receivers the value may be: none scanned in vain.
+    if (take(extensions->any)) {
+        return any;
+    }
+    if (open) {
+        for (const auto& [receiver, bucket] : extensions->by_receiver) {
+            if (take(bucket)) {
+                return any;
+            }
         }
-        out->push_back(e);
-        if (out->size() >= full) {
-            break; // past the cap: no candidate set either way
+        return any;
+    }
+    std::ranges::sort(hierarchy);
+    hierarchy.erase(std::ranges::unique(hierarchy).begin(), hierarchy.end());
+    for (const auto receiver : hierarchy) {
+        const auto sid = ws_.strings.find(receiver);
+        const auto it = sid ? extensions->by_receiver.find(*sid) : extensions->by_receiver.end();
+        if (it != extensions->by_receiver.end() && take(it->second)) {
+            return any;
         }
     }
     return any;

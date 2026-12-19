@@ -35,6 +35,28 @@ std::span<const SymRef> refs_of(const FlatMap<Key, std::vector<SymRef>>& map, Ke
     return it == map.end() ? std::span<const SymRef>{} : std::span<const SymRef>(it->second);
 }
 
+/// The last name of the receiver `fun C.m()` is qualified by; empty when its
+/// qualified name says none (generic, a qualified path, written in a class).
+std::string_view extension_receiver(const extract::FileFacts& facts, std::uint32_t def) {
+    const auto q = facts.str(facts.defs.qualified_name[def]);
+    const auto parent = facts.defs.parent[def];
+    const auto parent_q = parent == extract::kNone ? std::string_view{}
+                                                   : facts.str(facts.defs.qualified_name[parent]);
+    const auto cut = q.rfind('.');
+    if (cut == std::string_view::npos || q.substr(0, cut) == parent_q) {
+        return {};
+    }
+    const auto receiver = q.substr(0, cut);
+    return receiver.substr(receiver.rfind('.') + 1);
+}
+
+/// The bucket of `extensions` the definition is in.
+std::vector<SymRef>& bucket_of(StringPool& strings, Extensions& extensions,
+                               const extract::FileFacts& facts, std::uint32_t def) {
+    const auto receiver = extension_receiver(facts, def);
+    return receiver.empty() ? extensions.any : extensions.by_receiver[strings.intern(receiver)];
+}
+
 std::uint64_t family_key(Sid family, Sid name) {
     return (std::uint64_t{family} << 32U) | name;
 }
@@ -81,7 +103,7 @@ bool nested_in_body(const extract::FileFacts& facts, std::uint32_t def) {
     return false;
 }
 
-void QualifiedNames::add(FileId file, const FileRecord& record) {
+void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& record) {
     if (!record.surface().package.empty()) {
         packages_[record.package].push_back(file);
     }
@@ -101,7 +123,8 @@ void QualifiedNames::add(FileId file, const FileRecord& record) {
             constants_[family_key(record.family, record.def_name[d])].push_back({file, d});
         }
         if ((defs.modifiers[d] & extract::modifier::receiver) != 0) {
-            extensions_[record.def_name[d]].push_back({file, d});
+            bucket_of(strings, extensions_[record.def_name[d]], record.surface(), d)
+                .push_back({file, d});
         }
     }
     for (const auto& f : record.folded) {
@@ -122,7 +145,7 @@ std::span<const SymRef> QualifiedNames::included(Sid name) const {
     return it == included_.end() ? std::span<const SymRef>{} : std::span<const SymRef>(it->second);
 }
 
-void QualifiedNames::remove(FileId file, const FileRecord& record) {
+void QualifiedNames::remove(StringPool& strings, FileId file, const FileRecord& record) {
     if (!record.surface().package.empty()) {
         const auto it = packages_.find(record.package);
         std::erase(it->second, file);
@@ -134,7 +157,22 @@ void QualifiedNames::remove(FileId file, const FileRecord& record) {
         erase_file(names_, record.def_name[d], file);
         erase_file(qnames_, record.def_qname[d], file);
         erase_refs(constants_, family_key(record.family, record.def_name[d]), file);
-        erase_refs(extensions_, record.def_name[d], file);
+        if (const auto it = extensions_.find(record.def_name[d]);
+            it != extensions_.end() &&
+            (record.surface().defs.modifiers[d] & extract::modifier::receiver) != 0) {
+            auto& ext = it->second;
+            const auto receiver = extension_receiver(record.surface(), d);
+            std::erase_if(bucket_of(strings, ext, record.surface(), d),
+                          [file](SymRef r) { return r.file == file; });
+            if (const auto b = receiver.empty() ? ext.by_receiver.end()
+                                                : ext.by_receiver.find(strings.intern(receiver));
+                b != ext.by_receiver.end() && b->second.empty()) {
+                ext.by_receiver.erase(b);
+            }
+            if (ext.by_receiver.empty() && ext.any.empty()) {
+                extensions_.erase(it);
+            }
+        }
     }
     for (const auto& f : record.folded) {
         erase_file(names_, f.name, file);
@@ -174,8 +212,9 @@ std::span<const SymRef> QualifiedNames::global_constants(Sid family, Sid name) c
     return refs_of(constants_, family_key(family, name));
 }
 
-std::span<const SymRef> QualifiedNames::extensions(Sid name) const {
-    return refs_of(extensions_, name);
+const Extensions* QualifiedNames::extensions(Sid name) const {
+    const auto it = extensions_.find(name);
+    return it == extensions_.end() ? nullptr : &it->second;
 }
 
 std::span<const FileId> QualifiedNames::in_package(Sid package) const {

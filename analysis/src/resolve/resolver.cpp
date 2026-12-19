@@ -82,7 +82,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     ws.rust.clear();
     const auto before = ws.records[id].live ? surface_of(ws, ws.records[id]) : FileSurface{};
     if (ws.records[id].live) {
-        ws.names.remove(id, ws.records[id]);
+        ws.names.remove(ws.strings, id, ws.records[id]);
         ws.cpp_names.remove(ws.strings, id, ws.records[id]);
     }
     auto next = build_record(ws, std::move(facts), path);
@@ -92,7 +92,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     // finds who included it through this file (dependents_of_includes).
     next.imports = std::move(ws.records[id].imports);
     ws.records[id] = std::move(next);
-    ws.names.add(id, ws.records[id]);
+    ws.names.add(ws.strings, id, ws.records[id]);
     ws.cpp_names.add(ws.strings, id, ws.records[id]);
     FlatSet<FileId> dirty;
     dependents_of_change(ws, id, before, existed, dirty);
@@ -127,7 +127,7 @@ FileId Resolver::restore(std::string_view path, std::shared_ptr<const FactsSourc
     }
     auto& rec = ws.records[id];
     rec = build_record(ws, std::move(facts), path);
-    ws.names.add(id, rec);
+    ws.names.add(ws.strings, id, rec);
     ws.cpp_names.add(ws.strings, id, rec);
     rec.imports = std::move(resolution.imports);
     index_imports(ws, rec);
@@ -204,7 +204,7 @@ void Resolver::remove(std::string_view path) {
         ws.reverse.dependents_of_name(name, dirty);
     }
     dependents_of_includes(ws, *id, dirty);
-    ws.names.remove(*id, rec);
+    ws.names.remove(ws.strings, *id, rec);
     ws.cpp_names.remove(ws.strings, *id, rec);
     ws.reverse.update(*id, rec.consulted, {});
     ws.reverse.update_stems(*id, rec.import_stems, {});

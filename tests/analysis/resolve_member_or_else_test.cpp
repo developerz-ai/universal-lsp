@@ -143,12 +143,23 @@ std::uint64_t caller_work(const Files& files, const std::string& extension, int 
            without.resolver().stats().candidates_examined;
 }
 
-// Whether one may apply stops at the first; the candidates stop one past the cap.
+// Whether one may apply stops at the first; the candidates stop one past the
+// cap; extensions of a receiver the value cannot be are never looked at.
 TEST(MemberOrElse, ExtensionsAreAskedForBoundedWork) {
-    const Files lib{{"Lib.kt", "class C { fun hit() {} }\n"}};
-    for (const auto* extension : {"fun Any.apply(block: () -> Unit) {}\n", "fun C.hit() {}\n"}) {
+    const Files lib{{"Lib.kt", "class C { fun hit() {} }\nclass D\n"}};
+    for (const auto* extension : {"fun Any.apply(block: () -> Unit) {}\n", "fun C.hit() {}\n",
+                                  "fun D.apply(block: () -> Unit) {}\n"}) {
         EXPECT_EQ(caller_work(lib, extension, 400), caller_work(lib, extension, 200)) << extension;
     }
+}
+
+// `import p.C as Alias`: a value of `Alias` is a C, which `fun C.apply` takes.
+TEST(MemberOrElse, AnAliasedTypeTakesItsClasssExtensions) {
+    const Files files{{"p/Lib.kt", "package p\nclass B { fun hit() {} }\nclass C { fun hit() {} }\n"
+                                   "fun C.apply(block: () -> Unit): B = B()\n"},
+                      {"App.kt", "import p.C as Alias\nimport p.apply\n"
+                                 "fun f(x: Alias) { x.apply { }.hit() }\n"}};
+    EXPECT_FALSE(claims(calls(files, "App.kt:f"), ".hit")) << calls(files, "App.kt:f");
 }
 
 // Kotlin picks between a member, an extension and the standard scope function

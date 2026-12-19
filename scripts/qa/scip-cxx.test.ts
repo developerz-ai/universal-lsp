@@ -115,6 +115,10 @@ describe("own_class: a class's own name inside its body", () => {
       'void m(C);',
       'static void m(C);',
       '$D:C#m().$m() { return sizeof(C); }',
+      // A built-in type's functional cast is no macro: bool, int and the rest.
+      '$D:C#m().$m() { return bool(sizeof(C)); }',
+      '$D:C#m().$m() { return unsigned(alignof(C)); }',
+      '$D:C#m().$m() { x = double(sizeof(C)); }',
     ]) {
       const certain = run(`class $D:C#$C {\n  ${body}\n};`, method, cls);
       expect(certain.adjustments.own_class).toBe(1);

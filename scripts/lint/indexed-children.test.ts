@@ -9,10 +9,17 @@ describe('indexed-children', () => {
       'analysis/src/a.cpp':
         'for (i = 0; i < n; ++i) {\n  f(ts_node_named_child(node, i));\n}\n' +
         'auto last = ts_node_child(node,\n    ts_node_child_count(node) - 1);\n',
-      'engine/src/b.cpp': 'const char* f = ts_node_field_name_for_child(n, k);\n',
+      'engine/src/b.cpp':
+        'const char* f = ts_node_field_name_for_child(n, k);\n' +
+        'const char* g = ts_node_field_name_for_named_child(n, k);\n',
     });
     const where = (await run(fx.root)).map((f) => `${f.file}:${f.line}`).sort();
-    expect(where).toEqual(['analysis/src/a.cpp:2', 'analysis/src/a.cpp:4', 'engine/src/b.cpp:1']);
+    expect(where).toEqual([
+      'analysis/src/a.cpp:2',
+      'analysis/src/a.cpp:4',
+      'engine/src/b.cpp:1',
+      'engine/src/b.cpp:2',
+    ]);
   });
 
   it('leaves literal indices, counts, prose and the tests alone', async () => {

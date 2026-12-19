@@ -1,6 +1,7 @@
 /**
- * `ts_node_child(node, i)`, `ts_node_named_child(node, i)` and
- * `ts_node_field_name_for_child(node, i)` count from the node's first child on
+ * `ts_node_child(node, i)`, `ts_node_named_child(node, i)`,
+ * `ts_node_field_name_for_child(node, i)` and
+ * `ts_node_field_name_for_named_child(node, i)` count from the node's first child on
  * every call: in a loop over `i` they cost O(children²). A C file of 8 000
  * comment lines (each a child of the root) took 0.7 s to read its functions;
  * nothing but a profile showed why.
@@ -20,7 +21,7 @@ import type { Finding } from '../lib/guard.ts';
 import { stripComments } from './no-subprocess.ts';
 
 const SCAN = '{engine,analysis,daemon,cli}/**/*.{c,cc,cpp,h,hpp}';
-const CALL = /\b(ts_node_child|ts_node_named_child|ts_node_field_name_for_child)\s*\(/g;
+const CALL = /\b(ts_node_child|ts_node_named_child|ts_node_field_name_for(?:_named)?_child)\s*\(/g;
 const LITERAL = /^\s*\d+[uU]?\s*$/;
 const HELPER = 'analysis/include/analysis/parse/children.hpp';
 

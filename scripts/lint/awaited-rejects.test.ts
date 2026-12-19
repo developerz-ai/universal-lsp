@@ -30,6 +30,40 @@ describe('awaited-rejects', () => {
     expect(unawaited(text)).toEqual([]);
   });
 
+  it('reads past a bracket inside a string, a template, a regex or a comment', () => {
+    const text = [
+      `${E}(load(')')).rejects.toThrow();`,
+      `${E}(load("(")).rejects.toThrow();`,
+      `${E}(load(\`)\${x}\`)).rejects.toThrow();`,
+      `${E}(match(/\\)/)).rejects.toThrow();`,
+      `${E}(load(/* ) */ a)).rejects.toThrow();`,
+    ].join('\n');
+    expect(unawaited(text)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('passes an assertion written in a comment or a string', () => {
+    const text = [
+      `// ${E}(load()).rejects.toThrow('x');`,
+      `/* ${E}(load()).resolves.toBe(1); */`,
+      `const doc = '${E}(load()).rejects.toThrow()';`,
+      `const tpl = \`${E}(load()).resolves.toBe(1)\`;`,
+    ].join('\n');
+    expect(unawaited(text)).toEqual([]);
+  });
+
+  it('passes assertions inside an awaited or returned Promise.all', () => {
+    const text = [
+      `await Promise.all([${E}(p).resolves.toBe(1), ${E}(q).rejects.toThrow()]);`,
+      'await Promise.allSettled([',
+      `  ${E}(p).resolves.toBe(1),`,
+      ']);',
+      `return Promise.all([${E}(p).resolves.toBe(1)]);`,
+      `Promise.all([${E}(p).resolves.toBe(1)]);`,
+      `await f([${E}(p).resolves.toBe(1)]);`,
+    ].join('\n');
+    expect(unawaited(text)).toEqual([6, 7]);
+  });
+
   it('scans every test file under scripts/ and bench/', async () => {
     const fx = await fixture({
       'scripts/lib/a.test.ts': `${E}(p).rejects.toThrow('x');\n`,

@@ -58,6 +58,26 @@ describe('rawReleases', () => {
     }
   });
 
+  // A condition's lock is over with its statement: a raw mutex of the same name, later in the
+  // same function, is flagged. Each control statement with an init-statement alike.
+  it('drops a condition lock when its statement ends, in the same function', () => {
+    for (const statement of [
+      'if (std::unique_lock held(other); ok) {}',
+      'if (std::unique_lock held(other); ok) {\n  } else {\n    held.unlock();\n  }',
+      'if (std::unique_lock held(other); ok)\n    held.unlock();',
+      'if (std::unique_lock held(other); ok)\n    f();\n  else\n    held.unlock();',
+      'while (std::unique_lock held{other}) {\n    held.unlock();\n  }',
+      'for (std::unique_lock held(other); ok;) {\n    held.unlock();\n  }',
+      'switch (std::unique_lock held(other); n) {\n  case 1:\n    held.unlock();\n  }',
+    ]) {
+      const text = `void g(std::mutex& held) {\n  ${statement}\n  held.lock();\n}\n`;
+      expect({ text, found: rawReleases(text) }).toEqual({
+        text,
+        found: [{ line: text.split('\n').length - 2, call: 'lock', code: 'held.lock();' }],
+      });
+    }
+  });
+
   // #256: a declaration over two lines kept every later line one line behind.
   it('keeps its lines when a lock is declared over two', () => {
     for (const declaration of [

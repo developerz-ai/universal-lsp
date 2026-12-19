@@ -5,6 +5,8 @@
 #include "analysis/parse/ts_handles.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <iterator>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -90,6 +92,20 @@ TypeParameters::Scopes TypeParameters::collect(TSNode root) const {
             }
         }
     }
+    // Disjoint and in order, for a binary search: nodes nest or do not meet, and
+    // a declaration inside another of the same name adds nothing.
+    for (auto& [name, ranges] : scopes) {
+        std::ranges::sort(ranges);
+        std::size_t kept = 0;
+        for (const auto& r : ranges) {
+            if (kept > 0 && r.first < ranges[kept - 1].second) {
+                ranges[kept - 1].second = std::max(ranges[kept - 1].second, r.second);
+            } else {
+                ranges[kept++] = r;
+            }
+        }
+        ranges.resize(kept);
+    }
     return scopes;
 }
 
@@ -103,8 +119,11 @@ bool TypeParameters::declares(TSNode type, std::string_view name) {
         return false;
     }
     const auto begin = ts_node_start_byte(type);
-    return std::ranges::any_of(found->second,
-                               [&](const auto& r) { return r.first <= begin && begin < r.second; });
+    const auto& ranges = found->second;
+    // The last range starting at or before `begin`: the only one that can hold it.
+    const auto after =
+        std::ranges::upper_bound(ranges, begin, {}, &Scopes::mapped_type::value_type::first);
+    return after != ranges.begin() && begin < std::prev(after)->second;
 }
 
 } // namespace ulsp::analysis::extract::detail

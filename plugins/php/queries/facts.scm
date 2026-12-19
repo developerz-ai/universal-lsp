@@ -153,7 +153,8 @@
   (expression_statement
     (function_call_expression
       function: (name) @_d
-      arguments: (arguments . (argument !name (string (string_content) @name))))
+      arguments: (arguments
+        . (argument !name [(string (string_content) @name) (encapsed_string . (string_content) @name .)])))
     @definition.constant))
   (#eq? @_d "define")
   (#eq? @_ns "")
@@ -164,7 +165,8 @@
     (function_call_expression
       function: (name) @_d
       arguments: (arguments
-        (argument name: (name) @_n (string (string_content) @name))))
+        (argument name: (name) @_n
+          [(string (string_content) @name) (encapsed_string . (string_content) @name .)])))
     @definition.constant))
   (#eq? @_d "define")
   (#eq? @_n "constant_name")

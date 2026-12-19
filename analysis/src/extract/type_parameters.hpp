@@ -27,7 +27,8 @@ public:
     [[nodiscard]] bool declares(TSNode type, std::string_view name);
 
 private:
-    /// Byte ranges of the declarations that list a name, by that name.
+    /// Byte ranges of the declarations that list a name, by that name: sorted,
+    /// disjoint, so a reference costs a binary search however many there are.
     using Scopes =
         std::unordered_map<std::string, std::vector<std::pair<std::uint32_t, std::uint32_t>>>;
 

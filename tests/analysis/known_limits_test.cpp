@@ -30,11 +30,17 @@ TEST(KnownLimits, AFunctionCalledAtOnceSeesNoLaterAssignment) {
     };
     for (const std::string now :
          {"  run();\n", "  (() => run())();\n", "  (function () { run(); })();\n",
-          "  (() => { (() => run())(); })();\n", "  (async () => { run(); })();\n"}) {
+          "  (() => { (() => run())(); })();\n", "  (async () => { run(); })();\n",
+          "  (async () => { run(); (async () => { await 0; })(); })();\n"}) {
         EXPECT_FALSE(calls(now)) << now;
     }
+    // An async function that awaits goes on later; a generator's body runs at `next()`.
     for (const std::string later : {"  const f = () => run();\n", "  setTimeout(() => run());\n",
-                                    "  (() => () => run())();\n", "  wrap(() => run())();\n"}) {
+                                    "  (() => () => run())();\n", "  wrap(() => run())();\n",
+                                    "  (async () => { await 0; run(); })();\n",
+                                    "  (async function () { await 0; run(); })();\n",
+                                    "  (async () => { for await (const x of xs) {} run(); })();\n",
+                                    "  (function* () { run(); })();\n"}) {
         EXPECT_TRUE(calls(later)) << later;
     }
 }

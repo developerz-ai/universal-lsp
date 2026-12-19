@@ -1,0 +1,61 @@
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2022760Z ^[[36;1mfor corpus in $CORPORA; do^[[0m
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2023293Z ^[[36;1m  bun run scripts/perf/gate.ts "tmp/perf/$corpus.json" "bench/baselines/$corpus.json" || status=1^[[0m
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2023809Z ^[[36;1mdone^[[0m
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2024037Z ^[[36;1mexit "$status"^[[0m
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2059754Z shell: /usr/bin/bash -e {0}
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2060028Z env:
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2060499Z   CPM_SOURCE_CACHE: ~/.cache/CPM
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2060798Z   CORPORA: ripgrep django
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2061053Z ##[endgroup]
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2248243Z ### perf: ripgrep
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2248582Z 
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2249207Z | metric | baseline | measured | delta | tolerance | verdict |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2250505Z | --- | --- | --- | --- | --- | --- |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2251473Z | cache_mb | 1.47 | 1.42 | -3.4% | ±5% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2252467Z | cache_ratio | 0.487 | 0.47 | -3.5% | ±5% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2253166Z | cache_growth_mb | 0.26 | 0.27 | +3.8% | ±50% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2253969Z | cold_init_rss_mb | 96 | 69.6 | -27.5% | ±15% | improved (re-pin) |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2255117Z | warm_search_rss_mb | 44 | 18.4 | -58.2% | ±15% | improved (re-pin) |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2256009Z | answers_anon_mb | 1.9 | 1.3 | -31.6% | ±20% | improved (re-pin) |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2256765Z | live_anon_mb | 8.3 | 6.9 | -16.9% | ±20% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2257494Z | live_anon_mb_per_mloc | 120.8 | 117.4 | -2.8% | ±20% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2258229Z | cold_init_ms | 581.9 | 580.5 | -0.2% | ±50% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2258977Z | noop_sync_ms | 24.4 | 9.3 | -61.9% | ±50% | improved (re-pin) |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2259823Z | warm_search_ms | 28.5 | 12.4 | -56.5% | ±50% | improved (re-pin) |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2260908Z | warm_impact_ms | 27.4 | 10.8 | -60.6% | ±50% | improved (re-pin) |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2261682Z | edit_sync_ms | 103.2 | 90.3 | -12.5% | ±50% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2262420Z | settle_p50_ms | 4.09 | 6.25 | +52.8% | ±50% | regressed |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2263118Z | binary_mb | 88.32 | 91.96 | +4.1% | ±5% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2263786Z | warm_open_ms | 0.9 | 1.3 | +44.4% | ±100% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2264508Z | relations_p99_ms | 0.19 | 0.13 | -31.6% | ±200% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2265240Z | impact_p99_ms | 0.32 | 0.13 | -59.4% | ±200% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2265668Z | explore_p99_ms | 11.02 | 10.75 | -2.5% | ±200% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2266125Z | search_exact_p99_ms | 0.004 | 0.003 | -25.0% | ±200% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2266723Z | search_fuzzy_p99_ms | 5.008 | 3.061 | -38.9% | ±50% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2267605Z perf gate: a metric regressed past its tolerance or its target, or is missing, against bench/baselines/ripgrep.json. Find the commit (the release trend), fix it, or re-pin in a PR that says why.
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2329713Z ### perf: django
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2329984Z 
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2330486Z | metric | baseline | measured | delta | tolerance | verdict |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2331132Z | --- | --- | --- | --- | --- | --- |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2331724Z | cache_mb | 19.88 | 20.35 | +2.4% | ±5% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2332223Z | cache_ratio | 0.451 | 0.462 | +2.4% | ±5% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2332931Z | cache_growth_mb | 4.67 | 5.07 | +8.6% | ±50% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2333653Z | cold_init_rss_mb | 228.1 | 199.6 | -12.5% | ±15% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2334492Z | warm_search_rss_mb | 77.4 | 61.1 | -21.1% | ±15% | improved (re-pin) |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2335302Z | answers_anon_mb | 8.1 | 7.5 | -7.4% | ±20% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2335990Z | live_anon_mb | 71.5 | 70.8 | -1.0% | ±20% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2336729Z | live_anon_mb_per_mloc | 145.7 | 144.3 | -1.0% | ±20% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2337473Z | cold_init_ms | 3011.2 | 3265.7 | +8.5% | ±50% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2338149Z | noop_sync_ms | 85.1 | 69.4 | -18.4% | ±50% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2339096Z | warm_search_ms | 106.8 | 89 | -16.7% | ±50% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2339819Z | warm_impact_ms | 106.7 | 82.3 | -22.9% | ±50% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2340699Z | edit_sync_ms | 465.2 | 571.8 | +22.9% | ±50% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2341448Z | settle_p50_ms | 21.3 | 13.42 | -37.0% | ±50% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2342124Z | binary_mb | 88.32 | 91.96 | +4.1% | ±5% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2342776Z | warm_open_ms | 12.9 | 12.2 | -5.4% | ±100% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2343514Z | relations_p99_ms | 3.94 | 0.34 | -91.4% | ±200% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2343951Z | impact_p99_ms | 0.65 | 0.19 | -70.8% | ±200% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2344373Z | explore_p99_ms | 26.8 | 65.27 | +143.5% | ±200% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2344806Z | cold_init_ms_per_mloc | 6137 | 6655 | +8.4% | ±50% | ok |
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2362451Z ##[error]Process completed with exit code 1.
+Indexer bench	UNKNOWN STEP	2026-12-19T00:27:17.2455790Z ##[group]Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

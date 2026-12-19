@@ -5,6 +5,7 @@
  */
 import { COMMANDS as DEV } from './dev.ts';
 import { cli } from './lib/cli.ts';
+import { COMMANDS as PR } from './pr.ts';
 import { COMMANDS as QA } from './qa/main.ts';
 
 export const CATALOG: Array<[string, string]> = [
@@ -19,6 +20,8 @@ export const CATALOG: Array<[string, string]> = [
     'before a release: fuzz, soak, TSan, SCIP, corpus smoke. Hours; no workflow runs them',
   ],
   ['bin/fmt [--check] [files...]', 'clang-format every C/C++ source'],
+  // A pull request's review round, through gh: threads → template → reply, wait, ci, merge.
+  ...PR.map(({ usage, about }): [string, string] => [usage, about]),
   ['bun run scripts/lint/index.ts', 'repo guards only'],
   ['bun test scripts/', "the guards' own tests + the change detector's"],
   [

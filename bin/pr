@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Work a pull request's review round through gh: threads → template → reply, wait, ci, merge.
+# The commands are in scripts/pr.ts; `bin/pr --help` lists them and the exit codes.
+# No `cd`: a replies file argument (`bin/pr reply 12 replies.tsv`) is relative to where you are.
+set -euo pipefail
+exec bun run "$(dirname "${BASH_SOURCE[0]}")/../scripts/pr.ts" "$@"

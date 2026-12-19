@@ -1,0 +1,330 @@
+import { describe, expect, it } from 'bun:test';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import type { Repo } from './lib/gh.ts';
+import { type Answer, failure, fakeGh, graphqlWith } from './lib/gh-fake.ts';
+import { EXIT, merge, POLL_MS, wait } from './lib/pr-checks.ts';
+import { ciReport } from './lib/pr-ci.ts';
+import { main } from './pr.ts';
+
+const REPO: Repo = { owner: 'acme', name: 'widget', slug: 'acme/widget' };
+const HEAD = 'a'.repeat(40);
+const OTHER = 'b'.repeat(40);
+
+const run = (name: string, conclusion: string | null = 'success', status = 'completed') => ({
+  __typename: 'CheckRun',
+  name,
+  status: status.toUpperCase(),
+  conclusion: conclusion?.toUpperCase() ?? null,
+});
+const GREEN = [run('Build'), run('developerz.ai review'), run('Aggregate CI')];
+
+interface World {
+  head?: string;
+  mergeState?: string;
+  checks?: unknown[];
+  threads?: Array<{ id: string; resolved?: boolean }>;
+  runs?: unknown[];
+  jobs?: Record<string, unknown[]>;
+  log?: string;
+}
+
+/** gh as GitHub would answer it, for a PR whose state `world` (or a function per poll) holds. */
+function github(world: World | (() => World)) {
+  return (args: string[]): Answer => {
+    const w = typeof world === 'function' ? world() : world;
+    const joined = args.join(' ');
+    if (joined.startsWith('repo view')) return 'acme/widget\n';
+    if (joined.startsWith('pr view') && joined.includes('statusCheckRollup'))
+      return {
+        state: 'OPEN',
+        headRefOid: w.head ?? HEAD,
+        mergeStateStatus: w.mergeState ?? 'CLEAN',
+        statusCheckRollup: w.checks ?? GREEN,
+      };
+    if (joined.startsWith('pr view')) return { headRefOid: w.head ?? HEAD };
+    if (graphqlWith(args, 'reviewThreads'))
+      return {
+        data: {
+          repository: {
+            pullRequest: {
+              reviewThreads: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: (w.threads ?? []).map(({ id, resolved = false }) => ({
+                  id,
+                  isResolved: resolved,
+                  path: 'a.cpp',
+                  line: 1,
+                  originalLine: 1,
+                  opening: { nodes: [{ body: `finding ${id}` }] },
+                  latest: { nodes: [{ body: `finding ${id}`, viewerDidAuthor: false }] },
+                })),
+              },
+            },
+          },
+        },
+      };
+    if (graphqlWith(args, 'mutation')) return { data: { done: {} } };
+    if (joined.includes('/actions/runs?head_sha='))
+      return { total_count: (w.runs ?? []).length, workflow_runs: w.runs ?? [] };
+    const jobs = /actions\/runs\/(\d+)\/jobs/.exec(joined)?.[1];
+    if (jobs !== undefined) {
+      const list = w.jobs?.[jobs] ?? [];
+      return { total_count: list.length, jobs: list };
+    }
+    if (joined.startsWith('run view')) return w.log ?? '';
+    if (joined.startsWith('pr merge') || joined.startsWith('run rerun')) return '';
+    throw new Error(`unexpected gh ${joined}`);
+  };
+}
+
+const called = (calls: string[][], start: string) =>
+  calls.filter((args) => args.join(' ').startsWith(start));
+
+describe('bin/pr wait', () => {
+  it('exits with its own code when the head moves', async () => {
+    const fake = fakeGh(github({ head: OTHER, checks: [run('Build', null, 'in_progress')] }));
+    const code = await wait(fake.deps, REPO, 7, { sha: HEAD, timeoutMs: 3_600_000 });
+    expect(code).toBe(EXIT.headMoved);
+    expect(fake.out).toEqual([`HEAD MOVED: #7 is at ${OTHER} now, not ${HEAD}`]);
+  });
+
+  it('polls every minute until every check ended and the review spoke, then reports', async () => {
+    let polls = 0;
+    const fake = fakeGh(
+      github(() =>
+        polls++ < 2
+          ? { checks: [run('Build'), run('developerz.ai review', null, 'queued')] }
+          : { threads: [{ id: 'T1' }] },
+      ),
+    );
+    const code = await wait(fake.deps, REPO, 7, { timeoutMs: 3_600_000 });
+    expect(fake.slept).toEqual([POLL_MS, POLL_MS]);
+    expect(fake.out).toEqual([
+      'OPEN THREADS: 1',
+      'T1 a.cpp:1',
+      '   finding T1',
+      `MERGE STATE CLEAN ${HEAD}`,
+    ]);
+    expect(code).toBe(EXIT.refused);
+  });
+
+  it('stops at a failed aggregate, and prints what is not green with the ci digest', async () => {
+    const fake = fakeGh(
+      github({
+        checks: [
+          run('Unit', 'failure'),
+          run('Aggregate CI', 'failure'),
+          run('Slow', null, 'in_progress'),
+        ],
+        runs: [{ id: 11, name: 'CI', status: 'completed', conclusion: 'failure', html_url: 'u' }],
+        jobs: {
+          '11': [
+            { id: 5, name: 'Unit', status: 'completed', conclusion: 'failure', html_url: 'j' },
+          ],
+        },
+        log: 'CI\tTest\t2026-01-01T00:00:00Z ✖  `ctest --preset dev` exited 8\n',
+      }),
+    );
+    const code = await wait(fake.deps, REPO, 7, { sha: HEAD, timeoutMs: 60_000 });
+    expect(code).toBe(EXIT.refused);
+    expect(fake.slept).toEqual([]);
+    expect(fake.out).toContain('NOT GREEN Unit COMPLETED FAILURE');
+    expect(fake.out).toContain('NOT GREEN Slow IN_PROGRESS -');
+    expect(fake.out).toContain('✖ CI / Unit — failure — j');
+    expect(fake.out).toContain('   ✖  `ctest --preset dev` exited 8');
+  });
+
+  it('times out with its own code', async () => {
+    const fake = fakeGh(github({ checks: [run('Build', null, 'queued')] }));
+    expect(await wait(fake.deps, REPO, 7, { timeoutMs: 3 * POLL_MS })).toBe(EXIT.timedOut);
+    expect(fake.slept).toHaveLength(3);
+  });
+});
+
+describe('bin/pr merge', () => {
+  it('refuses when the merge state is not CLEAN, and merges nothing', async () => {
+    const fake = fakeGh(github({ mergeState: 'BLOCKED' }));
+    expect(await merge(fake.deps, REPO, 7, { wait: false, timeoutMs: 0 })).toBe(EXIT.refused);
+    expect(fake.out).toEqual(['NOT MERGING #7: merge state is BLOCKED, not CLEAN']);
+    expect(called(fake.calls, 'pr merge')).toEqual([]);
+  });
+
+  it('refuses while a thread is open, even when CLEAN', async () => {
+    const fake = fakeGh(github({ threads: [{ id: 'T1' }, { id: 'T2', resolved: true }] }));
+    expect(await merge(fake.deps, REPO, 7, { wait: false, timeoutMs: 0 })).toBe(EXIT.refused);
+    expect(fake.out.at(-1)).toBe('NOT MERGING #7: 1 review thread(s) open');
+    expect(called(fake.calls, 'pr merge')).toEqual([]);
+  });
+
+  it('squash-merges a CLEAN PR at exactly its head', async () => {
+    const fake = fakeGh(github({}));
+    expect(await merge(fake.deps, REPO, 7, { wait: false, timeoutMs: 0 })).toBe(EXIT.ok);
+    expect(called(fake.calls, 'pr merge')).toEqual([
+      ['pr', 'merge', '7', '--repo', 'acme/widget', '--squash', '--match-head-commit', HEAD],
+    ]);
+  });
+
+  it('--wait polls until CLEAN, then merges', async () => {
+    const polls = () => called(fake.calls, 'pr view').length;
+    const fake = fakeGh(github(() => (polls() <= 2 ? { mergeState: 'BLOCKED' } : {})));
+    expect(await merge(fake.deps, REPO, 7, { wait: true, timeoutMs: 3_600_000 })).toBe(EXIT.ok);
+    expect(fake.slept).toEqual([POLL_MS, POLL_MS]);
+    expect(called(fake.calls, 'pr merge')).toHaveLength(1);
+  });
+
+  it('--wait stops at a failed check instead of waiting for CLEAN', async () => {
+    const fake = fakeGh(github({ mergeState: 'BLOCKED', checks: [run('Unit', 'failure')] }));
+    expect(await merge(fake.deps, REPO, 7, { wait: true, timeoutMs: 3_600_000 })).toBe(
+      EXIT.refused,
+    );
+    expect(fake.out).toEqual(['NOT MERGING #7: check(s) failed: Unit FAILURE']);
+    expect(fake.slept).toEqual([]);
+  });
+});
+
+describe('bin/pr ci', () => {
+  const world = (status = 'completed'): World => ({
+    runs: [
+      {
+        id: 11,
+        name: 'Micro',
+        status,
+        conclusion: status === 'completed' ? 'failure' : null,
+        html_url: 'r11',
+      },
+      { id: 12, name: 'CI', status: 'completed', conclusion: 'success', html_url: 'r12' },
+    ],
+    jobs: {
+      '11': [
+        { id: 5, name: 'Micro gate', status: 'completed', conclusion: 'failure', html_url: 'j5' },
+        { id: 6, name: 'Build', status: 'completed', conclusion: 'success', html_url: 'j6' },
+      ],
+      '12': [{ id: 7, name: 'Unit', status: 'completed', conclusion: 'success', html_url: 'j7' }],
+    },
+    log: readFileSync(join(import.meta.dir, 'fixtures/ci-logs/micro-gate.log'), 'utf8'),
+  });
+
+  it("digests each failed job of the head's runs and saves the re-pin block", async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ulsp-pr-ci-'));
+    try {
+      const fake = fakeGh(github(world()));
+      expect(await ciReport(fake.deps, REPO, 7, { rerun: false, saveDir: dir })).toBe(1);
+      expect(fake.calls[1]).toEqual([
+        'api',
+        `repos/acme/widget/actions/runs?head_sha=${HEAD}&per_page=100`,
+      ]);
+      expect(called(fake.calls, 'run view')).toEqual([
+        ['run', 'view', '11', '--repo', 'acme/widget', '--job', '5', '--log-failed'],
+      ]);
+      expect(fake.out[0]).toBe(`CI on ${HEAD}: 2 workflow run(s), 1 failed, 0 still running`);
+      expect(fake.out).toContain('✖ Micro / Micro gate — failure — j5');
+      expect(fake.out).toContain(
+        '   | types_python.allocs | 89023 | 13524 | -84.8% | ±2% | improved (re-pin) |',
+      );
+      const saved = join(dir, '11-5-repin-1.json');
+      expect(fake.out.at(-1)).toBe(
+        `   re-pin block saved: ${saved}; to apply: cp ${saved} bench/baselines/micro.json`,
+      );
+      expect(JSON.parse(readFileSync(saved, 'utf8')).corpus).toBe('micro');
+      expect(called(fake.calls, 'run rerun')).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('--rerun-failed reruns a finished run and refuses one still running', async () => {
+    const done = fakeGh(github({ ...world(), log: '' }));
+    await ciReport(done.deps, REPO, 7, { rerun: true, sha: OTHER });
+    expect(called(done.calls, 'run rerun')).toEqual([
+      ['run', 'rerun', '11', '--repo', 'acme/widget', '--failed'],
+    ]);
+    const running = fakeGh(github({ ...world('in_progress'), log: '' }));
+    await ciReport(running.deps, REPO, 7, { rerun: true, sha: OTHER });
+    expect(called(running.calls, 'run rerun')).toEqual([]);
+    expect(running.out.at(-1)).toContain('NOT RERUN Micro (11): still in_progress');
+  });
+
+  it('--full prints one whole job log, cleaned', async () => {
+    const fake = fakeGh(github({ ...world(), log: 'CI\tStep\t2026-01-01T00:00:00Z hello\n' }));
+    expect(await ciReport(fake.deps, REPO, 7, { rerun: false, full: 'Unit' })).toBe(0);
+    expect(called(fake.calls, 'run view')).toEqual([
+      ['run', 'view', '12', '--repo', 'acme/widget', '--job', '7', '--log'],
+    ]);
+    expect(fake.out).toEqual(['hello', '']);
+  });
+});
+
+describe('bin/pr main', () => {
+  const withFile = async (text: string, argv: (file: string) => string[], world: World) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ulsp-pr-'));
+    try {
+      writeFileSync(join(dir, 'replies'), text);
+      const fake = fakeGh(github(world));
+      return { fake, code: await main(argv(join(dir, 'replies')), fake.deps) };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('reply refuses a bogus id before posting anything, also in a dry run', async () => {
+    const { fake, code } = await withFile(
+      'T1\tfixed\nPRRT_bogus\tthanks\n',
+      (file) => ['reply', '7', file, '--dry-run'],
+      { threads: [{ id: 'T1' }] },
+    );
+    expect(code).toBe(EXIT.refused);
+    expect(fake.err[0]).toBe('✖  line 2: PRRT_bogus is not a review thread of PR #7');
+    expect(fake.calls.some((args) => graphqlWith(args, 'mutation'))).toBe(false);
+  });
+
+  it('reply posts and resolves, prints the summary, exits 1 when one failed', async () => {
+    const { fake, code } = await withFile(
+      'T1\tfixed\nT2\talso\nT3\tdone\n',
+      (file) => ['reply', '7', file, '--repo', 'acme/widget'],
+      { threads: [{ id: 'T1' }, { id: 'T2' }, { id: 'T3', resolved: true }] },
+    );
+    expect(code).toBe(EXIT.ok);
+    expect(fake.out.at(-1)).toBe('2 posted+resolved, 1 skipped, 0 failed');
+    expect(called(fake.calls, 'repo view')).toEqual([]);
+
+    const broken = fakeGh((args) =>
+      graphqlWith(args, 'addPullRequest') && args.includes('t=T2')
+        ? failure('GraphQL: something forbidden')
+        : github({ threads: [{ id: 'T1' }, { id: 'T2' }] })(args),
+    );
+    const dir = mkdtempSync(join(tmpdir(), 'ulsp-pr-'));
+    try {
+      writeFileSync(join(dir, 'r'), 'T1\tfixed\nT2\talso\n');
+      expect(await main(['reply', '7', join(dir, 'r')], broken.deps)).toBe(EXIT.failed);
+      expect(broken.out).toContain('1 posted+resolved, 0 skipped, 1 failed');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("shows gh's stderr and exits 1 when gh fails", async () => {
+    const fake = fakeGh(() => failure('gh: Could not resolve to a Repository', 1));
+    expect(await main(['threads', '7'], fake.deps)).toBe(EXIT.failed);
+    expect(fake.err[0]).toContain('gh repo view --json nameWithOwner');
+    expect(fake.err[0]).toContain('Could not resolve to a Repository');
+  });
+
+  it('threads --template writes the replies skeleton and refuses to overwrite one', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ulsp-pr-'));
+    try {
+      const file = join(dir, 'replies');
+      const fake = fakeGh(github({ threads: [{ id: 'T1' }, { id: 'T2', resolved: true }] }));
+      expect(await main(['threads', '7', '--template', file], fake.deps)).toBe(EXIT.ok);
+      expect(readFileSync(file, 'utf8')).toContain('# a.cpp:1 — finding T1\nT1\t\n');
+      expect(readFileSync(file, 'utf8')).not.toContain('T2');
+      expect(fake.out[0]).toBe('OPEN THREADS: 1');
+      expect(await main(['threads', '7', '--template', file], fake.deps)).toBe(EXIT.failed);
+      expect(fake.err.at(-1)).toContain('exists; delete it or name another file');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

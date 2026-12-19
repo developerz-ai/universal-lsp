@@ -25,6 +25,7 @@ describe('whole-source-rfind', () => {
     const fx = await fixture({
       'analysis/src/a.cpp':
         "auto n = source.rfind('\\n', at);\nauto s = text.rfind('\\\\');\n" +
+        "auto m = source.rfind( '\\n', at);\nauto k = text.rfind(\n    '/');\n" +
         'auto c = path.rfind("::");\nauto d = my_source.rfind(name);\n' +
         '// source.rfind(receiver) scans forward on libc++\n',
       'tests/analysis/a_test.cpp': 'source.rfind(name);\n',

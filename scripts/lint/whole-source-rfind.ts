@@ -24,7 +24,9 @@ import { stripComments } from './no-subprocess.ts';
 const SCAN = '{analysis,engine}/{src,include}/**/*.{c,cc,cpp,h,hpp}';
 const CHAR_NEEDLE = String.raw`'(?:[^'\\]|\\[^']+)'\s*[,)]`;
 const BANNED = new RegExp(
-  String.raw`\b(source_?|text_?|contents?)\s*(?:\.|->)\s*rfind\s*\(\s*(?!${CHAR_NEEDLE})`,
+  // `(?=(\s*))\2` takes the blanks whole: no backtracking into them lets a
+  // blank stand where the needle's quote should.
+  String.raw`\b(source_?|text_?|contents?)\s*(?:\.|->)\s*rfind\s*\((?=(\s*))\2(?!${CHAR_NEEDLE})`,
   'g',
 );
 

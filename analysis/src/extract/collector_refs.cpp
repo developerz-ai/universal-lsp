@@ -159,9 +159,13 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                                : std::nullopt;
         const bool elsewhere = block && block->begin >= rows.ranges[stack.back()].bytes.begin;
         const bool owned = !stack.empty() && !r.unnamed && !r.singleton && !in_method && !elsewhere;
-        // In a method, or outside any class, no singleton class is the one around.
-        const bool singleton =
-            r.singleton && !stack.empty() && owns_members(rows.kept[stack.back()]->kind);
+        // In a method, or outside any class, no singleton class is the one around;
+        // nor in a block whose `self` is something else (`Class.new { extend M }`).
+        const bool singleton = r.singleton && !stack.empty() && !elsewhere &&
+                               owns_members(rows.kept[stack.back()]->kind);
+        // There M is named, and that is all: no definition has it.
+        const auto context =
+            (r.unnamed || r.singleton) && elsewhere ? RefContext::constant : r.context;
         auto owner = owned ? rows.emitted[stack.back()] : kNone;
         if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner)) {
             owner = extended_type(f, r.owner, r.owner_more);

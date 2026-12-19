@@ -1,0 +1,45 @@
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8771350Z       "tidy_shards": "[\"1/4\",\"2/4\",\"3/4\",\"4/4\"]",
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8771827Z       "tree": "75111c6d840c90ef6e0b0895cc5778ccf1b95fd3"
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8772229Z     }
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8772545Z   },
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8772884Z   "guards": {
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8773244Z     "result": "success",
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8773582Z     "outputs": {}
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8773888Z   },
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8774198Z   "build": {
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8774529Z     "result": "success",
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8774901Z     "outputs": {}
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8775227Z   },
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8775532Z   "sanitizers": {
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8776011Z     "result": "success",
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8776438Z     "outputs": {}
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8776770Z   },
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8777034Z   "release": {
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8777307Z     "result": "success",
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8777596Z     "outputs": {}
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8777850Z   },
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8778177Z   "portability": {
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8778456Z     "result": "failure",
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8778751Z     "outputs": {}
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8779052Z   },
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8779325Z   "tidy": {
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8779745Z     "result": "success",
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8780032Z     "outputs": {}
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8780291Z   }
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8780571Z }
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8802008Z ##[error]1 failed, 0 cancelled
+Aggregate CI	Grade the run	2026-12-19T00:02:34.8810920Z ##[error]Process completed with exit code 1.
+Aggregate CI	Grade portability	﻿2026-12-19T00:02:34.8901275Z ##[group]Run if [ "$PORTABILITY_RUNNERS" = '[]' ] && [ "$PORTABILITY_RESULT" = 'skipped' ]; then exit 0; fi
+Aggregate CI	Grade portability	2026-12-19T00:02:34.8901887Z ^[[36;1mif [ "$PORTABILITY_RUNNERS" = '[]' ] && [ "$PORTABILITY_RESULT" = 'skipped' ]; then exit 0; fi^[[0m
+Aggregate CI	Grade portability	2026-12-19T00:02:34.8902329Z ^[[36;1mif [ "$PORTABILITY_RESULT" != 'success' ]; then^[[0m
+Aggregate CI	Grade portability	2026-12-19T00:02:34.8902861Z ^[[36;1m  echo "::error::portability ended '$PORTABILITY_RESULT' (planned: '$PORTABILITY_RUNNERS')"^[[0m
+Aggregate CI	Grade portability	2026-12-19T00:02:34.8903290Z ^[[36;1m  exit 1^[[0m
+Aggregate CI	Grade portability	2026-12-19T00:02:34.8903559Z ^[[36;1mfi^[[0m
+Aggregate CI	Grade portability	2026-12-19T00:02:34.8930408Z shell: /usr/bin/bash -e {0}
+Aggregate CI	Grade portability	2026-12-19T00:02:34.8930763Z env:
+Aggregate CI	Grade portability	2026-12-19T00:02:34.8931028Z   CPM_SOURCE_CACHE: ~/.cache/CPM
+Aggregate CI	Grade portability	2026-12-19T00:02:34.8931351Z   PORTABILITY_RESULT: failure
+Aggregate CI	Grade portability	2026-12-19T00:02:34.8931673Z   PORTABILITY_RUNNERS: ["macos-15"]
+Aggregate CI	Grade portability	2026-12-19T00:02:34.8931954Z ##[endgroup]
+Aggregate CI	Grade portability	2026-12-19T00:02:34.8971608Z ##[error]portability ended 'failure' (planned: '["macos-15"]')
+Aggregate CI	Grade portability	2026-12-19T00:02:34.8973443Z ##[error]Process completed with exit code 1.

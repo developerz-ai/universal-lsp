@@ -1,0 +1,25 @@
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8688905Z     322 │     expect(guard?.run).toContain('refs/tags/v[0-9]* | refs/tags/graph-lite-v[0-9]*) ;;');
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8689452Z   > 323 │     expect(guard?.run).toContain('"refs/tags/${TAG}" != "$REF"');
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8689868Z         │                                              ^^^^^^
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8690304Z     324 │     expect(guard?.env).toEqual({
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8690753Z     325 │       REF: '$' + '{{ github.ref }}',
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8691025Z   
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8691233Z   i Turn the string into a template string.
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8691494Z   
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8691594Z 
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8691926Z docs/engine/performance.md format ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8692310Z 
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8692498Z   × Formatter would have printed the following content:
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8692799Z   
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8707237Z     491 491 │   `bench/index_bench.ts` as `perf.yml` runs it, main (56fa470) / #287 before / after:
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8707953Z     492 492 │   
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8744842Z 
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8744922Z Checked 442 files in 207ms. No fixes applied.
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8745091Z Found 1 error.
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8745223Z Found 12 warnings.
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8745490Z check ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8745755Z 
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8745856Z   × Some errors were emitted while running checks.
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8746025Z   
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8746092Z 
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T05:07:56.8864305Z ##[error]Process completed with exit code 1.

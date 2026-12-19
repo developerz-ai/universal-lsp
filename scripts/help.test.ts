@@ -17,6 +17,7 @@ import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { runPool } from './lib/pool.ts';
 import { readReality } from './lint/agent-docs.ts';
+import { COMMANDS as PR } from './pr.ts';
 
 /**
  * A command nobody can discover is a command nobody runs. The catalog is the one
@@ -38,6 +39,11 @@ describe('help catalog', () => {
     expect(names.length).toBeGreaterThan(10);
     expect(listed).toEqual(expect.arrayContaining(DEV.map(({ usage }) => usage)));
     expect([...(await readReality(REPO_ROOT)).devSubs].sort()).toEqual(names.sort());
+  });
+
+  it('lists every bin/pr subcommand', () => {
+    expect(PR.length).toBe(5);
+    expect(listed).toEqual(expect.arrayContaining(PR.map(({ usage }) => usage)));
   });
 
   it('lists each command once', () => {

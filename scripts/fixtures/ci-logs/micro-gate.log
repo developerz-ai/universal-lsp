@@ -1,0 +1,101 @@
+Micro gate (instruction counts)	Gate	﻿2026-12-18T23:44:08.6954885Z ##[group]Run scope=()
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:08.6955360Z ^[[36;1mscope=()^[[0m
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:08.6955864Z ^[[36;1mif [ -n "$CHANGED_FROM" ]; then scope=(--changed-from "$CHANGED_FROM"); fi^[[0m
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:08.6956597Z ^[[36;1mbun run scripts/perf/micro.ts --bench build/perf/tests/engine/perf/engine_micro_bench "${scope[@]}"^[[0m
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:08.6986271Z shell: /usr/bin/bash -e {0}
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:08.6986764Z env:
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:08.6987095Z   CPM_SOURCE_CACHE: ~/.cache/CPM
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:08.6987595Z   CHANGED_FROM: origin/feat/certain-calls
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:08.6988085Z   MICRO_BOX: GitHub ubuntu-latest, perf preset, run 50412060311
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:08.6988626Z ##[endgroup]
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4171884Z ### perf: micro
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4172292Z 
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4173619Z | metric | baseline | measured | delta | tolerance | verdict |
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4319043Z | --- | --- | --- | --- | --- | --- |
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4319939Z | types_python.instructions | 45665169 | 32983569 | -27.8% | ±3% | improved (re-pin) |
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4320613Z | types_python.allocs | 89023 | 13524 | -84.8% | ±2% | improved (re-pin) |
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4321172Z | types_python.alloc_bytes | 2422106 | 2272073 | -6.2% | ±2% | improved (re-pin) |
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4322103Z micro gate: a deterministic count moved past its tolerance against bench/baselines/micro.json. A regression: fix it. An improvement: re-pin in this PR (the block below, measured here).
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4322857Z {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4323091Z   "corpus": "micro",
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4323441Z   "box": "GitHub ubuntu-latest, perf preset, run 50412060311",
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4323830Z   "toolchain": "gcc 15.2.0",
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4324309Z   "metrics": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4324748Z     "position.instructions": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4325027Z       "value": 211104146,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4325294Z       "tolerance": 0.03,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4325545Z       "better": "lower"
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4325789Z     },
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4326008Z     "position.allocs": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4326276Z       "value": 12,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4326511Z       "tolerance": 0.02,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4326763Z       "better": "lower"
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4327254Z     },
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4327496Z     "position.alloc_bytes": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4327768Z       "value": 16380,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4328025Z       "tolerance": 0.02,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4328270Z       "better": "lower"
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4328511Z     },
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4328736Z     "interner.instructions": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4329011Z       "value": 62061378,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4329255Z       "tolerance": 0.03,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4329504Z       "better": "lower"
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4329737Z     },
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4329959Z     "interner.allocs": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4330207Z       "value": 42,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4330450Z       "tolerance": 0.02,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4330692Z       "better": "lower"
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4330935Z     },
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4331154Z     "interner.alloc_bytes": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4331433Z       "value": 5701272,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4331678Z       "tolerance": 0.02,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4331932Z       "better": "lower"
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4332170Z     },
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4332413Z     "search_build.instructions": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4332701Z       "value": 265347917,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4332964Z       "tolerance": 0.03,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4333206Z       "better": "lower"
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4333447Z     },
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4333667Z     "search_build.allocs": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4334090Z       "value": 274688,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4334469Z       "tolerance": 0.02,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4334754Z       "better": "lower"
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4334992Z     },
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4335235Z     "search_build.alloc_bytes": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4335512Z       "value": 22470691,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4335771Z       "tolerance": 0.02,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4336009Z       "better": "lower"
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4336248Z     },
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4336472Z     "search_query.instructions": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4336950Z       "value": 361232708,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4337210Z       "tolerance": 0.03,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4337453Z       "better": "lower"
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4337697Z     },
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4337913Z     "search_query.allocs": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4338191Z       "value": 12208,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4338430Z       "tolerance": 0.02,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4338680Z       "better": "lower"
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4338931Z     },
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4339218Z     "search_query.alloc_bytes": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4339505Z       "value": 11994634,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4339781Z       "tolerance": 0.02,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4340037Z       "better": "lower"
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4340276Z     },
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4340561Z     "types_python.instructions": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4340849Z       "value": 32983569,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4341093Z       "tolerance": 0.03,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4341341Z       "better": "lower"
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4341570Z     },
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4341801Z     "types_python.allocs": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4342071Z       "value": 13524,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4342314Z       "tolerance": 0.02,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4342556Z       "better": "lower"
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4342801Z     },
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4343024Z     "types_python.alloc_bytes": {
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4343303Z       "value": 2272073,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4343545Z       "tolerance": 0.02,
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4343794Z       "better": "lower"
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4344181Z     }
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4344472Z   }
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4344689Z }
+Micro gate (instruction counts)	Gate	2026-12-18T23:44:10.4354167Z ##[error]Process completed with exit code 1.

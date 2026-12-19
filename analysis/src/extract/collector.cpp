@@ -61,6 +61,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
     TSNode name{};
     std::uint32_t name_at = 0;
+    std::uint32_t qualifier_at = 0;
     TSNode name_path{};
     TSNode name_arguments{};
     TSNode qualifier{};
@@ -95,7 +96,13 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             name_arguments = c.node;
             break;
         case RoleKind::qualifier:
-            (ts_node_is_null(qualifier) ? qualifier : qualifier_more) = c.node;
+            if (ts_node_is_null(qualifier)) {
+                qualifier = c.node;
+                qualifier_at =
+                    query.strip_front(match.pattern, c.id, parse::node_text(c.node, source_));
+            } else {
+                qualifier_more = c.node;
+            }
             absolute = absolute || role.label == ".absolute" || role.label == ".targets";
             prefix = prefix || role.label == ".prefix";
             targets = targets || role.label == ".targets";
@@ -179,7 +186,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         defs_.push_back({def_role.def_kind, def, name, qualifier, qualifier_more, doc, &rules,
                          from_rules, absolute, prefix, targets, def_role.label == ".section",
                          def_role.label == ".member", false, name_at, def_role.label == ".setter",
-                         name_arguments});
+                         name_arguments, qualifier_at});
     }
     if (!ts_node_is_null(def) && !ts_node_is_null(name_path)) {
         // `namespace a::b::c {` is `namespace a { namespace b { namespace c {`:

@@ -119,9 +119,10 @@ private:
         bool section;      // @definition.module.section: following siblings are in the module
         bool member;       // @definition.<kind>.member: the class around owns it
         bool path = false; // a segment of @name.path: nested in the one before
-        std::uint32_t name_at = 0; // where the name starts in its node (`#strip! @name "^:"`)
-        bool setter = false;       // @definition.method.setter: the name gets `setter_suffix`
-        TSNode arguments{};        // @name.arguments: end the qualified name; may be null
+        std::uint32_t name_at = 0;      // where the name starts in its node (`#strip! @name "^:"`)
+        bool setter = false;            // @definition.method.setter: the name gets `setter_suffix`
+        TSNode arguments{};             // @name.arguments: end the qualified name; may be null
+        std::uint32_t qualifier_at = 0; // where the qualifier starts (`#strip! @qualifier...`)
     };
 
     struct RawRef {

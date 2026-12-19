@@ -190,7 +190,8 @@ Seven more captures say what a shape alone does not:
   `__DIR__ . '/x.php'`. Capture the constant as `@import.name` too: that is what tells
   it from a literal path that only spells `__DIR__/`.
 - `#strip! @import.name`: cuts the front of the name an import binds: Elixir's `alias Shop.Repo`
-  binds `Repo`.
+  binds `Repo`. On a definition's first `@qualifier` it cuts the front of the owner path: Ruby's
+  `class ::A::B::C::D` captures `::A::B::C` as `@qualifier.absolute` and strips `^::`.
 - `@reference.write.also`: a write beside another use of the same name: Ruby's `x.level += 1` calls
   `level`, then `level=`.
 - `@definition.<kind>.member`: written inside a function, owned by the class around it: a PHP

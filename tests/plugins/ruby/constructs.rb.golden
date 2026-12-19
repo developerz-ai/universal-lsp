@@ -41,6 +41,8 @@ L166 class ::Rooted::Thing
 L168 module Outer
 L169 class ::Rooted::Inner
 L170 module ::Rooted::Deep::Kit
+L173 module Outer2
+L174 class ::Rooted::Deep::Kit::Part
 
 ## facts
 language ruby
@@ -103,6 +105,8 @@ def class Rooted::Thing @166:1-166:27 name@166:17-166:22 sig="class ::Rooted::Th
 def module Outer @168:1-171:4 name@168:8-168:13 sig="module Outer"
   def class Rooted::Inner @169:3-169:29 name@169:19-169:24 sig="class ::Rooted::Inner; end"
   def module Rooted::Deep::Kit @170:3-170:34 name@170:26-170:29 sig="module ::Rooted::Deep::Kit; end"
+def module Outer2 @173:1-175:4 name@173:8-173:14 sig="module Outer2"
+  def class Rooted::Deep::Kit::Part @174:3-174:39 name@174:30-174:34 sig="class ::Rooted::Deep::Kit::Part; end"
 ref call require @4:1-4:8 recv=takes
 ref call require_relative @5:1-5:17
 ref call require_relative @6:1-6:17
@@ -198,6 +202,9 @@ ref constant Rooted @166:9-166:15 in=Rooted::Thing recv=class
 ref constant Rooted @169:11-169:17 in=Rooted::Inner recv=class
 ref constant Rooted @170:12-170:18 in=Rooted::Deep::Kit recv=module
 ref constant Deep @170:20-170:24 in=Rooted::Deep::Kit recv=?
+ref constant Rooted @174:11-174:17 in=Rooted::Deep::Kit::Part recv=class
+ref constant Deep @174:19-174:23 in=Rooted::Deep::Kit::Part recv=?
+ref constant Kit @174:25-174:28 in=Rooted::Deep::Kit::Part recv=?
 bind Point: Struct in=Shop::Point
 bind Point: Struct in=Shop::Point
 import "json" @4:1-4:15

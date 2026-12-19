@@ -219,12 +219,13 @@ bool Solver::searched_whole() const {
 }
 
 void Solver::read_missing(TermId object, const Constraint& c, std::uint32_t index) {
-    if (const auto it = otherwise_.find(index); it != otherwise_.end()) {
+    if (const auto it = otherwise_.find(index);
+        it != otherwise_.end() && !(it->second.called && builtins_.overloads)) {
         unify(c.b, it->second.called ? store_.function({}, it->second.type) : it->second.type,
               index);
         return;
     }
-    read_elsewhere(object, c, index);
+    read_elsewhere(object, c, index); // Kotlin: another file's extension may be the one
 }
 
 void Solver::read_elsewhere(TermId object, const Constraint& c, std::uint32_t index) {

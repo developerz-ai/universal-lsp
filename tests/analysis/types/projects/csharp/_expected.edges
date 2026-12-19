@@ -10,8 +10,7 @@ Data/Repo.cs:Shop.Data.Repo.Find -calls[resolved]-> Data/Cache.cs:Shop.Data.Cach
 Data/Repo.cs:Shop.Data.Repo.Find -calls[resolved]-> Data/Store.cs:Shop.Data.Store.Put
 Data/Repo.cs:Shop.Data.Repo.Find -references[resolved]-> Data/Store.cs:Shop.Data.Store
 Data/Repo.cs:Shop.Data.Repo.FindAsync -calls[resolved]-> Data/Repo.cs:Shop.Data.Repo.LoadAsync
-Data/Repo.cs:Shop.Data.Repo.FindAsync -calls_candidate[heuristic of 2]-> Data/Cache.cs:Shop.Data.Cache.Put
-Data/Repo.cs:Shop.Data.Repo.FindAsync -calls_candidate[heuristic of 2]-> Data/Store.cs:Shop.Data.Store.Put
+Data/Repo.cs:Shop.Data.Repo.FindAsync -calls[resolved]-> Data/Store.cs:Shop.Data.Store.Put
 Data/Repo.cs:Shop.Data.Repo.FindAsync -references[resolved]-> Data/Store.cs:Shop.Data.Store
 Data/Repo.cs:Shop.Data.Repo.LoadAsync -references[resolved]-> Data/Store.cs:Shop.Data.Store
 Data/Repo.cs:Shop.Data.Repo.Pick -references[resolved]-> Data/Cache.cs:Shop.Data.Cache

@@ -137,6 +137,21 @@ TEST(TypesCSharp, WhatIsStoredForOtherFiles) {
     EXPECT_EQ(stored(text, "Box.Give"), "");
 }
 
+TEST(TypesCSharp, AMethodCalledWithoutThisIsTheClasssOwn) {
+    const std::string text = kStore +
+                             "using System.Threading.Tasks;\n"
+                             "class A {\n  Store _s;\n"
+                             "  async Task<Store> Load(string id) => _s;\n"
+                             "  static Cache Open() => new Cache();\n"
+                             "  Store Pick(int n) => _s;\n  Cache Pick(string s) => null;\n"
+                             "  async void F(string id) { var x = await Load(id);\n"
+                             "    var y = Open();\n    var z = Pick(1); }\n}\n";
+    const auto in = test::infer_text("csharp", text);
+    EXPECT_EQ(test::type_at(in, text, "x ="), "Store");
+    EXPECT_EQ(test::type_at(in, text, "y ="), "Cache");
+    EXPECT_EQ(test::type_at(in, text, "z ="), "<none>") << "overloads share one slot";
+}
+
 TEST(TypesCSharp, HoverIsSpelledAsTheLanguageIs) {
     const std::string text = kStore + "class A { Store[] All(int n) => null; }\n";
     const auto in = test::infer_text("csharp", text);

@@ -86,6 +86,9 @@ struct Builtins {
     Sym then = kNoId;
     /// A member the file does not show is looked for in other files.
     bool open_classes = false;
+    /// The arguments pick between a member and the standard scope function
+    /// of that name (Kotlin `a.apply { }`), and a read does not compare them.
+    bool overloads = false;
     /// The method that makes an instance of a class (Ruby `new`), or kNoId.
     Sym constructor = kNoId;
 };
@@ -152,6 +155,13 @@ public:
     /// Some type has an extension of this name: whether a member is meant is
     /// known only once all are.
     void extended(Sym member) { extended_.insert(member); }
+
+    /// One of them takes null (Kotlin `fun Store?.size()`): on a receiver that
+    /// may be null it is called, not the member, and on one that may not the
+    /// member. Which the receiver is, a fact persisted without null cannot say.
+    void extends_null(Sym member) { extended_for_null_.insert(member); }
+
+    bool extended_for_null(Sym member) const { return extended_for_null_.contains(member); }
 
     /// The type `self` has in `klass`'s own methods: an instance of it or of
     /// a class below it, so what a method returning it gives is its receiver.
@@ -410,6 +420,7 @@ private:
     /// (class << 32 | member) -> its extensions.
     FlatMap<std::uint64_t, std::vector<Extension>> extensions_;
     FlatSet<Sym> extended_;
+    FlatSet<Sym> extended_for_null_;
     std::vector<std::vector<VarId>> method_params_;
     std::vector<FlatMap<Sym, TermId>> tables_;
     FlatMap<TermId, TermId> zonked_;

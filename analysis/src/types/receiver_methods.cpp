@@ -14,7 +14,13 @@ void Generator::find_extensions(TSNode root) {
             if (r == nullptr || r->role == Role::class_) {
                 pending.push_back(c); // `class_body` has no row
             } else if (r->role == Role::function && !ts_node_is_null(field(c, r->object))) {
-                solver_.extended(store_.intern(text(field(c, r->name))));
+                const auto name = store_.intern(text(field(c, r->name)));
+                solver_.extended(name);
+                const auto receiver = named(field(c, r->object));
+                const auto* ar = receiver.size() == 1 ? annotation_rule(receiver.front()) : nullptr;
+                if (ar != nullptr && ar->form == AnnotationForm::optional) {
+                    solver_.extends_null(name);
+                }
             }
         }
     }

@@ -91,8 +91,9 @@ TEST(TypesKotlin, ALambdaMayRunOnAnotherObject) {
     EXPECT_EQ(in_method("with(any) { val x = this.store }", "x ="), "<none>");
     EXPECT_EQ(in_method("any.apply { val x = given }", "x ="), "Store") << "no member";
     EXPECT_EQ(in_method("all.forEach { val x = store }", "x ="), "Store");
-    EXPECT_EQ(in_method("val x = Cache().apply { get(\"k\") }", "x ="), "Cache");
-    EXPECT_EQ(in_method("val x = Cache().also { it.get(\"k\") }", "x ="), "Cache");
+    // Or an extension `apply` of another file's: the resolver looks (FileTypes::foreign_path).
+    EXPECT_EQ(in_method("val x = Cache().apply { get(\"k\") }", "x ="), "<none>");
+    EXPECT_EQ(in_method("val x = Cache().also { it.get(\"k\") }", "x ="), "<none>");
     EXPECT_EQ(in_method("val x = Cache().let { it.get(\"k\") }", "x ="), "<none>");
     EXPECT_EQ(in_method("val o = object : Run { fun g() { val x = store } }", "x ="), "<none>");
 }

@@ -11,6 +11,7 @@ Builtins builtins_for(TypeStore& store, const TypeRules& rules) {
     Builtins b;
     b.python_mro = rules.style == Style::python;
     b.safe_calls_nullable = rules.style == Style::csharp || rules.style == Style::kotlin;
+    b.overloads = rules.style == Style::kotlin;
     if (!rules.array_type.empty()) {
         b.array = store.intern(rules.array_type);
     }

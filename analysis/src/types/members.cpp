@@ -147,6 +147,9 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         if (!extensions_.empty() && seen_extension(c) != kNoId) {
             return true; // the arguments decide between the two
         }
+        if (alternative && builtins_.overloads && otherwise_.find(index)->second.called) {
+            return true; // its own `apply`, or the standard one: the arguments decide
+        }
         if (!classes_[owner].params.empty()) {
             return read_generic(obj, owner, found, c, index);
         }

@@ -288,6 +288,19 @@ void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
     }
     for (const auto m : members) {
         const auto* r = rule(m);
+        // `Load(id)` for `this.Load(id)`: a method with a result, no
+        // constructor, and no extension's (`fun Repo.find()`) receiver.
+        if (r != nullptr && r->role == Role::function && rules_.bare_members &&
+            !r->result.empty() && ts_node_is_null(field(m, r->object))) {
+            if (const auto name = field(m, r->name); !ts_node_is_null(name)) {
+                const auto member = store_.intern(text(name));
+                declare(text(name), {.type = slot(solver_, klass, member, modified(m, r->modifier)),
+                                     .annotated = true,
+                                     .scheme = std::nullopt,
+                                     .arity = kNoId});
+            }
+            continue;
+        }
         if (r == nullptr || r->role != Role::binding) {
             continue;
         }

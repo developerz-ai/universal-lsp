@@ -27,6 +27,18 @@ std::string calls(const Files& files, const std::string& from) {
     return out;
 }
 
+/// Whether one of the edges is a certain call of some `hit`.
+bool proves_hit(const std::string& edges) {
+    for (std::size_t at = 0; (at = edges.find("-calls[resolved]-> ", at)) != std::string::npos;
+         ++at) {
+        const auto end = edges.find('\n', at);
+        if (edges.substr(0, end).ends_with(".hit")) {
+            return true;
+        }
+    }
+    return false;
+}
+
 TEST(MemberOrElse, AScopeFunctionOfAnotherFilesType) {
     const Files kotlin{{"Lib.kt", "class B { fun hit() {} }\n"
                                   "class A { fun apply(block: () -> Unit): B = B()\n"
@@ -34,10 +46,8 @@ TEST(MemberOrElse, AScopeFunctionOfAnotherFilesType) {
                                   "class C { fun hit() {} }\n"},
                        {"App.kt", "fun own(a: A) { a.apply { }.hit() }\n"
                                   "fun standard(c: C) { c.apply { }.hit() }\n"}};
-    EXPECT_NE(calls(kotlin, "App.kt:own").find("-calls[resolved]-> Lib.kt:B.hit\n"),
-              std::string::npos)
-        << calls(kotlin, "App.kt:own");
-    EXPECT_EQ(calls(kotlin, "App.kt:own").find("Lib.kt:A.hit"), std::string::npos);
+    // A's own `apply` is meant only if it takes the lambda: not compared, unknown.
+    EXPECT_FALSE(proves_hit(calls(kotlin, "App.kt:own"))) << calls(kotlin, "App.kt:own");
     EXPECT_NE(calls(kotlin, "App.kt:standard").find("-calls[resolved]-> Lib.kt:C.hit\n"),
               std::string::npos)
         << calls(kotlin, "App.kt:standard");
@@ -51,6 +61,49 @@ TEST(MemberOrElse, AScopeFunctionOfAnotherFilesType) {
               "-calls[name_unique]-> lib.rb:A::tap\n-calls[resolved]-> lib.rb:B::hit\n");
     EXPECT_EQ(calls(ruby, "app.rb:standard"), "-calls[name_unique]-> lib.rb:C::hit\n"
                                               "-calls_candidate[heuristic of 1]-> lib.rb:A::tap\n");
+}
+
+// Kotlin picks between a member, an extension and the standard scope function
+// by the arguments, which a read does not compare: the standard one is proof
+// only where the type has no member and the file no extension of that name.
+TEST(MemberOrElse, AScopeFunctionTheTypeMayOverload) {
+    const Files files{{"Lib.kt", "class B { fun hit() {} }\n"
+                                 "class A { fun apply(n: Int): B = B()\n"
+                                 "  fun hit() {} }\n"
+                                 "class C { fun hit() {} }\n"
+                                 "class D { fun apply(n: Int): B = B()\n"
+                                 "  fun hit() {} }\n"
+                                 "fun local(d: D) { d.apply { }.hit() }\n"},
+                      {"App.kt", "fun C.apply(block: () -> Unit): B = B()\n"
+                                 "fun own(a: A) { a.apply { }.hit() }\n"
+                                 "fun extended(c: C) { c.apply { }.hit() }\n"}};
+    const Files elsewhere{{"Lib.kt", "class B { fun hit() {} }\nclass C { fun hit() {} }\n"},
+                          {"Ext.kt", "fun C.apply(block: () -> Unit): B = B()\n"
+                                     "fun D.apply(block: () -> Unit): B = B()\n"},
+                          {"App.kt", "class D { fun hit() {} }\n"
+                                     "fun foreign(c: C) { c.apply { }.hit() }\n"
+                                     "fun local(d: D) { d.apply { }.hit() }\n"}};
+    for (const auto* from : {"App.kt:foreign", "App.kt:local"}) {
+        EXPECT_FALSE(proves_hit(calls(elsewhere, from))) << from << "\n" << calls(elsewhere, from);
+    }
+    auto standard = elsewhere;
+    standard.erase("Ext.kt");
+    for (const auto* from : {"App.kt:foreign", "App.kt:local"}) {
+        EXPECT_TRUE(proves_hit(calls(standard, from))) << from << "\n" << calls(standard, from);
+    }
+    for (const auto* from : {"App.kt:own", "App.kt:extended", "Lib.kt:local"}) {
+        EXPECT_FALSE(proves_hit(calls(files, from))) << from << "\n" << calls(files, from);
+    }
+}
+
+// `x.hit()` on a `Shelf?` is the extension's: Shelf's member takes no null.
+TEST(MemberOrElse, ANullableReceiverMayMeanTheNullableExtension) {
+    const Files files{{"App.kt", "class Shelf { fun hit() {} }\n"
+                                 "fun Shelf?.hit() {}\n"
+                                 "fun f(x: Shelf?) { x.hit() }\n"}};
+    EXPECT_EQ(calls(files, "App.kt:f").find("-calls[resolved]-> App.kt:Shelf.hit"),
+              std::string::npos)
+        << calls(files, "App.kt:f");
 }
 
 TEST(MemberOrElse, AHeaderParameterComesAfterWhatTheBaseHas) {

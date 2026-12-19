@@ -308,6 +308,46 @@ TEST(RustDoubtModules, APathAttributeMovesTheFileOutOfSight) {
     }
 }
 
+// A `#[path]` naming the very file the layout would is that module: in a mod-rs
+// file, or in an inline module, `a.rs` is beside it either way. At the top of
+// another file it is relative to that file's directory: not the layout's.
+TEST(RustDoubtModules, APathToTheFileOfItsNameIsThatModule) {
+    const std::string use = "fn pathed() { crate::a::f(); }\n";
+    for (const std::string path : {"a.rs", "./a.rs"}) {
+        SCOPED_TRACE(path);
+        const auto found =
+            edges({{"src/lib.rs", "#[path = \"" + path + "\"]\nmod a;\n" + use}, {"src/a.rs", kF}});
+        expect(found, "src/lib.rs:pathed -calls[resolved]-> src/a.rs:f");
+    }
+    const auto dir =
+        edges({{"src/lib.rs", "#[path = \"a/mod.rs\"]\nmod a;\n" + use}, {"src/a/mod.rs", kF}});
+    expect(dir, "src/lib.rs:pathed -calls[resolved]-> src/a/mod.rs:f");
+    const auto inline_module = edges({{"src/lib.rs", "mod outer { #[path = \"a.rs\"] pub mod a; }\n"
+                                                     "fn run() { outer::a::f(); }\n"},
+                                      {"src/outer/a.rs", kF}});
+    expect(inline_module, "src/lib.rs:run -calls[resolved]-> src/outer/a.rs:f");
+    const auto other = edges({{"src/lib.rs", "mod foo;\n"},
+                              {"src/foo.rs", "#[path = \"a.rs\"]\nmod a;\n"
+                                             "fn run() { a::f(); }\n"},
+                              {"src/foo/a.rs", kF},
+                              {"src/a.rs", kF}});
+    expect_no(other, "-> src/foo/a.rs:f");
+    expect_no(other, "calls[resolved]");
+}
+
+// Another declaration of the module, under another `#[cfg]`, may keep the file of
+// its name: that file is a candidate, never dropped for the relocated one.
+TEST(RustDoubtModules, ACfgDeclarationBesideARelocatedOneKeepsItsFile) {
+    const auto found =
+        edges({{"src/lib.rs", "#[cfg(unix)]\n#[path = \"unix.rs\"]\nmod a;\n"
+                              "#[cfg(not(unix))]\nmod a;\nfn pathed() { crate::a::f(); }\n"},
+               {"src/a.rs", kF},
+               {"src/unix.rs", kF}});
+    EXPECT_NE(found.find("src/lib.rs:pathed -calls_candidate["), std::string::npos) << found;
+    EXPECT_NE(found.find("]-> src/a.rs:f\n"), std::string::npos) << found;
+    expect_no(found, "calls[resolved]");
+}
+
 // ---- a save that only moves the text
 
 // Blank lines above a block that calls a macro move its span: a later answer reads

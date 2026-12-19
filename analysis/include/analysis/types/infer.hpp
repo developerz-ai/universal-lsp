@@ -28,6 +28,9 @@ enum class SiteKind : std::uint8_t {
     member,
     /// `x.m`, the span of `m`: the type of `x`.
     receiver,
+    /// `x.m`, the span of `m`: whose `m` it is, the type of `x` does not decide
+    /// (Kotlin: an extension of `T?` may be meant, a local one too).
+    undecided,
     /// A definition's name: a function's return type, a field's or
     /// variable's type.
     def_type,

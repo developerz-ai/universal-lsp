@@ -181,13 +181,14 @@
 ; is where a definition would be put: none then. With named arguments
 ; (`define(value: 'red', constant_name: 'COLOR')`) the name is `constant_name`,
 ; wherever it stands. A function name is any case (`DEFINE(...)`); after a
-; `use function` (`@_fn` is there) `define` may be another function
-; (`use function Vendor\noop as define`): none then either.
+; `use function` that binds `define` (`use function Vendor\noop as define`,
+; `use function Vendor\define`) it is another function: none then either. One
+; that binds another name (`use function Vendor\helper`) leaves the builtin.
 ((program
   (namespace_definition)? @_ns
   [(namespace_use_declaration type: "function")
    (namespace_use_declaration (namespace_use_clause type: "function"))
-   (namespace_use_declaration body: (namespace_use_group (namespace_use_clause type: "function")))]? @_fn
+   (namespace_use_declaration body: (namespace_use_group (namespace_use_clause type: "function")))]* @_fn
   (expression_statement
     (function_call_expression
       function: (name) @_d
@@ -197,13 +198,13 @@
     @definition.constant))
   (#match? @_d "^[dD][eE][fF][iI][nN][eE]$")
   (#eq? @_ns "")
-  (#eq? @_fn "")
+  (#not-match? @_fn "[\\\\\\s,{][dD][eE][fF][iI][nN][eE]\\s*[,;}]")
   (#not-match? @name "\\\\"))
 ((program
   (namespace_definition)? @_ns
   [(namespace_use_declaration type: "function")
    (namespace_use_declaration (namespace_use_clause type: "function"))
-   (namespace_use_declaration body: (namespace_use_group (namespace_use_clause type: "function")))]? @_fn
+   (namespace_use_declaration body: (namespace_use_group (namespace_use_clause type: "function")))]* @_fn
   (expression_statement
     (function_call_expression
       function: (name) @_d
@@ -215,5 +216,5 @@
   (#match? @_d "^[dD][eE][fF][iI][nN][eE]$")
   (#eq? @_key "constant_name")
   (#eq? @_ns "")
-  (#eq? @_fn "")
+  (#not-match? @_fn "[\\\\\\s,{][dD][eE][fF][iI][nN][eE]\\s*[,;}]")
   (#not-match? @name "\\\\"))

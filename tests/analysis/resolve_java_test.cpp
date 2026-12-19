@@ -3,6 +3,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdint>
+#include <map>
 #include <string>
 
 namespace {
@@ -332,6 +334,27 @@ TEST(Resolve, JavaEnhancedForVariableStartsAtItsBody) {
         << test::reference_edges(g);
     EXPECT_FALSE(has_edge(g, "src/a/Use.java:Use.f -reads[resolved]-> src/a/Use.java:Use.RED"))
         << test::reference_edges(g);
+}
+
+// A label's constants are looked for among the selector language's: rows of
+// the name in any other language are never read, however many there are.
+std::uint64_t case_label_work(int foreign) {
+    std::map<std::string, std::string> files;
+    for (int i = 0; i < foreign; ++i) {
+        files["src/m" + std::to_string(i) + ".rs"] = "pub const RED: u8 = 1;\n";
+    }
+    std::string use = "package a;\nclass Use {\n  int next() { return 0; }\n";
+    for (int i = 0; i < 20; ++i) {
+        use += "  void f" + std::to_string(i) + "() { switch (next()) { case RED: } }\n";
+    }
+    files["src/a/Use.java"] = use + "}\n";
+    CodeGraph g;
+    test::load(g, files);
+    return g.resolver().stats().candidates_examined;
+}
+
+TEST(Resolve, JavaCaseLabelsNeverScanAnotherLanguagesConstants) {
+    EXPECT_EQ(case_label_work(400), case_label_work(0));
 }
 
 } // namespace

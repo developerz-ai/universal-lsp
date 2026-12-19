@@ -19,7 +19,7 @@ def class UserController @13:1-28:2 name@15:7-15:21 sig="@RestController"
   def field UserController.repo @15:22-15:48 name@15:34-15:38 vis=private type=UserRepo sig="private val repo: UserRepo"
   def method UserController.show @16:5-21:6 name@17:9-17:13 type=User sig="@GetMapping(\"/{id}\")"
   def method UserController.audit @23:5-27:6 name@23:9-23:14 sig="fun audit(user: User) {"
-def function Application.module @30:1-37:2 name@30:17-30:23 sig="fun Application.module() {"
+def function Application.module @30:1-37:2 name@30:17-30:23 mods=receiver sig="fun Application.module() {"
 ref import Application @3:35-3:46 recv=io.ktor.server.application
 ref import GetMapping @5:48-5:58 recv=org.springframework.web.bind.annotation
 ref type Long @8:18-8:22 in=UserRepo.find

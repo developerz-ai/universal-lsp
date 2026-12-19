@@ -44,6 +44,8 @@ constexpr std::array kModifiers{
     std::pair{modifier::readonly_, std::string_view{"readonly"}},
     std::pair{modifier::conditional, std::string_view{"cfg"}},
     std::pair{modifier::relocated, std::string_view{"path"}},
+    std::pair{modifier::receiver, std::string_view{"receiver"}},
+    std::pair{modifier::beside, std::string_view{"beside"}},
 };
 
 } // namespace

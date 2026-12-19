@@ -1,10 +1,12 @@
 // The modules of a Rust crate as its declarations have them: which `mod` stands
 // where, and which file it is. Where a path leads is rust_paths.cpp's.
 #include "lookup.hpp"
+#include "paths.hpp"
 #include "records.hpp"
 #include "rust_paths.hpp"
 
 #include <algorithm>
+#include <span>
 
 namespace ulsp::analysis::resolve {
 
@@ -134,13 +136,30 @@ std::optional<std::uint32_t> RustPaths::module_row(const RustSpace& in,
 
 std::optional<FileId> RustPaths::module_file(const RustSpace& in, std::string_view name) {
     const auto& record = ws_.records[in.file];
+    // `#[path = "a.rs"]` is read from the directory of a mod-rs file, or of the
+    // inline module around it: there it names the layout's file.
+    const auto path = ws_.files.path(in.file);
+    const bool mod_rs = layout_.is_root(in.file) || paths::basename(path) == "mod.rs";
+    // Every declaration of `module` takes its file elsewhere: one that does not
+    // (another `#[cfg]`'s) keeps the layout's file an answer.
     const auto relocated = [&](std::string_view module) {
         const auto sid = ws_.strings.find(module);
-        return sid && std::ranges::any_of(record.rust_qualified.find(*sid), [&](std::uint32_t row) {
-                   ++ws_.candidates_examined;
-                   return record.surface().defs.kind[row] == DefKind::module &&
-                          record.rust_relocated(row);
-               });
+        bool moved = false;
+        for (const auto row :
+             sid ? record.rust_qualified.find(*sid) : std::span<const std::uint32_t>{}) {
+            ++ws_.candidates_examined;
+            if (record.surface().defs.kind[row] != DefKind::module) {
+                continue;
+            }
+            const bool here =
+                record.rust_beside(row) && (mod_rs || module.find("::") != std::string_view::npos);
+            if (record.rust_relocated(row) && !here) {
+                moved = true;
+            } else if (rust_out_of_line(record, row)) {
+                return false;
+            }
+        }
+        return moved;
     };
     const auto own = rust_joined(in.inner, name);
     for (auto cut = own.find("::"); cut != std::string::npos; cut = own.find("::", cut + 2)) {

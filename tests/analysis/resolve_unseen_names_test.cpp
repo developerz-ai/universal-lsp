@@ -168,8 +168,8 @@ TEST(UnseenNames, PhpSeesOnlyWhatIsOutsideEveryNamespace) {
 }
 
 // `define('FLAG', 1)` declares FLAG only when it calls the builtin: function
-// names are case-insensitive, and `use function X as define` makes it X. Which
-// function a `use function` binds is not modelled here: after any, none.
+// names are case-insensitive, and `use function X as define` makes it X. Only an
+// import that binds `define` does: `use function Vendor\helper` binds `helper`.
 TEST(UnseenNames, APhpDefineIsTheBuiltinsOnly) {
     const auto flag = [](const std::string& defines) {
         CodeGraph g;
@@ -187,6 +187,16 @@ TEST(UnseenNames, APhpDefineIsTheBuiltinsOnly) {
     EXPECT_FALSE(flag("use function Vendor\\noop as define, Vendor\\x;\ndefine('FLAG', 1);\n"));
     EXPECT_FALSE(flag("use Vendor\\{Tool, function noop as define};\ndefine('FLAG', 1);\n"));
     EXPECT_FALSE(flag("use function A\\x;\nuse function B\\noop as define;\ndefine('FLAG', 1);\n"));
+    EXPECT_FALSE(flag("use function Vendor\\DEFINE;\ndefine('FLAG', 1);\n"));
+    EXPECT_FALSE(flag("use function Vendor\\x, Vendor\\noop as define;\ndefine('FLAG', 1);\n"));
+    EXPECT_FALSE(flag("use function B\\noop as define;\nuse function A\\x;\ndefine('FLAG', 1);\n"));
+    for (const std::string other :
+         {"use function Vendor\\helper;\n", "use function Vendor\\define as helper;\n",
+          "use function Vendor\\{helper, other};\n", "use Vendor\\{Tool, function helper};\n",
+          "use function Vendor\\helper, Vendor\\other;\n"}) {
+        EXPECT_TRUE(flag(other + "define('FLAG', 1);\n")) << other;
+        EXPECT_TRUE(flag(other + "define(value: 1, constant_name: 'FLAG');\n")) << other;
+    }
     // A class's `use` binds no function; one after the call binds none of it.
     EXPECT_TRUE(flag("use Vendor\\Tool;\ndefine('FLAG', 1);\n"));
     EXPECT_TRUE(flag("define('FLAG', 1);\nuse function Vendor\\noop as define;\n"));

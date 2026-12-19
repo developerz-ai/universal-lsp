@@ -19,7 +19,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts) {
         if (!types.readable(s)) {
             continue;
         }
-        if (s.kind == SiteKind::receiver) {
+        if (s.kind == SiteKind::receiver || s.kind == SiteKind::undecided) {
             receivers.emplace(key(s.span), &s);
         } else if (s.kind == SiteKind::def_type) {
             defs.emplace(key(s.span), &s);
@@ -42,6 +42,11 @@ void annotate(const FileTypes& types, extract::FileFacts& facts) {
             continue;
         }
         const auto it = receivers.find(key(refs.range[r].bytes));
+        if (it != receivers.end() && it->second->kind == SiteKind::undecided) {
+            refs.receiver_type[r] = add(extract::kUndecided);
+            refs.receiver_via[r] = extract::TypeVia::type;
+            continue;
+        }
         if (it == receivers.end() || types.null_answers(it->second->type)) {
             continue;
         }

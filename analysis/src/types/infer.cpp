@@ -61,6 +61,8 @@ std::string_view kind_name(SiteKind k) {
         return "member";
     case SiteKind::receiver:
         return "receiver";
+    case SiteKind::undecided:
+        return "undecided";
     case SiteKind::def_type:
         return "def";
     case SiteKind::declared:

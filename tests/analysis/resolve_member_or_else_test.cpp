@@ -7,6 +7,7 @@
 
 #include <map>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -27,12 +28,26 @@ std::string calls(const Files& files, const std::string& from) {
     return out;
 }
 
-/// Whether one of the edges is a certain call of some `hit`.
+/// Whether one of the edges is a resolved call of some `hit`.
 bool proves_hit(const std::string& edges) {
     for (std::size_t at = 0; (at = edges.find("-calls[resolved]-> ", at)) != std::string::npos;
          ++at) {
         const auto end = edges.find('\n', at);
         if (edges.substr(0, end).ends_with(".hit")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Whether one of the edges claims a call of `target` (a suffix): any
+/// `-calls[`, heuristic included. Only a `-calls_candidate[` claims nothing.
+bool claims(const std::string& edges, std::string_view target) {
+    std::size_t at = 0;
+    for (auto end = edges.find('\n'); end != std::string::npos;
+         at = end + 1, end = edges.find('\n', at)) {
+        const auto line = std::string_view(edges).substr(at, end - at);
+        if (line.starts_with("-calls[") && line.ends_with(target)) {
             return true;
         }
     }
@@ -47,7 +62,7 @@ TEST(MemberOrElse, AScopeFunctionOfAnotherFilesType) {
                        {"App.kt", "fun own(a: A) { a.apply { }.hit() }\n"
                                   "fun standard(c: C) { c.apply { }.hit() }\n"}};
     // A's own `apply` is meant only if it takes the lambda: not compared, unknown.
-    EXPECT_FALSE(proves_hit(calls(kotlin, "App.kt:own"))) << calls(kotlin, "App.kt:own");
+    EXPECT_FALSE(claims(calls(kotlin, "App.kt:own"), ".hit")) << calls(kotlin, "App.kt:own");
     EXPECT_NE(calls(kotlin, "App.kt:standard").find("-calls[resolved]-> Lib.kt:C.hit\n"),
               std::string::npos)
         << calls(kotlin, "App.kt:standard");
@@ -61,6 +76,32 @@ TEST(MemberOrElse, AScopeFunctionOfAnotherFilesType) {
               "-calls[name_unique]-> lib.rb:A::tap\n-calls[resolved]-> lib.rb:B::hit\n");
     EXPECT_EQ(calls(ruby, "app.rb:standard"), "-calls[name_unique]-> lib.rb:C::hit\n"
                                               "-calls_candidate[heuristic of 1]-> lib.rb:A::tap\n");
+}
+
+// Only an extension a C can take, seen where the call is, may be the `apply`
+// meant: a function of no receiver, one of another type, or one written in
+// another class, never.
+TEST(MemberOrElse, AnApplyNoReceiverTakesLeavesTheStandardOne) {
+    const Files files{{"Lib.kt", "class B { fun hit() {} }\nclass C { fun hit() {} }\n"
+                                 "class D { fun hit() {} }\n"},
+                      {"Other.kt", "fun apply() {}\n"
+                                   "fun D.apply(block: () -> Unit): B = B()\n"
+                                   "class Tools { fun C.apply(block: () -> Unit): B = B() }\n"},
+                      {"App.kt", "fun standard(c: C) { c.apply { }.hit() }\n"}};
+    EXPECT_NE(calls(files, "App.kt:standard").find("-calls[resolved]-> Lib.kt:C.hit\n"),
+              std::string::npos)
+        << calls(files, "App.kt:standard");
+    // One a C may take: of a type the file cannot see is not C's, or generic.
+    for (const auto* ext : {"fun Any.apply(block: () -> Unit): B = B()\n",
+                            "fun <T> T.apply(block: () -> Unit): B = B()\n",
+                            "class C2 { fun C.apply(block: () -> Unit): B = B()\n"
+                            "  fun standard(c: C) { c.apply { }.hit() } }\n"}) {
+        auto taken = files;
+        taken["Other.kt"] = ext;
+        const auto from =
+            taken["Other.kt"].starts_with("class") ? "Other.kt:C2.standard" : "App.kt:standard";
+        EXPECT_FALSE(claims(calls(taken, from), ".hit")) << ext << calls(taken, from);
+    }
 }
 
 // Kotlin picks between a member, an extension and the standard scope function
@@ -84,7 +125,8 @@ TEST(MemberOrElse, AScopeFunctionTheTypeMayOverload) {
                                      "fun foreign(c: C) { c.apply { }.hit() }\n"
                                      "fun local(d: D) { d.apply { }.hit() }\n"}};
     for (const auto* from : {"App.kt:foreign", "App.kt:local"}) {
-        EXPECT_FALSE(proves_hit(calls(elsewhere, from))) << from << "\n" << calls(elsewhere, from);
+        EXPECT_FALSE(claims(calls(elsewhere, from), ".hit")) << from << "\n"
+                                                             << calls(elsewhere, from);
     }
     auto standard = elsewhere;
     standard.erase("Ext.kt");
@@ -92,7 +134,7 @@ TEST(MemberOrElse, AScopeFunctionTheTypeMayOverload) {
         EXPECT_TRUE(proves_hit(calls(standard, from))) << from << "\n" << calls(standard, from);
     }
     for (const auto* from : {"App.kt:own", "App.kt:extended", "Lib.kt:local"}) {
-        EXPECT_FALSE(proves_hit(calls(files, from))) << from << "\n" << calls(files, from);
+        EXPECT_FALSE(claims(calls(files, from), ".hit")) << from << "\n" << calls(files, from);
     }
 }
 
@@ -101,9 +143,27 @@ TEST(MemberOrElse, ANullableReceiverMayMeanTheNullableExtension) {
     const Files files{{"App.kt", "class Shelf { fun hit() {} }\n"
                                  "fun Shelf?.hit() {}\n"
                                  "fun f(x: Shelf?) { x.hit() }\n"}};
-    EXPECT_EQ(calls(files, "App.kt:f").find("-calls[resolved]-> App.kt:Shelf.hit"),
-              std::string::npos)
-        << calls(files, "App.kt:f");
+    EXPECT_FALSE(claims(calls(files, "App.kt:f"), " App.kt:Shelf.hit")) << calls(files, "App.kt:f");
+    // The extension is the answer the call may have, never dropped: of the
+    // caller's file, or of another.
+    for (const auto* ext : {"App.kt", "Ext.kt"}) {
+        Files apart{{"Lib.kt", "class Shelf { fun hit() {} }\n"},
+                    {"App.kt", "fun f(x: Shelf?) { x.hit() }\n"}};
+        apart[ext] = "fun Shelf?.hit() {}\n" + apart[ext];
+        EXPECT_NE(
+            calls(apart, "App.kt:f")
+                .find(std::string("-calls_candidate[heuristic of 2]-> ") + ext + ":Shelf.hit\n"),
+            std::string::npos)
+            << calls(apart, "App.kt:f");
+    }
+    // Declared in the body, after the class: still the one a `Shelf?` reaches.
+    const Files local{{"App.kt", "class B { fun go() {} }\n"
+                                 "class Shelf { fun hit(): Shelf = Shelf()\n  fun go() {} }\n"
+                                 "fun f(x: Shelf?) { fun Shelf?.hit(): B = B()\n"
+                                 "  val y = x.hit()\n  y.go() }\n"}};
+    for (const auto* target : {" App.kt:Shelf.hit", " App.kt:Shelf.go"}) {
+        EXPECT_FALSE(claims(calls(local, "App.kt:f"), target)) << calls(local, "App.kt:f");
+    }
 }
 
 TEST(MemberOrElse, AHeaderParameterComesAfterWhatTheBaseHas) {
@@ -146,8 +206,7 @@ TEST(MemberOrElse, AnExtensionOfOneClassIsNoProofInAnother) {
     EXPECT_NE(calls(files, "App.kt:Tools.inside").find("[resolved]-> App.kt:Store.hit"),
               std::string::npos)
         << calls(files, "App.kt:Tools.inside");
-    EXPECT_EQ(calls(files, "App.kt:Other.outside").find("[resolved]-> App.kt:Store.hit"),
-              std::string::npos)
+    EXPECT_FALSE(claims(calls(files, "App.kt:Other.outside"), " App.kt:Store.hit"))
         << calls(files, "App.kt:Other.outside");
 }
 

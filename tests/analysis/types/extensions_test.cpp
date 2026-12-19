@@ -40,6 +40,15 @@ TEST(TypesExtensions, ALocalExtensionHidesATopLevelOne) {
 
 // A local extension of the receiver's class hides one of a class above it,
 // as it hides one of the class itself.
+// `x.hit()` on a `Shelf?` cannot be Shelf's member, which takes no null: the
+// local extension declared in the body is the one, and its dispatch is unread.
+TEST(TypesExtensions, ALocalNullableExtensionIsSeenBeforeTheRead) {
+    const std::string text = "class B\nclass Shelf { fun hit(): Shelf = Shelf() }\n"
+                             "fun f(x: Shelf?) {\n  fun Shelf?.hit(): B = B()\n"
+                             "  val y = x.hit()\n}\n";
+    EXPECT_EQ(at(text, "y ="), "<none>");
+}
+
 TEST(TypesExtensions, ALocalExtensionHidesOneOfASuperclass) {
     const std::string text = "open class Base\nclass Repo : Base()\nopen class Cache\n"
                              "class Store : Cache()\nfun Base.find(): Cache = Cache()\n"

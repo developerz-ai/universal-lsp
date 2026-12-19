@@ -256,9 +256,10 @@ TermId Generator::read_member(TermId obj, TSNode property, TSNode at, bool value
     } else {
         solver_.add_read(obj, name, out, why(at, "member"));
     }
-    if (!solver_.extended_for_null(store_.intern(text(property)))) {
-        site(property, SiteKind::receiver, obj);
-    }
+    site(property,
+         solver_.extended_for_null(store_.intern(text(property))) ? SiteKind::undecided
+                                                                  : SiteKind::receiver,
+         obj);
     site(property, SiteKind::member, out);
     return out;
 }

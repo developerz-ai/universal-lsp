@@ -69,6 +69,7 @@ FileFacts sample_facts() {
     f.refs.receiver_type = {label, {}};
     f.refs.receiver_via = {TypeVia::call_result, TypeVia::none};
     f.refs.guarded = {0, 0};
+    f.refs.singleton = {1, 0};
 
     f.imports.spec = {label};
     f.imports.range = {range};
@@ -186,7 +187,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
     // number are on users' disks, and would be read as the new layout.
     const std::map<std::uint32_t, std::uint64_t> pinned = {
         {20, 9806613988901145648ULL},
-        {21, 12483911457381390806ULL},
+        {21, 15432030944394428014ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

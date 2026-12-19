@@ -33,36 +33,55 @@
       method: (identifier) @_m (#any-of? @_m "include" "prepend")
       arguments: (argument_list
         [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))))
-; `extend M`, and any of the three in `class << self`: the class itself has
-; M's methods, its instances do not, and M's constants are no ancestor's its
-; methods see. What has M is its singleton class, which no definition is. As a
+; `extend M`, `self.extend M` (`self` with parentheses or comments about it), and
+; any of the three in `class << self`: the class itself has M's methods, its
+; instances do not, and M's constants are no ancestor's its methods see. What has
+; M is the singleton class of the class around, which no definition is. As a
 ; statement of a class or module body; anywhere else (`extend M if x`, an arm, a
-; block) it may not run: guarded, below.
+; block) it may not run: guarded, below. `Other.extend M` is not that class's: an
+; unnamed base, further below.
 [
   (class body: (body_statement
     (call
       !receiver
       method: (identifier) @_m (#eq? @_m "extend")
       arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed))
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.singleton))
   (module body: (body_statement
     (call
       !receiver
       method: (identifier) @_m (#eq? @_m "extend")
       arguments: (argument_list
-        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed))
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.singleton))
+  (class body: (body_statement
+    (call
+      receiver: (_) @_on (#match? @_on "^([(\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*self([)\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*$")
+      method: (identifier) @_m (#eq? @_m "extend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.singleton))
+  (module body: (body_statement
+    (call
+      receiver: (_) @_on (#match? @_on "^([(\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*self([)\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*$")
+      method: (identifier) @_m (#eq? @_m "extend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.singleton))
 ]
 (call
   !receiver
   method: (identifier) @_m (#eq? @_m "extend")
   arguments: (argument_list
-    [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed.guarded
+    [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.singleton.guarded
+(call
+  receiver: (_) @_on (#match? @_on "^([(\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*self([)\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*$")
+  method: (identifier) @_m (#eq? @_m "extend")
+  arguments: (argument_list
+    [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.singleton.guarded
 (singleton_class body: (body_statement
   (call
     !receiver
     method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
     arguments: (argument_list
-      [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed))
+      [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.singleton))
 ; One under a condition there is no class's either.
 (singleton_class body: (_) @scope.other_self)
 ; A block whose `self` is not the class around it: a class with no name made
@@ -89,10 +108,16 @@
   method: (identifier) @_eval (#any-of? @_eval "instance_eval" "instance_exec" "class_eval"
     "class_exec" "module_eval" "module_exec")
   block: (_) @scope.other_self)
-; Called on something (`base.extend(M)`): what has it is not named.
+; Called on something (`base.extend(M)`): what has it is not named. `self.extend
+; M` is the class's own, above; `self.include M` is not told from any other.
 (call
   receiver: (_)
-  method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+  method: (identifier) @_m (#any-of? @_m "include" "prepend")
+  arguments: (argument_list
+    [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed
+(call
+  receiver: (_) @_on (#not-match? @_on "^([(\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*self([)\\s]|#[^\\n]*(\\n|$)|=begin([ \\t][^\\n]*)?(\\n(?!=end(\\s|$))[^\\n]*)*\\n=end([ \\t][^\\n]*)?(\\n|$))*$")
+  method: (identifier) @_m (#eq? @_m "extend")
   arguments: (argument_list
     [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed
 ; Any other: guarded where a class body runs it; in a method, a script or a

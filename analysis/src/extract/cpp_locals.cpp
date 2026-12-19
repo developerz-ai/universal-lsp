@@ -24,6 +24,7 @@ void drop_rows(Refs& refs, const std::vector<std::uint8_t>& drop) {
     keep(refs.receiver_type);
     keep(refs.receiver_via);
     keep(refs.guarded);
+    keep(refs.singleton);
 }
 
 } // namespace

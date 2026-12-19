@@ -216,9 +216,13 @@ Seven more captures say what a shape alone does not:
   (`include M if x`, an `else`, a `rescue`, a loop, a block). A name the base would answer gives
   candidates: the base's and what the lookup finds without it, which goes on past the class only
   where nothing else in it answers; neither is certain.
-- `@reference.inherit.unnamed.guarded`: an unnamed base the body may not run (Ruby's
-  `extend M if x`): what it gives the class is a candidate. A plain `unnamed` capture on the same
-  call wins, so the precise statement pattern comes with one broad guarded one.
+- `@reference.inherit.singleton`: a base of the singleton class of the class around, which no
+  definition is: Ruby's `extend M` and `self.extend M` in a class body. What it gives the class
+  itself (`def self.f; m; end`) is answered through it. `other.extend M` is no `singleton`: it
+  is an `unnamed` base, never the class's.
+- `@reference.inherit.singleton.guarded`: one the body may not run (Ruby's `extend M if x`): what
+  it gives the class is a candidate. A plain `singleton` capture on the same call wins, so the
+  precise statement pattern comes with one broad guarded one.
 
 ### `locals` captures
 

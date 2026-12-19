@@ -158,7 +158,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                                ? other_self.innermost(at, ts_node_end_byte(r.name))
                                : std::nullopt;
         const bool elsewhere = block && block->begin >= rows.ranges[stack.back()].bytes.begin;
-        const bool owned = !stack.empty() && !r.unnamed && !in_method && !elsewhere;
+        const bool owned = !stack.empty() && !r.unnamed && !r.singleton && !in_method && !elsewhere;
+        // In a method, or outside any class, no singleton class is the one around.
+        const bool singleton =
+            r.singleton && !stack.empty() && owns_members(rows.kept[stack.back()]->kind);
         auto owner = owned ? rows.emitted[stack.back()] : kNone;
         if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner)) {
             owner = extended_type(f, r.owner, r.owner_more);
@@ -179,8 +182,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
             f.refs.receiver_type.emplace_back();
             f.refs.receiver_via.push_back(TypeVia::none);
-            // An unnamed one (`extend M if x`) keeps it: the class around may not have it.
-            f.refs.guarded.push_back(r.guarded && (owned || r.unnamed) ? 1 : 0);
+            // A singleton one (`extend M if x`) keeps it: the class around may not have it.
+            f.refs.guarded.push_back(r.guarded && (owned || singleton) ? 1 : 0);
+            f.refs.singleton.push_back(singleton ? 1 : 0);
         }
     }
 }

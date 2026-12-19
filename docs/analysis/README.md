@@ -316,7 +316,7 @@ files and rewrites only their edges.
   `ActiveRecord::Base`) holds no constant the reference means, so the top level answers past it
   (`RubyConstants.AnAncestorOutsideTheWorkspaceIsAssumedToHoldNoConstant`). A base the workspace
   has two classes of its name for may hold it: no certain answer, and so does a guarded base
-  (an `include` that is no statement of the class body, `@reference.inherit.guarded`): its answer and the one without it are candidates, and the lookup goes on past the class only where nothing else in it answers; what a guarded `extend` (`@reference.inherit.unnamed.guarded`) gives the class itself is a candidate. The type engine leaves such a
+  (an `include` that is no statement of the class body, `@reference.inherit.guarded`): its answer and the one without it are candidates, and the lookup goes on past the class only where nothing else in it answers; what a guarded `extend` (`@reference.inherit.singleton.guarded`) gives the class itself is a candidate. The type engine leaves such a
   name to this lookup; where its file declares one only after the method, it stays unknown.
 - **Where an import is in view** (`Imports::visible`, `extract/import_scopes.cpp`): in the block,
   function body, class or inline module it is written in, for Python, ECMAScript's `require`, Lua,
@@ -333,7 +333,11 @@ files and rewrites only their edges.
   crate's root (2015), and no edition is read: the first is certain when the module declares
   `args` and the root has no such `f`, the two together or the second alone are candidates (`log`
   may be crates.io's). A `pub(super) use` or `pub(in crate::a) use` re-exports to the module it
-  names and those inside it (`Imports::restriction`); `pub(self) use` to none. An `#[cfg]` `use`
+  names and those inside it (`Imports::restriction`); `pub(self) use` to none. A module is its
+  crate roots and its path below them (`RustLayout::module_of`): the caller is inside when it
+  shares the crate root and the restriction's whole path is a prefix of its own. A file no crate
+  root is known to declare places only its own inline modules; past that the answer is a
+  candidate, never certain and never dropped. An `#[cfg]` `use`
   hides no glob, even one of a crate not indexed: both are candidates.
 - **Rust names** (`resolve/rust_names.cpp`): the blocks outward, each with its own `use`s, then the
   module's items, its `use`s and its globs. A module sees nothing of the one around it without

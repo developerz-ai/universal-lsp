@@ -186,6 +186,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, r.keyword_calls);
     columns::put_column(out, r.receiver);
     columns::put_column(out, r.receiver_type);
+    columns::put_column(out, r.singleton);
 
     const auto& i = f.imports;
     columns::put_column(out, i.spec);
@@ -300,6 +301,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     }
     read_column(in, r.receiver, refs, "refs.receiver");
     read_column(in, r.receiver_type, refs, "refs.receiver_type");
+    read_column(in, r.singleton, refs, "refs.singleton");
 
     auto& i = f.imports;
     columns::get_column(in, i.spec);
@@ -378,6 +380,7 @@ void to_surface(FileFacts& f) {
     keep_rows(r.receiver_type, bases);
     keep_rows(r.receiver_via, bases);
     keep_rows(r.guarded, bases);
+    keep_rows(r.singleton, bases);
     // Their rows index the references just dropped.
     r.keyword_labels = {};
     r.keyword_calls = {};

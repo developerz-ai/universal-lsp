@@ -139,9 +139,14 @@ struct Refs {
     std::vector<StrRef> receiver_type;
     std::vector<TypeVia> receiver_via;
     /// 1 for a base the class may not have: an `include` its body runs under a
-    /// condition (Ruby `include M if x`, `@reference.inherit.guarded`), or an
-    /// unnamed one (`extend M if x`, `@reference.inherit.unnamed.guarded`).
+    /// condition (Ruby `include M if x`, `@reference.inherit.guarded`), or one of
+    /// its singleton class (`extend M if x`, `@reference.inherit.singleton.guarded`).
     std::vector<std::uint8_t> guarded;
+    /// 1 for a base of the singleton class of the class around, credited to no
+    /// definition (Ruby `extend M`, `self.extend M` in its body,
+    /// `@reference.inherit.singleton`). 0 for any other: `other.extend M` is not
+    /// that class's.
+    std::vector<std::uint8_t> singleton;
 
     std::size_t size() const noexcept { return context.size(); }
 };

@@ -49,6 +49,7 @@ TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
     facts.refs.receiver_type.emplace_back();
     facts.refs.receiver_via.push_back(analysis::extract::TypeVia::none);
     facts.refs.guarded.push_back(0);
+    facts.refs.singleton.push_back(0);
     const RoundTrip trip(facts);
     const auto& extracted = trip.written;
     const auto& restored = trip.eager->facts();
@@ -87,6 +88,7 @@ TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
             facts.refs.receiver_type.emplace_back();
             facts.refs.receiver_via.push_back(static_cast<TypeVia>(via));
             facts.refs.guarded.push_back(c % 3 == 0 ? 1 : 0);
+            facts.refs.singleton.push_back(c % 2 == 0 ? 1 : 0);
         }
     }
     const RoundTrip trip(facts);
@@ -95,6 +97,7 @@ TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
     EXPECT_EQ(restored.receiver_via, facts.refs.receiver_via);
     EXPECT_EQ(restored.receiver_is_path, facts.refs.receiver_is_path);
     EXPECT_EQ(restored.guarded, facts.refs.guarded);
+    EXPECT_EQ(restored.singleton, facts.refs.singleton);
 }
 
 // Every C++ column, from real source, through the eager decode and the lazy
@@ -196,6 +199,7 @@ TEST(FactsCodec, ValidatesEnclosingDefinitionIndices) {
             facts.refs.receiver_type.emplace_back();
             facts.refs.receiver_via.push_back(TypeVia::none);
             facts.refs.guarded.push_back(0);
+            facts.refs.singleton.push_back(0);
             facts.bindings.name.emplace_back();
             facts.bindings.type.emplace_back();
             facts.bindings.scope.push_back(scope);

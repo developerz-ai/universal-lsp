@@ -86,6 +86,48 @@ TEST(RustDoubtSyntax, ARestrictedReExportIsSeenAcrossFilesInItsModule) {
     }
 }
 
+// A module is its crate root and its path below it: inline modules of a file no
+// crate root is known for are still placed against each other.
+TEST(RustDoubtSyntax, ARestrictedReExportIsSeenInItsModuleOfAFileOfNoKnownCrate) {
+    const auto found = edges({{"tool.rs", "mod outer { pub fn f() {}\n"
+                                          "  pub mod a { pub(super) use super::f as g; }\n"
+                                          "  fn near() { self::a::g(); } }\n"
+                                          "fn far() { outer::a::g(); }\n"}});
+    expect(found, "tool.rs:outer::near -calls[resolved]-> tool.rs:outer::f");
+    expect_no(found, "tool.rs:far -calls[resolved]");
+}
+
+// Across files of no known crate, which module holds which is not known: the
+// re-export may be seen, so a candidate, never dropped.
+TEST(RustDoubtSyntax, ARestrictedReExportOfNoKnownCrateIsACandidateAcrossFiles) {
+    const auto found = edges({{"tool.rs", "pub fn f() {}\nmod a;\nfn near() { a::g(); }\n"},
+                              {"tool/a.rs", "pub(super) use super::f as g;\n"}});
+    expect_no(found, "tool.rs:near -calls[resolved]");
+    expect(found, "tool.rs:near -calls_candidate[heuristic of 1]-> tool.rs:f");
+}
+
+// src/lib.rs and src/main.rs are two crates in one directory: a module only lib.rs
+// declares shows main.rs nothing it restricts.
+TEST(RustDoubtSyntax, ARestrictedReExportIsSeenInItsOwnCrateAlone) {
+    const auto found =
+        edges({{"src/lib.rs", "mod a;\nfn near() { crate::a::g(); }\n"},
+               {"src/main.rs", "fn far() { crate::a::g(); }\nfn main() {}\n"},
+               {"src/a.rs", "mod own { pub fn f() {} }\npub(super) use self::own::f as g;\n"}});
+    expect(found, "src/lib.rs:near -calls[resolved]-> src/a.rs:own::f");
+    expect_no(found, "src/main.rs:far -calls[resolved]");
+}
+
+// `pub(in super::super::b)` names the module the whole path leads to.
+TEST(RustDoubtSyntax, ARestrictionPathIsFollowedToTheModuleItNames) {
+    const auto found = edges({{"src/lib.rs", "pub fn f() {}\n"
+                                             "mod a { pub mod b { pub mod c {\n"
+                                             "  pub(in super::super::b) use crate::f as g; }\n"
+                                             "  fn near() { c::g(); } }\n"
+                                             "  fn far() { b::c::g(); } }\n"}});
+    expect(found, "src/lib.rs:a::b::near -calls[resolved]-> src/lib.rs:f");
+    expect_no(found, "src/lib.rs:a::far -calls[resolved]");
+}
+
 // ---- `#[cfg]` on a `use`, and on what hides one
 
 // A local item an `#[cfg]` may leave out hides no glob of its block.

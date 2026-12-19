@@ -3,6 +3,7 @@
 #include "lookup.hpp"
 #include "paths.hpp"
 #include "records.hpp"
+#include "rust_uses.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -54,14 +55,16 @@ private:
     }
 
     SymRef ref_of(const RustSpace& space) const;
-    /// `distance`: RustLayout::distance of the one asking.
-    RustFound look(const RustSpace& in, std::string_view name, RustNeed need, int distance,
-                   bool glob);
+    /// `from`: the module asking; `inside`: RustLayout::inside(from, in).
+    RustFound look(const RustSpace& in, std::string_view name, RustNeed need, const RustSpace& from,
+                   bool inside, bool glob);
     /// `conditional`: some of what it adds is under an `#[cfg]`.
     void declared(const RustSpace& in, std::string_view name, RustNeed need, bool hidden,
                   bool& conditional, RustFound& out);
-    RustFound imported(const RustSpace& in, std::string_view name, RustNeed need, int distance,
-                       bool through_globs);
+    RustFound imported(const RustSpace& in, std::string_view name, RustNeed need,
+                       const RustSpace& from, bool inside, bool through_globs);
+    /// RustLayout::sees, and what it read: the modules that declare either file.
+    RustSees sees(const RustSpace& from, const RustSpace& in, std::string_view restriction);
     RustFound root(const RustSpace& from);
     std::vector<SymRef> parent(const RustSpace& space);
     std::vector<SymRef> module_at(std::string_view dir, const std::optional<RustCrate>& crate,
@@ -144,8 +147,21 @@ RustFound RustPaths::Query::through(FileId file, const RustUse& use, std::string
     return out;
 }
 
+RustSees RustPaths::Query::sees(const RustSpace& from, const RustSpace& in,
+                                std::string_view restriction) {
+    for (const auto* space : {&from, &in}) {
+        const auto dir = paths_.layout_.module_dir({space->file, {}});
+        for (std::string_view rest = dir; !rest.empty();) {
+            const auto cut = rest.find('/');
+            trace_->names.insert(ws_.strings.intern(rest.substr(0, cut)));
+            rest = cut == std::string_view::npos ? std::string_view{} : rest.substr(cut + 1);
+        }
+    }
+    return paths_.layout_.sees(from, in, restriction);
+}
+
 RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name, RustNeed need,
-                                     int distance, bool through_globs) {
+                                     const RustSpace& from, bool inside, bool through_globs) {
     trace_->names.insert(ws_.strings.intern(rust_uses_of(ws_.files.path(in.file))));
     const auto& uses = paths_.uses(in.file);
     const auto module = ref_of(in);
@@ -156,13 +172,17 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
     const auto at = module.def == kNone
                         ? ScopedRows<Sid>::kOpen
                         : rec(in.file).surface().defs.range[module.def].bytes.end - 1;
-    // A restricted re-export is seen in the module it names and those inside it.
+    // A restricted re-export is seen in the module it names and those inside it;
+    // where that is not known, it may be: an answer in doubt.
     const auto shown = [&](const RustUse& use) {
         ++ws_.candidates_examined;
-        return !use.in_block && use.space == in.inner &&
-               (use.reexport || distance == 0 ||
-                (!use.restriction.empty() &&
-                 distance <= paths_.layout_.reach(in, use.restriction)));
+        if (use.in_block || use.space != in.inner) {
+            return RustSees::no;
+        }
+        if (use.reexport || inside) {
+            return RustSees::yes;
+        }
+        return use.restriction.empty() ? RustSees::no : sees(from, in, use.restriction);
     };
     RustFound out;
     bool missed = false;
@@ -170,11 +190,12 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
     bool conditional = false;
     if (const auto sid = ws_.strings.find(name)) {
         uses.named.around(*sid, at, [&](const auto& entry) {
-            if (const auto& use = uses.all[entry.row]; shown(use)) {
+            const auto& use = uses.all[entry.row];
+            if (const auto seen = shown(use); seen != RustSees::no) {
                 const auto one = path(in, use.path, need, use.bound);
                 missed = missed || one.refs.empty();
                 // Whatever it leads to, a crate not indexed too, the build may leave it out.
-                conditional = conditional || use.conditional;
+                conditional = conditional || use.conditional || seen == RustSees::maybe;
                 out.add(one);
             }
             return true;
@@ -184,17 +205,18 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
         out.doubt = out.doubt || missed || conditional; // another `use` is meant elsewhere
         return out;
     }
-    std::vector<const RustUse*> globs;
+    std::vector<std::pair<const RustUse*, bool>> globs; // and whether it may be unseen
     uses.globs.around(0, at, [&](const auto& entry) {
-        if (const auto& use = uses.all[entry.row]; shown(use)) {
-            globs.push_back(&use);
+        const auto& use = uses.all[entry.row];
+        if (const auto seen = shown(use); seen != RustSees::no) {
+            globs.emplace_back(&use, seen == RustSees::maybe);
         }
         return true;
     });
-    for (const auto* use : globs) {
+    for (const auto& [use, unseen] : globs) {
         auto one = through(in.file, *use, name, need);
         one.external = false; // a crate's glob says nothing about this name
-        conditional = conditional || (use->conditional && !one.refs.empty());
+        conditional = conditional || ((use->conditional || unseen) && !one.refs.empty());
         out.add(one);
     }
     out.doubt = out.doubt || conditional;
@@ -202,17 +224,17 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
 }
 
 RustFound RustPaths::Query::look(const RustSpace& in, std::string_view name, RustNeed need,
-                                 int distance, bool glob) {
+                                 const RustSpace& from, bool inside, bool glob) {
     RustFound out;
     bool conditional = false;
-    declared(in, name, need, glob && distance != 0, conditional, out);
+    declared(in, name, need, glob && !inside, conditional, out);
     if (out.refs.empty()) {
-        return imported(in, name, need, distance, true);
+        return imported(in, name, need, from, inside, true);
     }
     // A name both declared and imported by a `use` compiles only when an `#[cfg]`
     // keeps one of them out: which one is the build's to say. A glob is shadowed,
     // unless the declaration is under an `#[cfg]` that may leave it out.
-    const auto also = imported(in, name, need, distance, conditional);
+    const auto also = imported(in, name, need, from, inside, conditional);
     if (conditional || also.external || std::ranges::any_of(also.refs, [&](SymRef ref) {
             return std::ranges::find(out.refs, ref) == out.refs.end();
         })) {
@@ -226,8 +248,9 @@ RustFound RustPaths::Query::item(const RustSpace& in, std::string_view name, Rus
                                  const RustSpace& from, bool glob) {
     constexpr int max_depth = 128; // a chain of re-exports, each with its path
     const auto sid = ws_.strings.intern(name);
-    const int distance = paths_.layout_.distance(from, in);
-    const Key key{in, sid, need ? static_cast<int>(*need) : -1, distance, glob};
+    const bool inside = paths_.layout_.inside(from, in);
+    const Key key{in,     sid,  need ? static_cast<int>(*need) : -1,
+                  inside, glob, paths_.uses(in.file).restricted ? from : RustSpace{}};
     if (const auto known = paths_.answers_.find(key); known != paths_.answers_.end()) {
         trace_->add(known->second.trace);
         return known->second.found;
@@ -251,7 +274,7 @@ RustFound RustPaths::Query::item(const RustSpace& in, std::string_view name, Rus
     answer.trace.names.insert(sid);
     auto* const around = std::exchange(trace_, &answer.trace);
     ++depth_;
-    answer.found = look(in, name, need, distance, glob);
+    answer.found = look(in, name, need, from, inside, glob);
     --depth_;
     trace_ = around;
     trace_->add(answer.trace);

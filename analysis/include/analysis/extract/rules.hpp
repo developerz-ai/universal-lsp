@@ -43,8 +43,12 @@
 //                                         `include` in its body that is no
 //                                         statement of it (an arm, a loop, a
 //                                         block); in a method, no class's
-//   @reference.inherit.unnamed.guarded    both: an unnamed base the body may not
-//                                         run (Ruby's `extend M if x`)
+//   @reference.inherit.singleton          a base of the singleton class of the
+//                                         class around, credited to no
+//                                         definition (Ruby's `extend M`,
+//                                         `self.extend M`): Refs::singleton
+//   @reference.inherit.singleton.guarded  one the body may not run (Ruby's
+//                                         `extend M if x`)
 //   @reference.write.also                 a second use of the name, beside the one
 //                                         another pattern reports (Ruby's
 //                                         `x.level += 1` calls `level`, then

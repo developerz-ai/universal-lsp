@@ -119,6 +119,9 @@ std::string dump(const FileFacts& f, std::string_view source) {
         if (f.refs.guarded[i] != 0) {
             out += " guarded";
         }
+        if (f.refs.singleton[i] != 0) {
+            out += " singleton";
+        }
         out += '\n';
     }
     for (std::size_t i = 0; i < f.bindings.size(); ++i) {

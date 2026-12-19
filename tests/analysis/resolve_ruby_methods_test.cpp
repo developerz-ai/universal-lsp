@@ -369,6 +369,32 @@ TEST(RubyMethods, AnExtendedModulesMethodsAreTheClasssOwn) {
     EXPECT_EQ(found.find("c.rb:C::ring -calls["), std::string::npos) << found;
 }
 
+// `Other.extend M` in C's body extends Other, not C. `self.extend M` is C's own,
+// however `self` is spelled.
+TEST(RubyMethods, AnExtendOnAnotherReceiverIsNoExtendOfTheClass) {
+    const auto with = [](const std::string& extend) {
+        return edges(
+            {{"m.rb", "module Counted\n  def tally\n  end\nend\n"},
+             {"c.rb", "class C\n  " + extend + "\n  def self.open\n    tally\n  end\nend\n"}});
+    };
+    for (const std::string extend :
+         {"Other.extend Counted", "other.extend(Counted)", "Other::Deep.extend Counted",
+          "selfish.extend Counted", "Other.extend Counted if true"}) {
+        SCOPED_TRACE(extend);
+        const auto found = with(extend);
+        EXPECT_EQ(found.find("c.rb:C::open -calls[resolved]"), std::string::npos) << found;
+    }
+    for (const std::string extend :
+         {"self.extend Counted", "self.extend(Counted)", "(self).extend Counted",
+          "( # why\n    self ).extend Counted"}) {
+        SCOPED_TRACE(extend);
+        expect(with(extend), "c.rb:C::open -calls[resolved]-> m.rb:Counted::tally");
+    }
+    const auto guarded = with("self.extend Counted if ENV['X']");
+    EXPECT_EQ(guarded.find("c.rb:C::open -calls[resolved]"), std::string::npos) << guarded;
+    expect(guarded, "c.rb:C::open -calls_candidate[heuristic of 1]-> m.rb:Counted::tally");
+}
+
 // An `extend` the body may not run gives the class those methods or not: what it
 // answers is a candidate, never certain.
 TEST(RubyMethods, AnExtendUnderAConditionGivesCandidates) {

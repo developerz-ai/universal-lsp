@@ -132,7 +132,7 @@ ref inherit Area @47:13-47:17 in=Shop::Shape
 ref call include @48:5-48:12 in=Shop::Shape
 ref inherit Comparable @48:13-48:23 in=Shop::Shape
 ref call extend @49:5-49:11 in=Shop::Shape
-ref inherit Forwardable @49:12-49:23
+ref inherit Forwardable @49:12-49:23 singleton
 ref call prepend @50:5-50:12 in=Shop::Shape
 ref inherit Logging @50:13-50:20 in=Shop::Shape
 ref call attr_reader @52:5-52:16 in=Shop::Shape

@@ -139,6 +139,8 @@ private:
         TSNode owner{};
         TSNode owner_more{};
         bool unnamed = false; // @reference.inherit.unnamed: no definition here has the base
+        /// @reference.inherit.singleton: the singleton class of the class around has it
+        bool singleton = false;
         bool also = false;    // @reference.<context>.also: beside another use of the name
         bool guarded = false; // @reference.inherit.guarded: the body may not run it
     };

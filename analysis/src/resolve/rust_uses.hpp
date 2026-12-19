@@ -11,7 +11,6 @@
 
 #include <cstdint>
 #include <functional>
-#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -56,6 +55,8 @@ struct RustUses {
     ScopedRows<Sid> named;
     /// 0 -> the globs among `all`.
     ScopedRows<Sid> globs;
+    /// Some use is a restricted re-export: who sees it turns on who asks.
+    bool restricted = false;
 };
 
 /// A module of a crate: a file's own (`inner` empty), or an inline one in it. Also
@@ -73,6 +74,17 @@ struct RustCrate {
     std::vector<FileId> roots;
 };
 
+/// A module as its crate has it: the crate roots that declare it, and its path
+/// below them (`a::b` is {"a", "b"}). `roots` empty: no crate root is known to
+/// declare its file, and `path` is below that file's own module.
+struct RustModule {
+    std::vector<FileId> roots;
+    std::vector<std::string> path;
+};
+
+/// Whether a module is inside another: proven so, proven not, or not known.
+enum class RustSees : std::uint8_t { no, yes, maybe };
+
 /// Where a file's modules are, worked out once per file.
 class RustLayout {
 public:
@@ -85,6 +97,7 @@ public:
     void clear() {
         places_.clear();
         owned_.clear();
+        modules_.clear();
     }
 
     const std::optional<RustCrate>& crate(FileId file) { return place(file).crate; }
@@ -98,14 +111,13 @@ public:
     std::optional<FileId> child(const RustSpace& space, std::string_view name);
     /// `inner` is `outer` or a module inside it: it sees what is private there.
     bool inside(const RustSpace& inner, const RustSpace& outer);
-    /// How many modules up from `outer` the nearest one that holds `inner` is: 0
-    /// when inside(inner, outer), kFar when no module of its crate does.
-    int distance(const RustSpace& inner, const RustSpace& outer);
-    /// How many modules up from `space` the module `restriction` names is (`super`
-    /// 1, `crate::a` from `crate::a::b` 1); 0 when it names none above it.
-    int reach(const RustSpace& space, std::string_view restriction);
-
-    static constexpr int kFar = std::numeric_limits<int>::max();
+    /// What crate roots declare `space`, and its path below them.
+    RustModule module_of(const RustSpace& space);
+    /// `from` is inside the module `restriction` names from `in` (`super`,
+    /// `crate::a`, `super::super::b`): its path is a prefix of `from`'s, in the
+    /// same crate. Where either is not placed in a crate, but in the same file,
+    /// the paths within that file decide; anywhere else it is not known.
+    RustSees sees(const RustSpace& from, const RustSpace& in, std::string_view restriction);
 
     /// Which crate `file` is in turned on what a crate above declares
     /// (`mod tools { mod lib; }`): a change to one named lib or main can move it.
@@ -135,6 +147,7 @@ private:
     };
 
     std::unordered_map<FileId, Owned> owned_;
+    std::unordered_map<FileId, RustModule> modules_; // of each file's own module
 };
 
 } // namespace ulsp::analysis::resolve

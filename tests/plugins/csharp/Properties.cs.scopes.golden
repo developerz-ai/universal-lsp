@@ -1,0 +1,77 @@
+compilation_unit 1:1-89:1
+  class_declaration 6:1-29:2
+    declaration_list 7:1-29:2
+      accessor_declaration 10:21-10:25
+      accessor_declaration 10:26-10:30
+      accessor_declaration 12:26-12:30
+      accessor_declaration 12:31-12:36
+      accessor_declaration 16:25-16:29
+      accessor_declaration 16:30-16:34
+      indexer_declaration 18:5-18:39
+        bind i @18:28
+      method_declaration 20:5-23:6
+        block 21:5-23:6
+      method_declaration 25:5-28:6
+        bind other @25:28 <- 27:16
+        block 26:5-28:6
+  class_declaration 31:1-54:2
+    declaration_list 32:1-54:2
+      method_declaration 33:5-46:6
+        bind item @33:26 <- 35:18 36:21 38:22 40:27 41:21 44:27 45:38
+        bind maybe @33:38 <- 37:20
+        bind value @33:52 <- 43:33
+        block 34:5-46:6
+          bind id @35:13 <- 45:16
+          bind label @36:13
+          bind next @37:13
+          bind nested @38:13
+          bind limit @39:13 <- 45:21
+          bind name @40:13
+          bind first @41:13
+          bind fresh @42:13
+          bind unknown @43:13
+      method_declaration 48:5-51:6
+        bind items @48:33 <- 50:16
+        block 49:5-51:6
+  class_declaration 58:1-82:2
+    declaration_list 59:1-82:2
+      accessor_declaration 60:21-60:25
+      accessor_declaration 60:26-60:30
+      accessor_declaration 61:26-61:30
+      accessor_declaration 61:31-61:35
+      accessor_declaration 62:27-62:31
+      accessor_declaration 62:32-62:36
+      accessor_declaration 63:25-63:29
+      accessor_declaration 63:30-63:34
+      accessor_declaration 64:29-64:33
+      accessor_declaration 64:34-64:38
+      method_declaration 66:5-79:6
+        bind item @66:31 <- 68:21 69:19 70:33 72:34 73:20
+        bind items @66:44 <- 76:31 76:65
+        bind order @66:57
+        bind id @66:68 <- 70:43
+        block 67:5-79:6
+          bind known @68:13
+          bind name @68:53
+          bind any @69:13
+          bind picked @70:13
+          bind pair @71:13
+          bind anon @72:13
+          bind copy @73:13
+          bind made @74:14
+          bind nested @75:13
+          bind query @76:13
+          query_expression 76:21-76:113
+            bind x @76:26 <- 76:48 76:74
+            bind Next @76:41 <- 76:109
+            bind y @76:60 <- 76:86
+            bind Label @76:96
+      method_declaration 81:5-81:59
+        bind item @81:37 <- 81:54
+        bind Id @81:47
+  class_declaration 84:1-88:2
+    declaration_list 85:1-88:2
+      accessor_declaration 86:28-86:32
+      accessor_declaration 86:33-86:37
+      accessor_declaration 87:31-87:35
+      accessor_declaration 87:36-87:40

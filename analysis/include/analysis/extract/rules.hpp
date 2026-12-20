@@ -64,6 +64,10 @@
 //                                         (generic, a path)
 //   @reference.inherit + @qualifier       the base belongs to the named type of
 //                                         this file (a Swift extension's)
+//   @reference.<context> + @qualifier     any other context: the receiver no
+//                                         `.` spells (C# `new Item { Id = 1 }`
+//                                         writes Item's `Id`); a qualifier that
+//                                         is no name is an expression's (`?`)
 //   @import.prefix + @import.source       a group's shared part: `A.{B, C}` is
 //                                         `A.B` and `A.C`, joined by the text
 //                                         before the brace; with no brace the

@@ -52,10 +52,13 @@ ref type Line @23:55-23:59 in=Shop.Orders.Order._lines
 ref type Status @25:16-25:22 in=Shop.Orders.Order.Status
 ref write Customer @29:13-29:21 in=Shop.Orders.Order.Order
 ref type Line @34:25-34:29 in=Shop.Orders.Order.Add
+ref read _lines @36:13-36:19 in=Shop.Orders.Order.Add
 ref call Add @36:20-36:23 in=Shop.Orders.Order.Add recv=_lines rtype=List
+ref read Environment @41:20-41:31 in=Shop.Orders.Order.Region
 ref call GetEnvironmentVariable @41:32-41:54 in=Shop.Orders.Order.Region recv=Environment
 ref inherit IPricer @45:31-45:38 in=Shop.Orders.FlatPricer
 ref type Order @47:30-47:35 in=Shop.Orders.FlatPricer.Price
+ref read Order @49:20-49:25 in=Shop.Orders.FlatPricer.Price
 ref call Region @49:26-49:32 in=Shop.Orders.FlatPricer.Price recv=Order
 ref decorate Fact @55:10-55:14 in=Shop.Orders.OrderTests.AddsALine
 ref instantiate Order @58:29-58:34 in=Shop.Orders.OrderTests.AddsALine
@@ -75,8 +78,10 @@ literal env_var "SHOP_REGION" @41:55-41:68
 ## edges
 Orders.cs:Shop.Orders.FlatPricer -extends[resolved]-> Orders.cs:Shop.Orders.IPricer
 Orders.cs:Shop.Orders.FlatPricer.Price -calls[resolved]-> Orders.cs:Shop.Orders.Order.Region
+Orders.cs:Shop.Orders.FlatPricer.Price -reads[resolved]-> Orders.cs:Shop.Orders.Order
 Orders.cs:Shop.Orders.FlatPricer.Price -references[resolved]-> Orders.cs:Shop.Orders.Order
 Orders.cs:Shop.Orders.IPricer.Price -references[resolved]-> Orders.cs:Shop.Orders.Order
+Orders.cs:Shop.Orders.Order.Add -reads[resolved]-> Orders.cs:Shop.Orders.Order._lines
 Orders.cs:Shop.Orders.Order.Add -references[resolved]-> Orders.cs:Shop.Orders.Line
 Orders.cs:Shop.Orders.Order.Order -writes[resolved]-> Orders.cs:Shop.Orders.Order.Customer
 Orders.cs:Shop.Orders.Order.Status -references[resolved]-> Orders.cs:Shop.Orders.Status

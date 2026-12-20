@@ -10,6 +10,7 @@
 #include "nested_spans.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <functional>
 #include <optional>
 #include <string>
@@ -61,6 +62,20 @@ std::uint32_t spelled_at(std::string_view text, std::string_view source, std::ui
         return otherwise;
     }
     return static_cast<std::uint32_t>(text.data() - begin);
+}
+
+/// The receiver a pattern names with `@qualifier` where no `.` spells one: the
+/// type of `new Item { Id = 1 }`. One that is no name (`new() { Id = 1 }`) is
+/// an expression's.
+Receiver stated_receiver(TSNode qualifier, std::string_view source) {
+    const auto text = parse::node_text(qualifier, source);
+    const bool name = !text.empty() && std::ranges::all_of(text, [](char c) {
+        return c == '.' || c == '_' || std::isalnum(static_cast<unsigned char>(c)) != 0;
+    });
+    if (!name) {
+        return {.text = "?"};
+    }
+    return {.text = text, .path = text.find('.') != std::string_view::npos};
 }
 
 } // namespace
@@ -143,8 +158,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         if (selector && selector->text == JavaSwitches::kLocal) {
             continue;
         }
+        const bool stated = r.context != RefContext::inherit && !ts_node_is_null(r.owner);
         const auto receiver =
             selector ? *selector
+            : stated ? stated_receiver(r.owner, source_)
                      : receiver_before(source_, before_comments(r.name, source_), syntax);
         if (r.context == RefContext::type && receiver.text.empty() &&
             type_parameter(parse::node_text(r.name, source_), r.name)) {

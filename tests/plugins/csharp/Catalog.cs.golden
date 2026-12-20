@@ -57,11 +57,13 @@ ref inherit IStore @18:22-18:28 in=Shop.Catalog.Store
 ref type Item @18:29-18:33 in=Shop.Catalog.Store
 ref inherit IAudited @18:49-18:57 in=Shop.Catalog.Store recv=Shop.Catalog
 ref type Item @20:22-20:26 in=Shop.Catalog.Store._items
+ref read Array @20:38-20:43 in=Shop.Catalog.Store._items
 ref call Empty @20:44-20:49 in=Shop.Catalog.Store._items recv=Array
 ref type Item @20:50-20:54 in=Shop.Catalog.Store._items
 ref type EventHandler @22:18-22:30 in=Shop.Catalog.Store.Changed
 ref type Sold @24:18-24:22 in=Shop.Catalog.Store.Sold
 ref type Item @30:12-30:16 in=Shop.Catalog.Store.Find
+ref read _items @30:34-30:40 in=Shop.Catalog.Store.Find
 ref type Item @32:25-32:29 in=Shop.Catalog.Store.Cast recv=Shop.Catalog
 ref type Item @34:22-34:26 in=Shop.Catalog.Store.Cast
 ref type Entity @34:48-34:54 in=Shop.Catalog.Store.Cast
@@ -70,6 +72,7 @@ ref type Item @39:30-39:34 in=Shop.Catalog.Store.Cast
 ref type Item @40:17-40:21 in=Shop.Catalog.Store.Cast
 ref type Store @50:22-50:27 in=Shop.Catalog.Checkout._store
 ref type Store @52:21-52:26 in=Shop.Catalog.Checkout.Run
+ref read _store @54:9-54:15 in=Shop.Catalog.Checkout.Run
 ref call Find @54:17-54:21 in=Shop.Catalog.Checkout.Run recv=_store rtype=Store
 ref call Cast @55:16-55:20 in=Shop.Catalog.Checkout.Run recv=store rtype=Store
 ref call Build @55:21-55:26 in=Shop.Catalog.Checkout.Run
@@ -78,6 +81,7 @@ ref type Item @58:9-58:13 in=Shop.Catalog.Checkout.Run.Build
 ref instantiate Item @58:35-58:39 in=Shop.Catalog.Checkout.Run.Build
 ref type Item @62:22-62:26 in=Shop.Catalog.Checkout.Run
 ref call All @62:41-62:44 in=Shop.Catalog.Checkout.Run recv=store rtype=Store
+ref read Id @62:52-62:54 in=Shop.Catalog.Checkout.Run recv=i
 ref call Parse @64:17-64:22 in=Shop.Catalog.Checkout.Run
 ref type CatalogException @67:16-67:32 in=Shop.Catalog.Checkout.Run
 ref inherit Exception @74:33-74:42 in=Shop.Catalog.CatalogException
@@ -114,6 +118,8 @@ Catalog.cs:Shop.Catalog.Checkout.Run -calls[resolved]-> Catalog.cs:Shop.Catalog.
 Catalog.cs:Shop.Catalog.Checkout.Run -calls[resolved]-> Catalog.cs:Shop.Catalog.Store.Cast
 Catalog.cs:Shop.Catalog.Checkout.Run -calls[resolved]-> Catalog.cs:Shop.Catalog.Store.Find
 Catalog.cs:Shop.Catalog.Checkout.Run -instantiates[resolved]-> Catalog.cs:Shop.Catalog.Item
+Catalog.cs:Shop.Catalog.Checkout.Run -reads[resolved]-> Catalog.cs:Shop.Catalog.Checkout._store
+Catalog.cs:Shop.Catalog.Checkout.Run -reads_candidate[heuristic of 1]-> Catalog.cs:Shop.Catalog.Entity.Id
 Catalog.cs:Shop.Catalog.Checkout.Run -references[resolved]-> Catalog.cs:Shop.Catalog.CatalogException
 Catalog.cs:Shop.Catalog.Checkout.Run -references[resolved]-> Catalog.cs:Shop.Catalog.Item
 Catalog.cs:Shop.Catalog.Checkout.Run -references[resolved]-> Catalog.cs:Shop.Catalog.Store
@@ -128,6 +134,7 @@ Catalog.cs:Shop.Catalog.Store -extends[resolved]-> Catalog.cs:Shop.Catalog.IStor
 Catalog.cs:Shop.Catalog.Store -references[resolved]-> Catalog.cs:Shop.Catalog.Item
 Catalog.cs:Shop.Catalog.Store.Cast -references[resolved]-> Catalog.cs:Shop.Catalog.Entity
 Catalog.cs:Shop.Catalog.Store.Cast -references[resolved]-> Catalog.cs:Shop.Catalog.Item
+Catalog.cs:Shop.Catalog.Store.Find -reads[resolved]-> Catalog.cs:Shop.Catalog.Store._items
 Catalog.cs:Shop.Catalog.Store.Find -references[resolved]-> Catalog.cs:Shop.Catalog.Item
 Catalog.cs:Shop.Catalog.Store.Sold -references[resolved]-> Catalog.cs:Shop.Catalog.Sold
 Catalog.cs:Shop.Catalog.Store._items -references[resolved]-> Catalog.cs:Shop.Catalog.Item

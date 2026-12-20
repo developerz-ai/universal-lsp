@@ -1,0 +1,176 @@
+## outline
+L4 namespace Shop.Properties
+L6 class Item
+L8 Limit
+L10 Id
+L12 Name
+L14 Label
+L16 Next
+L18 this
+L20 Twice
+L25 Before
+L31 class Reader
+L33 Read
+L48 Count
+L53 Id2
+L58 class Holder
+L60 Id
+L61 Name
+L62 Label
+L63 Next
+L64 Customer
+L66 Shapes
+L81 Pick
+L84 class Order
+L86 Customer
+L87 Lines
+
+## facts
+language csharp
+def module Shop.Properties @4:1-89:1 name@4:11-4:26 sig="namespace Shop.Properties;"
+  def class Shop.Properties.Item @6:1-29:2 name@6:14-6:18 vis=public sig="public class Item"
+    def field Shop.Properties.Item.Limit @8:5-8:34 name@8:23-8:28 vis=public mods=static sig="public static int Limit = 10;"
+    def field Shop.Properties.Item.Id @10:5-10:32 name@10:16-10:18 vis=public sig="public int Id { get; set; }"
+    def field Shop.Properties.Item.Name @12:5-12:44 name@12:19-12:23 vis=public sig="public string Name { get; init; } = \"\";"
+    def field Shop.Properties.Item.Label @14:5-14:38 name@14:19-14:24 vis=public sig="public string Label => Name + Id;"
+    def field Shop.Properties.Item.Next @16:5-16:36 name@16:18-16:22 vis=public type=Item sig="public Item? Next { get; set; }"
+    def method Shop.Properties.Item.this @18:5-18:39 name@18:19-18:23 vis=public sig="public string this[int i] => Name;"
+    def method Shop.Properties.Item.Twice @20:5-23:6 name@20:16-20:21 vis=public sig="public int Twice()"
+    def method Shop.Properties.Item.Before @25:5-28:6 name@25:16-25:22 vis=public sig="public int Before(Item other)"
+  def class Shop.Properties.Reader @31:1-54:2 name@31:14-31:20 vis=public sig="public class Reader"
+    def method Shop.Properties.Reader.Read @33:5-46:6 name@33:16-33:20 vis=public sig="public int Read(Item item, Item? maybe, object value)"
+    def method Shop.Properties.Reader.Count @48:5-51:6 name@48:16-48:21 vis=public sig="public int Count(List<Item> items)"
+    def field Shop.Properties.Reader.Id2 @53:5-53:26 name@53:16-53:19 vis=public sig="public int Id2 => Id;"
+  def class Shop.Properties.Holder @58:1-82:2 name@58:14-58:20 vis=public sig="public class Holder"
+    def field Shop.Properties.Holder.Id @60:5-60:32 name@60:16-60:18 vis=public sig="public int Id { get; set; }"
+    def field Shop.Properties.Holder.Name @61:5-61:43 name@61:19-61:23 vis=public sig="public string Name { get; set; } = \"\";"
+    def field Shop.Properties.Holder.Label @62:5-62:44 name@62:19-62:24 vis=public sig="public string Label { get; set; } = \"\";"
+    def field Shop.Properties.Holder.Next @63:5-63:36 name@63:18-63:22 vis=public type=Item sig="public Item? Next { get; set; }"
+    def field Shop.Properties.Holder.Customer @64:5-64:40 name@64:18-64:26 vis=public type=Item sig="public Item? Customer { get; set; }"
+    def method Shop.Properties.Holder.Shapes @66:5-79:6 name@66:19-66:25 vis=public sig="public object Shapes(Item item, Item[] items, Order order, i..."
+    def method Shop.Properties.Holder.Pick @81:5-81:59 name@81:27-81:31 vis=private mods=static sig="private static object Pick(Item item, int Id)"
+  def class Shop.Properties.Order @84:1-88:2 name@84:14-84:19 vis=public sig="public class Order"
+    def field Shop.Properties.Order.Customer @86:5-86:53 name@86:17-86:25 vis=public type=Item sig="public Item Customer { get; set; } = new Item();"
+    def field Shop.Properties.Order.Lines @87:5-87:62 name@87:23-87:28 vis=public type=List sig="public List<Item> Lines { get; set; } = new List<Item>();"
+ref read Name @14:28-14:32 in=Shop.Properties.Item.Label
+ref read Id @14:35-14:37 in=Shop.Properties.Item.Label
+ref type Item @16:12-16:16 in=Shop.Properties.Item.Next
+ref read Name @18:34-18:38 in=Shop.Properties.Item.this
+ref read Id @22:16-22:18 in=Shop.Properties.Item.Twice
+ref read Id @22:26-22:28 in=Shop.Properties.Item.Twice recv=this rtype=Item
+ref type Item @25:23-25:27 in=Shop.Properties.Item.Before
+ref read Id @27:22-27:24 in=Shop.Properties.Item.Before recv=other rtype=Item
+ref read Id @27:27-27:29 in=Shop.Properties.Item.Before
+ref type Item @33:21-33:25 in=Shop.Properties.Reader.Read
+ref type Item @33:32-33:36 in=Shop.Properties.Reader.Read
+ref read Id @35:23-35:25 in=Shop.Properties.Reader.Read recv=item rtype=Item
+ref read Label @36:26-36:31 in=Shop.Properties.Reader.Read recv=item rtype=Item
+ref read Next @37:27-37:31 in=Shop.Properties.Reader.Read recv=maybe rtype=Item
+ref read Next @38:27-38:31 in=Shop.Properties.Reader.Read recv=item rtype=Item
+ref read Id @38:32-38:34 in=Shop.Properties.Reader.Read recv=item.Next rtype=Item
+ref read Item @39:21-39:25 in=Shop.Properties.Reader.Read
+ref read Limit @39:26-39:31 in=Shop.Properties.Reader.Read recv=Item
+ref call nameof @40:20-40:26 in=Shop.Properties.Reader.Read
+ref read Name @40:32-40:36 in=Shop.Properties.Reader.Read recv=item rtype=Item
+ref instantiate Item @42:25-42:29 in=Shop.Properties.Reader.Read
+ref write Id @42:32-42:34 in=Shop.Properties.Reader.Read recv=Item
+ref write Name @42:40-42:44 in=Shop.Properties.Reader.Read recv=Item
+ref type dynamic @43:25-43:32 in=Shop.Properties.Reader.Read
+ref read Id @43:40-43:42 in=Shop.Properties.Reader.Read recv=? rtype=dynamic
+ref read Console @44:9-44:16 in=Shop.Properties.Reader.Read
+ref call WriteLine @44:17-44:26 in=Shop.Properties.Reader.Read recv=Console
+ref read Name @44:32-44:36 in=Shop.Properties.Reader.Read recv=item rtype=Item
+ref read Math @45:29-45:33 in=Shop.Properties.Reader.Read
+ref call Max @45:34-45:37 in=Shop.Properties.Reader.Read recv=Math
+ref read Id @45:43-45:45 in=Shop.Properties.Reader.Read recv=item rtype=Item
+ref type List @48:22-48:26 in=Shop.Properties.Reader.Count
+ref type Item @48:27-48:31 in=Shop.Properties.Reader.Count
+ref read Count @50:22-50:27 in=Shop.Properties.Reader.Count recv=items rtype=List
+ref read Id @53:23-53:25 in=Shop.Properties.Reader.Id2
+ref type Item @63:12-63:16 in=Shop.Properties.Holder.Next
+ref type Item @64:12-64:16 in=Shop.Properties.Holder.Customer
+ref type Item @66:26-66:30 in=Shop.Properties.Holder.Shapes
+ref type Item @66:37-66:41 in=Shop.Properties.Holder.Shapes
+ref type Order @66:51-66:56 in=Shop.Properties.Holder.Shapes
+ref type Item @68:29-68:33 in=Shop.Properties.Holder.Shapes
+ref read Id @68:36-68:38 in=Shop.Properties.Holder.Shapes recv=Item
+ref read Name @68:43-68:47 in=Shop.Properties.Holder.Shapes recv=Item
+ref read Label @69:29-69:34 in=Shop.Properties.Holder.Shapes recv=?
+ref call Pick @70:22-70:26 in=Shop.Properties.Holder.Shapes
+ref read Name @72:39-72:43 in=Shop.Properties.Holder.Shapes recv=item rtype=Item
+ref write Id @73:32-73:34 in=Shop.Properties.Holder.Shapes recv=item
+ref type Item @74:9-74:13 in=Shop.Properties.Holder.Shapes
+ref write Id @74:29-74:31 in=Shop.Properties.Holder.Shapes recv=?
+ref instantiate Order @75:26-75:31 in=Shop.Properties.Holder.Shapes
+ref write Customer @75:34-75:42 in=Shop.Properties.Holder.Shapes recv=Order
+ref write Name @75:47-75:51 in=Shop.Properties.Holder.Shapes recv=?
+ref write Lines @75:61-75:66 in=Shop.Properties.Holder.Shapes recv=Order
+ref instantiate List @75:73-75:77 in=Shop.Properties.Holder.Shapes
+ref type Item @75:78-75:82 in=Shop.Properties.Holder.Shapes
+ref read Next @76:50-76:54 in=Shop.Properties.Holder.Shapes recv=x
+ref read Id @76:76-76:78 in=Shop.Properties.Holder.Shapes recv=x
+ref read Id @76:88-76:90 in=Shop.Properties.Holder.Shapes recv=y
+ref type Item @81:32-81:36 in=Shop.Properties.Holder.Pick
+ref type Item @86:12-86:16 in=Shop.Properties.Order.Customer
+ref instantiate Item @86:46-86:50 in=Shop.Properties.Order.Customer
+ref type List @87:12-87:16 in=Shop.Properties.Order.Lines
+ref type Item @87:17-87:21 in=Shop.Properties.Order.Lines
+ref instantiate List @87:49-87:53 in=Shop.Properties.Order.Lines
+ref type Item @87:54-87:58 in=Shop.Properties.Order.Lines
+bind other: Item in=Shop.Properties.Item.Before
+bind item: Item in=Shop.Properties.Reader.Read
+bind maybe: Item in=Shop.Properties.Reader.Read
+bind items: List in=Shop.Properties.Reader.Count
+bind item: Item in=Shop.Properties.Holder.Shapes
+bind order: Order in=Shop.Properties.Holder.Shapes
+bind made: Item in=Shop.Properties.Holder.Shapes
+bind item: Item in=Shop.Properties.Holder.Pick
+import "System" @1:1-1:14
+import "System.Collections.Generic" @2:1-2:34
+
+## edges
+Properties.cs:Shop.Properties.Holder.Customer -references[resolved]-> Properties.cs:Shop.Properties.Item
+Properties.cs:Shop.Properties.Holder.Next -references[resolved]-> Properties.cs:Shop.Properties.Item
+Properties.cs:Shop.Properties.Holder.Pick -references[resolved]-> Properties.cs:Shop.Properties.Item
+Properties.cs:Shop.Properties.Holder.Shapes -calls[resolved]-> Properties.cs:Shop.Properties.Holder.Pick
+Properties.cs:Shop.Properties.Holder.Shapes -instantiates[resolved]-> Properties.cs:Shop.Properties.Order
+Properties.cs:Shop.Properties.Holder.Shapes -reads[resolved]-> Properties.cs:Shop.Properties.Item.Id
+Properties.cs:Shop.Properties.Holder.Shapes -reads[resolved]-> Properties.cs:Shop.Properties.Item.Name
+Properties.cs:Shop.Properties.Holder.Shapes -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Holder.Id
+Properties.cs:Shop.Properties.Holder.Shapes -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Holder.Label
+Properties.cs:Shop.Properties.Holder.Shapes -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Holder.Next
+Properties.cs:Shop.Properties.Holder.Shapes -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Item.Id
+Properties.cs:Shop.Properties.Holder.Shapes -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Item.Label
+Properties.cs:Shop.Properties.Holder.Shapes -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Item.Next
+Properties.cs:Shop.Properties.Holder.Shapes -references[resolved]-> Properties.cs:Shop.Properties.Item
+Properties.cs:Shop.Properties.Holder.Shapes -references[resolved]-> Properties.cs:Shop.Properties.Order
+Properties.cs:Shop.Properties.Holder.Shapes -writes[heuristic]-> Properties.cs:Shop.Properties.Item.Id
+Properties.cs:Shop.Properties.Holder.Shapes -writes[resolved]-> Properties.cs:Shop.Properties.Order.Customer
+Properties.cs:Shop.Properties.Holder.Shapes -writes[resolved]-> Properties.cs:Shop.Properties.Order.Lines
+Properties.cs:Shop.Properties.Holder.Shapes -writes_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Holder.Id
+Properties.cs:Shop.Properties.Holder.Shapes -writes_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Holder.Name
+Properties.cs:Shop.Properties.Holder.Shapes -writes_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Item.Id
+Properties.cs:Shop.Properties.Holder.Shapes -writes_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Item.Name
+Properties.cs:Shop.Properties.Item.Before -reads[resolved]-> Properties.cs:Shop.Properties.Item.Id
+Properties.cs:Shop.Properties.Item.Before -references[resolved]-> Properties.cs:Shop.Properties.Item
+Properties.cs:Shop.Properties.Item.Label -reads[resolved]-> Properties.cs:Shop.Properties.Item.Id
+Properties.cs:Shop.Properties.Item.Label -reads[resolved]-> Properties.cs:Shop.Properties.Item.Name
+Properties.cs:Shop.Properties.Item.Next -references[resolved]-> Properties.cs:Shop.Properties.Item
+Properties.cs:Shop.Properties.Item.Twice -reads[resolved]-> Properties.cs:Shop.Properties.Item.Id
+Properties.cs:Shop.Properties.Item.this -reads[resolved]-> Properties.cs:Shop.Properties.Item.Name
+Properties.cs:Shop.Properties.Order.Customer -instantiates[resolved]-> Properties.cs:Shop.Properties.Item
+Properties.cs:Shop.Properties.Order.Customer -references[resolved]-> Properties.cs:Shop.Properties.Item
+Properties.cs:Shop.Properties.Order.Lines -references[resolved]-> Properties.cs:Shop.Properties.Item
+Properties.cs:Shop.Properties.Reader.Count -references[resolved]-> Properties.cs:Shop.Properties.Item
+Properties.cs:Shop.Properties.Reader.Read -instantiates[resolved]-> Properties.cs:Shop.Properties.Item
+Properties.cs:Shop.Properties.Reader.Read -reads[resolved]-> Properties.cs:Shop.Properties.Item
+Properties.cs:Shop.Properties.Reader.Read -reads[resolved]-> Properties.cs:Shop.Properties.Item.Id
+Properties.cs:Shop.Properties.Reader.Read -reads[resolved]-> Properties.cs:Shop.Properties.Item.Label
+Properties.cs:Shop.Properties.Reader.Read -reads[resolved]-> Properties.cs:Shop.Properties.Item.Limit
+Properties.cs:Shop.Properties.Reader.Read -reads[resolved]-> Properties.cs:Shop.Properties.Item.Name
+Properties.cs:Shop.Properties.Reader.Read -reads[resolved]-> Properties.cs:Shop.Properties.Item.Next
+Properties.cs:Shop.Properties.Reader.Read -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Holder.Id
+Properties.cs:Shop.Properties.Reader.Read -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Item.Id
+Properties.cs:Shop.Properties.Reader.Read -references[resolved]-> Properties.cs:Shop.Properties.Item
+Properties.cs:Shop.Properties.Reader.Read -writes[resolved]-> Properties.cs:Shop.Properties.Item.Id
+Properties.cs:Shop.Properties.Reader.Read -writes[resolved]-> Properties.cs:Shop.Properties.Item.Name

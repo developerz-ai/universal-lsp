@@ -6,7 +6,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
+#include <ctime>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -65,19 +67,27 @@ TEST(ScopeWalks, ManyImportsInAPythonFunctionReadItsDeclarationsOnce) {
 }
 
 // C# records that hand a parameter to one base ask about that base once each,
-// not by a walk over every sibling record (a file of N records was N^2 visits:
-// 8 000 of them, 25 s). Linear, it is under two seconds.
+// not by a walk over every sibling record: that was N^2 visits, 8 000 records
+// in 25 s. Four times the records cost four times the CPU, not sixteen (the
+// least of two runs, as wall time under a loaded machine says nothing).
 TEST(ScopeWalks, ManyCSharpRecordsHandingToOneBaseFindItWithoutAWalkEach) {
-    std::string text = "record Base(int Key);\n";
-    constexpr int kRecords = 8'000;
-    for (int i = 0; i < kRecords; ++i) {
-        text += "record R" + std::to_string(i) + "(int Id) : Base(Id);\n";
-    }
-    const auto start = std::chrono::steady_clock::now();
-    const auto facts = test::extract("csharp", text);
-    const auto took = std::chrono::steady_clock::now() - start;
-    EXPECT_NE(test::find_def(facts, "R7999.Id"), extract::kNone);
-    EXPECT_LT(took, std::chrono::seconds{5});
+    const auto seconds = [](int records) {
+        std::string text = "record Base(int Key);\n";
+        for (int i = 0; i < records; ++i) {
+            text += "record R" + std::to_string(i) + "(int Id) : Base(Id);\n";
+        }
+        double least = 1e9;
+        for (int run = 0; run < 2; ++run) {
+            const auto begin = std::clock();
+            const auto facts = test::extract("csharp", text);
+            least = std::min(least, static_cast<double>(std::clock() - begin) / CLOCKS_PER_SEC);
+            EXPECT_NE(test::find_def(facts, "R" + std::to_string(records - 1) + ".Id"),
+                      extract::kNone);
+        }
+        return least;
+    };
+    const auto few = seconds(1'000);
+    EXPECT_LT(seconds(4'000) / few, 9) << few;
 }
 
 } // namespace

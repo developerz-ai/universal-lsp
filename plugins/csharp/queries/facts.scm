@@ -8,6 +8,25 @@
 (using_directive
   name: (identifier) @import.name
   "=" [(identifier) (qualified_name) (alias_qualified_name)] @import.source) @import
+; `global using Shop;` holds in every file of the project.
+(using_directive "global") @import.project
+
+; An extension method, `static void Shout(this Store s)`, is called on a Store.
+; Its receiver is the one name of a method that is not generic (`Store`,
+; `Store?`); any other (`this T t`, `this Shop.Store s`) no one name spells.
+(method_declaration
+  !type_parameters
+  name: (identifier) @name
+  parameters: (parameter_list
+    .
+    (parameter
+      (modifier) @_this (#eq? @_this "this")
+      type: [(identifier) @receiver (nullable_type type: (identifier) @receiver)]))) @definition.method
+(method_declaration
+  name: (identifier) @name
+  parameters: (parameter_list
+    .
+    (parameter (modifier) @_this (#eq? @_this "this")))) @definition.method @receiver.unnamed
 
 ; xUnit / NUnit / MSTest: an attributed method is a test.
 (method_declaration

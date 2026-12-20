@@ -121,7 +121,7 @@ def module Registry @94:1-100:2 name@94:8-94:16 sig="object Registry : Iterable<
   def field Registry.shapes @95:5-95:48 name@95:17-95:23 vis=private sig="private val shapes = mutableListOf<Shape>()"
   def method Registry.add @97:5-97:46 name@97:9-97:12 type=mutableListOf() add() sig="fun add(shape: Shape) = shapes.add(shape)"
   def method Registry.iterator @99:5-99:48 name@99:18-99:26 mods=override type=mutableListOf() iterator() sig="override fun iterator() = shapes.iterator()"
-def function Shape.doubled @102:1-102:41 name@102:11-102:18 mods=receiver sig="fun Shape.doubled(): Double = area() * 2"
+def function Shape.doubled @102:1-102:41 name@102:11-102:18 mods=receiver on=Shape sig="fun Shape.doubled(): Double = area() * 2"
 def variable label @104:1-104:24 name@104:11-104:16 mods=receiver sig="val Shape.label: String"
 def function largest @107:1-107:60 name@107:33-107:40 mods=receiver sig="fun <T : Comparable<T>> List<T>.largest(): T? = maxOrNull()"
 def function load @109:1-112:2 name@109:13-109:17 mods=async type=Row sig="suspend fun load(repo: Repo, id: Id): Row? {"

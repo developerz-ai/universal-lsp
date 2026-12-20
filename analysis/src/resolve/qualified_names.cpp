@@ -35,27 +35,20 @@ std::span<const SymRef> refs_of(const FlatMap<Key, std::vector<SymRef>>& map, Ke
     return it == map.end() ? std::span<const SymRef>{} : std::span<const SymRef>(it->second);
 }
 
-/// The last name of the class `fun C.m()` is written on, as that class is called
-/// (through an import's alias); empty when its qualified name says none (generic, a
-/// qualified path, written in a class).
+/// The last name of the class an extension is written on, as that class is called
+/// (through an import's alias); empty when no one name spells it (Defs::receiver).
 std::string_view extension_receiver(const extract::FileFacts& facts, std::uint32_t def) {
-    const auto q = facts.str(facts.defs.qualified_name[def]);
-    const auto parent = facts.defs.parent[def];
-    const auto parent_q = parent == extract::kNone ? std::string_view{}
-                                                   : facts.str(facts.defs.qualified_name[parent]);
-    const auto cut = q.rfind('.');
-    if (cut == std::string_view::npos || q.substr(0, cut) == parent_q) {
+    const auto spelled = facts.receiver_of(def);
+    if (spelled.empty()) {
         return {};
     }
-    const auto receiver = q.substr(0, cut);
-    const auto spelled = receiver.substr(receiver.rfind('.') + 1);
     // `import p.Store as S` then `fun S.m()`: an extension of the class called Store.
     const auto& im = facts.imports;
     for (std::uint32_t i = 0; i < im.spec.size(); ++i) {
         for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
             if (facts.str(im.bound_names[k]) == spelled) {
                 const auto spec = facts.str(im.spec[i]);
-                return spec.substr(spec.rfind('.') + 1);
+                return spec.substr(spec.find_last_of(".:") + 1);
             }
         }
     }
@@ -71,6 +64,15 @@ std::vector<SymRef>& bucket_of(StringPool& strings, Extensions& extensions,
 
 std::uint64_t family_key(Sid family, Sid name) {
     return (std::uint64_t{family} << 32U) | name;
+}
+
+/// The spec of import `row` when it holds in every file of the project, else empty.
+std::string_view project_spec(const extract::FileFacts& facts, std::uint32_t row) {
+    if (facts.imports.project_wide[row] == 0) {
+        return {};
+    }
+    auto spec = facts.str(facts.imports.spec[row]);
+    return spec.starts_with("global::") ? spec.substr(8) : spec;
 }
 
 void erase_file(Names& map, Sid key, FileId file) {
@@ -150,6 +152,11 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
     for (const auto& [name, ref] : record.mixins) {
         included_[name].push_back({file, ref});
     }
+    for (std::uint32_t i = 0; i < record.surface().imports.size(); ++i) {
+        if (const auto spec = project_spec(record.surface(), i); !spec.empty()) {
+            ++project_usings_[family_key(record.family, strings.intern(spec))];
+        }
+    }
 }
 
 std::span<const SymRef> QualifiedNames::included(Sid name) const {
@@ -198,6 +205,14 @@ void QualifiedNames::remove(StringPool& strings, FileId file, const FileRecord& 
             }
         }
     }
+    for (std::uint32_t i = 0; i < record.surface().imports.size(); ++i) {
+        if (const auto spec = project_spec(record.surface(), i); !spec.empty()) {
+            const auto it = project_usings_.find(family_key(record.family, strings.intern(spec)));
+            if (it != project_usings_.end() && --it->second == 0) {
+                project_usings_.erase(it);
+            }
+        }
+    }
 }
 
 std::span<const NameEntry> QualifiedNames::by_name(Sid name) const {
@@ -214,6 +229,10 @@ bool QualifiedNames::is_namespace(Sid qname) const {
         module = module || e.kind == extract::DefKind::module;
     }
     return module;
+}
+
+bool QualifiedNames::project_using(Sid family, Sid spec) const {
+    return project_usings_.contains(family_key(family, spec));
 }
 
 std::span<const NameEntry> QualifiedNames::by_qname(Sid qname) const {

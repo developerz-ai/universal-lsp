@@ -42,6 +42,36 @@ namespace {
 // A C++ namespace opened twice in one file is there as it was opened once:
 // another file asks whether a namespace exists, never which block opens it.
 // What an include, a using or an `#if` comes after is include_signature's.
+std::vector<std::string_view> project_usings(const extract::FileFacts& facts) {
+    std::vector<std::string_view> out;
+    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
+        if (facts.imports.project_wide[i] != 0) {
+            const auto spec = facts.str(facts.imports.spec[i]);
+            out.push_back(spec.starts_with("global::") ? spec.substr(8) : spec);
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+std::vector<std::string_view> import_specs(const extract::FileFacts& facts) {
+    std::vector<std::string_view> out;
+    for (const auto spec : facts.imports.spec) {
+        out.push_back(facts.str(spec));
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+/// The names of `facts`' extensions (modifier::receiver).
+void extension_names(const extract::FileFacts& facts, std::vector<std::string_view>& out) {
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if ((facts.defs.modifiers[d] & extract::modifier::receiver) != 0) {
+            out.push_back(facts.str(facts.defs.name[d]));
+        }
+    }
+}
+
 std::vector<Entry> entries_seen(const FileRecord& record) {
     auto out = entries(record);
     if (record.language == "cpp" && record.surface().cpp->conditionals.empty()) {
@@ -66,7 +96,8 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record) {
             .parameters = keyword_parameters(facts),
             .cpp_names = cpp_name_set(ws.strings, record),
             .include_signature =
-                includes_headers(record) ? include_signature(ws.strings, record, ws.files) : 0};
+                includes_headers(record) ? include_signature(ws.strings, record, ws.files) : 0,
+            .project_usings = project_usings(facts)};
 }
 
 void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty) {
@@ -142,6 +173,21 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before, b
     for (const auto& binding : changed(before.imports, after.imports)) {
         dirty_readers(std::get<0>(binding));
         dirty_readers(std::get<1>(binding));
+    }
+    // A C# `global using` puts a namespace in scope in every file: whoever asked
+    // whether that namespace is (csharp_in_scope) resolves again.
+    for (const auto spec : changed(before.project_usings, after.project_usings)) {
+        dirty_readers(spec);
+    }
+    // An extension's receiver is named in its file's scope (extension_receiver): another
+    // import there may make it another class's, whatever the names it binds.
+    if (before.source && import_specs(before.source->surface()) != import_specs(facts)) {
+        std::vector<std::string_view> names;
+        extension_names(before.source->surface(), names);
+        extension_names(facts, names);
+        for (const auto name : names) {
+            dirty_readers(name);
+        }
     }
     // A class whose bases changed answers member lookups differently:
     // whoever consulted it (or a base it gained or lost) resolves again.

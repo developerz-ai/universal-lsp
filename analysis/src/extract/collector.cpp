@@ -76,8 +76,11 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     TSNode ref{};
     TSNode statement{};
     bool reexport = false;
+    bool project = false;
     bool wildcard = false;
     TSNode spec{};
+    bool extension = false;
+    TSNode receiver{};
     TSNode spec_prefix{};
     TSNode test{};
     Role def_role;
@@ -119,6 +122,10 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             prefix = prefix || role.label == ".prefix";
             targets = targets || role.label == ".targets";
             break;
+        case RoleKind::receiver:
+            extension = true;
+            receiver = role.label.empty() ? c.node : receiver;
+            break;
         case RoleKind::doc:
             doc = doc.empty() ? span_of(c.node)
                               : Span{std::min(doc.begin, ts_node_start_byte(c.node)),
@@ -152,6 +159,10 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         case RoleKind::import_reexport:
             statement = c.node;
             reexport = reexport || role.kind == RoleKind::import_reexport;
+            break;
+        case RoleKind::import_project:
+            statement = c.node;
+            project = true;
             break;
         case RoleKind::import_source:
             spec = c.node;
@@ -202,6 +213,8 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
                          from_rules, absolute, prefix, targets, def_role.label == ".section",
                          def_role.label == ".member", false, name_at, def_role.label == ".setter",
                          name_arguments, qualifier_at});
+        defs_.back().extension = extension;
+        defs_.back().receiver = receiver;
     }
     if (!ts_node_is_null(def) && !ts_node_is_null(name_path)) {
         // `namespace a::b::c {` is `namespace a { namespace b { namespace c {`:
@@ -225,7 +238,8 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
                           test, name});
     }
     if (!ts_node_is_null(statement)) {
-        imports_.push_back({statement, spec, TSNode{}, spec_prefix, reexport, wildcard});
+        imports_.push_back(
+            {statement, spec, TSNode{}, spec_prefix, reexport, wildcard, 0, project});
         for (const auto& c : match.captures) {
             if (roles[c.id].kind == RoleKind::import_name) {
                 const auto at =
@@ -260,6 +274,9 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     add_defs(f, intern, rows);
     if (std::ranges::all_of(f.defs.block, [](Span s) { return s.empty(); })) {
         f.defs.block.clear(); // absent: no item is in a block
+    }
+    if (std::ranges::all_of(f.defs.receiver, [](StrRef s) { return s.length == 0; })) {
+        f.defs.receiver.clear(); // absent: no extension names its receiver
     }
     link_routes(f, rows);
     mark_scopes(file_scopes_, Visibility::file, f.defs);

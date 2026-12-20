@@ -103,16 +103,16 @@ private:
 
 bool Comparison::defs(const extract::Defs& a, const extract::Defs& b) {
     const auto& [kind, name, qualified, range, name_range, signature, doc, visibility, modifiers,
-                 parent, ordinal, type, static_parameters, block] = a;
+                 parent, ordinal, type, static_parameters, block, receiver] = a;
     // `doc` is text to show, no part of any lookup. Where a head ends against the end
     // of its definition is: a Rust `mod a;` is a file, `mod a {}` is not (rust_out_of_line).
     static_cast<void>(doc);
     return same(kind, b.kind) && same(name, b.name) && same(qualified, b.qualified_name) &&
            same(visibility, b.visibility) && same(modifiers, b.modifiers) &&
            same(parent, b.parent) && same(ordinal, b.ordinal) && same(type, b.type) &&
-           same(static_parameters, b.static_parameters) && moved(range, b.range) &&
-           moved(name_range, b.name_range) && moved(signature, b.signature) &&
-           moved(block, b.block);
+           same(static_parameters, b.static_parameters) && same(receiver, b.receiver) &&
+           moved(range, b.range) && moved(name_range, b.name_range) &&
+           moved(signature, b.signature) && moved(block, b.block);
 }
 
 bool Comparison::refs(const extract::Refs& a, const extract::Refs& b) {
@@ -127,13 +127,13 @@ bool Comparison::refs(const extract::Refs& a, const extract::Refs& b) {
 
 bool Comparison::imports(const extract::Imports& a, const extract::Imports& b) {
     const auto& [spec, range, first_bound, bound_count, bound_names, exported_names, reexport,
-                 conditional, restriction, visible, bound_visible] = a;
+                 conditional, restriction, visible, bound_visible, project_wide] = a;
     return same(spec, b.spec) && same(first_bound, b.first_bound) &&
            same(bound_count, b.bound_count) && same(bound_names, b.bound_names) &&
            same(exported_names, b.exported_names) && same(reexport, b.reexport) &&
            same(conditional, b.conditional) && same(restriction, b.restriction) &&
-           moved(visible, b.visible) && moved(bound_visible, b.bound_visible) &&
-           moved(range, b.range);
+           same(project_wide, b.project_wide) && moved(visible, b.visible) &&
+           moved(bound_visible, b.bound_visible) && moved(range, b.range);
 }
 
 bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {

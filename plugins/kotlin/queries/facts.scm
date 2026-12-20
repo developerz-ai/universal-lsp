@@ -49,8 +49,8 @@
 (source_file
   (function_declaration
     "fun" . receiver: (receiver_type [
-      (user_type . (type_identifier) @qualifier.absolute .)
-      (nullable_type (user_type . (type_identifier) @qualifier.absolute .))])
+      (user_type . (type_identifier) @qualifier.absolute @receiver .)
+      (nullable_type (user_type . (type_identifier) @qualifier.absolute @receiver .))])
     . (simple_identifier) @name) @definition.function)
 
 ; Routes. Spring: @GetMapping("/users/{id}") on a method of a class, after its

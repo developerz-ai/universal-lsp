@@ -91,6 +91,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/invalidation.cpp
     src/resolve/keyword_args.cpp
     src/resolve/kotlin_members.cpp
+    src/resolve/extensions.cpp
     src/resolve/lookup.cpp
     src/resolve/paths.cpp
     src/resolve/project_config.cpp

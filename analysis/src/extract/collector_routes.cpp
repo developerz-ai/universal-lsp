@@ -106,6 +106,7 @@ void Collector::add_route(FileFacts& f, Interner& intern, Rows& rows, std::uint3
         defs.parent.push_back(around);
         defs.ordinal.push_back(rows.ordinals[definition_key(name, DefKind::route)]++);
         defs.type.emplace_back();
+        defs.receiver.emplace_back();
         if (f.language == "java") {
             defs.static_parameters.emplace_back();
         }

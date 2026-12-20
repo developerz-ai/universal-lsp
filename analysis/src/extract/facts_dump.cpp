@@ -85,6 +85,9 @@ std::string dump(const FileFacts& f, std::string_view source) {
                 }
             }
         }
+        if (const auto on = f.receiver_of(static_cast<std::uint32_t>(i)); !on.empty()) {
+            out += " on=" + std::string(on);
+        }
         if (d.type[i].length != 0) {
             out += " type=" + std::string(f.str(d.type[i]));
         }
@@ -139,7 +142,9 @@ std::string dump(const FileFacts& f, std::string_view source) {
     };
     const auto& im = f.imports;
     for (std::size_t i = 0; i < im.size(); ++i) {
-        out += std::string(im.reexport[i] != 0 ? "reexport " : "import ") +
+        out += std::string(im.reexport[i] != 0       ? "reexport "
+                           : im.project_wide[i] != 0 ? "project import "
+                                                     : "import ") +
                quoted(f.str(im.spec[i])) + " @" + pos(im.range[i]);
         if (im.bound_count[i] != 0) {
             out += " names=";

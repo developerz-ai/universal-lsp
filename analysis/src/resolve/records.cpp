@@ -43,7 +43,9 @@ std::vector<Entry> entries(const FileRecord& r) {
     const auto entry = [&](std::uint32_t d, Sid name, Sid qname) {
         out.emplace_back(name, qname, defs.kind[d], r.def_type[d], decides_lookups(r, d),
                          defs.visibility[d] == extract::Visibility::file,
-                         r.surface().static_parameters(d), defs.visibility[d], r.script, takes[d]);
+                         r.surface().static_parameters(d), defs.visibility[d], r.script, takes[d],
+                         (defs.modifiers[d] & extract::modifier::receiver) != 0,
+                         r.surface().receiver_of(d));
     };
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
         entry(d, r.def_name[d], r.def_qname[d]);

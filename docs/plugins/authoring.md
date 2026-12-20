@@ -202,6 +202,13 @@ Seven more captures say what a shape alone does not:
   the root: the definitions around it are not part of the name.
 - `@reference.inherit` with a `@qualifier`: the base belongs to the type the qualifier names in this
   file: Swift's `extension Outer.Inner: Base`.
+- `@receiver` on a definition's type node: the definition is an extension, called on a value of the
+  one type that node names (C#'s `static void Shout(this Store s)`, Kotlin's `fun Store.shout()`).
+  The name is read in the extension's own file, so a class of the same name elsewhere never takes
+  it. `@receiver.unnamed` (on any node of the match) marks one no single name spells: a generic
+  `this T t`, a path. A value takes those as candidates.
+- `@import.project` beside `@import`: the statement holds in every file of the project, not only
+  its own: C#'s `global using Shop;`.
 - `@reference.inherit.unnamed`: something has the base, but nothing with a name: Ruby's
   `Class.new { include M }`, `base.extend(M)`, an `include` in a script. No definition gets the
   base, the file refers to `M`, and a call in `M` that depends on its includers is a candidate. A

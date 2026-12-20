@@ -19,9 +19,10 @@ const extract::ExtractionRules& rules_of(std::string_view lang);
 
 // What a file's definitions look like to every other file's resolution:
 // their Tier 3 type too, which a typed receiver elsewhere may have read,
-// whether their file is a script, and what a C++ function takes.
+// whether their file is a script, what a C++ function takes, and the receiver an
+// extension is called on (whether it is one, and the name that spells it).
 using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, bool, bool, std::string_view,
-                         extract::Visibility, bool, std::uint64_t>;
+                         extract::Visibility, bool, std::uint64_t, bool, std::string_view>;
 
 std::vector<Entry> entries(const FileRecord& r);
 

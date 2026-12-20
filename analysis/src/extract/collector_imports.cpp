@@ -86,6 +86,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         const auto key = span_key(imports_[i].statement);
         std::string spec;
         bool reexport = false;
+        bool project = false;
         bool wildcard = false;
         bool angled = false;
         const auto first = static_cast<std::uint32_t>(f.imports.bound_names.size());
@@ -93,6 +94,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         for (; i < imports_.size() && span_key(imports_[i].statement) == key; ++i) {
             const auto& p = imports_[i];
             reexport = reexport || p.reexport;
+            project = project || p.project;
             wildcard = wildcard || p.wildcard;
             if (spec.empty() && !ts_node_is_null(p.source)) {
                 spec = import_spec(p.prefix, p.source);
@@ -129,6 +131,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         }
         f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
+        f.imports.project_wide.push_back(project ? 1 : 0);
         f.imports.conditional.push_back(rust && rust_conditional(statement, source_) ? 1 : 0);
         f.imports.restriction.push_back(restriction == "self" ? StrRef{} : intern(restriction));
         // `require "strict"` binds nothing: what it runs, it runs for everyone. A Rust

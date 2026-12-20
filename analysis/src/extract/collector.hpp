@@ -35,6 +35,7 @@ enum class RoleKind : std::uint8_t {
     name_arguments,
     doc,
     qualifier,
+    receiver,
     def,
     ref,
     ref_class,
@@ -46,6 +47,7 @@ enum class RoleKind : std::uint8_t {
     package,
     import,
     import_reexport,
+    import_project,
     import_source,
     import_prefix,
     import_name,
@@ -144,6 +146,8 @@ private:
         TSNode arguments{};              // @name.arguments: end the qualified name; may be null
         std::uint32_t qualifier_at = 0;  // where the qualifier starts (`#strip! @qualifier...`)
         const RawRoute* route = nullptr; // what a definition of kind `route` is made from
+        bool extension = false;          // @receiver[.unnamed]: called on a value
+        TSNode receiver{};               // @receiver: the one name of that value's type
     };
 
     struct RawRef {
@@ -168,6 +172,7 @@ private:
         bool reexport = false;
         bool wildcard = false;     // `a.b.*`: the spec gets `.*`
         std::uint32_t name_at = 0; // where the bound name starts (`#strip! @import.name`)
+        bool project = false;      // @import.project: holds in every file of the project
     };
 
     struct RawTest {

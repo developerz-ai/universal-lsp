@@ -170,6 +170,14 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
     // much as the member: never certain then, both candidates.
     const auto or_extensions = [&](Lookup& at, std::string_view type, std::uint32_t scope) {
         auto o = at.member_of_type(type, name, context, scope);
+        // C#: an extension method in scope here, where the type has none or beside one.
+        auto p = Provenance::resolved;
+        if (const auto cls =
+                self_.language == "csharp" && ws_.names.extensions(consult(name)) != nullptr
+                    ? at.type_named(type, scope, p)
+                    : std::nullopt) {
+            return csharp_extensions(std::move(o), *cls, p, name, context, enclosing);
+        }
         if (auto all = o.targets; o.certain() && at.self_.language == "kotlin" &&
                                   at.kotlin_extensions(type, scope, name, &all)) {
             if (auto both = Outcome::of(std::move(all), Provenance::heuristic); !both.certain()) {

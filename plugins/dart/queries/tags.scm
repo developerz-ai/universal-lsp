@@ -12,6 +12,10 @@
   (mixin)
   .
   (identifier) @name) @definition.class
+; `extension StoreX on Store { void shout() {} }`: its members are StoreX's
+; (`StoreX(s).shout()`), called on a Store. An unnamed one owns nothing.
+(extension_declaration
+  name: (identifier) @name) @definition.class
 (enum_declaration
   name: (identifier) @name) @definition.type
 (enum_constant

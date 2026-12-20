@@ -52,7 +52,7 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
             continue;
         }
         if (self_.language == "kotlin" && (defs.modifiers[p] & extract::modifier::receiver) != 0) {
-            return kotlin_receiver(p); // its receiver as an import or an alias names it
+            return extension_receiver(p); // its receiver as an import or an alias names it
         }
         const auto qsid = ws_.strings.find(q.substr(0, cut));
         if (!qsid) {
@@ -266,7 +266,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         if (auto o = typed(hint, name, context, enclosing); o.certain()) {
             ++ws_.typed_receivers;
             return o;
-        } else if (o.found() && self_.language == "kotlin") {
+        } else if (o.found() && (self_.language == "kotlin" || self_.language == "csharp")) {
             return o; // the type's member, and the extensions the value may take
         }
     }
@@ -399,9 +399,16 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                 }
                 // `using Base::f;` in the class names the member it means.
                 const bool named = self_.language == "cpp" && cpp().member_using(*cls, name);
-                return with(std::move(found), named ? Provenance::resolved : Provenance::heuristic);
+                auto o =
+                    with(std::move(found), named ? Provenance::resolved : Provenance::heuristic);
+                return self_.language == "csharp"
+                           ? csharp_extensions(std::move(o), *cls, Provenance::heuristic, name,
+                                               context, enclosing)
+                           : o;
             }
-            return self_.language == "csharp" ? Outcome{} : global(name_sid, context, true);
+            return self_.language == "csharp" ? csharp_extensions({}, *cls, Provenance::heuristic,
+                                                                  name, context, enclosing)
+                                              : global(name_sid, context, true);
         }
         if (self_.language == "cpp" && cpp().hides(type, facts_.bindings.at[*b], enclosing)) {
             Outcome o; // a template parameter or an alias: whatever it stands for

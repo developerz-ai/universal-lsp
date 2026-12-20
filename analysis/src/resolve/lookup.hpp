@@ -261,13 +261,22 @@ private:
     /// given, gets them (a cap and one past it).
     bool kotlin_extensions(std::string_view type, std::uint32_t enclosing, std::string_view name,
                            std::vector<SymRef>* out);
-    /// Kotlin: the extensions `fun C.name()` written on exactly `owner` (their receiver
-    /// proven where each is written), which its member table holds beside its own members.
+    /// The extensions `name` written on exactly `owner` (their receiver proven where
+    /// each is written); a Kotlin class's member table holds them beside its members.
     /// nullopt: more of that receiver's name than one reference may look through.
-    std::optional<std::vector<SymRef>> kotlin_receiver_members(SymRef owner, std::string_view name,
-                                                               extract::RefContext context);
-    /// Kotlin: the class top-level extension `def` of this file is written on, proven.
-    std::optional<SymRef> kotlin_receiver(std::uint32_t def);
+    std::optional<std::vector<SymRef>> receiver_members(SymRef owner, std::string_view name,
+                                                        extract::RefContext context);
+    /// The class extension `def` of this file is written on (Defs::receiver), proven.
+    std::optional<SymRef> extension_receiver(std::uint32_t def);
+    /// C#: `members`, what `x.name` reaches on `cls` (x's class, proven as `certain`
+    /// says), with the extension methods x may take instead. Certain: the one written on
+    /// cls or a base, its namespace in scope here. One in scope beside a member: both.
+    Outcome csharp_extensions(Outcome members, SymRef cls, graph::Provenance certain,
+                              std::string_view name, extract::RefContext context,
+                              std::uint32_t enclosing);
+    /// C#: extension `e`'s namespace is in scope at `enclosing` (around it, a using, a
+    /// global using).
+    bool csharp_in_scope(SymRef e, std::uint32_t enclosing);
     /// The bindings of `name` in the scopes around `enclosing`.
     std::vector<std::uint32_t> bindings_around(Sid name, std::uint32_t enclosing) const;
 

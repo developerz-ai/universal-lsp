@@ -25,6 +25,8 @@ struct FileSurface {
     std::vector<KeywordParameter> parameters;
     std::vector<CppNameEntry> cpp_names;
     std::uint64_t include_signature = 0;
+    /// The specs of its project-wide imports (C# `global using`), sorted.
+    std::vector<std::string_view> project_usings;
 };
 
 FileSurface surface_of(Workspace& ws, const FileRecord& record);

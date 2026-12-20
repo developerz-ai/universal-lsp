@@ -13,26 +13,9 @@ namespace ulsp::cache {
 namespace {
 
 using analysis::extract::FileFacts;
-
-void check_rows(const ByteReader& in, std::size_t expected, std::size_t got, const char* column) {
-    if (expected != got) {
-        in.fail(std::string("column ") + column + " has " + std::to_string(got) + " rows, " +
-                std::to_string(expected) + " expected");
-    }
-}
-
-template <class T>
-void read_column(ByteReader& in, std::vector<T>& column, std::size_t rows, const char* name) {
-    columns::get_column(in, column);
-    check_rows(in, rows, column.size(), name);
-}
-
-/// One that a language without it leaves empty.
-template <class T>
-void read_optional(ByteReader& in, std::vector<T>& column, std::size_t rows, const char* name) {
-    columns::get_column(in, column);
-    check_rows(in, column.empty() ? 0 : rows, column.size(), name);
-}
+using detail::check_rows;
+using detail::read_column;
+using detail::read_optional;
 
 /// Calls `table(column)` for the size column of each C++ table, then `column(column, name)` for
 /// those parallel to it: the one place their order is written. The tables of FileFacts itself:
@@ -170,6 +153,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, d.type);
     columns::put_column(out, d.static_parameters);
     columns::put_column(out, d.block);
+    columns::put_column(out, d.receiver);
 
     const auto& p = f.params;
     columns::put_column(out, p.owner);
@@ -200,6 +184,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, i.visible);
     columns::put_column(out, i.bound_visible);
     columns::put_column(out, i.exported_names);
+    columns::put_column(out, i.project_wide);
 
     encode_cpp(out, f);
 
@@ -269,6 +254,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, d.type, defs, "defs.type");
     read_optional(in, d.static_parameters, defs, "defs.static_parameters");
     read_optional(in, d.block, defs, "defs.block");
+    read_optional(in, d.receiver, defs, "defs.receiver");
 
     auto& p = f.params;
     columns::get_column(in, p.owner);
@@ -324,6 +310,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, i.visible, imports, "imports.visible");
     read_column(in, i.bound_visible, i.bound_names.size(), "imports.bound_visible");
     read_column(in, i.exported_names, i.bound_names.size(), "imports.exported_names");
+    read_column(in, i.project_wide, imports, "imports.project_wide");
 
     decode_cpp(in, f, include_once);
 

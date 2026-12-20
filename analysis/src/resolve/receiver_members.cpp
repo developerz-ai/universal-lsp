@@ -373,7 +373,7 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
     // the member it declares or inherits, which they never hide.
     std::vector<SymRef> extended;
     if (o.language == "kotlin" && !static_only) {
-        auto own = kotlin_receiver_members(owner, name, context);
+        auto own = receiver_members(owner, name, context);
         if (!own) {
             return std::nullopt;
         }

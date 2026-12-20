@@ -444,7 +444,10 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
             cpp().unit().complete() && in_namespace(rec(e.ref.file).surface(), e.ref.def)) {
             continue; // the whole unit was searched: no scope of the call shows it
         }
-        if (instance_only && rec(e.ref.file).is_static(e.ref.def)) {
+        // A C# extension method is static, and called on an instance.
+        if (instance_only && rec(e.ref.file).is_static(e.ref.def) &&
+            (rec(e.ref.file).surface().defs.modifiers[e.ref.def] & extract::modifier::receiver) ==
+                0) {
             continue;
         }
         const auto reach = member ? Reach::yes : unseen(e, enclosing);

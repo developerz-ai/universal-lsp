@@ -49,10 +49,10 @@ private:
 static_assert(sizeof(NameEntry) == 16 && sizeof(NameEntries) == 24,
               "one table slot per name, no padding: these are the resolver's largest tables");
 
-/// Kotlin extensions of one name (modifier::receiver), by the last name of the
-/// receiver their name is qualified by (`fun C.m()`: `C`; through `import p.C as A`,
-/// `fun A.m()` too); `any`: those whose receiver is not narrowed so (`fun <T>
-/// Box<T>.m()`, one written in a class).
+/// Extensions of one name (modifier::receiver), by the last name of the class their
+/// receiver names (Defs::receiver: `fun C.m()`, `this C c`: `C`; through `import p.C
+/// as A` or `using A = p.C;`, `A` too); `any`: those no one name narrows (`fun <T>
+/// Box<T>.m()`, `this T t`, one written in a Kotlin class).
 struct Extensions {
     FlatMap<Sid, std::vector<SymRef>> by_receiver;
     std::vector<SymRef> any;
@@ -77,6 +77,8 @@ public:
     std::span<const SymRef> included(Sid name) const;
     /// `qname` names a namespace and no class.
     bool is_namespace(Sid qname) const;
+    /// A file of `family` has a project-wide import of `spec` (C# `global using`).
+    bool project_using(Sid family, Sid spec) const;
 
 private:
     FlatMap<Sid, NameEntries> names_;
@@ -85,6 +87,7 @@ private:
     FlatMap<std::uint64_t, std::vector<SymRef>> constants_; // family << 32 | name
     FlatMap<Sid, Extensions> extensions_;
     FlatMap<Sid, std::vector<SymRef>> included_;
+    FlatMap<std::uint64_t, std::uint32_t> project_usings_; // family << 32 | spec: how many
 };
 
 /// Whether `def` is nested in a function or method body.

@@ -105,6 +105,7 @@ ulsp_add_test(analysis_resolve_test
             language_names_test.cpp known_limits_test.cpp resolve_member_or_else_test.cpp
             scoped_rows_test.cpp import_bindings_test.cpp
             resolve_type_parameters_test.cpp resolve_kotlin_extensions_test.cpp
+            resolve_extension_methods_test.cpp resolve_extension_candidates_test.cpp
             resolve_cpp_receivers_test.cpp resolve_cpp_receiver_doubt_test.cpp
     LINK    ulsp::analysis)
 

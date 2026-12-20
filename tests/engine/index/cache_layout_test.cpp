@@ -53,6 +53,7 @@ FileFacts sample_facts() {
     f.defs.type = {label, {}};
     f.defs.static_parameters = {label, {}};
     f.defs.block = {scope, {}};
+    f.defs.receiver = {label, {}};
 
     f.params.owner = {0};
     f.params.name = {label};
@@ -83,6 +84,7 @@ FileFacts sample_facts() {
     f.imports.visible = {{66, 77}};
     f.imports.bound_visible = {{66, 78}};
     f.imports.exported_names = {label};
+    f.imports.project_wide = {1};
 
     f.namespace_directives = {{name}, {span}, {scope}, {CppScope::space}};
     f.namespace_aliases = {{name}, {label}, {span}, {scope}, {CppScope::type}};

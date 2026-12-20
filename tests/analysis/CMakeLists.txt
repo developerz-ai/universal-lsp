@@ -145,7 +145,7 @@ ulsp_add_test(analysis_types_solver_test
             types/go_test.cpp types/java_test.cpp types/rust_test.cpp types/ruby_test.cpp
             types/csharp_test.cpp types/kotlin_test.cpp types/php_test.cpp
             types/limits_test.cpp types/proof_test.cpp types/paths_test.cpp types/parameters_test.cpp
-            types/extensions_test.cpp
+            types/extensions_test.cpp types/scaling_test.cpp types/wakeup_test.cpp
             types/builtin_rules_test.cpp types/rule_index_test.cpp types_inference_test.cpp
     LINK    ulsp::analysis)
 

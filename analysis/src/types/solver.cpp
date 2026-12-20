@@ -14,23 +14,10 @@ bool Solver::step() {
     }
     if (++steps_ > budget_) {
         exhausted_ = true;
-        equalities_.clear();
-        waiting_.clear();
-        checks_.clear();
+        drop_queues();
         return false;
     }
     return true;
-}
-
-std::uint32_t Solver::add(Constraint constraint) {
-    const auto index = static_cast<std::uint32_t>(log_.size());
-    const auto kind = constraint.kind;
-    log_.push_back(constraint);
-    if (exhausted_) {
-        return index;
-    }
-    (kind == ConstraintKind::equal ? equalities_ : waiting_).push_back(index);
-    return index;
 }
 
 std::uint32_t Solver::add_call(TermId callee, std::span<const TermId> args, TermId result,
@@ -75,6 +62,7 @@ std::uint32_t Solver::narrow(TermId from, Narrow part, TermId result, const Prov
 Sym Solver::self_type(Sym klass) {
     const auto name = store_.scoped_name(store_.name(klass), kNoId);
     self_types_.insert_or_assign(name, klass);
+    class_changed(name);
     return name;
 }
 
@@ -112,12 +100,15 @@ void Solver::link(VarId a, VarId b, std::uint32_t reason) {
     c.parent = root;
     c.origin = root;
     c.reason = reason;
+    changed(a);
+    changed(b);
 }
 
 void Solver::bind(VarId root, TermId t, std::uint32_t reason) {
     auto& v = store_.var(root);
     v.binding = t;
     v.reason = reason;
+    changed(root);
 }
 
 bool Solver::occurs_and_adjust(VarId root, TermId t) {
@@ -256,59 +247,23 @@ void Solver::solve() {
     zonked_.clear();
     while (!exhausted_) {
         solve_equalities();
-        bool moved = false;
-        std::vector<std::uint32_t> still;
-        const auto pass = std::move(waiting_);
-        waiting_.clear();
-        for (const auto i : pass) {
-            if (exhausted_) {
-                break;
-            }
-            if (try_waiting(i)) {
-                moved = true;
-            } else {
-                still.push_back(i);
-            }
-        }
-        // A flow decided as a check only is retried while classes grow: it
-        // unifies once its sides share a shape, whenever that happens.
-        // Budget exhaustion clears the live queues, so filter a detached pass.
-        auto checks = std::move(checks_);
-        std::erase_if(checks, [&](std::uint32_t i) {
-            if (!step() || !shares_shape(log_[i].a, log_[i].b)) {
-                return false;
-            }
-            unify(log_[i].a, log_[i].b, i);
-            moved = true;
-            return true;
-        });
+        bool moved = run_pass();
+        // A flow decided as a check only unifies once its sides share a
+        // shape, whenever that happens.
+        moved = run_checks() || moved;
         if (exhausted_) {
             break;
         }
-        checks_ = std::move(checks);
-        // Decisions may queue more constraints: keep them after the rest.
-        still.insert(still.end(), waiting_.begin(), waiting_.end());
-        waiting_ = std::move(still);
         if (moved || !equalities_.empty()) {
             continue;
         }
         if (final_ && !generic_reads_) {
             generic_reads_ = true;
+            wake_parked();
             continue;
         }
         // Stuck: a value flowing into a still-unknown slot gives it its type.
-        // Every such flow is chosen before any is forced: two values flowing
-        // into one slot meet in it, neither wins by being first.
-        std::vector<std::uint32_t> forced;
-        std::erase_if(waiting_, [&](std::uint32_t i) {
-            const auto& c = log_[i];
-            if (c.kind != ConstraintKind::flows ||
-                store_.term(store_.shallow(c.b)).kind != TermKind::var) {
-                return false;
-            }
-            forced.push_back(i);
-            return true;
-        });
+        const auto forced = forced_flows();
         for (const auto i : forced) {
             unify(log_[i].a, log_[i].b, i);
         }
@@ -320,6 +275,7 @@ void Solver::solve() {
 
 void Solver::finish() {
     final_ = true;
+    wake_parked();
     solve();
 }
 
@@ -344,7 +300,7 @@ bool Solver::try_waiting(std::uint32_t index) {
         if (shares_shape(c.a, c.b)) {
             unify(c.a, c.b, index);
         } else {
-            checks_.push_back(index);
+            make_check(index);
         }
         return true;
     }

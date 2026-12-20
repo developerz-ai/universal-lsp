@@ -15,8 +15,8 @@
     "search_query.instructions": { "value": 361232708, "tolerance": 0.03, "better": "lower" },
     "search_query.allocs": { "value": 12208, "tolerance": 0.02, "better": "lower" },
     "search_query.alloc_bytes": { "value": 11994634, "tolerance": 0.02, "better": "lower" },
-    "types_python.instructions": { "value": 45665169, "tolerance": 0.03, "better": "lower" },
-    "types_python.allocs": { "value": 89023, "tolerance": 0.02, "better": "lower" },
-    "types_python.alloc_bytes": { "value": 2422106, "tolerance": 0.02, "better": "lower" }
+    "types_python.instructions": { "value": 32983569, "tolerance": 0.03, "better": "lower" },
+    "types_python.allocs": { "value": 13524, "tolerance": 0.02, "better": "lower" },
+    "types_python.alloc_bytes": { "value": 2272073, "tolerance": 0.02, "better": "lower" }
   }
 }

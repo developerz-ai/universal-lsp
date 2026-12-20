@@ -13,11 +13,18 @@
 // - Member, call, await and element constraints wait until their subject has
 //   a shape; equalities are drained first, then the waiting constraints, in
 //   passes, until nothing moves. What still waits at the end is unknown.
+// - A waiting constraint is retried only when what it waits on changes
+//   (wakeup.cpp): a variable its terms reach, a class or table it searched,
+//   or the end of the file. Never on every solve: each function solves once,
+//   and a read that waits until the end of the file would be retried by every
+//   function after it. A woken constraint is tried in the pass it would have
+//   been tried in had every waiting one been retried: same results, same order.
 #ifndef ULSP_ANALYSIS_TYPES_SOLVER_HPP
 #define ULSP_ANALYSIS_TYPES_SOLVER_HPP
 
 #include "analysis/types/constraint.hpp"
 #include "analysis/types/term.hpp"
+#include "analysis/types/wakeup.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -202,8 +209,10 @@ public:
     TermId method(std::span<const TermId> params, TermId result,
                   std::span<const TermId> type_params);
 
-    /// A class the file declares, created on first use.
-    ClassInfo& klass(Sym name) { return classes_[name]; }
+    /// A class the file declares, created on first use. What waits on the
+    /// class is retried at the next solve: change it through this reference
+    /// before then, never keep it across a solve.
+    ClassInfo& klass(Sym name);
 
     bool is_class(Sym name) const { return classes_.contains(name); }
 
@@ -234,9 +243,9 @@ public:
 
     const std::vector<TypeError>& errors() const noexcept { return errors_; }
 
-    /// The constraints still waiting after solve(): a member read whose
-    /// member no class gave, a call whose callee has no shape.
-    const std::vector<std::uint32_t>& undecided() const noexcept { return waiting_; }
+    /// The constraints still waiting after solve(), in log order: a member
+    /// read whose member no class gave, a call whose callee has no shape.
+    std::vector<std::uint32_t> undecided() const;
 
     /// The class declaring `member` for a `klass` receiver (its bases
     /// searched; statics are not inherited), or kNoId.
@@ -305,6 +314,33 @@ private:
     /// True when the waiting constraint `index` was decided (and can go).
     bool try_waiting(std::uint32_t index);
     void lower_waiting_levels();
+    // wakeup.cpp
+    /// One pass over the ready constraints, in log order; true if one was decided.
+    bool run_pass();
+    /// The ready checks, in the order they became checks; true if one unified.
+    bool run_checks();
+    /// The flows a stuck solve forces, in log order; none is waiting after.
+    std::vector<std::uint32_t> forced_flows();
+    bool waiting(std::uint32_t index) const;
+    /// `index` waits again, until something its decision read changes.
+    void park(std::uint32_t index);
+    void park_check(std::uint32_t index);
+    void make_check(std::uint32_t index);
+    /// Registers `index` on every variable `t` reaches, bound or not; with
+    /// `shape_only`, on those that give `t` its shape (subject()) only.
+    void watch_term(TermId t, std::uint32_t index, bool shape_only = false);
+    void wake(Wakeup::Watchers& watchers);
+    /// The decision being tried looked for `member` in a class or a table.
+    void searched_class(Sym klass, Sym member);
+    void searched_table(std::uint32_t table, Sym member);
+    /// What changed: a root's binding or shapes, a class, a new member or field.
+    void changed(VarId root);
+    void class_changed(Sym klass);
+    void member_added(Sym klass, Sym member);
+    void field_added(std::uint32_t table, Sym member);
+    /// What only the end of the file decides: every waiting constraint again.
+    void wake_parked();
+    void drop_queues();
     // members.cpp
     bool read_member(const Constraint& c, std::uint32_t index);
     bool write_member(const Constraint& c, std::uint32_t index);
@@ -339,7 +375,7 @@ private:
         bool unknown = false;
     };
 
-    Constructor own_constructor(Sym klass) const;
+    Constructor own_constructor(Sym klass);
     /// What `klass` made by a constructor another file may declare is: the
     /// resolver's to find, an instance where it finds none (`Repo . new()~.`).
     TermId made_elsewhere(Sym klass, TermId itself);
@@ -381,9 +417,8 @@ private:
     std::vector<Constraint> log_;
     std::vector<TermId> call_args_;
     std::vector<std::uint32_t> equalities_;
-    std::vector<std::uint32_t> waiting_;
-    /// Flows decided as checks only, retried while classes grow.
-    std::vector<std::uint32_t> checks_;
+
+    Wakeup wakeup_;
     /// Poisoned roots: one term per shape the class met.
     FlatMap<VarId, std::vector<TermId>> shapes_;
     std::vector<TypeError> errors_;

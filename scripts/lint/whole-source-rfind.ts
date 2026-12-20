@@ -23,7 +23,7 @@ import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
 
 const SCAN = '{analysis,engine}/{src,include}/**/*.{c,cc,cpp,h,hpp}';
-const CHAR_NEEDLE = String.raw`'[^'\n]*'\s*[,)]`; // its contents blanked
+const CHAR_NEEDLE = String.raw`(?:u8|[uUL])?'[^'\n]*'\s*[,)]`; // its contents blanked; `L'/'` too
 const BANNED = new RegExp(
   // `(?=(\s*))\2` takes the blanks whole: no backtracking into them lets a
   // blank stand where the needle's quote should.

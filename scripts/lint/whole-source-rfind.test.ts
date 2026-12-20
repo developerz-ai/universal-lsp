@@ -35,6 +35,21 @@ describe('whole-source-rfind', () => {
     fx.dispose();
   });
 
+  it('reads a comment as a blank, a prefixed char as a char, a splice as more of the same', async () => {
+    const fx = await fixture({
+      'analysis/src/a.cpp':
+        'return/**/source.rfind(name);\n' +
+        "auto c = u8'x'; auto n = source.rfind(name);\n" +
+        'auto s = "one \\\nsource.rfind(name)";\n' +
+        '// a comment \\\nsource.rfind(name)\n' +
+        'auto w = text.rfind(name);\n',
+      'analysis/src/b.cpp': "auto at = text.rfind(L'/');\nauto b = text.rfind(u8'/');\n",
+    });
+    const where = (await run(fx.root)).map((f) => `${f.file}:${f.line}`).sort();
+    expect(where).toEqual(['analysis/src/a.cpp:1', 'analysis/src/a.cpp:2', 'analysis/src/a.cpp:7']);
+    fx.dispose();
+  });
+
   it('reads code, not what a literal or a comment holds', async () => {
     const fx = await fixture({
       'analysis/src/a.cpp':

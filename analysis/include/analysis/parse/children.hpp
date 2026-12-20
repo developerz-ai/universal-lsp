@@ -23,6 +23,12 @@
 
 namespace ulsp::analysis::parse {
 
+/// Below this many children an index read costs less than opening a cursor:
+/// ts_node_child counts from the first child each time, a cursor steps from
+/// one sibling to the next but costs a walk to open. Measured on the Tier 3
+/// kernel (types_python); every walk of children takes it from here.
+inline constexpr std::uint32_t kWideNode = 6;
+
 class Children {
 public:
     Children(TSNode node, bool named_only)
@@ -73,8 +79,7 @@ public:
     static std::default_sentinel_t end() { return {}; }
 
 private:
-    /// Below this many children an index read costs less than a cursor.
-    static constexpr std::uint32_t kWide = 4;
+    static constexpr std::uint32_t kWide = kWideNode;
 
     bool at_end() const { return cursor_ ? at_end_ : index_ >= count_; }
 

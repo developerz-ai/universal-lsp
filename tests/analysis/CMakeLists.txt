@@ -85,7 +85,7 @@ target_compile_definitions(analysis_random_saves_test PRIVATE
 ulsp_add_test(analysis_routes_test
     SOURCES routes_test.cpp routes_edges_test.cpp routes_forms_test.cpp route_patterns_test.cpp
             rails_routes_test.cpp routes_reads_test.cpp routes_frameworks_test.cpp
-            routes_budget_test.cpp
+            routes_budget_test.cpp routes_more_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_resolve_test

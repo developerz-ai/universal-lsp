@@ -5,6 +5,7 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "def_attributes.hpp"
+#include "rails_words.hpp"
 #include "routes.hpp"
 
 #include <algorithm>
@@ -27,24 +28,6 @@ constexpr int kDeepest = 64;
 /// lines; the pairings past the bound give no route.
 constexpr int kMostReads = 64;
 
-/// A controller or module only running the line names (`controller: pick()`):
-/// what it serves is not known. No class name holds it.
-constexpr std::string_view kUnread = "?";
-
-/// The named children of `node`, in order: one cursor walk, not a search from
-/// the first child for each.
-std::vector<TSNode> named_children(TSNode node) {
-    std::vector<TSNode> out;
-    parse::TreeCursor cursor(node);
-    for (bool more = ts_tree_cursor_goto_first_child(cursor.get()); more;
-         more = ts_tree_cursor_goto_next_sibling(cursor.get())) {
-        if (const auto child = cursor.node(); ts_node_is_named(child)) {
-            out.push_back(child);
-        }
-    }
-    return out;
-}
-
 /// Where a line is written.
 struct Scope {
     std::string path;
@@ -52,14 +35,16 @@ struct Scope {
     std::string controller; // of a `resources`, or `controller :x do`; or kUnread
     std::string member;     // the path of one of them, in a `resources`
     std::string nested;     // the path of what belongs to one of them
-    std::string bare;       // the path of the namespaces and scopes alone, no resource's
+    std::string bare;       // a shallow member's: the namespaces' paths and `shallow_path:`
     bool shallow = false;   // `shallow: true`: a nested resource's members stand alone
+    TSNode only{};          // a scope's `only:`, for the resources in it that say none
+    TSNode except{};        // a scope's `except:`, the same
     int depth = 0;          // the scopes this one is in
 };
 
-class Reader {
+class Reader : RailsWords {
 public:
-    explicit Reader(std::string_view source) : source_(source) {}
+    explicit Reader(std::string_view source) : RailsWords(source) {}
 
     /// Every line of `node` and of what is nested in it, in the order written,
     /// with a stack of its own: how deep the source nests is no limit on it.
@@ -76,12 +61,12 @@ public:
                 bodies_.clear();
                 continue;
             }
-            const auto children = named_children(line.node);
+            const auto children = named_list(line.node);
             for (const auto child : children | std::views::reverse) {
-                // `if Rails.env.development?` is read; a `def` only defines what
-                // may be called, and registers nothing until it is.
+                // `if Rails.env.development?` is read; a `def` or a lambda only
+                // defines what may be called, and registers nothing until it is.
                 if (type(child) != "identifier" && type(child) != "method" &&
-                    type(child) != "singleton_method") {
+                    type(child) != "singleton_method" && type(child) != "lambda") {
                     stack_.push_back(
                         {.node = child, .scope = line.scope, .call = type(child) == "call"});
                 }
@@ -95,106 +80,6 @@ public:
     bool cut() const { return cut_; }
 
 private:
-    static std::string_view type(TSNode node) { return ts_node_type(node); }
-
-    static TSNode field(TSNode node, std::string_view name) {
-        return ts_node_child_by_field_name(node, name.data(),
-                                           static_cast<std::uint32_t>(name.size()));
-    }
-
-    std::string_view text(TSNode node) const {
-        return ts_node_is_null(node) ? std::string_view{} : parse::node_text(node, source_);
-    }
-
-    /// `"a#{b}"`: what it says is known when it runs. `'a#{b}'` says `a#{b}`.
-    static bool interpolated(TSNode string) {
-        const auto parts = named_children(string);
-        return std::ranges::any_of(parts, [](TSNode n) { return type(n) == "interpolation"; });
-    }
-
-    /// `:users`, `"users"`; nullopt for what only running it tells.
-    std::optional<std::string> word(TSNode node) const {
-        if (ts_node_is_null(node)) {
-            return std::nullopt;
-        }
-        if (type(node) == "simple_symbol") {
-            return std::string(text(node).substr(1));
-        }
-        if (type(node) == "string" && !interpolated(node)) {
-            return std::string(unquote(text(node)));
-        }
-        return std::nullopt;
-    }
-
-    /// `:show`, `[:index, "show"]`, `%i[index show]`, `[]`; nullopt for a list
-    /// only running it says (`ACTIONS`, `[:index, more]`) and for none given.
-    std::optional<std::vector<std::string>> words(TSNode list) const {
-        if (auto one = word(list)) {
-            return std::vector{std::move(*one)};
-        }
-        if (ts_node_is_null(list) || (type(list) != "array" && type(list) != "symbol_array" &&
-                                      type(list) != "string_array")) {
-            return std::nullopt;
-        }
-        std::vector<std::string> out;
-        for (const auto item : named_children(list)) {
-            if (auto each = word(item)) {
-                out.push_back(std::move(*each));
-            } else if (type(item).starts_with("bare_") && !interpolated(item)) { // `%i[index]`
-                out.emplace_back(text(item));
-            } else if (!ts_node_is_extra(item)) { // a comment says none
-                return std::nullopt;
-            }
-        }
-        return out;
-    }
-
-    /// A call's arguments: the plain ones, and the options.
-    struct Arguments {
-        std::vector<TSNode> plain;
-        std::vector<std::pair<TSNode, TSNode>> pairs;
-    };
-
-    Arguments arguments(TSNode call) const {
-        Arguments out;
-        const auto list = field(call, "arguments");
-        for (const TSNode node : parse::named_children(list)) {
-            if (type(node) == "pair") {
-                out.pairs.emplace_back(field(node, "key"), field(node, "value"));
-            } else {
-                out.plain.push_back(node);
-            }
-        }
-        return out;
-    }
-
-    TSNode option(const Arguments& args, std::string_view name) const {
-        for (const auto& [key, value] : args.pairs) {
-            auto spelled = text(key);
-            if (spelled.starts_with(':')) {
-                spelled.remove_prefix(1);
-            }
-            if (spelled == name && type(key) != "string") {
-                return value;
-            }
-        }
-        return {};
-    }
-
-    /// An option's word: kUnread when it is given but only running it says
-    /// which, nullopt when it is not given.
-    std::optional<std::string> given(const Arguments& args, std::string_view name) const {
-        const auto value = option(args, name);
-        if (ts_node_is_null(value)) {
-            return std::nullopt;
-        }
-        return word(value).value_or(std::string(kUnread));
-    }
-
-    static std::string under(const std::string& module, const std::string& name) {
-        return module.empty() || name.empty() ? module + name : module + "/" + name;
-    }
-
     void serve(TSNode call, TSNode named, ServedPath one, const Scope& in,
                const std::string& controller) {
         // `to: '/pages#about'`: from the top, whatever namespace it is in.
@@ -249,6 +134,10 @@ private:
         } else if (name == "member") {
             auto there = in;
             there.path = in.member;
+            nest(body, there);
+        } else if (name == "new") { // `new do get :preview end`: under the new one's path
+            auto there = in;
+            there.path = there.member = there.nested = join_paths(in.path, "new");
             nest(body, there);
         } else if (name == "shallow") {
             auto there = in;
@@ -338,13 +227,17 @@ private:
     }
 
     void resources(TSNode node, bool one, const Arguments& args, TSNode body, const Scope& in) {
-        const auto only = words(option(args, "only"));
-        const auto except = words(option(args, "except"));
+        // Its own `only:` or `except:`, or else the scope's around it.
+        const bool own =
+            !ts_node_is_null(option(args, "only")) || !ts_node_is_null(option(args, "except"));
+        const auto only_node = own ? option(args, "only") : in.only;
+        const auto except_node = own ? option(args, "except") : in.except;
+        const auto only = words(only_node);
+        const auto except = words(except_node);
         // `only: []`, `only: :none`: what is nested in it, and no route of its own.
         // `only: ACTIONS`: which routes are its own only running it says.
         const bool none =
-            (!ts_node_is_null(option(args, "only")) && !only) ||
-            (!ts_node_is_null(option(args, "except")) && !except) ||
+            (!ts_node_is_null(only_node) && !only) || (!ts_node_is_null(except_node) && !except) ||
             (only && (only->empty() || std::ranges::find(*only, "none") != only->end()));
         const auto path = given(args, "path");
         const auto param = given(args, "param");
@@ -416,6 +309,10 @@ private:
             return; // `scope path: "/#{tenant}" do`
         }
         auto module = given(args, "module");
+        const auto shallow_path = given(args, "shallow_path");
+        if (shallow_path == kUnread) {
+            return;
+        }
         if (name == "namespace") {
             path = path ? path : first;
             module = module ? module : first;
@@ -429,7 +326,19 @@ private:
         }
         const auto base = in.member.empty() || in.path == in.member ? in.path : in.nested;
         there.path = path && !path->empty() ? join_paths(base, *path) : base;
-        there.bare = path && !path->empty() ? join_paths(in.bare, *path) : in.bare;
+        // Rails' shallow_scope: a namespace's path, and `shallow_path:`; a scope's
+        // path is no shallow member's.
+        there.bare =
+            name == "namespace" && path && !path->empty() ? join_paths(in.bare, *path) : in.bare;
+        there.bare = shallow_path ? join_paths(there.bare, *shallow_path) : there.bare;
+        if (name == "scope") {
+            const auto only = option(args, "only");
+            const auto except = option(args, "except");
+            if (!ts_node_is_null(only) || !ts_node_is_null(except)) {
+                there.only = only;
+                there.except = except;
+            }
+        }
         there.member.clear();
         there.nested.clear();
         there.module = under(in.module, module.value_or(""));
@@ -457,7 +366,6 @@ private:
         bool call;         // a line of its own, not what holds them
     };
 
-    std::string_view source_;
     std::vector<RawRoute> out_;
     std::vector<Scope> scopes_;
     std::vector<Line> stack_;                      // what is still to read, the next on top

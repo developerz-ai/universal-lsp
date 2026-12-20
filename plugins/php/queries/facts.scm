@@ -239,6 +239,23 @@
       (_)
     ])) @definition.route
   (#set! route.text "Route"))
+(member_call_expression
+  object: [
+    (scoped_call_expression scope: (name) @_r)
+    (member_call_expression object: (scoped_call_expression scope: (name) @_r))
+  ]
+  (#eq? @_r "Route")
+  name: (name) @_v (#eq? @_v "match")
+  arguments: (arguments
+    . (comment)* . (argument (array_creation_expression (array_element_initializer (string) @route.method)))
+    . (comment)* . (argument (string) @route.path)
+    . (comment)* . (argument [
+      (string) @route.action
+      (anonymous_function)
+      (arrow_function)
+      (_)
+    ])) @definition.route
+  (#set! route.text "Route"))
 ; Only `C::class` names a controller, for a verb's or a resource's second
 ; argument and Route::match's third: `C::HANDLER` is a value, and its route is
 ; served by nothing named here.
@@ -272,6 +289,23 @@
   (#eq? @_c "class"))
 (scoped_call_expression
   scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @_v (#eq? @_v "match")
+  arguments: (arguments
+    . (comment)* . (argument)
+    . (comment)* . (argument)
+    . (comment)* . (argument [
+      (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .)
+      (array_creation_expression
+        . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .))
+        . (array_element_initializer (string) @route.action))
+    ])) @route.part
+  (#eq? @_c "class"))
+(member_call_expression
+  object: [
+    (scoped_call_expression scope: (name) @_r)
+    (member_call_expression object: (scoped_call_expression scope: (name) @_r))
+  ]
+  (#eq? @_r "Route")
   name: (name) @_v (#eq? @_v "match")
   arguments: (arguments
     . (comment)* . (argument)

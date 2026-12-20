@@ -102,6 +102,21 @@
   (attribute_argument_list
     . (comment)* . (attribute_argument
       (string_literal) @route.path.whole (#match? @route.path.whole "^.~?/")))) @route.part
+; An action with [Route("x")] and no verb: every method.
+((method_declaration
+  (attribute_list
+    (attribute
+      name: (identifier) @_r (#eq? @_r "Route")
+      (attribute_argument_list . (comment)* . (attribute_argument (string_literal) @route.path)))
+    @definition.route)) @route.handler
+  (#not-match? @route.handler "[\\[,]\\s*Http(Get|Post|Put|Patch|Delete|Head|Options)\\b")
+  (#set! route.tokens)
+  (#set! route.text "Route"))
+(attribute
+  name: (identifier) @_r (#eq? @_r "Route")
+  (attribute_argument_list
+    . (comment)* . (attribute_argument
+      (string_literal) @route.path.whole (#match? @route.path.whole "^.~?/")))) @route.part
 ; An action's [Route("x")] beside its verb, in its list or another, either side;
 ; `/x` or `~/x` stands alone.
 (method_declaration
@@ -196,11 +211,13 @@
         (lambda_expression)
       ])) @definition.route
   (#set! route.text "Map (\"/"))
+; `var g = app.MapGroup("/api").MapGroup("/v1")`: the groups chained before
+; the last one go before its path; `.WithTags(..)` after it changes none.
 (variable_declarator
   name: (identifier) @route.binds
   (invocation_expression
     function: (member_access_expression
-      expression: (identifier) @route.on
+      expression: [(identifier) @route.on (_)]
       name: (identifier) @_g (#eq? @_g "MapGroup"))
     arguments: (argument_list . (comment)* . (argument (string_literal) @route.path)))) @route.prefix
 (variable_declarator
@@ -208,7 +225,8 @@
   (invocation_expression
     function: (member_access_expression
       expression: (invocation_expression
-    function: (member_access_expression
-      expression: (identifier) @route.on
-      name: (identifier) @_g (#eq? @_g "MapGroup"))
-    arguments: (argument_list . (argument (string_literal) @route.path)))))) @route.prefix
+        function: (member_access_expression
+          expression: [(identifier) @route.on (_)]
+          name: (identifier) @_g (#eq? @_g "MapGroup"))
+        arguments: (argument_list . (comment)* . (argument (string_literal) @route.path)))
+      name: (identifier) @_o (#not-eq? @_o "MapGroup")))) @route.prefix

@@ -89,12 +89,30 @@ TEST(RouteEdges, ARouterMadeOfItselfKeepsWhatWentBefore) {
                                   "  api = api.Group(\"/b\")\n"
                                   "  api.GET(\"/c\", list)\n}\n"}}),
               "GET /a/b/c -> main.go:list\n");
+    // A parameter is its own router: another function's of the same name is
+    // not what it was made of.
+    EXPECT_EQ(served({{"go.mod", "module shop\n"},
+                      {"main.go", "package main\nfunc list() {}\n"
+                                  "func setup(r *gin.Engine) {\n"
+                                  "  api := r.Group(\"/a\")\n"
+                                  "  api.GET(\"/y\", list)\n}\n"
+                                  "func other(api *gin.RouterGroup) {\n"
+                                  "  api = api.Group(\"/b\")\n"
+                                  "  api.GET(\"/x\", list)\n}\n"}}),
+              "GET /a/y -> main.go:list\nGET /b/x -> main.go:list\n");
     // Two routers mounted on each other: no one path goes before the route's own.
     EXPECT_EQ(served({{"src/users.ts", "export function show() {}\n"},
                       {"src/app.ts", "import { show } from './users';\n"
                                      "app.use('/x', router);\nrouter.use('/y', app);\n"
                                      "router.get('/z', show);\n"}}),
               "GET /z -> src/users.ts:show\n");
+    // A mount outside the cycle still goes before it: only the cyclic way is cut.
+    EXPECT_EQ(served({{"src/users.ts", "export function show() {}\n"},
+                      {"src/app.ts", "import { show } from './users';\n"
+                                     "app.use('/x', router);\nrouter.use('/y', app);\n"
+                                     "other.use('/ok', router);\n"
+                                     "router.get('/z', show);\n"}}),
+              "GET /ok/z -> src/users.ts:show\n");
 }
 
 TEST(RouteEdges, ARouteUnderAConditionIsARoute) {

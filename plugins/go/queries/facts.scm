@@ -84,7 +84,6 @@
       (#any-of? @route.method "GET" "POST" "PUT" "PATCH" "DELETE" "HEAD" "OPTIONS" "Any"))
   arguments: (argument_list
     . (comment)* . [(interpreted_string_literal) (raw_string_literal)] @route.path
-      (#match? @route.path "^./")
     [
       (identifier) @route.handler
       (selector_expression field: (field_identifier) @route.handler)
@@ -122,6 +121,21 @@
   function: (selector_expression
     operand: [(identifier) @route.on (selector_expression field: (field_identifier) @route.on)]
       (#match? @route.on "^(r|g|api|app|mux|sub|v[0-9]+)$|([rR]outer|[rR]outes?|[gG]roup)$")
+    field: (field_identifier) @route.method
+      (#any-of? @route.method "Get" "Post" "Put" "Patch" "Delete" "Head" "Options"))
+  arguments: (argument_list
+    . (comment)* . [(interpreted_string_literal) (raw_string_literal)] @route.path (#match? @route.path "^./")
+    [
+      (identifier) @route.handler
+      (selector_expression field: (field_identifier) @route.handler)
+      (_)
+    ] @_h (#not-eq? @_h "nil")) @definition.route
+  (#set! route.text "Get|Post|Put|Patch|Delete|Head|Options (\"/ (`/"))
+; Fiber: app.Group("/v1").Get("/users", list), on a group made inline.
+(call_expression
+  function: (selector_expression
+    operand: (call_expression
+      function: (selector_expression field: (field_identifier) @_g (#eq? @_g "Group")))
     field: (field_identifier) @route.method
       (#any-of? @route.method "Get" "Post" "Put" "Patch" "Delete" "Head" "Options"))
   arguments: (argument_list

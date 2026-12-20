@@ -148,4 +148,37 @@ TEST(RoutePatterns, ANonAsciiNameIsAWord) {
     EXPECT_TRUE(text.found_in("@\xe5\xba\x94\xe7\x94\xa8.get('/x')"));
     EXPECT_TRUE(text.found_in("@app.\xc3\xa9t\xc3\xa9.get('/x')"));
 }
+
+// A form feed is a blank to Python, as a tab is.
+TEST(RoutePatterns, AFormFeedIsBlank) {
+    RouteText text;
+    text.need("@.get (\"/");
+    EXPECT_TRUE(text.found_in("@app.\fget(\"/x\")"));
+    EXPECT_TRUE(text.found_in("@app\v.get\f(\"/x\")"));
+}
+
+// Rust's block comments nest; where one does, what follows is not read and
+// the file is let through. A comment between `[` and the word hides nothing.
+TEST(RoutePatterns, ACommentInAnAttributeHidesNoRoute) {
+    RouteText text;
+    text.need("[get (\"/");
+    EXPECT_TRUE(text.found_in("#[get /* outer /* inner */ outer */ (\"/x\")] fn x() {}"));
+    EXPECT_TRUE(text.found_in("#[/* note */ get(\"/x\")] async fn x() {}"));
+    EXPECT_TRUE(text.found_in("#[ /* a */ /* b */\n get(\"/x\")] fn x() {}"));
+    EXPECT_FALSE(text.found_in("/* [ */ get(\"/x\")"));
+    EXPECT_TRUE(text.found_in("#[/*" + std::string(4096, 'x') + "*/ get(\"/x\")] fn x() {}"));
+}
+
+// A pattern that captures facts of its own stays where every file runs it,
+// route captures and all: taken out, they would run on none.
+TEST(RoutePatterns, APatternOfOtherFactsStaysInTheQuery) {
+    const auto s = split_route_patterns("((identifier) @reference.call @route.path)\n");
+    EXPECT_EQ(s.rest, "((identifier) @reference.call @route.path)\n");
+    EXPECT_TRUE(s.routes.empty());
+    const auto mixed =
+        split_route_patterns("((identifier) @reference.call @route.path)\n(b) @definition.route\n");
+    EXPECT_EQ(mixed.rest, "((identifier) @reference.call @route.path)\n");
+    EXPECT_EQ(mixed.routes, "(b) @definition.route\n");
+}
+
 } // namespace

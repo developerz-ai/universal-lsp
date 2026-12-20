@@ -1,6 +1,7 @@
 // The paths that go before a route's own: the regions around it (a class's
 // `@RequestMapping`, a group's block), each one's paths written once, the
 // routers it is registered on, and the groups chained on the call it is.
+#include "analysis/parse/parent_cache.hpp"
 #include "collector_nodes.hpp"
 #include "routes.hpp"
 
@@ -95,9 +96,6 @@ std::vector<std::string> Routes::prefixes_of(const RawRoute& route,
 }
 
 std::string Routes::chained_prefix(const RawRoute& route, TSNode& root) const {
-    if (chains_.empty()) {
-        return {};
-    }
     // The call the route is: its own node, or what it is the arguments of.
     auto call = route.node;
     if (const auto parent = ts_node_parent(call); !ts_node_is_null(parent)) {
@@ -105,6 +103,13 @@ std::string Routes::chained_prefix(const RawRoute& route, TSNode& root) const {
         const auto args = ts_node_child_by_field_name(parent, field.data(),
                                                       static_cast<std::uint32_t>(field.size()));
         call = ts_node_eq(args, call) ? parent : call;
+    }
+    return chain_from(call, root);
+}
+
+std::string Routes::chain_from(TSNode call, TSNode& root) const {
+    if (chains_.empty()) {
+        return {};
     }
     // What it is called on is written first: down the first named child, the
     // innermost group last.
@@ -125,6 +130,28 @@ std::string Routes::chained_prefix(const RawRoute& route, TSNode& root) const {
         out = out.empty() ? path : join_paths(out, path);
     }
     return out;
+}
+
+std::string Routes::maker_path(const RawPrefix& maker, TSNode& root) const {
+    // `g = app.MapGroup("/api").MapGroup("/v1")`: the groups chained before
+    // the call that writes the path: the one whose `arguments` hold it, at
+    // most three levels up. Its own path is not one of them.
+    constexpr std::string_view field = "arguments";
+    TSNode call{};
+    auto below = maker.path;
+    for (int level = 0; level < 3 && ts_node_is_null(call); ++level) {
+        const auto up = parse::parent_of(below);
+        if (ts_node_is_null(up)) {
+            break;
+        }
+        const auto args =
+            ts_node_child_by_field_name(up, field.data(), static_cast<std::uint32_t>(field.size()));
+        call = ts_node_eq(args, below) ? up : TSNode{};
+        below = up;
+    }
+    const auto chained = ts_node_is_null(call) ? std::string{} : chain_from(call, root);
+    const auto own = literal(maker.path);
+    return chained.empty() ? own : join_paths(chained, own);
 }
 
 } // namespace ulsp::analysis::extract::detail

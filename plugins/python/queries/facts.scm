@@ -239,3 +239,42 @@
         ]) @definition.route)))
   ]
   (#set! route.text "urlpatterns"))
+; urlpatterns.append(path(...)), urlpatterns.extend([path(...), ...]).
+(call
+  function: (attribute
+    object: (identifier) @_urls (#eq? @_urls "urlpatterns")
+    attribute: (identifier) @_a (#any-of? @_a "append" "extend" "insert"))
+  arguments: (argument_list
+    [
+      (call
+        function: (identifier) @_p (#any-of? @_p "path" "re_path" "url")
+        arguments: (argument_list
+          . (comment)* . (string (string_content)? @route.path)
+          . [
+            (identifier) @route.handler
+            (attribute attribute: (identifier) @route.handler)
+            (call
+              function: (attribute
+                object: [
+                  (identifier) @route.handler
+                  (attribute attribute: (identifier) @route.handler)
+                ]
+                attribute: (identifier) @_v (#eq? @_v "as_view")))
+          ]) @definition.route)
+      (list (call
+        function: (identifier) @_p (#any-of? @_p "path" "re_path" "url")
+        arguments: (argument_list
+          . (comment)* . (string (string_content)? @route.path)
+          . [
+            (identifier) @route.handler
+            (attribute attribute: (identifier) @route.handler)
+            (call
+              function: (attribute
+                object: [
+                  (identifier) @route.handler
+                  (attribute attribute: (identifier) @route.handler)
+                ]
+                attribute: (identifier) @_v (#eq? @_v "as_view")))
+          ]) @definition.route))
+    ])
+  (#set! route.text "urlpatterns"))

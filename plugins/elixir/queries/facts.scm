@@ -188,6 +188,21 @@
     . (comment)* . (alias) @route.controller
     . (comment)* . (atom) @route.action) @definition.route
   (#set! route.text "get|post|put|patch|delete|head|options \"/ (\"/"))
+; get "/health", HealthPlug, [] (or no options): a plug serves it, by its own
+; call/2; no function is named.
+(call
+  target: (identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")
+  (arguments
+    . (comment)* . (string (quoted_content) @route.path)
+    . (comment)* . (alias)
+    . (comment)* . (list) .) @definition.route
+  (#set! route.text "get|post|put|patch|delete|head|options \"/ (\"/"))
+(call
+  target: (identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")
+  (arguments
+    . (comment)* . (string (quoted_content) @route.path)
+    . (comment)* . (alias) .) @definition.route
+  (#set! route.text "get|post|put|patch|delete|head|options \"/ (\"/"))
 ; live "/dashboard", DashboardLive is a GET; forward "/api", ApiRouter takes every
 ; method. The module serves them by callbacks of its own: no function is named.
 (call

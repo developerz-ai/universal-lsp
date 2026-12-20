@@ -30,12 +30,49 @@ TEST(RouteFrameworks, RailsReadsNoMethodItDefinesButDoesNotCall) {
         "GET /b ~ app/pages_controller.rb:PagesController::a\n");
 }
 
+// A lambda, like a method, only defines what may run: nothing in it is a route.
+TEST(RouteFrameworks, RailsReadsNoLambdaItDoesNotCall) {
+    EXPECT_EQ(served({{"config/routes.rb", draw("  unused = -> { get '/ghost', to: 'pages#a' }\n"
+                                                "  also = lambda { get '/gone', to: 'pages#a' }\n"
+                                                "  get '/b', to: 'pages#a'\n")}}),
+              "GET /b\n");
+}
+
 TEST(RouteFrameworks, RailsOnNewIsUnderTheNewPath) {
     EXPECT_EQ(served({{"config/routes.rb", draw("  resources :photos, only: [] do\n"
                                                 "    get :preview, on: :new\n"
                                                 "    get :all, on: :collection\n"
                                                 "    get :one, on: :member\n  end\n")}}),
               "GET /photos/:id/one\nGET /photos/all\nGET /photos/new/preview\n");
+    EXPECT_EQ(served({{"config/routes.rb", draw("  resources :photos, only: [] do\n"
+                                                "    new do\n      get :preview\n    end\n"
+                                                "  end\n")}}),
+              "GET /photos/new/preview\n");
+}
+
+// `scope only:` / `except:` reach the resources in it, unless one says its own.
+TEST(RouteFrameworks, RailsScopedOnlyReachesItsResources) {
+    EXPECT_EQ(served({{"config/routes.rb", draw("  scope only: [:index] do\n"
+                                                "    resources :photos\n"
+                                                "    resources :tags, only: [:show]\n  end\n"
+                                                "  scope except: [:index, :show, :new, :edit] do\n"
+                                                "    resources :pins\n  end\n")}}),
+              "DELETE /pins/:id\nGET /photos\nGET /tags/:id\nPATCH|PUT /pins/:id\n"
+              "POST /pins\n");
+}
+
+// Shallow members go under the namespaces and `shallow_path`, never a plain
+// scope's path (Rails' shallow_scope).
+TEST(RouteFrameworks, RailsShallowPathIsItsOwn) {
+    EXPECT_EQ(
+        served({{"config/routes.rb",
+                 draw("  scope shallow_path: 'short' do\n"
+                      "    resources :posts, only: [] do\n"
+                      "      resources :comments, shallow: true, only: :show\n"
+                      "    end\n  end\n"
+                      "  scope '/api' do\n    resources :boards, only: [] do\n"
+                      "      resources :pins, shallow: true, only: :show\n    end\n  end\n")}}),
+        "GET /pins/:id\nGET /short/comments/:id\n");
 }
 
 TEST(RouteFrameworks, RailsIrregularNamesAreRailsOwn) {
@@ -96,8 +133,10 @@ TEST(RouteFrameworks, LaravelChainedRegistrationsKeepTheirActions) {
     EXPECT_EQ(served({{"routes/web.php",
                        "<?php\nclass C {\n  public function show() {}\n}\n"
                        "Route::middleware('auth')->get('/x', [C::class, 'show']);\n"
-                       "Route::prefix('a')->middleware('b')->post('/y', [C::class, 'show']);\n"}}),
-              "GET /x -> routes/web.php:C::show\nPOST /a/y -> routes/web.php:C::show\n");
+                       "Route::prefix('a')->middleware('b')->post('/y', [C::class, 'show']);\n"
+                       "Route::middleware('auth')->match(['put'], '/z', [C::class, 'show']);\n"}}),
+              "GET /x -> routes/web.php:C::show\nPOST /a/y -> routes/web.php:C::show\n"
+              "PUT /z -> routes/web.php:C::show\n");
 }
 
 TEST(RouteFrameworks, ARouterMountedTwiceServesUnderBoth) {
@@ -141,14 +180,20 @@ TEST(RouteFrameworks, AGroupChainedOnAGroupGoesBeforeIt) {
                                   "  r.Group(\"/v1\").GET(\"/x\", show)\n"
                                   "  r.Group(\"/v1\").Group(\"/v2\").POST(\"/y\", show)\n}\n"}}),
               "GET /v1/x -> main.go:show\nPOST /v1/v2/y -> main.go:show\n");
+    // Fiber: `Get` on a group made inline.
+    EXPECT_EQ(served({{"main.go", "package main\nfunc list() {}\nfunc main() {\n"
+                                  "  app.Group(\"/v1\").Get(\"/users\", list)\n}\n"}}),
+              "GET /v1/users -> main.go:list\n");
 }
 
 // Only ServeMux reads a method from a pattern. A verb's own registration takes
-// a path, and one not starting with `/` is no route (Gin panics on it).
+// a path, relative ones too: Gin joins it to its group's, `/` for the root.
 TEST(RouteFrameworks, AVerbRegistrationReadsNoMethodFromItsPath) {
     EXPECT_EQ(served({{"main.go", "package main\nfunc show() {}\nfunc main() {\n"
                                   "  r.GET(\"POST /dav\", show)\n"
-                                  "  mux.HandleFunc(\"POST /dav\", show)\n}\n"}}),
+                                  "  mux.HandleFunc(\"POST /dav\", show)\n"
+                                  "  v1 := r.Group(\"/v1\")\n  v1.GET(\"users\", show)\n}\n"}}),
+              "GET /POST /dav -> main.go:show\nGET /v1/users -> main.go:show\n"
               "POST /dav -> main.go:show\n");
 }
 

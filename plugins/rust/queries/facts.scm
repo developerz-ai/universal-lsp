@@ -279,6 +279,24 @@
     arguments: (token_tree . [(line_comment) (block_comment)]* . (string_literal) @route.path))) @definition.route
   . (attribute_item)* . (function_item) @route.handler
   (#set! route.text "[get|[post|[put|[patch|[delete|[head|[options|[any|:get|:post|:put|:patch|:delete|:head|:options|:any (\"/"))
+; Actix: #[route("/x", method = "GET", method = "HEAD")]: each `method` is one.
+((attribute_item
+  (attribute
+    [
+      (identifier) @_r
+      (scoped_identifier name: (identifier) @_r)
+    ] (#eq? @_r "route")
+    arguments: (token_tree . [(line_comment) (block_comment)]* . (string_literal) @route.path))) @definition.route
+  . (attribute_item)* . (function_item) @route.handler
+  (#set! route.text "[route|:route (\"/"))
+(attribute_item
+  (attribute
+    [
+      (identifier) @_r
+      (scoped_identifier name: (identifier) @_r)
+    ] (#eq? @_r "route")
+    arguments: (token_tree
+      (identifier) @_k (#eq? @_k "method") . "=" . (string_literal) @route.method))) @route.part
 (call_expression
   function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments

@@ -79,6 +79,18 @@ TEST(CppReceivers, AConstAndAPlainMemberAreTwo) {
     EXPECT_EQ(found.find("a.cpp:run -calls["), std::string::npos) << found;
 }
 
+// A type's text drops `const`, inside template arguments too: `Box<const
+// int>` reads as `Box<int>`. No edge depends on the difference: a user
+// template's receiver is resolved through no specialization (Kept<int> has
+// one, so neither spelling is asked), and a standard holder's argument is the
+// class it holds either way.
+TEST(CppReceivers, AQualifierInATemplateArgumentDecidesNoEdge) {
+    EXPECT_EQ(in("", "Kept<const int> k; k.m();"), "");
+    EXPECT_EQ(in("", "Kept<int> k; k.m();"), "");
+    EXPECT_EQ(in("std::shared_ptr<const S> p", "p->m();"), "S::m");
+    EXPECT_EQ(in("const std::vector<const S*>& all", "all[0]->m();"), "S::m");
+}
+
 TEST(CppReceivers, AutoHasItsInitializersType) {
     for (const char* body :
          {"auto s = S{}; s.m();", "auto s = S(); s.m();", "auto s = build(); s.m();",

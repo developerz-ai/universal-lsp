@@ -1,5 +1,6 @@
 #include "routes.hpp"
 
+#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "collector_nodes.hpp"
 #include "def_attributes.hpp"
@@ -325,6 +326,24 @@ void Routes::serve(RawRoute& route, std::span<const std::uint32_t> around,
     }
 }
 
+std::optional<std::string_view> Routes::controller_token(const RawRoute& route) const {
+    for (const auto handler : route.handlers) {
+        for (auto at = parse::parent_of(handler); !ts_node_is_null(at); at = parse::parent_of(at)) {
+            if (std::string_view(ts_node_type(at)) != "class_declaration") {
+                continue;
+            }
+            constexpr std::string_view field = "name";
+            auto name = text(ts_node_child_by_field_name(at, field.data(),
+                                                         static_cast<std::uint32_t>(field.size())));
+            if (constexpr std::string_view ending = "Controller"; name.ends_with(ending)) {
+                name.remove_suffix(ending.size());
+            }
+            return name;
+        }
+    }
+    return std::nullopt;
+}
+
 bool Routes::spend(std::size_t bytes) {
     if (route_bytes_ + bytes > kMostRouteBytes) {
         partial_ = true;
@@ -338,6 +357,11 @@ void Routes::serve_at(RawRoute& route, std::span<const std::uint32_t> named,
                       const std::string& method, std::string path, std::string_view action) {
     if (!action.empty()) {
         fill_token(path, "[action]", action);
+    }
+    if (route.tokens && path.find("[controller]") != std::string::npos) {
+        if (const auto name = controller_token(route)) { // the action's own template
+            fill_token(path, "[controller]", *name);
+        }
     }
     ServedPath one{.method = method, .path = std::move(path), .controller = {}, .action = {}};
     if (route.resources.empty()) {
@@ -392,6 +416,14 @@ std::vector<RawRoute> Routes::compose_all() && {
     for (std::size_t r = 0; r < routes_.size(); ++r) {
         if (routes_[r].served.empty()) {
             serve(routes_[r], around[r], named[r]);
+        } else { // built whole (Rails): the same bounds
+            std::erase_if(routes_[r].served, [&](const ServedPath& one) {
+                if (one.path.size() + 1 > kLongestRoutePath) {
+                    partial_ = true;
+                    return true;
+                }
+                return !spend(one.method.size() + 1 + one.path.size());
+            });
         }
     }
     std::erase_if(routes_, [](const RawRoute& r) { return r.served.empty(); });

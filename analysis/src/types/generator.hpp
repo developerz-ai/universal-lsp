@@ -52,10 +52,8 @@ inline std::uintptr_t stack_mark() noexcept {
 // well past ordinary source nesting; other walks keep the 200-node budget.
 inline constexpr int kMaxExprDepth = 64;
 
-/// ts_node_child and its like count from the first child every time. A node of
-/// this many children is read with a cursor, which steps from one sibling to
-/// the next; opening it costs more than the few short walks of a narrower one.
-inline constexpr std::uint32_t kWide = 6;
+/// A node of this many children is read with a cursor (parse::kWideNode).
+inline constexpr std::uint32_t kWide = parse::kWideNode;
 
 /// The variable that is the type of `member` of `klass`.
 TermId slot(Solver& solver, Sym klass, Sym member, bool is_static);

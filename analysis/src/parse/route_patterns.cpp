@@ -15,8 +15,14 @@ namespace ulsp::analysis::parse {
 namespace {
 
 using detail::in_capture_name;
-using detail::is_space;
 using detail::Scanner;
+
+/// A blank of any of the languages: a form feed is one to Python and C.
+bool is_space(char c) {
+    return detail::is_space(c) || c == '\f' || c == '\v';
+}
+
+constexpr std::string_view kBlanks = " \t\r\n\f\v";
 
 /// What a name is written in: ASCII letters, digits, `_`, and every byte of a
 /// non-ASCII character (`@应用.get`), which only a name holds.
@@ -64,6 +70,10 @@ Comment skip_comment(std::string_view& rest) {
     }
     const auto near = rest.substr(0, kLongestComment);
     const auto end = block ? near.find("*/", 2) : near.find('\n');
+    if (block && end != std::string_view::npos &&
+        near.substr(2, end - 2).find("/*") != std::string_view::npos) {
+        return Comment::too_long; // Rust's nest: where this one ends is not read
+    }
     if (end == std::string_view::npos) {
         if (near.size() == rest.size() && !block) {
             rest = {}; // a line comment that ends the text
@@ -109,6 +119,7 @@ std::string read_string(std::string_view& rest) {
 struct OfRoutes {
     bool makes = false; // captures what finds a route by itself
     bool adds = false;  // captures some other `@route.*`
+    bool other = false; // captures a fact that is no route's (`@reference.call`)
     std::optional<std::string> text;
 };
 
@@ -129,6 +140,8 @@ OfRoutes read_pattern(std::string_view rest) {
             const auto name = rest.substr(0, end);
             out.makes = out.makes || name == "definition.route" || name == "route.rails";
             out.adds = out.adds || name.starts_with("route.");
+            out.other = out.other || (!name.starts_with("route.") && !name.starts_with('_') &&
+                                      name != "definition.route");
             rest.remove_prefix(end);
         } else if (c == '#' && rest.starts_with("#set!")) {
             rest.remove_prefix(5);
@@ -181,9 +194,24 @@ bool RouteText::stands(std::string_view source, std::size_t start, const Word& w
                        bool decorated) {
     const auto before = start == 0 ? '\0' : source[start - 1];
     switch (word.place) {
-    case Place::after: { // `@ GET`, `#[ get(`: blanks may stand between
-        const auto at = source.find_last_not_of(" \t\r\n", start == 0 ? 0 : start - 1);
-        return start != 0 && at != std::string_view::npos && source[at] == word.before;
+    case Place::after: { // `@ GET`, `#[ /* x */ get(`: blanks and comments may stand between
+        if (start == 0) {
+            return false;
+        }
+        auto at = source.find_last_not_of(kBlanks, start - 1);
+        // Back over block comments, each read in a window: one longer is not
+        // read, and the file may hold a route.
+        while (at != std::string_view::npos && at >= 1 && source[at] == '/' &&
+               source[at - 1] == '*') {
+            const auto from = at > kLongestComment ? at - kLongestComment : 0;
+            const auto open = source.substr(from, at - 1 - from).rfind("/*");
+            if (open == std::string_view::npos) {
+                return true;
+            }
+            at = from + open == 0 ? std::string_view::npos
+                                  : source.find_last_not_of(kBlanks, from + open - 1);
+        }
+        return at != std::string_view::npos && source[at] == word.before;
     }
     case Place::no_member:
         return before != '.';
@@ -249,7 +277,7 @@ bool RouteText::found_in(std::string_view source) const {
                 ++at; // a line continued
             } else if (c == '\\' && source.substr(at).starts_with("\r\n")) {
                 at += 2;
-            } else if (c != ' ' && c != '\t') {
+            } else if (c != ' ' && c != '\t' && c != '\f' && c != '\v') {
                 chain = Chain::none;
             }
             continue;
@@ -285,6 +313,11 @@ RouteSplit split_route_patterns(std::string_view query) {
         }
         // What only adds to a route finds none by itself.
         const auto of = read_pattern(pattern);
+        if (of.other) { // run on every file: its other facts may be in any
+            out.rest += pattern;
+            out.rest += '\n';
+            continue;
+        }
         if (of.makes) {
             if (of.text) {
                 out.text.need(*of.text);

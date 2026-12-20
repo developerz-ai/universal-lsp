@@ -151,6 +151,19 @@ TEST(TypesKotlin, AQualifiedAnnotationIsUnknown) {
     EXPECT_EQ(stored(text, "W.plain"), "");
 }
 
+// A qualified base is another package's class: a local of its last name is
+// not it, and what it has is unknown.
+TEST(TypesKotlin, AQualifiedBaseIsNoLocalClass) {
+    const std::string text = kStore + "open class Repo { fun local(): Store = Store() }\n"
+                                      "class Child : shop.Repo()\n"
+                                      "class Near : Repo()\n"
+                                      "fun f() {\n  val got = Child().local()\n"
+                                      "  val near = Near().local()\n}\n";
+    const auto inferred = test::infer_text("kotlin", text);
+    EXPECT_EQ(test::type_at(inferred, text, "got"), "<none>");
+    EXPECT_EQ(test::type_at(inferred, text, "near"), "Store");
+}
+
 TEST(TypesKotlin, HoverIsSpelledAsTheLanguageIs) {
     const std::string text = kStore + "fun all(n: Int): List<Store> = listOf()\n";
     const auto in = test::infer_text("kotlin", text);

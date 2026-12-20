@@ -157,6 +157,11 @@ private:
     /// The paths of the groups chained on the call the route is (`@route.chain`),
     /// outermost first, joined. `root`: the router the outermost is made on, if named.
     std::string chained_prefix(const RawRoute& route, TSNode& root) const;
+    /// The same, down from `call`.
+    std::string chain_from(TSNode call, TSNode& root) const;
+    /// The path a router's maker gives it, groups chained before it first;
+    /// `root`, as chained_prefix's.
+    std::string maker_path(const RawPrefix& maker, TSNode& root) const;
     /// What goes before the paths registered on a router: one path for each way
     /// it is reached (mounted in two places, two).
     std::vector<std::string> router_prefix(TSNode on, std::uint32_t at, bool self, int depth);
@@ -168,6 +173,9 @@ private:
     /// `scoped`: a controller the scopes around name serves it when it names none.
     void name_controller(const RawRoute& route, std::span<const std::uint32_t> named,
                          ServedPath& out, bool scoped) const;
+    /// ASP.NET's `[controller]` in an action's own template: the name of the
+    /// class the action is in, less `Controller`; nullopt outside one.
+    std::optional<std::string_view> controller_token(const RawRoute& route) const;
     /// Takes `bytes` of the file's route names; false, the facts partial, when
     /// that is past kMostRouteBytes.
     bool spend(std::size_t bytes);

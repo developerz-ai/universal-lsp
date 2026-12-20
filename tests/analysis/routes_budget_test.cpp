@@ -56,6 +56,30 @@ TEST(RouteBudget, ALongPrefixBuildsNoRouteItCannotKeep) {
     EXPECT_TRUE(c.partial);
 }
 
+// Rails builds its routes whole, by its own rules: the same bounds hold for
+// them. A 4 KiB scope over 1,000 routes keeps none; 20,000 short ones keep
+// what fits in the file's bytes.
+TEST(RouteBudget, RailsRoutesKeepTheSameBounds) {
+    std::string text =
+        "Rails.application.routes.draw do\n  scope '/" + std::string(4 * 1024, 's') + "' do\n";
+    for (int i = 0; i < 1'000; ++i) {
+        text += "    get '/m" + std::to_string(i) + "', to: 'pages#a'\n";
+    }
+    text += "  end\nend\n";
+    auto c = count("ruby", text);
+    EXPECT_EQ(c.routes, 0U);
+    EXPECT_TRUE(c.partial);
+    text = "Rails.application.routes.draw do\n  scope '/" + std::string(1'000, 's') + "' do\n";
+    for (int i = 0; i < 20'000; ++i) {
+        text += "    get '/m" + std::to_string(i) + "', to: 'pages#a'\n";
+    }
+    text += "  end\nend\n";
+    c = count("ruby", text);
+    EXPECT_GT(c.routes, 0U);
+    EXPECT_LE(c.bytes, std::size_t{1} << 20);
+    EXPECT_TRUE(c.partial);
+}
+
 // 10,000 short paths under a 2 KiB prefix: what the names may take is bounded
 // per file, and what is past it is said to be missing.
 TEST(RouteBudget, RouteNamesAreBoundedPerFile) {

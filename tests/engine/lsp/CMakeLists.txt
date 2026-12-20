@@ -35,3 +35,15 @@ ulsp_add_test(engine_lsp_latency_test
 target_compile_definitions(engine_lsp_latency_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${_polyglot}"
     ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}")
+
+# An installed plugin end to end (issue #357): installed by `ulsp plugin
+# install`'s code from a fake forge, served through a real LSP session, and
+# followed when ulsp.lock changes under it.
+ulsp_add_test(engine_lsp_installed_plugin_test
+    SOURCES lsp_installed_plugin_test.cpp
+    LINK    ulsp::index ulsp::install ulsp::update vendor::mbedtls vendor::monocypher vendor::tinf
+    LABELS  concurrency)
+target_compile_definitions(engine_lsp_installed_plugin_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${_polyglot}"
+    ULSP_PLUGIN_FIXTURES="${PROJECT_SOURCE_DIR}/tests/engine/plugin/fixtures")
+target_include_directories(engine_lsp_installed_plugin_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

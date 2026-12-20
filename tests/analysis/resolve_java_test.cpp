@@ -20,7 +20,7 @@ bool has_edge(const CodeGraph& g, const std::string& line) {
 TEST(Resolve, JavaStaticImportsCollectCandidatesAcrossOwners) {
     for (const auto* imported : {"run", "*"}) {
         SCOPED_TRACE(imported);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"src/p/A.java", "package p; public class A { "
                                         "public static void run(int value) {} }"},
                        {"src/p/B.java", "package p; public class B { "
@@ -40,7 +40,7 @@ TEST(Resolve, JavaStaticImportsCollectCandidatesAcrossOwners) {
 TEST(Resolve, JavaStaticImportsDoNotInheritInterfaceMethods) {
     for (const auto* imported : {"run", "*"}) {
         SCOPED_TRACE(imported);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(
             g, {{"src/p/I.java", "package p; public interface I { static void run() {} }"},
                 {"src/p/Child.java", "package p; public class Child implements I { "
@@ -61,7 +61,7 @@ TEST(Resolve, JavaStaticImportsDoNotInheritInterfaceMethods) {
 TEST(Resolve, JavaStaticImportsFollowMemberAccessibility) {
     for (const auto* imported : {"run", "*"}) {
         SCOPED_TRACE(imported);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         const auto caller = [imported](std::string_view package, std::string_view cls) {
             return "package " + std::string(package) + "; import static p.Child." + imported +
                    "; class " + std::string(cls) + " { void go() { run(1); } }";
@@ -92,7 +92,7 @@ TEST(Resolve, JavaStaticImportsFollowMemberAccessibility) {
 TEST(Resolve, JavaStaticImportsDoNotRecoverPackageMembersAcrossAPackageBoundary) {
     for (const auto* imported : {"run", "*"}) {
         SCOPED_TRACE(imported);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g,
                    {{"src/p/Base.java", "package p; public class Base { "
                                         "static void run() {} }"},
@@ -112,7 +112,7 @@ TEST(Resolve, JavaStaticImportsDoNotRecoverPackageMembersAcrossAPackageBoundary)
 TEST(Resolve, JavaStaticImportsCheckTheOwnerAndItsEnclosingTypes) {
     for (const auto* imported : {"run", "*"}) {
         SCOPED_TRACE(imported);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         const auto caller = [imported](std::string_view package, std::string_view owner) {
             return "package " + std::string(package) + "; import static p." + std::string(owner) +
                    "." + imported + "; class Main { void go() { run(); } }";
@@ -147,7 +147,7 @@ TEST(Resolve, JavaStaticImportsCheckTheOwnerAndItsEnclosingTypes) {
 TEST(Resolve, JavaNamedStaticImportsKeepIndexedCandidatesAlongsideExternalOverloads) {
     for (const bool indexed_first : {false, true}) {
         SCOPED_TRACE(indexed_first);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         const std::string indexed = "import static p.Tools.max; ";
         const std::string external = "import static java.lang.Math.max; ";
         test::load(g,
@@ -163,7 +163,7 @@ TEST(Resolve, JavaNamedStaticImportsKeepIndexedCandidatesAlongsideExternalOverlo
 }
 
 TEST(Resolve, JavaStaticImportCallsKeepNamedAndWildcardCandidatesWithoutApplicability) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(
         g,
         {{"src/p/A.java", "package p; public class A { public static void run(String s) {} }"},
@@ -179,7 +179,7 @@ TEST(Resolve, JavaStaticImportCallsKeepNamedAndWildcardCandidatesWithoutApplicab
 }
 
 TEST(Resolve, JavaNamedStaticImportShadowsWildcardWithTheSameParameters) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{"src/p/A.java", "package p; public class A { public static void run(int x) {} }"},
                 {"src/p/B.java", "package p; public class B { public static void run(int y) {} }"},
@@ -192,7 +192,7 @@ TEST(Resolve, JavaNamedStaticImportShadowsWildcardWithTheSameParameters) {
 }
 
 TEST(Resolve, JavaNamedStaticImportKeepsWildcardWithUnknownParameterType) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/p/A.java", "package p; import left.*; public class A { "
                                     "public static void run(Value x) {} }"},
                    {"src/p/B.java", "package p; import right.*; public class B { "
@@ -213,7 +213,7 @@ TEST(Resolve, JavaSingleIdentifierWildcardImportsPackageTypes) {
     ASSERT_EQ(facts.imports.size(), 1U);
     EXPECT_EQ(facts.str(facts.imports.spec.front()), "p.*");
 
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/p/Base.java", "package p; public class Base {}"},
                    {"src/app/Main.java", std::string(source)}});
     EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main -extends[resolved]-> src/p/Base.java:Base"))
@@ -223,7 +223,7 @@ TEST(Resolve, JavaSingleIdentifierWildcardImportsPackageTypes) {
 TEST(Resolve, JavaExternalStaticWildcardsKeepIndexedCallsUncertain) {
     for (const auto* spec : {"max", "*"}) {
         SCOPED_TRACE(spec);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(
             g, {{"src/p/Tools.java", "package p; public class Tools { "
                                      "public static void max(String value) {} }"},
@@ -239,7 +239,7 @@ TEST(Resolve, JavaExternalStaticWildcardsKeepIndexedCallsUncertain) {
 TEST(Resolve, JavaStaticImportsHideOnlyProvenExternalParameterTypes) {
     for (const auto* spec : {"run", "*"}) {
         SCOPED_TRACE(spec);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(
             g, {{"src/p/Base.java", "package p; public class Base { "
                                     "public static void run(String x) {} }"},
@@ -279,7 +279,7 @@ TEST(Resolve, JavaStaticImportsHideOnlyProvenExternalParameterTypes) {
 // A case label names a constant whenever the selector's type is a constant type,
 // however its name is spaced, and a local hides it only from its own declarator on.
 TEST(Resolve, JavaCaseLabelsReadTheFieldTheSelectorAllows) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/a/Use.java",
                     "package a;\nclass Use {\n  static final int MAX = 1;\n"
                     "  void spaced(java . lang . Integer n) { switch (n) { case MAX -> {} "
@@ -315,7 +315,7 @@ TEST(Resolve, JavaCaseLabelsOfASimpleBoxedNameFollowWhatTheNameMeans) {
                     "  void field(Integer n) { switch (n) { case RED -> {} default -> {} } }\n}\n");
             std::string other = "package a;\n";
             other.append(here ? "" : "public ").append(here ? "" : shadow);
-            CodeGraph g;
+            CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
             test::load(g, {{"src/a/Use.java", use}, {"src/a/Other.java", other}});
             const auto edge = [](std::string line, std::string_view kind, std::string_view to) {
                 return line.append(kind).append(to);
@@ -340,7 +340,7 @@ TEST(Resolve, JavaCaseLabelsOfASimpleBoxedNameFollowWhatTheNameMeans) {
 
 // An enhanced for's variable is in scope in its body, not in the iterable it reads.
 TEST(Resolve, JavaEnhancedForVariableStartsAtItsBody) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/a/Color.java", "package a;\npublic enum Color { RED }\n"},
                    {"src/a/Use.java",
                     "package a;\nclass Use {\n  static final int RED = 1;\n  Color color;\n"
@@ -364,7 +364,7 @@ std::uint64_t case_label_work(int foreign) {
         use += "  void f" + std::to_string(i) + "() { switch (next()) { case RED: } }\n";
     }
     files["src/a/Use.java"] = use + "}\n";
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return g.resolver().stats().candidates_examined;
 }

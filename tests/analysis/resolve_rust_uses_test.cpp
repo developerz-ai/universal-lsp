@@ -13,7 +13,7 @@ using namespace ulsp::analysis;
 using Files = std::map<std::string, std::string>;
 
 std::string edges(const Files& files) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return test::reference_edges(g);
 }
@@ -274,7 +274,7 @@ TEST(RustReexports, ANewTargetReachesTheReaders) {
                       {"src/a.rs", "pub fn f() {}\npub fn g() {}\n"},
                       {"src/face.rs", "pub use crate::a::{f as run};\n"},
                       {"src/user.rs", "use crate::face::run;\nfn go() { run(); }\n"}};
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     expect(test::reference_edges(g), "src/user.rs:go -calls[resolved]-> src/a.rs:f");
     test::feed(g, "src/face.rs", "pub use crate::a::{g as run};\n");
@@ -286,7 +286,7 @@ TEST(RustReexports, ANewTargetReachesTheReaders) {
 // ---- work
 
 std::uint64_t work(const Files& files) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return g.resolver().stats().candidates_examined;
 }

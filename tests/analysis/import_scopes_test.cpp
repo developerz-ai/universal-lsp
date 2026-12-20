@@ -14,7 +14,7 @@ using namespace ulsp::analysis;
 using Files = std::map<std::string, std::string>;
 
 std::string edges(const Files& files) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return test::reference_edges(g);
 }
@@ -94,7 +94,7 @@ TEST(PythonImports, APackagesOwnNameWinsOverItsSubmodule) {
     auto plain = files;
     plain["pkg/__init__.py"] = "\n";
     expect(edges(plain), "u.py:go -calls[resolved]-> pkg/mod.py:f");
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, plain);
     test::feed(g, "pkg/__init__.py", files.at("pkg/__init__.py"));
     g.settle();
@@ -128,7 +128,7 @@ TEST(PythonImports, ATypeNamedInAFunctionIsThatFunctions) {
 
 TEST(PythonImports, MovedIntoAFunctionTheyReachNoOtherFile) {
     const std::string lib = "def make() -> T: ...\n";
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.py", kPy},
                    {"lib.py", "from a import T\n" + lib},
                    {"u.py", "from lib import make\ndef go():\n    make().go()\n"}});
@@ -252,7 +252,7 @@ TEST(RenamedImports, LeadToTheNameTheyRename) {
 // ---- work
 
 std::uint64_t work(const std::string& path, const std::string& text) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{path, text}});
     return g.resolver().stats().candidates_examined;
 }
@@ -261,7 +261,7 @@ std::uint64_t work(const std::string& path, const std::string& text) {
 TEST(PhpUseFunction, IsNotAClassImport) {
     const std::string shapes = "<?php\nnamespace App;\nfunction area() {}\nfunction edge() {}\n"
                                "class format {}\n";
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{"composer.json", R"({"autoload": {"psr-4": {"App\\": "src/"}}})"},
                 {"lib/text.php", "<?php\nnamespace App;\nfunction format() {}\n"},
@@ -282,7 +282,7 @@ TEST(PhpUseFunction, IsNotAClassImport) {
 
 // A group mixes classes and functions: `use A\{B, function f as g}`.
 TEST(PhpUseFunction, InAMixedGroupIsAFunctionImport) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"lib.php", "<?php\nnamespace Shop;\nfunction open() {}\nclass Item {}\n"},
                    {"index.php", "<?php\nuse Shop\\{Item, function open as load};\n"
                                  "function go(Item $i) { load(); }\n"}});
@@ -294,7 +294,7 @@ TEST(PhpUseFunction, InAMixedGroupIsAFunctionImport) {
 // through the imported name as spelled, and through it in another case.
 TEST(PhpUseFunction, NamesAFunctionInAnyCase) {
     const std::string lib = "<?php\nnamespace App;\nfunction format() {}\n";
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"lib.php", lib},
                    {"index.php", "<?php\nuse function APP\\FORMAT as fmt;\n"
                                  "use function app\\Format;\n"
@@ -321,7 +321,7 @@ TEST(PhpUseFunction, NamesAFunctionInAnyCase) {
 // A namespace of several parts is `Shop\Data::open`, and a bare call is the function
 // always: a method of the name needs `$this->`.
 TEST(PhpUseFunction, OfANestedNamespaceIsNotHiddenByAMethod) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(
         g, {{"lib.php", "<?php\nnamespace Shop\\Data;\nfunction open() {}\n"},
             {"index.php", "<?php\nnamespace Shop\\Reports;\n"
@@ -340,7 +340,7 @@ TEST(PhpUseFunction, OfANestedNamespaceIsNotHiddenByAMethod) {
 // Two files declare it (a polyfill, say): which one is loaded is not known.
 TEST(PhpUseFunction, DeclaredTwiceIsACandidate) {
     const std::string text = "<?php\nnamespace App;\nfunction format() {}\n";
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{"a.php", text},
                 {"b.php", text},

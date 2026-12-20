@@ -14,7 +14,7 @@ using namespace ulsp::analysis;
 using Files = std::map<std::string, std::string>;
 
 std::string edges(const Files& files) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return test::reference_edges(g);
 }
@@ -193,7 +193,7 @@ TEST(RustDoubtCfg, AConditionalUseAloneIsACandidate) {
 // What another file's answer read changes with an `#[cfg]` added to a function or
 // a `use` there: that file resolves again, as a fresh index would.
 TEST(RustDoubtCfg, AddingACfgReachesTheReaders) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/lib.rs", "mod a;\nmod b;\nmod user;\n"},
                    {"src/a.rs", kF},
                    {"src/b.rs", "pub use crate::a::f;\n"},
@@ -353,7 +353,7 @@ TEST(RustDoubtModules, ACfgDeclarationBesideARelocatedOneKeepsItsFile) {
 // Blank lines above a block that calls a macro move its span: a later answer reads
 // where the block is now, not where it was.
 TEST(RustDoubtSaves, AShiftedMacroBlockIsReadWhereItIsNow) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     const std::string body = "macro_rules! def { () => {} }\n"
                              "fn run() { def!(); g(); }\n";
     const std::string head = "mod a;\nuse crate::a::g;\n";

@@ -1,0 +1,68 @@
+#include "analysis/parse/plugin_languages.hpp"
+
+#include "analysis/extract/rules_from_plugin.hpp"
+#include "analysis/grammars.hpp"
+#include "analysis/types/rule_index.hpp"
+
+#include <string>
+#include <utility>
+#include <variant>
+
+namespace ulsp::analysis::parse {
+
+LanguageSpec language_spec(const plugin::Plugin& plugin, const plugin::LanguageSpec& language,
+                           PluginCallbacks callbacks) {
+    const auto* named = std::get_if<plugin::OfficialGrammar>(&plugin.manifest.grammar);
+    if (named == nullptr) {
+        plugin::open_community_grammar(std::get<plugin::CommunityGrammar>(plugin.manifest.grammar),
+                                       plugin.origin);
+    }
+    const Grammar* grammar = find_grammar(named->id);
+    if (grammar == nullptr) {
+        throw core::PluginError("parse::language_spec",
+                                plugin.origin + ": grammar '" + named->id +
+                                    "' is no grammar of this binary",
+                                "load the plugin with LoadOptions::official_grammars set");
+    }
+    LanguageSpec out{
+        .id = language.id,
+        .grammar = grammar,
+        .rules = extract::rules_from_plugin(plugin),
+        .highlights = extract::query_text(plugin.manifest.query(plugin::QueryKind::highlights)),
+        .origin = plugin.origin,
+        .extensions = language.extensions,
+        .shared_extensions = language.shared_extensions,
+        .content_markers = language.content_markers,
+        .file_names = language.filenames,
+        .interpreters = language.shebangs,
+        .aliases = language.aliases,
+        .imports = plugin.rules.imports,
+        .entrypoints = plugin.rules.entrypoints,
+        .types = nullptr,
+        .completion = plugin.rules.completion,
+        .callbacks = std::move(callbacks),
+    };
+    if (plugin.rules.types) {
+        // Indexed against the grammar once, here: every file of the language shares it.
+        out.types = std::make_shared<const types::RuleIndex>(
+            types::from_plugin(*plugin.rules.types), grammar->language);
+    }
+    return out;
+}
+
+std::shared_ptr<const LanguageRegistry> with_plugins(const LanguageRegistry& base,
+                                                     std::vector<plugin::Plugin> installed,
+                                                     const plugin::Budget& budget) {
+    auto plugins = std::make_shared<const plugin::Registry>(std::move(installed), budget);
+    std::vector<LanguageSpec> specs;
+    for (const plugin::Plugin& p : plugins->plugins()) {
+        for (const plugin::LanguageSpec& language : p.manifest.languages) {
+            LanguageSpec spec = language_spec(p, language, PluginCallbacks(plugins, p));
+            spec.identity = p.source;
+            specs.push_back(std::move(spec));
+        }
+    }
+    return LanguageRegistry::extend(base, std::move(specs));
+}
+
+} // namespace ulsp::analysis::parse

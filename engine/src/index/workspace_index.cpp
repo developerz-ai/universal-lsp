@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <future>
+#include <set>
 #include <stop_token>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -37,8 +39,9 @@ IndexOptions checked(IndexOptions options) {
 } // namespace
 
 WorkspaceIndex::WorkspaceIndex(const fs::path& root, IndexOptions options)
-    : root_(canonical_root(root)), options_(checked(std::move(options))), live_(root_.string()),
-      published_(live_.publish({}, nullptr)), committer_(*options_.pool) {
+    : root_(canonical_root(root)), options_(checked(std::move(options))),
+      live_(root_.string(), options_.registry), published_(live_.publish({}, nullptr)),
+      committer_(*options_.pool) {
     if (options_.cache_dir) {
         cache::ensure_private_dir(*options_.cache_dir);
         usage_.emplace(*options_.cache_dir, root_, options_.clock->wall_now());
@@ -164,13 +167,18 @@ void WorkspaceIndex::open_head(std::unique_ptr<cache::CheckpointReader> reader,
     // The body is needed before anything can be answered or applied; a
     // no-op sync can skip it only when no record can be stale.
     bool stale_languages = false;
+    std::set<std::string_view> known;
     for (const auto& [id, version] : reader->languages()) {
         const auto* language = options_.registry->find(id);
         stale_languages =
             stale_languages || language == nullptr || language->extractor_version() != version;
+        known.insert(id);
     }
+    languages_moved_ = stale_languages || known.size() != options_.registry->languages().size() ||
+                       std::ranges::any_of(options_.registry->languages(),
+                                           [&](const auto& l) { return !known.contains(l->id()); });
     const std::string base_dir = base_ ? base_->dir().string() : std::string();
-    needs_body_ = source == LoadReport::Source::base || !meta.complete || stale_languages ||
+    needs_body_ = source == LoadReport::Source::base || !meta.complete || languages_moved_ ||
                   meta.base_dir != base_dir;
     seed_ = std::move(seed);
     epoch_ = meta.epoch;

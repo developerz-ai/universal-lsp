@@ -18,7 +18,7 @@ using Files = std::map<std::string, std::string>;
 
 /// The call edges out of `from`, any certainty, as lines.
 std::string calls(const Files& files, const std::string& from) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     std::string out;
     for (const auto& line : g.dump_edges()) {
@@ -53,7 +53,7 @@ TEST(KotlinExtensionMembers, ACallOnTheReceiverReachesItInAnotherFile) {
               std::string::npos)
         << calls(files, "shop/App.kt:g");
     // `relations Store` lists it: the extension names its receiver.
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     EXPECT_NE(test::reference_edges(g).find(
                   "shop/Ext.kt:Store.shout -references[resolved]-> shop/Store.kt:Store\n"),

@@ -42,7 +42,8 @@ constexpr auto edge_order = [](const ResolvedEdge& e) {
 
 } // namespace
 
-Resolver::Resolver(std::string root) : ws_(std::make_unique<Workspace>(std::move(root))) {}
+Resolver::Resolver(const parse::LanguageRegistry& languages, std::string root)
+    : ws_(std::make_unique<Workspace>(languages, std::move(root))) {}
 
 Resolver::~Resolver() = default;
 
@@ -288,16 +289,16 @@ std::vector<std::string> Resolver::resolve_imports(FileId file) {
         const auto bound =
             rec.language == "python" ? python_members(facts, i) : bound_names(facts, i);
         const auto spec = facts.str(im.spec[i]);
-        auto res =
-            rec.language == "csharp"
-                ? (bound.empty() ? detail::resolve_csharp_namespace(ws, rec, i)
-                                 : detail::resolve_csharp_alias(ws, rec, i))
-                : resolve_import({.language = rec.language,
-                                  .importer = path,
-                                  .spec = spec,
-                                  .bound = bound,
-                                  .angled = std::ranges::binary_search(facts.cpp->angled, i)},
-                                 ws);
+        auto res = rec.language == "csharp"
+                       ? (bound.empty() ? detail::resolve_csharp_namespace(ws, rec, i)
+                                        : detail::resolve_csharp_alias(ws, rec, i))
+                       : resolve_import({.language = rec.language,
+                                         .importer = path,
+                                         .spec = spec,
+                                         .bound = bound,
+                                         .angled = std::ranges::binary_search(facts.cpp->angled, i),
+                                         .named_stems = &stems},
+                                        ws);
         for (auto& s : import_stems(spec)) {
             stems.push_back(std::move(s));
         }

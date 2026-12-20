@@ -102,7 +102,7 @@ public:
     std::string step() {
         const auto what = edit();
         graph_.settle();
-        graph::CodeGraph fresh;
+        graph::CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
         load(fresh, files_);
         const auto mine = answers(graph_, files_);
         const auto theirs = answers(fresh, files_);
@@ -376,7 +376,7 @@ private:
 
     Project files_;
     std::mt19937 random_;
-    graph::CodeGraph graph_;
+    graph::CodeGraph graph_{ulsp::analysis::parse::LanguageRegistry::builtin()};
     std::vector<std::string> paths_;
     std::optional<std::pair<std::string, std::string>> gone_;
     int added_ = 0;

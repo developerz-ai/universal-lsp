@@ -15,7 +15,7 @@ using namespace ulsp::analysis;
 using Files = std::map<std::string, std::string>;
 
 std::string edges(const Files& files) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return test::reference_edges(g);
 }
@@ -314,7 +314,7 @@ TEST(RubyConstants, AClassesBasesAreWeighedOncePerClass) {
         for (int i = 0; i < references; ++i) {
             c += "    Shop::Repo.new\n";
         }
-        graph::CodeGraph g;
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"shop.rb", kShop}, {"c.rb", c + "  end\nend\n"}});
         return g.resolver().stats().candidates_examined;
     };
@@ -338,7 +338,7 @@ TEST(RubyConstants, TheTopLevelPathPastAGuardedIncludeIsLookedUpOnce) {
             c += "    Shop::Repo.new\n";
         }
         files["c.rb"] = c + "  end\nend\n";
-        graph::CodeGraph g;
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, files);
         return static_cast<double>(g.resolver().stats().candidates_examined);
     };

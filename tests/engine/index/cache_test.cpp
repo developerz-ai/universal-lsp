@@ -278,7 +278,7 @@ TEST_F(CacheTest, APluginVersionBumpReExtractsOnlyThatLanguage) {
     }
     const analysis::parse::LanguageRegistry bumped(std::move(specs));
     auto o = options();
-    o.registry = &bumped;
+    o.registry = analysis::parse::borrowed(bumped);
     auto index = open(std::move(o));
     index->load_answers();
     EXPECT_EQ(index->load_report().source, LoadReport::Source::own);

@@ -39,7 +39,7 @@ std::unique_ptr<analysis::types::FileTypes> infer_types(const DocView& view,
     if (view.language() == nullptr) {
         return nullptr;
     }
-    const auto* index = analysis::types::builtin_rule_index(view.language()->id());
+    const auto* index = view.language()->type_rules();
     const auto tree = view.tree();
     if (index == nullptr || tree == nullptr) {
         return nullptr;

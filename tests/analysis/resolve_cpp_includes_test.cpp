@@ -22,7 +22,7 @@ bool has_edge(const CodeGraph& g, const std::string& line) {
 
 /// The incrementally updated graph answers what a fresh one would.
 void expect_fresh(const CodeGraph& g, const Files& files) {
-    CodeGraph fresh;
+    CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(fresh, files);
     EXPECT_EQ(test::reference_edges(g), test::reference_edges(fresh));
 }
@@ -57,7 +57,7 @@ TEST(ResolveIncludes, EditingAHeaderDirectiveReachesTransitiveIncluders) {
           Edit{"using namespace lib;\n", "#if ON\nusing namespace lib;\n#endif\n", false},
           Edit{"using namespace lib;\n", "\n", false}}) {
         SCOPED_TRACE(std::string(before) + "->\n" + after);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         auto files = project(before);
         test::load(g, files);
         ASSERT_TRUE(has_edge(g, kCallsLib)) << test::reference_edges(g);
@@ -76,7 +76,7 @@ TEST(ResolveIncludes, EditingAHeaderDirectiveReachesTransitiveIncluders) {
 }
 
 TEST(ResolveIncludes, AnIncludeOfNothingHereResolvesNoIncluderAgain) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     auto files = project("using namespace lib;\n");
     test::load(g, files);
     const auto save = [&](const std::string& text) {
@@ -96,7 +96,7 @@ TEST(ResolveIncludes, AnIncludeOfNothingHereResolvesNoIncluderAgain) {
 }
 
 TEST(ResolveIncludes, AnIncludedFileArrivingLateReachesTransitiveIncluders) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     auto files = project("#include \"late.hpp\"\n");
     test::load(g, files);
     ASSERT_FALSE(has_edge(g, kCallsLib)) << test::reference_edges(g);
@@ -108,7 +108,7 @@ TEST(ResolveIncludes, AnIncludedFileArrivingLateReachesTransitiveIncluders) {
 }
 
 TEST(ResolveIncludes, EditingAHeaderMacroReachesTransitiveIncluders) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     const std::string plain = "using namespace lib;\n";
     auto files = project(plain);
     test::load(g, files);
@@ -130,7 +130,7 @@ TEST(ResolveIncludes, EditingAHeaderMacroReachesTransitiveIncluders) {
 }
 
 TEST(ResolveIncludes, DeletingAHeaderReachesTransitiveIncluders) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     auto files = project("using namespace lib;\n");
     test::load(g, files);
     ASSERT_TRUE(has_edge(g, kCallsLib)) << test::reference_edges(g);
@@ -142,7 +142,7 @@ TEST(ResolveIncludes, DeletingAHeaderReachesTransitiveIncluders) {
 }
 
 TEST(ResolveIncludes, ALateHeaderReachesTransitiveIncluders) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     auto files = project("using namespace lib;\n");
     const auto late = files.at("use.hpp");
     files.erase("use.hpp");
@@ -158,7 +158,7 @@ TEST(ResolveIncludes, ALateHeaderReachesTransitiveIncluders) {
 // An intermediate header that starts or stops including, and one that moves
 // its #include across a declaration.
 TEST(ResolveIncludes, AnIncludeEditReachesTransitiveIncluders) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     auto files = project("using lib::f;\n");
     test::load(g, files);
     ASSERT_TRUE(has_edge(g, kCallsLib));
@@ -178,7 +178,7 @@ TEST(ResolveIncludes, AnIncludeEditReachesTransitiveIncluders) {
 // #154 under edits: the parameter appears, is renamed away, and the class of
 // its name arrives after it was resolved.
 TEST(ResolveIncludes, TemplateParametersFollowEdits) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     const std::string hidden = "template <class Fn> void each(Fn fn) { fn.run(); }\n";
     const std::string shown = "template <class F> void each(Fn fn) { fn.run(); }\n";
     Files files{{"store.hpp", "#include \"fn.hpp\"\n" + hidden}};
@@ -199,7 +199,7 @@ TEST(ResolveIncludes, TemplateParametersFollowEdits) {
 }
 
 TEST(ResolveIncludes, ABodyEditInAHeaderReResolvesNothing) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, project("using namespace lib;\ninline int size() { return 1; }\n"));
     const auto before = g.resolver().stats().files_resolved;
     test::feed(g, "use.hpp", "using namespace lib;\ninline int size() { return 1 + 1; }\n");
@@ -221,10 +221,10 @@ TEST(ResolveIncludes, AClosureOverBudgetGivesCandidates) {
         files["main.cpp"] = all + "void run() { f(); }\n";
         return files;
     };
-    CodeGraph within;
+    CodeGraph within{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(within, build(8));
     EXPECT_TRUE(has_edge(within, kCallsLib)) << test::reference_edges(within);
-    CodeGraph past;
+    CodeGraph past{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(past, build(over));
     EXPECT_FALSE(has_edge(past, kCallsLib));
     EXPECT_TRUE(has_edge(past, "main.cpp:run -calls_candidate[heuristic of 1]-> lib.hpp:lib::f"));
@@ -244,7 +244,7 @@ TEST(ResolveIncludes, AnOutOfLineDefinitionInANamespaceTakesItsOwnersKind) {
                                "void client::notify() {} }\n"
                                "namespace other { class client { void notify(); };\n"
                                "void client::notify() {} }\n";
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"impl.cpp", source}});
     std::vector<graph::NodeKind> kinds;
     const auto facts = test::extract("cpp", source);
@@ -259,7 +259,7 @@ TEST(ResolveIncludes, AnOutOfLineDefinitionInANamespaceTakesItsOwnersKind) {
 TEST(ResolveIncludes, AnOutOfLineDefinitionTakesItsOwnersKind) {
     const std::string space = "namespace outer { namespace client { void notify(); } }\n";
     const std::string cls = "namespace outer { class client { static void notify(); }; }\n";
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     Files files{{"impl.cpp", kNotify}};
     test::load(g, files);
     EXPECT_EQ(notify_kind(g), graph::NodeKind::method) << "nothing says what client is";
@@ -279,7 +279,7 @@ TEST(ResolveIncludes, AnOutOfLineDefinitionTakesItsOwnersKind) {
 
 // A corrected node is a new one, and the old one is gone (ADR 0009).
 TEST(ResolveIncludes, ANodeWhoseKindIsSettledLaterIsReplaced) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"impl.cpp", kNotify}});
     const auto before = g.node("impl.cpp", "outer::client::notify").value();
     test::feed(g, "client.hpp", "namespace outer { namespace client { void notify(); } }\n");
@@ -302,13 +302,13 @@ TEST(ResolveIncludes, AnOwnerNothingNamesIsForgotten) {
 }
 
 TEST(ResolveIncludes, ARestoredOutOfLineDefinitionKeepsItsOwnersKind) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     const Files files{{"client.hpp", "namespace outer { namespace client { void notify(); } }\n"},
                       {"impl.cpp", kNotify}};
     test::load(g, files);
     ASSERT_EQ(notify_kind(g), graph::NodeKind::function);
 
-    CodeGraph warm;
+    CodeGraph warm{ulsp::analysis::parse::LanguageRegistry::builtin()};
     warm.begin_restore(g.sink().node_end(), files.size());
     for (const std::string path : {"impl.cpp", "client.hpp"}) { // the owner comes last
         const auto id = g.resolver().find(path).value();

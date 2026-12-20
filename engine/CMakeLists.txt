@@ -363,6 +363,7 @@ add_library(ulsp_index
     src/session/memory_budget.cpp
     src/session/session.cpp
     src/session/workspace_host.cpp
+    src/session/workspace_languages.cpp
     src/session/workspace_registry.cpp)
 add_library(ulsp::index ALIAS ulsp_index)
 target_include_directories(ulsp_index PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)

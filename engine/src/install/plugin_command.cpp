@@ -162,7 +162,7 @@ std::optional<int> run_plugin_command(std::span<const std::string_view> args) {
                 throw bad_usage("the project root '" + env.root.generic_string() +
                                 "' is not a directory");
             }
-            env.store = cache::cache_base(cache::cache_env_from_environment()) / "plugins";
+            env.store = cache::plugin_store(cache::cache_env_from_environment());
             env.fetch = http_fetch();
             for (const analysis::Grammar& grammar : analysis::grammars()) {
                 env.options.official_grammars.emplace_back(grammar.id);

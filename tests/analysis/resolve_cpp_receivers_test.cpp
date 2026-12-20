@@ -34,7 +34,7 @@ template <> struct Kept<int> { void m(); };
 )";
 
 std::string edges(const std::string& code) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"s.hpp", kHeader}, {"a.cpp", "#include \"s.hpp\"\n" + code}});
     return test::reference_edges(g);
 }
@@ -164,7 +164,7 @@ TEST(CppReceivers, ASpecializedDefaultDeleterMayNameAnotherPointer) {
     EXPECT_EQ(called(derived + "namespace lib { void run(std::shared_ptr<S> p) { p->m(); } }\n"),
               "S::m");
     // One that another file writes out later reaches the call as well.
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"s.hpp", kHeader},
                    {"a.cpp", "#include \"s.hpp\"\nnamespace lib { void run(std::unique_ptr<S> "
                              "p) { p->m(); } }\n"}});
@@ -193,7 +193,7 @@ TEST(CppReceivers, AFieldIsTypedInEveryBodyOfItsClass) {
 }
 
 TEST(CppReceivers, AMemberAndItsBodyOutsideTheClassAreOne) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.cpp", "struct S { int size() const; static S open(); };\n"
                              "int S::size() const { return 0; }\nS S::open() { return S{}; }\n"
                              "int run() { auto s = S::open(); return s.size(); }\n"}});
@@ -204,7 +204,7 @@ TEST(CppReceivers, AMemberAndItsBodyOutsideTheClassAreOne) {
 
 /// `class X;` is indexed as a definition of `X` beside the one with a body.
 TEST(CppReceivers, AForwardDeclarationIsNoSecondClass) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.hpp", "#pragma once\nclass S { public: void m(); };\n"
                              "class W { public: void run(); S s_; };\n"},
                    {"fwd.hpp", "#pragma once\nclass S;\nclass W;\nstruct H { W* w; S* s; };\n"},
@@ -256,7 +256,7 @@ TEST(CppReceivers, AHeadersFieldChangedLaterMovesTheCall) {
                "run(); " +
                std::string(type) + " s_; };\n";
     };
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(
         g, {{"s.hpp", header("S")}, {"a.cpp", "#include \"s.hpp\"\nvoid W::run() { s_.m(); }\n"}});
     EXPECT_NE(test::reference_edges(g).find("W::run -calls[resolved]-> s.hpp:S::m"),
@@ -274,7 +274,7 @@ TEST(CppReceivers, AHeaderChangedLaterMovesTheCall) {
         return "#pragma once\nnamespace lib { struct S { void m(); }; struct T { void m(); };\n" +
                std::string(result) + " build(); }\n";
     };
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"s.hpp", header("S")}, {"a.cpp", user}});
     EXPECT_NE(test::reference_edges(g).find("run -calls[resolved]-> s.hpp:lib::S::m"),
               std::string::npos);

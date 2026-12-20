@@ -130,20 +130,24 @@ Language::Language(LanguageSpec given)
         throw core::InvariantError("parse::Language", "language spec without a grammar",
                                    "build LanguageSpec from analysis::find_grammar");
     }
+    id_ = spec_->id.empty() ? std::string(grammar_->id) : spec_->id;
     const auto& rules = spec_->rules;
     sources_ = {.tags = rules.tags_query.empty() ? grammar_->tags_query : rules.tags_query.view(),
                 .facts = rules.facts_query,
                 .locals = rules.locals_query,
                 .injections = rules.injections_query,
                 .highlights = spec_->highlights};
-    const auto* types = types::builtin_type_rules(grammar_->id);
-    extractor_version_ = parse::extractor_version(
-        *grammar_, sources_,
-        extract::rules_fingerprint(rules, types == nullptr ? "" : types::fingerprint(*types)));
+    const auto& types = spec_->types;
+    std::string fingerprint = extract::rules_fingerprint(
+        rules, types == nullptr ? "" : types::fingerprint(types->rules()));
+    if (!spec_->identity.empty()) {
+        extract::append_framed(fingerprint, spec_->identity);
+    }
+    extractor_version_ = parse::extractor_version(id_, *grammar_, sources_, fingerprint);
 }
 
 Language::Language(const OfficialRow& row, OfficialLoader load)
-    : row_(&row), load_(load), grammar_(find_grammar(row.id)),
+    : row_(&row), load_(load), grammar_(find_grammar(row.id)), id_(row.id),
       origin_("plugins/" + std::string(row.dir)) {
     if (grammar_ == nullptr) {
         throw core::InvariantError("parse::Language",
@@ -159,11 +163,28 @@ Language::Language(const OfficialRow& row, OfficialLoader load)
                 .locals = file(row.locals),
                 .injections = file(row.injections),
                 .highlights = file(row.highlights)};
-    extractor_version_ = parse::extractor_version(*grammar_, sources_, row.rules);
+    extractor_version_ = parse::extractor_version(id_, *grammar_, sources_, row.rules);
 }
 
 const LanguageSpec& Language::spec() const {
     return spec_ ? *spec_ : load_(*row_).spec;
+}
+
+const types::RuleIndex* Language::type_rules() const {
+    return has_type_rules() ? spec().types.get() : nullptr;
+}
+
+bool Language::has_type_rules() const noexcept {
+    return spec_ ? spec_->types != nullptr : row_->types;
+}
+
+core::Result<plugin::Value> PluginCallbacks::call(plugin::CallbackRef callback,
+                                                  std::span<const plugin::Value> args) const {
+    if (registry_ == nullptr) {
+        throw core::InvariantError("parse::PluginCallbacks", "a callback of a language without one",
+                                   "build the language with plugin_languages.hpp's language_spec");
+    }
+    return registry_->call(*plugin_, callback, args);
 }
 
 Queries Language::queries() const {
@@ -227,7 +248,7 @@ void LanguageRegistry::drop_queries() const noexcept {
 }
 
 template <class Claims>
-void LanguageRegistry::add(std::unique_ptr<Language> language, const Claims& claims) {
+void LanguageRegistry::add(std::shared_ptr<const Language> language, const Claims& claims) {
     const auto* l = language.get();
     if (find(l->id()) != nullptr) {
         throw core::ConfigError("parse::LanguageRegistry",
@@ -267,16 +288,31 @@ void LanguageRegistry::add(std::unique_ptr<Language> language, const Claims& cla
 
 LanguageRegistry::LanguageRegistry(std::vector<LanguageSpec> specs) {
     for (auto& spec : specs) {
-        auto language = std::make_unique<Language>(std::move(spec));
+        auto language = std::make_shared<const Language>(std::move(spec));
         const auto& claims = language->spec();
         add(std::move(language), claims);
     }
 }
 
+std::shared_ptr<const LanguageRegistry> LanguageRegistry::extend(const LanguageRegistry& base,
+                                                                 std::vector<LanguageSpec> more) {
+    auto out = std::make_shared<LanguageRegistry>(base);
+    for (auto& spec : more) {
+        auto language = std::make_shared<const Language>(std::move(spec));
+        const auto& claims = language->spec();
+        out->add(std::move(language), claims);
+    }
+    return out;
+}
+
+std::shared_ptr<const LanguageRegistry> borrowed(const LanguageRegistry& registry) {
+    return {std::shared_ptr<const void>{}, &registry};
+}
+
 LanguageRegistry LanguageRegistry::official(OfficialLoader load) {
     LanguageRegistry registry(std::vector<LanguageSpec>{});
     for (const auto& row : official_rows()) {
-        registry.add(std::make_unique<Language>(row, load), row);
+        registry.add(std::make_shared<const Language>(row, load), row);
     }
     return registry;
 }
@@ -289,7 +325,7 @@ LanguageRegistry::LanguageRegistry() {
                                        "grammar '" + std::string(grammar.id) + "' has no plugin",
                                        "add plugins/" + std::string(grammar.id) + "/plugin.lua");
         }
-        add(std::make_unique<Language>(*row), *row);
+        add(std::make_shared<const Language>(*row), *row);
     }
 }
 

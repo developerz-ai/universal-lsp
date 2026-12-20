@@ -70,8 +70,13 @@ public:
     /// The tier of a document's language; nullopt for plain text.
     std::optional<Tier> tier(const analysis::parse::Language* language) const;
 
-    /// Every language this build parses, with its tier.
+    /// Every official language, with its tier: what the server advertises
+    /// before it knows a folder (an installed one is tiered per document).
     std::vector<LanguageTier> tiers() const;
+
+    /// The languages of the folder holding `path` (its ulsp.lock's plugins
+    /// too); the official ones outside every folder.
+    Languages languages_of(const std::optional<std::filesystem::path>& path) const;
 
     /// The client's URI for an indexed file: the open document's spelling
     /// when it is open, else built from the path.
@@ -86,6 +91,8 @@ public:
 
 private:
     IndexBackendOptions options_;
+    /// What every folder's languages extend (session::languages).
+    Languages official_;
     Documents documents_;
     Folders folders_;
     TokenCache tokens_;

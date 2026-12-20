@@ -28,6 +28,10 @@ CacheEnv cache_env_from_environment();
 /// `<cache home>/ulsp`. Throws ConfigError when neither variable is set.
 std::filesystem::path cache_base(const CacheEnv& env);
 
+/// `<cache base>/plugins`: the plugin store every project's `ulsp.lock` pins
+/// into (ADR 0018). Pure: creates nothing.
+std::filesystem::path plugin_store(const CacheEnv& env);
+
 /// The cache directory for workspace `root` (made canonical here). Pure:
 /// creates nothing.
 std::filesystem::path cache_dir_for(const std::filesystem::path& root, const CacheEnv& env);

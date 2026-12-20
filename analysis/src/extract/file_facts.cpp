@@ -166,7 +166,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         return core::fail(cancelled());
     }
     // Tier 3, for a language with type rules: receiver and definition types.
-    if (const auto* index = types::builtin_rule_index(language.id())) {
+    if (const auto* index = language.type_rules()) {
         const auto inferred = types::infer(*index, root, bytes,
                                            {.budget = types::kDefaultBudget, .stop = context.stop});
         if (context.stop.stop_requested()) {

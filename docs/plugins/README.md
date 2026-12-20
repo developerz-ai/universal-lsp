@@ -27,9 +27,8 @@ declared, not implied: T1+tags or T2+T4
 - Community plugins are git repositories, installed with
   `ulsp plugin install <git-url>[@<ref>]` and **pinned to a full commit and a
   content hash** in the project's checked-in `ulsp.lock`
-  ([distribution.md](distribution.md)). As of 2026-12-14 the daemon still serves
-  the official plugins only: an installed plugin is validated and loads through
-  `plugin::load_locked_plugins`, and does not yet change an answer. A complete
+  ([distribution.md](distribution.md)). The daemon serves each workspace what
+  its own `ulsp.lock` pins, beside the official plugins. A complete
   example with its test: [authoring.md](authoring.md#a-community-plugin-end-to-end).
 - Because no plugin depends on an external tool, a project's tooling is fully
   reproducible from those pins alone.

@@ -12,7 +12,7 @@ using namespace ulsp::analysis;
 
 /// The reference edges that leave `from`, one per line.
 std::string edges_from(const std::map<std::string, std::string>& files, const std::string& from) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     std::string out;
     for (const auto& edge : g.dump_edges()) {

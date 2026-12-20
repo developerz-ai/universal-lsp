@@ -8,7 +8,7 @@ namespace {
 using namespace ulsp::analysis;
 
 TEST(Resolve, CppNamespaceVisibilityAtDirectiveAndReference) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"store.hpp", "namespace lib { class Store {}; }\n"},
                    {"main.cpp", "namespace lib {}\nusing namespace lib;\n"
                                 "#include \"store.hpp\"\nvoid run(const Store&) {}\n"}});
@@ -39,7 +39,7 @@ TEST(Resolve, CppNamespaceLookupCertifiesGuardedIncludeClosure) {
     const std::string store = "namespace lib { class Store {}; }\n";
     for (const auto& header : {"#pragma once\n" + store,
                                "#ifndef STORE_HPP\n#define STORE_HPP\n" + store + "#endif\n"}) {
-        graph::CodeGraph g;
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"store.hpp", header},
                        {"main.cpp", "#include \"store.hpp\"\n#include \"store.hpp\"\n"
                                     "using namespace lib;\nvoid run(const Store&) {}\n"}});
@@ -52,7 +52,7 @@ TEST(Resolve, CppNamespaceLookupCertifiesGuardedIncludeClosure) {
 }
 
 TEST(Resolve, CppNamespaceLookupIgnoresLaterLocalDeclaration) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"store.hpp", "namespace lib { class Store {}; }\n"},
                    {"local.cpp", "#include \"store.hpp\"\nnamespace { using namespace lib;\n"
                                  "void run(const Store&) {} }\nclass Store {};\n"}});
@@ -64,7 +64,7 @@ TEST(Resolve, CppNamespaceLookupIgnoresLaterLocalDeclaration) {
 }
 
 TEST(Resolve, CppNamespaceAliasResolvesDirectiveAndQualifiedCalls) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"store.hpp", "namespace lib { class Store { static void static_size(); }; "
                                  "void free_fn(); }\n"
                                  "namespace app { void free_fn(); }\n"},
@@ -82,7 +82,7 @@ TEST(Resolve, CppNamespaceAliasResolvesDirectiveAndQualifiedCalls) {
 }
 
 TEST(Resolve, CppNamespaceAliasTargetUsesDeclarationScope) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "namespace lib { void f(); }\n"
                                 "namespace other { void f(); }\n"
                                 "namespace fs = lib;\n"
@@ -99,7 +99,7 @@ TEST(Resolve, CppNamespaceAliasTargetUsesDeclarationScope) {
 }
 
 TEST(Resolve, CppNamespaceAliasIgnoresNamespaceShadowAtUse) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "namespace lib { void f(); }\n"
                                 "namespace fs = lib;\n"
                                 "namespace app { namespace lib { void f(); }\n"
@@ -118,7 +118,7 @@ TEST(Resolve, CppNamespaceAliasIgnoresNamespaceShadowAtUse) {
 }
 
 TEST(Resolve, CppNamespaceAliasChainAcrossNamespacesUsesTargetScope) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "namespace base { namespace lib { void f(); }\n"
                                 "namespace inner = lib; }\n"
                                 "namespace app { namespace fs = base::inner;\n"
@@ -132,7 +132,7 @@ TEST(Resolve, CppNamespaceAliasChainAcrossNamespacesUsesTargetScope) {
 }
 
 TEST(Resolve, CppNamespaceAliasThroughDirectiveResolvesType) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"store.hpp", "namespace lib { class AliasOnly {}; }\n"},
                    {"main.cpp", "namespace lib {}\nnamespace fs = lib;\nusing namespace fs;\n"
                                 "#include \"store.hpp\"\n"
@@ -145,7 +145,7 @@ TEST(Resolve, CppNamespaceAliasThroughDirectiveResolvesType) {
 }
 
 TEST(Resolve, CppAliasQualifiedTargetBindsNearestNamespace) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "namespace one { void f(); } namespace two { void f(); }\n"
                                 "namespace base { namespace inner = one; }\n"
                                 "namespace app { namespace base { namespace inner = two; }\n"
@@ -157,7 +157,7 @@ TEST(Resolve, CppAliasQualifiedTargetBindsNearestNamespace) {
 }
 
 TEST(Resolve, CppAliasVisibleInReopenedNamespaceOnlyAfterDeclaration) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "namespace lib { void f(); }\n"
                                 "namespace app { void before() { fs::f(); } }\n"
                                 "namespace app { namespace fs = lib; }\n"
@@ -172,7 +172,7 @@ TEST(Resolve, CppAliasVisibleInReopenedNamespaceOnlyAfterDeclaration) {
 }
 
 TEST(Resolve, CppQualifiedAliasChainBindsAliasQualifierInDeclarationScope) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "namespace wrong { namespace inner { void f(); } }\n"
                                 "namespace right { namespace inner { void f(); } }\n"
                                 "namespace base = wrong;\n"
@@ -192,7 +192,7 @@ TEST(Resolve, CppQualifiedAliasChainBindsAliasQualifierInDeclarationScope) {
 // A directive in an included header changes the type the caller sees.
 // Lookup must not certify the edge to the distinct unexpanded declaration.
 TEST(Resolve, CppNamespaceLookupRejectsUnsafeIncludeClosure) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"store.hpp", "namespace lib { class Store {}; class Store_renamed {}; }\n"
                                  "#define Store Store_renamed\n"},
                    {"main.cpp", "namespace lib {}\nusing namespace lib;\n"
@@ -206,7 +206,7 @@ TEST(Resolve, CppNamespaceLookupRejectsUnsafeIncludeClosure) {
 // The equivalent transparent include stays certifiable: no directive other
 // than the plain #include the resolver already walks.
 TEST(Resolve, CppNamespaceLookupCertifiesSafeIncludeClosure) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"store.hpp", "namespace lib { class Store {}; }\n"},
                    {"main.cpp", "namespace lib {}\nusing namespace lib;\n"
                                 "#include \"store.hpp\"\nvoid run(const Store&) {}\n"}});

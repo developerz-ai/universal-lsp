@@ -74,7 +74,7 @@ std::vector<Plugin> load_locked_plugins(const std::filesystem::path& workspace_r
     if (!lock.has_value()) {
         return out;
     }
-    const std::string lockfile = (workspace_root / "ulsp.lock").generic_string();
+    const std::string lockfile = (workspace_root / lockfile_name).generic_string();
     for (const LockedPlugin& pin : lock->plugins) {
         out.push_back(load_stored_plugin(store, pin, options, lockfile));
     }

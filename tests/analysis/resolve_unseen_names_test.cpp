@@ -31,7 +31,7 @@ std::string edge(const CodeGraph& g, const std::string& from, const std::string&
 }
 
 std::string edge(const Files& files, const std::string& from, const std::string& to) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return edge(g, from, to);
 }
@@ -82,7 +82,7 @@ TEST(UnseenNames, AnEcmaScriptModulesNameNeedsAnImportAScriptsDoesNot) {
 }
 
 TEST(UnseenNames, AFileTurningIntoAModuleTakesItsNamesBack) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     const std::string body = "function boot(e: unknown) {}\n";
     test::load(g, {{"globals.ts", body}, {"use.ts", "export function on() { boot(1) }\n"}});
     ASSERT_EQ(edge(g, "use.ts", "globals.ts:boot"), "candidate");
@@ -95,7 +95,7 @@ TEST(UnseenNames, AFileTurningIntoAModuleTakesItsNamesBack) {
 }
 
 TEST(UnseenNames, ADeclaredGlobalIsSeenEverywhere) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     auto facts = test::extract("typescript", "export {}\nimport \"./x\"\ninterface Env { a: 1 }\n");
     facts.defs.visibility[test::find_def(facts, "Env")] = extract::Visibility::global;
     g.upsert("env.ts",
@@ -172,7 +172,7 @@ TEST(UnseenNames, PhpSeesOnlyWhatIsOutsideEveryNamespace) {
 // import that binds `define` does: `use function Vendor\helper` binds `helper`.
 TEST(UnseenNames, APhpDefineIsTheBuiltinsOnly) {
     const auto flag = [](const std::string& defines) {
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"a.php", "<?php\n" + defines}});
         return std::ranges::count(g.dump_edges(), "a.php -contains[resolved]-> a.php:FLAG") != 0;
     };
@@ -282,7 +282,7 @@ TEST(PhpNamespaces, ALeadingSeparatorStartsAtTheGlobalNamespace) {
     const std::string acme = "<?php\nnamespace Acme;\nfunction area() {}\nfunction other() {}\n";
     const std::string app = "<?php\nnamespace App\\Acme;\nfunction area() {}\n";
     const auto calls = [&](const std::string& call) {
-        graph::CodeGraph g;
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"acme.php", acme},
                        {"app.php", app},
                        {"global.php", "<?php\nfunction area() {}\n"},

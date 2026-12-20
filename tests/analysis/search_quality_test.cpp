@@ -31,7 +31,7 @@ namespace fs = std::filesystem;
 using namespace ulsp::analysis;
 
 struct Corpus {
-    graph::CodeGraph graph;
+    graph::CodeGraph graph{ulsp::analysis::parse::LanguageRegistry::builtin()};
     index::SymbolTable table;
 };
 

@@ -54,7 +54,8 @@
 namespace ulsp::indexer {
 
 struct IndexOptions {
-    const analysis::parse::LanguageRegistry* registry = nullptr;
+    /// The workspace's languages; every snapshot keeps them alive.
+    std::shared_ptr<const analysis::parse::LanguageRegistry> registry;
     core::BackgroundPool* pool = nullptr;
     const core::Clock* clock = nullptr;
     /// Null: nothing is logged.
@@ -94,6 +95,9 @@ struct LoadReport {
     std::string discarded;
     /// Languages whose extractor version changed since the checkpoint.
     std::vector<std::string> invalidated_languages;
+    /// The checkpoint knew other languages: files they may claim differently were
+    /// queued to be detected again.
+    bool languages_moved = false;
     /// Files queued for re-extraction: stale language, facts lost from a base.
     std::size_t stale_files = 0;
     std::uint64_t bytes = 0;
@@ -231,6 +235,7 @@ private:
     void adopt(cache::LoadedCheckpoint loaded);
     /// Queues what a partial checkpoint had not integrated.
     void queue_unfinished(const ReadModel& model);
+    void queue_redetected(const ReadModel& model);
     void log(core::LogLevel level, const std::string& message,
              std::source_location at = std::source_location::current()) const;
     /// Publishes the current status; rebuilds the snapshot body only when
@@ -267,6 +272,9 @@ private:
     /// The body must be decoded even when nothing changed on disk: stale
     /// language versions, an incomplete or base-started checkpoint.
     bool needs_body_ = false;
+    /// The checkpoint was taken with other languages, or other versions of them,
+    /// than this index has: `queue_redetected` runs on adopt.
+    bool languages_moved_ = false;
     workspace::FileTable seed_;
     std::unique_ptr<workspace::Workspace> ws_;
     LiveIndex live_;

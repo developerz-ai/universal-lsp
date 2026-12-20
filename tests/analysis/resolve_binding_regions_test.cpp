@@ -23,7 +23,7 @@ struct Shadow {
 };
 
 std::string edges(const std::string& path, const std::string& source) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{path, source}});
     return test::reference_edges(g);
 }

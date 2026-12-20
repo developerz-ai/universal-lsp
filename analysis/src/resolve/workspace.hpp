@@ -3,6 +3,7 @@
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_WORKSPACE_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_WORKSPACE_HPP
 
+#include "analysis/parse/language_registry.hpp"
 #include "analysis/resolve/project_config.hpp"
 #include "cpp_names.hpp"
 #include "file_set.hpp"
@@ -24,7 +25,8 @@ struct CppUnit;
 class CppFunctions;
 
 struct Workspace {
-    explicit Workspace(std::string root) : config(std::move(root)), rust(*this) {}
+    Workspace(const parse::LanguageRegistry& registry, std::string root)
+        : languages(registry), config(std::move(root)), rust(*this) {}
 
     Workspace(const Workspace&) = delete;
     Workspace& operator=(const Workspace&) = delete;
@@ -32,6 +34,8 @@ struct Workspace {
     Workspace& operator=(Workspace&&) = delete;
     ~Workspace() = default;
 
+    /// The workspace's languages: a file's rules and import resolvers by its id.
+    const parse::LanguageRegistry& languages;
     StringPool strings;
     FileSet files;
     ProjectConfig config;

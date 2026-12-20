@@ -46,7 +46,7 @@ inline Targets targets(const graph::CodeGraph& g, const std::string& from = "mai
 }
 
 inline Targets targets(const Files& files, const std::string& from = "main.cpp:run") {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     load(g, files);
     return targets(g, from);
 }

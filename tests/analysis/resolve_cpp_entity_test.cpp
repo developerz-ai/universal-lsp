@@ -21,7 +21,7 @@ Files project(const std::string& declared, const std::string& defined, const std
 }
 
 std::string edges(const Files& files) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return test::reference_edges(g);
 }
@@ -180,7 +180,7 @@ TEST(CppEntity, TwoDefinitionsProveNothing) {
 TEST(CppEntity, ASecondDefinitionArrivingAndLeavingIsFollowed) {
     const auto files =
         project("namespace n { void f(int); }", "namespace n { void f(int a) {} }", "n::f(1);");
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     const auto before = test::reference_edges(g);
     EXPECT_NE(before.find("-defines["), std::string::npos);

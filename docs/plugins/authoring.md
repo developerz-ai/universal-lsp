@@ -15,12 +15,11 @@ plugin declares for irregular cases.
 > registry ship, and the official plugins drive extraction: analysis builds every
 > language's `ExtractionRules` from its plugin (`rules_from_plugin`), with no
 > per-language C++ data. Which keys the engine reads at run time and which it
-> only validates: [What the engine reads](#what-the-engine-reads). The daemon
-> serves the official plugins only. A community plugin installs from its git
-> repository and is pinned in `ulsp.lock` ([distribution.md](distribution.md));
-> it loads through the library
-> ([A community plugin, end to end](#a-community-plugin-end-to-end)) and does
-> not yet change an answer of `ulsp serve`.
+> only validates: [What the engine reads](#what-the-engine-reads). A community
+> plugin installs from its git repository, is pinned in `ulsp.lock`
+> ([distribution.md](distribution.md)), and `ulsp serve` serves it to that
+> project beside the official plugins
+> ([A community plugin, end to end](#a-community-plugin-end-to-end)).
 
 ## What a plugin may never do
 
@@ -330,10 +329,11 @@ imports = {
 
 A convention no table expresses gets a callback
 ([`tests/engine/plugin/fixtures/toy-lang`](../../tests/engine/plugin/fixtures/toy-lang/plugin.lua)).
-As of 2026-12 a callback loads, validates and runs through `Registry::call`, but
-import resolution refuses it (`analysis/src/resolve/imports.cpp`, "resolution runs
-no Lua yet"): a shipped plugin declares `relative`/`rooted`/`module` only, or no
-resolvers, leaving the import recorded and unresolved.
+Import resolution runs it through `Registry::call`, within the
+[budget](#budgets): what it returns is workspace-relative, and only a file that
+exists there is a target. A Lua error, an overrun, or a number or boolean makes the
+import unknown. Only an installed plugin may have callbacks: the build refuses an
+official plugin with one.
 
 ```lua
 { kind = "callback", fn = function(spec, importing_file)
@@ -498,7 +498,7 @@ Snippet bodies use LSP snippet syntax.
 ## Callbacks
 
 A callback is a Lua function in a place [schema.md](schema.md) allows one (as of
-2026-12: `imports.resolvers[].fn`, which resolution does not run yet; see
+2026-12: `imports.resolvers[].fn`, which import resolution runs; see
 [`imports`](#imports)). Rules:
 
 - **Pure.** Same input, same output. No I/O, no globals carried between calls.
@@ -555,10 +555,9 @@ Start with the everyday subset and expand. An unsupported construct degrades to
 - **Community plugins** live in their own git repositories.
   `ulsp plugin install <git-url>[@<ref>]` fetches one, validates it and pins it;
   commands, lockfile and offline use: [distribution.md](distribution.md).
-  As of 2026-12-14 the daemon's language registry is still built from the
-  official plugins only (`analysis/src/parse/language_registry.cpp`,
-  `LanguageRegistry::builtin`): an installed plugin loads through
-  `plugin::load_locked_plugins` and does not yet change an answer.
+  The daemon serves each workspace the official plugins plus what its
+  `ulsp.lock` pins (`session::WorkspaceLanguages`,
+  [distribution.md](distribution.md#how-ulsp-serve-uses-them)).
 - **`ulsp.lock`** pins a project's community plugins, checked in beside
   `ulsp.toml` and written by `ulsp plugin install`:
 
@@ -792,7 +791,7 @@ As of 2026-12. Every key is validated at load; this is which ones change an answ
 | `queries.tags`, `facts`, `locals`, `injections`                     | extraction (`analysis/src/extract/rules_from_plugin.cpp`)                                       |
 | `queries.highlights`                                                | semantic tokens (`engine/src/lsp/highlight.cpp`)                                                |
 | `extraction`, `receivers`                                           | extraction and resolution (`rules_from_plugin.cpp`, `analysis/src/resolve/records.cpp`)         |
-| `imports.resolvers` (not `callback`), `imports.wildcard`            | import resolution (`analysis/src/resolve/imports.cpp`)                                          |
+| `imports.resolvers`, `imports.wildcard`                             | import resolution (`analysis/src/resolve/imports.cpp`)                                          |
 | `entrypoints`                                                       | `engine/src/index/architecture.cpp`                                                             |
 | `completion`                                                        | LSP completion (`engine/src/lsp/assist.cpp`)                                                    |
 | `types`                                                             | Tier 3 (`analysis/src/types/rules.cpp`)                                                         |
@@ -829,7 +828,7 @@ Two limits a community plugin meets, as of 2026-12:
   engine ships whose syntax covers your language (Starlark rides Python's).
   [Bringing your own grammar](#bringing-your-own-grammar) is refused at load.
 - **Imports.** A Bazel label (`//pkg:defs.bzl`) maps to a file by package layout,
-  which no `relative`/`rooted`/`module` resolver states, and callback resolvers do
-  not run at resolution ([`imports`](#imports)). The example declares no
-  resolvers: its imports are recorded, bound names and all, and left unresolved —
-  unknown, never guessed.
+  which no `relative`/`rooted`/`module` resolver states; a `callback` resolver
+  could ([`imports`](#imports)). The example declares no resolvers: its imports
+  are recorded, bound names and all, and left unresolved — unknown, never
+  guessed.

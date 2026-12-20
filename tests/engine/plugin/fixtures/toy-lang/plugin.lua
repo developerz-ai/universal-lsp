@@ -14,11 +14,13 @@ return {
 
   queries = {
     tags = "queries/tags.scm",
+    facts = "queries/facts.scm",
     highlights = "(identifier) @variable",
   },
 
   imports = {
     calls = { "use" },
+    wildcard = true, -- `use` brings every top-level name of the file into scope
     resolvers = {
       { kind = "relative", suffixes = { ".toy" } },
       {

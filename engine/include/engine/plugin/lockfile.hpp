@@ -28,6 +28,9 @@
 
 namespace ulsp::plugin {
 
+/// The lockfile's name, at the workspace root beside ulsp.toml.
+inline constexpr std::string_view lockfile_name = "ulsp.lock";
+
 struct LockedPlugin {
     std::string name;
     std::string git;    // https:// URL (http:// to a loopback host only)

@@ -15,6 +15,7 @@
 #ifndef ULSP_ENGINE_INDEX_INDEX_SNAPSHOT_HPP
 #define ULSP_ENGINE_INDEX_INDEX_SNAPSHOT_HPP
 
+#include "analysis/parse/language_registry.hpp"
 #include "analysis/search/symbol_search.hpp"
 #include "engine/core/once.hpp"
 #include "engine/index/read_model.hpp"
@@ -49,9 +50,10 @@ class IndexSnapshot {
 public:
     /// A version over `model`. `previous` (may be null): the version it
     /// follows, whose name index it extends instead of rebuilding.
-    static std::shared_ptr<const IndexSnapshot> make(std::shared_ptr<const ReadModel> model,
-                                                     IndexStatus status,
-                                                     const IndexSnapshot* previous = nullptr);
+    /// `languages`: what its files were extracted with, kept alive with it.
+    static std::shared_ptr<const IndexSnapshot>
+    make(std::shared_ptr<const ReadModel> model, IndexStatus status, const IndexSnapshot* previous,
+         std::shared_ptr<const analysis::parse::LanguageRegistry> languages);
 
     /// The same index under a new status: shares everything else, so a
     /// commit that changed no file republishes in O(1).
@@ -68,6 +70,17 @@ public:
     const IndexStatus& status() const noexcept { return status_; }
 
     const ReadModel& model() const noexcept { return *body_->model; }
+
+    /// The workspace's languages its files were extracted with (the official
+    /// ones and what its ulsp.lock installs): what an answer reads a language by.
+    const analysis::parse::LanguageRegistry& languages() const noexcept {
+        return *body_->languages;
+    }
+
+    const std::shared_ptr<const analysis::parse::LanguageRegistry>&
+    shared_languages() const noexcept {
+        return body_->languages;
+    }
 
     const std::shared_ptr<const ReadModel>& shared_model() const noexcept { return body_->model; }
 
@@ -136,6 +149,7 @@ private:
     /// Everything but the status: immutable, shared by restatus'd snapshots.
     struct Body {
         std::shared_ptr<const ReadModel> model;
+        std::shared_ptr<const analysis::parse::LanguageRegistry> languages;
         mutable core::Once search_once;
         mutable std::unique_ptr<analysis::search::SymbolSearch> search;
         mutable std::atomic<bool> search_ready{false}; // `search` is set for good

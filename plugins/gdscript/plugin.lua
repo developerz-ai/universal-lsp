@@ -32,7 +32,7 @@ return {
 
   -- A path relative to the script resolves. "res://weapons/bullet.gd" (the
   -- project root) is extracted and stays unresolved: no table can strip the
-  -- scheme, and callback resolvers do not run at resolution yet.
+  -- scheme, and an official plugin has no callbacks.
   imports = {
     calls = { "preload", "load" },
     nodes = { "extends_statement" },

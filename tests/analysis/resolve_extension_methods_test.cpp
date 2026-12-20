@@ -20,7 +20,7 @@ using Files = std::map<std::string, std::string>;
 
 /// The call edges out of `from`, any certainty, as lines.
 std::string calls(const Files& files, const std::string& from) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     std::string out;
     for (const auto& line : g.dump_edges()) {
@@ -193,13 +193,13 @@ TEST(CSharpExtensionMethods, AnUntypedValueMayTakeIt) {
 TEST(CSharpExtensionMethods, ASaveElsewhereResolvesTheCallAgain) {
     auto files = app("using Shop;\n");
     files.emplace("Other/Store.cs", "namespace Other { public class Store {} }\n");
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     const auto save = [&](const std::string& path, const std::string& text) {
         files[path] = text;
         test::feed(g, path, text);
         g.settle();
-        CodeGraph fresh;
+        CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(fresh, files);
         EXPECT_EQ(g.dump_edges(), fresh.dump_edges()) << path << ":\n" << text;
     };

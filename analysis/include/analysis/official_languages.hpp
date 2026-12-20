@@ -11,9 +11,7 @@
 #define ULSP_ANALYSIS_OFFICIAL_LANGUAGES_HPP
 
 #include "analysis/parse/language_registry.hpp"
-#include "analysis/types/rule_index.hpp"
 
-#include <optional>
 #include <span>
 #include <string_view>
 
@@ -52,9 +50,6 @@ const OfficialRow* find_official_row(std::string_view id) noexcept;
 /// An official plugin as its language's users read it.
 struct OfficialLanguage {
     parse::LanguageSpec spec;
-    /// The plugin's type rules, indexed against the grammar: one per load.
-    std::optional<types::RuleIndex> types;
-    plugin::CompletionRules completion;
 };
 
 /// The language of `row`, one of official_rows(). The first call loads its plugin; every

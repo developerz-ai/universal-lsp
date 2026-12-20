@@ -7,6 +7,12 @@
 // every change. A request reads one DocView for its whole answer; another
 // document's lane may read it too — the view hands each thread its own tree
 // copy, and extracts the file's facts once, on first need.
+//
+// A document is parsed with the languages of the workspace folder it is in
+// (the official ones and what that folder's ulsp.lock installs), and keeps
+// those — alive through its views — until it is parsed afresh: a save, or a
+// relabel. A ulsp.lock change in between replaces the folder's languages, not
+// the ones its open documents' trees were made with.
 #ifndef ULSP_ENGINE_SRC_LSP_DOCUMENTS_HPP
 #define ULSP_ENGINE_SRC_LSP_DOCUMENTS_HPP
 
@@ -39,11 +45,14 @@ namespace ulsp::lsp::detail {
 /// answer RequestCancelled).
 [[noreturn]] void raise(const core::Error& error);
 
+using Languages = std::shared_ptr<const analysis::parse::LanguageRegistry>;
+
 class DocView {
 public:
+    /// `language` is one of `registry`'s, or null.
     DocView(std::string uri, std::optional<std::filesystem::path> path,
             const analysis::parse::Language* language, std::int64_t version, std::string text,
-            analysis::parse::TreeHandle tree, const analysis::parse::LanguageRegistry& registry);
+            analysis::parse::TreeHandle tree, Languages registry);
     ~DocView() = default;
     // The locator borrows text_.
     DocView(const DocView&) = delete;
@@ -76,6 +85,9 @@ public:
 
     const Locator& locator() const noexcept { return locator_; }
 
+    /// The languages the document was parsed with: what an injection names.
+    const analysis::parse::LanguageRegistry& registry() const noexcept { return *registry_; }
+
 private:
     std::string uri_;
     std::optional<std::filesystem::path> path_;
@@ -83,7 +95,7 @@ private:
     std::int64_t version_;
     std::string text_;
     analysis::parse::TreeHandle tree_;
-    const analysis::parse::LanguageRegistry* registry_;
+    Languages registry_;
     Locator locator_;
     mutable core::Once facts_once_;
     mutable analysis::extract::FileFacts facts_;
@@ -97,9 +109,12 @@ class Documents {
 public:
     /// The `[languages]` override for a canonical path, "" for none.
     using Overrides = std::function<std::string(const std::filesystem::path&)>;
+    /// The languages of the workspace a canonical path is in; the official
+    /// ones for no path (`untitled:`) or one outside every workspace.
+    using LanguagesOf = std::function<Languages(const std::optional<std::filesystem::path>&)>;
 
-    Documents(const analysis::parse::LanguageRegistry& registry, Overrides overrides)
-        : registry_(registry), overrides_(std::move(overrides)) {}
+    Documents(LanguagesOf languages, Overrides overrides)
+        : languages_(std::move(languages)), overrides_(std::move(overrides)) {}
 
     // The text-sync hooks, each on the document's lane.
     ViewPtr open(std::string_view uri, std::string_view language_id, std::int64_t version,
@@ -119,30 +134,30 @@ public:
     /// it is neither open nor a readable file.
     ViewPtr view(std::string_view uri) const;
 
-    const analysis::parse::LanguageRegistry& registry() const noexcept { return registry_; }
-
 private:
     struct Live {
         std::optional<analysis::parse::InteractiveTree> tree;
         ViewPtr view;
         std::string language_id; // the client's
         std::string override_id; // the workspace's, as of the last open or save
+        Languages registry;      // what `tree` was parsed with, as of the last open or save
     };
 
     /// The language the index gives the same path and text, else the client's
     /// `languageId`; null when neither names one.
-    const analysis::parse::Language* detect(const std::optional<std::filesystem::path>& path,
-                                            const std::string& override_id,
-                                            std::string_view language_id,
-                                            std::string_view text) const;
+    static const analysis::parse::Language*
+    detect(const analysis::parse::LanguageRegistry& registry,
+           const std::optional<std::filesystem::path>& path, const std::string& override_id,
+           std::string_view language_id, std::string_view text);
     std::string override_of(const std::optional<std::filesystem::path>& path) const;
-    /// The text or the configuration names another language than the view has
-    /// (a first `class` in a `.h`): the view parsed afresh. Null: it does not.
-    ViewPtr relabel(Live& live, std::int64_t version, std::string_view text);
+    /// The text, the configuration or `registry` names another language than
+    /// the view has (a first `class` in a `.h`, a plugin installed): the view
+    /// parsed afresh with `registry`, which `live` keeps. Null: it does not.
+    ViewPtr relabel(Live& live, std::int64_t version, std::string_view text, Languages registry);
     ViewPtr publish(Live& live, std::int64_t version);
     Live& live(std::string_view uri);
 
-    const analysis::parse::LanguageRegistry& registry_;
+    LanguagesOf languages_;
     Overrides overrides_;
     // Guards the map's shape and each entry's `view` pointer; an entry's tree
     // is touched only by its document's lane, outside the lock.

@@ -34,6 +34,10 @@ struct ImportRequest {
     std::span<const std::string_view> bound;
     /// C/C++: `#include <...>`.
     bool angled = false;
+    /// Gets the stem of every path a plugin callback named, whether a file is
+    /// there or not: one appearing or leaving there changes the answer, and no
+    /// stem of the spec says so. Null: nobody watches.
+    std::vector<std::string>* named_stems = nullptr;
 };
 
 ImportResolution resolve_import(const ImportRequest& request, Workspace& ws);

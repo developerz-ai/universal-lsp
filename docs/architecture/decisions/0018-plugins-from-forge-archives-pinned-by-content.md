@@ -112,10 +112,8 @@ options)` lives in `ulsp_engine` and reads only the lockfile and the store. For
 each pin it hashes the stored tree against `content` and builds the plugin from
 the very bytes it hashed; a tree that does not match is an `IntegrityError`, a
 pin the store lacks is a `PluginError` naming `ulsp plugin install`. Both are
-errors of that function's callers. The daemon is not one yet: its language
-registry is built from the official plugins only, so a pinned plugin neither
-changes nor breaks `ulsp serve` today. Wiring the daemon to it is future work.
-The hash is a small SHA-256 in `engine/src/plugin/`: the serving library still
+errors of that function's callers: the daemon and the batch CLI, since the
+amendment below. The hash is a small SHA-256 in `engine/src/plugin/`: the serving library still
 links no TLS library.
 
 **Changes are all-or-nothing and serialized.** A mutating command takes the
@@ -188,3 +186,84 @@ store layout is not a contract.
 - **Opening version 1 in place for the new keys.** A hand-written version 1
   file would fail as "missing `ref`" while claiming a supported version.
 - **A registry or short-name index.** Spec §8 defers it; a URL is enough.
+
+## Amendment 2026-12-20 — the daemon serves installed plugins
+
+Loading a pin was not serving it. Six things had to change together, because
+any one alone gives an answer that is wrong without saying so (a plugin
+language missing from a lookup is not an error: its imports resolve to
+nothing). Issue #357.
+
+**1. A language id of its own.** `parse::Language::id()` is the plugin's
+language id, `grammar().id` its grammar's: a `starlark` plugin on the Python
+grammar is registered, indexed and cached as `starlark`. The id is hashed into
+the extractor version only when it differs from the grammar's — one extra
+frame after the revision — so every official language hashes exactly the
+bytes it did before (`analysis_plugin_languages_test` spells them out). An
+installed language's version also hashes its plugin.lua: its resolvers,
+callbacks and claims shape no facts, yet a new version of them must detect and
+resolve its files again. An
+official plugin's id must still be its grammar's, and an official plugin may
+not have Lua callbacks (the language table refuses both at build time).
+
+**2. One registry per workspace, passed to every lookup.** The workspace's
+`LanguageRegistry` is the official languages — the very `Language` objects,
+shared with `builtin()` and its compiled queries — plus the installed ones
+(`LanguageRegistry::extend`, `parse::with_plugins`). It reaches every place a
+language is looked up: the resolver (`Resolver`/`CodeGraph` take it: imports,
+extraction rules), each `IndexSnapshot` (`languages()`: `map`,
+`structural_search`, the write tools, the CLI's stats), each open document
+(`DocView::registry()`: semantic tokens, injections) and each `Language`
+itself (`type_rules()` — a per-language `RuleIndex` — `completion()`,
+`callbacks()`). `scripts/lint/workspace-languages.ts` refuses
+`LanguageRegistry::builtin()` and the official-only type tables anywhere but
+their definitions and the three places that pick the base registry.
+
+**3. Detection per folder.** `lsp::Documents` asks, per document, for the
+languages of the folder holding it (`Service::languages_of` →
+`WorkspaceHost::languages()`); outside every folder, the official ones.
+
+**4. A replaceable registry.** `session::WorkspaceLanguages` owns a
+workspace's current registry as a `shared_ptr`. `refresh` stats `ulsp.lock`
+(inode, size, mtime) at every request and background tick, compares bytes
+only when that moved, and on a change the host checkpoints and reopens its
+index with the new registry. Whoever took the old one — a snapshot, an index
+being torn down, an open document — keeps it alive until it lets go. An open
+document keeps the languages it was parsed with until it is parsed afresh (a
+save, a relabel); a new document gets the new ones. A lockfile whose plugins
+do not load unloads the workspace and fails its requests with the error,
+naming `ulsp plugin install`: never an answer from languages the lockfile no
+longer names. Documents of such a folder fall back to the official languages,
+as they do for a bad `[languages]` override.
+
+**5. A warm start notices a new language.** A checkpoint records the ids and
+versions of the languages it was taken with. When they differ from the
+registry's (a plugin installed, updated or removed), a file is queued to be
+detected again unless its name alone still gives the language its record has:
+every file with no language (the new plugin's `.tl` file, unchanged on disk,
+is in the file table with no record), every file a language's text decides
+(shebang, modeline, content markers), every file whose name another language
+claims now. Facts are reused by key: a file queued this way is parsed again
+only when its language did change. The checkpoint's saved resolutions are not
+restored then: a language's resolvers and callbacks shape resolutions without
+shaping facts, so the graph resolves anew from the records, once.
+
+**6. Callbacks run.** A `callback` import resolver runs through
+`plugin::Registry::call` on the resolving thread's Lua state, within the
+plugin budget (100 000 instructions per call by default). One
+`plugin::Registry` per workspace holds its installed plugins. A Lua error, an
+overrun, or a result that is neither a path nor a list of paths makes the
+import unknown — neither resolved nor external — and is counted on the
+plugin. Every path a callback names, existing or not, is watched: a file
+appearing there re-resolves the import.
+
+Consequences:
+
+- A pinned plugin's Lua runs in `ulsp serve`, sandboxed and budgeted as
+  before. Installed plugins load (and hash their store trees) when their
+  workspace's languages are first asked for; official plugins still load on
+  their own first use (ADR 0021).
+- A pin missing from the store, or edited there, makes its workspace
+  unavailable until `ulsp plugin install` is run: loud, never partial.
+- Two workspaces with different `ulsp.lock` files in one daemon each get their
+  own languages; the official ones stay shared between them.

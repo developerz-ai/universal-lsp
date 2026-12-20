@@ -64,6 +64,10 @@ void drop_queries(const HostOptions& options) noexcept {
     }
 }
 
+std::shared_ptr<const analysis::parse::LanguageRegistry> WorkspaceHost::languages() {
+    return languages_.current();
+}
+
 void WorkspaceHost::touch() noexcept {
     last_used_ns_.store(ticks(options_.clock->now()));
 }

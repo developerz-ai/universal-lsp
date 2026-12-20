@@ -36,7 +36,7 @@ inline std::string describe(const graph::CodeGraph& g, graph::GraphId node) {
 /// is a line of its own: one whose name another route has too is followed by
 /// where it is written, `GET /x @a.ts:3`, so which of them an edge leaves shows.
 inline std::string served(const Files& files) {
-    graph::CodeGraph g(kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), kFixtureRoot);
     load(g, files);
 
     struct Route {

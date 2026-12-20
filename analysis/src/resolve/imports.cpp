@@ -4,10 +4,14 @@
 #include "engine/core/error.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
+#include "workspace.hpp"
 
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <string>
+#include <variant>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -83,19 +87,59 @@ std::string with_slashes(std::string_view spec, std::string_view separator) {
     return out;
 }
 
+/// What a `callback` resolver's `fn(spec, importing_file)` names: a
+/// workspace-relative path, a list of them, or nothing (nil).
+struct Named {
+    std::vector<std::string> paths;
+    /// The call failed (a Lua error, an overrun budget): the import is unknown.
+    bool failed = false;
+};
+
+Named call_resolver(const ImportRequest& r, const parse::Language& language,
+                    const plugin::ImportResolver& resolver) {
+    const std::array<plugin::Value, 2> args{std::string(r.spec), std::string(r.importer)};
+    const auto result = language.callbacks().call(*resolver.callback, args);
+    if (!result) {
+        return {.paths = {}, .failed = true}; // counted against the plugin by the registry
+    }
+    const plugin::Value& value = result.value();
+    Named out;
+    if (const auto* one = std::get_if<std::string>(&value)) {
+        out.paths.push_back(*one);
+    } else if (const auto* many = std::get_if<std::vector<std::string>>(&value)) {
+        out.paths = *many;
+    } else if (!std::holds_alternative<std::monostate>(value)) {
+        out.failed = true; // a number or a boolean names no file
+    }
+    return out;
+}
+
 // A plugin's `imports.resolvers`, in order (docs/plugins/schema.md): the first
 // root of the first resolver with an existing candidate wins, with every
-// candidate that exists under it.
+// candidate that exists under it. A callback's paths are workspace-relative.
 ImportResolution resolve_with_rules(const ImportRequest& r, const FileSet& files,
-                                    const plugin::ImportRules& rules) {
+                                    const parse::Language& language) {
+    const plugin::ImportRules& rules = language.spec().imports;
     ImportResolution out;
     out.wildcard = rules.wildcard;
     for (const auto& resolver : rules.resolvers) {
         if (resolver.kind == plugin::ResolverKind::callback) {
-            throw core::InvariantError(
-                "resolve::resolve_import",
-                "language '" + std::string(r.language) + "' has a callback import resolver",
-                "resolution runs no Lua yet; declare relative/rooted/module resolvers");
+            const Named named = call_resolver(r, language, resolver);
+            if (named.failed) {
+                return out; // unknown: neither a target nor external
+            }
+            for (const std::string& path : named.paths) {
+                if (r.named_stems != nullptr) {
+                    r.named_stems->emplace_back(paths::stem(path));
+                }
+                if (const auto inside = paths::join({}, path)) {
+                    add_if(files, *inside, out.targets);
+                }
+            }
+            if (!out.targets.empty()) {
+                return out;
+            }
+            continue;
         }
         const auto rel = with_slashes(r.spec, resolver.separator);
         std::vector<std::string_view> roots;
@@ -153,7 +197,7 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
     const auto& files = ws.files;
     const auto& config = ws.config;
     const auto lang = request.language;
-    const auto* language = parse::LanguageRegistry::builtin().find(lang);
+    const auto* language = ws.languages.find(lang);
     const auto native = [&](auto&& resolve) {
         // One source per language: a plugin table resolution would ignore is a bug.
         if (language != nullptr && !language->spec().imports.resolvers.empty()) {
@@ -220,7 +264,7 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
                 .original = {},
                 .implicit_binding = {}};
     }
-    return resolve_with_rules(request, files, language->spec().imports);
+    return resolve_with_rules(request, files, *language);
 }
 
 void detail::watch_import(Workspace& ws, std::string_view language, std::string_view spec,

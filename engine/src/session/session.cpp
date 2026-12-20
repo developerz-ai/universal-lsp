@@ -150,7 +150,7 @@ std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& 
             out += "  problem: " + s.problem + "\n";
         }
         if (const auto snap = host->latest()) {
-            out += index_lines(*snap, languages(registry.options().host));
+            out += index_lines(*snap, snap->languages());
         }
     }
     return out;

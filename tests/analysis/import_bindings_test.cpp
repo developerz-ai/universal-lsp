@@ -14,7 +14,7 @@ using namespace ulsp::analysis;
 using Files = std::map<std::string, std::string>;
 
 std::string edges(const Files& files) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return test::reference_edges(g);
 }
@@ -146,7 +146,7 @@ TEST(PythonImports, ARenamedSubmoduleIsFoundByItsOwnName) {
                                  {"pkg/mod.py", "def f(): ...\n"},
                                  {"pkg/u.py", "from . import mod as m\ndef go():\n    m.f()\n"}});
     expect(relative, "pkg/u.py:go -calls[resolved]-> pkg/mod.py:f");
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"pkg/__init__.py", "\n"},
                    {"u.py", "from pkg import mod as m\ndef go():\n    m.f()\n"}});
     test::feed(g, "pkg/mod.py", "def f(): ...\n");

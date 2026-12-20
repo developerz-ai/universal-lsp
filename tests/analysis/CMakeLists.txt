@@ -67,6 +67,15 @@ ulsp_add_test(analysis_parse_test
     SOURCES header_language_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
     LINK    ulsp::analysis)
 
+# Installed plugins as a workspace's languages (ADR 0018 amendment): their own ids,
+# type rules and callbacks; the official languages' cache keys unmoved.
+ulsp_add_test(analysis_plugin_languages_test
+    SOURCES plugin_languages_test.cpp
+    LINK    ulsp::analysis)
+target_compile_definitions(analysis_plugin_languages_test PRIVATE
+    ULSP_PLUGIN_FIXTURES="${PROJECT_SOURCE_DIR}/tests/engine/plugin/fixtures"
+    ULSP_PLUGIN_EXAMPLES="${PROJECT_SOURCE_DIR}/docs/plugins/examples")
+
 ulsp_add_test(analysis_symbol_key_test
     SOURCES symbol_key_test.cpp facts_cache_test.cpp skip_policy_test.cpp string_pool_test.cpp
     LINK    ulsp::analysis)

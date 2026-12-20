@@ -22,7 +22,7 @@ bool has_edge(const CodeGraph& g, const std::string& line) {
 constexpr const char* kUse = "import Geometry\nfunc use() { Circle() }\n";
 
 TEST(SwiftModules, AnImportReachesEveryFileOfItsTarget) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"Sources/Geometry/Round/Circle.swift", "public struct Circle {}\n"},
                    {"Sources/Other/Circle.swift", "public struct Circle {}\n"},
                    {"Sources/App/main.swift", kUse}});
@@ -36,7 +36,7 @@ TEST(SwiftModules, AnImportReachesEveryFileOfItsTarget) {
 }
 
 TEST(SwiftModules, ATargetsFilesSeeEachOther) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"Sources/App/Models/Circle.swift", "struct Circle {}\n"},
                    {"Sources/Other/Circle.swift", "struct Circle {}\n"},
                    {"Sources/App/Views/Use.swift", "func use() { Circle() }\n"}});
@@ -46,7 +46,7 @@ TEST(SwiftModules, ATargetsFilesSeeEachOther) {
 }
 
 TEST(SwiftModules, OwnDeclarationsShadowImportedOnes) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"Sources/Geometry/Circle.swift", "public struct Circle {}\n"},
                    {"Sources/App/Circle.swift", "struct Circle {}\n"},
                    {"Sources/App/main.swift", kUse}});
@@ -56,7 +56,7 @@ TEST(SwiftModules, OwnDeclarationsShadowImportedOnes) {
 }
 
 TEST(SwiftModules, AnotherFilesPrivateDeclarationIsNotSeen) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"Sources/App/One.swift", "private func help() {}\n"},
                    {"Sources/App/Two.swift", "func help() {}\n"},
                    {"Sources/App/main.swift", "func use() { help() }\n"}});
@@ -67,7 +67,7 @@ TEST(SwiftModules, AnotherFilesPrivateDeclarationIsNotSeen) {
 
 // `extension Circle { struct Box }` declares Circle.Box, never a bare Box.
 TEST(SwiftModules, AnExtensionsNestedTypeIsNotTopLevel) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(
         g, {{"Sources/App/Circle.swift", "struct Circle {}\nextension Circle { struct Box {} }\n"},
             {"Sources/App/main.swift", "func use() { Box() }\n"}});
@@ -77,7 +77,7 @@ TEST(SwiftModules, AnExtensionsNestedTypeIsNotTopLevel) {
 }
 
 TEST(SwiftModules, AModulesNameQualifiesItsTypes) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{"Sources/Geometry/Circle.swift", "public struct Circle {}\n"},
                 {"Sources/App/Circle.swift", "struct Circle {}\n"},
@@ -89,14 +89,14 @@ TEST(SwiftModules, AModulesNameQualifiesItsTypes) {
 
 TEST(SwiftModules, APackagePrefersItsOwnTargetAndNeverGuessesBetweenTwo) {
     const std::string circle = "public struct Circle {}\n";
-    CodeGraph own;
+    CodeGraph own{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(own, {{"a/Sources/Geometry/Circle.swift", circle},
                      {"b/Sources/Geometry/Circle.swift", circle},
                      {"b/Tests/GeometryTests/Use.swift", kUse}});
     EXPECT_TRUE(has_edge(own, "b/Tests/GeometryTests/Use.swift:use -calls[resolved]-> "
                               "b/Sources/Geometry/Circle.swift:Circle"))
         << test::reference_edges(own);
-    CodeGraph two;
+    CodeGraph two{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(two, {{"a/Sources/Geometry/Circle.swift", circle},
                      {"b/Sources/Geometry/Circle.swift", circle},
                      {"c/Sources/App/Use.swift", kUse}});
@@ -108,7 +108,7 @@ TEST(SwiftModules, AFolderCalledTestsIsNoTargetOfItsOwn) {
     const std::string circle = "Sources/App/Circle.swift";
     const std::string use = "Sources/App/Tests/Helpers/Use.swift";
     const std::string edge = use + ":use -calls[resolved]-> " + circle + ":Circle";
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{circle, "struct Circle {}\n"},
                    {"Sources/Other/Circle.swift", "struct Circle {}\n"},
                    {use, "func use() { Circle() }\n"}});
@@ -124,7 +124,7 @@ TEST(SwiftModules, AFolderCalledTestsIsNoTargetOfItsOwn) {
 }
 
 TEST(SwiftModules, AnImportOfOneDeclarationShowsThatOne) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"Sources/Geometry/Circle.swift", "public struct Circle {}\n"},
                    {"Sources/Geometry/Square.swift",
                     "public struct Square { public static func make() {} }\n"},
@@ -152,7 +152,7 @@ TEST(SwiftModules, AnotherPackagesTargetIsOnlyACandidate) {
                std::string::npos;
     };
     for (const std::string from : {"Sources/App/main.swift", "App/main.swift"}) {
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{target, "public struct URL { public static func make() {} }\n"},
                        {from, "import Foundation\nfunc one() { URL() }\n"
                               "func two() { Foundation.URL() }\nfunc three() { URL.make() }\n"}});
@@ -166,7 +166,7 @@ TEST(SwiftModules, AnotherPackagesTargetIsOnlyACandidate) {
 }
 
 TEST(SwiftModules, AFileAddedToATargetReachesItsImporters) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"Sources/App/main.swift", kUse}});
     EXPECT_EQ(test::reference_edges(g), "");
     test::load(g, {{"Sources/Geometry/Deep/Round/Circle.swift", "public struct Circle {}\n"}});
@@ -179,7 +179,7 @@ TEST(SwiftModules, AFileAddedToATargetReachesItsImporters) {
 }
 
 TEST(SwiftModules, OutsideTheLayoutAUniqueNameIsOnlyACandidate) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"App/Circle.swift", "struct Circle {}\n"},
                    {"App/Use.swift", "func use() { Circle() }\n"}});
     EXPECT_TRUE(
@@ -189,7 +189,7 @@ TEST(SwiftModules, OutsideTheLayoutAUniqueNameIsOnlyACandidate) {
 
 // Two modules each with a Circle: a member belongs to the one in sight.
 TEST(SwiftModules, MembersFollowTheModuleOfTheirType) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     const std::string circle =
         "public struct Circle {\n  public static func make() {}\n  func scale() {}\n}\n";
     test::load(
@@ -208,7 +208,7 @@ TEST(SwiftModules, MembersFollowTheModuleOfTheirType) {
 TEST(SwiftModules, AnotherTargetSeesWhatIsPublic) {
     const auto found = [](const std::string& there, const std::string& head,
                           const std::string& body) {
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"Sources/Geometry/Shapes.swift", there},
                        {"Sources/App/main.swift", head + "\nfunc use() { " + body + " }\n"}});
         const std::string from = "Sources/App/main.swift:use -calls";
@@ -249,19 +249,19 @@ TEST(SwiftModules, AChangedAccessLevelReachesTheCallers) {
         std::map<std::string, std::string> files{{"Sources/App/f.swift", "public func f() {}\n"},
                                                  {"Sources/App/use.swift", use},
                                                  {"Sources/Cli/main.swift", "import App\n" + use}};
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, files);
         files["Sources/App/f.swift"] = now;
         test::feed(g, "Sources/App/f.swift", now);
         g.settle();
-        CodeGraph fresh;
+        CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(fresh, files);
         EXPECT_EQ(test::reference_edges(g), test::reference_edges(fresh)) << now;
     }
 }
 
 TEST(SwiftModules, AnInheritedCallCrossesFiles) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(
         g, {{"Sources/App/Base.swift", "class Base { func audit() {} }\n"},
             {"Sources/App/Derived.swift", "class Derived: Base { func save() { audit() } }\n"}});

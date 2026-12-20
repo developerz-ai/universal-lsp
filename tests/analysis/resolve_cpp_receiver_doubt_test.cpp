@@ -17,7 +17,7 @@ using test::Files;
 /// The certain calls of member `m` in `files`, as `S::m`: an edge the name
 /// alone or a declared type suggests is `heuristic`, and none of them.
 std::string proven(const Files& files) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     const auto all = test::reference_edges(g);
     const std::string mark = "-calls[resolved]-> ";
@@ -90,7 +90,7 @@ TEST(CppReceiverDoubt, ACallThroughAHiddenHeadIsNotCertain) {
     const std::string lib = "struct A { static void g(); }; struct B { static void g(); };\n";
     const std::string sure = "calls[resolved]-> a.cpp:A::g";
     const auto edges = [&](const std::string& code) {
-        graph::CodeGraph g;
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"a.cpp", lib + code + "\n"}});
         return test::reference_edges(g);
     };
@@ -365,7 +365,7 @@ TEST(CppReceiverDoubt, ADoubtThatComesWithASaveReachesTheCaller) {
         const std::string head = "#pragma once\n" + kTypes;
         Files files{{"a.hpp", head + before + "\n"},
                     {"b.cpp", "#include \"a.hpp\"\nnamespace app { void f() { " + body + " } }\n"}};
-        graph::CodeGraph g;
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, files);
         EXPECT_NE(test::reference_edges(g).find("f -calls[resolved]"), std::string::npos);
         files["a.hpp"] = head + after + "\n";
@@ -373,7 +373,7 @@ TEST(CppReceiverDoubt, ADoubtThatComesWithASaveReachesTheCaller) {
         g.settle();
         EXPECT_EQ(test::reference_edges(g).find("f -calls[resolved]"), std::string::npos)
             << test::reference_edges(g);
-        graph::CodeGraph fresh;
+        graph::CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(fresh, files);
         EXPECT_EQ(test::reference_edges(g), test::reference_edges(fresh));
     }
@@ -391,7 +391,7 @@ std::uint64_t examined(int classes, bool one_file) {
         text += (text.empty() ? "#include \"s.hpp\"\n" : "") + std::string("struct C") + n +
                 " { S value; void go() { value.m(); (&value)->m(); } };\n";
     }
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     EXPECT_EQ(g.resolver().stats().typed_receivers, static_cast<std::uint64_t>(classes) * 2);
     return g.resolver().stats().candidates_examined;
@@ -427,7 +427,7 @@ std::uint64_t shared(int n, int overloads = 0) {
         bs += (i == 0 ? "B" : ", B") + std::to_string(i);
     }
     code += "struct D : " + bs + " {};\nvoid r(D d) { d.f.m(); d.m(); (&d)->m(); }\n";
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.cpp", kTypes + code}});
     EXPECT_NE(test::reference_edges(g).find("r -calls[resolved]-> a.cpp:A0::m"), std::string::npos);
     EXPECT_NE(test::reference_edges(g).find("r -calls[resolved]-> a.cpp:S::m"), std::string::npos);
@@ -466,7 +466,7 @@ std::uint64_t alternating(int n, int overloads) {
         xs += (i == 0 ? "X" : ", X") + std::to_string(i);
     }
     code += "struct D : " + xs + " {};\nvoid r(D d) { d.m(); }\n";
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.cpp", kTypes + code}});
     EXPECT_NE(test::reference_edges(g).find("r -calls[resolved]-> a.cpp:A::m"), std::string::npos);
     return g.resolver().stats().candidates_examined;

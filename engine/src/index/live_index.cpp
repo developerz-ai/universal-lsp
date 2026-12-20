@@ -55,9 +55,16 @@ bool same_nodes(const analysis::graph::Materializer& materializer, const FileRec
 
 } // namespace
 
-LiveIndex::LiveIndex(std::string root)
-    : root_(std::move(root)), model_(std::make_shared<const ReadModel>()),
-      code_graph_(std::make_unique<analysis::graph::CodeGraph>(root_)) {}
+LiveIndex::LiveIndex(std::string root,
+                     std::shared_ptr<const analysis::parse::LanguageRegistry> languages)
+    : root_(std::move(root)), languages_(std::move(languages)),
+      model_(std::make_shared<const ReadModel>()) {
+    if (languages_ == nullptr) {
+        throw core::InvariantError("indexer::LiveIndex", "no languages",
+                                   "pass the workspace's LanguageRegistry");
+    }
+    code_graph_ = std::make_unique<analysis::graph::CodeGraph>(*languages_, root_);
+}
 
 void LiveIndex::adopt(std::shared_ptr<const ReadModel> model, ResolutionLoader resolutions,
                       std::uint64_t node_end) {
@@ -195,7 +202,7 @@ bool LiveIndex::restore(ApplyStats& stats) {
                                            " source files",
                                        "save one resolution per source record");
         }
-        code_graph_ = std::make_unique<analysis::graph::CodeGraph>(root_);
+        code_graph_ = std::make_unique<analysis::graph::CodeGraph>(*languages_, root_);
         code_graph_->begin_restore(adopted_node_end_, sources);
         for (const auto& record : model_->records) {
             if (record->is_config()) {
@@ -246,7 +253,7 @@ bool LiveIndex::restore(ApplyStats& stats) {
 }
 
 void LiveIndex::materialize(ApplyStats& stats) {
-    code_graph_ = std::make_unique<analysis::graph::CodeGraph>(root_);
+    code_graph_ = std::make_unique<analysis::graph::CodeGraph>(*languages_, root_);
     rank_ = analysis::rank::PageRankJob{};
     // Configs first: they decide how every source file's imports resolve.
     for (const bool configs : {true, false}) {
@@ -438,7 +445,7 @@ void LiveIndex::for_each_resolution(
 }
 
 SnapshotPtr LiveIndex::publish(const IndexStatus& status, const IndexSnapshot* previous) const {
-    return IndexSnapshot::make(model_, status, previous);
+    return IndexSnapshot::make(model_, status, previous, languages_);
 }
 
 } // namespace ulsp::indexer

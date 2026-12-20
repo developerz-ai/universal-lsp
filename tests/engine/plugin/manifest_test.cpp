@@ -219,7 +219,7 @@ TEST(EnginePluginManifest, PluginCheckReportsWhatLoaded) {
     EXPECT_EQ(toy.name, "toy-lang");
     EXPECT_EQ(toy.version, "1.2.3");
     EXPECT_EQ(toy.languages, (std::vector<std::string>{"toy"}));
-    EXPECT_EQ(toy.queries, (std::vector<std::string_view>{"tags", "highlights"}));
+    EXPECT_EQ(toy.queries, (std::vector<std::string_view>{"tags", "highlights", "facts"}));
     EXPECT_EQ(toy.callbacks, 1U);
 
     const CheckReport lua = check_plugin_dir(

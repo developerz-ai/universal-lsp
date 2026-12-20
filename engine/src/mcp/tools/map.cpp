@@ -200,8 +200,7 @@ std::string architecture(const ToolEnv& env, std::string& summary, bool& partial
 std::string unreferenced(const ToolEnv& env, const std::vector<std::string>& focus,
                          std::size_t budget, std::string& summary) {
     const auto& snap = *env.snap;
-    const auto rows =
-        indexer::unreferenced(snap, analysis::parse::LanguageRegistry::builtin(), {false, focus});
+    const auto rows = indexer::unreferenced(snap, snap.languages(), {false, focus});
     std::string out;
     std::size_t listed = 0;
     for (const auto r : rows) {

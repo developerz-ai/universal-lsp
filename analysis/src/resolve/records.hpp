@@ -15,7 +15,9 @@
 
 namespace ulsp::analysis::resolve {
 
-const extract::ExtractionRules& rules_of(std::string_view lang);
+/// The extraction rules of `lang` in the workspace's languages; none for a
+/// language it does not have.
+const extract::ExtractionRules& rules_of(const Workspace& ws, std::string_view lang);
 
 // What a file's definitions look like to every other file's resolution:
 // their Tier 3 type too, which a typed receiver elsewhere may have read,

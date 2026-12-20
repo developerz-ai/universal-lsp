@@ -25,14 +25,14 @@ struct Case {
 void expect_ends(const std::vector<Case>& cases) {
     for (const auto& [what, files] : cases) {
         SCOPED_TRACE(what);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, files);
         EXPECT_FALSE(g.dump_edges().empty());
         for (const auto& [path, text] : files) {
             test::feed(g, path, text + "\n");
             g.settle();
         }
-        CodeGraph fresh;
+        CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(fresh, files);
         EXPECT_EQ(test::reference_edges(g), test::reference_edges(fresh));
     }
@@ -97,7 +97,7 @@ TEST(ResolveInheritance, OtherLanguagesCyclesEnd) {
 }
 
 TEST(ResolveInheritance, CppMembersComeFromTheNamedBase) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"base.hpp", "struct Base { void go(); };\n"},
                    {"a.cpp", "#include \"base.hpp\"\n"
                              "struct A : Base { struct Base {}; void f() { go(); } };\n"}});
@@ -112,7 +112,7 @@ TEST(ResolveInheritance, CppMembersComeFromTheNamedBase) {
 /// call goes to the definition. Two declarations are an overload set.
 TEST(ResolveInheritance, CppMemberCallReachesItsDefinitionInTheSameFile) {
     const auto calls = [](const std::string& members) {
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"a.hpp", "namespace n { class C { void go(); " + members + " }; }\n"},
                        {"a.cpp", "#include \"a.hpp\"\nnamespace n {\n"
                                  "void C::go() { step(1); }\nvoid C::step(int) {}\n}\n"}});
@@ -127,7 +127,7 @@ TEST(ResolveInheritance, CppMemberCallReachesItsDefinitionInTheSameFile) {
 
 /// `step()` and `step(int)`: the argument count leaves one, here its definition.
 TEST(ResolveInheritance, CppMemberCallReachesTheOverloadThatFits) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{"a.hpp", "namespace n { class C { void go(); void step(); void step(int); }; }\n"},
                 {"a.cpp", "#include \"a.hpp\"\nnamespace n {\n"
@@ -139,7 +139,7 @@ TEST(ResolveInheritance, CppMemberCallReachesTheOverloadThatFits) {
 }
 
 TEST(ResolveInheritance, CppMemberCallReachesItsDefinitionInTheClasssOwnFile) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{"a.cpp", "class C { void go() { step(); } void step(); };\nvoid C::step() {}\n"}});
     EXPECT_EQ(test::reference_edges(g), "a.cpp:C::go -calls[resolved]-> a.cpp:C::step\n"
@@ -148,7 +148,7 @@ TEST(ResolveInheritance, CppMemberCallReachesItsDefinitionInTheClasssOwnFile) {
 
 /// `C(1)` inside C names C, whose constructor is no second function.
 TEST(ResolveInheritance, CppConstructingTheClassInsideItselfIsCertain) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.hpp", "class C { static C make(); explicit C(int n) {} };\n"},
                    {"a.cpp", "#include \"a.hpp\"\nC C::make() { return C(1); }\n"}});
     const auto edges = test::reference_edges(g);
@@ -158,7 +158,7 @@ TEST(ResolveInheritance, CppConstructingTheClassInsideItselfIsCertain) {
 
 /// Inside a class its own name is that class, whatever else has the name.
 TEST(ResolveInheritance, CppClassNameInsideItselfIsTheClass) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"dir.hpp", "#ifdef _WIN32\nusing Dir = int;\n#else\n"
                                "class Dir { Dir(const Dir& other); };\n#endif\n"}});
     const auto edges = test::reference_edges(g);

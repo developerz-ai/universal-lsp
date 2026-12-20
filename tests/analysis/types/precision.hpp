@@ -71,7 +71,7 @@ inline extract::FileFacts without_types(extract::FileFacts facts) {
 inline std::vector<std::string> resolve_edges(const std::map<std::string, std::string>& files,
                                               const std::string& root, bool typed,
                                               std::uint64_t* typed_receivers) {
-    graph::CodeGraph g(root);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), root);
     for (const auto& [path, text] : files) {
         if (resolve::Resolver::is_config(path)) {
             (void)g.set_config(path, text).value();

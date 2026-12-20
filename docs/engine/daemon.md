@@ -202,7 +202,9 @@ all fourteen grammars. Queries are held through a handle (`parse::Queries`), so 
 at rest drops them safely and the next parse compiles them again; the idle test holds
 the polyglot case to the same 16 MiB as the rest (5.7 MiB measured then, Debug, 16
 cores; 7.1–8.9 MiB on 2026-12-15 with the language registry built by the first
-workspace that loads, 6.3–8.3 MiB with it built at start, four runs each).
+workspace that loads, 6.3–8.3 MiB with it built at start, four runs each). A
+workspace whose `ulsp.lock` installs plugins shares those official languages and
+their queries; its installed languages' queries are dropped when it unloads.
 
 ## Running as a service
 

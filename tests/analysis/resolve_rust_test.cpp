@@ -14,7 +14,7 @@ using Files = std::map<std::string, std::string>;
 
 std::string edges(Files files) {
     files.emplace("Cargo.toml", "[package]\nname = \"app\"\n");
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return test::reference_edges(g);
 }
@@ -134,7 +134,7 @@ TEST(RustNames, ABracedUseFindsAFileThatComesLater) {
     const std::string sink =
         "use crate::{other::X, searcher::{Searcher}};\nfn run(_: Searcher) {}\n";
     const std::string found = "pub struct Searcher;\n";
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/lib.rs", "mod searcher;\nmod sink;\n"}, {"src/sink.rs", sink}});
     EXPECT_EQ(test::reference_edges(g).find("Searcher\n"), std::string::npos);
     test::feed(g, "src/searcher.rs", found);

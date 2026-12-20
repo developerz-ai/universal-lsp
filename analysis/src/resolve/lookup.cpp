@@ -266,7 +266,13 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
 
 Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t enclosing) {
     if (self_.language == "rust") {
-        return rust_outcome(rust_visible(text, context, enclosing));
+        auto o = rust_outcome(rust_visible(text, context, enclosing));
+        if (context == RefContext::write) {
+            // `x = 2` writes a `let mut x` the facts do not hold (the locals
+            // walk is not run for Rust) or, rarely, a `static mut x`: a guess.
+            o.demote();
+        }
+        return o;
     }
     const auto name = consult(text);
     if (auto o = local(name, context, enclosing); o.kind != Outcome::Kind::none) {
@@ -316,15 +322,9 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
         if (!accepts(context, kind)) {
             continue;
         }
-        if (member_kind(kind)) {
-            // A method is reached bare only from inside its class, and only
-            // where the language has an implicit receiver.
-            if (parent == extract::kNone || !self_.implicit_self) {
-                continue;
-            }
-            if (self_.language == "ruby" && owner_of(enclosing) != SymRef{file_, parent}) {
-                continue; // a class does not see the methods of the one around it
-            }
+        if (member_kind(kind) &&
+            (parent == extract::kNone || !bare_reaches_members(parent, enclosing))) {
+            continue;
         }
         if (!visible_from(parent, enclosing) ||
             (self_.language == "python" &&
@@ -371,9 +371,16 @@ Outcome Lookup::same_module(Sid name, RefContext context) {
     return Outcome::of(std::move(found), Provenance::resolved);
 }
 
+bool Lookup::bare_reaches_members(std::uint32_t cls, std::uint32_t enclosing) {
+    if (!self_.implicit_self) {
+        return false;
+    }
+    // A Ruby class does not see the methods of the one around it.
+    return self_.language != "ruby" || owner_of(enclosing) == SymRef{file_, cls};
+}
+
 Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t enclosing) {
     const auto& defs = facts_.defs;
-    bool innermost = true; // the one class whose methods a bare Ruby name reaches
     for (auto scope = enclosing; scope != extract::kNone; scope = defs.parent[scope]) {
         if (!class_like(defs.kind[scope]) ||
             (self_.language == "python" &&
@@ -384,13 +391,10 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
         q += self_.sep;
         q += text;
         const auto qsid = ws_.strings.find(q);
-        // PHP has no bare call of a method: `count($x)` in a class is never
-        // its own `count`. Other languages (Solidity, Dart) do.
-        const bool own = self_.language != "php" &&
-                         (std::exchange(innermost, false) || self_.language != "ruby");
         if (!qsid) {
             continue;
         }
+        const bool own = bare_reaches_members(scope, enclosing);
         std::vector<SymRef> found;
         for (const auto& e : ws_.names.by_qname(*qsid)) {
             ++ws_.candidates_examined;

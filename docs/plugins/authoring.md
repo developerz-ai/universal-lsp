@@ -180,8 +180,9 @@ Seven more captures say what a shape alone does not:
   calls nothing; TypeScript's `ns.Store` is one name, not also a `Store`.
 - `@reference.local`: the use means a local variable when the plugin's `locals` query shows one of
   that name in a function around it: after `const run = pick()`, `run()` is no call of a `run`
-  elsewhere. Needs `queries.locals`, whose walk adds up to a third to the extraction time of a
-  language with no other use for it.
+  elsewhere. On an assignment's target it keeps `count = 2` after `let count = 1` from writing
+  an outer `count`; the write still types the local. Needs `queries.locals`, whose walk adds up
+  to a third to the extraction time of a language with no other use for it.
 - `@name.arguments`: text that ends the definition's qualified name, not its name: C++'s
   `struct formatter<int>` is a `formatter` named `formatter<int>`, beside the template it specializes.
 - `@import.prefix`: the part every entry of a grouped import shares. `alias Shop.{Item, Price}`
@@ -358,7 +359,8 @@ receivers = {
                                    -- "literal" `Foo{...}`, "any_case_literal" `foo{...}`,
                                    -- "new_method" `Foo.new`
   declarations = "type_name",      -- `Foo x` (Java, C#); "name_type": `x Foo` (Go)
-  implicit_self = true,            -- a bare `m()` in a class may be `this.m()`
+  implicit_self = true,            -- a bare `m()` in a class may be `this.m()`; without it
+                                   -- no bare name reaches a member (TS, Python, Go)
   directory_package = true,        -- a directory's files share one namespace (Go, JVM)
   members_only = true,             -- `x.f()` is never a free function (C, C++)
   unseen_names = "module",         -- what a bare name the file never shows can mean

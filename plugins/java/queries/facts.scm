@@ -27,6 +27,8 @@
 (marker_annotation name: (identifier) @name) @reference.decorate
 (annotation name: (identifier) @name) @reference.decorate
 (assignment_expression left: (identifier) @name) @reference.write
+; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
+(assignment_expression left: (identifier) @reference.local)
 (assignment_expression
   left: (field_access object: (this) field: (identifier) @name)) @reference.write
 ; `var c = new Circle()`: `var` is no type.

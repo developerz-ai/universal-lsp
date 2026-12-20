@@ -343,6 +343,11 @@ private:
     /// ancestor, or the owner named by a qualified method (`impl Foo`, Go
     /// receivers: `Foo::m`, `Foo.m`).
     std::optional<SymRef> owner_of(std::uint32_t enclosing);
+    /// Whether a bare name inside `enclosing` reaches the members of `cls`, a
+    /// class-like def of this file: only through the language's implicit
+    /// receiver (`receivers.implicit_self`), and in Ruby only in the innermost
+    /// class. TypeScript's `name` in a method is never its class's `name`.
+    bool bare_reaches_members(std::uint32_t cls, std::uint32_t enclosing);
     /// `receiver<sep>name` by qualified name, looked up as C++ and Ruby do:
     /// inside each class-like scope enclosing `enclosing`, innermost first,
     /// then at the top level (`cache::f` in `ulsp::cli` finds `ulsp::cache::f`).

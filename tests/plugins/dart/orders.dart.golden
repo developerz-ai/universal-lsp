@@ -81,6 +81,7 @@ orders.dart -calls_candidate[heuristic of 2]-> orders.dart:FlatPricer.price
 orders.dart -calls_candidate[heuristic of 2]-> orders.dart:Pricer.price
 orders.dart:FlatPricer -calls[resolved]-> orders.dart:region
 orders.dart:FlatPricer -extends[resolved]-> orders.dart:Pricer
-orders.dart:Order -calls[resolved]-> orders.dart:Order
+orders.dart:Order -calls[resolved]-> orders.dart:Loggable.log
+orders.dart:Order -calls[resolved]-> orders.dart:Order.Order
 orders.dart:Order -calls_candidate[heuristic of 1]-> orders.dart:Order.add
 orders.dart:Order -extends[resolved]-> orders.dart:Loggable

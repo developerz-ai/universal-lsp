@@ -41,6 +41,8 @@
        arguments: (arguments . (string) @import.source))))] @import
   (#eq? @_req "require") (#is-not? local @_req))
 (assignment_expression left: (identifier) @name) @reference.write
+; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
+(assignment_expression left: (identifier) @reference.local)
 ; A bare name that no parameter or local of a function declares.
 ([(identifier) (shorthand_property_identifier)] @name @reference.read (#is-not? local))
 

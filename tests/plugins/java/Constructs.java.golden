@@ -149,7 +149,6 @@ ref type Runnable @116:9-116:17 in=Constructs.total
 ref instantiate Runnable @116:29-116:37 in=Constructs.total
 ref decorate Override @117:14-117:22 in=Constructs.total.run
 ref type Shape @123:14-123:19 in=Constructs.total
-ref write sum @124:13-124:16 in=Constructs.total
 ref call apply @124:23-124:28 in=Constructs.total recv=add rtype=BiFunction
 ref call twice @124:40-124:45 in=Constructs.total recv=local
 ref call abs @124:46-124:49 in=Constructs.total

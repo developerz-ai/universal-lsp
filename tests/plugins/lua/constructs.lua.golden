@@ -49,30 +49,22 @@ ref write concat @4:15-4:21
 ref write ok @5:7-5:9
 ref write socket @5:11-5:17
 ref call pcall @5:20-5:25
-ref write self @19:9-19:13 in=Shape.new
 ref call setmetatable @19:16-19:28 in=Shape.new
-ref write parts @29:9-29:14 in=Shape.describe
 ref call insert @30:3-30:9 in=Shape.describe
 ref call tostring @30:17-30:25 in=Shape.describe
 ref call area @30:31-30:35 in=Shape.describe recv=self rtype=Shape
 ref call concat @31:10-31:16 in=Shape.describe
 ref call setmetatable @34:16-34:28 in=Square
-ref write self @37:9-37:13 in=Square.new
 ref call new @37:22-37:25 in=Square.new recv=Shape
 ref call setmetatable @38:10-38:22 in=Square.new
 ref call inner @45:10-45:15 in=helper
-ref write sum @53:9-53:12 in=M.total
 ref call ipairs @54:23-54:29 in=M.total
-ref write sum @55:5-55:8 in=M.total
 ref call double @55:17-55:23 in=M.total
 ref call area @55:30-55:34 in=M.total recv=shape
-ref write sum @58:5-58:8 in=M.total
 ref call helper @58:11-58:17 in=M.total
-ref write encoded @64:9-64:16 in=M.nested.deep.save
 ref call encode @64:24-64:30 in=M.nested.deep.save recv=json rcall=require
 ref call put @65:16-65:19 in=M.nested.deep.save recv=store rcall=require
 ref call error @66:17-66:22 in=M.nested.deep.save
-ref write done @72:11-72:15 in=global_helper
 ref call total @72:20-72:25 in=global_helper recv=M
 ref write n @80:1-80:2
 bind self: Shape in=Square.new

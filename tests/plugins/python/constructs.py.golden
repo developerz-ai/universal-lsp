@@ -152,10 +152,7 @@ ref type float @81:81-81:86 in=total
 ref type Shape @82:23-82:28 in=total.scaled
 ref type float @82:33-82:38 in=total.scaled
 ref call area @84:22-84:26 in=total.scaled recv=shape
-ref write double @86:5-86:11 in=total
-ref write areas @87:5-87:10 in=total
 ref call scaled @87:14-87:20 in=total
-ref write by_name @88:5-88:12 in=total
 ref call open @89:10-89:14 in=total
 ref call join @89:19-89:23 in=total recv=osp
 ref call getcwd @89:27-89:33 in=total recv=os

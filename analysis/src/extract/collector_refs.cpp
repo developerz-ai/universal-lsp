@@ -17,6 +17,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -141,8 +142,11 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     for (const auto& slot : order) {
         const RawRef& r = refs_[slot.index];
         const auto key = slot.span;
+        // A write of a local stays until the bindings are read (drop_local_writes).
+        const bool local = hidden_.contains(key);
+        const bool local_write = local && r.context == RefContext::write;
         if (std::pair{key, r.also} == previous || rows.by_name_span.contains(key) ||
-            hidden_.contains(key)) {
+            (local && !local_write)) {
             continue;
         }
         previous = {key, r.also};
@@ -223,6 +227,54 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             // A singleton one (`extend M if x`) keeps it: the class around may not have it.
             f.refs.guarded.push_back(r.guarded && (owned || singleton) ? 1 : 0);
             f.refs.singleton.push_back(singleton ? 1 : 0);
+            if (local_write) {
+                rows.local_writes.push_back(static_cast<std::uint32_t>(f.refs.size() - 1));
+            }
+        }
+    }
+}
+
+void Collector::drop_local_writes(FileFacts& f, const Rows& rows) {
+    if (rows.local_writes.empty()) {
+        return;
+    }
+    auto& refs = f.refs;
+    // Where each row lands; a dropped one lands nowhere.
+    std::vector<std::uint32_t> moved(refs.size(), kNone);
+    std::uint32_t out = 0;
+    auto drop = rows.local_writes.begin();
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        if (drop != rows.local_writes.end() && *drop == r) {
+            ++drop;
+            continue;
+        }
+        moved[r] = out++;
+    }
+    const auto keep = [&](auto& column) {
+        for (std::uint32_t r = 0; r < moved.size(); ++r) {
+            if (moved[r] != kNone) {
+                column[moved[r]] = column[r];
+            }
+        }
+        column.resize(out);
+    };
+    keep(refs.context);
+    keep(refs.name);
+    keep(refs.range);
+    keep(refs.enclosing);
+    keep(refs.receiver);
+    keep(refs.receiver_is_path);
+    keep(refs.receiver_type);
+    keep(refs.receiver_via);
+    keep(refs.guarded);
+    keep(refs.singleton);
+    // A keyword label is a read and its call a call: neither is dropped, both move.
+    for (auto& label : refs.keyword_labels) {
+        label = moved[label];
+    }
+    for (auto& call : refs.keyword_calls) {
+        if (call != kNone) {
+            call = moved[call];
         }
     }
 }

@@ -28,7 +28,6 @@ ref type Shape @24:35-24:40 in=largest
 ref type Shape @25:15-25:20 in=largest
 ref call area @27:31-27:35 in=largest recv=s
 ref call area @27:45-27:49 in=largest recv=best rtype=Shape
-ref write best @28:13-28:17 in=largest
 ref decorate Test @35:6-35:10 in=CircleTest.areaIsPositive
 ref call Circle @37:17-37:23 in=CircleTest.areaIsPositive
 ref call check @38:9-38:14 in=CircleTest.areaIsPositive

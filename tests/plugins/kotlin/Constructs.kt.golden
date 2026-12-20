@@ -225,11 +225,9 @@ ref call area @118:38-118:42 in=total recv=shape rtype=Shape
 ref type Double @120:23-120:29 in=total
 ref inherit Runnable @121:25-121:33 in=total
 ref call withIndex @127:35-127:44 in=total recv=shapes rtype=List
-ref write sum @128:9-128:12 in=total
 ref call double @128:16-128:22 in=total
 ref call scaled @128:23-128:29 in=total
 ref call forEach @130:11-130:18 in=total recv=extra rtype=Array
-ref write sum @130:21-130:24 in=total
 ref call abs @130:28-130:31 in=total
 ref call doubled @130:35-130:42 in=total recv=it
 ref call firstOrNull @131:40-131:51 in=total recv=shapes rtype=List

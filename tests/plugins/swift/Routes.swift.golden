@@ -41,7 +41,6 @@ ref call UserRepo @22:21-22:29 in=UserController.show
 ref call find @23:19-23:23 in=UserController.show recv=fresh rtype=UserRepo
 ref call find @24:21-24:25 in=UserController.show recv=repo rtype=UserRepo
 ref type User @27:24-27:28 in=UserController.audit
-ref write count @29:9-29:14 in=UserController.audit
 ref call show @30:13-30:17 in=UserController.audit
 ref type Application @34:20-34:31 in=routes
 ref call UserController @35:17-35:31 in=routes

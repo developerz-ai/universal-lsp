@@ -28,7 +28,8 @@ return {
     outline = "queries/outline.scm",
   },
 
-  receivers = { unseen_names = "candidates" },
+  -- A class's methods are in scope bare in its default definitions.
+  receivers = { implicit_self = true, unseen_names = "candidates" },
 
   imports = {
     nodes = { "import" },

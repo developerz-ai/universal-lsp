@@ -23,7 +23,8 @@ return {
     outline = "queries/outline.scm",
   },
 
-  receivers = { unseen_names = "candidates" },
+  -- A bare `helper()` or `count` in a method is the class's own (implicit `self`).
+  receivers = { implicit_self = true, unseen_names = "candidates" },
 
   extraction = {
     keywords = { { token = "static", modifiers = { "static" } } },

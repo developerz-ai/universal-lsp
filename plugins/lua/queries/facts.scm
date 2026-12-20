@@ -20,6 +20,8 @@
       name: (identifier) @_r (#eq? @_r "require")
       arguments: (arguments . (string content: (string_content) @import.source)))))) @import
 (assignment_statement (variable_list name: (identifier) @name)) @reference.write
+; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
+(assignment_statement (variable_list name: (identifier) @reference.local))
 
 ; busted.
 (function_call

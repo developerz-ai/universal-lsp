@@ -53,6 +53,8 @@
 ((assignment
   (directly_assignable_expression . (simple_identifier) @name .)) @reference.write
   (#not-eq? @name "field"))
+; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
+(assignment (directly_assignable_expression . (simple_identifier) @reference.local .))
 ((assignment
   (directly_assignable_expression . (simple_identifier) @name .)) @reference.write
   (#eq? @name "field")

@@ -204,17 +204,25 @@ function instanceMethod(symbol: string): string | null {
 /** `[class, name]` of an instance variable's symbol (`…C#\`@x\`.`), or null. */
 const ivar = (symbol: string) => /^(.*#)`(@[^`]+)`\.$/.exec(symbol)?.slice(1, 3) ?? null;
 
-/** The class `cls` (`…C#`) inherits from, by the reference SCIP records after its `<`. */
+/**
+ * The class `cls` (`…C#`) inherits from: the reference SCIP records at the last name of
+ * the constant path after its `<`. `< Rack::Response` records `Rack#` then
+ * `Rack#Response#`; the class is the one at `Response`. Any other superclass expression
+ * (`< Struct.new(:a)`) names no class here, and nothing after the path counts.
+ */
 function superclassOf(scip: ScipText, cls: string): string | null {
   const def = scip.defs.get(cls)?.[0];
   const line = def && scip.lines(def.path)[def.line];
-  const after = line && /^\s*class\s[^<]*<(.*)$/.exec(line)?.[1];
-  if (!def || !after) return null;
-  const named = scip
-    .onLine(def.path, def.line)
-    .filter((o) => !o.def && o.symbol.endsWith('#') && o.rest.length <= after.length);
-  // `< Rack::Response` records `Rack#` then `Rack#Response#`: the last one is the class.
-  return named.sort((a, b) => a.rest.length - b.rest.length)[0]?.symbol ?? null;
+  const path =
+    line && /^\s*class\s[^<]*<\s*((?:::)?(?:[A-Z]\w*::)*)([A-Z]\w*)(?![\w.(:])/.exec(line);
+  if (!def || !line || !path) return null;
+  // Where the last name starts, as `rest` (the line from the occurrence on) measures it.
+  const last = line.length - (path.index + path[0].length - (path[2] as string).length);
+  return (
+    scip
+      .onLine(def.path, def.line)
+      .find((o) => !o.def && o.symbol.endsWith('#') && o.rest.length === last)?.symbol ?? null
+  );
 }
 
 /**

@@ -330,6 +330,46 @@ describe('scoreEdges', () => {
     expect(wrong.map((w) => w.example)).toEqual([expect.stringContaining('Other::call')]);
   });
 
+  it('takes the superclass from the inheritance expression alone, not a class later on its line', () => {
+    const source = new Map([
+      [
+        'base.rb',
+        'class Base\n  def initialize(app); @app = app; end\nend\n' +
+          'class Other\n  def initialize(app); @app = app; end\nend\n',
+      ],
+      ['sub.rb', 'class Sub < Base; Other.new(1)\n  def call; @app.call; end\nend\n'],
+    ]);
+    const idx: ScipIndex = {
+      documents: [
+        doc('base.rb', [
+          occ(0, 6, 'rb p Base#', 1, 10),
+          occ(1, 23, 'rb p Base#`@app`.', 1, 27),
+          occ(3, 6, 'rb p Other#', 1, 11),
+          occ(4, 23, 'rb p Other#`@app`.', 1, 27),
+        ]),
+        doc('sub.rb', [
+          occ(0, 6, 'rb p Sub#', 1, 9),
+          occ(0, 12, 'rb p Base#', 0, 16),
+          occ(0, 18, 'rb p Other#', 0, 23),
+          occ(1, 12, 'rb p Sub#`@app`.', 0, 16),
+        ]),
+      ],
+    };
+    const g = {
+      nodes: new Map(
+        [
+          node(0, 'field', 'Base::@app', 'base.rb', 2),
+          node(1, 'field', 'Other::@app', 'base.rb', 5),
+          node(2, 'method', 'Sub::call', 'sub.rb', 2),
+        ].map((n) => [n.id, n]),
+      ),
+      edges: [edge(2, 0, 'reads'), edge(2, 1, 'reads')],
+    };
+    const { scores, wrong } = scoreEdges(g, new ScipText(idx, 'utf-8', source));
+    expect(scores.certain.adjustments.inherited_ivar).toBe(1);
+    expect(wrong.map((w) => w.example)).toEqual([expect.stringContaining('-> Other::@app')]);
+  });
+
   // hono: `opt?.fetch` on `ClientRequestOptions = { fetch?: … } & (…)`. scip-typescript
   // makes a member of a type literal a local of its own file, so the reading file names it
   // with a local of its own that it never defines.

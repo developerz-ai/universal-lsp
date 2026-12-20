@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 
@@ -47,18 +48,18 @@ std::string Lookup::elixir_module(std::string_view text, std::uint32_t enclosing
     const auto rest = text.substr(first.size());
     // `alias` and a nested `defmodule` both bind the name from where they stand
     // to the end of their block: of those that do, the last one is meant.
-    const auto& imports = facts_.imports;
     std::uint32_t from = 0;
     std::string whole(first);
     auto alias = extract::kNone;
-    for (const auto row : self_.imports_by_name.find(consult(first))) {
-        const auto begin = imports.range[row].bytes.begin;
-        const auto until = imports.visible_until[row];
-        if (begin >= from && begin < at_ && (until == extract::kNone || at_ < until)) {
-            from = begin;
-            alias = row;
+    const auto before = at_ == 0 ? 0 : at_ - 1;
+    self_.scoped_imports.around(consult(first), before, [&](const auto& entry) {
+        if (entry.begin >= at_ || (entry.end != extract::kNone && at_ >= entry.end)) {
+            return true;
         }
-    }
+        from = entry.begin;
+        alias = entry.row;
+        return false;
+    });
     if (alias != extract::kNone) {
         // `alias S.Repo` after `alias Shop, as: S`: its own first segment is
         // read where it stands. Each one read stands before the last.
@@ -87,6 +88,42 @@ std::string Lookup::elixir_module(std::string_view text, std::uint32_t enclosing
         }
     }
     return whole + std::string(rest);
+}
+
+void Lookup::elixir_imports(std::vector<ImportResolution>& imports) {
+    if (self_.language != "elixir") {
+        return;
+    }
+    const auto here = at_;
+    const auto& defs = facts_.defs;
+    // Both tables are in document order: one walk knows the modules around each.
+    std::vector<std::uint32_t> open;
+    std::uint32_t next = 0;
+    for (std::uint32_t row = 0; row < imports.size(); ++row) {
+        const auto spec = facts_.str(facts_.imports.spec[row]);
+        at_ = facts_.imports.range[row].bytes.begin;
+        for (; next < defs.size() && defs.range[next].bytes.begin <= at_; ++next) {
+            ++ws_.candidates_examined;
+            if (module_kind(defs.kind[next])) {
+                open.push_back(next);
+            }
+        }
+        while (!open.empty() && defs.range[open.back()].bytes.end <= at_) {
+            open.pop_back();
+        }
+        const auto around = open.empty() ? extract::kNone : open.back();
+        const auto whole = elixir_module(spec, around);
+        if (whole == spec) {
+            continue;
+        }
+        consult(whole); // as watch_import does
+        consult(std::string_view(whole).substr(whole.rfind('.') + 1));
+        const auto meant = detail::resolve_elixir(
+            {.language = self_.language, .importer = {}, .spec = whole, .bound = {}}, ws_);
+        imports[row].targets = meant.targets;
+        imports[row].external = meant.external;
+    }
+    at_ = here;
 }
 
 Outcome Lookup::elixir_named(const std::string& qualified, RefContext context) {

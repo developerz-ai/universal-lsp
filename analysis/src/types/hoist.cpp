@@ -1,0 +1,167 @@
+// The names a block declares, known before any of it is read: its functions
+// and types, and whether each is still that where it is read.
+#include "generator.hpp"
+
+#include <algorithm>
+#include <optional>
+
+namespace ulsp::analysis::types::detail {
+
+Sym Generator::declare_nominal(TSNode name, bool generic) {
+    const auto spelling = text(name);
+    const bool own = generic && (spelling == rules_.array_type || spelling == rules_.promise_type);
+    if (!rules_.nested_types.empty()) {
+        return store_.intern(
+            type_path(spelling, owners_.empty() ? std::string_view{} : owners_.back()));
+    }
+    if (rules_.style == Style::lua || (scopes_.size() == 1 && !own)) {
+        return store_.intern(spelling);
+    }
+    auto& declarations = scopes_.back().nominals;
+    if (const auto existing = declarations.find(spelling); existing != declarations.end()) {
+        return existing->second; // reuse the hoisted identity; TS interfaces can merge
+    }
+    const auto scoped = store_.scoped_name(spelling, ts_node_start_byte(name));
+    declarations.emplace(std::string(spelling), scoped);
+    return scoped;
+}
+
+bool Generator::callable_companion(TSNode n, const NodeRule& r) {
+    if (rules_.style != Style::kotlin) {
+        return false;
+    }
+    for (const auto m : named(field(n, r.body))) {
+        const auto* mr = rule(m); // `companion object { operator fun invoke() = ... }`
+        if (mr == nullptr || mr->role != Role::class_ || !ts_node_is_null(field(m, mr->name))) {
+            continue;
+        }
+        for (const auto body : named(m)) {
+            for (const auto f : named(body)) {
+                const auto* fr = rule(f);
+                if (fr != nullptr && fr->role == Role::function &&
+                    text(field(f, fr->name)) == "invoke") {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+StringMap<std::uint32_t> Generator::assigned_names(TSNode block) {
+    StringMap<std::uint32_t> out;
+    const auto add = [&](TSNode target) {
+        if (const auto* r = rule(target); r != nullptr && r->role == Role::identifier) {
+            auto& last = out[std::string(text(target))];
+            last = std::max(last, ts_node_start_byte(target));
+        }
+    };
+    std::vector<TSNode> pending = named(block);
+    while (!pending.empty() && !cancelled()) {
+        const auto n = pending.back();
+        pending.pop_back();
+        const auto* r = rule(n);
+        const std::string_view type = ts_node_type(n);
+        if (type.starts_with("import")) { // `except ImportError: class Repo: ...`
+            // What it binds alone: `pkg` of `import pkg.sub`, `m` of `import x as m`,
+            // nothing of the `pkg` in `from pkg import f`.
+            const auto from = field(n, "module_name");
+            for (const auto c : named(n)) {
+                if (ts_node_eq(c, from)) {
+                    continue;
+                }
+                const auto alias = field(c, "alias");
+                const auto parts = named(c);
+                add(!ts_node_is_null(alias) ? alias : parts.empty() ? c : parts.front());
+            }
+        } else if (r == nullptr || r->role == Role::scope) {
+            const auto inner = named(n);
+            pending.insert(pending.end(), inner.begin(), inner.end());
+        } else if (r->role == Role::binding) {
+            add(field(n, r->name));
+            for (const auto part : named(field(n, r->name))) {
+                add(part); // `Repo, other = pair`
+            }
+        } else if (r->role == Role::declares) {
+            add(field(n, r->name));
+            const auto inner = named(n);
+            pending.insert(pending.end(), inner.begin(), inner.end());
+        }
+    }
+    return out;
+}
+
+void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
+    // Python: every block under try, except, else, finally, with, for, while
+    // and if is its function's scope, however deep.
+    const bool python = rules_.style == Style::python;
+    if ((depth > 2 && !python) || rules_.self_calls) {
+        return; // methods and constants are no names of a scope there
+    }
+    if (too_deep(depth) || cancelled()) {
+        return; // no deeper than the walk reads
+    }
+    Assigned here{.block = block};
+    auto& around = assigned == nullptr ? here : *assigned;
+    // Where the block last binds the name otherwise, or nothing.
+    const auto bound = [&](TSNode name) -> std::optional<std::uint32_t> {
+        if (!python) {
+            return std::nullopt; // a declared name is not assigned there
+        }
+        if (!around.names) {
+            around.names = assigned_names(around.block);
+        }
+        const auto at = around.names->find(text(name));
+        return at == around.names->end() ? std::nullopt : std::optional{at->second};
+    };
+    const auto seen = [&](TSNode name, TermId type) {
+        return bound(name) ? store_.unknown() : type;
+    };
+    for (const auto c : named(block)) {
+        const auto* r = rule(c);
+        if (r == nullptr || (python && r->role == Role::declares)) {
+            hoist(c, depth + 1, &around); // through wrappers: `export function f`
+            continue;
+        }
+        const auto name = field(c, r->name);
+        const auto* nr = rule(name);
+        if (ts_node_is_null(name) || (nr != nullptr && nr->role == Role::member)) {
+            continue;
+        }
+        if (r->role == Role::function && !ts_node_is_null(field(c, r->object))) {
+            continue; // a method of its receiver's type, no name of this scope
+        }
+        const auto existing = scopes_.back().names.find(text(name));
+        const bool known = existing != scopes_.back().names.end();
+        if (r->role == Role::function && known) {
+            existing->second.overloaded = existing->second.overloaded || existing->second.constant;
+        } else if (r->role == Role::function) {
+            // One level deeper than here: the function's own variables are
+            // generalized when its body is done (named_function).
+            declare(text(name), {.type = seen(name, store_.fresh_var(solver_.level() + 1)),
+                                 .annotated = false,
+                                 .scheme = std::nullopt,
+                                 .arity = kNoId});
+        } else if (r->role == Role::class_ && !alias(c, *r)) {
+            const bool function = known && !existing->second.constant;
+            const auto type = store_.statics(
+                declare_nominal(name, !ts_node_is_null(field(c, r->type_parameters))));
+            // `import other as Store` then `class Store`: the class from its
+            // statement on, when nothing binds the name after it and it runs
+            // whenever the block does.
+            if (const auto last = bound(name);
+                last && depth == 0 && *last < ts_node_start_byte(c)) {
+                scopes_.back().rebinds.insert_or_assign(std::string(text(name)),
+                                                        ts_node_start_byte(c));
+            }
+            declare(text(name), {.type = seen(name, type),
+                                 .annotated = true,
+                                 .scheme = std::nullopt,
+                                 .arity = kNoId,
+                                 .constant = true, // read in an isolated body too (PHP)
+                                 .overloaded = function || callable_companion(c, *r)});
+        }
+    }
+}
+
+} // namespace ulsp::analysis::types::detail

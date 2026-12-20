@@ -44,7 +44,7 @@ ulsp_add_test(analysis_file_facts_golden_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_file_facts_test
-    SOURCES file_facts_test.cpp code_spans_test.cpp injections_test.cpp
+    SOURCES file_facts_test.cpp code_spans_test.cpp injections_test.cpp nested_spans_test.cpp
     LINK    ulsp::analysis)
 
 # Ordinary Swift compiler-directive inputs at the scanner's keyword boundary.
@@ -82,18 +82,30 @@ ulsp_add_test(analysis_random_saves_test
 target_compile_definitions(analysis_random_saves_test PRIVATE
     ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
+ulsp_add_test(analysis_routes_test
+    SOURCES routes_test.cpp routes_edges_test.cpp routes_forms_test.cpp route_patterns_test.cpp
+            rails_routes_test.cpp routes_reads_test.cpp routes_frameworks_test.cpp
+            routes_budget_test.cpp routes_more_test.cpp
+    LINK    ulsp::analysis)
+
 ulsp_add_test(analysis_resolve_test
     SOURCES resolve_test.cpp resolve_language_test.cpp resolve_java_test.cpp resolve_cpp_namespace_review_test.cpp
             resolve_cpp_using_test.cpp resolve_cpp_using_extra_test.cpp resolve_cpp_lookup_test.cpp
             resolve_cpp_overloads_test.cpp resolve_cpp_entity_test.cpp
             resolve_cpp_class_names_test.cpp
             resolve_cpp_doubt_test.cpp resolve_cpp_visits_test.cpp
-            resolve_cpp_includes_test.cpp resolve_inheritance_test.cpp
-            resolve_unseen_names_test.cpp capture_vocabulary_test.cpp
+            resolve_cpp_includes_test.cpp resolve_cpp_scopes_test.cpp resolve_inheritance_test.cpp
+            resolve_unseen_names_test.cpp resolve_rust_test.cpp capture_vocabulary_test.cpp
+            resolve_rust_uses_test.cpp resolve_rust_items_test.cpp import_scopes_test.cpp
+            resolve_rust_doubt_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
+            resolve_ruby_constants_test.cpp
             resolve_inherited_test.cpp resolve_swift_test.cpp resolve_csharp_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp locals_test.cpp
-            language_names_test.cpp known_limits_test.cpp
+            language_names_test.cpp known_limits_test.cpp resolve_member_or_else_test.cpp
+            scoped_rows_test.cpp import_bindings_test.cpp
+            resolve_type_parameters_test.cpp
+            resolve_cpp_receivers_test.cpp resolve_cpp_receiver_doubt_test.cpp
     LINK    ulsp::analysis)
 
 # Every object of the library in one link: a second definition of any function
@@ -130,7 +142,10 @@ endforeach()
 ulsp_add_test(analysis_types_solver_test
     SOURCES types/solver_test.cpp types/solver_conflict_test.cpp types/infer_test.cpp
             types/generics_test.cpp types/python_test.cpp types/diagnostics_test.cpp
-            types/go_test.cpp types/java_test.cpp types/rust_test.cpp
+            types/go_test.cpp types/java_test.cpp types/rust_test.cpp types/ruby_test.cpp
+            types/csharp_test.cpp types/kotlin_test.cpp types/php_test.cpp
+            types/limits_test.cpp types/proof_test.cpp types/paths_test.cpp types/parameters_test.cpp
+            types/extensions_test.cpp
             types/builtin_rules_test.cpp types/rule_index_test.cpp types_inference_test.cpp
     LINK    ulsp::analysis)
 
@@ -143,7 +158,7 @@ target_compile_definitions(analysis_types_golden_test PRIVATE
 # Receiver typing in resolution: golden edges for types/projects/, and the
 # candidate -> certain gain over Tier 2 pinned (no certain edge lost).
 ulsp_add_test(analysis_types_receiver_test
-    SOURCES types/receiver_test.cpp
+    SOURCES types/receiver_test.cpp types/gain_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_types_receiver_test PRIVATE
     ULSP_TYPES_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/types/projects"
@@ -168,13 +183,14 @@ ulsp_add_test(analysis_incremental_facts_test
 # Hostile input for every compiled-in language: malformed, deeply nested, not
 # UTF-8, CRLF, astral-plane, truncated, mutated. No crash, well-formed facts.
 ulsp_add_test(analysis_robustness_test
-    SOURCES robustness_test.cpp facts_bounds_test.cpp
+    SOURCES robustness_test.cpp facts_bounds_test.cpp scope_walks_test.cpp
     LINK    ulsp::analysis)
 # Patterns that start at the root run apart from the rest: same matches;
 # a leading run of siblings is read off the tree, not matched: same matches;
 # and a node's parent comes off a cursor instead of a walk from the root: same parent.
 ulsp_add_test(analysis_rooted_patterns_test
     SOURCES rooted_patterns_test.cpp leading_runs_test.cpp parent_cache_test.cpp
+            type_parameter_lists_test.cpp
     LINK    ulsp::analysis)
 # Extraction work grows with a run of comment lines, not with its square:
 # tree-sitter's child reads counted through the linker (GNU ld's --wrap).
@@ -192,6 +208,8 @@ foreach(_suite analysis_incremental_facts_test analysis_robustness_test
     target_compile_definitions(${_suite} PRIVATE
         ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endforeach()
+target_compile_definitions(analysis_rooted_patterns_test PRIVATE
+    ULSP_PLUGIN_SAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/../plugins")
 
 # Compiling queries on many workers at once: the tsan lane's subject.
 ulsp_add_test(analysis_query_concurrency_test
@@ -220,7 +238,8 @@ add_executable(analysis_search_bench search_bench.cpp)
 target_link_libraries(analysis_search_bench PRIVATE ulsp::analysis ulsp_warnings ulsp_sanitizers)
 
 # libFuzzer targets: bytes x language id -> extract (fuzz_extract); random
-# constraint sets and TS/Lua sources -> Tier 3 (fuzz_types). No crash, bounded time.
+# constraint sets and sources of every language with type rules -> Tier 3
+# (fuzz_types). No crash, bounded time.
 # Clang only; configure with -DULSP_BUILD_FUZZ=ON (and ULSP_SANITIZE=address,undefined).
 if(ULSP_BUILD_FUZZ)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -229,6 +248,8 @@ if(ULSP_BUILD_FUZZ)
     endif()
     add_executable(fuzz_extract fuzz_extract.cpp)
     add_executable(fuzz_types types/fuzz_types.cpp)
+    target_compile_definitions(fuzz_types PRIVATE
+        ULSP_TYPES_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/types/fixtures")
     foreach(_fuzz fuzz_extract fuzz_types)
         target_link_libraries(${_fuzz} PRIVATE ulsp::analysis ulsp_warnings ulsp_sanitizers)
         target_compile_options(${_fuzz} PRIVATE -fsanitize=fuzzer)

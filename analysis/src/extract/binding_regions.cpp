@@ -173,6 +173,10 @@ Declared declared_in(TSNode outer, TSNode name) {
 
 } // namespace
 
+Span binding_region(TSNode outer, TSNode name) {
+    return declared_in(outer, name).region;
+}
+
 void limit_bindings(FileFacts& f, std::span<const TSNode> defs, std::span<const TSNode> refs,
                     std::span<const std::uint32_t> made_by) {
     auto& b = f.bindings;

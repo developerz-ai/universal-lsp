@@ -6,24 +6,28 @@
 
 namespace ulsp::analysis::types::detail {
 
-void Generator::declare_unknown(TSNode pattern, int depth) {
-    if (too_deep(depth) || cancelled()) {
-        return;
+void Generator::declare_unknown(TSNode pattern) {
+    // Iterative: a name too deep to declare would be read as an outer one's.
+    std::vector<TSNode> pending;
+    if (!ts_node_is_null(pattern)) {
+        pending.push_back(pattern);
     }
-    const std::string_view type = ts_node_type(pattern);
-    const auto* r = rule(pattern);
-    if ((r != nullptr && r->role == Role::identifier) ||
-        type.find("identifier") != std::string_view::npos) {
-        if (ts_node_named_child_count(pattern) == 0) {
-            declare(text(pattern), {.type = store_.unknown(),
-                                    .annotated = true,
-                                    .scheme = std::nullopt,
-                                    .arity = kNoId});
-            return;
+    while (!pending.empty() && !cancelled()) {
+        const auto n = pending.back();
+        pending.pop_back();
+        const std::string_view type = ts_node_type(n);
+        const auto* r = rule(n);
+        const bool name = r != nullptr && r->role == Role::identifier;
+        if (name || (type.find("identifier") != std::string_view::npos &&
+                     ts_node_named_child_count(n) == 0)) {
+            declare(text(n), {.type = store_.unknown(),
+                              .annotated = true,
+                              .scheme = std::nullopt,
+                              .arity = kNoId});
+            continue;
         }
-    }
-    for (const auto c : named(pattern)) {
-        declare_unknown(c, depth + 1);
+        const auto inner = named(n);
+        pending.insert(pending.end(), inner.rbegin(), inner.rend());
     }
 }
 
@@ -32,16 +36,31 @@ std::vector<TSNode> Generator::declarators(TSNode n, const NodeRule& r) {
     if (!index_.declarator_rows() || r.names.empty() || !r.values.empty()) {
         return out;
     }
-    for (const auto c : named(n)) {
+    const auto cut = r.names.rfind('/'); // C# `variable_declaration/variable_declarator`
+    const bool below = cut != std::string::npos;
+    const auto names = std::string_view(r.names).substr(below ? cut + 1 : 0);
+    for (const auto c : named(below ? part(n, std::string_view(r.names).substr(0, cut)) : n)) {
         const auto* cr = rule(c);
-        if (ts_node_type(c) == r.names && cr != nullptr && cr->role == Role::binding) {
+        if (ts_node_type(c) == names && cr != nullptr && cr->role == Role::binding) {
             out.push_back(c);
         }
     }
     return out;
 }
 
-void Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherited) {
+TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherited) {
+    if (const auto name = factory_class(n); !ts_node_is_null(name)) {
+        // `Point = Struct.new(:x) do ... end`: a class, its body another file's
+        // business as much as this one's.
+        const auto sym = declare_nominal(name);
+        bodies_.push_back({.klass = sym, .self = store_.unknown()});
+        self_.push_back(store_.unknown());
+        (void)expr(field(n, r.value), depth + 1);
+        self_.pop_back();
+        bodies_.pop_back();
+        site(name, SiteKind::name, store_.statics(sym));
+        return store_.statics(sym);
+    }
     const auto under_local = [&] {
         const auto parent = ts_node_parent(n); // a walk down from the root
         return !ts_node_is_null(parent) && ts_node_type(parent) == r.local_under;
@@ -58,9 +77,9 @@ void Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherited
         const auto type =
             ts_node_is_null(note) || opaque ? store_.unknown() : annotation(note, depth + 1);
         for (const auto c : each) {
-            binding(c, *rule(c), depth + 1, opaque ? kNoId : type);
+            (void)binding(c, *rule(c), depth + 1, opaque ? kNoId : type);
         }
-        return;
+        return store_.unknown();
     }
     if (!r.names.empty()) {
         TSNode names{};
@@ -79,10 +98,10 @@ void Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherited
         }
         const auto targets = named(names);
         for (std::size_t i = 0; i < targets.size(); ++i) {
-            bind_target(targets[i], i < vs.size() ? vs[i] : kNoId, kNoId, declares, global,
-                        depth + 1);
+            (void)bind_target(targets[i], i < vs.size() ? vs[i] : kNoId, kNoId, declares, global,
+                              depth + 1);
         }
-        return;
+        return store_.unknown();
     }
     const auto target = field(n, r.name);
     const auto note = field(n, r.annotation);
@@ -90,6 +109,10 @@ void Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherited
                            : ts_node_is_null(note) ? kNoId
                                                    : annotation(note, depth + 1);
     const auto value = field(n, r.value);
+    if (ts_node_is_null(target)) { // `var (x, y) = f()`: a pattern, its row says
+        children(n, depth);
+        return store_.unknown();
+    }
     const std::uint32_t beside =
         (ts_node_is_null(note) ? 0U : 1U) + (ts_node_is_null(value) ? 0U : 1U);
     if (const auto all = holds_several(n, r, beside) ? fields(n, r.name) : std::vector<TSNode>{};
@@ -97,14 +120,27 @@ void Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherited
         // `var a, b Store`: each name has the type; values are not paired.
         (void)expr(value, depth + 1);
         for (const auto name : all) {
-            bind_target(name, kNoId, annotated == kNoId ? store_.unknown() : annotated, declares,
-                        global, depth + 1);
+            (void)bind_target(name, kNoId, annotated == kNoId ? store_.unknown() : annotated,
+                              declares, global, depth + 1);
         }
-        return;
+        return store_.unknown();
     }
     if (ts_node_is_null(value)) {
-        bind_target(target, kNoId, annotated, declares, global, depth + 1);
-        return;
+        // PHP `static $x;`, `public $x;`: null until the first write, which
+        // every write after it agrees with.
+        const auto initial = rules_.agreeing_writes && annotated == kNoId ? nil() : kNoId;
+        (void)bind_target(target, initial, annotated, declares, global, depth + 1);
+        return store_.unknown();
+    }
+    if (rules_.agreeing_writes) {
+        auto written = expr(value, depth + 1);
+        const bool compound = !r.operators.empty();
+        if (compound &&
+            std::ranges::find(r.operators, text(field(n, r.field))) == r.operators.end()) {
+            written = store_.unknown(); // `total += 1`: what `+` gives
+        }
+        const auto held = bind_target(target, written, annotated, declares, global, depth + 1);
+        return compound && held != kNoId ? held : written; // `@store ||= v` is what it holds
     }
     const auto* vr = rule(value);
     if (declares && annotated == kNoId && vr != nullptr && vr->role == Role::function &&
@@ -124,17 +160,79 @@ void Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherited
                  .arity = declare_arity(last_arity_)});
         site(target, SiteKind::name, x);
         site(target, SiteKind::def_type, result);
-        return;
+        return store_.unknown();
     }
-    bind_target(target, expr(value, depth + 1), annotated, declares, global, depth + 1);
+    (void)bind_target(target, expr(value, depth + 1), annotated, declares, global, depth + 1);
+    return store_.unknown();
 }
 
-void Generator::bind_target(TSNode target, TermId value, TermId annotated, bool declare_it,
-                            bool global, int depth) {
+TermId Generator::write_name(TSNode target, TermId value, TermId annotated, bool constant) {
+    const auto name = text(target);
+    if (constant && !rules_.nested_types.empty()) {
+        const auto it =
+            constants_.find(type_path(name, owners_.empty() ? std::string_view{} : owners_.back()));
+        if (it != constants_.end()) { // not in a method's body, where none is assigned
+            const bool first = slots_[slot_index_.find(it->second)->second].values.empty();
+            write(it->second, value, target, "assignment");
+            site(target, SiteKind::name, it->second);
+            if (first) {
+                site(target, SiteKind::def_type, it->second);
+                site(target, SiteKind::declared, it->second);
+            }
+            return it->second;
+        }
+    }
+    if (const auto* existing = lookup(name); existing != nullptr) {
+        write(existing->type, value, target, "assignment");
+        site(target, SiteKind::name, existing->type);
+        return existing->type;
+    }
+    const auto type = annotated == kNoId ? open_slot() : annotated;
+    write(type, value, target, "assignment");
+    declare(name, {.type = type,
+                   .annotated = true,
+                   .scheme = std::nullopt,
+                   .arity = kNoId,
+                   .constant = constant});
+    site(target, SiteKind::name, type);
+    site(target, SiteKind::def_type, type);
+    if (annotated == kNoId) {
+        site(target, SiteKind::declared, type);
+    }
+    return type;
+}
+
+TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, bool declare_it,
+                              bool global, int depth) {
     if (ts_node_is_null(target)) {
-        return;
+        return kNoId;
     }
     const auto* tr = rule(target);
+    if (rules_.agreeing_writes) {
+        if (tr != nullptr && tr->role == Role::identifier) {
+            return write_name(target, value, annotated, tr->constant);
+        }
+        if (tr != nullptr && tr->role == Role::member && tr->object.empty()) {
+            const auto variable = own_variable(target);
+            if (variable != kNoId) {
+                write(variable, value, target, "member.write");
+                site(target, SiteKind::name, variable);
+                site(target, SiteKind::def_type, variable);
+            } else if (!bodies_.empty()) { // in a block: whose variable is not known
+                for (const bool is_static : {false, true}) {
+                    write(member_slot(bodies_.back().klass, text(target), is_static),
+                          store_.unknown(), target, "member.write");
+                }
+            }
+            return variable;
+        }
+        if (tr != nullptr && tr->role == Role::declares) {
+            overwrite_unknown(target, depth); // `a, @b = pair`
+        } else {
+            (void)expr(target, depth + 1); // `item.price = 1`, `list[0] = 1`
+        }
+        return kNoId;
+    }
     if (tr != nullptr && tr->role == Role::identifier) {
         const auto name = text(target);
         auto* existing = declare_it ? nullptr : lookup(name);
@@ -152,7 +250,7 @@ void Generator::bind_target(TSNode target, TermId value, TermId annotated, bool 
                 }
             }
             site(target, SiteKind::name, existing->type);
-            return;
+            return kNoId;
         }
         const auto x = store_.fresh_var(solver_.level());
         if (annotated != kNoId) {
@@ -175,7 +273,7 @@ void Generator::bind_target(TSNode target, TermId value, TermId annotated, bool 
         if (annotated == kNoId) {
             site(target, SiteKind::declared, x);
         }
-        return;
+        return kNoId;
     }
     if (tr != nullptr && tr->role == Role::member) {
         const auto object = expr(field(target, tr->object), depth + 1);
@@ -191,20 +289,15 @@ void Generator::bind_target(TSNode target, TermId value, TermId annotated, bool 
                          .why = why(target, "member.write")});
         }
         const auto read = store_.fresh_var(solver_.level());
-        solver_.add({.kind = ConstraintKind::member_read,
-                     .a = object,
-                     .b = read,
-                     .member = name,
-                     .first = 0,
-                     .count = 0,
-                     .why = why(target, "member")});
+        solver_.add_read(object, name, read, why(target, "member"));
         site(property, SiteKind::receiver, object);
         site(property, SiteKind::member, read);
-        return;
+        return kNoId;
     }
     // A pattern (destructuring, `a, b = ...`): its names, declared or
     // assigned, have no known type from here on.
-    declare_unknown(target, depth);
+    declare_unknown(target);
+    return kNoId;
 }
 
 void Generator::comprehension(TSNode n, const NodeRule& r, int depth) {
@@ -233,7 +326,7 @@ void Generator::comprehension(TSNode n, const NodeRule& r, int depth) {
     push_scope({});
     for (const auto clause : clauses) {
         if (loop(clause)) {
-            declare_unknown(field(clause, r.name), depth + 1);
+            declare_unknown(field(clause, r.name));
         }
     }
     for (const auto clause : clauses) {
@@ -259,11 +352,16 @@ void Generator::scope(TSNode n, const NodeRule& r, int depth) {
     const auto value = field(n, r.value);
     const auto last = field(n, r.body);
     const auto own = r.names.empty() ? field(n, r.name) : TSNode{};
+    // A block given to a call in a class body runs on whatever that call says.
+    const bool other_self = rules_.self_calls && fns_.empty() && !self_.empty();
+    if (other_self) {
+        self_.push_back(store_.unknown());
+    }
     push_scope({});
     if (!r.names.empty()) {
         for (const auto c : named(n)) {
             if (std::string_view(ts_node_type(c)) == r.names) {
-                declare_unknown(field(c, r.name), depth);
+                declare_unknown(field(c, r.name));
             }
         }
     }
@@ -271,11 +369,14 @@ void Generator::scope(TSNode n, const NodeRule& r, int depth) {
     if (ts_node_is_null(last) && ts_node_is_null(own)) {
         children(n, depth);
         pop_scope();
+        if (other_self) {
+            self_.pop_back();
+        }
         return;
     }
     bool pending = !ts_node_is_null(own);
     if (pending && ts_node_is_null(value)) {
-        declare_unknown(own, depth);
+        declare_unknown(own);
         pending = false;
     }
     std::vector<TSNode> after;
@@ -290,7 +391,7 @@ void Generator::scope(TSNode n, const NodeRule& r, int depth) {
             after.push_back(c);
         }
         if (pending && ts_node_eq(c, value)) {
-            declare_unknown(own, depth);
+            declare_unknown(own);
             pending = false;
         }
         inside = inside && !ts_node_eq(c, last);
@@ -316,8 +417,9 @@ void Generator::declares(TSNode n, const NodeRule& r, int depth) {
         visit(value, depth + 1);
     }
     // With `body`, the names are in force there only, in a scope of its own;
-    // whatever else the node holds is read outside it.
-    const bool scoped = !ts_node_is_null(body);
+    // whatever else the node holds is read outside it. An empty body may be no
+    // node at all (Kotlin `catch (e: E) { }`): the names still end here.
+    const bool scoped = !r.body.empty();
     if (scoped) {
         for (const auto c : named(n)) {
             if (!part(c) && !listed(c) && !ts_node_eq(c, body)) {
@@ -326,16 +428,30 @@ void Generator::declares(TSNode n, const NodeRule& r, int depth) {
         }
         push_scope({});
     }
+    if (r.assign) {
+        // `for x in all`, `rescue => e`: names of the scope around, written to.
+        if (ts_node_is_null(target)) {
+            overwrite_unknown(n, depth);
+            return;
+        }
+        overwrite_unknown(target, depth);
+        for (const auto c : named(n)) {
+            if (!part(c)) {
+                visit(c, depth + 1);
+            }
+        }
+        return;
+    }
     const auto* tr = rule(target);
     if (!ts_node_is_null(note) && tr != nullptr && tr->role == Role::identifier) {
         // `for (Store each : all)`: the name has the type it is declared with.
-        bind_target(target, kNoId, annotation(note, depth + 1), true, false, depth + 1);
+        (void)bind_target(target, kNoId, annotation(note, depth + 1), true, false, depth + 1);
     } else if (!ts_node_is_null(target)) {
-        declare_unknown(target, depth);
+        declare_unknown(target);
     }
     for (const auto c : named(n)) {
         if (listed(c)) {
-            declare_unknown(c, depth);
+            declare_unknown(c);
         } else if (scoped ? ts_node_eq(c, body) : !part(c)) {
             visit(c, depth + 1);
         }

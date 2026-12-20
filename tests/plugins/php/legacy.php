@@ -8,7 +8,9 @@ function shop_debug(): bool
 {
     return SHOP_DEBUG;
 }
+
+define("QUOTED", 2);
+define(value: 3, constant_name: "NAMED");
 define(constant_name: 'SIZE', value: 3);
-define("MODE", 'x');
-define(constant_name: "LIMIT", value: 3);
-define("PREFIX_$x", 1);
+define("SHOP_{$part}", 4);
+define(value: "NOT_A_NAME", case_insensitive: true);

@@ -33,7 +33,7 @@
 ; use Shop\Money\Amount; — a class the autoloader finds, not a file. Each
 ; clause is its own import (`use A, B;`); `use X\Route as R;` binds R; a bare
 ; `use Foo;` is a global class (composer's "" prefix may map it). Left out:
-; `use function` / `use const` (PSR-4 autoloads classes only).
+; `use const`.
 (namespace_use_declaration
   (namespace_use_clause
     !type . (qualified_name (name) @import.name .) @import.source .) @import)
@@ -53,6 +53,39 @@
       !type . (qualified_name (name) @import.name .) @import.source .) @import
     (namespace_use_clause
       !type . [(name) (qualified_name)] @import.source
+      alias: (name) @import.name) @import]))
+; use function Shop\area, Shop\{first, second as other}; — found by the name a
+; file declares, not by PSR-4, which autoloads classes only.
+(namespace_use_declaration
+  (namespace_use_clause
+    type: "function" . (qualified_name (name) @import.name .) @import.source .) @import)
+(namespace_use_declaration
+  (namespace_use_clause
+    type: "function" . (name) @import.source @import.name .) @import)
+(namespace_use_declaration
+  (namespace_use_clause
+    type: "function" . [(name) (qualified_name)] @import.source
+    alias: (name) @import.name) @import)
+(namespace_use_declaration
+  type: "function"
+  (namespace_name) @import.prefix
+  body: (namespace_use_group [
+    (namespace_use_clause . (name) @import.source @import.name .) @import
+    (namespace_use_clause
+      . (qualified_name (name) @import.name .) @import.source .) @import
+    (namespace_use_clause
+      . [(name) (qualified_name)] @import.source
+      alias: (name) @import.name) @import]))
+; use Shop\{Item, function open as load}; — a group of classes with a function in it.
+(namespace_use_declaration
+  !type
+  (namespace_name) @import.prefix
+  body: (namespace_use_group [
+    (namespace_use_clause type: "function" . (name) @import.source @import.name .) @import
+    (namespace_use_clause
+      type: "function" . (qualified_name (name) @import.name .) @import.source .) @import
+    (namespace_use_clause
+      type: "function" . [(name) (qualified_name)] @import.source
       alias: (name) @import.name) @import]))
 
 ; `__construct(private Repo $repo)` declares the property too.
@@ -81,31 +114,6 @@
   arguments: (arguments
     . (argument [(string (string_content) @name) (encapsed_string . (string_content) @name .)])
     . (argument [(anonymous_function) (arrow_function)]))) @test.suite
-
-; Routes. Laravel: Route::get('/users/{id}', ...); Symfony: #[Route('/users')].
-(scoped_call_expression
-  scope: (name) @_r (#eq? @_r "Route")
-  name: (name) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "any" "options" "view"
-                                   "redirect" "resource" "apiResource")
-  arguments: (arguments . (argument [(string) (encapsed_string . (string_content) .)] @literal.route)))
-; Route::middleware('auth')->get('/users', ...), one or two calls deep.
-(member_call_expression
-  object: [
-    (scoped_call_expression scope: (name) @_r)
-    (member_call_expression object: (scoped_call_expression scope: (name) @_r))
-  ]
-  (#eq? @_r "Route")
-  name: (name) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "any" "options" "view"
-                                 "redirect" "resource" "apiResource")
-  arguments: (arguments . (argument [(string) (encapsed_string . (string_content) .)] @literal.route)))
-; Route::match(['get', 'post'], '/users', ...): the path is the second argument.
-(scoped_call_expression
-  scope: (name) @_r (#eq? @_r "Route")
-  name: (name) @_v (#eq? @_v "match")
-  arguments: (arguments . (argument) . (argument [(string) (encapsed_string . (string_content) .)] @literal.route)))
-(attribute
-  [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
-  parameters: (arguments . (argument [(string) (encapsed_string . (string_content) .)] @literal.route)))
 
 ; Environment variables: getenv('X'), env('X') (Laravel), $_ENV['X'].
 (function_call_expression
@@ -146,29 +154,345 @@
 ; a global constant. After a `namespace` statement (`@_ns` is there) or with a
 ; namespace in the string the constant is not the enclosing namespace's, which
 ; is where a definition would be put: none then. With named arguments
-; (`define(value: 'red', constant_name: 'COLOR')`) the first is not the name:
-; `constant_name:` is, in any position (the second pattern).
+; (`define(value: 'red', constant_name: 'COLOR')`) the name is `constant_name`,
+; wherever it stands. A function name is any case (`DEFINE(...)`); after a
+; `use function` that binds `define` (`use function Vendor\noop as define`,
+; `use function Vendor\define`) it is another function: none then either. One
+; that binds another name (`use function Vendor\helper`) leaves the builtin.
 ((program
   (namespace_definition)? @_ns
+  [(namespace_use_declaration type: "function")
+   (namespace_use_declaration (namespace_use_clause type: "function"))
+   (namespace_use_declaration body: (namespace_use_group (namespace_use_clause type: "function")))]* @_fn
+  (expression_statement
+    (function_call_expression
+      function: (name) @_d
+      arguments: (arguments . (argument !name [
+        (string (string_content) @name)
+        (encapsed_string . (string_content) @name .)])))
+    @definition.constant))
+  (#match? @_d "^[dD][eE][fF][iI][nN][eE]$")
+  (#eq? @_ns "")
+  (#not-match? @_fn "[\\\\\\s,{][dD][eE][fF][iI][nN][eE]\\s*[,;}]")
+  (#not-match? @name "\\\\"))
+((program
+  (namespace_definition)? @_ns
+  [(namespace_use_declaration type: "function")
+   (namespace_use_declaration (namespace_use_clause type: "function"))
+   (namespace_use_declaration body: (namespace_use_group (namespace_use_clause type: "function")))]* @_fn
   (expression_statement
     (function_call_expression
       function: (name) @_d
       arguments: (arguments
-        . (argument !name [(string (string_content) @name) (encapsed_string . (string_content) @name .)])))
+        (argument name: (name) @_key [
+          (string (string_content) @name)
+          (encapsed_string . (string_content) @name .)])))
     @definition.constant))
-  (#eq? @_d "define")
+  (#match? @_d "^[dD][eE][fF][iI][nN][eE]$")
+  (#eq? @_key "constant_name")
   (#eq? @_ns "")
+  (#not-match? @_fn "[\\\\\\s,{][dD][eE][fF][iI][nN][eE]\\s*[,;}]")
   (#not-match? @name "\\\\"))
-((program
-  (namespace_definition)? @_ns
-  (expression_statement
-    (function_call_expression
-      function: (name) @_d
-      arguments: (arguments
-        (argument name: (name) @_n
-          [(string (string_content) @name) (encapsed_string . (string_content) @name .)])))
-    @definition.constant))
-  (#eq? @_d "define")
-  (#eq? @_n "constant_name")
-  (#eq? @_ns "")
-  (#not-match? @name "\\\\"))
+
+; Routes. Laravel: Route::get('/users/{id}', [UserController::class, 'show']),
+; with a closure, an invokable class or 'UserController@show', or a handler not
+; named here (`$handler`; `C::HANDLER` too: only `::class` names a controller);
+; after one or two other calls (Route::middleware('auth')->get(...)).
+(scoped_call_expression
+  scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
+  arguments: (arguments
+    . (comment)* . (argument [(string) (encapsed_string)] @route.path)
+    . (comment)* . (argument [
+      (string) @route.action
+      (anonymous_function)
+      (arrow_function)
+      (_)
+    ])) @definition.route
+  (#set! route.text "Route"))
+(member_call_expression
+  object: [
+    (scoped_call_expression scope: (name) @_r)
+    (member_call_expression object: (scoped_call_expression scope: (name) @_r))
+  ]
+  (#eq? @_r "Route")
+  name: (name) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
+  arguments: (arguments
+    . (comment)* . (argument [(string) (encapsed_string)] @route.path)
+    . (comment)* . (argument [
+      (string) @route.action
+      (anonymous_function)
+      (arrow_function)
+      (_)
+    ])) @definition.route
+  (#set! route.text "Route"))
+(scoped_call_expression
+  scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @_v (#eq? @_v "match")
+  arguments: (arguments
+    . (comment)* . (argument (array_creation_expression (array_element_initializer (string) @route.method)))
+    . (comment)* . (argument (string) @route.path)
+    . (comment)* . (argument [
+      (string) @route.action
+      (anonymous_function)
+      (arrow_function)
+      (_)
+    ])) @definition.route
+  (#set! route.text "Route"))
+(member_call_expression
+  object: [
+    (scoped_call_expression scope: (name) @_r)
+    (member_call_expression object: (scoped_call_expression scope: (name) @_r))
+  ]
+  (#eq? @_r "Route")
+  name: (name) @_v (#eq? @_v "match")
+  arguments: (arguments
+    . (comment)* . (argument (array_creation_expression (array_element_initializer (string) @route.method)))
+    . (comment)* . (argument (string) @route.path)
+    . (comment)* . (argument [
+      (string) @route.action
+      (anonymous_function)
+      (arrow_function)
+      (_)
+    ])) @definition.route
+  (#set! route.text "Route"))
+; Only `C::class` names a controller, for a verb's or a resource's second
+; argument and Route::match's third: `C::HANDLER` is a value, and its route is
+; served by nothing named here.
+(scoped_call_expression
+  scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "head" "options" "any" "resource" "apiResource")
+  arguments: (arguments
+    . (comment)* . (argument)
+    . (comment)* . (argument [
+      (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .)
+      (array_creation_expression
+        . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .))
+        . (array_element_initializer (string) @route.action))
+    ])) @route.part
+  (#eq? @_c "class"))
+(member_call_expression
+  object: [
+    (scoped_call_expression scope: (name) @_r)
+    (member_call_expression object: (scoped_call_expression scope: (name) @_r))
+  ]
+  (#eq? @_r "Route")
+  name: (name) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "head" "options" "any" "resource" "apiResource")
+  arguments: (arguments
+    . (comment)* . (argument)
+    . (comment)* . (argument [
+      (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .)
+      (array_creation_expression
+        . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .))
+        . (array_element_initializer (string) @route.action))
+    ])) @route.part
+  (#eq? @_c "class"))
+(scoped_call_expression
+  scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @_v (#eq? @_v "match")
+  arguments: (arguments
+    . (comment)* . (argument)
+    . (comment)* . (argument)
+    . (comment)* . (argument [
+      (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .)
+      (array_creation_expression
+        . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .))
+        . (array_element_initializer (string) @route.action))
+    ])) @route.part
+  (#eq? @_c "class"))
+(member_call_expression
+  object: [
+    (scoped_call_expression scope: (name) @_r)
+    (member_call_expression object: (scoped_call_expression scope: (name) @_r))
+  ]
+  (#eq? @_r "Route")
+  name: (name) @_v (#eq? @_v "match")
+  arguments: (arguments
+    . (comment)* . (argument)
+    . (comment)* . (argument)
+    . (comment)* . (argument [
+      (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .)
+      (array_creation_expression
+        . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .))
+        . (array_element_initializer (string) @route.action))
+    ])) @route.part
+  (#eq? @_c "class"))
+; Route::view('/welcome', 'welcome') is a GET, Route::redirect('/old', '/new')
+; takes every method: a view and a destination are no function.
+(scoped_call_expression
+  scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @_v (#eq? @_v "view")
+  arguments: (arguments
+    . (comment)* . (argument [(string) (encapsed_string)] @route.path)
+    . (comment)* . (argument)) @definition.route
+  (#set! route.method "GET")
+  (#set! route.text "Route"))
+(scoped_call_expression
+  scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @_v (#any-of? @_v "redirect" "permanentRedirect")
+  arguments: (arguments
+    . (comment)* . (argument [(string) (encapsed_string)] @route.path)
+    . (comment)* . (argument)) @definition.route
+  (#set! route.text "Route"))
+; Route::resource('photos', PhotoController::class)->only(['index']): seven routes,
+; whatever names the controller (`Config::CONTROLLER`: served by none known).
+(scoped_call_expression
+  scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @_v (#eq? @_v "resource")
+  arguments: (arguments
+    . (comment)* . (argument (string) @route.path)
+    . (comment)* . (argument)) @definition.route
+  (#set! route.resources "laravel")
+  (#set! route.text "Route"))
+(member_call_expression
+  object: [
+    (scoped_call_expression scope: (name) @_r)
+    (member_call_expression object: (scoped_call_expression scope: (name) @_r))
+  ]
+  (#eq? @_r "Route")
+  name: (name) @_v (#eq? @_v "resource")
+  arguments: (arguments
+    . (comment)* . (argument (string) @route.path)
+    . (comment)* . (argument)) @definition.route
+  (#set! route.resources "laravel")
+  (#set! route.text "Route"))
+(scoped_call_expression
+  scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @_v (#eq? @_v "apiResource")
+  arguments: (arguments
+    . (comment)* . (argument (string) @route.path)
+    . (comment)* . (argument)) @definition.route
+  (#set! route.resources "laravel.api")
+  (#set! route.text "Route"))
+(member_call_expression
+  object: [
+    (scoped_call_expression scope: (name) @_r)
+    (member_call_expression object: (scoped_call_expression scope: (name) @_r))
+  ]
+  (#eq? @_r "Route")
+  name: (name) @_v (#eq? @_v "apiResource")
+  arguments: (arguments
+    . (comment)* . (argument (string) @route.path)
+    . (comment)* . (argument)) @definition.route
+  (#set! route.resources "laravel.api")
+  (#set! route.text "Route"))
+(member_call_expression
+  object: (_
+    name: (name) @_v (#any-of? @_v "resource" "apiResource")
+    arguments: (arguments) @route.part)
+  name: (name) @_o (#eq? @_o "only")
+  arguments: (arguments) @route.only)
+(member_call_expression
+  object: (_
+    name: (name) @_v (#any-of? @_v "resource" "apiResource")
+    arguments: (arguments) @route.part)
+  name: (name) @_o (#eq? @_o "except")
+  arguments: (arguments) @route.except)
+; Route::prefix('admin')->group(...), Route::group(['prefix' => 'admin'], ...),
+; Route::controller(UserController::class)->group(...).
+(member_call_expression
+  object: (scoped_call_expression
+    scope: (name) @_r (#eq? @_r "Route")
+    name: (name) @_p (#eq? @_p "prefix")
+    arguments: (arguments . (comment)* . (argument [(string) (encapsed_string)] @route.path)))
+  name: (name) @_g (#eq? @_g "group")
+  arguments: (arguments (argument (anonymous_function) @route.prefix)))
+(member_call_expression
+  object: (member_call_expression
+    object: (scoped_call_expression scope: (name) @_r (#eq? @_r "Route"))
+    name: (name) @_p (#eq? @_p "prefix")
+    arguments: (arguments . (comment)* . (argument [(string) (encapsed_string)] @route.path)))
+  name: (name) @_g (#eq? @_g "group")
+  arguments: (arguments (argument (anonymous_function) @route.prefix)))
+(member_call_expression
+  object: (member_call_expression object: (scoped_call_expression
+    scope: (name) @_r (#eq? @_r "Route")
+    name: (name) @_p (#eq? @_p "prefix")
+    arguments: (arguments . (comment)* . (argument [(string) (encapsed_string)] @route.path))))
+  name: (name) @_g (#eq? @_g "group")
+  arguments: (arguments (argument (anonymous_function) @route.prefix)))
+(member_call_expression
+  object: (scoped_call_expression
+    scope: (name) @_r (#eq? @_r "Route")
+    name: (name) @_p (#eq? @_p "controller")
+    arguments: (arguments . (comment)* . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))))
+  name: (name) @_g (#eq? @_g "group")
+  arguments: (arguments (argument (anonymous_function) @route.prefix)))
+(member_call_expression
+  object: (member_call_expression
+    object: (scoped_call_expression scope: (name) @_r (#eq? @_r "Route"))
+    name: (name) @_p (#eq? @_p "controller")
+    arguments: (arguments . (comment)* . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))))
+  name: (name) @_g (#eq? @_g "group")
+  arguments: (arguments (argument (anonymous_function) @route.prefix)))
+(member_call_expression
+  object: (member_call_expression object: (scoped_call_expression
+    scope: (name) @_r (#eq? @_r "Route")
+    name: (name) @_p (#eq? @_p "controller")
+    arguments: (arguments . (comment)* . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class")))))
+  name: (name) @_g (#eq? @_g "group")
+  arguments: (arguments (argument (anonymous_function) @route.prefix)))
+(scoped_call_expression
+  scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @_g (#eq? @_g "group")
+  arguments: (arguments
+    . (comment)* . (argument
+      (array_creation_expression
+        (array_element_initializer
+          . (string) @_k (#match? @_k "^.prefix.$")
+          . (string) @route.path)))
+    . (comment)* . (argument (anonymous_function) @route.prefix)))
+; Route::prefix('admin')->get('/users', ...), other calls between them or not.
+(member_call_expression
+  object: [
+    (scoped_call_expression
+    scope: (name) @_r (#eq? @_r "Route")
+    name: (name) @_p (#eq? @_p "prefix")
+    arguments: (arguments . (comment)* . (argument [(string) (encapsed_string)] @route.path)))
+    (member_call_expression object: (scoped_call_expression
+    scope: (name) @_r (#eq? @_r "Route")
+    name: (name) @_p (#eq? @_p "prefix")
+    arguments: (arguments . (comment)* . (argument [(string) (encapsed_string)] @route.path))))
+  ]
+  name: (name) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "head" "options" "any")
+  arguments: (arguments) @route.prefix)
+; Symfony: #[Route('/users/{id}', methods: ['GET'])] on an action, after its class's;
+; a named argument double-quoted when nothing is interpolated in it.
+(method_declaration
+  attributes: (attribute_list
+    (attribute_group
+      (attribute [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")) @definition.route))
+  (#set! route.text "Route")) @route.handler
+(attribute
+  [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
+  parameters: (arguments
+    . (comment)* . (argument !name [(string) (encapsed_string)] @route.path))) @route.part
+(attribute
+  [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
+  parameters: (arguments
+    (argument name: (name) @_k (#eq? @_k "path") [(string) (encapsed_string . (string_content) .)] @route.path))) @route.part
+(attribute
+  [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
+  parameters: (arguments
+    (argument
+      name: (name) @_k (#eq? @_k "methods")
+      [
+        (string) @route.method
+        (encapsed_string . (string_content) .) @route.method
+        (array_creation_expression
+          (array_element_initializer [(string) (encapsed_string . (string_content) .)] @route.method))
+      ]))) @route.part
+(class_declaration
+  attributes: (attribute_list
+    (attribute_group
+      (attribute
+        [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
+        parameters: (arguments
+          . (comment)* . (argument !name [(string) (encapsed_string)] @route.path)))))) @route.prefix
+(class_declaration
+  attributes: (attribute_list
+    (attribute_group
+      (attribute
+        [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
+        parameters: (arguments
+          (argument name: (name) @_k (#eq? @_k "path") [(string) (encapsed_string . (string_content) .)] @route.path)))))) @route.prefix

@@ -6,6 +6,10 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+#include <utility>
+#include <vector>
+
 namespace {
 
 using namespace ulsp::analysis;
@@ -310,6 +314,68 @@ TEST(TypesPython, ConstructorFollowsProvenNewResultInsteadOfCalleeName) {
                              "result = C()\n";
     const auto in = test::infer_text("python", text);
     EXPECT_EQ(test::type_at(in, text, "result ="), "Other");
+}
+
+// `import pkg.sub` binds `pkg`, `from pkg import f` binds `f`: a class of another
+// name an import spells is still that class. One an import binds is not, until
+// the class statement runs: from there on the name is the class again.
+TEST(TypesPython, AnImportRebindsOnlyTheNameItBinds) {
+    const std::string text = "import pkg.sub\nfrom lib import thing\nimport other as Store\n"
+                             "early = Store()\n"
+                             "class sub: pass\nclass lib: pass\nclass Store: pass\n"
+                             "made = sub()\nfrom_lib = lib()\nstore = Store()\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "made ="), "sub");
+    EXPECT_EQ(test::type_at(in, text, "from_lib ="), "lib");
+    EXPECT_EQ(test::type_at(in, text, "early ="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "store ="), "Store");
+}
+
+// A class the name is bound again after, or one that may not run, is not
+// what the name is past its statement.
+TEST(TypesPython, AClassBoundAgainLaterIsNotTheName) {
+    for (const std::string text :
+         {"class Store: pass\nimport other as Store\nstore = Store()\n",
+          "import other as Store\nclass Store: pass\nStore = make()\nstore = Store()\n",
+          "import other as Store\nif flag:\n    class Store: pass\nstore = Store()\n"}) {
+        SCOPED_TRACE(text);
+        const auto in = test::infer_text("python", text);
+        EXPECT_EQ(test::type_at(in, text, "store ="), "<none>");
+    }
+}
+
+// A class or def under try, except, else, finally, with, for or while may not
+// run: with the name bound elsewhere too, the name is neither. Bound nowhere
+// else, the class is still the name.
+TEST(TypesPython, AConditionalStatementDoesNotRebindAName) {
+    const std::vector<std::string> blocks = {
+        "try:\n    pass\nexcept E:\n    @\n",
+        "try:\n    @\nexcept E:\n    pass\n",
+        "try:\n    pass\nexcept E:\n    pass\nelse:\n    @\n",
+        "try:\n    pass\nfinally:\n    @\n",
+        "with ctx:\n    @\n",
+        "for i in xs:\n    @\n",
+        "while flag:\n    @\n",
+        "if flag:\n    pass\nelse:\n    @\n",
+    };
+    const auto fill = [](std::string block, const std::string& statement) {
+        return block.replace(block.find('@'), 1, statement);
+    };
+    for (const auto& block : blocks) {
+        for (const auto& [statement, binding] : std::vector<std::pair<std::string, std::string>>{
+                 {"class Store: pass", "import other as Store\n"},
+                 {"class Store: pass", "Store = make()\n"},
+                 {"def Store() -> int: return 1", "import other as Store\n"}}) {
+            const auto text = binding + fill(block, statement) + "store = Store()\n";
+            SCOPED_TRACE(text);
+            const auto in = test::infer_text("python", text);
+            EXPECT_EQ(test::type_at(in, text, "store ="), "<none>");
+        }
+        const auto alone = fill(block, "class Store: pass") + "store = Store()\n";
+        SCOPED_TRACE(alone);
+        const auto in = test::infer_text("python", alone);
+        EXPECT_EQ(test::type_at(in, alone, "store ="), "Store");
+    }
 }
 
 } // namespace

@@ -22,10 +22,11 @@ def class UserRecord @12:8-14:2 name@12:14-12:24 mods=export sig="class UserReco
   def field UserRecord.id @13:3-13:26 name@13:12-13:14 mods=readonly sig="readonly id: number = 0"
 def class UsersController @17:8-24:2 name@17:14-17:29 mods=export sig="class UsersController"
   def field UsersController.repo @18:15-18:54 name@18:32-18:36 vis=private mods=readonly sig="private readonly repo: Repository<User>"
+  def route GET /users/:id @20:3-20:14 name@20:9-20:12 sig="@Get(\":id\")"
   def method UsersController.show @21:3-23:4 name@21:9-21:13 mods=async type=Promise sig="async show(id: UserId): Promise<User>"
 def constant region @26:7-26:61 name@26:7-26:13 mods=const sig="region: string = process.env.AWS_REGION ?? \"eu-west-1\""
-def constant token @27:7-27:40 name@27:7-27:12 mods=const sig="token = Deno.env.get(\"API_TOKEN\")"
-def constant rows @28:7-28:51 name@28:7-28:11 mods=const sig="rows = supabase.from(\"profiles\").select(\"*\")"
+def constant token @27:7-27:40 name@27:7-27:12 mods=const type=Deno . env get() sig="token = Deno.env.get(\"API_TOKEN\")"
+def constant rows @28:7-28:51 name@28:7-28:11 mods=const type=supabase . from() select() sig="rows = supabase.from(\"profiles\").select(\"*\")"
 ref import Controller @1:10-1:20
 ref import Get @1:22-1:25
 ref import Repository @2:15-2:25
@@ -34,17 +35,17 @@ ref decorate Entity @11:2-11:8
 ref decorate Controller @16:2-16:12
 ref type Repository @18:38-18:48 in=UsersController
 ref type User @18:49-18:53 in=UsersController
-ref decorate Get @20:4-20:7 in=UsersController
+ref decorate Get @20:4-20:7 in=GET /users/:id
 ref type UserId @21:18-21:24 in=UsersController.show
 ref type Promise @21:27-21:34 in=UsersController.show
 ref type User @21:35-21:39 in=UsersController.show
 ref call find @22:22-22:26 in=UsersController.show recv=repo rtype=Repository
 ref read process @26:24-26:31 in=region
 ref read Deno @27:15-27:19 in=token
-ref call get @27:24-27:27 in=token recv=Deno.env
+ref call get @27:24-27:27 in=token recv=Deno.env rpath=Deno . env
 ref read supabase @28:14-28:22 in=rows
 ref call from @28:23-28:27 in=rows recv=supabase
-ref call select @28:40-28:46 in=rows recv=?
+ref call select @28:40-28:46 in=rows recv=? rpath=supabase . from()
 ref read test @30:1-30:5
 ref call only @30:6-30:10 recv=test
 bind repo: Repository in=UsersController
@@ -53,13 +54,12 @@ import "@nestjs/common" @1:1-1:50 names=Controller,Get
 import "./repository" @2:1-2:48 names=Repository
 test test "shows a user" @30:1-30:36
 literal sql_table "users" @11:10-11:15
-literal route "users" @16:14-16:19
-literal route ":id" @20:9-20:12
 literal env_var "AWS_REGION" @26:36-26:46
 literal env_var "API_TOKEN" @27:29-27:38
 literal sql_table "profiles" @28:29-28:37
 
 ## edges
+users.controller.ts:GET /users/:id -calls[resolved]-> users.controller.ts:UsersController.show
 users.controller.ts:UserId -references[resolved]-> users.controller.ts:User
 users.controller.ts:UsersController -references[resolved]-> users.controller.ts:User
 users.controller.ts:UsersController.show -references[resolved]-> users.controller.ts:User

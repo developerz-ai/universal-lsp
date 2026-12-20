@@ -49,14 +49,28 @@ private:
 static_assert(sizeof(NameEntry) == 16 && sizeof(NameEntries) == 24,
               "one table slot per name, no padding: these are the resolver's largest tables");
 
+/// Kotlin extensions of one name (modifier::receiver), by the last name of the
+/// receiver their name is qualified by (`fun C.m()`: `C`); `any`: those whose
+/// receiver is not narrowed so (`fun <T> Box<T>.m()`, one written in a class).
+struct Extensions {
+    FlatMap<Sid, std::vector<SymRef>> by_receiver;
+    std::vector<SymRef> any;
+};
+
 class QualifiedNames {
 public:
-    void add(FileId file, const FileRecord& record);
-    void remove(FileId file, const FileRecord& record);
+    /// `strings` interns the receiver names of extensions.
+    void add(StringPool& strings, FileId file, const FileRecord& record);
+    void remove(StringPool& strings, FileId file, const FileRecord& record);
 
     std::span<const NameEntry> by_name(Sid name) const;
     std::span<const NameEntry> by_qname(Sid qname) const;
     std::span<const FileId> in_package(Sid package) const;
+    /// The constants called `name` of a family's files, not in a body: what a
+    /// case label may read, without a row of another language's.
+    std::span<const SymRef> global_constants(Sid family, Sid name) const;
+    /// The extensions called `name`, or null.
+    const Extensions* extensions(Sid name) const;
     /// The Ruby references (`SymRef::def` is a reference row) that include or
     /// inherit something called `name`.
     std::span<const SymRef> included(Sid name) const;
@@ -67,6 +81,8 @@ private:
     FlatMap<Sid, NameEntries> names_;
     FlatMap<Sid, NameEntries> qnames_;
     FlatMap<Sid, std::vector<FileId>> packages_;
+    FlatMap<std::uint64_t, std::vector<SymRef>> constants_; // family << 32 | name
+    FlatMap<Sid, Extensions> extensions_;
     FlatMap<Sid, std::vector<SymRef>> included_;
 };
 

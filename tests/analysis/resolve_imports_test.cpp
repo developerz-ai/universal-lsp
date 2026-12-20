@@ -114,6 +114,15 @@ TEST(Resolve, PhpRequireWithBackslashesIsAPath) {
         << test::reference_edges(g);
 }
 
+// A path may start like a `use function`: binding no name, it is a path still.
+TEST(Resolve, PhpRequireOfAFileNamedFunctionIsAPath) {
+    CodeGraph g;
+    test::load(g, {{"function helpers.php", "<?php\nfunction helper() {}\n"},
+                   {"index.php", "<?php\nrequire 'function helpers.php';\n"}});
+    EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> function helpers.php"))
+        << test::reference_edges(g);
+}
+
 // The workspace root is a valid PSR-4 directory, also spelled as its absolute
 // path. A `use` (it binds a name) goes to PSR-4 only, a `require` (it binds
 // none) to the file resolvers only: `use App\User` never takes `App/User.php`
@@ -374,19 +383,6 @@ TEST(Resolve, KotlinNamedImportsFindTheDeclaringFile) {
     EXPECT_TRUE(
         has_edge(g, "src/app/Build.kts:build -calls[resolved]-> src/com/acme/Helper.kt:assist"))
         << test::reference_edges(g);
-}
-
-// PSR-4 autoloads classes: `use function` / `use const` are not class imports.
-TEST(Resolve, PhpUseFunctionIsNotAClassImport) {
-    CodeGraph g;
-    test::load(g,
-               {{"composer.json", R"({"autoload": {"psr-4": {"App\\": "src/"}}})"},
-                {"src/format.php", "<?php\nnamespace App;\nfunction format() {}\n"},
-                {"src/LIMIT.php", "<?php\nnamespace App;\nconst LIMIT = 1;\n"},
-                {"index.php", "<?php\nuse function App\\format as fmt;\nuse const App\\LIMIT;\n"}});
-    for (const auto& line : g.dump_edges()) {
-        EXPECT_EQ(line.find("-imports"), std::string::npos) << line;
-    }
 }
 
 TEST(Resolve, KotlinDeclarationWinsOverANearerDirectoryWithoutTheName) {

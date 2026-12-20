@@ -142,8 +142,6 @@ def type App @182:1-187:2 name@183:8-183:11 sig="@main struct App"
 ref decorate testable @4:2-4:10
 ref import Kinds @4:18-4:23
 ref type Int64 @8:16-8:21 in=Id
-ref type T @9:24-9:25 in=Mapper
-ref type T @9:30-9:31 in=Mapper
 ref inherit AnyObject @11:17-11:26 in=Shape
 ref inherit CustomStringConvertible @11:28-11:51 in=Shape
 ref type String @13:15-13:21 in=Shape.name
@@ -175,7 +173,6 @@ ref decorate propertyWrapper @60:2-60:17 in=Clamped
 ref type Double @62:23-62:29 in=Clamped.wrappedValue
 ref type Shape @65:20-65:25 in=Base
 ref type Id @66:25-66:27 in=Base.cache
-ref type T @66:29-66:30 in=Base.cache
 ref type Double @68:21-68:27 in=Base.total
 ref call compute @68:30-68:37 in=Base.total
 ref type Base @69:22-69:26 in=Base.parent
@@ -190,9 +187,6 @@ ref type Double @84:17-84:23 in=Base.init
 ref write ratio @85:14-85:19 in=Base.init recv=self
 ref type Double @96:23-96:29 in=Base.compute
 ref type Base @98:26-98:30 in=Base.make
-ref type T @100:35-100:36 in=Base.with
-ref type R @100:48-100:49 in=Base.with
-ref type R @100:63-100:64 in=Base.with
 ref call map @101:22-101:25 in=Base.with recv=?
 ref inherit OptionSet @104:21-104:30 in=Base.Options
 ref type Int @105:23-105:26 in=Base.Options.rawValue
@@ -277,7 +271,6 @@ bind rhs: Point in=Point
 bind index: Int in=Point.subscript
 bind wrappedValue: Double in=Clamped
 bind T: Shape in=Base
-bind Id: T in=Base
 bind total: Double in=Base
 bind parent: Base in=Base
 bind ratio: Double in=Base

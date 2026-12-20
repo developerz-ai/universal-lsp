@@ -19,14 +19,27 @@ add_library(ulsp_analysis STATIC
     src/extract/cpp_arity.cpp
     src/extract/cpp_locals.cpp
     src/extract/cpp_regions.cpp
+    src/extract/cpp_receivers.cpp
     src/extract/cpp_scopes.cpp
+    src/extract/cpp_types.cpp
+    src/extract/rails_routes.cpp
     src/extract/roles.cpp
+    src/extract/route_names.cpp
+    src/extract/route_prefixes.cpp
+    src/extract/route_routers.cpp
+    src/extract/routes.cpp
+    src/extract/collector_routes.cpp
     src/extract/def_attributes.cpp
     src/extract/facts_cache.cpp
     src/extract/facts_dump.cpp
     src/extract/file_facts.cpp
+    src/extract/import_scopes.cpp
+    src/extract/java_switch.cpp
+    src/extract/nested_spans.cpp
     src/extract/lexical_hints.cpp
+    src/extract/type_parameters.cpp
     src/extract/rules_from_plugin.cpp
+    src/extract/rust_attributes.cpp
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
     src/extract/type_parameters.cpp
@@ -40,6 +53,7 @@ add_library(ulsp_analysis STATIC
     src/graph/vocabulary.cpp
     src/index/interval_index.cpp
     src/index/symbol_table.cpp
+    src/parse/extraction_query.cpp
     src/parse/extractor_version.cpp
     src/parse/injections.cpp
     src/parse/interactive_tree.cpp
@@ -51,6 +65,7 @@ add_library(ulsp_analysis STATIC
     src/parse/parser_pool.cpp
     src/parse/query_runner.cpp
     src/parse/rooted_patterns.cpp
+    src/parse/route_patterns.cpp
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
     src/resolve/cpp_declarations.cpp
@@ -61,6 +76,9 @@ add_library(ulsp_analysis STATIC
     src/resolve/cpp_lookup.cpp
     src/resolve/cpp_names.cpp
     src/resolve/cpp_overloads.cpp
+    src/resolve/cpp_bases.cpp
+    src/resolve/cpp_receivers.cpp
+    src/resolve/cpp_standard.cpp
     src/resolve/facts_source.cpp
     src/resolve/file_set.cpp
     src/resolve/imported_names.cpp
@@ -72,6 +90,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/imports_swift.cpp
     src/resolve/invalidation.cpp
     src/resolve/keyword_args.cpp
+    src/resolve/kotlin_members.cpp
     src/resolve/lookup.cpp
     src/resolve/paths.cpp
     src/resolve/project_config.cpp
@@ -82,7 +101,15 @@ add_library(ulsp_analysis STATIC
     src/resolve/reexports.cpp
     src/resolve/resolver.cpp
     src/resolve/reverse_names.cpp
+    src/resolve/ruby_constants.cpp
+    src/resolve/routes.cpp
     src/resolve/ruby_methods.cpp
+    src/resolve/rust_names.cpp
+    src/resolve/rust_macro_blocks.cpp
+    src/resolve/rust_modules.cpp
+    src/resolve/rust_paths.cpp
+    src/resolve/rust_places.cpp
+    src/resolve/rust_uses.cpp
     src/resolve/shifted_facts.cpp
     src/resolve/synthesize.cpp
     src/resolve/translation_unit.cpp
@@ -98,20 +125,29 @@ add_library(ulsp_analysis STATIC
     src/types/annotate.cpp
     src/types/annotations.cpp
     src/types/bindings.cpp
+    src/types/calls.cpp
     src/types/conflicts.cpp
     src/types/declarations.cpp
     src/types/diagnostics.cpp
     src/types/expressions.cpp
+    src/types/extensions.cpp
     src/types/generalize.cpp
     src/types/generator.cpp
+    src/types/hoist.cpp
     src/types/infer.cpp
+    src/types/literals.cpp
     src/types/members.cpp
     src/types/members_gen.cpp
+    src/types/parameters.cpp
+    src/types/parts.cpp
+    src/types/receiver_methods.cpp
     src/types/render.cpp
     src/types/rule_index.cpp
     src/types/rules.cpp
+    src/types/self_calls.cpp
     src/types/solver.cpp
-    src/types/term.cpp)
+    src/types/term.cpp
+    src/types/values.cpp)
 add_library(ulsp::analysis ALIAS ulsp_analysis)
 
 target_include_directories(ulsp_analysis PUBLIC
@@ -120,6 +156,12 @@ target_include_directories(ulsp_analysis PUBLIC
 target_link_libraries(ulsp_analysis
     PUBLIC  graph-lite::graph-lite ulsp::engine vendor::tree_sitter vendor::unordered_dense
     PRIVATE ulsp_warnings ulsp_sanitizers vendor::yyjson ts_grammar_markdown_inline)
+
+if(ULSP_BUILD_FUZZ)
+    # libFuzzer steers by the code an input reaches: without this it sees the target's
+    # own file only, and mutates at random (tests/analysis/CMakeLists.txt).
+    target_compile_options(ulsp_analysis PRIVATE -fsanitize=fuzzer-no-link)
+endif()
 
 ulsp_add_grammar_registry(ulsp_analysis)
 

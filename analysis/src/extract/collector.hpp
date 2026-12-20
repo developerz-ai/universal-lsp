@@ -8,6 +8,8 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/locals.hpp"
+#include "analysis/support/scoped_rows.hpp"
+#include "routes.hpp"
 
 #include <cstddef>
 #include <memory_resource>
@@ -53,6 +55,8 @@ enum class RoleKind : std::uint8_t {
     literal,
     file_scope,
     global_scope,
+    other_self_scope,
+    route,
 };
 
 /// A declared parameter's name, its parameter list, and whether its shape can
@@ -84,9 +88,16 @@ public:
     void add(const parse::CompiledQuery& query, const parse::Match& match,
              std::span<const Role> roles, const ExtractionRules& rules, bool from_rules);
 
+    /// Some use added since find_locals may mean a local variable, or a
+    /// router's name a variable of its own.
+    bool asks_for_locals() const { return !maybe_local_.empty() || routes_.names_routers(); }
+
     /// Finds which `@reference.local` uses added since the last call mean a
     /// variable in `locals`, the index of their tree.
     void find_locals(const parse::LocalsIndex& locals);
+
+    /// Notes the type parameters `lists` declare (type_parameters.hpp).
+    void find_type_parameters(std::span<const TSNode> lists, std::string_view language);
 
     /// `receivers`: the host language's, for receivers and bindings.
     FileFacts finalize(std::string language, const ReceiverRules& receivers) &&;
@@ -96,9 +107,18 @@ private:
 
     // collector_defs.cpp
     void keep_defs(Rows& rows);
+    // collector_routes.cpp
+    void find_routes();
+    /// Emits the rows of `kept[i]`, a route; they are what `around` holds.
+    void add_route(FileFacts& f, Interner& intern, Rows& rows, std::uint32_t i,
+                   std::uint32_t around) const;
+    /// Once every definition has its row: which one each route decorates.
+    void link_routes(FileFacts& f, const Rows& rows);
     void add_defs(FileFacts& f, Interner& intern, Rows& rows) const;
     // collector_refs.cpp
     void add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers, Rows& rows);
+    /// `name` at `at` is a type parameter of a declaration around it.
+    bool type_parameter(std::string_view name, TSNode at) const;
     std::uint32_t extended_type(const FileFacts& f, TSNode owner, TSNode more) const;
     // collector_imports.cpp
     std::string import_spec(TSNode prefix, TSNode source) const;
@@ -119,10 +139,11 @@ private:
         bool section;      // @definition.module.section: following siblings are in the module
         bool member;       // @definition.<kind>.member: the class around owns it
         bool path = false; // a segment of @name.path: nested in the one before
-        std::uint32_t name_at = 0;      // where the name starts in its node (`#strip! @name "^:"`)
-        bool setter = false;            // @definition.method.setter: the name gets `setter_suffix`
-        TSNode arguments{};             // @name.arguments: end the qualified name; may be null
-        std::uint32_t qualifier_at = 0; // where the qualifier starts (`#strip! @qualifier...`)
+        std::uint32_t name_at = 0;       // where the name starts in its node (`#strip! @name "^:"`)
+        bool setter = false;             // @definition.method.setter: the name gets `setter_suffix`
+        TSNode arguments{};              // @name.arguments: end the qualified name; may be null
+        std::uint32_t qualifier_at = 0;  // where the qualifier starts (`#strip! @qualifier...`)
+        const RawRoute* route = nullptr; // what a definition of kind `route` is made from
     };
 
     struct RawRef {
@@ -133,7 +154,10 @@ private:
         TSNode owner{};
         TSNode owner_more{};
         bool unnamed = false; // @reference.inherit.unnamed: no definition here has the base
+        /// @reference.inherit.singleton: the singleton class of the class around has it
+        bool singleton = false;
         bool also = false;    // @reference.<context>.also: beside another use of the name
+        bool guarded = false; // @reference.inherit.guarded: the body may not run it
     };
 
     struct RawImportPiece {
@@ -162,7 +186,8 @@ private:
         explicit Rows(std::pmr::memory_resource* scratch)
             : by_name_span(scratch), by_node_span(scratch), kept(scratch), ranges(scratch),
               emitted(scratch), emitted_count(scratch), member_rows(scratch), def_nodes(scratch),
-              ref_nodes(scratch) {}
+              ref_nodes(scratch), receivers_at(scratch), ordinals(scratch), line_starts(scratch),
+              line_spans(scratch) {}
 
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_name_span; // span_key -> `kept`
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_node_span;
@@ -175,6 +200,12 @@ private:
         std::pmr::vector<std::uint32_t> member_rows;
         std::pmr::vector<TSNode> def_nodes; // per row
         std::pmr::vector<TSNode> ref_nodes; // per row
+        // Per row: where its receiver is spelled, as read; the name's start when
+        // the receiver is not text of the source (`?`, a type parameter's `?T`).
+        std::pmr::vector<std::uint32_t> receivers_at;
+        std::pmr::unordered_map<std::uint64_t, std::uint32_t> ordinals; // by definition_key
+        std::pmr::vector<std::uint32_t> line_starts;             // of the source, once a route asks
+        std::pmr::unordered_map<std::uint32_t, Span> line_spans; // by a line's start: trimmed
     };
 
     TSNode package_{};
@@ -186,9 +217,16 @@ private:
     std::pmr::vector<RawImportPiece> imports_;
     std::pmr::vector<RawTest> tests_;
     std::pmr::vector<RawLiteral> literals_;
-    std::pmr::vector<Span> skips_;                  // `@reference.skip`: nothing in them is a use
-    std::pmr::vector<TSNode> maybe_local_;          // `@reference.local`
+    Routes routes_;                        // what the matches say
+    std::vector<RawRoute> served_;         // the routes that makes
+    bool routes_partial_ = false;          // a bound left some of them out
+    std::pmr::vector<Span> skips_;         // `@reference.skip`: nothing in them is a use
+    std::pmr::vector<Span> other_self_;    // `@scope.other_self`: `self` is not the class around
+    std::pmr::vector<TSNode> maybe_local_; // `@reference.local`
     std::pmr::unordered_set<std::uint64_t> hidden_; // span_key of those that are one
+
+    /// Name -> the declarations that have a type parameter of that name.
+    ScopedRows<std::string_view> type_parameters_;
 
     struct {
         std::size_t defs = 0;

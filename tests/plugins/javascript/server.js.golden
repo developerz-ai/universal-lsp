@@ -17,6 +17,8 @@ def constant secret @6:7-6:45 name@6:7-6:13 mods=const sig="secret = process.env
 def function loadUser @9:8-11:2 name@9:23-9:31 mods=async,export sig="async function loadUser(id)" doc="/** Loads one user. */"
 def class UserRoutes @13:8-17:2 name@13:14-13:24 mods=export sig="class UserRoutes extends Router"
   def method UserRoutes.mount @14:3-16:4 name@14:10-14:15 mods=static sig="static mount(router)"
+    def route POST /users @15:16-15:36 name@15:18-15:24 sig="router.post(\"/users\", loadUser);"
+def route GET /users/:id @19:8-19:83 name@19:10-19:20 sig="app.get(\"/users/:id\", async (req, res) => res.json(await l..."
 ref import express @1:7-1:14
 ref read require @1:17-1:24
 ref import query @2:10-2:15
@@ -27,11 +29,11 @@ ref call knex @10:10-10:14 in=loadUser
 ref call where @10:24-10:29 in=loadUser recv=?
 ref inherit Router @13:33-13:39 in=UserRoutes
 ref call post @15:12-15:16 in=UserRoutes.mount recv=router
-ref read loadUser @15:27-15:35 in=UserRoutes.mount
+ref call loadUser @15:27-15:35 in=POST /users
 ref read app @19:1-19:4
 ref call get @19:5-19:8 recv=app
-ref call json @19:47-19:51 recv=res
-ref call loadUser @19:58-19:66
+ref call json @19:47-19:51 in=GET /users/:id recv=res
+ref call loadUser @19:58-19:66 in=GET /users/:id
 ref read cache @20:1-20:6
 ref call get @20:7-20:10 recv=cache
 ref call describe @22:1-22:9
@@ -47,10 +49,9 @@ test test "finds nobody" @24:3-24:36
 literal env_var "PORT" @5:26-5:30
 literal env_var "SESSION_SECRET" @6:29-6:43
 literal sql_table "users" @10:16-10:21
-literal route "/users" @15:18-15:24
-literal route "/users/:id" @19:10-19:20
 
 ## edges
 server.js -calls[resolved]-> server.js:loadUser
 server.js -reads[resolved]-> server.js:app
-server.js:UserRoutes.mount -reads[resolved]-> server.js:loadUser
+server.js:GET /users/:id -calls[resolved]-> server.js:loadUser
+server.js:POST /users -calls[resolved]-> server.js:loadUser

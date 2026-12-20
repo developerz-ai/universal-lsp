@@ -46,14 +46,26 @@ public:
     const TSLanguage* language() const noexcept { return language_; }
 
     Rows rows(TSNode n) const;
+
     /// Every row of node type `type`, in the order the plugin lists them.
-    std::span<const NodeRule* const> all_rows(std::string_view type) const;
+    /// Inline, as field_id: both are read per node on the Tier 3 kernel.
+    std::span<const NodeRule* const> all_rows(std::string_view type) const {
+        const auto it = by_node_.find(type);
+        return it == by_node_.end() ? std::span<const NodeRule* const>{} : it->second;
+    }
+
     /// The grammar's id for field `name`; 0 when it has none.
-    TSFieldId field_id(std::string_view name) const;
+    TSFieldId field_id(std::string_view name) const {
+        const auto it = fields_.find(name);
+        return it == fields_.end() ? TSFieldId{0} : it->second;
+    }
 
     /// Some `parameter` row is the instance (`method`): a class function
     /// without one is static, and `Self` names the class.
     bool instance_parameters() const noexcept { return instance_parameters_; }
+
+    /// Some `parameter` row declares a member too (PHP `private Repo $repo`).
+    bool property_parameters() const noexcept { return property_parameters_; }
 
     /// Some `binding` row reads declarators (`names` without `values`).
     bool declarator_rows() const noexcept { return declarator_rows_; }
@@ -72,6 +84,7 @@ private:
     std::vector<Rows> by_symbol_;
     StringMap<TSFieldId> fields_;
     bool instance_parameters_ = false;
+    bool property_parameters_ = false;
     bool declarator_rows_ = false;
 };
 

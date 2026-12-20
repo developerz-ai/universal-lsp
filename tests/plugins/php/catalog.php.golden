@@ -25,7 +25,7 @@ def module Shop\Catalog @3:1-92:1 name@3:11-3:23 sig="namespace Shop\\Catalog;"
   def class Shop\Catalog::Item @16:1-36:2 name@16:7-16:11 sig="class Item extends Model"
     def constant Shop\Catalog::Item::LIMIT @18:5-18:22 name@18:11-18:16 sig="const LIMIT = 10;"
     def field Shop\Catalog::Item::table @20:5-20:32 name@20:16-20:21 vis=protected sig="protected $table = 'items';"
-    def method Shop\Catalog::Item::status @22:5-25:6 name@22:21-22:27 vis=public sig="public function status(): Status"
+    def method Shop\Catalog::Item::status @22:5-25:6 name@22:21-22:27 vis=public type=Status sig="public function status(): Status"
     def method Shop\Catalog::Item::limit @27:5-30:6 name@27:21-27:26 vis=public sig="public function limit(): int"
     def method Shop\Catalog::Item::same @32:5-35:6 name@32:21-32:25 vis=public sig="public function same(mixed $other): bool"
   def class Shop\Catalog::Order @38:1-51:2 name@40:7-40:12 sig="#[ORM\\Entity] #[ORM\\Table(name: 'orders')] class Order"
@@ -36,6 +36,16 @@ def module Shop\Catalog @3:1-92:1 name@3:11-3:23 sig="namespace Shop\\Catalog;"
   def class Shop\Catalog::CatalogTest @61:1-74:2 name@61:7-61:18 sig="class CatalogTest extends TestCase"
     def method Shop\Catalog::CatalogTest::it_finds_an_item @63:5-68:6 name@64:21-64:37 vis=public sig="#[Test] public function it_finds_an_item(): void"
     def method Shop\Catalog::CatalogTest::testIsCountedOnce @70:5-73:6 name@71:21-71:38 vis=public sig="#[Test] public function testIsCountedOnce(): void"
+  def route GET /items @80:11-80:55 name@80:12-80:20 sig="Route::get(\"/items\", [ItemController::class, 'index']);"
+  def route GET /items/{id} @81:31-81:79 name@81:32-81:45 sig="Route::middleware('auth')->get('/items/{id}', [ItemControlle..."
+  def route POST /admin/items @82:49-82:93 name@82:50-82:58 sig="Route::prefix('admin')->middleware('auth')->post('/items', [..."
+  def route GET /photos @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
+  def route POST /photos @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
+  def route GET /photos/create @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
+  def route GET /photos/{photo}/edit @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
+  def route GET /photos/{photo} @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
+  def route PUT|PATCH /photos/{photo} @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
+  def route DELETE /photos/{photo} @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
 ref import Test @5:34-5:38 in=Shop\Catalog recv=PHPUnit\Framework\Attributes
 ref import ORM @6:29-6:32 in=Shop\Catalog
 ref inherit Model @16:20-16:25 in=Shop\Catalog::Item
@@ -47,36 +57,42 @@ ref type Item @34:34-34:38 in=Shop\Catalog::Item::same
 ref decorate ORM\Entity @38:3-38:13 in=Shop\Catalog::Order
 ref decorate ORM\Table @39:3-39:12 in=Shop\Catalog::Order
 ref type Item @42:28-42:32 in=Shop\Catalog::Order::total
-ref call limit @44:24-44:29 in=Shop\Catalog::Order::total recv=$item
-ref call hasMany @49:23-49:30 in=Shop\Catalog::Order::items recv=$this
+ref call limit @44:24-44:29 in=Shop\Catalog::Order::total recv=$item rtype=Item
+ref call hasMany @49:23-49:30 in=Shop\Catalog::Order::items recv=$this rtype=Order
 ref type Item @49:31-49:35 in=Shop\Catalog::Order::items
 ref call table @57:20-57:25 in=Shop\Catalog::ItemController::index recv=DB
-ref call get @57:36-57:39 in=Shop\Catalog::ItemController::index recv=?
+ref call get @57:36-57:39 in=Shop\Catalog::ItemController::index recv=? rpath=DB . table()
 ref inherit TestCase @61:27-61:35 in=Shop\Catalog::CatalogTest
 ref decorate Test @63:7-63:11 in=Shop\Catalog::CatalogTest::it_finds_an_item
 ref write $item @66:9-66:14 in=Shop\Catalog::CatalogTest::it_finds_an_item
 ref instantiate Item @66:21-66:25 in=Shop\Catalog::CatalogTest::it_finds_an_item
-ref call limit @67:16-67:21 in=Shop\Catalog::CatalogTest::it_finds_an_item recv=$item
+ref call limit @67:16-67:21 in=Shop\Catalog::CatalogTest::it_finds_an_item recv=$item rtype=Item
 ref decorate Test @70:7-70:11 in=Shop\Catalog::CatalogTest::testIsCountedOnce
 ref call create @76:9-76:15 in=Shop\Catalog recv=Schema
 ref type Blueprint @76:35-76:44 in=Shop\Catalog
-ref call id @77:13-77:15 in=Shop\Catalog recv=$table
+ref call id @77:13-77:15 in=Shop\Catalog recv=$table rtype=Blueprint
 ref call get @80:8-80:11 in=Shop\Catalog recv=Route
-ref type ItemController @80:23-80:37 in=Shop\Catalog
+ref type ItemController @80:23-80:37 in=GET /items
 ref call middleware @81:8-81:18 in=Shop\Catalog recv=Route
-ref call get @81:28-81:31 in=Shop\Catalog recv=?
-ref type ItemController @81:48-81:62 in=Shop\Catalog
+ref call get @81:28-81:31 in=Shop\Catalog recv=? rpath=Route . middleware()
+ref type ItemController @81:48-81:62 in=GET /items/{id}
 ref call prefix @82:8-82:14 in=Shop\Catalog recv=Route
-ref call middleware @82:25-82:35 in=Shop\Catalog recv=?
-ref call post @82:45-82:49 in=Shop\Catalog recv=?
-ref type ItemController @82:61-82:75 in=Shop\Catalog
+ref call middleware @82:25-82:35 in=Shop\Catalog recv=? rpath=Route . prefix()
+ref call post @82:45-82:49 in=Shop\Catalog recv=? rpath=Route . prefix() middleware()
+ref type ItemController @82:61-82:75 in=POST /admin/items
 ref call resource @83:8-83:16 in=Shop\Catalog recv=Route
-ref type PhotoController @83:27-83:42 in=Shop\Catalog
+ref type PhotoController @83:27-83:42 in=GET /photos
+ref type PhotoController @83:27-83:42 in=POST /photos
+ref type PhotoController @83:27-83:42 in=GET /photos/create
+ref type PhotoController @83:27-83:42 in=GET /photos/{photo}/edit
+ref type PhotoController @83:27-83:42 in=GET /photos/{photo}
+ref type PhotoController @83:27-83:42 in=PUT|PATCH /photos/{photo}
+ref type PhotoController @83:27-83:42 in=DELETE /photos/{photo}
 ref call describe @85:1-85:9 in=Shop\Catalog
 ref call it @86:5-86:7 in=Shop\Catalog
 ref call expect @87:9-87:15 in=Shop\Catalog
 ref call getenv @87:16-87:22 in=Shop\Catalog
-ref call toBe @87:43-87:47 in=Shop\Catalog recv=?
+ref call toBe @87:43-87:47 in=Shop\Catalog recv=? rcall=expect
 ref call test @90:5-90:9 in=Shop\Catalog
 ref type Item @90:34-90:38 in=Shop\Catalog
 ref read LIMIT @90:40-90:45 in=Shop\Catalog recv=Item
@@ -96,22 +112,21 @@ literal sql_table "items" @20:24-20:31
 literal sql_table "orders" @39:19-39:27
 literal sql_table "items" @57:26-57:33
 literal sql_table "items" @76:16-76:23
-literal route "/items" @80:12-80:20
-literal route "/items/{id}" @81:32-81:45
-literal route "/items" @82:50-82:58
-literal route "photos" @83:17-83:25
 literal env_var "CATALOG_REGION" @87:23-87:39
 
 ## edges
+catalog.php:GET /items -calls[resolved]-> catalog.php:Shop\Catalog::ItemController::index
+catalog.php:GET /items -references[resolved]-> catalog.php:Shop\Catalog::ItemController
+catalog.php:GET /items/{id} -references[resolved]-> catalog.php:Shop\Catalog::ItemController
+catalog.php:POST /admin/items -references[resolved]-> catalog.php:Shop\Catalog::ItemController
 catalog.php:Shop\Catalog -reads[resolved]-> catalog.php:Shop\Catalog::Item::LIMIT
 catalog.php:Shop\Catalog -references[resolved]-> catalog.php:Shop\Catalog::Item
-catalog.php:Shop\Catalog -references[resolved]-> catalog.php:Shop\Catalog::ItemController
-catalog.php:Shop\Catalog::CatalogTest::it_finds_an_item -calls[heuristic]-> catalog.php:Shop\Catalog::Item::limit
+catalog.php:Shop\Catalog::CatalogTest::it_finds_an_item -calls[resolved]-> catalog.php:Shop\Catalog::Item::limit
 catalog.php:Shop\Catalog::CatalogTest::it_finds_an_item -instantiates[resolved]-> catalog.php:Shop\Catalog::Item
 catalog.php:Shop\Catalog::Item::limit -reads[resolved]-> catalog.php:Shop\Catalog::Item::LIMIT
 catalog.php:Shop\Catalog::Item::same -references[resolved]-> catalog.php:Shop\Catalog::Item
 catalog.php:Shop\Catalog::Item::status -reads[resolved]-> catalog.php:Shop\Catalog::Status::Open
 catalog.php:Shop\Catalog::Item::status -references[resolved]-> catalog.php:Shop\Catalog::Status
 catalog.php:Shop\Catalog::Order::items -references[resolved]-> catalog.php:Shop\Catalog::Item
-catalog.php:Shop\Catalog::Order::total -calls[heuristic]-> catalog.php:Shop\Catalog::Item::limit
+catalog.php:Shop\Catalog::Order::total -calls[resolved]-> catalog.php:Shop\Catalog::Item::limit
 catalog.php:Shop\Catalog::Order::total -references[resolved]-> catalog.php:Shop\Catalog::Item

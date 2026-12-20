@@ -41,8 +41,8 @@ L166 class ::Rooted::Thing
 L168 module Outer
 L169 class ::Rooted::Inner
 L170 module ::Rooted::Deep::Kit
-L173 module Outer2
-L174 class ::Rooted::Deep::Kit::Part
+L171 class ::Rooted::One::Two::Three::Four
+L172 class ::Alone
 
 ## facts
 language ruby
@@ -73,12 +73,12 @@ def module Shop @13:1-153:4 name@13:8-13:12 sig="module Shop"
     def method Shop::Shape::count @58:5-58:21 name@58:11-58:16 sig="alias count size"
     def field Shop::Shape::@@registry @60:5-60:20 name@60:5-60:15 sig="@@registry = {}"
     def field Shop::Shape::@instances @61:5-61:19 name@61:5-61:15 sig="@instances = 0"
-    def constant Shop::Shape::DEFAULT @62:5-62:21 name@62:5-62:12 sig="DEFAULT = new(1)"
+    def constant Shop::Shape::DEFAULT @62:5-62:21 name@62:5-62:12 type=::Shop::Shape . new()~. sig="DEFAULT = new(1)"
     def method Shop::Shape::instances @65:21-65:31 name@65:22-65:31 sig=":instances"
     def method Shop::Shape::instances= @65:21-65:31 name@65:22-65:31 sig=":instances"
-    def method Shop::Shape::build @67:7-69:10 name@67:11-67:16 mods=static sig="def build(*args, **options, &block)"
+    def method Shop::Shape::build @67:7-69:10 name@67:11-67:16 mods=static type=::Shop::Shape . new()~. tap() sig="def build(*args, **options, &block)"
     def method Shop::Shape::reset! @73:7-75:10 name@73:11-73:17 mods=static sig="def reset!"
-    def method Shop::Shape::parse @78:5-80:8 name@78:14-78:19 mods=static sig="def self.parse(text)"
+    def method Shop::Shape::parse @78:5-80:8 name@78:14-78:19 mods=static type=::Shop::Shape . new()~. sig="def self.parse(text)"
     def method Shop::Shape::initialize @82:5-86:8 name@82:9-82:19 sig="def initialize(side, name: \"shape\")"
     def field Shop::Shape::@side @83:7-83:19 name@83:7-83:12 sig="@side = side"
     def field Shop::Shape::@name @84:7-84:19 name@84:7-84:12 sig="@name = name"
@@ -86,7 +86,7 @@ def module Shop @13:1-153:4 name@13:8-13:12 sig="module Shop"
     def method Shop::Shape::area @88:5-88:23 name@88:9-88:13 sig="def area ="
     def method Shop::Shape::<=> @90:5-92:8 name@90:9-90:12 sig="def <=>(other)"
     def method Shop::Shape::[] @94:5-96:8 name@94:9-94:11 sig="def [](index)"
-    def method Shop::Shape::scale! @98:5-101:8 name@98:9-98:15 sig="def scale!(factor)"
+    def method Shop::Shape::scale! @98:5-101:8 name@98:9-98:15 type=self sig="def scale!(factor)"
     def method Shop::Shape::square? @103:5-105:8 name@103:9-103:16 sig="def square?"
     def method Shop::Shape::secret @109:5-111:8 name@109:9-109:15 sig="def secret"
     def method Shop::Shape::helper @115:5-120:8 name@115:9-115:15 sig="def helper(value)"
@@ -96,18 +96,18 @@ def module Shop @13:1-153:4 name@13:8-13:12 sig="module Shop"
     def method Shop::Square::area @130:5-132:8 name@130:9-130:13 sig="def area"
   def class Shop::Store::Nested::Deep @135:3-135:49 name@135:24-135:28 sig="class Store::Nested::Deep < ::Shop::Shape; end"
   def method Shop::total @137:3-146:6 name@137:12-137:17 mods=static sig="def self.total(shapes)"
-  def method Shop::helper_fn @150:3-152:6 name@150:7-150:16 mods=static sig="def helper_fn(text)"
-def method top_level @155:1-158:4 name@155:5-155:14 sig="def top_level(first, second = 2, *rest, key:, opt: nil, **ot..."
+  def method Shop::helper_fn @150:3-152:6 name@150:7-150:16 mods=static type=JSON . parse() sig="def helper_fn(text)"
+def method top_level @155:1-158:4 name@155:5-155:14 type=::Shop::Shape . new()~. then() sig="def top_level(first, second = 2, *rest, key:, opt: nil, **ot..."
 def method patched @161:3-161:19 name@161:7-161:14 sig="def patched; end"
 def class A::B::C::D @164:1-164:22 name@164:16-164:17 sig="class A::B::C::D; end"
 def module A::B::C::E @165:1-165:23 name@165:17-165:18 sig="module A::B::C::E; end"
 def class Rooted::Thing @166:1-166:27 name@166:17-166:22 sig="class ::Rooted::Thing; end"
-def module Outer @168:1-171:4 name@168:8-168:13 sig="module Outer"
+def module Outer @168:1-173:4 name@168:8-168:13 sig="module Outer"
   def class Rooted::Inner @169:3-169:29 name@169:19-169:24 sig="class ::Rooted::Inner; end"
   def module Rooted::Deep::Kit @170:3-170:34 name@170:26-170:29 sig="module ::Rooted::Deep::Kit; end"
-def module Outer2 @173:1-175:4 name@173:8-173:14 sig="module Outer2"
-  def class Rooted::Deep::Kit::Part @174:3-174:39 name@174:30-174:34 sig="class ::Rooted::Deep::Kit::Part; end"
-ref call require @4:1-4:8 recv=takes
+  def class Rooted::One::Two::Three::Four @171:3-171:45 name@171:36-171:40 sig="class ::Rooted::One::Two::Three::Four; end"
+  def class Alone @172:3-172:21 name@172:11-172:16 sig="class ::Alone; end"
+ref call require @4:1-4:8
 ref call require_relative @5:1-5:17
 ref call require_relative @6:1-6:17
 ref call load @7:1-7:5
@@ -132,7 +132,7 @@ ref inherit Area @47:13-47:17 in=Shop::Shape
 ref call include @48:5-48:12 in=Shop::Shape
 ref inherit Comparable @48:13-48:23 in=Shop::Shape
 ref call extend @49:5-49:11 in=Shop::Shape
-ref inherit Forwardable @49:12-49:23 in=Shop::Shape
+ref inherit Forwardable @49:12-49:23 singleton
 ref call prepend @50:5-50:12 in=Shop::Shape
 ref inherit Logging @50:13-50:20 in=Shop::Shape
 ref call attr_reader @52:5-52:16 in=Shop::Shape
@@ -144,7 +144,7 @@ ref call size @58:17-58:21 in=Shop::Shape::count
 ref call new @62:15-62:18 in=Shop::Shape::DEFAULT
 ref call attr_accessor @65:7-65:20 in=Shop::Shape
 ref call new @68:9-68:12 in=Shop::Shape::build
-ref call tap @68:20-68:23 in=Shop::Shape::build recv=?
+ref call tap @68:20-68:23 in=Shop::Shape::build recv=? rpath=::Shop::Shape . new()~.
 ref call private @71:7-71:14 in=Shop::Shape
 ref call new @79:7-79:10 in=Shop::Shape::parse
 ref call Float @79:11-79:16 in=Shop::Shape::parse
@@ -163,7 +163,7 @@ ref write adder @118:7-118:12 in=Shop::Shape::helper
 ref call proc @118:15-118:19 in=Shop::Shape::helper
 ref call sum @119:24-119:27 in=Shop::Shape::helper recv=?
 ref call call @119:38-119:42 in=Shop::Shape::helper recv=fn
-ref call call @119:60-119:64 in=Shop::Shape::helper recv=adder
+ref call call @119:60-119:64 in=Shop::Shape::helper recv=adder rpath=::Shop::Shape proc()
 ref call private @122:5-122:12 in=Shop::Shape
 ref call public @123:5-123:11 in=Shop::Shape
 ref call define_method @124:5-124:18 in=Shop::Shape::dynamic
@@ -187,7 +187,7 @@ ref call block_given? @156:18-156:30 in=top_level
 ref constant Shop @157:3-157:7 in=top_level
 ref instantiate Shape @157:9-157:14 in=top_level recv=Shop
 ref call new @157:15-157:18 in=top_level recv=Shop::Shape
-ref call then @157:26-157:30 in=top_level recv=?
+ref call then @157:26-157:30 in=top_level recv=? rpath=::Shop::Shape . new()~.
 ref call area @157:36-157:40 in=top_level recv=_1
 ref constant Shop @160:1-160:5
 ref constant Square @160:7-160:13 recv=Shop
@@ -202,9 +202,10 @@ ref constant Rooted @166:9-166:15 in=Rooted::Thing recv=class
 ref constant Rooted @169:11-169:17 in=Rooted::Inner recv=class
 ref constant Rooted @170:12-170:18 in=Rooted::Deep::Kit recv=module
 ref constant Deep @170:20-170:24 in=Rooted::Deep::Kit recv=?
-ref constant Rooted @174:11-174:17 in=Rooted::Deep::Kit::Part recv=class
-ref constant Deep @174:19-174:23 in=Rooted::Deep::Kit::Part recv=?
-ref constant Kit @174:25-174:28 in=Rooted::Deep::Kit::Part recv=?
+ref constant Rooted @171:11-171:17 in=Rooted::One::Two::Three::Four recv=class
+ref constant One @171:19-171:22 in=Rooted::One::Two::Three::Four recv=?
+ref constant Two @171:24-171:27 in=Rooted::One::Two::Three::Four recv=?
+ref constant Three @171:29-171:34 in=Rooted::One::Two::Three::Four recv=?
 bind Point: Struct in=Shop::Point
 bind Point: Struct in=Shop::Point
 import "json" @4:1-4:15

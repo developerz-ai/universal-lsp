@@ -154,6 +154,34 @@ export const GATE_STEPS: GateStep[] = [
     scope: 'build',
   },
   {
+    // What an embedder builds: GCC's flow warnings at -O3, which no other tree compiles at.
+    // GCC by name: with CXX=clang++ the tree would compile clean of the warnings CI fails on.
+    id: 'optimised',
+    label: 'cmake configure (graph-lite -O3)',
+    tree: 'graph-lite-o3',
+    argv: [
+      'cmake',
+      '-S',
+      'graph-lite',
+      '-B',
+      'build/graph-lite-o3',
+      '-G',
+      'Ninja',
+      '-DCMAKE_BUILD_TYPE=Release',
+      '-DCMAKE_CXX_COMPILER=g++',
+      '-DCMAKE_CXX_FLAGS=-Werror=null-dereference',
+    ],
+    scope: 'full',
+    tool: { bin: 'g++', fix: 'sudo apt install g++' },
+  },
+  {
+    id: 'optimised-build',
+    label: 'graph-lite builds at -O3',
+    tree: 'graph-lite-o3',
+    argv: ['cmake', '--build', 'build/graph-lite-o3'],
+    scope: 'full',
+  },
+  {
     // -Og inlines by its own rules: GCC 16 refused xxhash there and nothing built it.
     id: 'dev-lite',
     label: 'cmake configure (dev-lite)',

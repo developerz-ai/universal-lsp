@@ -61,24 +61,6 @@ return {
     functions = { "main", "init" },
   },
 
-  frameworks = {
-    -- mux.HandleFunc("/users/{id}", show)
-    { name = "net/http", routes = { { calls = { "http.HandleFunc", "http.Handle", "mux.HandleFunc", "mux.Handle" } } } },
-    -- r.GET("/users/:id", show)
-    {
-      name = "gin",
-      detect = { "go.mod" },
-      routes = {
-        { calls = { "r.GET", "router.GET", "g.GET", "api.GET" }, method = "GET" },
-        { calls = { "r.POST", "router.POST", "g.POST", "api.POST" }, method = "POST" },
-        { calls = { "r.PUT", "router.PUT", "g.PUT", "api.PUT" }, method = "PUT" },
-        { calls = { "r.PATCH", "router.PATCH", "g.PATCH", "api.PATCH" }, method = "PATCH" },
-        { calls = { "r.DELETE", "router.DELETE", "g.DELETE", "api.DELETE" }, method = "DELETE" },
-        { calls = { "r.Any", "router.Any", "r.Group", "router.Group" } },
-      },
-    },
-  },
-
   completion = {
     keywords = {
       "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough",
@@ -104,13 +86,14 @@ return {
   -- first value (`s, err := New()` types `s`). Maps, channels, embedded
   -- fields, generic receivers and untyped constants are unknown.
   types = {
-    style = "typescript",
+    style = "go",
     opaque = { "any" },
     primitives = {
       "bool", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32",
       "uint64", "uintptr", "byte", "rune", "float32", "float64", "complex64", "complex128",
     },
-    array_type = "Array",
+    array_type = "[]",
+    static_receivers = true,
     nodes = {
       { node = "int_literal", role = "literal", type = "int" },
       { node = "float_literal", role = "literal", type = "float64" },
@@ -127,6 +110,7 @@ return {
       { node = "parenthesized_type", role = "annotation", form = "wrapper" },
       { node = "slice_type", role = "annotation", form = "array" },
       { node = "generic_type", role = "annotation", form = "generic", name = "type", arguments = "type_arguments" },
+      { node = "type_elem", role = "annotation", form = "wrapper" },
       -- `(Store, error)` as a result: its first value.
       { node = "parameter_list", role = "annotation", form = "wrapper" },
       { node = "parameter_declaration", role = "annotation", form = "wrapper", annotation = "type" },

@@ -7,8 +7,8 @@
 #include "engine/cache/column_codec.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
-#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -32,6 +32,15 @@ inline void check_parents(const ByteReader& in, const std::vector<std::uint32_t>
     }
 }
 
+/// A route row is about a route: what attaches it to its handler is a route's row.
+inline void check_routes(const ByteReader& in, const analysis::extract::FileFacts& f) {
+    if (std::ranges::any_of(f.routes.def, [&](std::uint32_t def) {
+            return def >= f.defs.size() || f.defs.kind[def] != analysis::extract::DefKind::route;
+        })) {
+        in.fail("a route row is about no route definition");
+    }
+}
+
 inline void check_bound_names(const ByteReader& in, const analysis::extract::Imports& imports) {
     for (std::size_t i = 0; i < imports.size(); ++i) {
         if (std::uint64_t{imports.first_bound[i]} + imports.bound_count[i] >
@@ -41,32 +50,44 @@ inline void check_bound_names(const ByteReader& in, const analysis::extract::Imp
     }
 }
 
+/// Every string reference column of `f`, which the decoder checks against its pool.
+/// facts_codec_test counts them against file_facts.hpp: a column added there and
+/// not here fails it.
+inline auto string_columns(const analysis::extract::FileFacts& f) {
+    return std::array{&f.defs.name,
+                      &f.defs.qualified_name,
+                      &f.defs.type,
+                      &f.defs.static_parameters,
+                      &f.params.name,
+                      &f.refs.name,
+                      &f.refs.receiver,
+                      &f.refs.receiver_type,
+                      &f.imports.spec,
+                      &f.imports.restriction,
+                      &f.imports.bound_names,
+                      &f.imports.exported_names,
+                      &f.namespace_directives.name,
+                      &f.namespace_aliases.name,
+                      &f.namespace_aliases.target,
+                      &f.cpp->usings.path,
+                      &f.cpp->hidden.name,
+                      &f.cpp->hidden.type,
+                      &f.cpp->macro,
+                      &f.cpp->argument_type,
+                      &f.literals.label,
+                      &f.literals.value,
+                      &f.tests.name,
+                      &f.routes.controller,
+                      &f.routes.action,
+                      &f.bindings.name,
+                      &f.bindings.type,
+                      &f.code_spans.text,
+                      &f.code_spans.section,
+                      &f.macro_names};
+}
+
 inline void check_strings(const ByteReader& in, const analysis::extract::FileFacts& f) {
-    using Names = std::vector<analysis::extract::StrRef>;
-    for (const Names* column : std::initializer_list<const Names*>{&f.defs.name,
-                                                                   &f.defs.qualified_name,
-                                                                   &f.defs.type,
-                                                                   &f.defs.static_parameters,
-                                                                   &f.params.name,
-                                                                   &f.refs.name,
-                                                                   &f.refs.receiver,
-                                                                   &f.refs.receiver_type,
-                                                                   &f.imports.spec,
-                                                                   &f.imports.bound_names,
-                                                                   &f.namespace_directives.name,
-                                                                   &f.namespace_aliases.name,
-                                                                   &f.namespace_aliases.target,
-                                                                   &f.cpp->usings.path,
-                                                                   &f.cpp->hidden.name,
-                                                                   &f.cpp->macro,
-                                                                   &f.cpp->argument_type,
-                                                                   &f.literals.label,
-                                                                   &f.literals.value,
-                                                                   &f.tests.name,
-                                                                   &f.bindings.name,
-                                                                   &f.bindings.type,
-                                                                   &f.code_spans.text,
-                                                                   &f.code_spans.section}) {
+    for (const auto* column : string_columns(f)) {
         if (std::ranges::any_of(*column, [&](analysis::extract::StrRef s) {
                 return std::uint64_t{s.offset} + s.length > f.strings.size();
             })) {

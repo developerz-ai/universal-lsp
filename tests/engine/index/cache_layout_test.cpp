@@ -38,19 +38,21 @@ FileFacts sample_facts() {
     const Span span{20, 30};
     const Span scope{0, 99};
 
-    f.defs.kind = {DefKind::function};
-    f.defs.name = {name};
-    f.defs.qualified_name = {qualified};
-    f.defs.range = {range};
-    f.defs.name_range = {{{12, 15}, 1, 4, 1, 7}};
-    f.defs.signature = {span};
-    f.defs.doc = {{1, 9}};
-    f.defs.visibility = {Visibility::file};
-    f.defs.modifiers = {5};
-    f.defs.parent = {kNone};
-    f.defs.ordinal = {2};
-    f.defs.type = {label};
-    f.defs.static_parameters = {label};
+    // A function, and a route it serves.
+    f.defs.kind = {DefKind::function, DefKind::route};
+    f.defs.name = {name, label};
+    f.defs.qualified_name = {qualified, label};
+    f.defs.range = {range, range};
+    f.defs.name_range = {{{12, 15}, 1, 4, 1, 7}, {{16, 19}, 1, 8, 1, 11}};
+    f.defs.signature = {span, span};
+    f.defs.doc = {{1, 9}, {}};
+    f.defs.visibility = {Visibility::file, Visibility::unspecified};
+    f.defs.modifiers = {5, 0};
+    f.defs.parent = {kNone, 0};
+    f.defs.ordinal = {2, 0};
+    f.defs.type = {label, {}};
+    f.defs.static_parameters = {label, {}};
+    f.defs.block = {scope, {}};
 
     f.params.owner = {0};
     f.params.name = {label};
@@ -67,6 +69,8 @@ FileFacts sample_facts() {
     f.refs.receiver_is_path = {1, 0};
     f.refs.receiver_type = {label, {}};
     f.refs.receiver_via = {TypeVia::call_result, TypeVia::none};
+    f.refs.guarded = {0, 0};
+    f.refs.singleton = {1, 0};
 
     f.imports.spec = {label};
     f.imports.range = {range};
@@ -74,13 +78,17 @@ FileFacts sample_facts() {
     f.imports.bound_count = {1};
     f.imports.bound_names = {name};
     f.imports.reexport = {1};
-    f.imports.visible_until = {77};
+    f.imports.conditional = {1};
+    f.imports.restriction = {qualified};
+    f.imports.visible = {{66, 77}};
+    f.imports.bound_visible = {{66, 78}};
+    f.imports.exported_names = {label};
 
     f.namespace_directives = {{name}, {span}, {scope}, {CppScope::space}};
     f.namespace_aliases = {{name}, {label}, {span}, {scope}, {CppScope::type}};
     auto& cpp = f.cpp.edit();
     cpp.usings = {{qualified}, {span}, {scope}, {CppScope::block}, {1}};
-    cpp.hidden = {{name}, {31}, {scope}, {CppScope::anonymous}};
+    cpp.hidden = {{name}, {31}, {scope}, {CppScope::anonymous}, {label}};
     cpp.macro = {label};
     cpp.macro_at = {32};
     cpp.conditionals = {span};
@@ -94,8 +102,11 @@ FileFacts sample_facts() {
 
     f.literals = {{label}, {{15, 5}}, {range}};
     f.tests = {{static_cast<TestKind>(1)}, {name}, {range}, {0}};
+    f.routes = {{1, 1}, {0, kNone}, {{}, qualified}, {{}, name}, {1, 0}};
     f.bindings = {{name}, {label}, {0}, {35}, {span}};
     f.code_spans = {{label}, {6}, {name}};
+    f.macro_blocks = {scope};
+    f.macro_names = {name};
     f.partial = true;
     f.syntax_errors = true;
     f.cpp_preproc_sensitive = true;
@@ -109,9 +120,9 @@ cache::CheckpointState sample_state() {
     record->content = content;
     record->extracted = std::make_shared<const indexer::Extracted>(
         FactsKey{content, 13}, sample_facts(),
-        std::vector<indexer::DefDigest>{{"doc head", 14, 15}});
+        std::vector<indexer::DefDigest>{{"doc head", 14, 15}, {"", 22, 23}});
     record->file_node = 1;
-    record->def_nodes = {2};
+    record->def_nodes = {2, 3};
     record->keyword_targets = {{1, 2, 0}};
     auto config = std::make_shared<indexer::FileRecord>();
     config->path = "tsconfig.json";
@@ -166,7 +177,9 @@ std::uint64_t layout_hash(const std::filesystem::path& dir) {
     }
     std::string all;
     for (const auto& [name, bytes] : files) {
-        all += name + ":" + std::to_string(bytes.size()) + ":" + bytes;
+        all += name;
+        all += ":" + std::to_string(bytes.size()) + ":";
+        all += bytes;
     }
     return core::hash64(all);
 }
@@ -176,6 +189,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
     // number are on users' disks, and would be read as the new layout.
     const std::map<std::uint32_t, std::uint64_t> pinned = {
         {20, 9806613988901145648ULL},
+        {21, 11209793132633523291ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

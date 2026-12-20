@@ -56,6 +56,13 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
         throw BadArgument("rename", "new_name \"" + p.new_name + "\" is not a new identifier",
                           "pass a valid identifier different from \"" + old_name + "\"");
     }
+    if (t.kind[*row] == analysis::graph::NodeKind::route) {
+        f.status = "refused";
+        f.summary = old_name + " is a route: its name is a method and a path, no identifier; "
+                               "nothing was written";
+        f.body = "fix: edit the path where the route is registered\n";
+        return f;
+    }
     const auto node = snap.row_node(*row);
     std::vector<Site> sites = indexer::reference_sites(snap, node);
     for (const auto twin : snap.graph().entity(node)) {

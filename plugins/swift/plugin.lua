@@ -82,23 +82,6 @@ return {
     functions = { "main" },
   },
 
-  frameworks = {
-    -- app.get("health") { req in ... }: the handler is the trailing closure.
-    -- Only a one-segment path is a route string; `app.get("users", ":id")`
-    -- spells the path in pieces and is left out.
-    {
-      name = "vapor",
-      detect = { "Package.swift" },
-      routes = {
-        { calls = { "app.get", "routes.get", "router.get" }, method = "GET" },
-        { calls = { "app.post", "routes.post", "router.post" }, method = "POST" },
-        { calls = { "app.put", "routes.put", "router.put" }, method = "PUT" },
-        { calls = { "app.patch", "routes.patch", "router.patch" }, method = "PATCH" },
-        { calls = { "app.delete", "routes.delete", "router.delete" }, method = "DELETE" },
-      },
-    },
-  },
-
   completion = {
     keywords = {
       "actor", "any", "as", "associatedtype", "async", "await", "break", "case", "catch",

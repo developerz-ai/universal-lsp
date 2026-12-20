@@ -19,10 +19,19 @@ bool Generator::run(TSNode root) {
     if (!rules_.metatables.empty()) {
         find_metatable_classes(root);
     }
+    if (!rules_.nested_types.empty()) {
+        nesting_ = store_.intern("");
+        place_ = store_.place(nesting_);
+        find_declared_types(root);
+    }
+    if (rules_.style == Style::kotlin) {
+        find_extensions(root);
+    }
     push_scope({});
     hoist(root, 0);
     children(root, 0);
     pop_scope();
+    close_slots();
     if (!cancelled_) {
         solver_.finish();
     }
@@ -38,73 +47,10 @@ bool Generator::plain(std::span<const TSNode> args) const {
     });
 }
 
-std::string_view Generator::text(TSNode n) const {
-    if (ts_node_is_null(n)) {
-        return {}; // an absent field: no text
-    }
-    const auto b = ts_node_start_byte(n);
-    const auto e = ts_node_end_byte(n);
-    return b <= e && e <= source_.size() ? source_.substr(b, e - b) : std::string_view{};
-}
-
-TSNode Generator::field(TSNode n, const std::string& name) const {
-    if (name.empty() || ts_node_is_null(n)) {
-        return TSNode{};
-    }
-    const auto id = index_.field_id(name);
-    return id == 0 ? TSNode{} : ts_node_child_by_field_id(n, id);
-}
-
-std::vector<TSNode> Generator::fields(TSNode n, const std::string& name) const {
-    std::vector<TSNode> out;
-    if (name.empty() || ts_node_is_null(n)) {
-        return out;
-    }
-    auto children = parse::children(n);
-    for (auto child = children.begin(); child != children.end(); ++child) {
-        const char* held = child.field();
-        if (held != nullptr && held == name && ts_node_is_named(*child)) {
-            out.push_back(*child);
-        }
-    }
-    return out;
-}
-
-std::vector<TSNode> Generator::named(TSNode n) {
-    std::vector<TSNode> out;
-    if (ts_node_is_null(n)) {
-        return out;
-    }
-    const auto count = ts_node_named_child_count(n);
-    out.reserve(count);
-    // ts_node_named_child counts from the first child every time: a wide node
-    // is read with a cursor, which steps from one sibling to the next.
-    constexpr std::uint32_t kWide = 4;
-    if (count < kWide) {
-        for (const TSNode c : parse::named_children(n)) {
-            if (!ts_node_is_extra(c)) {
-                out.push_back(c);
-            }
-        }
-        return out;
-    }
-    if (!cursor_) {
-        throw core::InvariantError("types::Generator::named", "no tree is being read",
-                                   "call it from run(), which opens the cursor");
-    }
-    auto& here = *cursor_;
-    auto* cursor = here.get();
-    ts_tree_cursor_reset(cursor, n);
-    for (bool more = ts_tree_cursor_goto_first_child(cursor); more;
-         more = ts_tree_cursor_goto_next_sibling(cursor)) {
-        if (const auto c = here.node(); ts_node_is_named(c) && !ts_node_is_extra(c)) {
-            out.push_back(c);
-        }
-    }
-    return out;
-}
-
 Provenance Generator::why(TSNode n, std::string_view rule) const {
+    if (n.id == nullptr) { // ts_node_is_null, without a call per constraint
+        return {.span = {}, .line = 0, .column = 0, .rule = rule};
+    }
     const auto p = ts_node_start_point(n);
     return {.span = {.begin = ts_node_start_byte(n), .end = ts_node_end_byte(n)},
             .line = p.row,
@@ -133,19 +79,73 @@ void Generator::flows(TermId a, TermId b, TSNode at, std::string_view rule) {
 }
 
 void Generator::site(TSNode n, SiteKind kind, TermId type) {
+    if (n.id == nullptr) { // ts_node_is_null, without a call per site
+        return;            // a name that error recovery left out
+    }
     sites_.push_back({.span = {.begin = ts_node_start_byte(n), .end = ts_node_end_byte(n)},
                       .kind = kind,
+                      .place = place_,
                       .origin = type,
                       .type = type});
 }
 
 Generator::Binding* Generator::lookup(std::string_view name) {
+    bool isolated = false;
+    bool rebound = false;
+    bool inherits = false;
     for (auto s = scopes_.rbegin(); s != scopes_.rend(); ++s) {
         if (const auto it = s->names.find(name); it != s->names.end()) {
-            return &it->second;
+            if (s->members && rebound) {
+                return nullptr; // or the other object's: not known which
+            }
+            if (s->members && inherits && store_.term(it->second.type).kind != TermKind::statics) {
+                return past_bases(name, s, it->second);
+            }
+            if (!isolated || it->second.constant) {
+                return &it->second;
+            }
         }
+        isolated = isolated || s->isolated;
+        rebound = rebound || s->rebound;
+        inherits = inherits || s->inherits != kNoId;
     }
     return nullptr;
+}
+
+Generator::Binding* Generator::past_bases(std::string_view name,
+                                          const std::vector<Scope>::reverse_iterator& around,
+                                          Binding outer) {
+    Binding* nearest = nullptr;
+    for (auto s = around; s != scopes_.rbegin();) {
+        --s;
+        if (s->inherits == kNoId) {
+            continue;
+        }
+        const auto read = store_.fresh_var(0);
+        solver_.add_read(s->inherits, store_.intern(name), read, why(TSNode{}, "member"),
+                         {.type = outer.type, .called = false});
+        outer = {.type = read, .annotated = true, .scheme = std::nullopt, .arity = kNoId};
+        nearest = &s->names.insert_or_assign(std::string(name), outer).first->second;
+    }
+    return nearest;
+}
+
+bool Generator::own_members() const {
+    for (auto s = scopes_.rbegin(); s != scopes_.rend() && !s->members; ++s) {
+        if (s->rebound) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void Generator::on_other_self(const std::function<void()>& body) {
+    self_.push_back(store_.unknown());
+    push_scope({});
+    scopes_.back().rebound = true;
+    body();
+    pop_scope();
+    self_.pop_back();
 }
 
 TermId Generator::named_type(std::string_view name, int depth) {
@@ -179,11 +179,14 @@ std::vector<TermId> Generator::push_scope(TSNode type_params, std::span<const Te
     const auto parameters = named(type_params);
     for (const auto p : parameters) {
         // The names: the `name` field (Go holds several: `[K, V any]`), else
-        // the first named child (Java `T extends Shape`), else the node.
+        // the first named child the rules know (Java `T extends Shape`, Kotlin
+        // `reified T`), else the node.
         const auto children = named(p);
         auto names = fields(p, "name");
         if (names.empty()) {
-            names.push_back(children.empty() ? p : children.front());
+            const auto known =
+                std::ranges::find_if(children, [this](TSNode c) { return rule(c) != nullptr; });
+            names.push_back(known != children.end() ? *known : children.empty() ? p : children[0]);
         }
         // A default still permits explicit substitution. Preserve the
         // variable unless a real constraint bounds it.
@@ -264,57 +267,9 @@ void Generator::children(TSNode n, int depth) {
     }
 }
 
-Sym Generator::declare_nominal(TSNode name) {
-    const auto spelling = text(name);
-    const bool lexical_types = rules_.style == Style::typescript || rules_.style == Style::python;
-    if (!lexical_types || scopes_.size() == 1) {
-        return store_.intern(spelling);
-    }
-    auto& declarations = scopes_.back().nominals;
-    if (const auto existing = declarations.find(spelling); existing != declarations.end()) {
-        return existing->second; // reuse the hoisted identity; TS interfaces can merge
-    }
-    const auto scoped = store_.scoped_name(spelling, ts_node_start_byte(name));
-    declarations.emplace(std::string(spelling), scoped);
-    return scoped;
-}
-
-void Generator::hoist(TSNode block, int depth) {
-    if (depth > 2) {
-        return;
-    }
-    for (const auto c : named(block)) {
-        const auto* r = rule(c);
-        if (r == nullptr) {
-            hoist(c, depth + 1); // through wrappers: `export function f`
-            continue;
-        }
-        const auto name = field(c, r->name);
-        const auto* nr = rule(name);
-        if (ts_node_is_null(name) || (nr != nullptr && nr->role == Role::member)) {
-            continue;
-        }
-        if (r->role == Role::function && !ts_node_is_null(field(c, r->object))) {
-            continue; // a method of its receiver's type, no name of this scope
-        }
-        if (r->role == Role::function && !scopes_.back().names.contains(text(name))) {
-            // One level deeper than here: the function's own variables are
-            // generalized when its body is done (named_function).
-            declare(text(name), {.type = store_.fresh_var(solver_.level() + 1),
-                                 .annotated = false,
-                                 .scheme = std::nullopt,
-                                 .arity = kNoId});
-        } else if (r->role == Role::class_ && !alias(c, *r)) {
-            declare(text(name), {.type = store_.statics(declare_nominal(name)),
-                                 .annotated = true,
-                                 .scheme = std::nullopt,
-                                 .arity = kNoId});
-        }
-    }
-}
-
 void Generator::visit(TSNode n, int depth) {
     if (too_deep(depth) || cancelled()) {
+        incomplete_ = true;
         return;
     }
     const auto* r = rule(n);
@@ -324,7 +279,17 @@ void Generator::visit(TSNode n, int depth) {
     }
     switch (r->role) {
     case Role::binding:
-        binding(n, *r, depth);
+        (void)binding(n, *r, depth);
+        return;
+    case Role::sequence:
+    case Role::branch:
+        if (r->block) {
+            push_scope({});
+        }
+        children(n, depth); // a statement: nothing reads its value
+        if (r->block) {
+            pop_scope();
+        }
         return;
     case Role::function:
         named_function(n, *r, depth);
@@ -333,8 +298,32 @@ void Generator::visit(TSNode n, int depth) {
         klass(n, *r, depth);
         return;
     case Role::return_: {
-        const auto values = named(n);
-        const auto v = values.empty() ? kNoId : expr(values.front(), depth + 1);
+        if (!r->operators.empty() &&
+            (ts_node_child_count(n) == 0 ||
+             std::ranges::find(r->operators, ts_node_type(ts_node_child(n, 0))) ==
+                 r->operators.end())) {
+            children(n, depth); // Kotlin `throw x`, `return@each x`: the same node
+            return;
+        }
+        auto values = named(n);
+        if (values.size() == 1 && !r->arguments.empty() &&
+            ts_node_type(values.front()) == r->arguments) {
+            values = named(values.front());
+            if (values.size() > 1) { // Ruby `return a, b`: an array
+                for (const auto part : values) {
+                    (void)expr(part, depth + 1);
+                }
+                if (!fns_.empty()) {
+                    return_value(store_.unknown(), n);
+                }
+                return;
+            }
+        }
+        // A bare `return` gives null where every call has a value (Ruby,
+        // PHP, Python, JavaScript, Lua); elsewhere it ends a function of none.
+        const auto v = !values.empty()      ? expr(values.front(), depth + 1)
+                       : bare_return_null() ? nil()
+                                            : kNoId;
         if (v != kNoId && !fns_.empty()) {
             return_value(v, n);
         }

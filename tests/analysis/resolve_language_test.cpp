@@ -98,7 +98,7 @@ TEST(Resolve, CSharpValueReceiverShadowsTypeAlias) {
                    {"program.cs", "using T = Shapes.Circle; class Local { public void Run() {} } "
                                   "class Empty {} class Program { void Use(Local T) => T.Run(); "
                                   "void Missing(Empty T) => T.Run(); }"}});
-    EXPECT_TRUE(has_edge(g, "program.cs:Program.Use -calls[heuristic]-> program.cs:Local.Run"))
+    EXPECT_TRUE(has_edge(g, "program.cs:Program.Use -calls[resolved]-> program.cs:Local.Run"))
         << test::reference_edges(g);
     EXPECT_FALSE(
         has_edge(g, "program.cs:Program.Use -calls[resolved]-> shapes.cs:Shapes.Circle.Run"));
@@ -321,7 +321,7 @@ TEST(Resolve, KotlinQualifiedReceiverDoesNotUseTheImportedShortName) {
         has_edge(g, "src/app/App.kt:exact -calls[heuristic]-> src/acme/Shape.kt:Shape.area"))
         << ::testing::PrintToString(edges);
     EXPECT_TRUE(
-        has_edge(g, "src/app/App.kt:short -calls[heuristic]-> src/other/Shape.kt:Shape.area"))
+        has_edge(g, "src/app/App.kt:short -calls[resolved]-> src/other/Shape.kt:Shape.area"))
         << ::testing::PrintToString(edges);
     for (const auto& edge : edges) {
         if (edge.starts_with("src/app/App.kt:exact -calls")) {
@@ -486,8 +486,9 @@ TEST(Resolve, CppReceiverProofDoesNotEscapeItsSignatureScope) {
                    {"main.cpp", "#include \"store.hpp\"\nnamespace in { using namespace lib;\n"
                                 "int inside(const Store& s) { return s.size(); } }\n"
                                 "int outside(const Store& s) { return s.size(); }\n"}});
-    EXPECT_TRUE(has_edge(g, "main.cpp:in::inside -calls[heuristic]-> store.hpp:lib::Store::size"))
+    EXPECT_TRUE(has_edge(g, "main.cpp:in::inside -calls[resolved]-> store.hpp:lib::Store::size"))
         << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "main.cpp:outside -calls[resolved]-> store.hpp:lib::Store::size"));
     EXPECT_FALSE(has_edge(g, "main.cpp:outside -calls[heuristic]-> store.hpp:lib::Store::size"))
         << test::reference_edges(g);
 }

@@ -150,29 +150,19 @@ ref read helper @11:10-11:16
 ref read Repo @11:26-11:30
 ref read Row @12:15-12:18
 ref call helper @17:36-17:42 in=rest
-ref type T @30:13-30:14 in=Mapper
-ref type U @30:16-30:17 in=Mapper
-ref type T @30:20-30:21 in=Mapper
-ref type T @30:33-30:34 in=Mapper
-ref type U @30:39-30:40 in=Mapper
 ref type Shape @36:26-36:31 in=Shape.scale
 ref type Shape @37:23-37:28 in=Shape
 ref inherit Shape @41:25-41:30 in=Named
 ref inherit Rec @41:32-41:35 in=Named
-ref type T @45:28-45:29 in=Base
 ref type Shape @45:38-45:43 in=Base
 ref type Shape @45:46-45:51 in=Base
 ref inherit Named @45:64-45:69 in=Base
 ref type Map @50:19-50:22 in=Base.cache
 ref type Id @50:23-50:25 in=Base.cache
-ref type T @50:27-50:28 in=Base.cache
 ref type Repo @54:40-54:44 in=Base
 ref type Kind @54:59-54:63 in=Base
 ref read Base @55:5-55:9 in=Base
-ref type S @68:17-68:18 in=Base.create
 ref type Shape @68:27-68:32 in=Base.create
-ref type S @68:50-68:51 in=Base.create
-ref type S @68:54-68:55 in=Base.create
 ref instantiate this @69:16-69:20 in=Base.create
 ref type Shape @72:26-72:31 in=Base.scale
 ref type Shape @73:26-73:31 in=Base.scale
@@ -221,7 +211,7 @@ bind id: Id in=load.named
 bind shop: Square in=Window
 import "node:fs" @2:1-2:26 names=fs
 import "node:path" @3:1-3:35 names=path
-import "./store" @4:1-4:57 names=Repo,Row,Rec
+import "./store" @4:1-4:57 names=Repo,Row,Rec=Record
 import "./kinds" @5:1-5:37 names=Kind
 import "./helper" @6:1-6:44 names=Default,helper
 import "./data.json" @7:1-7:38 names=json

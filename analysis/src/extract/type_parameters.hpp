@@ -1,42 +1,34 @@
-// Where a name is a declared type parameter: `T` inside `<T extends Shape> void
-// f(T x)` (Java), `func Two[K, T any](x T)` and `func (b *Box[T]) Use(x T)`
-// (Go), `function f<T>(x: T)` (TypeScript). A type reference spelled like one
-// names no class, and a lexical binding must not read it as one.
+// Declared type parameters (`class Box<T>`, `func F[T any]`): inside their
+// declaration the name is no type of the workspace, whatever has it there.
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_TYPE_PARAMETERS_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_TYPE_PARAMETERS_HPP
 
+#include "analysis/extract/file_facts.hpp"
+
 #include <tree_sitter/api.h>
 
-#include <cstdint>
-#include <string>
+#include <memory_resource>
+#include <span>
 #include <string_view>
-#include <unordered_map>
-#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::extract::detail {
 
-/// Built on first use, one walk per tree: a reference costs a lookup, never a
-/// climb to the root (which is quadratic in a wide or deep file).
-class TypeParameters {
-public:
-    explicit TypeParameters(std::string_view source) : source_(source) {}
-
-    /// `type` (a reference's name node, spelling `name`) is inside a
-    /// declaration that lists `name` as a type parameter.
-    [[nodiscard]] bool declares(TSNode type, std::string_view name);
-
-private:
-    /// Byte ranges of the declarations that list a name, by that name: sorted,
-    /// disjoint, so a reference costs a binary search however many there are.
-    using Scopes =
-        std::unordered_map<std::string, std::vector<std::pair<std::uint32_t, std::uint32_t>>>;
-
-    [[nodiscard]] Scopes collect(TSNode root) const;
-
-    std::string_view source_;
-    std::unordered_map<const TSTree*, Scopes> by_tree_; // an injected tree has its own
+struct TypeParameter {
+    std::string_view name; // a view into the source
+    Span scope;            // the declaration that has it
 };
+
+/// The node a type parameter list declares its names over: the declaration it is in;
+/// a null node when it declares nothing (Python's `list[T]`).
+TSNode type_parameter_scope(TSNode list);
+
+/// What `lists` declare: every node of one tree of `language` that
+/// parse::Queries::type_parameters() patterns match, in document order.
+std::pmr::vector<TypeParameter> declared_type_parameters(std::span<const TSNode> lists,
+                                                         std::string_view language,
+                                                         std::string_view source,
+                                                         std::pmr::memory_resource* scratch);
 
 } // namespace ulsp::analysis::extract::detail
 

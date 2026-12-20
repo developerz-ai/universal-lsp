@@ -231,4 +231,17 @@ TEST(TypesGo, AStructKeyIsNeverReadAsAVariable) {
     EXPECT_EQ(test::type_at(in, text, "s :="), "Store");
 }
 
+TEST(TypesGo, HoverIsSpelledAsTheLanguageIs) {
+    const std::string text = "package p\n"
+                             "type Store struct{}\n"
+                             "func (s Store) Get(key string) string { return key }\n"
+                             "func All(n int) []Store { return nil }\n"
+                             "func f() {\n\tall := All(1)\n\t_ = all\n}\n";
+    const auto in = test::infer_text("go", text);
+    EXPECT_EQ(test::type_at(in, text, "Store struct"), "Store");
+    EXPECT_EQ(test::type_at(in, text, "Get(key"), "func(string) string");
+    EXPECT_EQ(test::type_at(in, text, "All(n"), "func(int) []Store");
+    EXPECT_EQ(test::type_at(in, text, "all :="), "[]Store");
+}
+
 } // namespace

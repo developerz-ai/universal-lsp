@@ -52,6 +52,7 @@ CppScope CppLookup::scope_kind(const CppName& entry) const {
     case CppName::Kind::hidden:
         return facts.cpp->hidden.scope_kind[entry.row];
     case CppName::Kind::macro:
+    case CppName::Kind::specialization:
         break;
     }
     return CppScope::file;
@@ -217,17 +218,20 @@ CppFound CppLookup::block_level(std::string_view name, RefContext context, const
     };
     const auto sid = ws_.strings.intern(name);
     std::vector<std::pair<std::uint32_t, CppName>> bindings;
-    for (const auto& e : ws_.cpp_names.by_name(sid)) {
-        if (e.file != root_ || scope_kind(e) != CppScope::block) {
-            continue;
+    for (const auto& e : ws_.cpp_names.by_name(sid, CppName::Kind::hidden, root_)) {
+        ++ws_.candidates_examined;
+        const auto declared_at = facts.cpp->hidden.at[e.row];
+        const auto scope = facts.cpp->hidden.scope[e.row];
+        if (scope_kind(e) == CppScope::block && declared_at <= at.offset && inside(scope) &&
+            !excluded(root_, declared_at, at)) {
+            bindings.emplace_back(scope.begin, e);
         }
-        if (e.kind == CppName::Kind::hidden && !excluded(root_, facts.cpp->hidden.at[e.row], at) &&
-            facts.cpp->hidden.at[e.row] <= at.offset && inside(facts.cpp->hidden.scope[e.row])) {
-            bindings.emplace_back(facts.cpp->hidden.scope[e.row].begin, e);
-        } else if (e.kind == CppName::Kind::using_name &&
-                   facts.cpp->usings.statement[e.row].end <= at.offset &&
-                   inside(facts.cpp->usings.scope[e.row])) {
-            bindings.emplace_back(facts.cpp->usings.scope[e.row].begin, e);
+    }
+    for (const auto& e : ws_.cpp_names.by_name(sid, CppName::Kind::using_name, root_)) {
+        const auto scope = facts.cpp->usings.scope[e.row];
+        if (scope_kind(e) == CppScope::block &&
+            facts.cpp->usings.statement[e.row].end <= at.offset && inside(scope)) {
+            bindings.emplace_back(scope.begin, e);
         }
     }
     std::ranges::stable_sort(bindings, std::ranges::greater{},
@@ -443,6 +447,13 @@ CppLookup::Scopes CppLookup::first_segment(std::string_view name, const From& at
             return out;
         }
     }
+}
+
+bool CppLookup::standard(const From& at) {
+    const auto scopes = resolve_path("std", at);
+    return !scopes.uncertain && std::ranges::all_of(scopes.found, [](const Scope& scope) {
+        return scope.type.empty() && scope.space == "std";
+    });
 }
 
 CppLookup::Scopes CppLookup::resolve_path(std::string_view path, const From& at) {

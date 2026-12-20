@@ -44,6 +44,7 @@ TEST_P(BuiltinQueries, CompileForTheLanguage) {
         (void)q.extraction();
         (void)q.locals();
         (void)q.injections();
+        (void)(q.has_routes() ? &q.routes() : nullptr); // compiled when a file first needs it
     });
 }
 

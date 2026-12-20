@@ -12,17 +12,17 @@ def module Example\Shapes @3:1-42:1 name@3:11-3:25 sig="namespace Example\\Shape
 ref import ArrayObject @5:5-5:16 in=Example\Shapes
 ref inherit Base @12:22-12:26 in=Example\Shapes::Circle
 ref inherit Shape @12:38-12:43 in=Example\Shapes::Circle
-ref write radius @18:16-18:22 in=Example\Shapes::Circle::__construct recv=$this
+ref write radius @18:16-18:22 in=Example\Shapes::Circle::__construct recv=$this rtype=Circle
 ref write $out @28:9-28:13 in=Example\Shapes::Circle::many
 ref instantiate ArrayObject @28:20-28:31 in=Example\Shapes::Circle::many
-ref call append @29:15-29:21 in=Example\Shapes::Circle::many recv=$out
+ref call append @29:15-29:21 in=Example\Shapes::Circle::many recv=$out rtype=ArrayObject
 ref instantiate Circle @29:26-29:32 in=Example\Shapes::Circle::many
-ref call getArrayCopy @30:22-30:34 in=Example\Shapes::Circle::many recv=$out
+ref call getArrayCopy @30:22-30:34 in=Example\Shapes::Circle::many recv=$out rtype=ArrayObject
 ref inherit TestCase @34:26-34:34 in=Example\Shapes::CircleTest
 ref write $c @38:9-38:11 in=Example\Shapes::CircleTest::testAreaIsPositive
 ref instantiate Circle @38:18-38:24 in=Example\Shapes::CircleTest::testAreaIsPositive
-ref call assertTrue @39:16-39:26 in=Example\Shapes::CircleTest::testAreaIsPositive recv=$this
-ref call area @39:31-39:35 in=Example\Shapes::CircleTest::testAreaIsPositive recv=$c
+ref call assertTrue @39:16-39:26 in=Example\Shapes::CircleTest::testAreaIsPositive recv=$this rtype=CircleTest
+ref call area @39:31-39:35 in=Example\Shapes::CircleTest::testAreaIsPositive recv=$c rtype=Circle
 bind $out: ArrayObject in=Example\Shapes::Circle::many
 bind $out: ArrayObject in=Example\Shapes::Circle::many
 bind $c: Circle in=Example\Shapes::CircleTest::testAreaIsPositive

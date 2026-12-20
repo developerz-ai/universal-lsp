@@ -40,9 +40,9 @@ def module Regions @18:1-20:2 name@18:8-18:15 sig="object Regions {"
 def class Order @22:1-33:2 name@22:7-22:12 sig="class Order(val customer: String) {"
   def field Order.customer @22:13-22:33 name@22:17-22:25 sig="val customer: String"
   def field Order.lines @23:5-23:46 name@23:17-23:22 vis=private sig="private val lines = mutableListOf<Line>()"
-  def field Order.status @24:5-24:37 name@24:9-24:15 sig="var status: Status = Status.OPEN"
+  def field Order.status @24:5-24:37 name@24:9-24:15 type=Status sig="var status: Status = Status.OPEN"
   def method Order.add @26:5-28:6 name@26:9-26:12 sig="fun add(line: Line) {"
-  def method Order.open @31:9-31:60 name@31:13-31:17 sig="fun open(customer: String): Order = Order(customer)"
+  def method Order.open @31:9-31:60 name@31:13-31:17 type=Order sig="fun open(customer: String): Order = Order(customer)"
 def class FlatPricer @35:1-39:2 name@35:7-35:17 sig="class FlatPricer : Pricer {"
   def method FlatPricer.price @36:5-38:6 name@36:18-36:23 mods=override sig="override fun price(order: Order): Int {"
 def function total @41:1-41:67 name@41:5-41:10 sig="fun total(pricer: Pricer, order: Order): Int = pricer.price(..."
@@ -63,7 +63,7 @@ ref call mutableListOf @23:25-23:38 in=Order.lines
 ref type Line @23:39-23:43 in=Order.lines
 ref type Status @24:17-24:23 in=Order.status
 ref type Line @26:19-26:23 in=Order.add
-ref call add @27:15-27:18 in=Order.add recv=lines
+ref call add @27:15-27:18 in=Order.add recv=lines rcall=mutableListOf
 ref type String @31:28-31:34 in=Order.open
 ref type Order @31:37-31:42 in=Order.open
 ref call Order @31:45-31:50 in=Order.open
@@ -74,10 +74,10 @@ ref call current @37:28-37:35 in=FlatPricer.price recv=Regions
 ref type Pricer @41:19-41:25 in=total
 ref type Order @41:34-41:39 in=total
 ref type Int @41:42-41:45 in=total
-ref call price @41:55-41:60 in=total recv=pricer
+ref call price @41:55-41:60 in=total recv=pricer rtype=Pricer
 ref decorate Test @44:6-44:10 in=OrderTest.addsALine
 ref call open @46:27-46:31 in=OrderTest.addsALine recv=Order
-ref call add @47:15-47:18 in=OrderTest.addsALine recv=order
+ref call add @47:15-47:18 in=OrderTest.addsALine recv=order rpath=Order . open()
 ref call Line @47:19-47:23 in=OrderTest.addsALine
 ref call assertEquals @48:9-48:21 in=OrderTest.addsALine
 ref call total @48:26-48:31 in=OrderTest.addsALine
@@ -110,10 +110,10 @@ Orders.kt:Order.open -references[resolved]-> Orders.kt:Order
 Orders.kt:Order.status -references[resolved]-> Orders.kt:Status
 Orders.kt:OrderTest.addsALine -calls[resolved]-> Orders.kt:FlatPricer
 Orders.kt:OrderTest.addsALine -calls[resolved]-> Orders.kt:Line
+Orders.kt:OrderTest.addsALine -calls[resolved]-> Orders.kt:Order.add
 Orders.kt:OrderTest.addsALine -calls[resolved]-> Orders.kt:Order.open
 Orders.kt:OrderTest.addsALine -calls[resolved]-> Orders.kt:total
-Orders.kt:OrderTest.addsALine -calls_candidate[heuristic of 1]-> Orders.kt:Order.add
 Orders.kt:Pricer.price -references[resolved]-> Orders.kt:Order
-Orders.kt:total -calls[heuristic]-> Orders.kt:Pricer.price
+Orders.kt:total -calls[resolved]-> Orders.kt:Pricer.price
 Orders.kt:total -references[resolved]-> Orders.kt:Order
 Orders.kt:total -references[resolved]-> Orders.kt:Pricer

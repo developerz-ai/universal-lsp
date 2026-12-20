@@ -29,6 +29,12 @@
 
 namespace ulsp::cache {
 
+/// 21: cpp.hidden.type in FACTS entries (the types of C++ fields),
+///     imports.conditional (a Rust `use` under `#[cfg]`), imports.restriction
+///     (the module of a Rust `pub(super) use`), imports.bound_visible (a
+///     Python name declared `global` or `nonlocal`) and refs.singleton (a Ruby
+///     `extend M` of the class around), and routes (which
+///     function serves one).
 /// 20: cpp.arity.shape and cpp.angled in FACTS entries, the `defines` edge kind.
 /// 0.4.0 wrote that layout as 19. Guard: engine_cache_test
 /// CacheLayout.ChangesOnlyWithItsFormatNumber.
@@ -39,7 +45,7 @@ namespace ulsp::cache {
 /// 18: the C++ scope columns of FACTS entries, plus the namespace alias columns
 /// that #223 added without a bump. A format 16 or 17 cache may therefore hold
 /// either layout; nothing but this number tells them apart.
-inline constexpr std::uint32_t ulix_format = 20;
+inline constexpr std::uint32_t ulix_format = 21;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

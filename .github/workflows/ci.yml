@@ -534,6 +534,13 @@ jobs:
         run: cmake -S graph-lite -B build/graph-lite-standalone -G Ninja -DCMAKE_BUILD_TYPE=Debug
       - name: Build graph-lite standalone
         run: cmake --build build/graph-lite-standalone
+      # What an embedder builds: GCC at -O3 (the release preset is -O2, the dev
+      # cells -O0), whose flow warnings are errors no other cell sees.
+      # The standalone build sets no warnings of its own.
+      - name: Configure graph-lite optimised
+        run: cmake -S graph-lite -B build/graph-lite-o3 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DCMAKE_CXX_FLAGS=-Werror=null-dereference
+      - name: Build graph-lite optimised
+        run: cmake --build build/graph-lite-o3
       # Every binding (bindings/) against the standalone shared library. The
       # runner image carries python3, ruby, bun and cargo; run.sh fails, never
       # skips, when one is missing.

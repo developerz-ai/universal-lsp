@@ -43,7 +43,8 @@ TEST_P(TypedProject, ResolvesToTheGoldenEdges) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Languages, TypedProject,
-                         ::testing::Values("typescript", "lua", "python", "go", "java", "rust"),
+                         ::testing::Values("typescript", "lua", "python", "go", "java", "rust",
+                                           "ruby", "csharp", "kotlin", "php"),
                          [](const auto& param_info) { return param_info.param; });
 
 TEST(TypedReceivers, TypeScriptUpgradesCandidatesAndLosesNothing) {
@@ -80,11 +81,7 @@ TEST(TypedReceivers, ATypeParameterNamedLikeARealClassTypesNoReceiver) {
     // Each project declares a real class `T` with `run`, and a second class
     // with `run` so the name alone decides nothing. A receiver whose type is
     // the type parameter `T` is unknown to Tier 3: no `resolved` edge reaches
-    // the class `T`. Nor does the Tier 2 declaration binding
-    // (`receivers.declarations`, analysis/src/extract/bindings.cpp) read `T x`
-    // as that class: a name an enclosing declaration lists as a type parameter
-    // (Go: also a method receiver's type argument) binds nothing. No certain
-    // edge reaches `T`, in any of the three.
+    // the class `T`, and in Rust no edge at all.
     const auto certain_to = [](const std::map<std::string, std::string>& files,
                                std::string_view target) {
         graph::CodeGraph g(test::kFixtureRoot);

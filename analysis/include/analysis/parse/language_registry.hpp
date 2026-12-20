@@ -25,6 +25,8 @@
 #include "analysis/grammars.hpp"
 #include "analysis/parse/extractor_version.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "analysis/parse/route_patterns.hpp"
+#include "engine/core/once.hpp"
 #include "engine/plugin/compile_rules.hpp"
 #include "engine/plugin/content_markers.hpp"
 
@@ -96,11 +98,30 @@ public:
         return pattern >= compiled_->rooted_first_fact;
     }
 
+    /// The facts query's patterns for routes (parse/route_patterns.hpp), compiled
+    /// now if they are not; nullptr when `source` can hold no route, or the
+    /// language has none. Thread-safe; throws ConfigError as compiling does.
+    const CompiledQuery* routes(std::string_view source) const {
+        return compiled_->routes.empty() || !compiled_->route_text.found_in(source) ? nullptr
+                                                                                    : &routes();
+    }
+
+    /// Same, whatever the file. Throws InvariantError for a language without any.
+    const CompiledQuery& routes() const;
+
+    bool has_routes() const { return !compiled_->routes.empty(); }
+
     /// The pattern of extraction() that matches every node of the root's type
     /// and nothing else (kNoCapture without rooted()). A match that is not the
     /// tree's root says the type also occurs below it — an error recovery put
     /// it there — and rooted() must then run without a depth limit.
     std::uint32_t root_sentinel() const { return compiled_->root_sentinel; }
+
+    /// Whether `pattern` of extraction() is one of the extractor's own, whose
+    /// matches go to extract/type_parameters.hpp.
+    bool type_parameters(std::uint32_t pattern) const {
+        return pattern >= compiled_->first_type_parameters;
+    }
 
     /// The locals query when tags or facts use `#is? local`; nullptr otherwise,
     /// so a language pays for scope analysis only when a predicate reads it.
@@ -121,9 +142,16 @@ private:
         std::optional<CompiledQuery> rooted;
         std::uint32_t rooted_first_fact = 0;
         std::uint32_t root_sentinel = kNoCapture;
+        std::uint32_t first_type_parameters = kNoCapture;
         std::optional<CompiledQuery> locals;
         std::optional<CompiledQuery> injections;
         bool locals_used = false;
+        const TSLanguage* language = nullptr;
+        std::string name;   // the language's, for the route query's errors
+        std::string routes; // its text
+        RouteText route_text;
+        mutable core::Once routes_once;
+        mutable std::unique_ptr<const CompiledQuery> route_query;
     };
 
     explicit Queries(std::shared_ptr<const Compiled> compiled) : compiled_(std::move(compiled)) {}

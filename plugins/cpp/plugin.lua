@@ -16,8 +16,10 @@ return {
       extensions = { ".cc", ".cpp", ".cxx", ".c++", ".hh", ".hpp", ".hxx", ".h++", ".ipp", ".inl" },
       -- A `.h` is C's (plugins/c) until it holds what no C file can. C allows
       -- `class x;`, `class x : public;` (a bit-field), `struct namespace {`,
-      -- `template < n`, `template < typename * n`, `enum class x : 4;` and
-      -- `asm(std :: "m"(x))`, so none of those is a marker.
+      -- `template < n`, `template < typename * n`, `enum class x : 4;`,
+      -- `class x : N < M;` (a bit-field that compares) and `asm(std :: "m"(x))`,
+      -- so none of those is a marker: a templated base is one when a `{` or
+      -- another base follows, which no width can.
       shared_extensions = { ".h" },
       content_markers = {
         "std :: *", "namespace * {", "namespace * ::", "using namespace *",
@@ -25,6 +27,9 @@ return {
         "class * : public ::", "struct * : public ::",
         "class * : * {", "class * : * * {", "class * : * ::",
         "struct * : * {", "struct * : * * {", "struct * : * ::",
+        "class * : * < * > {", "struct * : * < * > {", "class * : * < * > ,", "struct * : * < * > ,",
+        "class * : * < * , * > {", "struct * : * < * , * > {",
+        "class * : * < * , * > ,", "struct * : * < * , * > ,",
         "template < >", "template < typename *", "template < class *",
         "enum class * {", "enum class * : * {",
       },

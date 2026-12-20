@@ -1,129 +1,152 @@
 #include "type_parameters.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
-#include "analysis/parse/ts_handles.hpp"
-
-#include <algorithm>
-#include <cstddef>
-#include <iterator>
+#include "collector.hpp"
+#include "collector_nodes.hpp"
 
 namespace ulsp::analysis::extract::detail {
 namespace {
 
-// The names one `type_parameters` list declares. An entry names itself by its
-// `name` fields (Go's `[K, T any]`) or by its first type identifier (Java's
-// `<T extends Shape>`; the bound is nested, never a direct child).
-template <typename Add>
-void list_names(TSNode list, std::string_view source, const Add& add) {
-    for (const TSNode entry : parse::named_children(list)) {
-        if (!ts_node_is_null(ts_node_child_by_field_name(entry, "name", 4))) {
-            // One cursor step a child: its field name is the cursor's.
-            parse::TreeCursor cursor(entry);
-            for (bool more = ts_tree_cursor_goto_first_child(cursor.get()); more;
-                 more = ts_tree_cursor_goto_next_sibling(cursor.get())) {
-                const char* field = ts_tree_cursor_current_field_name(cursor.get());
-                if (field != nullptr && std::string_view(field) == "name") {
-                    add(parse::node_text(ts_tree_cursor_current_node(cursor.get()), source));
-                }
-            }
-            continue;
+using Text = std::string_view;
+
+bool is(TSNode node, Text type) {
+    return Text(ts_node_type(node)) == type;
+}
+
+/// The names `parameter` declares: its `name` fields, or else the first
+/// identifier right in it, after a Java annotation or a Python `*`.
+template <class Add>
+void names_of(TSNode parameter, const Add& add) {
+    const auto identifier = [](TSNode n) {
+        const Text type = ts_node_type(n);
+        return type == "identifier" || type == "type_identifier";
+    };
+    bool named = false;
+    auto children = parse::named_children(parameter);
+    for (auto child = children.begin(); child != children.end(); ++child) {
+        const auto* field = child.field();
+        // Go: `K, V any`. Swift calls the bound of `T: Shape` a name too.
+        if (field != nullptr && Text(field) == "name" && identifier(*child)) {
+            add(*child);
+            named = true;
         }
-        for (const TSNode part : parse::named_children(entry)) {
-            const std::string_view kind = ts_node_type(part);
-            if (kind == "type_identifier" || kind == "identifier") {
-                add(parse::node_text(part, source));
+    }
+    if (!named) {
+        for (const TSNode child : parse::named_children(parameter)) {
+            if (identifier(child)) {
+                add(child);
+                named = true;
                 break;
             }
         }
     }
+    if (!named && identifier(parameter)) {
+        add(parameter);
+    }
 }
 
-// Go's `func (b *Box[T]) Use(x T)`: the receiver's type arguments name the
-// method's type parameters.
-template <typename Add>
-void receiver_names(TSNode receiver, std::string_view source, const Add& add) {
-    std::vector<TSNode> todo{receiver};
-    while (!todo.empty()) {
-        const auto node = todo.back();
-        todo.pop_back();
-        const bool arguments = std::string_view(ts_node_type(node)) == "type_arguments";
-        for (const TSNode child : parse::named_children(node)) {
-            // `Box[T]`: the identifier, or the type element wrapping it.
-            const auto named = std::string_view(ts_node_type(child)) == "type_elem" &&
-                                       ts_node_named_child_count(child) == 1
-                                   ? ts_node_named_child(child, 0)
-                                   : child;
-            if (arguments && std::string_view(ts_node_type(named)) == "type_identifier") {
-                add(parse::node_text(named, source));
-            } else {
-                todo.push_back(child);
-            }
+TSNode field(TSNode node, Text name) {
+    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
+}
+
+/// The first named child of `node` that is no comment: `(/* receiver */ b Box[T])`.
+TSNode first_named(TSNode node) {
+    for (const TSNode child : parse::named_children(node)) {
+        if (!is(child, "comment")) {
+            return child;
+        }
+    }
+    return {};
+}
+
+/// `T` of Go's `func (b *Box[T]) M()`: the receiver's type arguments declare it.
+template <class Add>
+void receiver_names(TSNode method, const Add& add) {
+    auto type = first_named(field(method, "receiver"));
+    type = ts_node_is_null(type) ? type : field(type, "type");
+    while (!ts_node_is_null(type) && (is(type, "pointer_type") || is(type, "parenthesized_type"))) {
+        type = first_named(type);
+    }
+    if (ts_node_is_null(type) || !is(type, "generic_type")) {
+        return;
+    }
+    const auto arguments = field(type, "type_arguments");
+    for (const TSNode argument : parse::named_children(arguments)) {
+        const auto name = is(argument, "type_elem") ? first_named(argument) : argument;
+        if (is(name, "type_identifier")) {
+            add(name);
         }
     }
 }
 
 } // namespace
 
-TypeParameters::Scopes TypeParameters::collect(TSNode root) const {
-    Scopes scopes;
-    parse::TreeCursor cursor(root);
-    for (bool more = true; more;) {
-        const auto node = cursor.node();
-        const std::pair range{ts_node_start_byte(node), ts_node_end_byte(node)};
-        const auto add = [&](std::string_view name) { scopes[std::string(name)].push_back(range); };
-        if (const auto list = ts_node_child_by_field_name(node, "type_parameters", 15);
-            !ts_node_is_null(list)) {
-            list_names(list, source_, add);
-        }
-        if (std::string_view(ts_node_type(node)) == "method_declaration") {
-            if (const auto receiver = ts_node_child_by_field_name(node, "receiver", 8);
-                !ts_node_is_null(receiver)) {
-                receiver_names(receiver, source_, add);
-            }
-        }
-        if (ts_tree_cursor_goto_first_child(cursor.get())) {
-            continue;
-        }
-        while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
-            if (!ts_tree_cursor_goto_parent(cursor.get())) {
-                more = false;
-                break;
-            }
-        }
+TSNode type_parameter_scope(TSNode list) {
+    const auto around = parse::parent_of(list);
+    if (ts_node_is_null(around) || !is(around, "generic_type")) {
+        return around;
     }
-    // Disjoint and in order, for a binary search: nodes nest or do not meet, and
-    // a declaration inside another of the same name adds nothing.
-    for (auto& [name, ranges] : scopes) {
-        std::ranges::sort(ranges);
-        std::size_t kept = 0;
-        for (const auto& r : ranges) {
-            if (kept > 0 && r.first < ranges[kept - 1].second) {
-                ranges[kept - 1].second = std::max(ranges[kept - 1].second, r.second);
-            } else {
-                ranges[kept++] = r;
-            }
-        }
-        ranges.resize(kept);
+    // Python's `list[T]` is a list too, and declares nothing; the left of
+    // `type Box[T] = ...` declares T over the alias.
+    auto left = around;
+    auto statement = parse::parent_of(left);
+    if (!ts_node_is_null(statement) && is(statement, "type")) {
+        left = statement;
+        statement = parse::parent_of(statement);
     }
-    return scopes;
+    return !ts_node_is_null(statement) && is(statement, "type_alias_statement") &&
+                   ts_node_eq(field(statement, "left"), left)
+               ? statement
+               : TSNode{};
 }
 
-bool TypeParameters::declares(TSNode type, std::string_view name) {
-    auto at = by_tree_.find(type.tree);
-    if (at == by_tree_.end()) {
-        at = by_tree_.emplace(type.tree, collect(ts_tree_root_node(type.tree))).first;
+std::pmr::vector<TypeParameter> declared_type_parameters(std::span<const TSNode> lists,
+                                                         std::string_view language,
+                                                         std::string_view source,
+                                                         std::pmr::memory_resource* scratch) {
+    std::pmr::vector<TypeParameter> out(scratch);
+    const auto declare = [&](TSNode scope) {
+        return [&out, source, scope](TSNode name) {
+            out.push_back({parse::node_text(name, source), span_of(scope)});
+        };
+    };
+    // Python's list is a `type_parameter` of `type`s.
+    const auto items = language == "python" ? Text("type") : Text("type_parameter");
+    for (const auto list : lists) {
+        if (is(list, "method_declaration")) {
+            receiver_names(list, declare(list));
+            continue;
+        }
+        // A list in another's bound (`<T extends <U>(x: U) => U>`) declares its own
+        // names over what it is in, as any list does.
+        const auto around = type_parameter_scope(list);
+        if (ts_node_is_null(around)) {
+            continue;
+        }
+        for (const TSNode item : parse::named_children(list)) {
+            if (Text(ts_node_type(item)).starts_with(items)) {
+                names_of(item, declare(around));
+            }
+        }
     }
-    const auto found = at->second.find(std::string(name));
-    if (found == at->second.end()) {
+    return out;
+}
+
+void Collector::find_type_parameters(std::span<const TSNode> lists, std::string_view language) {
+    for (const auto& p : declared_type_parameters(lists, language, source_, scratch_)) {
+        type_parameters_.add(p.name, p.scope.begin, p.scope.end, 0);
+    }
+}
+
+bool Collector::type_parameter(std::string_view name, TSNode at) const {
+    bool found = false;
+    type_parameters_.around(name, ts_node_start_byte(at), [&](const auto&) {
+        found = true;
         return false;
-    }
-    const auto begin = ts_node_start_byte(type);
-    const auto& ranges = found->second;
-    // The last range starting at or before `begin`: the only one that can hold it.
-    const auto after =
-        std::ranges::upper_bound(ranges, begin, {}, &Scopes::mapped_type::value_type::first);
-    return after != ranges.begin() && begin < std::prev(after)->second;
+    });
+    return found;
 }
 
 } // namespace ulsp::analysis::extract::detail

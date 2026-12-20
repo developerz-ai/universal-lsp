@@ -3,6 +3,9 @@
 #include "engine/plugin/official.hpp"
 
 #include <cstdint>
+#include <string>
+#include <type_traits>
+#include <utility>
 
 namespace ulsp::analysis::extract {
 namespace {
@@ -74,7 +77,8 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
                    .implicit_self = rt.implicit_self,
                    .directory_package = rt.directory_package,
                    .members_only = rt.members_only,
-                   .unseen_names = static_cast<UnseenNames>(rt.unseen_names.value_or(0))};
+                   .unseen_names = static_cast<UnseenNames>(rt.unseen_names.value_or(0)),
+                   .agreeing_writes = plugin.rules.types && plugin.rules.types->agreeing_writes};
     return r;
 }
 
@@ -84,31 +88,75 @@ void append_framed(std::string& out, std::string_view part) {
     out += part;
 }
 
+namespace {
+
+/// Every field goes in behind its length and every list behind its count, so no two
+/// rule sets read alike however their entries are spelled: there is no way to add a
+/// list's entries without its count first.
+class Fingerprint {
+public:
+    void add(std::string_view part) { append_framed(out_, part); }
+
+    void add(bool flag) { add(std::string_view(flag ? "1" : "0")); }
+
+    template <class T>
+        requires std::is_integral_v<T> || std::is_enum_v<T>
+    void add(T value) {
+        if constexpr (std::is_enum_v<T>) {
+            add(static_cast<std::int64_t>(value));
+        } else {
+            add(std::string_view(std::to_string(value)));
+        }
+    }
+
+    template <class List, class Each>
+    void list(const List& items, const Each& each) {
+        add(items.size());
+        for (const auto& item : items) {
+            each(item);
+        }
+    }
+
+    std::string take() && { return std::move(out_); }
+
+private:
+    std::string out_;
+};
+
+} // namespace
+
 std::string rules_fingerprint(const ExtractionRules& rules, std::string_view types) {
-    std::string out;
-    append_framed(out, rules.qualifier);
-    append_framed(out, rules.setter_suffix);
-    for (const auto& k : rules.keywords) {
-        append_framed(out, k.token + "/" + std::to_string(static_cast<int>(k.visibility)) + "/" +
-                               std::to_string(k.modifiers));
+    // The bindings name every field: one added to the rules stops this compiling until
+    // it is said where it goes.
+    const auto& [tags, facts, locals, injections, qualifier, setter_suffix, keywords, wrappers,
+                 name_visibility, receivers, match_limit] = rules;
+    static_cast<void>(tags); // the queries are hashed as texts (parse::extractor_version)
+    static_cast<void>(facts);
+    static_cast<void>(locals);
+    static_cast<void>(injections);
+    const auto& [arrow, colon, type_call, literal, any_case_literal, new_method, declarations,
+                 implicit_self, directory_package, members_only, unseen_names, agreeing_writes] =
+        receivers;
+    Fingerprint out;
+    out.add(qualifier);
+    out.add(setter_suffix);
+    out.list(keywords, [&out](const KeywordRule& k) {
+        const auto& [token, visibility, modifiers] = k;
+        out.add(token);
+        out.add(visibility);
+        out.add(modifiers);
+    });
+    out.list(wrappers, [&out](const std::string& w) { out.add(w); });
+    out.add(name_visibility);
+    out.add(match_limit);
+    for (const bool flag : {arrow, colon, type_call, literal, any_case_literal, new_method,
+                            implicit_self, directory_package, members_only, agreeing_writes}) {
+        out.add(flag);
     }
-    for (const auto& w : rules.wrappers) {
-        append_framed(out, w);
-    }
-    append_framed(out, std::to_string(static_cast<int>(rules.name_visibility)));
-    append_framed(out, std::to_string(rules.match_limit));
-    const auto& rc = rules.receivers;
-    append_framed(out, std::string{"receivers/"} + (rc.arrow ? "a" : "") + (rc.colon ? "c" : "") +
-                           (rc.type_call ? "t" : "") + (rc.literal ? "l" : "") +
-                           (rc.any_case_literal ? "L" : "") + (rc.new_method ? "n" : "") + "/" +
-                           std::to_string(static_cast<int>(rc.declarations)) +
-                           (rc.implicit_self ? "/s" : "/") + (rc.directory_package ? "d" : "") +
-                           (rc.members_only ? "m" : "") + "/" +
-                           std::to_string(static_cast<int>(rc.unseen_names)));
-    if (!types.empty()) {
-        append_framed(out, types);
-    }
-    return out;
+    out.add(declarations);
+    out.add(unseen_names);
+    out.add(types); // "" when the language has no type rules
+    return std::move(out).take();
 }
 
 } // namespace ulsp::analysis::extract

@@ -70,8 +70,13 @@ private:
 
     bool moved(const std::vector<Span>& a, const std::vector<Span>& b) {
         for (std::size_t i = 0; a.size() == b.size() && i < a.size(); ++i) {
+            if (a[i] == Span{} && b[i] == Span{}) {
+                continue; // no place: it cannot move
+            }
             shift_.at(a[i].begin, b[i].begin);
-            shift_.at(a[i].end, b[i].end);
+            if (a[i].end != extract::kNone || b[i].end != extract::kNone) { // the file's end
+                shift_.at(a[i].end, b[i].end);
+            }
         }
         return a.size() == b.size();
     }
@@ -98,32 +103,37 @@ private:
 
 bool Comparison::defs(const extract::Defs& a, const extract::Defs& b) {
     const auto& [kind, name, qualified, range, name_range, signature, doc, visibility, modifiers,
-                 parent, ordinal, type, static_parameters] = a;
-    // `signature` and `doc` are text to show, no part of any lookup.
-    static_cast<void>(signature);
+                 parent, ordinal, type, static_parameters, block] = a;
+    // `doc` is text to show, no part of any lookup. Where a head ends against the end
+    // of its definition is: a Rust `mod a;` is a file, `mod a {}` is not (rust_out_of_line).
     static_cast<void>(doc);
     return same(kind, b.kind) && same(name, b.name) && same(qualified, b.qualified_name) &&
            same(visibility, b.visibility) && same(modifiers, b.modifiers) &&
            same(parent, b.parent) && same(ordinal, b.ordinal) && same(type, b.type) &&
            same(static_parameters, b.static_parameters) && moved(range, b.range) &&
-           moved(name_range, b.name_range);
+           moved(name_range, b.name_range) && moved(signature, b.signature) &&
+           moved(block, b.block);
 }
 
 bool Comparison::refs(const extract::Refs& a, const extract::Refs& b) {
     const auto& [context, name, range, enclosing, keyword_labels, keyword_calls, receiver, is_path,
-                 receiver_type, receiver_via] = a;
+                 receiver_type, receiver_via, guarded, singleton] = a;
     return same(context, b.context) && same(name, b.name) && same(enclosing, b.enclosing) &&
            same(keyword_labels, b.keyword_labels) && same(keyword_calls, b.keyword_calls) &&
            same(receiver, b.receiver) && same(is_path, b.receiver_is_path) &&
            same(receiver_type, b.receiver_type) && same(receiver_via, b.receiver_via) &&
-           moved(range, b.range);
+           same(guarded, b.guarded) && same(singleton, b.singleton) && moved(range, b.range);
 }
 
 bool Comparison::imports(const extract::Imports& a, const extract::Imports& b) {
-    const auto& [spec, range, first_bound, bound_count, bound_names, reexport, until] = a;
+    const auto& [spec, range, first_bound, bound_count, bound_names, exported_names, reexport,
+                 conditional, restriction, visible, bound_visible] = a;
     return same(spec, b.spec) && same(first_bound, b.first_bound) &&
            same(bound_count, b.bound_count) && same(bound_names, b.bound_names) &&
-           same(reexport, b.reexport) && moved(until, b.visible_until) && moved(range, b.range);
+           same(exported_names, b.exported_names) && same(reexport, b.reexport) &&
+           same(conditional, b.conditional) && same(restriction, b.restriction) &&
+           moved(visible, b.visible) && moved(bound_visible, b.bound_visible) &&
+           moved(range, b.range);
 }
 
 bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {
@@ -131,19 +141,20 @@ bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {
                  argument_call, argument_type, arity, angled, include_once] = a;
     const auto& [call, passed, function, least, most, parameters, shape] = arity;
     const auto& [path, statement, scope, scope_kind, enumerators] = usings;
-    const auto& [hidden_name, hidden_at, hidden_scope, hidden_kind] = hidden;
+    const auto& [hidden_name, hidden_at, hidden_scope, hidden_kind, hidden_type] = hidden;
     return same(path, b.usings.path) && same(scope_kind, b.usings.scope_kind) &&
            same(enumerators, b.usings.enumerators) && moved(statement, b.usings.statement) &&
            moved(scope, b.usings.scope) && same(hidden_name, b.hidden.name) &&
-           same(hidden_kind, b.hidden.scope_kind) && moved(hidden_at, b.hidden.at) &&
-           moved(hidden_scope, b.hidden.scope) && same(macro, b.macro) &&
-           moved(macro_at, b.macro_at) && moved(conditionals, b.conditionals) &&
-           same(condition, b.condition) && same(inline_namespaces, b.inline_namespaces) &&
-           same(argument_call, b.argument_call) && same(argument_type, b.argument_type) &&
-           same(call, b.arity.call) && same(passed, b.arity.passed) &&
-           same(function, b.arity.function) && same(least, b.arity.least) &&
-           same(most, b.arity.most) && same(parameters, b.arity.parameters) &&
-           same(shape, b.arity.shape) && same(angled, b.angled) && include_once == b.include_once;
+           same(hidden_kind, b.hidden.scope_kind) && same(hidden_type, b.hidden.type) &&
+           moved(hidden_at, b.hidden.at) && moved(hidden_scope, b.hidden.scope) &&
+           same(macro, b.macro) && moved(macro_at, b.macro_at) &&
+           moved(conditionals, b.conditionals) && same(condition, b.condition) &&
+           same(inline_namespaces, b.inline_namespaces) && same(argument_call, b.argument_call) &&
+           same(argument_type, b.argument_type) && same(call, b.arity.call) &&
+           same(passed, b.arity.passed) && same(function, b.arity.function) &&
+           same(least, b.arity.least) && same(most, b.arity.most) &&
+           same(parameters, b.arity.parameters) && same(shape, b.arity.shape) &&
+           same(angled, b.angled) && include_once == b.include_once;
 }
 
 bool Comparison::bindings(const extract::Bindings& a, const extract::Bindings& b) {
@@ -156,8 +167,8 @@ bool Comparison::files() {
     const auto& a = before_;
     const auto& b = after_;
     const auto& [language, package, strings, defs_a, refs_a, params, imports_a, directives, aliases,
-                 cpp_a, literals, tests, bindings_a, code_spans, partial, syntax_errors, unparsed,
-                 preproc_sensitive, skip] = a;
+                 cpp_a, literals, tests, routes, bindings_a, code_spans, macro_blocks, macro_names,
+                 partial, syntax_errors, unparsed, preproc_sensitive, skip] = a;
     // Literals and Markdown code spans are searched, never resolved.
     static_cast<void>(strings); // through every StrRef
     static_cast<void>(literals);
@@ -166,9 +177,11 @@ bool Comparison::files() {
     const auto& [directive, statement, scope, scope_kind] = directives;
     const auto& [alias, target, alias_statement, alias_scope, alias_kind] = aliases;
     const auto& [test_kind, test_name, test_range, test_def] = tests;
+    const auto& [route_def, handler, controller, action, exact] = routes;
     return language == b.language && package == b.package && partial == b.partial &&
            syntax_errors == b.syntax_errors && unparsed == b.unparsed &&
            preproc_sensitive == b.cpp_preproc_sensitive && skip == b.skip && defs(defs_a, b.defs) &&
+           moved(macro_blocks, b.macro_blocks) && same(macro_names, b.macro_names) &&
            refs(refs_a, b.refs) && imports(imports_a, b.imports) && cpp(*cpp_a, *b.cpp) &&
            bindings(bindings_a, b.bindings) && same(owner, b.params.owner) &&
            same(param_name, b.params.name) && same(keyword, b.params.keyword) &&
@@ -181,7 +194,9 @@ bool Comparison::files() {
            moved(alias_statement, b.namespace_aliases.statement) &&
            moved(alias_scope, b.namespace_aliases.scope) && same(test_kind, b.tests.kind) &&
            same(test_name, b.tests.name) && same(test_def, b.tests.def) &&
-           moved(test_range, b.tests.range) && shift_.keeps_order();
+           moved(test_range, b.tests.range) && same(route_def, b.routes.def) &&
+           same(handler, b.routes.handler) && same(controller, b.routes.controller) &&
+           same(action, b.routes.action) && same(exact, b.routes.exact) && shift_.keeps_order();
 }
 
 } // namespace

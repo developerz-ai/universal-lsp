@@ -254,6 +254,10 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
     RunsAtOnce at_once(locals, scratch_);
     const auto from = std::exchange(
         located_, {.defs = defs_.size(), .params = params_.size(), .imports = imports_.size()});
+    routes_.bind([&](TSNode name) -> std::optional<std::uint32_t> {
+        const auto site = locals.definition_site(name, source_, {});
+        return site ? std::optional(site->position) : std::nullopt;
+    });
     if (maybe_local_.empty()) {
         return;
     }

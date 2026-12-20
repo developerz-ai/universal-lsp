@@ -1,0 +1,67 @@
+// Walks the extractor makes over what a file nests or repeats: iterative, so a
+// deep expression does not overflow a worker's stack, and once per scope, so a
+// scope's size times its imports is not their cost.
+#include "small_stack.hpp"
+#include "support.hpp"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstddef>
+#include <string>
+#include <string_view>
+
+namespace {
+
+using namespace ulsp::analysis;
+
+std::string repeated(std::string_view unit, std::size_t times) {
+    std::string out;
+    out.reserve(unit.size() * times);
+    for (std::size_t i = 0; i < times; ++i) {
+        out += unit;
+    }
+    return out;
+}
+
+constexpr std::size_t kDeep = 100'000;
+
+// Where a Python import is visible depends on the `global` and `nonlocal` of the
+// function it is in, and that function's body may nest as deep as it likes.
+TEST(ScopeWalks, APythonFunctionsDeclarationsAreReadWithoutRecursion) {
+    const auto text = "def setup():\n    import a\n    x = " + repeated("(\n", kDeep) + "1" +
+                      repeated(")\n", kDeep) + "\n";
+    const auto facts = test::extract("python", text);
+    ASSERT_EQ(facts.imports.size(), 1U);
+    EXPECT_FALSE(facts.imports.visible[0].empty());
+}
+
+// A Java switch reads the declared type of what it switches over, spelled with
+// as many dots as the file has. tree-sitter's queries are slow on a tree that
+// deep, so it is less deep, on a stack a recursive walk of it overflows.
+TEST(ScopeWalks, AJavaTypesDottedNameIsReadWithoutRecursion) {
+    test::on_a_stack_of(std::size_t{512} * 1024, [] {
+        const auto text = "class C { void m() { a" + repeated(".b\n", 10'000) +
+                          " n = null;\n switch (n) { case A: break; } } }\n";
+        const auto facts = test::extract("java", text);
+        EXPECT_NE(facts.defs.size(), 0U);
+    });
+}
+
+// 6 000 imports in one function, no `global`: the body's declarations are read
+// once, not once per import (a walk of the body each, minutes in a debug build),
+// and the walk up from each import to its function does not come back down
+// along the body (parse::ParentCache; 12 s). Linear, it is a fraction of a second.
+TEST(ScopeWalks, ManyImportsInAPythonFunctionReadItsDeclarationsOnce) {
+    std::string text = "def setup():\n";
+    for (int i = 0; i < 6'000; ++i) {
+        text += "    import m" + std::to_string(i) + "\n";
+    }
+    const auto start = std::chrono::steady_clock::now();
+    const auto facts = test::extract("python", text);
+    const auto took = std::chrono::steady_clock::now() - start;
+    EXPECT_EQ(facts.imports.size(), 6'000U);
+    EXPECT_LT(took, std::chrono::seconds{5});
+}
+
+} // namespace

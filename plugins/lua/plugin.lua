@@ -79,17 +79,6 @@ return {
     files = { "main.lua", "bin/*.lua" },
   },
 
-  frameworks = {
-    {
-      name = "lapis",
-      routes = {
-        { calls = { "app:get" }, method = "GET" },
-        { calls = { "app:post" }, method = "POST" },
-        { calls = { "app:match" } },
-      },
-    },
-  },
-
   completion = {
     keywords = {
       "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto",

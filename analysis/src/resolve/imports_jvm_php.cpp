@@ -173,6 +173,27 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
     return out;
 }
 
+ImportResolution resolve_php_function(const ImportRequest& r, const Workspace& ws) {
+    // A function's name is one in any case, its namespace's too: found by the folded
+    // name, which a declaration with capitals is indexed under as well.
+    const auto name = php_folded(php_qualified(r.spec.substr(kPhpFunction.size())));
+    const auto cut = name.rfind("::");
+    ImportResolution out;
+    out.original = name.substr(cut == std::string::npos ? 0 : cut + 2);
+    out.declaring_only = true;
+    if (const auto sid = ws.strings.find(name)) {
+        for (const auto& e : ws.names.by_qname(*sid)) {
+            if (e.kind == extract::DefKind::function &&
+                ws.records[e.ref.file].language == r.language &&
+                std::ranges::find(out.targets, e.ref.file) == out.targets.end()) {
+                out.targets.push_back(e.ref.file);
+            }
+        }
+    }
+    out.external = out.targets.empty();
+    return out;
+}
+
 ImportResolution resolve_psr4(const ImportRequest& r, const FileSet& files,
                               const ProjectConfig& config) {
     ImportResolution out;

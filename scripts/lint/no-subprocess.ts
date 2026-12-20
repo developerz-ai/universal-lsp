@@ -10,6 +10,7 @@
  * (ADR 0013), pin its exact path in no-subprocess-allowlist.ts.
  */
 import { Glob } from 'bun';
+import { cppCodeLines } from '../lib/cpp-code.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
 import { ALLOWLIST } from './no-subprocess-allowlist.ts';
@@ -28,32 +29,12 @@ const SPAWNS: Array<[RegExp, string]> = [
   [/\b(ShellExecute\w*|WinExec)\b/, 'ShellExecute'],
 ];
 
-/** Drops `//` tails and `/* … *\/` spans, keeping one output line per input line. */
+/**
+ * Drops `//` tails and `/* … *\/` spans, keeping one output line per input line.
+ * A comment marker inside a literal is the literal's (scripts/lib/cpp-code.ts).
+ */
 export function stripComments(text: string): string[] {
-  const out: string[] = [];
-  let inBlock = false;
-  for (const raw of text.split('\n')) {
-    let line = '';
-    let i = 0;
-    while (i < raw.length) {
-      if (inBlock) {
-        const end = raw.indexOf('*/', i);
-        inBlock = end < 0;
-        i = end < 0 ? raw.length : end + 2;
-        continue;
-      }
-      if (raw.startsWith('//', i)) break;
-      if (raw.startsWith('/*', i)) {
-        inBlock = true;
-        i += 2;
-        continue;
-      }
-      line += raw[i];
-      i += 1;
-    }
-    out.push(line);
-  }
-  return out;
+  return cppCodeLines(text);
 }
 
 export const name = 'no-subprocess';

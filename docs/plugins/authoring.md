@@ -37,10 +37,10 @@ depend on what is installed on the machine (ADR
 [ADR 0005](../architecture/decisions/0005-language-tiers-deep-and-breadth.md)
 gives every language one of two declared depths:
 
-| Level   | Needs                                                                                                                                                 |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| T1+tags | identity, `languages`, `grammar`, and `queries` (at least `tags` and `highlights`). No C++.                                                           |
-| T2+T4   | the above plus `scopes`, `imports`, `receivers`, `test_markers`, `entrypoints`, `frameworks`, goldens and SCIP-measured accuracy (plan 101 slice 18). |
+| Level   | Needs                                                                                                                                   |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| T1+tags | identity, `languages`, `grammar`, and `queries` (at least `tags` and `highlights`). No C++.                                             |
+| T2+T4   | the above plus `scopes`, `imports`, `receivers`, `test_markers`, `entrypoints`, goldens and SCIP-measured accuracy (plan 101 slice 18). |
 
 Promotion from one to the other is a plugin change, never an engine change.
 What ships at which level: [languages.md](languages.md), generated from the
@@ -123,16 +123,16 @@ query text (`engine/src/plugin/manifest.cpp` `read_query`). A plugin in this rep
 keeps each query in a file: the build refuses inline text there. Capture names follow
 the Zed/Helix conventions, so existing query files port as they are.
 
-| Kind          | Drives                                                              | Key captures                                                      |
-| ------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `tags`        | definitions, references, symbol search                              | `@definition.<kind>`, `@reference.<kind>`, `@name`                |
-| `locals`      | scopes in query form                                                | `@local.scope`, `@local.definition`, `@local.reference`           |
-| `highlights`  | semantic tokens                                                     | `@keyword`, `@function`, ...                                      |
-| `folds`       | compiled and checked; folding ranges come from the tree (see below) | `@fold`                                                           |
-| `outline`     | compiled and checked; `plugins_golden_test` prints it               | `@item`, `@name`, `@context`                                      |
-| `injections`  | embedded languages                                                  | `@injection.content`, `@injection.language`                       |
-| `textobjects` | compiled and checked                                                | `@function.outer`, `@class.inner`, ...                            |
-| `facts`       | FileFacts beyond `tags`                                             | `@import`, `@test`, `@literal.<kind>`, `@qualifier`, `@name.path` |
+| Kind          | Drives                                                              | Key captures                                                                           |
+| ------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `tags`        | definitions, references, symbol search                              | `@definition.<kind>`, `@reference.<kind>`, `@name`                                     |
+| `locals`      | scopes in query form                                                | `@local.scope`, `@local.definition`, `@local.reference`                                |
+| `highlights`  | semantic tokens                                                     | `@keyword`, `@function`, ...                                                           |
+| `folds`       | compiled and checked; folding ranges come from the tree (see below) | `@fold`                                                                                |
+| `outline`     | compiled and checked; `plugins_golden_test` prints it               | `@item`, `@name`, `@context`                                                           |
+| `injections`  | embedded languages                                                  | `@injection.content`, `@injection.language`                                            |
+| `textobjects` | compiled and checked                                                | `@function.outer`, `@class.inner`, ...                                                 |
+| `facts`       | FileFacts beyond `tags`                                             | `@import`, `@test`, `@definition.route`, `@literal.<kind>`, `@qualifier`, `@name.path` |
 
 As of 2026-12 the LSP builds `documentSymbol` from the extracted definitions and
 `foldingRange` from the syntax tree (`engine/src/lsp/syntax.cpp`), not from
@@ -163,12 +163,13 @@ written here starts with `; Authored here: <why>`. Guard:
 Extraction reads `tags`, `facts`, `locals` and `injections`. A plugin without
 `tags` extracts with its grammar's own `tags.scm`. `locals` runs only when a
 `tags` or `facts` pattern uses `#is? local` / `#is-not? local` or captures
-`@reference.local`. `injections`
+`@reference.local`. The predicate tests `@name`, or the capture it names:
+`(#is-not? local @_req)` keeps a `require(...)` no parameter or local shadows. `injections`
 are analysed, not only highlighted: inject a region only when it really is that
 language (Rust macro token trees are not Rust items, so plugins/rust injects
 nothing). `facts` speaks the capture vocabulary in
 `analysis/include/analysis/extract/rules.hpp`; `@literal.<kind>` takes a
-`string_literals` kind (`route`, `env_var`, `sql_table`, ...), anything else is
+`string_literals` kind (`env_var`, `sql_table`, ...), anything else is
 refused when the language is first used. `@scope.file` marks a region whose
 definitions only their own file sees (a C++ anonymous namespace, a `static`
 function): no other file's lookup lands on them, except that such a definition in a
@@ -197,6 +198,8 @@ Seven more captures say what a shape alone does not:
 - `@definition.<kind>.member`: written inside a function, owned by the class around it: a PHP
   promoted parameter, Ruby's `@radius = 1`. The first per qualified name is kept, and what the
   declaration refers to still belongs to the function.
+- A `@qualifier` that starts with the language's separator (Ruby `class ::Shop::Store`) is the path from
+  the root: the definitions around it are not part of the name.
 - `@reference.inherit` with a `@qualifier`: the base belongs to the type the qualifier names in this
   file: Swift's `extension Outer.Inner: Base`.
 - `@reference.inherit.unnamed`: something has the base, but nothing with a name: Ruby's
@@ -204,6 +207,23 @@ Seven more captures say what a shape alone does not:
   base, the file refers to `M`, and a call in `M` that depends on its includers is a candidate. A
   plain `@reference.inherit` on the same name wins, so a broad `unnamed` pattern can follow the
   precise ones.
+- `@scope.other_self`: a block whose `self` is not the class around it: a class with no name
+  (Ruby's `Class.new { ... }`, `Struct.new(:a) do`) or a block run on another object
+  (`x.instance_eval { ... }`). A guarded base taken anywhere in it belongs to no enclosing class.
+- `@reference.inherit.guarded`: a base the class may not have. Capture it broadly: extraction gives
+  it to the class around it unless a method is nearer, where no class has it. A plain
+  `@reference.inherit` (Ruby: an `include` that is a statement of the class body) and an `unnamed`
+  one on the same call win over it, so a precise pattern needs no list of the arms it is not in
+  (`include M if x`, an `else`, a `rescue`, a loop, a block). A name the base would answer gives
+  candidates: the base's and what the lookup finds without it, which goes on past the class only
+  where nothing else in it answers; neither is certain.
+- `@reference.inherit.singleton`: a base of the singleton class of the class around, which no
+  definition is: Ruby's `extend M` and `self.extend M` in a class body. What it gives the class
+  itself (`def self.f; m; end`) is answered through it. `other.extend M` is no `singleton`: it
+  is an `unnamed` base, never the class's.
+- `@reference.inherit.singleton.guarded`: one the body may not run (Ruby's `extend M if x`): what
+  it gives the class is a candidate. A plain `singleton` capture on the same call wins, so the
+  precise statement pattern comes with one broad guarded one.
 
 ### `locals` captures
 
@@ -359,7 +379,7 @@ class-like definition, and the edge it gives is `heuristic`. Declare only what
 the language really spells: `type_call` in a language where `Foo(x)` may be a
 function (Go conversions, Rust enum variants) would bind a wrong type.
 
-## Agent facts: tests, entry points, frameworks, string literals
+## Agent facts: tests, entry points, string literals
 
 ```lua
 test_markers = {
@@ -369,12 +389,6 @@ test_markers = {
   annotations = { "Test" },
 },
 entrypoints = { files = { "main.lua", "bin/*.lua" }, functions = { "main" } },
-frameworks = {
-  { name = "lapis", detect = { "config.lua" },   -- empty detect: always on
-    routes = {
-      { calls = { "app:get" }, method = "GET" },  -- path_argument = 1, handler_argument = 2
-    } },
-},
 string_literals = {
   { kind = "env_var", calls = { "os.getenv" } }, -- argument = 1
 },
@@ -382,15 +396,86 @@ string_literals = {
 
 Argument positions count from 1, as Lua does. What reads them, as of 2026-12:
 
-| Table             | Read by                                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `entrypoints`     | `map --mode architecture` and `unreferenced` (`engine/src/index/architecture.cpp`)                                              |
-| `test_markers`    | validated only; tests come from `@test` / `@test.suite` captures in `facts`                                                     |
-| `frameworks`      | validated, and `plugins_official_test` requires `@literal.route` in `facts` when `routes` is set; routes come from that capture |
-| `string_literals` | validated, and `plugins_official_test` requires the matching `@literal.<kind>` in `facts`; mentions come from that capture      |
+| Table             | Read by                                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `entrypoints`     | `map --mode architecture` and `unreferenced` (`engine/src/index/architecture.cpp`)                                         |
+| `test_markers`    | validated only; tests come from `@test` / `@test.suite` captures in `facts`                                                |
+| `string_literals` | validated, and `plugins_official_test` requires the matching `@literal.<kind>` in `facts`; mentions come from that capture |
 
 Declare the table and write the capture: the table says what the language has, the
 capture is what extracts it.
+
+## Routes
+
+What a web framework serves is a definition of kind `route`, named by method and
+path (`GET /users/:id`), with a `calls` edge to the function that serves it. It is
+captured in `facts`, and nowhere else: no table of the plugin repeats it.
+
+```scheme
+; app.get("/users/:id", auth, users.show)
+(call_expression
+  function: (member_expression
+    object: (identifier) @route.on
+    property: (property_identifier) @route.method (#any-of? @route.method "get" "post"))
+  arguments: (arguments
+    . (string (string_fragment) @route.path (#match? @route.path "^/"))
+    [
+      (identifier) @route.handler
+      (member_expression property: (property_identifier) @route.handler)
+      (arrow_function)
+    ]) @definition.route)
+```
+
+`@definition.route` is the region whose references are the route's: the argument
+list, not the whole call, so `app.get` itself stays outside and a chain of calls
+does not nest. A closure in it needs no capture, its calls are already the route's.
+Several matches on one region are one route: what one pattern cannot hold at once
+goes in others, with `@route.part` in place of `@definition.route`.
+
+| Capture                                                     | Says                                                                                                                                                                                                                                   |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@route.path`                                               | The path as written, quotes or not. Several: a route each. `@route.path.whole`: no prefix goes before it, nor a `/` (a ServeMux host). `@route.path.piece`: all of them are one path, joined in order (Vapor's `"users", ":id"`).      |
+| `@route.method`                                             | The word that gives the method: `get`, `HttpGet`, `GetMapping`, `"GET"`. One that is none (`route`, `HandleFunc`) is `ANY`, or what `(#set! route.method "GET")` says.                                                                 |
+| `@route.handler`                                            | A name the route is given (middleware too: it runs), or the definition it decorates.                                                                                                                                                   |
+| `@route.controller`, `@route.action`                        | A type and its method, where a word names the method: `[UserController::class, 'show']`. One string with both (`'UserController@show'`) is a convention: its edge is `heuristic`.                                                      |
+| `@route.on`                                                 | The router it is registered on.                                                                                                                                                                                                        |
+| `@route.prefix` with `@route.path`                          | A region whose routes the path goes before. With `@route.binds`, the routes registered on that name (`api := r.Group("/api")`); with `@route.mounts`, those on that router or in the function of that name (`.nest("/api", users())`). |
+| `@route.prefix` with `@route.module` or `@route.controller` | What goes before the controllers named in the region, or the controller of the routes that name only an action.                                                                                                                        |
+| `@route.chain` with `@route.path`                           | A call whose path goes before the routes called on what it returns: `app.MapGroup("/api").MapGet(...)`, `r.Group("/v1").GET(...)`; several in a chain join outermost first.                                                            |
+| `(#set! route.resources "laravel")`                         | `rails`, `phoenix`, `laravel` or `laravel.api`: the seven routes of a resource, `heuristic` edges; `@route.only` and `@route.except` hold the lists (`only: []`: none).                                                                |
+| `(#set! route.servemux)`                                    | The path is a Go ServeMux pattern: a method before it (`GET /users/{id}`) is the route's. Elsewhere `GET started/` is a path.                                                                                                          |
+| `(#set! route.tokens)`                                      | ASP.NET: `[controller]` in a prefix is the class name less `Controller`, `[action]` in a route the decorated method's name. Elsewhere they are path text.                                                                              |
+| `(#set! route.text "get                                     | post ('/ (\"/")`                                                                                                                                                                                                                       | What a file must hold for the pattern to match: one of the words, then one of the tails, blanks, comments between skipped; no tail: the word is enough. `@GET` and `[get` stand right after that character, `@.get` in a decorator (`@app.get`), `!get` after no dot, `~outer` ends a longer word. Route patterns are a query of their own, run on such files only: they cost a tenth of an extraction. A pattern that says nothing is run on every file. |
+| `@route.rails`                                              | A `routes.draw` block, read by Rails' own nesting rules (`analysis/src/extract/rails_routes.cpp`).                                                                                                                                     |
+
+A prefix is joined only when the same file states it. A router mounted by another
+file, Laravel's `/api` for `routes/api.php` or Django's `include()` leaves the path as
+this file writes it: it is then the end of the served path, not the whole.
+
+A router is the variable its name means where it is written, as the language's locals
+query tells: a parameter or an inner `api` of the same name is another router.
+
+Capture what states both ends. A path with no handler (`app.get("title")`, a test
+client's `client.get("/users")`) is not a route. A handler the source gives but does
+not name (`$handler`, `&health{}`, what `makeHandler(policy)` returns, a module's
+callbacks) makes a route with no edge: never the edge to an argument it was made from.
+
+What the official plugins leave out, because the source at hand does not state both
+ends or the shape is not read yet:
+
+- Routes made by where a file is (Next.js), by a name alone (ASP.NET's
+  `{controller}/{action}`), or by a class of handlers (Flask's `MethodView`, a
+  Django REST router, Fastify's `route({ ... })`).
+- Spring and JAX-RS annotations on an interface: there they describe a client as often.
+- What is nested in a Phoenix `resources` block (shown without the outer
+  resource's path); Rails `mount`, `concern`, `devise_for`,
+  `draw(:name)` files, and controllers whose file says an acronym (`MCPController`).
+- A Flask blueprint's prefix given to `register_blueprint`.
+- Which class a receiver names: `Route::get` is Laravel's even in a file that imports
+  another `Route`; a query cannot say "unless the file imports something else".
+- A comment before a route's first argument (`app.get(/* x */ "/a", h)`): a pattern's
+  `.` anchors the path to the first named node, and a comment is one. Between the
+  router and its method, or after the path, a comment hides nothing.
 
 ## Completion
 
@@ -551,7 +636,8 @@ Rules of thumb:
   outside what the function declares) and `closed_classes` (a member a class
   and every base lack; `object_members` lists what every instance has).
 - `plugins/lua`, `plugins/typescript` (and `tsx`), `plugins/python`,
-  `plugins/go`, `plugins/java` and `plugins/rust` are the worked examples. The
+  `plugins/go`, `plugins/java`, `plugins/rust`, `plugins/ruby`, `plugins/csharp`,
+  `plugins/kotlin` and `plugins/php` are the worked examples. The
   golden dumps under `tests/analysis/types/fixtures/` show what each produces,
   and `tests/analysis/types/<language>_test.cpp` what each leaves unknown.
 
@@ -572,6 +658,55 @@ Shapes the statically typed languages needed, each spelled with the keys above:
 | `for (Store each : all)` (Java)                 | A `declares` row with `annotation`: the name has the declared type instead of none, in a scope that ends with the node.                                                                                                       |
 | `&x` but not `<-ch` (Go `unary_expression`)     | A `transparent` row with `field` and `operators`: only those operators give the operand's type.                                                                                                                               |
 
+Where a grammar names no field (C# in places, Kotlin nearly everywhere), any key
+that takes a field also takes a path of steps joined by `/`. A step is a field,
+a child's node type, a token meaning the child after it, or `*` for the first
+named child: `names = "variable_declaration/variable_declarator"`,
+`value = "="`, `callee = "*"`. Other shapes C# and Kotlin needed:
+
+| Shape                                     | Key                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Repo.Create()` of another file's type    | `static_receivers`: the resolver must find the type and a static member of it, else the receiver is unknown.                                                                                                                                                                                                            |
+| `_store` for `this._store`                | `bare_members`: a class's fields and properties are names its methods see, wherever in the body they are declared. A local, a parameter or a lambda's parameter hides them.                                                                                                                                             |
+| `record Price(Store From)`                | `parameters` on the `class` row: the header's parameters are members. `names` limits them to those holding that child.                                                                                                                                                                                                  |
+| `async Task<Store> F()`                   | `promise_type = "Task"`: `await` gives the `Store`.                                                                                                                                                                                                                                                                     |
+| A block's last line is its value (Kotlin) | `sequence` and `branch` rows with `block = true`: the names declared in it end with it.                                                                                                                                                                                                                                 |
+| `repo.apply { put() }` (Kotlin)           | `arguments = "call_suffix/value_arguments"`: what else the suffix holds is a trailing lambda. `returns_receiver` gives the receiver back, unless its type has a member of that name: then that member's result. In a lambda given to a `rebinds_self` call no bare name is read as a member of the class around it.     |
+| `class Repo(IStore store)` (C#)           | `arguments` on the `class` row: the header's parameters are no members. A method reads one after what the class and its bases have; a field's initializer reads the parameter.                                                                                                                                          |
+| `Store?`, `x ?? y`, `x!!`, `x?.y`         | The annotation form `optional`. `present` on an `operator`, `branch` or `transparent` row: the part that is the value only when it is not null. `optional` on a `member`, `call` or `cast` row: null too when the object is, or when the value is no such type. A hover shows the null; a member read looks through it. |
+| `fun Store.twice()` (Kotlin)              | `object` on the `function` row: `this` is a `Store`. The function is no member of the class it is written in, and is seen in that class only; a top-level one is seen everywhere, after the type's own members.                                                                                                         |
+
+Shapes a language that declares no types needs (Ruby):
+
+| Shape                                            | Key                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A name is what it is assigned                    | `agreeing_writes`: a local, a field or a method's result has a type only when every value written to it has that type or is `nullish`, which the type then includes. One write nobody can read (a parameter, a pattern, `+=`) makes it unknown. The lexical hint (`x = Foo.new`) obeys it too. |
+| The last line is the result                      | A `sequence` row on each body, `names` = a child that gives no value (`ensure`); `alternatives` = children that may give the value instead (`rescue`).                                                                                                                                         |
+| `if`, `case`, `a ? b : c`, <code>a \|\| b</code> | A `branch` row with `alternatives` = the fields or child nodes holding a value; an `operator` row with `alternatives` = its operand fields. A branch ending in a call from `never` (`raise`) gives none.                                                                                       |
+| `a && b`                                         | An `operator` row with both sides in `alternatives` and `absent` = the left one: it is the value when it is null or false. `b` alone is the type only where `a` can be neither.                                                                                                                |
+| A bare name may be a method                      | `self_calls`: a name no local has is a call on `self`. `isolated` on a `function` or `class` row hides the locals around it. In a class body, a block runs on an unknown `self`; `rebinds_self` lists members that do the same.                                                                |
+| `module M` mixed into anything                   | `mixin` on the `class` row: `self` is unknown in its methods.                                                                                                                                                                                                                                  |
+| `Shop::Store`, reopened classes                  | `nested_types` = the separator, so types are named by path; `open_classes`, so a member this file does not declare is looked up in the others.                                                                                                                                                 |
+| `attr_reader :store`                             | `attributes`: the call, the field's `prefix`, and whether it `reads` or `writes`. A field anyone may write has no type.                                                                                                                                                                        |
+| `Store.new`, `Struct.new(:a)`                    | `constructor` and `class_factories`. A class that defines `self.new`, or inherits one from a class of the file, gives what that returns. A constant the file assigns again is every value it is given, the class of that name one of them.                                                     |
+
+PHP declares what members and parameters are and nothing about locals, so it
+takes `agreeing_writes` beside annotations, and a parameter's type is one more
+write to it:
+
+| Shape                             | Key                                                                                                                                                                   |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `$this`, `self`, `static`         | `self_name = "$this"`: that variable is the instance; in a class `self` is the class and `static` the one called, unknown in a trait (`mixin`) or an anonymous class. |
+| `$repo->store`, `$repo->store()`  | `properties_apart`: a property and a method may share a name.                                                                                                         |
+| `__construct(private Repo $repo)` | `property` on the `parameter` row: a member too, of that name.                                                                                                        |
+| `$a ?: $b`                        | `value` on the `branch` row: the value when the first of `alternatives` is absent.                                                                                    |
+
+A method that returns the instance it runs on is stored as `self`: the caller gets
+the type it called the method on, a subclass included. In Ruby that is a method
+ending in `self`, or in `new` in a class method; in PHP one that declares `static`
+or returns `$this`. PHP's `self` is not that: it is the class it is written in, so
+with `Base::build(): self`, `Child::build()` is a `Base`, and `new self` makes one.
+
 What a typed language must leave unknown, because saying more would be a guess:
 a literal whose type follows its use (Rust `1`, a Go untyped constant), a
 member a class of the file does not declare (a base, a trait or an `impl` in
@@ -580,15 +715,21 @@ another file may), anything read through a container the rules do not model
 pinned by tests: a pointer or reference reads as what it points to (`*Store`
 and `&Store` have `Store`'s methods), and a Go multi-value result reads as its
 first value (`s, err := New()` types `s`; the hover of `New` shows that one
-result). Hovers are spelled in the `style` the table names; there is no Go,
-Java or Rust spelling yet, so those three use `typescript`'s.
+result). Ruby adds two: a subclass that overrides a method or assigns an
+inherited field is not looked for, so a type is what the class itself gives, and
+a block is taken to run on the `self` around it unless `rebinds_self` or a class
+body says otherwise. A name of `never` is the usual one unless this file defines a method
+of that name. In C#, a header parameter is taken to be meant when no base the
+project holds has a member of that name. PHP shares the first, and adds one: a call that may rebind a
+variable it is given (`preg_match($p, $s, $m)`, `extract()`, `$$name = 1`) is not
+taken as a write. Hovers are spelled in the `style` the table names.
 
 ## Testing a plugin
 
 - `ulsp plugin check <dir>` (`plugin::check_plugin_dir`) for the load itself.
 - `plugins_official_test`: every query of every official plugin compiles
-  against its grammar; every `string_literals` kind and every framework with
-  `routes` has its `@literal.<kind>` capture in `facts.scm`; `typescript` and
+  against its grammar; every `string_literals` kind has its `@literal.<kind>`
+  capture in `facts.scm`; `typescript` and
   `tsx` (and the ECMAScript part of `javascript`) carry the same queries.
 - `plugins_language_table_test`: the table the build makes of the plugins says
   what each plugin says, and every language's extractor version hashes the same
@@ -611,18 +752,18 @@ Java or Rust spelling yet, so those three use `typescript`'s.
 
 As of 2026-12. Every key is validated at load; this is which ones change an answer.
 
-| Key                                                                               | Read by                                                                                         |
-| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `languages`                                                                       | file detection (`analysis/src/parse/language_registry.cpp`)                                     |
-| `queries.tags`, `facts`, `locals`, `injections`                                   | extraction (`analysis/src/extract/rules_from_plugin.cpp`)                                       |
-| `queries.highlights`                                                              | semantic tokens (`engine/src/lsp/highlight.cpp`)                                                |
-| `extraction`, `receivers`                                                         | extraction and resolution (`rules_from_plugin.cpp`, `analysis/src/resolve/records.cpp`)         |
-| `imports.resolvers` (not `callback`), `imports.wildcard`                          | import resolution (`analysis/src/resolve/imports.cpp`)                                          |
-| `entrypoints`                                                                     | `engine/src/index/architecture.cpp`                                                             |
-| `completion`                                                                      | LSP completion (`engine/src/lsp/assist.cpp`)                                                    |
-| `types`                                                                           | Tier 3 (`analysis/src/types/rules.cpp`)                                                         |
-| `queries.folds`, `outline`, `textobjects`; `scopes`                               | checked against the grammar by `plugins_official_test`; `scopes` sets the level in languages.md |
-| `imports.calls`, `imports.nodes`, `test_markers`, `frameworks`, `string_literals` | validated; the matching `facts` capture is what extracts                                        |
+| Key                                                                 | Read by                                                                                         |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `languages`                                                         | file detection (`analysis/src/parse/language_registry.cpp`)                                     |
+| `queries.tags`, `facts`, `locals`, `injections`                     | extraction (`analysis/src/extract/rules_from_plugin.cpp`)                                       |
+| `queries.highlights`                                                | semantic tokens (`engine/src/lsp/highlight.cpp`)                                                |
+| `extraction`, `receivers`                                           | extraction and resolution (`rules_from_plugin.cpp`, `analysis/src/resolve/records.cpp`)         |
+| `imports.resolvers` (not `callback`), `imports.wildcard`            | import resolution (`analysis/src/resolve/imports.cpp`)                                          |
+| `entrypoints`                                                       | `engine/src/index/architecture.cpp`                                                             |
+| `completion`                                                        | LSP completion (`engine/src/lsp/assist.cpp`)                                                    |
+| `types`                                                             | Tier 3 (`analysis/src/types/rules.cpp`)                                                         |
+| `queries.folds`, `outline`, `textobjects`; `scopes`                 | checked against the grammar by `plugins_official_test`; `scopes` sets the level in languages.md |
+| `imports.calls`, `imports.nodes`, `test_markers`, `string_literals` | validated; the matching `facts` capture is what extracts                                        |
 
 ## A community plugin, end to end
 

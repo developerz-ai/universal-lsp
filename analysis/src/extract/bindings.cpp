@@ -1,11 +1,13 @@
 #include "bindings.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "engine/core/error.hpp"
 #include "lexical_hints.hpp"
-#include "type_parameters.hpp"
 
-#include <optional>
+#include <map>
 #include <string>
+#include <utility>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -62,23 +64,88 @@ bool element_of(TSNode type) {
     return around == "array_type" || around == "lookup_type";
 }
 
+// `Foo` in Kotlin's `vararg x: Foo` and Python's `*x: Foo`, `**x: Foo`: the
+// type of each element; the name holds them all. (Java's `Foo... x`, Go's
+// `x ...Foo` and PHP's `Foo ...$x` bind no name to begin with.)
+bool spread_of(TSNode type) {
+    auto at = parse::parent_of(type);
+    for (int hops = 0; hops < 3 && !ts_node_is_null(at); ++hops, at = parse::parent_of(at)) {
+        const std::string_view kind = ts_node_type(at);
+        if (kind == "parameter") {
+            const auto before = ts_node_prev_named_sibling(at);
+            if (ts_node_is_null(before) ||
+                std::string_view(ts_node_type(before)) != "parameter_modifiers") {
+                return false;
+            }
+            for (const TSNode m : parse::named_children(before)) {
+                if (ts_node_child_count(m) == 1 &&
+                    std::string_view(ts_node_type(ts_node_child(m, 0))) == "vararg") {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (kind == "typed_parameter") {
+            const auto first = ts_node_named_child(at, 0);
+            const std::string_view spelled = ts_node_is_null(first) ? "" : ts_node_type(first);
+            return spelled == "list_splat_pattern" || spelled == "dictionary_splat_pattern";
+        }
+    }
+    return false;
+}
+
+/// Of the writes that say no type keeps those that leave their name without one:
+/// another write of it says a type, and no declaration does.
+void drop_moot_writes(FileFacts& f, std::vector<std::uint32_t>& made_by) {
+    auto& b = f.bindings;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, bool> declared; // the typed names
+    const auto key = [&](std::size_t i) { return std::pair{b.scope[i], b.name[i].offset}; };
+    for (std::size_t i = 0; i < b.size(); ++i) {
+        if (b.type[i].length != 0) {
+            declared[key(i)] |= f.refs.context[made_by[i]] == RefContext::type;
+        }
+    }
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < b.size(); ++i) {
+        const auto typed = declared.find(key(i));
+        if (b.type[i].length == 0 && (typed == declared.end() || typed->second)) {
+            continue;
+        }
+        b.name[kept] = b.name[i];
+        b.type[kept] = b.type[i];
+        b.scope[kept] = b.scope[i];
+        made_by[kept++] = made_by[i];
+    }
+    b.name.resize(kept);
+    b.type.resize(kept);
+    b.scope.resize(kept);
+    made_by.resize(kept);
+}
+
 } // namespace
 
-std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
-                                         const ReceiverRules& rules,
-                                         std::span<const std::uint32_t> members,
-                                         std::span<const TSNode> names, Interner& intern) {
+std::vector<std::uint32_t>
+bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
+              std::span<const std::uint32_t> members, std::span<const TSNode> names,
+              std::span<const std::uint32_t> receivers_at, Interner& intern) {
+    if (receivers_at.size() != f.refs.size()) {
+        throw core::InvariantError("extract::bindings_into",
+                                   std::to_string(receivers_at.size()) + " receiver places for " +
+                                       std::to_string(f.refs.size()) + " references",
+                                   "push one place per reference row, beside its name node");
+    }
     const ConstructionSyntax construction{.type_call = rules.type_call,
                                           .literal = rules.literal,
                                           .any_case_literal = rules.any_case_literal,
                                           .new_method = rules.new_method};
     const bool cpp = f.language == "cpp";
     std::vector<std::uint32_t> made_by;
-    TypeParameters type_parameters(source);
     std::uint32_t row = 0; // the reference being read
     const auto bind = [&](std::string_view name, std::string_view type, std::uint32_t scope,
                           std::uint32_t at) {
-        if (name.empty() || name == "_" || type.empty() || name == type) {
+        const bool untyped =
+            type.empty() && rules.agreeing_writes && f.refs.context[row] == RefContext::write;
+        if (name.empty() || name == "_" || (type.empty() && !untyped) || name == type) {
             return;
         }
         // Either view may point into f.strings, which interning the
@@ -184,12 +251,8 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
         case RefContext::call:
         case RefContext::instantiate: {
             // `x = new Foo(`, `x = Foo::new(`: the construction starts at the
-            // receiver when there is one.
-            auto start = range.begin;
-            if (!receiver.empty() && receiver != "?") {
-                const auto at = source.rfind(receiver, range.begin);
-                start = at == std::string_view::npos ? start : static_cast<std::uint32_t>(at);
-            }
+            // receiver when there is one, where it was read.
+            const auto start = receivers_at[i];
             // The callee's name is not the type: the initializer has to be
             // constructor-shaped, read by the same seam as a write's.
             const auto lhs = assigned_name_before(source, start);
@@ -202,19 +265,6 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
         }
         case RefContext::type: {
             std::string type(f.str(f.refs.name[i])); // outlives add()s that grow f.strings
-            // Asked only where a binding would be added: most type references bind nothing.
-            const bool bare = receiver.empty();
-            auto bind_type = [&, parameter = std::optional<bool>{}](std::string_view name) mutable {
-                if (name.empty()) {
-                    return;
-                }
-                if (!parameter) {
-                    parameter = bare && type_parameters.declares(names[i], type);
-                }
-                if (!*parameter) {
-                    add(name, type, scope, range.begin);
-                }
-            };
             // `x: Foo`, or a qualified `x: a.b.Foo`: the annotation starts
             // where the qualifier does.
             auto start = range.begin;
@@ -231,15 +281,15 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
             }
             if (const auto name = annotated_name_before(source, start);
                 !name.empty() && (receiver.empty() || start != range.begin) &&
-                !element_of(names[i]) && !union_type(source, range.end)) {
-                bind_type(name);
+                !element_of(names[i]) && !spread_of(names[i]) && !union_type(source, range.end)) {
+                add(name, type, scope, range.begin);
             }
             if (rules.declarations == DeclarationOrder::type_name) {
                 const auto name = declared_name_after(source, range.end);
                 declared = name.empty() ? declared : name.data();
-                bind_type(name);
+                add(name, type, scope, range.begin);
             } else if (rules.declarations == DeclarationOrder::name_type) {
-                bind_type(go_declared_name_before(source, range.begin));
+                add(go_declared_name_before(source, range.begin), type, scope, range.begin);
             }
             break;
         }
@@ -250,6 +300,9 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
         case RefContext::constant: // `type: GET` is a hash pair, not an annotation
             break;
         }
+    }
+    if (rules.agreeing_writes) {
+        drop_moot_writes(f, made_by);
     }
     return made_by;
 }

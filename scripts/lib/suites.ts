@@ -57,7 +57,8 @@ export function plainTests(buildDir: string): string[] {
 
 /**
  * builtin_ids() and official_dirs() name languages: the plugins, and the pinned grammars.
- * languages() (random_saves_test.cpp) names those with a resolve fixture.
+ * languages() (random_saves_test.cpp) names those with a resolve fixture, typed_languages()
+ * (types/golden_test.cpp) those with type rules: subsets of the same ids.
  */
 export function languageParams(root: string = REPO_ROOT): Params {
   const manifest = JSON.parse(readFileSync(`${root}/third_party/manifest.json`, 'utf8')) as {
@@ -71,7 +72,7 @@ export function languageParams(root: string = REPO_ROOT): Params {
     ...fixtures.map((path) => path.split('/')[3] ?? ''),
   ];
   return {
-    generators: ['builtin_ids', 'official_dirs', 'languages'],
+    generators: ['builtin_ids', 'official_dirs', 'languages', 'typed_languages'],
     names: [...new Set(ids.map((id) => id.replace(/\W/g, '_')))],
   };
 }

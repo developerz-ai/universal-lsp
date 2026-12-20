@@ -37,6 +37,7 @@ include, rather than in `engine/core/handles.hpp`.
 | `parse/injections`                    | Embedded languages; guest trees parse the host text over included ranges, so offsets are host offsets                        |
 | `parse/interactive_tree`              | Open-document tree: incremental reparse of error-free text, full reparse of a tree with an error, every 50 edits and on save |
 | `parse/rooted_patterns`               | Query patterns that start at the tree's root, divided off to run with the cursor kept at the root's depth                    |
+| `parse/route_patterns`                | The patterns of routes, divided off into a query run only on files whose text can hold one                                   |
 | `parse/parent_cache`                  | A node's parent off a cursor that stays where the last question left it, not a walk from the root                            |
 | `extract/file_facts` · `collector`    | `(bytes, language) → FileFacts`, struct-of-arrays, arena scratch                                                             |
 | `extract/rules` · `rules_from_plugin` | What a language adds to `tags.scm`, compiled from its plugin (`plugins/<lang>/`); no per-language C++ data                   |
@@ -128,6 +129,14 @@ are and what they drag along:
   sentinel pattern, `(<root type>) @_root`; a match that is not the root (error recovery put
   the type deeper) lifts the depth limit for that file. `rooted_patterns_test` holds the two
   runs to the matches of the undivided query, in every language that has such patterns.
+  The type parameter lists (`class Box<T>`) come out of the same walk, through patterns
+  added after the sentinel (`parse/extraction_query.cpp`); `type_parameter_lists_test` holds
+  them to a plain walk of the tree.
+- **Routes apart.** The patterns of routes start at every call, and cost 10.6% of an
+  extraction in repositories with no route (2026-12, callgrind, 206 files of TypeScript,
+  Ruby, Python and Rust). They are a third query, compiled when a file first needs it
+  and run only where the text a pattern names occurs
+  (`parse/route_patterns`): 0.05% on 615 such files, and the compile, once per language.
 - **Parents off a cursor.** `ts_node_parent` walks from the root, so asking for the parent of
   every definition was quadratic in a file's depth or width: 20 000 unclosed `function f() {`
   took minutes in C++. `parse::parent_of` answers from a cursor left on the last node asked
@@ -227,16 +236,17 @@ files and rewrites only their edges.
   in build output — `dist/`, `build/`, `lib/`, `out/`, `esm/`, `cjs/` — that the
   checkout does not hold maps to the `src/` file it was built from), and
   re-exports followed through barrels (`export * from`, `export { a } from`,
-  ≤ 8 deep; a barrel's own definition shadows what it re-exports); Python
+  `export { f as run } from` to `f`, ≤ 8 deep; a barrel's own definition shadows what it
+  re-exports); Python
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
-  by `from . import x`; Rust crate root + `mod` files + `self`/`super`/`crate`
-  (inline `mod {}` aware); Go `go.mod` module path → package directory (no
+  by `from . import x`; Rust: see _Rust paths_ below; Go `go.mod` module path → package directory (no
   `_test.go`); Java package path → class file, `.*` → directory, a Kotlin
   `a.b.X` → a Kotlin or Java file declaring that qualified name. The resolver
   probes package directories and class owners under the importer's
   visible roots (its Gradle/Maven source set + `main`, Kotlin and Java; else
   its nearest ancestor holding the name); PHP
-  `use A\B\C` → composer.json PSR-4 (longest prefix); Ruby
+  `use A\B\C` → composer.json PSR-4 (longest prefix), `use function A\f` → the files
+  declaring it; Ruby
   `require_relative`, `require` over `lib/`, `app/`, root, and Zeitwerk
   constant ↔ path (`lib/`, `app/*/`) to pick a reopened constant's home; C/C++
   includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
@@ -260,7 +270,8 @@ files and rewrites only their edges.
   enclosing namespaces outward with the using-directives in effect, then
   argument-dependent lookup. It sees one translation unit in the order the
   preprocessor reads it (`resolve/translation_unit.hpp`), up to the reference.
-  Aliases and using statements are resolved where they are declared. A local
+  Aliases and using statements are resolved where they are declared. `::f()`
+  starts at the global namespace. A local
   variable, template parameter or type alias hides what is further out and
   binds to nothing indexed (`FileFacts::cpp`). Evidence that cannot decide — a
   macro of the name, a statement inside `#if`, an include closure past
@@ -274,6 +285,26 @@ files and rewrites only their edges.
   nothing. In a class whose base is not proven, a name found further out is a
   candidate when a class of the base's name has it. A template specialization is
   a class of its own, `fmt::formatter<int>`: `fmt::formatter` is the template.
+- **C++ receivers** (`extract/cpp_types.hpp`, `resolve/cpp_receivers.cpp`):
+  `s_.parts().front().f()` is kept as that expression, a local variable replaced
+  by what it was declared or initialized with. The resolver follows it step by
+  step: a variable, a field (inherited ones too, in a body outside the class as
+  well), a call's return type, `*`, `&`, `[]`, a range `for`, and what the
+  standard smart pointers and containers hold, through `using` aliases. Each
+  name is looked up where it is written, a local variable's type where that one
+  is declared, and must be certain, then the class's member is `resolved`.
+  Nothing is guessed past a type nobody spells, a class's own operator (an
+  `operator&` of its own, a base's or a free one included, also for a library
+  type; one is binary only when its parameters prove it), a template argument,
+  a template with a specialization, a smart pointer with a deleter, a name two
+  bases supply different declarations of or a base out of sight may (which one
+  dominates is not worked out), or a field, member or alias whose `#if` does
+  not hold at the call: those calls go by the rules below, or are candidates.
+  `std::forward<S>(v)`, `std::move<S&>(v)`, `std::as_const<S>(v)` are an `S`.
+  `std` is the standard library's only where no nearer namespace or alias is
+  called that; a member of such a value is the library's and gets no candidates.
+  `class X;` is indexed too: a member is looked for in the one definition with a
+  body.
 - **C/C++ declaration and definition** (`resolve/cpp_entities.cpp`,
   [ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
   functions that share the qualified name, the linkage and the parameter types as
@@ -290,9 +321,58 @@ files and rewrites only their edges.
   module has itself when an includer overrides it. `Request.load` is certain for `def self.load` and
   for what `module_function` or `extend self` exposes, not for an instance method. `x.level = v`
   calls `level=`.
+- **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting
+  around a reference does not hold is looked for in the ancestors of the class around it (included
+  modules before the superclass, as `ruby_member` orders them), then at the top level, for a bare
+  name and for a path's first constant (`Shop::Repo` in `C < Base` is `Base::Shop::Repo` where Base
+  holds `Shop`). **Assumption:** an ancestor outside the workspace (a gem's `Minitest::Test`,
+  `ActiveRecord::Base`) holds no constant the reference means, so the top level answers past it
+  (`RubyConstants.AnAncestorOutsideTheWorkspaceIsAssumedToHoldNoConstant`). A base the workspace
+  has two classes of its name for may hold it: no certain answer, and so does a guarded base
+  (an `include` that is no statement of the class body, `@reference.inherit.guarded`): its answer and the one without it are candidates, and the lookup goes on past the class only where nothing else in it answers; what a guarded `extend` (`@reference.inherit.singleton.guarded`) gives the class itself is a candidate. The type engine leaves such a
+  name to this lookup; where its file declares one only after the method, it stays unknown.
+- **Where an import is in view** (`Imports::visible`, `extract/import_scopes.cpp`): in the block,
+  function body, class or inline module it is written in, for Python, ECMAScript's `require`, Lua,
+  Zig, GDScript, Elixir and Rust; in its namespace for C# and PHP. The innermost scope that has the
+  name wins. Two imports of one name in one scope (`try: from a import f` / `except ImportError:
+  from b import f`, two `#[cfg]`s) are candidates, and so is the one that is found when the other is
+  a library's. `import { f as run }` leads to `f` (`Imports::exported_names`), and a member of an
+  imported class is the class's, never a function beside it.
+- **Rust paths** (`resolve/rust_paths.cpp`): each `use` tree is read once into its paths
+  (`resolve/rust_uses.cpp`), and a path is followed segment by segment: module files, inline
+  `mod {}`, enums, re-exports under a new name as well, `self`/`super`/`crate`. A segment that is
+  not found ends it with no answer; none is ever left out. `lib.rs`, `main.rs` and each file of
+  `src/bin` are crates of their own. `use args::f` starts in the module it is in (2018) or at the
+  crate's root (2015), and no edition is read: the first is certain when the module declares
+  `args` and the root has no such `f`, the two together or the second alone are candidates (`log`
+  may be crates.io's). A `pub(super) use` or `pub(in crate::a) use` re-exports to the module it
+  names and those inside it (`Imports::restriction`); `pub(self) use` to none. A module is its
+  crate roots and its path below them (`RustLayout::module_of`): the caller is inside when it
+  shares the crate root and the restriction's whole path is a prefix of its own. The same model
+  decides what is private to a module (`RustLayout::inside`), which root `crate::` names, and
+  the module `super` is (the one whose `mod` declares the file); a file no `mod` declares, or
+  reached with no `mod` naming it, gives candidates. A file no crate
+  root is known to declare places only its own inline modules; past that the answer is a
+  candidate, never certain and never dropped. An `#[cfg]` `use`
+  hides no glob, even one of a crate not indexed: both are candidates. A `#[path]` on a `mod`
+  (or on an inline module around it) puts its file out of sight: nothing in it is found, and
+  the file of its name is never taken for it.
+- **Rust names** (`resolve/rust_names.cpp`): the blocks outward, each with its own `use`s, then the
+  module's items, its `use`s and its globs. A module sees nothing of the one around it without
+  `use super::…`. No bare name reaches an item of an `impl` or a trait (`type Error`, `fn default`):
+  only a path does, `Self::Error`, `Line::default`, and an `impl` in another file counts when the
+  type it names there is the same one.
 - **Elixir modules** (`resolve/imports_elixir.cpp`) are named whole: an `alias`, or a nested
   `defmodule`, expands the first segment from where it stands to the end of its block; `import`,
-  `require` and `use` give no short name. `String` is never `Shop.Orders.String`.
+  `require` and `use` give no short name. `String` is never `Shop.Orders.String`. The file-level
+  import edge of `alias S.Repo` goes where `Shop.Repo` is, after `alias Shop, as: S`.
+- **Type parameters** (`extract/type_parameters.cpp`): inside `class Box<T>` the name `T` is no
+  reference and types no receiver, whatever type `T` the workspace has; `T::new()` stays unknown.
+  C++ templates are its own lookup's.
+- **Java case labels** (`extract/java_switch.cpp`): `case RED:` is the enum's when the variable
+  switched over is declared as one, and an ordinary constant when it is a number or a string
+  (`java.lang.String` spelled whole: a simple `String` may be a type of the package). A
+  selector whose type the file does not tell gives candidates, of both, any enum's constant included.
 - **Swift modules** (`resolve/imports_swift.cpp`) are SwiftPM targets, `Sources/<Target>/` or
   `Tests/<Target>/` of a package; one package inside another is told by its `Package.swift`. No
   manifest is read for dependencies, so what another package declares is only a candidate, and an
@@ -345,8 +425,11 @@ files and rewrites only their edges.
 - **Synthesized**: test file → subject file by naming (`foo.test.ts`,
   `test_foo.py`, `FooTest.java`, `foo_test.go`, `foo_spec.rb`), preferring an
   imported subject; test function → subject function (`test_load` → `load`).
-  Only full pairs. Route → handler and emit → listen wait for plugin framework
-  rules (slice 17).
+  Only full pairs. A route's handler that no reference spells is linked here too
+  (`resolve/routes.cpp`): the function a decorator or an annotation is on
+  (`resolved`), and the action a string names by convention (`users#show`:
+  `heuristic`); every other handler is an ordinary reference in the route
+  ([Routes](../plugins/authoring.md#routes)). Emit → listen is not done.
 
 Goldens: `tests/analysis/fixtures/<language>/resolve/` is a small project;
 `_expected.edges` lists its edges (minus `contains`) with provenance, and
@@ -423,10 +506,14 @@ has the design; the files:
 | Path                                               | Job                                                                                     |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `types/term`                                       | Hash-consed terms, union-find variables with levels, per-file arena                     |
-| `types/solver` · `members`                         | Worklist unification, occurs check, budget; waiting member/call/await/index constraints |
-| `types/rules`                                      | One row per node type, from each plugin's `types` (lua, typescript, tsx, python)        |
+| `types/extensions` · `receiver_methods`            | What a member read gives when the type has no such member; methods declared outside it  |
+| `types/hoist`                                      | The names a block declares, known before it is read                                     |
+| `types/solver` · `members` · `calls`               | Worklist unification, occurs check, budget; waiting member/call/await/index constraints |
+| `types/rules`                                      | One row per node type, from each plugin's `types`                                       |
+| `types/parts`                                      | What a row's `name`, `value`, ... select: a field, or a path of child types and tokens  |
 | `types/generator` · `declarations` · `expressions` | The tree walk: scopes, hoisting, let-generalization, classes, metatables, generics      |
 | `types/bindings` · `members_gen`                   | Declarations and assignments; class members (Python bodies, parameter properties)       |
+| `types/values` · `self_calls`                      | Bodies as values, names every write agrees on; bare calls, open class bodies (Ruby)     |
 | `types/diagnostics`                                | Certain-only diagnostics: arity, a member a closed class lacks                          |
 | `types/infer` · `render`                           | `FileTypes`: typed sites, hover (`at`), inlay hints, diagnostics, the golden dump       |
 | `types/annotate`                                   | Receiver and definition types into FileFacts, for the resolver                          |
@@ -438,7 +525,8 @@ class (or a qualified owner, for a Lua class table) and its member, or — for
 `x = make()` with `make` in another file — `make`'s `Defs::type`, or a member
 path through types from other files (`Repo find()`: what `find` of the
 imported `Repo` returns), each hop a certain lookup in the file that declares
-it. Every file's imports are resolved before any file's references, so a hop
+it. `Repo apply()~` is what `apply` returns, or the `Repo` itself where the type
+has no such member; `Repo store~IStore` is the field, or an `IStore`. Every file's imports are resolved before any file's references, so a hop
 into another file never depends on resolution order. Goldens:
 `tests/analysis/types/fixtures/` (types with provenance) and
 `tests/analysis/types/projects/` (edges); `analysis_types_receiver_test` pins the

@@ -345,7 +345,8 @@ void CompiledQuery::read_predicates(std::uint32_t pattern) {
                 throw fail("#" + name + " " + string_arg(0) + " is not supported (only 'local')");
             }
             p.op = name == "is?" ? PredicateOp::is_local : PredicateOp::is_not_local;
-            p.capture = capture_id("name");
+            // `(#is-not? local @callee)` tests that capture; with none named, @name.
+            p.capture = args.size() > 1 ? capture_arg(1) : capture_id("name");
         } else if (name == "has-ancestor?" || name == "not-has-ancestor?") {
             p.op =
                 name == "has-ancestor?" ? PredicateOp::has_ancestor : PredicateOp::not_has_ancestor;

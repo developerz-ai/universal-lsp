@@ -3,6 +3,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdint>
+#include <map>
 #include <string>
 
 namespace {
@@ -272,6 +274,87 @@ TEST(Resolve, JavaStaticImportsHideOnlyProvenExternalParameterTypes) {
                                      "public static void run(Payload renamed) {} }"}});
         EXPECT_TRUE(has_edge(g, direct)) << test::reference_edges(g);
     }
+}
+
+// A case label names a constant whenever the selector's type is a constant type,
+// however its name is spaced, and a local hides it only from its own declarator on.
+TEST(Resolve, JavaCaseLabelsReadTheFieldTheSelectorAllows) {
+    CodeGraph g;
+    test::load(g, {{"src/a/Use.java",
+                    "package a;\nclass Use {\n  static final int MAX = 1;\n"
+                    "  void spaced(java . lang . Integer n) { switch (n) { case MAX -> {} "
+                    "default -> {} } }\n"
+                    "  int later(int n) { final int first = switch (n) { case MAX -> 1; "
+                    "default -> 0; }, MAX = 2; return first + MAX; }\n}\n"}});
+    for (const auto* from : {"spaced", "later"}) {
+        EXPECT_TRUE(has_edge(g, std::string("src/a/Use.java:Use.") + from +
+                                    " -reads[resolved]-> src/a/Use.java:Use.MAX"))
+            << test::reference_edges(g);
+    }
+}
+
+// A simple `Integer` is java.lang's only when nothing in the package shadows it, which
+// one file cannot prove: its labels are candidates, never a certain constant or a local.
+TEST(Resolve, JavaCaseLabelsOfASimpleBoxedNameAreCandidates) {
+    for (const bool here : {true, false}) {
+        SCOPED_TRACE(here);
+        const std::string shadow = "enum Integer { RED }\n";
+        CodeGraph g;
+        test::load(
+            g,
+            {{"src/a/Use.java",
+              "package a;\n" + (here ? shadow : "") +
+                  "class Use {\n  static final int RED = 2;\n"
+                  "  void local(Integer n) { final int RED = 1; "
+                  "switch (n) { case RED -> {} default -> {} } }\n"
+                  "  void field(Integer n) { switch (n) { case RED -> {} default -> {} } }\n}\n"},
+             {"src/a/Other.java", "package a;\n" + (here ? "" : "public " + shadow)}});
+        const auto file = std::string(here ? "src/a/Use.java" : "src/a/Other.java");
+        for (const auto* from : {"local", "field"}) {
+            EXPECT_TRUE(has_edge(g, std::string("src/a/Use.java:Use.") + from +
+                                        " -reads_candidate[heuristic of 2]-> " + file +
+                                        ":Integer.RED"))
+                << test::reference_edges(g);
+            EXPECT_FALSE(has_edge(g, std::string("src/a/Use.java:Use.") + from +
+                                         " -reads[resolved]-> src/a/Use.java:Use.RED"))
+                << test::reference_edges(g);
+        }
+    }
+}
+
+// An enhanced for's variable is in scope in its body, not in the iterable it reads.
+TEST(Resolve, JavaEnhancedForVariableStartsAtItsBody) {
+    CodeGraph g;
+    test::load(g, {{"src/a/Color.java", "package a;\npublic enum Color { RED }\n"},
+                   {"src/a/Use.java",
+                    "package a;\nclass Use {\n  static final int RED = 1;\n  Color color;\n"
+                    "  void f() { for (int color : switch (color) { case RED -> new int[0]; "
+                    "default -> new int[0]; }) {} }\n}\n"}});
+    EXPECT_TRUE(has_edge(g, "src/a/Use.java:Use.f -reads[heuristic]-> src/a/Color.java:Color.RED"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "src/a/Use.java:Use.f -reads[resolved]-> src/a/Use.java:Use.RED"))
+        << test::reference_edges(g);
+}
+
+// A label's constants are looked for among the selector language's: rows of
+// the name in any other language are never read, however many there are.
+std::uint64_t case_label_work(int foreign) {
+    std::map<std::string, std::string> files;
+    for (int i = 0; i < foreign; ++i) {
+        files["src/m" + std::to_string(i) + ".rs"] = "pub const RED: u8 = 1;\n";
+    }
+    std::string use = "package a;\nclass Use {\n  int next() { return 0; }\n";
+    for (int i = 0; i < 20; ++i) {
+        use += "  void f" + std::to_string(i) + "() { switch (next()) { case RED: } }\n";
+    }
+    files["src/a/Use.java"] = use + "}\n";
+    CodeGraph g;
+    test::load(g, files);
+    return g.resolver().stats().candidates_examined;
+}
+
+TEST(Resolve, JavaCaseLabelsNeverScanAnotherLanguagesConstants) {
+    EXPECT_EQ(case_label_work(400), case_label_work(0));
 }
 
 } // namespace

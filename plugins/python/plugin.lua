@@ -69,31 +69,6 @@ return {
     functions = { "main" },
   },
 
-  frameworks = {
-    -- @app.route("/x") / @bp.get("/x"); the decorated function is the handler.
-    {
-      name = "flask",
-      routes = {
-        { calls = { "app.route", "bp.route", "blueprint.route" } },
-        { calls = { "app.get", "bp.get" }, method = "GET" },
-        { calls = { "app.post", "bp.post" }, method = "POST" },
-      },
-    },
-    {
-      name = "fastapi",
-      routes = {
-        { calls = { "app.get", "router.get" }, method = "GET" },
-        { calls = { "app.post", "router.post" }, method = "POST" },
-        { calls = { "app.put", "router.put" }, method = "PUT" },
-        { calls = { "app.patch", "router.patch" }, method = "PATCH" },
-        { calls = { "app.delete", "router.delete" }, method = "DELETE" },
-        { calls = { "app.api_route", "router.api_route", "app.websocket", "router.websocket" } },
-      },
-    },
-    -- urls.py: path("users/<int:id>/", views.user_detail)
-    { name = "django", detect = { "manage.py" }, routes = { { calls = { "path", "re_path" } } } },
-  },
-
   completion = {
     keywords = {
       "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class",
@@ -128,6 +103,7 @@ return {
     optional_type = "Optional",
     union_type = "Union",
     strict_arity = true,
+    static_receivers = true,
     nodes = {
       { node = "integer", role = "literal", type = "complex", modifier = "j" },
       { node = "integer", role = "literal", type = "int" },

@@ -279,4 +279,30 @@ TEST(TypesJava, ALoopVariableEndsWithItsLoopAndAResourceWithItsBody) {
     EXPECT_EQ(test::type_at(in, text, "afterTry ="), "Store");
 }
 
+TEST(TypesJava, OverloadsThatDisagreeSayNothingOfTheFieldsTheyReturn) {
+    const std::string text = "class Store {}\nclass Cache {}\n"
+                             "class Repo {\n  Store store; Cache cache;\n"
+                             "  Store pick(int id) { return store; }\n"
+                             "  Cache pick(String id) { return cache; }\n"
+                             "  void f() { var a = store; var b = cache; var c = pick(1); }\n}\n";
+    const auto in = test::infer_text("java", text);
+    EXPECT_EQ(test::type_at(in, text, "a ="), "Store");
+    EXPECT_EQ(test::type_at(in, text, "b ="), "Cache");
+    EXPECT_EQ(test::type_at(in, text, "c ="), "<none>");
+}
+
+TEST(TypesJava, AnAnnotatedTypeParameterIsStillOne) {
+    const std::string text = "class Box<@Tag T> { T held; void f() { var x = held; } }\n";
+    EXPECT_EQ(test::type_at(test::infer_text("java", text), text, "x ="), "<none>");
+}
+
+TEST(TypesJava, HoverIsSpelledAsTheLanguageIs) {
+    const std::string text = "class Store { String get(String key) { return key; } }\n"
+                             "class App { Store[] all(int n) { return null; } }\n";
+    const auto in = test::infer_text("java", text);
+    EXPECT_EQ(test::type_at(in, text, "Store {"), "Class<Store>");
+    EXPECT_EQ(test::type_at(in, text, "get("), "(String) -> String");
+    EXPECT_EQ(test::type_at(in, text, "all("), "(int) -> Store[]");
+}
+
 } // namespace

@@ -71,24 +71,6 @@ return {
     functions = { "main" },
   },
 
-  frameworks = {
-    -- Router::new().route("/users/:id", get(show))
-    { name = "axum", detect = { "Cargo.toml" }, routes = { { calls = { "route" } } } },
-    -- #[get("/users/{id}")] on the handler fn; web::resource("/x").route(...)
-    {
-      name = "actix-web",
-      detect = { "Cargo.toml" },
-      routes = {
-        { calls = { "get" }, method = "GET" },
-        { calls = { "post" }, method = "POST" },
-        { calls = { "put" }, method = "PUT" },
-        { calls = { "patch" }, method = "PATCH" },
-        { calls = { "delete" }, method = "DELETE" },
-        { calls = { "web::resource", "web::scope" } },
-      },
-    },
-  },
-
   completion = {
     keywords = {
       "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
@@ -115,7 +97,8 @@ return {
   -- Number literals (their type follows their use), `?`, macros, patterns,
   -- trait objects, bounded generics and a block's tail value are unknown.
   types = {
-    style = "typescript",
+    style = "rust",
+    static_receivers = true,
     nodes = {
       { node = "string_literal", role = "literal", type = "str" },
       { node = "raw_string_literal", role = "literal", type = "str" },
@@ -172,7 +155,7 @@ return {
       { node = "if_expression", role = "scope", body = "consequence" },
       { node = "while_expression", role = "scope" },
       { node = "struct_item", role = "class", name = "name", body = "body", type_parameters = "type_parameters" },
-      { node = "enum_item", role = "class", name = "name" },
+      { node = "enum_item", role = "class", name = "name", type_parameters = "type_parameters" },
       { node = "trait_item", role = "class", name = "name", body = "body", type_parameters = "type_parameters" },
       {
         node = "impl_item",

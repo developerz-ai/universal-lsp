@@ -168,8 +168,6 @@ class ::Rooted::Thing; end
 module Outer
   class ::Rooted::Inner; end
   module ::Rooted::Deep::Kit; end
-end
-
-module Outer2
-  class ::Rooted::Deep::Kit::Part; end
+  class ::Rooted::One::Two::Three::Four; end
+  class ::Alone; end
 end

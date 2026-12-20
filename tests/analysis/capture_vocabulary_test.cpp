@@ -150,7 +150,7 @@ TEST(CaptureVocabulary, APromotedPropertyTypesTheClasssField) {
                         "class Other { public function find() {} }\n"
                         "class Orders {\n  public function __construct(private Repo $repo) {}\n"
                         "  public function run() { $this->repo->find(); }\n}\n"}}),
-                "a.php:Orders::run -calls[heuristic]-> a.php:Repo::find");
+                "a.php:Orders::run -calls[resolved]-> a.php:Repo::find");
 }
 
 TEST(CaptureVocabulary, ARubyInstanceVariableKeepsItsType) {
@@ -159,7 +159,85 @@ TEST(CaptureVocabulary, ARubyInstanceVariableKeepsItsType) {
                         "class Repo\n  def find\n  end\nend\nclass Other\n  def find\n  end\nend\n"
                         "class Orders\n  def initialize\n    @repo = Repo.new\n  end\n"
                         "  def run\n    @repo.find\n  end\nend\n"}}),
-                "a.rb:Orders::run -calls[heuristic]-> a.rb:Repo::find");
+                "a.rb:Orders::run -calls[resolved]-> a.rb:Repo::find");
+}
+
+TEST(KotlinExtensions, AreOwnedByTheirReceiver) {
+    graph::CodeGraph g;
+    test::load(g, {{"a/Store.kt", "package a\nclass Store\nclass Cache\n"
+                                  "fun Store.tidy(): Store = this\n"
+                                  "fun Store.sweep() { tidy() }\n"
+                                  "fun Json.str(): String = \"\"\n"
+                                  "fun Yaml.str(): String = \"\"\n"
+                                  "fun <T> T.same(): T = this\n"
+                                  "fun read(json: Json) { json.str() }\n"}});
+    const auto found = test::reference_edges(g);
+    for (const auto* edge : {
+             "a/Store.kt:Store.sweep -calls[resolved]-> a/Store.kt:Store.tidy\n", // bare, on `this`
+             "a/Store.kt:read -calls[resolved]-> a/Store.kt:Json.str\n", // a library's type
+         }) {
+        EXPECT_NE(found.find(edge), std::string::npos) << edge << found;
+    }
+    EXPECT_EQ(found.find("Yaml.str"), std::string::npos) << found;
+    const auto f = test::extract("kotlin", "fun <T> T.same(): T = this\nfun a.b.Store.far() {}\n");
+    EXPECT_NE(test::find_def(f, "same"), extract::kNone) << "its receiver may be a parameter";
+    EXPECT_NE(test::find_def(f, "far"), extract::kNone);
+}
+
+TEST(PhpReceivers, ABareCallIsNeverAMethod) {
+    graph::CodeGraph g;
+    test::load(g, {{"a.php", "<?php\nnamespace A;\nfunction open() {}\n"},
+                   {"b.php", "<?php\nnamespace B;\nuse function A\\open;\n"
+                             "class Bag { function open() {} function count() {}\n"
+                             "  function go() { open(); count([]); } }\n"}});
+    const auto found = test::reference_edges(g);
+    EXPECT_EQ(found.find("calls[resolved]-> b.php"), std::string::npos)
+        << "`count()` is PHP's, not `$this->count()`\n"
+        << found;
+    EXPECT_NE(found.find("b.php:B::Bag::go -calls[resolved]-> a.php:A::open\n"), std::string::npos)
+        << found;
+}
+
+// Only writes that agree give a name a type (`agreeing_writes`): the one `new`
+// among them says nothing once something unknown is written too.
+TEST(AgreeingWrites, AnUntypedWriteLeavesTheNameUntyped) {
+    const auto edges = [](const std::string& file, const std::string& text) {
+        graph::CodeGraph g;
+        test::load(g, {{file, text}});
+        return test::reference_edges(g);
+    };
+    const std::string php = "<?php\nclass Store { function get() {} }\n"
+                            "class Cache { function get() {} }\n";
+    auto found =
+        edges("a.php", php + "function f($any) { $s = new Cache(); $s = $any; $s->get(); }\n");
+    EXPECT_EQ(found.find("f -calls["), std::string::npos) << found;
+    const std::string ruby = "class Store\n  def get; end\nend\nclass Cache\n  def get; end\nend\n";
+    found = edges("a.rb", ruby + "def f(any)\n  s = Cache.new\n  s = any\n  s.get\nend\n");
+    EXPECT_EQ(found.find("f -calls["), std::string::npos) << found;
+    // A declared type holds whatever is written.
+    found = edges("a.php", php + "class P { private Cache $c;\n"
+                                 "  function set($any) { $this->c = $any; }\n"
+                                 "  function go() { $this->c->get(); } }\n");
+    EXPECT_NE(found.find("P::go -calls[resolved]-> a.php:Cache::get"), std::string::npos) << found;
+}
+
+// Known bad, and certain: Tier 3 of Python and Lua types a name from the writes
+// it can read and passes over the one it cannot. `agreeing_writes` would say
+// "unknown" here, and takes a path their `self.x = ...` and `f = lambda` have no
+// rules for yet.
+TEST(AgreeingWrites, PythonAndLuaStillTypeANameWithAnUntypedWrite) {
+    graph::CodeGraph g;
+    test::load(g, {{"a.py", "class Store:\n    def get(self): ...\nclass Cache:\n"
+                            "    def get(self): ...\ndef f(any):\n    s = Cache()\n"
+                            "    s = any\n    s.get()\n"},
+                   {"b.lua", "local Cache = {}\nCache.__index = Cache\n"
+                             "function Cache.new() return setmetatable({}, Cache) end\n"
+                             "function Cache:get() end\n"
+                             "local function f(any)\n  local s = Cache.new()\n  s = any\n"
+                             "  s:get()\nend\n"}});
+    const auto found = test::reference_edges(g);
+    EXPECT_NE(found.find("a.py:f -calls[resolved]-> a.py:Cache.get"), std::string::npos) << found;
+    EXPECT_NE(found.find("b.lua:f -calls[resolved]-> b.lua:Cache.get"), std::string::npos) << found;
 }
 
 TEST(PhpReceivers, ATypedPropertyTypesThisArrow) {
@@ -168,7 +246,7 @@ TEST(PhpReceivers, ATypedPropertyTypesThisArrow) {
                              "class Other { public function find() {} }\n"
                              "class Orders {\n  private Repo $repo;\n"
                              "  public function run() { $this->repo->find(); }\n}\n"}});
-    expect_only(test::reference_edges(g), "a.php:Orders::run -calls[heuristic]-> a.php:Repo::find");
+    expect_only(test::reference_edges(g), "a.php:Orders::run -calls[resolved]-> a.php:Repo::find");
 }
 
 TEST(CaptureVocabulary, TheFirstMemberOfANameIsTheDefinition) {

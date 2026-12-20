@@ -94,38 +94,26 @@ ref import circles @8:18-8:25
 ref import Circle @8:34-8:40
 ref decorate derive @20:3-20:9
 ref type String @24:11-24:17 in=Event::Named
-ref type T @32:17-32:18 in=Pair
-ref type T @32:24-32:25 in=Pair
-ref type T @32:27-32:28 in=Pair
 ref type String @42:27-42:33 in=Area::describe
 ref call format @43:9-43:15 in=Area::describe
 ref inherit Area @59:6-59:10 in=shapes::Shape
 ref type Shape @59:23-59:28 recv=shapes
 ref call square @64:9-64:15 in=shapes::Shape::area
-ref type T @68:6-68:7
 ref type Clone @68:9-68:14
 ref type Pair @68:16-68:20
-ref type T @68:21-68:22
-ref type T @71:28-71:29 in=Pair::first
 ref call clone @72:16-72:21 in=Pair::first recv=?
 ref type Pair @75:22-75:26 in=Pair::swap
-ref type T @75:27-75:28 in=Pair::swap
 ref call Pair @76:9-76:13 in=Pair::swap
-ref type T @80:6-80:7
 ref inherit Default @80:9-80:16 in=Pair
 ref type Pair @80:21-80:25
-ref type T @80:26-80:27
-ref type T @82:5-82:6
 ref type Default @82:8-82:15
 ref type Self @84:21-84:25 in=Pair::default
 ref call Pair @85:9-85:13 in=Pair::default
-ref call default @85:17-85:24 in=Pair::default recv=T
-ref call default @85:31-85:38 in=Pair::default recv=T
-ref type S @89:14-89:15 in=total
+ref call default @85:17-85:24 in=Pair::default recv=?T
+ref call default @85:31-85:38 in=Pair::default recv=?T
 ref type Area @89:17-89:21 in=total
 ref type Sized @89:25-89:30 in=total
 ref type Box @89:41-89:44 in=total
-ref type S @89:45-89:46 in=total
 ref write sum @96:9-96:12 in=total
 ref call add @96:15-96:18 in=total
 ref call double @96:24-96:30 in=total
@@ -148,7 +136,7 @@ import "alloc" @2:1-2:20 names=alloc
 import "std::collections::{self, HashMap as Map}" @4:1-4:46 names=collections,Map
 import "std::fmt::*" @5:1-5:17
 import "crate::store::{Repo, kinds::{Kind, Level as Lvl}}" @6:1-6:55 names=Repo,Kind,Lvl
-import "self::shapes::Shape" @7:1-7:29 names=Shape
+reexport "self::shapes::Shape" @7:1-7:29 names=Shape
 import "crate::geo::{circles::{self, Circle}}" @8:1-8:43 names=circles,Circle
 
 ## edges

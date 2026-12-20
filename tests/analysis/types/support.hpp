@@ -5,6 +5,7 @@
 #include "../support.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/types/infer.hpp"
+#include "analysis/types/rule_index.hpp"
 
 #include <memory>
 #include <string>
@@ -13,18 +14,15 @@
 namespace ulsp::analysis::test {
 
 struct Inferred {
+    std::unique_ptr<types::RuleIndex> own; // edited rules' index: outlives `types`, which reads it
     parse::TreeHandle tree;
     std::unique_ptr<types::FileTypes> types;
 };
 
-inline Inferred infer_text(std::string_view id, std::string_view text,
-                           std::uint64_t budget = types::kDefaultBudget) {
+/// `text` parsed as `id`, inferred through `index`.
+inline Inferred infer_indexed(const types::RuleIndex& index, std::string_view id,
+                              std::string_view text, std::uint64_t budget) {
     const auto& lang = language(id);
-    const auto* index = types::builtin_rule_index(id);
-    if (index == nullptr) {
-        throw core::InvariantError("test::infer_text", "no type rules for " + std::string(id),
-                                   "use a Tier 3 language");
-    }
     auto tree = parse::parse({.language = lang.ts_language(),
                               .bytes = text,
                               .old_tree = nullptr,
@@ -32,8 +30,27 @@ inline Inferred infer_text(std::string_view id, std::string_view text,
                              {})
                     .value();
     auto types =
-        types::infer(*index, ts_tree_root_node(tree.get()), text, {.budget = budget, .stop = {}});
-    return {.tree = std::move(tree), .types = std::move(types)};
+        types::infer(index, ts_tree_root_node(tree.get()), text, {.budget = budget, .stop = {}});
+    return {.own = nullptr, .tree = std::move(tree), .types = std::move(types)};
+}
+
+/// `text` parsed as `id`, inferred with `rules` (a language's own, edited).
+inline Inferred infer_with(const types::TypeRules& rules, std::string_view id,
+                           std::string_view text, std::uint64_t budget = types::kDefaultBudget) {
+    auto own = std::make_unique<types::RuleIndex>(rules, language(id).ts_language());
+    auto out = infer_indexed(*own, id, text, budget);
+    out.own = std::move(own);
+    return out;
+}
+
+inline Inferred infer_text(std::string_view id, std::string_view text,
+                           std::uint64_t budget = types::kDefaultBudget) {
+    const auto* index = types::builtin_rule_index(id);
+    if (index == nullptr) {
+        throw core::InvariantError("test::infer_text", "no type rules for " + std::string(id),
+                                   "use a Tier 3 language");
+    }
+    return infer_indexed(*index, id, text, budget);
 }
 
 /// The hover type at the first occurrence of `needle` (offset `shift` into it).

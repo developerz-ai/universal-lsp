@@ -132,8 +132,8 @@ TEST(RootedPatterns, RootTypeIsTheGrammarsStartRule) {
     EXPECT_EQ(parse::root_node_type(test::language("python").ts_language()), "module");
 }
 
-// One match as text: its captures by name and place. The sentinel's own
-// capture (`_root`) is no match of the language's query.
+// One match as text: its captures by name and place. What the extractor asks
+// for itself (`_root`, `_type_parameters`) is no match of the language's query.
 using Found = std::vector<std::string>;
 
 void collect(const parse::CompiledQuery& query, TSNode root, std::string_view text,
@@ -146,6 +146,9 @@ void collect(const parse::CompiledQuery& query, TSNode root, std::string_view te
     const auto result = parse::run_query(query, root, text, options, [&](const parse::Match& m) {
         std::vector<std::string> captures;
         for (const auto& c : m.captures) {
+            if (query.capture_name(c.id) == "_type_parameters") {
+                return;
+            }
             if (query.capture_name(c.id) == "_root") {
                 if (root_type_nested != nullptr && !ts_node_eq(c.node, root)) {
                     *root_type_nested = true;
@@ -196,6 +199,23 @@ void expect_same_matches(const parse::Language& language, const parse::CompiledQ
     bool root_type_nested = false;
     collect(queries.extraction(), root, text, unlimited, index, actual, &root_type_nested);
     collect(*queries.rooted(), root, text, root_type_nested ? unlimited : 0, index, actual);
+    if (queries.has_routes()) {
+        collect(queries.routes(), root, text, unlimited, index, actual);
+    }
+    if (queries.has_routes() && queries.routes(text) == nullptr) {
+        // Skipped by its text (parse/route_patterns.hpp): no route may be in it.
+        const auto& routes = queries.routes();
+        parse::RunOptions options;
+        options.match_limit = 1U << 20U;
+        (void)parse::run_query(routes, root, text, options, [&](const parse::Match& m) {
+            for (const auto& c : m.captures) {
+                const auto name = routes.capture_name(c.id);
+                EXPECT_TRUE(name != "definition.route" && name != "route.rails")
+                    << "a route in text its pattern's `route.text` rules out:\n"
+                    << text;
+            }
+        });
+    }
 
     std::ranges::sort(expected);
     std::ranges::sort(actual);

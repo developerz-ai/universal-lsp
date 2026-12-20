@@ -1,0 +1,56 @@
+types typescript
+3:11-3:15 name Item: typeof Item
+4:3-4:5 name id: number  <- class.field@4:5
+4:3-4:5 def id: number  <- class.field@4:5
+5:3-5:8 name label: string  <- class.field@5:8
+5:3-5:8 def label: string  <- class.field@5:8
+8:11-8:21 name PanelProps: typeof PanelProps
+9:3-9:8 name items: Item[]  <- class.field@9:8
+9:3-9:8 def items: Item[]  <- class.field@9:8
+10:3-10:8 name title: string | undefined  <- class.field@10:9
+10:3-10:8 def title: string | undefined  <- class.field@10:9
+14:7-14:13 name Picker: typeof Picker
+15:11-15:15 name last: Item | null  <- class.field@15:15
+15:11-15:15 def last: Item | null  <- class.field@15:15
+17:3-17:7 name pick: (Item) => Picker
+17:3-17:7 def pick: Picker  <- call@31:20 result@17:19
+17:8-17:12 name item: Item  <- parameter@17:12
+18:10-18:14 member last: Item | null  <- member@18:5 class.field@15:15
+18:10-18:14 receiver last: Picker
+18:17-18:21 name item: Item  <- parameter@17:12
+22:3-22:8 name count: () => number
+22:3-22:8 def count: number  <- call@32:12 result@22:10
+27:14-27:19 name Panel: typeof Panel
+28:11-28:17 name picker: Picker  <- class.field@28:20 new@28:20
+28:11-28:17 def picker: Picker  <- class.field@28:20 new@28:20
+28:24-28:30 name Picker: typeof Picker
+30:3-30:9 name choose: (Item) => number
+30:3-30:9 def choose: number  <- return@32:5 result@22:10
+30:10-30:14 name item: Item  <- parameter@30:14
+31:11-31:17 name picked: Picker  <- binding@31:11 result@17:19
+31:11-31:17 def picked: Picker  <- binding@31:11 result@17:19
+31:11-31:17 declared picked: Picker  <- binding@31:11 result@17:19
+31:25-31:31 member picker: Picker  <- member@31:20 new@28:20
+31:25-31:31 receiver picker: Panel
+31:32-31:36 member pick: (Item) => Picker  <- member@31:20 class.method@17:3
+31:32-31:36 receiver pick: Picker  <- member@31:20 new@28:20
+31:37-31:41 name item: Item  <- parameter@30:14
+32:12-32:18 name picked: Picker  <- binding@31:11 result@17:19
+32:19-32:24 member count: () => number  <- member@32:12 class.method@22:3
+32:19-32:24 receiver count: Picker  <- binding@31:11 result@17:19
+35:3-35:9 name render: () => unknown
+36:45-36:50 receiver props: Panel
+41:12-41:15 name Row: (unknown) => unknown  <- function@48:10
+41:62-41:68 member choose: (Item) => number  <- member@41:57 class.method@30:3
+41:62-41:68 receiver choose: Panel
+48:10-48:13 name Row: (unknown) => unknown  <- function@48:10
+59:7-59:11 name only: Item  <- annotation@59:7
+59:7-59:11 def only: Item  <- annotation@59:7
+59:22-59:24 member id: number
+59:29-59:34 member label: string
+60:21-60:24 name Row: (unknown) => unknown  <- function@48:10
+60:31-60:35 name only: Item  <- annotation@59:7
+60:56-60:62 name Picker: typeof Picker
+60:65-60:69 member pick: (Item) => Picker  <- member@60:52 class.method@17:3
+60:65-60:69 receiver pick: Picker  <- new@60:52
+60:70-60:74 name only: Item  <- annotation@59:7

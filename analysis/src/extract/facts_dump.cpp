@@ -76,7 +76,8 @@ std::string dump(const FileFacts& f, std::string_view source) {
         if (d.modifiers[i] != 0) {
             out += " mods=";
             bool first = true;
-            for (std::uint16_t b = 0; b < modifier::count; ++b) {
+            // `conditional`, `relocated`, `receiver` and `beside` last
+            for (std::uint16_t b = 0; b <= modifier::count + 3; ++b) {
                 const auto bit = static_cast<std::uint16_t>(1U << b);
                 if ((d.modifiers[i] & bit) != 0) {
                     out += (first ? "" : ",") + std::string(modifier_name(bit));
@@ -116,6 +117,12 @@ std::string dump(const FileFacts& f, std::string_view source) {
                                                   : " rpath=") +
                    std::string(f.str(f.refs.receiver_type[i]));
         }
+        if (f.refs.guarded[i] != 0) {
+            out += " guarded";
+        }
+        if (f.refs.singleton[i] != 0) {
+            out += " singleton";
+        }
         out += '\n';
     }
     for (std::size_t i = 0; i < f.bindings.size(); ++i) {
@@ -126,6 +133,10 @@ std::string dump(const FileFacts& f, std::string_view source) {
         }
         out += '\n';
     }
+    const auto span = [](Span at) {
+        return " @" + std::to_string(at.begin) + "-" +
+               (at.end == kNone ? std::string{} : std::to_string(at.end)) + '\n';
+    };
     const auto& im = f.imports;
     for (std::size_t i = 0; i < im.size(); ++i) {
         out += std::string(im.reexport[i] != 0 ? "reexport " : "import ") +
@@ -133,15 +144,20 @@ std::string dump(const FileFacts& f, std::string_view source) {
         if (im.bound_count[i] != 0) {
             out += " names=";
             for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
-                out +=
-                    (k == 0 ? "" : ",") + std::string(f.str(im.bound_names[im.first_bound[i] + k]));
+                const auto name = f.str(im.bound_names[im.first_bound[i] + k]);
+                const auto exported = f.str(im.exported_names[im.first_bound[i] + k]);
+                out += (k == 0 ? "" : ",") + std::string(name);
+                out += exported.empty() || exported == name ? "" : "=" + std::string(exported);
+                const auto seen = im.bound_visible[im.first_bound[i] + k];
+                if (seen != im.visible[i]) { // a Python `global` or `nonlocal` name
+                    out += seen.empty()
+                               ? "@file"
+                               : "@" + std::to_string(seen.begin) + "-" + std::to_string(seen.end);
+                }
             }
         }
-        out += '\n';
+        out += im.visible[i].empty() ? "\n" : " in" + span(im.visible[i]);
     }
-    const auto span = [](Span at) {
-        return " @" + std::to_string(at.begin) + "-" + std::to_string(at.end) + '\n';
-    };
     const auto& usings = f.cpp->usings;
     for (std::size_t i = 0; i < usings.size(); ++i) {
         out += (usings.enumerators[i] != 0 ? "using enum " : "using ") +

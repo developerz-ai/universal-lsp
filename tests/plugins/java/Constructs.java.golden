@@ -79,7 +79,7 @@ def class Constructs @10:1-167:2 name@10:14-10:24 vis=public sig="public class C
     def method Constructs.Audited.level @95:9-95:31 name@95:13-95:18 sig="int level() default 1;"
   def class Constructs.Base @98:5-104:6 name@98:34-98:38 vis=public mods=static,abstract sig="public abstract static class Base<T extends Shape>"
     def method Constructs.Base.make @99:9-99:48 name@99:30-99:34 vis=protected mods=abstract sig="protected abstract T make(double size);"
-    def method Constructs.Base.with @101:9-103:10 name@101:22-101:26 vis=public sig="public <R> R with(Function<? super T, ? extends R> mapper)"
+    def method Constructs.Base.with @101:9-103:10 name@101:22-101:26 vis=public type=Function apply() sig="public <R> R with(Function<? super T, ? extends R> mapper)"
   def method Constructs.total @106:5-134:6 name@108:19-108:24 vis=public sig="@Audited(\"total\") @SuppressWarnings({\"unchecked\", \"rawt..."
     def class Constructs.total.Local @109:9-113:10 name@109:15-109:20 sig="class Local"
       def method Constructs.total.Local.twice @110:13-112:14 name@110:20-110:25 sig="double twice(double v)"
@@ -129,14 +129,8 @@ ref write code @83:18-83:22 in=Constructs.Color.Color recv=this
 ref type String @86:16-86:22 in=Constructs.Color.get
 ref decorate Retention @91:6-91:15 in=Constructs.Audited
 ref type String @93:9-93:15 in=Constructs.Audited.value
-ref type T @98:39-98:40 in=Constructs.Base
 ref type Shape @98:49-98:54 in=Constructs.Base
-ref type T @99:28-99:29 in=Constructs.Base.make
-ref type R @101:17-101:18 in=Constructs.Base.with
-ref type R @101:20-101:21 in=Constructs.Base.with
 ref type Function @101:27-101:35 in=Constructs.Base.with
-ref type T @101:44-101:45 in=Constructs.Base.with
-ref type R @101:57-101:58 in=Constructs.Base.with
 ref call apply @102:27-102:32 in=Constructs.Base.with recv=mapper rtype=Function
 ref call make @102:33-102:37 in=Constructs.Base.with
 ref decorate Audited @106:6-106:13 in=Constructs.total
@@ -169,6 +163,7 @@ ref call mapToDouble @133:31-133:42 in=Constructs.total recv=? rpath=List stream
 ref read area @133:50-133:54 in=Constructs.total recv=Shape
 ref call sum @133:56-133:59 in=Constructs.total recv=? rpath=List stream() mapToDouble()
 ref type Color @146:21-146:26 in=Constructs.tone
+ref read RED @149:18-149:21 in=Constructs.tone recv=color
 ref type String @156:12-156:18 in=Constructs.name
 ref type Object @156:24-156:30 in=Constructs.name
 ref type Square @158:18-158:24 in=Constructs.name
@@ -176,11 +171,9 @@ ref call side @158:54-158:58 in=Constructs.name recv=square
 ref type Circle @159:18-159:24 in=Constructs.name
 ref call valueOf @160:31-160:38 in=Constructs.name recv=String
 ref type String @164:29-164:35 in=Constructs.main
-ref call println @165:20-165:27 in=Constructs.main recv=System.out
+ref call println @165:20-165:27 in=Constructs.main recv=System.out rpath=System . out
 ref call name @165:28-165:32 in=Constructs.main
 ref call unit @165:39-165:43 in=Constructs.main recv=Shape
-ref type R @169:19-169:20 in=Visitor
-ref type R @170:5-170:6 in=Visitor.visit
 ref type Constructs @170:13-170:23 in=Visitor.visit
 ref type Shape @170:24-170:29 in=Visitor.visit recv=Constructs
 bind repo: Repo in=Constructs
@@ -229,6 +222,7 @@ Constructs.java:Constructs.main -calls[resolved]-> Constructs.java:Constructs.Sh
 Constructs.java:Constructs.main -calls[resolved]-> Constructs.java:Constructs.name
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Circle
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Square
+Constructs.java:Constructs.tone -reads[heuristic]-> Constructs.java:Constructs.Color.RED
 Constructs.java:Constructs.tone -references[resolved]-> Constructs.java:Constructs.Color
 Constructs.java:Constructs.total -calls[heuristic]-> Constructs.java:Constructs.Shape.area
 Constructs.java:Constructs.total -calls[heuristic]-> Constructs.java:Constructs.total.Local.twice

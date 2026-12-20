@@ -1,12 +1,14 @@
 // The definition rows of a file: one per name, in document order, each with its
 // owner and qualified name.
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 #include "def_attributes.hpp"
 #include "interner.hpp"
 #include "java_parameters.hpp"
 #include "ruby_functions.hpp"
+#include "rust_attributes.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -69,6 +71,10 @@ void Collector::keep_defs(Rows& rows) {
                                ts_node_start_byte(b.name), b.setter, b.from_rules);
     });
     for (auto& d : defs_) {
+        if (d.route != nullptr) {
+            rows.kept.push_back(&d); // named by what it serves, not by a node
+            continue;
+        }
         // `attr_accessor :realm` defines `realm` and `realm=` on one name.
         const auto key = span_key(d.name) | (d.setter ? std::uint64_t{1} << 63U : 0U);
         const auto [it, inserted] =
@@ -99,17 +105,26 @@ void Collector::keep_defs(Rows& rows) {
     }
 }
 
+/// The innermost `block` around a Rust item, below `owner` (its parent definition's
+/// node; null at the top): all that sees it. Empty for an item in no block.
+static Span rust_item_block(TSNode item, TSNode owner) {
+    for (auto up = parse::parent_of(item); !ts_node_is_null(up) && !ts_node_eq(up, owner);
+         up = parse::parent_of(up)) {
+        if (std::string_view(ts_node_type(up)) == "block") {
+            return {ts_node_start_byte(up), ts_node_end_byte(up)};
+        }
+    }
+    return {};
+}
+
 void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     auto& defs = f.defs;
     std::pmr::vector<std::uint32_t> stack(scratch_);
-    std::pmr::unordered_map<std::uint64_t, std::uint32_t> ordinals(scratch_);
+    auto& ordinals = rows.ordinals;
     std::pmr::unordered_set<std::uint64_t> members(scratch_);
     std::pmr::unordered_set<std::uint32_t> module_functions(scratch_); // Ruby: where each starts
     // Per `kept`: its name was too long to give, or it is inside one whose was.
     std::pmr::vector<bool> unnamed(rows.kept.size(), false, scratch_);
-    const auto key_of = [](StrRef qualified, DefKind kind) {
-        return (std::uint64_t{qualified.offset} << 8U) | static_cast<std::uint8_t>(kind);
-    };
     for (std::uint32_t i = 0; i < rows.kept.size(); ++i) {
         const RawDef& d = *rows.kept[i];
         rows.ranges.push_back(d.section ? section_range(d.node) : range_of(d.node));
@@ -120,6 +135,12 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             stack.pop_back();
         }
         const auto around = stack.empty() ? kNone : rows.emitted[stack.back()];
+        if (d.route != nullptr) {
+            unnamed[i] = !stack.empty() && unnamed[stack.back()];
+            stack.push_back(i);
+            add_route(f, intern, rows, i, around);
+            continue;
+        }
         // What a definition without a name holds has no owner to be named
         // under: emitted, it would be the nearest named ancestor's.
         unnamed[i] = !stack.empty() && unnamed[stack.back()];
@@ -134,8 +155,19 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         std::string name_text(parse::node_text(d.name, source_).substr(d.name_at));
         name_text += d.setter ? d.rules->setter_suffix : std::string{};
         const StrRef name = intern(name_text);
-        std::string q(parent != kNone && !d.absolute ? f.str(defs.qualified_name[parent])
-                                                     : std::string_view{});
+        auto owner = ts_node_is_null(d.qualifier)
+                         ? std::string_view{}
+                         : parse::node_text(d.qualifier, source_).substr(d.qualifier_at);
+        const bool rooted = !d.rules->qualifier.empty() && owner.starts_with(d.rules->qualifier);
+        if (rooted) {
+            owner.remove_prefix(d.rules->qualifier.size()); // Ruby `class ::A::B`
+        }
+        auto named = parent; // what is written in a route is not named after it
+        while (named != kNone && defs.kind[named] == DefKind::route) {
+            named = defs.parent[named];
+        }
+        std::string q(named != kNone && !d.absolute && !rooted ? f.str(defs.qualified_name[named])
+                                                               : std::string_view{});
         if (d.prefix) {
             std::string outer(parse::node_text(d.qualifier, source_).substr(d.qualifier_at));
             if (!q.empty()) {
@@ -147,7 +179,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             if (!q.empty()) {
                 q += d.rules->qualifier;
             }
-            q += parse::node_text(d.qualifier, source_).substr(d.qualifier_at);
+            q += owner;
         }
         auto head = head_attributes(d.node, d.name, source_, *d.rules);
         if (f.language == "ruby") {
@@ -177,7 +209,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 }
                 qualified = intern(full);
             }
-            const auto key = key_of(qualified, d.kind);
+            const auto key = definition_key(qualified, d.kind);
             if (d.member && !members.insert(key).second) {
                 return; // Ruby's `@radius = 2` after `@radius = 1`: the first declares it
             }
@@ -194,6 +226,27 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.parent.push_back(parent);
             defs.ordinal.push_back(ordinals[key]++);
             defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
+            if (f.language == "rust" && rust_conditional(d.node, source_)) {
+                defs.modifiers.back() =
+                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::conditional);
+            }
+            if (const auto moved = f.language == "rust" && d.kind == DefKind::module
+                                       ? rust_relocated(d.node, source_)
+                                       : RustPath::none;
+                moved != RustPath::none) {
+                defs.modifiers.back() =
+                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::relocated |
+                                               (moved == RustPath::beside ? modifier::beside : 0U));
+            }
+            if (f.language == "kotlin" &&
+                !ts_node_is_null(ts_node_child_by_field_name(d.node, "receiver", 8))) {
+                defs.modifiers.back() =
+                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::receiver);
+            }
+            if (f.language == "rust") {
+                defs.block.push_back(
+                    rust_item_block(d.node, parent == kNone ? TSNode{} : rows.def_nodes[parent]));
+            }
             if (f.language == "java") {
                 defs.static_parameters.push_back(
                     d.kind == DefKind::method && (head.modifiers & modifier::static_) != 0

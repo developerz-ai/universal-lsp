@@ -3,12 +3,15 @@
 #include "generator.hpp"
 
 #include <algorithm>
-#include <cctype>
 
 namespace ulsp::analysis::types::detail {
 
 TermId Generator::expr(TSNode n, int depth) {
-    if (ts_node_is_null(n) || depth > kMaxExprDepth || too_deep(depth) || cancelled()) {
+    if (ts_node_is_null(n)) {
+        return store_.unknown();
+    }
+    if (depth > kMaxExprDepth || too_deep(depth) || cancelled()) {
+        incomplete_ = true;
         return store_.unknown();
     }
     const auto* r = rule(n);
@@ -18,14 +21,24 @@ TermId Generator::expr(TSNode n, int depth) {
     }
     switch (r->role) {
     case Role::literal:
+        if (ts_node_named_child_count(n) > 0) {
+            for (const auto c : named(n)) { // what it interpolates
+                if (rule(c) != nullptr || ts_node_named_child_count(c) > 0) {
+                    visit(c, depth + 1);
+                }
+            }
+        }
         if (const auto type = literal(n); !type.empty()) {
             return store_.prim(type);
         }
         return store_.unknown(); // a prefix no row lists, and no default row
     case Role::identifier:
-        return identifier(n);
+        return identifier(n, *r);
     case Role::self:
-        return self_.empty() ? store_.unknown() : self_.back();
+        if (self_.empty() || text(n).find('@') != std::string_view::npos) {
+            return store_.unknown(); // Kotlin `this@Outer`
+        }
+        return self_.back();
     case Role::member:
         return member(n, *r, depth, nullptr);
     case Role::call:
@@ -50,13 +63,21 @@ TermId Generator::expr(TSNode n, int depth) {
         for (std::size_t i = 1; i < inner.size(); ++i) {
             (void)expr(inner[i], depth + 1); // Lua `return a, b`: only `a` is the value
         }
-        return inner.empty() ? store_.unknown() : expr(inner.front(), depth + 1);
+        const auto held = inner.empty() ? store_.unknown() : expr(inner.front(), depth + 1);
+        // `x!`, `x!!` drop the null; `n++` in the same node gives `n` as it was.
+        bool narrows = false;
+        each_child(n, [&](TSNode c, const char*) {
+            narrows = narrows || (!r->present.empty() && text(c) == r->present &&
+                                  (inner.empty() || !ts_node_eq(c, inner.front())));
+        });
+        return narrows ? narrowed(held, Narrow::present, n, "present") : held;
     }
     case Role::cast: {
         if (!r->annotation.empty()) {
             // The type first, the value last (Java `(Store) s`): named fields.
             (void)expr(field(n, r->value), depth + 1);
-            return annotation(field(n, r->annotation), depth + 1);
+            const auto type = annotation(field(n, r->annotation), depth + 1);
+            return optional(n, *r) ? or_null(type) : type;
         }
         const auto inner = named(n);
         if (inner.size() < 2) {
@@ -102,8 +123,18 @@ TermId Generator::expr(TSNode n, int depth) {
         return store_.nominal(store_.intern(rules_.array_type), args);
     }
     case Role::binding:
-        binding(n, *r, depth);
-        return store_.unknown();
+        return binding(n, *r, depth);
+    case Role::sequence:
+    case Role::branch: {
+        if (r->block) {
+            push_scope({});
+        }
+        const auto out = r->role == Role::sequence ? sequence(n, *r, depth) : branch(n, *r, depth);
+        if (r->block) {
+            pop_scope();
+        }
+        return out;
+    }
     case Role::class_:
         klass(n, *r, depth);
         return store_.unknown();
@@ -119,73 +150,125 @@ TermId Generator::expr(TSNode n, int depth) {
     return store_.unknown();
 }
 
-std::string_view Generator::literal(TSNode n) const {
-    // `b'x'`: the prefix before the quote picks the row (Python bytes); a
-    // row listing no prefixes is the default.
-    const auto spelled = text(n);
-    std::string prefix(spelled.substr(0, std::min(spelled.find_first_of("'\"`"), spelled.size())));
-    std::ranges::transform(prefix, prefix.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    const NodeRule* fallback = nullptr;
-    for (const auto* r : index_.all_rows(ts_node_type(n))) {
-        if (r->role != Role::literal) {
-            continue;
-        }
-        // `1j`: a suffix (any case) picks the row too (Python complex).
-        if (!r->modifier.empty()) {
-            const auto lower = [](unsigned char c) { return std::tolower(c); };
-            if (spelled.size() >= r->modifier.size() &&
-                std::ranges::equal(spelled.substr(spelled.size() - r->modifier.size()), r->modifier,
-                                   {}, lower, lower)) {
-                return r->type;
-            }
-            continue;
-        }
-        if (r->operators.empty()) {
-            fallback = fallback == nullptr ? r : fallback;
-        } else if (std::ranges::find(r->operators, prefix) != r->operators.end()) {
-            return r->type;
-        }
+TermId Generator::identifier(TSNode n, const NodeRule& r) {
+    if (!rules_.self_name.empty() && text(n) == rules_.self_name) {
+        const auto self = self_.empty() ? store_.unknown() : self_.back();
+        site(n, SiteKind::name, self);
+        return self;
     }
-    return fallback == nullptr ? std::string_view{} : std::string_view(fallback->type);
-}
-
-TermId Generator::identifier(TSNode n) {
+    if (r.constant) {
+        return constant(n);
+    }
     auto* b = lookup(text(n));
     if (b == nullptr) {
+        if (rules_.self_calls && std::ranges::find(rules_.implicit_parameters, text(n)) ==
+                                     rules_.implicit_parameters.end()) {
+            return self_call(n, {});
+        }
         return store_.unknown(); // imported or global: the resolver's business
     }
     site(n, SiteKind::name, b->type);
     return b->scheme ? solver_.instantiate(*b->scheme) : b->type;
 }
 
-TermId Generator::member(TSNode n, const NodeRule& r, int depth, TermId* object) {
-    const auto object_node = field(n, r.object);
-    const auto obj = expr(object_node, depth + 1);
+TermId Generator::member(TSNode n, const NodeRule& r, int depth, TermId* object,
+                         bool gives_object) {
+    if (r.object.empty()) { // Ruby `@store`: a variable of `self`
+        const auto variable = own_variable(n);
+        if (variable == kNoId) {
+            return store_.unknown();
+        }
+        site(n, SiteKind::name, variable);
+        return variable;
+    }
+    const auto obj = receiver(field(n, r.object), depth + 1);
     if (object != nullptr) {
         *object = obj;
     }
-    return read_member(obj, field(n, r.property), n);
+    return read_through(n, r, obj, read_member(obj, field(n, r.property), n, true, gives_object));
 }
 
-TermId Generator::read_member(TermId obj, TSNode property, TSNode at) {
+TermId Generator::narrowed(TermId type, Narrow part, TSNode n, std::string_view rule) {
+    const auto out = store_.fresh_var(solver_.level());
+    solver_.narrow(type, part, out, why(n, rule));
+    return out;
+}
+
+bool Generator::optional(TSNode n, const NodeRule& r) {
+    if (!r.optional || r.operators.empty()) {
+        return r.optional;
+    }
+    return std::ranges::any_of(all(r.field.empty() ? n : field(n, r.field)), [&](const Child& c) {
+        return std::ranges::find(r.operators, ts_node_type(c.node)) != r.operators.end();
+    });
+}
+
+TermId Generator::read_through(TSNode n, const NodeRule& r, TermId object, TermId type) {
+    if (!r.optional && through_.empty()) {
+        return type;
+    }
+    const auto before = through_.find(object);
+    if (before == through_.end() && !optional(n, r)) {
+        return type;
+    }
+    const auto from = before == through_.end() ? object : before->second;
+    const auto out = store_.fresh_var(solver_.level());
+    solver_.narrow(from, Narrow::through, out, why(n, "member.optional"), type);
+    through_.insert_or_assign(out, from);
+    return out;
+}
+
+TermId Generator::receiver(TSNode n, int depth) {
+    const auto* r = rules_.static_receivers ? rule(n) : nullptr;
+    if (r == nullptr || r->role != Role::identifier) {
+        return expr(n, depth);
+    }
+    const auto name = text(n);
+    if (name.empty() || name.starts_with('$')) { // PHP `$x` names no class
+        return expr(n, depth);
+    }
+    const auto* bound = lookup(name);
+    if (bound == nullptr) {
+        return solver_.foreign_class(store_.intern(name));
+    }
+    if (r->constant || bound->scheme || depth > kMaxExprDepth || too_deep(depth) || cancelled()) {
+        return expr(n, depth);
+    }
+    site(n, SiteKind::name, bound->type); // what identifier() does with it
+    return bound->type;
+}
+
+Sym Generator::property_symbol(std::string_view name) {
+    if (!rules_.properties_apart) {
+        return store_.intern(name);
+    }
+    return store_.intern(std::string(kPropertyMark) + std::string(name));
+}
+
+TermId Generator::read_member(TermId obj, TSNode property, TSNode at, bool value,
+                              bool gives_object) {
     if (ts_node_is_null(property)) {
         return store_.unknown();
     }
     const auto out = store_.fresh_var(solver_.level());
-    solver_.add({.kind = ConstraintKind::member_read,
-                 .a = obj,
-                 .b = out,
-                 .member = store_.intern(text(property)),
-                 .first = 0,
-                 .count = 0,
-                 .why = why(at, "member")});
-    site(property, SiteKind::receiver, obj);
+    const auto name = value ? property_symbol(text(property)) : store_.intern(text(property));
+    if (gives_object) {
+        solver_.add_read(obj, name, out, why(at, "member"), {.type = obj, .called = true});
+    } else {
+        solver_.add_read(obj, name, out, why(at, "member"));
+    }
+    site(property,
+         solver_.extended_for_null(store_.intern(text(property))) ? SiteKind::undecided
+                                                                  : SiteKind::receiver,
+         obj);
     site(property, SiteKind::member, out);
     return out;
 }
 
 TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
+    if (rules_.self_calls) {
+        return message(n, r, depth);
+    }
     // `a.b(x)` spelled as one node (Java, Ruby): `property` names the member,
     // `object` the receiver; without a receiver the call is a bare one.
     const bool one_node = !r.property.empty();
@@ -201,6 +284,13 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
                 (void)expr(c, depth + 1);
             }
         }
+    }
+    std::string_view called; // read where a lambda may follow the arguments
+    bool lambda = false;
+    if (r.arguments.find('/') != std::string::npos) {
+        const bool member_callee = cr != nullptr && cr->role == Role::member;
+        called = text(member_callee ? field(callee, cr->property) : callee);
+        lambda = trailing(n, r, called, depth);
     }
     if (bare) {
         for (const auto& m : rules_.metatables) {
@@ -228,23 +318,30 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     }
     std::vector<TermId> args;
     TermId callee_type = kNoId;
+    TermId on = kNoId;      // whose method a name beside its receiver is
+    TermId through = kNoId; // what may have been null: the receiver, or the member called
     const bool counted = rules_.strict_arity && plain(arg_nodes);
     if (!ts_node_is_null(receiver)) {
         // A receiver nothing in this file binds (`Repo.create()`) is unknown:
         // a class, a statically imported or an inherited field — only the
         // resolver, which sees imports and bases, can tell which.
-        const auto obj = expr(receiver, depth + 1);
-        callee_type = read_member(obj, callee, n);
+        on = this->receiver(receiver, depth + 1);
+        callee_type = read_member(on, callee, n);
+        through = on;
         if (counted) {
             checks_.method_calls.push_back(
-                {.receiver = obj,
+                {.receiver = on,
                  .member = store_.intern(text(callee)),
                  .argc = static_cast<std::uint32_t>(arg_nodes.size()),
                  .span = {.begin = ts_node_start_byte(n), .end = ts_node_end_byte(n)}});
         }
     } else if (cr != nullptr && cr->role == Role::member) {
         TermId obj = kNoId;
-        callee_type = member(callee, *cr, depth + 1, &obj);
+        const bool gives_object = // Kotlin `repo.apply { ... }`
+            lambda && arg_nodes.empty() &&
+            std::ranges::find(rules_.returns_receiver, called) != rules_.returns_receiver.end();
+        callee_type = member(callee, *cr, depth + 1, &obj, gives_object);
+        through = callee_type;
         if (cr->method) {
             args.push_back(obj); // `a:b(x)` is `a.b(a, x)`
         } else if (counted) {
@@ -264,13 +361,23 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
                  .name = std::string(text(callee))});
         }
     }
+    if (arg_nodes.size() == 1 &&
+        std::string_view(ts_node_type(arg_nodes.front())) == "variadic_placeholder") {
+        return store_.unknown(); // PHP `$repo->find(...)`: the method itself, as a Closure
+    }
+    if (const auto* b = bare ? lookup(text(callee)) : nullptr; b != nullptr && b->overloaded) {
+        for (const auto a : arg_nodes) {
+            (void)expr(a, depth + 1);
+        }
+        return store_.unknown();
+    }
     if (bare && lookup(text(callee)) == nullptr) {
         // A function this file does not define: what it returns is the
         // resolver's to find (Defs.type of the target, across files).
         for (const auto a : arg_nodes) {
             (void)expr(a, depth + 1);
         }
-        return store_.external(store_.intern(text(callee)));
+        return own_members() ? store_.external(store_.intern(text(callee))) : store_.unknown();
     }
     if (callee_type == kNoId) {
         callee_type = expr(callee, depth + 1);
@@ -279,8 +386,32 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         args.push_back(expr(a, depth + 1));
     }
     const auto out = store_.fresh_var(solver_.level());
-    solver_.add_call(callee_type, args, out, why(n, "call"));
-    return out;
+    const auto made = solver_.add_call(callee_type, args, out, why(n, "call"));
+    if (on != kNoId) {
+        solver_.called_on(made, on);
+    }
+    return through == kNoId ? out : read_through(n, r, through, out);
+}
+
+bool Generator::trailing(TSNode n, const NodeRule& r, std::string_view callee, int depth) {
+    const auto cut = r.arguments.find('/');
+    const auto holder = part(n, std::string_view(r.arguments).substr(0, cut));
+    const auto arguments = field(n, r.arguments);
+    bool any = false;
+    const auto walk = [&] {
+        for (const auto c : named(holder)) {
+            if (!ts_node_eq(c, arguments)) {
+                visit(c, depth + 1);
+                any = true;
+            }
+        }
+    };
+    if (std::ranges::find(rules_.rebinds_self, callee) != rules_.rebinds_self.end()) {
+        on_other_self(walk);
+    } else {
+        walk();
+    }
+    return any;
 }
 
 TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
@@ -290,6 +421,12 @@ TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
     } else {
         for (const auto a : named(arguments)) {
             (void)expr(a, depth + 1);
+        }
+    }
+    for (const auto c : named(n)) { // `new Repo(x) { Name = y }`
+        if (const auto* ir = rule(c);
+            ir != nullptr && ir->role == Role::record && !ts_node_eq(c, field(n, r.arguments))) {
+            (void)expr(c, depth + 1);
         }
     }
     const auto* cr = rule(callee);
@@ -317,88 +454,38 @@ TermId Generator::operation(TSNode n, int depth) {
     const auto rows = index_.all_rows(ts_node_type(n));
     const auto field_name = rule(n)->field;
     std::vector<std::string_view> operators;
-    auto children = parse::children(n);
-    for (auto child = children.begin(); child != children.end(); ++child) {
-        const char* child_field = child.field();
-        if (child_field != nullptr && child_field == field_name) {
-            operators.push_back(text(*child));
+    each_child(n, [&](TSNode c, const char* held) {
+        if (held != nullptr && held == field_name) {
+            operators.push_back(text(c));
+        }
+    });
+    const NodeRule* sides = nullptr; // `a || b`: one of the two
+    for (const auto* r : rows) {
+        if (r->role == Role::operator_ && !r->alternatives.empty() && operators.size() == 1 &&
+            std::ranges::find(r->operators, operators.front()) != r->operators.end()) {
+            sides = r;
         }
     }
+    if (sides != nullptr) {
+        return branch(n, *sides, depth);
+    }
+    std::vector<TermId> operands;
     for (const auto c : named(n)) {
-        (void)expr(c, depth + 1);
+        const auto operand = expr(c, depth + 1);
+        if (!ts_node_is_extra(c)) {
+            operands.push_back(operand);
+        }
     }
     for (const auto* r : rows) {
-        if (r->role == Role::operator_ &&
+        if (r->role == Role::operator_ && r->alternatives.empty() &&
             (r->operators.empty() ||
              (!operators.empty() && std::ranges::all_of(operators, [&](std::string_view op) {
                  return std::ranges::find(r->operators, op) != r->operators.end();
              })))) {
-            return store_.prim(r->type);
+            return built_in(store_.prim(r->type), operands, n);
         }
     }
     return store_.unknown();
-}
-
-TermId Generator::record(TSNode n, const NodeRule& r, int depth) {
-    std::vector<Sym> labels;
-    std::vector<TermId> types;
-    bool closed = true;
-    for (const auto c : named(n)) {
-        const std::string_view type = ts_node_type(c);
-        if (type == r.field) {
-            const auto key = field(c, r.key);
-            const auto value = expr(field(c, r.value), depth + 1);
-            const auto* kr = rule(key);
-            if (ts_node_is_null(key) ||
-                (kr != nullptr && kr->role != Role::identifier && kr->role != Role::literal)) {
-                closed = false; // a computed key
-                continue;
-            }
-            auto label = text(key);
-            const bool quoted = label.size() >= 2 &&
-                                (label.front() == '"' || label.front() == '\'') &&
-                                label.back() == label.front();
-            if (quoted) {
-                label = label.substr(1, label.size() - 2); // "quoted": the content
-            }
-            labels.push_back(store_.intern(label));
-            types.push_back(value);
-            site(key, SiteKind::member, value);
-        } else if (type == r.shorthand) {
-            labels.push_back(store_.intern(text(c)));
-            auto* b = lookup(text(c));
-            types.push_back(b == nullptr ? store_.unknown() : b->type);
-        } else {
-            (void)expr(c, depth + 1); // a spread or a method: the shape is not all known
-            closed = false;
-        }
-    }
-    return closed ? store_.record(labels, types) : store_.unknown();
-}
-
-TermId Generator::table(TSNode n, const NodeRule& r, int depth) {
-    const auto t = solver_.new_table();
-    for (const auto c : named(n)) {
-        if (std::string_view(ts_node_type(c)) != r.field) {
-            (void)expr(c, depth + 1);
-            continue;
-        }
-        const auto key = field(c, r.key);
-        const auto value = expr(field(c, r.value), depth + 1);
-        const auto* kr = rule(key);
-        if (ts_node_is_null(key) || kr == nullptr || kr->role != Role::identifier) {
-            continue; // positional or computed: not a named field
-        }
-        solver_.add({.kind = ConstraintKind::member_write,
-                     .a = t,
-                     .b = value,
-                     .member = store_.intern(text(key)),
-                     .first = 0,
-                     .count = 0,
-                     .why = why(c, "table")});
-        site(key, SiteKind::member, value);
-    }
-    return t;
 }
 
 } // namespace ulsp::analysis::types::detail

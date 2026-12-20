@@ -172,7 +172,7 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
         return native([&] { return resolve_python(request, files); });
     }
     if (lang == "rust") {
-        return native([&] { return detail::resolve_rust(request, files); });
+        return native([] { return ImportResolution{}; }); // Lookup::rust_imports, once all are read
     }
     if (lang == "go") {
         return native([&] { return detail::resolve_go(request, files, config); });
@@ -191,6 +191,11 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
     }
     constexpr std::string_view here = "__DIR__";
     const bool from_here = std::ranges::find(request.bound, here) != request.bound.end();
+    // `use function A\f` binds a name; `require 'function x.php'` binds none.
+    if (lang == "php" && !request.bound.empty() && !from_here &&
+        request.spec.starts_with(detail::kPhpFunction)) {
+        return detail::resolve_php_function(request, ws);
+    }
     if (lang == "php" && !request.bound.empty() && !from_here) {
         // `use A\B\C` (or `use Foo`) binds a name: a class, found through
         // composer's PSR-4 rules only. A require binds none: a path, the
@@ -256,7 +261,9 @@ void detail::watch_import(Workspace& ws, std::string_view language, std::string_
             return std::ranges::none_of(target.by_name.find(declared), [&](std::uint32_t row) {
                 return (!spec.starts_with("static ") || target.is_static(row)) &&
                        (language != "php" ||
-                        accepts(extract::RefContext::type, target.surface().defs.kind[row])) &&
+                        accepts(spec.starts_with(kPhpFunction) ? extract::RefContext::call
+                                                               : extract::RefContext::type,
+                                target.surface().defs.kind[row])) &&
                        target.declares_import(spec, row);
             });
         });

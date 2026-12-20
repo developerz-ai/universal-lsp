@@ -33,6 +33,15 @@ L78 defmodule Shop.ReportTest
 ## facts
 language elixir
 def module ShopWeb.Router @1:1-9:4 name@1:11-1:25 sig="defmodule ShopWeb.Router do"
+  def route GET /api/users/:id @5:9-5:44 name@5:10-5:20 sig="get \"/users/:id\", UserController, :show"
+  def route POST /api/users @6:10-6:43 name@6:11-6:17 sig="post \"/users\", UserController, :create"
+  def route GET /api/orders @7:15-7:41 name@7:16-7:23 sig="resources \"/orders\", OrderController"
+  def route POST /api/orders @7:15-7:41 name@7:16-7:23 sig="resources \"/orders\", OrderController"
+  def route GET /api/orders/new @7:15-7:41 name@7:16-7:23 sig="resources \"/orders\", OrderController"
+  def route GET /api/orders/:id/edit @7:15-7:41 name@7:16-7:23 sig="resources \"/orders\", OrderController"
+  def route GET /api/orders/:id @7:15-7:41 name@7:16-7:23 sig="resources \"/orders\", OrderController"
+  def route PATCH|PUT /api/orders/:id @7:15-7:41 name@7:16-7:23 sig="resources \"/orders\", OrderController"
+  def route DELETE /api/orders/:id @7:15-7:41 name@7:16-7:23 sig="resources \"/orders\", OrderController"
 def module Shop.User @11:1-17:4 name@11:11-11:20 sig="defmodule Shop.User do"
 def module ShopWeb.UserController @19:1-30:4 name@19:11-19:33 sig="defmodule ShopWeb.UserController do"
   def function ShopWeb.UserController.show @22:3-25:6 name@22:7-22:11 sig="def show(conn, %{\"id\" => id}) do"
@@ -60,11 +69,17 @@ def module Shop.ReportTest @78:1-90:4 name@78:11-78:26 sig="defmodule Shop.Repor
 ref call scope @4:3-4:8 in=ShopWeb.Router
 ref type ShopWeb @4:17-4:24 in=ShopWeb.Router
 ref call get @5:5-5:8 in=ShopWeb.Router
-ref type UserController @5:23-5:37 in=ShopWeb.Router
+ref type UserController @5:23-5:37 in=GET /api/users/:id
 ref call post @6:5-6:9 in=ShopWeb.Router
-ref type UserController @6:20-6:34 in=ShopWeb.Router
+ref type UserController @6:20-6:34 in=POST /api/users
 ref call resources @7:5-7:14 in=ShopWeb.Router
-ref type OrderController @7:26-7:41 in=ShopWeb.Router
+ref type OrderController @7:26-7:41 in=GET /api/orders
+ref type OrderController @7:26-7:41 in=POST /api/orders
+ref type OrderController @7:26-7:41 in=GET /api/orders/new
+ref type OrderController @7:26-7:41 in=GET /api/orders/:id/edit
+ref type OrderController @7:26-7:41 in=GET /api/orders/:id
+ref type OrderController @7:26-7:41 in=PATCH|PUT /api/orders/:id
+ref type OrderController @7:26-7:41 in=DELETE /api/orders/:id
 ref call schema @14:3-14:9 in=Shop.User
 ref call field @15:5-15:10 in=Shop.User
 ref call load @23:12-23:16 in=ShopWeb.UserController.show
@@ -83,20 +98,18 @@ ref inherit Enumerable @62:13-62:23 in=Helpers.Nested
 ref call describe @67:28-67:36 in=Helpers.label
 ref call describe @69:19-69:27 in=Helpers.quoted
 ref call setup @71:18-71:23 in=Helpers.empty
-import "Phoenix.Router" @2:3-2:21
-import "Ecto.Schema" @12:3-12:18
-import "Phoenix.Controller" @20:3-20:25
-import "ExUnit.Case" @79:3-79:18
+import "Phoenix.Router" @2:3-2:21 in @30-214
+import "Ecto.Schema" @12:3-12:18 in @241-312
+import "Phoenix.Controller" @20:3-20:25 in @352-560
+import "ExUnit.Case" @79:3-79:18 in @1433-1605
 test test "runs" @81:3-81:23
 test test "with context" @83:3-83:36
 test test "with a map" @85:3-85:45
 test test "on the next line" @87:3-89:10
-literal route "/users/:id" @5:9-5:21
-literal route "/users" @6:10-6:18
-literal route "/orders" @7:15-7:24
 literal sql_table "users" @14:10-14:17
 
 ## edges
+router.ex:GET /api/users/:id -calls[resolved]-> router.ex:ShopWeb.UserController.show
 router.ex:Helpers.empty -calls[resolved]-> router.ex:Helpers.setup
 router.ex:Helpers.label -calls[resolved]-> router.ex:Helpers.describe
 router.ex:Helpers.quoted -calls[resolved]-> router.ex:Helpers.describe

@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
-#include <span>
 #include <string_view>
 #include <utility>
 
@@ -32,6 +31,8 @@ RuleIndex::RuleIndex(TypeRules rules, const TSLanguage* language)
     for (const auto& r : rules_.nodes) {
         by_node_[r.node].push_back(&r);
         instance_parameters_ = instance_parameters_ || (r.role == Role::parameter && r.method);
+        property_parameters_ =
+            property_parameters_ || (r.role == Role::parameter && !r.property.empty());
         declarator_rows_ =
             declarator_rows_ || (r.role == Role::binding && !r.names.empty() && r.values.empty());
     }
@@ -75,16 +76,6 @@ RuleIndex::Rows RuleIndex::rows(TSNode n) const {
     const auto symbol = ts_node_symbol(n);
     // An ERROR node's symbol is no index into the grammar's.
     return symbol < by_symbol_.size() ? by_symbol_[symbol] : rows_named(ts_node_type(n));
-}
-
-std::span<const NodeRule* const> RuleIndex::all_rows(std::string_view type) const {
-    const auto it = by_node_.find(type);
-    return it == by_node_.end() ? std::span<const NodeRule* const>{} : it->second;
-}
-
-TSFieldId RuleIndex::field_id(std::string_view name) const {
-    const auto it = fields_.find(name);
-    return it == fields_.end() ? TSFieldId{0} : it->second;
 }
 
 } // namespace ulsp::analysis::types

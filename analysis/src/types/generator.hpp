@@ -11,11 +11,14 @@
 #ifndef ULSP_ANALYSIS_SRC_TYPES_GENERATOR_HPP
 #define ULSP_ANALYSIS_SRC_TYPES_GENERATOR_HPP
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "analysis/types/infer.hpp"
 #include "analysis/types/rule_index.hpp"
+#include "checks.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -49,55 +52,11 @@ inline std::uintptr_t stack_mark() noexcept {
 // well past ordinary source nesting; other walks keep the 200-node budget.
 inline constexpr int kMaxExprDepth = 64;
 
-/// How many arguments a declared function takes. `known` is false when the
-/// count is not certain: a rest or keyword-only parameter, a second
-/// declaration (an overload), a reassignment.
-struct Arity {
-    std::uint32_t min = 0;
-    std::uint32_t max = 0;
-    bool known = true;
-};
+/// A node of this many children is read with a cursor (parse::kWideNode).
+inline constexpr std::uint32_t kWide = parse::kWideNode;
 
-/// `f(a, b)`: checked, once the walk is done, against the arity `f`'s
-/// binding still has (a later rebinding leaves it unknown).
-struct FunctionCall {
-    std::uint32_t function = 0;
-    std::uint32_t argc = 0;
-    extract::Span span;
-    std::string name;
-};
-
-/// `x.m(a, b)`: checked against m's arity once x's type is solved.
-struct MethodCall {
-    TermId receiver = 0;
-    Sym member = 0;
-    std::uint32_t argc = 0;
-    extract::Span span;
-};
-
-/// What the walk leaves for diagnostics (diagnostics.cpp).
-struct Checks {
-    /// One per declared function binding; `known` false once it is rebound
-    /// or declared again.
-    std::vector<Arity> functions;
-    std::vector<FunctionCall> function_calls;
-    std::vector<MethodCall> method_calls;
-    /// (class << 33 | static << 32 | member) -> the method's arity.
-    FlatMap<std::uint64_t, Arity> methods;
-    /// Classes with a member the rules do not describe (an index
-    /// signature): any member may exist.
-    FlatSet<Sym> open_classes;
-};
-
-inline std::uint64_t method_key(Sym klass, bool is_static, Sym member) {
-    return (std::uint64_t{klass} << 33U) | (std::uint64_t{is_static ? 1U : 0U} << 32U) | member;
-}
-
-// diagnostics.cpp
-std::string arity_message(std::string_view name, const Arity& arity, std::uint32_t argc);
-/// After solving: `checks` and the solved types as diagnostics, in span order.
-void check(const Checks& checks, Solver& solver, const TypeRules& rules,
-           std::vector<TypeDiagnostic>& out);
+/// The variable that is the type of `member` of `klass`.
+TermId slot(Solver& solver, Sym klass, Sym member, bool is_static);
 
 class Generator {
 public:
@@ -114,6 +73,11 @@ private:
         std::optional<Scheme> scheme;
         /// A declared function's arity, in Checks::functions, or kNoId.
         std::uint32_t arity = kNoId;
+        /// A class or a constant: seen from an isolated body too.
+        bool constant = false;
+        /// Called, it may be something else of the same name: a function
+        /// beside the class (Kotlin), its companion's `invoke`.
+        bool overloaded = false;
     };
 
     struct Scope {
@@ -127,6 +91,18 @@ private:
         /// Aliases declared here and not read yet: their type node, read on
         /// first use so an alias may name one declared after it.
         StringMap<TSNode> pending_aliases;
+        /// Python: a class hoisted unknown that binds its name last, keyed to
+        /// its statement's byte: the name is that class from the statement on.
+        StringMap<std::uint32_t> rebinds;
+        /// The local names around it are not seen from inside.
+        bool isolated = false;
+        /// A class's, holding its members' names.
+        bool members = false;
+        /// `self` is another object here: no member around it is meant.
+        bool rebound = false;
+        /// The instance of a class with a base, whose methods read its members
+        /// by name: what it inherits hides the members of a class around it.
+        TermId inherits = kNoId;
     };
 
     struct Fn {
@@ -134,6 +110,22 @@ private:
         bool annotated = false;
         bool adopt_promise = false;
         bool ignore_returns = false;
+        /// Where it is defined: its body runs no earlier.
+        std::uint32_t defined_at = 0;
+    };
+
+    /// A name every write agrees on (values.cpp).
+    struct Slot {
+        TermId type = 0;
+        std::vector<TermId> values;
+        Provenance why;
+    };
+
+    /// The class whose body is being read (self_calls.cpp).
+    struct Body {
+        Sym klass = 0;
+        /// `self` in its instance methods; unknown in a mixin.
+        TermId self = 0;
     };
 
     using Rows = RuleIndex::Rows;
@@ -148,11 +140,27 @@ private:
     /// A `declares` row: `value` read first; the names typed by `annotation`
     /// or not at all; with `body`, in force there only.
     void declares(TSNode n, const NodeRule& r, int depth);
-    void hoist(TSNode block, int depth);
-    Sym declare_nominal(TSNode name);
+
+    /// assigned_names() of a block, read when a name of it is first asked for.
+    struct Assigned {
+        TSNode block{};
+        std::optional<StringMap<std::uint32_t>> names = std::nullopt;
+    };
+
+    void hoist(TSNode block, int depth, Assigned* assigned = nullptr);
+    /// Python: the names `block` imports or assigns, each with the start byte of
+    /// its last such binding. A class or function of that name is not what the
+    /// name is wherever it is read.
+    StringMap<std::uint32_t> assigned_names(TSNode block);
+    /// `class A` has a companion that can be called (Kotlin).
+    bool callable_companion(TSNode n, const NodeRule& r);
+    /// `generic`: it has type parameters, so it may be spelled like the type
+    /// the language's own arrays or promises have, and is not that one.
+    Sym declare_nominal(TSNode name, bool generic = false);
     /// `inherited`: the annotation a declaration gives each of its
     /// declarators (Java `Store a, b;`), or kNoId.
-    void binding(TSNode n, const NodeRule& r, int depth, TermId inherited = kNoId);
+    /// The value of the whole expression, with `agreeing_writes`; else unknown.
+    TermId binding(TSNode n, const NodeRule& r, int depth, TermId inherited = kNoId);
 
     /// More named children than one name and the `others` beside it (the
     /// annotation, the value) account for: the `name` field may hold several
@@ -162,14 +170,31 @@ private:
     }
 
     /// The children of `n` in field `name`, in order (Go `a, b int`).
-    std::vector<TSNode> fields(TSNode n, const std::string& name) const;
+    std::vector<TSNode> fields(TSNode n, const std::string& name);
+    /// `path` in a grammar with no such field: steps joined by `/`, each a
+    /// field, a child node's type, or a token for what follows it.
+    TSNode part(TSNode n, std::string_view path) const;
+    /// What a call is given beside its argument list: a trailing lambda,
+    /// whose `self` the callee may choose (`rebinds_self`). Whether there was one.
+    /// Only for a row whose `arguments` is a path: the lambda is in its first step.
+    bool trailing(TSNode n, const NodeRule& r, std::string_view callee, int depth);
+    /// Runs `body` where `self` is another object, not known which.
+    void on_other_self(const std::function<void()>& body);
+    /// Declares `self`, `static` and `parent` in a class body, unknown without
+    /// a class; the type the instance has there (TypeRules::self_name).
+    TermId declare_self(Sym klass);
+    /// A bare name here may be a member of the class around it.
+    bool own_members() const;
+    /// What a member is read of: a name nothing here declares may be a type.
+    TermId receiver(TSNode n, int depth);
     /// The children of `n` of type `names` that a `binding` row reads: the
     /// declarators of a declaration, or none.
     std::vector<TSNode> declarators(TSNode n, const NodeRule& r);
     /// `global`: a new name an assignment binds is a global, not a local.
-    void bind_target(TSNode target, TermId value, TermId annotated, bool declare, bool global,
-                     int depth);
-    void declare_unknown(TSNode pattern, int depth);
+    /// The type the target holds, with `agreeing_writes`; else kNoId.
+    TermId bind_target(TSNode target, TermId value, TermId annotated, bool declare, bool global,
+                       int depth);
+    void declare_unknown(TSNode pattern);
     void named_function(TSNode n, const NodeRule& r, int depth);
     TermId function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result,
                     bool method = false);
@@ -190,34 +215,126 @@ private:
     void receiver_method(TSNode n, const NodeRule& r, TSNode receiver, int depth);
     /// The function takes the instance as a parameter of its own (Rust `&self`).
     bool takes_instance(TSNode m, const NodeRule& r);
-    /// A member `slot` declared with an annotation `note` and a `value`.
-    void member_value(TermId slot, TSNode note, TSNode value, int depth);
+    /// A member `slot` declared with an annotation `note` and a `value`;
+    /// `absent`: an object may not have it (`x?: T`).
+    void member_value(TermId slot, TSNode note, TSNode value, int depth, bool absent = false);
     /// `constructor(private repo: Repo)`: `repo` is a member too.
     void parameter_properties(TSNode m, const NodeRule& r, Sym klass, TermId f);
     /// A new entry in Checks::functions.
     std::uint32_t declare_arity(const Arity& arity);
+    /// Whether a parameter's default `value` is the null literal.
+    bool null_default(TSNode value) const;
     void klass(TSNode n, const NodeRule& r, int depth);
     /// `type A = B` with B a type the annotation rows read: A is an alias.
     bool alias(TSNode n, const NodeRule& r);
+    /// `class App(val repo: Repo)`: the members its header declares.
+    void header_members(TSNode n, const NodeRule& r, Sym sym, TermId self, int depth);
+    /// Runs `body` where the header's parameters that are no members are names:
+    /// the value of a field, Kotlin's `init`.
+    void with_header(TSNode value, const std::function<void()>& body);
+    /// Tells the solver the name of every extension, before any member is read.
+    void find_extensions(TSNode root);
     void bases(TSNode n, const NodeRule& r, Sym sym, int depth);
     /// `self`: the instance type members see (`Box<T>` in `class Box<T>`).
     void class_member(TSNode m, Sym klass, TermId self, int depth);
     void find_metatable_classes(TSNode root);
 
+    // values.cpp
+    TermId nil();
+    /// A bare `return` gives a value: the language has no function without one.
+    bool bare_return_null() const;
+    /// Whether a user type may define an operator's result (C# `operator ==`).
+    bool user_operators() const;
+    /// `result`, the type an operator row gives, where every operand is a
+    /// primitive or the language lets no user type define the operator.
+    TermId built_in(TermId result, std::span<const TermId> operands, TSNode at);
+    /// The block may end without a `return` or a throw as its last statement.
+    /// An `if` whose every branch returns is taken to run off it too.
+    bool runs_off(TSNode block);
+    /// `type`, or the first of the null-like ones.
+    TermId or_null(TermId type);
+    /// `n` as the last statement of a body: a `return` gives no value here.
+    TermId value(TSNode n, int depth);
+    TermId sequence(TSNode n, const NodeRule& r, int depth);
+    TermId branch(TSNode n, const NodeRule& r, int depth);
+    /// The one type all of `values` have.
+    TermId agreed(std::span<const TermId> values, TSNode at, std::string_view rule);
+    TermId open_slot();
+    void track(TermId type);
+    /// `value` is written to `slot`; nothing when its type is declared.
+    void write(TermId slot, TermId value, TSNode at, std::string_view rule);
+    /// After the walk: each slot's type is what its writes agree on.
+    void close_slots();
+    /// Writes `value` to the name `target`, declaring it when it is new;
+    /// returns the name's type.
+    TermId write_name(TSNode target, TermId value, TermId annotated, bool constant);
+    /// The names in an assigned pattern hold something, not known what.
+    void overwrite_unknown(TSNode pattern, int depth);
+
+    // self_calls.cpp
+    TermId member_slot(Sym klass, std::string_view name, bool is_static);
+    /// The slot of a variable of `self` (Ruby `@store`), or kNoId.
+    TermId own_variable(TSNode n);
+    TermId constant(TSNode n);
+    /// A bare name no local binds.
+    TermId self_call(TSNode at, std::span<const TermId> args);
+    /// `receiver.method(args) { block }`.
+    TermId message(TSNode n, const NodeRule& r, int depth);
+    void open_class(TSNode n, const NodeRule& r, int depth);
+    void open_member(TSNode m, bool is_static, int depth);
+    void open_method(TSNode m, const NodeRule& r, bool is_static, int depth);
+    /// A method whose class, or whose final form, is not known.
+    void unowned_method(TSNode n, const NodeRule& r, int depth);
+    void attribute_member(TSNode symbol, const AttributeRule& r, Sym klass, bool is_static);
+
+    /// When code may run, as bytes of the file: a statement outside any
+    /// function as it is read; a function's body at any point from its
+    /// definition on, maybe while the file still loads.
+    struct Runs {
+        std::uint32_t from = 0;
+        std::uint32_t to = 0;
+    };
+
+    Runs runs_at(TSNode n) const;
+    /// What `name` names to code that runs `when`: unknown where that
+    /// depends on which point it runs at, kNoId where nothing of this file.
+    TermId declared_constant(std::string_view name, bool absolute, Runs when);
+    void first_declared(const std::string& path, std::uint32_t from);
+    /// A body calling one of TypeRules::ancestor_calls (`include Mixin`).
+    bool adds_ancestor(TSNode body);
+    std::string type_path(std::string_view name, std::string_view owner) const;
+    void find_declared_types(TSNode root);
+    /// The name of the class `n` makes (`Point = Struct.new(:x)`), or null.
+    TSNode factory_class(TSNode n) const;
+
     // expressions.cpp
     TermId expr(TSNode n, int depth);
     TermId annotation(TSNode n, int depth);
-    TermId identifier(TSNode n);
+    TermId identifier(TSNode n, const NodeRule& r);
     /// The primitive a literal is: the row its prefix picks, else the default.
     std::string_view literal(TSNode n) const;
-    TermId member(TSNode n, const NodeRule& r, int depth, TermId* object);
+    /// `gives_object`: called, it gives `object` back unless the type of that
+    /// has a member of this name (Kotlin `apply`).
+    TermId member(TSNode n, const NodeRule& r, int depth, TermId* object,
+                  bool gives_object = false);
     /// `obj.property`, read at `at`: the member's type.
-    TermId read_member(TermId obj, TSNode property, TSNode at);
+    TermId read_member(TermId obj, TSNode property, TSNode at, bool value = false,
+                       bool gives_object = false);
+    /// What a property is called among a class's members.
+    Sym property_symbol(std::string_view name);
     TermId call(TSNode n, const NodeRule& r, int depth);
     TermId construct(TSNode n, const NodeRule& r, int depth);
     TermId record(TSNode n, const NodeRule& r, int depth);
     TermId table(TSNode n, const NodeRule& r, int depth);
     TermId operation(TSNode n, int depth);
+    /// The part of `type` that `part` names, for the value of `n`.
+    TermId narrowed(TermId type, Narrow part, TSNode n, std::string_view rule);
+    /// `type`, read through `object` by the `member` or `call` node `n`: null
+    /// too when the object may be and `n` says so (`a?.b`), and so is whatever
+    /// the rest of the chain reads of that.
+    TermId read_through(TSNode n, const NodeRule& r, TermId object, TermId type);
+    /// The row is `optional`, and where it names tokens `n` has one of them.
+    bool optional(TSNode n, const NodeRule& r);
 
     // Helpers.
     Rows rows(TSNode n) const { return index_.rows(n); }
@@ -233,11 +350,42 @@ private:
     std::string_view text(TSNode n) const;
     TSNode field(TSNode n, const std::string& name) const;
     std::vector<TSNode> named(TSNode n);
+
+    /// A child, with the field it is in (nullptr: none).
+    struct Child {
+        TSNode node{};
+        const char* field = nullptr;
+    };
+
+    /// Every child of `n`, tokens included. ts_node_child(n, i) counts from the
+    /// first one each time: a loop over it reads a wide node once per pair.
+    std::vector<Child> all(TSNode n);
+
+    /// Calls `fn(node, field)` for each; a narrow node, the usual one, costs
+    /// no list. `fn` may read other nodes.
+    template <class Fn>
+    void each_child(TSNode n, Fn fn) {
+        auto children = parse::children(n);
+        if (children.size() < kWide) { // read by index: no cursor is opened
+            for (auto child = children.begin(); child != children.end(); ++child) {
+                fn(*child, child.field());
+            }
+            return;
+        }
+        for (const auto& c : all(n)) {
+            fn(c.node, c.field);
+        }
+    }
+
     Provenance why(TSNode n, std::string_view rule) const;
     void equal(TermId a, TermId b, TSNode at, std::string_view rule);
     void flows(TermId a, TermId b, TSNode at, std::string_view rule);
     void site(TSNode n, SiteKind kind, TermId type);
     Binding* lookup(std::string_view name);
+    /// `outer`, a member of the class `around`, as read from here: an
+    /// inherited member of that name comes first, class by class inwards.
+    Binding* past_bases(std::string_view name, const std::vector<Scope>::reverse_iterator& around,
+                        Binding outer);
     /// The innermost parameter or alias, read on first use, or kNoId.
     TermId named_type(std::string_view name, int depth);
     /// The alias `name`, declared in scope `scope` and not read yet: its type.
@@ -281,9 +429,37 @@ private:
     std::uintptr_t stack_base_ = 0; // stack_mark() of run()
     std::uint32_t visited_ = 0;
 
-    /// named()'s, reset per call: one allocation per file.
+    /// The one named() and all() step with: one allocation per file. A caller
+    /// must not keep it across another call of theirs.
+    parse::TreeCursor& cursor();
     std::optional<parse::TreeCursor> cursor_;
     StringMap<bool> metatable_classes_;
+    /// A value read through `?.` -> the object that may have been null.
+    FlatMap<TermId, TermId> through_;
+    /// Path -> type, with TypeRules::nested_types; the paths around the walk.
+    StringMap<Sym> declared_types_;
+    /// Path -> the slot of a constant the file assigns, a class or not: each
+    /// assignment is a write to it, and so is a class of that path.
+    StringMap<TermId> constants_;
+    /// Path -> the first byte from which a class or constant of it exists:
+    /// what runs before that names an outer one, or none.
+    StringMap<std::uint32_t> declared_from_;
+    /// Paths of classes with an ancestor besides the top level: a superclass,
+    /// or one of TypeRules::ancestor_calls in a body of theirs.
+    StringMap<bool> with_ancestors_;
+    /// Names of TypeRules::never that a method of this file has.
+    StringMap<bool> own_never_;
+    std::vector<std::string> owners_;
+    /// The module around the walk: where a type's name is looked up from.
+    Sym nesting_ = kNoId;
+    std::uint16_t place_ = 0; // TypeStore::place of it
+    /// Parameters of the class header that are no members of it.
+    std::vector<std::pair<std::string, TermId>> header_;
+    std::vector<Body> bodies_;
+    std::vector<Slot> slots_;
+    FlatMap<TermId, std::size_t> slot_index_;
+    /// Part of the file was too deep to read.
+    bool incomplete_ = false;
     std::vector<Scope> scopes_;
     std::size_t annotation_cutoffs_ = 0;
     std::vector<Fn> fns_;

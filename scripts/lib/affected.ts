@@ -58,6 +58,7 @@ export const MACOS_SOURCES = [
   'graph-lite/src/persistence_',
   'packaging/launchd/',
   'tests/analysis/robustness_test.cpp',
+  'tests/analysis/small_stack.hpp',
   'tests/engine/crash/',
   'tests/engine/cli/cli_agent_test.cpp',
   'tests/engine/cli/serve_smoke_test.cpp',

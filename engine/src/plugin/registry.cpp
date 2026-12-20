@@ -1,9 +1,26 @@
 #include "engine/plugin/registry.hpp"
 
+#include "engine/core/error.hpp"
+
 #include <algorithm>
 #include <atomic>
+#include <functional>
 #include <initializer_list>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
+
+namespace ulsp::analysis::resolve {
+
+/// Installed by `set_callback_resolver` in analysis/src/resolve/imports.cpp.
+/// Declared here because the setter is a private analysis seam: no C++ type
+/// crosses the library boundary and no analysis header is added to engine.
+using CallbackResolver = std::function<std::vector<std::string>(
+    std::string_view language, std::string_view importer, std::string_view spec,
+    std::span<const std::string> bound, const plugin::CallbackRef& callback)>;
+void set_callback_resolver(CallbackResolver invoke);
+
+} // namespace ulsp::analysis::resolve
 
 namespace ulsp::plugin {
 namespace {
@@ -63,6 +80,23 @@ std::vector<std::string> counter_names(std::span<const Plugin> plugins) {
         }
     }
     return names;
+}
+
+/// Live registries by plugin name, for the callback bridge. The entries are
+/// weak: the shared LanguageRegistry built beside a Registry (and the DocViews
+/// pointing into it) own the strong reference. A reload publishes a new entry
+/// under the same name; stale entries cannot win because an expired weak_ptr is
+/// skipped before a live one is chosen.
+using RegistryMap = std::unordered_map<std::string, std::weak_ptr<const Registry>>;
+
+std::mutex& callback_mutex() {
+    static std::mutex mutex;
+    return mutex;
+}
+
+RegistryMap& callback_registries() {
+    static RegistryMap by_name;
+    return by_name;
 }
 
 std::string_view file_name(std::string_view path) {
@@ -220,6 +254,64 @@ core::Result<Value> Registry::call(const Plugin& plugin, CallbackRef callback,
         metrics_.add(budget ? counters[1] : counters[2]);
     }
     return result;
+}
+
+void publish_callback_registry(const std::shared_ptr<const Registry>& registry) {
+    {
+        const std::scoped_lock lock(callback_mutex());
+        auto& by_name = callback_registries();
+        for (const Plugin& plugin : registry->plugins()) {
+            by_name[plugin.manifest.name] = registry;
+        }
+    }
+    // Same plugin bytes can be pinned in several workspaces: pin this registry
+    // on the thread that loaded it so its own Lua state and counters are used.
+    registry->warm_this_thread();
+}
+
+void install_callback_bridge() {
+    analysis::resolve::set_callback_resolver([](std::string_view language,
+                                                std::string_view importer, std::string_view spec,
+                                                std::span<const std::string> bound,
+                                                const CallbackRef& callback) {
+        // A plugin's name and its language id are independent (ADR 0018):
+        // search by language id, never by plugin name. Hold every live
+        // registry while calling so a concurrent reload cannot free one.
+        std::vector<std::shared_ptr<const Registry>> live;
+        {
+            const std::scoped_lock lock(callback_mutex());
+            for (const auto& [plugin_name, weak] : callback_registries()) {
+                if (auto strong = weak.lock()) {
+                    live.push_back(std::move(strong));
+                }
+            }
+        }
+        std::vector<std::string> paths;
+        for (const auto& registry : live) {
+            for (const Plugin& plugin : registry->plugins()) {
+                if (!std::ranges::any_of(plugin.manifest.languages, [&](const LanguageSpec& lang) {
+                        return lang.id == language;
+                    })) {
+                    continue;
+                }
+                std::vector<Value> args{std::string(spec), std::string(importer),
+                                        std::vector<std::string>(bound.begin(), bound.end())};
+                auto result = registry->call(plugin, callback, args);
+                if (!result.has_value()) {
+                    continue;
+                }
+                if (const auto* names = std::get_if<std::vector<std::string>>(&result.value())) {
+                    paths = *names;
+                } else if (const auto* one = std::get_if<std::string>(&result.value())) {
+                    paths = {*one};
+                }
+                if (!paths.empty()) {
+                    return paths;
+                }
+            }
+        }
+        return paths;
+    });
 }
 
 PluginStats Registry::stats(const Plugin& plugin) const {

@@ -67,10 +67,67 @@ enum class CacheRole : std::uint8_t { none, writer, reader };
 
 std::string_view to_string(CacheRole role) noexcept;
 
+/// Holds the workspace's language registry. Most callers assign a borrowed
+/// `const LanguageRegistry*` (the process-wide builtin, or a test's own object);
+/// those pointers are owned elsewhere and outlive this host. A lockfile reload
+/// assigns an owning `shared_ptr`; that handle is what `language_registry()`
+/// hands to DocViews, so a swap cannot free a Language or Tree they still point
+/// into. Both assignment forms and both read forms (raw deref, shared_ptr)
+/// compile unchanged, so no consumer of HostOptions needs to change.
+/// Borrowed pointers must outlive the host that holds them.
+/// Null construction means "use the builtin".
+class RegistryRef {
+public:
+    using Ptr = std::shared_ptr<const analysis::parse::LanguageRegistry>;
+
+    RegistryRef() = default;
+
+    RegistryRef(const analysis::parse::LanguageRegistry* borrowed) noexcept : ptr_(borrowed) {}
+
+    RegistryRef(Ptr owned) noexcept : owner_(std::move(owned)), ptr_(owner_.get()) {}
+
+    RegistryRef& operator=(const analysis::parse::LanguageRegistry* borrowed) noexcept {
+        owner_.reset();
+        ptr_ = borrowed;
+        return *this;
+    }
+
+    RegistryRef& operator=(Ptr owned) noexcept {
+        owner_ = std::move(owned);
+        ptr_ = owner_.get();
+        return *this;
+    }
+
+    const analysis::parse::LanguageRegistry* get() const noexcept { return ptr_; }
+
+    const analysis::parse::LanguageRegistry& operator*() const noexcept { return *ptr_; }
+
+    const analysis::parse::LanguageRegistry* operator->() const noexcept { return ptr_; }
+
+    explicit operator bool() const noexcept { return ptr_ != nullptr; }
+
+    /// A borrowed pointer is owned elsewhere; a shared handle is owned here.
+    operator Ptr() const {
+        return owner_ ? owner_ : Ptr(ptr_, [](const auto*) {});
+    }
+
+    friend bool operator==(const RegistryRef& a, const Ptr& b) noexcept {
+        return a.ptr_ == b.get();
+    }
+
+    friend bool operator==(const Ptr& a, const RegistryRef& b) noexcept {
+        return a.get() == b.ptr_;
+    }
+
+private:
+    Ptr owner_;
+    const analysis::parse::LanguageRegistry* ptr_ = nullptr;
+};
+
 struct HostOptions {
     /// Null: LanguageRegistry::builtin(), built by the first workspace that loads
     /// (`languages`): a process that only hosts cold workspaces never needs it.
-    const analysis::parse::LanguageRegistry* registry = nullptr;
+    RegistryRef registry;
     const core::Clock* clock = nullptr;
     /// Null: nothing is logged.
     core::Logger* log = nullptr;
@@ -80,6 +137,10 @@ struct HostOptions {
     std::size_t threads = 0;
     /// Null: the platform's native watcher. Tests inject a scripted or a null one.
     std::function<std::unique_ptr<watch::Watcher>(const std::filesystem::path&)> watcher;
+    /// Rebuilds the registry from this workspace's ulsp.lock. Null when this
+    /// host runs without installed plugins. Returning the same handle is a
+    /// no-op; a new handle is swapped in on the host thread.
+    std::function<std::shared_ptr<const analysis::parse::LanguageRegistry>()> reload_registry;
     /// Test seam: called by the destructor once it asked the host thread to
     /// stop, before it waits for it. Empty in production.
     std::function<void()> stop_requested;
@@ -168,6 +229,16 @@ public:
     WorkspaceHost& operator=(WorkspaceHost&&) = delete;
 
     const std::filesystem::path& root() const noexcept { return root_; }
+
+    /// The registry this workspace currently indexes with. Never null: an
+    /// unset HostOptions::registry resolves to the process-wide builtin one.
+    /// The shared handle keeps the registry alive across a reload.
+    std::shared_ptr<const analysis::parse::LanguageRegistry> language_registry() const;
+
+    /// Re-reads ulsp.lock and, when its bytes changed, swaps in a new registry
+    /// and reopen the index on a warm start. No-op for a workspace without a
+    /// lockfile. Called by the registry's tick when the lockfile changes.
+    void reload_lockfile();
 
     /// Loads if needed, integrates the files `demand` needs, and returns the
     /// snapshot to answer from — or the latest one when `deadline` passes
@@ -334,7 +405,7 @@ private:
              std::source_location at = std::source_location::current()) const;
 
     const std::filesystem::path root_;
-    const HostOptions options_;
+    HostOptions options_;
     const std::filesystem::path cache_dir_;
 
     std::atomic<HostState> state_{HostState::cold};
@@ -382,6 +453,10 @@ private:
     mutable std::mutex queue_mutex_;
     std::condition_variable_any queue_cv_;
     std::deque<Task> queue_;
+    /// The fingerprint of ulsp.lock on the last reload check, guarded by
+    /// queue_mutex_. Content, not mtime: a touch changes no language.
+    /// Initialised from the lockfile on construction.
+    std::uint64_t lock_fingerprint_ = 0;
     /// The host thread is running `run` (guarded by queue_mutex_).
     bool running_ = false;
 

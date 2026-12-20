@@ -102,7 +102,7 @@ Answer verb_doctor(Session& s) {
                                         (marker.marker->complete ? " complete" : " incomplete")
                                   : marker.problem});
 
-    const auto& registry = analysis::parse::LanguageRegistry::builtin();
+    const auto& registry = s.registry();
     for (const auto& language : registry.languages()) {
         const auto abi = ts_language_abi_version(language->ts_language());
         const bool abi_ok = abi >= TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION &&

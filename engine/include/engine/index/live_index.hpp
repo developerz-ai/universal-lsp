@@ -55,8 +55,11 @@ public:
     static constexpr double compact_at = 0.25;
 
     /// `root`: the workspace's absolute path (the resolver reads absolute
-    /// paths out of compile_commands.json).
-    explicit LiveIndex(std::string root);
+    /// paths out of compile_commands.json). `registry`: the workspace's
+    /// languages, so plugin-language imports resolve; null keeps builtins.
+    /// The pointer is kept for graphs this index builds later; the caller owns it.
+    explicit LiveIndex(std::string root,
+                       const analysis::parse::LanguageRegistry* registry = nullptr);
 
     /// Warm start: the cache's read model, a loader for every source
     /// record's resolution when they were saved, and the graph's node end
@@ -135,6 +138,7 @@ private:
     std::uint64_t graph_changes() const noexcept;
 
     std::string root_;
+    const analysis::parse::LanguageRegistry* registry_ = nullptr;
     std::shared_ptr<const ReadModel> model_;
     std::unordered_map<analysis::extract::FactsKey, KeyEntry, analysis::extract::FactsKeyHash>
         by_key_;

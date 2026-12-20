@@ -13,6 +13,7 @@
 #ifndef ULSP_ENGINE_SESSION_WORKSPACE_REGISTRY_HPP
 #define ULSP_ENGINE_SESSION_WORKSPACE_REGISTRY_HPP
 
+#include "engine/plugin/manifest.hpp"
 #include "engine/session/memory_budget.hpp"
 #include "engine/session/workspace_host.hpp"
 
@@ -39,6 +40,12 @@ struct RegistryOptions {
     std::chrono::milliseconds idle{std::chrono::hours{1}};
     /// How many workspaces index in bulk at a time (index_slots.hpp).
     std::size_t concurrent_indexes = IndexSlots::default_count;
+    /// Where the pinned plugins' bytes live. Loading never fetches; the store
+    /// must already hold what ulsp.lock names.
+    std::filesystem::path plugin_store;
+    /// Grammar ids this binary can serve (analysis::grammars()). Empty:
+    /// plugins are loaded with no official grammar, which refuses them.
+    plugin::LoadOptions plugin_load;
 };
 
 /// A session's claim on one workspace; releasing it starts the grace period.

@@ -11,6 +11,13 @@ namespace {
 /// Set once LanguageRegistry::builtin() has returned in this process.
 std::atomic<bool> builtin_languages_built{false};
 
+/// The builtin registry lives for the process. A handle to it is never freed,
+/// so it can safely be handed out as an owning pointer.
+std::shared_ptr<const analysis::parse::LanguageRegistry> builtin_registry() {
+    return std::shared_ptr<const analysis::parse::LanguageRegistry>(
+        &analysis::parse::LanguageRegistry::builtin(), [](const auto*) {});
+}
+
 std::int64_t ticks(std::chrono::steady_clock::time_point t) noexcept {
     return t.time_since_epoch().count();
 }
@@ -48,7 +55,7 @@ std::string_view to_string(CacheRole role) noexcept {
 }
 
 const analysis::parse::LanguageRegistry& languages(const HostOptions& options) {
-    if (options.registry != nullptr) {
+    if (options.registry) {
         return *options.registry;
     }
     const auto& builtin = analysis::parse::LanguageRegistry::builtin();
@@ -57,11 +64,18 @@ const analysis::parse::LanguageRegistry& languages(const HostOptions& options) {
 }
 
 void drop_queries(const HostOptions& options) noexcept {
-    if (options.registry != nullptr) {
+    if (options.registry) {
         options.registry->drop_queries();
     } else if (builtin_languages_built.load()) {
         analysis::parse::LanguageRegistry::builtin().drop_queries(); // built: cannot throw
     }
+}
+
+std::shared_ptr<const analysis::parse::LanguageRegistry> WorkspaceHost::language_registry() const {
+    if (options_.registry) {
+        return options_.registry;
+    }
+    return builtin_registry();
 }
 
 void WorkspaceHost::touch() noexcept {

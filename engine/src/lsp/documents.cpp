@@ -17,7 +17,10 @@ namespace {
 namespace fs = std::filesystem;
 using analysis::parse::InteractiveTree;
 using analysis::parse::Language;
+using analysis::parse::LanguageRegistry;
 using analysis::parse::TreeHandle;
+
+using RegistryPtr = std::shared_ptr<const LanguageRegistry>;
 
 constexpr std::string_view seam = "lsp::Documents";
 
@@ -32,6 +35,13 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 4> client_id
 core::ProtocolError not_open(std::string_view uri) {
     return {std::string(seam), std::string(uri) + " is not open",
             "send textDocument/didOpen first"};
+}
+
+/// The process registry as an owning handle. `builtin()` is itself a static,
+/// so a no-op deleter keeps it alive for as long as any view needs it.
+RegistryPtr builtin() {
+    static const RegistryPtr registry(&LanguageRegistry::builtin(), [](const LanguageRegistry*) {});
+    return registry;
 }
 
 std::optional<InteractiveTree> parse_open(const Language* language, std::string_view text) {
@@ -72,10 +82,10 @@ void raise(const core::Error& error) {
 }
 
 DocView::DocView(std::string uri, std::optional<fs::path> path, const Language* language,
-                 std::int64_t version, std::string text, TreeHandle tree,
-                 const analysis::parse::LanguageRegistry& registry)
+                 std::int64_t version, std::string text, TreeHandle tree, RegistryPtr registry)
     : uri_(std::move(uri)), path_(std::move(path)), language_(language), version_(version),
-      text_(std::move(text)), tree_(std::move(tree)), registry_(&registry), locator_(text_) {}
+      text_(std::move(text)), tree_(std::move(tree)), registry_(std::move(registry)),
+      locator_(text_) {}
 
 TreeHandle DocView::tree() const {
     return tree_ ? TreeHandle{ts_tree_copy(tree_.get())} : TreeHandle{};
@@ -90,7 +100,7 @@ const analysis::extract::FileFacts& DocView::facts(const std::stop_token& stop) 
         }
         const TreeHandle mine = tree();
         analysis::extract::ExtractContext context;
-        context.registry = registry_;
+        context.registry = registry_.get();
         context.stop = stop;
         auto extracted =
             analysis::extract::extract_from_tree(*language_, mine.get(), text_, context);
@@ -129,13 +139,27 @@ std::string Documents::override_of(const std::optional<fs::path>& path) const {
     return path && overrides_ ? overrides_(*path) : std::string();
 }
 
-const Language* Documents::detect(const std::optional<fs::path>& path,
+const LanguageRegistry& Documents::builtin_registry() noexcept {
+    return LanguageRegistry::builtin();
+}
+
+RegistryPtr Documents::registry_for(const std::optional<fs::path>& path) const {
+    if (path && registry_) {
+        if (RegistryPtr owned = registry_(*path)) {
+            return owned;
+        }
+    }
+    return builtin();
+}
+
+const Language* Documents::detect(const LanguageRegistry& registry,
+                                  const std::optional<fs::path>& path,
                                   const std::string& override_id, std::string_view language_id,
                                   std::string_view text) const {
     if (path) {
         try {
-            if (const Language* found = indexer::detect_language(registry_, path->generic_string(),
-                                                                 override_id, text)) {
+            if (const Language* found =
+                    indexer::detect_language(registry, path->generic_string(), override_id, text)) {
                 return found;
             }
         } catch (const core::ConfigError&) {
@@ -144,15 +168,17 @@ const Language* Documents::detect(const std::optional<fs::path>& path,
     }
     for (const auto& [client, ours] : client_ids) {
         if (language_id == client) {
-            return registry_.find(ours);
+            return registry.find(ours);
         }
     }
-    return language_id.empty() ? nullptr : registry_.find_by_name(language_id);
+    return language_id.empty() ? nullptr : registry.find_by_name(language_id);
 }
 
 ViewPtr Documents::relabel(Live& live, std::int64_t version, std::string_view text) {
     const ViewPtr& previous = live.view;
-    const Language* language = detect(previous->path(), live.override_id, live.language_id, text);
+    const RegistryPtr registry = registry_for(previous->path());
+    const Language* language =
+        detect(*registry, previous->path(), live.override_id, live.language_id, text);
     if (language == previous->language()) {
         return nullptr;
     }
@@ -160,7 +186,7 @@ ViewPtr Documents::relabel(Live& live, std::int64_t version, std::string_view te
     live.tree = parse_open(language, copy);
     auto view = std::make_shared<const DocView>(
         previous->uri(), previous->path(), live.tree ? language : nullptr, version, std::move(copy),
-        live.tree ? live.tree->copy_tree() : TreeHandle{}, registry_);
+        live.tree ? live.tree->copy_tree() : TreeHandle{}, registry);
     const std::scoped_lock lock(mutex_);
     live.view = view;
     return view;
@@ -171,7 +197,7 @@ ViewPtr Documents::publish(Live& live, std::int64_t version) {
     std::string text = live.tree ? std::string(live.tree->text()) : previous->text();
     auto view = std::make_shared<const DocView>(
         previous->uri(), previous->path(), previous->language(), version, std::move(text),
-        live.tree ? live.tree->copy_tree() : TreeHandle{}, registry_);
+        live.tree ? live.tree->copy_tree() : TreeHandle{}, previous->shared_registry());
     const std::scoped_lock lock(mutex_);
     live.view = view;
     return view;
@@ -193,13 +219,14 @@ ViewPtr Documents::open(std::string_view uri, std::string_view language_id, std:
         path = fs::weakly_canonical(*path);
     }
     const std::string override_id = override_of(path);
-    const Language* language = detect(path, override_id, language_id, text);
+    const RegistryPtr registry = registry_for(path);
+    const Language* language = detect(*registry, path, override_id, language_id, text);
     std::optional<InteractiveTree> tree = parse_open(language, text);
     TreeHandle copy = tree ? tree->copy_tree() : TreeHandle{};
     auto entry = std::make_unique<Live>();
     entry->view = std::make_shared<const DocView>(std::string(uri), std::move(path),
                                                   tree ? language : nullptr, version,
-                                                  std::string(text), std::move(copy), registry_);
+                                                  std::string(text), std::move(copy), registry);
     entry->tree = std::move(tree);
     entry->language_id = language_id;
     entry->override_id = override_id;
@@ -220,9 +247,9 @@ ViewPtr Documents::change(std::string_view uri, std::int64_t version,
         if (ViewPtr relabeled = relabel(entry, version, text)) {
             return relabeled;
         }
-        auto view =
-            std::make_shared<const DocView>(entry.view->uri(), entry.view->path(), nullptr, version,
-                                            std::move(text), TreeHandle{}, registry_);
+        auto view = std::make_shared<const DocView>(entry.view->uri(), entry.view->path(), nullptr,
+                                                    version, std::move(text), TreeHandle{},
+                                                    entry.view->shared_registry());
         const std::scoped_lock lock(mutex_);
         entry.view = view;
         return view;
@@ -306,11 +333,12 @@ ViewPtr Documents::view(std::string_view uri) const {
     bytes << in.rdbuf();
     const std::string text = std::move(bytes).str();
     const fs::path canonical = fs::weakly_canonical(path);
-    const Language* language = detect(canonical, override_of(canonical), {}, text);
+    const RegistryPtr registry = registry_for(canonical);
+    const Language* language = detect(*registry, canonical, override_of(canonical), {}, text);
     std::optional<InteractiveTree> tree = parse_open(language, text);
     return std::make_shared<const DocView>(std::string(uri), canonical, tree ? language : nullptr,
                                            0, text, tree ? tree->copy_tree() : TreeHandle{},
-                                           registry_);
+                                           registry);
 }
 
 } // namespace ulsp::lsp::detail

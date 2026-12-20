@@ -9,9 +9,11 @@ namespace ulsp::analysis::resolve {
 
 using extract::kNone;
 
-const extract::ExtractionRules& rules_of(std::string_view lang) {
+const extract::ExtractionRules& rules_of(std::string_view lang,
+                                         const parse::LanguageRegistry* registry) {
     static const extract::ExtractionRules none;
-    const auto* language = parse::LanguageRegistry::builtin().find(lang);
+    const auto* language =
+        (registry != nullptr ? registry : &parse::LanguageRegistry::builtin())->find(lang);
     return language == nullptr ? none : language->rules();
 }
 
@@ -80,7 +82,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.live = true;
     r.language = facts->surface().language;
     r.family = ws.strings.intern(family(r.language));
-    const auto& rules = rules_of(r.language);
+    const auto& rules = rules_of(r.language, ws.registry);
     r.sep = rules.qualifier;
     r.setter_suffix = rules.setter_suffix;
     r.implicit_self = rules.receivers.implicit_self;

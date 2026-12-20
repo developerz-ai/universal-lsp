@@ -1,5 +1,6 @@
 #include "analysis/resolve/resolver.hpp"
 
+#include "analysis/parse/language_registry.hpp"
 #include "cpp_entities.hpp"
 #include "invalidation.hpp"
 #include "keyword_args.hpp"
@@ -42,7 +43,10 @@ constexpr auto edge_order = [](const ResolvedEdge& e) {
 
 } // namespace
 
-Resolver::Resolver(std::string root) : ws_(std::make_unique<Workspace>(std::move(root))) {}
+Resolver::Resolver(std::string root, const parse::LanguageRegistry* registry)
+    : ws_(std::make_unique<Workspace>(std::move(root))) {
+    ws_->registry = registry;
+}
 
 Resolver::~Resolver() = default;
 

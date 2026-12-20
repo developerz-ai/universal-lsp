@@ -37,11 +37,27 @@ namespace {
 
 using transport::NativeStream;
 
+/// Where installed plugins live. The install command writes the same path
+/// under the shared cache base; no network is involved in loading it.
+session::RegistryOptions with_plugin_store(session::RegistryOptions options,
+                                           const std::filesystem::path& cache_base) {
+    if (options.plugin_store.empty()) {
+        options.plugin_store = cache_base / "plugins";
+    }
+    if (options.plugin_load.official_grammars.empty()) {
+        for (const analysis::Grammar& grammar : analysis::grammars()) {
+            options.plugin_load.official_grammars.emplace_back(grammar.id);
+        }
+    }
+    return options;
+}
+
 class Server {
 public:
     Server(DaemonConfig config, FileLock instance, core::Logger& log, const core::Clock& clock)
         : config_(std::move(config)), log_(log), instance_(std::move(instance)),
-          process_{"daemon", process_id(), clock.now(), &clock}, registry_(config_.registry),
+          process_{"daemon", process_id(), clock.now(), &clock},
+          registry_(with_plugin_store(config_.registry, config_.cache_base)),
           listener_(io_, config_.paths.socket, config_.inherited_socket), maintenance_(io_),
           idle_timer_(io_), signals_(io_, SIGTERM, SIGINT) {}
 

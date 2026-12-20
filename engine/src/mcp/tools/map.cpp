@@ -11,6 +11,7 @@
 #include "engine/index/history.hpp"
 #include "engine/index/repo_map.hpp"
 #include "engine/mcp/code_tools.hpp"
+#include "engine/session/workspace_host.hpp"
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
@@ -200,8 +201,9 @@ std::string architecture(const ToolEnv& env, std::string& summary, bool& partial
 std::string unreferenced(const ToolEnv& env, const std::vector<std::string>& focus,
                          std::size_t budget, std::string& summary) {
     const auto& snap = *env.snap;
-    const auto rows =
-        indexer::unreferenced(snap, analysis::parse::LanguageRegistry::builtin(), {false, focus});
+    const auto owned = env.host != nullptr ? env.host->language_registry() : nullptr;
+    const auto& registry = owned ? *owned : analysis::parse::LanguageRegistry::builtin();
+    const auto rows = indexer::unreferenced(snap, registry, {false, focus});
     std::string out;
     std::size_t listed = 0;
     for (const auto r : rows) {

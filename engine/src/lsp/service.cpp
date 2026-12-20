@@ -3,6 +3,7 @@
 #include "analysis/types/rules.hpp"
 #include "engine/lsp/uri.hpp"
 
+#include <set>
 #include <utility>
 
 namespace ulsp::lsp::detail {
@@ -38,11 +39,19 @@ void TokenCache::forget(const std::string& uri) {
 
 Service::Service(IndexBackendOptions options)
     : options_(std::move(options)),
-      documents_(analysis::parse::LanguageRegistry::builtin(),
-                 [this](const std::filesystem::path& path) {
-                     const auto hit = folders_.locate(path);
-                     return hit ? std::string(hit->folder->config.language(hit->relative)) : "";
-                 }),
+      documents_(
+          [this](const std::optional<std::filesystem::path>& path)
+              -> std::shared_ptr<const analysis::parse::LanguageRegistry> {
+              if (!path) {
+                  return nullptr;
+              }
+              const auto hit = folders_.locate(*path);
+              return hit ? hit->folder->language_registry() : nullptr;
+          },
+          [this](const std::filesystem::path& path) {
+              const auto hit = folders_.locate(path);
+              return hit ? std::string(hit->folder->config.language(hit->relative)) : "";
+          }),
       folders_(checked_workspaces(options_)) {}
 
 LspServer& Service::server() const {
@@ -59,7 +68,9 @@ std::optional<Tier> Service::tier(const analysis::parse::Language* language) con
     }
     // Type rules (analysis/types/rules.hpp) give typed hover and inlay hints
     // (T3); tags name definitions and references: enough for navigation (T2).
-    if (analysis::types::has_builtin_type_rules(language->id())) {
+    const auto* rules = language->type_rules();
+    if ((rules != nullptr && !rules->rules().nodes.empty()) ||
+        analysis::types::has_builtin_type_rules(language->id())) {
         return Tier::semantics;
     }
     return language->grammar().tags_query.empty() ? Tier::syntax : Tier::structure;
@@ -67,14 +78,27 @@ std::optional<Tier> Service::tier(const analysis::parse::Language* language) con
 
 std::vector<LanguageTier> Service::tiers() const {
     std::vector<LanguageTier> out;
-    for (const auto& language : documents_.registry().languages()) {
-        const std::optional<Tier> t = tier(language.get());
-        if (!t) {
-            throw core::InvariantError("lsp::Service::tiers", "a registered language has no tier",
-                                       "Service::tier answers every non-null language");
+    std::set<std::string> seen;
+    const auto add = [&](const analysis::parse::LanguageRegistry& registry) {
+        for (const auto& language : registry.languages()) {
+            if (!seen.insert(std::string(language->id())).second) {
+                continue;
+            }
+            const std::optional<Tier> t = tier(language.get());
+            if (!t) {
+                throw core::InvariantError("lsp::Service::tiers",
+                                           "a registered language has no tier",
+                                           "Service::tier answers every non-null language");
+            }
+            out.push_back({std::string(language->id()), *t});
         }
-        out.push_back({std::string(language->id()), *t});
+    };
+    for (const auto& folder : folders_.all()) {
+        if (const auto registry = folder->language_registry()) {
+            add(*registry);
+        }
     }
+    add(documents_.builtin_registry());
     return out;
 }
 

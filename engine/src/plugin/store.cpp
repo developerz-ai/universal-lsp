@@ -1,6 +1,7 @@
 #include "engine/plugin/store.hpp"
 
 #include "engine/core/error.hpp"
+#include "engine/plugin/registry.hpp"
 #include "engine/plugin/tree.hpp"
 
 #include <algorithm>
@@ -66,6 +67,10 @@ Plugin load_stored_plugin(const std::filesystem::path& store, const LockedPlugin
     return plugin;
 }
 
+std::filesystem::path lockfile_path(const std::filesystem::path& workspace_root) {
+    return workspace_root / "ulsp.lock";
+}
+
 std::vector<Plugin> load_locked_plugins(const std::filesystem::path& workspace_root,
                                         const std::filesystem::path& store,
                                         const LoadOptions& options) {
@@ -79,6 +84,24 @@ std::vector<Plugin> load_locked_plugins(const std::filesystem::path& workspace_r
         out.push_back(load_stored_plugin(store, pin, options, lockfile));
     }
     return out;
+}
+
+std::shared_ptr<const Registry> registry_for_plugins(std::vector<Plugin> plugins,
+                                                     const LoadOptions& options) {
+    // Registry applies the same uniqueness rule as the language registry: two
+    // plugins claiming one name, id or extension is a fail-fast config error,
+    // never a silent last-wins choice. Shared so a reload cannot free the Lua
+    // states an open document's callback may still use.
+    auto claims = std::make_shared<const Registry>(std::move(plugins), options.budget);
+    publish_callback_registry(claims);
+    install_callback_bridge();
+    return claims;
+}
+
+std::shared_ptr<const Registry>
+load_locked_plugin_registry(const std::filesystem::path& workspace_root,
+                            const std::filesystem::path& store, const LoadOptions& options) {
+    return registry_for_plugins(load_locked_plugins(workspace_root, store, options), options);
 }
 
 } // namespace ulsp::plugin

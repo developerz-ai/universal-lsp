@@ -28,7 +28,9 @@ class Resolver {
 public:
     /// `root`: the workspace's absolute path (compile_commands.json is full
     /// of absolute paths); may be empty when no such file is used.
-    explicit Resolver(std::string root = {});
+    /// `registry`: the languages this workspace indexes with; null means the
+    /// builtin registry. It must outlive this Resolver.
+    explicit Resolver(std::string root = {}, const parse::LanguageRegistry* registry = nullptr);
     ~Resolver();
     Resolver(const Resolver&) = delete;
     Resolver& operator=(const Resolver&) = delete;

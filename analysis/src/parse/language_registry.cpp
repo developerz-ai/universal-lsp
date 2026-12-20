@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <string>
 #include <utility>
+#include <variant>
 
 namespace ulsp::analysis::parse {
 namespace {
@@ -122,7 +123,19 @@ std::string modeline_name(std::string_view head) {
     return {};
 }
 
+std::string builtin_types_fingerprint(std::string_view id) {
+    const auto* rules = types::builtin_type_rules(id);
+    return rules == nullptr ? std::string{} : types::fingerprint(*rules);
+}
+
 } // namespace
+
+std::string_view Language::id() const noexcept {
+    if (spec_.has_value() && !spec_->id.empty()) {
+        return spec_->id;
+    }
+    return row_ != nullptr ? row_->id : std::string_view(grammar_->id);
+}
 
 Language::Language(LanguageSpec given)
     : spec_(std::move(given)), grammar_(spec_->grammar), origin_(spec_->origin) {
@@ -136,10 +149,14 @@ Language::Language(LanguageSpec given)
                 .locals = rules.locals_query,
                 .injections = rules.injections_query,
                 .highlights = spec_->highlights};
-    const auto* types = types::builtin_type_rules(grammar_->id);
+    // A plugin's own rules, type rules and id shape its facts. The id is
+    // omitted from the hash when it is the grammar's, as it is for every
+    // official language.
+    const auto* type_rules = spec_->type_rules;
+    const std::string fingerprint = type_rules != nullptr ? types::fingerprint(type_rules->rules())
+                                                          : builtin_types_fingerprint(grammar_->id);
     extractor_version_ = parse::extractor_version(
-        *grammar_, sources_,
-        extract::rules_fingerprint(rules, types == nullptr ? "" : types::fingerprint(*types)));
+        *grammar_, sources_, extract::rules_fingerprint(rules, fingerprint), id());
 }
 
 Language::Language(const OfficialRow& row, OfficialLoader load)
@@ -159,7 +176,7 @@ Language::Language(const OfficialRow& row, OfficialLoader load)
                 .locals = file(row.locals),
                 .injections = file(row.injections),
                 .highlights = file(row.highlights)};
-    extractor_version_ = parse::extractor_version(*grammar_, sources_, row.rules);
+    extractor_version_ = parse::extractor_version(*grammar_, sources_, row.rules, row.id);
 }
 
 const LanguageSpec& Language::spec() const {
@@ -242,6 +259,8 @@ void LanguageRegistry::add(std::unique_ptr<Language> language, const Claims& cla
         }
     };
     claim(by_name_, lower(l->id()), "name");
+    // A spec-built language may also be under its grammar's id (the official
+    // case, where the two are equal); by_name_ map insertion is idempotent.
     for (const auto& e : claims.extensions) {
         claim(by_extension_, lower(e), "extension");
     }
@@ -271,6 +290,41 @@ LanguageRegistry::LanguageRegistry(std::vector<LanguageSpec> specs) {
         const auto& claims = language->spec();
         add(std::move(language), claims);
     }
+}
+
+LanguageSpec LanguageRegistry::spec_from_plugin(const plugin::Plugin& plugin,
+                                                const types::RuleIndex* index) {
+    if (plugin.manifest.languages.empty()) {
+        throw core::InvariantError("parse::LanguageRegistry::spec_from_plugin",
+                                   "plugin \"" + plugin.manifest.name + "\" has no language",
+                                   "declare a languages[] row in plugin.lua");
+    }
+    const auto& declared = plugin.manifest.languages.front();
+    const auto* grammar = find_grammar(declared.id);
+    const auto* official = std::get_if<plugin::OfficialGrammar>(&plugin.manifest.grammar);
+    const auto* from_table =
+        grammar == nullptr && official != nullptr ? find_grammar(official->id) : grammar;
+    if (from_table == nullptr) {
+        throw core::InvariantError("parse::LanguageRegistry::spec_from_plugin",
+                                   "plugin \"" + plugin.manifest.name +
+                                       "\" names no grammar of this binary",
+                                   "use an official grammar this binary was built with");
+    }
+    return {.grammar = from_table,
+            .id = declared.id,
+            .rules = extract::rules_from_plugin(plugin),
+            .highlights = extract::query_text(plugin.manifest.query(plugin::QueryKind::highlights)),
+            .origin = plugin.origin,
+            .extensions = declared.extensions,
+            .shared_extensions = declared.shared_extensions,
+            .content_markers = declared.content_markers,
+            .file_names = declared.filenames,
+            .interpreters = declared.shebangs,
+            .aliases = declared.aliases,
+            .imports = plugin.rules.imports,
+            .entrypoints = plugin.rules.entrypoints,
+            .type_rules = index,
+            .completion = plugin.rules.completion};
 }
 
 LanguageRegistry LanguageRegistry::official(OfficialLoader load) {

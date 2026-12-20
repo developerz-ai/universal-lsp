@@ -21,7 +21,8 @@ namespace ulsp::analysis::graph {
 
 class CodeGraph {
 public:
-    explicit CodeGraph(std::string root = {}) : resolver_(std::move(root)), materializer_(sink_) {}
+    explicit CodeGraph(std::string root = {}, const parse::LanguageRegistry* registry = nullptr)
+        : resolver_(std::move(root), registry), materializer_(sink_) {}
 
     core::Result<bool> set_config(std::string_view path, std::string_view content) {
         return resolver_.set_config(path, content);

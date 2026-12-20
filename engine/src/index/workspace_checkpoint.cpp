@@ -6,8 +6,10 @@
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/resolve_codec.hpp"
 #include "engine/core/heap.hpp"
+#include "engine/index/extract_job.hpp"
 #include "engine/index/workspace_index.hpp"
 #include "engine/version.h"
+#include "workspace/read_text.hpp"
 
 #include <set>
 #include <string>
@@ -34,6 +36,21 @@ void WorkspaceIndex::queue_unfinished(const ReadModel& model) {
     pending_.merge(gone); // deleted before the checkpoint, its record not dropped yet
 }
 
+/// The language that would claim a recorded file now. Reading the text is
+/// necessary only for a shared extension or a shebang; for a plugin's own
+/// extension the name alone settles it.
+namespace {
+const analysis::parse::Language* redetect(const indexer::IndexOptions& options,
+                                          const std::filesystem::path& root,
+                                          const std::string& path) {
+    if (!options.registry->reads_text(path)) {
+        return indexer::detect_language(*options.registry, path, {}, {});
+    }
+    const auto text = workspace::read_text_if_exists(root / path);
+    return indexer::detect_language(*options.registry, path, {}, text.value_or(std::string{}));
+}
+} // namespace
+
 void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
     std::set<std::string, std::less<>> stale;
     std::set<std::string> languages;
@@ -42,11 +59,18 @@ void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
             continue;
         }
         const auto& id = record->extracted->summary().language;
-        const auto* language = options_.registry->find(id);
+        // A file recorded with no language was unclaimed when it was indexed.
+        // A newly installed plugin can claim it now. Detect from its path and
+        // text (only when the extension needs it) exactly as a cold index does,
+        // so a plugin's language id and grammar id may differ.
+        const auto* language =
+            id.empty() ? redetect(options_, root_, record->path) : options_.registry->find(id);
         if (language == nullptr ||
             language->extractor_version() != record->extracted->key.extractor_version) {
             stale.insert(record->path);
-            languages.insert(id);
+            if (!id.empty()) {
+                languages.insert(id);
+            }
         }
     }
     load_.bytes = loaded.bytes;
@@ -77,7 +101,7 @@ void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
         segments_ = loaded.state.segments;
         packs_ = loaded.state.packs;
     }
-    LiveIndex live(root_.string());
+    LiveIndex live(root_.string(), options_.registry);
     live.adopt(loaded.state.model, std::move(loaded.resolutions), loaded.state.meta.node_end);
     pending_.insert(stale.begin(), stale.end());
     if (!loaded.state.meta.complete) {

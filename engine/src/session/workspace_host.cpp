@@ -2,11 +2,13 @@
 // indexing. What a client's thread calls is host_requests.cpp and host_state.cpp.
 #include "engine/session/workspace_host.hpp"
 
+#include "engine/core/hash.hpp"
 #include "engine/core/heap.hpp"
 #include "engine/crash/crash.hpp"
 #include "engine/session/memory_budget.hpp"
 #include "engine/watch/watcher.hpp"
 #include "session/host_impl.hpp"
+#include "workspace/read_text.hpp"
 
 #include <algorithm>
 #include <exception>
@@ -35,7 +37,9 @@ HostOptions checked(HostOptions options) {
 
 WorkspaceHost::WorkspaceHost(fs::path root, HostOptions options)
     : root_(std::move(root)), options_(checked(std::move(options))),
-      cache_dir_(cache::cache_dir_for(root_, options_.cache_env)) {
+      cache_dir_(cache::cache_dir_for(root_, options_.cache_env)),
+      lock_fingerprint_(core::hash64(
+          workspace::read_text_if_exists(root_ / "ulsp.lock").value_or(std::string()))) {
     status_.root = root_.string();
     status_.cache_dir = cache_dir_.string();
     touch();
@@ -50,6 +54,52 @@ WorkspaceHost::~WorkspaceHost() {
     if (thread_.joinable()) {
         thread_.join();
     }
+}
+
+void WorkspaceHost::reload_lockfile() {
+    if (!options_.reload_registry) {
+        return;
+    }
+    const auto text = workspace::read_text_if_exists(root_ / "ulsp.lock");
+    const std::string bytes = text.value_or(std::string());
+    const std::uint64_t fingerprint = core::hash64(bytes);
+    {
+        const std::scoped_lock lock(queue_mutex_);
+        if (fingerprint == lock_fingerprint_) {
+            return;
+        }
+    }
+    // Building loads plugins and compiles Lua: never on the janitor's thread.
+    auto registry = options_.reload_registry();
+    // Only the host thread owns the index. A task keeps the old registry alive
+    // until the index is gone: DocViews hold it themselves. A failed reload
+    // leaves both the registry and the index untouched.
+    // The lock changed when this reload started: concurrent ticks may have
+    // reloaded since, but no one can have built a registry for these bytes.
+    (void)post([this, registry = std::move(registry), fingerprint](const std::stop_token& stop) {
+        if (stop.stop_requested()) {
+            return;
+        }
+        if (options_.registry == registry) {
+            return; // its languages did not change
+        }
+        {
+            // A later tick may have reloaded while this one built: it owns now.
+            const std::scoped_lock lock(queue_mutex_);
+            if (lock_fingerprint_ != fingerprint) {
+                return;
+            }
+            lock_fingerprint_ = fingerprint;
+        }
+        if (!loaded()) {
+            options_.registry = std::move(registry);
+            return; // nothing parsed with the old one; the next load uses the new
+        }
+        unload(); // checkpoints with the old registry, then drops the index
+        options_.registry = std::move(registry);
+        ensure_loaded(); // reopen with the new registry, reusing cached facts
+        log(core::LogLevel::info, "reloaded ulsp.lock: re-opened the index");
+    }).get();
 }
 
 bool WorkspaceHost::has_thread() const {
@@ -166,7 +216,9 @@ void WorkspaceHost::run(const std::stop_token& stop) {
 
 void WorkspaceHost::open_index() {
     indexer::IndexOptions o;
-    o.registry = &languages(options_);
+    // Owned by the host, not by the index: a swap leaves DocViews with the
+    // registry their Language and Tree came from.
+    o.registry = language_registry().get();
     o.pool = loaded_->pool.get();
     o.clock = options_.clock;
     o.log = options_.log;

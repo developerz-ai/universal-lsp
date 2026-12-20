@@ -1,17 +1,74 @@
 #include "engine/session/workspace_registry.hpp"
 
+#include "analysis/official_languages.hpp"
+#include "analysis/parse/language_registry.hpp"
+#include "engine/core/hash.hpp"
 #include "engine/core/heap.hpp"
 #include "engine/crash/crash.hpp"
+#include "engine/plugin/registry.hpp"
+#include "engine/plugin/store.hpp"
+#include "workspace/read_text.hpp"
 
 #include <algorithm>
 #include <future>
+#include <optional>
 #include <system_error>
 #include <utility>
+
+namespace ulsp::plugin {
+
+/// Official rows first, in their original order: their Language objects carry
+/// the same id and extractor-version bytes as the builtin registry. A plugin
+/// with an official id replaces that row; a plugin with its own id is added
+/// beside it, distinguished by both ids in its version.
+std::shared_ptr<const analysis::parse::LanguageRegistry>
+build_language_registry(const std::shared_ptr<const plugin::Registry>& plugins) {
+    std::vector<analysis::parse::LanguageSpec> specs;
+    if (plugins) {
+        for (const auto& row : analysis::official_rows()) {
+            const bool replaced = std::ranges::any_of(plugins->plugins(), [&](const auto& p) {
+                return !p.manifest.languages.empty() && p.manifest.languages.front().id == row.id;
+            });
+            if (!replaced) {
+                specs.push_back(analysis::official_language(row).spec);
+            }
+        }
+        for (const auto& plugin : plugins->plugins()) {
+            if (!plugin.manifest.languages.empty()) {
+                specs.push_back(analysis::parse::LanguageRegistry::spec_from_plugin(plugin));
+            }
+        }
+    } else {
+        for (const auto& row : analysis::official_rows()) {
+            specs.push_back(analysis::official_language(row).spec);
+        }
+    }
+    return std::make_shared<const analysis::parse::LanguageRegistry>(std::move(specs));
+}
+
+std::shared_ptr<const analysis::parse::LanguageRegistry>
+load_locked_registry(const std::filesystem::path& workspace_root,
+                     const std::filesystem::path& store, const LoadOptions& options) {
+    return build_language_registry(load_locked_plugin_registry(workspace_root, store, options));
+}
+
+} // namespace ulsp::plugin
 
 namespace ulsp::session {
 namespace {
 
 namespace fs = std::filesystem;
+
+/// Builds the workspace's registry from its own ulsp.lock. A workspace without
+/// a lockfile keeps the process-wide fallback (null), so builtin-only hosts
+/// pay nothing for plugin discovery.
+std::shared_ptr<const analysis::parse::LanguageRegistry>
+registry_for(const RegistryOptions& options, const fs::path& root) {
+    if (options.plugin_store.empty()) {
+        return {};
+    }
+    return plugin::load_locked_registry(root, options.plugin_store, options.plugin_load);
+}
 
 } // namespace
 
@@ -57,7 +114,17 @@ Lease WorkspaceRegistry::acquire(const fs::path& root) {
         const std::scoped_lock lock(mutex_);
         auto& slot = hosts_[real];
         if (!slot) {
-            slot = std::make_shared<WorkspaceHost>(real, options_.host);
+            HostOptions host_options = options_.host;
+            host_options.registry = registry_for(options_, real);
+            if (!options_.plugin_store.empty()) {
+                // The host only knows *that* it may reload; the registry owns
+                // the store and load options, so no new type crosses into it.
+                host_options.reload_registry = [this, real] {
+                    return plugin::load_locked_registry(real, options_.plugin_store,
+                                                        options_.plugin_load);
+                };
+            }
+            slot = std::make_shared<WorkspaceHost>(real, std::move(host_options));
         }
         host = slot;
     }
@@ -86,6 +153,9 @@ std::size_t WorkspaceRegistry::tick(bool wait) {
     const auto all = hosts();
     for (const auto& host : all) {
         host->reap(false);
+        if (!options_.plugin_store.empty()) {
+            host->reload_lockfile();
+        }
     }
     const auto now = options_.host.clock->now();
     std::vector<std::size_t> victims;

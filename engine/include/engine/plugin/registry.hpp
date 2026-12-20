@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -102,6 +103,18 @@ struct CheckReport {
 /// The full load a daemon does — schema, rules, grammar, and pinning every
 /// callback on a fresh state — for one plugin dir. Throws `PluginError` naming
 /// the key and fix on the first problem.
+/// Install the bridge that lets analysis::resolve call a plugin's callback
+/// import resolver. Idempotent; call once when the daemon starts. After this,
+/// `resolve_import` runs the Lua callback of whichever registry last called
+/// `Registry::call` on the current thread (bound_state is thread-local), so a
+/// request served on any worker thread gets that worker's loaded plugins.
+void install_callback_bridge();
+
+/// Make a workspace's registry reachable by its plugin names, so the bridge
+/// can run their callbacks on daemon requests. The entries are weak: the
+/// shared LanguageRegistry built alongside owns the strong reference.
+void publish_callback_registry(const std::shared_ptr<const Registry>& registry);
+
 CheckReport check_plugin_dir(const std::filesystem::path& dir, const LoadOptions& options);
 
 } // namespace ulsp::plugin

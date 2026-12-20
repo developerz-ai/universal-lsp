@@ -18,7 +18,7 @@ std::vector<Highlight> collect(const DocView& view, std::uint32_t from, std::uin
     const auto& at = view.locator().lines();
     std::vector<Highlight> out;
     for (const Highlight& h : highlight({.language = view.language(),
-                                         .registry = &analysis::parse::LanguageRegistry::builtin(),
+                                         .registry = &view.registry(),
                                          .root = ts_tree_root_node(tree.get()),
                                          .source = view.text(),
                                          .from = from,

@@ -347,7 +347,8 @@ std::string log_section(const fs::path& file, const Redactor* names) {
 }
 
 std::string index_section(const indexer::IndexStats& stats, std::string_view freshness,
-                          const Redactor* names) {
+                          const Redactor* names,
+                          const analysis::parse::LanguageRegistry* registry) {
     std::string out = item("index", freshness) +
                       item("formats", "index " + std::to_string(cache::ulix_format) + ", marker " +
                                           std::to_string(cache::marker_format)) +
@@ -356,7 +357,8 @@ std::string index_section(const indexer::IndexStats& stats, std::string_view fre
                       item("edges", std::to_string(stats.edges)) +
                       "\n| language | files | symbols | parse errors | not parsed | failed |\n"
                       "| --- | --- | --- | --- | --- | --- |\n";
-    const auto& ours = analysis::parse::LanguageRegistry::builtin();
+    static const auto& builtin = analysis::parse::LanguageRegistry::builtin();
+    const auto& ours = registry != nullptr ? *registry : builtin;
     for (const auto& [id, l] : stats.languages) {
         out += "| " + (id == "config" || ours.find_by_name(id) != nullptr ? id : "other");
         for (const std::size_t n : {l.files, l.symbols, l.parse_errors, l.unparsed, l.failed}) {

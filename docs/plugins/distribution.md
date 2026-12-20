@@ -7,15 +7,14 @@ Decision record: [ADR 0018](../architecture/decisions/0018-plugins-from-forge-ar
 
 Official plugins are compiled into the binary and are never installed or pinned.
 
-> Status, as of 2026-12-14: everything on this page is in builds that contain
+> Status, as of 2026-12-16: everything on this page is in builds that contain
 > this change; no release carries it yet, so a published `ulsp` binary has no
 > `ulsp plugin` command. In such a build install, update, remove, list, check,
 > the lockfile and the store work, and `plugin::load_locked_plugins` loads a
-> project's pins from the store, verified against their hashes. The daemon's
-> language registry is still built from the official plugins only
-> (`analysis::parse::LanguageRegistry::builtin`): a pinned plugin is fetched,
-> validated and loadable, and neither changes nor breaks an answer of
-> `ulsp serve`.
+> project's pins from the store, verified against their hashes. A daemon
+> builds each workspace's language registry from its `ulsp.lock`, so an
+> installed plugin is detected, indexed and served: official ids and
+> extractor-version bytes are unchanged.
 
 ## Commands
 
@@ -184,34 +183,36 @@ per content hash, shared by every project that pins the same bytes.
   rewritten or made private, the stored tree is the only copy that still
   matches the lockfile.
 
-## What serving an installed plugin still needs
+## What serving an installed plugin needs
 
-As of 2026-12-16 `ulsp serve` answers from the official plugins only. Loading is not what
-is missing (`plugin::load_locked_plugins`); these are, and they only work together — a
-part of them would give an answer that is wrong without saying so:
+Loading (`plugin::load_locked_plugins`) is only the first half. All six pieces
+below are in place, and they only work together: a part of them would give an
+answer that is wrong without saying so.
 
-1. **A language id of its own.** `parse::Language::id()` is its grammar's id, and the
-   build refuses an official plugin whose ids differ. A Starlark plugin on the Python
-   grammar would be registered, indexed and cached as `python`. The id must come from
-   the plugin, and both ids into the extractor version, with the bytes hashed for the
-   official languages unchanged (`parse/extractor_version.hpp`).
-2. **The workspace's registry everywhere a language is looked up.** The index takes one
-   as a parameter, but below and beside it code asks the process-wide
-   `LanguageRegistry::builtin()` by id: import resolution (`resolve/imports.cpp`,
-   `resolve/records.cpp`), type rules (`types::builtin_rule_index`), completion, the MCP
-   tools `map`, `structural_search` and the write tools, semantic tokens, the CLI. A
-   plugin's language missing there is not an error: its imports resolve to nothing.
-3. **Detection per folder in the LSP session.** `lsp::Documents` is built with one
-   registry before any folder is known, and one session may open two projects with
-   different `ulsp.lock` files.
-4. **A registry that can be replaced.** `ulsp.lock` changes under a running daemon, and
-   open documents and kept trees hold a bare `const Language*`. Reloading the workspace
-   with a new registry needs the old one to outlive them.
-5. **A cache that notices a new language.** A warm start compares the versions of the
-   languages the checkpoint recorded. Files a newly installed plugin claims are already
-   in the file table with an unchanged hash and no language: nothing extracts them.
-6. **Callbacks.** Nothing in the daemon calls `plugin::Registry::call`, so a plugin whose
-   resolvers are functions would load and resolve nothing.
+1. **A language id of its own.** `parse::Language::id()` comes from the plugin's
+   `LanguageSpec.id`, and falls back to the grammar's id when that is empty.
+   Official rows set it to their grammar's id, so their ids and extractor-version
+   bytes are unchanged; a Starlark plugin on the Python grammar is registered,
+   indexed and cached as `starlark`, with its id framed into the version only
+   when it differs (`parse/extractor_version.hpp`).
+2. **The workspace's registry everywhere a language is looked up.** Import
+   resolution (`resolve/imports.cpp`, `resolve/records.cpp`), type rules,
+   completion, the MCP tools `map`, `structural_search` and the write tools,
+   semantic tokens and the CLI read the workspace registry, with
+   `LanguageRegistry::builtin()` only as fallback.
+3. **Detection per folder in the LSP session.** Each folder's documents use its
+   own workspace registry, so one session can open two projects with different
+   `ulsp.lock` files.
+4. **A registry that can be replaced.** `ulsp.lock` changes under a running
+   daemon, and open documents and kept trees hold a bare `const Language*`;
+   the workspace keeps a shared snapshot so the old registry outlives them
+   while only that workspace reloads.
+5. **A cache that notices a new language.** A warm start re-detects files with
+   no extracted language under the current registry and queues them, so files a
+   newly installed plugin claims are extracted even when their hash is unchanged.
+6. **Callbacks.** The daemon binds an invoker to `plugin::Registry::call`, so a
+   plugin's callback resolvers run within the Lua budget. Without a bound
+   invoker a callback resolves to unknown, never to a wrong file.
 
 ## Publishing a plugin
 

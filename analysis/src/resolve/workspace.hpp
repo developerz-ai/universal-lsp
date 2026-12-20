@@ -3,6 +3,7 @@
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_WORKSPACE_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_WORKSPACE_HPP
 
+#include "analysis/parse/language_registry.hpp"
 #include "analysis/resolve/project_config.hpp"
 #include "cpp_names.hpp"
 #include "file_set.hpp"
@@ -34,6 +35,9 @@ struct Workspace {
 
     StringPool strings;
     FileSet files;
+    /// The languages this workspace was indexed with. Null: the process-wide
+    /// builtin registry. Set at the resolver seam, before any file is added.
+    const parse::LanguageRegistry* registry = nullptr;
     ProjectConfig config;
     std::vector<FileRecord> records;
     QualifiedNames names;

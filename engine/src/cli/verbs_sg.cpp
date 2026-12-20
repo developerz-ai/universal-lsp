@@ -21,8 +21,8 @@ namespace {
 
 namespace fs = std::filesystem;
 
-const analysis::parse::Language& language(const std::string& id) {
-    const auto* lang = analysis::parse::LanguageRegistry::builtin().find_by_name(id);
+const analysis::parse::Language& language(const Session& s, const std::string& id) {
+    const auto* lang = s.registry().find_by_name(id);
     if (lang == nullptr) {
         throw UsageError("no language named \"" + id + "\"",
                          "pass a language id such as typescript, python, go, rust, cpp");
@@ -160,7 +160,7 @@ std::vector<Rule> read_rules(const std::string& text, const std::string& source)
 
 Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::string& replacement,
                   const edit::ReplaceFault& fault) {
-    const auto& lang = language(params.lang);
+    const auto& lang = language(s, params.lang);
     const auto pattern = compile(lang, params.pattern);
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
@@ -281,7 +281,7 @@ Answer sg_rules(Session& s, const std::string& file) {
     std::vector<std::pair<const Rule*, std::unique_ptr<indexer::StructuralPattern>>> compiled;
     compiled.reserve(rules.size());
     for (const auto& rule : rules) {
-        compiled.emplace_back(&rule, compile(language(rule.lang), rule.pattern));
+        compiled.emplace_back(&rule, compile(language(s, rule.lang), rule.pattern));
     }
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
@@ -293,7 +293,7 @@ Answer sg_rules(Session& s, const std::string& file) {
     for (const auto& entry : compiled) {
         const Rule* rule = entry.first;
         const indexer::StructuralPattern& pattern = *entry.second;
-        each_file(*snap, s.root(), language(rule->lang), rule->paths,
+        each_file(*snap, s.root(), language(s, rule->lang), rule->paths,
                   [&](const std::string& path, const std::string& source) {
                       if (!pattern.may_match(source)) {
                           return; // no parse for a file without the pattern's literals

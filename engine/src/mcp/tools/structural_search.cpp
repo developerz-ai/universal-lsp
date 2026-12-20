@@ -2,6 +2,7 @@
 // one language, each match with its enclosing symbol's handle.
 #include "engine/index/structural.hpp"
 #include "engine/mcp/code_tools.hpp"
+#include "engine/session/workspace_host.hpp"
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
@@ -27,7 +28,9 @@ std::optional<indexer::Row> enclosing(const indexer::IndexSnapshot& snap, std::u
 
 render::Frame structural_search(const ToolEnv& env, const StructuralParams& params) {
     const auto& snap = *env.snap;
-    const auto* language = analysis::parse::LanguageRegistry::builtin().find_by_name(params.lang);
+    const auto owned = env.host != nullptr ? env.host->language_registry() : nullptr;
+    const auto& registry = owned ? *owned : analysis::parse::LanguageRegistry::builtin();
+    const auto* language = registry.find_by_name(params.lang);
     if (language == nullptr) {
         throw BadArgument("structural_search", "no language named \"" + params.lang + "\"",
                           "pass a language id such as typescript, python, go, rust, cpp");

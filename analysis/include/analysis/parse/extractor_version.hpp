@@ -26,11 +26,15 @@ struct QuerySources {
 /// Hash of everything that shapes a language's FileFacts: engine version, extractor
 /// revision, grammar ABI and metadata, queries (highlights excepted: colours shape no
 /// facts) and `rules`, the extract::rules_fingerprint of the rest of its plugin.
+/// `language_id` is the plugin's language id: when it equals `grammar.id` no field is
+/// added, so every official language hashes byte-for-byte as before and its cache stays
+/// valid. When they differ (a community language on an official grammar), the id is
+/// framed in after the rules, separating the two cache keys.
 ///
 /// The bytes hashed are a contract with every cache on disk: hash them in another order
 /// or framing and every language of every user is extracted again.
 std::uint64_t extractor_version(const Grammar& grammar, const QuerySources& queries,
-                                std::string_view rules);
+                                std::string_view rules, std::string_view language_id);
 
 } // namespace ulsp::analysis::parse
 

@@ -26,6 +26,12 @@ ulsp_add_test(engine_install_plugin_test
 
 target_include_directories(engine_install_plugin_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
+# A pinned plugin is actually served: warm re-detection and callback resolution
+# through a real workspace host, not just `load_locked_plugins`.
+ulsp_add_test(engine_install_serve_test
+    SOURCES serve_installed_plugins_test.cpp
+    LINK    ulsp::index ulsp::engine ulsp::install ulsp::update vendor::mbedtls vendor::monocypher vendor::tinf)
+
 ulsp_add_test(engine_install_plugin_command_test
     SOURCES plugin_command_test.cpp
     LINK    ulsp::install ulsp::update vendor::mbedtls vendor::monocypher vendor::tinf

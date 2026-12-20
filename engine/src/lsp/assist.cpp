@@ -301,10 +301,15 @@ std::int64_t completion_kind(DefKind kind) noexcept {
     return 1;
 }
 
-/// The `completion` table of the language's plugin.
-const plugin::CompletionRules& completion_rules(std::string_view language) {
+/// The completion table of the language the view was parsed with, with the
+/// builtin plugin's table as the fallback for an official language.
+const plugin::CompletionRules& completion_rules(const DocView& view) {
+    const plugin::CompletionRules& from_language = view.language()->completion();
+    if (!from_language.keywords.empty() || !from_language.snippets.empty()) {
+        return from_language;
+    }
     static const plugin::CompletionRules none;
-    const auto* row = analysis::find_official_row(language);
+    const auto* row = analysis::find_official_row(view.language()->id());
     return row == nullptr ? none : analysis::official_language(*row).completion;
 }
 
@@ -420,7 +425,7 @@ rpc::MutVal completion(Service& service, rpc::RequestContext& context, const Vie
             }
         }
     }
-    const plugin::CompletionRules& rules = completion_rules(view->language()->id());
+    const plugin::CompletionRules& rules = completion_rules(*view);
     // Only the keywords the grammar accepts here, where the tree can say.
     const auto here =
         keywords_accepted_at(*view->language(), ts_tree_root_node(tree.get()), text, begin);

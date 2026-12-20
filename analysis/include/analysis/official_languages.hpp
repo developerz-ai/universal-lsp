@@ -49,7 +49,10 @@ std::span<const OfficialRow> official_rows() noexcept;
 /// nullptr: no official plugin serves `id`.
 const OfficialRow* find_official_row(std::string_view id) noexcept;
 
-/// An official plugin as its language's users read it.
+/// An official plugin as its language's users read it. `spec.id` equals
+/// `row.id`, which is the grammar's id: an official language keeps the id and
+/// the extractor-version bytes it has always had. A community language instead
+/// gets its id from the plugin, and may differ from its grammar's id.
 struct OfficialLanguage {
     parse::LanguageSpec spec;
     /// The plugin's type rules, indexed against the grammar: one per load.

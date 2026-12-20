@@ -8,9 +8,15 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <utility>
 
 namespace ulsp::analysis::resolve {
 namespace {
+
+CallbackResolver& callback_invoker() {
+    static CallbackResolver invoke;
+    return invoke;
+}
 
 void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out) {
     if (const auto id = files.find(path); id && std::ranges::find(out, *id) == out.end()) {
@@ -87,15 +93,24 @@ std::string with_slashes(std::string_view spec, std::string_view separator) {
 // root of the first resolver with an existing candidate wins, with every
 // candidate that exists under it.
 ImportResolution resolve_with_rules(const ImportRequest& r, const FileSet& files,
-                                    const plugin::ImportRules& rules) {
+                                    const plugin::ImportRules& rules,
+                                    const parse::Language& language) {
     ImportResolution out;
     out.wildcard = rules.wildcard;
     for (const auto& resolver : rules.resolvers) {
         if (resolver.kind == plugin::ResolverKind::callback) {
-            throw core::InvariantError(
-                "resolve::resolve_import",
-                "language '" + std::string(r.language) + "' has a callback import resolver",
-                "resolution runs no Lua yet; declare relative/rooted/module resolvers");
+            if (callback_invoker() == nullptr || !resolver.callback.has_value()) {
+                // No Lua in this host: an unknown answer, never a wrong one.
+                out.external = true;
+                return out;
+            }
+            std::vector<std::string> bound(r.bound.begin(), r.bound.end());
+            for (const auto& path :
+                 callback_invoker()(language.id(), r.importer, r.spec, bound, *resolver.callback)) {
+                add_if(files, path, out.targets);
+            }
+            out.external = out.targets.empty();
+            return out;
         }
         const auto rel = with_slashes(r.spec, resolver.separator);
         std::vector<std::string_view> roots;
@@ -153,7 +168,9 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
     const auto& files = ws.files;
     const auto& config = ws.config;
     const auto lang = request.language;
-    const auto* language = parse::LanguageRegistry::builtin().find(lang);
+    const auto* registry =
+        ws.registry == nullptr ? &parse::LanguageRegistry::builtin() : ws.registry;
+    const auto* language = registry->find(lang);
     const auto native = [&](auto&& resolve) {
         // One source per language: a plugin table resolution would ignore is a bug.
         if (language != nullptr && !language->spec().imports.resolvers.empty()) {
@@ -220,7 +237,11 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
                 .original = {},
                 .implicit_binding = {}};
     }
-    return resolve_with_rules(request, files, language->spec().imports);
+    return resolve_with_rules(request, files, language->spec().imports, *language);
+}
+
+void set_callback_resolver(CallbackResolver invoke) {
+    callback_invoker() = std::move(invoke);
 }
 
 void detail::watch_import(Workspace& ws, std::string_view language, std::string_view spec,

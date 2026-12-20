@@ -43,7 +43,8 @@ class DocView {
 public:
     DocView(std::string uri, std::optional<std::filesystem::path> path,
             const analysis::parse::Language* language, std::int64_t version, std::string text,
-            analysis::parse::TreeHandle tree, const analysis::parse::LanguageRegistry& registry);
+            analysis::parse::TreeHandle tree,
+            std::shared_ptr<const analysis::parse::LanguageRegistry> registry);
     ~DocView() = default;
     // The locator borrows text_.
     DocView(const DocView&) = delete;
@@ -58,6 +59,16 @@ public:
 
     /// Null when no language claims the document (plain text): no syntax.
     const analysis::parse::Language* language() const noexcept { return language_; }
+
+    /// The registry this view's language came from; keeps it alive across a
+    /// workspace reload. Never null.
+    const analysis::parse::LanguageRegistry& registry() const noexcept { return *registry_; }
+
+    /// The owning handle, for a view published from another view.
+    const std::shared_ptr<const analysis::parse::LanguageRegistry>&
+    shared_registry() const noexcept {
+        return registry_;
+    }
 
     std::int64_t version() const noexcept { return version_; }
 
@@ -83,7 +94,9 @@ private:
     std::int64_t version_;
     std::string text_;
     analysis::parse::TreeHandle tree_;
-    const analysis::parse::LanguageRegistry* registry_;
+    // Owning: a lockfile reload swaps the workspace's registry while open views
+    // and their trees still point into this one.
+    std::shared_ptr<const analysis::parse::LanguageRegistry> registry_;
     Locator locator_;
     mutable core::Once facts_once_;
     mutable analysis::extract::FileFacts facts_;
@@ -97,9 +110,13 @@ class Documents {
 public:
     /// The `[languages]` override for a canonical path, "" for none.
     using Overrides = std::function<std::string(const std::filesystem::path&)>;
+    /// The folder's registry for a canonical path; builtin when it is in no
+    /// folder (an untitled buffer, or a file outside every workspace).
+    using RegistryResolver = std::function<std::shared_ptr<const analysis::parse::LanguageRegistry>(
+        const std::optional<std::filesystem::path>&)>;
 
-    Documents(const analysis::parse::LanguageRegistry& registry, Overrides overrides)
-        : registry_(registry), overrides_(std::move(overrides)) {}
+    Documents(RegistryResolver registry, Overrides overrides)
+        : registry_(std::move(registry)), overrides_(std::move(overrides)) {}
 
     // The text-sync hooks, each on the document's lane.
     ViewPtr open(std::string_view uri, std::string_view language_id, std::int64_t version,
@@ -119,7 +136,8 @@ public:
     /// it is neither open nor a readable file.
     ViewPtr view(std::string_view uri) const;
 
-    const analysis::parse::LanguageRegistry& registry() const noexcept { return registry_; }
+    /// The builtin registry for callers that need a process-wide fallback.
+    static const analysis::parse::LanguageRegistry& builtin_registry() noexcept;
 
 private:
     struct Live {
@@ -131,7 +149,11 @@ private:
 
     /// The language the index gives the same path and text, else the client's
     /// `languageId`; null when neither names one.
-    const analysis::parse::Language* detect(const std::optional<std::filesystem::path>& path,
+    /// The folder's registry for `path`, the process one when there is no folder.
+    std::shared_ptr<const analysis::parse::LanguageRegistry>
+    registry_for(const std::optional<std::filesystem::path>& path) const;
+    const analysis::parse::Language* detect(const analysis::parse::LanguageRegistry& registry,
+                                            const std::optional<std::filesystem::path>& path,
                                             const std::string& override_id,
                                             std::string_view language_id,
                                             std::string_view text) const;
@@ -142,7 +164,7 @@ private:
     ViewPtr publish(Live& live, std::int64_t version);
     Live& live(std::string_view uri);
 
-    const analysis::parse::LanguageRegistry& registry_;
+    RegistryResolver registry_;
     Overrides overrides_;
     // Guards the map's shape and each entry's `view` pointer; an entry's tree
     // is touched only by its document's lane, outside the lock.

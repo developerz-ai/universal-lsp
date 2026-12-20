@@ -55,9 +55,9 @@ bool same_nodes(const analysis::graph::Materializer& materializer, const FileRec
 
 } // namespace
 
-LiveIndex::LiveIndex(std::string root)
-    : root_(std::move(root)), model_(std::make_shared<const ReadModel>()),
-      code_graph_(std::make_unique<analysis::graph::CodeGraph>(root_)) {}
+LiveIndex::LiveIndex(std::string root, const analysis::parse::LanguageRegistry* registry)
+    : root_(std::move(root)), registry_(registry), model_(std::make_shared<const ReadModel>()),
+      code_graph_(std::make_unique<analysis::graph::CodeGraph>(root_, registry)) {}
 
 void LiveIndex::adopt(std::shared_ptr<const ReadModel> model, ResolutionLoader resolutions,
                       std::uint64_t node_end) {
@@ -195,7 +195,7 @@ bool LiveIndex::restore(ApplyStats& stats) {
                                            " source files",
                                        "save one resolution per source record");
         }
-        code_graph_ = std::make_unique<analysis::graph::CodeGraph>(root_);
+        code_graph_ = std::make_unique<analysis::graph::CodeGraph>(root_, registry_);
         code_graph_->begin_restore(adopted_node_end_, sources);
         for (const auto& record : model_->records) {
             if (record->is_config()) {
@@ -246,7 +246,7 @@ bool LiveIndex::restore(ApplyStats& stats) {
 }
 
 void LiveIndex::materialize(ApplyStats& stats) {
-    code_graph_ = std::make_unique<analysis::graph::CodeGraph>(root_);
+    code_graph_ = std::make_unique<analysis::graph::CodeGraph>(root_, registry_);
     rank_ = analysis::rank::PageRankJob{};
     // Configs first: they decide how every source file's imports resolve.
     for (const bool configs : {true, false}) {

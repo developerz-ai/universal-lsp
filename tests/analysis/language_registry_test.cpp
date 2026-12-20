@@ -180,6 +180,39 @@ TEST(LanguageRegistry, UnknownLiteralKindIsAConfigError) {
     EXPECT_NO_THROW((void)ok.find("python")->queries());
 }
 
+// A community language can use an official grammar under a different id. Its id,
+// detection and cache key all follow the plugin, not the grammar; an official
+// language's version bytes must not move when it declares its own (equal) id.
+TEST(LanguageRegistry, APluginIdDistinctFromItsGrammarIdIsItsIdentity) {
+    const auto& builtin = LanguageRegistry::builtin();
+    const auto* python = builtin.find("python");
+    ASSERT_NE(python, nullptr);
+
+    auto spec = python->spec();
+    spec.id = "starlark";
+    spec.extensions = {".star"};
+    spec.file_names.clear();
+    spec.interpreters.clear();
+    spec.aliases.clear();
+    const LanguageRegistry registry({std::move(spec)});
+
+    const auto* starlark = registry.find("starlark");
+    ASSERT_NE(starlark, nullptr);
+    EXPECT_EQ(starlark->id(), "starlark");
+    EXPECT_EQ(starlark->completion().keywords.size(), python->completion().keywords.size());
+    EXPECT_EQ(starlark->grammar().id, "python");
+    EXPECT_EQ(registry.find("python"), nullptr);
+    EXPECT_EQ(registry.find_by_name("starlark"), starlark);
+    EXPECT_EQ(registry.detect("tools/BUILD.star", ""), starlark);
+    EXPECT_NE(starlark->extractor_version(), python->extractor_version());
+
+    // Official ids are still their grammar's: the pinned bytes cannot move.
+    auto official = python->spec();
+    official.id = std::string(python->grammar().id);
+    const LanguageRegistry official_registry({std::move(official)});
+    EXPECT_EQ(official_registry.find("python")->extractor_version(), python->extractor_version());
+}
+
 TEST(LanguageRegistry, ExtractorVersionChangesWithRules) {
     const auto registry = python_with_facts("(identifier) @name @reference.read");
     EXPECT_NE(registry.find("python")->extractor_version(),

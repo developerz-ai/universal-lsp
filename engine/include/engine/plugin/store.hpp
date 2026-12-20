@@ -13,10 +13,17 @@
 #include "engine/plugin/manifest.hpp"
 
 #include <filesystem>
+#include <memory>
 #include <string_view>
 #include <vector>
 
+namespace ulsp::analysis::parse {
+class LanguageRegistry;
+} // namespace ulsp::analysis::parse
+
 namespace ulsp::plugin {
+
+class Registry;
 
 /// `<store>/<the hex digits of plugin.content>`. Pure: creates nothing. Throws
 /// `InvariantError` for a pin without a content hash (a version 1 pin).
@@ -39,6 +46,35 @@ Plugin load_stored_plugin(const std::filesystem::path& store, const LockedPlugin
 std::vector<Plugin> load_locked_plugins(const std::filesystem::path& workspace_root,
                                         const std::filesystem::path& store,
                                         const LoadOptions& options);
+
+/// A shared plugin registry holding the loaded plugins of one workspace.
+/// Shared so neither a reload nor a drop frees the Lua states a callback may
+/// still be using. Also installs the analysis callback bridge.
+///
+/// Throws PluginError for a clash of names, ids or extensions, never dropping
+/// one silently. No network: the plugins are already loaded.
+std::shared_ptr<const Registry> registry_for_plugins(std::vector<Plugin> plugins,
+                                                     const LoadOptions& options);
+
+/// `load_locked_plugins` then `registry_for_plugins`, for one workspace.
+std::shared_ptr<const Registry>
+load_locked_plugin_registry(const std::filesystem::path& workspace_root,
+                            const std::filesystem::path& store, const LoadOptions& options);
+
+/// The shared language registry for one workspace: official languages plus
+/// every language its locked plugins declare. Declared here for callers that
+/// only hold a `shared_ptr`; defined in `ulsp_index`, where analysis is linked.
+/// Equivalently `build_language_registry(load_locked_plugin_registry(...))`.
+std::shared_ptr<const analysis::parse::LanguageRegistry>
+load_locked_registry(const std::filesystem::path& workspace_root,
+                     const std::filesystem::path& store, const LoadOptions& options);
+
+std::shared_ptr<const analysis::parse::LanguageRegistry>
+build_language_registry(const std::shared_ptr<const Registry>& plugins);
+
+/// The path to watch for the reload, and its content fingerprint. The
+/// fingerprint is content, not mtime: a rename or a touch changes no bytes.
+std::filesystem::path lockfile_path(const std::filesystem::path& workspace_root);
 
 } // namespace ulsp::plugin
 

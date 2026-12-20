@@ -4,6 +4,7 @@
 #ifndef ULSP_ENGINE_CLI_SESSION_HPP
 #define ULSP_ENGINE_CLI_SESSION_HPP
 
+#include "analysis/parse/language_registry.hpp"
 #include "cli/args.hpp"
 #include "engine/cli/cli.hpp"
 #include "engine/index/workspace_index.hpp"
@@ -57,6 +58,10 @@ public:
     const CliEnv& env() const noexcept { return env_; }
 
     const std::filesystem::path& root() const noexcept { return root_; }
+
+    /// The workspace's languages, built once from the installed plugins plus
+    /// the official ones. Outlives this session's index.
+    const analysis::parse::LanguageRegistry& registry() const noexcept;
 
     std::string workspace_path(std::filesystem::path path) const;
 
@@ -118,12 +123,14 @@ private:
     const Parsed& parsed_;
     const CliEnv& env_;
     std::filesystem::path root_;
+    std::filesystem::path plugin_store() const;
     std::filesystem::path cache_dir_;
     rpc::MutDoc doc_;
     rpc::MutVal data_;
     std::unique_ptr<core::BackgroundPool> pool_;
     std::unique_ptr<core::Logger> log_;
     std::unique_ptr<indexer::WorkspaceIndex> index_;
+    std::shared_ptr<const analysis::parse::LanguageRegistry> registry_;
     std::size_t pending_ = 0;
 };
 

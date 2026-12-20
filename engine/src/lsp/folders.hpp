@@ -14,6 +14,8 @@
 #include "engine/session/session.hpp"
 #include "engine/workspace/config.hpp"
 
+#include <analysis/parse/language_registry.hpp>
+
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -49,6 +51,14 @@ struct Folder {
 
     /// The newest published snapshot as it is: no use, no reload, no wait.
     indexer::SnapshotPtr peek() const;
+
+    /// The languages this folder's workspace indexes with. Null when the
+    /// folder could not be opened; the builtin registry is the fallback.
+    /// Owning: a reload swaps the host's registry without freeing the one an
+    /// open DocView still points into.
+    std::shared_ptr<const analysis::parse::LanguageRegistry> language_registry() const {
+        return host != nullptr ? host->language_registry() : nullptr;
+    }
 
 private:
     /// What `prepare` gives, or the published snapshot while that would wait for indexing.

@@ -8,6 +8,7 @@
 #ifndef ULSP_ENGINE_SRC_REPORT_REPORT_HPP
 #define ULSP_ENGINE_SRC_REPORT_REPORT_HPP
 
+#include "analysis/parse/language_registry.hpp"
 #include "engine/core/clock.hpp"
 #include "engine/crash/files.hpp"
 #include "engine/index/index_stats.hpp"
@@ -48,9 +49,11 @@ std::string fenced(std::string_view text);
 std::string log_section(const std::filesystem::path& file, const Redactor* names);
 
 /// A snapshot's counts per language and the format numbers; with `names`, the
-/// files whose extraction failed.
+/// files whose extraction failed. `registry` names the workspace's installed
+/// languages; null falls back to the built-in ones.
 std::string index_section(const indexer::IndexStats& stats, std::string_view freshness,
-                          const Redactor* names);
+                          const Redactor* names,
+                          const analysis::parse::LanguageRegistry* registry = nullptr);
 
 /// The new-issue page with bug.yml's fields filled in from the newest crash (or,
 /// without one, the build): at most `max_issue_url` long, each field cut to

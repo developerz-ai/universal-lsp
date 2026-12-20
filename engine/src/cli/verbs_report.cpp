@@ -77,9 +77,9 @@ private:
 std::string index_text(Session& s, const report::Redactor* names) {
     try {
         const auto snap = s.open_for_query().snapshot();
-        const auto stats =
-            indexer::index_stats(*snap, analysis::parse::LanguageRegistry::builtin());
-        return report::index_section(stats, render::freshness(snap->status()), names);
+        const auto stats = indexer::index_stats(*snap, s.registry());
+        return report::index_section(stats, render::freshness(snap->status()), names,
+                                     &s.registry());
     } catch (const VerbFailure& e) {
         // "No index", "unusable": the reason can hold a path.
         return "- index: " + (names != nullptr ? (*names)(e.problem()) : "none usable") + "\n";

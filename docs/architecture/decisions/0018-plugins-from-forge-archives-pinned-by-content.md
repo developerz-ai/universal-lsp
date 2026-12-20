@@ -112,11 +112,29 @@ options)` lives in `ulsp_engine` and reads only the lockfile and the store. For
 each pin it hashes the stored tree against `content` and builds the plugin from
 the very bytes it hashed; a tree that does not match is an `IntegrityError`, a
 pin the store lacks is a `PluginError` naming `ulsp plugin install`. Both are
-errors of that function's callers. The daemon is not one yet: its language
-registry is built from the official plugins only, so a pinned plugin neither
-changes nor breaks `ulsp serve` today. Wiring the daemon to it is future work.
-The hash is a small SHA-256 in `engine/src/plugin/`: the serving library still
-links no TLS library.
+errors of that function's callers. A serving daemon builds its workspace
+registries from the loaded pins; a pinned plugin's ids and rules take part in
+detection and answers as the two contracts above describe. The hash is a small
+SHA-256 in `engine/src/plugin/`: the serving library still links no TLS library.
+
+**A plugin language has an id of its own.** `parse::LanguageSpec` carries the
+id declared by `plugin.lua`; `parse::Language::id()` returns it, falling back to
+the grammar's id when the spec leaves it empty. Official rows set it to their
+row id, which equals the grammar's, so official ids and extractor-version bytes
+are unchanged; a community plugin can serve a compiled-in grammar under a
+different id, and `extractor_version` frames that id in only when the two differ.
+A language also carries its plugin's type-rule index and completion rules.
+
+**Each workspace's registry is the source of languages it serves.** A daemon
+keeps the registry behind the workspace's `ulsp.lock` in a shared, immutable
+snapshot that outlives its open `DocViews`; a lockfile change rebuilds only that
+workspace's registry. Detection, import resolution, type rules, completion, MCP
+map/structural search and write tools, semantic tokens and CLI commands read
+that registry, with `LanguageRegistry::builtin()` only as fallback. Installed
+plugins therefore reach every daemon answer. Plugin callback resolvers run
+through the injected callback invoker bound to the plugin registry, within the
+usual Lua budget; with no invoker a callback resolves to unknown, never to a
+wrong file.
 
 **Changes are all-or-nothing and serialized.** A mutating command takes the
 project's lease (`<root>/.ulsp/plugin.lease`, beside the lockfile, so it holds
@@ -131,7 +149,9 @@ refused by repository URL.
 
 **One-way doors named here:** the six `ulsp plugin` verbs and `--root`; the
 `ulsp.lock` file name, its version 1 and version 2 keys and the `content`
-definition. The
+definition; the plugin language id being distinct from its grammar id, and the
+official ids and extractor-version bytes staying unchanged; the per-workspace
+registry snapshot outliving its `DocViews`. The
 store layout is not a contract.
 
 ## Consequences

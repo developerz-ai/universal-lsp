@@ -33,6 +33,7 @@ std::unique_ptr<const OfficialLanguage> load(const OfficialRow& row) {
     plugin::LanguageSpec& named = plugin.manifest.languages.front();
     auto out = std::make_unique<OfficialLanguage>();
     out->spec = {.grammar = find_grammar(row.id),
+                 .id = std::string(row.id),
                  .rules = extract::rules_from_plugin(plugin),
                  .highlights =
                      extract::query_text(plugin.manifest.query(plugin::QueryKind::highlights)),
@@ -44,14 +45,15 @@ std::unique_ptr<const OfficialLanguage> load(const OfficialRow& row) {
                  .interpreters = std::move(named.shebangs),
                  .aliases = std::move(named.aliases),
                  .imports = std::move(plugin.rules.imports),
-                 .entrypoints = std::move(plugin.rules.entrypoints)};
+                 .entrypoints = std::move(plugin.rules.entrypoints),
+                 .completion = std::move(plugin.rules.completion)};
     if (plugin.rules.types) {
         // Indexed against the grammar once, here: every file of the language shares it.
         const auto* grammar = out->spec.grammar;
         out->types.emplace(types::from_plugin(*plugin.rules.types),
                            grammar == nullptr ? nullptr : grammar->language);
+        out->spec.type_rules = &*out->types;
     }
-    out->completion = std::move(plugin.rules.completion);
     return out;
 }
 

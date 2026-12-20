@@ -26,9 +26,11 @@
 #include "analysis/parse/extractor_version.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/route_patterns.hpp"
+#include "analysis/types/rule_index.hpp"
 #include "engine/core/once.hpp"
 #include "engine/plugin/compile_rules.hpp"
 #include "engine/plugin/content_markers.hpp"
+#include "engine/plugin/manifest.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -54,6 +56,10 @@ using OfficialLoader = const OfficialLanguage& (*)(const OfficialRow&);
 
 struct LanguageSpec {
     const Grammar* grammar = nullptr;
+    /// The language's own id. Empty: the grammar's id, so an official row that
+    /// leaves it unset keeps its identity and its cached version bytes. A
+    /// community plugin may serve an official grammar under a different id.
+    std::string id;
     extract::ExtractionRules rules;
     /// The plugin's highlights.scm (empty: no semantic tokens) and the plugin
     /// it comes from, "plugins/go". Colours shape no FileFacts: not hashed.
@@ -76,6 +82,11 @@ struct LanguageSpec {
     /// The plugin's `entrypoints` table: where execution starts, so code only
     /// they reach is not reported as unreferenced.
     plugin::EntrypointRules entrypoints;
+    /// Tier 3 rules, indexed against the grammar when the plugin was loaded.
+    /// Null: the language has no type rules.
+    const types::RuleIndex* type_rules = nullptr;
+    /// The plugin's `completion` table: keywords and snippets.
+    plugin::CompletionRules completion;
 };
 
 /// One language's compiled queries, alive as long as a handle to them is.
@@ -171,7 +182,10 @@ public:
     /// official_rows(): the language refers to it for as long as it lives.
     explicit Language(const OfficialRow& row, OfficialLoader load = official_language);
 
-    std::string_view id() const noexcept { return grammar_->id; }
+    std::string_view id() const noexcept;
+
+    /// Grammar id, which is also an official language's id.
+    std::string_view grammar_id() const noexcept { return grammar_->id; }
 
     const Grammar& grammar() const noexcept { return *grammar_; }
 
@@ -186,6 +200,11 @@ public:
     const LanguageSpec& spec() const;
 
     const extract::ExtractionRules& rules() const { return spec().rules; }
+
+    /// Null when the language has no Tier 3 rules.
+    const types::RuleIndex* type_rules() const { return spec().type_rules; }
+
+    const plugin::CompletionRules& completion() const { return spec().completion; }
 
     /// The compiled queries, compiled now if they are not (first use, or
     /// after drop_queries). Thread-safe.
@@ -241,6 +260,13 @@ public:
     /// Every compiled-in grammar with its official plugin's rules and detection.
     /// Loads no plugin: each Language does that on its own first use.
     static const LanguageRegistry& builtin();
+
+    /// One language from a loaded plugin, bound to a compiled-in grammar.
+    /// `plugin` supplies the id (which may differ from the grammar's), the
+    /// rules, detection and completion; `index` is its type rules when it has
+    /// any. Throws InvariantError when it names no grammar of this binary.
+    static LanguageSpec spec_from_plugin(const plugin::Plugin& plugin,
+                                         const types::RuleIndex* index = nullptr);
 
     const Language* find(std::string_view id) const noexcept;
 

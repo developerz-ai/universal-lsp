@@ -11,7 +11,7 @@ namespace ulsp::analysis::parse {
 using extract::append_framed;
 
 std::uint64_t extractor_version(const Grammar& grammar, const QuerySources& queries,
-                                std::string_view rules) {
+                                std::string_view rules, std::string_view language_id) {
     std::string acc;
     append_framed(acc, ULSP_VERSION_STRING);
     append_framed(acc, kExtractorRevision);
@@ -27,6 +27,11 @@ std::uint64_t extractor_version(const Grammar& grammar, const QuerySources& quer
     append_framed(acc, queries.locals);
     append_framed(acc, queries.injections);
     acc += rules;
+    // Framed only when it differs: official ids are grammar ids, so their bytes
+    // stay exactly what tests/plugins/language_table_test.cpp has pinned.
+    if (language_id != grammar.id) {
+        append_framed(acc, language_id);
+    }
     return core::hash64(acc);
 }
 

@@ -33,7 +33,7 @@ Answer verb_bench(Session& s) {
     const auto& clock = s.env().clock;
     const core::PrivateDir cache(fs::temp_directory_path(), "ulsp-bench-");
     indexer::IndexOptions o;
-    o.registry = &analysis::parse::LanguageRegistry::builtin();
+    o.registry = &s.registry();
     o.pool = &s.pool();
     o.clock = &clock;
     o.cache_dir = cache.path();

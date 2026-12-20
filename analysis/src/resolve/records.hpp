@@ -15,7 +15,9 @@
 
 namespace ulsp::analysis::resolve {
 
-const extract::ExtractionRules& rules_of(std::string_view lang);
+/// `registry` is the workspace's; null means the builtin registry.
+const extract::ExtractionRules& rules_of(std::string_view lang,
+                                         const parse::LanguageRegistry* registry = nullptr);
 
 // What a file's definitions look like to every other file's resolution:
 // their Tier 3 type too, which a typed receiver elsewhere may have read,

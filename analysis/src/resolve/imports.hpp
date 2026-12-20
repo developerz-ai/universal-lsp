@@ -12,8 +12,10 @@
 
 #include "analysis/resolve/family.hpp"
 #include "analysis/resolve/project_config.hpp"
+#include "engine/plugin/lua_state.hpp"
 #include "file_set.hpp"
 
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -35,6 +37,15 @@ struct ImportRequest {
     /// C/C++: `#include <...>`.
     bool angled = false;
 };
+
+/// Runs a plugin's callback import resolver. The resolver returns the file paths
+/// the callback named; an empty list means the spec names no workspace file.
+/// Null when the host runs no Lua; called only for ResolverKind::callback.
+using CallbackResolver = std::function<std::vector<std::string>(
+    std::string_view language, std::string_view importer, std::string_view spec,
+    std::span<const std::string> bound, const plugin::CallbackRef& callback)>;
+
+void set_callback_resolver(CallbackResolver invoke);
 
 ImportResolution resolve_import(const ImportRequest& request, Workspace& ws);
 

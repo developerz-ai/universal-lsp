@@ -87,7 +87,10 @@ describe('scip-truth', () => {
       ['A.java', [typed(8, [0, 13, 18], 'Store#', 1), typed(9, [2, 4, 3, 1], 'Store#get().', 1)]],
       ['B.java', [typed(8, [5, 0, 5], 'Store#', 0), typed(8, [6, 9, 12], 'Store#get().', 0)]],
     ]);
-    expect(truth(decode(scip))).toEqual(['B.java\t5\t0\tA.java\t0\t13', 'B.java\t6\t9\tA.java\t2\t4']);
+    expect(truth(decode(scip))).toEqual([
+      'B.java\t5\t0\tA.java\t0\t13',
+      'B.java\t6\t9\tA.java\t2\t4',
+    ]);
   });
 
   test('a truncated index fails loudly', () => {

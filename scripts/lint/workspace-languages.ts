@@ -49,7 +49,11 @@ export const describe =
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
   const findings: Finding[] = [];
   for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
-    if (ALLOWED.some((allowed) => rel === allowed || (allowed.endsWith('/') && rel.startsWith(allowed)))) {
+    if (
+      ALLOWED.some(
+        (allowed) => rel === allowed || (allowed.endsWith('/') && rel.startsWith(allowed)),
+      )
+    ) {
       continue;
     }
     const code = stripComments(await Bun.file(`${root}/${rel}`).text());

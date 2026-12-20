@@ -26,10 +26,13 @@ describe('workspace-languages', () => {
 
   it('allows the definitions and the bases, exactly', async () => {
     const fx = await fixture({
-      'analysis/src/parse/language_registry.cpp': 'const LanguageRegistry& LanguageRegistry::builtin() {}\n',
-      'analysis/src/grammars/official_languages.cpp': 'const RuleIndex* builtin_rule_index(id) {}\n',
+      'analysis/src/parse/language_registry.cpp':
+        'const LanguageRegistry& LanguageRegistry::builtin() {}\n',
+      'analysis/src/grammars/official_languages.cpp':
+        'const RuleIndex* builtin_rule_index(id) {}\n',
       'engine/src/session/host_state.cpp': 'return analysis::parse::LanguageRegistry::builtin();\n',
-      'engine/src/session/host_state_extra.cpp': 'return analysis::parse::LanguageRegistry::builtin();\n',
+      'engine/src/session/host_state_extra.cpp':
+        'return analysis::parse::LanguageRegistry::builtin();\n',
     });
     const where = (await run(fx.root)).map((f) => `${f.file}:${f.line}`);
     expect(where).toEqual(['engine/src/session/host_state_extra.cpp:1']);

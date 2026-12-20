@@ -196,7 +196,7 @@ jobs:
           # repository's own runs, where the secret exists; forks and Dependabot get none.
           PUBLIC_TREE_PRIVATE_WORDS: ${{ secrets.PUBLIC_TREE_PRIVATE_WORDS }}
           PUBLIC_TREE_PRIVATE_WORDS_REQUIRED: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.actor != 'dependabot[bot]' && '1' || '' }}
-        run: bun test scripts/ --parallel=4 --timeout 60000 --reporter=junit --reporter-outfile=build/script-tests.xml
+        run: bun test scripts/ --parallel=4 --timeout 60000 --preload ./scripts/lib/test-cpu-preload.ts --reporter=junit --reporter-outfile=build/script-tests.xml
       # No script test over its CPU budget: every gate pays for each one. Reads the run above
       # (scripts/lib/script-test-budget.ts).
       - name: Script test CPU budget

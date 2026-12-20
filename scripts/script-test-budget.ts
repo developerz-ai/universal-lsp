@@ -7,9 +7,11 @@ import { fail, ok, step } from './lib/log.ts';
 import {
   aloneArgv,
   parseJunit,
+  runStarted,
   SCRIPT_BUDGET_SECONDS,
   SCRIPT_EXEMPT,
   staleExemptions,
+  suiteCpu,
 } from './lib/script-test-budget.ts';
 import {
   describeOverrun,
@@ -19,16 +21,21 @@ import {
   overBudgetAlone,
   WALL_GUARD_SECONDS,
 } from './lib/test-budget.ts';
+import { readRecords, SCRIPT_TESTS_CPU_DIR } from './lib/test-cpu.ts';
 
 async function main(): Promise<number> {
-  const tests = parseJunit(await Bun.file(`${REPO_ROOT}/${SCRIPT_TESTS_REPORT}`).text());
+  const report = Bun.file(`${REPO_ROOT}/${SCRIPT_TESTS_REPORT}`);
+  const xml = await report.text();
+  const tests = parseJunit(xml);
   const stale = staleExemptions(tests);
   if (stale.length > 0)
     throw new Error(
       `SCRIPT_EXEMPT (scripts/lib/script-test-budget.ts) names tests its file no longer has: ` +
         `${stale.join('; ')}. Fix: drop or rename the entry.`,
     );
-  const times = new Map([...tests].map(([key, t]) => [key, t.seconds]));
+  const since = runStarted(xml, report.lastModified);
+  // CPU, not wall: wall time bounds no CPU, as a test may run a build on every core.
+  const times = suiteCpu(tests, readRecords(`${REPO_ROOT}/${SCRIPT_TESTS_CPU_DIR}`, since));
   /** One test run again by itself: wall and CPU time. It must pass. */
   const alone = async (key: string): Promise<Measurement> => {
     step(`re-running alone: ${key}`);
@@ -43,12 +50,12 @@ async function main(): Promise<number> {
   };
   const over = await overBudgetAlone(times, alone, SCRIPT_EXEMPT, SCRIPT_BUDGET_SECONDS);
   if (over.length === 0) {
-    const slowest = Math.max(...times.values());
+    const costliest = Math.max(...times.values());
     const rerun = overBudget(times, SCRIPT_EXEMPT, SCRIPT_BUDGET_SECONDS).length;
-    const note = rerun > 0 ? `; ${rerun} over it in wall time were within it in CPU alone` : '';
+    const note = rerun > 0 ? `; ${rerun} over it in the suite were within it alone` : '';
     ok(
       `${times.size} script tests within ${SCRIPT_BUDGET_SECONDS}s CPU each ` +
-        `(slowest ${slowest.toFixed(2)}s wall${note})`,
+        `(costliest ${costliest.toFixed(2)}s CPU in the suite${note})`,
     );
     return 0;
   }

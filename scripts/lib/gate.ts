@@ -14,7 +14,12 @@ export type Scope = 'always' | 'build' | 'full';
 
 /** Where the script-tests step writes its JUnit report, for scripts/lib/script-test-budget.ts. */
 export const SCRIPT_TESTS_REPORT = 'build/script-tests.xml';
-const REPORT_FLAGS = ['--reporter=junit', `--reporter-outfile=${SCRIPT_TESTS_REPORT}`];
+const REPORT_FLAGS = [
+  '--preload',
+  './scripts/lib/test-cpu-preload.ts',
+  '--reporter=junit',
+  `--reporter-outfile=${SCRIPT_TESTS_REPORT}`,
+];
 
 export interface GateStep {
   id: string;
@@ -79,7 +84,8 @@ export const GATE_STEPS: GateStep[] = [
     // A hang limit, not a speed check: many of these start real processes, and bun's
     // default of 5 s is not enough for them with a build on every core.
     // Most of their time is waiting for those processes, so four files run at once.
-    // The JUnit report is what the budget below reads.
+    // The JUnit report, and the CPU of each test the preload records, are what the budget
+    // below reads.
     argv: ['bun', 'test', 'scripts/', '--parallel=4', '--timeout', '60000', ...REPORT_FLAGS],
     scope: 'always',
   },

@@ -6,12 +6,26 @@ import {
   aloneArgv,
   keyOf,
   parseJunit,
+  runStarted,
   SCRIPT_BUDGET_SECONDS,
   SCRIPT_EXEMPT,
   ScriptTestBudgetError,
   staleExemptions,
+  suiteCpu,
 } from './script-test-budget.ts';
 import { overBudgetAlone } from './test-budget.ts';
+
+/** Two tests of one name, 7 s and 1 s, and a skipped one, as bun reports them. */
+const TWINS = `<testsuites name="bun test" tests="3" time="9.5">
+  <testsuite name="scripts/t.test.ts" file="scripts/t.test.ts" tests="3">
+    <testcase name="same" classname="" time="7" file="scripts/t.test.ts" line="4" />
+    <testcase name="same" classname="" time="1" file="scripts/t.test.ts" line="5" />
+    <testcase name="sk" classname="" time="0" file="scripts/t.test.ts" line="6">
+      <skipped />
+    </testcase>
+  </testsuite>
+</testsuites>
+`;
 
 /** The shape bun's JUnit reporter writes, trimmed: a file, then its describe blocks, nested. */
 const REPORT = `<?xml version="1.0" encoding="UTF-8"?>
@@ -41,6 +55,7 @@ describe('the script test budget', () => {
       path: ["a tree's <header>"],
       name: 'after the inner block',
       seconds: 0.2,
+      skipped: false,
     });
   });
 
@@ -51,6 +66,27 @@ describe('the script test budget', () => {
     expect(() =>
       parseJunit('<testsuite name="f"><testcase name="x" time="1" /></testsuite>'),
     ).toThrow('without file, name or time');
+  });
+
+  it('keeps the slower of two tests of one name, and marks a skipped one', () => {
+    const tests = parseJunit(TWINS);
+    expect(tests.get('scripts/t.test.ts > same')).toMatchObject({ seconds: 7, skipped: false });
+    expect(tests.get('scripts/t.test.ts > sk')?.skipped).toBe(true);
+  });
+
+  it("takes each test's CPU in the suite, the most of a name, none for a skipped one", () => {
+    const tests = parseJunit(TWINS);
+    const record = (cpu: number) => ({ file: 'scripts/t.test.ts', name: 'same', cpu, at: 0 });
+    // A two-core test under a second of wall still burns 8 s: CPU, never wall, is screened.
+    expect([...suiteCpu(tests, [record(8), record(0.1)])]).toEqual([
+      ['scripts/t.test.ts > same', 8],
+    ]);
+    expect(() => suiteCpu(tests, [])).toThrow("no CPU record of 'scripts/t.test.ts > same'");
+  });
+
+  it('dates the run from the end of its report back by its wall time', () => {
+    expect(runStarted(TWINS, 20_000)).toBe(10_500);
+    expect(() => runStarted('<testsuites name="bun test">', 0)).toThrow('time=');
   });
 
   it('judges by CPU alone, against its own budget', async () => {

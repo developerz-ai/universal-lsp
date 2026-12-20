@@ -170,19 +170,36 @@ describe('cmake/BuildSpeed.cmake', () => {
     }
   }, 120_000);
 
+  // Link options follow CMAKE_*_LINKER_FLAGS on the command line and the last -fuse-ld
+  // wins: adding one here would overrule the caller. Independent trees: configured side by
+  // side, each probes its compiler once. Two tests, as seven configures burn 6 s of CPU.
   it("adds no linker flag when the caller's link flags already choose a linker", async () => {
     const { root, configure } = await fixture();
     try {
-      // Link options follow CMAKE_*_LINKER_FLAGS on the command line and the last
-      // -fuse-ld wins: adding one here would overrule the caller.
-      // Independent trees: configured side by side, each probes its compiler once.
       const [probed, ...chosen] = await Promise.all([
         // Left alone it reports what it added, or `default` on a box with neither.
         configure(),
         configure(['-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=bfd']),
         configure(['-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=bfd']),
         configure([], { LDFLAGS: '-fuse-ld=bfd' }),
-        // Per-configuration flags come later still on the link line.
+      ]);
+      for (const tree of chosen) {
+        expect(tree.linkOptions).toBe('');
+        expect(tree.linker).toBe('caller');
+      }
+      expect(probed.linkOptions).toBe(
+        probed.linker === 'default' ? '' : `-fuse-ld=${probed.linker}`,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("adds no linker flag when the caller's per-configuration link flags choose one", async () => {
+    const { root, configure } = await fixture();
+    try {
+      // Per-configuration flags come later still on the link line.
+      const chosen = await Promise.all([
         configure(['-DCMAKE_BUILD_TYPE=Debug', '-DCMAKE_EXE_LINKER_FLAGS_DEBUG=-fuse-ld=bfd']),
         // A configuration of the caller's own naming is a configuration too.
         configure(['-DCMAKE_BUILD_TYPE=Debug2', '-DCMAKE_EXE_LINKER_FLAGS_DEBUG2=-fuse-ld=bfd']),
@@ -195,9 +212,6 @@ describe('cmake/BuildSpeed.cmake', () => {
         expect(tree.linkOptions).toBe('');
         expect(tree.linker).toBe('caller');
       }
-      expect(probed.linkOptions).toBe(
-        probed.linker === 'default' ? '' : `-fuse-ld=${probed.linker}`,
-      );
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

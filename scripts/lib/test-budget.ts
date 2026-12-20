@@ -112,6 +112,7 @@ export function registeredCommand(
 
 export interface Overrun {
   name: string;
+  /** Its time in the suite run: wall for ctest, CPU for the script tests. */
   seconds: number;
 }
 
@@ -165,9 +166,10 @@ export function describeOverrun(
 /**
  * Every unexempt test over the budget in the suite run AND, run alone by
  * `measure`, over it in CPU time or over the wall hang guard. Slowest in the
- * suite first. Only suite overruns are re-run: a single-threaded test cannot
- * burn more CPU than wall time, so a test within the budget in wall time is
- * within it in CPU too.
+ * suite first. Only suite overruns are re-run, so `times` must bound each
+ * test's CPU from above: the CPU it burned in the suite (the script tests), or
+ * its wall time where a test runs on one core, as only a single-threaded test
+ * cannot burn more CPU than wall time.
  */
 export async function overBudgetAlone(
   times: Map<string, number>,

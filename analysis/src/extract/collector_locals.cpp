@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <compare>
-#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -31,101 +30,159 @@ struct Declared {
     friend auto operator<=>(const Declared&, const Declared&) = default;
 };
 
-/// Whether function `node` holds an `await` of its own, which suspends it
-/// there: what follows runs later. One in a function inside it does not.
-bool awaits(TSNode node) {
-    parse::TreeCursor cursor(node);
-    for (;;) {
-        const TSNode at = cursor.node();
-        const std::string_view type = ts_node_type(at);
-        if (type == "await") {
-            return true;
-        }
-        const bool inner = !ts_node_eq(at, node) && (has(type, "function") || has(type, "method"));
-        if (!inner && ts_tree_cursor_goto_first_child(cursor.get())) {
-            continue;
-        }
-        while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
-            if (!ts_tree_cursor_goto_parent(cursor.get())) {
-                return false;
+bool is_function(std::string_view type) {
+    return type == "arrow_function" || type == "function_expression" || type == "function";
+}
+
+/// Where an async function suspends: its own `await`s (not those of a function
+/// inside it), and the loops that hold one, whose every pass after the first
+/// runs after a suspension. Loops nest, so they are kept merged and sorted.
+struct Suspensions {
+    std::vector<std::uint32_t> awaits;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> loops;
+
+    explicit Suspensions(TSNode function) {
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> all_loops;
+        parse::TreeCursor cursor(function);
+        for (;;) {
+            const TSNode at = cursor.node();
+            const std::string_view type = ts_node_type(at);
+            if (type == "await") {
+                awaits.push_back(ts_node_start_byte(at));
+            } else if (type == "for_statement" || type == "for_in_statement" ||
+                       type == "while_statement" || type == "do_statement") {
+                all_loops.emplace_back(ts_node_start_byte(at), ts_node_end_byte(at));
+            }
+            const bool inner =
+                !ts_node_eq(at, function) && (has(type, "function") || has(type, "method"));
+            if (!inner && ts_tree_cursor_goto_first_child(cursor.get())) {
+                continue;
+            }
+            while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
+                if (!ts_tree_cursor_goto_parent(cursor.get())) {
+                    break;
+                }
+            }
+            if (ts_node_eq(cursor.node(), function)) {
+                break;
             }
         }
+        std::ranges::sort(awaits);
+        std::ranges::sort(all_loops);
+        for (const auto& loop : all_loops) {
+            const auto await = std::ranges::lower_bound(awaits, loop.first);
+            if (await == awaits.end() || *await >= loop.second) {
+                continue; // no suspension in it
+            }
+            if (!loops.empty() && loop.first < loops.back().second) {
+                continue; // inside one already kept
+            }
+            loops.push_back(loop);
+        }
     }
-}
 
-/// Whether function `node` runs, all of it, where it is written:
-/// `(() => run())()`. An async one that awaits runs on later; a generator's
-/// body does not run when it is called, so its type is none of these.
-bool called_at_once(TSNode node) {
-    auto callee = node;
-    auto up = parse::parent_of(node);
-    while (!ts_node_is_null(up) &&
-           std::string_view(ts_node_type(up)) == "parenthesized_expression") {
-        callee = up;
-        up = parse::parent_of(up);
-    }
-    if (ts_node_is_null(up) || std::string_view(ts_node_type(up)) != "call_expression" ||
-        !ts_node_eq(ts_node_child_by_field_name(up, "function", 8), callee)) {
-        return false;
-    }
-    const bool async = std::string_view(ts_node_type(ts_node_child(node, 0))) == "async";
-    return !async || !awaits(node);
-}
-
-/// The functions around `use` that run at once: the start of each, and of
-/// its block, sorted. They run before what follows them. `cache` keeps the
-/// answer for each function by its start, for every use inside it.
-std::vector<std::uint32_t> run_at_once(TSNode use,
-                                       std::pmr::unordered_map<std::uint32_t, bool>& cache) {
-    std::vector<std::uint32_t> out;
-    for (auto node = parse::parent_of(use); !ts_node_is_null(node); node = parse::parent_of(node)) {
-        const std::string_view type = ts_node_type(node);
-        if (type != "arrow_function" && type != "function_expression" && type != "function") {
-            continue;
-        }
-        const auto start = ts_node_start_byte(node);
-        auto [found, inserted] = cache.try_emplace(start, false);
-        if (inserted) {
-            found->second = called_at_once(node);
-        }
-        if (!found->second) {
-            continue;
-        }
-        out.push_back(start);
-        // A block body is a scope of its own; `() => () => f()` has a function there.
-        if (const auto body = ts_node_child_by_field_name(node, "body", 4);
-            !ts_node_is_null(body) && std::string_view(ts_node_type(body)) == "statement_block") {
-            out.push_back(ts_node_start_byte(body));
-        }
-    }
-    std::ranges::sort(out);
-    return out;
-}
-
-/// Whether a function around `use` sees `local` from outside: it runs later
-/// than where it is written, unless it runs at once right there.
-bool runs_later(const parse::LocalsIndex& locals, TSNode use,
-                const parse::LocalsIndex::Definition& local,
-                std::pmr::unordered_map<std::uint32_t, bool>& cache) {
-    const auto scopes = locals.scopes();
-    std::optional<std::vector<std::uint32_t>> at_once; // read when a function is met
-    for (auto s = locals.scope_at(ts_node_start_byte(use)); s != local.scope;
-         s = scopes[s].parent) {
-        // A body that ends with the local's scope is that of the function the
-        // local is a parameter of.
-        if (!scopes[s].function ||
-            (scopes[s].parent == local.scope && scopes[s].end == scopes[local.scope].end)) {
-            continue;
-        }
-        if (!at_once) {
-            at_once = run_at_once(use, cache);
-        }
-        if (!std::ranges::binary_search(*at_once, scopes[s].begin)) {
+    /// Whether code at `position` can run after the function suspended.
+    [[nodiscard]] bool reach(std::uint32_t position) const {
+        if (!awaits.empty() && awaits.front() < position) {
             return true;
         }
+        const auto after = std::ranges::upper_bound(
+            loops, position, {}, &std::pair<std::uint32_t, std::uint32_t>::first);
+        return after != loops.begin() && position < std::prev(after)->second;
     }
-    return false;
-}
+};
+
+/// Which function scopes run where they are written, `(() => run())()`, each
+/// read once however many uses are inside it.
+class RunsAtOnce {
+public:
+    RunsAtOnce(const parse::LocalsIndex& locals, std::pmr::memory_resource* memory)
+        : locals_(locals), by_scope_(memory), suspensions_(memory) {}
+
+    /// Whether a function around `use` sees `local` from outside: it runs
+    /// later than where it is written, unless it runs at once right there and,
+    /// if async, has not suspended before `use`.
+    bool runs_later(TSNode use, const parse::LocalsIndex::Definition& local) {
+        const auto scopes = locals_.scopes();
+        const auto at = ts_node_start_byte(use);
+        TSNode node = use; // climbs to each function scope not read yet
+        for (auto s = locals_.scope_at(at); s != local.scope; s = scopes[s].parent) {
+            // A body that ends with the local's scope is that of the function the
+            // local is a parameter of.
+            if (!scopes[s].function ||
+                (scopes[s].parent == local.scope && scopes[s].end == scopes[local.scope].end)) {
+                continue;
+            }
+            auto found = by_scope_.find(s);
+            if (found == by_scope_.end()) {
+                found = by_scope_.emplace(s, read(scopes[s], node)).first;
+            }
+            const Status& status = found->second;
+            if (status.later) {
+                return true;
+            }
+            if (!ts_node_is_null(status.async) && suspensions(status.async).reach(at)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+private:
+    struct Status {
+        bool later = true;
+        TSNode async{}; // the async function it is, or the body of, when it runs at once
+    };
+
+    /// The status of `scope`, its node found by climbing `node` to it.
+    static Status read(const parse::LocalsIndex::Scope& scope, TSNode& node) {
+        while (!ts_node_is_null(node) &&
+               (ts_node_start_byte(node) != scope.begin || ts_node_end_byte(node) != scope.end)) {
+            node = parse::parent_of(node);
+        }
+        if (ts_node_is_null(node)) {
+            return {}; // no node spans it: runs later, as an unknown function may
+        }
+        // A block body is a scope of its own; `() => () => f()` has a function there.
+        TSNode function = node;
+        if (std::string_view(ts_node_type(node)) == "statement_block") {
+            function = parse::parent_of(node);
+        }
+        if (ts_node_is_null(function) || !is_function(ts_node_type(function)) ||
+            !called_where_written(function)) {
+            return {}; // a declaration, a method, a generator, a callback
+        }
+        const bool async = std::string_view(ts_node_type(ts_node_child(function, 0))) == "async";
+        return {.later = false, .async = async ? function : TSNode{}};
+    }
+
+    /// `(() => run())()`: the function is what the call calls.
+    static bool called_where_written(TSNode function) {
+        auto callee = function;
+        auto up = parse::parent_of(function);
+        while (!ts_node_is_null(up) &&
+               std::string_view(ts_node_type(up)) == "parenthesized_expression") {
+            callee = up;
+            up = parse::parent_of(up);
+        }
+        return !ts_node_is_null(up) && std::string_view(ts_node_type(up)) == "call_expression" &&
+               ts_node_eq(ts_node_child_by_field_name(up, "function", 8), callee);
+    }
+
+    const Suspensions& suspensions(TSNode function) {
+        const auto start = ts_node_start_byte(function);
+        auto found = suspensions_.find(start);
+        if (found == suspensions_.end()) {
+            found = suspensions_.emplace(start, Suspensions(function)).first;
+        }
+        return found->second;
+    }
+
+    const parse::LocalsIndex& locals_;
+    std::pmr::unordered_map<std::uint32_t, Status> by_scope_;
+    std::pmr::unordered_map<std::uint32_t, Suspensions>
+        suspensions_; // by an async function's start
+};
 
 } // namespace
 
@@ -138,7 +195,7 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
     std::pmr::vector<Declared> declared(scratch_);
     // A local's position -> that of the first definition assigned to it.
     std::pmr::unordered_map<std::uint32_t, std::uint32_t> assigned(scratch_);
-    std::pmr::unordered_map<std::uint32_t, bool> at_once(scratch_); // by a function's start
+    RunsAtOnce at_once(locals, scratch_);
     const auto from = std::exchange(
         located_, {.defs = defs_.size(), .params = params_.size(), .imports = imports_.size()});
     if (maybe_local_.empty()) {
@@ -181,8 +238,7 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
         }
         const auto at = ts_node_start_byte(use);
         if (const auto first = assigned.find(local->position);
-            first != assigned.end() &&
-            (first->second < at || runs_later(locals, use, *local, at_once))) {
+            first != assigned.end() && (first->second < at || at_once.runs_later(use, *local))) {
             continue;
         }
         // Between the local and the use, from the innermost scope out.

@@ -10,6 +10,26 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0](https://github.com/developerz-ai/universal-lsp/compare/v0.5.0...v0.6.0) (2026-12-20)
+
+
+### Features
+
+* **analysis:** more certain calls, and typed receivers for Ruby, C#, Kotlin and PHP ([#336](https://github.com/developerz-ai/universal-lsp/issues/336)) ([4abd16f](https://github.com/developerz-ai/universal-lsp/commit/4abd16f3d5dc9b51f3793cf7d147739c6040d9db))
+* **cli:** ulsp report turns a crash, logs and environment into a shareable issue ([#347](https://github.com/developerz-ai/universal-lsp/issues/347)) ([ee649fd](https://github.com/developerz-ai/universal-lsp/commit/ee649fd048b2be892cd3642adb9d5cbbb5081f38))
+* **scripts:** bin/pr works review threads and failing CI end to end ([#355](https://github.com/developerz-ai/universal-lsp/issues/355)) ([71f9e54](https://github.com/developerz-ai/universal-lsp/commit/71f9e54749759646ff6d732bece366d8b3e84890))
+
+
+### Bug Fixes
+
+* hardening batch — sanitizer and CI issues, tracker verification, three quadratics removed ([#366](https://github.com/developerz-ai/universal-lsp/issues/366)) ([7059f51](https://github.com/developerz-ai/universal-lsp/commit/7059f51f47f292a9bd5380bb9ccbe33e4a441699))
+
+
+### Performance
+
+* **types:** a waiting constraint wakes only when what it waits on changes ([#353](https://github.com/developerz-ai/universal-lsp/issues/353)) ([c36c75d](https://github.com/developerz-ai/universal-lsp/commit/c36c75d6c2fb6a37babfc4bd758ae2ef595293d4))
+* **types:** build the type rule index once per language, not once per file ([#367](https://github.com/developerz-ai/universal-lsp/issues/367)) ([51a77a6](https://github.com/developerz-ai/universal-lsp/commit/51a77a6e9cde3ef25c2a11cb6d58410cb83b710a))
+
 ## [0.5.0](https://github.com/developerz-ai/universal-lsp/compare/v0.4.1...v0.5.0) (2026-12-17)
 
 

@@ -8,8 +8,11 @@ class ShapeStore(private val inner: Shape) : BaseStore<Shape>(), Shape by inner 
         audit()
         val round = Round(1.0)
         round.scale()
+        round.halved()
     }
 }
+
+fun Round.halved(): Double = scale() / 2
 
 fun fill() {
     val store = BaseStore<Shape>()

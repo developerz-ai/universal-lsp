@@ -51,6 +51,9 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
         if (cut == std::string_view::npos || q.substr(0, cut) == parent_q) {
             continue;
         }
+        if (self_.language == "kotlin" && (defs.modifiers[p] & extract::modifier::receiver) != 0) {
+            return kotlin_receiver(p); // its receiver as an import or an alias names it
+        }
         const auto qsid = ws_.strings.find(q.substr(0, cut));
         if (!qsid) {
             continue;

@@ -41,14 +41,16 @@
       (value_arguments . (value_argument . (string_literal) @literal.sql_table)))))
 
 ; `fun Store.twice()` at the top of a file is called on a Store: its receiver
-; owns it. Still a function, which another extension calls bare. Left as they are: a generic one (`fun <T> List<T>.last()`, where the
-; receiver may be a parameter), a qualified receiver, and one written in a class,
-; which only that class sees.
+; owns it, as `Store.twice` (the same node tags.scm names `twice`: one definition),
+; and the resolver puts it in Store's member table. Still a function, which
+; another extension calls bare. Left as they are: a generic one (`fun <T>
+; List<T>.last()`, where the receiver may be a parameter), a qualified receiver,
+; and one written in a class, which only that class sees.
 (source_file
   (function_declaration
     "fun" . receiver: (receiver_type [
-      (user_type . (type_identifier) @qualifier .)
-      (nullable_type (user_type . (type_identifier) @qualifier .))])
+      (user_type . (type_identifier) @qualifier.absolute .)
+      (nullable_type (user_type . (type_identifier) @qualifier.absolute .))])
     . (simple_identifier) @name) @definition.function)
 
 ; Routes. Spring: @GetMapping("/users/{id}") on a method of a class, after its

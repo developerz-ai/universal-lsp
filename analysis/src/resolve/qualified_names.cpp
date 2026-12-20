@@ -35,8 +35,9 @@ std::span<const SymRef> refs_of(const FlatMap<Key, std::vector<SymRef>>& map, Ke
     return it == map.end() ? std::span<const SymRef>{} : std::span<const SymRef>(it->second);
 }
 
-/// The last name of the receiver `fun C.m()` is qualified by; empty when its
-/// qualified name says none (generic, a qualified path, written in a class).
+/// The last name of the class `fun C.m()` is written on, as that class is called
+/// (through an import's alias); empty when its qualified name says none (generic, a
+/// qualified path, written in a class).
 std::string_view extension_receiver(const extract::FileFacts& facts, std::uint32_t def) {
     const auto q = facts.str(facts.defs.qualified_name[def]);
     const auto parent = facts.defs.parent[def];
@@ -47,7 +48,18 @@ std::string_view extension_receiver(const extract::FileFacts& facts, std::uint32
         return {};
     }
     const auto receiver = q.substr(0, cut);
-    return receiver.substr(receiver.rfind('.') + 1);
+    const auto spelled = receiver.substr(receiver.rfind('.') + 1);
+    // `import p.Store as S` then `fun S.m()`: an extension of the class called Store.
+    const auto& im = facts.imports;
+    for (std::uint32_t i = 0; i < im.spec.size(); ++i) {
+        for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
+            if (facts.str(im.bound_names[k]) == spelled) {
+                const auto spec = facts.str(im.spec[i]);
+                return spec.substr(spec.rfind('.') + 1);
+            }
+        }
+    }
+    return spelled;
 }
 
 /// The bucket of `extensions` the definition is in.

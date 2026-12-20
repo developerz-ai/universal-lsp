@@ -261,6 +261,13 @@ private:
     /// given, gets them (a cap and one past it).
     bool kotlin_extensions(std::string_view type, std::uint32_t enclosing, std::string_view name,
                            std::vector<SymRef>* out);
+    /// Kotlin: the extensions `fun C.name()` written on exactly `owner` (their receiver
+    /// proven where each is written), which its member table holds beside its own members.
+    /// nullopt: more of that receiver's name than one reference may look through.
+    std::optional<std::vector<SymRef>> kotlin_receiver_members(SymRef owner, std::string_view name,
+                                                               extract::RefContext context);
+    /// Kotlin: the class top-level extension `def` of this file is written on, proven.
+    std::optional<SymRef> kotlin_receiver(std::uint32_t def);
     /// The bindings of `name` in the scopes around `enclosing`.
     std::vector<std::uint32_t> bindings_around(Sid name, std::uint32_t enclosing) const;
 

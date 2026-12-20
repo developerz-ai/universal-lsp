@@ -50,8 +50,9 @@ static_assert(sizeof(NameEntry) == 16 && sizeof(NameEntries) == 24,
               "one table slot per name, no padding: these are the resolver's largest tables");
 
 /// Kotlin extensions of one name (modifier::receiver), by the last name of the
-/// receiver their name is qualified by (`fun C.m()`: `C`); `any`: those whose
-/// receiver is not narrowed so (`fun <T> Box<T>.m()`, one written in a class).
+/// receiver their name is qualified by (`fun C.m()`: `C`; through `import p.C as A`,
+/// `fun A.m()` too); `any`: those whose receiver is not narrowed so (`fun <T>
+/// Box<T>.m()`, one written in a class).
 struct Extensions {
     FlatMap<Sid, std::vector<SymRef>> by_receiver;
     std::vector<SymRef> any;

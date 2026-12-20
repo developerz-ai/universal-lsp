@@ -369,11 +369,25 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
     }
     const auto& o = rec(owner.file);
     auto found = direct_members(owner, name, context, static_only);
+    // Kotlin: the extensions written on exactly this class are of its table too, beside
+    // the member it declares or inherits, which they never hide.
+    std::vector<SymRef> extended;
+    if (o.language == "kotlin" && !static_only) {
+        auto own = kotlin_receiver_members(owner, name, context);
+        if (!own) {
+            return std::nullopt;
+        }
+        extended = std::move(*own);
+    }
+    const auto with_extended = [&extended](std::vector<SymRef> members) {
+        members.insert(members.end(), extended.begin(), extended.end());
+        return members;
+    };
     const std::size_t declared = found.size();
     const bool java_static = static_only && o.language == "java";
     const bool java_overloads = java_static && context == RefContext::call;
     if (!found.empty() && !java_overloads) {
-        return found;
+        return with_extended(std::move(found));
     }
     // Resolve bases in the owner's scope, including inherited static overloads.
     Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
@@ -411,10 +425,10 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
             if (!ordered_python_member(o.language, parents.size(), base, *inherited)) {
                 return std::nullopt;
             }
-            return inherited;
+            return with_extended(std::move(*inherited));
         }
     }
-    return found;
+    return with_extended(std::move(found));
 }
 
 } // namespace ulsp::analysis::resolve

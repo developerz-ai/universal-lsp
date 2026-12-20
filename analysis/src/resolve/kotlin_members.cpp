@@ -1,9 +1,12 @@
-// A Kotlin member reached through a path of nested types (`Outer.Inner.f`),
-// and the extensions a value may mean instead of a member or a standard function.
+// A Kotlin member reached through a path of nested types (`Outer.Inner.f`), the
+// extensions a class's member table holds, and the extensions a value may mean
+// instead of a member or a standard function.
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <span>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 
@@ -119,6 +122,9 @@ bool Lookup::kotlin_extensions(std::string_view type, std::uint32_t enclosing,
             if (out == nullptr) {
                 return true;
             }
+            if (std::ranges::find(*out, e) != out->end()) {
+                continue; // of the class's member table already (kotlin_receiver_members)
+            }
             out->push_back(e);
             if (out->size() >= full) {
                 return true;
@@ -148,6 +154,49 @@ bool Lookup::kotlin_extensions(std::string_view type, std::uint32_t enclosing,
         }
     }
     return any;
+}
+
+std::optional<std::vector<SymRef>>
+Lookup::kotlin_receiver_members(SymRef owner, std::string_view name, RefContext context) {
+    const auto* extensions = ws_.names.extensions(consult(name));
+    if (extensions == nullptr) {
+        return std::vector<SymRef>{};
+    }
+    const auto it = extensions->by_receiver.find(rec(owner.file).def_name[owner.def]);
+    if (it == extensions->by_receiver.end()) {
+        return std::vector<SymRef>{};
+    }
+    // Each is proven by a lookup in its own file: past the cap, too many to tell.
+    if (it->second.size() > kCandidateCap) {
+        return std::nullopt;
+    }
+    std::vector<SymRef> found;
+    for (const auto e : it->second) {
+        ++ws_.candidates_examined;
+        const auto& r = rec(e.file);
+        const auto& defs = r.surface().defs;
+        // A private top-level one is its file's, and a lookup may stand in another file
+        // than the call it answers (a callee's type, walked where it is declared): left
+        // to the candidates.
+        if (r.family != self_.family || !accepts(context, defs.kind[e.def]) ||
+            defs.visibility[e.def] == extract::Visibility::private_) {
+            continue;
+        }
+        Lookup there(ws_, e.file, r.surface(), consulted_, stems_);
+        if (there.kotlin_receiver(e.def) == owner) {
+            found.push_back(e);
+        }
+    }
+    return found;
+}
+
+std::optional<SymRef> Lookup::kotlin_receiver(std::uint32_t def) {
+    // `fun Store.shout()`: Store as this file names it (an import, an alias, its
+    // package), never a class elsewhere that is called the same.
+    const auto q = facts_.str(facts_.defs.qualified_name[def]);
+    auto p = Provenance::resolved;
+    const auto receiver = type_named(q.substr(0, q.rfind('.')), extract::kNone, p);
+    return p == Provenance::resolved ? receiver : std::nullopt;
 }
 
 } // namespace ulsp::analysis::resolve

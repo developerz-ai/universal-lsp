@@ -1,0 +1,155 @@
+// A Kotlin extension (`fun Store.shout()`) is a member of its receiver's class,
+// as a Swift extension's members are: `s.shout()` on a Store reaches it from any
+// file. Its receiver is resolved where the extension is written, so a class of
+// the same name elsewhere never takes it, and a member of that name the class
+// declares or inherits is never hidden by it.
+#include "project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using graph::CodeGraph;
+using Files = std::map<std::string, std::string>;
+
+/// The call edges out of `from`, any certainty, as lines.
+std::string calls(const Files& files, const std::string& from) {
+    CodeGraph g;
+    test::load(g, files);
+    std::string out;
+    for (const auto& line : g.dump_edges()) {
+        if (line.starts_with(from + " -calls")) {
+            out += line.substr(from.size() + 1) + "\n";
+        }
+    }
+    return out;
+}
+
+const std::string kStore = "package shop\nclass Store { fun get() {} }\n";
+
+TEST(KotlinExtensionMembers, OneDefinitionOwnedByItsReceiver) {
+    const auto f = test::extract("kotlin", "fun Store.shout() {}\nfun Store?.hush() {}\n"
+                                           "fun <T> T.same(): T = this\n");
+    ASSERT_EQ(f.defs.size(), 3U) << "tags.scm and facts.scm name one node: one definition";
+    for (const auto* q : {"Store.shout", "Store.hush", "same"}) {
+        const auto d = test::find_def(f, q);
+        ASSERT_NE(d, extract::kNone) << q;
+        EXPECT_EQ(f.defs.kind[d], extract::DefKind::function) << q;
+        EXPECT_EQ(f.defs.parent[d], extract::kNone) << q;
+    }
+}
+
+TEST(KotlinExtensionMembers, ACallOnTheReceiverReachesItInAnotherFile) {
+    const Files files{{"shop/Store.kt", kStore},
+                      {"shop/Ext.kt", "package shop\nfun Store.shout() {}\n"},
+                      {"shop/App.kt", "package shop\nfun f(s: Store) { s.shout() }\n"
+                                      "fun g() { val s = Store()\n  s.shout() }\n"}};
+    EXPECT_EQ(calls(files, "shop/App.kt:f"), "-calls[resolved]-> shop/Ext.kt:Store.shout\n");
+    EXPECT_NE(calls(files, "shop/App.kt:g").find("-calls[resolved]-> shop/Ext.kt:Store.shout\n"),
+              std::string::npos)
+        << calls(files, "shop/App.kt:g");
+    // `relations Store` lists it: the extension names its receiver.
+    CodeGraph g;
+    test::load(g, files);
+    EXPECT_NE(test::reference_edges(g).find(
+                  "shop/Ext.kt:Store.shout -references[resolved]-> shop/Store.kt:Store\n"),
+              std::string::npos)
+        << test::reference_edges(g);
+}
+
+TEST(KotlinExtensionMembers, ANullableReceiverIsTheClasss) {
+    const Files files{{"shop/Store.kt", kStore},
+                      {"shop/Ext.kt", "package shop\nfun Store?.shout() {}\n"},
+                      {"shop/App.kt", "package shop\nfun f(s: Store) { s.shout() }\n"}};
+    EXPECT_EQ(calls(files, "shop/App.kt:f"), "-calls[resolved]-> shop/Ext.kt:Store.shout\n");
+}
+
+TEST(KotlinExtensionMembers, AGenericReceiverStaysAFreeFunction) {
+    const Files files{{"shop/Store.kt", kStore},
+                      {"shop/Ext.kt", "package shop\nfun <T> T.shout() {}\n"},
+                      {"shop/App.kt", "package shop\nfun f(s: Store) { s.shout() }\n"}};
+    const auto found = calls(files, "shop/App.kt:f");
+    EXPECT_EQ(found.find("-calls["), std::string::npos) << found;
+    EXPECT_NE(found.find("shop/Ext.kt:shout\n"), std::string::npos) << found;
+}
+
+TEST(KotlinExtensionMembers, AnImportedOrAliasedReceiverIsTheClassItNames) {
+    for (const auto* ext : {"package ext\nimport shop.Store\nfun Store.shout() {}\n",
+                            "package ext\nimport shop.Store as Shop\nfun Shop.shout() {}\n"}) {
+        const Files files{{"shop/Store.kt", kStore},
+                          {"ext/Ext.kt", ext},
+                          {"app/App.kt", "package app\nimport shop.Store\nimport ext.shout\n"
+                                         "fun f(s: Store) { s.shout() }\n"}};
+        const auto found = calls(files, "app/App.kt:f");
+        EXPECT_EQ(found.find("-calls[resolved]-> ext/Ext.kt:"), 0U) << ext << found;
+        EXPECT_EQ(found.find('\n'), found.size() - 1) << ext << found;
+    }
+}
+
+// `fun Store.shout()` in package b is b.Store's: a.Store's value never proves it.
+TEST(KotlinExtensionMembers, AnotherClassOfTheSameNameDoesNotTakeIt) {
+    const Files files{{"a/Store.kt", "package a\nclass Store\n"},
+                      {"b/Store.kt", "package b\nclass Store\nfun Store.shout() {}\n"},
+                      {"app/App.kt", "package app\nimport a.Store\nimport b.shout\n"
+                                     "fun f(s: Store) { s.shout() }\n"}};
+    const auto found = calls(files, "app/App.kt:f");
+    EXPECT_EQ(found.find("-calls["), std::string::npos) << found;
+}
+
+// A member the class declares or inherits wins in Kotlin when it applies; the
+// arguments decide, unread: both are candidates, neither certain.
+TEST(KotlinExtensionMembers, NeverOneCertainAnswerOverARealMember) {
+    for (const auto* store : {"package shop\nclass Store { fun shout() {} }\n",
+                              "package shop\nopen class Base { fun shout() {} }\n"
+                              "class Store : Base()\n"}) {
+        const Files files{{"shop/Store.kt", store},
+                          {"shop/Ext.kt", "package shop\nfun Store.shout(n: Int) {}\n"},
+                          {"shop/App.kt", "package shop\nfun f(s: Store) { s.shout() }\n"}};
+        const auto found = calls(files, "shop/App.kt:f");
+        EXPECT_EQ(found.find("-calls["), std::string::npos) << store << found;
+        EXPECT_NE(found.find("-calls_candidate[heuristic of 2]-> shop/Ext.kt:Store.shout\n"),
+                  std::string::npos)
+            << store << found;
+    }
+}
+
+TEST(KotlinExtensionMembers, AnExtensionOfABaseIsInherited) {
+    const Files files{{"shop/Store.kt", "package shop\nopen class Base\nclass Store : Base()\n"},
+                      {"shop/Ext.kt", "package shop\nfun Base.shout() {}\n"},
+                      {"shop/App.kt", "package shop\nfun f(s: Store) { s.shout() }\n"}};
+    EXPECT_EQ(calls(files, "shop/App.kt:f"), "-calls[resolved]-> shop/Ext.kt:Base.shout\n");
+}
+
+// A bare call in an extension is on `this`: the class its receiver names, by
+// import or alias, never another class of that name.
+TEST(KotlinExtensionMembers, ABareCallInsideIsOnTheReceiversClass) {
+    const Files files{{"a/Store.kt", "package a\nclass Store { fun get() {} }\n"},
+                      {"b/Store.kt", "package b\nclass Store { fun get() {} }\n"},
+                      {"app/Ext.kt", "package app\nimport b.Store as Shop\n"
+                                     "fun Shop.loud() { get() }\n"}};
+    EXPECT_EQ(calls(files, "app/Ext.kt:Shop.loud"), "-calls[resolved]-> b/Store.kt:Store.get\n");
+}
+
+// A private top-level extension is its file's: never proven through the
+// class's member table, whichever file calls it. A candidate still.
+TEST(KotlinExtensionMembers, APrivateExtensionIsNoMemberOfTheClass) {
+    const Files apart{{"shop/Store.kt", kStore},
+                      {"shop/Ext.kt", "package shop\nprivate fun Store.shout() {}\n"},
+                      {"shop/App.kt", "package shop\nfun f(s: Store) { s.shout() }\n"}};
+    const Files made{{"shop/Store.kt", kStore + "fun make(): Store = Store()\n"
+                                                "private fun Store.shout() {}\n"},
+                     {"shop/App.kt", "package shop\nfun f() { make().shout() }\n"}};
+    for (const auto& files : {apart, made}) {
+        const auto found = calls(files, "shop/App.kt:f");
+        EXPECT_EQ(found.find("-calls[resolved]-> shop/Ext.kt"), std::string::npos) << found;
+        EXPECT_EQ(found.find("-calls[resolved]-> shop/Store.kt:Store.shout"), std::string::npos)
+            << found;
+        EXPECT_NE(found.find("-calls_candidate"), std::string::npos) << found;
+    }
+}
+
+} // namespace

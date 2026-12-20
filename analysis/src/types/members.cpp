@@ -60,17 +60,17 @@ TermId Solver::find_member(Sym klass, Sym member, int depth, bool& local, Sym& o
     owner = klass;
     const ClassInfo& info = it->second;
     if (const auto m = info.members.find(member); m != info.members.end()) {
-        touched_terms_.push_back(m->second);
+        wakeup_.touched_terms.push_back(m->second);
         return m->second;
     }
     if (info.table != kNoId) {
-        touched_terms_.push_back(info.table); // a table not known yet may come
+        wakeup_.touched_terms.push_back(info.table); // a table not known yet may come
         const auto table = store_.shallow(info.table);
         if (store_.term(table).kind == TermKind::table) {
             searched_table(store_.term(table).name, member);
             const auto& fields = tables_[store_.term(table).name];
             if (const auto f = fields.find(member); f != fields.end()) {
-                touched_terms_.push_back(f->second);
+                wakeup_.touched_terms.push_back(f->second);
                 return f->second;
             }
         }
@@ -127,7 +127,7 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         bool local = false;
         Sym owner = kNoId;
         const auto klass = real(term.name);
-        touched_classes_.push_back(term.name); // a self type may name another class
+        wakeup_.touched_classes.push_back(term.name); // a self type may name another class
         const auto found = find_member(klass, c.member, 0, local, owner);
         if (found != kNoId && owner == kNoId) {
             unify(c.b, found, index);
@@ -165,7 +165,7 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
     }
     case TermKind::statics: {
         const auto klass = real(term.name);
-        touched_classes_.push_back(term.name); // a self type may name another class
+        wakeup_.touched_classes.push_back(term.name); // a self type may name another class
         searched_class(klass, c.member);
         if (const auto* info = find_class(klass)) {
             if (const auto s = info->statics.find(c.member); s != info->statics.end()) {

@@ -205,7 +205,7 @@ Solver::Constructor Solver::own_constructor(Sym klass) {
             return {};
         }
         if (const auto it = info->statics.find(builtins_.constructor); it != info->statics.end()) {
-            touched_terms_.push_back(it->second);
+            wakeup_.touched_terms.push_back(it->second);
             return {.own = it->second};
         }
         if (info->singleton_elsewhere) {

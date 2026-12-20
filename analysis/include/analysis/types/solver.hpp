@@ -24,12 +24,10 @@
 
 #include "analysis/types/constraint.hpp"
 #include "analysis/types/term.hpp"
+#include "analysis/types/wakeup.hpp"
 
 #include <cstdint>
-#include <functional>
 #include <optional>
-#include <queue>
-#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::types {
@@ -331,9 +329,7 @@ private:
     /// Registers `index` on every variable `t` reaches, bound or not; with
     /// `shape_only`, on those that give `t` its shape (subject()) only.
     void watch_term(TermId t, std::uint32_t index, bool shape_only = false);
-    /// (index, parking): a parked constraint, as a watch names it.
-    using Watchers = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
-    void wake(Watchers& watchers);
+    void wake(Wakeup::Watchers& watchers);
     /// The decision being tried looked for `member` in a class or a table.
     void searched_class(Sym klass, Sym member);
     void searched_table(std::uint32_t table, Sym member);
@@ -422,41 +418,7 @@ private:
     std::vector<TermId> call_args_;
     std::vector<std::uint32_t> equalities_;
 
-    /// Where each constraint of the log stands (wakeup.cpp).
-    /// A check is a flow decided as a check only: it unifies once its sides
-    /// share a shape. Parked: until something it watches changes.
-    enum class State : std::uint8_t { done, ready, parked, check_ready, check_parked };
-
-    std::vector<State> state_;
-    /// Per constraint: times parked. A watch names its parking: one left
-    /// behind by an earlier parking never wakes it.
-    std::vector<std::uint32_t> parks_;
-    /// Per check: the order it became one in, which is the order checks are tried.
-    FlatMap<std::uint32_t, std::uint32_t> check_order_;
-    std::uint32_t checks_made_ = 0;
-    /// Ready constraints, smallest index first.
-    std::priority_queue<std::uint32_t, std::vector<std::uint32_t>, std::greater<>> ready_;
-    /// Ready checks: (order, index), first made first.
-    using Ranked = std::pair<std::uint32_t, std::uint32_t>;
-    std::priority_queue<Ranked, std::vector<Ranked>, std::greater<>> ready_checks_;
-    /// What parked constraints watch: a root, a class, a member, a field.
-    FlatMap<VarId, Watchers> var_watch_;
-    FlatMap<Sym, Watchers> class_watch_;
-    FlatMap<std::uint64_t, Watchers> member_watch_;
-    FlatMap<std::uint64_t, Watchers> field_watch_;
-    /// What the decision being tried searched: what it waits on if it waits.
-    std::vector<Sym> touched_classes_;
-    std::vector<std::uint64_t> touched_members_;
-    std::vector<std::uint64_t> touched_fields_;
-    std::vector<TermId> touched_terms_;
-    /// Waiting flows a stuck solve may still force: those whose slot was a
-    /// variable when last looked at. A slot with a shape never loses it.
-    std::vector<std::uint32_t> open_flows_;
-    /// Waiting constraints not lowered yet, and those lowered at each level.
-    std::vector<std::uint32_t> unlowered_;
-    std::vector<std::vector<std::uint32_t>> lowered_;
-    std::vector<TermId> watch_stack_; // scratch for watch_term
-    FlatSet<TermId> watch_seen_;
+    Wakeup wakeup_;
     /// Poisoned roots: one term per shape the class met.
     FlatMap<VarId, std::vector<TermId>> shapes_;
     std::vector<TypeError> errors_;

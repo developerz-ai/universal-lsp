@@ -20,12 +20,14 @@
 
 namespace ulsp::analysis::types {
 
+using State = Wakeup::State;
+
 std::uint32_t Solver::add(Constraint constraint) {
     const auto index = static_cast<std::uint32_t>(log_.size());
     const auto kind = constraint.kind;
     log_.push_back(constraint);
-    state_.push_back(State::done);
-    parks_.push_back(0);
+    wakeup_.state.push_back(State::done);
+    wakeup_.parks.push_back(0);
     if (exhausted_) {
         return index;
     }
@@ -33,11 +35,11 @@ std::uint32_t Solver::add(Constraint constraint) {
         equalities_.push_back(index);
         return index;
     }
-    state_[index] = State::ready;
-    ready_.push(index);
-    unlowered_.push_back(index);
+    wakeup_.state[index] = State::ready;
+    wakeup_.ready.push(index);
+    wakeup_.unlowered.push_back(index);
     if (kind == ConstraintKind::flows) {
-        open_flows_.push_back(index);
+        wakeup_.open_flows.push_back(index);
     }
     return index;
 }
@@ -48,7 +50,7 @@ ClassInfo& Solver::klass(Sym name) {
 }
 
 bool Solver::waiting(std::uint32_t index) const {
-    return state_[index] == State::ready || state_[index] == State::parked;
+    return wakeup_.state[index] == State::ready || wakeup_.state[index] == State::parked;
 }
 
 std::vector<std::uint32_t> Solver::undecided() const {
@@ -70,10 +72,10 @@ bool Solver::run_pass() {
     std::vector<std::uint32_t> later;
     bool moved = false;
     std::uint32_t next = 0; // the smallest index this pass may still try
-    while (!ready_.empty() && !exhausted_) {
-        const auto i = ready_.top();
-        ready_.pop();
-        if (state_[i] != State::ready) {
+    while (!wakeup_.ready.empty() && !exhausted_) {
+        const auto i = wakeup_.ready.top();
+        wakeup_.ready.pop();
+        if (wakeup_.state[i] != State::ready) {
             continue; // forced while it was queued
         }
         if (i < next || i >= end) {
@@ -81,35 +83,35 @@ bool Solver::run_pass() {
             continue;
         }
         next = i + 1;
-        touched_classes_.clear();
-        touched_members_.clear();
-        touched_fields_.clear();
-        touched_terms_.clear();
+        wakeup_.touched_classes.clear();
+        wakeup_.touched_members.clear();
+        wakeup_.touched_fields.clear();
+        wakeup_.touched_terms.clear();
         if (!try_waiting(i)) {
             park(i);
             continue;
         }
-        if (state_[i] == State::ready) {
-            state_[i] = State::done;
+        if (wakeup_.state[i] == State::ready) {
+            wakeup_.state[i] = State::done;
         }
         moved = true;
     }
     if (!exhausted_) {
         for (const auto i : later) {
-            ready_.push(i);
+            wakeup_.ready.push(i);
         }
     }
     return moved;
 }
 
 bool Solver::run_checks() {
-    std::vector<Ranked> later;
+    std::vector<Wakeup::Ranked> later;
     bool moved = false;
     std::uint32_t next = 0;
-    while (!ready_checks_.empty() && !exhausted_) {
-        const auto [order, i] = ready_checks_.top();
-        ready_checks_.pop();
-        if (state_[i] != State::check_ready) {
+    while (!wakeup_.ready_checks.empty() && !exhausted_) {
+        const auto [order, i] = wakeup_.ready_checks.top();
+        wakeup_.ready_checks.pop();
+        if (wakeup_.state[i] != State::check_ready) {
             continue;
         }
         if (order < next) {
@@ -124,13 +126,13 @@ bool Solver::run_checks() {
             park_check(i);
             continue;
         }
-        state_[i] = State::done;
+        wakeup_.state[i] = State::done;
         unify(log_[i].a, log_[i].b, i);
         moved = true;
     }
     if (!exhausted_) {
         for (const auto& r : later) {
-            ready_checks_.push(r);
+            wakeup_.ready_checks.push(r);
         }
     }
     return moved;
@@ -140,37 +142,37 @@ std::vector<std::uint32_t> Solver::forced_flows() {
     // Every such flow is chosen before any is forced: two values flowing
     // into one slot meet in it, neither wins by being first.
     std::vector<std::uint32_t> forced;
-    for (const auto i : open_flows_) {
+    for (const auto i : wakeup_.open_flows) {
         if (waiting(i) && store_.term(store_.shallow(log_[i].b)).kind == TermKind::var) {
-            state_[i] = State::done;
+            wakeup_.state[i] = State::done;
             forced.push_back(i);
         }
     }
-    open_flows_.clear(); // forced, decided, or a slot with a shape: never forced again
+    wakeup_.open_flows.clear(); // forced, decided, or a slot with a shape: never forced again
     return forced;
 }
 
 void Solver::make_check(std::uint32_t index) {
-    state_[index] = State::check_ready;
-    const auto order = checks_made_++;
-    check_order_.emplace(index, order);
-    ready_checks_.emplace(order, index);
+    wakeup_.state[index] = State::check_ready;
+    const auto order = wakeup_.checks_made++;
+    wakeup_.check_order.emplace(index, order);
+    wakeup_.ready_checks.emplace(order, index);
 }
 
 void Solver::park_check(std::uint32_t index) {
     // A side's shapes are its root's binding, or a poisoned root's shapes.
-    state_[index] = State::check_parked;
-    const auto park = ++parks_[index];
+    wakeup_.state[index] = State::check_parked;
+    const auto park = ++wakeup_.parks[index];
     for (const auto t : {log_[index].a, log_[index].b}) {
         if (const Term& term = store_.term(t); term.kind == TermKind::var) {
-            var_watch_[store_.find(term.name)].emplace_back(index, park);
+            wakeup_.var_watch[store_.find(term.name)].emplace_back(index, park);
         }
     }
 }
 
 void Solver::park(std::uint32_t index) {
-    state_[index] = State::parked;
-    const auto park = ++parks_[index];
+    wakeup_.state[index] = State::parked;
+    const auto park = ++wakeup_.parks[index];
     const auto& c = log_[index];
     if (c.kind == ConstraintKind::member_read || c.kind == ConstraintKind::member_write) {
         watch_term(c.a, index, true); // decided by subject(c.a) alone
@@ -184,40 +186,40 @@ void Solver::park(std::uint32_t index) {
     if (const auto it = signatures_.find(index); it != signatures_.end()) {
         watch_term(it->second, index);
     }
-    for (const auto t : touched_terms_) {
+    for (const auto t : wakeup_.touched_terms) {
         watch_term(t, index);
     }
-    for (const auto k : touched_classes_) {
-        class_watch_[k].emplace_back(index, park);
+    for (const auto k : wakeup_.touched_classes) {
+        wakeup_.class_watch[k].emplace_back(index, park);
     }
-    for (const auto m : touched_members_) {
-        member_watch_[m].emplace_back(index, park);
+    for (const auto m : wakeup_.touched_members) {
+        wakeup_.member_watch[m].emplace_back(index, park);
     }
-    for (const auto f : touched_fields_) {
-        field_watch_[f].emplace_back(index, park);
+    for (const auto f : wakeup_.touched_fields) {
+        wakeup_.field_watch[f].emplace_back(index, park);
     }
 }
 
 void Solver::watch_term(TermId t, std::uint32_t index, bool shape_only) {
-    const auto park = parks_[index];
-    watch_stack_.clear();
-    watch_seen_.clear();
-    watch_stack_.push_back(t);
-    while (!watch_stack_.empty() && step()) {
-        const auto cur = watch_stack_.back();
-        watch_stack_.pop_back();
-        if (!watch_seen_.insert(cur).second) {
+    const auto park = wakeup_.parks[index];
+    wakeup_.watch_stack.clear();
+    wakeup_.watch_seen.clear();
+    wakeup_.watch_stack.push_back(t);
+    while (!wakeup_.watch_stack.empty() && step()) {
+        const auto cur = wakeup_.watch_stack.back();
+        wakeup_.watch_stack.pop_back();
+        if (!wakeup_.watch_seen.insert(cur).second) {
             continue;
         }
         const Term& term = store_.term(cur);
         if (term.kind == TermKind::var) {
             const auto root = store_.find(term.name);
-            auto& watchers = var_watch_[root];
+            auto& watchers = wakeup_.var_watch[root];
             if (watchers.empty() || watchers.back() != std::pair{index, park}) {
                 watchers.emplace_back(index, park);
             }
             if (const auto b = store_.var(root).binding; b != kNoId) {
-                watch_stack_.push_back(b);
+                wakeup_.watch_stack.push_back(b);
             }
             continue;
         }
@@ -225,22 +227,22 @@ void Solver::watch_term(TermId t, std::uint32_t index, bool shape_only) {
             continue;
         }
         for (const auto a : store_.args(cur)) {
-            watch_stack_.push_back(a);
+            wakeup_.watch_stack.push_back(a);
         }
     }
 }
 
-void Solver::wake(Watchers& watchers) {
+void Solver::wake(Wakeup::Watchers& watchers) {
     for (const auto [index, park] : watchers) {
-        if (parks_[index] != park) {
+        if (wakeup_.parks[index] != park) {
             continue; // parked again since, on what it watches now
         }
-        if (state_[index] == State::parked) {
-            state_[index] = State::ready;
-            ready_.push(index);
-        } else if (state_[index] == State::check_parked) {
-            state_[index] = State::check_ready;
-            ready_checks_.emplace(check_order_.at(index), index);
+        if (wakeup_.state[index] == State::parked) {
+            wakeup_.state[index] = State::ready;
+            wakeup_.ready.push(index);
+        } else if (wakeup_.state[index] == State::check_parked) {
+            wakeup_.state[index] = State::check_ready;
+            wakeup_.ready_checks.emplace(wakeup_.check_order.at(index), index);
         }
     }
     watchers.clear();
@@ -268,71 +270,71 @@ take(FlatMap<Key, std::vector<std::pair<std::uint32_t, std::uint32_t>>>& watches
 } // namespace
 
 void Solver::changed(VarId root) {
-    if (!var_watch_.empty()) {
-        auto watchers = take(var_watch_, root);
+    if (!wakeup_.var_watch.empty()) {
+        auto watchers = take(wakeup_.var_watch, root);
         wake(watchers);
     }
 }
 
 void Solver::class_changed(Sym klass) {
-    auto watchers = take(class_watch_, klass);
+    auto watchers = take(wakeup_.class_watch, klass);
     wake(watchers);
 }
 
 void Solver::member_added(Sym klass, Sym member) {
-    auto watchers = take(member_watch_, slot(klass, member));
+    auto watchers = take(wakeup_.member_watch, slot(klass, member));
     wake(watchers);
 }
 
 void Solver::field_added(std::uint32_t table, Sym member) {
-    auto watchers = take(field_watch_, slot(table, member));
+    auto watchers = take(wakeup_.field_watch, slot(table, member));
     wake(watchers);
 }
 
 void Solver::searched_class(Sym klass, Sym member) {
-    touched_classes_.push_back(klass); // its bases, table or self type may change
-    touched_members_.push_back(slot(klass, member));
+    wakeup_.touched_classes.push_back(klass); // its bases, table or self type may change
+    wakeup_.touched_members.push_back(slot(klass, member));
 }
 
 void Solver::searched_table(std::uint32_t table, Sym member) {
-    touched_fields_.push_back(slot(table, member));
+    wakeup_.touched_fields.push_back(slot(table, member));
 }
 
 void Solver::wake_parked() {
-    for (std::uint32_t i = 0; i < state_.size(); ++i) {
-        if (state_[i] == State::parked) {
-            state_[i] = State::ready;
-            ready_.push(i);
+    for (std::uint32_t i = 0; i < wakeup_.state.size(); ++i) {
+        if (wakeup_.state[i] == State::parked) {
+            wakeup_.state[i] = State::ready;
+            wakeup_.ready.push(i);
         }
     }
 }
 
 void Solver::drop_queues() {
     equalities_.clear();
-    ready_ = {};
-    ready_checks_ = {};
-    var_watch_.clear();
-    class_watch_.clear();
-    member_watch_.clear();
-    field_watch_.clear();
-    open_flows_.clear();
-    unlowered_.clear();
-    lowered_.clear();
+    wakeup_.ready = {};
+    wakeup_.ready_checks = {};
+    wakeup_.var_watch.clear();
+    wakeup_.class_watch.clear();
+    wakeup_.member_watch.clear();
+    wakeup_.field_watch.clear();
+    wakeup_.open_flows.clear();
+    wakeup_.unlowered.clear();
+    wakeup_.lowered.clear();
 }
 
 void Solver::lower_waiting_levels() {
     // A constraint lowered at level L reaches no variable deeper than L:
     // a binding lowers what it brings to its variable's level (scan), and a
     // link keeps the shallower. It is lowered again only at a shallower level.
-    auto todo = std::move(unlowered_);
-    unlowered_.clear();
-    for (auto l = lowered_.size(); l > level_ + 1U;) {
+    auto todo = std::move(wakeup_.unlowered);
+    wakeup_.unlowered.clear();
+    for (auto l = wakeup_.lowered.size(); l > level_ + 1U;) {
         --l;
-        todo.insert(todo.end(), lowered_[l].begin(), lowered_[l].end());
-        lowered_[l].clear();
+        todo.insert(todo.end(), wakeup_.lowered[l].begin(), wakeup_.lowered[l].end());
+        wakeup_.lowered[l].clear();
     }
-    if (lowered_.size() <= level_) {
-        lowered_.resize(level_ + 1U);
+    if (wakeup_.lowered.size() <= level_) {
+        wakeup_.lowered.resize(level_ + 1U);
     }
     for (const auto i : todo) {
         if (!waiting(i)) {
@@ -344,7 +346,7 @@ void Solver::lower_waiting_levels() {
         for (std::uint32_t k = 0; k < c.count; ++k) {
             (void)scan(call_args_[c.first + k], level_, kNoId);
         }
-        lowered_[level_].push_back(i);
+        wakeup_.lowered[level_].push_back(i);
     }
 }
 

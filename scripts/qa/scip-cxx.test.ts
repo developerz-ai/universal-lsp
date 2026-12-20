@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from 'bun:test';
 
-import { type GraphNode, ScipText, scoreEdges } from './scip-edges.ts';
+import { scoreEdges } from './scip-edges.ts';
+import { type GraphNode, ScipText } from './scip-text.ts';
 
 const CXX = 'cxx . . $ ';
 

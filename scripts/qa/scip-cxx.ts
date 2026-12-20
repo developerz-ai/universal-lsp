@@ -11,7 +11,7 @@
  *     the source leads to the target, and SCIP's own reference at that name says so too.
  *     The signature hash must agree, so the overload is proven too.
  */
-import type { GraphEdge, GraphNode, Occ, ScipText } from './scip-edges.ts';
+import type { GraphEdge, GraphNode, Occ, ScipText } from './scip-text.ts';
 
 export interface CxxEdge {
   edge: GraphEdge;

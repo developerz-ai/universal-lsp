@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 
 import type { ScipIndex } from './scip-decode.ts';
-import {
-  type GraphEdge,
-  parseGraph,
-  ranked,
-  ScipText,
-  scoreEdges,
-  shortName,
-} from './scip-edges.ts';
+import { ranked, scoreEdges } from './scip-edges.ts';
+import { type GraphEdge, ScipText } from './scip-text.ts';
 
 const ts = new Map([
   ['a.ts', 'export class C {\n  constructor() {}\n}\nexport function f() {}\n'],
@@ -370,17 +364,20 @@ describe('scoreEdges', () => {
     expect(wrong.map((w) => w.example)).toEqual([expect.stringContaining('-> Other::@app')]);
   });
 
-  // hono: `opt?.fetch` on `ClientRequestOptions = { fetch?: … } & (…)`. scip-typescript
-  // makes a member of a type literal a local of its own file, so the reading file names it
-  // with a local of its own that it never defines.
-  it('accepts a type literal member SCIP keeps local to its file, not a local of the reader', () => {
+  // hono: `opt?.fetch` on `opt?: ClientRequestOptions`, `ClientRequestOptions = { fetch?: … }
+  // & (…)`. scip-typescript makes a member of a type literal a local of its own file, so the
+  // reading file names it with a local of its own that it never defines. Only a receiver
+  // declared as the type the member is declared under ties that read to this member.
+  it('accepts a type literal member SCIP keeps local to its file, read on a receiver of its type', () => {
     const source = new Map([
       ['types.ts', 'export type Opts = {\n  fetch?: F\n  init?: I\n} & X\n'],
+      ['other.ts', 'export type OtherOpts = {\n  fetch?: F\n}\n'],
       [
         'use.ts',
         'function go(opt: Opts) {\n  opt.fetch\n}\n' +
           'function own(init: I) {\n  init\n}\n' +
-          'function named(opt: Opts) {\n  opt.fetch\n}\n',
+          'function named(opt: Opts) {\n  opt.fetch\n}\n' +
+          'function bare(opt) {\n  opt.fetch\n}\n',
       ],
     ]);
     const idx: ScipIndex = {
@@ -390,14 +387,28 @@ describe('scoreEdges', () => {
           occ(1, 2, 'local 2', 1, 7),
           occ(2, 2, 'local 3', 1, 6),
         ]),
+        doc('other.ts', [
+          occ(0, 12, 'ts p `other.ts`/OtherOpts#', 1, 21),
+          occ(1, 2, 'local 1', 1, 7),
+        ]),
         doc('use.ts', [
           occ(0, 9, 'ts p `use.ts`/go().', 1, 11),
+          occ(0, 12, 'local 5', 1, 15), // the parameter `opt`
+          occ(0, 17, 'ts p `types.ts`/Opts#', 0, 21),
+          occ(1, 2, 'local 5', 0, 5),
           occ(1, 6, 'local 7', 0, 11), // `fetch`: defined nowhere in use.ts
           occ(3, 9, 'ts p `use.ts`/own().', 1, 12),
           occ(3, 13, 'local 8', 1, 17), // the parameter `init`
           occ(4, 2, 'local 8', 0, 6),
           occ(6, 9, 'ts p `use.ts`/named().', 1, 14),
+          occ(6, 15, 'local 9', 1, 18),
+          occ(6, 20, 'ts p `types.ts`/Opts#', 0, 24),
+          occ(7, 2, 'local 9', 0, 5),
           occ(7, 6, 'ts p `types.ts`/Opts#fetch.', 0, 11),
+          occ(9, 9, 'ts p `use.ts`/bare().', 1, 13),
+          occ(9, 14, 'local 10', 1, 17), // `opt`, of no type SCIP names
+          occ(10, 2, 'local 10', 0, 5),
+          occ(10, 6, 'local 11', 0, 11),
         ]),
       ],
     };
@@ -409,15 +420,25 @@ describe('scoreEdges', () => {
           node(2, 'function', 'go', 'use.ts', 1, 3),
           node(3, 'function', 'own', 'use.ts', 4, 6),
           node(4, 'function', 'named', 'use.ts', 7, 9),
+          node(5, 'field', 'OtherOpts.fetch', 'other.ts', 2),
+          node(6, 'function', 'bare', 'use.ts', 10, 12),
         ].map((n) => [n.id, n]),
       ),
-      edges: [edge(2, 0, 'reads'), edge(3, 1, 'reads'), edge(4, 0, 'reads')],
+      edges: [
+        edge(2, 0, 'reads'),
+        edge(2, 5, 'reads'),
+        edge(3, 1, 'reads'),
+        edge(4, 0, 'reads'),
+        edge(6, 0, 'reads'),
+      ],
     };
     const { scores, wrong } = scoreEdges(g, new ScipText(idx, 'utf-16', source));
     expect(scores.certain.adjustments.local_member).toBe(1);
     expect(wrong.map((w) => w.example)).toEqual([
+      expect.stringContaining('go -> OtherOpts.fetch'),
       expect.stringContaining('own -> Opts.init'),
       expect.stringContaining('named -> Opts.fetch'),
+      expect.stringContaining('bare -> Opts.fetch'),
     ]);
   });
 
@@ -449,43 +470,12 @@ describe('scoreEdges', () => {
     expect([...scip.symbolsOf(node(3, 'parameter', 'ready', 'r.ts', 1))]).toEqual(['ts p ready.']);
     expect(scoreEdges(g, scip).scores.certain.raw).toEqual({ judged: 2, right: 1, precision: 0.5 });
   });
-
-  it('finds the occurrences of a span however the index orders them', () => {
-    const lines = [7, 2, 4, 2, 0, 5, 3];
-    const idx = {
-      documents: [
-        doc(
-          'a.ts',
-          lines.map((l, i) => occ(l, 0, `s${i}`)),
-        ),
-      ],
-    };
-    const scip = new ScipText(idx, 'utf-16', new Map([['a.ts', '\n'.repeat(8)]]));
-    const at = (from: number, to: number) =>
-      scip.inside(node(0, 'function', 'f', 'a.ts', from, to)).map((o) => o.line);
-    expect(at(3, 5)).toEqual([2, 2, 3, 4]);
-    expect(at(1, 1)).toEqual([0]);
-    expect(at(2, 2)).toEqual([]);
-    expect(at(8, 99)).toEqual([7]);
-    expect(scip.inside(node(0, 'file', '', 'a.ts', 0, 0))).toHaveLength(lines.length);
-  });
-
-  it('splits each source once, however often its lines are read', () => {
-    const scip = new ScipText(index, 'utf-16', ts);
-    expect(scip.lines('a.ts')).toBe(scip.lines('a.ts'));
-  });
 });
 
-it('reads nodes and edges from the JSONL export and ranks causes by count', () => {
-  const g = parseGraph(
-    `${JSON.stringify({ type: 'node', ...nodes[0] })}\n${JSON.stringify({ type: 'edge', ...edge(0, 1) })}\n`,
-  );
-  expect(g.nodes.get(0)?.name).toBe('C');
-  expect(g.edges).toHaveLength(1);
+it('ranks causes by count', () => {
   const rows = ['x', 'y', 'y'].map((cause, i) => ({ cause, example: `e${i}` }));
   expect(ranked(rows, 1)).toEqual([
     { cause: 'y', count: 2, examples: ['e1'] },
     { cause: 'x', count: 1, examples: ['e0'] },
   ]);
-  expect([shortName('A::b'), shortName('A.b'), shortName('b')]).toEqual(['b', 'b', 'b']);
 });

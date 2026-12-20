@@ -9,7 +9,9 @@
 #include "routes.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <memory>
 #include <optional>
 #include <ranges>
 #include <unordered_map>
@@ -28,6 +30,32 @@ constexpr int kDeepest = 64;
 /// lines; the pairings past the bound give no route.
 constexpr int kMostReads = 64;
 
+/// A scope's `only:` / `except:`, read once for every resource in it: each
+/// absent (no node), unreadable (a node, no words) or a list.
+struct Filters {
+    TSNode only{};
+    TSNode except{};
+    std::optional<std::vector<std::string>> only_words;
+    std::optional<std::vector<std::string>> except_words;
+};
+
+/// Of a filter's words, those that name a resource's route (and `none`):
+/// Rails ignores the rest, and a list cut to them costs each resource at most
+/// eight reads, however long the list is written.
+std::optional<std::vector<std::string>> actions_of(std::optional<std::vector<std::string>> words) {
+    constexpr std::array<std::string_view, 8> kActions{"index", "show",   "new",     "create",
+                                                       "edit",  "update", "destroy", "none"};
+    if (words) {
+        std::erase_if(*words, [&](const std::string& w) {
+            return std::ranges::find(kActions, w) == kActions.end();
+        });
+        std::ranges::sort(*words);
+        const auto [from, to] = std::ranges::unique(*words);
+        words->erase(from, to);
+    }
+    return words;
+}
+
 /// Where a line is written.
 struct Scope {
     std::string path;
@@ -35,11 +63,12 @@ struct Scope {
     std::string controller; // of a `resources`, or `controller :x do`; or kUnread
     std::string member;     // the path of one of them, in a `resources`
     std::string nested;     // the path of what belongs to one of them
-    std::string bare;       // a shallow member's: the namespaces' paths and `shallow_path:`
+    std::string bare;       // a shallow member's: Rails' shallow_path (kUnread: not known)
     bool shallow = false;   // `shallow: true`: a nested resource's members stand alone
-    TSNode only{};          // a scope's `only:`, for the resources in it that say none
-    TSNode except{};        // a scope's `except:`, the same
-    int depth = 0;          // the scopes this one is in
+    /// A scope's filters, for the resources in it that give none; shared, so a
+    /// scope's list is copied into none of them.
+    std::shared_ptr<const Filters> filters;
+    int depth = 0; // the scopes this one is in
 };
 
 class Reader : RailsWords {
@@ -91,6 +120,17 @@ private:
         } else {
             one.action.clear();
         }
+        if (one.path.find(kUnread) != std::string::npos) {
+            return; // under a `shallow_path:` only running it says
+        }
+        // The bounds compose() keeps, held as they are built: what is past
+        // them is never kept, however many lines a scope repeats it on.
+        const auto bytes = one.method.size() + 1 + one.path.size();
+        if (one.path.size() + 1 > kLongestRoutePath || kept_ + bytes > kMostRouteBytes) {
+            cut_ = true;
+            return;
+        }
+        kept_ += bytes;
         const auto list = field(call, "arguments");
         RawRoute route;
         route.node = ts_node_is_null(list) ? call : list;
@@ -230,10 +270,19 @@ private:
         // Its own `only:` or `except:`, or else the scope's around it.
         const bool own =
             !ts_node_is_null(option(args, "only")) || !ts_node_is_null(option(args, "except"));
-        const auto only_node = own ? option(args, "only") : in.only;
-        const auto except_node = own ? option(args, "except") : in.except;
-        const auto only = words(only_node);
-        const auto except = words(except_node);
+        Filters mine;
+        if (own) {
+            mine.only = option(args, "only");
+            mine.except = option(args, "except");
+            mine.only_words = actions_of(words(mine.only));
+            mine.except_words = actions_of(words(mine.except));
+        }
+        const Filters none_given;
+        const auto& filters = own ? mine : in.filters ? *in.filters : none_given;
+        const auto only_node = filters.only;
+        const auto except_node = filters.except;
+        const auto& only = filters.only_words;
+        const auto& except = filters.except_words;
         // `only: []`, `only: :none`: what is nested in it, and no route of its own.
         // `only: ACTIONS`: which routes are its own only running it says.
         const bool none =
@@ -310,9 +359,6 @@ private:
         }
         auto module = given(args, "module");
         const auto shallow_path = given(args, "shallow_path");
-        if (shallow_path == kUnread) {
-            return;
-        }
         if (name == "namespace") {
             path = path ? path : first;
             module = module ? module : first;
@@ -326,17 +372,25 @@ private:
         }
         const auto base = in.member.empty() || in.path == in.member ? in.path : in.nested;
         there.path = path && !path->empty() ? join_paths(base, *path) : base;
-        // Rails' shallow_scope: a namespace's path, and `shallow_path:`; a scope's
-        // path is no shallow member's.
+        // Rails' shallow_path: its own `shallow_path:`, else its path, but a
+        // scope's path only outside a resource (Mapper#scope: `unless
+        // nested_scope?`); a namespace's always. Unread, it is kUnread, and a
+        // shallow member under it is served nowhere known (serve()).
+        const auto shallow_own = shallow_path ? shallow_path
+                                 : path && (name == "namespace" || in.member.empty())
+                                     ? path
+                                     : std::nullopt;
         there.bare =
-            name == "namespace" && path && !path->empty() ? join_paths(in.bare, *path) : in.bare;
-        there.bare = shallow_path ? join_paths(there.bare, *shallow_path) : there.bare;
+            shallow_own && !shallow_own->empty() ? join_paths(in.bare, *shallow_own) : in.bare;
         if (name == "scope") {
             const auto only = option(args, "only");
             const auto except = option(args, "except");
             if (!ts_node_is_null(only) || !ts_node_is_null(except)) {
-                there.only = only;
-                there.except = except;
+                there.filters = std::make_shared<const Filters>(
+                    Filters{.only = only,
+                            .except = except,
+                            .only_words = actions_of(words(only)),
+                            .except_words = actions_of(words(except))});
             }
         }
         there.member.clear();
@@ -350,7 +404,10 @@ private:
         if (ts_node_is_null(body)) {
             return;
         }
-        if (there.depth == kDeepest || ++reads_[ts_node_start_byte(body)] > kMostReads) {
+        // A path past the longest a route may have makes every route under it
+        // longer still: none is built, however many lines repeat it.
+        if (there.depth == kDeepest || there.path.size() + 1 > kLongestRoutePath ||
+            ++reads_[ts_node_start_byte(body)] > kMostReads) {
             cut_ = true; // what it nests is not read: the file's routes are partial
             return;
         }
@@ -371,6 +428,7 @@ private:
     std::vector<Line> stack_;                      // what is still to read, the next on top
     std::vector<Line> bodies_;                     // what the call just read nests, in order
     std::unordered_map<std::uint32_t, int> reads_; // by a block's start: the times it was read
+    std::size_t kept_ = 0;                         // the bytes of the paths in out_
     bool cut_ = false;
 };
 

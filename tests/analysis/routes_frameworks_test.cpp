@@ -61,8 +61,17 @@ TEST(RouteFrameworks, RailsScopedOnlyReachesItsResources) {
               "POST /pins\n");
 }
 
-// Shallow members go under the namespaces and `shallow_path`, never a plain
-// scope's path (Rails' shallow_scope).
+// Shallow members go under Rails' shallow_path: a scope's own
+// `shallow_path:`, else its path (a namespace's, or a scope's outside a
+// resource). One only running it says hides those members alone.
+// A comment before a scope's first argument is no argument: `scope(\n #
+// admin\n '/admin')` is the `/admin` scope.
+TEST(RouteFrameworks, RailsReadsPastACommentInTheArguments) {
+    EXPECT_EQ(served({{"config/routes.rb", draw("  scope(\n    # admin\n    '/admin'\n  ) do\n"
+                                                "    get '/x', to: 'pages#x'\n  end\n")}}),
+              "GET /admin/x\n");
+}
+
 TEST(RouteFrameworks, RailsShallowPathIsItsOwn) {
     EXPECT_EQ(
         served({{"config/routes.rb",
@@ -71,8 +80,17 @@ TEST(RouteFrameworks, RailsShallowPathIsItsOwn) {
                       "      resources :comments, shallow: true, only: :show\n"
                       "    end\n  end\n"
                       "  scope '/api' do\n    resources :boards, only: [] do\n"
-                      "      resources :pins, shallow: true, only: :show\n    end\n  end\n")}}),
-        "GET /pins/:id\nGET /short/comments/:id\n");
+                      "      resources :pins, shallow: true, only: :show\n    end\n  end\n"
+                      "  scope '/v2', shallow_path: 'flat' do\n    resources :lists, only: [] do\n"
+                      "      resources :cards, shallow: true, only: [:index, :show]\n"
+                      "    end\n  end\n"
+                      "  scope shallow_path: prefix do\n"
+                      "    get '/health', to: 'pages#health'\n"
+                      "    resources :books, only: [] do\n"
+                      "      resources :pages, shallow: true, only: [:index, :show]\n"
+                      "    end\n  end\n")}}),
+        "GET /api/pins/:id\nGET /books/:book_id/pages\nGET /flat/cards/:id\nGET /health\n"
+        "GET /short/comments/:id\nGET /v2/lists/:list_id/cards\n");
 }
 
 TEST(RouteFrameworks, RailsIrregularNamesAreRailsOwn) {

@@ -296,7 +296,9 @@
       (scoped_identifier name: (identifier) @_r)
     ] (#eq? @_r "route")
     arguments: (token_tree
-      (identifier) @_k (#eq? @_k "method") . "=" . (string_literal) @route.method))) @route.part
+      (identifier) @_k (#eq? @_k "method")
+      . [(line_comment) (block_comment)]* . "="
+      . [(line_comment) (block_comment)]* . (string_literal) @route.method))) @route.part
 (call_expression
   function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments

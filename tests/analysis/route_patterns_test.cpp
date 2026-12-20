@@ -164,6 +164,7 @@ TEST(RoutePatterns, ACommentInAnAttributeHidesNoRoute) {
     text.need("[get (\"/");
     EXPECT_TRUE(text.found_in("#[get /* outer /* inner */ outer */ (\"/x\")] fn x() {}"));
     EXPECT_TRUE(text.found_in("#[/* note */ get(\"/x\")] async fn x() {}"));
+    EXPECT_TRUE(text.found_in("#[/* outer /* inner */ outer */ get(\"/x\")] async fn show() {}"));
     EXPECT_TRUE(text.found_in("#[ /* a */ /* b */\n get(\"/x\")] fn x() {}"));
     EXPECT_FALSE(text.found_in("/* [ */ get(\"/x\")"));
     EXPECT_TRUE(text.found_in("#[/*" + std::string(4096, 'x') + "*/ get(\"/x\")] fn x() {}"));

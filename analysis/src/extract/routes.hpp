@@ -31,6 +31,12 @@ namespace ulsp::analysis::extract::detail {
 /// with its lines; the combinations past the bound give no route.
 inline constexpr std::size_t kMostPrefixes = 16;
 
+/// The longest path a route may have: one past it is not built.
+inline constexpr std::size_t kLongestRoutePath = 2048;
+
+/// What one file's route names may take, in bytes: past it, no more are built.
+inline constexpr std::size_t kMostRouteBytes = std::size_t{1} << 20;
+
 /// One method and path, and the action that serves it when a name says so.
 struct ServedPath {
     std::string method{};
@@ -88,7 +94,9 @@ public:
     /// The `@definition.route` and `@route.*` captures of one match.
     void add(const parse::CompiledQuery& query, const parse::Match& match);
 
-    bool empty() const { return routes_.empty(); }
+    /// None to compose: no route, and no bound has cut one (a file whose
+    /// every route was cut still says it is partial).
+    bool empty() const { return routes_.empty() && !partial_; }
 
     /// Some route is registered on a router this file may name by a variable.
     bool names_routers() const;

@@ -11,13 +11,18 @@ namespace {
 using ulsp::analysis::test::served;
 
 TEST(RouteMore, AspNetRouteAloneOnAnActionTakesEveryMethod) {
-    EXPECT_EQ(served({{"C.cs", "[Route(\"api\")]\npublic class HealthController {\n"
-                               "  [Route(\"health\")] public void Check() {}\n"
-                               "  [Route(\"/root\")] public void Root() {}\n"
-                               "  [HttpGet] [Route(\"both\")] public void Both() {}\n}\n"}}),
-              "ANY /api/health -> C.cs:HealthController.Check\n"
-              "ANY /root -> C.cs:HealthController.Root\n"
-              "GET /api/both -> C.cs:HealthController.Both\n");
+    EXPECT_EQ(
+        served({{"C.cs", "[Route(\"api\")]\npublic class HealthController {\n"
+                         "  [Route(\"health\")] public void Check() {}\n"
+                         "  [Route(\"/root\")] public void Root() {}\n"
+                         "  [HttpGet] [Route(\"both\")] public void Both() {}\n"
+                         "  [Route(\"one\"), HttpPost] public void One() {}\n"
+                         "  [Route(\"logs\")] public void Logs() { Log(\"[HttpGet]\"); }\n}\n"}}),
+        "ANY /api/health -> C.cs:HealthController.Check\n"
+        "ANY /api/logs -> C.cs:HealthController.Logs\n"
+        "ANY /root -> C.cs:HealthController.Root\n"
+        "GET /api/both -> C.cs:HealthController.Both\n"
+        "POST /api/one -> C.cs:HealthController.One\n");
 }
 
 TEST(RouteMore, AspNetControllerTokenInAnActionsTemplate) {
@@ -54,8 +59,10 @@ TEST(RouteMore, DjangoAppendedPatterns) {
 
 TEST(RouteMore, ActixRouteAttributeNamesItsMethods) {
     EXPECT_EQ(served({{"src/main.rs", "#[route(\"/x\", method = \"GET\", method = \"HEAD\")]\n"
-                                      "async fn show() {}\n"}}),
-              "GET|HEAD /x -> src/main.rs:show\n");
+                                      "async fn show() {}\n"
+                                      "#[route(\"/y\", method /* a */ = /* b */ \"POST\")]\n"
+                                      "async fn make() {}\n"}}),
+              "GET|HEAD /x -> src/main.rs:show\nPOST /y -> src/main.rs:make\n");
 }
 
 // `api` is what an HTTP client is called as often as a router (`const api =

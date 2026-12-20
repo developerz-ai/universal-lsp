@@ -102,14 +102,14 @@
   (attribute_argument_list
     . (comment)* . (attribute_argument
       (string_literal) @route.path.whole (#match? @route.path.whole "^.~?/")))) @route.part
-; An action with [Route("x")] and no verb: every method.
+; An action with [Route("x")]: every method, unless a verb attribute says
+; which (Routes::merge drops this one then).
 ((method_declaration
   (attribute_list
     (attribute
       name: (identifier) @_r (#eq? @_r "Route")
       (attribute_argument_list . (comment)* . (attribute_argument (string_literal) @route.path)))
     @definition.route)) @route.handler
-  (#not-match? @route.handler "[\\[,]\\s*Http(Get|Post|Put|Patch|Delete|Head|Options)\\b")
   (#set! route.tokens)
   (#set! route.text "Route"))
 (attribute

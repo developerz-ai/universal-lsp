@@ -22,12 +22,6 @@ std::uint32_t width(Span s) {
     return s.end - s.begin;
 }
 
-/// The longest path a route may have: one past it is not built.
-constexpr std::size_t kLongestRoutePath = 2048;
-
-/// What one file's route names may take, in bytes: past it, no more are built.
-constexpr std::size_t kMostRouteBytes = std::size_t{1} << 20;
-
 } // namespace
 
 void fill_token(std::string& path, std::string_view token, std::string_view name) {
@@ -200,6 +194,21 @@ void Routes::merge() {
         }
     }
     std::erase_if(out, [](const RawRoute& r) { return !r.declared; });
+    // ASP.NET: a [Route] alone on an action serves every method; beside a verb
+    // attribute it is that verb's path, read as a part of it, not a route.
+    // Decided by the attributes, never by text in the action's body.
+    std::unordered_set<const void*> verbed;
+    for (const auto& r : out) {
+        if (r.tokens && !r.methods.empty()) {
+            for (const auto h : r.handlers) {
+                verbed.insert(h.id);
+            }
+        }
+    }
+    std::erase_if(out, [&](const RawRoute& r) {
+        return r.tokens && r.methods.empty() && r.method.empty() &&
+               std::ranges::any_of(r.handlers, [&](TSNode h) { return verbed.contains(h.id); });
+    });
     for (auto& r : out) {
         for (auto* nodes :
              {&r.paths, &r.methods, &r.only, &r.except, &r.handlers, &r.whole_paths}) {
@@ -362,6 +371,10 @@ void Routes::serve_at(RawRoute& route, std::span<const std::uint32_t> named,
         if (const auto name = controller_token(route)) { // the action's own template
             fill_token(path, "[controller]", *name);
         }
+    }
+    if (path.size() + 1 > kLongestRoutePath) { // its tokens filled, it grew past it
+        partial_ = true;
+        return;
     }
     ServedPath one{.method = method, .path = std::move(path), .controller = {}, .action = {}};
     if (route.resources.empty()) {

@@ -106,6 +106,9 @@ protected:
         Arguments out;
         const auto list = field(call, "arguments");
         for (const TSNode node : parse::named_children(list)) {
+            if (ts_node_is_extra(node)) {
+                continue; // a comment between them is no argument
+            }
             if (type(node) == "pair") {
                 out.pairs.emplace_back(field(node, "key"), field(node, "value"));
             } else {

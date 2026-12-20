@@ -10,6 +10,10 @@
 
 #include <string>
 
+#if defined(__linux__)
+#include <sys/resource.h>
+#endif
+
 namespace {
 
 using namespace ulsp::analysis;
@@ -30,6 +34,17 @@ Counted count(const std::string& language, const std::string& text) {
         }
     }
     return out;
+}
+
+/// The most memory this process has held, in KiB; 0 where it is not read.
+long peak_kib() {
+#if defined(__linux__)
+    rusage usage{};
+    getrusage(RUSAGE_SELF, &usage);
+    return usage.ru_maxrss;
+#else
+    return 0;
+#endif
 }
 
 std::string java_paths(std::size_t n, const std::string& stem) {
@@ -57,18 +72,27 @@ TEST(RouteBudget, ALongPrefixBuildsNoRouteItCannotKeep) {
 }
 
 // Rails builds its routes whole, by its own rules: the same bounds hold for
-// them. A 4 KiB scope over 1,000 routes keeps none; 20,000 short ones keep
-// what fits in the file's bytes.
+// them, as they are built. 60 scopes of 900 bytes each (no line long enough
+// to skip the file as minified) over 16,000 routes would be 860 MiB of paths
+// built and then dropped: none is built. 20,000 short ones keep what fits in the file's bytes.
 TEST(RouteBudget, RailsRoutesKeepTheSameBounds) {
-    std::string text =
-        "Rails.application.routes.draw do\n  scope '/" + std::string(4 * 1024, 's') + "' do\n";
-    for (int i = 0; i < 1'000; ++i) {
+    std::string text = "Rails.application.routes.draw do\n";
+    for (int i = 0; i < 60; ++i) {
+        text += "  scope '/" + std::string(900, 's') + "' do\n";
+    }
+    for (int i = 0; i < 16'000; ++i) {
         text += "    get '/m" + std::to_string(i) + "', to: 'pages#a'\n";
     }
-    text += "  end\nend\n";
+    for (int i = 0; i < 60; ++i) {
+        text += "  end\n";
+    }
+    text += "end\n";
+    const auto before = peak_kib();
     auto c = count("ruby", text);
     EXPECT_EQ(c.routes, 0U);
     EXPECT_TRUE(c.partial);
+    // What was built, not only what was kept: 860 MiB if each path were.
+    EXPECT_LT(peak_kib() - before, 256L * 1024) << "KiB held reading it";
     text = "Rails.application.routes.draw do\n  scope '/" + std::string(1'000, 's') + "' do\n";
     for (int i = 0; i < 20'000; ++i) {
         text += "    get '/m" + std::to_string(i) + "', to: 'pages#a'\n";
@@ -78,6 +102,23 @@ TEST(RouteBudget, RailsRoutesKeepTheSameBounds) {
     EXPECT_GT(c.routes, 0U);
     EXPECT_LE(c.bytes, std::size_t{1} << 20);
     EXPECT_TRUE(c.partial);
+}
+
+// A scope's `only:` of 8,000 names over 8,000 resources: read once and
+// shared, 16,000 words; read again for each resource, 64 million (20 s).
+TEST(RouteBudget, RailsScopeFiltersAreReadOnce) {
+    std::string names;
+    for (int i = 0; i < 8'000; ++i) {
+        names += (i == 0 ? ":a" : ",\n    :a") + std::to_string(i);
+    }
+    std::string text =
+        "Rails.application.routes.draw do\n  scope only: [" + names + ", :show] do\n";
+    for (int i = 0; i < 8'000; ++i) {
+        text += "    resources :r" + std::to_string(i) + "\n";
+    }
+    text += "  end\nend\n";
+    const auto c = count("ruby", text);
+    EXPECT_EQ(c.routes, 8'000U); // each resource's `show`
 }
 
 // 10,000 short paths under a 2 KiB prefix: what the names may take is bounded

@@ -1,6 +1,6 @@
 {
   "corpus": "ripgrep",
-  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; cache ratio and live MB/MLOC re-pinned on a shared 16-core Linux host, 2026-12-09; binary_mb re-pinned from perf.yml run 49055956062 on main, 2026-12-13: #150 adds SQLite, the inline Markdown grammar and the agent features; cache_mb and cache_growth_mb re-pinned from perf.yml on main at c591dd8, 2026-12-13: #173 compressed the cache and only the ratio was re-pinned; cold_init_rss_mb re-pinned 85.5 -> 96 from perf.yml on PR 287, 2026-12-15: deeper extraction (~12k more definitions on django, Tier 3 type columns) raises the cold-index peak; four runs on the branch read 91.9-101.5 (runner noise about +-5); settle_p50_ms re-pinned 4.09 -> 6.25 from perf.yml run 50417037682 on PR 353, 2026-12-19: runner noise, not the change: under callgrind the settle bench (cold index + 5 saves) runs 8.455G instructions on the base and 8.345G with the PR, types::infer 682.8M -> 569.7M, and a local alternating A/B reads the same p50 (base median 12.3 ms, PR 12.0 ms, 13 runs each on a loaded host)",
+  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; cache ratio and live MB/MLOC re-pinned on a shared 16-core Linux host, 2026-12-09; binary_mb re-pinned from perf.yml run 49055956062 on main, 2026-12-13: #150 adds SQLite, the inline Markdown grammar and the agent features; cache_mb and cache_growth_mb re-pinned from perf.yml on main at c591dd8, 2026-12-13: #173 compressed the cache and only the ratio was re-pinned; cold_init_rss_mb re-pinned 85.5 -> 96 from perf.yml on PR 287, 2026-12-15: deeper extraction (~12k more definitions on django, Tier 3 type columns) raises the cold-index peak; four runs on the branch read 91.9-101.5 (runner noise about +-5); settle_p50_ms re-pinned 4.09 -> 6.25 from perf.yml run 50417037682 on PR 353, 2026-12-19: runner noise, not the change: under callgrind the settle bench (cold index + 5 saves) runs 8.455G instructions on the base and 8.345G with the PR, types::infer 682.8M -> 569.7M, and a local alternating A/B reads the same p50 (base median 12.3 ms, PR 12.0 ms, 13 runs each on a loaded host); cold_init_rss_mb, warm_search_rss_mb, answers_anon_mb, noop_sync_ms, warm_search_ms and warm_impact_ms re-pinned down, binary_mb 88.32 -> 93.13, from perf.yml run 50600004457 on PR 353 (on main at 4abd16f3), 2026-12-20: #336 (certain calls, typed receivers, routes) merged with no perf run of its own, so this is the first reading of main plus PR 353, whose own release objects are about 50 KB (the binary growth is #336's); #366's perf runs were within the old values, so the drops come after it, from #336 or PR 353's solver wakeup, not split",
   "metrics": {
     "cache_mb": {
       "value": 1.47,
@@ -19,17 +19,17 @@
       "better": "lower"
     },
     "cold_init_rss_mb": {
-      "value": 96,
+      "value": 70.6,
       "tolerance": 0.15,
       "better": "lower"
     },
     "warm_search_rss_mb": {
-      "value": 44,
+      "value": 18.7,
       "tolerance": 0.15,
       "better": "lower"
     },
     "answers_anon_mb": {
-      "value": 1.9,
+      "value": 1.3,
       "tolerance": 0.2,
       "better": "lower"
     },
@@ -50,19 +50,19 @@
       "better": "lower"
     },
     "noop_sync_ms": {
-      "value": 24.4,
+      "value": 9.9,
       "tolerance": 0.5,
       "better": "lower",
       "target": 200
     },
     "warm_search_ms": {
-      "value": 28.5,
+      "value": 13.5,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "warm_impact_ms": {
-      "value": 27.4,
+      "value": 13.3,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
@@ -79,7 +79,7 @@
       "target": 20
     },
     "binary_mb": {
-      "value": 88.32,
+      "value": 93.13,
       "tolerance": 0.05,
       "better": "lower"
     },

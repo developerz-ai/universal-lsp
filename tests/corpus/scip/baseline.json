@@ -1,5 +1,5 @@
 {
-  "comment": "bin/qa scip <repo> fails when a metric drops more than one point below these, when the index covers other documents than `coverage` records (absent: exactly the scope), or when the row is null: no run is recorded yet, reported as \"no baseline\". It gates only a run that scored the same number of references as `refs`. Every run prints the entry to record. `certain` is certain-edge precision, the plan's >= 0.95 target, raw and adjusted (rules: scripts/qa/scip-edges.ts ADJUSTMENTS); once a row's adjusted number meets 0.95 it may not fall under it again. hono, rack, chi and fmt measured 2026-12-13 on a Linux x64 release build of feat/plan-101-depth e23cad4; fastapi is unchanged there. chi omits 19 documents (the _examples files and path_value_fallback.go), fmt one (include/fmt/core.h). fmt meets 0.95 adjusted only, not raw. ripgrep measured 2026-12-16 on nightly 49778201697 (main e43d020, Linux x64 release build): one document omitted (crates/globset/src/serde_impl.rs). Its raw number fell from 0.988 to 0.965 when PRs #287 and #288 added Rust type inference (3243 to 4315 judged edges): 105 of the 148 edges raw counts wrong are `impl Trait for Type`, right edges SCIP records outside the type's own lines, which `adjusted` accepts by that line. javapoet measured 2026-12-14 on nightly 49373680047 (a08983fc, Linux x64 release build): all 17 documents in scope. fastapi definitions.recall: nightly 49010035947 (main, cc2cbc2) matched 1963 of 2410 (81.5%); this build matches 371 (15.4%), because PR #230 took Python parameters out of the symbol table, so documentSymbol no longer lists them and all 1592 parameter definitions in the truth are misses (by kind, every other recall is unchanged). The truth set still holds them. References to parameters still resolve (78.5% recall, 100% precision). javapoet references and certain raised 2026-12-20 on a Linux x64 dev build of batch2/csprops, when Java field reads (`p.x`) became references (#386). fmt definitions and references raised 2026-12-20 to a dev build of main 7a677d1d (the same with batch 2 on top); its certain numbers were left: 0.933 raw and 0.964 adjusted there, within a point of the floor. Raise after a real improvement; lower only with a reason in the PR.",
+  "comment": "bin/qa scip <repo> fails when a metric drops more than one point below these, when the index covers other documents than `coverage` records (absent: exactly the scope), or when the row is null: no run is recorded yet, reported as \"no baseline\". It gates only a run that scored the same number of references as `refs`. Every run prints the entry to record. `certain` is certain-edge precision, the plan's >= 0.95 target, raw and adjusted (rules: scripts/qa/scip-edges.ts ADJUSTMENTS); once a row's adjusted number meets 0.95 it may not fall under it again. hono, rack, chi and fmt measured 2026-12-13 on a Linux x64 release build of feat/plan-101-depth e23cad4; fastapi is unchanged there. chi omits 19 documents (the _examples files and path_value_fallback.go), fmt one (include/fmt/core.h). fmt meets 0.95 adjusted only, not raw. ripgrep measured 2026-12-16 on nightly 49778201697 (main e43d020, Linux x64 release build): one document omitted (crates/globset/src/serde_impl.rs). Its raw number fell from 0.988 to 0.965 when PRs #287 and #288 added Rust type inference (3243 to 4315 judged edges): 105 of the 148 edges raw counts wrong are `impl Trait for Type`, right edges SCIP records outside the type's own lines, which `adjusted` accepts by that line. javapoet measured 2026-12-14 on nightly 49373680047 (a08983fc, Linux x64 release build): all 17 documents in scope. fastapi definitions.recall: nightly 49010035947 (main, cc2cbc2) matched 1963 of 2410 (81.5%); this build matches 371 (15.4%), because PR #230 took Python parameters out of the symbol table, so documentSymbol no longer lists them and all 1592 parameter definitions in the truth are misses (by kind, every other recall is unchanged). The truth set still holds them. References to parameters still resolve (78.5% recall, 100% precision). hono re-measured 2026-12-20 on main 7a677d1 (Linux x64 dev build): definitions.precision fell from 0.536 to 0.488 when PR #336 made a route a definition (ADR 0022), so documentSymbol lists 459 `METHOD /path` routes, every one a Hono `app.get('/x', handler)` in a src test file; SCIP has no symbol for a route. Without them it is 0.539 (2389 of 4429); recall rose from 0.487 to 0.494. javapoet references and certain raised 2026-12-20 on a Linux x64 dev build of batch2/csprops, when Java field reads (`p.x`) became references (#386). fmt definitions and references raised 2026-12-20 to a dev build of main 7a677d1d (the same with batch 2 on top); its certain numbers were left: 0.933 raw and 0.964 adjusted there, within a point of the floor. Raise after a real improvement; lower only with a reason in the PR.",
   "fastapi": {
     "refs": 2000,
     "definitions": {
@@ -37,16 +37,16 @@
   "hono": {
     "refs": 2000,
     "definitions": {
-      "recall": 0.487,
-      "precision": 0.536
+      "recall": 0.494,
+      "precision": 0.488
     },
     "references": {
       "recall": 0.68,
-      "precision": 0.786
+      "precision": 0.785
     },
     "certain": {
-      "raw": 0.987,
-      "adjusted": 0.997
+      "raw": 0.989,
+      "adjusted": 0.998
     }
   },
   "rack": {

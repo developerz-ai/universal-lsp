@@ -29,6 +29,7 @@ add_library(ulsp_analysis STATIC
     src/extract/route_routers.cpp
     src/extract/routes.cpp
     src/extract/collector_routes.cpp
+    src/extract/csharp_records.cpp
     src/extract/def_attributes.cpp
     src/extract/facts_cache.cpp
     src/extract/facts_dump.cpp

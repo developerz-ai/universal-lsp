@@ -47,6 +47,7 @@ constexpr std::array kModifiers{
     std::pair{modifier::relocated, std::string_view{"path"}},
     std::pair{modifier::receiver, std::string_view{"receiver"}},
     std::pair{modifier::beside, std::string_view{"beside"}},
+    std::pair{modifier::handed, std::string_view{"handed"}},
 };
 
 } // namespace
@@ -79,6 +80,8 @@ std::string_view to_string(Visibility visibility) noexcept {
         return "private";
     case Visibility::internal:
         return "internal";
+    case Visibility::package:
+        return "package";
     case Visibility::file:
         return "file";
     case Visibility::global:

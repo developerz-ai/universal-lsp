@@ -126,6 +126,7 @@
 
 namespace ulsp::analysis::extract {
 
+/// `package`: visible in the package it is declared in (Swift `package`).
 /// `file`: visible in its own file only (internal linkage), set by a
 /// `@scope.file` capture; `global`: in every file without an import, set by
 /// `@scope.global`. Neither comes from a keyword rule.
@@ -135,6 +136,7 @@ enum class Visibility : std::uint8_t {
     protected_,
     private_,
     internal,
+    package,
     file,
     global
 };
@@ -165,6 +167,10 @@ inline constexpr std::uint16_t receiver = 1U << (count + 2U);
 /// A `relocated` Rust module whose `#[path]` names the file of its name
 /// (`a.rs`, `a/mod.rs`): that file, where the path is read from the module's directory.
 inline constexpr std::uint16_t beside = 1U << (count + 3U);
+/// A C# record parameter handed to a base this file does not show whole
+/// (`record Item(int Id) : Base(Id)`, `Base` elsewhere): the record's property
+/// unless a base has a member of its name. The resolver decides; extraction sets it.
+inline constexpr std::uint16_t handed = 1U << (count + 4U);
 } // namespace modifier
 
 /// A token in a definition's head (before its name) that sets visibility or modifiers.

@@ -64,4 +64,20 @@ TEST(ScopeWalks, ManyImportsInAPythonFunctionReadItsDeclarationsOnce) {
     EXPECT_LT(took, std::chrono::seconds{5});
 }
 
+// C# records that hand a parameter to one base ask about that base once each,
+// not by a walk over every sibling record (a file of N records was N^2 visits:
+// 8 000 of them, seconds). Linear, it is a fraction of a second.
+TEST(ScopeWalks, ManyCSharpRecordsHandingToOneBaseFindItWithoutAWalkEach) {
+    std::string text = "record Base(int Key);\n";
+    constexpr int kRecords = 8'000;
+    for (int i = 0; i < kRecords; ++i) {
+        text += "record R" + std::to_string(i) + "(int Id) : Base(Id);\n";
+    }
+    const auto start = std::chrono::steady_clock::now();
+    const auto facts = test::extract("csharp", text);
+    const auto took = std::chrono::steady_clock::now() - start;
+    EXPECT_NE(test::find_def(facts, "R7999.Id"), extract::kNone);
+    EXPECT_LT(took, std::chrono::seconds{2});
+}
+
 } // namespace

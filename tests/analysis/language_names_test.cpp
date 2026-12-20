@@ -450,17 +450,28 @@ TEST(CSharpNames, AParameterHandedToTheBaseIsTheBasesProperty) {
 }
 
 TEST(CSharpNames, ABaseSeenWithoutThePropertyLeavesItToTheRecord) {
-    const auto has = [](const std::string& base) {
+    // "own", "handed" (the resolver asks the base) or "none".
+    const auto property = [](const std::string& base) -> std::string {
         const auto facts = test::extract("csharp", base + "\nrecord Item(int Id) : Base(Id);\n");
-        return test::find_def(facts, "Item.Id") != extract::kNone;
+        const auto id = test::find_def(facts, "Item.Id");
+        if (id == extract::kNone) {
+            return "none";
+        }
+        return (facts.defs.modifiers[id] & extract::modifier::handed) != 0 ? "handed" : "own";
     };
-    EXPECT_TRUE(has("record Base(int Key);"));
-    EXPECT_TRUE(has("record Base(int Key) { public int Other { get; } }"));
+    EXPECT_EQ(property("record Base(int Key);"), "own");
+    EXPECT_EQ(property("record Base(int Key) { public int Other { get; } }"), "own");
+    for (const std::string has :
+         {"record Base(int Id);", "record Base(int Key) { public int Id { get; } }"}) {
+        EXPECT_EQ(property(has), "none") << has;
+    }
+    // Not seen whole here: another file, a base of its own, another part,
+    // a record nested out of sight, two of the name.
     for (const std::string unproven :
-         {"", "record Base(int Id);", "record Base(int Key) { public int Id { get; } }",
-          "record Base(int Key) : Root(Key);", "partial record Base(int Key);",
-          "class Outer { record Base(int Key); }"}) {
-        EXPECT_FALSE(has(unproven)) << unproven;
+         {"", "record Base(int Key) : Root(Key);", "partial record Base(int Key);",
+          "class Outer { record Base(int Key); }",
+          "namespace A { record Base(int Key); }\nnamespace B { record Base(int Key); }"}) {
+        EXPECT_EQ(property(unproven), "handed") << unproven;
     }
 }
 

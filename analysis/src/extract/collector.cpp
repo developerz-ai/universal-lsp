@@ -57,8 +57,8 @@ RefContext class_ref_context(TSNode node) {
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
       imports_(scratch), tests_(scratch), literals_(scratch), routes_(source), skips_(scratch),
-      other_self_(scratch), maybe_local_(scratch), hidden_(scratch), file_scopes_(scratch),
-      global_scopes_(scratch) {}
+      other_self_(scratch), maybe_local_(scratch), hidden_(scratch), csharp_records_(scratch),
+      file_scopes_(scratch), global_scopes_(scratch) {}
 
 void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
@@ -207,14 +207,17 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     // Error recovery inserts zero-width MISSING nodes (`= None` gets a MISSING
     // identifier as its target): an empty name is neither a definition nor a
     // use, and a nameless definition has no key.
-    if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name) &&
-        !record_property_elsewhere(def, name, source_)) {
-        defs_.push_back({def_role.def_kind, def, name, qualifier, qualifier_more, doc, &rules,
-                         from_rules, absolute, prefix, targets, def_role.label == ".section",
-                         def_role.label == ".member", false, name_at, def_role.label == ".setter",
-                         name_arguments, qualifier_at});
-        defs_.back().extension = extension;
-        defs_.back().receiver = receiver;
+    if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name)) {
+        if (const auto parameter = csharp_records_.classify(def, name, source_);
+            parameter != RecordParameter::elsewhere) {
+            defs_.push_back({def_role.def_kind, def, name, qualifier, qualifier_more, doc, &rules,
+                             from_rules, absolute, prefix, targets, def_role.label == ".section",
+                             def_role.label == ".member", false, name_at,
+                             def_role.label == ".setter", name_arguments, qualifier_at});
+            defs_.back().handed = parameter == RecordParameter::handed;
+            defs_.back().extension = extension;
+            defs_.back().receiver = receiver;
+        }
     }
     if (!ts_node_is_null(def) && !ts_node_is_null(name_path)) {
         // `namespace a::b::c {` is `namespace a { namespace b { namespace c {`:

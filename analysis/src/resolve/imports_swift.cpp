@@ -145,8 +145,9 @@ ImportResolution resolve_swift(const ImportRequest& r, const FileSet& files) {
 
 } // namespace detail
 
-// Another target sees what is `public` there, or everything after `@testable
-// import`. Nothing sees another file's `private`.
+// Another target sees what is `public` there, what is `package` when it is in
+// the same package, or everything after `@testable import`. Nothing sees
+// another file's `private`.
 Lookup::Reach Lookup::swift_sees(SymRef ref) const {
     if (ref.file == file_ || ref.def == extract::kNone) {
         return Reach::yes;
@@ -171,6 +172,12 @@ Lookup::Reach Lookup::swift_sees(SymRef ref) const {
         const auto parent = defs.parent[def];
         const auto visibility = defs.visibility[def];
         if (visibility == extract::Visibility::public_) {
+            continue;
+        }
+        if (visibility == extract::Visibility::package) {
+            if (!swift_same_package(ws_.files.path(file_), ws_.files.path(ref.file), ws_.files)) {
+                return Reach::no;
+            }
             continue;
         }
         // A protocol's requirements and an enum's cases are as visible as it is.

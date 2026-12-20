@@ -2,110 +2,51 @@
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_CSHARP_RECORDS_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_CSHARP_RECORDS_HPP
 
-#include "analysis/parse/children.hpp"
-#include "analysis/parse/parent_cache.hpp"
-#include "analysis/parse/query_runner.hpp"
-#include "analysis/parse/ts_handles.hpp"
+#include <tree_sitter/api.h>
 
 #include <cstdint>
+#include <memory_resource>
 #include <string_view>
+#include <unordered_map>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
-namespace csharp {
 
-/// Some named child of `node` for which `fn` holds; of type `type`, when given.
-template <class Fn>
-bool any_child(TSNode node, std::string_view type, Fn&& fn) {
-    for (const TSNode child : parse::named_children(node)) {
-        if (ts_node_type(child) == type && fn(child)) {
-            return true;
-        }
-    }
-    return false;
-}
+/// What a definition the queries report is, when it may be a record's parameter.
+enum class RecordParameter : std::uint8_t {
+    /// Its own definition: no record parameter, or one that is the record's property.
+    property,
+    /// No property of the record: its body declares one, or the parameter goes
+    /// to a base that this file shows with a member of that name.
+    elsewhere,
+    /// Handed to a base that this file does not show whole: the record's
+    /// property unless a base has one of its name (modifier::handed).
+    handed,
+};
 
-inline bool named(TSNode node, std::string_view name, std::string_view source) {
-    const auto found = ts_node_child_by_field_name(node, "name", 4);
-    return !ts_node_is_null(found) && parse::node_text(found, source) == name;
-}
+/// The record declarations of a C# tree, by name, read once: on the first
+/// parameter handed to a base, not by a walk over the siblings for each.
+class CsharpRecords {
+public:
+    explicit CsharpRecords(std::pmr::memory_resource* scratch) : by_name_(scratch) {}
 
-/// The body of `type` declares a property or field `name`.
-inline bool declares(TSNode type, std::string_view name, std::string_view source) {
-    const auto is = [&](TSNode node) { return named(node, name, source); };
-    return any_child(type, "declaration_list", [&](TSNode body) {
-        return any_child(body, "property_declaration", is) ||
-               any_child(body, "field_declaration", [&](TSNode field) {
-                   return any_child(field, "variable_declaration", [&](TSNode v) {
-                       return any_child(v, "variable_declarator", is);
-                   });
-               });
-    });
-}
+    /// What `def`, named `name`, is: `property` for anything but a parameter
+    /// of a record's parameter list.
+    RecordParameter classify(TSNode def, TSNode name, std::string_view source);
 
-/// This file has the whole record `base` beside `record` or around it, and no
-/// `name` in it: a record with a base of its own, or in parts, proves nothing.
-inline bool lacks(TSNode record, std::string_view base, std::string_view name,
-                  std::string_view source) {
-    bool found = false;
-    for (auto scope = parse::parent_of(record); !ts_node_is_null(scope);
-         scope = parse::parent_of(scope)) {
-        parse::TreeCursor cursor(scope);
-        for (bool more = ts_tree_cursor_goto_first_child(cursor.get()); more;
-             more = ts_tree_cursor_goto_next_sibling(cursor.get())) {
-            const auto node = cursor.node();
-            if (std::string_view(ts_node_type(node)) != "record_declaration" ||
-                !named(node, base, source)) {
-                continue;
-            }
-            const auto any = [](TSNode) { return true; };
-            if (found || any_child(node, "base_list", any) || declares(node, name, source) ||
-                any_child(node, "modifier",
-                          [&](TSNode m) { return parse::node_text(m, source) == "partial"; }) ||
-                any_child(node, "parameter_list", [&](TSNode list) {
-                    return any_child(list, "parameter",
-                                     [&](TSNode p) { return named(p, name, source); });
-                })) {
-                return false;
-            }
-            found = true;
-        }
-    }
-    return found;
-}
+private:
+    /// The one record called `base` beside `record` or around it, else a null
+    /// node: none, or more than one.
+    TSNode visible(TSNode record, std::string_view base, std::string_view source);
 
-} // namespace csharp
-
-/// `parameter`, called `name`, is a record's and its property is another's:
-/// the body declares one, or `record Item(int Id) : Entity(Id)` hands it to
-/// the base, whose `Id` the record then has unless the base is seen without it.
-inline bool record_property_elsewhere(TSNode parameter, TSNode name, std::string_view source) {
-    if (std::string_view(ts_node_type(parameter)) != "parameter") {
-        return false;
-    }
-    const auto record = parse::parent_of(parse::parent_of(parameter));
-    if (ts_node_is_null(record) || std::string_view(ts_node_type(record)) != "record_declaration") {
-        return false;
-    }
-    const auto text = parse::node_text(name, source);
-    const auto handed = [&](TSNode argument) {
-        const auto value = parse::last_named_child(argument);
-        return !ts_node_is_null(value) && std::string_view(ts_node_type(value)) == "identifier" &&
-               parse::node_text(value, source) == text;
+    struct Declared {
+        TSNode record;
+        TSNode scope; // its parent
     };
-    using csharp::any_child;
-    return csharp::declares(record, text, source) ||
-           any_child(record, "base_list", [&](TSNode bases) {
-               return any_child(bases, "primary_constructor_base_type", [&](TSNode base) {
-                   const auto type = ts_node_child_by_field_name(base, "type", 4);
-                   return any_child(base, "argument_list",
-                                    [&](TSNode arguments) {
-                                        return any_child(arguments, "argument", handed);
-                                    }) &&
-                          (ts_node_is_null(type) ||
-                           !csharp::lacks(record, parse::node_text(type, source), text, source));
-               });
-           });
-}
+
+    const TSTree* tree_ = nullptr; // the tree `by_name_` holds the records of
+    std::pmr::unordered_map<std::string_view, std::pmr::vector<Declared>> by_name_;
+};
 
 } // namespace ulsp::analysis::extract::detail
 

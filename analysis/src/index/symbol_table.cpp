@@ -117,7 +117,8 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
         doc_sid.push_back(strings.intern(doc_head_of(slice(text, d.doc[i]))));
         pr_score.push_back(0.0F);
         const bool exported = (d.modifiers[i] & extract::modifier::exported) != 0 ||
-                              d.visibility[i] == extract::Visibility::public_;
+                              d.visibility[i] == extract::Visibility::public_ ||
+                              d.visibility[i] == extract::Visibility::package;
         flags.push_back(
             static_cast<std::uint8_t>(base_flags | (exported ? symbol_flags::exported : 0)));
     }

@@ -386,7 +386,12 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
     const std::size_t declared = found.size();
     const bool java_static = static_only && o.language == "java";
     const bool java_overloads = java_static && context == RefContext::call;
-    if (!found.empty() && !java_overloads) {
+    // A C# record parameter handed to its base is the base's member when one has it.
+    const bool handed = !found.empty() && std::ranges::all_of(found, [&](SymRef member) {
+        return (rec(member.file).surface().defs.modifiers[member.def] &
+                extract::modifier::handed) != 0;
+    });
+    if (!found.empty() && !java_overloads && !handed) {
         return with_extended(std::move(found));
     }
     // Resolve bases in the owner's scope, including inherited static overloads.

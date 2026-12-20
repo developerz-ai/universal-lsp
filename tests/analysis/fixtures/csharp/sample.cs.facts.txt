@@ -8,6 +8,7 @@ def module Example.Shapes @4:1-46:2 name@4:11-4:25 sig="namespace Example.Shapes
     def method Example.Shapes.Circle.Area @20:9-20:61 name@20:23-20:27 vis=public sig="public double Area()"
     def method Example.Shapes.Circle.Many @22:9-27:10 name@22:36-22:40 vis=public mods=static type=List sig="public static List<IShape> Many()"
   def class Example.Shapes.Size @30:5-33:6 name@30:19-30:23 vis=public sig="public record Size(int Width, IShape Shape) : Base(Width)"
+    def field Example.Shapes.Size.Width @30:24-30:33 name@30:28-30:33 mods=handed sig="int Width"
     def field Example.Shapes.Size.Shape @30:35-30:47 name@30:42-30:47 type=IShape sig="IShape Shape"
     def method Example.Shapes.Size.Twice @32:9-32:48 name@32:20-32:25 vis=public sig="public int Twice(int by)"
   def class Example.Shapes.Point @35:5-35:61 name@35:35-35:40 vis=public mods=readonly sig="public readonly record struct Point(double X, double Y);"

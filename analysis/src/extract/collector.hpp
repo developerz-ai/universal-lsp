@@ -9,6 +9,7 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/locals.hpp"
 #include "analysis/support/scoped_rows.hpp"
+#include "csharp_records.hpp"
 #include "routes.hpp"
 
 #include <cstddef>
@@ -148,6 +149,7 @@ private:
         const RawRoute* route = nullptr; // what a definition of kind `route` is made from
         bool extension = false;          // @receiver[.unnamed]: called on a value
         TSNode receiver{};               // @receiver: the one name of that value's type
+        bool handed = false;             // a C# record parameter: modifier::handed
     };
 
     struct RawRef {
@@ -229,6 +231,7 @@ private:
     std::pmr::vector<Span> other_self_;    // `@scope.other_self`: `self` is not the class around
     std::pmr::vector<TSNode> maybe_local_; // `@reference.local`
     std::pmr::unordered_set<std::uint64_t> hidden_; // span_key of those that are one
+    CsharpRecords csharp_records_;                  // which record parameters are properties
 
     /// Name -> the declarations that have a type parameter of that name.
     ScopedRows<std::string_view> type_parameters_;

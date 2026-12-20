@@ -114,32 +114,53 @@ TEST(KnownLimits, AModulesAnswerIsNotDoubtedForTheSuperclasses) {
         << root;
 }
 
-// ---- Known bad, pinned: each changes when its limit is fixed (docs/analysis/known-limits.md).
-
-// #256: whether a record's parameter is its own property is decided while one
-// file is extracted, so a base in another file cannot be asked: `item.Id` names
-// nothing, though `Item` has an `Id` either way (its own or the base's).
-TEST(KnownLimits, PinnedARecordParameterHandedToABaseInAnotherFileGivesNoProperty) {
-    const auto found = edges({{"b.cs", "record Base(int Key);\n"},
-                              {"a.cs", "record Item(int Id) : Base(Id);\n"
-                                       "class Use { int Go(Item item) { return item.Id; } }\n"}});
-    EXPECT_EQ(found.find("Id"), std::string::npos) << found;
+// #256: a record parameter handed to a base in another file is the record's
+// property unless that base has one of its name: extraction keeps it, marked,
+// and the resolver, which sees both files, asks the base. (C# reads of a
+// property are no references; a write through `this` is.)
+TEST(KnownLimits, ARecordParameterHandedToABaseInAnotherFileIsAskedOfThatBase) {
+    const std::string item = "record Item(int Id) : Base(Id) { void Set() { this.Id = 2; } }\n";
+    const std::string set = "a.cs:Item.Set -writes[resolved]-> ";
+    const auto lacking = edges({{"b.cs", "record Base(int Key);\n"}, {"a.cs", item}});
+    EXPECT_NE(lacking.find(set + "a.cs:Item.Id\n"), std::string::npos) << lacking;
+    for (const std::string having :
+         {"record Base(int Id);\n", "record Base(int Key) { public int Id { get; set; } }\n"}) {
+        const auto there = edges({{"b.cs", having}, {"a.cs", item}});
+        EXPECT_NE(there.find(set + "b.cs:Base.Id\n"), std::string::npos) << having << there;
+        EXPECT_EQ(there.find("-> a.cs:Item.Id"), std::string::npos) << having << there;
+    }
+    // Further up: the base's own base has it.
+    const auto root = edges({{"r.cs", "record Root(int Id);\n"},
+                             {"b.cs", "record Base(int Id) : Root(Id);\n"},
+                             {"a.cs", item}});
+    EXPECT_NE(root.find(set + "r.cs:Root.Id\n"), std::string::npos) << root;
+    // A base nobody declares may have it: no answer is certain.
+    const auto unknown = edges({{"a.cs", item}});
+    EXPECT_EQ(unknown.find("[resolved]-> a.cs:Item.Id"), std::string::npos) << unknown;
+    // The facts say the parameter waits on its base.
     const auto facts = test::extract("csharp", "record Item(int Id) : Base(Id);\n");
-    EXPECT_EQ(test::find_def(facts, "Item.Id"), extract::kNone);
+    const auto id = test::find_def(facts, "Item.Id");
+    ASSERT_NE(id, extract::kNone);
+    EXPECT_NE(facts.defs.modifiers[id] & extract::modifier::handed, 0U);
 }
 
-// #256: `package` is read as `public`, so another package's `package func` is
-// offered as a candidate; Swift lets no other package see it.
-TEST(KnownLimits, PinnedAnotherPackagesPackageFunctionIsACandidate) {
-    const auto found =
-        edges({{"Pkg/Package.swift", "let package = 1\n"},
-               {"Pkg/Sources/Geometry/Shapes.swift", "package func f() {}\n"},
-               {"App/Package.swift", "let package = 1\n"},
-               {"App/Sources/App/main.swift", "import Geometry\nfunc use() { f() }\n"}});
-    EXPECT_NE(found.find("App/Sources/App/main.swift:use -calls_candidate[heuristic of 1]-> "
-                         "Pkg/Sources/Geometry/Shapes.swift:f\n"),
+// #256: `package` reaches the targets of its own package and no other.
+TEST(KnownLimits, AnotherPackagesPackageFunctionIsNotSeen) {
+    const auto found = [](const std::string& app) {
+        return edges({{"Pkg/Package.swift", "let package = 1\n"},
+                      {"Pkg/Sources/Geometry/Shapes.swift", "package func f() {}\n"},
+                      {app + "/Sources/App/main.swift", "import Geometry\nfunc use() { f() }\n"},
+                      {"App/Package.swift", "let package = 1\n"}});
+    };
+    const auto other = found("App");
+    EXPECT_EQ(other.find("Shapes.swift:f"), std::string::npos) << other;
+    const auto same = found("Pkg");
+    EXPECT_NE(same.find("Pkg/Sources/App/main.swift:use -calls[resolved]-> "
+                        "Pkg/Sources/Geometry/Shapes.swift:f\n"),
               std::string::npos)
-        << found;
+        << same;
+    const auto facts = test::extract("swift", "package func f() {}\n");
+    EXPECT_EQ(facts.defs.visibility[test::find_def(facts, "f")], extract::Visibility::package);
 }
 
 // `class App extends lib.Base`: a field `Repo` the unindexed base may declare is

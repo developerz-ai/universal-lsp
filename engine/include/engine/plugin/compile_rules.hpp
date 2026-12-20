@@ -58,8 +58,8 @@ inline constexpr std::array<std::string_view, 5> literal_kind_names{"env_var", "
                                                                     "event", "css_class"};
 
 /// `extraction.keywords[].visibility` values; a rule stores the index.
-inline constexpr std::array<std::string_view, 4> visibility_names{"public", "protected", "private",
-                                                                  "internal"};
+inline constexpr std::array<std::string_view, 5> visibility_names{"public", "protected", "private",
+                                                                  "internal", "package"};
 
 /// `extraction.keywords[].modifiers[]` values; bit i of a rule's mask is name i.
 inline constexpr std::array<std::string_view, 9> modifier_names{

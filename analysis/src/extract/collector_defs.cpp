@@ -242,6 +242,10 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::relocated |
                                                (moved == RustPath::beside ? modifier::beside : 0U));
             }
+            if (d.handed) {
+                defs.modifiers.back() =
+                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::handed);
+            }
             // Kotlin: any `fun R.m()`, its receiver spelled by @receiver where one
             // name says it (plugins/kotlin/queries/facts.scm).
             if (d.extension ||

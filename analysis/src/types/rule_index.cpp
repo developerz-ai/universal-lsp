@@ -35,6 +35,7 @@ RuleIndex::RuleIndex(TypeRules rules, const TSLanguage* language)
             property_parameters_ || (r.role == Role::parameter && !r.property.empty());
         declarator_rows_ =
             declarator_rows_ || (r.role == Role::binding && !r.names.empty() && r.values.empty());
+        wrapping_declarators_ = wrapping_declarators_ || r.role == Role::declarator;
     }
     const auto symbols = ts_language_symbol_count(language_);
     by_symbol_.reserve(symbols);

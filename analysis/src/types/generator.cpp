@@ -345,6 +345,7 @@ void Generator::visit(TSNode n, int depth) {
     case Role::annotation:
     case Role::parameter:
     case Role::field:
+    case Role::declarator: // read by the declaration around it
         return;
     case Role::literal:
     case Role::member:

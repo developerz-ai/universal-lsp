@@ -7,14 +7,27 @@
 
 namespace ulsp::analysis::types::detail {
 
-Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
+std::pair<TSNode, std::string_view> Generator::parameter_list(TSNode n, const NodeRule& r) {
+    if (index_.wrapping_declarators()) { // C `int *f(int a)`: in the declarator
+        return {declared(raw_field(n, r.parameters), store_.unknown()).parameters, {}};
+    }
+    const auto list = field(n, r.parameters);
+    const auto* lr = ts_node_is_null(list) ? nullptr : rule(list);
+    if (lr != nullptr && lr->role == Role::parameter && ts_node_type(list) == r.parameters) {
+        return {n, r.parameters}; // `func f(a: A, b: B)`: no node holds them but `f`'s
+    }
+    return {list, {}};
+}
+
+Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
+                            std::string_view own) {
     Arity arity;
     const auto receiver = std::exchange(receiver_first_, kNoId);
     bool first = true;
-    const auto* lr = rule(list);
+    const auto* lr = own.empty() ? rule(list) : nullptr;
     const bool one = lr != nullptr && lr->role == Role::identifier; // C# `x => x`
     std::vector<TSNode> defaults; // Kotlin's are beside the parameters, not in them
-    if (rules_.bare_members && !one) {
+    if (rules_.bare_members && !one && own.empty()) {
         bool value = false;
         for (const auto& c : all(list)) {
             if (ts_node_is_extra(c.node)) {
@@ -27,7 +40,10 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
         }
     }
     auto next_default = defaults.begin(); // both lists are in source order
-    const auto kids = one ? std::vector<TSNode>{list} : named(list);
+    auto kids = one ? std::vector<TSNode>{list} : named(list);
+    if (!own.empty()) {
+        std::erase_if(kids, [&](TSNode c) { return ts_node_type(c) != own; });
+    }
     bool vararg_next = false;
     for (std::size_t k = 0; k < kids.size(); ++k) {
         const auto c = kids[k];
@@ -63,6 +79,9 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
             if (holds_several(c, *r,
                               (r->annotation.empty() ? 0U : 1U) + (r->value.empty() ? 0U : 1U))) {
                 several = fields(c, r->name);
+                // Swift's `name` field holds the type too: no name of its own.
+                std::erase_if(several,
+                              [&](TSNode x) { return ts_node_eq(x, field(c, r->annotation)); });
             }
         }
         const std::span<const TSNode> names =
@@ -84,6 +103,9 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
             TermId annotated = kNoId;
             if (!ts_node_is_null(note)) {
                 annotated = annotation(note, depth + 1);
+                if (index_.wrapping_declarators()) { // C `Store *s[]`, `int (*f)(int)`
+                    annotated = declared(raw_field(c, r->name), annotated).type;
+                }
                 if (vararg) {
                     // An array of them; a primitive's has a class of its own
                     // (Kotlin `IntArray`), which no row names: unknown.

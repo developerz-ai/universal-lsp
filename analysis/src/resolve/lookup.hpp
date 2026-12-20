@@ -307,6 +307,10 @@ private:
     std::optional<TypeIn> walk(TypeIn at, std::string_view path);
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
+    /// A C typedef as the struct it names: the one it defines (`typedef
+    /// struct S { ... } T;`), or the one its definition column holds (`typedef
+    /// struct S *T;`); itself otherwise (an anonymous struct's fields are its).
+    std::optional<SymRef> c_typedef_target(SymRef type, graph::Provenance& provenance);
     std::optional<SymRef> proven_base(std::uint32_t ref);
     std::optional<SymRef> named_base(std::uint32_t ref);
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,

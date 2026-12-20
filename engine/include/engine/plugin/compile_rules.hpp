@@ -166,17 +166,18 @@ struct ExtractionTable {
 
 /// Tier 3 roles, annotation forms and hover styles, as plugin.lua spells
 /// them; analysis/types/rules.hpp gives each its meaning, in this order.
-inline constexpr std::array<std::string_view, 26> type_role_names{
-    "literal",     "annotation", "binding",  "parameter", "function", "member",     "call",
-    "construct",   "operator",   "record",   "table",     "class",    "field",      "return",
-    "transparent", "cast",       "await",    "array",     "index",    "identifier", "self",
-    "scope",       "declares",   "sequence", "branch",    "switch"};
+inline constexpr std::array<std::string_view, 27> type_role_names{
+    "literal",     "annotation", "binding",  "parameter", "function",  "member",     "call",
+    "construct",   "operator",   "record",   "table",     "class",     "field",      "return",
+    "transparent", "cast",       "await",    "array",     "index",     "identifier", "self",
+    "scope",       "declares",   "sequence", "branch",    "switch",    "declarator"};
 
 inline constexpr std::array<std::string_view, 8> type_form_names{
     "wrapper", "primitive", "named", "generic", "array", "union", "literal", "optional"};
 
-inline constexpr std::array<std::string_view, 10> type_style_names{
-    "typescript", "lua", "python", "ruby", "go", "java", "rust", "csharp", "kotlin", "php"};
+inline constexpr std::array<std::string_view, 12> type_style_names{
+    "typescript", "lua",    "python", "ruby", "go",    "java",
+    "rust",       "csharp", "kotlin", "php",  "swift", "c"};
 
 /// One `types.nodes[]` row, as written; empty strings are absent keys.
 struct TypeNodeRule {

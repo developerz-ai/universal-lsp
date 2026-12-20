@@ -14,6 +14,8 @@ struct Gain {
     /// Calls on what only a type can tell apart (`Store.get`, `Cache.get`).
     std::size_t candidate_to_certain;
     std::size_t heuristic_to_resolved;
+    /// Calls no lookup made before (C: through a function pointer field).
+    std::size_t unresolved_to_certain;
 };
 
 class TypedGain : public ::testing::TestWithParam<Gain> {};
@@ -25,12 +27,14 @@ TEST_P(TypedGain, IsPinnedAndLosesNoCertainEdge) {
     std::cout << "[ gain ] types/projects/" << gain.language << ": " << p.report() << '\n';
     EXPECT_EQ(p.candidate_to_certain, gain.candidate_to_certain) << p.report();
     EXPECT_EQ(p.heuristic_to_resolved, gain.heuristic_to_resolved) << p.report();
+    EXPECT_EQ(p.unresolved_to_certain, gain.unresolved_to_certain) << p.report();
     EXPECT_EQ(p.lost_certain, 0U) << p.report();
 }
 
 INSTANTIATE_TEST_SUITE_P(Languages, TypedGain,
-                         ::testing::Values(Gain{"ruby", 12, 2}, Gain{"csharp", 10, 4},
-                                           Gain{"kotlin", 4, 6}, Gain{"php", 8, 9}),
+                         ::testing::Values(Gain{"ruby", 12, 2, 0}, Gain{"csharp", 10, 4, 0},
+                                           Gain{"kotlin", 4, 6, 0}, Gain{"php", 8, 9, 0},
+                                           Gain{"swift", 10, 5, 0}, Gain{"c", 0, 0, 8}),
                          [](const auto& param_info) { return param_info.param.language; });
 
 } // namespace

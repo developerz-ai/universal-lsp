@@ -1,0 +1,71 @@
+Sources/Shop/App/Report.swift:Report.attempted -calls[resolved]-> Sources/Shop/Data/Store.swift:Store.put
+Sources/Shop/App/Report.swift:Report.bound -calls[resolved]-> Sources/Shop/Data/Cache.swift:Cache.put
+Sources/Shop/App/Report.swift:Report.bound -references[resolved]-> Sources/Shop/Data/Cache.swift:Cache
+Sources/Shop/App/Report.swift:Report.chained -calls[resolved]-> Sources/Shop/Data/Repo.swift:Repo.find
+Sources/Shop/App/Report.swift:Report.chained -calls[resolved]-> Sources/Shop/Data/Store.swift:Store.put
+Sources/Shop/App/Report.swift:Report.chained -calls[resolved]-> Sources/Shop/Data/Store.swift:Store.where
+Sources/Shop/App/Report.swift:Report.closure -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Cache.swift:Cache.put
+Sources/Shop/App/Report.swift:Report.closure -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Store.swift:Store.put
+Sources/Shop/App/Report.swift:Report.closure -references[resolved]-> Sources/Shop/Data/Cache.swift:Cache
+Sources/Shop/App/Report.swift:Report.coalesced -calls[resolved]-> Sources/Shop/Data/Repo.swift:Repo.find
+Sources/Shop/App/Report.swift:Report.coalesced -calls[resolved]-> Sources/Shop/Data/Store.swift:Store
+Sources/Shop/App/Report.swift:Report.coalesced -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Cache.swift:Cache.put
+Sources/Shop/App/Report.swift:Report.coalesced -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Store.swift:Store.put
+Sources/Shop/App/Report.swift:Report.constant -calls[resolved]-> Sources/Shop/Data/Store.swift:Store.get
+Sources/Shop/App/Report.swift:Report.element -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Cache.swift:Cache.put
+Sources/Shop/App/Report.swift:Report.element -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Store.swift:Store.put
+Sources/Shop/App/Report.swift:Report.element -references[resolved]-> Sources/Shop/Data/Cache.swift:Cache
+Sources/Shop/App/Report.swift:Report.extended -calls[resolved]-> Sources/Shop/Data/Repo+Spare.swift:Repo.spareStore
+Sources/Shop/App/Report.swift:Report.extended -calls[resolved]-> Sources/Shop/Data/Store.swift:Store.put
+Sources/Shop/App/Report.swift:Report.field -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Cache.swift:Cache.get
+Sources/Shop/App/Report.swift:Report.field -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Store.swift:Store.get
+Sources/Shop/App/Report.swift:Report.forced -calls[resolved]-> Sources/Shop/Data/Repo.swift:Repo.find
+Sources/Shop/App/Report.swift:Report.forced -calls[resolved]-> Sources/Shop/Data/Store.swift:Store.get
+Sources/Shop/App/Report.swift:Report.guarded -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Cache.swift:Cache.put
+Sources/Shop/App/Report.swift:Report.guarded -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Store.swift:Store.put
+Sources/Shop/App/Report.swift:Report.inferred -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Cache.swift:Cache.put
+Sources/Shop/App/Report.swift:Report.inferred -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Store.swift:Store.put
+Sources/Shop/App/Report.swift:Report.init -references[resolved]-> Sources/Shop/Data/Cache.swift:Cache
+Sources/Shop/App/Report.swift:Report.init -references[resolved]-> Sources/Shop/Data/Repo.swift:Repo
+Sources/Shop/App/Report.swift:Report.init -writes[resolved]-> Sources/Shop/App/Report.swift:Report.repo
+Sources/Shop/App/Report.swift:Report.looped -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Cache.swift:Cache.put
+Sources/Shop/App/Report.swift:Report.looped -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Store.swift:Store.put
+Sources/Shop/App/Report.swift:Report.looped -references[resolved]-> Sources/Shop/Data/Cache.swift:Cache
+Sources/Shop/App/Report.swift:Report.made -calls[resolved]-> Sources/Shop/Data/Repo.swift:makeRepo
+Sources/Shop/App/Report.swift:Report.overloaded -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Cache.swift:Cache.put
+Sources/Shop/App/Report.swift:Report.overloaded -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Repo.swift:Repo.pick
+Sources/Shop/App/Report.swift:Report.overloaded -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Repo.swift:Repo.pick
+Sources/Shop/App/Report.swift:Report.overloaded -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Store.swift:Store.put
+Sources/Shop/App/Report.swift:Report.pattern -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Cache.swift:Cache.put
+Sources/Shop/App/Report.swift:Report.pattern -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Store.swift:Store.put
+Sources/Shop/App/Report.swift:Report.pattern -references[resolved]-> Sources/Shop/Data/Cache.swift:Cache
+Sources/Shop/App/Report.swift:Report.repo -references[resolved]-> Sources/Shop/Data/Repo.swift:Repo
+Sources/Shop/App/Report.swift:Report.several -calls[resolved]-> Sources/Shop/Data/Cache.swift:Cache
+Sources/Shop/App/Report.swift:Report.several -calls[resolved]-> Sources/Shop/Data/Cache.swift:Cache.get
+Sources/Shop/App/Report.swift:Report.several -calls[resolved]-> Sources/Shop/Data/Store.swift:Store.get
+Sources/Shop/App/Report.swift:Report.shared -calls[resolved]-> Sources/Shop/Data/Store.swift:Store.get
+Sources/Shop/App/Report.swift:Report.statics -calls[resolved]-> Sources/Shop/Data/Store.swift:Store.open
+Sources/Shop/App/Report.swift:Report.statics -calls[resolved]-> Sources/Shop/Data/Store.swift:Store.put
+Sources/Shop/App/Report.swift:Report.ternary -calls[resolved]-> Sources/Shop/Data/Cache.swift:Cache
+Sources/Shop/App/Report.swift:Report.ternary -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Cache.swift:Cache.put
+Sources/Shop/App/Report.swift:Report.ternary -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Store.swift:Store.put
+Sources/Shop/Data/Cache.swift:Cache.backing -references[resolved]-> Sources/Shop/Data/Store.swift:Store
+Sources/Shop/Data/Repo+Spare.swift -references[resolved]-> Sources/Shop/Data/Repo.swift:Repo
+Sources/Shop/Data/Repo+Spare.swift:Repo.spareStore -references[resolved]-> Sources/Shop/Data/Store.swift:Store
+Sources/Shop/Data/Repo.swift:Finder.find -references[resolved]-> Sources/Shop/Data/Store.swift:Store
+Sources/Shop/Data/Repo.swift:Repo -extends[resolved]-> Sources/Shop/Data/Repo.swift:Finder
+Sources/Shop/Data/Repo.swift:Repo.find -references[resolved]-> Sources/Shop/Data/Store.swift:Store
+Sources/Shop/Data/Repo.swift:Repo.init -references[resolved]-> Sources/Shop/Data/Store.swift:Store
+Sources/Shop/Data/Repo.swift:Repo.init -writes[resolved]-> Sources/Shop/Data/Repo.swift:Repo.primary
+Sources/Shop/Data/Repo.swift:Repo.pick -references[resolved]-> Sources/Shop/Data/Cache.swift:Cache
+Sources/Shop/Data/Repo.swift:Repo.pick -references[resolved]-> Sources/Shop/Data/Store.swift:Store
+Sources/Shop/Data/Repo.swift:Repo.primary -references[resolved]-> Sources/Shop/Data/Store.swift:Store
+Sources/Shop/Data/Repo.swift:Repo.spare -calls[resolved]-> Sources/Shop/Data/Cache.swift:Cache
+Sources/Shop/Data/Repo.swift:Repo.spare -references[resolved]-> Sources/Shop/Data/Store.swift:Store
+Sources/Shop/Data/Repo.swift:makeRepo -calls[resolved]-> Sources/Shop/Data/Repo.swift:Repo
+Sources/Shop/Data/Repo.swift:makeRepo -references[resolved]-> Sources/Shop/Data/Repo.swift:Repo
+Sources/Shop/Data/Store.swift:Store.init -writes[resolved]-> Sources/Shop/Data/Store.swift:Store.name
+Sources/Shop/Data/Store.swift:Store.open -calls[resolved]-> Sources/Shop/Data/Store.swift:Store
+Sources/Shop/Data/Store.swift:Store.open -references[resolved]-> Sources/Shop/Data/Store.swift:Store
+Sources/Shop/Data/Store.swift:Store.shared -calls[resolved]-> Sources/Shop/Data/Store.swift:Store
+Sources/Shop/Data/Store.swift:Store.where -references[resolved]-> Sources/Shop/Data/Store.swift:Store

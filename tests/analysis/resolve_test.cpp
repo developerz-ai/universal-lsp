@@ -2,9 +2,11 @@
 // re-resolution limited to dependents (counter assertions), no orphaned
 // edges, and the ADR 0010 candidate cap holding in linear work.
 #include "project.hpp"
+#include "types/precision.hpp"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <map>
 #include <string>
 
@@ -273,26 +275,30 @@ TEST(Resolve, AVariableChainsTailIsNotALocalBinding) {
 
 // Two lambdas of one method bind `repo` to different types: a lambda is no
 // def, so both bindings share the method's scope and neither may type the
-// other's calls. Unknown, not the first one's type.
+// other's calls. Unknown, not the first one's type. Tier 2 alone: Swift's
+// Tier 3 reads the declared `Repo` (types/swift_test.cpp).
 TEST(Resolve, SameScopeBindingsThatDisagreeTypeNothing) {
-    CodeGraph g;
-    test::load(g, {{"a.swift", "class Repo { func find() {} }\n"
-                               "class Cache { func find() {} }\n"
-                               "class A {\n"
-                               "  func m() {\n"
-                               "    var repo: Repo = open()\n"
-                               "    repo = Cache()\n"
-                               "    repo.find()\n"
-                               "  }\n"
-                               "}\n"}});
+    const auto edges = test::resolve_edges({{"a.swift", "class Repo { func find() {} }\n"
+                                                        "class Cache { func find() {} }\n"
+                                                        "class A {\n"
+                                                        "  func m() {\n"
+                                                        "    var repo: Repo = open()\n"
+                                                        "    repo = Cache()\n"
+                                                        "    repo.find()\n"
+                                                        "  }\n"
+                                                        "}\n"}},
+                                           test::kFixtureRoot, false, nullptr);
+    const auto has = [&](std::string_view line) {
+        return std::ranges::find(edges, line) != edges.end();
+    };
     for (const auto* line : {"a.swift:A.m -calls[heuristic]-> a.swift:Repo.find",
                              "a.swift:A.m -calls[heuristic]-> a.swift:Cache.find"}) {
-        EXPECT_FALSE(has_edge(g, line)) << test::reference_edges(g);
+        EXPECT_FALSE(has(line)) << line;
     }
     // The calls survive, untyped: both finds stay candidates.
     for (const auto* line : {"a.swift:A.m -calls_candidate[heuristic of 2]-> a.swift:Repo.find",
                              "a.swift:A.m -calls_candidate[heuristic of 2]-> a.swift:Cache.find"}) {
-        EXPECT_TRUE(has_edge(g, line)) << test::reference_edges(g);
+        EXPECT_TRUE(has(line)) << line;
     }
 }
 

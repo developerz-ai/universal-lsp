@@ -59,16 +59,23 @@ TermId Generator::expr(TSNode n, int depth) {
             children(n, depth); // Go `<-ch`: not its operand's type
             return store_.unknown();
         }
-        const auto inner = named(n);
-        for (std::size_t i = 1; i < inner.size(); ++i) {
-            (void)expr(inner[i], depth + 1); // Lua `return a, b`: only `a` is the value
+        // The first named child, or `value` alone: what else the node holds
+        // is no expression (Swift's `try` before it, a label `id:`).
+        const auto inner = r->value.empty() ? named(n) : std::vector<TSNode>{};
+        const auto operand = !r->value.empty() ? field(n, r->value)
+                             : inner.empty()   ? TSNode{}
+                                               : inner.front();
+        for (const auto c : inner) {
+            if (!ts_node_eq(c, operand)) {
+                (void)expr(c, depth + 1); // Lua `return a, b`: only `a` is the value
+            }
         }
-        const auto held = inner.empty() ? store_.unknown() : expr(inner.front(), depth + 1);
+        const auto held = expr(operand, depth + 1);
         // `x!`, `x!!` drop the null; `n++` in the same node gives `n` as it was.
         bool narrows = false;
         each_child(n, [&](TSNode c, const char*) {
-            narrows = narrows || (!r->present.empty() && text(c) == r->present &&
-                                  (inner.empty() || !ts_node_eq(c, inner.front())));
+            narrows = narrows ||
+                      (!r->present.empty() && text(c) == r->present && !ts_node_eq(c, operand));
         });
         return narrows ? narrowed(held, Narrow::present, n, "present") : held;
     }
@@ -146,6 +153,7 @@ TermId Generator::expr(TSNode n, int depth) {
     case Role::return_:
     case Role::scope:
     case Role::declares:
+    case Role::declarator:
         visit(n, depth);
         return store_.unknown();
     }

@@ -70,6 +70,9 @@ public:
     /// Some `binding` row reads declarators (`names` without `values`).
     bool declarator_rows() const noexcept { return declarator_rows_; }
 
+    /// Some row is a `declarator` (C's `*p`, `p[3]`, `p(int)`).
+    bool wrapping_declarators() const noexcept { return wrapping_declarators_; }
+
     /// How many indexes this process has built: one per loaded plugin, never
     /// one per file (rule_index_test holds it).
     static std::uint64_t built() noexcept;
@@ -86,6 +89,7 @@ private:
     bool instance_parameters_ = false;
     bool property_parameters_ = false;
     bool declarator_rows_ = false;
+    bool wrapping_declarators_ = false;
 };
 
 /// The indexed rules for `language_id`, or null: the language has no Tier 3.

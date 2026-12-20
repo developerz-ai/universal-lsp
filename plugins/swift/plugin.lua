@@ -107,4 +107,124 @@ return {
       calls = { "ProcessInfo.processInfo.environment", "getenv", "Environment.get" },
     },
   },
+
+  -- Tier 3. Declared types, a constant's or variable's from its value, `Store()`,
+  -- members with and without `self`, static members through the type, members
+  -- an extension adds (in another file too), optionals: `?.`, `!`, `??`, `as?`,
+  -- `if let`, `guard let`. Unknown: literals (their type follows their use),
+  -- what a pattern binds, `try?`, a closure's result unless declared, tuples,
+  -- dictionaries, `some`/`any` types, and what a protocol's extension gives.
+  types = {
+    style = "swift",
+    nullish = { "nil" },
+    array_type = "Array",
+    open_classes = true,
+    static_receivers = true,
+    bare_members = true,
+    nodes = {
+      { node = "nil_literal", role = "literal", type = "nil" },
+      { node = "simple_identifier", role = "identifier" },
+      { node = "type_identifier", role = "identifier" },
+      -- One node for `Store`, `Box<Store>` and `Shop.Store` (not read).
+      { node = "user_type", role = "annotation", form = "generic", name = "type_identifier", arguments = "type_arguments" },
+      { node = "type_annotation", role = "annotation", form = "wrapper" },
+      { node = "optional_type", role = "annotation", form = "optional" },
+      { node = "array_type", role = "annotation", form = "array" },
+
+      -- `let a = x, b: T = y`: each name with the annotation and value after it.
+      {
+        node = "property_declaration",
+        role = "binding",
+        name = "name/bound_identifier",
+        annotation = "type_annotation",
+        value = "value",
+        modifier = "static",
+      },
+      { node = "protocol_property_declaration", role = "field", name = "name/bound_identifier", annotation = "type_annotation" },
+      -- `let (a, b) = pair`, `case let .some(x)`: names, not known what.
+      { node = "pattern", role = "declares", names = "simple_identifier" },
+      { node = "assignment", role = "binding", name = "target/*", value = "result", assign = true },
+      { node = "directly_assignable_expression", role = "transparent" },
+      { node = "parameter", role = "parameter", name = "name", annotation = ":", value = "default_value" },
+      { node = "lambda_parameter", role = "parameter", name = "name", annotation = ":" },
+      { node = "for_statement", role = "declares", name = "item", value = "collection", body = "statements" },
+      -- `if let a = x, let b = y { }`: each what follows its `=`, never nil, in
+      -- force in the block; `guard`'s after it.
+      { node = "if_statement", role = "declares", name = "bound_identifier", present = "condition", body = "statements" },
+      { node = "while_statement", role = "declares", name = "bound_identifier", present = "condition", body = "statements" },
+      { node = "guard_statement", role = "declares", name = "bound_identifier", present = "condition" },
+
+      {
+        node = "function_declaration",
+        role = "function",
+        name = "name",
+        parameters = "parameter",
+        result = "->",
+        body = "body",
+        type_parameters = "type_parameters",
+        modifier = "static",
+      },
+      {
+        node = "protocol_function_declaration",
+        role = "function",
+        name = "name",
+        parameters = "parameter",
+        result = "->",
+        type_parameters = "type_parameters",
+        modifier = "static",
+      },
+      { node = "init_declaration", role = "function", parameters = "parameter", body = "body" },
+      {
+        node = "lambda_literal",
+        role = "function",
+        parameters = "type/lambda_function_type_parameters",
+        result = "type/->",
+        body = "statements",
+      },
+      { node = "function_body", role = "scope" },
+      { node = "statements", role = "scope" },
+      { node = "computed_property", role = "scope" },
+      { node = "switch_entry", role = "scope" },
+      { node = "catch_block", role = "scope" },
+      { node = "control_transfer_statement", role = "return", operators = { "return" } },
+
+      {
+        node = "class_declaration",
+        role = "class",
+        name = "name",
+        body = "body",
+        extends = "inheritance_specifier",
+        type_parameters = "type_parameters",
+      },
+      { node = "protocol_declaration", role = "class", name = "name", body = "body", extends = "inheritance_specifier" },
+
+      { node = "self_expression", role = "self" },
+      {
+        node = "navigation_expression",
+        role = "member",
+        object = "target",
+        property = "suffix/suffix",
+        optional = true,
+        operators = { "?" },
+      },
+      { node = "call_expression", role = "call", callee = "*", arguments = "call_suffix/value_arguments" },
+      -- `find(id: x)`: the label is no name read.
+      { node = "value_argument", role = "transparent", value = "value" },
+      { node = "postfix_expression", role = "transparent", field = "operation", operators = { "!" }, present = "!" },
+      { node = "nil_coalescing_expression", role = "branch", alternatives = { "value", "if_nil" }, present = "value" },
+      { node = "ternary_expression", role = "branch", alternatives = { "if_true", "if_false" } },
+      -- `try x`, `try! x`; `try? x` is an optional of it.
+      { node = "try_expression", role = "transparent", value = "expr", field = "try_operator", operators = { "try", "try!" } },
+      { node = "await_expression", role = "transparent" },
+      {
+        node = "as_expression",
+        role = "cast",
+        annotation = "name",
+        value = "expr",
+        optional = true,
+        field = "as_operator",
+        operators = { "as?" },
+      },
+    },
+  },
 }

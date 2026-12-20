@@ -122,8 +122,11 @@ public:
     std::string foreign_path(TermId type) const;
 
     /// The innermost name or member site containing `offset` with a known
-    /// type, explained.
-    std::optional<TypeAt> at(std::uint32_t offset) const;
+    /// type, explained. With the file's `source`, a function is spelled as
+    /// its declaration where the style has one (`Store find(String)`).
+    std::optional<TypeAt> at(std::uint32_t offset, std::string_view source = {}) const;
+    /// `site`'s type for a hover: a function as the declaration of its name.
+    std::string render_at(const Site& site, std::string_view source) const;
     /// `declared` sites with a known type, in `[begin, end)`.
     std::vector<TypeHint> hints(std::uint32_t begin, std::uint32_t end) const;
     /// Every site with a known type and its explanation, plus the errors:

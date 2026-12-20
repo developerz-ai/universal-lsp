@@ -55,7 +55,8 @@ enum class Role : std::uint8_t {
     field,
     /// The value is the first named child.
     return_,
-    /// The type of the first named child: parentheses, `x!`, Lua's lists.
+    /// The type of the first named child, or of `value`, the only part read:
+    /// parentheses, `x!`, Lua's lists, Swift `try x` and `id: x`.
     transparent,
     /// `e as T`: the last named child is the annotation.
     cast,
@@ -73,7 +74,10 @@ enum class Role : std::uint8_t {
     scope,
     /// Declares the names under `name` (or the `names` child) with no known
     /// type: loop variables, catch parameters. Without it they would read
-    /// as whatever an outer name of the same spelling is.
+    /// as whatever an outer name of the same spelling is. With
+    /// `alternatives`, only where the node holds one of them (C's `#else`).
+    /// With `present`, each name has the `present` child after it, not null
+    /// (Swift `if let a = x`), in force in `body` or, without one, after it.
     declares,
     /// Statements in order; the value is the last one's, or that of one of
     /// `alternatives` (a `rescue`). `names`: a child type that gives none.
@@ -85,6 +89,13 @@ enum class Role : std::uint8_t {
     /// (a label) reads as a member of the selector's type: Java's `case RED:`
     /// over an enum.
     switch_,
+    /// A C declarator around a name: `name` holds what it wraps, another
+    /// declarator or the name. The name has the type the declaration gives,
+    /// made an array of it with `form` `array` (`p[3]`), a function giving it
+    /// with `parameters` (`p(int)`), the same otherwise (`*p`: a pointer reads
+    /// as what it points to). `value`: the name's initial value. A `name` key
+    /// that selects one selects the name inside.
+    declarator,
 };
 
 enum class AnnotationForm : std::uint8_t {
@@ -116,15 +127,17 @@ enum class Style : std::uint8_t {
     rust,
     csharp,
     kotlin,
-    php
+    php,
+    swift,
+    c
 };
 
 // The plugin schema spells roles, forms and styles; these enums follow its
 // name tables' order.
-static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::switch_) + 1);
+static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::declarator) + 1);
 static_assert(plugin::type_form_names.size() ==
               static_cast<std::size_t>(AnnotationForm::optional) + 1);
-static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::php) + 1);
+static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::c) + 1);
 
 struct NodeRule {
     std::string node;

@@ -644,7 +644,7 @@ Rules of thumb:
   and every base lack; `object_members` lists what every instance has).
 - `plugins/lua`, `plugins/typescript` (and `tsx`), `plugins/python`,
   `plugins/go`, `plugins/java`, `plugins/rust`, `plugins/ruby`, `plugins/csharp`,
-  `plugins/kotlin` and `plugins/php` are the worked examples. The
+  `plugins/kotlin`, `plugins/php`, `plugins/swift` and `plugins/c` are the worked examples. The
   golden dumps under `tests/analysis/types/fixtures/` show what each produces,
   and `tests/analysis/types/<language>_test.cpp` what each leaves unknown.
 
@@ -709,6 +709,32 @@ write to it:
 | `__construct(private Repo $repo)` | `property` on the `parameter` row: a member too, of that name.                                                                                                        |
 | `$a ?: $b`                        | `value` on the `branch` row: the value when the first of `alternatives` is absent.                                                                                    |
 
+Swift's grammar puts the parts of a declaration side by side, with fields that
+repeat:
+
+| Shape                                       | Key                                                                                                                                                                                                         |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `func f(a: A, b: B)`: no parameter list     | `parameters` = the node type a `parameter` row describes: the function's own children of that type are its parameters.                                                                                      |
+| `let a = x, b: T = y`                       | `name` a path through a field the node holds more than once (`name/bound_identifier`): each starts a name of its own, with the annotation and the value that follow it.                                     |
+| `if let a = x, let b = y`                   | A `declares` row declares every child of its `name` field, not the first alone. With `present` = the field of the values, each name has the one after its `=`, not null; `if let a` alone, the outer `a`'s. |
+| `f(_ a: A)`, `{ (s: Store) in ... }`        | The `name` field holds the type too: what the annotation selects is no name.                                                                                                                                |
+| `try x`, `find(id: x)`                      | `value` on a `transparent` row: the operand, and the only part read. A label is no name.                                                                                                                    |
+| `static` in `modifiers > property_modifier` | `modifier` as usual: a child that holds only the token counts as the token.                                                                                                                                 |
+
+C declares a name inside nested declarators, each changing the type the
+declaration gives it, read from the outside in as C means them (`int *a[3]` is
+an array of pointers to int):
+
+| Shape                           | Key                                                                                                                                                                                                                         |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `*p`, `(p)`, `p[3]`, `p(int)`   | A `declarator` row: `name` = what it wraps. `form = "array"` makes an array of the type, `parameters` a function giving it (its parameters unknown), anything else keeps it. `value` on `init_declarator`: the value.       |
+| `Store *a = x, b[3];`           | A `binding` row with `name` = the field holding the declarators and no `value`: each name gets its own type and value. A prototype's name is a function; its definition column, what it returns.                            |
+| Any `name` through a declarator | Selects the name inside it: a function's, a parameter's, a field's or a typedef's.                                                                                                                                          |
+| `int (*f(void))(int)`           | A `function` row with `parameters` = the declarator: the innermost function declarator holds the parameters, and the result is what the declarators outside it make of the type.                                            |
+| `typedef struct S { ... } T;`   | A `class` row with `body` = the type: `T` is an alias of `S`, and `S` is declared too. A typedef of a function or an array is not read.                                                                                     |
+| `struct S` as a type, `stat()`  | A struct's tag is a type and never a value: a function of the same name is that function.                                                                                                                                   |
+| `#ifdef A ... #else ... #endif` | `declares` rows on the conditionals, `names` = `declaration`: which branch holds is the build's, so what any declares is unknown. `alternatives` = the `#else` field: a conditional without one (an include guard) is read. |
+
 A method that returns the instance it runs on is stored as `self`: the caller gets
 the type it called the method on, a subclass included. In Ruby that is a method
 ending in `self`, or in `new` in a class method; in PHP one that declares `static`
@@ -716,7 +742,7 @@ or returns `$this`. PHP's `self` is not that: it is the class it is written in, 
 with `Base::build(): self`, `Child::build()` is a `Base`, and `new self` makes one.
 
 What a typed language must leave unknown, because saying more would be a guess:
-a literal whose type follows its use (Rust `1`, a Go untyped constant), a
+a literal whose type follows its use (Rust `1`, a Go untyped constant, any Swift literal), a
 member a class of the file does not declare (a base, a trait or an `impl` in
 another file may), anything read through a container the rules do not model
 (maps, channels, `Option`, `Result`). Two deliberate approximations, both

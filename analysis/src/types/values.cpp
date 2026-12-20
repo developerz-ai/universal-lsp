@@ -23,6 +23,8 @@ bool Generator::bare_return_null() const {
     case Style::rust:
     case Style::csharp:
     case Style::kotlin:
+    case Style::swift:
+    case Style::c:
         return false;
     }
     return false;
@@ -41,6 +43,8 @@ bool Generator::user_operators() const {
     case Style::java:
     case Style::rust: // `PartialEq::eq` gives a bool
     case Style::kotlin:
+    case Style::swift: // its rows list no operator
+    case Style::c:
         return false;
     }
     return false;

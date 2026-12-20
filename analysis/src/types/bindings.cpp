@@ -103,6 +103,19 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
         }
         return store_.unknown();
     }
+    if (index_.wrapping_declarators() && r.value.empty()) {
+        declarations(n, r, depth); // C: `Store *a = x, b[3];`
+        return store_.unknown();
+    }
+    if (const auto each = side_by_side(n, r); !each.empty()) {
+        for (const auto& d : each) { // a pattern for a name: its names, unknown
+            const auto held = ts_node_is_null(d.note) ? kNoId : annotation(d.note, depth + 1);
+            const auto v = ts_node_is_null(d.value) ? kNoId : expr(d.value, depth + 1);
+            (void)bind_target(ts_node_is_null(d.name) ? d.whole : d.name, v, held, declares, global,
+                              depth + 1);
+        }
+        return store_.unknown();
+    }
     const auto target = field(n, r.name);
     const auto note = field(n, r.annotation);
     const auto annotated = inherited != kNoId      ? inherited
@@ -403,11 +416,27 @@ void Generator::scope(TSNode n, const NodeRule& r, int depth) {
 }
 
 void Generator::declares(TSNode n, const NodeRule& r, int depth) {
+    if (!r.alternatives.empty() && std::ranges::none_of(r.alternatives, [&](const auto& a) {
+            return !ts_node_is_null(field(n, a));
+        })) {
+        children(n, depth); // C `#ifndef GUARD` without `#else`: one way the build goes
+        return;
+    }
+    if (!r.present.empty()) {
+        condition_bindings(n, r, depth);
+        return;
+    }
     const auto target = field(n, r.name);
     const auto note = field(n, r.annotation);
     const auto value = field(n, r.value);
     const auto body = field(n, r.body);
-    const auto listed = [&](TSNode c) { return std::string_view(ts_node_type(c)) == r.names; };
+    // `if let a = x, let b = y` (Swift): the field may hold more names.
+    const auto more = fields(n, r.name);
+    const auto listed = [&](TSNode c) {
+        return std::string_view(ts_node_type(c)) == r.names ||
+               (!ts_node_eq(c, target) &&
+                std::ranges::any_of(more, [&](TSNode m) { return ts_node_eq(c, m); }));
+    };
     const auto part = [&](TSNode c) {
         return ts_node_eq(c, target) || ts_node_eq(c, note) || ts_node_eq(c, value);
     };

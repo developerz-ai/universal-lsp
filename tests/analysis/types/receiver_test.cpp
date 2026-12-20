@@ -44,7 +44,7 @@ TEST_P(TypedProject, ResolvesToTheGoldenEdges) {
 
 INSTANTIATE_TEST_SUITE_P(Languages, TypedProject,
                          ::testing::Values("typescript", "lua", "python", "go", "java", "rust",
-                                           "ruby", "csharp", "kotlin", "php"),
+                                           "ruby", "csharp", "kotlin", "php", "swift", "c"),
                          [](const auto& param_info) { return param_info.param; });
 
 TEST(TypedReceivers, TypeScriptUpgradesCandidatesAndLosesNothing) {

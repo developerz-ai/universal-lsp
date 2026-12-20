@@ -168,8 +168,18 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
                       std::uint32_t enclosing) {
     // Kotlin: an extension the value may take (of `T?`, of a base) is meant as
     // much as the member: never certain then, both candidates.
+    // C has no methods: `s->ops->get(s)` calls through the field `get`, the
+    // function pointer, and that field is what Tier 3 proved is called.
+    const auto looked =
+        self_.language == "c" && context == RefContext::call ? RefContext::read : context;
     const auto or_extensions = [&](Lookup& at, std::string_view type, std::uint32_t scope) {
-        auto o = at.member_of_type(type, name, context, scope);
+        auto o = at.member_of_type(type, name, looked, scope);
+        if (looked != context) { // a field alone holds a function to call
+            std::erase_if(o.targets, [&](SymRef t) {
+                return rec(t.file).surface().defs.kind[t.def] != DefKind::field;
+            });
+            o = Outcome::of(std::move(o.targets), o.provenance);
+        }
         // C#: an extension method in scope here, where the type has none or beside one.
         auto p = Provenance::resolved;
         if (const auto cls =

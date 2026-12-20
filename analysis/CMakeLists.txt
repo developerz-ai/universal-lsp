@@ -129,8 +129,10 @@ add_library(ulsp_analysis STATIC
     src/types/annotations.cpp
     src/types/bindings.cpp
     src/types/calls.cpp
+    src/types/conditions.cpp
     src/types/conflicts.cpp
     src/types/declarations.cpp
+    src/types/declarators.cpp
     src/types/diagnostics.cpp
     src/types/expressions.cpp
     src/types/extensions.cpp

@@ -114,7 +114,7 @@ rpc::MutVal hover(Service& service, rpc::RequestContext& context, const ViewPtr&
     // Tier 3: the type at the cursor, when the rules prove one.
     std::optional<analysis::types::TypeAt> typed;
     if (const auto types = infer_types(*view, context.stop())) {
-        typed = types->at(offset);
+        typed = types->at(offset, view->text());
     }
     const std::string_view doc_language =
         view->language() == nullptr ? std::string_view{} : view->language()->id();

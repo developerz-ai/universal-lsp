@@ -319,7 +319,7 @@ describe('a fresh checkout', () => {
     const rest = await command(['bin/check', '--fast', '--from', 'standalone']);
     expect(rest).toMatchObject({ code: 0 });
     expect(rest.calls).toHaveLength(2);
-    expect(rest.stdout).toContain("from 'standalone' on: 10 earlier step(s) NOT run");
+    expect(rest.stdout).toContain("from 'standalone' on: 11 earlier step(s) NOT run");
     expect(rest.stdout).toContain('NOT a gate: run bin/check before you push');
     expect(rest.stdout).not.toContain('gate green');
 

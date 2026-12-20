@@ -12,6 +12,10 @@ import { PINNED_CLANG_TIDY } from './prereqs.ts';
 
 export type Scope = 'always' | 'build' | 'full';
 
+/** Where the script-tests step writes its JUnit report, for scripts/lib/script-test-budget.ts. */
+export const SCRIPT_TESTS_REPORT = 'build/script-tests.xml';
+const REPORT_FLAGS = ['--reporter=junit', `--reporter-outfile=${SCRIPT_TESTS_REPORT}`];
+
 export interface GateStep {
   id: string;
   label: string;
@@ -75,7 +79,15 @@ export const GATE_STEPS: GateStep[] = [
     // A hang limit, not a speed check: many of these start real processes, and bun's
     // default of 5 s is not enough for them with a build on every core.
     // Most of their time is waiting for those processes, so four files run at once.
-    argv: ['bun', 'test', 'scripts/', '--parallel=4', '--timeout', '60000'],
+    // The JUnit report is what the budget below reads.
+    argv: ['bun', 'test', 'scripts/', '--parallel=4', '--timeout', '60000', ...REPORT_FLAGS],
+    scope: 'always',
+  },
+  {
+    // Every gate pays for every script test (scripts/lib/script-test-budget.ts).
+    id: 'script-test-budget',
+    label: 'per-test CPU budget (scripts/)',
+    argv: ['bun', 'run', 'scripts/script-test-budget.ts'],
     scope: 'always',
   },
   {

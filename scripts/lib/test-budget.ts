@@ -147,9 +147,13 @@ export class WallGuardError extends Error {
 }
 
 /** One line for a test over its budget: what it cost, and what the machine was doing. */
-export function describeOverrun(over: AloneOverrun, cores: number = availableParallelism()) {
+export function describeOverrun(
+  over: AloneOverrun,
+  cores: number = availableParallelism(),
+  budget: number = BUDGET_SECONDS,
+) {
   const { name, seconds, wall, cpu, stopped, load } = over;
-  const busy = load > cores * 1.5 && cpu <= BUDGET_SECONDS;
+  const busy = load > cores * 1.5 && cpu <= budget;
   return (
     `${name}: ${cpu.toFixed(1)}s CPU, ${wall.toFixed(1)}s wall alone` +
     `${stopped ? ` (stopped by the ${WALL_GUARD_SECONDS}s hang guard)` : ''}, ` +
@@ -169,17 +173,18 @@ export async function overBudgetAlone(
   times: Map<string, number>,
   measure: (name: string) => Promise<Measurement>,
   exempt: Record<string, string> = EXEMPT,
+  budget: number = BUDGET_SECONDS,
 ): Promise<AloneOverrun[]> {
   const over: AloneOverrun[] = [];
   // One at a time: two re-runs side by side would be the load again.
-  for (const { name, seconds } of overBudget(times, exempt)) {
+  for (const { name, seconds } of overBudget(times, exempt, budget)) {
     let stopped = false;
     const { wall, cpu } = await measure(name).catch((error: unknown) => {
       if (!(error instanceof WallGuardError)) throw error;
       stopped = true;
       return error.measured;
     });
-    if (stopped || cpu > BUDGET_SECONDS || wall > WALL_GUARD_SECONDS)
+    if (stopped || cpu > budget || wall > WALL_GUARD_SECONDS)
       over.push({ name, seconds, wall, cpu, stopped, load: loadavg()[0] ?? 0 });
   }
   return over;
@@ -243,9 +248,10 @@ export async function measureCommand(
 export function overBudget(
   times: Map<string, number>,
   exempt: Record<string, string> = EXEMPT,
+  budget: number = BUDGET_SECONDS,
 ): Overrun[] {
   return [...times]
-    .filter(([name, seconds]) => seconds > BUDGET_SECONDS && !(name in exempt))
+    .filter(([name, seconds]) => seconds > budget && !(name in exempt))
     .map(([name, seconds]) => ({ name, seconds }))
     .sort((a, b) => b.seconds - a.seconds);
 }

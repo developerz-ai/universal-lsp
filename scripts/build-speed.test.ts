@@ -91,18 +91,15 @@ describe.skipIf(tools.some((tool) => Bun.which(tool) === null))('a cached clang 
         mkdirSync(`${at}/cmake`, { recursive: true });
         copyFileSync(`${REPO_ROOT}/cmake/BuildSpeed.cmake`, `${at}/cmake/BuildSpeed.cmake`);
         // A source of its own: an unchanged one is a hit too, and nothing reads the PCH.
-        await Bun.write(
-          `${at}/main.cpp`,
-          `int main() { return std::string("${says}").empty() ? 1 : 0; }\n`,
-        );
+        await Bun.write(`${at}/main.cpp`, `int main() { return sizeof("${says}") > 1 ? 0 : 1; }\n`);
         await Bun.write(
           `${at}/CMakeLists.txt`,
           [
             'cmake_minimum_required(VERSION 3.24)',
-            'project(probe LANGUAGES C CXX)',
+            'project(probe LANGUAGES CXX)',
             'include(cmake/BuildSpeed.cmake)',
             'add_executable(probe main.cpp)',
-            'target_precompile_headers(probe PRIVATE <string>)',
+            'target_precompile_headers(probe PRIVATE <cstddef>)',
             'ulsp_cacheable_pch(probe)',
             '',
           ].join('\n'),
@@ -110,7 +107,7 @@ describe.skipIf(tools.some((tool) => Bun.which(tool) === null))('a cached clang 
         const env = Object.fromEntries(
           Object.entries(process.env).filter(([name]) => !INHERITED.includes(name)),
         );
-        const compilers = ['-DCMAKE_C_COMPILER=clang', '-DCMAKE_CXX_COMPILER=clang++'];
+        const compilers = ['-DCMAKE_CXX_COMPILER=clang++'];
         for (const command of [
           ['cmake', '-G', 'Ninja', '-S', at, '-B', `${at}/${tree}`, ...compilers],
           ['cmake', '--build', `${at}/${tree}`],

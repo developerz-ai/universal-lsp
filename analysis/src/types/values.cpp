@@ -1,5 +1,6 @@
-// Values a language writes as statements, and names that have a type only
-// when everything written to them agrees (TypeRules::agreeing_writes).
+// Values a language writes as statements, operators and branches, and names
+// that have a type only when everything written to them agrees
+// (TypeRules::agreeing_writes).
 #include "generator.hpp"
 
 #include <algorithm>
@@ -204,6 +205,44 @@ TermId Generator::branch(TSNode n, const NodeRule& r, int depth) {
 }
 
 // ---- names every write agrees on --------------------------------------------
+
+TermId Generator::operation(TSNode n, int depth) {
+    const auto rows = index_.all_rows(ts_node_type(n));
+    const auto field_name = rule(n)->field;
+    std::vector<std::string_view> operators;
+    each_child(n, [&](TSNode c, const char* held) {
+        if (held != nullptr && held == field_name) {
+            operators.push_back(text(c));
+        }
+    });
+    const NodeRule* sides = nullptr; // `a || b`: one of the two
+    for (const auto* r : rows) {
+        if (r->role == Role::operator_ && !r->alternatives.empty() && operators.size() == 1 &&
+            std::ranges::find(r->operators, operators.front()) != r->operators.end()) {
+            sides = r;
+        }
+    }
+    if (sides != nullptr) {
+        return branch(n, *sides, depth);
+    }
+    std::vector<TermId> operands;
+    for (const auto c : named(n)) {
+        const auto operand = expr(c, depth + 1);
+        if (!ts_node_is_extra(c)) {
+            operands.push_back(operand);
+        }
+    }
+    for (const auto* r : rows) {
+        if (r->role == Role::operator_ && r->alternatives.empty() &&
+            (r->operators.empty() ||
+             (!operators.empty() && std::ranges::all_of(operators, [&](std::string_view op) {
+                 return std::ranges::find(r->operators, op) != r->operators.end();
+             })))) {
+            return built_in(store_.prim(r->type), operands, n);
+        }
+    }
+    return store_.unknown();
+}
 
 TermId Generator::open_slot() {
     const auto type = store_.fresh_var(0);

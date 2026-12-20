@@ -40,7 +40,6 @@ the behaviour changes, so that change updates it and this page.
   Repo.create()` gives `made` no type, so `made.cached().put()` stays a candidate set.
   Pinned: `PinnedAPythonClassmethodOfAnImportedClassTypesNothing`.
 
-
 ## Speed
 
 - **A range request runs the locals and injection queries over the whole

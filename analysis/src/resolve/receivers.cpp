@@ -187,61 +187,6 @@ bool Lookup::unimported(const Outcome& o) const {
            o.targets.front().file != file_;
 }
 
-std::optional<SymRef> Lookup::c_typedef_target(SymRef type, Provenance& provenance) {
-    constexpr int kMaxHops = 4; // `typedef A B; typedef B C;`, and cycles in broken source
-    for (int hop = 0; hop < kMaxHops; ++hop) {
-        const auto& defs = rec(type.file).surface().defs;
-        if (defs.kind[type.def] != DefKind::type) {
-            return type;
-        }
-        // Nested definitions follow their parent: the struct it defines is next.
-        if (const auto next = type.def + 1; next < defs.size() && defs.parent[next] == type.def &&
-                                            defs.kind[next] == DefKind::class_) {
-            return SymRef{type.file, next};
-        }
-        const auto& facts = rec(type.file).surface();
-        const auto target = facts.str(defs.type[type.def]);
-        if (target.empty()) {
-            return type;
-        }
-        Lookup there(ws_, type.file, facts, consulted_, stems_);
-        there.at_ = defs.range[type.def].bytes.end;
-        const auto next = there.type_named(target, defs.parent[type.def], provenance);
-        if (!next) {
-            return std::nullopt;
-        }
-        type = *next;
-    }
-    return std::nullopt;
-}
-
-Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
-                               std::uint32_t enclosing) {
-    Provenance p = Provenance::resolved;
-    if (auto cls = type_named(type, enclosing, p)) {
-        if (self_.language == "c") {
-            cls = c_typedef_target(*cls, p);
-        }
-        return cls ? Outcome::of(member_of(*cls, name, context, 0), p) : Outcome{};
-    }
-    // Rust shows a type a file can spell: one not found comes from a crate.
-    if (self_.language == "rust") {
-        return {};
-    }
-    // `import java.lang.Integer;` binds the name to a class outside the index: no
-    // `Integer` of this package is meant, whatever its qualified name.
-    if ((self_.language == "java" || self_.language == "kotlin") &&
-        imported(consult(type), type, RefContext::type, enclosing).kind ==
-            Outcome::Kind::external) {
-        return {};
-    }
-    // A Lua class table or a namespace: `Account.deposit` by qualified name.
-    if (auto o = qualified(type, name, context, enclosing); o.certain() && !unimported(o)) {
-        return o;
-    }
-    return {};
-}
-
 Outcome Lookup::cpp_path(std::string_view receiver, std::string_view name, RefContext context,
                          std::uint32_t enclosing) {
     if (cpp_unheard(consult(name))) {

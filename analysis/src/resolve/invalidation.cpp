@@ -56,6 +56,7 @@ std::vector<std::string_view> project_usings(const extract::FileFacts& facts) {
 
 std::vector<std::string_view> import_specs(const extract::FileFacts& facts) {
     std::vector<std::string_view> out;
+    out.reserve(facts.imports.spec.size());
     for (const auto spec : facts.imports.spec) {
         out.push_back(facts.str(spec));
     }

@@ -51,6 +51,8 @@ RuleIndex::RuleIndex(TypeRules rules, const TSLanguage* language)
     constructions().fetch_add(1, std::memory_order_relaxed);
 }
 
+RuleIndex::~RuleIndex() = default;
+
 std::uint64_t RuleIndex::built() noexcept {
     return constructions().load(std::memory_order_relaxed);
 }

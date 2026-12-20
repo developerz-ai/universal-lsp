@@ -31,7 +31,9 @@ namespace ulsp::cache {
 
 /// 22: a FACTS entry's digests carry each definition's shape (the body hash
 ///     without its own name, engine/index/def_shape.hpp) after its signature
-///     hash: what pairs a rename in `changes_since`.
+///     hash: what pairs a rename in `changes_since`. defs.receiver (an
+///     extension's receiver) and imports.project_wide (a C# `global using`).
+///     Visibility::package renumbers `file` and `global`; modifier::handed.
 /// 21: cpp.hidden.type in FACTS entries (the types of C++ fields),
 ///     imports.conditional (a Rust `use` under `#[cfg]`), imports.restriction
 ///     (the module of a Rust `pub(super) use`), imports.bound_visible (a

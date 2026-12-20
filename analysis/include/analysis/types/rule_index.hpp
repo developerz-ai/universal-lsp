@@ -38,7 +38,9 @@ public:
     RuleIndex& operator=(const RuleIndex&) = delete;
     RuleIndex(RuleIndex&&) = delete;
     RuleIndex& operator=(RuleIndex&&) = delete;
-    ~RuleIndex() = default;
+    // Out of line: a TU that drops the last shared_ptr to one inlines no hash
+    // table teardown (GCC -O3 then misreads another control block as this one).
+    ~RuleIndex();
 
     const TypeRules& rules() const noexcept { return rules_; }
 

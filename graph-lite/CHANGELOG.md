@@ -8,6 +8,13 @@ commit subjects that touched `graph-lite/` since the previous release; do not
 edit one by hand.
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.3...graph-lite-v0.2.4) (2026-12-20)
+
+
+### Bug Fixes
+
+* **graph-lite:** the bulk-load order is built at its size, which g++-13 at -O3 misread as a write through null when resized ([4abd16f](https://github.com/developerz-ai/universal-lsp/commit/4abd16f3d5dc9b51f3793cf7d147739c6040d9db))
+
 ## [0.2.3](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.2...graph-lite-v0.2.3) (2026-12-17)
 
 

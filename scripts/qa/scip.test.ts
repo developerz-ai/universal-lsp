@@ -350,7 +350,14 @@ describe('the checked-in baseline', () => {
       certain: {
         raw: of(4315, 4167),
         adjusted: of(4315, 4272),
-        adjustments: { constructor: 0, module_function: 0, own_class: 0, using: 0, impl: 105 },
+        adjustments: {
+          constructor: 0,
+          module_function: 0,
+          inherited_ivar: 0,
+          own_class: 0,
+          using: 0,
+          impl: 105,
+        },
         unseen: 0,
         silent: 8,
         noAnswer: 4,

@@ -148,6 +148,44 @@ describe('scoreEdges', () => {
     expect(scores.certain.adjusted).toEqual({ judged: 1, right: 0, precision: 0 });
   });
 
+  // rack: `def call(env) @head.call env` read as "another function", the def of `call`
+  // itself; `return if @closed; @closed = true` as "another term", its own write.
+  it('calls an edge silent when the name SCIP has there is the source itself or a write of the target', () => {
+    const source = new Map([
+      ['h.rb', 'def call\nend\n'],
+      [
+        'd.rb',
+        'def call\n  @head.call\nend\ndef close\n  return if @closed\n  @closed = true\nend\n',
+      ],
+    ]);
+    const idx: ScipIndex = {
+      documents: [
+        doc('h.rb', [occ(0, 4, 'rb p H#call().', 1, 8)]),
+        doc('d.rb', [
+          occ(0, 4, 'rb p D#call().', 1, 8),
+          occ(5, 2, 'rb p D#`@closed`.', 1, 9), // and nothing for the read above it
+        ]),
+      ],
+    };
+    const g = {
+      nodes: new Map(
+        [
+          node(0, 'method', 'H::call', 'h.rb', 1),
+          node(1, 'method', 'D::call', 'd.rb', 1, 3),
+          node(2, 'field', 'D::@closed', 'd.rb', 6),
+          node(3, 'method', 'D::close', 'd.rb', 4, 7),
+        ].map((n) => [n.id, n]),
+      ),
+      edges: [edge(1, 0), edge(3, 2, 'reads')],
+    };
+    const { scores, wrong } = scoreEdges(g, new ScipText(idx, 'utf-8', source));
+    expect(wrong.map((w) => w.cause)).toEqual([
+      'calls/resolved to a method; SCIP never mentions the name there (silent)',
+      'reads/resolved to a field; SCIP never mentions the name there (silent)',
+    ]);
+    expect(scores.certain.silent).toBe(2);
+  });
+
   it('lists a silent edge SCIP gave no answer for, and still counts it wrong', () => {
     const source = new Map([
       ['env.rb', 'def get_header\nend\ndef other\nend\n'],
@@ -248,6 +286,48 @@ describe('scoreEdges', () => {
     const { scores, wrong } = scoreEdges(g, new ScipText(idx, 'utf-8', source));
     expect(scores.certain.adjusted).toEqual({ judged: 2, right: 1, precision: 0.5 });
     expect(wrong.map((w) => w.example).join()).toContain('-> B::f m.rb:6');
+  });
+
+  it('accepts an instance variable a subclass reads under its own name, not an unrelated class', () => {
+    const source = new Map([
+      ['base.rb', 'class Base\n  def initialize(app)\n    @app = app\n  end\nend\n'],
+      [
+        'sub.rb',
+        'class Sub < Base\n  def call; @app.call; end\nend\n' +
+          'class Leaf < Sub\n  def call; @app.call; end\nend\n' +
+          'class Other\n  def call; @app.call; end\nend\n',
+      ],
+    ]);
+    const idx: ScipIndex = {
+      documents: [
+        doc('base.rb', [occ(0, 6, 'rb p Base#', 1, 10), occ(2, 4, 'rb p Base#`@app`.', 1, 8)]),
+        doc('sub.rb', [
+          occ(0, 6, 'rb p Sub#', 1, 9),
+          occ(0, 12, 'rb p Base#', 0, 16),
+          occ(1, 12, 'rb p Sub#`@app`.', 0, 16),
+          occ(3, 6, 'rb p Leaf#', 1, 10),
+          occ(3, 13, 'rb p Sub#', 0, 16),
+          occ(4, 12, 'rb p Leaf#`@app`.', 0, 16),
+          occ(6, 6, 'rb p Other#', 1, 11),
+          occ(7, 12, 'rb p Other#`@app`.', 0, 16),
+        ]),
+      ],
+    };
+    const g = {
+      nodes: new Map(
+        [
+          node(0, 'field', 'Base::@app', 'base.rb', 3),
+          node(1, 'method', 'Sub::call', 'sub.rb', 2),
+          node(2, 'method', 'Leaf::call', 'sub.rb', 5),
+          node(3, 'method', 'Other::call', 'sub.rb', 8),
+        ].map((n) => [n.id, n]),
+      ),
+      edges: [edge(1, 0, 'reads'), edge(2, 0, 'reads'), edge(3, 0, 'reads')],
+    };
+    const { scores, wrong } = scoreEdges(g, new ScipText(idx, 'utf-8', source));
+    expect(scores.certain.adjustments.inherited_ivar).toBe(2);
+    expect(scores.certain.raw.right).toBe(0);
+    expect(wrong.map((w) => w.example)).toEqual([expect.stringContaining('Other::call')]);
   });
 
   it('confirms an edge only to the name the occurrence spells in full', () => {

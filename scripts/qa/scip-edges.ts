@@ -201,6 +201,37 @@ function instanceMethod(symbol: string): string | null {
   return own && `${own[1]}${own[2]}#${own[3]}`;
 }
 
+/** `[class, name]` of an instance variable's symbol (`…C#\`@x\`.`), or null. */
+const ivar = (symbol: string) => /^(.*#)`(@[^`]+)`\.$/.exec(symbol)?.slice(1, 3) ?? null;
+
+/** The class `cls` (`…C#`) inherits from, by the reference SCIP records after its `<`. */
+function superclassOf(scip: ScipText, cls: string): string | null {
+  const def = scip.defs.get(cls)?.[0];
+  const line = def && scip.lines(def.path)[def.line];
+  const after = line && /^\s*class\s[^<]*<(.*)$/.exec(line)?.[1];
+  if (!def || !after) return null;
+  const named = scip
+    .onLine(def.path, def.line)
+    .filter((o) => !o.def && o.symbol.endsWith('#') && o.rest.length <= after.length);
+  // `< Rack::Response` records `Rack#` then `Rack#Response#`: the last one is the class.
+  return named.sort((a, b) => a.rest.length - b.rest.length)[0]?.symbol ?? null;
+}
+
+/**
+ * Whether the `@x` SCIP files under the reading class `cls`, which SCIP declares nowhere,
+ * is the `@x` of a class `cls` inherits from: one variable of the object, two names.
+ */
+function inheritedIvar(scip: ScipText, read: string, target: ReadonlySet<string>): boolean {
+  const [cls, name] = ivar(read) ?? [];
+  if (!cls || scip.defs.has(read)) return false;
+  const seen = new Set<string>();
+  for (let up = superclassOf(scip, cls); up && !seen.has(up); up = superclassOf(scip, up)) {
+    seen.add(up);
+    if (target.has(`${up}\`${name}\`.`)) return true;
+  }
+  return false;
+}
+
 /** One edge, as the rules below see it. */
 interface Judged extends CxxEdge {
   scip: ScipText;
@@ -262,6 +293,11 @@ export const ADJUSTMENTS = {
             ?.some((d) => /^\s*module_function\s+:/.test(scip.lines(d.path)[d.line] ?? '')),
       ),
   },
+  inherited_ivar: {
+    rule: "Ruby: SCIP files an inherited `@x` under the class that reads it, ulsp under the superclass's assignment",
+    accepts: ({ target, refs, scip }: Judged) =>
+      refs.some((r) => inheritedIvar(scip, r.symbol, target)),
+  },
   own_class: {
     rule: "C++: a class's own name inside its body, where SCIP records nothing",
     accepts: (e: Judged) => isCxx(e.target) && e.cxx.ownClass(e),
@@ -314,7 +350,10 @@ const scoreOf = (right: number, judged: number): EdgeScore => ({
 
 /** What SCIP says the target's name means in the source, for a wrong edge. */
 function wrongEdge(scip: ScipText, e: GraphEdge, from: GraphNode, to: GraphNode): WrongEdge {
-  const same = scip.inside(from).filter((o) => names(o, shortName(to.name)));
+  // The source's own definition (`def call` for a call to another `call`) and a write of
+  // the target say nothing about what the name means where the edge was read.
+  const own = new Set([...scip.symbolsOf(from), ...scip.symbolsOf(to)]);
+  const same = scip.inside(from).filter((o) => names(o, shortName(to.name)) && !own.has(o.symbol));
   const seen = same.find((o) => !o.def) ?? same[0];
   const def = seen && scip.defs.get(seen.symbol)?.[0];
   const means = !seen
@@ -342,6 +381,7 @@ export function scoreEdges(
   const adjustments: Record<Adjustment, number> = {
     constructor: 0,
     module_function: 0,
+    inherited_ivar: 0,
     own_class: 0,
     using: 0,
     impl: 0,

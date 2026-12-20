@@ -87,6 +87,7 @@ Languages Service::languages_of(const std::optional<std::filesystem::path>& path
             } catch (const core::Error&) {
                 // Its plugins do not load: the folder's index reports why and answers
                 // nothing; its documents get the official languages meanwhile.
+                return official_;
             }
         }
     }

@@ -97,6 +97,12 @@ struct Named {
 
 Named call_resolver(const ImportRequest& r, const parse::Language& language,
                     const plugin::ImportResolver& resolver) {
+    if (!resolver.callback) {
+        throw core::InvariantError("resolve::resolve_import",
+                                   "a callback resolver of '" + std::string(language.id()) +
+                                       "' without its function",
+                                   "plugin::compile_rules sets ImportResolver::callback for one");
+    }
     const std::array<plugin::Value, 2> args{std::string(r.spec), std::string(r.importer)};
     const auto result = language.callbacks().call(*resolver.callback, args);
     if (!result) {

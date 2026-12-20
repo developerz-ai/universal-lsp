@@ -293,8 +293,8 @@ describe('the checked-in baseline', () => {
     expect(java).toEqual({
       refs: 2000,
       definitions: { recall: 0.982, precision: 0.97 },
-      references: { recall: 0.911, precision: 0.925 },
-      certain: { raw: 0.99, adjusted: 0.99 },
+      references: { recall: 0.949, precision: 0.963 },
+      certain: { raw: 0.992, adjusted: 0.992 },
     });
   });
 

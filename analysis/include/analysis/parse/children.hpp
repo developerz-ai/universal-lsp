@@ -25,9 +25,10 @@ namespace ulsp::analysis::parse {
 
 /// Below this many children an index read costs less than opening a cursor:
 /// ts_node_child counts from the first child each time, a cursor steps from
-/// one sibling to the next but costs a walk to open. Measured on the Tier 3
-/// kernel (types_python); every walk of children takes it from here.
-inline constexpr std::uint32_t kWideNode = 6;
+/// one sibling to the next but costs an allocation to open. Measured on the
+/// Tier 3 kernel (types_python: 4 -> 54.3M instructions, 6 -> 53.1M,
+/// 8 -> 52.5M, 10 -> 52.5M); every walk of children takes it from here.
+inline constexpr std::uint32_t kWideNode = 8;
 
 class Children {
 public:
@@ -35,13 +36,7 @@ public:
         : node_(node), named_only_(named_only),
           count_(ts_node_is_null(node) ? 0
                  : named_only          ? ts_node_named_child_count(node)
-                                       : ts_node_child_count(node)) {
-        if (count_ >= kWide) {
-            auto& cursor = cursor_.emplace(node);
-            at_end_ = !ts_tree_cursor_goto_first_child(cursor.get());
-            skip_anonymous(cursor);
-        }
-    }
+                                       : ts_node_child_count(node)) {}
 
     ~Children() = default;
     Children(const Children&) = delete;
@@ -74,7 +69,18 @@ public:
         Children* children_;
     };
 
-    Iterator begin() { return Iterator(this); }
+    /// Opens the cursor of a wide node: a walk asked for, not a count.
+    Iterator begin() {
+        if (count_ >= kWide && !cursor_) {
+            auto& cursor = cursor_.emplace(node_);
+            at_end_ = !ts_tree_cursor_goto_first_child(cursor.get());
+            skip_anonymous(cursor);
+        }
+        return Iterator(this);
+    }
+
+    /// How many there are, counted once: no walk.
+    std::uint32_t size() const noexcept { return count_; }
 
     static std::default_sentinel_t end() { return {}; }
 

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -59,6 +60,10 @@ void Routes::index_routers() {
 /// Each step goes to a router made earlier, kMostRouters at most: a way
 /// through routers mounted on each other reaches none, the others still do. A stack of steps and
 /// one of the paths they make, not recursion; kMostPrefixes paths at most.
+namespace {
+constexpr std::size_t kNoTrail = std::numeric_limits<std::size_t>::max();
+} // namespace
+
 std::vector<std::string> Routes::router_prefix(TSNode on, std::uint32_t at, bool self, int depth) {
     using Paths = std::vector<std::string>;
 
@@ -70,9 +75,9 @@ std::vector<std::string> Routes::router_prefix(TSNode on, std::uint32_t at, bool
         int depth = 0;
         std::string path{};
         std::size_t count = 0; // any: of the paths made last, how many sets are one
-        /// follow: the routers this way went through, each where it was read:
-        /// one met again is a cycle, and the way reaches none.
-        std::vector<std::pair<Router, std::uint32_t>> trail{};
+        /// follow: the last router this way went through (into `trails`); one
+        /// met again on the way is a cycle, and the way reaches none.
+        std::size_t trail = kNoTrail;
         bool mounted = false; // follow: to what mounts the router, not what made it
     };
 
@@ -85,20 +90,29 @@ std::vector<std::string> Routes::router_prefix(TSNode on, std::uint32_t at, bool
             *list, before, {}, [](const RawPrefix* p) { return ts_node_start_byte(p->region); });
         return it == list->begin() ? nullptr : *std::prev(it);
     };
+
+    /// The ways' routers, each where it was read, with the one before it.
+    struct Trail {
+        Router router;
+        std::uint32_t at = 0;
+        std::size_t before = kNoTrail;
+    };
+
+    std::vector<Trail> trails;
     const auto follow = [](TSNode router, std::uint32_t from, bool again, int level,
-                           std::vector<std::pair<Router, std::uint32_t>> trail) {
+                           std::size_t trail) {
         return Step{.kind = Step::Kind::follow,
                     .on = router,
                     .at = from,
                     .self = again,
                     .depth = level,
-                    .trail = std::move(trail)};
+                    .trail = trail};
     };
     const auto path = [](std::string text) {
         return Step{.kind = Step::Kind::path, .path = std::move(text)};
     };
-    std::vector<Step> steps{follow(on, at, self, depth, {})}; // the next on top
-    std::vector<Paths> made;                                  // the paths made, the last on top
+    std::vector<Step> steps{follow(on, at, self, depth, kNoTrail)}; // the next on top
+    std::vector<Paths> made; // the paths made, the last on top
     const auto pop = [&made] {
         auto top = std::move(made.back());
         made.pop_back();
@@ -150,17 +164,16 @@ std::vector<std::string> Routes::router_prefix(TSNode on, std::uint32_t at, bool
         // A router that mounts one it is mounted in, however far: a cycle. One
         // made of itself (`api = api.Group(..)`) is read again where it was
         // made before, which is no cycle.
-        const std::pair here{name, step.at};
-        const bool cycle =
-            step.mounted
-                ? std::ranges::any_of(step.trail, [&](const auto& t) { return t.first == name; })
-                : std::ranges::find(step.trail, here) != step.trail.end();
+        bool cycle = false;
+        for (auto t = step.trail; t != kNoTrail && !cycle; t = trails[t].before) {
+            cycle = trails[t].router == name && (step.mounted || trails[t].at == step.at);
+        }
         if (step.depth == kMostRouters || cycle) {
             made.emplace_back(); // routers mounted on each other: this way reaches none
             continue;
         }
-        auto trail = step.trail;
-        trail.push_back(here);
+        trails.push_back({.router = name, .at = step.at, .before = step.trail});
+        const auto trail = trails.size() - 1;
         if (name.first.empty()) {
             made.push_back({std::string{}});
             continue;
@@ -206,7 +219,7 @@ std::vector<std::string> Routes::router_prefix(TSNode on, std::uint32_t at, bool
                             ? path({})
                             : follow(made_on, ts_node_start_byte(maker->region),
                                      router(made_on) == router(maker->binds), step.depth + 1,
-                                     std::move(trail)));
+                                     trail));
     }
     // Every way cut (a cycle): no one path goes before the route's own.
     return made.empty() || made.back().empty() ? Paths{std::string{}} : std::move(made.back());

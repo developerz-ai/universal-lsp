@@ -90,10 +90,10 @@ std::vector<TSNode> Generator::named(TSNode n) {
     if (ts_node_is_null(n)) {
         return out;
     }
-    const auto count = ts_node_named_child_count(n);
-    out.reserve(count);
-    if (count < kWide) {
-        for (const TSNode c : parse::named_children(n)) {
+    auto children = parse::named_children(n);
+    out.reserve(children.size());
+    if (children.size() < kWide) { // read by index: no cursor is opened
+        for (const TSNode c : children) {
             if (!ts_node_is_extra(c)) {
                 out.push_back(c);
             }

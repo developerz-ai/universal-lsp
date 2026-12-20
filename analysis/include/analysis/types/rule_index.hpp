@@ -46,10 +46,19 @@ public:
     const TSLanguage* language() const noexcept { return language_; }
 
     Rows rows(TSNode n) const;
+
     /// Every row of node type `type`, in the order the plugin lists them.
-    std::span<const NodeRule* const> all_rows(std::string_view type) const;
+    /// Inline, as field_id: both are read per node on the Tier 3 kernel.
+    std::span<const NodeRule* const> all_rows(std::string_view type) const {
+        const auto it = by_node_.find(type);
+        return it == by_node_.end() ? std::span<const NodeRule* const>{} : it->second;
+    }
+
     /// The grammar's id for field `name`; 0 when it has none.
-    TSFieldId field_id(std::string_view name) const;
+    TSFieldId field_id(std::string_view name) const {
+        const auto it = fields_.find(name);
+        return it == fields_.end() ? TSFieldId{0} : it->second;
+    }
 
     /// Some `parameter` row is the instance (`method`): a class function
     /// without one is static, and `Self` names the class.

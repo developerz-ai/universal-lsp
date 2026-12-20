@@ -365,9 +365,8 @@ private:
     /// no list. `fn` may read other nodes.
     template <class Fn>
     void each_child(TSNode n, Fn fn) {
-        const auto count = ts_node_is_null(n) ? 0U : ts_node_child_count(n);
-        if (count < kWide) {
-            auto children = parse::children(n);
+        auto children = parse::children(n);
+        if (children.size() < kWide) { // read by index: no cursor is opened
             for (auto child = children.begin(); child != children.end(); ++child) {
                 fn(*child, child.field());
             }

@@ -9,7 +9,7 @@
  * SCANNED: C/C++ sources under engine/, analysis/, daemon/, cli/, comments
  * stripped. A literal index (`ts_node_named_child(node, 0)`) is one step and
  * passes; any other index is flagged, except in children.hpp itself, which
- * reads a node of fewer than four children by index.
+ * reads a narrow node (fewer than `kWideNode` children) by index.
  *
  * Fix: `analysis::parse::children(node)` / `named_children(node)`
  * (analysis/include/analysis/parse/children.hpp), a cursor; its iterator's

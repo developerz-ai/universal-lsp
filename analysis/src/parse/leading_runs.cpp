@@ -76,6 +76,33 @@ bool captured_in(std::string_view body, std::string_view capture) {
     return false;
 }
 
+/// Whether `node` (a group or an alternation) only matches named nodes: the
+/// run index places named children alone. `["]" (a)]` may match a `]`.
+bool named_only(std::string_view node) {
+    if (!node.starts_with('[')) {
+        return true; // `(type ...)`, `(_)`: a named node
+    }
+    Scanner scanner(node.substr(1));
+    while (scanner.skip_trivia()) {
+        const auto rest = scanner.rest();
+        if (rest.starts_with(']')) {
+            return true;
+        }
+        if (rest.starts_with('(')) {
+            if (!scanner.skip_group()) {
+                return false;
+            }
+        } else if (rest.starts_with('@')) {
+            (void)scanner.skip_capture();
+        } else if (rest.find_first_of("*+?") == 0) {
+            scanner.skip(1);
+        } else {
+            return false; // a string, `_`, a field: may be anonymous, or not read here
+        }
+    }
+    return false;
+}
+
 /// A lead tree-sitter matches by its type name alone: one the grammar has, and
 /// not a supertype (that one matches its subtypes, which the run index does not).
 bool liftable_type(const TSLanguage* language, std::string_view type) {
@@ -127,6 +154,9 @@ std::optional<std::string> lift(std::string_view pattern, const TSLanguage* lang
     const auto node_end = scanner.at();
     if (scanner.skip_trivia() && scanner.rest().find_first_of("*+?") == 0) {
         return std::nullopt; // the node repeats, or may be absent: not this shape
+    }
+    if (!named_only(pattern.substr(node_at, node_end - node_at))) {
+        return std::nullopt; // an anonymous node has no place among the named children
     }
     if (captured_in(pattern.substr(node_at), capture)) {
         return std::nullopt; // the run's capture would take that node's with it

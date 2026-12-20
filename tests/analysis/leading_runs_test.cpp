@@ -68,6 +68,9 @@ TEST(LeadingRuns, OtherShapesAreLeftAsTheyAre) {
              "((comment)* @doc . (function_declaration) @doc)",
              "((comment)* @name . (function_declaration name: (identifier) @name))",
              "((comment)* @doc . (function_declaration \"function\" @doc))",
+             // An anchor that may be anonymous: no place among the named children.
+             "((comment)* @doc . [\"]\"] @close)",
+             "((comment)* @doc . [(function_declaration) \")\"] @f)",
          }) {
         const auto lifted = lift_leading_runs(query);
         EXPECT_EQ(lifted.text, query);

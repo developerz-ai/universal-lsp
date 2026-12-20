@@ -39,6 +39,8 @@ inline std::string_view cpp_common(std::string_view a, std::string_view b) {
 }
 
 /// The paths a type spells: `std::vector` and `app::X` of `std::vector<app::X>`.
+/// What `sizeof(...)`, `alignof(...)` and `noexcept(...)` hold is part of a
+/// value (`Box<sizeof(N::T)>`): no type of the one spelled.
 inline std::vector<std::string_view> cpp_names_in(std::string_view type) {
     const auto part = [](char c) {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
@@ -50,8 +52,18 @@ inline std::vector<std::string_view> cpp_names_in(std::string_view type) {
         while (end < type.size() && part(type[end])) {
             ++end;
         }
-        if (end > i && (type[i] < '0' || type[i] > '9')) {
-            out.push_back(type.substr(i, end - i));
+        const auto word = type.substr(i, end - i);
+        if (word == "sizeof" || word == "alignof" || word == "noexcept") {
+            end = std::min(type.find_first_not_of(" .", end), type.size()); // `sizeof...(Ts)`
+            for (int depth = 0; end < type.size(); ++end) {
+                depth += type[end] == '(' ? 1 : type[end] == ')' ? -1 : 0;
+                if (depth <= 0) {
+                    end += depth == 0 && type[end] == ')' ? 1U : 0U;
+                    break;
+                }
+            }
+        } else if (end > i && (type[i] < '0' || type[i] > '9')) {
+            out.push_back(word);
         }
         i = std::max(end, i + 1);
     }

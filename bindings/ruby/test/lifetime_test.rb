@@ -114,7 +114,8 @@ class LifetimeTest < Minitest::Test
         assert_raises(NoMethodError) { GraphLite::Traversal.open(address_of(walk)) }
         assert_raises(NoMethodError) { GraphLite::Traversal.open(address_of(walk)) { |copy| copy } }
         walk.close
-        assert_equal [[address_of(walk)]], released
+        # The GC may finalize an earlier, unrelated walk meanwhile: count this one.
+        assert_equal 1, released.count([address_of(walk)])
       end
     end
   end

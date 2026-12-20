@@ -169,3 +169,7 @@ module Outer
   class ::Rooted::Inner; end
   module ::Rooted::Deep::Kit; end
 end
+
+module Outer2
+  class ::Rooted::Deep::Kit::Part; end
+end

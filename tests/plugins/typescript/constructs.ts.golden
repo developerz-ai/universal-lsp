@@ -212,7 +212,6 @@ ref decorate bound @143:4-143:9 in=Decorated
 ref decorate inject @144:11-144:17 in=Decorated.method
 ref call helper @157:20-157:26 in=store
 ref read object @158:36-158:42 in=others
-bind value: T in=Mapper
 bind cache: Map in=Base
 bind repo: Repo in=Base
 bind kind: Kind in=Base

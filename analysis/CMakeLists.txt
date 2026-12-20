@@ -29,6 +29,7 @@ add_library(ulsp_analysis STATIC
     src/extract/rules_from_plugin.cpp
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
+    src/extract/type_parameters.cpp
     src/extract/vocabulary.cpp
     src/grammars/official_languages.cpp
     src/grammars/registry.cpp
@@ -43,6 +44,7 @@ add_library(ulsp_analysis STATIC
     src/parse/injections.cpp
     src/parse/interactive_tree.cpp
     src/parse/language_registry.cpp
+    src/parse/leading_runs.cpp
     src/parse/locals.cpp
     src/parse/lua_pattern.cpp
     src/parse/parent_cache.cpp

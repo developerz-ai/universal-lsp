@@ -68,7 +68,7 @@ describe('allThreads', () => {
 
   it('names a pull request that does not exist', async () => {
     const fake = fakeGh(() => ({ data: { repository: { pullRequest: null } } }));
-    expect(allThreads(fake.deps, REPO, 404)).rejects.toThrow(
+    await expect(allThreads(fake.deps, REPO, 404)).rejects.toThrow(
       'acme/widget has no pull request #404',
     );
   });

@@ -21,8 +21,8 @@ describe.skipIf(process.platform !== 'linux')('gccArgs', () => {
   });
 
   it('names what it tried and the package when none will do', async () => {
-    expect(args([])).rejects.toThrow('(/g/16, /g/14, /g/13)');
-    expect(args([])).rejects.toThrow('sudo apt install g++-13');
+    await expect(args([])).rejects.toThrow('(/g/16, /g/14, /g/13)');
+    await expect(args([])).rejects.toThrow('sudo apt install g++-13');
   });
 });
 

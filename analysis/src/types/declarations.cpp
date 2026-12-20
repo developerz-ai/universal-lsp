@@ -1,5 +1,6 @@
 // Functions and classes: parameters, returns, let-generalization, class
 // members.
+#include "analysis/parse/children.hpp"
 #include "generator.hpp"
 
 namespace ulsp::analysis::types::detail {
@@ -255,15 +256,13 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     // Modifiers come before the function's keyword: only a named child
     // ahead of the first token can hold one (Rust's `function_modifiers`).
     bool leading = true;
-    for (std::uint32_t i = 0; i < ts_node_child_count(n); ++i) {
-        const auto c = ts_node_child(n, i);
+    for (const TSNode c : parse::children(n)) {
         if (!ts_node_is_named(c)) {
             leading = false;
             is_async = is_async || text(c) == "async";
             generator = generator || text(c) == "*";
         } else if (leading && rule(c) == nullptr) {
-            for (std::uint32_t k = 0; k < ts_node_child_count(c); ++k) {
-                const auto token = ts_node_child(c, k);
+            for (const TSNode token : parse::children(c)) {
                 is_async = is_async || (!ts_node_is_named(token) && text(token) == "async");
             }
         }

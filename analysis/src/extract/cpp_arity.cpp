@@ -1,5 +1,6 @@
 #include "cpp_arity.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "cpp_declarators.hpp"
 #include "engine/core/hash.hpp"
 
@@ -7,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -81,22 +83,49 @@ int branches(std::string_view text) {
     return out;
 }
 
+/// The text of `node` with its raw strings blanked: a line of one that starts
+/// with `#` is text, no directive.
+std::string without_raw_strings(TSNode node, std::string_view source) {
+    std::string out(parse::node_text(node, source));
+    const auto base = ts_node_start_byte(node);
+    std::vector<TSNode> open{node};
+    while (!open.empty()) {
+        const auto at = open.back();
+        open.pop_back();
+        if (type_of(at) == "raw_string_literal") {
+            std::fill(out.begin() + (ts_node_start_byte(at) - base),
+                      out.begin() + (ts_node_end_byte(at) - base), ' ');
+            continue;
+        }
+        for (const TSNode child : parse::named_children(at)) {
+            open.push_back(child);
+        }
+    }
+    return out;
+}
+
 /// The parameters of `list` outside the `#if`s in it, whose directives the
 /// grammar reads as errors, some inside a parameter; none when `list` has no
 /// `#if`, or another error too.
 std::optional<std::uint32_t> certain_parameters(TSNode list, std::string_view source) {
     if (directive(parse::node_text(list, source)) == std::string_view::npos) {
+        return std::nullopt; // the common case, before any copy
+    }
+    const auto blanked = without_raw_strings(list, source);
+    const std::string_view whole(blanked);
+    if (directive(whole) == std::string_view::npos) {
         return std::nullopt;
     }
+    const auto base = ts_node_start_byte(list);
     std::uint32_t out = 0;
     bool any = false;
     int depth = 0;
-    for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
-        const auto child = ts_node_child(list, i);
+    for (const TSNode child : parse::children(list)) {
         if (type_of(child) == "comment") {
             continue;
         }
-        const auto text = parse::node_text(child, source);
+        const auto text = whole.substr(ts_node_start_byte(child) - base,
+                                       ts_node_end_byte(child) - ts_node_start_byte(child));
         const bool split = directive(text) != std::string_view::npos;
         if (depth == 0 && !split && ts_node_has_error(child)) {
             return std::nullopt;
@@ -111,8 +140,7 @@ std::optional<std::uint32_t> certain_parameters(TSNode list, std::string_view so
 /// A syntax error where the count is read. One in a default value is none: the
 /// grammar reads `= {}` as a literal that misses its type.
 bool misread(TSNode list) {
-    for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
-        const auto parameter = ts_node_child(list, i);
+    for (const TSNode parameter : parse::children(list)) {
         if (type_of(parameter) != "optional_parameter_declaration") {
             if (ts_node_has_error(parameter)) {
                 return true;
@@ -120,8 +148,7 @@ bool misread(TSNode list) {
             continue;
         }
         const auto value = field_of(parameter, "default_value");
-        for (std::uint32_t c = 0; c < ts_node_child_count(parameter); ++c) {
-            const auto part = ts_node_child(parameter, c);
+        for (const TSNode part : parse::children(parameter)) {
             if (!ts_node_eq(part, value) && ts_node_has_error(part)) {
                 return true;
             }
@@ -144,9 +171,10 @@ void spell_type(TSNode node, bool declarator, std::string_view source, std::stri
     const bool parameter = type_of(node).ends_with("parameter_declaration");
     const auto inner = parameter ? type_of(field_of(node, "declarator")) : std::string_view{};
     const bool by_value = parameter && (inner.empty() || inner == "identifier");
-    for (std::uint32_t i = 0; i < count; ++i) {
-        const auto child = ts_node_child(node, i);
-        const char* const name = ts_node_field_name_for_child(node, i);
+    auto children = parse::children(node);
+    for (auto it = children.begin(); it != children.end(); ++it) {
+        const TSNode child = *it;
+        const char* const name = it.field();
         const std::string_view field = name == nullptr ? std::string_view{} : name;
         if (ts_node_is_extra(child) || field == "default_value" ||
             (parameter && type_of(child) == "=") ||
@@ -161,8 +189,7 @@ void spell_type(TSNode node, bool declarator, std::string_view source, std::stri
 /// and the constraints; no names, no defaults, `class` for `typename`.
 void spell_head(TSNode list, std::string_view source, std::string& out) {
     out += '<';
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
-        const auto parameter = ts_node_named_child(list, i);
+    for (const TSNode parameter : parse::named_children(list)) {
         const auto kind = type_of(parameter);
         if (ts_node_is_extra(parameter)) {
             continue;
@@ -183,9 +210,10 @@ void spell_head(TSNode list, std::string_view source, std::string& out) {
 /// What the function declared by `node` returns: the type and its qualifiers,
 /// and every declarator around the function's own. Templates overload on it.
 void spell_result(TSNode node, std::string_view source, std::string& out) {
-    for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
-        const char* const field = ts_node_field_name_for_child(node, i);
-        const auto child = ts_node_child(node, i);
+    auto children = parse::children(node);
+    for (auto it = children.begin(); it != children.end(); ++it) {
+        const char* const field = it.field();
+        const TSNode child = *it;
         if (type_of(child) == "type_qualifier" ||
             (field != nullptr && std::string_view(field) == "type")) {
             spell_type(child, false, source, out);
@@ -198,8 +226,7 @@ void spell_result(TSNode node, std::string_view source, std::string& out) {
     for (auto at = field_of(node, "declarator"); !ts_node_is_null(at); at = inner_declarator(at)) {
         const bool own = ts_node_eq(at, function);
         const auto inner = inner_declarator(at);
-        for (std::uint32_t i = 0; i < ts_node_child_count(at); ++i) {
-            const auto child = ts_node_child(at, i);
+        for (const TSNode child : parse::children(at)) {
             if (own ? type_of(child) == "trailing_return_type" : !ts_node_eq(child, inner)) {
                 spell_type(child, false, source, out);
             }
@@ -226,8 +253,7 @@ void CppArities::call(TSNode node) {
         return;
     }
     std::uint32_t passed = 0;
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
-        const auto argument = ts_node_named_child(list, i);
+    for (const TSNode argument : parse::named_children(list)) {
         if (type_of(argument) == "parameter_pack_expansion" || conditional(argument)) {
             return;
         }
@@ -259,8 +285,7 @@ void CppArities::function(TSNode node, std::string_view source) {
     bool variadic = false;
     bool maybe_none = false;
     std::string types;
-    for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
-        const auto parameter = ts_node_child(list, i);
+    for (const TSNode parameter : parse::children(list)) {
         const auto kind = type_of(parameter);
         if (ts_node_is_extra(parameter)) {
             continue;
@@ -282,8 +307,7 @@ void CppArities::function(TSNode node, std::string_view source) {
             maybe_none = may_be_void(parameter);
         }
     }
-    for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
-        const auto after = ts_node_child(node, i);
+    for (const TSNode after : parse::children(node)) {
         if (type_of(after) == "type_qualifier" || type_of(after) == "ref_qualifier" ||
             type_of(after) == "requires_clause") {
             spell_type(after, false, source, types); // `at() const` overloads `at()`
@@ -301,9 +325,9 @@ void CppArities::function(TSNode node, std::string_view source) {
 }
 
 void CppArities::definition(TSNode node) {
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-        const auto kind = type_of(ts_node_named_child(node, i));
-        if (kind == "delete_method_clause" || kind == "pure_virtual_clause") {
+    for (const TSNode child : parse::named_children(node)) {
+        if (const auto kind = type_of(child);
+            kind == "delete_method_clause" || kind == "pure_virtual_clause") {
             return;
         }
     }
@@ -315,13 +339,12 @@ void CppArities::definition(TSNode node) {
 void CppArities::templated(TSNode node, std::string_view source) {
     std::string head;
     spell_head(field_of(node, "parameters"), source, head);
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-        if (const auto child = ts_node_named_child(node, i); type_of(child) == "requires_clause") {
+    for (const TSNode child : parse::named_children(node)) {
+        if (type_of(child) == "requires_clause") {
             spell_type(child, false, source, head);
         }
     }
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-        const auto declared = ts_node_named_child(node, i);
+    for (const TSNode declared : parse::named_children(node)) {
         if (const auto name = function_name(declared)) {
             auto signature = head;
             spell_result(declared, source, signature);
@@ -349,8 +372,7 @@ void CppArities::c_function(TSNode node, std::string_view source) {
     if (defined) {
         definition(node);
     }
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-        const auto child = ts_node_named_child(node, i);
+    for (const TSNode child : parse::named_children(node)) {
         if (type_of(child) == "storage_class_specifier" &&
             parse::node_text(child, source) == "static") {
             internal_.push_back(ts_node_start_byte(last_name(field_of(declarator, "declarator"))));
@@ -408,8 +430,7 @@ void c_functions_into(FileFacts& facts, TSNode root, std::string_view source) {
     while (!open.empty()) {
         const auto around = open.back();
         open.pop_back();
-        for (std::uint32_t i = 0; i < ts_node_named_child_count(around); ++i) {
-            const auto node = ts_node_named_child(around, i);
+        for (const TSNode node : parse::named_children(around)) {
             const auto kind = type_of(node);
             if (kind == "function_definition" || kind == "declaration") {
                 arities.c_function(node, source);

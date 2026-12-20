@@ -4,6 +4,7 @@
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_RUBY_FUNCTIONS_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_RUBY_FUNCTIONS_HPP
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
 
@@ -57,8 +58,7 @@ inline void ruby_module_functions(TSNode module, std::string_view source,
             following = word == "module_function" ||
                         (following && word != "public" && word != "protected" && word != "private");
         }
-        for (std::uint32_t i = 0; i < count; ++i) {
-            const auto argument = ts_node_named_child(arguments, i);
+        for (const TSNode argument : parse::named_children(arguments)) {
             const std::string_view kind = ts_node_type(argument);
             if (word == "extend") {
                 every = every || kind == "self";

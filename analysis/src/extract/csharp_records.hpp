@@ -2,6 +2,7 @@
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_CSHARP_RECORDS_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_CSHARP_RECORDS_HPP
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
@@ -15,8 +16,7 @@ namespace csharp {
 /// Some named child of `node` for which `fn` holds; of type `type`, when given.
 template <class Fn>
 bool any_child(TSNode node, std::string_view type, Fn&& fn) {
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-        const auto child = ts_node_named_child(node, i);
+    for (const TSNode child : parse::named_children(node)) {
         if (ts_node_type(child) == type && fn(child)) {
             return true;
         }
@@ -88,7 +88,7 @@ inline bool record_property_elsewhere(TSNode parameter, TSNode name, std::string
     }
     const auto text = parse::node_text(name, source);
     const auto handed = [&](TSNode argument) {
-        const auto value = ts_node_named_child(argument, ts_node_named_child_count(argument) - 1);
+        const auto value = parse::last_named_child(argument);
         return !ts_node_is_null(value) && std::string_view(ts_node_type(value)) == "identifier" &&
                parse::node_text(value, source) == text;
     };

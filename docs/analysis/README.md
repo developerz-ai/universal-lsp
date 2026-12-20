@@ -198,6 +198,7 @@ limit (see Gaps). `fuzz_extract` is the open-ended version (`bin/check --deep`, 
   stop requested during it is noticed only after.
 - The sanitizer lanes have not run the three new suites yet (no `asan` tree on the box that
   wrote them).
+- What name resolution still gets wrong, or less certain than it could: [known-limits.md](known-limits.md).
 
 ## Resolution (slice 10)
 

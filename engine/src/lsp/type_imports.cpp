@@ -1,5 +1,6 @@
 #include "lsp/type_imports.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/resolve/js_modules.hpp"
 #include "analysis/resolve/project_config.hpp"
 
@@ -49,8 +50,7 @@ TSNode field(TSNode node, std::string_view name) {
 }
 
 TSNode named_child(TSNode node, std::string_view kind) {
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-        const auto child = ts_node_named_child(node, i);
+    for (const TSNode child : analysis::parse::named_children(node)) {
         if (ts_node_type(child) == kind) {
             return child;
         }
@@ -77,8 +77,8 @@ TSNode renamed(TSNode specifier) {
 }
 
 bool has_token(TSNode node, std::string_view token) {
-    for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
-        if (ts_node_type(ts_node_child(node, i)) == token) {
+    for (const TSNode child : analysis::parse::children(node)) {
+        if (ts_node_type(child) == token) {
             return true;
         }
     }
@@ -99,8 +99,7 @@ bool exported_inside_namespace(const analysis::extract::Defs& defs, std::uint32_
 std::optional<std::string> exported_type_path(const DocView& view, TSNode statement,
                                               std::string_view bound, std::string_view tail) {
     const auto clause = named_child(statement, "import_clause");
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(clause); ++i) {
-        const auto child = ts_node_named_child(clause, i);
+    for (const TSNode child : analysis::parse::named_children(clause)) {
         const std::string_view kind = ts_node_type(child);
         if (kind == "namespace_import" &&
             node_text(view, named_child(child, "identifier")) == bound) {
@@ -110,8 +109,7 @@ std::optional<std::string> exported_type_path(const DocView& view, TSNode statem
             return tail.empty() ? std::string("default") : "default." + std::string(tail);
         }
         if (kind == "named_imports") {
-            for (std::uint32_t j = 0; j < ts_node_named_child_count(child); ++j) {
-                const auto specifier = ts_node_named_child(child, j);
+            for (const TSNode specifier : analysis::parse::named_children(child)) {
                 if (node_text(view, renamed(specifier)) == bound) {
                     std::string path(node_text(view, field(specifier, "name")));
                     if (!tail.empty()) {
@@ -196,8 +194,7 @@ private:
             !ts_node_is_null(field(node, "name")) || ts_node_has_error(node)) {
             return;
         }
-        for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
-            const auto token = ts_node_child(node, i);
+        for (const TSNode token : analysis::parse::children(node)) {
             if (!ts_node_is_named(token) && std::string_view(ts_node_type(token)) == "class") {
                 const analysis::extract::Span span{ts_node_start_byte(token),
                                                    ts_node_end_byte(token)};
@@ -228,9 +225,10 @@ private:
         bool explicit_export = false;
         std::vector<std::string_view> stars;
 
-        for (std::uint32_t i = 0; i < ts_node_named_child_count(root) && !stop_.stop_requested();
-             ++i) {
-            const auto statement = ts_node_named_child(root, i);
+        for (const TSNode statement : analysis::parse::named_children(root)) {
+            if (stop_.stop_requested()) {
+                break;
+            }
             if (std::string_view(ts_node_type(statement)) != "export_statement") {
                 continue;
             }
@@ -265,8 +263,7 @@ private:
             const auto clause = named_child(statement, "export_clause");
             const auto space = named_child(statement, "namespace_export");
             if (!ts_node_is_null(clause)) {
-                for (std::uint32_t j = 0; j < ts_node_named_child_count(clause); ++j) {
-                    const auto item = ts_node_named_child(clause, j);
+                for (const TSNode item : analysis::parse::named_children(clause)) {
                     if (node_text(*view, renamed(item)) != head) {
                         continue;
                     }
@@ -313,9 +310,10 @@ private:
         if (!tail.empty()) {
             tail.remove_prefix(1);
         }
-        for (std::uint32_t i = 0; i < ts_node_named_child_count(root) && !stop_.stop_requested();
-             ++i) {
-            const auto statement = ts_node_named_child(root, i);
+        for (const TSNode statement : analysis::parse::named_children(root)) {
+            if (stop_.stop_requested()) {
+                break;
+            }
             if (std::string_view(ts_node_type(statement)) != "import_statement") {
                 continue;
             }

@@ -2,7 +2,9 @@
 
 #include "analysis/parse/parent_cache.hpp"
 #include "lexical_hints.hpp"
+#include "type_parameters.hpp"
 
+#include <optional>
 #include <string>
 
 namespace ulsp::analysis::extract::detail {
@@ -72,6 +74,7 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
                                           .new_method = rules.new_method};
     const bool cpp = f.language == "cpp";
     std::vector<std::uint32_t> made_by;
+    TypeParameters type_parameters(source);
     std::uint32_t row = 0; // the reference being read
     const auto bind = [&](std::string_view name, std::string_view type, std::uint32_t scope,
                           std::uint32_t at) {
@@ -199,6 +202,19 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
         }
         case RefContext::type: {
             std::string type(f.str(f.refs.name[i])); // outlives add()s that grow f.strings
+            // Asked only where a binding would be added: most type references bind nothing.
+            const bool bare = receiver.empty();
+            auto bind_type = [&, parameter = std::optional<bool>{}](std::string_view name) mutable {
+                if (name.empty()) {
+                    return;
+                }
+                if (!parameter) {
+                    parameter = bare && type_parameters.declares(names[i], type);
+                }
+                if (!*parameter) {
+                    add(name, type, scope, range.begin);
+                }
+            };
             // `x: Foo`, or a qualified `x: a.b.Foo`: the annotation starts
             // where the qualifier does.
             auto start = range.begin;
@@ -216,14 +232,14 @@ std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
             if (const auto name = annotated_name_before(source, start);
                 !name.empty() && (receiver.empty() || start != range.begin) &&
                 !element_of(names[i]) && !union_type(source, range.end)) {
-                add(name, type, scope, range.begin);
+                bind_type(name);
             }
             if (rules.declarations == DeclarationOrder::type_name) {
                 const auto name = declared_name_after(source, range.end);
                 declared = name.empty() ? declared : name.data();
-                add(name, type, scope, range.begin);
+                bind_type(name);
             } else if (rules.declarations == DeclarationOrder::name_type) {
-                add(go_declared_name_before(source, range.begin), type, scope, range.begin);
+                bind_type(go_declared_name_before(source, range.begin));
             }
             break;
         }

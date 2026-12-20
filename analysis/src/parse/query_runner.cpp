@@ -1,5 +1,6 @@
 #include "analysis/parse/query_runner.hpp"
 
+#include "analysis/parse/leading_runs.hpp"
 #include "analysis/parse/locals.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "engine/core/error.hpp"
@@ -223,10 +224,12 @@ bool progress_stop(TSQueryCursorState* state) {
 
 CompiledQuery::CompiledQuery(const TSLanguage* language, std::string_view source, std::string what)
     : what_(std::move(what)) {
+    const auto lifted = lift_leading_runs(source, language);
     std::uint32_t error_offset = 0;
     TSQueryError error = TSQueryErrorNone;
-    query_.reset(ts_query_new(language, source.data(), static_cast<std::uint32_t>(source.size()),
-                              &error_offset, &error));
+    query_.reset(ts_query_new(language, lifted.text.data(),
+                              static_cast<std::uint32_t>(lifted.text.size()), &error_offset,
+                              &error));
     if (query_ == nullptr) {
         const auto line_start = source.rfind('\n', error_offset);
         const auto context =
@@ -248,6 +251,26 @@ CompiledQuery::CompiledQuery(const TSLanguage* language, std::string_view source
     patterns_.resize(patterns);
     for (std::uint32_t i = 0; i < patterns; ++i) {
         read_predicates(i);
+    }
+    read_leads(lifted.runs);
+}
+
+void CompiledQuery::read_leads(std::span<const LeadingRun> runs) {
+    std::uint32_t pattern = 0;
+    for (const auto& run : runs) {
+        while (pattern < patterns_.size() &&
+               ts_query_start_byte_for_pattern(query_.get(), pattern) < run.pattern_start) {
+            ++pattern;
+        }
+        if (pattern == patterns_.size() ||
+            ts_query_start_byte_for_pattern(query_.get(), pattern) != run.pattern_start) {
+            throw core::InvariantError(
+                "parse::CompiledQuery",
+                what_ + ": no pattern starts at byte " + std::to_string(run.pattern_start) +
+                    ", where a leading run was lifted",
+                "make parse/query_scanner.hpp read patterns where tree-sitter does");
+        }
+        patterns_[pattern].lead = {.capture = capture_id(run.capture), .type = run.node_type};
     }
 }
 
@@ -424,6 +447,7 @@ RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view so
 
     RunResult result;
     std::vector<Capture> captures;
+    std::optional<LeadingRunIndex> leads; // built by the first match that needs it
     TSQueryMatch match{};
     while (ts_query_cursor_next_match(cursor, &match)) {
         if (token.stop_requested()) {
@@ -432,6 +456,12 @@ RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view so
         captures.clear();
         for (const auto& c : std::span(match.captures, match.capture_count)) {
             captures.push_back({c.index, c.node});
+        }
+        if (const auto& lead = query.lead(match.pattern_index); lead.capture != kNoCapture) {
+            if (!leads) {
+                leads.emplace(root);
+            }
+            leads->put(lead.capture, lead.type, captures);
         }
         const auto predicates = query.predicates(match.pattern_index);
         const bool ok = std::ranges::all_of(predicates, [&](const Predicate& p) {

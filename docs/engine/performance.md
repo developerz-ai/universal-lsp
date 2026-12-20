@@ -49,7 +49,9 @@ What runs today:
   cannot walk a met target back out of reach. `indexed_kloc` is the lines of the files
   the index parsed; `live_anon_mb_per_mloc` divides the committer's anonymous RSS by it —
   the unit of the memory target. At every engine release; on a PR only when it touches the
-  gate itself (`bench/**`, `scripts/perf/**`, the workflow). The JSON and the table are the
+  gate itself (`bench/**`, `scripts/perf/**`, the bench sources
+  `tests/engine/index/settle_bench.cpp`, `tests/engine/mcp/mcp_bench.cpp` and
+  `tests/analysis/search_bench.cpp`, the workflow). The JSON and the table are the
   run's artifact and summary.
 - **Micro (PR gate)**: `.github/workflows/micro.yml` runs `scripts/perf/micro.ts`: each
   kernel of `tests/engine/perf/micro_kernels.cpp` (`position`: UTF-16 ↔ byte offsets;
@@ -83,7 +85,10 @@ What runs today:
   `cold_init_ms_per_mloc`; warm restart → first answer — `warm_search_ms` (a whole CLI answer; `warm_open_ms` is the in-process open alone, before any query, so a bound on part of it);
   no-op sync — `noop_sync_ms`; single save — `settle_p50_ms` / `settle_p99_ms`; `explore`,
   `relations` / `impact` depth 5 — `explore_p99_ms`, `relations_p99_ms`, `impact_p99_ms`
-  (`engine_mcp_bench`, through the tool handlers); symbol search at 1M —
+  (`engine_mcp_bench`, through the tool handlers: best-of-5 replay latency, each call keeping
+  the fastest of 5 runs, so a preempted call on a shared runner is not the p99, #348; the
+  first pass's p99 is printed beside it, ungated — a cold first call is `warm_search_ms`'s);
+  symbol search at 1M —
   `search_exact_p99_ms`, `search_fuzzy_p99_ms` (`analysis_search_bench`, ripgrep cell);
   anon RSS — `live_anon_mb_per_mloc`; on-disk index — `cache_ratio`; binary —
   `binary_mb` (the stripped cap is `scripts/lint/binary-size.ts`); graph-lite rows —

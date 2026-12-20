@@ -1,5 +1,6 @@
 #include "code_spans.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "interner.hpp"
@@ -114,8 +115,7 @@ private:
         }
         prose_.clear();
         auto at = ts_node_start_byte(block);
-        for (std::uint32_t i = 0; i < ts_node_named_child_count(block); ++i) {
-            const auto marker = ts_node_named_child(block, i);
+        for (const TSNode marker : parse::named_children(block)) {
             prose_ += source_.substr(at, ts_node_start_byte(marker) - at);
             at = ts_node_end_byte(marker);
         }
@@ -224,12 +224,11 @@ bool parse_code(std::string_view prose, const std::stop_token& stop, std::vector
         if (std::string_view(ts_node_type(node)) != "code_span") {
             return Step::into;
         }
-        const auto children = ts_node_named_child_count(node);
-        if (children < 2) {
+        if (ts_node_named_child_count(node) < 2) {
             return Step::over;
         }
         const auto opening = ts_node_named_child(node, 0);
-        const auto closing = ts_node_named_child(node, children - 1);
+        const auto closing = parse::last_named_child(node);
         const std::size_t start = ts_node_end_byte(opening);
         const std::size_t end = ts_node_start_byte(closing);
         const std::size_t before = ts_node_start_byte(opening);

@@ -1,5 +1,6 @@
 // The import rows of a file: one per statement, its spec and bound names
 // gathered from every match on it.
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "collector.hpp"
 #include "def_attributes.hpp"
@@ -40,8 +41,7 @@ std::string group_joint(std::string_view text, TSNode prefix, TSNode source) {
         around = parse::parent_of(around);
     }
     std::string joint;
-    for (std::uint32_t i = 0; i < ts_node_child_count(around); ++i) {
-        const auto child = ts_node_child(around, i);
+    for (const TSNode child : parse::children(around)) {
         if (ts_node_start_byte(child) < end || ts_node_is_extra(child)) {
             continue;
         }
@@ -96,8 +96,8 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         }
         const auto statement = imports_[i - 1].statement;
         if (std::string_view(ts_node_type(statement)) == "import_declaration") {
-            for (std::uint32_t c = 0; c < ts_node_child_count(statement); ++c) {
-                if (std::string_view(ts_node_type(ts_node_child(statement, c))) == "static") {
+            for (const TSNode token : parse::children(statement)) {
+                if (std::string_view(ts_node_type(token)) == "static") {
                     spec.insert(0, "static ");
                     break;
                 }

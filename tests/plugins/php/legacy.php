@@ -8,3 +8,7 @@ function shop_debug(): bool
 {
     return SHOP_DEBUG;
 }
+define(constant_name: 'SIZE', value: 3);
+define("MODE", 'x');
+define(constant_name: "LIMIT", value: 3);
+define("PREFIX_$x", 1);

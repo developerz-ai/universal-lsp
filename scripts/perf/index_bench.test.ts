@@ -2,8 +2,10 @@
 // format drift there turns into a "missing" metric on the release's gate, far
 // from the change that caused it.
 import { describe, expect, it } from 'bun:test';
+import { dirname } from 'node:path';
 
 import { commentFor, jsonLine, searchMetrics } from '../../bench/index_bench.ts';
+import { REPO_ROOT } from '../lib/git.ts';
 
 describe('index bench readers', () => {
   it('reads a bench json line and names the bench that printed none', () => {
@@ -35,5 +37,25 @@ describe('index bench readers', () => {
     expect(commentFor('a/b.py')).toBe('#');
     expect(commentFor('a/b.rs')).toBe('//');
     expect(commentFor('a/b.lua')).toBe('--');
+  });
+
+  it('perf.yml runs on a PR that changes the source of a bench binary it runs', async () => {
+    const yml = await Bun.file(`${REPO_ROOT}/.github/workflows/perf.yml`).text();
+    const block = yml.slice(yml.indexOf('pull_request:'), yml.indexOf('workflow_dispatch:'));
+    const filters = [...block.matchAll(/^ {6}- (\S+)$/gm)].map((m) => m[1] ?? '');
+    const covered = (source: string) =>
+      filters.some((f) => (f.endsWith('/**') ? source.startsWith(f.slice(0, -2)) : f === source));
+    const binaries = [...yml.matchAll(/build\/perf\/(tests\/\S+\/(\w+_bench))\b/g)];
+    expect(binaries.length).toBeGreaterThanOrEqual(3);
+    const sources = await Promise.all(
+      binaries.map(async ([, path = '', target = '']) => {
+        const dir = dirname(path);
+        const cmake = await Bun.file(`${REPO_ROOT}/${dir}/CMakeLists.txt`).text();
+        const source = cmake.match(new RegExp(`add_executable\\(${target} (\\S+)\\)`))?.[1];
+        if (!source) throw new Error(`${dir}/CMakeLists.txt declares no ${target}`);
+        return `${dir}/${source}`;
+      }),
+    );
+    expect(sources.filter((s) => !covered(s))).toEqual([]);
   });
 });

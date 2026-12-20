@@ -1,6 +1,7 @@
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_JAVA_PARAMETERS_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_JAVA_PARAMETERS_HPP
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/query_runner.hpp"
 
 #include <string>
@@ -13,8 +14,8 @@ inline void append_dimensions(std::string& out, TSNode node) {
     if (ts_node_is_null(node)) {
         return;
     }
-    for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
-        if (std::string_view(ts_node_type(ts_node_child(node, i))) == "[") {
+    for (const TSNode token : parse::children(node)) {
+        if (std::string_view(ts_node_type(token)) == "[") {
             out += "[]";
         }
     }
@@ -37,8 +38,7 @@ inline bool append_type(std::string& out, TSNode node, std::string_view source) 
     }
     if (kind == "scoped_type_identifier") {
         bool first = true;
-        for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-            const auto part = ts_node_named_child(node, i);
+        for (const TSNode part : parse::named_children(node)) {
             const std::string_view part_kind = ts_node_type(part);
             if (ts_node_is_extra(part) || part_kind.ends_with("annotation")) {
                 continue;
@@ -72,8 +72,7 @@ inline std::string java_static_parameters(TSNode method, std::string_view source
         return {};
     }
     std::string out("(");
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(parameters); ++i) {
-        const auto parameter = ts_node_named_child(parameters, i);
+    for (const TSNode parameter : parse::named_children(parameters)) {
         const std::string_view kind = ts_node_type(parameter);
         if (ts_node_is_extra(parameter) || kind == "receiver_parameter") {
             continue;
@@ -89,8 +88,7 @@ inline std::string java_static_parameters(TSNode method, std::string_view source
             java::append_dimensions(out, ts_node_child_by_field_name(parameter, "dimensions", 10));
         } else if (kind == "spread_parameter") {
             TSNode type{};
-            for (std::uint32_t child = 0; child < ts_node_named_child_count(parameter); ++child) {
-                const auto part = ts_node_named_child(parameter, child);
+            for (const TSNode part : parse::named_children(parameter)) {
                 const std::string_view part_kind = ts_node_type(part);
                 if (!ts_node_is_extra(part) && part_kind != "modifiers" &&
                     !part_kind.ends_with("annotation")) {

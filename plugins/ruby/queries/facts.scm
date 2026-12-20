@@ -135,24 +135,16 @@
 ((module
   name: (scope_resolution scope: (_) @qualifier name: (constant) @name)) @definition.module
   (#not-match? @qualifier "^::"))
-; `class ::Rooted::Thing`, `class ::A::B::Thing`: owned by the path from the
-; root, whatever module the line is written in.
-(class
-  name: (scope_resolution
-    scope: [
-      (scope_resolution !scope name: (constant) @qualifier.absolute)
-      (scope_resolution
-        scope: (scope_resolution !scope name: (constant) @qualifier.absolute)
-        name: (constant) @qualifier)]
-    name: (constant) @name)) @definition.class
-(module
-  name: (scope_resolution
-    scope: [
-      (scope_resolution !scope name: (constant) @qualifier.absolute)
-      (scope_resolution
-        scope: (scope_resolution !scope name: (constant) @qualifier.absolute)
-        name: (constant) @qualifier)]
-    name: (constant) @name)) @definition.module
+; `class ::Rooted::Thing`, `class ::A::B::C::Thing`: owned by the path from the
+; root, at any depth, whatever module the line is written in.
+((class
+  name: (scope_resolution scope: (_) @qualifier.absolute name: (constant) @name)) @definition.class
+  (#match? @qualifier.absolute "^::")
+  (#strip! @qualifier.absolute "^::"))
+((module
+  name: (scope_resolution scope: (_) @qualifier.absolute name: (constant) @name)) @definition.module
+  (#match? @qualifier.absolute "^::")
+  (#strip! @qualifier.absolute "^::"))
 
 ; `$verbose = false` at the top of a file declares the global.
 (program (assignment left: (global_variable) @name) @definition.variable)

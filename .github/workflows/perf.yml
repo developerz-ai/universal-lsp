@@ -6,14 +6,18 @@ name: Perf
 # cold optimised builds per merge, on numbers a shared runner moves by 10%), and not on an
 # ordinary PR: a PR gate on noisy numbers teaches agents to re-run until green. What gates
 # every PR is deterministic: micro.yml's instruction counts and ci.yml's query cost.
-# A PR that changes the gate itself (a baseline, the bench, this file) runs it, so a re-pin is
-# proven on the runner before it lands. On demand: gh workflow run perf.yml --ref <branch>.
+# A PR that changes the gate itself (a baseline, the bench and its binaries' sources, this file)
+# runs it, so a re-pin is proven on the runner before it lands (scripts/perf/index_bench.test.ts
+# holds the list to the binaries below). On demand: gh workflow run perf.yml --ref <branch>.
 # The JSON and the table land as an artifact and in the run summary: the trend.
 
 on:
   pull_request:
     paths:
       - bench/**
+      - tests/engine/index/settle_bench.cpp
+      - tests/engine/mcp/mcp_bench.cpp
+      - tests/analysis/search_bench.cpp
       - scripts/perf/**
       - .github/workflows/perf.yml
   workflow_dispatch:

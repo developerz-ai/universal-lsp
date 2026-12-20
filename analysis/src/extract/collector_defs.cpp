@@ -1,5 +1,6 @@
 // The definition rows of a file: one per name, in document order, each with its
 // owner and qualified name.
+#include "analysis/parse/children.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 #include "def_attributes.hpp"
@@ -85,6 +86,7 @@ void Collector::keep_defs(Rows& rows) {
             if (ts_node_is_null(k.qualifier)) {
                 k.qualifier = d.qualifier;
                 k.qualifier_more = d.qualifier_more;
+                k.qualifier_at = d.qualifier_at;
                 k.absolute = d.absolute;
                 k.prefix = d.prefix;
                 k.targets = d.targets;
@@ -135,7 +137,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         std::string q(parent != kNone && !d.absolute ? f.str(defs.qualified_name[parent])
                                                      : std::string_view{});
         if (d.prefix) {
-            std::string outer(parse::node_text(d.qualifier, source_));
+            std::string outer(parse::node_text(d.qualifier, source_).substr(d.qualifier_at));
             if (!q.empty()) {
                 outer += d.rules->qualifier;
                 outer += q;
@@ -145,7 +147,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             if (!q.empty()) {
                 q += d.rules->qualifier;
             }
-            q += parse::node_text(d.qualifier, source_);
+            q += parse::node_text(d.qualifier, source_).substr(d.qualifier_at);
         }
         auto head = head_attributes(d.node, d.name, source_, *d.rules);
         if (f.language == "ruby") {
@@ -208,9 +210,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 rows.member_rows.push_back(first);
             }
         } else if (d.targets) {
-            for (std::uint32_t child = 0; child < ts_node_named_child_count(d.qualifier_more);
-                 ++child) {
-                const auto target = ts_node_named_child(d.qualifier_more, child);
+            for (const TSNode target : parse::named_children(d.qualifier_more)) {
                 if (!ts_node_is_extra(target) && !zero_width(target)) {
                     emit(target);
                 }

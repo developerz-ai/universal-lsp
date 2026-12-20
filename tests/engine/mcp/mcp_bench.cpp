@@ -3,6 +3,16 @@
 // line: relations / impact at depth 5 p99 ≤ 50 ms, explore p99 ≤ 300 ms.
 // Not a ctest: timing in a debug or sanitizer build means nothing.
 //
+// Every call is timed in kPasses passes over the whole sample and keeps its
+// fastest time. On a shared runner a preempted or page-faulting call only ever
+// adds time, and a p99 of 200 samples is their second slowest: two such calls
+// took relations from 0.06 to 1.69 ms on one commit (#348). A slower query is
+// slower in every pass, so the minimum keeps a real regression and drops that
+// noise; the passes are seconds apart, so one stall cannot reach all of them.
+// That gated p99 is best-of-5 replay latency. The first pass's p99 is printed
+// beside it, not gated: a cold first call is what warm_search_ms gates, and a
+// single pass's p99 is exactly the noise above.
+//
 //   ulsp init <root> && engine_mcp_bench <root> [samples]
 #include "analysis/parse/language_registry.hpp"
 #include "engine/cache/location.hpp"
@@ -15,6 +25,7 @@
 #include <chrono>
 #include <cstdio>
 #include <iostream>
+#include <limits>
 #include <span>
 #include <string>
 #include <vector>
@@ -28,33 +39,50 @@ double ms(Clock::duration d) {
     return std::chrono::duration<double, std::milli>(d).count();
 }
 
+constexpr int kPasses = 5;
+
 struct Tool {
     const mcp::ToolRegistry::Entry* entry;
-    std::vector<double> times;
+    std::vector<std::string> calls; // each call's arguments
+    std::vector<double> times;      // each call's fastest, in ms
+    std::vector<double> first;      // each call's first time, in ms
     std::size_t errors = 0;
 };
 
-void call(Tool& tool, const std::string& arguments) {
-    const auto doc = ulsp::rpc::JsonDoc::parse(R"({"arguments":)" + arguments + "}");
+/// Times every call of `tool` once, keeping each call's fastest time so far.
+void pass(Tool& tool) {
+    tool.times.resize(tool.calls.size(), std::numeric_limits<double>::infinity());
     const ulsp::rpc::Sink sink = [](std::string) {};
-    ulsp::rpc::RequestContext ctx(ulsp::rpc::Protocol::mcp, std::int64_t{1}, doc.root(), {}, sink);
-    const auto start = Clock::now();
-    const auto result = tool.entry->spec.handler(doc.root().field("arguments"), ctx);
-    tool.times.push_back(ms(Clock::now() - start));
-    tool.errors += result.is_error ? 1 : 0;
+    for (std::size_t i = 0; i < tool.calls.size(); ++i) {
+        const auto doc = ulsp::rpc::JsonDoc::parse(R"({"arguments":)" + tool.calls[i] + "}");
+        ulsp::rpc::RequestContext ctx(ulsp::rpc::Protocol::mcp, std::int64_t{1}, doc.root(), {},
+                                      sink);
+        const auto start = Clock::now();
+        const auto result = tool.entry->spec.handler(doc.root().field("arguments"), ctx);
+        const double took = ms(Clock::now() - start);
+        tool.times[i] = std::min(tool.times[i], took);
+        if (tool.first.size() < tool.calls.size()) {
+            tool.first.push_back(took);
+        }
+        tool.errors += result.is_error ? 1 : 0;
+    }
 }
 
-/// The tool's p99, after printing its line.
+/// Quantile `q` of `t`, sorted.
+double at(const std::vector<double>& t, double q) {
+    return t[std::min(t.size() - 1, static_cast<std::size_t>(q * static_cast<double>(t.size())))];
+}
+
+/// The tool's best-of-5 p99, after printing its line.
 double report(const std::string& name, Tool& tool) {
     auto& t = tool.times;
     std::sort(t.begin(), t.end());
-    const auto at = [&](double q) {
-        return t[std::min(t.size() - 1,
-                          static_cast<std::size_t>(q * static_cast<double>(t.size())))];
-    };
-    std::printf("%-22s n=%zu p50=%.2f ms p99=%.2f ms max=%.2f ms errors=%zu\n", name.c_str(),
-                t.size(), at(0.5), at(0.99), t.back(), tool.errors);
-    return at(0.99);
+    std::sort(tool.first.begin(), tool.first.end());
+    std::printf("%-22s n=%zu best-of-%d p50=%.2f ms p99=%.2f ms max=%.2f ms; first pass p99=%.2f "
+                "ms; errors=%zu\n",
+                name.c_str(), t.size(), kPasses, at(t, 0.5), at(t, 0.99), t.back(),
+                at(tool.first, 0.99), tool.errors);
+    return at(t, 0.99);
 }
 
 } // namespace
@@ -104,19 +132,25 @@ int main(int argc, char** argv) {
                 snap->files().size(), snap->symbol_count(), snap->graph().edge_count(),
                 std::min(samples, rows.size()));
 
-    Tool relations{registry.find("relations"), {}, 0};
-    Tool impact{registry.find("impact"), {}, 0};
-    Tool explore{registry.find("explore"), {}, 0};
+    Tool relations{registry.find("relations"), {}, {}, {}, 0};
+    Tool impact{registry.find("impact"), {}, {}, {}, 0};
+    Tool explore{registry.find("explore"), {}, {}, {}, 0};
     // Evenly spread over every eligible row, the last ones included.
     const std::size_t taken = std::min(samples, rows.size());
     for (std::size_t n = 0; n < taken; ++n) {
         const std::size_t i = n * rows.size() / taken;
         const auto handle = ulsp::indexer::symbol_handle(*snap, rows[i]);
         const std::string name(snap->symbols().name(rows[i]));
-        call(relations, R"({"handle":")" + handle + R"(","direction":"callers","depth":5})");
-        call(impact, R"({"handles":[")" + handle + R"("],"depth":5})");
+        relations.calls.push_back(R"({"handle":")" + handle +
+                                  R"(","direction":"callers","depth":5})");
+        impact.calls.push_back(R"({"handles":[")" + handle + R"("],"depth":5})");
         const std::string other(snap->symbols().name(rows[(i + rows.size() / 2) % rows.size()]));
-        call(explore, R"({"query":)" + ulsp::render::quote(name + " " + other) + "}");
+        explore.calls.push_back(R"({"query":)" + ulsp::render::quote(name + " " + other) + "}");
+    }
+    for (int n = 0; n < kPasses; ++n) {
+        pass(relations);
+        pass(impact);
+        pass(explore);
     }
     const double relations_p99 = report("relations depth 5", relations);
     const double impact_p99 = report("impact depth 5", impact);

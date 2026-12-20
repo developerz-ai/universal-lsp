@@ -4,6 +4,7 @@
 // pattern's literal leaves rules a match out (semgrep's prefilter).
 #include "engine/index/structural.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "index/structural_compiled.hpp"
@@ -127,10 +128,10 @@ struct Generator {
             return "(" + std::string(ts_node_type(n)) + ") @" + cap;
         }
         std::vector<Item> items;
-        const std::uint32_t count = ts_node_child_count(n);
-        for (std::uint32_t i = 0; i < count; ++i) {
-            const TSNode child = ts_node_child(n, i);
-            const char* field = ts_node_field_name_for_child(n, i);
+        auto children = analysis::parse::children(n);
+        for (auto it = children.begin(); it != children.end(); ++it) {
+            const TSNode child = *it;
+            const char* field = it.field();
             const std::string prefix = field != nullptr ? std::string(field) + ": " : "";
             if (!ts_node_is_named(child)) {
                 const std::string_view tok = node_text(child, text);

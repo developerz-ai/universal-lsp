@@ -216,13 +216,14 @@
       (#match? @route.on "([aA]pp|[rR]outer|[rR]outes?|server|fastify)$")
     property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
   arguments: (arguments
-    . (string (string_fragment) @route.path (#match? @route.path "^/"))
+    . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))
     [
       (identifier) @route.handler
       (member_expression property: (property_identifier) @route.handler)
       (arrow_function)
       (function_expression)
       (call_expression)
+      (array) ; `[auth, show]`: its names are the handlers (below)
     ]) @definition.route
   (#set! route.text "~app|~App|~outer|~route|~routes|~Route|~Routes|~server|~fastify .get('/ .get(\"/ .post('/ .post(\"/ .put('/ .put(\"/ .patch('/ .patch(\"/ .delete('/ .delete(\"/ .head('/ .head(\"/ .options('/ .options(\"/ .del('/ .del(\"/ .all('/ .all(\"/"))
 (_
@@ -246,13 +247,14 @@
       object: (identifier) @route.on
       property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
     arguments: (arguments
-      . (string (string_fragment) @route.path (#match? @route.path "^/"))
+      . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))
       [
         (identifier) @route.handler
         (member_expression property: (property_identifier) @route.handler)
         (arrow_function)
         (function_expression)
         (call_expression)
+        (array)
       ]) @definition.route))
   (#eq? @_r @route.on)
   (#set! route.text "Router|express|fastify|Fastify|Hono|Koa|Elysia ("))
@@ -262,7 +264,7 @@
       function: (member_expression
         object: [(identifier) (member_expression)] @route.on
         property: (property_identifier) @_route (#eq? @_route "route"))
-      arguments: (arguments . (string (string_fragment) @route.path (#match? @route.path "^/"))))
+      arguments: (arguments . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))))
     property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
   arguments: (arguments
     [
@@ -271,6 +273,7 @@
       (arrow_function)
       (function_expression)
       (call_expression)
+      (array) ; `[auth, show]`: its names are the handlers (below)
     ]) @definition.route
   (#set! route.text "route ('/ (\"/"))
 (call_expression
@@ -279,7 +282,7 @@
       function: (member_expression
         object: [(identifier) (member_expression)] @route.on
         property: (property_identifier) @_route (#eq? @_route "route"))
-      arguments: (arguments . (string (string_fragment) @route.path (#match? @route.path "^/"))))))
+      arguments: (arguments . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))))))
     property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
   arguments: (arguments
     [
@@ -288,6 +291,7 @@
       (arrow_function)
       (function_expression)
       (call_expression)
+      (array) ; `[auth, show]`: its names are the handlers (below)
     ]) @definition.route
   (#set! route.text "route ('/ (\"/"))
 (call_expression
@@ -296,7 +300,7 @@
       function: (member_expression
         object: [(identifier) (member_expression)] @route.on
         property: (property_identifier) @_route (#eq? @_route "route"))
-      arguments: (arguments . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))
+      arguments: (arguments . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))
     property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
   arguments: (arguments
     [
@@ -305,6 +309,7 @@
       (arrow_function)
       (function_expression)
       (call_expression)
+      (array) ; `[auth, show]`: its names are the handlers (below)
     ]) @definition.route
   (#set! route.text "route ('/ (\"/"))
 (call_expression
@@ -313,7 +318,7 @@
       function: (member_expression
         object: [(identifier) (member_expression)] @route.on
         property: (property_identifier) @_route (#eq? @_route "route"))
-      arguments: (arguments . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))))
+      arguments: (arguments . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))))
     property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
   arguments: (arguments
     [
@@ -322,6 +327,7 @@
       (arrow_function)
       (function_expression)
       (call_expression)
+      (array) ; `[auth, show]`: its names are the handlers (below)
     ]) @definition.route
   (#set! route.text "route ('/ (\"/"))
 (call_expression
@@ -330,7 +336,7 @@
       function: (member_expression
         object: [(identifier) (member_expression)] @route.on
         property: (property_identifier) @_route (#eq? @_route "route"))
-      arguments: (arguments . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))))))
+      arguments: (arguments . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))))))
     property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
   arguments: (arguments
     [
@@ -339,6 +345,7 @@
       (arrow_function)
       (function_expression)
       (call_expression)
+      (array) ; `[auth, show]`: its names are the handlers (below)
     ]) @definition.route
   (#set! route.text "route ('/ (\"/"))
 (call_expression
@@ -347,7 +354,7 @@
       function: (member_expression
         object: [(identifier) (member_expression)] @route.on
         property: (property_identifier) @_route (#eq? @_route "route"))
-      arguments: (arguments . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))))))))
+      arguments: (arguments . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))))))))
     property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
   arguments: (arguments
     [
@@ -356,6 +363,7 @@
       (arrow_function)
       (function_expression)
       (call_expression)
+      (array) ; `[auth, show]`: its names are the handlers (below)
     ]) @definition.route
   (#set! route.text "route ('/ (\"/"))
 (call_expression
@@ -363,8 +371,17 @@
     object: [(identifier) (member_expression)] @route.on
     property: (property_identifier) @_use (#eq? @_use "use"))
   arguments: (arguments
-    . (string (string_fragment) @route.path (#match? @route.path "^/"))
+    . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))
     (identifier) @route.mounts .)) @route.prefix
+; app.get('/x', [auth, show]): Express runs an array's functions in order.
+(call_expression
+  function: (member_expression
+    property: (property_identifier) @_m (#any-of? @_m "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
+  arguments: (arguments
+    (array [
+      (identifier) @route.handler
+      (member_expression property: (property_identifier) @route.handler)
+    ])) @route.part)
 
 ; TypeScript only (plugins/typescript, plugins/tsx).
 ; `import data = require("./data.json")`.
@@ -447,23 +464,31 @@
     (call_expression
       function: (identifier) @_c (#eq? @_c "Controller")
       arguments: (arguments
-        . [
+        . (comment)* . [
           (string (string_fragment) @route.path)
+          (array (string (string_fragment) @route.path)) ; each one a path of it
           (object
             (pair
               key: (property_identifier) @_k (#eq? @_k "path")
-              value: (string (string_fragment) @route.path)))
+              value: [
+                (string (string_fragment) @route.path)
+                (array (string (string_fragment) @route.path))
+              ]))
         ])))) @route.prefix
 (export_statement
   (decorator
     (call_expression
       function: (identifier) @_c (#eq? @_c "Controller")
       arguments: (arguments
-        . [
+        . (comment)* . [
           (string (string_fragment) @route.path)
+          (array (string (string_fragment) @route.path)) ; each one a path of it
           (object
             (pair
               key: (property_identifier) @_k (#eq? @_k "path")
-              value: (string (string_fragment) @route.path)))
+              value: [
+                (string (string_fragment) @route.path)
+                (array (string (string_fragment) @route.path))
+              ]))
         ])))
   declaration: (class_declaration) @route.prefix)

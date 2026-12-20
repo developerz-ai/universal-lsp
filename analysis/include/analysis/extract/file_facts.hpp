@@ -434,7 +434,8 @@ struct FileFacts {
     /// The name of the macro called, when it may be a standard one that writes no item
     /// (`println`); empty for any other.
     std::vector<StrRef> macro_names;
-    /// A query hit its match limit: some facts are missing.
+    /// A query hit its match limit, or a bound on what a file may give (its
+    /// routes) cut it: some facts are missing.
     bool partial = false;
     /// The tree contains ERROR or MISSING nodes.
     bool syntax_errors = false;

@@ -134,4 +134,18 @@ TEST(RoutePatterns, APatternThatSaysNothingIsAlwaysRun) {
     EXPECT_TRUE(split_route_patterns("(b) @definition.route\n").text.found_in(""));
 }
 
+TEST(RoutePatterns, APythonLineContinuationIsBlank) {
+    RouteText text;
+    text.need("@.get ('/");
+    EXPECT_TRUE(text.found_in("@app.get \\\n('/x')"));
+    EXPECT_TRUE(text.found_in("@app.get\\\r\n  ('/x')"));
+    EXPECT_FALSE(text.found_in("@app.get \\ x ('/x')"));
+}
+
+TEST(RoutePatterns, ANonAsciiNameIsAWord) {
+    RouteText text;
+    text.need("@.get ('/");
+    EXPECT_TRUE(text.found_in("@\xe5\xba\x94\xe7\x94\xa8.get('/x')"));
+    EXPECT_TRUE(text.found_in("@app.\xc3\xa9t\xc3\xa9.get('/x')"));
+}
 } // namespace

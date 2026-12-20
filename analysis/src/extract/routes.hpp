@@ -26,6 +26,11 @@
 
 namespace ulsp::analysis::extract::detail {
 
+/// The paths one route may be served under, its prefixes multiplied: each
+/// region's alternatives times the next's. Bounded, what a file gives grows
+/// with its lines; the combinations past the bound give no route.
+inline constexpr std::size_t kMostPrefixes = 16;
+
 /// One method and path, and the action that serves it when a name says so.
 struct ServedPath {
     std::string method{};
@@ -51,11 +56,12 @@ struct RawRoute {
     TSNode action{};
     std::vector<TSNode> only;
     std::vector<TSNode> except;
-    bool whole = false;             // @route.path.whole: no prefix goes before it
-    bool pieces = false;            // @route.path.piece: its paths are one, in pieces
-    bool servemux = false;          // `#set! route.servemux`: `GET /x` is a method and a path
-    bool tokens = false;            // `#set! route.tokens`: ASP.NET's `[action]` is filled
-    std::vector<ServedPath> served; // filled by compose()
+    bool whole = false;              // no prefix goes before any of its paths (Rails)
+    std::vector<TSNode> whole_paths; // @route.path.whole: no prefix goes before these
+    bool pieces = false;             // @route.path.piece: its paths are one, in pieces
+    bool servemux = false;           // `#set! route.servemux`: `GET /x` is a method and a path
+    bool tokens = false;             // `#set! route.tokens`: ASP.NET's `[action]` is filled
+    std::vector<ServedPath> served;  // filled by compose()
 };
 
 /// A path that goes before others: of the routes written in `region`, or of
@@ -68,6 +74,9 @@ struct RawPrefix {
     TSNode on{};
     TSNode module{};     // goes before a controller's name (Phoenix `scope "/", MyAppWeb`)
     TSNode controller{}; // of the routes that name only an action
+    /// @route.chain: goes before the routes called on what it returns
+    /// (`app.MapGroup("/api").MapGet(...)`), not those written in it.
+    bool chain = false;
     bool tokens = false; // `#set! route.tokens`: ASP.NET's `[controller]` is filled
 };
 
@@ -109,13 +118,16 @@ public:
 
     /// Merges the parts, joins prefixes and names each route; in document
     /// order. `function_body`: the range of the function called `name`, empty
-    /// when the file has none or several.
+    /// when the file has none or several. `partial`: set when a bound left
+    /// some of them out (kMostRouteBytes, kLongestRoutePath, kMostPrefixes).
     template <class FunctionBody>
-    std::vector<RawRoute> compose(const FunctionBody& function_body) && {
+    std::vector<RawRoute> compose(const FunctionBody& function_body, bool& partial) && {
         for (auto& p : prefixes_) {
             mounted_.push_back(ts_node_is_null(p.mounts) ? Span{} : function_body(text(p.mounts)));
         }
-        return std::move(*this).compose_all();
+        auto out = std::move(*this).compose_all();
+        partial = partial_;
+        return out;
     }
 
 private:
@@ -139,16 +151,26 @@ private:
     /// per file, so a route reads its prefixes without comparing them again.
     void group_prefixes(std::span<const Span> regions);
     /// The paths that go before the route's own: one for each way it is reached.
+    /// `around`: the groups that hold it.
     std::vector<std::string> prefixes_of(const RawRoute& route,
-                                         std::span<const std::uint32_t> around) const;
-    std::string router_prefix(TSNode on, std::uint32_t at, bool self, int depth) const;
+                                         std::span<const std::uint32_t> around);
+    /// The paths of the groups chained on the call the route is (`@route.chain`),
+    /// outermost first, joined. `root`: the router the outermost is made on, if named.
+    std::string chained_prefix(const RawRoute& route, TSNode& root) const;
+    /// What goes before the paths registered on a router: one path for each way
+    /// it is reached (mounted in two places, two).
+    std::vector<std::string> router_prefix(TSNode on, std::uint32_t at, bool self, int depth);
     void serve(RawRoute& route, std::span<const std::uint32_t> around,
-               std::span<const std::uint32_t> named) const;
+               std::span<const std::uint32_t> named);
     /// The route served at `path` (or the convention's routes under it).
     void serve_at(RawRoute& route, std::span<const std::uint32_t> named, const std::string& method,
-                  std::string path, std::string_view action) const;
+                  std::string path, std::string_view action);
+    /// `scoped`: a controller the scopes around name serves it when it names none.
     void name_controller(const RawRoute& route, std::span<const std::uint32_t> named,
-                         ServedPath& out) const;
+                         ServedPath& out, bool scoped) const;
+    /// Takes `bytes` of the file's route names; false, the facts partial, when
+    /// that is past kMostRouteBytes.
+    bool spend(std::size_t bytes);
 
     std::string_view source_;
     std::vector<RawRoute> routes_;
@@ -172,13 +194,21 @@ private:
     /// name of their own (`api := api.Group(...)`), by name alone too.
     std::map<Router, std::vector<const RawPrefix*>> made_;
     std::map<std::string_view, std::vector<const RawPrefix*>> made_by_name_;
-    /// The prefix that mounts each router, null when two do.
-    std::map<Router, const RawPrefix*> mounted_by_;
+    /// The prefixes that mount each router, in the order written.
+    std::map<Router, std::vector<const RawPrefix*>> mounted_by_;
+    /// The @route.chain prefixes, by their node.
+    std::unordered_map<const void*, const RawPrefix*> chains_;
+    std::size_t route_bytes_ = 0; // of the route names composed so far
+    bool partial_ = false;
 };
 
 /// The routes of one Rails `routes.draw do ... end` block, paths whole and
 /// controllers by Rails' naming.
-std::vector<RawRoute> rails_routes(TSNode block, std::string_view source);
+/// `cut`: set when a bound left lines of it unread.
+std::vector<RawRoute> rails_routes(TSNode block, std::string_view source, bool& cut);
+
+/// Rails: `admin/user_profiles` as `Admin::UserProfiles`.
+std::string class_path(std::string_view name);
 
 /// The seven routes `resources` stands for, by convention: `rails`, `phoenix`
 /// or `laravel` (and `laravel.api`). `path` is the collection's; `member` what
@@ -189,6 +219,10 @@ std::vector<ServedPath> resource_routes(std::string_view convention, std::string
                                         std::optional<std::string_view> member,
                                         std::optional<std::span<const std::string>> only,
                                         std::span<const std::string> except);
+
+/// ASP.NET: `api/[controller]` on `UsersController` is `api/Users`; `[action]`
+/// on `List()` is `List`. Every one in `path`.
+void fill_token(std::string& path, std::string_view token, std::string_view name);
 
 /// `/a/` and `b` as `/a/b`; a regular expression (`^users/$`) stays as it is.
 std::string join_paths(std::string_view before, std::string_view path);

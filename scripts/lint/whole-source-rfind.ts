@@ -8,7 +8,8 @@
  * offset the receiver was read at.
  *
  * SCANNED: C/C++ under analysis/{src,include} and engine/{src,include},
- * comments stripped, matched over the whole file so a split call counts.
+ * comments dropped and literals blanked (a message naming a call is no call),
+ * matched over the whole file so a split call counts.
  * A receiver is whole-file text when it is named so: `source`, `source_`,
  * `text`, `text_`, `content`, `contents`. A char-literal needle is allowed:
  * every standard library scans a single char backward.
@@ -17,12 +18,12 @@
  * window (`source.substr(line_start, n).rfind(...)`).
  */
 import { Glob } from 'bun';
+import { cppCodeLines } from '../lib/cpp-code.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
-import { stripComments } from './no-subprocess.ts';
 
 const SCAN = '{analysis,engine}/{src,include}/**/*.{c,cc,cpp,h,hpp}';
-const CHAR_NEEDLE = String.raw`'(?:[^'\\]|\\[^']+)'\s*[,)]`;
+const CHAR_NEEDLE = String.raw`'[^'\n]*'\s*[,)]`; // its contents blanked
 const BANNED = new RegExp(
   // `(?=(\s*))\2` takes the blanks whole: no backtracking into them lets a
   // blank stand where the needle's quote should.
@@ -37,7 +38,7 @@ export const describe =
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
   const findings: Finding[] = [];
   for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
-    const text = stripComments(await Bun.file(`${root}/${rel}`).text()).join('\n');
+    const text = cppCodeLines(await Bun.file(`${root}/${rel}`).text(), 'blank').join('\n');
     for (const match of text.matchAll(BANNED)) {
       findings.push({
         file: rel,

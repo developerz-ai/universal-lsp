@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <optional>
+#include <string>
+#include <utility>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -100,7 +103,64 @@ std::string join_paths(std::string_view before, std::string_view path) {
     return out;
 }
 
+namespace {
+
+/// Rails' own irregular words, as they end a word (`salesperson`), and its words
+/// of one form (active_support/inflections.rb).
+constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kIrregular{{
+    {"person", "people"},
+    {"man", "men"},
+    {"child", "children"},
+    {"sex", "sexes"},
+    {"move", "moves"},
+    {"zombie", "zombies"},
+}};
+constexpr std::array<std::string_view, 10> kUncountable{"equipment", "information", "rice", "money",
+                                                        "species",   "series",      "fish", "sheep",
+                                                        "jeans",     "police"};
+
+/// `word` as Rails' tables change it, from one form to the other; nullopt when
+/// they do not.
+std::optional<std::string> inflected(std::string_view word, bool to_plural) {
+    for (const auto none : kUncountable) {
+        if (word == none || word.ends_with("_" + std::string(none))) {
+            return std::string(word);
+        }
+    }
+    for (const auto& [one, many] : kIrregular) {
+        const auto from = to_plural ? one : many;
+        if (word.ends_with(from)) {
+            return std::string(word.substr(0, word.size() - from.size())) +
+                   std::string(to_plural ? many : one);
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+/// `admin/user_profiles` as `Admin::UserProfiles`.
+std::string class_path(std::string_view name) {
+    std::string out;
+    bool start = true;
+    for (const char c : name) {
+        if (c == '/') {
+            out += "::";
+            start = true;
+        } else if (c == '_') {
+            start = true;
+        } else {
+            out += start ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+            start = false;
+        }
+    }
+    return out;
+}
+
 std::string plural(std::string_view word) {
+    if (auto out = inflected(word, true)) {
+        return std::move(*out);
+    }
     std::string out(word);
     const auto ends = [&](std::string_view with) { return word.ends_with(with); };
     if (ends("s") && !ends("ss")) {
@@ -116,6 +176,9 @@ std::string plural(std::string_view word) {
 }
 
 std::string singular(std::string_view word) {
+    if (auto out = inflected(word, false)) {
+        return std::move(*out);
+    }
     if (word.ends_with("ies") && word.size() > 4) {
         return std::string(word.substr(0, word.size() - 3)) + "y";
     }

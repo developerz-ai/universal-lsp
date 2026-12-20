@@ -138,8 +138,8 @@
 (call_expression
   function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments
-    . (string_literal) @route.path
-    . (call_expression
+    . [(line_comment) (block_comment)]* . (string_literal) @route.path
+    . [(line_comment) (block_comment)]* . (call_expression
       function: [
         (identifier) @route.method
         (scoped_identifier name: (identifier) @route.method)
@@ -154,8 +154,8 @@
 (call_expression
   function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments
-    . (string_literal) @route.path
-    . (call_expression function: (field_expression value: (call_expression
+    . [(line_comment) (block_comment)]* . (string_literal) @route.path
+    . [(line_comment) (block_comment)]* . (call_expression function: (field_expression value: (call_expression
       function: [
         (identifier) @route.method
         (scoped_identifier name: (identifier) @route.method)
@@ -170,8 +170,8 @@
 (call_expression
   function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments
-    . (string_literal) @route.path
-    . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
+    . [(line_comment) (block_comment)]* . (string_literal) @route.path
+    . [(line_comment) (block_comment)]* . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
       function: [
         (identifier) @route.method
         (scoped_identifier name: (identifier) @route.method)
@@ -186,8 +186,8 @@
 (call_expression
   function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments
-    . (string_literal) @route.path
-    . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
+    . [(line_comment) (block_comment)]* . (string_literal) @route.path
+    . [(line_comment) (block_comment)]* . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
       function: [
         (identifier) @route.method
         (scoped_identifier name: (identifier) @route.method)
@@ -202,8 +202,8 @@
 (call_expression
   function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments
-    . (string_literal) @route.path
-    . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
+    . [(line_comment) (block_comment)]* . (string_literal) @route.path
+    . [(line_comment) (block_comment)]* . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
       function: [
         (identifier) @route.method
         (scoped_identifier name: (identifier) @route.method)
@@ -218,8 +218,8 @@
 (call_expression
   function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments
-    . (string_literal) @route.path
-    . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
+    . [(line_comment) (block_comment)]* . (string_literal) @route.path
+    . [(line_comment) (block_comment)]* . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
       function: [
         (identifier) @route.method
         (scoped_identifier name: (identifier) @route.method)
@@ -234,8 +234,8 @@
 (call_expression
   function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments
-    . (string_literal) @route.path
-    . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
+    . [(line_comment) (block_comment)]* . (string_literal) @route.path
+    . [(line_comment) (block_comment)]* . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
       function: [
         (identifier) @route.method
         (scoped_identifier name: (identifier) @route.method)
@@ -250,8 +250,8 @@
 (call_expression
   function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments
-    . (string_literal) @route.path
-    . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
+    . [(line_comment) (block_comment)]* . (string_literal) @route.path
+    . [(line_comment) (block_comment)]* . (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression function: (field_expression value: (call_expression
       function: [
         (identifier) @route.method
         (scoped_identifier name: (identifier) @route.method)
@@ -266,8 +266,8 @@
 (call_expression
   function: (field_expression field: (field_identifier) @_n (#eq? @_n "nest"))
   arguments: (arguments
-    . (string_literal) @route.path
-    . (call_expression function: (identifier) @route.mounts))) @route.prefix
+    . [(line_comment) (block_comment)]* . (string_literal) @route.path
+    . [(line_comment) (block_comment)]* . (call_expression function: (identifier) @route.mounts))) @route.prefix
 ; Actix, Rocket: #[get("/users/{id}")] or #[actix_web::get(...)] on a function;
 ; Actix's .route("/x", web::get().to(show)), web::resource("/x").route(web::get().to(show)).
 ((attribute_item
@@ -276,14 +276,14 @@
       (identifier) @route.method
       (scoped_identifier name: (identifier) @route.method)
     ] (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
-    arguments: (token_tree . (string_literal) @route.path))) @definition.route
+    arguments: (token_tree . [(line_comment) (block_comment)]* . (string_literal) @route.path))) @definition.route
   . (attribute_item)* . (function_item) @route.handler
   (#set! route.text "[get|[post|[put|[patch|[delete|[head|[options|[any|:get|:post|:put|:patch|:delete|:head|:options|:any (\"/"))
 (call_expression
   function: (field_expression field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments
-    . (string_literal) @route.path
-    . (call_expression
+    . [(line_comment) (block_comment)]* . (string_literal) @route.path
+    . [(line_comment) (block_comment)]* . (call_expression
       function: (field_expression
         value: (call_expression
           function: (scoped_identifier name: (identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")))
@@ -298,10 +298,10 @@
   function: (field_expression
     value: (call_expression
       function: (scoped_identifier name: (identifier) @_res (#eq? @_res "resource"))
-      arguments: (arguments . (string_literal) @route.path))
+      arguments: (arguments . [(line_comment) (block_comment)]* . (string_literal) @route.path))
     field: (field_identifier) @_r (#eq? @_r "route"))
   arguments: (arguments
-    . (call_expression
+    . [(line_comment) (block_comment)]* . (call_expression
       function: (field_expression
         value: (call_expression
           function: (scoped_identifier name: (identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")))

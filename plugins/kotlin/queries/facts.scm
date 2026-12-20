@@ -90,8 +90,12 @@
         . (simple_identifier) @_k (#eq? @_k "method")
         . [
           (navigation_expression (navigation_suffix (simple_identifier) @route.method))
+          (simple_identifier) @route.method ; `POST`, imported by name
           (collection_literal
-            (navigation_expression (navigation_suffix (simple_identifier) @route.method)))
+            [
+              (navigation_expression (navigation_suffix (simple_identifier) @route.method))
+              (simple_identifier) @route.method
+            ])
         ])))) @route.part
 ; JAX-RS: @GET @Path("/{id}") on a method, @Path("/users") on its class.
 (class_body
@@ -136,7 +140,7 @@
 (call_expression
   (simple_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")
   (call_suffix
-    (value_arguments . (value_argument . (string_literal) @route.path))
+    (value_arguments . [(line_comment) (multiline_comment)]* . (value_argument . (string_literal) @route.path))
     (annotated_lambda)) @definition.route
   (#set! route.text "!get|!post|!put|!patch|!delete|!head|!options (\" {"))
 (call_expression
@@ -146,5 +150,5 @@
 (call_expression
   (simple_identifier) @_r (#eq? @_r "route")
   (call_suffix
-    (value_arguments . (value_argument . (string_literal) @route.path))
+    (value_arguments . [(line_comment) (multiline_comment)]* . (value_argument . (string_literal) @route.path))
     (annotated_lambda)) @route.prefix)

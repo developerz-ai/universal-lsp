@@ -184,30 +184,30 @@
 (call
   target: (identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")
   (arguments
-    . (string (quoted_content) @route.path)
-    . (alias) @route.controller
-    . (atom) @route.action) @definition.route
+    . (comment)* . (string (quoted_content) @route.path)
+    . (comment)* . (alias) @route.controller
+    . (comment)* . (atom) @route.action) @definition.route
   (#set! route.text "get|post|put|patch|delete|head|options \"/ (\"/"))
 ; live "/dashboard", DashboardLive is a GET; forward "/api", ApiRouter takes every
 ; method. The module serves them by callbacks of its own: no function is named.
 (call
   target: (identifier) @_l (#eq? @_l "live")
   (arguments
-    . (string (quoted_content) @route.path)
-    . (alias)) @definition.route
+    . (comment)* . (string (quoted_content) @route.path)
+    . (comment)* . (alias)) @definition.route
   (#set! route.method "GET")
   (#set! route.text "live \"/ (\"/"))
 (call
   target: (identifier) @_f (#eq? @_f "forward")
   (arguments
-    . (string (quoted_content) @route.path)
-    . (alias)) @definition.route
+    . (comment)* . (string (quoted_content) @route.path)
+    . (comment)* . (alias)) @definition.route
   (#set! route.text "forward \"/ (\"/"))
 (call
   target: (identifier) @_r (#eq? @_r "resources")
   (arguments
-    . (string (quoted_content) @route.path)
-    . (alias) @route.controller) @definition.route
+    . (comment)* . (string (quoted_content) @route.path)
+    . (comment)* . (alias) @route.controller) @definition.route
   (#set! route.resources "phoenix")
   (#set! route.text "resources \"/ (\"/"))
 (arguments
@@ -222,9 +222,9 @@
       value: (list) @route.except))) @route.part
 (call
   target: (identifier) @_s (#eq? @_s "scope")
-  (arguments . (string (quoted_content) @route.path))
+  (arguments . (comment)* . (string (quoted_content) @route.path))
   (do_block)) @route.prefix
 (call
   target: (identifier) @_s (#eq? @_s "scope")
-  (arguments . (string) . (alias) @route.module)
+  (arguments . (string(comment)* . ) . (comment)* . (alias) @route.module)
   (do_block)) @route.prefix

@@ -52,7 +52,7 @@
       suffix: (simple_identifier) @route.method
         (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")))
   (call_suffix
-    (value_arguments . (value_argument !name value: (line_string_literal) @route.path.piece))
+    (value_arguments . [(comment) (multiline_comment)]* . (value_argument !name value: (line_string_literal) @route.path.piece))
     (lambda_literal)) @definition.route
   (#set! route.text "app|routes|router .get .post .put .patch .delete .head .options"))
 (call_expression
@@ -63,7 +63,7 @@
         (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")))
   (call_suffix
     (value_arguments
-      . (value_argument !name value: (line_string_literal) @route.path.piece)
+      . [(comment) (multiline_comment)]* . (value_argument !name value: (line_string_literal) @route.path.piece)
       (value_argument
         name: (value_argument_label) @_u (#match? @_u "^use")
         value: [
@@ -82,5 +82,5 @@
   (call_suffix
     (value_arguments
       (value_argument !name value: (line_string_literal))
-      . (value_argument !name value: (line_string_literal) @route.path.piece))) @route.part
+      . [(comment) (multiline_comment)]* . (value_argument !name value: (line_string_literal) @route.path.piece))) @route.part
   (#set! route.text "app|routes|router .get .post .put .patch .delete .head .options"))

@@ -47,9 +47,10 @@ enum class RefContext : std::uint8_t {
 enum class TestKind : std::uint8_t { test, suite };
 
 /// `@route.<part>`: what a route is made of (rules.hpp).
-inline constexpr std::array<std::string_view, 16> route_captures{
-    "part",   "path", "path.whole", "path.piece", "method", "handler", "on",     "controller",
-    "action", "only", "except",     "prefix",     "binds",  "mounts",  "module", "rails"};
+inline constexpr std::array<std::string_view, 17> route_captures{
+    "part",  "path",       "path.whole", "path.piece", "method", "handler",
+    "on",    "controller", "action",     "only",       "except", "prefix",
+    "binds", "mounts",     "module",     "rails",      "chain"};
 
 std::string_view to_string(DefKind kind) noexcept;
 std::string_view to_string(RefContext context) noexcept;

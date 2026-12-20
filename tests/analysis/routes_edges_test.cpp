@@ -45,13 +45,11 @@ TEST(RouteEdges, ACommentBetweenARouterAndItsMethodHidesNoRoute) {
               "GET /one -> src/users.ts:show\n");
 }
 
-// Known gap, pinned: a pattern anchors the path to the first named node of the
-// arguments, and a comment is one. The day the patterns see past it, this fails.
-TEST(RouteEdges, ACommentBeforeTheFirstArgumentHidesTheRoute) {
+TEST(RouteEdges, ACommentBeforeTheFirstArgumentHidesNoRoute) {
     EXPECT_EQ(served({{"src/users.ts", "export function show() {}\n"},
                       {"src/app.ts", "import { show } from './users';\n"
                                      "app.get( /* by id */ '/two', show);\n"}}),
-              "");
+              "GET /two -> src/users.ts:show\n");
 }
 
 TEST(RouteEdges, ARouterIsTheVariableItsNameMeansThere) {

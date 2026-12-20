@@ -202,8 +202,8 @@
   scope: (name) @_r (#eq? @_r "Route")
   name: (name) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
   arguments: (arguments
-    . (argument [(string) (encapsed_string)] @route.path)
-    . (argument [
+    . (comment)* . (argument [(string) (encapsed_string)] @route.path)
+    . (comment)* . (argument [
       (string) @route.action
       (anonymous_function)
       (arrow_function)
@@ -218,8 +218,8 @@
   (#eq? @_r "Route")
   name: (name) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
   arguments: (arguments
-    . (argument [(string) (encapsed_string)] @route.path)
-    . (argument [
+    . (comment)* . (argument [(string) (encapsed_string)] @route.path)
+    . (comment)* . (argument [
       (string) @route.action
       (anonymous_function)
       (arrow_function)
@@ -230,9 +230,9 @@
   scope: (name) @_r (#eq? @_r "Route")
   name: (name) @_v (#eq? @_v "match")
   arguments: (arguments
-    . (argument (array_creation_expression (array_element_initializer (string) @route.method)))
-    . (argument (string) @route.path)
-    . (argument [
+    . (comment)* . (argument (array_creation_expression (array_element_initializer (string) @route.method)))
+    . (comment)* . (argument (string) @route.path)
+    . (comment)* . (argument [
       (string) @route.action
       (anonymous_function)
       (arrow_function)
@@ -246,8 +246,8 @@
   scope: (name) @_r (#eq? @_r "Route")
   name: (name) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "head" "options" "any" "resource" "apiResource")
   arguments: (arguments
-    . (argument)
-    . (argument [
+    . (comment)* . (argument)
+    . (comment)* . (argument [
       (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .)
       (array_creation_expression
         . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .))
@@ -262,8 +262,8 @@
   (#eq? @_r "Route")
   name: (name) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "head" "options" "any" "resource" "apiResource")
   arguments: (arguments
-    . (argument)
-    . (argument [
+    . (comment)* . (argument)
+    . (comment)* . (argument [
       (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .)
       (array_creation_expression
         . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .))
@@ -274,9 +274,9 @@
   scope: (name) @_r (#eq? @_r "Route")
   name: (name) @_v (#eq? @_v "match")
   arguments: (arguments
-    . (argument)
-    . (argument)
-    . (argument [
+    . (comment)* . (argument)
+    . (comment)* . (argument)
+    . (comment)* . (argument [
       (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .)
       (array_creation_expression
         . (array_element_initializer (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_c .))
@@ -289,16 +289,16 @@
   scope: (name) @_r (#eq? @_r "Route")
   name: (name) @_v (#eq? @_v "view")
   arguments: (arguments
-    . (argument [(string) (encapsed_string)] @route.path)
-    . (argument)) @definition.route
+    . (comment)* . (argument [(string) (encapsed_string)] @route.path)
+    . (comment)* . (argument)) @definition.route
   (#set! route.method "GET")
   (#set! route.text "Route"))
 (scoped_call_expression
   scope: (name) @_r (#eq? @_r "Route")
   name: (name) @_v (#any-of? @_v "redirect" "permanentRedirect")
   arguments: (arguments
-    . (argument [(string) (encapsed_string)] @route.path)
-    . (argument)) @definition.route
+    . (comment)* . (argument [(string) (encapsed_string)] @route.path)
+    . (comment)* . (argument)) @definition.route
   (#set! route.text "Route"))
 ; Route::resource('photos', PhotoController::class)->only(['index']): seven routes,
 ; whatever names the controller (`Config::CONTROLLER`: served by none known).
@@ -306,8 +306,8 @@
   scope: (name) @_r (#eq? @_r "Route")
   name: (name) @_v (#eq? @_v "resource")
   arguments: (arguments
-    . (argument (string) @route.path)
-    . (argument)) @definition.route
+    . (comment)* . (argument (string) @route.path)
+    . (comment)* . (argument)) @definition.route
   (#set! route.resources "laravel")
   (#set! route.text "Route"))
 (member_call_expression
@@ -318,16 +318,16 @@
   (#eq? @_r "Route")
   name: (name) @_v (#eq? @_v "resource")
   arguments: (arguments
-    . (argument (string) @route.path)
-    . (argument)) @definition.route
+    . (comment)* . (argument (string) @route.path)
+    . (comment)* . (argument)) @definition.route
   (#set! route.resources "laravel")
   (#set! route.text "Route"))
 (scoped_call_expression
   scope: (name) @_r (#eq? @_r "Route")
   name: (name) @_v (#eq? @_v "apiResource")
   arguments: (arguments
-    . (argument (string) @route.path)
-    . (argument)) @definition.route
+    . (comment)* . (argument (string) @route.path)
+    . (comment)* . (argument)) @definition.route
   (#set! route.resources "laravel.api")
   (#set! route.text "Route"))
 (member_call_expression
@@ -338,8 +338,8 @@
   (#eq? @_r "Route")
   name: (name) @_v (#eq? @_v "apiResource")
   arguments: (arguments
-    . (argument (string) @route.path)
-    . (argument)) @definition.route
+    . (comment)* . (argument (string) @route.path)
+    . (comment)* . (argument)) @definition.route
   (#set! route.resources "laravel.api")
   (#set! route.text "Route"))
 (member_call_expression
@@ -360,65 +360,65 @@
   object: (scoped_call_expression
     scope: (name) @_r (#eq? @_r "Route")
     name: (name) @_p (#eq? @_p "prefix")
-    arguments: (arguments . (argument [(string) (encapsed_string)] @route.path)))
+    arguments: (arguments . (comment)* . (argument [(string) (encapsed_string)] @route.path)))
   name: (name) @_g (#eq? @_g "group")
   arguments: (arguments (argument (anonymous_function) @route.prefix)))
 (member_call_expression
   object: (member_call_expression
     object: (scoped_call_expression scope: (name) @_r (#eq? @_r "Route"))
     name: (name) @_p (#eq? @_p "prefix")
-    arguments: (arguments . (argument [(string) (encapsed_string)] @route.path)))
+    arguments: (arguments . (comment)* . (argument [(string) (encapsed_string)] @route.path)))
   name: (name) @_g (#eq? @_g "group")
   arguments: (arguments (argument (anonymous_function) @route.prefix)))
 (member_call_expression
   object: (member_call_expression object: (scoped_call_expression
     scope: (name) @_r (#eq? @_r "Route")
     name: (name) @_p (#eq? @_p "prefix")
-    arguments: (arguments . (argument [(string) (encapsed_string)] @route.path))))
+    arguments: (arguments . (comment)* . (argument [(string) (encapsed_string)] @route.path))))
   name: (name) @_g (#eq? @_g "group")
   arguments: (arguments (argument (anonymous_function) @route.prefix)))
 (member_call_expression
   object: (scoped_call_expression
     scope: (name) @_r (#eq? @_r "Route")
     name: (name) @_p (#eq? @_p "controller")
-    arguments: (arguments . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))))
+    arguments: (arguments . (comment)* . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))))
   name: (name) @_g (#eq? @_g "group")
   arguments: (arguments (argument (anonymous_function) @route.prefix)))
 (member_call_expression
   object: (member_call_expression
     object: (scoped_call_expression scope: (name) @_r (#eq? @_r "Route"))
     name: (name) @_p (#eq? @_p "controller")
-    arguments: (arguments . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))))
+    arguments: (arguments . (comment)* . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class"))))
   name: (name) @_g (#eq? @_g "group")
   arguments: (arguments (argument (anonymous_function) @route.prefix)))
 (member_call_expression
   object: (member_call_expression object: (scoped_call_expression
     scope: (name) @_r (#eq? @_r "Route")
     name: (name) @_p (#eq? @_p "controller")
-    arguments: (arguments . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class")))))
+    arguments: (arguments . (comment)* . (argument (class_constant_access_expression . [(name) (qualified_name)] @route.controller . (name) @_class .) (#eq? @_class "class")))))
   name: (name) @_g (#eq? @_g "group")
   arguments: (arguments (argument (anonymous_function) @route.prefix)))
 (scoped_call_expression
   scope: (name) @_r (#eq? @_r "Route")
   name: (name) @_g (#eq? @_g "group")
   arguments: (arguments
-    . (argument
+    . (comment)* . (argument
       (array_creation_expression
         (array_element_initializer
           . (string) @_k (#match? @_k "^.prefix.$")
           . (string) @route.path)))
-    . (argument (anonymous_function) @route.prefix)))
+    . (comment)* . (argument (anonymous_function) @route.prefix)))
 ; Route::prefix('admin')->get('/users', ...), other calls between them or not.
 (member_call_expression
   object: [
     (scoped_call_expression
     scope: (name) @_r (#eq? @_r "Route")
     name: (name) @_p (#eq? @_p "prefix")
-    arguments: (arguments . (argument [(string) (encapsed_string)] @route.path)))
+    arguments: (arguments . (comment)* . (argument [(string) (encapsed_string)] @route.path)))
     (member_call_expression object: (scoped_call_expression
     scope: (name) @_r (#eq? @_r "Route")
     name: (name) @_p (#eq? @_p "prefix")
-    arguments: (arguments . (argument [(string) (encapsed_string)] @route.path))))
+    arguments: (arguments . (comment)* . (argument [(string) (encapsed_string)] @route.path))))
   ]
   name: (name) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "head" "options" "any")
   arguments: (arguments) @route.prefix)
@@ -432,7 +432,7 @@
 (attribute
   [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
   parameters: (arguments
-    . (argument !name [(string) (encapsed_string)] @route.path))) @route.part
+    . (comment)* . (argument !name [(string) (encapsed_string)] @route.path))) @route.part
 (attribute
   [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
   parameters: (arguments
@@ -454,7 +454,7 @@
       (attribute
         [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
         parameters: (arguments
-          . (argument !name [(string) (encapsed_string)] @route.path)))))) @route.prefix
+          . (comment)* . (argument !name [(string) (encapsed_string)] @route.path)))))) @route.prefix
 (class_declaration
   attributes: (attribute_list
     (attribute_group

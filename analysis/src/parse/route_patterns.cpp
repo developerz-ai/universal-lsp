@@ -4,16 +4,26 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace ulsp::analysis::parse {
 namespace {
 
+/// What a name is written in: ASCII letters, digits, `_`, and every byte of a
+/// non-ASCII character (`@应用.get`), which only a name holds.
 constexpr auto kWordChars = [] {
     std::array<bool, 256> out{};
     for (const char c : std::string_view("abcdefghijklmnopqrstuvwxyz"
                                          "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")) {
         out.at(static_cast<unsigned char>(c)) = true;
+    }
+    for (std::size_t byte = 0x80; byte < out.size(); ++byte) {
+        out.at(byte) = true;
     }
     return out;
 }();
@@ -65,6 +75,17 @@ void skip_blanks(std::string_view& rest) {
     while (!rest.empty() && is_space(rest.front())) {
         rest.remove_prefix(1);
     }
+}
+
+/// Past a line continuation that starts `rest` (`\` before a line's end).
+bool skip_continuation(std::string_view& rest) {
+    for (const std::string_view end : {"\\\n", "\\\r\n"}) {
+        if (rest.starts_with(end)) {
+            rest.remove_prefix(end.size());
+            return true;
+        }
+    }
+    return false;
 }
 
 /// A query string that starts `rest`, its escapes read; `rest` is left past it.
@@ -178,6 +199,10 @@ bool RouteText::follows(std::string_view source, std::size_t at, const Word& wor
             skip_blanks(rest);
             // `'/*'` is a path: a comment is skipped only where `c` is not.
             while (!rest.starts_with(c)) {
+                if (skip_continuation(rest)) { // `@app.get \` and `('/x')` on the next line
+                    skip_blanks(rest);
+                    continue;
+                }
                 const auto comment = skip_comment(rest);
                 if (comment == Comment::too_long) {
                     return true; // what follows it is not read: the file may hold one

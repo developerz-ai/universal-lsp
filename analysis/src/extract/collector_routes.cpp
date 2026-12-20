@@ -16,20 +16,28 @@ namespace {
 
 /// The source line a route starts on: `app.get("/users", show)`, whichever part
 /// of it the route encloses. `starts` is where each line of `source` begins:
-/// found once, not again from each of many routes on one long line.
-Span line_of(TSNode node, std::string_view source, std::span<const std::uint32_t> starts) {
+/// found once, not again from each of many routes on one long line; `trimmed`,
+/// each line's span once its blanks are cut, for the same reason.
+Span line_of(TSNode node, std::string_view source, std::span<const std::uint32_t> starts,
+             std::pmr::unordered_map<std::uint32_t, Span>& trimmed) {
     const auto at = ts_node_start_byte(node);
     const auto next = std::ranges::upper_bound(starts, at);
     const auto begin = *(next - 1);
+    if (const auto it = trimmed.find(begin); it != trimmed.end()) {
+        return it->second.begin == it->second.end ? Span{at, at} : it->second;
+    }
     const auto end = next == starts.end() ? static_cast<std::uint32_t>(source.size()) : *next - 1;
     const auto text = source.substr(begin, end - begin);
     const auto first = text.find_first_not_of(" \t");
     const auto last = text.find_last_not_of(" \t\r");
     if (first == std::string_view::npos) {
+        trimmed.emplace(begin, Span{});
         return {at, at};
     }
-    return {static_cast<std::uint32_t>(begin + first),
-            static_cast<std::uint32_t>(begin + last + 1)};
+    const Span out{static_cast<std::uint32_t>(begin + first),
+                   static_cast<std::uint32_t>(begin + last + 1)};
+    trimmed.emplace(begin, out);
+    return out;
 }
 
 bool inside(TSNode outer, TSNode inner) {
@@ -53,10 +61,12 @@ void Collector::find_routes() {
             }
         }
     }
-    served_ = std::move(routes_).compose([&](std::string_view name) {
-        const auto it = bodies.find(name);
-        return it == bodies.end() ? Span{} : it->second;
-    });
+    served_ = std::move(routes_).compose(
+        [&](std::string_view name) {
+            const auto it = bodies.find(name);
+            return it == bodies.end() ? Span{} : it->second;
+        },
+        routes_partial_);
     for (const auto& r : served_) {
         RawDef d{};
         d.kind = DefKind::route;
@@ -80,7 +90,7 @@ void Collector::add_route(FileFacts& f, Interner& intern, Rows& rows, std::uint3
             rows.line_starts.push_back(static_cast<std::uint32_t>(at + 1));
         }
     }
-    const auto signature = line_of(d.node, source_, rows.line_starts);
+    const auto signature = line_of(d.node, source_, rows.line_starts, rows.line_spans);
     for (const auto& one : d.route->served) {
         const auto name = intern(one.method + " " + one.path);
         defs.kind.push_back(DefKind::route);

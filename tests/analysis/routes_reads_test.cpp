@@ -78,14 +78,12 @@ TEST(RouteReads, AnInlineGroupGoesBeforeItsRoutes) {
               "GET /api/items -> Program.cs:Program.Show\n");
 }
 
-// Known gap, pinned: a group of a group written inline gives only the inner
-// prefix. The day the outer one is joined too, this fails.
-TEST(RouteReads, AGroupOfAnInlineGroupGivesOnlyTheInnerPrefix) {
+TEST(RouteReads, AGroupOfAnInlineGroupGivesBothPrefixes) {
     EXPECT_EQ(served({{"Program.cs", "static class Program {\n  static void Show() {}\n"
                                      "  static void Main() {\n"
                                      "    app.MapGroup(\"/api\").MapGroup(\"/v1\").MapGet(\"/i\", "
                                      "Show);\n  }\n}\n"}}),
-              "GET /v1/i -> Program.cs:Program.Show\n");
+              "GET /api/v1/i -> Program.cs:Program.Show\n");
 }
 
 // One long line of routes, each a call: every route's signature is that line,

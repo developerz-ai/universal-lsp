@@ -246,6 +246,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
 
     Rows rows(scratch_);
     find_routes();
+    f.partial = routes_partial_; // a bound cut the file's routes
     keep_defs(rows);
     add_defs(f, intern, rows);
     if (std::ranges::all_of(f.defs.block, [](Span s) { return s.empty(); })) {

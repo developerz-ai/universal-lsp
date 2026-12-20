@@ -73,29 +73,43 @@
 ; (`http.HandlerFunc(list)`) by its name; what another call returns serves none,
 ; and `nil` is no handler (ServeMux panics on it).
 ; A ServeMux pattern with a host (`GET api.example.com/x`) keeps it; its method
-; is read from the path only here (`route.servemux`): any token before a space
-; or tab, as ServeMux reads it (`PROPFIND /dav`).
+; is read from the path only for Handle and HandleFunc (`route.servemux`): any
+; token before a space or tab, as ServeMux reads it (`PROPFIND /dav`). A verb's
+; own registration (`r.GET("POST /dav", h)`) is that verb at that path. A
+; comment before the path is no argument.
 (call_expression
   function: (selector_expression
     operand: [[(identifier) @route.on (selector_expression field: (field_identifier) @route.on)] (_)]
     field: (field_identifier) @route.method
-      (#any-of? @route.method "GET" "POST" "PUT" "PATCH" "DELETE" "HEAD" "OPTIONS" "Any"
-                              "Handle" "HandleFunc"))
+      (#any-of? @route.method "GET" "POST" "PUT" "PATCH" "DELETE" "HEAD" "OPTIONS" "Any"))
   arguments: (argument_list
-    . [(interpreted_string_literal) (raw_string_literal)] @route.path
+    . (comment)* . [(interpreted_string_literal) (raw_string_literal)] @route.path
+      (#match? @route.path "^./")
+    [
+      (identifier) @route.handler
+      (selector_expression field: (field_identifier) @route.handler)
+      (_)
+    ] @_h (#not-eq? @_h "nil") (#not-match? @_h "^/[/*]")) @definition.route
+  (#set! route.text "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|Any ("))
+(call_expression
+  function: (selector_expression
+    operand: [[(identifier) @route.on (selector_expression field: (field_identifier) @route.on)] (_)]
+    field: (field_identifier) @route.method (#any-of? @route.method "Handle" "HandleFunc"))
+  arguments: (argument_list
+    . (comment)* . [(interpreted_string_literal) (raw_string_literal)] @route.path
       (#match? @route.path "^.(/|[-!#$%&'*+.^_`|~0-9A-Za-z]+[ \\t]+/)")
     [
       (identifier) @route.handler
       (selector_expression field: (field_identifier) @route.handler)
       (_)
-    ] @_h (#not-eq? @_h "nil")) @definition.route
+    ] @_h (#not-eq? @_h "nil") (#not-match? @_h "^/[/*]")) @definition.route
   (#set! route.servemux)
-  (#set! route.text "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|Any|Handle|HandleFunc ("))
+  (#set! route.text "Handle|HandleFunc ("))
 (call_expression
   function: (selector_expression
     field: (field_identifier) @route.method (#any-of? @route.method "Handle" "HandleFunc"))
   arguments: (argument_list
-    . [(interpreted_string_literal) (raw_string_literal)] @route.path.whole
+    . (comment)* . [(interpreted_string_literal) (raw_string_literal)] @route.path.whole
       (#match? @route.path.whole "^.([-!#$%&'*+.^_`|~0-9A-Za-z]+[ \\t]+)?[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:[0-9]+)?/")
     [
       (identifier) @route.handler
@@ -111,7 +125,7 @@
     field: (field_identifier) @route.method
       (#any-of? @route.method "Get" "Post" "Put" "Patch" "Delete" "Head" "Options"))
   arguments: (argument_list
-    . [(interpreted_string_literal) (raw_string_literal)] @route.path (#match? @route.path "^./")
+    . (comment)* . [(interpreted_string_literal) (raw_string_literal)] @route.path (#match? @route.path "^./")
     [
       (identifier) @route.handler
       (selector_expression field: (field_identifier) @route.handler)
@@ -139,6 +153,12 @@
       (interpreted_string_literal) @route.method
       (selector_expression field: (field_identifier) @route.method)
     ]))
+; r.Group("/v1").GET("/x", h): the group goes before what is called on it.
+(call_expression
+  function: (selector_expression
+    operand: [(identifier) @route.on (_)]
+    field: (field_identifier) @_g (#eq? @_g "Group"))
+  arguments: (argument_list . [(interpreted_string_literal) (raw_string_literal)] @route.path)) @route.chain
 ; api := r.Group("/api"); r.Route("/users", func(r chi.Router) { ... });
 ; r.Mount("/admin", adminRouter()).
 (short_var_declaration

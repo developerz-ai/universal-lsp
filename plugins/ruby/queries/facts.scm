@@ -243,11 +243,11 @@
   !receiver
   method: (identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")
   arguments: (argument_list
-    . (string (string_content) @route.path (#match? @route.path "^/")))
+    . (comment)* . (string (string_content) @route.path (#match? @route.path "^/")))
   block: (_) @definition.route
   (#set! route.text "get|post|put|patch|delete|head|options '/ \"/ ('/ (\"/"))
 (call
   !receiver
   method: (identifier) @_n (#eq? @_n "namespace")
-  arguments: (argument_list . (string (string_content) @route.path (#match? @route.path "^/")))
+  arguments: (argument_list . (comment)* . (string (string_content) @route.path (#match? @route.path "^/")))
   block: (_) @route.prefix)

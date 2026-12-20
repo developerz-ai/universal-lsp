@@ -8,8 +8,10 @@
 #include <array>
 #include <cctype>
 #include <map>
+#include <ranges>
 #include <set>
 #include <tuple>
+#include <unordered_set>
 #include <utility>
 
 namespace ulsp::analysis::extract::detail {
@@ -19,21 +21,20 @@ std::uint32_t width(Span s) {
     return s.end - s.begin;
 }
 
-/// The paths one route may be served under, its prefixes multiplied: each
-/// region's alternatives times the next's. Bounded, what a file gives grows
-/// with its lines; the combinations past the bound give no route.
-constexpr std::size_t kMostPrefixes = 16;
+/// The longest path a route may have: one past it is not built.
+constexpr std::size_t kLongestRoutePath = 2048;
 
-/// ASP.NET: `api/[controller]` on `UsersController` is `api/Users`; `[action]`
-/// on `List()` is `List`.
+/// What one file's route names may take, in bytes: past it, no more are built.
+constexpr std::size_t kMostRouteBytes = std::size_t{1} << 20;
+
+} // namespace
+
 void fill_token(std::string& path, std::string_view token, std::string_view name) {
     for (auto at = path.find(token); at != std::string::npos; at = path.find(token, at)) {
         path.replace(at, token.size(), name);
         at += name.size();
     }
 }
-
-} // namespace
 
 std::string_view Routes::text(TSNode node) const {
     return ts_node_is_null(node) ? std::string_view{} : parse::node_text(node, source_);
@@ -98,7 +99,9 @@ void Routes::add(const parse::CompiledQuery& query, const parse::Match& match) {
             route.node = c.node;
         } else if (part == "path" || part == "path.whole" || part == "path.piece") {
             route.paths.push_back(c.node);
-            route.whole = part == "path.whole";
+            if (part == "path.whole") {
+                route.whole_paths.push_back(c.node);
+            }
             route.pieces = route.pieces || part == "path.piece";
         } else if (part == "method") {
             route.methods.push_back(c.node);
@@ -121,10 +124,14 @@ void Routes::add(const parse::CompiledQuery& query, const parse::Match& match) {
             prefix.binds = c.node;
         } else if (part == "mounts") {
             prefix.mounts = c.node;
+        } else if (part == "chain") {
+            prefix.region = c.node;
+            prefix.chain = true;
+            is_prefix = true;
         } else if (part == "module") {
             prefix.module = c.node;
         } else if (part == "rails") {
-            std::ranges::move(rails_routes(c.node, source_), std::back_inserter(routes_));
+            std::ranges::move(rails_routes(c.node, source_, partial_), std::back_inserter(routes_));
             return;
         }
     }
@@ -157,12 +164,14 @@ void Routes::merge() {
     };
     std::ranges::stable_sort(routes_, {}, place);
     std::vector<RawRoute> out;
+    // Appended as they come, each list made distinct once at the end: one pass,
+    // however many paths one annotation lists.
     const auto add_nodes = [](std::vector<TSNode>& to, const std::vector<TSNode>& more) {
-        for (const auto node : more) {
-            if (std::ranges::none_of(to, [&](TSNode n) { return ts_node_eq(n, node); })) {
-                to.push_back(node);
-            }
-        }
+        to.insert(to.end(), more.begin(), more.end());
+    };
+    const auto distinct = [](std::vector<TSNode>& nodes) {
+        std::unordered_set<const void*> seen;
+        std::erase_if(nodes, [&](TSNode n) { return !seen.insert(n.id).second; });
     };
     for (auto& r : routes_) {
         if (out.empty() || !ts_node_eq(out.back().node, r.node) || !r.served.empty()) {
@@ -175,6 +184,7 @@ void Routes::merge() {
         add_nodes(to.only, r.only);
         add_nodes(to.except, r.except);
         add_nodes(to.handlers, r.handlers);
+        add_nodes(to.whole_paths, r.whole_paths);
         to.declared = to.declared || r.declared;
         to.whole = to.whole || r.whole;
         to.pieces = to.pieces || r.pieces;
@@ -189,79 +199,17 @@ void Routes::merge() {
         }
     }
     std::erase_if(out, [](const RawRoute& r) { return !r.declared; });
+    for (auto& r : out) {
+        for (auto* nodes :
+             {&r.paths, &r.methods, &r.only, &r.except, &r.handlers, &r.whole_paths}) {
+            distinct(*nodes);
+        }
+    }
     routes_ = std::move(out);
 }
 
-std::string Routes::prefix_path(const RawPrefix& p) const {
-    auto path = literal(p.path);
-    if (p.tokens) {
-        constexpr std::string_view field = "name";
-        auto name = text(ts_node_child_by_field_name(p.region, field.data(),
-                                                     static_cast<std::uint32_t>(field.size())));
-        if (constexpr std::string_view ending = "Controller"; name.ends_with(ending)) {
-            name.remove_suffix(ending.size());
-        }
-        fill_token(path, "[controller]", name);
-    }
-    return path;
-}
-
-void Routes::group_prefixes(std::span<const Span> regions) {
-    std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> by_region;
-    std::vector<std::set<std::string>> seen;
-    group_of_.assign(prefixes_.size(), kNoGroup);
-    for (std::size_t i = 0; i < prefixes_.size(); ++i) {
-        if (ts_node_is_null(prefixes_[i].path)) {
-            continue;
-        }
-        const auto [at, added] = by_region.try_emplace({regions[i].begin, regions[i].end},
-                                                       static_cast<std::uint32_t>(groups_.size()));
-        if (added) {
-            groups_.push_back({regions[i], {}});
-            seen.emplace_back();
-        }
-        auto path = prefix_path(prefixes_[i]);
-        if (seen[at->second].insert(path).second) {
-            groups_[at->second].paths.push_back(std::move(path));
-        }
-        group_of_[i] = at->second;
-    }
-}
-
-std::vector<std::string> Routes::prefixes_of(const RawRoute& route,
-                                             std::span<const std::uint32_t> holding) const {
-    std::vector<std::uint32_t> around;
-    for (const auto i : holding) {
-        if (group_of_[i] != kNoGroup) {
-            around.push_back(group_of_[i]);
-        }
-    }
-    std::ranges::sort(around);
-    const auto [first, last] = std::ranges::unique(around);
-    around.erase(first, last);
-    std::ranges::sort(around, std::ranges::greater{},
-                      [&](std::uint32_t g) { return width(groups_[g].region); });
-    std::vector<std::string> out{std::string{}};
-    for (const auto g : around) {
-        std::vector<std::string> longer;
-        for (const auto& before : out) {
-            for (const auto& path : groups_[g].paths) {
-                if (longer.size() < kMostPrefixes) {
-                    longer.push_back(before.empty() ? path : join_paths(before, path));
-                }
-            }
-        }
-        out = std::move(longer);
-    }
-    const auto own = router_prefix(route.on, ts_node_start_byte(route.node), false, 0);
-    for (auto& before : out) {
-        before = before.empty() ? own : own.empty() ? before : join_paths(before, own);
-    }
-    return out;
-}
-
 void Routes::name_controller(const RawRoute& route, std::span<const std::uint32_t> named,
-                             ServedPath& out) const {
+                             ServedPath& out, bool scoped) const {
     out.controller = literal(route.controller);
     if (out.action.empty()) {
         out.action = literal(route.action);
@@ -283,7 +231,7 @@ void Routes::name_controller(const RawRoute& route, std::span<const std::uint32_
     for (const auto* p : around) {
         if (!ts_node_is_null(p->module) && !out.controller.empty()) {
             out.controller = std::string(text(p->module)) + "." + out.controller;
-        } else if (!ts_node_is_null(p->controller) && out.controller.empty() &&
+        } else if (scoped && !ts_node_is_null(p->controller) && out.controller.empty() &&
                    !out.action.empty()) {
             out.controller = literal(p->controller);
             out.exact = true;
@@ -295,7 +243,7 @@ void Routes::name_controller(const RawRoute& route, std::span<const std::uint32_
 }
 
 void Routes::serve(RawRoute& route, std::span<const std::uint32_t> around,
-                   std::span<const std::uint32_t> named) const {
+                   std::span<const std::uint32_t> named) {
     std::string methods;
     for (const auto node : route.methods) {
         const auto method = http_method(text(node));
@@ -306,29 +254,41 @@ void Routes::serve(RawRoute& route, std::span<const std::uint32_t> around,
     if (methods.empty()) { // `HandleFunc`, `route`, `all`
         methods = route.method.empty() ? "ANY" : route.method;
     }
-    const auto befores =
-        route.whole ? std::vector<std::string>{std::string{}} : prefixes_of(route, around);
-    const bool prefixed = std::ranges::any_of(befores, [](const auto& b) { return !b.empty(); });
-    if (route.paths.empty() && !prefixed && route.handlers.empty()) {
-        return; // `get { ... }` under no path: not known to be a route
-    }
-    std::vector<std::string> paths;
+
+    // A whole path is as written: a ServeMux host (`api.example.com/x`) gets no
+    // `/`, an ASP.NET `/abs` none of the prefixes around. Per path.
+    struct Written {
+        std::string path;
+        bool whole = false;
+    };
+
+    std::vector<Written> paths;
     paths.reserve(route.paths.size() + 1);
     if (route.pieces) { // Vapor's app.get("users", ":id"): one path
         std::ranges::sort(route.paths, {}, [](TSNode n) { return ts_node_start_byte(n); });
     }
     for (const auto node : route.paths) {
-        paths.push_back(literal(node));
+        const bool whole = route.whole || std::ranges::any_of(route.whole_paths, [&](TSNode w) {
+                               return ts_node_eq(w, node);
+                           });
+        paths.push_back({literal(node), whole});
     }
     if (route.pieces && !paths.empty()) {
         std::string one;
         for (const auto& piece : paths) {
-            one = join_paths(one, piece);
+            one = join_paths(one, piece.path);
         }
-        paths = {std::move(one)};
+        paths = {{std::move(one), false}};
     }
     if (paths.empty()) {
-        paths.emplace_back();
+        paths.push_back({{}, route.whole});
+    }
+    const bool any_prefixed = std::ranges::any_of(paths, [](const Written& w) { return !w.whole; });
+    const auto befores =
+        any_prefixed ? prefixes_of(route, around) : std::vector<std::string>{std::string{}};
+    const bool prefixed = std::ranges::any_of(befores, [](const auto& b) { return !b.empty(); });
+    if (route.paths.empty() && !prefixed && route.handlers.empty()) {
+        return; // `get { ... }` under no path: not known to be a route
     }
     // ASP.NET's `[action]`: the name of the action the route decorates.
     std::string_view action;
@@ -341,7 +301,7 @@ void Routes::serve(RawRoute& route, std::span<const std::uint32_t> around,
             break;
         }
     }
-    for (auto& written : paths) {
+    for (auto& [written, whole] : paths) {
         auto method = methods;
         // Go 1.22: `GET /users/{id}`, `PROPFIND /dav`: a pattern's method is
         // whatever stands before its first space or tab, as ServeMux reads it;
@@ -351,26 +311,40 @@ void Routes::serve(RawRoute& route, std::span<const std::uint32_t> around,
             method = written.substr(0, gap);
             written.erase(0, written.find_first_not_of(" \t", gap));
         }
-        if (written.starts_with("~/")) { // ASP.NET: from the root
+        if (route.tokens && written.starts_with("~/")) { // ASP.NET: from the root
             written.erase(0, 1);
         }
-        // A whole path is as written: a ServeMux host (`api.example.com/x`) gets no `/`.
-        for (const auto& before : befores) {
-            serve_at(route, named, method, route.whole ? written : join_paths(before, written),
-                     action);
+        for (const auto& before : whole ? std::vector<std::string>{std::string{}} : befores) {
+            // Measured before it is built: a 100 KiB prefix makes no 100 KiB path.
+            if (before.size() + written.size() + 1 > kLongestRoutePath) {
+                partial_ = true;
+                continue;
+            }
+            serve_at(route, named, method, whole ? written : join_paths(before, written), action);
         }
     }
 }
 
+bool Routes::spend(std::size_t bytes) {
+    if (route_bytes_ + bytes > kMostRouteBytes) {
+        partial_ = true;
+        return false;
+    }
+    route_bytes_ += bytes;
+    return true;
+}
+
 void Routes::serve_at(RawRoute& route, std::span<const std::uint32_t> named,
-                      const std::string& method, std::string path, std::string_view action) const {
+                      const std::string& method, std::string path, std::string_view action) {
     if (!action.empty()) {
         fill_token(path, "[action]", action);
     }
     ServedPath one{.method = method, .path = std::move(path), .controller = {}, .action = {}};
     if (route.resources.empty()) {
-        name_controller(route, named, one);
-        route.served.push_back(std::move(one));
+        if (spend(one.method.size() + 1 + one.path.size())) {
+            name_controller(route, named, one, true);
+            route.served.push_back(std::move(one));
+        }
         return;
     }
     // `->only([])`: none. Absent: all of them.
@@ -378,7 +352,12 @@ void Routes::serve_at(RawRoute& route, std::span<const std::uint32_t> named,
     const auto listed = route.only.empty() ? std::nullopt : std::optional(std::span(only));
     for (auto& r :
          resource_routes(route.resources, one.path, std::nullopt, listed, words(route.except))) {
-        name_controller(route, named, r);
+        if (!spend(r.method.size() + 1 + r.path.size())) {
+            return;
+        }
+        // A resource names its own controller: a group's (Laravel's
+        // Route::controller) is not it, read or not.
+        name_controller(route, named, r, false);
         r.exact = false; // the source names the controller; its actions, the convention
         route.served.push_back(std::move(r));
     }
@@ -393,13 +372,22 @@ std::vector<RawRoute> Routes::compose_all() && {
     for (std::size_t i = 0; i < prefixes_.size(); ++i) {
         const auto& p = prefixes_[i];
         const bool named = !ts_node_is_null(p.binds) || !ts_node_is_null(p.mounts);
-        regions[i] = named ? mounted_[i] : span_of(p.region);
+        regions[i] = p.chain ? Span{} : named ? mounted_[i] : span_of(p.region);
         if (!ts_node_is_null(p.module) || !ts_node_is_null(p.controller)) {
             naming[i] = span_of(p.region);
         }
     }
     group_prefixes(regions);
-    const auto around = holders(regions);
+    for (const auto& p : prefixes_) {
+        if (p.chain && !ts_node_is_null(p.path)) {
+            chains_.emplace(p.region.id, &p);
+        }
+    }
+    // One holder per group, not per prefix: N paths of one region over N
+    // routes are N entries, not N².
+    std::vector<Span> held(groups_.size());
+    std::ranges::transform(groups_, held.begin(), &PrefixGroup::region);
+    const auto around = holders(held);
     const auto named = holders(naming);
     for (std::size_t r = 0; r < routes_.size(); ++r) {
         if (routes_[r].served.empty()) {

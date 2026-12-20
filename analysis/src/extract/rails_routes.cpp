@@ -44,24 +44,6 @@ std::vector<TSNode> named_children(TSNode node) {
     return out;
 }
 
-/// `admin/user_profiles` as `Admin::UserProfiles`.
-std::string class_path(std::string_view name) {
-    std::string out;
-    bool start = true;
-    for (const char c : name) {
-        if (c == '/') {
-            out += "::";
-            start = true;
-        } else if (c == '_') {
-            start = true;
-        } else {
-            out += start ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
-            start = false;
-        }
-    }
-    return out;
-}
-
 /// Where a line is written.
 struct Scope {
     std::string path;
@@ -69,6 +51,8 @@ struct Scope {
     std::string controller; // of a `resources`, or `controller :x do`; or kUnread
     std::string member;     // the path of one of them, in a `resources`
     std::string nested;     // the path of what belongs to one of them
+    std::string bare;       // the path of the namespaces and scopes alone, no resource's
+    bool shallow = false;   // `shallow: true`: a nested resource's members stand alone
     int depth = 0;          // the scopes this one is in
 };
 
@@ -93,7 +77,10 @@ public:
             }
             const auto children = named_children(line.node);
             for (const auto child : children | std::views::reverse) {
-                if (type(child) != "identifier") { // `if Rails.env.development?` is read
+                // `if Rails.env.development?` is read; a `def` only defines what
+                // may be called, and registers nothing until it is.
+                if (type(child) != "identifier" && type(child) != "method" &&
+                    type(child) != "singleton_method") {
                     stack_.push_back(
                         {.node = child, .scope = line.scope, .call = type(child) == "call"});
                 }
@@ -102,6 +89,9 @@ public:
     }
 
     std::vector<RawRoute> take() { return std::move(out_); }
+
+    /// A bound left some lines unread.
+    bool cut() const { return cut_; }
 
 private:
     static std::string_view type(TSNode node) { return ts_node_type(node); }
@@ -261,6 +251,10 @@ private:
             auto there = in;
             there.path = in.member;
             nest(body, there);
+        } else if (name == "shallow") {
+            auto there = in;
+            there.shallow = true;
+            nest(body, there);
         } else if (name == "collection" || name == "constraints" || name == "defaults" ||
                    name == "authenticate" || name == "authenticated" || name == "unauthenticated") {
             auto there = in;
@@ -294,7 +288,10 @@ private:
         // `to: proc { }`, `action: "#{x}"`: a route, served by what only running it says.
         const bool unread = (!ts_node_is_null(option(args, "to")) && !to) ||
                             (!ts_node_is_null(option(args, "action")) && !action);
+        // `on: :new`: under the path of a new one, `/photos/new/preview`.
+        const auto fresh = join_paths(in.path, "new");
         const auto& base = in.member.empty()      ? in.path
+                           : on == "new"          ? fresh
                            : on == "collection"   ? in.path
                            : on == "member"       ? in.member
                            : in.path == in.member ? in.path
@@ -356,6 +353,9 @@ private:
             return; // `path: "u#{x}"`: where it and what it nests are, only running it says
         }
         const auto base = in.member.empty() || in.path == in.member ? in.path : in.nested;
+        const auto shallow_option = option(args, "shallow");
+        const bool shallow =
+            ts_node_is_null(shallow_option) ? in.shallow : type(shallow_option) == "true";
         for (const auto at : args.plain) {
             const auto name = word(at);
             if (!name) {
@@ -365,15 +365,34 @@ private:
             there.module = under(in.module, given(args, "module").value_or(""));
             there.controller = given(args, "controller").value_or(one ? plural(*name) : *name);
             there.path = join_paths(base, path.value_or(*name));
+            there.shallow = shallow;
+            // Shallow, a nested one's members are under the scopes alone: `/comments/:id`.
+            const auto members = shallow && !one && !in.member.empty()
+                                     ? join_paths(in.bare, path.value_or(*name))
+                                     : there.path;
             const auto id = param.value_or("id");
-            there.member = one ? there.path : there.path + "/:" + id;
-            there.nested = one ? there.path : there.path + "/:" + singular(*name) + "_" + id;
+            there.member = there.path;
+            there.nested = there.path;
+            if (!one) {
+                there.member = members;
+                there.member.append("/:").append(id);
+                there.nested = members;
+                there.nested.append("/:").append(singular(*name)).append("_").append(id);
+            }
             const std::vector<std::string> nothing;
-            auto served =
-                none ? std::vector<ServedPath>{}
-                     : resource_routes("rails", there.path, one ? "" : "/:" + id,
-                                       only ? std::optional(std::span(*only)) : std::nullopt,
-                                       except.value_or(nothing));
+            const auto listed = only ? std::optional(std::span(*only)) : std::nullopt;
+            auto served = none ? std::vector<ServedPath>{}
+                               : resource_routes("rails", there.path, one ? "" : "/:" + id, listed,
+                                                 except.value_or(nothing));
+            if (members != there.path) {
+                const auto apart =
+                    resource_routes("rails", members, "/:" + id, listed, except.value_or(nothing));
+                for (auto& r : served) {
+                    if (r.action != "index" && r.action != "create" && r.action != "new") {
+                        r = *std::ranges::find(apart, r.action, &ServedPath::action); // a member's
+                    }
+                }
+            }
             for (auto& r : served) {
                 if (one && r.action == "index") {
                     continue; // there is one of it: no list
@@ -411,6 +430,7 @@ private:
         }
         const auto base = in.member.empty() || in.path == in.member ? in.path : in.nested;
         there.path = path && !path->empty() ? join_paths(base, *path) : base;
+        there.bare = path && !path->empty() ? join_paths(in.bare, *path) : in.bare;
         there.member.clear();
         there.nested.clear();
         there.module = under(in.module, module.value_or(""));
@@ -419,8 +439,11 @@ private:
 
     /// The lines of `body` are read in `there`, after the call's own.
     void nest(TSNode body, Scope there) {
-        if (ts_node_is_null(body) || there.depth == kDeepest ||
-            ++reads_[ts_node_start_byte(body)] > kMostReads) {
+        if (ts_node_is_null(body)) {
+            return;
+        }
+        if (there.depth == kDeepest || ++reads_[ts_node_start_byte(body)] > kMostReads) {
+            cut_ = true; // what it nests is not read: the file's routes are partial
             return;
         }
         ++there.depth;
@@ -441,11 +464,12 @@ private:
     std::vector<Line> stack_;                      // what is still to read, the next on top
     std::vector<Line> bodies_;                     // what the call just read nests, in order
     std::unordered_map<std::uint32_t, int> reads_; // by a block's start: the times it was read
+    bool cut_ = false;
 };
 
 } // namespace
 
-std::vector<RawRoute> rails_routes(TSNode block, std::string_view source) {
+std::vector<RawRoute> rails_routes(TSNode block, std::string_view source, bool& cut) {
     const auto field = [](TSNode node, std::string_view name) {
         return ts_node_is_null(node)
                    ? TSNode{}
@@ -466,6 +490,7 @@ std::vector<RawRoute> rails_routes(TSNode block, std::string_view source) {
     }
     Reader reader(source);
     reader.read(block, in);
+    cut = cut || reader.cut();
     return reader.take();
 }
 

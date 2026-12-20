@@ -149,7 +149,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     }
     FileFacts facts =
         std::move(collector).finalize(std::string(language.id()), language.rules().receivers);
-    facts.partial = status.partial;
+    facts.partial = facts.partial || status.partial;
     facts.syntax_errors = ts_node_has_error(root);
     if (facts.language == "cpp" &&
         !detail::cpp_scopes_into(facts, root, bytes, context.stop, context.scratch)) {

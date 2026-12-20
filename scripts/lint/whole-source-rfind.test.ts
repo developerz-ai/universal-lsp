@@ -34,4 +34,21 @@ describe('whole-source-rfind', () => {
     expect(await run(fx.root)).toEqual([]);
     fx.dispose();
   });
+
+  it('reads code, not what a literal or a comment holds', async () => {
+    const fx = await fixture({
+      'analysis/src/a.cpp':
+        'const auto url = "https://x"; auto at = source.rfind("x");\n' +
+        "auto c = '\"'; auto d = text.rfind(name);\n" +
+        'auto e = R"(not "a comment // here)"; auto f = source.rfind(name);\n',
+      'analysis/src/b.cpp':
+        'throw Error("Avoid source.rfind(name)");\n' +
+        "auto q = '/'; // source.rfind(name)\n" +
+        'auto r = R"x(text.rfind(name))x";\n' +
+        '/* source.rfind(name)\n   text.rfind(name) */\n',
+    });
+    const where = (await run(fx.root)).map((f) => `${f.file}:${f.line}`).sort();
+    expect(where).toEqual(['analysis/src/a.cpp:1', 'analysis/src/a.cpp:2', 'analysis/src/a.cpp:3']);
+    fx.dispose();
+  });
 });

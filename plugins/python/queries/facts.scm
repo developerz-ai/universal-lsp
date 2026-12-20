@@ -107,7 +107,7 @@
         attribute: (identifier) @route.method
           (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "api_route" "websocket"))
       arguments: (argument_list
-        . (string (string_content)? @route.path (#match? @route.path "^/"))))) @definition.route
+        . (comment)* . (string (string_content)? @route.path (#match? @route.path "^/"))))) @definition.route
   definition: [(function_definition) (class_definition)] @route.handler
   (#set! route.text "@.get|@.post|@.put|@.patch|@.delete|@.head|@.options|@.api_route|@.websocket ('/ (\"/ (r'/ (r\"/ (R'/ (R\"/ ('' (\"\""))
 (decorated_definition
@@ -130,7 +130,7 @@
         object: [(identifier) @route.on (attribute attribute: (identifier) @route.on)]
         attribute: (identifier) @_route (#eq? @_route "route"))
       arguments: (argument_list
-        . (string (string_content)? @route.path (#match? @route.path "^/"))))) @definition.route
+        . (comment)* . (string (string_content)? @route.path (#match? @route.path "^/"))))) @definition.route
   definition: [(function_definition) (class_definition)] @route.handler
   (#set! route.method "GET")
   (#set! route.text "@.route ('/ (\"/ (r'/ (r\"/ (R'/ (R\"/ ('' (\"\""))
@@ -163,7 +163,7 @@
     object: [(identifier) @route.on (attribute attribute: (identifier) @route.on)]
     attribute: (identifier) @_add (#any-of? @_add "add_api_route" "add_url_rule"))
   arguments: (argument_list
-    . (string (string_content) @route.path (#match? @route.path "^/"))
+    . (comment)* . (string (string_content) @route.path (#match? @route.path "^/"))
     [
       (identifier) @route.handler
       (attribute attribute: (identifier) @route.handler)
@@ -210,7 +210,7 @@
     (list (call
       function: (identifier) @_p (#any-of? @_p "path" "re_path" "url")
       arguments: (argument_list
-        . (string (string_content)? @route.path)
+        . (comment)* . (string (string_content)? @route.path)
         . [
           (identifier) @route.handler
           (attribute attribute: (identifier) @route.handler)
@@ -225,7 +225,7 @@
     (binary_operator (list (call
       function: (identifier) @_p (#any-of? @_p "path" "re_path" "url")
       arguments: (argument_list
-        . (string (string_content)? @route.path)
+        . (comment)* . (string (string_content)? @route.path)
         . [
           (identifier) @route.handler
           (attribute attribute: (identifier) @route.handler)

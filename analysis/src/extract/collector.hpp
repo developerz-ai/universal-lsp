@@ -185,7 +185,8 @@ private:
         explicit Rows(std::pmr::memory_resource* scratch)
             : by_name_span(scratch), by_node_span(scratch), kept(scratch), ranges(scratch),
               emitted(scratch), emitted_count(scratch), member_rows(scratch), def_nodes(scratch),
-              ref_nodes(scratch), receivers_at(scratch), ordinals(scratch), line_starts(scratch) {}
+              ref_nodes(scratch), receivers_at(scratch), ordinals(scratch), line_starts(scratch),
+              line_spans(scratch) {}
 
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_name_span; // span_key -> `kept`
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_node_span;
@@ -202,7 +203,8 @@ private:
         // the receiver is not text of the source (`?`, a type parameter's `?T`).
         std::pmr::vector<std::uint32_t> receivers_at;
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> ordinals; // by definition_key
-        std::pmr::vector<std::uint32_t> line_starts; // of the source, once a route asks
+        std::pmr::vector<std::uint32_t> line_starts;             // of the source, once a route asks
+        std::pmr::unordered_map<std::uint32_t, Span> line_spans; // by a line's start: trimmed
     };
 
     TSNode package_{};
@@ -216,6 +218,7 @@ private:
     std::pmr::vector<RawLiteral> literals_;
     Routes routes_;                        // what the matches say
     std::vector<RawRoute> served_;         // the routes that makes
+    bool routes_partial_ = false;          // a bound left some of them out
     std::pmr::vector<Span> skips_;         // `@reference.skip`: nothing in them is a use
     std::pmr::vector<Span> other_self_;    // `@scope.other_self`: `self` is not the class around
     std::pmr::vector<TSNode> maybe_local_; // `@reference.local`

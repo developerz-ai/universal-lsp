@@ -63,6 +63,16 @@ describe('no-subprocess', () => {
     expect(stripComments('a /* b\nc */ d\n// e\nf')).toEqual(['a ', ' d', '', 'f']);
   });
 
+  it('reads past a comment marker inside a literal', () => {
+    expect(
+      stripComments('auto u = "https://x"; fork();\nchar c = \'/\'; /* x */ vfork();'),
+    ).toEqual(['auto u = "https://x"; fork();', "char c = '/';  vfork();"]);
+    expect(stripComments('auto r = R"(a // b)"; fork();\nauto n = 1\'000; // x')).toEqual([
+      'auto r = R"(a // b)"; fork();',
+      "auto n = 1'000; ",
+    ]);
+  });
+
   it('passes the real tree', async () => {
     expect(await run()).toEqual([]);
   });

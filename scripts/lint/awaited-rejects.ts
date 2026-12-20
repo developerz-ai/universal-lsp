@@ -7,7 +7,8 @@
  * SCANNED: *.test.ts under scripts/ and bench/, its strings, templates, regexes and
  * comments blanked first. An assertion counts as awaited when the `expect(` that
  * starts it is preceded by `await` or `return`, or stands in the arguments of a
- * `Promise.all(` / `Promise.allSettled(` that is.
+ * `Promise.all(` that is. Not `Promise.allSettled(`: it fulfils when the
+ * assertion rejects, so the failure is lost all the same.
  *
  * Fix: `await expect(...).rejects.toThrow(...)` in an async test.
  */
@@ -38,9 +39,7 @@ function awaited(text: string, at: number): boolean {
   let open = enclosing(text, at);
   if (text[open] === '[') open = enclosing(text, open);
   if (text[open] !== '(') return false;
-  const call = /\bPromise\s*\.\s*all(?:Settled)?\s*$/.exec(
-    text.slice(Math.max(0, open - 64), open),
-  );
+  const call = /\bPromise\s*\.\s*all\s*$/.exec(text.slice(Math.max(0, open - 64), open));
   return call !== null && awaited(text, open - call[0].length);
 }
 

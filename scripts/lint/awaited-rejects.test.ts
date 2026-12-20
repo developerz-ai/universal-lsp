@@ -54,14 +54,15 @@ describe('awaited-rejects', () => {
   it('passes assertions inside an awaited or returned Promise.all', () => {
     const text = [
       `await Promise.all([${E}(p).resolves.toBe(1), ${E}(q).rejects.toThrow()]);`,
-      'await Promise.allSettled([',
-      `  ${E}(p).resolves.toBe(1),`,
-      ']);',
       `return Promise.all([${E}(p).resolves.toBe(1)]);`,
       `Promise.all([${E}(p).resolves.toBe(1)]);`,
       `await f([${E}(p).resolves.toBe(1)]);`,
+      // allSettled fulfils whether the assertion passes or not: its failure is lost.
+      'await Promise.allSettled([',
+      `  ${E}(p).resolves.toBe(1),`,
+      ']);',
     ].join('\n');
-    expect(unawaited(text)).toEqual([6, 7]);
+    expect(unawaited(text)).toEqual([3, 4, 6]);
   });
 
   it('scans every test file under scripts/ and bench/', async () => {

@@ -370,7 +370,7 @@ describe('scoreEdges', () => {
   // declared as the type the member is declared under ties that read to this member.
   it('accepts a type literal member SCIP keeps local to its file, read on a receiver of its type', () => {
     const source = new Map([
-      ['types.ts', 'export type Opts = {\n  fetch?: F\n  init?: I\n} & X\n'],
+      ['types.ts', 'export type Opts<T> = {\n  fetch?: F\n  init?: I\n} & X\n'],
       ['other.ts', 'export type OtherOpts = {\n  fetch?: F\n}\n'],
       [
         'use.ts',
@@ -384,6 +384,7 @@ describe('scoreEdges', () => {
       documents: [
         doc('types.ts', [
           occ(0, 12, 'ts p `types.ts`/Opts#', 1, 16),
+          occ(0, 17, 'ts p `types.ts`/Opts#[T]', 1, 18), // declared after the type's name
           occ(1, 2, 'local 2', 1, 7),
           occ(2, 2, 'local 3', 1, 6),
         ]),

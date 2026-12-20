@@ -106,13 +106,15 @@ interface Judged extends CxxEdge {
 }
 
 /**
- * The global SCIP declares last before `def` in its file: the type a member SCIP keeps local
- * (one of a type literal) is declared under. Undefined when there is none.
+ * The type (a symbol ending `#`) SCIP declares last before `def` in its file: the one a
+ * member SCIP keeps local (one of a type literal) is declared under. Its type parameters
+ * (`Opts#[T]`) come after its name and are no type. Undefined when there is none.
  */
 function declaredUnder(scip: ScipText, def: Occ): string | undefined {
   const before = (scip.byPath.get(def.path) ?? []).filter(
     (o) =>
       o.def &&
+      o.symbol.endsWith('#') &&
       !o.symbol.startsWith(`${def.path} local `) &&
       (o.line < def.line || (o.line === def.line && o.rest.length > def.rest.length)),
   );

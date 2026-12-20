@@ -18,10 +18,10 @@ pkg/store.py:
 go/main.go:
   3  func greet(name string) string  #96a723
   7  func main()  #84d0a1
-src/main.ts:
-  4  function main(): void  #3fd5ab
 pkg/service.py:
   4  def serve():  #8491ac
+src/main.ts:
+  4  function main(): void  #3fd5ab
 README.md:
   1  # polyglot  #62dfac
 tests/test_service.py:

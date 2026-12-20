@@ -1,19 +1,29 @@
 # Known limits of name resolution
 
-What the reviews of the name rules (#247, tracked in #256) found and what is still
-open. Each limit that has a test is pinned by one named for it in
-`tests/analysis/known_limits_test.cpp` (`KnownLimits.Pinned…`): it shows what happens
-today, and fails the day the limit is fixed, so the fix updates it and this page.
-The ones fixed are tested in the same file and are not listed here.
+What the reviews of the name rules (#247, tracked in #256) found and what is
+still open, each with the reason it stays. The limits fixed are tested in
+`tests/analysis/known_limits_test.cpp`, each by a test named for it, and are
+not listed here. A test named below pins what happens today; it fails the day
+the behaviour changes, so that change updates it and this page.
 
-## Wrong or missing answers
+## Answers that are right, with a definition too many
 
-- **C#: a record parameter handed to a base in another file gives no property.**
-  `record Item(int Id) : Base(Id)` has an `Id`, its own or `Base`'s. Which one is
-  decided while `Item`'s file is extracted (`extract/csharp_records.hpp`), and only a
-  base in the same file can be asked; with the base elsewhere the parameter is dropped
-  and `item.Id` names nothing. The fix belongs in the resolver, which sees both files.
-  Pinned: `PinnedARecordParameterHandedToABaseInAnotherFileGivesNoProperty`.
+- **C#: a record parameter handed to a base in another file is a definition of
+  the record even when that base has the property.** `record Item(int Id) :
+  Base(Id)` has an `Id`: its own, or `Base`'s when `Base` has one. Extraction
+  reads one file, so with `Base` elsewhere (or not shown whole: a base of its
+  own, another `partial` part) it keeps `Item.Id`, marked `handed`
+  (`extract/csharp_records.cpp`); the resolver asks the bases first and answers
+  with theirs when they have it (`Lookup::find_member`), so an edge goes to
+  `Base.Id` and never to `Item.Id`. The definition itself stays: the outline,
+  `search` and `relations Item` list `Item.Id` beside the base's. Dropping it
+  would need the facts of one file to change with another's, which per-file
+  caching rules out. A base this file shows whole is decided during extraction,
+  with no extra definition. Pinned: `ARecordParameterHandedToABaseInAnotherFileIsAskedOfThatBase`
+  (the `handed` mark on the facts).
+- C# reads of a property (`item.Id`) are no references at all, in any file:
+  the plugin captures calls, writes through `this` and types. That is the
+  plugin's coverage, not this limit; the test above uses a write.
 
 - **Java, Kotlin: a field an unindexed base may declare is not seen.**
   `Repo.create()` names the class `Repo` only where no variable `Repo` is in scope.
@@ -30,29 +40,41 @@ The ones fixed are tested in the same file and are not listed here.
   Repo.create()` gives `made` no type, so `made.cached().put()` stays a candidate set.
   Pinned: `PinnedAPythonClassmethodOfAnImportedClassTypesNothing`.
 
-## Candidates that are not needed
-
-- **Swift: another package's `package func` is a candidate.** The plugin reads
-  `package` as `public` (`plugins/swift/plugin.lua`), so a target of another package
-  still sees it, as a candidate since it is in another package. Telling the two apart
-  needs a visibility the facts do not have yet, and so a cache format change.
-  Pinned: `PinnedAnotherPackagesPackageFunctionIsACandidate`.
 
 ## Speed
 
-- **C#: records in one file that hand a parameter to the same base each scan their
-  siblings.** `csharp::lacks` walks every scope around the record for the base, once
-  per parameter: quadratic in the records of one file. No test pins a cost; a file of
-  a few thousand such records is where it would show.
-- **A range request runs the injection and locals queries over the whole file**
-  (`engine/src/lsp/highlight.cpp`). What it answers is right
-  (`ARangeAnswersWhatTheWholeFileDoes`); only its cost grows with the file.
+- **A range request runs the locals and injection queries over the whole
+  file** (`engine/src/lsp/highlight.cpp`). The highlight query itself is run
+  over the range. A name in the range may be declared anywhere in a scope
+  around it, and a combined injection gathers its ranges from the whole file,
+  so neither can be cut to the range without giving a different answer. The
+  cost is linear in the file, once per request. Measured on a debug build under
+  load, a 200-byte range of a Ruby file of 1 000 / 2 000 / 4 000 / 8 000
+  methods: 45 / 92 / 189 / 414 ms (the whole file: 0.4–1.9 s); Python, whose
+  highlights use no locals, 0.4 ms at every size. Answers are right
+  (`ARangeAnswersWhatTheWholeFileDoes`); a range far into a long file is
+  checked against the whole file's answer and bounded in time by
+  `Highlight.ARangeOfALongFileCostsOneReadOfTheFile`.
 
 ## Recall
 
-Measured against SCIP on pinned revisions (`tests/corpus/scip/baseline.json`), not by
-a unit test:
+Measured against SCIP on pinned revisions (`bin/qa scip`, gated on
+`tests/corpus/scip/baseline.json`), not by a unit test. What is missing is
+whole classes of symbols ulsp does not list or resolve, not single bugs.
+Measured 2026-12-20 on a dev build of this branch (`bin/qa scip <repo> --explain`):
 
-- C++ (`fmt`): 93.6% of the certain edges are right before adjustments (the target is
-  95%), and only 22% of references are found.
-- TypeScript (`hono`): 49% of definitions and 68% of references are found.
+- **C++ (`fmt`)**: certain edges 93.3% right raw, 96.4% adjusted (the target,
+  95%, is met adjusted only); definitions 65.6% found, references 26.1%. The
+  largest reference misses (namespaces, functions and types "target indexed,
+  no answer") are at macro uses such as gtest's `EXPECT_EQ`: SCIP records what
+  the expansion names at the macro's line, and ulsp runs no preprocessor. 833
+  of the missing definitions are SCIP's `other`, the macros themselves
+  (`#define FMT_BEGIN_EXPORT`), 208 a file's own namespace symbol.
+- **TypeScript (`hono`)**: definitions 49.5% found, references 68.0%. Of the
+  2 439 definitions not listed, 1 568 are members of object and type literals
+  (`{ Stringify: 1 }`, `type Opts = { buffer?: … }`), 290 parameters and 223
+  type parameters (taken out of the symbol table on purpose, #230), 282 a
+  file's module symbol. The largest go-to-definition miss (172) is a guess
+  among several same-named members where SCIP has the type. Listing literal
+  members is a plugin and resolver change (they would become member targets),
+  not a fix to a single rule.

@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <limits>
 #include <string>
 #include <tuple>
@@ -189,6 +190,33 @@ TEST(Highlight, ARangeAnswersWhatTheWholeFileDoes) {
           {"markdown", "# A `b` c\n\n```python\nx = f\"l{y}r\"\n```\n\n*d `e` f*\n"}}) {
         expect_ranges_agree(*LanguageRegistry::builtin().find(id), source);
     }
+}
+
+// A range request still reads the whole file once: the locals query (a name
+// in the range may be declared anywhere in a scope around it) and the
+// injections scan (a combined injection's ranges span the file). Linear in the
+// file, not in the range (docs/analysis/known-limits.md). Measured on a debug
+// build, a 200-byte range: Ruby 45 / 92 / 189 / 414 ms at 1 000 / 2 000 / 4 000
+// / 8 000 methods. This pins that a range costs no more than the file once
+// over: a walk per token, or per scope, would be its square.
+TEST(Highlight, ARangeOfALongFileCostsOneReadOfTheFile) {
+    std::string source;
+    for (int i = 0; i < 2'000; ++i) {
+        source += "def total(items)\n  sum = items\n  \"a#{sum}b\"\nend\n";
+    }
+    const auto& ruby = *LanguageRegistry::builtin().find("ruby");
+    const auto whole = highlights(ruby, source);
+    const auto start = std::chrono::steady_clock::now();
+    for (const std::uint32_t at : {0U, 30'000U, 60'000U, 90'000U}) {
+        Lines expected;
+        for (const auto& h : whole) {
+            if (h.end > at && h.begin < at + 200) {
+                expected.push_back(shown(h, source));
+            }
+        }
+        EXPECT_EQ(painted(ruby, source, at, at + 200), expected) << at;
+    }
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds{10});
 }
 
 TEST(Highlight, OfTwoInjectionsOnTheSameTextTheFirstKeepsIt) {

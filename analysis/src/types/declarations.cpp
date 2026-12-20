@@ -298,12 +298,11 @@ bool Generator::alias(TSNode n, const NodeRule& r) {
     if (scope.aliases.contains(name) || scope.pending_aliases.contains(name)) {
         return true; // hoisted already
     }
-    if (!only_pointers(raw_field(n, r.name))) {
-        scope.aliases.emplace(name, store_.unknown()); // C `typedef int (*f)(int);`: not read
-    } else if (ts_node_is_null(field(n, r.type_parameters))) {
+    // A generic alias is unknown: its parameters are not substituted. So is a
+    // C typedef of a function or an array (`typedef int (*f)(int);`).
+    if (ts_node_is_null(field(n, r.type_parameters)) && only_pointers(raw_field(n, r.name))) {
         scope.pending_aliases.emplace(name, body);
     } else {
-        // A generic alias is unknown: its parameters are not substituted.
         scope.aliases.emplace(name, store_.unknown());
     }
     return true;

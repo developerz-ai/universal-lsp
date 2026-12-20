@@ -496,3 +496,12 @@
         [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
         parameters: (arguments
           (argument name: (name) @_k (#eq? @_k "path") [(string) (encapsed_string . (string_content) .)] @route.path)))))) @route.prefix
+
+; Property reads: `$order->total`, `$order?->total`, `self::$count`, and
+; writes: `$order->total = 1`. A call of the name is the more specific reference.
+(member_access_expression name: (name) @name) @reference.read
+(nullsafe_member_access_expression name: (name) @name) @reference.read
+(scoped_property_access_expression
+  scope: (_) @qualifier
+  name: (variable_name (name) @name)) @reference.read
+(assignment_expression left: (member_access_expression name: (name) @name)) @reference.write

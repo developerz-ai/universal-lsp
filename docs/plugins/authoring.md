@@ -208,6 +208,9 @@ Seven more captures say what a shape alone does not:
   `this T t`, a path. A value takes those as candidates.
 - `@import.project` beside `@import`: the statement holds in every file of the project, not only
   its own: C#'s `global using Shop;`.
+- Any other `@reference.<context>` with a `@qualifier`: the qualifier is the receiver no `.` spells,
+  resolved like `Item.Id`: C#'s `new Item { Id = 1 }` writes `Item`'s `Id`. A qualifier that is
+  no name (`new() { Id = 1 }`, an initializer) is an expression's receiver, `?`: a candidate.
 - `@reference.inherit.unnamed`: something has the base, but nothing with a name: Ruby's
   `Class.new { include M }`, `base.extend(M)`, an `include` in a script. No definition gets the
   base, the file refers to `M`, and a call in `M` that depends on its includers is a candidate. A

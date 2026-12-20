@@ -21,6 +21,7 @@ ref type Order @11:15-11:20 in=orders
 ref call loadOrders @11:31-11:41 in=orders
 ref type Order @13:20-13:25 in=sum
 ref call reduce @14:15-14:21 in=sum recv=list
+ref read cents @14:42-14:47 in=sum recv=o
 ref call Layout @18:2-18:8
 ref call OrderRow @20:29-20:37
 ref read order @20:45-20:50
@@ -39,4 +40,5 @@ orders.astro -calls[resolved]-> orders.astro:sum
 orders.astro -calls[resolved]-> orders.astro:track
 orders.astro -reads[resolved]-> orders.astro:orders
 orders.astro:orders -references[resolved]-> orders.astro:Order
+orders.astro:sum -reads_candidate[heuristic of 1]-> orders.astro:Order.cents
 orders.astro:sum -references[resolved]-> orders.astro:Order

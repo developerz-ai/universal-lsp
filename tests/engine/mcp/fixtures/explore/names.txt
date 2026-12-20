@@ -46,10 +46,10 @@ Found 13 symbols across 6 files.
 
 - pkg/service.py: serve:4
 - pkg/store.py: Store:1, Store.get:2
-- src/config.ts: Config:10, defaults:6, Config.path:11, Config.verbose:12
+- src/config.ts: Config:10, defaults:6, Config.verbose:12, Config.path:11
 - src/main.ts: main:4
 - tests/test_service.py: test_serve:4
 - ... and 1 more files
 
-next: explore {"query":"serve Store Config main defaults Store.get"}
+next: explore {"query":"serve Store Config main defaults Config.verbose"}
 next: impact {"handles":["#ca17fc"]}

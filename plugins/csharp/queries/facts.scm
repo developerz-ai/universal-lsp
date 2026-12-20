@@ -100,10 +100,11 @@
 (constant_pattern (identifier) @name) @reference.type
 (as_expression right: (identifier) @name) @reference.type
 
-; Member reads: `item.Id`, `Item.Limit`, `this.Id`, `maybe?.Next`, `nameof(item.Name)`.
-; A call or a write of the same name is the more specific reference and wins.
+; Member reads: `item.Id`, `Item.Limit`, `this.Id`, `maybe?.Next`, `nameof(item.Name)`,
+; and writes: `item.Id = 1`. A call of the name is the more specific reference.
 (member_access_expression name: (identifier) @name) @reference.read
 (member_binding_expression name: (identifier) @name) @reference.read
+(assignment_expression left: (member_access_expression name: (identifier) @name)) @reference.write
 ; A bare name no parameter or local declares: `Id` in a method of its class.
 ; A namespace's (`using System.Linq;`, `Shop.Catalog.Item`) is no value.
 ((identifier) @name @reference.read

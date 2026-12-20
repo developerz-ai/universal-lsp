@@ -258,7 +258,8 @@ TEST_F(CliVerbs, RelationsJsonSeparatesCallsFromOtherRelations) {
     const auto data = doc.root().require("data");
     EXPECT_EQ(data.require("incoming").elements().size(), 2U);
     EXPECT_EQ(data.require("callers").elements().size(), 2U);
-    EXPECT_EQ(data.require("outgoing").elements().size(), 2U); // calls defaults, references Config
+    // calls defaults, references Config, reads Config.verbose
+    EXPECT_EQ(data.require("outgoing").elements().size(), 3U);
     const auto callees = data.require("callees").elements();
     ASSERT_EQ(callees.size(), 1U);
     EXPECT_EQ(callees[0].require("name").as_string(), "defaults");

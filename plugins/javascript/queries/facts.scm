@@ -383,6 +383,16 @@
       (member_expression property: (property_identifier) @route.handler)
     ])) @route.part)
 
+; Property reads: `order.total`, `this.#total`, `order?.total`, and writes:
+; `order.total = 1`. A call of the name is the more specific reference.
+(member_expression property: [(property_identifier) (private_property_identifier)] @name) @reference.read
+(assignment_expression
+  left: (member_expression
+    property: [(property_identifier) (private_property_identifier)] @name)) @reference.write
+(augmented_assignment_expression
+  left: (member_expression
+    property: [(property_identifier) (private_property_identifier)] @name)) @reference.write
+
 ; JavaScript only.
 (field_definition
   property: [(property_identifier) (private_property_identifier)] @name) @definition.field

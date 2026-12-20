@@ -20,6 +20,7 @@ ref call Button @11:11-11:17 in=Counter
 ref read Button @11:72-11:78 in=Counter
 ref type Props @14:32-14:37 in=Wrapper
 ref call Counter @14:43-14:50 in=Wrapper
+ref read label @14:64-14:69 in=Wrapper recv=props rtype=Props
 ref call it @16:1-16:3
 ref call render @17:3-17:9
 ref call Counter @17:11-17:18
@@ -28,6 +29,7 @@ ref call min @21:53-21:56 in=limits.clamp recv=Math
 ref read LIMIT @21:60-21:65 in=limits.clamp
 ref call greeterFor @22:16-22:26 in=shared
 ref call #bump @29:10-29:15 in=Counter.add recv=this rtype=Counter
+ref write #count @33:10-33:16 in=Counter.#bump recv=this rtype=Counter
 bind props: Props in=Wrapper
 import "react" @1:1-1:41 names=React,useState
 import "./button" @2:1-2:35 names=Button

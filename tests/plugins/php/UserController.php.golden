@@ -38,11 +38,13 @@ ref type User @33:36-33:40 in=App\Http\Controllers::UserController::show
 ref write $fresh @35:9-35:15 in=App\Http\Controllers::UserController::show
 ref instantiate UserRepo @35:22-35:30 in=App\Http\Controllers::UserController::show
 ref call find @36:17-36:21 in=App\Http\Controllers::UserController::show recv=$fresh rtype=UserRepo
+ref read repo @37:23-37:27 in=App\Http\Controllers::UserController::show recv=$this rtype=UserController
 ref call find @37:29-37:33 in=App\Http\Controllers::UserController::show recv=repo rtype=UserRepo
 ref type User @40:27-40:31 in=App\Http\Controllers::UserController::audit
 ref write $count @42:9-42:15 in=App\Http\Controllers::UserController::audit
 ref write $count @43:9-43:15 in=App\Http\Controllers::UserController::audit
 ref call show @44:16-44:20 in=App\Http\Controllers::UserController::audit recv=$this rtype=UserController
+ref read id @44:28-44:30 in=App\Http\Controllers::UserController::audit recv=$user rtype=User
 bind repo: UserRepo in=App\Http\Controllers::UserController
 bind $repo: UserRepo in=App\Http\Controllers::UserController::__construct
 bind repo: UserRepo in=App\Http\Controllers::UserController
@@ -67,4 +69,5 @@ UserController.php:App\Http\Controllers::UserController::audit -calls[resolved]-
 UserController.php:App\Http\Controllers::UserController::repo -references[resolved]-> UserController.php:App\Http\Controllers::UserRepo
 UserController.php:App\Http\Controllers::UserController::show -calls[resolved]-> UserController.php:App\Http\Controllers::UserRepo::find
 UserController.php:App\Http\Controllers::UserController::show -instantiates[resolved]-> UserController.php:App\Http\Controllers::UserRepo
+UserController.php:App\Http\Controllers::UserController::show -reads[resolved]-> UserController.php:App\Http\Controllers::UserController::repo
 UserController.php:GET /users/{id} -calls[resolved]-> UserController.php:App\Http\Controllers::UserController::show

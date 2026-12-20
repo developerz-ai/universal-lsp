@@ -56,8 +56,10 @@ TEST(TypedReceivers, TypeScriptUpgradesCandidatesAndLosesNothing) {
     // files (chain.ts, one function per case, and repo.find(..).get in app.ts)
     // follow a member path:
     // Shelf.top() -> Store, Shelf.cache -> Cache, makeRepo().find() -> Store.
+    // Two of the member reads (`this.store`, `shelf.cache`, `shelf.top`) were
+    // lexical `heuristic` edges and are `resolved` now.
     EXPECT_EQ(p.candidate_to_certain, 10U) << p.report();
-    EXPECT_EQ(p.heuristic_to_resolved, 3U) << p.report();
+    EXPECT_EQ(p.heuristic_to_resolved, 5U) << p.report();
     EXPECT_EQ(p.lost_certain, 0U) << p.report();
     EXPECT_GE(p.typed_receivers, 5U) << p.report();
 }

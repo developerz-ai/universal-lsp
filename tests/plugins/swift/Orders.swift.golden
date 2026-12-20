@@ -57,8 +57,11 @@ ref write customer @24:14-24:22 in=Order.init recv=self
 ref type Line @27:22-27:26 in=Order.add
 ref call append @28:15-28:21 in=Order.add recv=lines rtype=Array
 ref type String @31:29-31:35 in=Order.region
+ref read processInfo @32:28-32:39 in=Order.region recv=ProcessInfo
+ref read environment @32:40-32:51 in=Order.region recv=ProcessInfo.processInfo
 ref type Order @36:11-36:16
 ref type Bool @37:18-37:22 in=Order.isEmpty
+ref read isEmpty @37:31-37:38 in=Order.isEmpty recv=lines
 ref inherit Pricer @40:20-40:26 in=FlatPricer
 ref type Order @41:25-41:30 in=FlatPricer.price
 ref type Int @41:35-41:38 in=FlatPricer.price
@@ -99,6 +102,7 @@ Orders.swift:FlatPricer.price -calls[resolved]-> Orders.swift:Order.region
 Orders.swift:FlatPricer.price -references[resolved]-> Orders.swift:Order
 Orders.swift:Order.add -references[resolved]-> Orders.swift:Line
 Orders.swift:Order.init -writes[resolved]-> Orders.swift:Order.customer
+Orders.swift:Order.isEmpty -reads_candidate[heuristic of 1]-> Orders.swift:Order.isEmpty
 Orders.swift:Order.lines -references[resolved]-> Orders.swift:Line
 Orders.swift:Order.status -references[resolved]-> Orders.swift:Status
 Orders.swift:OrderTests.testAddsALine -calls[resolved]-> Orders.swift:FlatPricer

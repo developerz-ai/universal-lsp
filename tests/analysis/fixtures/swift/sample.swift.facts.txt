@@ -18,6 +18,7 @@ ref type Double @10:25-10:31 in=Circle.radius
 ref type Double @12:18-12:24 in=Circle.init
 ref write radius @13:14-13:20 in=Circle.init recv=self
 ref type Double @16:20-16:26 in=Circle.area
+ref read pi @17:23-17:25 in=Circle.area recv=Double
 ref type Shape @20:28-20:33 in=Circle.many
 ref type Shape @21:19-21:24 in=Circle.many
 ref call append @22:13-22:19 in=Circle.many recv=out rtype=Array

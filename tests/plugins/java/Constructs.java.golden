@@ -119,6 +119,7 @@ ref decorate Override @60:10-60:18 in=Constructs.Circle.area
 ref decorate Override @65:10-65:18 in=Constructs.Circle.compareTo
 ref type Circle @66:30-66:36 in=Constructs.Circle.compareTo
 ref call compare @67:27-67:34 in=Constructs.Circle.compareTo recv=Double
+ref read radius @67:49-67:55 in=Constructs.Circle.compareTo recv=other
 ref inherit Supplier @71:34-71:42 in=Constructs.Color
 ref type String @71:43-71:49 in=Constructs.Color
 ref decorate Override @74:14-74:22 in=Constructs.Color.GREEN.get
@@ -128,6 +129,7 @@ ref type String @82:15-82:21 in=Constructs.Color.Color
 ref write code @83:18-83:22 in=Constructs.Color.Color recv=this
 ref type String @86:16-86:22 in=Constructs.Color.get
 ref decorate Retention @91:6-91:15 in=Constructs.Audited
+ref read RUNTIME @91:32-91:39 in=Constructs.Audited recv=RetentionPolicy
 ref type String @93:9-93:15 in=Constructs.Audited.value
 ref type Shape @98:49-98:54 in=Constructs.Base
 ref type Function @101:27-101:35 in=Constructs.Base.with
@@ -169,8 +171,10 @@ ref type Object @156:24-156:30 in=Constructs.name
 ref type Square @158:18-158:24 in=Constructs.name
 ref call side @158:54-158:58 in=Constructs.name recv=square
 ref type Circle @159:18-159:24 in=Constructs.name
+ref read radius @159:44-159:50 in=Constructs.name recv=circle
 ref call valueOf @160:31-160:38 in=Constructs.name recv=String
 ref type String @164:29-164:35 in=Constructs.main
+ref read out @165:16-165:19 in=Constructs.main recv=System
 ref call println @165:20-165:27 in=Constructs.main recv=System.out rpath=System . out
 ref call name @165:28-165:32 in=Constructs.main
 ref call unit @165:39-165:43 in=Constructs.main recv=Shape
@@ -208,6 +212,7 @@ Constructs.java:Constructs.Base.with -calls[resolved]-> Constructs.java:Construc
 Constructs.java:Constructs.Circle -extends[resolved]-> Constructs.java:Constructs.Shape
 Constructs.java:Constructs.Circle -references[resolved]-> Constructs.java:Constructs.Circle
 Constructs.java:Constructs.Circle.Circle -writes[resolved]-> Constructs.java:Constructs.Circle.radius
+Constructs.java:Constructs.Circle.compareTo -reads[heuristic]-> Constructs.java:Constructs.Circle.radius
 Constructs.java:Constructs.Circle.compareTo -references[resolved]-> Constructs.java:Constructs.Circle
 Constructs.java:Constructs.Color.Color -writes[resolved]-> Constructs.java:Constructs.Color.code
 Constructs.java:Constructs.Constructs -writes[resolved]-> Constructs.java:Constructs.repo
@@ -220,6 +225,7 @@ Constructs.java:Constructs.Square -extends[resolved]-> Constructs.java:Construct
 Constructs.java:Constructs.extras -references[resolved]-> Constructs.java:Constructs.Shape
 Constructs.java:Constructs.main -calls[resolved]-> Constructs.java:Constructs.Shape.unit
 Constructs.java:Constructs.main -calls[resolved]-> Constructs.java:Constructs.name
+Constructs.java:Constructs.name -reads_candidate[heuristic of 1]-> Constructs.java:Constructs.Circle.radius
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Circle
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Square
 Constructs.java:Constructs.tone -reads[heuristic]-> Constructs.java:Constructs.Color.RED

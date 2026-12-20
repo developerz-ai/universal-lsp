@@ -27,12 +27,16 @@ ref type Order @11:37-11:42 in=props.orders
 ref call ref @12:16-12:19 in=filter
 ref call computed @14:15-14:23 in=total
 ref read props @14:30-14:35 in=total
+ref read orders @14:36-14:42 in=total recv=props
 ref call reduce @14:43-14:49 in=total recv=props.orders
+ref read cents @14:70-14:75 in=total recv=o
 ref read filter @17:3-17:9 in=clearFilter
+ref write value @17:10-17:15 in=clearFilter recv=filter
 ref read filter @23:21-23:27
 ref call clearFilter @24:21-24:32
 ref call OrderRow @25:6-25:14
 ref read order @25:45-25:50
+ref read id @25:51-25:53 recv=order
 ref read order @25:63-25:68
 ref call formatTotal @26:25-26:36
 ref read total @26:37-26:42
@@ -45,8 +49,11 @@ import "./money" @4:1-4:39 names=formatTotal
 OrderList.vue -calls[resolved]-> OrderList.vue:clearFilter
 OrderList.vue -reads[resolved]-> OrderList.vue:$gap
 OrderList.vue -reads[resolved]-> OrderList.vue:filter
+OrderList.vue -reads_candidate[heuristic of 1]-> OrderList.vue:Order.id
 OrderList.vue -reads_candidate[heuristic of 2]-> OrderList.vue:total
 OrderList.vue -reads_candidate[heuristic of 2]-> OrderList.vue:total
 OrderList.vue:clearFilter -reads[resolved]-> OrderList.vue:filter
 OrderList.vue:props.orders -references[resolved]-> OrderList.vue:Order
 OrderList.vue:total -reads[resolved]-> OrderList.vue:props
+OrderList.vue:total -reads[resolved]-> OrderList.vue:props.orders
+OrderList.vue:total -reads_candidate[heuristic of 1]-> OrderList.vue:Order.cents

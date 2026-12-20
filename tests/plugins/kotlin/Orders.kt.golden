@@ -62,6 +62,7 @@ ref type String @22:27-22:33 in=Order.customer
 ref call mutableListOf @23:25-23:38 in=Order.lines
 ref type Line @23:39-23:43 in=Order.lines
 ref type Status @24:17-24:23 in=Order.status
+ref read OPEN @24:33-24:37 in=Order.status recv=Status
 ref type Line @26:19-26:23 in=Order.add
 ref call add @27:15-27:18 in=Order.add recv=lines rcall=mutableListOf
 ref type String @31:28-31:34 in=Order.open
@@ -107,6 +108,7 @@ Orders.kt:Order.add -references[resolved]-> Orders.kt:Line
 Orders.kt:Order.lines -references[resolved]-> Orders.kt:Line
 Orders.kt:Order.open -calls[resolved]-> Orders.kt:Order
 Orders.kt:Order.open -references[resolved]-> Orders.kt:Order
+Orders.kt:Order.status -reads[resolved]-> Orders.kt:Status.OPEN
 Orders.kt:Order.status -references[resolved]-> Orders.kt:Status
 Orders.kt:OrderTest.addsALine -calls[resolved]-> Orders.kt:FlatPricer
 Orders.kt:OrderTest.addsALine -calls[resolved]-> Orders.kt:Line

@@ -184,3 +184,8 @@
         (element_value_array_initializer (string_literal) @route.path)
             ])
         ])))) @route.prefix
+
+; Field reads: `p.x`, `this.x`, `Color.RED`, and writes: `p.x = 1`. A call of
+; the name is the more specific reference.
+(field_access field: (identifier) @name) @reference.read
+(assignment_expression left: (field_access field: (identifier) @name)) @reference.write

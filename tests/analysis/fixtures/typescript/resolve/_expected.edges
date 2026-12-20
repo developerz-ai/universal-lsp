@@ -9,6 +9,7 @@ src/app.ts -imports[resolved]-> packages/util/src/math.ts
 src/app.ts -imports[resolved]-> src/helper.ts
 src/app.ts -imports[resolved]-> src/lib/store.ts
 src/app.ts:App -instantiates[resolved]-> src/lib/store.ts:Store
+src/app.ts:App -writes[resolved]-> src/app.ts:App.store
 src/app.ts:App.run -calls[resolved]-> packages/built/src/client.ts:connect
 src/app.ts:App.run -calls[resolved]-> packages/built/src/index.ts:built
 src/app.ts:App.run -calls[resolved]-> packages/util/src/index.ts:slugify
@@ -19,11 +20,13 @@ src/app.ts:App.run -calls[resolved]-> src/helper.ts:helper
 src/app.ts:App.run -calls[resolved]-> src/lib/store.ts:Store.get
 src/app.ts:App.run -calls[resolved]-> src/lib/store.ts:Store.put
 src/app.ts:App.run -instantiates[resolved]-> src/lib/store.ts:Store
+src/app.ts:App.run -reads[resolved]-> src/app.ts:App.store
 src/app.ts:App.store -references[resolved]-> src/lib/store.ts:Store
 src/helper.test.ts -calls[resolved]-> src/helper.ts:helper
 src/helper.test.ts -imports[resolved]-> src/helper.ts
 src/helper.test.ts -tests[synthesized]-> src/helper.ts
 src/lib/counter.ts -imports[resolved]-> src/lib/store.ts
+src/lib/counter.ts:Counter.#bump -writes[resolved]-> src/lib/counter.ts:Counter.#count
 src/lib/counter.ts:Counter.add -calls[resolved]-> src/lib/counter.ts:Counter.#bump
 src/lib/counter.ts:Counter.add -calls[resolved]-> src/lib/counter.ts:handlers.reset
 src/lib/counter.ts:Counter.add -reads[resolved]-> src/lib/counter.ts:handlers
@@ -40,6 +43,8 @@ src/page.ts:Page.item -instantiates[resolved]-> src/lib/counter.ts:Counter
 src/page.ts:Page.open -calls[name_unique]-> src/globals.ts:boot
 src/page.ts:Page.open -reads[name_unique]-> src/globals.ts:shopEnv
 src/page.ts:Page.open -reads[resolved]-> src/lib/counter.ts:LIMIT
+src/page.ts:Page.open -reads[resolved]-> src/page.ts:Page.item
 src/page.ts:Page.open -references[name_unique]-> src/globals.ts:ShopWindow
 src/page.ts:Page.open -references[resolved]-> src/lib/counter.ts:Counter
 src/page.ts:Page.open -references[resolved]-> src/lib/store.ts:Store
+src/page.ts:Page.open -writes[name_unique]-> src/globals.ts:ShopWindow.shop

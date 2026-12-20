@@ -162,6 +162,9 @@ ref type Id @50:23-50:25 in=Base.cache
 ref type Repo @54:40-54:44 in=Base
 ref type Kind @54:59-54:63 in=Base
 ref read Base @55:5-55:9 in=Base
+ref read count @55:10-55:15 in=Base recv=Base
+ref read #secret @61:17-61:24 in=Base.secret recv=this rtype=Base
+ref write #secret @65:10-65:17 in=Base.secret recv=this rtype=Base
 ref type Shape @68:27-68:32 in=Base.create
 ref instantiate this @69:16-69:20 in=Base.create
 ref type Shape @72:26-72:31 in=Base.scale
@@ -170,8 +173,10 @@ ref type Shape @74:35-74:40 in=Base.scale
 ref type Event @78:21-78:26 in=Base.handler
 ref type AsyncGenerator @82:18-82:32 in=Base.rows
 ref type Row @82:33-82:36 in=Base.rows
+ref read repo @83:17-83:21 in=Base.rows recv=this rtype=Base
 ref call all @83:22-83:25 in=Base.rows recv=repo rtype=Repo
 ref inherit Base @87:37-87:41 in=Square
+ref read side @89:18-89:22 in=Square.area recv=this rtype=Square
 ref type Shape @93:31-93:36 in=total
 ref type Shape @94:34-94:39 in=total
 ref type Mapper @99:17-99:23 in=total.double
@@ -224,18 +229,23 @@ import "./lazy" @147:20-147:36
 constructs.ts -reads[resolved]-> constructs.ts:Repo
 constructs.ts:Base -extends[resolved]-> constructs.ts:Named
 constructs.ts:Base -reads[resolved]-> constructs.ts:Base
+constructs.ts:Base -reads[resolved]-> constructs.ts:Base.count
 constructs.ts:Base -references[resolved]-> constructs.ts:Repo
 constructs.ts:Base -references[resolved]-> constructs.ts:Shape
 constructs.ts:Base.cache -references[resolved]-> constructs.ts:Id
 constructs.ts:Base.create -references[resolved]-> constructs.ts:Shape
+constructs.ts:Base.rows -reads[resolved]-> constructs.ts:Base.repo
 constructs.ts:Base.scale -references[resolved]-> constructs.ts:Shape
 constructs.ts:Base.scale -references[resolved]-> constructs.ts:Shape
 constructs.ts:Base.scale -references[resolved]-> constructs.ts:Shape
+constructs.ts:Base.secret -reads[resolved]-> constructs.ts:Base.#secret
+constructs.ts:Base.secret -writes[resolved]-> constructs.ts:Base.#secret
 constructs.ts:Geometry.circle -reads[resolved]-> constructs.ts:Geometry.PI
 constructs.ts:Named -extends[resolved]-> constructs.ts:Shape
 constructs.ts:Shape -references[resolved]-> constructs.ts:Shape
 constructs.ts:Shape.scale -references[resolved]-> constructs.ts:Shape
 constructs.ts:Square -extends[resolved]-> constructs.ts:Base
+constructs.ts:Square.area -reads[resolved]-> constructs.ts:Base.side
 constructs.ts:Window.shop -references[resolved]-> constructs.ts:Square
 constructs.ts:assertShape -references[resolved]-> constructs.ts:Shape
 constructs.ts:ids -references[resolved]-> constructs.ts:Id

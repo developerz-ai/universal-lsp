@@ -154,3 +154,7 @@
   (call_suffix
     (value_arguments . [(line_comment) (multiline_comment)]* . (value_argument . (string_literal) @route.path))
     (annotated_lambda)) @route.prefix)
+
+; Property reads: `order.total`, `this.total`, `order?.total`, `Color.RED`. A
+; call or a write of the name is the more specific reference (vocabulary.cpp).
+(navigation_expression (navigation_suffix (simple_identifier) @name)) @reference.read

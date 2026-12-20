@@ -5,6 +5,7 @@ public/index.php -instantiates[resolved]-> src/Shapes/Circle.php:Acme\Shapes::Ci
 src/Shapes/Circle.php -imports[resolved]-> src/Shapes/Shape.php
 src/Shapes/Circle.php:Acme\Shapes::Circle -extends[resolved]-> src/Shapes/Shape.php:Acme\Shapes::Shape
 src/Shapes/Circle.php:Acme\Shapes::Circle::area -calls[resolved]-> src/Shapes/Circle.php:Acme\Shapes::Circle::scale
+src/Shapes/Circle.php:Acme\Shapes::Circle::area -reads[resolved]-> src/Shapes/Circle.php:Acme\Shapes::Circle::radius
 src/Shapes/Shape.php:Acme\Shapes::describe -calls[resolved]-> src/Shapes/Shape.php:Acme\Shapes::Shape::area
 src/Shapes/Shape.php:Acme\Shapes::describe -references[resolved]-> src/Shapes/Shape.php:Acme\Shapes::Shape
 src/Shop/Orders.php -imports[resolved]-> src/Shapes/Circle.php
@@ -15,6 +16,8 @@ src/Shop/Orders.php:Acme\Shop::Orders::__construct -references[resolved]-> src/S
 src/Shop/Orders.php:Acme\Shop::Orders::load -calls[resolved]-> src/Shop/Repo.php:Acme\Shop::Ledger::find
 src/Shop/Orders.php:Acme\Shop::Orders::load -calls[resolved]-> src/Shop/Repo.php:Acme\Shop::Repo::find
 src/Shop/Orders.php:Acme\Shop::Orders::load -instantiates[resolved]-> src/Shapes/Circle.php:Acme\Shapes::Circle
+src/Shop/Orders.php:Acme\Shop::Orders::load -reads[resolved]-> src/Shop/Orders.php:Acme\Shop::Orders::ledger
+src/Shop/Orders.php:Acme\Shop::Orders::load -reads[resolved]-> src/Shop/Orders.php:Acme\Shop::Orders::repo
 src/Shop/Orders.php:Acme\Shop::Orders::load -references[resolved]-> src/Shapes/Shape.php:Acme\Shapes::Shape
 src/Shop/Repo.php:Acme\Shop::Repo -extends[resolved]-> src/Shop/Repo.php:Acme\Shop::Model
 src/Shop/Repo.php:Acme\Shop::Repo::save -calls[resolved]-> src/Shop/Repo.php:Acme\Shop::Model::save

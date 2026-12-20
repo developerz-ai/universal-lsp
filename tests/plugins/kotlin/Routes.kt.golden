@@ -41,6 +41,7 @@ ref call find @20:21-20:25 in=UserController.show recv=repo rtype=UserRepo
 ref type User @23:21-23:25 in=UserController.audit
 ref write count @25:9-25:14 in=UserController.audit
 ref call show @26:9-26:13 in=UserController.audit
+ref read id @26:19-26:21 in=UserController.audit recv=user rtype=User
 ref type Application @30:5-30:16 in=Application.module
 ref call routing @31:5-31:12 in=Application.module
 ref call get @32:9-32:12 in=Application.module
@@ -67,6 +68,7 @@ Routes.kt:POST /api/users -calls[resolved]-> Routes.kt:UserController
 Routes.kt:POST /api/users -calls[resolved]-> Routes.kt:UserController.show
 Routes.kt:POST /api/users -calls[resolved]-> Routes.kt:UserRepo
 Routes.kt:UserController.audit -calls[resolved]-> Routes.kt:UserController.show
+Routes.kt:UserController.audit -reads[resolved]-> Routes.kt:User.id
 Routes.kt:UserController.audit -references[resolved]-> Routes.kt:User
 Routes.kt:UserController.repo -references[resolved]-> Routes.kt:UserRepo
 Routes.kt:UserController.show -calls[resolved]-> Routes.kt:UserRepo

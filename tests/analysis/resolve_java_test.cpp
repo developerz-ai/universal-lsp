@@ -293,31 +293,47 @@ TEST(Resolve, JavaCaseLabelsReadTheFieldTheSelectorAllows) {
     }
 }
 
-// A simple `Integer` is java.lang's only when nothing in the package shadows it, which
-// one file cannot prove: its labels are candidates, never a certain constant or a local.
-TEST(Resolve, JavaCaseLabelsOfASimpleBoxedNameAreCandidates) {
+// A simple `Integer` is java.lang's only when nothing in the package shadows it: the
+// package's `enum Integer` wins over java.lang's on-demand import, and its labels are
+// its constants. A single-type import of java.lang.Integer wins over the package's:
+// then nothing proves the label, and it is a candidate, never a certain constant.
+TEST(Resolve, JavaCaseLabelsOfASimpleBoxedNameFollowWhatTheNameMeans) {
     for (const bool here : {true, false}) {
-        SCOPED_TRACE(here);
-        const std::string shadow = "enum Integer { RED }\n";
-        CodeGraph g;
-        test::load(
-            g,
-            {{"src/a/Use.java",
-              "package a;\n" + (here ? shadow : "") +
-                  "class Use {\n  static final int RED = 2;\n"
-                  "  void local(Integer n) { final int RED = 1; "
-                  "switch (n) { case RED -> {} default -> {} } }\n"
-                  "  void field(Integer n) { switch (n) { case RED -> {} default -> {} } }\n}\n"},
-             {"src/a/Other.java", "package a;\n" + (here ? "" : "public " + shadow)}});
-        const auto file = std::string(here ? "src/a/Use.java" : "src/a/Other.java");
-        for (const auto* from : {"local", "field"}) {
-            EXPECT_TRUE(has_edge(g, std::string("src/a/Use.java:Use.") + from +
-                                        " -reads_candidate[heuristic of 2]-> " + file +
-                                        ":Integer.RED"))
-                << test::reference_edges(g);
-            EXPECT_FALSE(has_edge(g, std::string("src/a/Use.java:Use.") + from +
-                                         " -reads[resolved]-> src/a/Use.java:Use.RED"))
-                << test::reference_edges(g);
+        for (const bool imported : {false, true}) {
+            if (here && imported) {
+                continue; // the import and the file's own `Integer` clash: no Java program
+            }
+            SCOPED_TRACE(std::to_string(here) + std::to_string(imported));
+            const std::string shadow = "enum Integer { RED }\n";
+            std::string use = "package a;\n";
+            use.append(imported ? "import java.lang.Integer;\n" : "")
+                .append(here ? shadow : "")
+                .append(
+                    "class Use {\n  static final int RED = 2;\n"
+                    "  void local(Integer n) { final int RED = 1; "
+                    "switch (n) { case RED -> {} default -> {} } }\n"
+                    "  void field(Integer n) { switch (n) { case RED -> {} default -> {} } }\n}\n");
+            std::string other = "package a;\n";
+            other.append(here ? "" : "public ").append(here ? "" : shadow);
+            CodeGraph g;
+            test::load(g, {{"src/a/Use.java", use}, {"src/a/Other.java", other}});
+            const auto edge = [](std::string line, std::string_view kind, std::string_view to) {
+                return line.append(kind).append(to);
+            };
+            const auto red =
+                std::string(here ? "src/a/Use.java" : "src/a/Other.java").append(":Integer.RED");
+            for (const auto* from : {"local", "field"}) {
+                const auto caller = std::string("src/a/Use.java:Use.").append(from);
+                // With the import, java.lang's Integer: nothing proves the label.
+                EXPECT_EQ(has_edge(g, edge(caller, " -reads_candidate[heuristic of 2]-> ", red)),
+                          imported)
+                    << test::reference_edges(g);
+                EXPECT_EQ(has_edge(g, edge(caller, " -reads[resolved]-> ", red)), !imported)
+                    << test::reference_edges(g);
+                EXPECT_FALSE(
+                    has_edge(g, edge(caller, " -reads[resolved]-> ", "src/a/Use.java:Use.RED")))
+                    << test::reference_edges(g);
+            }
         }
     }
 }
@@ -330,7 +346,7 @@ TEST(Resolve, JavaEnhancedForVariableStartsAtItsBody) {
                     "package a;\nclass Use {\n  static final int RED = 1;\n  Color color;\n"
                     "  void f() { for (int color : switch (color) { case RED -> new int[0]; "
                     "default -> new int[0]; }) {} }\n}\n"}});
-    EXPECT_TRUE(has_edge(g, "src/a/Use.java:Use.f -reads[heuristic]-> src/a/Color.java:Color.RED"))
+    EXPECT_TRUE(has_edge(g, "src/a/Use.java:Use.f -reads[resolved]-> src/a/Color.java:Color.RED"))
         << test::reference_edges(g);
     EXPECT_FALSE(has_edge(g, "src/a/Use.java:Use.f -reads[resolved]-> src/a/Use.java:Use.RED"))
         << test::reference_edges(g);

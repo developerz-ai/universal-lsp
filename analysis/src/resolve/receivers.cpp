@@ -197,6 +197,13 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
     if (self_.language == "rust") {
         return {};
     }
+    // `import java.lang.Integer;` binds the name to a class outside the index: no
+    // `Integer` of this package is meant, whatever its qualified name.
+    if ((self_.language == "java" || self_.language == "kotlin") &&
+        imported(consult(type), type, RefContext::type, enclosing).kind ==
+            Outcome::Kind::external) {
+        return {};
+    }
     // A Lua class table or a namespace: `Account.deposit` by qualified name.
     if (auto o = qualified(type, name, context, enclosing); o.certain() && !unimported(o)) {
         return o;
@@ -366,6 +373,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         return cpp_path(receiver, name, context, enclosing);
     }
     const auto receiver_sid = consult(receiver);
+    if (!path && variable_named(receiver, enclosing)) {
+        return global(name_sid, context, true); // a member of the variable's type, not the class's
+    }
     if (self_.language != "csharp" && !rust) { // a Rust value is no module of its name
         if (auto imported = imported_member(receiver_sid, name, context, enclosing);
             imported.kind != Outcome::Kind::none) {
@@ -384,7 +394,14 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             return kotlin_qualified_member(type, name, context, enclosing);
         }
         if (self_.language == "java") {
-            // Java's receiver heuristics still use the simple class name.
+            // `Lamp.State s`: the nested type of a class this file resolves. Else the
+            // receiver heuristics use the simple class name.
+            if (type.find('.') != std::string_view::npos) {
+                if (auto o = nested_type_member(type, name, context, enclosing);
+                    o.kind != Outcome::Kind::none) {
+                    return o;
+                }
+            }
             type = type.substr(type.rfind('.') + 1);
         }
         const auto here = at_;

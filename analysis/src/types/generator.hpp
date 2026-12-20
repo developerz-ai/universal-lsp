@@ -257,6 +257,8 @@ private:
     TermId value(TSNode n, int depth);
     TermId sequence(TSNode n, const NodeRule& r, int depth);
     TermId branch(TSNode n, const NodeRule& r, int depth);
+    /// Its labels as members of the selector's type (switches.cpp).
+    TermId switch_(TSNode n, const NodeRule& r, int depth);
     /// The one type all of `values` have.
     TermId agreed(std::span<const TermId> values, TSNode at, std::string_view rule);
     TermId open_slot();

@@ -15,6 +15,21 @@ The ones fixed are tested in the same file and are not listed here.
   and `item.Id` names nothing. The fix belongs in the resolver, which sees both files.
   Pinned: `PinnedARecordParameterHandedToABaseInAnotherFileGivesNoProperty`.
 
+- **Java, Kotlin: a field an unindexed base may declare is not seen.**
+  `Repo.create()` names the class `Repo` only where no variable `Repo` is in scope.
+  Locals, fields, indexed bases and Java static imports are checked
+  (`resolve/variable_receivers.cpp`); a base outside the index, or a Java
+  `import static lib.Holder.*` of one, may declare a field `Repo` nothing here can
+  see, and the call is still read as the class's.
+  Pinned: `PinnedAFieldAnExternalBaseMayDeclareIsNotSeen`.
+- **Java: case labels over a nested enum a method returns are candidates.** Tier 3
+  does not carry a nested type's name across files (`State state()`), so
+  `switch (lamp.state()) { case ON -> }` is no certain `Lamp.State.ON`.
+  Pinned: `PinnedJavaLabelsOverANestedEnumAMethodReturnsAreCandidates`.
+- **Python: a classmethod of an imported class types nothing.** `made =
+  Repo.create()` gives `made` no type, so `made.cached().put()` stays a candidate set.
+  Pinned: `PinnedAPythonClassmethodOfAnImportedClassTypesNothing`.
+
 ## Candidates that are not needed
 
 - **Swift: another package's `package func` is a candidate.** The plugin reads

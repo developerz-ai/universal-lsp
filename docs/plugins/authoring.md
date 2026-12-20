@@ -663,6 +663,7 @@ Shapes the statically typed languages needed, each spelled with the keys above:
 | `(Store) s`, `&mut T`: parts not in child order | A `cast` row with `annotation` and `value` fields; a `wrapper` annotation row with `annotation` = the field holding the type.                                                                                                 |
 | `Store{name: n}`, `Store { name }` (Go, Rust)   | The `construct` row's `arguments` names the literal body; give that body a `record` row and its keys are never read as variables.                                                                                             |
 | `for (Store each : all)` (Java)                 | A `declares` row with `annotation`: the name has the declared type instead of none, in a scope that ends with the node.                                                                                                       |
+| `case RED:` over an enum (Java)                 | A `switch` row: `value` = the selector field, `names` = the label node. A bare name in a label is a member of the selector's type where the type engine proves it; elsewhere the resolver keeps its own reading. |
 | `&x` but not `<-ch` (Go `unary_expression`)     | A `transparent` row with `field` and `operators`: only those operators give the operand's type.                                                                                                                               |
 
 Where a grammar names no field (C# in places, Kotlin nearly everywhere), any key

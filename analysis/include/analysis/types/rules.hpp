@@ -81,6 +81,10 @@ enum class Role : std::uint8_t {
     /// The value is one of `alternatives`' (an `if`, a `case`, a ternary), or
     /// `value` where the first of them is absent (`a ?: b`).
     branch,
+    /// `value` holds the selector; a bare name directly under a `names` child
+    /// (a label) reads as a member of the selector's type: Java's `case RED:`
+    /// over an enum.
+    switch_,
 };
 
 enum class AnnotationForm : std::uint8_t {
@@ -117,7 +121,7 @@ enum class Style : std::uint8_t {
 
 // The plugin schema spells roles, forms and styles; these enums follow its
 // name tables' order.
-static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::branch) + 1);
+static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::switch_) + 1);
 static_assert(plugin::type_form_names.size() ==
               static_cast<std::size_t>(AnnotationForm::optional) + 1);
 static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::php) + 1);

@@ -294,6 +294,9 @@ void Generator::visit(TSNode n, int depth) {
     case Role::function:
         named_function(n, *r, depth);
         return;
+    case Role::switch_:
+        (void)switch_(n, *r, depth);
+        return;
     case Role::class_:
         klass(n, *r, depth);
         return;

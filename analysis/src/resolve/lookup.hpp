@@ -161,6 +161,10 @@ private:
     Outcome imported(Sid name, std::string_view text, extract::RefContext context,
                      std::uint32_t enclosing);
     bool java_static_import_visible(SymRef member) const;
+    /// variable_receivers.cpp, Java and Kotlin: a variable named `text` may be in scope at
+    /// `enclosing` beside this file's own bindings (an inherited field, a Java static
+    /// import): the name is read as it, never as a class of that name.
+    bool variable_named(std::string_view text, std::uint32_t enclosing);
     std::vector<SymRef> java_static_members(std::span<const FileId> files, std::string_view type,
                                             std::string_view name, extract::RefContext context);
     Outcome same_module(Sid name, extract::RefContext context);
@@ -255,6 +259,10 @@ private:
     /// `receiver::name` in C++.
     Outcome cpp_path(std::string_view receiver, std::string_view name, extract::RefContext context,
                      std::uint32_t enclosing);
+    /// `Outer.Inner` whose first name this file resolves: `member` of the nested type
+    /// (parked when the path or the member is not there); none when `Outer` is unresolved.
+    Outcome nested_type_member(std::string_view type, std::string_view member,
+                               extract::RefContext context, std::uint32_t enclosing);
     Outcome kotlin_qualified_member(std::string_view type, std::string_view member,
                                     extract::RefContext context, std::uint32_t enclosing);
     /// Kotlin: whether an extension `name` may be what `x.name()` on a `type` calls; `out`, when

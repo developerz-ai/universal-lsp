@@ -138,23 +138,39 @@ TEST(TypedReceivers, ATypeParameterNamedLikeARealClassTypesNoReceiver) {
         "");
 }
 
-TEST(TypedReceivers, EveryTier3EdgeIsConfirmedBySCIP) {
-    // _scip.tsv: scip-typescript's reference -> definition pairs for this
-    // project (scripts/fixtures/scip-truth.ts). Every certain edge receiver
-    // typing adds is one the compiler agrees with, and precision never drops.
-    const auto dir = project("typescript");
+struct Truth {
+    std::string language;
+    /// Certain edges Tier 3 adds over Tier 2, every one SCIP-confirmed.
+    std::size_t gained;
+};
+
+class ScipChecked : public ::testing::TestWithParam<Truth> {};
+
+TEST_P(ScipChecked, EveryTier3EdgeIsConfirmedBySCIP) {
+    // _scip.tsv: a compiler-backed indexer's reference -> definition pairs for
+    // the project (scip-typescript, scip-java; scripts/fixtures/scip-truth.ts).
+    // Every certain edge receiver typing adds is one the compiler agrees with,
+    // and precision never drops.
+    const auto& truth = GetParam();
+    const auto dir = project(truth.language);
     const auto r =
         test::scip_measure(test::read_tree(dir), test::read_file((dir / "_scip.tsv").string()));
-    std::cout << "[ scip ] types/projects/typescript: " << r.report() << '\n';
+    std::cout << "[ scip ] types/projects/" << truth.language << ": " << r.report() << '\n';
     for (const auto& w : r.wrong) {
         ADD_FAILURE() << "not in SCIP: " << w;
     }
     EXPECT_EQ(r.gained_confirmed, r.gained) << r.report();
-    EXPECT_GE(r.gained, 9U) << r.report();
+    EXPECT_EQ(r.gained, truth.gained) << r.report();
     EXPECT_GE(r.tier3.precision(), r.tier2.precision()) << r.report();
     EXPECT_GE(r.tier3.precision(), 0.95) << r.report();
     EXPECT_GT(r.tier3.recall(), r.tier2.recall()) << r.report();
 }
+
+// Java: `Repo.create()` on a class of another file, then `made.cached().put()`
+// on what it returns (#360), and `repo.find("a").get()`.
+INSTANTIATE_TEST_SUITE_P(Projects, ScipChecked,
+                         ::testing::Values(Truth{"typescript", 10}, Truth{"java", 4}),
+                         [](const auto& param_info) { return param_info.param.language; });
 
 TEST(TypedReceivers, ScipTruthIsReadByTabsAndNeverScoresEmpty) {
     const auto row = test::parse_truth("src/my app.ts\t3\t4\tsrc/a b.ts\t1\t2");

@@ -77,9 +77,9 @@ TEST(KnownLimits, AValueTemplateArgumentAssociatesNoNamespace) {
     const std::string space = "namespace N { struct T {}; void g(Box<1>); void g(Box<4>); }\n";
     const std::string box = "template <int> struct Box {};\n";
     for (const std::string value : {"sizeof(N::T)", "alignof(N::T)", "sizeof(N::T) * 2"}) {
-        EXPECT_EQ(test::targets_in(box + space + "void g(Box<4>);\nvoid run() { Box<" + value +
-                                   "> b; g(b); }\n"),
-                  (test::Targets{"main.cpp:1", "main.cpp:2", "main.cpp:3"}))
+        auto text = box + space;
+        text.append("void g(Box<4>);\nvoid run() { Box<").append(value).append("> b; g(b); }\n");
+        EXPECT_EQ(test::targets_in(text), (test::Targets{"main.cpp:1", "main.cpp:2", "main.cpp:3"}))
             << value << ": `Box`, `N::T` and `::g`";
     }
     // A type argument does associate it.
@@ -140,6 +140,78 @@ TEST(KnownLimits, PinnedAnotherPackagesPackageFunctionIsACandidate) {
                          "Pkg/Sources/Geometry/Shapes.swift:f\n"),
               std::string::npos)
         << found;
+}
+
+// `class App extends lib.Base`: a field `Repo` the unindexed base may declare is
+// not known, so `Repo.create()` is read as the class (JLS 6.5.2 would take the
+// field). Indexed bases and static imports are checked (static_receivers_test).
+TEST(KnownLimits, PinnedAFieldAnExternalBaseMayDeclareIsNotSeen) {
+    const auto found = edges(
+        {{"src/shop/Repo.java",
+          "package shop;\npublic class Repo { public static Repo create() { return null; } }\n"},
+         {"src/shop/App.java", "package shop;\nimport lib.Base;\nclass App extends Base {\n"
+                               "  void run() { Repo.create(); }\n}\n"}});
+    EXPECT_NE(found.find("src/shop/App.java:App.run -calls[resolved]-> "
+                         "src/shop/Repo.java:Repo.create\n"),
+              std::string::npos)
+        << found;
+}
+
+void expect(const std::string& found, const std::string& line) {
+    EXPECT_NE(found.find(line + "\n"), std::string::npos) << line << "\n in\n" << found;
+}
+
+void expect_no(const std::string& found, const std::string& part) {
+    EXPECT_EQ(found.find(part), std::string::npos) << part << "\n in\n" << found;
+}
+
+Files java_enums(std::string use) {
+    return {{"a/Color.java", "package a;\npublic enum Color { ON, OFF }\n"},
+            {"a/Mode.java", "package a;\npublic enum Mode { ON, OFF }\n"},
+            {"a/Lamp.java", "package a;\npublic class Lamp {\n  public enum State { ON, OFF }\n"
+                            "  public State state() { return State.OFF; }\n}\n"},
+            {"a/Use.java", std::move(use)}};
+}
+
+TEST(KnownLimits, PinnedJavaLabelsOverANestedEnumAMethodReturnsAreCandidates) {
+    // Known limit: Tier 3 does not carry a nested type's name (`State state()`,
+    // in another file or this one), so a switch over what such a method returns
+    // keeps its labels candidates; never a certain edge to the wrong enum.
+    const auto found =
+        edges(java_enums("package a;\nclass Use {\n"
+                         "  enum Level { LOW, ON }\n  Level level() { return null; }\n"
+                         "  int via(Lamp lamp) { return switch (lamp.state()) { "
+                         "case ON -> 1; default -> 0; }; }\n"
+                         "  int own() { return switch (level()) { case LOW -> 1; "
+                         "default -> 0; }; }\n}\n"));
+    expect(found,
+           "a/Use.java:Use.via -reads_candidate[heuristic of 4]-> a/Lamp.java:Lamp.State.ON");
+    expect(found, "a/Use.java:Use.own -reads_candidate[heuristic of 1]-> a/Use.java:Use.Level.LOW");
+    expect_no(found, "Use.via -reads[");
+    expect_no(found, "Use.own -reads[");
+}
+
+TEST(KnownLimits, PinnedAPythonClassmethodOfAnImportedClassTypesNothing) {
+    // Known limit: `Repo.create()` on an imported Python class types nothing
+    // yet (a classmethod's declared result is not carried to the variable):
+    // what is called on its result stays a candidate set, never a certain edge
+    // to the wrong class.
+    const auto found =
+        edges({{"shop/__init__.py", ""},
+               {"shop/repo.py", "class Cache:\n    def put(self): pass\n\n"
+                                "class Store:\n    def put(self): pass\n\n"
+                                "class Repo:\n    @classmethod\n"
+                                "    def create(cls) -> \"Repo\":\n        return cls()\n\n"
+                                "    def cached(self) -> Cache:\n        return Cache()\n"},
+               {"shop/app.py", "from shop.repo import Repo\n\n"
+                               "def run():\n    made = Repo.create()\n"
+                               "    made.cached().put()\n"}});
+    for (const auto* line : {"shop/app.py:run -calls[resolved]-> shop/repo.py:Repo.create\n",
+                             "shop/app.py:run -calls_candidate[heuristic of 2]-> "
+                             "shop/repo.py:Cache.put\n"}) {
+        EXPECT_NE(found.find(line), std::string::npos) << line << found;
+    }
+    EXPECT_EQ(found.find("-calls[resolved]-> shop/repo.py:Cache.put"), std::string::npos) << found;
 }
 
 } // namespace

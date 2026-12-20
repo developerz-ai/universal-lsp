@@ -206,6 +206,8 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
             return {};
         }
         at = type_of(callee.targets.front());
+    } else if (path.starts_with(extract::kClassItself) && variable_named(base, enclosing)) {
+        return {}; // `Repo.create()` where a variable is called Repo: not the class
     } else {
         at = TypeIn{.type = base, .file = file_, .enclosing = enclosing, .at = at_};
     }

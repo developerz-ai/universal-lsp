@@ -138,6 +138,8 @@ TermId Generator::expr(TSNode n, int depth) {
     case Role::class_:
         klass(n, *r, depth);
         return store_.unknown();
+    case Role::switch_:
+        return switch_(n, *r, depth);
     case Role::annotation:
     case Role::parameter:
     case Role::field:

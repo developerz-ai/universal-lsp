@@ -85,6 +85,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/imports.cpp
     src/resolve/imports_csharp.cpp
     src/resolve/imports_jvm_php.cpp
+    src/resolve/variable_receivers.cpp
     src/resolve/imports_elixir.cpp
     src/resolve/imports_native.cpp
     src/resolve/imports_swift.cpp
@@ -147,6 +148,7 @@ add_library(ulsp_analysis STATIC
     src/types/rules.cpp
     src/types/self_calls.cpp
     src/types/solver.cpp
+    src/types/switches.cpp
     src/types/term.cpp
     src/types/values.cpp
     src/types/wakeup.cpp)

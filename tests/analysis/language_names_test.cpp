@@ -287,10 +287,10 @@ TEST(JavaNames, ACaseLabelIsTheSelectorsEnumMember) {
                               "  int m(Light c) { return switch (c) { case RED, AMBER -> 1; }; }\n"
                               "  void n() { switch (next()) { case RED: } }\n"
                               "  void o(int i) { switch (i) { case MAX: } } }\n"}});
-    expect(found, "a/Use.java:Use.k -reads[heuristic]-> a/Color.java:Color.RED");
-    expect(found, "a/Use.java:Use.m -reads[heuristic]-> a/Light.java:Light.RED");
-    expect(found, "a/Use.java:Use.m -reads[heuristic]-> a/Light.java:Light.AMBER");
-    EXPECT_EQ(found.find("Use.k -reads[heuristic]-> a/Light.java"), std::string::npos);
+    expect(found, "a/Use.java:Use.k -reads[resolved]-> a/Color.java:Color.RED");
+    expect(found, "a/Use.java:Use.m -reads[resolved]-> a/Light.java:Light.RED");
+    expect(found, "a/Use.java:Use.m -reads[resolved]-> a/Light.java:Light.AMBER");
+    EXPECT_EQ(found.find("Use.k -reads[resolved]-> a/Light.java"), std::string::npos);
     EXPECT_EQ(found.find("Use.n -reads[resolved]"), std::string::npos) << found;
     EXPECT_EQ(found.find("Use.n -reads[heuristic]->"), std::string::npos) << found;
     expect(found, "a/Use.java:Use.o -reads[resolved]-> a/Use.java:Use.MAX");
@@ -314,7 +314,7 @@ TEST(JavaNames, ACaseLabelIsAnEnumsOnlyWhenTheSelectorIsOne) {
     for (const std::string from : {"v", "x"}) {
         expect(found, "a/Use.java:Use." + from + " -reads[resolved]-> a/Use.java:Use.MAX");
     }
-    expect(found, "a/Use.java:Use.w -reads[heuristic]-> a/Color.java:Color.RED");
+    expect(found, "a/Use.java:Use.w -reads[resolved]-> a/Color.java:Color.RED");
     expect_no(found, "Use.l -"); // its own MAX
     expect_no(found, "Color.MAX");
     expect_no(found, "Color.NAME");

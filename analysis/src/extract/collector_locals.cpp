@@ -34,23 +34,55 @@ bool is_function(std::string_view type) {
     return type == "arrow_function" || type == "function_expression" || type == "function";
 }
 
-/// Where an async function suspends: its own `await`s (not those of a function
-/// inside it), and the loops that hold one, whose every pass after the first
-/// runs after a suspension. Loops nest, so they are kept merged and sorted.
+using Range = std::pair<std::uint32_t, std::uint32_t>;
+
+bool is_loop(std::string_view type) {
+    return type == "for_statement" || type == "for_in_statement" || type == "while_statement" ||
+           type == "do_statement";
+}
+
+/// The innermost statement around `node` inside `function` (a declaration
+/// counts), or the function itself when there is none (`async () => f(await x)`).
+Range statement_of(TSNode node, TSNode function) {
+    for (auto up = parse::parent_of(node); !ts_node_is_null(up) && !ts_node_eq(up, function);
+         up = parse::parent_of(up)) {
+        const std::string_view type = ts_node_type(up);
+        if (type != "statement_block" && (has(type, "statement") || has(type, "declaration"))) {
+            return {ts_node_start_byte(up), ts_node_end_byte(up)};
+        }
+    }
+    return {ts_node_start_byte(function), ts_node_end_byte(function)};
+}
+
+/// Where an async function suspends, its own `await`s (not those of a
+/// function inside it), read once. Source order is not evaluation order: an
+/// operand runs before its `await`, a destructuring default after the value
+/// it destructures. So code a statement shares with an `await` counts as
+/// after it unless it is that `await`'s operand; so does code in a loop that
+/// awaits, every pass after the first.
 struct Suspensions {
-    std::vector<std::uint32_t> awaits;
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> loops;
+    struct Await {
+        Range statement;
+        Range expression; // `await x` whole: its operand runs before it suspends
+    };
+
+    std::vector<Await> awaits;   // by statement start
+    std::uint32_t first_end = 0; // where the earliest `await` to finish ends
+    std::vector<Range> loops;    // that await: merged, sorted
 
     explicit Suspensions(TSNode function) {
-        std::vector<std::pair<std::uint32_t, std::uint32_t>> all_loops;
+        std::vector<Range> all_loops;
         parse::TreeCursor cursor(function);
         for (;;) {
             const TSNode at = cursor.node();
             const std::string_view type = ts_node_type(at);
-            if (type == "await") {
-                awaits.push_back(ts_node_start_byte(at));
-            } else if (type == "for_statement" || type == "for_in_statement" ||
-                       type == "while_statement" || type == "do_statement") {
+            if (type == "await") { // the keyword: of `await x`, or of `for await`
+                const TSNode up = parse::parent_of(at);
+                const TSNode whole =
+                    std::string_view(ts_node_type(up)) == "await_expression" ? up : at;
+                awaits.push_back({statement_of(whole, function),
+                                  {ts_node_start_byte(whole), ts_node_end_byte(whole)}});
+            } else if (is_loop(type)) {
                 all_loops.emplace_back(ts_node_start_byte(at), ts_node_end_byte(at));
             }
             const bool inner =
@@ -67,28 +99,52 @@ struct Suspensions {
                 break;
             }
         }
-        std::ranges::sort(awaits);
+        if (awaits.empty()) {
+            return;
+        }
+        std::ranges::sort(awaits, {}, [](const Await& a) { return a.statement; });
+        std::vector<std::uint32_t> starts;
+        starts.reserve(awaits.size());
+        first_end = awaits.front().expression.second;
+        for (const auto& a : awaits) {
+            starts.push_back(a.expression.first);
+            first_end = std::min(first_end, a.expression.second);
+        }
+        std::ranges::sort(starts);
         std::ranges::sort(all_loops);
         for (const auto& loop : all_loops) {
-            const auto await = std::ranges::lower_bound(awaits, loop.first);
-            if (await == awaits.end() || *await >= loop.second) {
-                continue; // no suspension in it
+            const auto await = std::ranges::lower_bound(starts, loop.first);
+            const bool awaits_in = await != starts.end() && *await < loop.second;
+            if (awaits_in && (loops.empty() || loop.first >= loops.back().second)) {
+                loops.push_back(loop); // one inside a kept one adds nothing
             }
-            if (!loops.empty() && loop.first < loops.back().second) {
-                continue; // inside one already kept
-            }
-            loops.push_back(loop);
         }
     }
 
     /// Whether code at `position` can run after the function suspended.
     [[nodiscard]] bool reach(std::uint32_t position) const {
-        if (!awaits.empty() && awaits.front() < position) {
+        if (awaits.empty()) {
+            return false;
+        }
+        if (first_end <= position) {
             return true;
         }
-        const auto after = std::ranges::upper_bound(
-            loops, position, {}, &std::pair<std::uint32_t, std::uint32_t>::first);
-        return after != loops.begin() && position < std::prev(after)->second;
+        const auto after = std::ranges::upper_bound(loops, position, {}, &Range::first);
+        if (after != loops.begin() && position < std::prev(after)->second) {
+            return true;
+        }
+        // No `await` ends before `position`: one whose statement starts before it
+        // either holds it (at most its depth of them) or shares a statement with it.
+        for (const auto& a : awaits) {
+            if (a.statement.first > position) {
+                break;
+            }
+            const bool operand = a.expression.first <= position && position < a.expression.second;
+            if (position < a.statement.second && !operand) {
+                return true;
+            }
+        }
+        return false;
     }
 };
 

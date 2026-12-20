@@ -32,21 +32,26 @@ TEST(KnownLimits, AFunctionCalledAtOnceSeesNoLaterAssignment) {
          {"  run();\n", "  (() => run())();\n", "  (function () { run(); })();\n",
           "  (() => { (() => run())(); })();\n", "  (async () => { run(); })();\n",
           "  (async () => { run(); (async () => { await 0; })(); })();\n",
-          "  (async () => { run(); await 0; })();\n",
+          "  (async () => { run(); await 0; })();\n", "  (async () => { await run(); })();\n",
+          "  (async () => { const v = await run(); })();\n",
           "  (async () => { if (x) { run(); } while (x) { await 0; } })();\n"}) {
         EXPECT_FALSE(calls(now)) << now;
     }
     // After an async function's `await`, or in a loop that awaits, the rest runs
     // later; a generator's body runs at `next()`.
-    for (const std::string later : {"  const f = () => run();\n", "  setTimeout(() => run());\n",
-                                    "  (() => () => run())();\n", "  wrap(() => run())();\n",
-                                    "  (async () => { await 0; run(); })();\n",
-                                    "  (async function () { await 0; run(); })();\n",
-                                    "  (async () => { for await (const x of xs) {} run(); })();\n",
-                                    "  (function* () { run(); })();\n",
-                                    "  (async () => { while (x) { run(); await 0; } })();\n",
-                                    "  (async () => { await 0; (() => run())(); })();\n",
-                                    "  (async () => { while (x) { await 0; } run(); })();\n"}) {
+    for (const std::string later :
+         {"  const f = () => run();\n", "  setTimeout(() => run());\n",
+          "  (() => () => run())();\n", "  wrap(() => run())();\n",
+          "  (async () => { await 0; run(); })();\n",
+          "  (async function () { await 0; run(); })();\n",
+          "  (async () => { for await (const x of xs) {} run(); })();\n",
+          "  (function* () { run(); })();\n",
+          "  (async () => { while (x) { run(); await 0; } })();\n",
+          "  (async () => { await 0; (() => run())(); })();\n",
+          "  (async () => { while (x) { await 0; } run(); })();\n",
+          // A destructuring default runs after the value it destructures.
+          "  (async () => { const {v = run()} = await Promise.resolve({}); })();\n",
+          "  (async () => { await (await 0, run()); })();\n"}) {
         EXPECT_TRUE(calls(later)) << later;
     }
 }

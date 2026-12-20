@@ -29,6 +29,9 @@
 
 namespace ulsp::cache {
 
+/// 22: a FACTS entry's digests carry each definition's shape (the body hash
+///     without its own name, engine/index/def_shape.hpp) after its signature
+///     hash: what pairs a rename in `changes_since`.
 /// 21: cpp.hidden.type in FACTS entries (the types of C++ fields),
 ///     imports.conditional (a Rust `use` under `#[cfg]`), imports.restriction
 ///     (the module of a Rust `pub(super) use`), imports.bound_visible (a
@@ -45,7 +48,7 @@ namespace ulsp::cache {
 /// 18: the C++ scope columns of FACTS entries, plus the namespace alias columns
 /// that #223 added without a bump. A format 16 or 17 cache may therefore hold
 /// either layout; nothing but this number tells them apart.
-inline constexpr std::uint32_t ulix_format = 21;
+inline constexpr std::uint32_t ulix_format = 22;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

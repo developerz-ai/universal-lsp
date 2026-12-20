@@ -181,6 +181,52 @@ TEST_F(CacheTest, AnOldCheckpointIsRejectedBeforeReadingRecords) {
     }
 }
 
+// Format 22 added a hash to every definition's digests (the shape that pairs
+// a rename). A format 21 cache holds the same columns without it: read as 22,
+// every digest after the first would be shifted. Every file of it says 21, and
+// it is rebuilt from source, with shapes.
+TEST_F(CacheTest, ACacheOfThePreviousFormatIsRebuiltNotMisread) {
+    spit(repo() / "py/weigh.py", "def weigh_all(items):\n    total = 0\n"
+                                 "    for item in items:\n        total += weigh(item)\n"
+                                 "    return total\n");
+    const auto before = first_checkpoint();
+    const std::uint32_t previous = cache::ulix_format - 1;
+    std::size_t stamped = 0;
+    for (const auto& entry : fs::directory_iterator(cache())) {
+        const auto ext = entry.path().extension();
+        if (ext != ".ulix" && ext != ".ulf" && ext != ".ulp") {
+            continue;
+        }
+        auto bytes = slurp(entry.path());
+        std::memcpy(bytes.data() + 8, &previous, sizeof(previous));
+        if (ext != ".ulp") { // a pack header has no checksum of its own
+            constexpr std::size_t checksum = 32;
+            const auto digest = core::hash64(std::string_view(bytes).substr(0, checksum));
+            std::memcpy(bytes.data() + checksum, &digest, sizeof(digest));
+        }
+        spit(entry.path(), bytes);
+        ++stamped;
+    }
+    ASSERT_GE(stamped, 3U) << "index.ulix, a facts segment and a pack";
+
+    auto index = open();
+    index->load_answers();
+    EXPECT_EQ(index->load_report().source, LoadReport::Source::none);
+    EXPECT_NE(index->load_report().discarded.find("format " + std::to_string(previous) +
+                                                  ", this binary reads"),
+              std::string::npos)
+        << index->load_report().discarded;
+    const auto snap = index->settle().snapshot;
+    EXPECT_EQ(symbols(*snap), before);
+    const auto file = snap->file_index("py/weigh.py");
+    if (!file) {
+        FAIL() << "py/weigh.py is not indexed";
+    }
+    const auto& digests = snap->files()[*file]->extracted->digests();
+    ASSERT_EQ(digests.size(), 1U);
+    EXPECT_NE(digests[0].shape, 0U) << "rebuilt by this binary, which hashes shapes";
+}
+
 TEST_F(CacheTest, ANodeEndBelowTheRecordsNodeIdsIsRebuiltWhenGoingLive) {
     const std::string before = first_checkpoint();
     {

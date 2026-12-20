@@ -1,9 +1,10 @@
 // `changes_since`: what changed per definition since an epoch an earlier
 // answer reported (F5): added, removed, signature changed, body changed —
 // keyed by the stable symbol key, so a definition moved within its file is no
-// change, and one moved to another file or scope with its text intact is one
-// `moved` line instead of a removal and an addition. The workspace host
-// records the history (session/change_log.hpp).
+// change, one moved to another file or scope with its text intact is one
+// `moved` line instead of a removal and an addition, and one whose text is
+// intact but for its own name is one `renamed` line (index/def_shape.hpp). The
+// workspace host records the history (session/change_log.hpp).
 #include "engine/mcp/code_tools.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "mcp/tools/common.hpp"
@@ -29,15 +30,19 @@ render::Frame symbol_changes(const ToolEnv& env, const std::vector<indexer::Symb
     render::Frame f;
     f.cap = paging.limit == SIZE_MAX ? SIZE_MAX // the CLI: every delta, no budget
                                      : render::resolve_budget(std::nullopt, env.tier());
-    // A moved definition is one line, at its new place: its `removed` half is
-    // not listed, its `added` half says where it came from.
+    // A moved or renamed definition is one line, at its new place: its
+    // `removed` half is not listed, its `added` half says where it came from.
     constexpr auto none = static_cast<std::size_t>(-1);
     std::vector<std::size_t> came_from(deltas.size(), none);
     std::vector<bool> left(deltas.size(), false);
+    std::vector<bool> renamed(deltas.size(), false);
     const auto moves = indexer::pair_moves(deltas);
+    std::size_t renames = 0;
     for (const auto& move : moves) {
         came_from[move.added] = move.removed;
         left[move.removed] = true;
+        renamed[move.added] = move.renamed;
+        renames += move.renamed ? 1 : 0;
     }
     const std::size_t listed = deltas.size() - moves.size();
     const detail::Page pg = detail::page(listed, paging.offset, paging.limit);
@@ -55,7 +60,7 @@ render::Frame symbol_changes(const ToolEnv& env, const std::vector<indexer::Symb
         if (came_from[i] != none) {
             const auto& old = deltas[came_from[i]];
             if (shown) {
-                f.body += "moved  " + d.kind + " " +
+                f.body += std::string(renamed[i] ? "renamed  " : "moved  ") + d.kind + " " +
                           (old.name == d.name ? d.name : old.name + " → " + d.name) + " (" +
                           line_of(old) + " → " + line_of(d) + ") " + d.handle + "\n";
             }
@@ -79,10 +84,12 @@ render::Frame symbol_changes(const ToolEnv& env, const std::vector<indexer::Symb
                                             {"until", paging.until_json},
                                             {"cursor", render::quote(*cursor)}}));
     }
-    f.summary = std::to_string(listed) + " definitions changed since " + since + ": " +
-                std::to_string(counts[0]) + " added, " + std::to_string(counts[1]) + " removed, " +
-                std::to_string(counts[2]) + " signature, " + std::to_string(counts[3]) + " body" +
-                (moves.empty() ? "" : ", " + std::to_string(moves.size()) + " moved");
+    f.summary =
+        std::to_string(listed) + " definitions changed since " + since + ": " +
+        std::to_string(counts[0]) + " added, " + std::to_string(counts[1]) + " removed, " +
+        std::to_string(counts[2]) + " signature, " + std::to_string(counts[3]) + " body" +
+        (moves.size() == renames ? "" : ", " + std::to_string(moves.size() - renames) + " moved") +
+        (renames == 0 ? "" : ", " + std::to_string(renames) + " renamed");
     if (!signature_handles.empty()) {
         std::string handles = "[";
         for (std::size_t i = 0; i < signature_handles.size(); ++i) {
@@ -98,9 +105,12 @@ ToolSpec changes_since_tool(const ToolContext& ctx) {
         .name = "changes_since",
         .description = "What changed per definition since an index epoch (every answer's "
                        "`index: epoch N` line): added, removed, signature changed, body changed, "
-                       "moved to another file or scope unchanged. A definition moved within "
-                       "its file is not a change. Call `settle` first to include writes "
-                       "just made. Signature changes are what callers may need to follow.",
+                       "moved to another file or scope unchanged, renamed (`renamed  kind "
+                       "old → new (old place → new place)`: the text unchanged but for its "
+                       "own name; trivial bodies and ambiguous matches stay removed + added). "
+                       "A definition moved within its file is not a change. Call `settle` "
+                       "first to include writes just made. Signature changes are what "
+                       "callers may need to follow.",
         .input_schema =
             R"j({"type":"object","properties":{)j"
             R"j("epoch":{"type":"integer","minimum":0,"description":"The baseline epoch, from an earlier answer"},)j"

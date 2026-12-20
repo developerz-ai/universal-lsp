@@ -235,6 +235,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
         out.str(dg.doc_head);
         out.u64(dg.body);
         out.u64(dg.signature);
+        out.u64(dg.shape);
     }
 }
 
@@ -416,7 +417,7 @@ indexer::Extracted::Body decode_body(std::string_view encoded) {
     indexer::Extracted::Body body;
     decode_facts(in, body.facts);
     const auto defs = body.facts.defs.size();
-    const auto digests = in.count(1 + 8 + 8);
+    const auto digests = in.count(1 + 8 + 8 + 8);
     check_rows(in, defs, digests, "digests");
     body.digests.reserve(digests);
     for (std::uint32_t k = 0; k < digests; ++k) {
@@ -424,6 +425,7 @@ indexer::Extracted::Body decode_body(std::string_view encoded) {
         dg.doc_head = std::string(in.str());
         dg.body = in.u64();
         dg.signature = in.u64();
+        dg.shape = in.u64();
         body.digests.push_back(std::move(dg));
     }
     in.expect_done();

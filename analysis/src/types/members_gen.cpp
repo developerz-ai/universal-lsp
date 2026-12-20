@@ -1,5 +1,6 @@
 // Class members: fields, methods, Python's class-level bindings and
 // decorated definitions, TypeScript's parameter properties and accessors.
+#include "analysis/parse/children.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -101,11 +102,10 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         return;
     }
     const bool is_static =
-        (instance_parameters_ && r->role == Role::function && !takes_instance(m, *r)) ||
+        (index_.instance_parameters() && r->role == Role::function && !takes_instance(m, *r)) ||
         modified(m, r->modifier);
     std::string_view accessor;
-    for (std::uint32_t i = 0; i < ts_node_child_count(m); ++i) {
-        const auto c = ts_node_child(m, i);
+    for (const TSNode c : parse::children(m)) {
         if (!ts_node_is_named(c) && (text(c) == "get" || text(c) == "set")) {
             accessor = text(c); // `get size()`: reading `size` calls it
         }
@@ -151,7 +151,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         }
     }
     for (const auto c :
-         property_parameters_ ? named(field(m, r->parameters)) : std::vector<TSNode>{}) {
+         index_.property_parameters() ? named(field(m, r->parameters)) : std::vector<TSNode>{}) {
         const auto* pr = rule(c);
         const auto property = pr == nullptr || pr->role != Role::parameter
                                   ? TSNode{}
@@ -179,8 +179,7 @@ void Generator::parameter_properties(TSNode m, const NodeRule& r, Sym klass, Ter
         }
         const auto name = field(list[i], pr->name);
         bool modified = false;
-        for (std::uint32_t k = 0; k < ts_node_child_count(list[i]); ++k) {
-            const auto c = ts_node_child(list[i], k);
+        for (const TSNode c : parse::children(list[i])) {
             const auto t = text(c);
             const bool own = ts_node_eq(c, name) || ts_node_eq(c, field(list[i], pr->annotation)) ||
                              ts_node_eq(c, field(list[i], pr->value));
@@ -254,8 +253,7 @@ bool Generator::modified(TSNode m, const std::string& modifier) const {
     if (modifier.empty()) {
         return false;
     }
-    for (std::uint32_t i = 0; i < ts_node_child_count(m); ++i) {
-        const auto c = ts_node_child(m, i);
+    for (const TSNode c : parse::children(m)) {
         if (ts_node_is_named(c) && rule(c) != nullptr) {
             continue; // PHP `function tag(): static`: a type
         }
@@ -265,8 +263,7 @@ bool Generator::modified(TSNode m, const std::string& modifier) const {
         if (!ts_node_is_named(c)) {
             continue;
         }
-        for (std::uint32_t k = 0; k < ts_node_child_count(c); ++k) {
-            const auto token = ts_node_child(c, k);
+        for (const TSNode token : parse::children(c)) {
             if (!ts_node_is_named(token) && text(token) == modifier) {
                 return true;
             }
@@ -283,7 +280,7 @@ bool Generator::takes_instance(TSNode m, const NodeRule& r) {
 }
 
 void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
-    if (!declarator_rows_ && !rules_.bare_members) {
+    if (!index_.declarator_rows() && !rules_.bare_members) {
         return;
     }
     for (const auto m : members) {

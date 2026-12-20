@@ -1,6 +1,6 @@
 #include "analysis/parse/route_patterns.hpp"
 
-#include "pattern_scanner.hpp"
+#include "query_scanner.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,6 +13,10 @@
 
 namespace ulsp::analysis::parse {
 namespace {
+
+using detail::in_capture_name;
+using detail::is_space;
+using detail::Scanner;
 
 /// What a name is written in: ASCII letters, digits, `_`, and every byte of a
 /// non-ASCII character (`@应用.get`), which only a name holds.

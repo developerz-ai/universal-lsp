@@ -235,7 +235,7 @@ void edit(std::string& text, std::minstd_rand& random) {
 
 void source(std::string_view id, std::string_view text) {
     const auto* language = parse::LanguageRegistry::builtin().find(id);
-    const auto* rules = builtin_type_rules(id);
+    const auto* index = builtin_rule_index(id);
     // The grammars are not what is fuzzed here: on noise, their error recovery
     // can take a minute over 50 KB.
     std::stop_source stop;
@@ -258,7 +258,7 @@ void source(std::string_view id, std::string_view text) {
     }
     const auto tree = std::move(parsed).value();
     const auto types =
-        infer(*rules, ts_tree_root_node(tree.get()), text, {.budget = kBudget, .stop = {}});
+        infer(*index, ts_tree_root_node(tree.get()), text, {.budget = kBudget, .stop = {}});
     (void)types->dump(text);
     (void)types->hints(0, static_cast<std::uint32_t>(text.size()));
     for (const auto& s : types->sites()) {

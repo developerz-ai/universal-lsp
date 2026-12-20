@@ -1,5 +1,6 @@
 #include "cpp_receivers.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "cpp_declarators.hpp"
 
 #include <algorithm>
@@ -8,15 +9,15 @@ namespace ulsp::analysis::extract::detail {
 
 void CppReceivers::declaration(TSNode node) {
     const auto type = field_of(node, Field::type);
-    for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
-        const char* const field = ts_node_field_name_for_child(node, i);
+    auto children = parse::children(node);
+    for (auto child = children.begin(); child != children.end(); ++child) {
+        const char* const field = child.field();
         if (field == nullptr || std::string_view(field) != "declarator") {
             continue;
         }
         // `auto x = f();` outside a function: whoever names `x` may be in
         // another file, where `f` means something else.
-        if (auto one = cpp_declared(type, ts_node_child(node, i), source_);
-            one.type.ends_with("{}")) {
+        if (auto one = cpp_declared(type, *child, source_); one.type.ends_with("{}")) {
             one.type.resize(one.type.size() - 2);
             if (one.type.find(' ') == std::string::npos) {
                 declared_.push_back({ts_node_start_byte(one.name), std::move(one.type)});

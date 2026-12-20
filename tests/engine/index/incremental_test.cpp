@@ -216,6 +216,79 @@ TEST_F(IncrementalTest, RepeatedSavesOfOneFileReparseIncrementallyAndMatchAFresh
     EXPECT_EQ(symbols(*report.snapshot), s);
 }
 
+// #257: what kind `void outer::client::notify() {}` is depends on another
+// file: a function when `client` is a namespace, a method when it is a class.
+// A save of that file retags it as a new node (ADR 0009) in a file that was not
+// saved, whose record must name the new node; a checkpoint taken after it, and a
+// start after an edit made while nothing ran, restore the node the graph has now.
+TEST_F(IncrementalTest, ANodeWhoseKindASaveChangesIsRestoredWithItsNewNode) {
+    const std::string space = "namespace outer { namespace client { void notify(); } }\n";
+    const std::string cls = "namespace outer { struct client { static void notify(); }; }\n";
+    spit(repo() / "native/client.hpp", space);
+    spit(repo() / "native/impl.cpp", "#include \"client.hpp\"\nvoid outer::client::notify() {}\n"
+                                     "void run() { outer::client::notify(); }\n");
+    // The node of the definition, and whether any other row names `old`.
+    const auto notify = [](const indexer::IndexSnapshot& snap, std::uint64_t old = 0) {
+        const auto& t = snap.symbols();
+        std::uint64_t node = 0;
+        bool held = false;
+        for (analysis::index::Row r = 0; r < t.size(); ++r) {
+            if (!t.live(r)) {
+                continue;
+            }
+            held = held || t.node_id[r] == old;
+            if (t.path(r) == "native/impl.cpp" && t.qualified_name(r) == "outer::client::notify") {
+                EXPECT_EQ(node, 0U) << "one definition";
+                node = t.node_id[r];
+            }
+        }
+        EXPECT_NE(node, 0U);
+        return std::pair{node, held};
+    };
+    const auto expect_fresh = [&](const indexer::IndexSnapshot& snap) {
+        const auto [e, s] = fresh();
+        EXPECT_EQ(edges(snap), e);
+        EXPECT_EQ(symbols(snap), s);
+    };
+    std::uint64_t method = 0;
+    {
+        auto o = options();
+        o.watcher = [](const fs::path& root) { return watch::make_native_watcher(root); };
+        auto index = open(std::move(o));
+        auto report = index->settle();
+        const auto function = notify(*report.snapshot).first;
+        expect_fresh(*report.snapshot);
+        spit(repo() / "native/client.hpp", cls);
+        report = index->settle();
+        EXPECT_EQ(report.changed, 1U);
+        const auto [now, held] = notify(*report.snapshot, function);
+        EXPECT_NE(now, function) << "a retagged node is a new one";
+        EXPECT_FALSE(held);
+        expect_fresh(*report.snapshot);
+        method = now;
+        ASSERT_TRUE(index->checkpoint().has_value());
+    }
+    spit(repo() / "rows/other.py", "def other(): pass\n"); // any change restores the graph
+    {
+        auto warm = open();
+        const auto report = warm->settle();
+        EXPECT_TRUE(report.apply.restored);
+        EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
+        EXPECT_EQ(notify(*report.snapshot).first, method);
+        expect_fresh(*report.snapshot);
+        ASSERT_TRUE(warm->checkpoint().has_value());
+    }
+    spit(repo() / "native/client.hpp", space); // edited while nothing ran
+    auto again = open();
+    const auto report = again->settle();
+    EXPECT_TRUE(report.apply.restored);
+    EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
+    const auto [now, held] = notify(*report.snapshot, method);
+    EXPECT_NE(now, method);
+    EXPECT_FALSE(held);
+    expect_fresh(*report.snapshot);
+}
+
 // Which language a `.h` is depends on its text, so a save can change it: the
 // facts of the other language are not reused, by a running index or a warm one.
 class HeaderLanguageTest : public IncrementalTest {

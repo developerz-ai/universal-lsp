@@ -39,6 +39,20 @@ void renumber(analysis::resolve::FileResolution& r, const std::vector<FileId>& m
     }
 }
 
+/// Whether `record` names the nodes the graph has for `file` now.
+bool same_nodes(const analysis::graph::Materializer& materializer, const FileRecord& record,
+                FileId file) {
+    if (materializer.node({file, kNone}) != record.file_node) {
+        return false;
+    }
+    for (std::uint32_t d = 0; d < record.def_nodes.size(); ++d) {
+        if (materializer.node({file, d}) != record.def_nodes[d]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 LiveIndex::LiveIndex(std::string root)
@@ -363,6 +377,12 @@ ApplyStats LiveIndex::apply_changes(const std::vector<std::shared_ptr<FileRecord
                                        "keep the read model and the code graph in step");
         }
         auto record = model.records[*index];
+        if (!same_nodes(code_graph_->materializer(), *record, f)) {
+            // A definition whose kind settled since (an out-of-line `void a::f()`
+            // whose `a` became a class) is a new node (ADR 0009).
+            change.upserts.push_back({with_nodes(*record), edges_of(f)});
+            continue;
+        }
         auto targets = keyword_targets(f);
         if (targets != record->keyword_targets) {
             auto updated = std::make_shared<FileRecord>(*record);

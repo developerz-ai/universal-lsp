@@ -1,5 +1,6 @@
 #include "type_parameters.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "collector.hpp"
@@ -22,21 +23,23 @@ void names_of(TSNode parameter, const Add& add) {
         const Text type = ts_node_type(n);
         return type == "identifier" || type == "type_identifier";
     };
-    const auto count = ts_node_named_child_count(parameter);
     bool named = false;
-    for (std::uint32_t i = 0; i < count; ++i) {
-        const auto* field = ts_node_field_name_for_named_child(parameter, i);
+    auto children = parse::named_children(parameter);
+    for (auto child = children.begin(); child != children.end(); ++child) {
+        const auto* field = child.field();
         // Go: `K, V any`. Swift calls the bound of `T: Shape` a name too.
-        if (const auto child = ts_node_named_child(parameter, i);
-            field != nullptr && Text(field) == "name" && identifier(child)) {
-            add(child);
+        if (field != nullptr && Text(field) == "name" && identifier(*child)) {
+            add(*child);
             named = true;
         }
     }
-    for (std::uint32_t i = 0; i < count && !named; ++i) {
-        if (const auto child = ts_node_named_child(parameter, i); identifier(child)) {
-            add(child);
-            named = true;
+    if (!named) {
+        for (const TSNode child : parse::named_children(parameter)) {
+            if (identifier(child)) {
+                add(child);
+                named = true;
+                break;
+            }
         }
     }
     if (!named && identifier(parameter)) {
@@ -50,8 +53,8 @@ TSNode field(TSNode node, Text name) {
 
 /// The first named child of `node` that is no comment: `(/* receiver */ b Box[T])`.
 TSNode first_named(TSNode node) {
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-        if (const auto child = ts_node_named_child(node, i); !is(child, "comment")) {
+    for (const TSNode child : parse::named_children(node)) {
+        if (!is(child, "comment")) {
             return child;
         }
     }
@@ -70,9 +73,8 @@ void receiver_names(TSNode method, const Add& add) {
         return;
     }
     const auto arguments = field(type, "type_arguments");
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(arguments); ++i) {
-        auto name = ts_node_named_child(arguments, i);
-        name = is(name, "type_elem") ? first_named(name) : name;
+    for (const TSNode argument : parse::named_children(arguments)) {
+        const auto name = is(argument, "type_elem") ? first_named(argument) : argument;
         if (is(name, "type_identifier")) {
             add(name);
         }
@@ -123,9 +125,8 @@ std::pmr::vector<TypeParameter> declared_type_parameters(std::span<const TSNode>
         if (ts_node_is_null(around)) {
             continue;
         }
-        for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
-            if (const auto item = ts_node_named_child(list, i);
-                Text(ts_node_type(item)).starts_with(items)) {
+        for (const TSNode item : parse::named_children(list)) {
+            if (Text(ts_node_type(item)).starts_with(items)) {
                 names_of(item, declare(around));
             }
         }

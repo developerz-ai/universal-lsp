@@ -88,10 +88,15 @@ function classesOf(nodes: GraphNode[]): Classes {
 
 const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** A built-in type, whose functional cast (`bool(x)`, `unsigned(x)`) looks like a call. */
+const BUILTIN_TYPE =
+  /^(?:bool|char|char8_t|char16_t|char32_t|wchar_t|short|int|long|signed|unsigned|float|double|void|auto)$/;
+
 /**
  * Whether the text before a name leaves it inside the parentheses of a macro, whose argument
  * need not be a type, nor even be read: a name in capitals, or one called where a statement
- * starts (which a constructor's is too: it stays wrong when nothing but the name is in it).
+ * starts (which a constructor's is too: it stays wrong when nothing but the name is in it) or
+ * inside an expression, where no declaration can be (`x = ignore(C)`, `return drop(1, C)`).
  */
 function macroArgument(before: string, after: string): boolean {
   let depth = 0;
@@ -100,10 +105,14 @@ function macroArgument(before: string, after: string): boolean {
     if (before[i] !== '(' || depth-- > 0) continue;
     depth = 0;
     const callee = /(?:^|[^\w])(\w+)\s*$/.exec(before.slice(0, i))?.[1];
-    if (!callee) continue;
+    if (!callee || BUILTIN_TYPE.test(callee)) continue; // `bool(sizeof(C))` casts, no macro
     if (/^[A-Z_][A-Z0-9_]*$/.test(callee) && /[A-Z].*[A-Z]/.test(callee)) return true;
-    const starts = /(?:^|[;{}])\s*\w+\s*$/.test(before.slice(0, i));
-    if (starts && /[(,]\s*$/.test(before) && /^\s*[,)]/.test(after)) return true;
+    const head = before.slice(0, i);
+    const starts = /(?:^|[;{}])\s*\w+\s*$/.test(head);
+    const operand = /(?:[=(,!?]|&&|\|\||\breturn)\s*\w+\s*$/.test(head);
+    const keyword = /^(?:sizeof|alignof|typeid|decltype|noexcept)$/.test(callee);
+    const alone = /[(,]\s*$/.test(before) && /^\s*[,)]/.test(after);
+    if ((starts || (operand && !keyword)) && alone) return true;
   }
   return false;
 }

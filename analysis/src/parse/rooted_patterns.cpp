@@ -1,12 +1,15 @@
 #include "analysis/parse/rooted_patterns.hpp"
 
 #include "analysis/parse/parser_pool.hpp"
-#include "pattern_scanner.hpp"
+#include "query_scanner.hpp"
 
 #include <cstddef>
 
 namespace ulsp::analysis::parse {
 namespace {
+
+using detail::is_space;
+using detail::Scanner;
 
 /// `text` opens a node of `root_type`: `(program` and then not more of a name.
 bool opens(std::string_view text, std::string_view root_type) {

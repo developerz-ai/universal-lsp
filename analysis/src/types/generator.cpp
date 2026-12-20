@@ -1,5 +1,6 @@
 #include "generator.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "engine/core/error.hpp"
 
@@ -7,23 +8,13 @@
 
 namespace ulsp::analysis::types::detail {
 
-Generator::Generator(const TypeRules& rules, std::string_view source, Solver& solver,
+Generator::Generator(const RuleIndex& index, std::string_view source, Solver& solver,
                      std::vector<Site>& sites, Checks& checks, const std::stop_token& stop)
-    : rules_(rules), source_(source), solver_(solver), store_(solver.store()), sites_(sites),
-      checks_(checks), stop_(stop) {
-    for (const auto& r : rules.nodes) {
-        by_node_[r.node].push_back(&r);
-        instance_parameters_ = instance_parameters_ || (r.role == Role::parameter && r.method);
-        property_parameters_ =
-            property_parameters_ || (r.role == Role::parameter && !r.property.empty());
-        declarator_rows_ =
-            declarator_rows_ || (r.role == Role::binding && !r.names.empty() && r.values.empty());
-    }
-}
+    : index_(index), rules_(index.rules()), source_(source), solver_(solver),
+      store_(solver.store()), sites_(sites), checks_(checks), stop_(stop) {}
 
 bool Generator::run(TSNode root) {
     stack_base_ = stack_mark();
-    index_language(ts_node_language(root));
     cursor_.emplace(root);
     if (!rules_.metatables.empty()) {
         find_metatable_classes(root);
@@ -48,44 +39,6 @@ bool Generator::run(TSNode root) {
 }
 
 // ---- helpers ----------------------------------------------------------------
-
-void Generator::index_language(const TSLanguage* language) {
-    const auto symbols = ts_language_symbol_count(language);
-    by_symbol_.reserve(symbols);
-    for (std::uint32_t s = 0; s < symbols; ++s) {
-        by_symbol_.push_back(
-            rows_named(ts_language_symbol_name(language, static_cast<TSSymbol>(s))));
-    }
-    const auto fields = ts_language_field_count(language);
-    for (std::uint32_t f = 1; f <= fields; ++f) { // field ids start at 1
-        const auto id = static_cast<TSFieldId>(f);
-        fields_.emplace(ts_language_field_name_for_id(language, id), id);
-    }
-}
-
-Generator::Rows Generator::rows_named(std::string_view type) const {
-    const auto it = by_node_.find(type);
-    if (it == by_node_.end()) {
-        return {};
-    }
-    const auto& rows = it->second;
-    const auto annotation = std::ranges::find(rows, Role::annotation, &NodeRule::role);
-    const auto outside =
-        std::ranges::find_if(rows, [](const NodeRule* r) { return r->role != Role::annotation; });
-    // Only an annotation row: outside an annotation the node is not read,
-    // and it is no expression (TypeScript's type nodes).
-    return {.outside = outside == rows.end() ? rows.front() : *outside,
-            .annotation = annotation == rows.end() ? nullptr : *annotation};
-}
-
-Generator::Rows Generator::rows(TSNode n) const {
-    if (ts_node_is_null(n)) {
-        return {};
-    }
-    const auto symbol = ts_node_symbol(n);
-    // An ERROR node's symbol is no index into the grammar's.
-    return symbol < by_symbol_.size() ? by_symbol_[symbol] : rows_named(ts_node_type(n));
-}
 
 bool Generator::plain(std::span<const TSNode> args) const {
     return std::ranges::all_of(args, [this](TSNode a) {

@@ -1,5 +1,6 @@
 #include "rust_attributes.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
@@ -51,8 +52,8 @@ bool comment(Text type) {
 
 /// The first named child of `node` that is no comment: `#[/* why */ cfg(..)]`.
 TSNode first_named(TSNode node) {
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-        if (const auto child = ts_node_named_child(node, i); !comment(type_of(child))) {
+    for (const TSNode child : parse::named_children(node)) {
+        if (!comment(type_of(child))) {
             return child;
         }
     }
@@ -76,8 +77,10 @@ std::vector<Attribute> applied(TSNode list, Text source) {
     std::vector<Attribute> out;
     int segment = 0;
     bool path_ends = false; // past the path of this segment's attribute
-    for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
-        const auto child = ts_node_child(list, i);
+    const auto count = ts_node_child_count(list);
+    std::uint32_t i = 0;
+    for (const TSNode child : parse::children(list)) {
+        const auto at = i++;
         const auto type = type_of(child);
         if (comment(type)) {
             continue; // `cfg_attr(unix, /* why */ cfg(..))`
@@ -87,7 +90,7 @@ std::vector<Attribute> applied(TSNode list, Text source) {
             path_ends = false;
             continue;
         }
-        if (segment == 0 || path_ends || i == 0 || i + 1 == ts_node_child_count(list)) {
+        if (segment == 0 || path_ends || at == 0 || at + 1 == count) {
             continue; // the predicate, what follows a path, the brackets
         }
         if (out.size() < static_cast<std::size_t>(segment)) {
@@ -177,8 +180,7 @@ bool rust_conditional(TSNode item, std::string_view source) {
     }
     // `mod a { #![cfg(windows)] ... }`: an inner attribute at the head of its body.
     const auto body = ts_node_child_by_field_name(item, "body", 4);
-    for (std::uint32_t i = 0; !ts_node_is_null(body) && i < ts_node_named_child_count(body); ++i) {
-        const auto child = ts_node_named_child(body, i);
+    for (const TSNode child : parse::named_children(body)) {
         if (type_of(child) == "inner_attribute_item") {
             if (removes(child, source)) {
                 return true;
@@ -227,19 +229,20 @@ RustPath rust_relocated(TSNode item, std::string_view source) {
 }
 
 std::string rust_restriction(TSNode item, std::string_view source) {
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(item); ++i) {
-        const auto visibility = ts_node_named_child(item, i);
+    for (const TSNode visibility : parse::named_children(item)) {
         if (type_of(visibility) != "visibility_modifier") {
             continue;
         }
         // `pub(super)` has the word as a child; `pub(in a::b)` the path, named.
         std::vector<Text> path;
-        for (std::uint32_t k = 0; k < ts_node_child_count(visibility) && path.empty(); ++k) {
-            const auto child = ts_node_child(visibility, k);
+        for (const TSNode child : parse::children(visibility)) {
             const auto type = type_of(child);
             if (type == "self" || type == "super" || type == "crate" || type == "identifier" ||
                 type == "scoped_identifier") {
                 segments_of(child, source, path);
+            }
+            if (!path.empty()) {
+                break;
             }
         }
         if (path.empty() || (path.size() == 1 && path.front() == "crate")) {
@@ -266,7 +269,7 @@ void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view sour
             // Where an item may stand: a statement (`m!(..);`, `m! { .. }`). A block's
             // value (`{ m!(..) }`) is an expression, and writes none.
             auto around = parse::parent_of(node);
-            const auto list = ts_node_named_child(node, ts_node_named_child_count(node) - 1);
+            const auto list = parse::last_named_child(node);
             const auto next = type_of(ts_node_next_sibling(node));
             const bool statement = next == ";" || next == "empty_statement" ||
                                    (type_of(list) == "token_tree" &&

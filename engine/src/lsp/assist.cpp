@@ -7,6 +7,7 @@
 // declares none; either list narrowed to what the grammar accepts at the
 // cursor, syntax.cpp).
 #include "analysis/official_languages.hpp"
+#include "analysis/parse/children.hpp"
 #include "engine/index/queries.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
@@ -210,8 +211,7 @@ rpc::MutVal signature_help(Service& service, rpc::RequestContext& context, const
     const std::uint32_t args_start = ts_node_start_byte(node);
     const std::uint32_t call_start = ts_node_is_null(call) ? 0 : ts_node_start_byte(call);
     std::uint32_t active = 0;
-    for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
-        const TSNode child = ts_node_child(node, i);
+    for (const TSNode child : analysis::parse::children(node)) {
         active += !ts_node_is_named(child) && std::string_view(ts_node_type(child)) == "," &&
                           ts_node_start_byte(child) < offset
                       ? 1U

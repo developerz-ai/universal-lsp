@@ -1,5 +1,6 @@
 // What a rule's `name`, `value`, ... select in a node: a field, or, where the
 // grammar gives none, a path of child types and tokens.
+#include "analysis/parse/children.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -19,8 +20,8 @@ TSNode Generator::field(TSNode n, const std::string& name) const {
     if (name.empty() || ts_node_is_null(n)) {
         return TSNode{};
     }
-    const auto id = fields_.find(std::string_view(name));
-    return id == fields_.end() ? part(n, name) : ts_node_child_by_field_id(n, id->second);
+    const auto id = index_.field_id(name);
+    return id == 0 ? part(n, name) : ts_node_child_by_field_id(n, id);
 }
 
 TSNode Generator::part(TSNode n, std::string_view path) const {
@@ -28,18 +29,17 @@ TSNode Generator::part(TSNode n, std::string_view path) const {
         const auto cut = std::min(path.find('/'), path.size());
         const auto step = path.substr(0, cut);
         path.remove_prefix(std::min(cut + 1, path.size()));
-        if (const auto id = fields_.find(step); id != fields_.end()) {
-            n = ts_node_child_by_field_id(n, id->second);
+        if (const auto id = index_.field_id(step); id != 0) {
+            n = ts_node_child_by_field_id(n, id);
             continue;
         }
-        const auto count = ts_node_child_count(n);
         TSNode found{};
         bool next = false;
-        for (std::uint32_t i = 0; i < count && ts_node_is_null(found); ++i) {
-            const auto c = ts_node_child(n, i);
+        for (const TSNode c : parse::children(n)) {
             const bool same = step == ts_node_type(c) || (step == "*" && ts_node_is_named(c));
             if (ts_node_is_named(c) && (same || next) && !ts_node_is_extra(c)) {
                 found = c;
+                break;
             }
             next = next || (same && !ts_node_is_named(c));
         }
@@ -93,8 +93,8 @@ std::vector<TSNode> Generator::named(TSNode n) {
     const auto count = ts_node_named_child_count(n);
     out.reserve(count);
     if (count < kWide) {
-        for (std::uint32_t i = 0; i < count; ++i) {
-            if (const auto c = ts_node_named_child(n, i); !ts_node_is_extra(c)) {
+        for (const TSNode c : parse::named_children(n)) {
+            if (!ts_node_is_extra(c)) {
                 out.push_back(c);
             }
         }

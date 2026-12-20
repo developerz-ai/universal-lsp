@@ -90,7 +90,8 @@ std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string
     // Through an `include` that may not have run (`include M if x`), here or
     // in a module included: an answer, never one that ends the search.
     std::vector<SymRef> maybe;
-    bool doubt = false;
+    bool doubt = false;       // about a module's answer: an unknown base may stand before it
+    bool super_doubt = false; // about the superclass's, which every module stands before
     for (const auto r : o.bases.find(owner.def)) {
         const bool guarded = o.surface().refs.guarded[r] != 0;
         const auto base = there.proven_base(r).value_or(owner);
@@ -105,10 +106,11 @@ std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string
             continue;
         }
         const RubyQuestion asked{std::get<0>(key), base.file, base.def, context};
-        doubt = doubt || ruby_doubts_.contains(asked);
         // A module stands before the superclass, and of two modules the last
         // one included: `prepend` can change which, so each is an answer.
         const bool mixin = rec(base.file).surface().defs.kind[base.def] == DefKind::module;
+        bool& doubted = mixin ? doubt : super_doubt;
+        doubted = doubted || ruby_doubts_.contains(asked);
         // `include` brings no `def self.store`; one `module_function` exposes it
         // does, and the facts say the same of both.
         doubt = doubt || (mixin && std::ranges::any_of(*inherited, [&](SymRef m) {
@@ -119,6 +121,8 @@ std::optional<std::vector<SymRef>> Lookup::ruby_member(SymRef owner, std::string
     }
     if (!mixed_in.empty()) {
         found = std::move(mixed_in);
+    } else {
+        doubt = doubt || super_doubt;
     }
     // With it, its answer; without it, the others', or none: then the search
     // goes on past the class. Both, neither certain.

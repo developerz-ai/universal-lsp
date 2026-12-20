@@ -1,5 +1,6 @@
 #include "bindings.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "engine/core/error.hpp"
 #include "lexical_hints.hpp"
@@ -76,8 +77,7 @@ bool spread_of(TSNode type) {
                 std::string_view(ts_node_type(before)) != "parameter_modifiers") {
                 return false;
             }
-            for (std::uint32_t i = 0; i < ts_node_named_child_count(before); ++i) {
-                const auto m = ts_node_named_child(before, i);
+            for (const TSNode m : parse::named_children(before)) {
                 if (ts_node_child_count(m) == 1 &&
                     std::string_view(ts_node_type(ts_node_child(m, 0))) == "vararg") {
                     return true;

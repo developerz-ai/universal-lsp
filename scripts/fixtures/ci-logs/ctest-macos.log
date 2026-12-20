@@ -1,0 +1,56 @@
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:50:18.8443950Z           Start  358: engine_handles_test.EngineHandles.UniqueFdSaysWhetherTheCloseFailed
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:50:18.8450120Z  356/4126 Test  #357: engine_handles_test.EngineHandles.UniqueFdClosesOnceAndMovesOwnership ...................................................   Passed    0.01 sec
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:50:18.8527670Z           Start  359: engine_handles_test.EngineHandles.AReleasedUniqueFdLeavesTheDescriptorOpen
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:50:18.8535210Z  357/4126 Test  #358: engine_handles_test.EngineHandles.UniqueFdSaysWhetherTheCloseFailed .....................................................   Passed    0.01 sec
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:50:05.2480440Z           Start   52: graph_lite_store_bounds_test.StoreBounds.FullyDeadListIsSkipped
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3819000Z 1149/4126 Test  #563: engine_daemon_process_test.DaemonProcessTest.AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses ..........................***Failed   91.36 sec
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3823230Z Running main() from /Users/runner/.cache/CPM/googletest/65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c/googletest/src/gtest_main.cc
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3825630Z Note: Google Test filter = DaemonProcessTest.AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3826990Z [==========] Running 1 test from 1 test suite.
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3829740Z [----------] Global test environment set-up.
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3830090Z [----------] 1 test from DaemonProcessTest
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3830620Z [ RUN      ] DaemonProcessTest.AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3831130Z tests/engine/daemon/process.hpp:308: Failure
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3831490Z Value of: doc.root().require("result").require("isError").as_bool()
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3831810Z   Actual: true
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3832040Z Expected: false
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3833620Z {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"status: error\nsummary: the workspace /private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/ulsp_test_AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses_3355646348/a is still loading\nretry_after: 2s\n\ncause: the workspace /private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/ulsp_test_AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses_3355646348/a is still loading\nfix: retry the call shortly\nretry: after 2s, same call\n"}],"isError":true}}
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3837620Z 
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3837710Z tests/engine/daemon/process.hpp:308: Failure
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3838110Z Value of: doc.root().require("result").require("isError").as_bool()
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3838750Z   Actual: true
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3857690Z   Actual: true
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3857890Z Expected: false
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3859500Z {"jsonrpc":"2.0","id":6,"result":{"content":[{"type":"text","text":"status: error\nsummary: the workspace /private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/ulsp_test_AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses_3355646348/a is still loading\nretry_after: 2s\n\ncause: the workspace /private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/ulsp_test_AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses_3355646348/a is still loading\nfix: retry the call shortly\nretry: after 2s, same call\n"}],"isError":true}}
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3861020Z 
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3861110Z tests/engine/daemon/process.hpp:308: Failure
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3861480Z Value of: doc.root().require("result").require("isError").as_bool()
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3861840Z   Actual: true
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3862100Z Expected: false
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3863940Z {"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"status: error\nsummary: the workspace /private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/ulsp_test_AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses_3355646348/a is still loading\nretry_after: 2s\n\ncause: the workspace /private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/ulsp_test_AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses_3355646348/a is still loading\nfix: retry the call shortly\nretry: after 2s, same call\n"}],"isError":true}}
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3865450Z 
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3865540Z --- daemon.log ---
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3865990Z {"ts":"2026-12-18T23:50:36.253Z","level":"info","msg":"listening on /tmp/ulsp-rt-e67dPz/ulsp/501.sock (pid 24132, version 0.5.0)"}
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3866610Z {"ts":"2026-12-18T23:50:36.254Z","level":"info","msg":"at rest: no session, nothing loaded"}
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3867060Z {"ts":"2026-12-18T23:50:36.254Z","level":"info","msg":"cache sweep: removed 0 caches, 0 bytes"}
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3867880Z {"ts":"2026-12-18T23:50:36.324Z","level":"info","msg":"[/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/ulsp_test_AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses_3355646348/a] loaded as the cache writer"}
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3869010Z {"ts":"2026-12-18T23:50:39.689Z","level":"info","msg":"listening on /tmp/ulsp-rt-e67dPz/ulsp/501.sock (pid 24273, version 0.5.0)"}
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3869550Z {"ts":"2026-12-18T23:50:39.690Z","level":"info","msg":"at rest: no session, nothing loaded"}
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3870350Z {"ts":"2026-12-18T23:51:33.469Z","level":"info","msg":"[/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/ulsp_test_AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses_3355646348/a] loaded as the cache writer"}
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3871030Z --- end daemon.log ---
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3871380Z [  FAILED  ] DaemonProcessTest.AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses (91349 ms)
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3871820Z [----------] 1 test from DaemonProcessTest (91349 ms total)
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3872010Z 
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3872100Z [----------] Global test environment tear-down
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3872360Z [==========] 1 test from 1 test suite ran. (91349 ms total)
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3872590Z [  PASSED  ] 0 tests.
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3872760Z [  FAILED  ] 1 test, listed below:
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3873100Z [  FAILED  ] DaemonProcessTest.AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3873390Z 
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:52:07.3873440Z  1 FAILED TEST
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:55:17.3897040Z 99% tests passed, 1 tests failed out of 4126
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:55:17.4056700Z The following tests FAILED:
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:55:17.4057290Z 	563 - engine_daemon_process_test.DaemonProcessTest.AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses (Failed) concurrency integration unit
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:55:17.4057880Z Errors while running CTest
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:55:17.4110560Z ✖  `ctest --preset dev` exited 8
+Portability (macos-15)	Engine suite (macOS)	2026-12-18T23:55:17.4189250Z ##[error]Process completed with exit code 1.

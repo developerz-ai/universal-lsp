@@ -1,5 +1,6 @@
 // Functions and classes: parameters, returns, let-generalization, class
 // members.
+#include "analysis/parse/children.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -146,11 +147,10 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     };
 
     std::vector<Given> given;
-    for (std::uint32_t i = 0;
-         r.isolated && rules_.style == Style::php && i < ts_node_child_count(n); ++i) {
-        const auto clause = ts_node_child(n, i);
-        if (!ts_node_is_named(clause) || ts_node_field_name_for_child(n, i) != nullptr ||
-            rule(clause) != nullptr) {
+    auto clauses = parse::children(r.isolated && rules_.style == Style::php ? n : TSNode{});
+    for (auto it = clauses.begin(); it != clauses.end(); ++it) {
+        const auto clause = *it;
+        if (!ts_node_is_named(clause) || it.field() != nullptr || rule(clause) != nullptr) {
             continue;
         }
         for (const auto c : named(clause)) {
@@ -213,15 +213,13 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     // Modifiers come before the function's keyword: only a named child
     // ahead of the first token can hold one (Rust's `function_modifiers`).
     bool leading = true;
-    for (std::uint32_t i = 0; i < ts_node_child_count(n); ++i) {
-        const auto c = ts_node_child(n, i);
+    for (const TSNode c : parse::children(n)) {
         if (!ts_node_is_named(c)) {
             leading = false;
             is_async = is_async || text(c) == "async";
             generator = generator || text(c) == "*";
         } else if (leading && rule(c) == nullptr) {
-            for (std::uint32_t k = 0; k < ts_node_child_count(c); ++k) {
-                const auto token = ts_node_child(c, k);
+            for (const TSNode token : parse::children(c)) {
                 is_async = is_async || (!ts_node_is_named(token) && text(token) == "async");
             }
         }
@@ -370,7 +368,7 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     auto& info = solver_.klass(sym);
     const auto self = rules_.self_name.empty() ? store_.nominal(sym, info.params)
                                                : declare_self(r.mixin ? kNoId : sym);
-    if (instance_parameters_) {
+    if (index_.instance_parameters()) {
         // Rust's `Self`: the type in an annotation, the class in `Self::new()`.
         scopes_.back().type_params.insert_or_assign("Self", self);
         declare("Self", {.type = store_.statics(sym),
@@ -389,7 +387,7 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         }
     }
     scopes_.back().members = true;
-    if ((declarator_rows_ || rules_.bare_members) && !solver_.klass(sym).bases.empty()) {
+    if ((index_.declarator_rows() || rules_.bare_members) && !solver_.klass(sym).bases.empty()) {
         scopes_.back().inherits = self;
     }
     const auto outer = std::exchange(header_, {});

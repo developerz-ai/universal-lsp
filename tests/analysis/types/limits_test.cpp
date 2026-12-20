@@ -121,7 +121,8 @@ bool reads(std::string_view language, const std::string& node,
                               .included_ranges = {}},
                              {})
                     .value();
-    return !types::infer(rules, ts_tree_root_node(tree.get()), text,
+    const types::RuleIndex index(std::move(rules), test::language(language).ts_language());
+    return !types::infer(index, ts_tree_root_node(tree.get()), text,
                          {.budget = types::kDefaultBudget, .stop = {}})
                 ->exhausted();
 }

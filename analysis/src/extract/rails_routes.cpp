@@ -1,6 +1,7 @@
 // Rails' `routes.draw do ... end`: what its nested `namespace`, `scope` and
 // `resources` make of each line, by Rails' own rules. A line it does not read
 // (`mount`, `devise_for`, `concern`, a path built at run time) gives no route.
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "def_attributes.hpp"
@@ -157,9 +158,7 @@ private:
     Arguments arguments(TSNode call) const {
         Arguments out;
         const auto list = field(call, "arguments");
-        const auto count = ts_node_is_null(list) ? 0 : ts_node_named_child_count(list);
-        for (std::uint32_t i = 0; i < count; ++i) {
-            const auto node = ts_node_named_child(list, i);
+        for (const TSNode node : parse::named_children(list)) {
             if (type(node) == "pair") {
                 out.pairs.emplace_back(field(node, "key"), field(node, "value"));
             } else {

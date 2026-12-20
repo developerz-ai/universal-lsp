@@ -170,6 +170,11 @@ bin/dev deps [--offline-check]  # prefetch pinned third-party archives into the 
 bin/dev doctor [--fix]          # one row per thing that can drift; --fix quarantines stale worktrees
 bin/check [--files … | --changed | --fast | --deep]
 bin/fmt                         # clang-format --write over tracked C/C++
+bin/pr threads <N>              # open review threads, counted; --template f writes a replies file to fill
+bin/pr reply <N> <f>            # check every line of f, then reply to + resolve each thread (--dry-run)
+bin/pr wait <N>                 # until CI and the review spoke: what is red, open threads, merge state
+bin/pr ci <N>                   # each failed CI job's digest (tests, gate, compiler, perf rows); --rerun-failed
+bin/pr merge <N> [--wait]       # squash-merge at the head, only when CLEAN with 0 open threads
 bun run scripts/lint/index.ts   # repo guards only
 bun test scripts/               # the guards' own tests + the change detector's
 bun run scripts/help.ts         # the full catalog
@@ -252,6 +257,7 @@ a sibling checkout).
 - One concern per PR. Cap ~110 changed files — automated review skips past a limit, so the riskiest PR would get the least review.
 - `Closes #N` in the body. Plan slices group into PR batches (≤ 5 PRs/day, `docs/standards/pr-cadence.md`); one tracking issue per batch.
 - Never push red. `bin/check` before push, in the background if it is slow.
+- Work review threads with bin/pr (threads → template → reply).
 - A PR with 0 checks registered is not a passing PR — wait for them to attach.
 
 ## What NOT to build

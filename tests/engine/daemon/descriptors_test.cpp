@@ -1,0 +1,81 @@
+// A daemon lives for days and loads, edits and evicts workspace after workspace.
+// A descriptor that one cycle keeps (a watcher, a cache file, a lock, a pipe)
+// is a leak the suite only sees as "too many open files" much later, under a
+// lower limit or a slower build (#345). Each cycle here must hand back every
+// descriptor it took.
+#include "../core/temp_dir.hpp"
+#include "analysis/parse/language_registry.hpp"
+#include "engine/core/clock.hpp"
+#include "engine/index/queries.hpp"
+#include "engine/session/workspace_registry.hpp"
+#include "engine/watch/watcher.hpp"
+#include "repo_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstddef>
+#include <filesystem>
+#include <iterator>
+#include <string>
+
+namespace {
+
+using namespace ulsp;
+using namespace std::chrono_literals;
+namespace fs = std::filesystem;
+
+#if !defined(_WIN32)
+std::ptrdiff_t open_descriptors() {
+    return std::distance(fs::directory_iterator("/dev/fd"), fs::directory_iterator());
+}
+
+// One load, one out-of-editor edit integrated through the native watcher, one
+// eviction. The first cycle may open what the process keeps for good (the
+// compiled queries' files, a sanitizer's own); every later one returns to it.
+// Each measured cycle is a workspace never seen before, so one kept per
+// distinct path shows as surely as one kept per cycle.
+TEST(DaemonDescriptors, LoadingEditingAndEvictingAWorkspaceReturnsEveryDescriptor) {
+    const test::TempDir scratch;
+    const core::SystemClock wall; // the watcher's debounce runs on real time
+    session::RegistryOptions o;
+    o.host.registry = &analysis::parse::LanguageRegistry::builtin();
+    o.host.clock = &wall;
+    o.host.cache_env.xdg_cache_home = (scratch.path() / "cache").string();
+    o.host.watcher = [](const fs::path& root) { return watch::make_native_watcher(root); };
+    o.host.threads = 2;
+    o.grace = 0s;
+    session::WorkspaceRegistry registry(o);
+
+    const auto cycle = [&](int round) {
+        const fs::path repo = scratch.path() / ("w" + std::to_string(round));
+        test::make_chain_repo(repo, "alpha", 5);
+        test::write_file(repo / "ulsp.toml", "[watch]\nquiet_ms = 50\nmax_wait_ms = 200\n");
+        {
+            const session::Lease lease = registry.acquire(repo);
+            ASSERT_TRUE(lease.host().settle({}, 60s).snapshot);
+            const std::string name = "editedFn" + std::to_string(round);
+            test::write_file(repo / "src/d0/edited.ts",
+                             "export function " + name + "(): number { return 1; }\n");
+            ASSERT_TRUE(test::wait_until(
+                [&] {
+                    const auto snap = lease.host().settle({}, 60s).snapshot;
+                    return snap && !indexer::resolve_symbol(*snap, name).empty();
+                },
+                60s))
+                << "the edit on disk is integrated without a protocol signal";
+        }
+        ASSERT_EQ(registry.tick(true), 1U);
+        ASSERT_TRUE(registry.idle());
+    };
+
+    cycle(0);
+    const auto settled = open_descriptors();
+    for (int round = 1; round <= 2; ++round) {
+        cycle(round);
+        EXPECT_EQ(open_descriptors(), settled) << "round " << round << " kept a descriptor";
+    }
+}
+#endif
+
+} // namespace

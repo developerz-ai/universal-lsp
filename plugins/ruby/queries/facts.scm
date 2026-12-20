@@ -179,12 +179,24 @@
   (#strip! @name "^:"))
 
 ; `class Admin::UsersController`, `class A::B::C::D`: the path before the name
-; is its owner. `class ::A::B::Thing`, `class ::Thing`: one that starts with
-; `::` is the path from the root, whatever module the line is written in.
-(class
+; is its owner.
+((class
   name: (scope_resolution scope: (_) @qualifier name: (constant) @name)) @definition.class
-(module
+  (#not-match? @qualifier "^::"))
+((module
   name: (scope_resolution scope: (_) @qualifier name: (constant) @name)) @definition.module
+  (#not-match? @qualifier "^::"))
+; `class ::Rooted::Thing`, `class ::A::B::C::Thing`: owned by the path from the
+; root, at any depth, whatever module the line is written in; `class ::Thing`,
+; by the root alone.
+((class
+  name: (scope_resolution scope: (_) @qualifier.absolute name: (constant) @name)) @definition.class
+  (#match? @qualifier.absolute "^::")
+  (#strip! @qualifier.absolute "^::"))
+((module
+  name: (scope_resolution scope: (_) @qualifier.absolute name: (constant) @name)) @definition.module
+  (#match? @qualifier.absolute "^::")
+  (#strip! @qualifier.absolute "^::"))
 (class
   name: (scope_resolution !scope "::" @qualifier name: (constant) @name)) @definition.class
 (module

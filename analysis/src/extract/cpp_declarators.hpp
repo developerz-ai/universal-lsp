@@ -3,6 +3,7 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_CPP_DECLARATORS_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/query_runner.hpp"
 
 #include <tree_sitter/api.h>
@@ -64,8 +65,7 @@ inline TSNode field_of(TSNode node, Field field) {
 /// `(void)`, a pack, `...` or what error recovery left.
 inline std::optional<std::uint32_t> cpp_plain_parameters(TSNode list, std::string_view source) {
     std::uint32_t count = 0;
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
-        const auto parameter = ts_node_named_child(list, i);
+    for (const TSNode parameter : parse::named_children(list)) {
         if (ts_node_is_extra(parameter)) {
             continue;
         }
@@ -91,8 +91,7 @@ struct UsingParts {
 
 inline UsingParts using_parts(TSNode node) {
     UsingParts out;
-    for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
-        const auto child = ts_node_child(node, i);
+    for (const TSNode child : parse::children(node)) {
         if (const auto type = type_of(child); type == "namespace" || type == "enum") {
             out.form = type;
         } else if (ts_node_is_named(child) && !ts_node_is_extra(child)) {
@@ -110,8 +109,7 @@ struct AliasParts {
 /// `namespace name = target;`: a comment may stand in it anywhere.
 inline AliasParts alias_parts(TSNode node) {
     AliasParts out{field_of(node, Field::name), {}};
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-        const auto child = ts_node_named_child(node, i);
+    for (const TSNode child : parse::named_children(node)) {
         if (!ts_node_is_extra(child) && !ts_node_eq(child, out.name)) {
             out.target = child;
         }
@@ -121,9 +119,8 @@ inline AliasParts alias_parts(TSNode node) {
 
 /// `enum class E`, `enum struct E`.
 inline bool scoped_enum(TSNode node) {
-    for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
-        const auto type = type_of(ts_node_child(node, i));
-        if (type == "class" || type == "struct") {
+    for (const TSNode child : parse::children(node)) {
+        if (const auto type = type_of(child); type == "class" || type == "struct") {
             return true;
         }
     }
@@ -161,8 +158,8 @@ void declared_variables(TSNode declarator, Fn&& fn) {
             return;
         }
         if (kind == "structured_binding_declarator") {
-            for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-                fn(ts_node_named_child(node, i));
+            for (const TSNode child : parse::named_children(node)) {
+                fn(child);
             }
             return;
         }
@@ -177,11 +174,13 @@ void declared_variables(TSNode declarator, Fn&& fn) {
         if (kind == "function_declarator" && type_of(inner) != "parenthesized_declarator") {
             return;
         }
-        for (std::uint32_t i = 0; ts_node_is_null(inner) && i < ts_node_named_child_count(node);
-             ++i) {
-            const auto child = ts_node_named_child(node, i);
-            if (type_of(child).ends_with("declarator") || type_of(child).ends_with("identifier")) {
-                inner = child;
+        if (ts_node_is_null(inner)) {
+            for (const TSNode child : parse::named_children(node)) {
+                if (type_of(child).ends_with("declarator") ||
+                    type_of(child).ends_with("identifier")) {
+                    inner = child;
+                    break;
+                }
             }
         }
         node = inner;

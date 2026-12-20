@@ -1,6 +1,7 @@
 // Where an import's names are visible, and what the module calls them.
 #include "import_scopes.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
@@ -114,8 +115,8 @@ void PythonDeclarations::read(TSNode body, Names& out) const {
         const auto node = cursor.node();
         const auto is = type_of(node);
         if (is == "global_statement" || is == "nonlocal_statement") {
-            for (std::uint32_t k = 0; k < ts_node_named_child_count(node); ++k) {
-                out.try_emplace(parse::node_text(ts_node_named_child(node, k), source_), is);
+            for (const TSNode name : parse::named_children(node)) {
+                out.try_emplace(parse::node_text(name, source_), is);
             }
         }
         const bool inside = is != "function_definition" && is != "class_definition" &&

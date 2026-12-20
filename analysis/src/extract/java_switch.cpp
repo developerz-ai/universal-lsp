@@ -1,5 +1,6 @@
 #include "java_switch.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
@@ -37,13 +38,14 @@ std::string dotted(TSNode type, Text source) {
             name.append(name.empty() ? "" : ".").append(parse::node_text(node, source));
             continue;
         }
-        const auto count = ts_node_named_child_count(node);
-        if (count == 0) {
+        const auto first = pending.size();
+        for (const TSNode child : parse::named_children(node)) {
+            pending.push_back(child);
+        }
+        if (pending.size() == first) {
             return {};
         }
-        for (auto i = count; i > 0; --i) {
-            pending.push_back(ts_node_named_child(node, i - 1));
-        }
+        std::reverse(pending.begin() + static_cast<std::ptrdiff_t>(first), pending.end());
     }
     return name;
 }
@@ -112,9 +114,8 @@ void JavaSwitches::read_declarations(TSNode root) {
             type == "constant_declaration") {
             const auto scope = parse::parent_of(node);
             const bool member = type != "local_variable_declaration";
-            for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-                if (const auto one = ts_node_named_child(node, i);
-                    kind(one) == "variable_declarator") {
+            for (const TSNode one : parse::named_children(node)) {
+                if (kind(one) == "variable_declarator") {
                     // A local is visible from its own declarator on, not from its
                     // statement's start: `int a = switch (n) { case MAX -> 1; }, MAX = 2;`.
                     declare(field(one, "name"), type_of(field(node, "type"), field(one, "value")),
@@ -133,17 +134,16 @@ void JavaSwitches::read_declarations(TSNode root) {
         } else if (type == "lambda_expression") {
             const auto parameters = field(node, "parameters");
             declare(parameters, Type::unknown, node, begin);
-            for (std::uint32_t i = 0; kind(parameters) == "inferred_parameters" &&
-                                      i < ts_node_named_child_count(parameters);
-                 ++i) {
-                declare(ts_node_named_child(parameters, i), Type::unknown, node, begin);
+            if (kind(parameters) == "inferred_parameters") {
+                for (const TSNode parameter : parse::named_children(parameters)) {
+                    declare(parameter, Type::unknown, node, begin);
+                }
             }
         } else if (type == "instanceof_expression") {
             pattern(field(node, "name"), type_of(field(node, "right"), {}), root);
         } else if (type == "type_pattern" || type == "record_pattern_component") {
-            const auto names = ts_node_named_child_count(node);
-            if (names > 1) {
-                pattern(ts_node_named_child(node, names - 1), Type::unknown, root);
+            if (ts_node_named_child_count(node) > 1) {
+                pattern(parse::last_named_child(node), Type::unknown, root);
             }
         }
         more = ts_tree_cursor_goto_first_child(cursor.get());

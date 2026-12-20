@@ -1,0 +1,145 @@
+// Limits #256 lists, fixed: each test is named for one, and fails if it comes
+// back. What is left open is in docs/analysis/known-limits.md.
+#include "cpp_targets.hpp"
+#include "project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using Files = std::map<std::string, std::string>;
+
+std::string edges(const Files& files) {
+    graph::CodeGraph g;
+    test::load(g, files);
+    return test::reference_edges(g);
+}
+
+// #256: a function called where it is written runs before what follows: the
+// function assigned later is not what it calls. One that runs later may be.
+TEST(KnownLimits, AFunctionCalledAtOnceSeesNoLaterAssignment) {
+    const auto calls = [](const std::string& body) {
+        const auto found = edges({{"a.ts", "function pick() { return () => 2; }\n"
+                                           "function use() {\n  let run = pick();\n" +
+                                               body + "  run = () => 1;\n}\n"}});
+        return found.find("-calls[resolved]-> a.ts:use.run\n") != std::string::npos;
+    };
+    for (const std::string now :
+         {"  run();\n", "  (() => run())();\n", "  (function () { run(); })();\n",
+          "  (() => { (() => run())(); })();\n", "  (async () => { run(); })();\n",
+          "  (async () => { run(); (async () => { await 0; })(); })();\n",
+          "  (async () => { run(); await 0; })();\n", "  (async () => { await run(); })();\n",
+          "  (async () => { const v = await run(); })();\n",
+          "  (async () => { if (x) { run(); } while (x) { await 0; } })();\n"}) {
+        EXPECT_FALSE(calls(now)) << now;
+    }
+    // After an async function's `await`, or in a loop that awaits, the rest runs
+    // later; a generator's body runs at `next()`.
+    for (const std::string later :
+         {"  const f = () => run();\n", "  setTimeout(() => run());\n",
+          "  (() => () => run())();\n", "  wrap(() => run())();\n",
+          "  (async () => { await 0; run(); })();\n",
+          "  (async function () { await 0; run(); })();\n",
+          "  (async () => { for await (const x of xs) {} run(); })();\n",
+          "  (function* () { run(); })();\n",
+          "  (async () => { while (x) { run(); await 0; } })();\n",
+          "  (async () => { await 0; (() => run())(); })();\n",
+          "  (async () => { while (x) { await 0; } run(); })();\n",
+          // A destructuring default runs after the value it destructures.
+          "  (async () => { const {v = run()} = await Promise.resolve({}); })();\n",
+          "  (async () => { await (await 0, run()); })();\n"}) {
+        EXPECT_TRUE(calls(later)) << later;
+    }
+}
+
+// #256: a raw string holds no directive, even on a line of its own: the
+// overload's arity is read as for any default value.
+TEST(KnownLimits, ARawStringInADefaultValueHoldsNoDirective) {
+    for (const std::string text : {"R\"(\n#if 0\n#endif\n)\"", "R\"x(\n  #ifdef A\n#endif)x\""}) {
+        EXPECT_EQ(test::targets_in("void f(int, int);\nvoid f(const char* s = " + text +
+                                   ");\nvoid run() { f(1, 2); }\n"),
+                  test::Targets{"main.cpp:1"})
+            << text;
+    }
+    // A directive the list really holds still leaves the count unknown.
+    EXPECT_EQ(
+        test::targets_in("void f(int, int);\nvoid f(int a\n#if A\n, int b, int c\n#endif\n);\n"
+                         "void run() { f(1, 2); }\n"),
+        (test::Targets{"? main.cpp:1", "? main.cpp:2"}));
+}
+
+// #256: `sizeof(N::T)` is a value: `N` is no namespace of `Box<sizeof(N::T)>`.
+TEST(KnownLimits, AValueTemplateArgumentAssociatesNoNamespace) {
+    const std::string space = "namespace N { struct T {}; void g(Box<1>); void g(Box<4>); }\n";
+    const std::string box = "template <int> struct Box {};\n";
+    for (const std::string value : {"sizeof(N::T)", "alignof(N::T)", "sizeof(N::T) * 2"}) {
+        EXPECT_EQ(test::targets_in(box + space + "void g(Box<4>);\nvoid run() { Box<" + value +
+                                   "> b; g(b); }\n"),
+                  (test::Targets{"main.cpp:1", "main.cpp:2", "main.cpp:3"}))
+            << value << ": `Box`, `N::T` and `::g`";
+    }
+    // A type argument does associate it.
+    EXPECT_EQ(test::targets_in("template <class> struct Box {};\n"
+                               "namespace N { struct T {}; void g(Box<T>); }\n"
+                               "void run() { Box<N::T> b; g(b); }\n"),
+              (test::Targets{"main.cpp:1", "main.cpp:2"}));
+}
+
+// #256: a module the class includes stands before its superclass, so what is
+// unknown among the superclass's ancestors puts no doubt on the module's answer.
+TEST(KnownLimits, AModulesAnswerIsNotDoubtedForTheSuperclasses) {
+    const auto found = [](const std::string& includes) {
+        return edges(
+            {{"root.rb", "class Root\n  def status\n  end\nend\n"},
+             {"b.rb", "class Base < Root\n  include External\nend\n"},
+             {"m.rb", "module M\n  def status\n  end\nend\n"},
+             {"c.rb", "class C < Base\n" + includes + "  def go\n    status\n  end\nend\n"}});
+    };
+    const auto mine = found("  include M\n");
+    EXPECT_NE(mine.find("c.rb:C::go -calls[resolved]-> m.rb:M::status\n"), std::string::npos)
+        << mine;
+    // An unknown module of the class itself may stand before `M`.
+    const auto other = found("  include M\n  include Other\n");
+    EXPECT_NE(other.find("c.rb:C::go -calls_candidate[heuristic of 1]-> m.rb:M::status\n"),
+              std::string::npos)
+        << other;
+    // With no module answering, the superclass's answer keeps its doubt.
+    const auto root = found("");
+    EXPECT_NE(root.find("c.rb:C::go -calls_candidate[heuristic of 1]-> root.rb:Root::status\n"),
+              std::string::npos)
+        << root;
+}
+
+// ---- Known bad, pinned: each changes when its limit is fixed (docs/analysis/known-limits.md).
+
+// #256: whether a record's parameter is its own property is decided while one
+// file is extracted, so a base in another file cannot be asked: `item.Id` names
+// nothing, though `Item` has an `Id` either way (its own or the base's).
+TEST(KnownLimits, PinnedARecordParameterHandedToABaseInAnotherFileGivesNoProperty) {
+    const auto found = edges({{"b.cs", "record Base(int Key);\n"},
+                              {"a.cs", "record Item(int Id) : Base(Id);\n"
+                                       "class Use { int Go(Item item) { return item.Id; } }\n"}});
+    EXPECT_EQ(found.find("Id"), std::string::npos) << found;
+    const auto facts = test::extract("csharp", "record Item(int Id) : Base(Id);\n");
+    EXPECT_EQ(test::find_def(facts, "Item.Id"), extract::kNone);
+}
+
+// #256: `package` is read as `public`, so another package's `package func` is
+// offered as a candidate; Swift lets no other package see it.
+TEST(KnownLimits, PinnedAnotherPackagesPackageFunctionIsACandidate) {
+    const auto found =
+        edges({{"Pkg/Package.swift", "let package = 1\n"},
+               {"Pkg/Sources/Geometry/Shapes.swift", "package func f() {}\n"},
+               {"App/Package.swift", "let package = 1\n"},
+               {"App/Sources/App/main.swift", "import Geometry\nfunc use() { f() }\n"}});
+    EXPECT_NE(found.find("App/Sources/App/main.swift:use -calls_candidate[heuristic of 1]-> "
+                         "Pkg/Sources/Geometry/Shapes.swift:f\n"),
+              std::string::npos)
+        << found;
+}
+
+} // namespace

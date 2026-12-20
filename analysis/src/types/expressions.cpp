@@ -1,4 +1,5 @@
 // Expressions: each node's type, by its rule's role.
+#include "analysis/parse/children.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -450,7 +451,7 @@ TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
 }
 
 TermId Generator::operation(TSNode n, int depth) {
-    const auto& rows = by_node_.find(std::string_view(ts_node_type(n)))->second;
+    const auto rows = index_.all_rows(ts_node_type(n));
     const auto field_name = rule(n)->field;
     std::vector<std::string_view> operators;
     each_child(n, [&](TSNode c, const char* held) {

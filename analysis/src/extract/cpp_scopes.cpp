@@ -1,5 +1,6 @@
 #include "cpp_scopes.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "collector_nodes.hpp"
@@ -136,8 +137,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
     case Act::function:
     case Act::declaration:
         if (scopes_.back().kind < CppScope::type) {
-            for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-                const auto child = ts_node_named_child(node, i);
+            for (const TSNode child : parse::named_children(node)) {
                 if (type_of(child) == "storage_class_specifier" && text(child) == "static") {
                     statics_.push_back(span_of(node));
                 }
@@ -188,9 +188,8 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         }
         break;
     case Act::type_parameter:
-        for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-            if (const auto child = ts_node_named_child(node, i);
-                type_of(child) == "type_identifier") {
+        for (const TSNode child : parse::named_children(node)) {
+            if (type_of(child) == "type_identifier") {
                 hide(child, ts_node_end_byte(node), "?", "="); // not yet visible in its own default
                 break;
             }
@@ -285,23 +284,23 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
 void Walk::open_namespace(TSNode node, std::uint32_t depth) {
     const auto name = field_of(node, Field::name);
     const auto mark_inline = [&](TSNode parent, auto&& self) -> void {
-        for (std::uint32_t i = 0; i + 1 < ts_node_child_count(parent); ++i) {
-            const auto child = ts_node_child(parent, i);
-            if (type_of(child) == "nested_namespace_specifier") {
-                self(child, self);
+        // Each child but the last, read once the one after it is in hand.
+        TSNode child{};
+        for (const TSNode next : parse::children(parent)) {
+            if (!ts_node_is_null(child)) {
+                if (type_of(child) == "nested_namespace_specifier") {
+                    self(child, self);
+                }
+                // `inline namespace v1`, or `::inline v1` inside a path.
+                const auto named = ts_node_eq(parent, node) ? name : next;
+                if (type_of(child) == "inline" && !ts_node_is_null(named)) {
+                    inlined_.push_back(ts_node_start_byte(named));
+                }
             }
-            if (type_of(child) != "inline") {
-                continue;
-            }
-            // `inline namespace v1`, or `::inline v1` inside a path.
-            const auto named = ts_node_eq(parent, node) ? name : ts_node_child(parent, i + 1);
-            if (!ts_node_is_null(named)) {
-                inlined_.push_back(ts_node_start_byte(named));
-            }
+            child = next;
         }
-        if (const auto last = ts_node_child(parent, ts_node_child_count(parent) - 1);
-            !ts_node_eq(parent, node) && type_of(last) == "nested_namespace_specifier") {
-            self(last, self);
+        if (!ts_node_eq(parent, node) && type_of(child) == "nested_namespace_specifier") {
+            self(child, self);
         }
     };
     mark_inline(node, mark_inline);
@@ -335,10 +334,11 @@ void Walk::using_statement(TSNode node) {
 void Walk::declare(TSNode node, std::uint32_t at) {
     const auto type_node = field_of(node, Field::type);
     const auto type = ts_node_is_null(type_node) ? "?" : spelled_type(type_node, source_);
-    for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
-        const char* const field = ts_node_field_name_for_child(node, i);
+    auto children = parse::children(node);
+    for (auto child = children.begin(); child != children.end(); ++child) {
+        const char* const field = child.field();
         if (field != nullptr && std::string_view(field) == "declarator") {
-            const auto declarator = ts_node_child(node, i);
+            const auto declarator = *child;
             auto one = scopes_.back().kind >= CppScope::type
                            ? cpp_declared(type_node, declarator, source_)
                            : CppDeclared{};
@@ -451,8 +451,8 @@ void Walk::call_arguments(TSNode node) {
         return; // only an unqualified call looks its arguments' namespaces up
     }
     const auto list = field_of(node, Field::arguments);
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
-        auto found = argument(ts_node_named_child(list, i));
+    for (const TSNode child : parse::named_children(list)) {
+        auto found = argument(child);
         found.call = ts_node_start_byte(callee);
         locals_.add(found);
     }

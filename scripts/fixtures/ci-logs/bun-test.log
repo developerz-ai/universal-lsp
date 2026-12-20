@@ -1,0 +1,54 @@
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7172176Z (pass) selectTargets > builds the suites whose target, suite or test name matches [0.98ms]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7174617Z (pass) selectTargets > matches a parameterised test by its value, as written and as a name generator bends it [0.37ms]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7180909Z (pass) selectTargets > spells a combination as its name generator does, and nothing it cannot read [0.60ms]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7181852Z (pass) selectTargets > always builds a suite whose names only the binary knows [0.12ms]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7182717Z (pass) selectTargets > builds everything for a test that is not gtest, or a regex it cannot evaluate [0.11ms]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7183375Z (pass) selectTargets > says so when nothing matches, rather than building the tree for a typo [0.07ms]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7499446Z  98 |   const params = languageParams();
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7500605Z  99 |   for (const file of new Glob('tests/**/*_test.cpp').scanSync({ cwd: REPO_ROOT })) {
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7501163Z 100 |     const text = await Bun.file(`${REPO_ROOT}/${file}`).text();
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7501669Z 101 |     if (testNames(suite('t', text), params) === null) opaque.push(file);
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7502029Z 102 |   }
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7502236Z 103 |   expect(opaque).toEqual([]);
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7502559Z                        ^
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7502856Z error: expect(received).toEqual(expected)
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7503048Z 
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7503140Z - []
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7503362Z + [
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7503606Z +   "tests/analysis/robustness_test.cpp",
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7503858Z + ]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7504099Z 
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7504200Z - Expected  - 1
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7504449Z + Received  + 3
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7504590Z 
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7504963Z       at <anonymous> (/home/runner/work/universal-lsp/universal-lsp/scripts/lib/test-targets.test.ts:103:18)
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7505426Z 
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7530369Z ##[error]- []
+Format + guards (whole tree)	UNKNOWN STEP	+ [
+Format + guards (whole tree)	UNKNOWN STEP	+   "tests/analysis/robustness_test.cpp",
+Format + guards (whole tree)	UNKNOWN STEP	+ ]
+Format + guards (whole tree)	UNKNOWN STEP	
+Format + guards (whole tree)	UNKNOWN STEP	- Expected  - 1
+Format + guards (whole tree)	UNKNOWN STEP	+ Received  + 3
+Format + guards (whole tree)	UNKNOWN STEP	
+Format + guards (whole tree)	UNKNOWN STEP	      at <anonymous> (/home/runner/work/universal-lsp/universal-lsp/scripts/lib/test-targets.test.ts:103:18)
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7538417Z (fail) reads the names of every parameterised suite in this repository [31.44ms]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7538789Z 
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7539128Z ##[endgroup]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:24.7562567Z 
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.0262384Z (pass) a fresh checkout > finds the suites of a compile database that names no output [9.33ms]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.1403585Z (pass) a fresh checkout > bin/check --from goes on after a fixed step, and never calls that a gate [114.09ms]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.2021868Z (pass) a fresh checkout > bin/check fetches the missing grammars first, and names the command when it cannot [61.75ms]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.4543285Z (pass) a fresh checkout > prints a command that is safe to paste, whatever the file is called [252.21ms]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.4545948Z 
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.4546352Z ##[endgroup]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.4568184Z 
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.4568725Z 1 tests failed:
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.4569067Z (fail) reads the names of every parameterised suite in this repository [31.44ms]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.4569345Z 
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.4569475Z  1092 pass
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.4569649Z  1 fail
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.4569875Z  3415 expect() calls
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.4570269Z Ran 1093 tests across 111 files. [12.83s]
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.4582711Z ##[error]Process completed with exit code 1.
+Format + guards (whole tree)	UNKNOWN STEP	2026-12-15T01:55:33.4667616Z Post job cleanup.

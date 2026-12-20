@@ -1,4 +1,5 @@
 // Type annotations: the type a type node spells, by its row's form.
+#include "analysis/parse/children.hpp"
 #include "generator.hpp"
 
 #include <algorithm>

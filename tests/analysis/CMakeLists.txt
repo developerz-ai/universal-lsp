@@ -52,6 +52,13 @@ ulsp_add_test(analysis_swift_directive_test
     SOURCES swift_directive_test.cpp
     LINK    ulsp::analysis)
 
+# The Python scanner's comment-run patch: upstream's trees, linear lookahead.
+ulsp_add_test(analysis_python_comment_run_test
+    SOURCES python_comment_run_test.cpp
+    LINK    ulsp::analysis)
+target_compile_definitions(analysis_python_comment_run_test PRIVATE
+    ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+
 ulsp_add_test(analysis_bindings_test
     SOURCES bindings_test.cpp
     LINK    ulsp::analysis)
@@ -95,8 +102,8 @@ ulsp_add_test(analysis_resolve_test
             resolve_ruby_constants_test.cpp
             resolve_inherited_test.cpp resolve_swift_test.cpp resolve_csharp_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp locals_test.cpp
-            language_names_test.cpp resolve_member_or_else_test.cpp scoped_rows_test.cpp
-            import_bindings_test.cpp
+            language_names_test.cpp known_limits_test.cpp resolve_member_or_else_test.cpp
+            scoped_rows_test.cpp import_bindings_test.cpp
             resolve_type_parameters_test.cpp
             resolve_cpp_receivers_test.cpp resolve_cpp_receiver_doubt_test.cpp
     LINK    ulsp::analysis)
@@ -139,7 +146,7 @@ ulsp_add_test(analysis_types_solver_test
             types/csharp_test.cpp types/kotlin_test.cpp types/php_test.cpp
             types/limits_test.cpp types/proof_test.cpp types/paths_test.cpp types/parameters_test.cpp
             types/extensions_test.cpp
-            types/builtin_rules_test.cpp types_inference_test.cpp
+            types/builtin_rules_test.cpp types/rule_index_test.cpp types_inference_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_types_golden_test
@@ -178,11 +185,24 @@ ulsp_add_test(analysis_incremental_facts_test
 ulsp_add_test(analysis_robustness_test
     SOURCES robustness_test.cpp facts_bounds_test.cpp scope_walks_test.cpp
     LINK    ulsp::analysis)
-# Patterns that start at the root run apart from the rest: same matches.
+# Patterns that start at the root run apart from the rest: same matches;
+# a leading run of siblings is read off the tree, not matched: same matches;
 # and a node's parent comes off a cursor instead of a walk from the root: same parent.
 ulsp_add_test(analysis_rooted_patterns_test
-    SOURCES rooted_patterns_test.cpp parent_cache_test.cpp type_parameter_lists_test.cpp
+    SOURCES rooted_patterns_test.cpp leading_runs_test.cpp parent_cache_test.cpp
+            type_parameter_lists_test.cpp
     LINK    ulsp::analysis)
+# Extraction work grows with a run of comment lines, not with its square:
+# tree-sitter's child reads counted through the linker (GNU ld's --wrap).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    ulsp_add_test(analysis_sibling_runs_work_test
+        SOURCES sibling_runs_work_test.cpp
+        LINK    ulsp::analysis)
+    target_link_options(analysis_sibling_runs_work_test PRIVATE
+        -Wl,--wrap=ts_node_child
+        -Wl,--wrap=ts_node_named_child
+        -Wl,--wrap=ts_node_field_name_for_child)
+endif()
 foreach(_suite analysis_incremental_facts_test analysis_robustness_test
         analysis_rooted_patterns_test)
     target_compile_definitions(${_suite} PRIVATE

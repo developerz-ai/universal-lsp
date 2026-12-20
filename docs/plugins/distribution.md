@@ -198,7 +198,7 @@ part of them would give an answer that is wrong without saying so:
 2. **The workspace's registry everywhere a language is looked up.** The index takes one
    as a parameter, but below and beside it code asks the process-wide
    `LanguageRegistry::builtin()` by id: import resolution (`resolve/imports.cpp`,
-   `resolve/records.cpp`), type rules (`types::builtin_type_rules`), completion, the MCP
+   `resolve/records.cpp`), type rules (`types::builtin_rule_index`), completion, the MCP
    tools `map`, `structural_search` and the write tools, semantic tokens, the CLI. A
    plugin's language missing there is not an error: its imports resolve to nothing.
 3. **Detection per folder in the LSP session.** `lsp::Documents` is built with one

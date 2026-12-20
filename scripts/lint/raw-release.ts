@@ -41,28 +41,58 @@ const RELEASES: RegExp[] = [
   /(?<!=\s*|operator\s*)\b(delete)\b(?:\s*\[\s*\])?\s+[\w*(:]/,
 ];
 const LOCK = /^\s*(?:\(void\)\s*)?([\w.>-]+?)(?:\.|->)((?:un)?lock(?:_shared)?)\s*\(\s*\)\s*;/;
-const LOCK_OWNER = /\bstd::(?:unique|shared)_lock(?:<[^;]*?>)?\s*[&(]?\s*(\w+)|[\n{}();]/g;
+const LOCK_OWNER =
+  /\bstd::(?:unique|shared)_lock(?:<[^;]*?>)?\s*[&(]?\s*(\w+)|\b(?:if|switch|while|for)\s*\(|\belse\b|[\n{}();]/g;
 
-/** For each line, the std::unique_lock and std::shared_lock names the scopes around it declare. */
+/** A scope's lock names; a statement's are those its condition declares. */
+type Scope = { names: string[]; statement: boolean };
+
+/**
+ * For each line, the std::unique_lock and std::shared_lock names the scopes around it declare.
+ * One declared in a condition (`if (std::unique_lock l(m); ok)`) owns until its statement ends:
+ * its `else` and an arm without braces included. Past the statement the name is out of scope,
+ * so a use of it there is another object's of that name.
+ */
 function lockOwners(text: string): Array<Set<string>> {
-  const scopes: string[][] = [[]];
-  const around: number[] = []; // the open parentheses each scope stands in: a lambda's body
-  let [parens, parameters] = [0, [] as string[]]; // a parameter belongs to the body that follows
-  const names = () => new Set(scopes.flat());
+  const tokens = [...text.matchAll(LOCK_OWNER)];
+  const scopes: Scope[] = [{ names: [], statement: false }];
+  const around: boolean[][] = []; // the parentheses each scope stands in: a lambda's body
+  // Each open parenthesis, true for a condition's; a parameter belongs to the body that follows.
+  let [open, parameters, condition] = [[] as boolean[], [] as string[], [] as string[]];
+  const names = () => new Set(scopes.flatMap((scope) => scope.names));
+  // The statements that end here: all of them, unless an `else` follows.
+  const endStatements = (at: number) => {
+    let next = at + 1;
+    while (tokens[next]?.[0] === '\n') next++;
+    if (tokens[next]?.[0] === 'else') return;
+    while (scopes.length > 1 && scopes.at(-1)?.statement) scopes.pop();
+  };
   const lines = [names()];
-  for (const [token, name] of text.matchAll(LOCK_OWNER)) {
-    if (name) (parens > 0 ? parameters : (scopes.at(-1) as string[])).push(name);
-    else if (token === '(') parens++;
-    else if (token === ')') parens = Math.max(0, parens - 1);
-    else if (token === '{') {
-      scopes.push(parameters);
-      around.push(parens);
-      [parens, parameters] = [0, []];
+  for (const [at, [token, name]] of tokens.entries()) {
+    if (name) {
+      if (open.includes(true)) condition.push(name);
+      else (open.length > 0 ? parameters : (scopes.at(-1) as Scope).names).push(name);
+    } else if (token === '(') open.push(false);
+    else if (token.endsWith('(')) open.push(true);
+    else if (token === ')') {
+      if (open.pop() && !open.includes(true) && condition.length > 0) {
+        scopes.push({ names: condition, statement: true });
+        condition = [];
+      }
+    } else if (token === '{') {
+      scopes.push({ names: parameters, statement: false });
+      around.push(open);
+      [open, parameters] = [[], []];
     } else if (token === '}' && scopes.length > 1) {
       scopes.pop();
-      parens = around.pop() ?? 0;
-    } else if (token === ';' && parens === 0) parameters = [];
-    else if (token === '\n') lines.push(names());
+      open = around.pop() ?? [];
+      if (open.length === 0) endStatements(at);
+    } else if (token === ';' && open.length === 0) {
+      parameters = [];
+      endStatements(at);
+    }
+    // A declaration may span lines: each of them is a line all the same.
+    for (const _ of token.matchAll(/\n/g)) lines.push(names());
   }
   return lines;
 }

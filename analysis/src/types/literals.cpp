@@ -67,7 +67,7 @@ std::string_view Generator::literal(TSNode n) const {
         const auto most = integer(r.value);
         return number.has_value() && most.has_value() && *number <= *most;
     };
-    for (const auto* r : by_node_.find(std::string_view(ts_node_type(n)))->second) {
+    for (const auto* r : index_.all_rows(ts_node_type(n))) {
         if (r->role != Role::literal || !holds(*r)) {
             continue;
         }

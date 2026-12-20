@@ -216,6 +216,13 @@ ulsp_add_test(graph_lite_snapshot_test
     SOURCES snapshot_test.cpp
     LINK    graph-lite::graph-lite)
 
+# Replacing a live node by one of another tag (remove, add, rewire) on a
+# loaded and a compacted base: no trace of the old node, and saves, loads,
+# compactions, snapshots and batches agree.
+ulsp_add_test(graph_lite_replace_test
+    SOURCES replace_test.cpp
+    LINK    graph-lite::graph-lite)
+
 # The thread contract under load: readers on snapshots, one writer, builder
 # threads and a compactor at once. Run it under -DULSP_SANITIZE=thread.
 ulsp_add_test(graph_lite_concurrency_test

@@ -1,5 +1,6 @@
 #include "cpp_types.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "cpp_declarators.hpp"
 #include "text_scan.hpp"
@@ -209,9 +210,8 @@ CppDeclared cpp_declared(TSNode type, TSNode declarator, Text source) {
         } else if (kind == "function_declarator") {
             known = known && !out.function;
             out.function = true;
-            for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
-                if (const auto child = ts_node_named_child(node, i);
-                    type_of(child) == "trailing_return_type") {
+            for (const TSNode child : parse::named_children(node)) {
+                if (type_of(child) == "trailing_return_type") {
                     trailing = ts_node_named_child(child, 0);
                 }
             }
@@ -221,11 +221,9 @@ CppDeclared cpp_declared(TSNode type, TSNode declarator, Text source) {
             return {}; // a structured binding, an operator, a pack
         }
         const auto inner = field_of(node, Field::declarator);
-        node = ts_node_is_null(inner) && ts_node_named_child_count(node) > 0
-                   ? ts_node_named_child(node, kind == "attributed_declarator"
-                                                   ? 0
-                                                   : ts_node_named_child_count(node) - 1)
-                   : inner;
+        node = !ts_node_is_null(inner)           ? inner
+               : kind == "attributed_declarator" ? ts_node_named_child(node, 0)
+                                                 : parse::last_named_child(node);
     }
     const auto name = type_of(node);
     if (name != "identifier" && name != "field_identifier") {

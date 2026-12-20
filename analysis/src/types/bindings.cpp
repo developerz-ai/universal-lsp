@@ -33,7 +33,7 @@ void Generator::declare_unknown(TSNode pattern) {
 
 std::vector<TSNode> Generator::declarators(TSNode n, const NodeRule& r) {
     std::vector<TSNode> out;
-    if (!declarator_rows_ || r.names.empty() || !r.values.empty()) {
+    if (!index_.declarator_rows() || r.names.empty() || !r.values.empty()) {
         return out;
     }
     const auto cut = r.names.rfind('/'); // C# `variable_declaration/variable_declarator`

@@ -1,12 +1,13 @@
-// Reads the text of a query one top-level pattern at a time, for the splits that
-// run some of them apart (rooted_patterns.hpp, route_patterns.hpp).
-#ifndef ULSP_ANALYSIS_SRC_PARSE_PATTERN_SCANNER_HPP
-#define ULSP_ANALYSIS_SRC_PARSE_PATTERN_SCANNER_HPP
+// Reads a tree-sitter query's text one top-level pattern at a time, for the
+// passes that divide or rewrite a query before it compiles
+// (rooted_patterns.cpp, leading_runs.cpp). Internal to analysis/src/parse.
+#ifndef ULSP_ANALYSIS_SRC_PARSE_QUERY_SCANNER_HPP
+#define ULSP_ANALYSIS_SRC_PARSE_QUERY_SCANNER_HPP
 
 #include <cstddef>
 #include <string_view>
 
-namespace ulsp::analysis::parse {
+namespace ulsp::analysis::parse::detail {
 
 inline bool is_space(char c) {
     return c == ' ' || c == '\n' || c == '\t' || c == '\r';
@@ -77,6 +78,8 @@ public:
 
     std::string_view rest() const { return text_.substr(at_); }
 
+    std::size_t at() const { return at_; }
+
     void skip(std::size_t bytes) { at_ += bytes; }
 
 private:
@@ -123,6 +126,6 @@ private:
     std::size_t at_ = 0;
 };
 
-} // namespace ulsp::analysis::parse
+} // namespace ulsp::analysis::parse::detail
 
-#endif // ULSP_ANALYSIS_SRC_PARSE_PATTERN_SCANNER_HPP
+#endif // ULSP_ANALYSIS_SRC_PARSE_QUERY_SCANNER_HPP

@@ -16,15 +16,18 @@ import { HELD_ENV, lockCheckout, lockTree } from './tree-lock.ts';
 // A hang guard, not a speed check (scripts/deps.test.ts).
 setDefaultTimeout(60_000);
 
-/** A process that takes the lock on `tree`, prints "held", and runs `then`. */
-function holder(root: string, what: string, then: string) {
+/**
+ * A process that takes the lock on `tree`, prints "held", and runs `then`. `busy` is
+ * the source of the function that words a wait, when not the default one.
+ */
+function holder(root: string, what: string, then: string, busy = 'undefined') {
   const proc = Bun.spawn(
     [
       process.execPath,
       '-e',
       `import { lockTree } from ${JSON.stringify(`${import.meta.dir}/tree-lock.ts`)};
        import { attach } from ${JSON.stringify(`${import.meta.dir}/cmd.ts`)};
-       using lock = await lockTree('dev', ${JSON.stringify(what)}, ${JSON.stringify(root)});
+       using lock = await lockTree('dev', ${JSON.stringify(what)}, ${JSON.stringify(root)}, ${busy});
        console.log('held'); ${then}`,
     ],
     { env: { ...process.env, [HELD_ENV]: '' }, stdout: 'pipe', stderr: 'pipe' },
@@ -61,6 +64,21 @@ describe.skipIf(process.platform === 'win32')('lockTree', () => {
       first.proc.kill('SIGKILL');
       expect(await taken).toBe('held\n');
       expect(await second.proc.exited).toBe(0);
+    } finally {
+      first.proc.kill('SIGKILL');
+      second.proc.kill('SIGKILL');
+    }
+  });
+
+  it('words a wait as its caller names the resource', async () => {
+    const first = holder(root, 'bin/pr reply 355', 'await Bun.sleep(60_000);');
+    expect(await text(first.out)).toBe('held\n');
+    const label = `(who) => "PR 355's replies are being posted by " + who`;
+    const second = holder(root, 'bin/pr reply 355', '', label);
+    try {
+      expect(await text(second.err)).toContain(
+        `PR 355's replies are being posted by pid ${first.proc.pid} (bin/pr reply 355), for `,
+      );
     } finally {
       first.proc.kill('SIGKILL');
       second.proc.kill('SIGKILL');
@@ -119,17 +137,17 @@ describe.skipIf(process.platform === 'win32')('lockTree', () => {
     mkdirSync(outside);
     writeFileSync(join(outside, 'dev.lock'), 'only copy');
     symlinkSync(outside, join(root, 'tmp'));
-    expect(lockTree('dev', 'x', root)).rejects.toThrow(/tmp is a link/);
+    await expect(lockTree('dev', 'x', root)).rejects.toThrow(/tmp is a link/);
     rmSync(join(root, 'tmp'));
     mkdirSync(join(root, 'tmp'));
     symlinkSync(outside, join(root, 'tmp/locks'));
-    expect(lockTree('dev', 'x', root)).rejects.toThrow(/tmp\/locks is a link/);
+    await expect(lockTree('dev', 'x', root)).rejects.toThrow(/tmp\/locks is a link/);
     rmSync(join(root, 'tmp/locks'));
     mkdirSync(join(root, 'tmp/locks'));
     symlinkSync(join(outside, 'dev.lock'), join(root, 'tmp/locks/dev.lock'));
-    expect(lockTree('dev', 'x', root)).rejects.toThrow(/dev\.lock is a link/);
+    await expect(lockTree('dev', 'x', root)).rejects.toThrow(/dev\.lock is a link/);
     writeFileSync(join(root, 'tmp/locks/asan.lock'), 'my notes\non asan\n');
-    expect(lockTree('asan', 'x', root)).rejects.toThrow(/asan\.lock is no lock file/);
+    await expect(lockTree('asan', 'x', root)).rejects.toThrow(/asan\.lock is no lock file/);
     expect(readFileSync(join(outside, 'dev.lock'), 'utf8')).toBe('only copy');
     expect(readFileSync(join(root, 'tmp/locks/asan.lock'), 'utf8')).toContain('my notes');
   });

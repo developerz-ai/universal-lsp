@@ -1,5 +1,6 @@
 // Where a typed name is visible inside its function: `r Router` of a closure
 // says nothing about the `r` outside it.
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "bindings.hpp"
 
@@ -67,8 +68,7 @@ struct Declared {
 bool jumps(TSNode statement) {
     auto last = statement;
     if (std::string_view(ts_node_type(statement)) == "block") {
-        for (std::uint32_t i = 0; i < ts_node_named_child_count(statement); ++i) {
-            const auto child = ts_node_named_child(statement, i);
+        for (const TSNode child : parse::named_children(statement)) {
             last = ts_node_is_extra(child) ? last : child;
         }
     }
@@ -124,9 +124,15 @@ Declared pattern_regions(TSNode instance, Span block) {
     if (!when_false) {
         return {proven, {begin, ts_node_end_byte(node)}};
     }
-    // `if (!(o instanceof Repo r)) return;`: what follows in its block has `r`.
+    // `if (!(o instanceof Repo r)) return;`: what follows in its block has `r`,
+    // and so does an `else` (or a ternary's `:`), the branch where it failed.
     const bool guards = type == "if_statement" && jumps(then) && in_block(up);
-    return {guards ? after : Span{}, {begin, block.end}};
+    const auto otherwise = field(up, "alternative");
+    if (ts_node_is_null(otherwise)) {
+        return {guards ? after : Span{}, {begin, block.end}};
+    }
+    return {{ts_node_start_byte(otherwise), guards ? block.end : ts_node_end_byte(otherwise)},
+            {begin, block.end}};
 }
 
 // The innermost block or closure between `outer` and `name` that declares it;

@@ -11,5 +11,6 @@ function shop_debug(): bool
 
 define("QUOTED", 2);
 define(value: 3, constant_name: "NAMED");
+define(constant_name: 'SIZE', value: 3);
 define("SHOP_{$part}", 4);
 define(value: "NOT_A_NAME", case_insensitive: true);

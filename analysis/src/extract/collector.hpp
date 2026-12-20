@@ -142,6 +142,7 @@ private:
         std::uint32_t name_at = 0;       // where the name starts in its node (`#strip! @name "^:"`)
         bool setter = false;             // @definition.method.setter: the name gets `setter_suffix`
         TSNode arguments{};              // @name.arguments: end the qualified name; may be null
+        std::uint32_t qualifier_at = 0;  // where the qualifier starts (`#strip! @qualifier...`)
         const RawRoute* route = nullptr; // what a definition of kind `route` is made from
     };
 

@@ -346,14 +346,15 @@ parse::LanguageRegistry with_rules(std::string_view id, const extract::Extractio
 }
 
 TEST(FileFacts, MatchLimitFlagsPartialInsteadOfHanging) {
-    // Thousands of comments ahead of a definition keep thousands of
-    // `(comment)* @doc .` matches in progress at once.
+    // Each comment starts a match that stays in progress until the
+    // definition after them all: more than the limit at once.
     std::string text;
-    for (int i = 0; i < 3000; ++i) {
+    for (int i = 0; i < 20; ++i) {
         text += "// line\n";
     }
     text += "function f() {}\n";
     auto rules = test::language("javascript").rules();
+    rules.facts_query += "((comment) @_c (function_declaration) @_f)\n";
     rules.match_limit = 4;
     const auto registry = with_rules("javascript", rules);
     EXPECT_TRUE(extract("javascript", text, registry).partial);

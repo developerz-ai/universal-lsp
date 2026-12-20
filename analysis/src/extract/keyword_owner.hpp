@@ -2,6 +2,7 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_KEYWORD_OWNER_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
@@ -82,9 +83,7 @@ inline TSNode direct_parameter_read(TSNode name, std::string_view source) {
         return {};
     }
     const auto text = parse::node_text(name, source);
-    const auto count = ts_node_named_child_count(parameters);
-    for (std::uint32_t i = 0; i < count; ++i) {
-        auto param = ts_node_named_child(parameters, i);
+    for (TSNode param : parse::named_children(parameters)) {
         const std::string_view kind = ts_node_type(param);
         if (kind == "default_parameter" || kind == "typed_default_parameter") {
             param = ts_node_child_by_field_name(param, "name", 4);

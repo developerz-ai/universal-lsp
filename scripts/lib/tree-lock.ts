@@ -139,12 +139,14 @@ async function wait(taken: () => boolean, what: () => string) {
 
 /**
  * Wait for `build/<tree>` and hold it. `what` is the command without its arguments:
- * others read it, and an argument can be a credential.
+ * others read it, and an argument can be a credential. `busy` words the wait for a
+ * lock that guards something other than a build tree.
  */
 export async function lockTree(
   tree: string,
   what: string,
   root: string = REPO_ROOT,
+  busy: (holder: string) => string = (who) => `build/${tree} is in use by ${who}`,
 ): Promise<TreeLock> {
   if (process.platform === 'win32') {
     warn(`build/${tree} is not locked on Windows: run one build in it at a time`);
@@ -163,7 +165,7 @@ export async function lockTree(
   const { path, fd } = open(root, `${tree}.lock`);
   await wait(
     () => tryLock(fd),
-    () => `build/${tree} is in use by ${holder(path)}`,
+    () => busy(holder(path)),
   );
   // Only its holder writes it, so it is read while held.
   if (!isLockFile(path)) throw new TreeLockError(`${path} is no lock file. Fix: move it away`);

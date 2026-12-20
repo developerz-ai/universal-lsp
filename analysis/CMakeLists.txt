@@ -42,6 +42,7 @@ add_library(ulsp_analysis STATIC
     src/extract/rust_attributes.cpp
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
+    src/extract/type_parameters.cpp
     src/extract/vocabulary.cpp
     src/grammars/official_languages.cpp
     src/grammars/registry.cpp
@@ -57,6 +58,7 @@ add_library(ulsp_analysis STATIC
     src/parse/injections.cpp
     src/parse/interactive_tree.cpp
     src/parse/language_registry.cpp
+    src/parse/leading_runs.cpp
     src/parse/locals.cpp
     src/parse/lua_pattern.cpp
     src/parse/parent_cache.cpp
@@ -140,6 +142,7 @@ add_library(ulsp_analysis STATIC
     src/types/parts.cpp
     src/types/receiver_methods.cpp
     src/types/render.cpp
+    src/types/rule_index.cpp
     src/types/rules.cpp
     src/types/self_calls.cpp
     src/types/solver.cpp

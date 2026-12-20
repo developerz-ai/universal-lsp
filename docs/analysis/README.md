@@ -146,6 +146,12 @@ are and what they drag along:
 - **Bounded names.** A receiver chain longer than 768 bytes is `?`, and a definition whose
   qualified name would pass 1 KiB is not emitted: every level of `a.a.a…` or of nested
   definitions repeats all the levels above it, and 8 KB of `a.` made 31 MB of facts.
+- **Type rules indexed once per plugin.** Tier 3 reads every node's rows by grammar symbol
+  and its fields by id. That index (`types::RuleIndex`) depends on the plugin's rules and the
+  grammar alone, so it is built when the plugin loads and shared, read-only, by every file
+  and thread. Built per file it was a fifth to a quarter of `types::infer` on a small file
+  (callgrind, perf preset: TypeScript 336 K → 235 K instructions per file).
+  `rule_index_test` counts the constructions.
 - Per thread: one `TSParser`, one `TSQueryCursor`, a job arena for the scratch; names are
   interned into the facts' string table as views of the source.
 
@@ -201,6 +207,7 @@ limit (see Gaps). `fuzz_extract` is the open-ended version (`bin/check --deep`, 
   stop requested during it is noticed only after.
 - The sanitizer lanes have not run the three new suites yet (no `asan` tree on the box that
   wrote them).
+- What name resolution still gets wrong, or less certain than it could: [known-limits.md](known-limits.md).
 
 ## Resolution (slice 10)
 

@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -137,6 +138,28 @@ TEST(TypesWakeup, AMissingMemberReadDoesNotWatchTheReceiversArguments) {
     const auto small = argument_steps(100);
     const auto large = argument_steps(400);
     EXPECT_LT(large, 6 * small) << small << " " << large; // n * n: 16x
+}
+
+// Lowering the waiting constraints spends steps: a budget that runs out
+// there drops the wakeup queues mid-loop, and lowering stops with them.
+// Every budget up to the one that suffices ends in a scheme, never a crash.
+TEST(TypesWakeup, ABudgetSpentWhileLoweringStopsTheLowering) {
+    bool ran_out_while_lowering = false;
+    for (std::uint64_t budget = 1; budget <= 16; ++budget) {
+        TypeStore s;
+        Solver solver(s, budget);
+        solver.enter();
+        const auto receiver = s.fresh_var(1);
+        const auto out = s.fresh_var(1);
+        solver.add_read(receiver, s.intern("missing"), out, here());
+        solver.solve();
+        const bool solved = !solver.exhausted();
+        (void)solver.generalize(out);
+        ran_out_while_lowering = ran_out_while_lowering || (solved && solver.exhausted());
+        solver.leave();
+    }
+    EXPECT_TRUE(ran_out_while_lowering)
+        << "no budget ran out in generalize: the test tests nothing";
 }
 
 } // namespace

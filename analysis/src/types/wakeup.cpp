@@ -346,6 +346,9 @@ void Solver::lower_waiting_levels() {
         for (std::uint32_t k = 0; k < c.count; ++k) {
             (void)scan(call_args_[c.first + k], level_, kNoId);
         }
+        if (exhausted_) {
+            return; // step() dropped the queues, `lowered` with them
+        }
         wakeup_.lowered[level_].push_back(i);
     }
 }

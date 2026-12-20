@@ -58,7 +58,7 @@ ref type Line @27:22-27:26 in=Order.add
 ref call append @28:15-28:21 in=Order.add recv=lines rtype=Array
 ref type String @31:29-31:35 in=Order.region
 ref read processInfo @32:28-32:39 in=Order.region recv=ProcessInfo
-ref read environment @32:40-32:51 in=Order.region recv=ProcessInfo.processInfo
+ref read environment @32:40-32:51 in=Order.region recv=ProcessInfo.processInfo rpath=ProcessInfo . processInfo
 ref type Order @36:11-36:16
 ref type Bool @37:18-37:22 in=Order.isEmpty
 ref read isEmpty @37:31-37:38 in=Order.isEmpty recv=lines

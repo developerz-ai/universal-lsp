@@ -42,6 +42,7 @@ ref call find @23:19-23:23 in=UserController.show recv=fresh rtype=UserRepo
 ref call find @24:21-24:25 in=UserController.show recv=repo rtype=UserRepo
 ref type User @27:24-27:28 in=UserController.audit
 ref call show @30:13-30:17 in=UserController.audit
+ref read id @30:23-30:25 in=UserController.audit recv=user rtype=User
 ref type Application @34:20-34:31 in=routes
 ref call UserController @35:17-35:31 in=routes
 ref call UserRepo @35:38-35:46 in=routes
@@ -50,12 +51,14 @@ ref call get @37:9-37:12 in=routes recv=app rtype=Application
 ref call healthHandler @37:28-37:41 in=GET /status
 ref call post @38:9-38:13 in=routes recv=app rtype=Application
 ref call show @38:45-38:49 in=POST /users/:id recv=users rtype=UserController
+ref read id @38:53-38:55 in=POST /users/:id recv=? rtype=User
 ref call get @39:9-39:12 in=routes recv=app rtype=Application
 ref call healthHandler @39:34-39:47 in=GET /users/:id
 ref decorate Test @42:2-42:6 in=showsAUser
 ref call UserController @43:22-43:36 in=showsAUser
 ref call UserRepo @43:43-43:51 in=showsAUser
 ref call show @44:24-44:28 in=showsAUser recv=controller rtype=UserController
+ref read id @44:32-44:34 in=showsAUser recv=? rtype=User
 bind id: Int in=UserRepo.find
 bind id: Int in=User
 bind repo: UserRepo in=UserController
@@ -73,7 +76,9 @@ test test "showsAUser" @42:1-45:2 def=showsAUser
 
 ## edges
 Routes.swift:POST /users/:id -calls[resolved]-> Routes.swift:UserController.show
+Routes.swift:POST /users/:id -reads[resolved]-> Routes.swift:User.id
 Routes.swift:UserController.audit -calls[resolved]-> Routes.swift:UserController.show
+Routes.swift:UserController.audit -reads[resolved]-> Routes.swift:User.id
 Routes.swift:UserController.audit -references[resolved]-> Routes.swift:User
 Routes.swift:UserController.init -references[resolved]-> Routes.swift:UserRepo
 Routes.swift:UserController.init -writes[resolved]-> Routes.swift:UserController.repo
@@ -88,3 +93,4 @@ Routes.swift:routes -calls[resolved]-> Routes.swift:UserRepo
 Routes.swift:showsAUser -calls[resolved]-> Routes.swift:UserController
 Routes.swift:showsAUser -calls[resolved]-> Routes.swift:UserController.show
 Routes.swift:showsAUser -calls[resolved]-> Routes.swift:UserRepo
+Routes.swift:showsAUser -reads[resolved]-> Routes.swift:User.id

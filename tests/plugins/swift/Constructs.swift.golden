@@ -169,10 +169,10 @@ ref type Point @51:25-51:30 in=Point
 ref type Point @51:37-51:42 in=Point
 ref type Point @51:47-51:52 in=Point
 ref call Point @52:9-52:14 in=Point
-ref read x @52:22-52:23 in=Point recv=lhs
-ref read x @52:30-52:31 in=Point recv=rhs
-ref read y @52:40-52:41 in=Point recv=lhs
-ref read y @52:48-52:49 in=Point recv=rhs
+ref read x @52:22-52:23 in=Point recv=lhs rtype=Point
+ref read x @52:30-52:31 in=Point recv=rhs rtype=Point
+ref read y @52:40-52:41 in=Point recv=lhs rtype=Point
+ref read y @52:48-52:49 in=Point recv=rhs rtype=Point
 ref type Int @55:22-55:25 in=Point.subscript
 ref type Double @55:30-55:36 in=Point.subscript
 ref decorate propertyWrapper @60:2-60:17 in=Clamped
@@ -218,8 +218,8 @@ ref inherit Comparable @127:19-127:29 in=Square
 ref type Square @128:25-128:31
 ref type Square @128:38-128:44
 ref type Bool @128:49-128:53
-ref read side @128:60-128:64 recv=lhs
-ref read side @128:71-128:75 recv=rhs
+ref read side @128:60-128:64 recv=lhs rtype=Square
+ref read side @128:71-128:75 recv=rhs rtype=Square
 ref type Array @131:11-131:16
 ref type Shape @131:32-131:37
 ref type Element @132:23-132:30 in=Array.largest
@@ -244,16 +244,13 @@ ref call area @150:55-150:59 in=total recv=shape
 ref type Mapper @152:17-152:23 in=total
 ref type Double @152:24-152:30 in=total
 ref call enumerated @154:34-154:44 in=total recv=shapes rtype=Array
-ref write sum @155:9-155:12 in=total
 ref call double @155:16-155:22 in=total
 ref call scaled @155:23-155:29 in=total
 ref call forEach @157:11-157:18 in=total recv=extra
-ref write sum @157:21-157:24 in=total
 ref call abs @157:28-157:31 in=total
 ref call doubled @157:35-157:42 in=total recv=$0
-ref read first @158:19-158:24 in=total recv=shapes
+ref read first @158:19-158:24 in=total recv=shapes rtype=Array
 ref type Square @159:24-159:30 in=total
-ref write sum @160:9-160:12 in=total
 ref call area @160:23-160:27 in=total recv=square
 ref call defer @164:9-164:14 in=total
 ref write counter @164:17-164:24 in=total
@@ -308,7 +305,7 @@ import "Store.Record" @3:1-3:27
 import "Kinds" @4:1-4:23 names=Kinds
 
 ## edges
-Constructs.swift -reads[heuristic]-> Constructs.swift:Square.side
+Constructs.swift -reads[resolved]-> Constructs.swift:Square.side
 Constructs.swift -references[resolved]-> Constructs.swift:Shape
 Constructs.swift -references[resolved]-> Constructs.swift:Square
 Constructs.swift:App.main -calls[resolved]-> Constructs.swift:Square
@@ -328,8 +325,8 @@ Constructs.swift:Base.total -calls[resolved]-> Constructs.swift:Base.compute
 Constructs.swift:Event.chained -references[resolved]-> Constructs.swift:Event
 Constructs.swift:Event.initial -reads[resolved]-> Constructs.swift:Event.started
 Constructs.swift:Point -calls[resolved]-> Constructs.swift:Point
-Constructs.swift:Point -reads[heuristic]-> Constructs.swift:Point.x
-Constructs.swift:Point -reads[heuristic]-> Constructs.swift:Point.y
+Constructs.swift:Point -reads[resolved]-> Constructs.swift:Point.x
+Constructs.swift:Point -reads[resolved]-> Constructs.swift:Point.y
 Constructs.swift:Point -references[resolved]-> Constructs.swift:Point
 Constructs.swift:Point.zero -calls[resolved]-> Constructs.swift:Point
 Constructs.swift:Registry.add -references[resolved]-> Constructs.swift:Shape

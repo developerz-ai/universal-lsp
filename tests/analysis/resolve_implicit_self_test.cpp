@@ -14,7 +14,7 @@ namespace {
 using namespace ulsp::analysis;
 
 std::vector<std::string> edges(const std::string& path, const std::string& text) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{path, text}});
     return g.dump_edges();
 }

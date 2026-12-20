@@ -349,7 +349,8 @@ TEST_F(CacheTest, AFirstCheckpointStaysWithinItsSizeBudget) {
                 static_cast<unsigned long long>(w.facts_bytes),
                 static_cast<unsigned long long>(w.pack_bytes),
                 static_cast<unsigned long long>(w.index_bytes));
-    EXPECT_LT(w.facts_bytes, 2'450U);
+    // 2472 B in batch 2: member reads became references (#386) beside its new columns.
+    EXPECT_LT(w.facts_bytes, 2'520U);
     EXPECT_LT(w.pack_bytes, 3'600U);
     EXPECT_LT(w.index_bytes, 3'770U);
 }

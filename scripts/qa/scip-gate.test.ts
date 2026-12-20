@@ -15,6 +15,7 @@ const edges = (raw: number, adjusted = raw): EdgeScores => {
         constructor: 0,
         module_function: 0,
         inherited_ivar: 0,
+        local_member: 0,
         own_class: 0,
         using: 0,
         impl: 0,

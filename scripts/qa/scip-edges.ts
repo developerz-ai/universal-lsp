@@ -238,6 +238,19 @@ interface Judged extends CxxEdge {
   cxx: CxxRules;
 }
 
+/**
+ * Whether SCIP keeps the target a local of its own file (scip-typescript: a member of a type
+ * literal, `{ fetch?: F } & X`, or of a function type's return), and the source reads the
+ * target's name as a local its own file never defines: the one member, named twice.
+ */
+function localMember({ from, to, name, target, refs, scip }: Judged): boolean {
+  if (from.path === to.path || ![...target].every((s) => s.startsWith(`${to.path} local `)))
+    return false;
+  return refs.some(
+    (r) => r.symbol.startsWith(`${from.path} local `) && !scip.defs.has(r.symbol) && names(r, name),
+  );
+}
+
 /** `text` without the name it starts with and that name's own `<…>`, brackets balanced. */
 function afterPath(text: string): string {
   const rest = text.replace(/^\w+/, '');
@@ -297,6 +310,10 @@ export const ADJUSTMENTS = {
     rule: "Ruby: SCIP files an inherited `@x` under the class that reads it, ulsp under the superclass's assignment",
     accepts: ({ target, refs, scip }: Judged) =>
       refs.some((r) => inheritedIvar(scip, r.symbol, target)),
+  },
+  local_member: {
+    rule: 'TypeScript: SCIP keeps a member of a type literal local to its file, so another file reads it as a local it never defines',
+    accepts: localMember,
   },
   own_class: {
     rule: "C++: a class's own name inside its body, where SCIP records nothing",
@@ -382,6 +399,7 @@ export function scoreEdges(
     constructor: 0,
     module_function: 0,
     inherited_ivar: 0,
+    local_member: 0,
     own_class: 0,
     using: 0,
     impl: 0,

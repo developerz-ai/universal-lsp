@@ -330,6 +330,57 @@ describe('scoreEdges', () => {
     expect(wrong.map((w) => w.example)).toEqual([expect.stringContaining('Other::call')]);
   });
 
+  // hono: `opt?.fetch` on `ClientRequestOptions = { fetch?: … } & (…)`. scip-typescript
+  // makes a member of a type literal a local of its own file, so the reading file names it
+  // with a local of its own that it never defines.
+  it('accepts a type literal member SCIP keeps local to its file, not a local of the reader', () => {
+    const source = new Map([
+      ['types.ts', 'export type Opts = {\n  fetch?: F\n  init?: I\n} & X\n'],
+      [
+        'use.ts',
+        'function go(opt: Opts) {\n  opt.fetch\n}\n' +
+          'function own(init: I) {\n  init\n}\n' +
+          'function named(opt: Opts) {\n  opt.fetch\n}\n',
+      ],
+    ]);
+    const idx: ScipIndex = {
+      documents: [
+        doc('types.ts', [
+          occ(0, 12, 'ts p `types.ts`/Opts#', 1, 16),
+          occ(1, 2, 'local 2', 1, 7),
+          occ(2, 2, 'local 3', 1, 6),
+        ]),
+        doc('use.ts', [
+          occ(0, 9, 'ts p `use.ts`/go().', 1, 11),
+          occ(1, 6, 'local 7', 0, 11), // `fetch`: defined nowhere in use.ts
+          occ(3, 9, 'ts p `use.ts`/own().', 1, 12),
+          occ(3, 13, 'local 8', 1, 17), // the parameter `init`
+          occ(4, 2, 'local 8', 0, 6),
+          occ(6, 9, 'ts p `use.ts`/named().', 1, 14),
+          occ(7, 6, 'ts p `types.ts`/Opts#fetch.', 0, 11),
+        ]),
+      ],
+    };
+    const g = {
+      nodes: new Map(
+        [
+          node(0, 'field', 'Opts.fetch', 'types.ts', 2),
+          node(1, 'field', 'Opts.init', 'types.ts', 3),
+          node(2, 'function', 'go', 'use.ts', 1, 3),
+          node(3, 'function', 'own', 'use.ts', 4, 6),
+          node(4, 'function', 'named', 'use.ts', 7, 9),
+        ].map((n) => [n.id, n]),
+      ),
+      edges: [edge(2, 0, 'reads'), edge(3, 1, 'reads'), edge(4, 0, 'reads')],
+    };
+    const { scores, wrong } = scoreEdges(g, new ScipText(idx, 'utf-16', source));
+    expect(scores.certain.adjustments.local_member).toBe(1);
+    expect(wrong.map((w) => w.example)).toEqual([
+      expect.stringContaining('own -> Opts.init'),
+      expect.stringContaining('named -> Opts.fetch'),
+    ]);
+  });
+
   it('confirms an edge only to the name the occurrence spells in full', () => {
     const source = new Map([
       ['r.rb', 'def ready; end; def ready?; end\ndef a; ready?; end\n'],

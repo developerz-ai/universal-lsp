@@ -182,6 +182,7 @@ void WorkspaceHost::open_index() {
         return watch::make_native_watcher(root);
     };
     o.git_env = options_.git_env;
+    o.extract_fault = options_.extract_fault;
     o.cache_dir = cache_dir_;
     o.cache_env = options_.cache_env;
     o.write_cache = loaded_->lock->held();

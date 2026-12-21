@@ -88,6 +88,9 @@ struct HostOptions {
     /// Test seam: called by the destructor once it asked the host thread to
     /// stop, before it waits for it. Empty in production.
     std::function<void()> stop_requested;
+    /// Test seam: runs in each extraction job before its file is parsed
+    /// (indexer::IndexOptions::extract_fault). Empty in production.
+    indexer::ExtractFault extract_fault;
     DemandLimits demand;
     /// The host's idle wake-up: watcher pump, reader checks.
     std::chrono::milliseconds tick{100};

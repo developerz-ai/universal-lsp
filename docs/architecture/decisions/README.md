@@ -28,6 +28,7 @@ the reasoning survives the reversal.
 | [0020](0020-one-cpp-function-several-declarations.md)         | A C/C++ definition has a `defines` edge to each declaration of it; queries merge them                  | Accepted |
 | [0021](0021-official-plugins-load-on-first-use.md)            | An official plugin loads on first use; the build writes down what is needed before                     | Accepted |
 | [0022](0022-a-route-is-a-definition.md)                       | A route is a definition of kind `route`, captured by `facts.scm` alone; the `frameworks` table is gone | Accepted |
+| [0023](0023-per-workspace-fair-queueing.md)                   | Interactive requests queue per workspace; FIFO within one, no priorities                               | Accepted |
 
 ## When to write one
 

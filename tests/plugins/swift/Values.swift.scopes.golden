@@ -1,12 +1,16 @@
-source_file 1:1-30:1
-  class_body 3:17-5:2
-    function_declaration 4:5-4:35
-      bind text @4:19
-      function_body 4:33-4:35
-  class_body 7:14-29:2
-    function_declaration 14:5-22:6
-      bind l @14:25 <- 15:25 16:29 17:27 18:20 19:27
-      function_body 14:33-22:6
-    function_declaration 24:5-28:6
-      function_body 24:25-28:6
-        bind copy @25:13
+source_file 1:1-41:1
+  class_body 4:17-6:2
+    function_declaration 5:5-5:35
+      bind text @5:19
+      function_body 5:33-5:35
+  class_body 8:18-13:2
+    subscript_declaration 9:5-12:6
+      bind key @9:15
+      computed_property 9:35-12:6
+  class_body 15:14-40:2
+    function_declaration 23:5-33:6
+      bind l @23:25 <- 24:25 25:29 26:27 27:20 28:27 31:33 32:29
+      function_body 23:33-33:6
+    function_declaration 35:5-39:6
+      function_body 35:25-39:6
+        bind copy @36:13

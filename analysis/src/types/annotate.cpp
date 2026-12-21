@@ -68,6 +68,45 @@ void mutations(const FileTypes& types, extract::FileFacts& facts, std::string_vi
     }
 }
 
+/// `self.cache["a"] = 1` with `cache` proven of a class this file declares: the
+/// subscript's setter runs on the object the property holds, which is read, not
+/// written. A class of another file is no type this file tells from a struct, so
+/// that write stays (facts.scm: arrays and dictionaries are values).
+void reference_subscripts(const FileTypes& types, extract::FileFacts& facts,
+                          std::string_view source) {
+    StringMap<bool> classes;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if (facts.defs.kind[d] == extract::DefKind::class_) {
+            classes.emplace(std::string(facts.str(facts.defs.name[d])), true);
+            classes.emplace(std::string(facts.str(facts.defs.qualified_name[d])), true);
+        }
+    }
+    if (classes.empty()) {
+        return;
+    }
+    FlatMap<std::uint64_t, const Site*> values; // the property's own type, at its name
+    for (const auto& s : types.sites()) {
+        if ((s.kind == SiteKind::member || s.kind == SiteKind::name) && types.readable(s)) {
+            values.emplace(key(s.span), &s);
+        }
+    }
+    auto& refs = facts.refs;
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        const auto span = refs.range[r].bytes;
+        if (refs.context[r] != extract::RefContext::write) {
+            continue;
+        }
+        const auto after = source.find_first_not_of("?! \t\r\n", span.end);
+        if (after == std::string_view::npos || source[after] != '[') {
+            continue;
+        }
+        const auto site = values.find(key(span));
+        if (site != values.end() && classes.contains(types.nominal_name(site->second->type))) {
+            refs.context[r] = extract::RefContext::read;
+        }
+    }
+}
+
 } // namespace
 
 void annotate(const FileTypes& types, extract::FileFacts& facts, std::string_view source) {
@@ -138,6 +177,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, std::string_vie
         }
     }
     mutations(types, facts, source);
+    reference_subscripts(types, facts, source);
 }
 
 } // namespace ulsp::analysis::types

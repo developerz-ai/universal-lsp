@@ -56,14 +56,15 @@ TEST(SwiftValues, AMutatingCallOnAValueTypedPropertyWritesIt) {
         edges({{"a.swift",
                 "struct Order {\n  var lines: [Int] = []\n  var tags: Set<String> = []\n"
                 "  var name: String = \"\"\n  var byId: Dictionary<String, Int> = [:]\n"
-                "  var maybe: [Int]? = nil\n"
+                "  var maybe: [Int]? = nil\n  var loose: [String: Int] = [:]\n"
                 "  mutating func add(_ l: Int) {\n    self.lines.append(l)\n"
                 "    self.tags.insert(\"a\")\n    self.name.append(\"x\")\n"
-                "    self.byId.updateValue(1, forKey: \"a\")\n    self.maybe?.removeAll()\n  }\n"
+                "    self.byId.updateValue(1, forKey: \"a\")\n    self.maybe?.removeAll()\n"
+                "    self.loose.removeValue(forKey: \"a\")\n  }\n"
                 "  func look() -> Bool { self.lines.contains(1) }\n}\n"
                 "final class Box {\n  var order = Order()\n  func go() { self.order.lines.sort() "
                 "}\n}\n"}});
-    for (const std::string member : {"lines", "tags", "name", "byId", "maybe"}) {
+    for (const std::string member : {"lines", "tags", "name", "byId", "maybe", "loose"}) {
         expect(found, "a.swift:Order.add -writes[resolved]-> a.swift:Order." + member);
     }
     expect(found, "a.swift:Box.go -writes[resolved]-> a.swift:Order.lines");
@@ -72,16 +73,15 @@ TEST(SwiftValues, AMutatingCallOnAValueTypedPropertyWritesIt) {
 }
 
 // Unproven, a read stays a read: a copy in a variable, a method of a class, a
-// `[K: V]` (no type the engine knows), a name no `mutating` row lists.
+// name no `mutating` row lists.
 TEST(SwiftValues, AnUnprovenCallLeavesTheRead) {
-    const auto found = edges(
-        {{"a.swift", "final class Log { func append(_ s: String) {} }\n"
-                     "struct Holder {\n  var lines: [Int] = []\n  var log = Log()\n"
-                     "  var loose: [String: Int] = [:]\n"
-                     "  mutating func go() {\n    var copy = self.lines\n    copy.append(1)\n"
-                     "    self.log.append(\"a\")\n    self.loose.updateValue(1, forKey: \"a\")\n"
-                     "    _ = self.lines.filter { $0 > 1 }\n  }\n}\n"}});
-    for (const std::string member : {"lines", "log", "loose"}) {
+    const auto found =
+        edges({{"a.swift", "final class Log { func append(_ s: String) {} }\n"
+                           "struct Holder {\n  var lines: [Int] = []\n  var log = Log()\n"
+                           "  mutating func go() {\n    var copy = self.lines\n    copy.append(1)\n"
+                           "    self.log.append(\"a\")\n"
+                           "    _ = self.lines.filter { $0 > 1 }\n  }\n}\n"}});
+    for (const std::string member : {"lines", "log"}) {
         expect(found, "a.swift:Holder.go -reads[resolved]-> a.swift:Holder." + member);
     }
     expect_no(found, "a.swift:Holder.go -writes");
@@ -98,12 +98,27 @@ TEST(SwiftValues, AWorkspaceMutatingMethodIsARead) {
     expect_no(found, "a.swift:Tally.go -writes");
 }
 
-// Known limit (docs/analysis/known-limits.md): the query cannot see a property's
-// type, so a subscript set on a class instance is taken as a write of it too.
-TEST(SwiftValues, ASubscriptOfAClassTypedPropertyIsAWrite) {
+// A subscript set on a property the type engine proves of a class this file
+// declares runs the class's setter: the property is read, not written.
+TEST(SwiftValues, ASubscriptOfAProvenClassIsARead) {
     const auto found = edges({{"a.swift", "final class Cache {\n  subscript(k: String) -> Int {\n"
                                           "    get { 0 }\n    set {}\n  }\n}\n"
                                           "struct Holder {\n  let cache = Cache()\n"
+                                          "  var spare: Cache? = nil\n"
+                                          "  func go() {\n    self.cache[\"a\"] = 1\n"
+                                          "    self.spare?[\"b\"] = 2\n    cache[\"c\"] += 3\n"
+                                          "  }\n}\n"}});
+    expect(found, "a.swift:Holder.go -reads[resolved]-> a.swift:Holder.cache");
+    expect(found, "a.swift:Holder.go -reads[resolved]-> a.swift:Holder.spare");
+    expect_no(found, "a.swift:Holder.go -writes");
+}
+
+// Known limit (docs/analysis/known-limits.md): a class of another file is no type
+// this file's engine can tell from a struct, so a subscript set on it stays a write.
+TEST(SwiftValues, ASubscriptOfAnUnprovenTypeIsAWrite) {
+    const auto found = edges({{"b.swift", "final class Cache {\n  subscript(k: String) -> Int {\n"
+                                          "    get { 0 }\n    set {}\n  }\n}\n"},
+                              {"a.swift", "struct Holder {\n  let cache = Cache()\n"
                                           "  func go() { self.cache[\"a\"] = 1 }\n}\n"}});
     expect(found, "a.swift:Holder.go -writes[resolved]-> a.swift:Holder.cache");
 }

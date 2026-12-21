@@ -43,19 +43,23 @@ the behaviour changes, so that change updates it and this page.
 
 - **Swift: a mutating call on a property is a write only where the standard
   library's value type is proven.** `self.lines.append(l)` writes `lines` when
-  Tier 3 proves the receiver an `Array`, `Set`, `Dictionary<K, V>` or `String`
-  and the plugin's `types.mutating` lists the method (`types/annotate.cpp`). A
-  workspace struct's `mutating func` is not told from another (no modifier says
-  it), a `[K: V]` has no type the engine knows, and a bare `lines.append(l)` has
-  no reference to mark: each is a read, or no edge. An extension that gives one
+  Tier 3 proves the receiver an `Array` (`[T]`), `Set`, `Dictionary` (`[K: V]`
+  too) or `String` and the plugin's `types.mutating` lists the method
+  (`types/annotate.cpp`). A workspace struct's `mutating func` is not told from
+  another (no modifier says it), and a bare `lines.append(l)` has no reference
+  to mark: the first is a read, the second no edge. An extension that gives one
   of those types a non-mutating method of a listed name (`func append(to:)`)
   would be taken as mutating. Pinned: `AWorkspaceMutatingMethodIsARead`,
   `AnUnprovenCallLeavesTheRead`, `resolve_swift_values_test.cpp`.
-- **Swift: a subscript assignment writes the property whatever its type.**
-  `self.cache["a"] = 1` is taken as a write of `cache` (arrays and dictionaries
-  are values: `queries/facts.scm`); the query cannot see the declared type, so a
-  property of a class with a subscript setter is said to be written too. Pinned:
-  `ASubscriptOfAClassTypedPropertyIsAWrite`.
+- **Swift: a subscript assignment writes the property unless its type is a
+  class this file declares.** `self.lines[0] = l` writes `lines` (arrays and
+  dictionaries are values: `queries/facts.scm`). Where Tier 3 proves the
+  property of a class declared in the same file, the subscript's setter runs on
+  the object and the property is read (`types/annotate.cpp`,
+  `ASubscriptOfAProvenClassIsARead`). A class of another file, or of a library
+  (`NSMutableDictionary`), is no type extraction can tell from a struct, since
+  each file is extracted alone: that subscript set stays a write. Pinned:
+  `ASubscriptOfAnUnprovenTypeIsAWrite`.
 - **No value-type element writes elsewhere.** PHP's are writes (arrays are
   values). Go, Rust, C and C++ record no field reads or writes at all; in C#,
   Java, Kotlin, JavaScript, Python and Ruby an element write goes through a

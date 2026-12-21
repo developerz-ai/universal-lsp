@@ -67,6 +67,14 @@ TEST(TypesSwift, AMemberIsReadWithAndWithoutSelf) {
         << "a local hides the member";
 }
 
+// `[K: V]` is a `Dictionary<K, V>`, whatever else is called that.
+TEST(TypesSwift, ADictionaryShorthandIsADictionary) {
+    EXPECT_EQ(in_method("let d: [String: Store] = [:]\nlet x = d", "x ="),
+              "Dictionary<String, Store>");
+    EXPECT_EQ(in_method("let d: [String: [Store]]? = nil\nlet x = d", "x ="),
+              "Dictionary<String, [Store]>?");
+}
+
 // `all[0] = given` writes an element: `all` keeps its type, nothing is declared.
 TEST(TypesSwift, AnElementWriteDeclaresNoName) {
     EXPECT_EQ(in_method("var list = all\nlist[0] = given\nlet x = list", "x ="), "[Store]");

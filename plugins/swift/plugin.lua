@@ -113,7 +113,7 @@ return {
   -- an extension adds (in another file too), optionals: `?.`, `!`, `??`, `as?`,
   -- `if let`, `guard let`. Unknown: literals (their type follows their use),
   -- what a pattern binds, `try?`, a closure's result unless declared, tuples,
-  -- dictionaries, `some`/`any` types, and what a protocol's extension gives.
+  -- dictionary literals, `some`/`any` types, and what a protocol's extension gives.
   types = {
     style = "swift",
     nullish = { "nil" },
@@ -123,8 +123,7 @@ return {
     bare_members = true,
     -- Values a method changes in place: `self.lines.append(l)` writes `lines`.
     -- Only names no non-mutating overload of the standard library or
-    -- Foundation shares (`String.write(to:)` is not, so `write` is left out). A
-    -- `[K: V]` is of no known type, so only a `Dictionary<K, V>` is one.
+    -- Foundation shares (`String.write(to:)` is not, so `write` is left out).
     mutating = {
       {
         type = "Array",
@@ -166,6 +165,7 @@ return {
       { node = "type_annotation", role = "annotation", form = "wrapper" },
       { node = "optional_type", role = "annotation", form = "optional" },
       { node = "array_type", role = "annotation", form = "array" },
+      { node = "dictionary_type", role = "annotation", form = "generic", type = "Dictionary" },
 
       -- `let a = x, b: T = y`: each name with the annotation and value after it.
       {

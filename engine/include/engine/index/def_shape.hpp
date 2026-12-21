@@ -3,12 +3,16 @@
 // an unrelated addition. Stored per definition beside its body and signature
 // hashes (`DefDigest::shape`), computed once at extraction.
 //
-// What is left out: every whole-identifier occurrence of the definition's own
-// simple name (`Defs::name`) inside its own range — the name in its header, a
-// recursive call, a constructor named after its class, a mention in a comment
-// or string. Each becomes one marker byte, so the layout around it still
-// counts. Everything else is hashed byte-exact: another identifier that merely
-// contains the name (`foo_bar`, `xfoo`), whitespace, comments.
+// What is left out: the declared name, by its span (`Defs::name_range`), and
+// every other whole-identifier occurrence of the definition's simple name
+// (`Defs::name`) inside its own range that can be a self-reference — a
+// recursive call, `self.m` / `this->m` / `Self::m`, a constructor named after
+// its class, a mention in a comment or string. Each becomes one marker byte,
+// so the layout around it still counts. Everything else is hashed byte-exact:
+// another identifier that merely contains the name (`foo_bar`, `xfoo`), a
+// member of anything else that shares it (`client.fetch`, `Type::m`,
+// `super.m`), whitespace, comments. Renaming `old` to `fetch` around
+// `client.fetch(...)` is still a rename.
 #ifndef ULSP_ENGINE_INDEX_DEF_SHAPE_HPP
 #define ULSP_ENGINE_INDEX_DEF_SHAPE_HPP
 
@@ -28,13 +32,17 @@ namespace ulsp::indexer {
 inline constexpr std::size_t min_shape_bytes = 32;
 
 /// `text` with every whole-identifier occurrence of `name` replaced by one
-/// marker byte (0x01). An identifier byte is an ASCII letter, digit, `_`,
-/// `$`, or any byte of a multi-byte UTF-8 sequence. An empty name erases nothing.
+/// marker byte (0x01), except a member reached through a receiver other than
+/// `self`, `this`, `Self`, `cls`, `static` or `$this` (after `.`, `?.`, `->`,
+/// `::`, or Lua's tight `obj:m`). An identifier byte is an ASCII letter, digit,
+/// `_`, `$`, or any byte of a multi-byte UTF-8 sequence. An empty name erases
+/// nothing.
 std::string erase_own_name(std::string_view text, std::string_view name);
 
 /// The shape of definition `def` of `facts`, whose file's bytes are `text`;
-/// 0 when the definition has no name, its range lies outside `text`, or its
-/// body is under min_shape_bytes — 0 pairs nothing.
+/// 0 when the definition has no name, its range lies outside `text`, its
+/// declared name outside its range, or its body is under min_shape_bytes — 0
+/// pairs nothing.
 std::uint64_t def_shape(const analysis::extract::FileFacts& facts, std::uint32_t def,
                         std::string_view text);
 

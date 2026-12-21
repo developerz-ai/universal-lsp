@@ -23,9 +23,29 @@ TEST(EngineDefShape, ErasesEveryWholeIdentifierOccurrenceOfTheName) {
     EXPECT_EQ(indexer::erase_own_name("def fib(n):\n    return fib(n - 1) + fib(n - 2)\n", "fib"),
               std::string("def ") + marker + "(n):\n    return " + marker + "(n - 1) + " + marker +
                   "(n - 2)\n");
-    // self.m(), Type::m and a mention in a comment are the name too.
-    EXPECT_EQ(indexer::erase_own_name("self.m() # m again\nType::m", "m"),
-              std::string("self.") + marker + "() # " + marker + " again\nType::" + marker);
+    // self.m() and a mention in a comment are the name too.
+    EXPECT_EQ(indexer::erase_own_name("self.m() # m again", "m"),
+              std::string("self.") + marker + "() # " + marker + " again");
+}
+
+// A member of something else that merely shares the name is not a self-reference:
+// renaming `old` to `fetch` must not erase `client.fetch` on the new side only.
+TEST(EngineDefShape, ErasesAMemberAccessOnlyThroughTheDefinitionsOwnReceiver) {
+    for (const std::string_view self :
+         {"self.m", "this.m", "this->m", "this?.m", "Self::m", "$this->m", "self::m", "static::m",
+          "cls.m", "self:m", "self\n    .m", "this . m"}) {
+        const std::string erased = indexer::erase_own_name(self, "m");
+        EXPECT_EQ(erased.back(), marker) << self;
+        EXPECT_EQ(erased.substr(0, erased.size() - 1), self.substr(0, self.size() - 1)) << self;
+    }
+    for (const std::string_view other :
+         {"client.m", "client?.m", "obj->m", "Type::m", "::m", "super.m", "f().m", "xs[0].m",
+          "client\n    .m", "conn:m"}) {
+        EXPECT_EQ(indexer::erase_own_name(other, "m"), other) << other;
+    }
+    // Not member accesses: a Ruby symbol, a keyword argument, a ternary's arm.
+    EXPECT_EQ(indexer::erase_own_name("send(:m) m: 1 a ? b : m", "m"),
+              std::string("send(:") + marker + ") " + marker + ": 1 a ? b : " + marker);
 }
 
 TEST(EngineDefShape, KeepsIdentifiersThatOnlyContainTheName) {
@@ -44,7 +64,7 @@ TEST(EngineDefShape, KeepsIdentifiersThatOnlyContainTheName) {
 }
 
 /// One definition named `name`, the whole of `text`, its signature up to
-/// the first ':' or '{'.
+/// the first ':' or '{', its name where `text` first spells it.
 struct OneDef {
     FileFacts facts;
     std::string text;
@@ -57,6 +77,8 @@ struct OneDef {
         const auto split = static_cast<std::uint32_t>(text.find_first_of(":{") + 1);
         facts.defs.range = {{{0, end}, 0, 0, 0, 0}};
         facts.defs.signature = {{0, split}};
+        const auto at = static_cast<std::uint32_t>(text.find(name)); // the declared name
+        facts.defs.name_range = {{{at, at + static_cast<std::uint32_t>(name.size())}, 0, 0, 0, 0}};
     }
 
     std::uint64_t shape() const { return indexer::def_shape(facts, 0, text); }
@@ -86,6 +108,19 @@ TEST(EngineDefShape, IsTheSameAcrossARenameAndDiffersAfterAnEdit) {
                                               "node.children:\n        traverse(child)\n"
                                               "    visit(node)\n")
                                .shape());
+}
+
+TEST(EngineDefShape, ARenameOntoANameTheBodyAlreadyUsedPairs) {
+    // `client.fetch` is another object's member on both sides.
+    const std::string call = "\n    return client.fetch(first_argument, second_argument)\n";
+    EXPECT_EQ(OneDef("old", "def old(first_argument, second_argument):" + call).shape(),
+              OneDef("fetch", "def fetch(first_argument, second_argument):" + call).shape());
+    // A header qualified by its owner: only the declared name is left out.
+    for (const std::string_view owner : {"void Store::", "fun Store."}) {
+        EXPECT_EQ(OneDef("load", std::string(owner) + "load() {" + std::string(body)).shape(),
+                  OneDef("read", std::string(owner) + "read() {" + std::string(body)).shape())
+            << owner;
+    }
 }
 
 TEST(EngineDefShape, TrivialBodiesHaveNoShape) {

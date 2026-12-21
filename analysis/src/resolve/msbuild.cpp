@@ -154,7 +154,7 @@ public:
           memo_((pattern.size() + 1) * (path.size() + 1), 0) {}
 
     bool at(std::size_t p, std::size_t s) {
-        auto& m = memo_[(p * (path_.size() + 1)) + s];
+        auto& m = memo_.at((p * (path_.size() + 1)) + s);
         if (m == 0) {
             m = compute(p, s) ? 1 : 2;
         }

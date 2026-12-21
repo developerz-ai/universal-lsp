@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -15,13 +16,17 @@ namespace {
 
 using namespace ulsp::analysis;
 
-/// Tree steps of extracting `text`, the language already loaded.
-std::uint64_t steps(std::string_view language, const std::string& text) {
+/// Tree steps of extracting `text`, the language already loaded. `check` judges
+/// what the measured extraction found: a walk that stops early is cheap too.
+template <typename Check>
+std::uint64_t steps(std::string_view language, const std::string& text, Check check) {
     (void)test::extract(language, ""); // loads the language and its queries before counting
     test::reset_tree_reads();
     const auto facts = test::extract(language, text);
+    const auto counted = test::tree_reads().steps();
     EXPECT_FALSE(facts.partial) << language;
-    return test::tree_reads().steps();
+    check(facts);
+    return counted;
 }
 
 // Imports in one function, no `global`: the body's declarations are read once,
@@ -36,9 +41,14 @@ TEST(ScopeWalksWork, ManyImportsInAPythonFunctionReadItsDeclarationsOnce) {
         }
         return out;
     };
+    const auto imports = [&](int count) {
+        return steps("python", text(count), [count](const extract::FileFacts& facts) {
+            EXPECT_EQ(facts.imports.size(), static_cast<std::size_t>(count));
+        });
+    };
     constexpr int kFew = 1'500;
-    const auto few = steps("python", text(kFew));
-    const auto many = steps("python", text(4 * kFew));
+    const auto few = imports(kFew);
+    const auto many = imports(4 * kFew);
     EXPECT_LE(many, 5 * few + 100)
         << few << " tree steps at " << kFew << " imports, " << many << " at " << 4 * kFew;
 }
@@ -54,13 +64,18 @@ TEST(ScopeWalksWork, ManyCSharpRecordsHandingToOneBaseFindItWithoutAWalkEach) {
         }
         return out;
     };
+    // The last record finds its base too: a walk that stopped short would be cheap.
+    const auto records = [&](int count) {
+        return steps("csharp", text(count), [count](const extract::FileFacts& facts) {
+            EXPECT_NE(test::find_def(facts, "R" + std::to_string(count - 1) + ".Id"),
+                      extract::kNone);
+        });
+    };
     constexpr int kFew = 1'000;
-    const auto few = steps("csharp", text(kFew));
-    const auto many = steps("csharp", text(4 * kFew));
+    const auto few = records(kFew);
+    const auto many = records(4 * kFew);
     EXPECT_LE(many, 5 * few + 100)
         << few << " tree steps at " << kFew << " records, " << many << " at " << 4 * kFew;
-    const auto facts = test::extract("csharp", text(kFew));
-    EXPECT_NE(test::find_def(facts, "R" + std::to_string(kFew - 1) + ".Id"), extract::kNone);
 }
 
 } // namespace

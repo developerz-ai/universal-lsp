@@ -198,8 +198,10 @@ nothing). Issue #357.
 language id, `grammar().id` its grammar's: a `starlark` plugin on the Python
 grammar is registered, indexed and cached as `starlark`. The id is hashed into
 the extractor version only when it differs from the grammar's — one extra
-frame after the revision — so every official language hashes exactly the
-bytes it did before (`analysis_plugin_languages_test` spells them out). An
+frame after the revision — so the split adds no frame for an official
+language: its version is its grammar's id and the extractor revision, as
+before the split (`analysis_plugin_languages_test` spells them out; a revision
+bump still moves every key, as it always did). An
 installed language's version also hashes its plugin.lua: its resolvers,
 callbacks and claims shape no facts, yet a new version of them must detect and
 resolve its files again. An

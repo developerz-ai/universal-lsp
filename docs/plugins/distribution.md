@@ -168,11 +168,13 @@ per content hash, shared by every project that pins the same bytes.
   `ulsp plugin install` in a step that has network access.
 - Loading hashes each stored plugin against its pin first and builds the plugin
   from the bytes it hashed. A pin the store lacks is a `plugin error` naming
-  `ulsp plugin install`; one whose files were edited is an `integrity error`.
-  Neither is fetched or repaired on demand: `ulsp serve` fails that
-  workspace's requests with the error until the command is run.
+  `ulsp plugin install`, which fetches it. One whose files were edited is an
+  `integrity error`, and `ulsp plugin install` alone refuses it too: the store
+  entry is there, with the wrong bytes. Delete that entry first (next point).
+  Neither is fetched or repaired on demand.
 - `ulsp plugin list` re-hashes each stored plugin and prints `modified` for one
-  edited after install. Delete its directory and install again.
+  edited after install. Delete its directory and run `ulsp plugin install`
+  again.
 - The store is a cache only as long as each forge still serves each pinned
   commit with the pinned files. Before deleting the `plugins` directory, check
   that (`ulsp plugin install` in a scratch `XDG_CACHE_HOME` refetches and
@@ -196,14 +198,21 @@ Decision record: the 2026-12-20 amendment of
   the [budget](authoring.md#budgets); an error or an overrun makes that import
   unknown, never a wrong file.
 - **`ulsp.lock` is followed.** After `ulsp plugin install`, `update` or
-  `remove`, the next request (or the next background tick) reopens the
-  workspace's index with the new languages. Files a newly installed plugin
+  `remove`, the next request, document open or save, or background tick sees
+  the new lockfile; the index reopens with its languages. Files a newly installed plugin
   claims are extracted then, even ones that never changed. An open editor
   document keeps the languages it was parsed with until it is saved; a
   document opened afterwards gets the new ones.
 - **Loud on a bad store.** A pin the store lacks, or whose files were edited,
-  makes the workspace answer every request with that error, naming
-  `ulsp plugin install`. `ulsp doctor` shows it as a failing `plugins` row.
+  makes every request that needs the workspace's index (definitions,
+  references, workspace symbols, `ulsp/settle`, the MCP tools that read the
+  graph) fail with that error. The syntax requests about an open document
+  (document symbols, semantic tokens, folding ranges) still answer, from the
+  official languages: that document's plugin language is plain text
+  meanwhile. The recovery is the one
+  [above](#the-store-and-working-offline): `ulsp plugin install` for a
+  missing pin, deleting the edited entry first for a modified one.
+  `ulsp doctor` shows it as a failing `plugins` row.
 
 ## Publishing a plugin
 

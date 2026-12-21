@@ -1,10 +1,10 @@
 #include "csharp_projects.hpp"
 
+#include "msbuild_items.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
 #include <array>
-#include <numeric>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -32,7 +32,7 @@ Tri pattern_matches(std::string_view dir, std::string_view pattern, std::string_
     return joined ? glob_matches(*joined, file) : Tri::no; // above the workspace: none of its files
 }
 
-/// One item operation applied to `state`, given whether the item names the thing.
+/// A Compile item operation applied to `state`, given whether the item names the file.
 Tri apply(Tri state, const ItemOp& op, Tri names) {
     if (!op.evaluable) {
         names = Tri::maybe;
@@ -40,48 +40,16 @@ Tri apply(Tri state, const ItemOp& op, Tri names) {
     if (!op.certain) {
         names = tri_min(names, Tri::maybe);
     }
-    if (op.toggle) {
-        return names == Tri::no ? state : Tri::maybe;
-    }
     return op.remove ? tri_min(state, tri_not(names)) : tri_max(state, names);
 }
 
-/// What the operations `op` names, given what one of its values names.
-template <class Match>
-Tri names_of(const ItemOp& op, const Match& match) {
-    Tri names = Tri::no;
-    for (const auto& v : op.values) {
-        names = tri_max(names, match(v));
+/// Two Using values that name the same item: maybe in another case, or for a glob.
+Tri same_using(std::string_view a, std::string_view b) {
+    if (a.find_first_of("*?") != std::string_view::npos ||
+        b.find_first_of("*?") != std::string_view::npos) {
+        return Tri::maybe;
     }
-    for (const auto& x : op.excludes) {
-        names = tri_min(names, tri_not(match(x)));
-    }
-    return names;
-}
-
-/// What a project's documents leave of one item type, in MSBuild's order: evaluated
-/// operations document by document (`defaults`, the SDK's default items, after
-/// Directory.Build.props), then the late ones (a target's, an item definition's).
-template <class Match>
-Tri items(std::span<const MsBuildDoc* const, 3> docs, std::vector<ItemOp> MsBuildDoc::*list,
-          Tri defaults, const Match& match) {
-    Tri state = Tri::no;
-    for (const bool late : {false, true}) {
-        for (std::size_t i = 0; i < docs.size(); ++i) {
-            if (i == 1 && !late) {
-                state = tri_max(state, defaults);
-            }
-            if (docs[i] == nullptr) {
-                continue;
-            }
-            for (const auto& op : (*docs[i]).*list) {
-                if (op.late == late) {
-                    state = apply(state, op, names_of(op, match));
-                }
-            }
-        }
-    }
-    return state;
+    return a == b ? Tri::yes : same_name(a, b) ? Tri::maybe : Tri::no;
 }
 
 /// A Using item's value against namespace `space`.
@@ -269,22 +237,32 @@ void CSharpProjects::index_references() {
     for (std::size_t i = 0; i < projects_.size(); ++i) {
         auto& p = projects_[i];
         // The projects an Include may name for certain: a literal path is one, looked up;
-        // a glob may be any.
+        // a glob only those under its fixed directories (a match in another case is
+        // no certain one).
         std::vector<std::size_t> named;
         for (const auto* doc : p.docs) {
             for (const auto& op : or_none(doc).references) {
-                if (op.remove || op.toggle || !op.certain || !op.evaluable) {
+                if (op.remove || op.update || !op.certain || !op.evaluable || op.does != Tri::yes) {
                     continue; // names no project for certain
                 }
                 for (const auto& v : op.values) {
-                    if (v.find_first_of("*?") != std::string::npos) {
-                        named.resize(projects_.size());
-                        std::iota(named.begin(), named.end(), std::size_t{0});
-                        break;
-                    }
                     const auto joined = paths::join(p.dir, v);
-                    if (const auto it = joined ? by_path.find(*joined) : by_path.end();
-                        it != by_path.end()) {
+                    if (!joined) {
+                        continue; // above the workspace
+                    }
+                    const auto wild = joined->find_first_of("*?");
+                    if (wild == std::string::npos) {
+                        if (const auto it = by_path.find(*joined); it != by_path.end()) {
+                            named.push_back(it->second);
+                        }
+                        continue;
+                    }
+                    const auto slash = joined->rfind('/', wild);
+                    const auto fixed = slash == std::string::npos
+                                           ? std::string_view{}
+                                           : std::string_view(*joined).substr(0, slash + 1);
+                    for (auto it = by_path.lower_bound(fixed);
+                         it != by_path.end() && it->first.starts_with(fixed); ++it) {
                         named.push_back(it->second);
                     }
                 }
@@ -316,8 +294,14 @@ Tri CSharpProjects::member(const Project& p, std::string_view file) const {
     if (std::ranges::any_of(p.docs, [](const auto* d) { return d != nullptr && d->opaque; })) {
         return Tri::maybe; // an import may compile any file, or remove any
     }
-    return items(p.docs, &MsBuildDoc::compile, default_item(p, file),
-                 [&](std::string_view v) { return pattern_matches(p.dir, v, file); });
+    const Tri defaults = default_item(p, file);
+    const auto match = [&](std::string_view v, std::string_view f) {
+        return pattern_matches(p.dir, v, f);
+    };
+    return Items(
+               p.docs, &MsBuildDoc::compile, [&](std::string_view) { return defaults; }, match,
+               match)
+        .does(file);
 }
 
 Tri CSharpProjects::default_item(const Project& p, std::string_view file) const {
@@ -400,16 +384,32 @@ Tri CSharpProjects::usings(const Project& p, std::string_view space) const {
     if (std::ranges::any_of(p.docs, [](const auto* d) { return d != nullptr && d->opaque; })) {
         return Tri::maybe;
     }
-    return items(p.docs, &MsBuildDoc::usings, implicit_using(p, space),
-                 [&](std::string_view v) { return names_space(v, space); });
+    return Items(
+               p.docs, &MsBuildDoc::usings,
+               [&](std::string_view q) { return implicit_using(p, q); }, names_space, same_using)
+        .does(space);
 }
 
 Tri CSharpProjects::references(const Project& p, std::string_view path) const {
     if (std::ranges::any_of(p.docs, [](const auto* d) { return d != nullptr && d->opaque; })) {
         return Tri::maybe;
     }
-    return items(p.docs, &MsBuildDoc::references, Tri::no,
-                 [&](std::string_view v) { return pattern_matches(p.dir, v, path); });
+    const auto match = [&](std::string_view v, std::string_view q) {
+        return pattern_matches(p.dir, v, q);
+    };
+    // An update's value, relative to the project, against an Include's.
+    const auto same = [&](std::string_view v, std::string_view u) {
+        const auto joined = paths::join(p.dir, u);
+        return u.find_first_of("*?") != std::string_view::npos || u.starts_with('/') ||
+                       (u.size() > 1 && u[1] == ':')
+                   ? Tri::maybe
+               : joined ? match(v, *joined)
+                        : Tri::no;
+    };
+    return Items(
+               p.docs, &MsBuildDoc::references, [](std::string_view) { return Tri::no; }, match,
+               same)
+        .does(path);
 }
 
 bool CSharpProjects::sees(const Project& p, std::string_view declared_in, bool internal) const {

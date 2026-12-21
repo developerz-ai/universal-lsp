@@ -85,6 +85,12 @@ bool shapes(const XmlElement& item, bool is_using) {
                                [&](std::string_view m) { return metadata(item, m).present; });
 }
 
+/// `global using static N.C;`, or perhaps: Static true, or not known.
+bool may_be_static(const XmlElement& item) {
+    const auto stat = metadata(item, "Static");
+    return stat.present && (!stat.known || same_name(stat.value, "true"));
+}
+
 class DocReader {
 public:
     explicit DocReader(MsBuildDoc& doc) : doc_(doc) {}
@@ -146,16 +152,24 @@ private:
                                                      : nullptr;
     }
 
-    /// `<ItemDefinitionGroup><Using><Alias>`: a default for every item of the type,
-    /// wherever it is written: what any of them does is not known.
+    /// `<ItemDefinitionGroup><Using><Alias>`: a default for every item of the type that
+    /// does not set its own, wherever it is written: an update of every item, that may
+    /// turn off what it does, or make a Using static. One that does neither is none.
     void definition(const XmlElement& d) {
         auto* into = ops(d.name);
-        if (into != nullptr && into != &doc_.compile && shapes(d, into == &doc_.usings)) {
-            ItemOp op;
-            op.remove = true;
-            op.certain = false;
-            op.evaluable = false;
-            op.late = true;
+        if (into == nullptr || into == &doc_.compile) {
+            return;
+        }
+        const bool is_using = into == &doc_.usings;
+        ItemOp op;
+        op.update = true;
+        op.certain = false;
+        op.evaluable = false;
+        op.late = true;
+        // An item's own metadata wins: a default turns none back on.
+        op.does = Tri::no;
+        op.names_any = is_using && may_be_static(d);
+        if (plain(d, is_using) != Tri::yes || op.names_any) {
             into->push_back(std::move(op));
         }
     }
@@ -172,16 +186,17 @@ private:
         op.certain = certain && !in_target;
         if (!item.has_attr("Include") && !item.has_attr("Remove")) {
             // Update: changes metadata, not which items there are, but a Using's or a
-            // ProjectReference's may change what the item does: off (an alias set), or
-            // on too (an alias cleared, on an item an Include's alias left out).
+            // ProjectReference's may change what the item does: off (an alias set), on
+            // (an alias cleared, on an item an Include's alias left out), or static.
             if (into == &doc_.compile || !item.has_attr("Update") || !shapes(item, is_using)) {
                 return;
             }
-            op.toggle = plain(item, is_using) != Tri::no;
-            op.remove = !op.toggle;
-            op.certain = false;
+            op.update = true;
+            op.certain = false; // what it leaves is never claimed for certain
             op.values = msbuild_list(item.attr("Update"));
             op.evaluable = !in_target && msbuild_literal(item.attr("Update"));
+            op.does = plain(item, is_using);
+            op.names_any = is_using && may_be_static(item);
             into->push_back(std::move(op));
             return;
         }
@@ -191,16 +206,8 @@ private:
         op.excludes = msbuild_list(item.attr("Exclude"));
         op.evaluable = !in_target && msbuild_literal(list) && msbuild_literal(item.attr("Exclude"));
         if (!op.remove && into != &doc_.compile) {
-            const auto does = plain(item, is_using);
-            if (does == Tri::no) {
-                return;
-            }
-            op.certain = op.certain && does == Tri::yes;
-            // `global using static N.C;`: C's extensions, of N or not: not modelled.
-            const auto stat = metadata(item, "Static");
-            if (is_using && stat.present && (!stat.known || same_name(stat.value, "true"))) {
-                op.evaluable = false;
-            }
+            op.does = plain(item, is_using);
+            op.names_any = is_using && may_be_static(item);
         }
         into->push_back(std::move(op));
     }

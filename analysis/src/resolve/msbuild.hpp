@@ -32,10 +32,13 @@ constexpr Tri tri_not(Tri a) noexcept {
 }
 
 /// `<Compile Include=... Exclude=...>`, `<Compile Remove=...>`, `<Using Include=...>`,
-/// `<ProjectReference Include=...>`.
+/// `<Using Update=...>`, `<ProjectReference Include=...>`, an item definition.
 struct ItemOp {
     bool remove = false;
-    /// The Include (or Remove) list split at ';', trimmed, `\` written as `/`.
+    /// Changes the metadata of the items it names that exist before it, never which
+    /// items there are: an Update, an item definition (of every item: no values).
+    bool update = false;
+    /// The Include (Remove, Update) list split at ';', trimmed, `\` written as `/`.
     std::vector<std::string> values;
     std::vector<std::string> excludes;
     /// No Condition on it or on anything around it.
@@ -45,9 +48,13 @@ struct ItemOp {
     /// Acts after every evaluated item, in any document: a target's (it runs at build
     /// time), an item definition's (it holds for every item of the type).
     bool late = false;
-    /// An Update that may turn on, not only off, what it names (it may clear an alias
-    /// an Include set): which items it reaches is not modelled, so they are maybe.
-    bool toggle = false;
+    /// Whether its items do what is modelled (a Using puts its namespace in scope, a
+    /// ProjectReference references the assembly): no for an alias, maybe when the
+    /// metadata deciding it is not known. An update's: what it leaves them doing.
+    Tri does = Tri::yes;
+    /// A Using that is (or may be made) static: `global using static N.C;` brings C's
+    /// extensions, of N or not: it may put any namespace in scope.
+    bool names_any = false;
 };
 
 struct PropertySet {
@@ -63,14 +70,10 @@ struct MsBuildDoc {
     bool opaque = false;
     std::vector<PropertySet> properties;
     std::vector<ItemOp> compile;
-    /// Using items that put a namespace in scope: an alias's are left out, one whose
-    /// Alias is not known is not certain, a static one's (not modelled, or not known
-    /// to be static) is not evaluable; an Update that sets an alias is an uncertain
-    /// Remove of what it names, one that may clear it a toggle, an item definition
-    /// that may set either an unevaluable Remove.
+    /// Using items, aliased or not (`does`), and the updates of their Alias or Static.
     std::vector<ItemOp> usings;
-    /// ProjectReference items that reference the project's assembly: one that may not
-    /// (ReferenceOutputAssembly, Aliases set) is not certain, as a Using's above.
+    /// ProjectReference items, and the updates of their ReferenceOutputAssembly or
+    /// Aliases (`does`: an assembly not referenced, or under an extern alias).
     std::vector<ItemOp> references;
 };
 

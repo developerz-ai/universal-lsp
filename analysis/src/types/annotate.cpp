@@ -1,6 +1,9 @@
 #include "analysis/types/annotate.hpp"
 
+#include "analysis/parse/ts_handles.hpp"
+
 #include <algorithm>
+#include <vector>
 
 namespace ulsp::analysis::types {
 namespace {
@@ -9,9 +12,55 @@ std::uint64_t key(extract::Span s) {
     return (std::uint64_t{s.begin} << 32U) | s.end;
 }
 
+/// The comments (extras of the grammar) of a tree, outermost only, in order:
+/// listed in one walk the first time asked, then found by a binary search. A
+/// lookup from the root per access passed every earlier declaration: N^2 for a
+/// file of N.
+class Comments {
+public:
+    explicit Comments(TSNode root) : root_(root) {}
+
+    /// The end of the comment holding byte `at`, or `at` when none does.
+    std::uint32_t skip(std::uint32_t at) {
+        if (!listed_) {
+            list();
+        }
+        auto it = std::ranges::upper_bound(spans_, at, {}, &extract::Span::begin);
+        if (it == spans_.begin()) {
+            return at;
+        }
+        --it;
+        return at < it->end ? it->end : at;
+    }
+
+private:
+    void list() {
+        listed_ = true;
+        parse::TreeCursor cursor(root_);
+        for (;;) {
+            const TSNode node = cursor.node();
+            if (ts_node_is_extra(node)) {
+                spans_.push_back(
+                    {.begin = ts_node_start_byte(node), .end = ts_node_end_byte(node)});
+            } else if (ts_tree_cursor_goto_first_child(cursor.get())) {
+                continue;
+            }
+            while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
+                if (!ts_tree_cursor_goto_parent(cursor.get())) {
+                    return;
+                }
+            }
+        }
+    }
+
+    TSNode root_;
+    bool listed_ = false;
+    std::vector<extract::Span> spans_;
+};
+
 /// The first byte from `from` on that is no blank, none of `skip` and in no
-/// comment (an extra of the grammar), or the end of `source`.
-std::size_t next_token(TSNode root, std::string_view source, std::size_t from,
+/// comment, or the end of `source`.
+std::size_t next_token(Comments& comments, std::string_view source, std::size_t from,
                        std::string_view skip) {
     std::size_t at = from;
     while (at < source.size()) {
@@ -21,12 +70,11 @@ std::size_t next_token(TSNode root, std::string_view source, std::size_t from,
             ++at;
             continue;
         }
-        const auto i = static_cast<std::uint32_t>(at);
-        const TSNode leaf = ts_node_descendant_for_byte_range(root, i, i + 1);
-        if (ts_node_is_null(leaf) || !ts_node_is_extra(leaf) || ts_node_end_byte(leaf) <= i) {
+        const auto past = comments.skip(static_cast<std::uint32_t>(at));
+        if (past == at) {
             return at;
         }
-        at = ts_node_end_byte(leaf);
+        at = past;
     }
     return at;
 }
@@ -67,7 +115,7 @@ bool changes_in_place(const TypeRules& rules, std::string_view type, std::string
 /// call's receiver has that type, the receiver is that very member read (the same
 /// term, not a copy of it in a variable), and only `.`, `?`, `!` or comments
 /// stand between the two names. No type of the file shares the value type's name.
-void mutations(const FileTypes& types, extract::FileFacts& facts, TSNode root,
+void mutations(const FileTypes& types, extract::FileFacts& facts, Comments& comments,
                std::string_view source, const StringMap<bool>& shadowed) {
     if (types.rules().mutating.empty()) {
         return;
@@ -104,7 +152,7 @@ void mutations(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         if (member == members.end() || member->second->span.end > call.begin) {
             continue;
         }
-        if (next_token(root, source, member->second->span.end, ".?!") != call.begin) {
+        if (next_token(comments, source, member->second->span.end, ".?!") != call.begin) {
             continue;
         }
         if (const auto read = reads.find(key(member->second->span)); read != reads.end()) {
@@ -118,7 +166,7 @@ void mutations(const FileTypes& types, extract::FileFacts& facts, TSNode root,
 /// written. A class of another file is no type this file tells from a struct, so
 /// that write stays (facts.scm: arrays and dictionaries are values), and so does
 /// one of a class named as a value type is (`class Array` beside `[Int]`).
-void reference_subscripts(const FileTypes& types, extract::FileFacts& facts, TSNode root,
+void reference_subscripts(const FileTypes& types, extract::FileFacts& facts, Comments& comments,
                           std::string_view source, const StringMap<bool>& shadowed) {
     StringMap<bool> classes;
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
@@ -143,7 +191,7 @@ void reference_subscripts(const FileTypes& types, extract::FileFacts& facts, TSN
         if (refs.context[r] != extract::RefContext::write) {
             continue;
         }
-        const auto after = next_token(root, source, span.end, "?!");
+        const auto after = next_token(comments, source, span.end, "?!");
         if (after == source.size() || source[after] != '[') {
             continue;
         }
@@ -225,8 +273,9 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         }
     }
     const auto shadowed = shadowed_values(types.rules(), facts);
-    mutations(types, facts, root, source, shadowed);
-    reference_subscripts(types, facts, root, source, shadowed);
+    Comments comments(root);
+    mutations(types, facts, comments, source, shadowed);
+    reference_subscripts(types, facts, comments, source, shadowed);
 }
 
 } // namespace ulsp::analysis::types

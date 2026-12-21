@@ -38,6 +38,8 @@ TSNode __real_ts_node_next_sibling(TSNode node);
 TSNode __real_ts_node_prev_sibling(TSNode node);
 TSNode __real_ts_node_next_named_sibling(TSNode node);
 TSNode __real_ts_node_prev_named_sibling(TSNode node);
+TSNode __real_ts_node_descendant_for_byte_range(TSNode node, std::uint32_t begin,
+                                                std::uint32_t end);
 bool __real_ts_tree_cursor_goto_first_child(TSTreeCursor* cursor);
 bool __real_ts_tree_cursor_goto_next_sibling(TSTreeCursor* cursor);
 
@@ -91,6 +93,24 @@ std::uint64_t sibling_cost(TSNode node) {
     return (ts_node_is_null(parent) ? 0 : ts_node_child_count(parent)) + 1;
 }
 
+/// A descent from `node` to the smallest node holding [begin, end) scans each
+/// level's children from the first: charged every child it passes.
+std::uint64_t descent_cost(TSNode node, std::uint32_t begin, std::uint32_t end) {
+    std::uint64_t cost = 1;
+    TSTreeCursor cursor = ts_tree_cursor_new(node);
+    bool inside = true;
+    while (inside && __real_ts_tree_cursor_goto_first_child(&cursor)) {
+        inside = false;
+        do {
+            ++cost;
+            const TSNode child = ts_tree_cursor_current_node(&cursor);
+            inside = __real_ts_node_start_byte(child) <= begin && end <= ts_node_end_byte(child);
+        } while (!inside && __real_ts_tree_cursor_goto_next_sibling(&cursor));
+    }
+    ts_tree_cursor_delete(&cursor);
+    return cost;
+}
+
 } // namespace
 
 extern "C" {
@@ -112,6 +132,12 @@ TSNode __wrap_ts_node_next_named_sibling(TSNode node) {
 TSNode __wrap_ts_node_prev_named_sibling(TSNode node) {
     g_reads.walk_steps += sibling_cost(node);
     return __real_ts_node_prev_named_sibling(node);
+}
+
+TSNode __wrap_ts_node_descendant_for_byte_range(TSNode node, std::uint32_t begin,
+                                                std::uint32_t end) {
+    g_reads.walk_steps += descent_cost(node, begin, end);
+    return __real_ts_node_descendant_for_byte_range(node, begin, end);
 }
 
 bool __wrap_ts_tree_cursor_goto_first_child(TSTreeCursor* cursor) {

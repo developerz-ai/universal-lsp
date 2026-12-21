@@ -216,13 +216,13 @@ ulsp_add_test(analysis_rooted_patterns_test
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     ulsp_add_test(analysis_work_test
         SOURCES sibling_runs_work_test.cpp scope_walks_work_test.cpp types/work_test.cpp
-                tree_reads.cpp allocations.cpp
+                annotate_work_test.cpp tree_reads.cpp allocations.cpp
         LINK    ulsp::analysis)
     foreach(_read ts_node_child ts_node_named_child ts_node_field_name_for_child
             ts_node_field_name_for_named_child ts_node_start_byte ts_node_child_by_field_id
             ts_node_child_by_field_name ts_node_parent ts_node_next_sibling ts_node_prev_sibling
             ts_node_next_named_sibling ts_node_prev_named_sibling
-            ts_tree_cursor_goto_first_child ts_tree_cursor_goto_next_sibling)
+            ts_node_descendant_for_byte_range ts_tree_cursor_goto_first_child ts_tree_cursor_goto_next_sibling)
         target_link_options(analysis_work_test PRIVATE -Wl,--wrap=${_read})
     endforeach()
 endif()

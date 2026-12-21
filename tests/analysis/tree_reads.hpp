@@ -20,7 +20,8 @@ struct TreeReads {
     std::uint64_t start_reads = 0;
     /// Every other way to a node: a cursor step is one; a field lookup scans
     /// the node's children, a sibling or a parent its parent's (charged the
-    /// count, an upper bound). Read per child of a wide node, it is quadratic.
+    /// count, an upper bound); a descent to a byte range every child it passes
+    /// on each level. Read per child of a wide node, it is quadratic.
     std::uint64_t walk_steps = 0;
 
     std::uint64_t steps() const noexcept { return index_steps + walk_steps; }

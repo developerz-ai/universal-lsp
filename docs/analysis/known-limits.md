@@ -39,6 +39,28 @@ the behaviour changes, so that change updates it and this page.
   Repo.create()` gives `made` no type, so `made.cached().put()` stays a candidate set.
   Pinned: `PinnedAPythonClassmethodOfAnImportedClassTypesNothing`.
 
+## Writes
+
+- **Swift: a mutating call on a property is a write only where the standard
+  library's value type is proven.** `self.lines.append(l)` writes `lines` when
+  Tier 3 proves the receiver an `Array`, `Set`, `Dictionary<K, V>` or `String`
+  and the plugin's `types.mutating` lists the method (`types/annotate.cpp`). A
+  workspace struct's `mutating func` is not told from another (no modifier says
+  it), a `[K: V]` has no type the engine knows, and a bare `lines.append(l)` has
+  no reference to mark: each is a read, or no edge. An extension that gives one
+  of those types a non-mutating method of a listed name (`func append(to:)`)
+  would be taken as mutating. Pinned: `AWorkspaceMutatingMethodIsARead`,
+  `AnUnprovenCallLeavesTheRead`, `resolve_swift_values_test.cpp`.
+- **Swift: a subscript assignment writes the property whatever its type.**
+  `self.cache["a"] = 1` is taken as a write of `cache` (arrays and dictionaries
+  are values: `queries/facts.scm`); the query cannot see the declared type, so a
+  property of a class with a subscript setter is said to be written too. Pinned:
+  `ASubscriptOfAClassTypedPropertyIsAWrite`.
+- **No value-type element writes elsewhere.** PHP's are writes (arrays are
+  values). Go, Rust, C and C++ record no field reads or writes at all; in C#,
+  Java, Kotlin, JavaScript, Python and Ruby an element write goes through a
+  reference and writes no field.
+
 ## Speed
 
 - **A range request runs the locals and injection queries over the whole

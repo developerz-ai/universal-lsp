@@ -121,6 +121,42 @@ return {
     open_classes = true,
     static_receivers = true,
     bare_members = true,
+    -- Values a method changes in place: `self.lines.append(l)` writes `lines`.
+    -- Only names no non-mutating overload of the standard library or
+    -- Foundation shares (`String.write(to:)` is not, so `write` is left out). A
+    -- `[K: V]` is of no known type, so only a `Dictionary<K, V>` is one.
+    mutating = {
+      {
+        type = "Array",
+        methods = {
+          "append", "insert", "remove", "removeFirst", "removeLast", "removeAll",
+          "removeSubrange", "replaceSubrange", "popLast", "reserveCapacity", "sort",
+          "reverse", "shuffle", "swapAt", "partition",
+        },
+      },
+      {
+        type = "Set",
+        methods = {
+          "insert", "remove", "removeFirst", "removeAll", "update", "popFirst",
+          "formUnion", "formIntersection", "formSymmetricDifference", "subtract",
+          "reserveCapacity",
+        },
+      },
+      {
+        type = "Dictionary",
+        methods = {
+          "updateValue", "removeValue", "removeAll", "merge", "remove", "popFirst",
+          "reserveCapacity",
+        },
+      },
+      {
+        type = "String",
+        methods = {
+          "append", "insert", "remove", "removeFirst", "removeLast", "removeAll",
+          "removeSubrange", "replaceSubrange", "popLast", "reserveCapacity",
+        },
+      },
+    },
     nodes = {
       { node = "nil_literal", role = "literal", type = "nil" },
       { node = "simple_identifier", role = "identifier" },

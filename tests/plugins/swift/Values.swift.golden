@@ -1,0 +1,61 @@
+## outline
+L3 class Log
+L4 func append
+L7 struct Order
+L8 var lines
+L9 var totals
+L10 var grid
+L11 var tags
+L12 var log
+L14 func add
+L24 func count
+
+## facts
+language swift
+def class Log @3:1-5:2 name@3:13-3:16 mods=final sig="final class Log"
+  def method Log.append @4:5-4:35 name@4:10-4:16 sig="func append(_ text: String)"
+def type Order @7:1-29:2 name@7:8-7:13 sig="struct Order"
+  def field Order.lines @8:5-8:26 name@8:9-8:14 type=Array sig="var lines: [Int] = []"
+  def field Order.totals @9:5-9:36 name@9:9-9:15 sig="var totals: [String: Int] = [:]"
+  def field Order.grid @10:5-10:27 name@10:9-10:13 type=Array sig="var grid: [[Int]] = []"
+  def field Order.tags @11:5-11:31 name@11:9-11:13 type=Set sig="var tags: Set<String> = []"
+  def field Order.log @12:5-12:20 name@12:9-12:12 type=Log sig="var log = Log()"
+  def method Order.add @14:5-22:6 name@14:19-14:22 sig="mutating func add(_ l: Int)"
+  def method Order.count @24:5-28:6 name@24:10-24:15 type=Int sig="func count() -> Int"
+ref type String @4:25-4:31 in=Log.append
+ref type Int @8:17-8:20 in=Order.lines
+ref type String @9:18-9:24 in=Order.totals
+ref type Int @9:26-9:29 in=Order.totals
+ref type Int @10:17-10:20 in=Order.grid
+ref type Set @11:15-11:18 in=Order.tags
+ref type String @11:19-11:25 in=Order.tags
+ref call Log @12:15-12:18 in=Order.log
+ref type Int @14:28-14:31 in=Order.add
+ref write lines @15:14-15:19 in=Order.add recv=self rtype=Order
+ref write totals @16:14-16:20 in=Order.add recv=self rtype=Order
+ref write grid @17:14-17:18 in=Order.add recv=self rtype=Order
+ref write lines @18:9-18:14 in=Order.add
+ref write lines @19:14-19:19 in=Order.add recv=self rtype=Order
+ref call append @19:20-19:26 in=Order.add recv=lines rtype=Array
+ref write tags @20:14-20:18 in=Order.add recv=self rtype=Order
+ref call insert @20:19-20:25 in=Order.add recv=tags rtype=Set
+ref read log @21:14-21:17 in=Order.add recv=self rtype=Order
+ref call append @21:18-21:24 in=Order.add recv=log rtype=Log
+ref type Int @24:21-24:24 in=Order.count
+ref read lines @25:25-25:30 in=Order.count recv=self rtype=Order
+bind text: String in=Log.append
+bind String: Int in=Order
+bind tags: Set in=Order
+bind log: Log in=Order
+bind l: Int in=Order.add
+
+## edges
+Values.swift:Order.add -calls[resolved]-> Values.swift:Log.append
+Values.swift:Order.add -calls_candidate[heuristic of 1]-> Values.swift:Log.append
+Values.swift:Order.add -reads[resolved]-> Values.swift:Order.log
+Values.swift:Order.add -writes[resolved]-> Values.swift:Order.grid
+Values.swift:Order.add -writes[resolved]-> Values.swift:Order.lines
+Values.swift:Order.add -writes[resolved]-> Values.swift:Order.tags
+Values.swift:Order.add -writes[resolved]-> Values.swift:Order.totals
+Values.swift:Order.count -reads[resolved]-> Values.swift:Order.lines
+Values.swift:Order.log -calls[resolved]-> Values.swift:Log

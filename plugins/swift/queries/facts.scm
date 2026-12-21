@@ -94,3 +94,20 @@
   target: (directly_assignable_expression
     (navigation_expression
       suffix: (navigation_suffix suffix: (simple_identifier) @name)))) @reference.write
+; Arrays and dictionaries are values: writing an element writes the property
+; (`self.lines[0] = l`, `o.totals["a"] += l`, `self.grid[0][1] = l`). A
+; subscript and a call are one node; only a subscript (`[`) can be assigned.
+(assignment
+  target: (directly_assignable_expression
+    [
+      (call_expression
+        . (navigation_expression
+            suffix: (navigation_suffix suffix: (simple_identifier) @name))
+        . (call_suffix (value_arguments "[")) .)
+      (call_expression
+        . (call_expression
+            . (navigation_expression
+                suffix: (navigation_suffix suffix: (simple_identifier) @name))
+            . (call_suffix (value_arguments "[")) .)
+        . (call_suffix (value_arguments "[")) .)
+    ])) @reference.write

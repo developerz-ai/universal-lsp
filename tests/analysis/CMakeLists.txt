@@ -111,6 +111,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_ruby_constants_test.cpp
             resolve_inherited_test.cpp resolve_swift_test.cpp resolve_csharp_test.cpp
             resolve_csharp_records_test.cpp resolve_member_access_test.cpp
+            resolve_swift_values_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp locals_test.cpp
             resolve_implicit_self_test.cpp
             language_names_test.cpp known_limits_test.cpp resolve_member_or_else_test.cpp

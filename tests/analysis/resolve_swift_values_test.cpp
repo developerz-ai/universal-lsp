@@ -1,0 +1,111 @@
+// Swift value types (#394): writing an element of an array or dictionary
+// property writes the property, and so does a mutating call on one.
+#include "project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using Files = std::map<std::string, std::string>;
+
+std::string edges(const Files& files) {
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g, files);
+    return test::reference_edges(g);
+}
+
+void expect(const std::string& found, const std::string& line) {
+    EXPECT_NE(found.find(line + "\n"), std::string::npos) << line << "\n in\n" << found;
+}
+
+void expect_no(const std::string& found, const std::string& part) {
+    EXPECT_EQ(found.find(part), std::string::npos) << part << "\n in\n" << found;
+}
+
+// Swift arrays and dictionaries are values: writing an element writes the
+// property, `+=` too. A local of the name is written, no property.
+TEST(SwiftValues, ASwiftPropertyIsWrittenThroughASubscript) {
+    const auto found = edges(
+        {{"a.swift", "struct Order {\n  var lines: [Int] = []\n  var totals: [String: Int] = [:]\n"
+                     "  var grid: [[Int]] = []\n"
+                     "  mutating func add(_ l: Int) {\n    self.lines[0] = l\n"
+                     "    self.totals[\"a\"] += l\n    self.grid[0][1] = l\n  }\n"
+                     "  mutating func bare(_ l: Int) {\n    lines[0] = l\n    totals[\"b\"] = l\n"
+                     "    grid[0][1] = l\n  }\n"
+                     "  func local() {\n    var lines = [1]\n    lines[0] = 2\n  }\n}\n"
+                     "final class Box {\n  var order = Order()\n  func go() { self.order.lines[0] "
+                     "= 1 }\n}\n"}});
+    for (const std::string method : {"add", "bare"}) {
+        for (const std::string member : {"lines", "totals", "grid"}) {
+            expect(found,
+                   "a.swift:Order." + method + " -writes[resolved]-> a.swift:Order." + member);
+        }
+    }
+    expect(found, "a.swift:Box.go -writes[resolved]-> a.swift:Order.lines");
+    expect_no(found, "a.swift:Order.local -");
+}
+
+// A method that changes a value in place (plugin.lua `mutating`), called on a
+// property the type engine proves of that type, writes the property.
+TEST(SwiftValues, AMutatingCallOnAValueTypedPropertyWritesIt) {
+    const auto found =
+        edges({{"a.swift",
+                "struct Order {\n  var lines: [Int] = []\n  var tags: Set<String> = []\n"
+                "  var name: String = \"\"\n  var byId: Dictionary<String, Int> = [:]\n"
+                "  var maybe: [Int]? = nil\n"
+                "  mutating func add(_ l: Int) {\n    self.lines.append(l)\n"
+                "    self.tags.insert(\"a\")\n    self.name.append(\"x\")\n"
+                "    self.byId.updateValue(1, forKey: \"a\")\n    self.maybe?.removeAll()\n  }\n"
+                "  func look() -> Bool { self.lines.contains(1) }\n}\n"
+                "final class Box {\n  var order = Order()\n  func go() { self.order.lines.sort() "
+                "}\n}\n"}});
+    for (const std::string member : {"lines", "tags", "name", "byId", "maybe"}) {
+        expect(found, "a.swift:Order.add -writes[resolved]-> a.swift:Order." + member);
+    }
+    expect(found, "a.swift:Box.go -writes[resolved]-> a.swift:Order.lines");
+    expect(found, "a.swift:Order.look -reads[resolved]-> a.swift:Order.lines");
+    expect_no(found, "a.swift:Order.look -writes");
+}
+
+// Unproven, a read stays a read: a copy in a variable, a method of a class, a
+// `[K: V]` (no type the engine knows), a name no `mutating` row lists.
+TEST(SwiftValues, AnUnprovenCallLeavesTheRead) {
+    const auto found = edges(
+        {{"a.swift", "final class Log { func append(_ s: String) {} }\n"
+                     "struct Holder {\n  var lines: [Int] = []\n  var log = Log()\n"
+                     "  var loose: [String: Int] = [:]\n"
+                     "  mutating func go() {\n    var copy = self.lines\n    copy.append(1)\n"
+                     "    self.log.append(\"a\")\n    self.loose.updateValue(1, forKey: \"a\")\n"
+                     "    _ = self.lines.filter { $0 > 1 }\n  }\n}\n"}});
+    for (const std::string member : {"lines", "log", "loose"}) {
+        expect(found, "a.swift:Holder.go -reads[resolved]-> a.swift:Holder." + member);
+    }
+    expect_no(found, "a.swift:Holder.go -writes");
+}
+
+// Known limit (docs/analysis/known-limits.md): a workspace struct's `mutating
+// func` is not told from another, so calling one on a property is a read of it.
+TEST(SwiftValues, AWorkspaceMutatingMethodIsARead) {
+    const auto found =
+        edges({{"a.swift", "struct Counter {\n  var n = 0\n  mutating func bump() { n += 1 }\n}\n"
+                           "struct Tally {\n  var c = Counter()\n"
+                           "  mutating func go() { self.c.bump() }\n}\n"}});
+    expect(found, "a.swift:Tally.go -reads[resolved]-> a.swift:Tally.c");
+    expect_no(found, "a.swift:Tally.go -writes");
+}
+
+// Known limit (docs/analysis/known-limits.md): the query cannot see a property's
+// type, so a subscript set on a class instance is taken as a write of it too.
+TEST(SwiftValues, ASubscriptOfAClassTypedPropertyIsAWrite) {
+    const auto found = edges({{"a.swift", "final class Cache {\n  subscript(k: String) -> Int {\n"
+                                          "    get { 0 }\n    set {}\n  }\n}\n"
+                                          "struct Holder {\n  let cache = Cache()\n"
+                                          "  func go() { self.cache[\"a\"] = 1 }\n}\n"}});
+    expect(found, "a.swift:Holder.go -writes[resolved]-> a.swift:Holder.cache");
+}
+
+} // namespace

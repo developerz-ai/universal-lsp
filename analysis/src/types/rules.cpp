@@ -58,6 +58,9 @@ TypeRules from_plugin(const plugin::TypeRuleTables& tables) {
     for (const auto& m : tables.metatables) {
         out.metatables.push_back({.call = m.call, .argument = m.argument});
     }
+    for (const auto& m : tables.mutating) {
+        out.mutating.push_back({.type = m.type, .methods = m.methods});
+    }
     for (const auto& n : tables.nodes) {
         out.nodes.push_back({.node = n.node,
                              .role = parse<Role>(plugin::type_role_names, n.role, "role"),
@@ -160,6 +163,14 @@ std::string fingerprint(const TypeRules& rules) {
         add(a.call);
         add(a.prefix);
         add(std::to_string((a.reads ? 1 : 0) | (a.writes ? 2 : 0)));
+    }
+    // Last, and only when there are some: a language without them hashes what it did.
+    if (!rules.mutating.empty()) {
+        add(std::to_string(rules.mutating.size()));
+        for (const auto& m : rules.mutating) {
+            add(m.type);
+            add_all(m.methods);
+        }
     }
     return out;
 }

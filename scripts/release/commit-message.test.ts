@@ -39,3 +39,15 @@ it('splits where a paragraph opens with a type, and keeps nested commits apart',
     releaseMessages('feat: a', 'x\nBEGIN_NESTED_COMMIT\nfix: n\nEND_NESTED_COMMIT\ny'),
   ).toEqual(['feat: a\n\nx\n\ny', '\nfix: n\n']);
 });
+
+// release-please 17.6.0's splitMessages splits on `type(scope)?: ` only: a paragraph opening
+// with `fix!:` or `fix(api)!:` stays in the body of the commit before it. So does it here;
+// splitting it off would validate a message release-please never parses.
+it('keeps a breaking header in the body before it, as release-please does', () => {
+  expect(releaseMessages('feat: first', 'Notes.\n\nfix(api)!: remove a field')).toEqual([
+    'feat: first\n\nNotes.\n\nfix(api)!: remove a field',
+  ]);
+  expect(releaseMessages('feat: first', 'Notes.\n\nfix!: remove a field')).toEqual([
+    'feat: first\n\nNotes.\n\nfix!: remove a field',
+  ]);
+});

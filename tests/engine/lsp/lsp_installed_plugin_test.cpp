@@ -149,7 +149,10 @@ TEST_F(LspInstalledPlugin, AnInstalledLanguageAnswersAndFollowsTheLockfile) {
     // follow is a document. The workspace is evicted first: an evicted host runs
     // no thread, so no settle and no idle tick can see the new lockfile before
     // the document's own language detection does.
-    const auto host = registry_->find(fs::canonical(repo()));
+    std::shared_ptr<session::WorkspaceHost> host;
+    if (registry_) {
+        host = registry_->find(fs::canonical(repo()));
+    }
     ASSERT_NE(host, nullptr);
     host->evict().get();
     ASSERT_EQ(host->status().state, session::HostState::evicted);

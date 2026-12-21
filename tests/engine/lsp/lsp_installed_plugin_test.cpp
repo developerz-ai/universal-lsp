@@ -146,7 +146,13 @@ TEST_F(LspInstalledPlugin, AnInstalledLanguageAnswersAndFollowsTheLockfile) {
     EXPECT_TRUE(symbols(before).empty());
 
     // ulsp.lock moves to v2 under the running session, and the first thing to
-    // follow is a document: no settle, no background tick before it.
+    // follow is a document. The workspace is evicted first: an evicted host runs
+    // no thread, so no settle and no idle tick can see the new lockfile before
+    // the document's own language detection does.
+    const auto host = registry_->find(fs::canonical(repo()));
+    ASSERT_NE(host, nullptr);
+    host->evict().get();
+    ASSERT_EQ(host->status().state, session::HostState::evicted);
     ASSERT_NE(install("v2").find("toy-lang"), std::string::npos);
     const std::string after = uri("after.tl");
     open(after, "function late() end\n");

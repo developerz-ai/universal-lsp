@@ -8,14 +8,14 @@ src/Program.cs:Acme.Program.Main -calls[resolved]-> src/Program.cs:Acme.Program.
 src/Program.cs:Acme.Program.Main -calls[resolved]-> src/Shapes/Circle.cs:Acme.Shapes.Circle.Area
 src/Program.cs:Acme.Program.Main -calls[resolved]-> src/Shapes/ShapeExtensions.cs:Acme.Shapes.ShapeExtensions.Doubled
 src/Program.cs:Acme.Program.Main -instantiates[resolved]-> src/Shapes/Circle.cs:Acme.Shapes.Circle
-src/Program.cs:Acme.Program.Main -reads[resolved]-> src/Program.cs:Acme.Helper
+src/Program.cs:Acme.Program.Main -references[resolved]-> src/Program.cs:Acme.Helper
 src/Program.cs:Acme.Program.Main -references[resolved]-> src/Shapes/Circle.cs:Acme.Shapes.Circle
 src/Shapes/Circle.cs:Acme.Shapes.Circle -extends[resolved]-> src/Shapes/IShape.cs:Acme.Shapes.IShape
 src/Shapes/Circle.cs:Acme.Shapes.Circle.Area -calls[resolved]-> src/Shapes/Circle.cs:Acme.Shapes.Circle.Scale
 src/Shapes/Circle.cs:Acme.Shapes.Circle.Area -reads[resolved]-> src/Shapes/Circle.cs:Acme.Shapes.Circle._radius
 src/Shapes/Circle.cs:Acme.Shapes.Circle.Circle -writes[resolved]-> src/Shapes/Circle.cs:Acme.Shapes.Circle._radius
 src/Shapes/Circle.cs:Acme.Shapes.Circle.Scale -calls[resolved]-> src/Units/Unit.cs:Acme.Unit.One
-src/Shapes/Circle.cs:Acme.Shapes.Circle.Scale -reads[resolved]-> src/Units/Unit.cs:Acme.Unit
+src/Shapes/Circle.cs:Acme.Shapes.Circle.Scale -references[resolved]-> src/Units/Unit.cs:Acme.Unit
 src/Shapes/ShapeExtensions.cs:Acme.Shapes.ShapeExtensions.Doubled -calls[resolved]-> src/Shapes/IShape.cs:Acme.Shapes.IShape.Area
 src/Shapes/ShapeExtensions.cs:Acme.Shapes.ShapeExtensions.Doubled -references[resolved]-> src/Shapes/IShape.cs:Acme.Shapes.IShape
 tests/Shapes/CircleTests.cs -imports[resolved]-> src/Shapes/Circle.cs

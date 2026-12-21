@@ -498,10 +498,53 @@
           (argument name: (name) @_k (#eq? @_k "path") [(string) (encapsed_string . (string_content) .)] @route.path)))))) @route.prefix
 
 ; Property reads: `$order->total`, `$order?->total`, `self::$count`, and
-; writes: `$order->total = 1`. A call of the name is the more specific reference.
+; writes: `$order->total = 1`, `self::$count += 1`, `$o->n++`. An array is a
+; value: `$this->lines[] = $x` and `self::$seen[$k] = 1` write the property.
+; A call of the name is the more specific reference.
 (member_access_expression name: (name) @name) @reference.read
 (nullsafe_member_access_expression name: (name) @name) @reference.read
 (scoped_property_access_expression
   scope: (_) @qualifier
   name: (variable_name (name) @name)) @reference.read
-(assignment_expression left: (member_access_expression name: (name) @name)) @reference.write
+([
+  (assignment_expression left: (member_access_expression name: (name) @name))
+  (assignment_expression
+    left: (subscript_expression . (member_access_expression name: (name) @name)))
+  (assignment_expression
+    left: (subscript_expression
+      . (subscript_expression . (member_access_expression name: (name) @name))))
+  (augmented_assignment_expression left: (member_access_expression name: (name) @name))
+  (augmented_assignment_expression
+    left: (subscript_expression . (member_access_expression name: (name) @name)))
+  (update_expression argument: (member_access_expression name: (name) @name))
+]) @reference.write
+([
+  (assignment_expression
+    left: (scoped_property_access_expression
+      scope: (_) @qualifier
+      name: (variable_name (name) @name)))
+  (assignment_expression
+    left: (subscript_expression
+      . (scoped_property_access_expression
+        scope: (_) @qualifier
+        name: (variable_name (name) @name))))
+  (assignment_expression
+    left: (subscript_expression
+      . (subscript_expression
+        . (scoped_property_access_expression
+          scope: (_) @qualifier
+          name: (variable_name (name) @name)))))
+  (augmented_assignment_expression
+    left: (scoped_property_access_expression
+      scope: (_) @qualifier
+      name: (variable_name (name) @name)))
+  (augmented_assignment_expression
+    left: (subscript_expression
+      . (scoped_property_access_expression
+        scope: (_) @qualifier
+        name: (variable_name (name) @name))))
+  (update_expression
+    argument: (scoped_property_access_expression
+      scope: (_) @qualifier
+      name: (variable_name (name) @name)))
+]) @reference.write

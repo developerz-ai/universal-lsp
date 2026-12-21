@@ -29,8 +29,8 @@ def module Shop.Orders @5:1-62:2 name@5:11-5:22 sig="namespace Shop.Orders"
     def constant Shop.Orders.Status.Open @12:26-12:30 name@12:26-12:30 sig="Open"
     def constant Shop.Orders.Status.Paid @12:32-12:36 name@12:32-12:36 sig="Paid"
   def class Shop.Orders.Line @14:5-14:50 name@14:19-14:23 vis=public sig="public record Line(string Sku, int Quantity);"
-    def field Shop.Orders.Line.Sku @14:24-14:34 name@14:31-14:34 sig="string Sku"
-    def field Shop.Orders.Line.Quantity @14:36-14:48 name@14:40-14:48 sig="int Quantity"
+    def field Shop.Orders.Line.Sku @14:24-14:34 name@14:31-14:34 vis=public sig="string Sku"
+    def field Shop.Orders.Line.Quantity @14:36-14:48 name@14:40-14:48 vis=public sig="int Quantity"
   def type Shop.Orders.Money @16:5-19:6 name@16:19-16:24 vis=public sig="public struct Money"
     def field Shop.Orders.Money.Amount @18:9-18:31 name@18:24-18:30 vis=public sig="public decimal Amount;"
   def class Shop.Orders.Order @21:5-43:6 name@21:18-21:23 vis=public sig="public class Order"
@@ -78,7 +78,6 @@ literal env_var "SHOP_REGION" @41:55-41:68
 ## edges
 Orders.cs:Shop.Orders.FlatPricer -extends[resolved]-> Orders.cs:Shop.Orders.IPricer
 Orders.cs:Shop.Orders.FlatPricer.Price -calls[resolved]-> Orders.cs:Shop.Orders.Order.Region
-Orders.cs:Shop.Orders.FlatPricer.Price -reads[resolved]-> Orders.cs:Shop.Orders.Order
 Orders.cs:Shop.Orders.FlatPricer.Price -references[resolved]-> Orders.cs:Shop.Orders.Order
 Orders.cs:Shop.Orders.IPricer.Price -references[resolved]-> Orders.cs:Shop.Orders.Order
 Orders.cs:Shop.Orders.Order.Add -reads[resolved]-> Orders.cs:Shop.Orders.Order._lines

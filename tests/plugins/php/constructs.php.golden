@@ -109,7 +109,7 @@ ref call define @18:1-18:7 in=Example\Shop
 ref call define @19:1-19:7 in=Example\Shop
 ref inherit \Stringable @21:25-21:36 in=Example\Shop::Shape
 ref type static @27:36-27:42 in=Example\Shop::Shape::unit
-ref read described @37:16-37:25 in=Example\Shop::Describes::describe recv=self
+ref write described @37:16-37:25 in=Example\Shop::Describes::describe recv=self
 ref read prefix @38:23-38:29 in=Example\Shop::Describes::describe recv=$this
 ref call area @38:45-38:49 in=Example\Shop::Describes::describe recv=?
 ref read described @45:23-45:32 in=Example\Shop::Describes::described recv=self
@@ -132,7 +132,7 @@ ref read scale @94:17-94:22 in=Example\Shop::Base recv=Scales
 ref type Row @100:13-100:16 in=Example\Shop::Base::row
 ref type Repo @104:52-104:56 in=Example\Shop::Base::__construct
 ref write name @106:16-106:20 in=Example\Shop::Base::__construct recv=$this rtype=Base
-ref read count @107:18-107:23 in=Example\Shop::Base::__construct recv=static
+ref write count @107:18-107:23 in=Example\Shop::Base::__construct recv=static
 ref type static @110:52-110:58 in=Example\Shop::Base::make
 ref read name @114:23-114:27 in=Example\Shop::Base::__toString recv=$this rtype=Base
 ref read cache @119:23-119:28 in=Example\Shop::Base::__get recv=$this rtype=Base
@@ -210,8 +210,8 @@ constructs.php:Example\Shop::Base -reads[resolved]-> constructs.php:Example\Shop
 constructs.php:Example\Shop::Base -reads[resolved]-> constructs.php:Example\Shop::Scales::scale
 constructs.php:Example\Shop::Base -references[resolved]-> constructs.php:Example\Shop::Describes
 constructs.php:Example\Shop::Base -references[resolved]-> constructs.php:Example\Shop::Scales
-constructs.php:Example\Shop::Base::__construct -reads_candidate[heuristic of 1]-> constructs.php:Example\Shop::Base::count
 constructs.php:Example\Shop::Base::__construct -writes[resolved]-> constructs.php:Example\Shop::Base::name
+constructs.php:Example\Shop::Base::__construct -writes_candidate[heuristic of 1]-> constructs.php:Example\Shop::Base::count
 constructs.php:Example\Shop::Base::__get -reads[resolved]-> constructs.php:Example\Shop::Base::cache
 constructs.php:Example\Shop::Base::__toString -reads[resolved]-> constructs.php:Example\Shop::Base::name
 constructs.php:Example\Shop::Base::with -calls[resolved]-> constructs.php:Example\Shop::Base::make
@@ -223,8 +223,7 @@ constructs.php:Example\Shop::Describes::describe -calls_candidate[heuristic of 3
 constructs.php:Example\Shop::Describes::describe -calls_candidate[heuristic of 3]-> constructs.php:Example\Shop::Shape::area
 constructs.php:Example\Shop::Describes::describe -calls_candidate[heuristic of 3]-> constructs.php:Example\Shop::Square::area
 constructs.php:Example\Shop::Describes::describe -reads[resolved]-> constructs.php:Example\Shop::Describes::prefix
-constructs.php:Example\Shop::Describes::describe -reads_candidate[heuristic of 2]-> constructs.php:Example\Shop::Describes::described
-constructs.php:Example\Shop::Describes::describe -reads_candidate[heuristic of 2]-> constructs.php:Example\Shop::Describes::described
+constructs.php:Example\Shop::Describes::describe -writes[resolved]-> constructs.php:Example\Shop::Describes::described
 constructs.php:Example\Shop::Describes::described -reads_candidate[heuristic of 2]-> constructs.php:Example\Shop::Describes::described
 constructs.php:Example\Shop::Describes::described -reads_candidate[heuristic of 2]-> constructs.php:Example\Shop::Describes::described
 constructs.php:Example\Shop::Square -extends[resolved]-> constructs.php:Example\Shop::Base

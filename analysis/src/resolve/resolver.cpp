@@ -35,6 +35,19 @@ core::InvariantError not_live(const char* seam, FileId file) {
             "use an id from upsert()/find() that has not been removed"};
 }
 
+/// What a reference of kind `edge` to `to` is. A C# type is no value: a read
+/// of one (`Helper` in `Helper.Assist()`, `Item` in `Item.Limit`) references it.
+/// Elsewhere a class may be one (JavaScript, Python), and so is a SQL table.
+EdgeKind edge_to(const Workspace& ws, std::string_view language, EdgeKind edge, SymRef to) {
+    if (edge != EdgeKind::reads || to.def == kNone || language != "csharp") {
+        return edge;
+    }
+    const auto kind = ws.records[to.file].surface().defs.kind[to.def];
+    const bool type = kind == extract::DefKind::class_ || kind == extract::DefKind::interface ||
+                      kind == extract::DefKind::type;
+    return type ? EdgeKind::references : edge;
+}
+
 /// The order edges are kept in.
 constexpr auto edge_order = [](const ResolvedEdge& e) {
     return std::tuple{e.from_def, e.to.file, e.to.def, e.kind, e.provenance, e.candidates};
@@ -380,12 +393,14 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
         const auto from = facts.refs.enclosing[r];
         switch (o.kind) {
         case Outcome::Kind::resolved:
-            edges.push_back({from, o.targets.front(), edge, o.provenance, 0});
+            edges.push_back({from, o.targets.front(),
+                             edge_to(ws, rec.language, edge, o.targets.front()), o.provenance, 0});
             break;
         case Outcome::Kind::candidates: {
             const auto count = candidate_count(o.count);
             for (const auto t : o.targets) {
-                edges.push_back({from, t, graph::candidate_of(edge), o.provenance, count});
+                edges.push_back({from, t, graph::candidate_of(edge_to(ws, rec.language, edge, t)),
+                                 o.provenance, count});
             }
             break;
         }

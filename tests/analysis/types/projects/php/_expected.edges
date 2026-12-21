@@ -20,6 +20,7 @@ src/Data/Store.php:Shop\Data::Store::put -calls[resolved]-> src/Data/Store.php:S
 src/Data/Store.php:Shop\Data::Store::shared -reads_candidate[heuristic of 2]-> src/Data/Store.php:Shop\Data::Store::shared
 src/Data/Store.php:Shop\Data::Store::shared -reads_candidate[heuristic of 2]-> src/Data/Store.php:Shop\Data::Store::shared
 src/Data/Store.php:Shop\Data::Store::shared -references[resolved]-> src/Data/Store.php:Shop\Data::Store
+src/Data/Store.php:Shop\Data::Store::shared -writes[resolved]-> src/Data/Store.php:Shop\Data::Store::shared
 src/Reports/Report.php -imports[resolved]-> src/Data/Cache.php
 src/Reports/Report.php -imports[resolved]-> src/Data/Repo.php
 src/Reports/Report.php -imports[resolved]-> src/Data/Store.php

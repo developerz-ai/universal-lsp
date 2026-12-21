@@ -24,10 +24,11 @@ L81 Pick
 L84 class Order
 L86 Customer
 L87 Lines
+L90 record Tag
 
 ## facts
 language csharp
-def module Shop.Properties @4:1-89:1 name@4:11-4:26 sig="namespace Shop.Properties;"
+def module Shop.Properties @4:1-91:1 name@4:11-4:26 sig="namespace Shop.Properties;"
   def class Shop.Properties.Item @6:1-29:2 name@6:14-6:18 vis=public sig="public class Item"
     def field Shop.Properties.Item.Limit @8:5-8:34 name@8:23-8:28 vis=public mods=static sig="public static int Limit = 10;"
     def field Shop.Properties.Item.Id @10:5-10:32 name@10:16-10:18 vis=public sig="public int Id { get; set; }"
@@ -47,11 +48,13 @@ def module Shop.Properties @4:1-89:1 name@4:11-4:26 sig="namespace Shop.Properti
     def field Shop.Properties.Holder.Label @62:5-62:44 name@62:19-62:24 vis=public sig="public string Label { get; set; } = \"\";"
     def field Shop.Properties.Holder.Next @63:5-63:36 name@63:18-63:22 vis=public type=Item sig="public Item? Next { get; set; }"
     def field Shop.Properties.Holder.Customer @64:5-64:40 name@64:18-64:26 vis=public type=Item sig="public Item? Customer { get; set; }"
-    def method Shop.Properties.Holder.Shapes @66:5-79:6 name@66:19-66:25 vis=public sig="public object Shapes(Item item, Item[] items, Order order, i..."
+    def method Shop.Properties.Holder.Shapes @66:5-79:6 name@66:19-66:25 vis=public sig="public object Shapes(Item item, Item[] items, Order order, T..."
     def method Shop.Properties.Holder.Pick @81:5-81:59 name@81:27-81:31 vis=private mods=static sig="private static object Pick(Item item, int Id)"
   def class Shop.Properties.Order @84:1-88:2 name@84:14-84:19 vis=public sig="public class Order"
     def field Shop.Properties.Order.Customer @86:5-86:53 name@86:17-86:25 vis=public type=Item sig="public Item Customer { get; set; } = new Item();"
     def field Shop.Properties.Order.Lines @87:5-87:62 name@87:23-87:28 vis=public type=List sig="public List<Item> Lines { get; set; } = new List<Item>();"
+  def class Shop.Properties.Tag @90:1-90:27 name@90:15-90:18 vis=public sig="public record Tag(int Id);"
+    def field Shop.Properties.Tag.Id @90:19-90:25 name@90:23-90:25 vis=public sig="int Id"
 ref read Name @14:28-14:32 in=Shop.Properties.Item.Label
 ref read Id @14:35-14:37 in=Shop.Properties.Item.Label
 ref type Item @16:12-16:16 in=Shop.Properties.Item.Next
@@ -92,21 +95,22 @@ ref type Item @64:12-64:16 in=Shop.Properties.Holder.Customer
 ref type Item @66:26-66:30 in=Shop.Properties.Holder.Shapes
 ref type Item @66:37-66:41 in=Shop.Properties.Holder.Shapes
 ref type Order @66:51-66:56 in=Shop.Properties.Holder.Shapes
+ref type Tag @66:64-66:67 in=Shop.Properties.Holder.Shapes
 ref type Item @68:29-68:33 in=Shop.Properties.Holder.Shapes
 ref read Id @68:36-68:38 in=Shop.Properties.Holder.Shapes recv=Item
 ref read Name @68:43-68:47 in=Shop.Properties.Holder.Shapes recv=Item
 ref read Label @69:29-69:34 in=Shop.Properties.Holder.Shapes recv=?
 ref call Pick @70:22-70:26 in=Shop.Properties.Holder.Shapes
 ref read Name @72:39-72:43 in=Shop.Properties.Holder.Shapes recv=item rtype=Item
-ref write Id @73:32-73:34 in=Shop.Properties.Holder.Shapes recv=item
+ref write Id @73:31-73:33 in=Shop.Properties.Holder.Shapes recv=tag
 ref type Item @74:9-74:13 in=Shop.Properties.Holder.Shapes
 ref write Id @74:29-74:31 in=Shop.Properties.Holder.Shapes recv=?
 ref instantiate Order @75:26-75:31 in=Shop.Properties.Holder.Shapes
-ref write Customer @75:34-75:42 in=Shop.Properties.Holder.Shapes recv=Order
-ref write Name @75:47-75:51 in=Shop.Properties.Holder.Shapes recv=?
-ref write Lines @75:61-75:66 in=Shop.Properties.Holder.Shapes recv=Order
-ref instantiate List @75:73-75:77 in=Shop.Properties.Holder.Shapes
-ref type Item @75:78-75:82 in=Shop.Properties.Holder.Shapes
+ref read Customer @75:34-75:42 in=Shop.Properties.Holder.Shapes recv=Order
+ref write Id @75:47-75:49 in=Shop.Properties.Holder.Shapes recv=?
+ref write Lines @75:57-75:62 in=Shop.Properties.Holder.Shapes recv=Order
+ref instantiate List @75:69-75:73 in=Shop.Properties.Holder.Shapes
+ref type Item @75:74-75:78 in=Shop.Properties.Holder.Shapes
 ref read Next @76:50-76:54 in=Shop.Properties.Holder.Shapes recv=x
 ref read Id @76:76-76:78 in=Shop.Properties.Holder.Shapes recv=x
 ref read Id @76:88-76:90 in=Shop.Properties.Holder.Shapes recv=y
@@ -123,6 +127,7 @@ bind maybe: Item in=Shop.Properties.Reader.Read
 bind items: List in=Shop.Properties.Reader.Count
 bind item: Item in=Shop.Properties.Holder.Shapes
 bind order: Order in=Shop.Properties.Holder.Shapes
+bind tag: Tag in=Shop.Properties.Holder.Shapes
 bind made: Item in=Shop.Properties.Holder.Shapes
 bind item: Item in=Shop.Properties.Holder.Pick
 import "System" @1:1-1:14
@@ -136,21 +141,22 @@ Properties.cs:Shop.Properties.Holder.Shapes -calls[resolved]-> Properties.cs:Sho
 Properties.cs:Shop.Properties.Holder.Shapes -instantiates[resolved]-> Properties.cs:Shop.Properties.Order
 Properties.cs:Shop.Properties.Holder.Shapes -reads[resolved]-> Properties.cs:Shop.Properties.Item.Id
 Properties.cs:Shop.Properties.Holder.Shapes -reads[resolved]-> Properties.cs:Shop.Properties.Item.Name
-Properties.cs:Shop.Properties.Holder.Shapes -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Holder.Id
+Properties.cs:Shop.Properties.Holder.Shapes -reads[resolved]-> Properties.cs:Shop.Properties.Order.Customer
 Properties.cs:Shop.Properties.Holder.Shapes -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Holder.Label
 Properties.cs:Shop.Properties.Holder.Shapes -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Holder.Next
-Properties.cs:Shop.Properties.Holder.Shapes -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Item.Id
 Properties.cs:Shop.Properties.Holder.Shapes -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Item.Label
 Properties.cs:Shop.Properties.Holder.Shapes -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Item.Next
+Properties.cs:Shop.Properties.Holder.Shapes -reads_candidate[heuristic of 3]-> Properties.cs:Shop.Properties.Holder.Id
+Properties.cs:Shop.Properties.Holder.Shapes -reads_candidate[heuristic of 3]-> Properties.cs:Shop.Properties.Item.Id
+Properties.cs:Shop.Properties.Holder.Shapes -reads_candidate[heuristic of 3]-> Properties.cs:Shop.Properties.Tag.Id
 Properties.cs:Shop.Properties.Holder.Shapes -references[resolved]-> Properties.cs:Shop.Properties.Item
 Properties.cs:Shop.Properties.Holder.Shapes -references[resolved]-> Properties.cs:Shop.Properties.Order
-Properties.cs:Shop.Properties.Holder.Shapes -writes[heuristic]-> Properties.cs:Shop.Properties.Item.Id
-Properties.cs:Shop.Properties.Holder.Shapes -writes[resolved]-> Properties.cs:Shop.Properties.Order.Customer
+Properties.cs:Shop.Properties.Holder.Shapes -references[resolved]-> Properties.cs:Shop.Properties.Tag
+Properties.cs:Shop.Properties.Holder.Shapes -writes[heuristic]-> Properties.cs:Shop.Properties.Tag.Id
 Properties.cs:Shop.Properties.Holder.Shapes -writes[resolved]-> Properties.cs:Shop.Properties.Order.Lines
-Properties.cs:Shop.Properties.Holder.Shapes -writes_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Holder.Id
-Properties.cs:Shop.Properties.Holder.Shapes -writes_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Holder.Name
-Properties.cs:Shop.Properties.Holder.Shapes -writes_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Item.Id
-Properties.cs:Shop.Properties.Holder.Shapes -writes_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Item.Name
+Properties.cs:Shop.Properties.Holder.Shapes -writes_candidate[heuristic of 3]-> Properties.cs:Shop.Properties.Holder.Id
+Properties.cs:Shop.Properties.Holder.Shapes -writes_candidate[heuristic of 3]-> Properties.cs:Shop.Properties.Item.Id
+Properties.cs:Shop.Properties.Holder.Shapes -writes_candidate[heuristic of 3]-> Properties.cs:Shop.Properties.Tag.Id
 Properties.cs:Shop.Properties.Item.Before -reads[resolved]-> Properties.cs:Shop.Properties.Item.Id
 Properties.cs:Shop.Properties.Item.Before -references[resolved]-> Properties.cs:Shop.Properties.Item
 Properties.cs:Shop.Properties.Item.Label -reads[resolved]-> Properties.cs:Shop.Properties.Item.Id
@@ -163,14 +169,14 @@ Properties.cs:Shop.Properties.Order.Customer -references[resolved]-> Properties.
 Properties.cs:Shop.Properties.Order.Lines -references[resolved]-> Properties.cs:Shop.Properties.Item
 Properties.cs:Shop.Properties.Reader.Count -references[resolved]-> Properties.cs:Shop.Properties.Item
 Properties.cs:Shop.Properties.Reader.Read -instantiates[resolved]-> Properties.cs:Shop.Properties.Item
-Properties.cs:Shop.Properties.Reader.Read -reads[resolved]-> Properties.cs:Shop.Properties.Item
 Properties.cs:Shop.Properties.Reader.Read -reads[resolved]-> Properties.cs:Shop.Properties.Item.Id
 Properties.cs:Shop.Properties.Reader.Read -reads[resolved]-> Properties.cs:Shop.Properties.Item.Label
 Properties.cs:Shop.Properties.Reader.Read -reads[resolved]-> Properties.cs:Shop.Properties.Item.Limit
 Properties.cs:Shop.Properties.Reader.Read -reads[resolved]-> Properties.cs:Shop.Properties.Item.Name
 Properties.cs:Shop.Properties.Reader.Read -reads[resolved]-> Properties.cs:Shop.Properties.Item.Next
-Properties.cs:Shop.Properties.Reader.Read -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Holder.Id
-Properties.cs:Shop.Properties.Reader.Read -reads_candidate[heuristic of 2]-> Properties.cs:Shop.Properties.Item.Id
+Properties.cs:Shop.Properties.Reader.Read -reads_candidate[heuristic of 3]-> Properties.cs:Shop.Properties.Holder.Id
+Properties.cs:Shop.Properties.Reader.Read -reads_candidate[heuristic of 3]-> Properties.cs:Shop.Properties.Item.Id
+Properties.cs:Shop.Properties.Reader.Read -reads_candidate[heuristic of 3]-> Properties.cs:Shop.Properties.Tag.Id
 Properties.cs:Shop.Properties.Reader.Read -references[resolved]-> Properties.cs:Shop.Properties.Item
 Properties.cs:Shop.Properties.Reader.Read -writes[resolved]-> Properties.cs:Shop.Properties.Item.Id
 Properties.cs:Shop.Properties.Reader.Read -writes[resolved]-> Properties.cs:Shop.Properties.Item.Name

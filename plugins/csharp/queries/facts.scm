@@ -111,25 +111,57 @@
   (#is-not? local)
   (#not-has-ancestor? @name qualified_name using_directive type_parameter_list))
 
-; `new Item { Id = 1 }` writes Item's `Id`, `item with { Id = 1 }` item's.
+; `new Item { Id = 1 }` writes Item's `Id`, `item with { Id = 1 }` item's. A
+; nested initializer (`Customer = { Name = x }`, `Lines = { a }`) sets nothing:
+; it reads the member and writes or adds into what it holds.
 (object_creation_expression
   type: [(identifier) (qualified_name)] @qualifier
   initializer: (initializer_expression
-    (assignment_expression left: (identifier) @name))) @reference.write
+    (assignment_expression
+      left: (identifier) @name
+      right: (_) @_value (#not-match? @_value "^[{]")))) @reference.write
+(object_creation_expression
+  type: [(identifier) (qualified_name)] @qualifier
+  initializer: (initializer_expression
+    (assignment_expression
+      left: (identifier) @name
+      right: (initializer_expression)))) @reference.read
 (object_creation_expression
   type: (generic_name . (identifier) @qualifier)
   initializer: (initializer_expression
-    (assignment_expression left: (identifier) @name))) @reference.write
+    (assignment_expression
+      left: (identifier) @name
+      right: (_) @_value (#not-match? @_value "^[{]")))) @reference.write
+(object_creation_expression
+  type: (generic_name . (identifier) @qualifier)
+  initializer: (initializer_expression
+    (assignment_expression
+      left: (identifier) @name
+      right: (initializer_expression)))) @reference.read
 (with_expression
   . (_) @qualifier
   (with_initializer . (identifier) @name)) @reference.write
 ; Whose member no name says: `new() { Id = 1 }`, `Customer = { Name = x }`.
 (implicit_object_creation_expression
   (initializer_expression
-    (assignment_expression left: (identifier) @name)) @qualifier) @reference.write
+    (assignment_expression
+      left: (identifier) @name
+      right: (_) @_value (#not-match? @_value "^[{]"))) @qualifier) @reference.write
+(implicit_object_creation_expression
+  (initializer_expression
+    (assignment_expression
+      left: (identifier) @name
+      right: (initializer_expression))) @qualifier) @reference.read
 (assignment_expression
   right: (initializer_expression
-    (assignment_expression left: (identifier) @name)) @qualifier) @reference.write
+    (assignment_expression
+      left: (identifier) @name
+      right: (_) @_value (#not-match? @_value "^[{]"))) @qualifier) @reference.write
+(assignment_expression
+  right: (initializer_expression
+    (assignment_expression
+      left: (identifier) @name
+      right: (initializer_expression))) @qualifier) @reference.read
 ; `item is Item { Id: 1 }` reads Item's `Id`; `item is { Id: 1 }` someone's.
 (recursive_pattern
   type: (_) @qualifier

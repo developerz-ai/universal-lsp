@@ -57,12 +57,12 @@ Services/Report.cs:Shop.Services.Report.Run -calls[resolved]-> Data/Store.cs:Sho
 Services/Report.cs:Shop.Services.Report.Run -calls[resolved]-> Data/Store.cs:Shop.Data.Store.Where
 Services/Report.cs:Shop.Services.Report.Run -calls_candidate[heuristic of 2]-> Data/Cache.cs:Shop.Data.Cache.Get
 Services/Report.cs:Shop.Services.Report.Run -calls_candidate[heuristic of 2]-> Data/Store.cs:Shop.Data.Store.Get
-Services/Report.cs:Shop.Services.Report.Run -reads[resolved]-> Data/Cache.cs:Shop.Data.Cache
-Services/Report.cs:Shop.Services.Report.Run -reads[resolved]-> Data/Repo.cs:Shop.Data.Repo
 Services/Report.cs:Shop.Services.Report.Run -reads[resolved]-> Data/Repo.cs:Shop.Data.Repo.Cache
 Services/Report.cs:Shop.Services.Report.Run -reads[resolved]-> Data/Repo.cs:Shop.Data.Repo.Primary
 Services/Report.cs:Shop.Services.Report.Run -reads[resolved]-> Data/RepoExtras.cs:Shop.Data.RepoBase.Shared
 Services/Report.cs:Shop.Services.Report.Run -reads[resolved]-> Services/Report.cs:Shop.Services.Report._repo
+Services/Report.cs:Shop.Services.Report.Run -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
+Services/Report.cs:Shop.Services.Report.Run -references[resolved]-> Data/Repo.cs:Shop.Data.Repo
 Services/Report.cs:Shop.Services.Report.Run -references[resolved]-> Data/Store.cs:Shop.Data.Store
 Services/Report.cs:Shop.Services.Report.Shapes -calls[resolved]-> Data/Cache.cs:Shop.Data.Cache.Get
 Services/Report.cs:Shop.Services.Report.Shapes -calls[resolved]-> Data/Cache.cs:Shop.Data.Cache.Put
@@ -81,9 +81,8 @@ Services/Report.cs:Shop.Services.Report.Unproven -calls_candidate[heuristic of 2
 Services/Report.cs:Shop.Services.Report.Unproven -calls_candidate[heuristic of 2]-> Data/Store.cs:Shop.Data.Store.Put
 Services/Report.cs:Shop.Services.Report.Unproven -instantiates_candidate[heuristic of 2]-> Data/RepoExtras.cs:Shop.Data.Stats
 Services/Report.cs:Shop.Services.Report.Unproven -instantiates_candidate[heuristic of 2]-> Data/Stats.cs:Shop.Data.Stats
-Services/Report.cs:Shop.Services.Report.Unproven -reads[resolved]-> Data/Repo.cs:Shop.Data.Repo
 Services/Report.cs:Shop.Services.Report.Unproven -reads[resolved]-> Services/Report.cs:Shop.Services.Report._any
 Services/Report.cs:Shop.Services.Report.Unproven -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
+Services/Report.cs:Shop.Services.Report.Unproven -references[resolved]-> Data/Repo.cs:Shop.Data.Repo
 Services/Report.cs:Shop.Services.Report._repo -calls[resolved]-> Data/Repo.cs:Shop.Data.Repo.Create
-Services/Report.cs:Shop.Services.Report._repo -reads[resolved]-> Data/Repo.cs:Shop.Data.Repo
 Services/Report.cs:Shop.Services.Report._repo -references[resolved]-> Data/Repo.cs:Shop.Data.Repo

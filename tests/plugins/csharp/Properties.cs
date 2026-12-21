@@ -63,16 +63,16 @@ public class Holder
     public Item? Next { get; set; }
     public Item? Customer { get; set; }
 
-    public object Shapes(Item item, Item[] items, Order order, int id)
+    public object Shapes(Item item, Item[] items, Order order, Tag tag, int id)
     {
         var known = item is Item { Id: 1, Name: var name };
         var any = item is { Label: "a" };
         var picked = Pick(item: item, Id: id);
         var pair = (Id: 1, Label: "a");
         var anon = new { Id = 2, item.Name };
-        var copy = item with { Id = 3 };
+        var copy = tag with { Id = 3 };
         Item made = new() { Id = 4 };
-        var nested = new Order { Customer = { Name = "b" }, Lines = new List<Item> { } };
+        var nested = new Order { Customer = { Id = 5 }, Lines = new List<Item> { } };
         var query = from x in items let Next = x.Next join y in items on x.Id equals y.Id into Label select Next;
         Twice:
         goto Twice;
@@ -86,3 +86,5 @@ public class Order
     public Item Customer { get; set; } = new Item();
     public List<Item> Lines { get; set; } = new List<Item>();
 }
+
+public record Tag(int Id);

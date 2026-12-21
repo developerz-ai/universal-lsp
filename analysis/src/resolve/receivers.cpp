@@ -121,6 +121,18 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
 
 Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefContext context,
                           std::uint32_t enclosing) {
+    auto o = qualified_path(receiver, name, context, enclosing);
+    if (const auto cut = receiver.rfind('\\');
+        o.kind == Outcome::Kind::none && self_.language == "php" && cut != std::string_view::npos) {
+        const auto type = std::string(receiver.substr(0, cut)) + std::string(self_.sep) +
+                          std::string(receiver.substr(cut + 1));
+        o = qualified_path(type, name, context, enclosing);
+    }
+    return o;
+}
+
+Outcome Lookup::qualified_path(std::string_view receiver, std::string_view name, RefContext context,
+                               std::uint32_t enclosing) {
     const auto& defs = facts_.defs;
     auto scope = enclosing;
     while (scope != extract::kNone && !class_like(defs.kind[scope])) {

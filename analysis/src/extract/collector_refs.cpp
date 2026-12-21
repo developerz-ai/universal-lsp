@@ -67,17 +67,20 @@ std::uint32_t spelled_at(std::string_view text, std::string_view source, std::ui
 }
 
 /// The receiver a pattern names with `@qualifier` where no `.` spells one: the
-/// type of `new Item { Id = 1 }`. One that is no name (`new() { Id = 1 }`) is
-/// an expression's.
+/// type of `new Item { Id = 1 }`, the class of `\Shop\Store::$count`. A name
+/// is identifier bytes, any non-ASCII one included (`Café`: C# and PHP names
+/// are Unicode), joined by `.` or PHP's `\`; anything else (`new() { Id = 1 }`,
+/// `$class::$count`) is an expression's.
 Receiver stated_receiver(TSNode qualifier, std::string_view source) {
     const auto text = parse::node_text(qualifier, source);
     const bool name = !text.empty() && std::ranges::all_of(text, [](char c) {
-        return c == '.' || c == '_' || std::isalnum(static_cast<unsigned char>(c)) != 0;
+        const auto byte = static_cast<unsigned char>(c);
+        return c == '.' || c == '\\' || c == '_' || byte >= 0x80 || std::isalnum(byte) != 0;
     });
     if (!name) {
         return {.text = "?"};
     }
-    return {.text = text, .path = text.find('.') != std::string_view::npos};
+    return {.text = text, .path = text.find_first_of(".\\") != std::string_view::npos};
 }
 
 } // namespace

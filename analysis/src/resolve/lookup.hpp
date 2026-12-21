@@ -356,8 +356,12 @@ private:
     /// `receiver<sep>name` by qualified name, looked up as C++ and Ruby do:
     /// inside each class-like scope enclosing `enclosing`, innermost first,
     /// then at the top level (`cache::f` in `ulsp::cli` finds `ulsp::cache::f`).
+    /// PHP `Shop\Store`: a namespace (`Shop\Store::f`), else the class `Store`
+    /// of `Shop` (`Shop::Store::m`).
     Outcome qualified(std::string_view receiver, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
+    Outcome qualified_path(std::string_view receiver, std::string_view name,
+                           extract::RefContext context, std::uint32_t enclosing);
 
     /// `o` without free functions where a value's member is never one
     /// (FileRecord::members_only).

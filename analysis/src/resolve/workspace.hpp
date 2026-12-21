@@ -6,6 +6,7 @@
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/resolve/project_config.hpp"
 #include "cpp_names.hpp"
+#include "csharp_projects.hpp"
 #include "file_set.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
@@ -39,6 +40,8 @@ struct Workspace {
     StringPool strings;
     FileSet files;
     ProjectConfig config;
+    /// C# compilation projects: what a global using's scope is.
+    CSharpProjects csharp;
     std::vector<FileRecord> records;
     QualifiedNames names;
     CppNames cpp_names;

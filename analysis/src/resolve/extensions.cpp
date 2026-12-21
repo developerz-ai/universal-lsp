@@ -253,9 +253,21 @@ Lookup::InScope Lookup::csharp_in_scope(SymRef e, std::uint32_t enclosing) {
             return InScope::yes;
         }
     }
-    // A global using holds in its own project's files, and which project a file is
-    // of is read nowhere: one in another project proves nothing here.
-    return ws_.names.project_using(self_.family, sid) ? InScope::maybe : InScope::no;
+    // A global using holds in the files of its own project (csharp_projects.hpp): a
+    // source file's, a project file's `<Using>`, the SDK's implicit ones.
+    std::vector<std::string_view> holders;
+    for (const auto f : ws_.names.project_usings(self_.family, sid)) {
+        holders.push_back(ws_.files.path(f));
+    }
+    switch (ws_.csharp.scope(ws_.files.path(file_), space, holders)) {
+    case Tri::yes:
+        return InScope::yes;
+    case Tri::maybe:
+        return InScope::maybe;
+    case Tri::no:
+        break;
+    }
+    return InScope::no;
 }
 
 void Lookup::kotlin_unseen_extension(Outcome& o) {

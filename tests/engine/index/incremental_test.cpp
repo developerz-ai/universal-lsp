@@ -114,6 +114,43 @@ TEST_F(IncrementalTest, ADefinitionAddedAboveATargetKeepsTheEdgesIntoIt) {
     EXPECT_EQ(edges(*again->settle().snapshot), fresh().first);
 }
 
+// A .csproj is resolver config: one changed on disk, watched or found at the next
+// start, re-resolves the C# files it decides the global usings of.
+TEST_F(IncrementalTest, AChangedCsprojChangesWhatAGlobalUsingProves) {
+    const std::string sdk = "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n";
+    const std::string removed = "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>"
+                                "<Compile Remove=\"GlobalUsings.cs\" /></ItemGroup></Project>\n";
+    spit(repo() / "cs/Lib/Lib.csproj", sdk);
+    spit(repo() / "cs/Lib/Store.cs",
+         "namespace Shop { public class Store { public void Get() {} } }\n");
+    spit(repo() / "cs/Lib/X.cs", "using Shop;\nnamespace Ext { public static class X {"
+                                 " public static void Shout(this Store s) {} } }\n");
+    spit(repo() / "cs/A/A.csproj", sdk);
+    spit(repo() / "cs/A/GlobalUsings.cs", "global using Ext;\n");
+    spit(repo() / "cs/A/App.cs", "using Shop;\nnamespace App { class A {"
+                                 " void F(Store s) { s.Shout(); } } }\n");
+    const std::string certain = "cs/A/App.cs:App.A.F -calls-> cs/Lib/X.cs:Ext.X.Shout\n";
+    const std::string candidate =
+        "cs/A/App.cs:App.A.F -calls_candidate-> cs/Lib/X.cs:Ext.X.Shout\n";
+    {
+        auto o = options();
+        o.watcher = [](const fs::path& root) { return watch::make_native_watcher(root); };
+        auto index = open(std::move(o));
+        EXPECT_NE(edges(*index->settle().snapshot).find(certain), std::string::npos);
+        spit(repo() / "cs/A/A.csproj", removed);
+        const auto report = index->settle();
+        EXPECT_NE(edges(*report.snapshot).find(candidate), std::string::npos)
+            << edges(*report.snapshot);
+        EXPECT_EQ(edges(*report.snapshot), fresh().first);
+        ASSERT_TRUE(index->checkpoint().has_value());
+    }
+    spit(repo() / "cs/A/A.csproj", sdk);
+    auto warm = open();
+    const auto report = warm->settle();
+    EXPECT_NE(edges(*report.snapshot).find(certain), std::string::npos);
+    EXPECT_EQ(edges(*report.snapshot), fresh().first);
+}
+
 // The last definition of a file moves up when one above it goes: a stored row
 // past the end would make the next start throw its cache away.
 TEST_F(IncrementalTest, ADefinitionRemovedAboveATargetKeepsTheCacheUsable) {

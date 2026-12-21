@@ -1,0 +1,179 @@
+// A C# `global using` holds in every file of its own compilation project, and only
+// there: with the project files (.csproj, Directory.Build.props/.targets) read, an
+// extension method in scope through one is certain in its project's files and out
+// of scope in another project's (a candidate there, as any extension no using shows,
+// and never beside a member that applies). A file whose project is not known keeps
+// it a candidate, beside a member too. A changed project file answers as a fresh
+// index would.
+#include "project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using graph::CodeGraph;
+using Files = std::map<std::string, std::string>;
+
+std::string calls_in(const CodeGraph& g, const std::string& from) {
+    std::string out;
+    for (const auto& line : g.dump_edges()) {
+        if (line.starts_with(from + " -calls")) {
+            out += line.substr(from.size() + 1) + "\n";
+        }
+    }
+    return out;
+}
+
+std::string calls(const Files& files, const std::string& from) {
+    CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, files);
+    return calls_in(g, from);
+}
+
+const char* const kSdk = "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n";
+const char* const kCertain = "-calls[resolved]-> Lib/Ext/X.cs:Ext.X.Shout\n";
+const char* const kCandidate = "-calls_candidate[heuristic of 1]-> Lib/Ext/X.cs:Ext.X.Shout\n";
+
+std::string caller(const std::string& space) {
+    return "using Shop;\nnamespace " + space + " { class A { void F(Store s) { s.Shout(); } } }\n";
+}
+
+/// Lib/ holds Store and the extension; A/ and B/ are two more projects.
+Files two_projects() {
+    return {
+        {"Lib/Lib.csproj", kSdk},
+        {"Lib/Shop/Store.cs", "namespace Shop { public class Store { public void Get() {} } }\n"},
+        {"Lib/Ext/X.cs",
+         "using Shop;\nnamespace Ext {\n"
+         "  public static class X { public static void Shout(this Store s) {} }\n}\n"},
+        {"A/A.csproj", kSdk},
+        {"A/GlobalUsings.cs", "global using Ext;\n"},
+        {"A/App.cs", caller("AppA")},
+        {"B/B.csproj", kSdk},
+        {"B/App.cs", caller("AppB")}};
+}
+
+TEST(CSharpProjectScope, AGlobalUsingIsCertainInItsProjectAndOutOfScopeInAnother) {
+    auto files = two_projects();
+    EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCertain);
+    EXPECT_EQ(calls(files, "B/App.cs:AppB.A.F"), kCandidate) << "C# does not bind it in B";
+    // Beside a member that applies: out of scope in B, the member is what it means;
+    // in scope in A, the arguments decide.
+    files["Lib/Shop/Store.cs"] =
+        "namespace Shop { public class Store { public void Shout(int n) {} } }\n";
+    files.emplace("Tools/Script.cs", caller("Tools"));
+    EXPECT_EQ(calls(files, "B/App.cs:AppB.A.F"),
+              "-calls[resolved]-> Lib/Shop/Store.cs:Shop.Store.Shout\n");
+    for (const auto* from : {"A/App.cs:AppA.A.F", "Tools/Script.cs:Tools.A.F"}) {
+        EXPECT_EQ(calls(files, from).find("-calls["), std::string::npos) << calls(files, from);
+        EXPECT_NE(calls(files, from).find("Ext.X.Shout"), std::string::npos) << from;
+    }
+}
+
+TEST(CSharpProjectScope, OneProjectAtTheRootIsCertain) {
+    Files files = two_projects();
+    for (const auto* p : {"Lib/Lib.csproj", "A/A.csproj", "B/B.csproj"}) {
+        files.erase(p);
+    }
+    files.emplace("All.csproj", kSdk);
+    EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCertain);
+    EXPECT_EQ(calls(files, "B/App.cs:AppB.A.F"), kCertain);
+}
+
+TEST(CSharpProjectScope, AFileInNoProjectKeepsACandidate) {
+    auto files = two_projects();
+    files.emplace("Tools/Script.cs", caller("Tools"));
+    EXPECT_EQ(calls(files, "Tools/Script.cs:Tools.A.F"), kCandidate);
+}
+
+TEST(CSharpProjectScope, ANestedProjectIsCompiledByTheOuterUnlessRemoved) {
+    auto files = two_projects();
+    files.emplace("A/Inner/Inner.csproj", kSdk);
+    files.emplace("A/Inner/App.cs", caller("Inner"));
+    // A compiles A/Inner/App.cs too (with the using), Inner (without): it depends.
+    EXPECT_EQ(calls(files, "A/Inner/App.cs:Inner.A.F"), kCandidate);
+    files["A/A.csproj"] = "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>"
+                          "<Compile Remove=\"Inner/**\" /></ItemGroup></Project>\n";
+    EXPECT_EQ(calls(files, "A/Inner/App.cs:Inner.A.F"), kCandidate) << "Inner's alone: no using";
+    EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCertain);
+}
+
+TEST(CSharpProjectScope, ACompileRemoveTakesTheFileOutOfItsProject) {
+    auto files = two_projects();
+    files["A/A.csproj"] = "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>"
+                          "<Compile Remove=\"GlobalUsings.cs\" /></ItemGroup></Project>\n";
+    EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCandidate) << "no using is compiled";
+    files["A/A.csproj"] = "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>"
+                          "<Compile Remove=\"App.cs\" /></ItemGroup></Project>\n";
+    EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCandidate) << "App.cs is in no project now";
+}
+
+TEST(CSharpProjectScope, AUsingItemOrImplicitUsingsOfTheProject) {
+    auto files = two_projects();
+    files.erase("A/GlobalUsings.cs");
+    files["B/B.csproj"] = "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>"
+                          "<Using Include=\"Ext\" /></ItemGroup></Project>\n";
+    EXPECT_EQ(calls(files, "B/App.cs:AppB.A.F"), kCertain);
+    EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCandidate);
+    // An extension written in a namespace the SDK's implicit usings name.
+    files["Lib/Ext/X.cs"] =
+        "using Shop;\nnamespace System.Linq {\n"
+        "  public static class X { public static void Shout(this Store s) {} }\n"
+        "}\n";
+    files["A/A.csproj"] = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup>"
+                          "<ImplicitUsings>enable</ImplicitUsings></PropertyGroup></Project>\n";
+    EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"),
+              "-calls[resolved]-> Lib/Ext/X.cs:System.Linq.X.Shout\n");
+    EXPECT_EQ(calls(files, "B/App.cs:AppB.A.F"),
+              "-calls_candidate[heuristic of 1]-> Lib/Ext/X.cs:System.Linq.X.Shout\n");
+}
+
+TEST(CSharpProjectScope, AProjectFileThatImportsMoreKeepsACandidate) {
+    auto files = two_projects();
+    files["A/A.csproj"] = "<Project Sdk=\"Microsoft.NET.Sdk\">"
+                          "<Import Project=\"../common.props\" /></Project>\n";
+    EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCandidate);
+    EXPECT_EQ(calls(files, "B/App.cs:AppB.A.F"), kCandidate)
+        << "what A imports may compile B's files too";
+}
+
+// A project file added, changed or removed answers as a fresh index of the same
+// files: every file re-resolves on a config change.
+TEST(CSharpProjectScope, AChangedProjectFileChangesTheAnswer) {
+    auto files = two_projects();
+    CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, files);
+    ASSERT_EQ(calls_in(g, "A/App.cs:AppA.A.F"), kCertain);
+    const auto same_as_fresh = [&](const char* step) {
+        CodeGraph fresh{parse::LanguageRegistry::builtin()};
+        test::load(fresh, files);
+        EXPECT_EQ(g.dump_edges(), fresh.dump_edges()) << step;
+    };
+    files["A/A.csproj"] = "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>"
+                          "<Compile Remove=\"GlobalUsings.cs\" /></ItemGroup></Project>\n";
+    test::feed(g, "A/A.csproj", files["A/A.csproj"]);
+    g.settle();
+    EXPECT_EQ(calls_in(g, "A/App.cs:AppA.A.F"), kCandidate);
+    same_as_fresh("changed");
+    g.remove_config("A/A.csproj");
+    g.settle();
+    files.erase("A/A.csproj");
+    EXPECT_EQ(calls_in(g, "A/App.cs:AppA.A.F"), kCandidate);
+    same_as_fresh("removed");
+    files.emplace("A/A.csproj", kSdk);
+    test::feed(g, "A/A.csproj", kSdk);
+    g.settle();
+    EXPECT_EQ(calls_in(g, "A/App.cs:AppA.A.F"), kCertain);
+    same_as_fresh("added");
+    files.emplace("Directory.Build.props", "<Project><Import Project=\"x.props\" /></Project>\n");
+    test::feed(g, "Directory.Build.props", files["Directory.Build.props"]);
+    g.settle();
+    EXPECT_EQ(calls_in(g, "A/App.cs:AppA.A.F"), kCandidate);
+    same_as_fresh("a Directory.Build.props");
+}
+
+} // namespace

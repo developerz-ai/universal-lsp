@@ -29,6 +29,9 @@
 
 namespace ulsp::cache {
 
+/// 23: no layout change. .csproj, Directory.Build.props and .targets are resolver
+///     config (C# compilation projects); a cache written before holds them as
+///     files of no language that a warm start never reads again.
 /// 22: a FACTS entry's digests carry each definition's shape (the body hash
 ///     without its own name, engine/index/def_shape.hpp) after its signature
 ///     hash: what pairs a rename in `changes_since`. defs.receiver (an
@@ -50,7 +53,7 @@ namespace ulsp::cache {
 /// 18: the C++ scope columns of FACTS entries, plus the namespace alias columns
 /// that #223 added without a bump. A format 16 or 17 cache may therefore hold
 /// either layout; nothing but this number tells them apart.
-inline constexpr std::uint32_t ulix_format = 22;
+inline constexpr std::uint32_t ulix_format = 23;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

@@ -39,6 +39,12 @@ std::span<const SymRef> refs_of(const FlatMap<Key, std::vector<SymRef>>& map, Ke
     return it == map.end() ? std::span<const SymRef>{} : std::span<const SymRef>(it->second);
 }
 
+std::span<const FileId> files_at(const FlatMap<std::uint64_t, std::vector<FileId>>& map,
+                                 std::uint64_t key) {
+    const auto it = map.find(key);
+    return it == map.end() ? std::span<const FileId>{} : std::span<const FileId>(it->second);
+}
+
 bool encloses(const extract::FileFacts& facts, std::uint32_t outer, std::uint32_t inner) {
     for (auto row = inner; row != extract::kNone; row = facts.defs.parent[row]) {
         if (row == outer) {
@@ -218,7 +224,7 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
     }
     for (std::uint32_t i = 0; i < record.surface().imports.size(); ++i) {
         if (const auto spec = project_namespace(record.surface(), i); !spec.empty()) {
-            ++project_usings_[family_key(record.family, strings.intern(spec))];
+            project_usings_[family_key(record.family, strings.intern(spec))].push_back(file);
         }
     }
 }
@@ -273,7 +279,13 @@ void QualifiedNames::remove(StringPool& strings, FileId file, const FileRecord& 
     for (std::uint32_t i = 0; i < record.surface().imports.size(); ++i) {
         if (const auto spec = project_namespace(record.surface(), i); !spec.empty()) {
             const auto it = project_usings_.find(family_key(record.family, strings.intern(spec)));
-            if (it != project_usings_.end() && --it->second == 0) {
+            if (it == project_usings_.end()) {
+                continue;
+            }
+            if (const auto at = std::ranges::find(it->second, file); at != it->second.end()) {
+                it->second.erase(at);
+            }
+            if (it->second.empty()) {
                 project_usings_.erase(it);
             }
         }
@@ -296,8 +308,8 @@ bool QualifiedNames::is_namespace(Sid qname) const {
     return module;
 }
 
-bool QualifiedNames::project_using(Sid family, Sid spec) const {
-    return project_usings_.contains(family_key(family, spec));
+std::span<const FileId> QualifiedNames::project_usings(Sid family, Sid spec) const {
+    return files_at(project_usings_, family_key(family, spec));
 }
 
 std::span<const NameEntry> QualifiedNames::by_qname(Sid qname) const {

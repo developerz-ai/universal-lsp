@@ -97,6 +97,9 @@ add_library(ulsp_analysis STATIC
     src/resolve/extensions.cpp
     src/resolve/lookup.cpp
     src/resolve/paths.cpp
+    src/resolve/csharp_projects.cpp
+    src/resolve/msbuild.cpp
+    src/resolve/xml.cpp
     src/resolve/project_config.cpp
     src/resolve/qualified_names.cpp
     src/resolve/receivers.cpp

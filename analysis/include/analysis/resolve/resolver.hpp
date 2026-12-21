@@ -38,9 +38,9 @@ public:
     Resolver(Resolver&&) = delete;
     Resolver& operator=(Resolver&&) = delete;
 
-    /// tsconfig.json, package.json, go.mod, compile_commands.json, read as
-    /// data. Every file re-resolves on the next resolve(). A document that
-    /// does not parse fails with ConfigError and is dropped.
+    /// tsconfig.json, package.json, go.mod, compile_commands.json, composer.json,
+    /// and C#'s .csproj, Directory.Build.props and .targets, read as data. Every file re-resolves
+    /// on the next resolve(). A document that does not parse fails with ConfigError and is dropped.
     core::Result<bool> set_config(std::string_view path, std::string_view content);
     void remove_config(std::string_view path);
     static bool is_config(std::string_view path) noexcept;

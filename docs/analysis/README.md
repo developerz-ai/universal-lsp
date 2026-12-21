@@ -213,8 +213,19 @@ limit (see Gaps). `fuzz_extract` is the open-ended version (`bin/check --deep`, 
 
 `graph::CodeGraph` takes FileFacts per file (`upsert`, `remove`) and build
 files as data (`set_config`: tsconfig.json, package.json, go.mod, composer.json,
-compile_commands.json — never a compiler), then `settle()` resolves the dirty
-files and rewrites only their edges.
+compile_commands.json, .csproj and Directory.Build.props/.targets — never a compiler
+or MSBuild), then `settle()` resolves the dirty files and rewrites only their edges.
+
+- **C# projects** (`resolve/csharp_projects.hpp`): a `global using` (a source file's,
+  a `<Using>` item, the SDK's `<ImplicitUsings>`) holds in the files its own project
+  compiles: SDK default globbing (every `.cs` under the project's directory but its own
+  `bin/`, `obj/`; a nested project's files are the outer one's too, as in MSBuild),
+  then `<Compile Include/Exclude/Remove>` in order, the nearest Directory.Build.props
+  before the project's body and .targets after. An extension in scope only through one
+  is certain when every project that may compile the call's file compiles it and has
+  the using. A condition, a `$(property)`, an `<Import>`, a target, an SDK whose
+  implicit usings are not listed, a file in no project, or no project file at all:
+  a candidate. A changed project file re-resolves every file.
 
 - **Vocabulary** (`graph/vocabulary.hpp`): node kinds (file, module, class,
   function, method, field, …, plus `type` and `macro` until plugin rules split

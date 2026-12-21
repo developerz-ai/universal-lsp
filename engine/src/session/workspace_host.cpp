@@ -381,7 +381,17 @@ bool WorkspaceHost::background_step() {
         }
         if (loaded_->role() == CacheRole::reader) {
             const bool takeover = loaded_->lock->try_acquire();
-            if (takeover || loaded_->watch->changed()) {
+            const bool published = takeover || loaded_->watch->changed();
+            // Another version's checkpoint (an older daemon after an upgrade): reopening
+            // it would only discard it again, and the index built here from source with it.
+            if (published && index.built_from_source() && !index.cache_readable()) {
+                if (takeover) {
+                    index.start_writing();
+                    log(core::LogLevel::info,
+                        "the cache writer left: taking over writing from this process's index");
+                    publish_status();
+                }
+            } else if (published) {
                 log(core::LogLevel::info, takeover ? "the cache writer left: taking over writing"
                                                    : "reloading the writer's new checkpoint");
                 try {
@@ -394,7 +404,7 @@ bool WorkspaceHost::background_step() {
                 publish_status();
                 return true;
             }
-            if (index.discards() == 0) {
+            if (loaded_->role() == CacheRole::reader && !index.built_from_source()) {
                 return false; // the bulk is the writer's job
             }
             // Its cache was no good to this process: no checkpoint to wait for.

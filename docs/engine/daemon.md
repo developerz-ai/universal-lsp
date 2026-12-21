@@ -120,7 +120,12 @@ directory, the process holding `flock(writer.lock)` writes checkpoints; every ot
 is a reader: it never writes, integrates only what its own requests need, reloads
 when the checkpoint's identity changes (inotify on the cache dir, stat otherwise),
 and takes the lock over when the writer exits — however it exits. A draining old
-daemon beside its replacement is the same case.
+daemon beside its replacement is the same case, with one difference: its checkpoints
+are in its own version's format, which the new binary refuses. A reader whose cache was
+refused indexes on its own instead of waiting for them, does not reopen the ones that
+follow, and when the old daemon leaves writes from the index it built
+(`unreadable_writer_test.cpp`). Before, it held what its requests had pulled in, 47 of
+2,737 files in the soak, for as long as an old session lived.
 
 ## Scheduling: FIFO, deliberately
 

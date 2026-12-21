@@ -37,7 +37,8 @@ const jobs = (Bun.YAML.parse(ci) as { jobs: Record<string, Job> }).jobs;
 const sanitizers = jobs.sanitizers as Job;
 const build = jobs.build as Job;
 
-const DEV_TEST_COMMAND = 'CTEST_PARALLEL_LEVEL="$(nproc)" ctest --preset dev';
+// The gate's own test step: a run whose CPU records test-budget.ts reads (scripts/ctest.ts).
+const DEV_TEST_COMMAND = 'CTEST_PARALLEL_LEVEL="$(nproc)" bun run scripts/ctest.ts --preset dev';
 const ASAN_BUILD_COMMAND = 'bun run scripts/asan-shard.ts build "$SHARD"';
 const ASAN_TEST_COMMAND =
   'CTEST_PARALLEL_LEVEL="$(nproc)" bun run scripts/asan-shard.ts test "$SHARD"';

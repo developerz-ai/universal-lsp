@@ -71,7 +71,8 @@ and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `
   quiet window, which is the measurement).
 - **No test over 10 s of CPU in the dev build.** ctest runs one process per test on
   every core, so the slowest test bounds the suite's wall time. `bin/check` and
-  CI's build job run `scripts/test-budget.ts` over the last run: the CPU each
+  CI's build job run the suite through `scripts/ctest.ts`, then
+  `scripts/test-budget.ts` over that run: the CPU each
   test burned in it (user + system, every thread and reaped child), which every
   suite records as it ends (`tests/support/cpu_record.cpp`) — wall time bounds no
   CPU, as a test on four threads burns four times it. A test over budget there

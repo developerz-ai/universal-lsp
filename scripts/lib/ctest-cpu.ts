@@ -2,13 +2,18 @@
  * The CPU each ctest test burned in the gate's own run, for test-budget.ts (issue #393). A
  * test's wall time is no bound on its CPU: one that runs a worker pool on four threads for 3 s
  * burns 12 s. So every suite links tests/support/cpu_record.cpp, which writes, as the test
- * program ends, the CPU it and the children it reaped used (user + system, every thread) to
- * `<build>/Testing/cpu/<suite>/`, the directory ctest hands each test in ULSP_TEST_CPU_DIR
- * (tests/CMakeLists.txt).
+ * program ends, the CPU it and the children it reaped used (user + system, every thread).
+ *
+ * The gate's test step (scripts/ctest.ts) starts a run: it empties `<build>/Testing/cpu/`,
+ * writes a fresh run id to its `run` file, and hands the id to every test in ULSP_TEST_CPU_RUN.
+ * A test writes `<ULSP_TEST_CPU_DIR>/<run>/<record file>`, where ctest sets ULSP_TEST_CPU_DIR to
+ * `<build>/Testing/cpu/<suite>` (tests/CMakeLists.txt), and publishes it whole (a temporary
+ * file, renamed). ctest run any other way records nothing.
  *
  * A record is matched to its test by what ctest ran: the suite (the command's program) and
- * its `--gtest_filter`, both from LastTest.log. It is overwritten by the next run of the same
- * test, and must be no older than the run the log describes.
+ * its `--gtest_filter`, both from LastTest.log. Only the records of the tests in that log are
+ * read, and only from the run the gate started: another run's, whole or cut short, is never
+ * read.
  *
  * A test with no filter is not a gtest (`add_test` by hand): it records nothing, and the
  * budget runs it alone to measure it. A gtest with no record of this run is an error, never
@@ -17,11 +22,15 @@
  * Children are counted with getrusage(RUSAGE_CHILDREN), which Windows lacks: there the
  * recorder writes nothing and the budget refuses to run (test-cpu.ts `assertCpuAccounting`).
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 /** Where the records are, under the build tree. */
 export const CTEST_CPU_DIR = 'Testing/cpu';
+/** The id of the run the gate started, under the build tree. */
+export const CTEST_CPU_RUN_FILE = `${CTEST_CPU_DIR}/run`;
+/** The variable that hands the run id to every test (cpu_record.cpp reads it). */
+export const CTEST_CPU_RUN_ENV = 'ULSP_TEST_CPU_RUN';
 
 export class CtestCpuError extends Error {
   constructor(message: string) {
@@ -34,8 +43,66 @@ export class CtestCpuError extends Error {
 export interface CtestCpuRecord {
   filter: string;
   cpu: number;
-  /** Milliseconds since the epoch, as the test program ended. */
-  at: number;
+}
+
+/** The file a test's record is in: the FNV-1a (64-bit) of its filter, as cpu_record.cpp names it. */
+export function recordFile(filter: string): string {
+  let hash = 14695981039346656037n;
+  for (const byte of new TextEncoder().encode(filter))
+    hash = ((hash ^ BigInt(byte)) * 1099511628211n) & 0xffffffffffffffffn;
+  return `${hash.toString(16).padStart(16, '0')}.json`;
+}
+
+/** Empties the records of `build` and stamps a new run: its id, for ULSP_TEST_CPU_RUN. */
+export function startRun(build: string): string {
+  rmSync(join(build, CTEST_CPU_DIR), { recursive: true, force: true });
+  mkdirSync(join(build, CTEST_CPU_DIR), { recursive: true });
+  const run = crypto.randomUUID();
+  writeFileSync(join(build, CTEST_CPU_RUN_FILE), `${run}\n`);
+  return run;
+}
+
+/** The id of the run the gate last started in `build`. Throws when none was. */
+export function currentRun(build: string): string {
+  try {
+    return readFileSync(join(build, CTEST_CPU_RUN_FILE), 'utf8').trim();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    throw new CtestCpuError(
+      `${build} has no run id (${CTEST_CPU_RUN_FILE}): its tests recorded no CPU. Run them as ` +
+        'the gate does: bun run scripts/ctest.ts --preset dev',
+    );
+  }
+}
+
+/** suite, filter → its record of `run`, read from under `dir`; undefined when it wrote none. */
+export type RecordReader = (suite: string, filter: string) => CtestCpuRecord | undefined;
+
+export function readCtestCpu(dir: string, run: string): RecordReader {
+  return (suite, filter) => {
+    const path = join(dir, suite, run, recordFile(filter));
+    let text: string;
+    try {
+      text = readFileSync(path, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw error;
+    }
+    let record: CtestCpuRecord;
+    try {
+      record = JSON.parse(text) as CtestCpuRecord;
+    } catch (error) {
+      throw new CtestCpuError(
+        `${path} is no CPU record (${(error as Error).message}): cpu_record.cpp publishes ` +
+          'one whole, by rename. Run the tests again.',
+      );
+    }
+    if (record.filter !== filter)
+      throw new CtestCpuError(
+        `${path} names '${record.filter}', not '${filter}': two filters share a record file.`,
+      );
+    return record;
+  };
 }
 
 /** What ctest ran for one test: its program's name, and its gtest filter if it has one. */
@@ -72,47 +139,6 @@ export function parseLastTestCommands(text: string): Map<string, RanAs> {
   return commands;
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-/**
- * When the run began, from LastTest.log's `Start testing: Dec 21 12:57 CET`: local time, to the
- * minute, with no year (the latest one that is not in the future). Throws on a log without it.
- */
-export function runStart(text: string, now: Date = new Date()): number {
-  const found = /^Start testing: (\w{3}) (\d{1,2}) (\d{2}):(\d{2})/m.exec(text);
-  const month = MONTHS.indexOf(found?.[1] ?? '');
-  if (found === null || month < 0)
-    throw new CtestCpuError(
-      'LastTest.log has no `Start testing:` line: cannot tell this run’s CPU records from an ' +
-        'older one’s. Run `ctest --preset dev` again.',
-    );
-  const at = (year: number) =>
-    new Date(year, month, Number(found[2]), Number(found[3]), Number(found[4])).getTime();
-  const thisYear = at(now.getFullYear());
-  return thisYear <= now.getTime() + 24 * 3600 * 1000 ? thisYear : at(now.getFullYear() - 1);
-}
-
-/** `suite` + `filter` → its record, from every suite directory under `dir`. */
-export function readCtestCpu(dir: string): Map<string, CtestCpuRecord> {
-  const records = new Map<string, CtestCpuRecord>();
-  let suites: string[];
-  try {
-    suites = readdirSync(dir);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return records;
-    throw error;
-  }
-  for (const suite of suites) {
-    for (const file of readdirSync(join(dir, suite)).filter((f) => f.endsWith('.json'))) {
-      const record = JSON.parse(readFileSync(join(dir, suite, file), 'utf8')) as CtestCpuRecord;
-      records.set(recordKey(suite, record.filter), record);
-    }
-  }
-  return records;
-}
-
-const recordKey = (suite: string, filter: string) => `${suite}\n${filter}`;
-
 /** The CPU of the tests that recorded theirs, and the names of those that cannot. */
 export interface SuiteCpu {
   cpu: Map<string, number>;
@@ -127,8 +153,7 @@ export interface SuiteCpu {
 export function suiteCpu(
   times: Map<string, number>,
   commands: Map<string, RanAs>,
-  records: Map<string, CtestCpuRecord>,
-  start: number,
+  read: RecordReader,
 ): SuiteCpu {
   const cpu = new Map<string, number>();
   const unrecorded: string[] = [];
@@ -141,16 +166,17 @@ export function suiteCpu(
       unrecorded.push(name);
       continue;
     }
-    const record = records.get(recordKey(ran.suite, ran.filter));
-    if (record === undefined || record.at < start) missing.push(name);
+    const record = read(ran.suite, ran.filter);
+    if (record === undefined) missing.push(name);
     else cpu.set(name, record.cpu);
   }
   if (missing.length > 0)
     throw new CtestCpuError(
       `${missing.length} test(s) left no CPU record of this run under ${CTEST_CPU_DIR}/, e.g. ` +
         `'${missing[0]}'. A tree configured before the recorder existed: reconfigure ` +
-        '(cmake --preset dev) and run ctest again. Otherwise the test ended without returning ' +
-        'from main (an _exit, a crash): it must end as a gtest does.',
+        '(cmake --preset dev) and run the tests again (bun run scripts/ctest.ts --preset dev). ' +
+        'Otherwise the test ended without returning from main (an _exit, a crash): it must end ' +
+        'as a gtest does.',
     );
   return { cpu, unrecorded };
 }

@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
+  CTEST_CPU_DIR,
+  CTEST_CPU_RUN_FILE,
   CtestCpuError,
   type CtestCpuRecord,
+  currentRun,
   parseLastTestCommands,
   readCtestCpu,
-  runStart,
+  recordFile,
+  startRun,
   suiteCpu,
 } from './ctest-cpu.ts';
 import { scratchDir } from './scratch.ts';
@@ -38,13 +42,10 @@ const gtest = (suite: string, filter: string) => [
   '--gtest_also_run_disabled_tests',
 ];
 
-const now = new Date(2026, 11, 21, 13, 30);
-const start = new Date(2026, 11, 21, 12, 57).getTime();
-const record = (filter: string, cpu: number, at = start + 1000): CtestCpuRecord => ({
-  filter,
-  cpu,
-  at,
-});
+const record = (filter: string, cpu: number): CtestCpuRecord => ({ filter, cpu });
+/** Records by `<suite>\n<filter>`, as readCtestCpu hands them out. */
+const reader = (records: Map<string, CtestCpuRecord>) => (suite: string, filter: string) =>
+  records.get(`${suite}\n${filter}`);
 
 describe('ctest CPU', () => {
   it('reads what ctest ran for each test, never a line the test printed', () => {
@@ -56,13 +57,6 @@ describe('ctest CPU', () => {
       ['engine_pool_test.Pool.Spins', { suite: 'engine_pool_test', filter: 'Pool.Spins' }],
       ['engine_cli_smoke.version', { suite: 'ulsp', filter: undefined }],
     ]);
-  });
-
-  it('dates the run from its start line, in the latest year not ahead of now', () => {
-    expect(runStart(log([]), now)).toBe(start);
-    const newYear = new Date(2027, 0, 1, 0, 5);
-    expect(runStart(log([]), newYear)).toBe(start); // a run that began last year
-    expect(() => runStart('no start line\n', now)).toThrow(CtestCpuError);
   });
 
   // The reproducer of issue #393: N threads spinning for B/N + 1 s each passed a wall screen.
@@ -80,8 +74,7 @@ describe('ctest CPU', () => {
     const { cpu, unrecorded } = suiteCpu(
       parseLastTestLog(text),
       parseLastTestCommands(text),
-      records,
-      runStart(text, now),
+      reader(records),
     );
     expect(unrecorded).toEqual([]);
     const measured: string[] = [];
@@ -98,8 +91,7 @@ describe('ctest CPU', () => {
     const { cpu, unrecorded } = suiteCpu(
       parseLastTestLog(text),
       parseLastTestCommands(text),
-      new Map(),
-      runStart(text, now),
+      reader(new Map()),
     );
     expect(cpu.size).toBe(0);
     expect(unrecorded).toEqual(['engine_cli_smoke.version']);
@@ -121,25 +113,73 @@ describe('ctest CPU', () => {
   it('refuses a gtest with no record of this run: its CPU is unknown', () => {
     const text = log([['engine_pool_test.Pool.Spins', gtest('engine_pool_test', 'Pool.Spins'), 3]]);
     const judge = (records: Map<string, CtestCpuRecord>) => () =>
-      suiteCpu(parseLastTestLog(text), parseLastTestCommands(text), records, runStart(text, now));
+      suiteCpu(parseLastTestLog(text), parseLastTestCommands(text), reader(records));
     expect(judge(new Map())).toThrow(/left no CPU record of this run.*Pool\.Spins/);
-    const stale = new Map([['engine_pool_test\nPool.Spins', record('Pool.Spins', 1, start - 1)]]);
-    expect(judge(stale)).toThrow(CtestCpuError);
     // Another suite's test of the same name is not this one's.
     const other = new Map([['engine_other_test\nPool.Spins', record('Pool.Spins', 1)]]);
     expect(judge(other)).toThrow(CtestCpuError);
   });
 
-  it('reads the records each suite wrote', async () => {
+  // cpu_record.cpp names a record by the FNV-1a (64-bit) of its filter: the published vectors.
+  it('names a record file as cpu_record.cpp does', () => {
+    expect(recordFile('')).toBe('cbf29ce484222325.json');
+    expect(recordFile('a')).toBe('af63dc4c8601ec8c.json');
+    expect(recordFile('foobar')).toBe('85944171f73967e8.json');
+  });
+
+  /** Writes `<dir>/<suite>/<run>/<record file of filter>` holding `text`. */
+  const put = async (dir: string, suite: string, run: string, filter: string, text: string) => {
+    mkdirSync(join(dir, suite, run), { recursive: true });
+    await Bun.write(join(dir, suite, run, recordFile(filter)), text);
+  };
+
+  it("reads a test's record of this run only, never another run's", async () => {
     using scratch = scratchDir('ulsp-ctest-cpu-');
-    mkdirSync(join(scratch.dir, 'engine_pool_test'));
-    await Bun.write(
-      join(scratch.dir, 'engine_pool_test', '0123456789abcdef.json'),
+    await put(scratch.dir, 'engine_pool_test', 'now', 'Pool.Spins', '{"filter":"Pool.Spins",');
+    await put(
+      scratch.dir,
+      'engine_pool_test',
+      'old',
+      'Pool.Idles',
+      '{"filter":"Pool.Idles","cpu":',
+    );
+    await put(
+      scratch.dir,
+      'engine_pool_test',
+      'old',
+      'Pool.Spins',
+      `${JSON.stringify(record('Pool.Spins', 3))}\n`,
+    );
+    await put(
+      scratch.dir,
+      'engine_pool_test',
+      'new',
+      'Pool.Spins',
       `${JSON.stringify(record('Pool.Spins', 12.5))}\n`,
     );
-    expect([...readCtestCpu(scratch.dir)]).toEqual([
-      ['engine_pool_test\nPool.Spins', record('Pool.Spins', 12.5)],
-    ]);
-    expect(readCtestCpu(join(scratch.dir, 'none')).size).toBe(0);
+    const read = readCtestCpu(scratch.dir, 'new');
+    expect(read('engine_pool_test', 'Pool.Spins')).toEqual(record('Pool.Spins', 12.5));
+    // A test of another run, its record cut short, is neither read nor judged.
+    expect(read('engine_pool_test', 'Pool.Idles')).toBeUndefined();
+    expect(read('engine_other_test', 'Pool.Spins')).toBeUndefined();
+    // A record of this run that does not parse, or names another filter, is an error.
+    expect(() => readCtestCpu(scratch.dir, 'now')('engine_pool_test', 'Pool.Spins')).toThrow(
+      CtestCpuError,
+    );
+    await put(scratch.dir, 'engine_pool_test', 'new', 'X.Y', JSON.stringify(record('Z.W', 1)));
+    expect(() => read('engine_pool_test', 'X.Y')).toThrow(/names 'Z\.W', not 'X\.Y'/);
+  });
+
+  it("starts a run: its own id, no earlier run's records", async () => {
+    using scratch = scratchDir('ulsp-ctest-cpu-');
+    await put(join(scratch.dir, CTEST_CPU_DIR), 'engine_pool_test', 'old', 'A.B', '{');
+    expect(() => currentRun(scratch.dir)).toThrow(/no run id.*scripts\/ctest\.ts/);
+    const run = startRun(scratch.dir);
+    expect(run).toMatch(/^[0-9a-f-]{36}$/);
+    expect(startRun(scratch.dir)).not.toBe(run);
+    expect(existsSync(join(scratch.dir, CTEST_CPU_DIR, 'engine_pool_test'))).toBe(false);
+    expect(currentRun(scratch.dir)).toBe(
+      readFileSync(join(scratch.dir, CTEST_CPU_RUN_FILE), 'utf8').trim(),
+    );
   });
 });

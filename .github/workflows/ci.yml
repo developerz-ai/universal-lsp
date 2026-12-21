@@ -305,7 +305,7 @@ jobs:
       - name: Test
         # One worker per core: the test presets leave `jobs` unset (see
         # scripts/lib/presets.test.ts), and unset means serial.
-        run: CTEST_PARALLEL_LEVEL="$(nproc)" ctest --preset dev
+        run: CTEST_PARALLEL_LEVEL="$(nproc)" bun run scripts/ctest.ts --preset dev
       # No test over the per-test budget: one slow test bounds the parallel
       # suite. Reads the run above (scripts/lib/test-budget.ts).
       - name: Per-test time budget

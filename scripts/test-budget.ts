@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { run } from './lib/cmd.ts';
 import {
   CTEST_CPU_DIR,
+  currentRun,
   parseLastTestCommands,
   readCtestCpu,
-  runStart,
   suiteCpu,
 } from './lib/ctest-cpu.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -82,8 +82,8 @@ async function main(): Promise<number> {
   const { cpu, unrecorded } = suiteCpu(
     wall,
     parseLastTestCommands(text),
-    readCtestCpu(`${build}/${CTEST_CPU_DIR}`),
-    runStart(text),
+    // The run scripts/ctest.ts started, whose tests LastTest.log lists.
+    readCtestCpu(`${build}/${CTEST_CPU_DIR}`, currentRun(build)),
   );
   const unmeasured = new Map(unrecorded.map((name) => [name, wall.get(name) ?? 0]));
   const over = await overBudgetAlone(cpu, alone, undefined, undefined, unmeasured);

@@ -141,6 +141,7 @@ export const BUILD_LANE_SCRIPTS = [
   'scripts/ci/compile-objects.ts',
   'scripts/ci/handover.ts',
   'scripts/changed.ts',
+  'scripts/ctest.ts',
   'scripts/dz-cutover-inventory.ts',
   'scripts/grammar-smoke.ts',
   'scripts/lib/affected.ts',

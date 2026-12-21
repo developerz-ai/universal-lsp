@@ -156,3 +156,17 @@ describe("dz's explore regexes", () => {
     expect(exploreShape('- `x` (C:/a b.ts:3)').definitions).toBe(0);
   });
 });
+
+describe('a server that dies', () => {
+  it('answers every request in flight, and every later one, with nothing at once', async () => {
+    const { McpClient } = await import('./client.ts');
+    // Reads one line, then exits: the request below is in flight when it dies.
+    await using c = new McpClient(['sh', '-c', 'read -r _'], '/', {});
+    const started = performance.now();
+    const lost = await c.request('ping', undefined, 30_000);
+    expect(lost.msg).toBeNull();
+    expect(c.open).toBe(false);
+    expect((await c.request('ping', undefined, 30_000)).msg).toBeNull();
+    expect(performance.now() - started).toBeLessThan(10_000);
+  });
+});

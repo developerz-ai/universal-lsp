@@ -57,6 +57,13 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./load.ts')).loadMain(args),
   },
   {
+    usage: 'bin/qa daemon-soak <repo...> [--minutes N] [--upgrade-from bin] [--watch-limit N]',
+    about: 'real repos on one daemon for an hour: kills, upgrade, switches, offload; p99 per repo',
+    valued: ['--minutes', '--agents', '--upgrade-from', '--watch-limit', '--idle-ms'],
+    args: MANY,
+    run: async (args) => (await import('./daemon-soak/run.ts')).daemonSoakMain(args),
+  },
+  {
     usage: 'bin/qa sandbox',
     about: 'the test binaries in a container with no compilers, git or network',
     run: async (args) => (await import('./sandbox.ts')).sandboxMain(args),

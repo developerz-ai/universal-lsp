@@ -82,6 +82,28 @@ TEST(FileFacts, NamesOfOneDeclarationAreSiblings) {
     EXPECT_NE(find_def(cpp, "a::b"), kNone);
 }
 
+TEST(FileFacts, EachNameOfOneDeclarationOwnsWhatFollowsIt) {
+    // One node declares both: `Cache()` is `cache`'s, `Store` `spare`'s, and
+    // what precedes both names is each one's.
+    const auto f = extract("swift", "struct Repo {\n"
+                                    "  @Wrapped var cache = Cache(), spare: Store? = make()\n}\n");
+    const auto owners = [&](std::string_view name) {
+        std::string out;
+        for (std::size_t i = 0; i < f.refs.size(); ++i) {
+            if (f.str(f.refs.name[i]) == name) {
+                const auto def = f.refs.enclosing[i];
+                out +=
+                    def == kNone ? "none " : std::string(f.str(f.defs.qualified_name[def])) + " ";
+            }
+        }
+        return out;
+    };
+    EXPECT_EQ(owners("Wrapped"), "Repo.cache Repo.spare ");
+    EXPECT_EQ(owners("Cache"), "Repo.cache ");
+    EXPECT_EQ(owners("Store"), "Repo.spare ");
+    EXPECT_EQ(owners("make"), "Repo.spare ");
+}
+
 TEST(FileFacts, CppNamespaceDirectivesAreNotFileIncludes) {
     constexpr std::string_view source = "#include \"algo_support.hpp\"\n"
                                         "namespace {\nusing namespace graph_lite::internal;\n"

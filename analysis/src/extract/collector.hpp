@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <memory_resource>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -120,6 +121,18 @@ private:
     void add_defs(FileFacts& f, Interner& intern, Rows& rows) const;
     // collector_refs.cpp
     void add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers, Rows& rows);
+
+    /// The definition rows a reference belongs to: `kept[row]`'s, or a run.
+    struct Owning {
+        std::uint32_t row = kNone; // in `kept`
+        std::uint32_t first = kNone;
+        std::uint32_t count = 0;
+    };
+
+    /// Of `stack`'s innermost rows, those one node declares several names in:
+    /// which own what is at `at`.
+    static Owning name_owning(const Rows& rows, std::span<const std::uint32_t> stack,
+                              std::uint32_t at);
     /// Once the bindings are read: the writes of a local (`@reference.local`)
     /// leave, so none resolves to an outer name the local hides.
     static void drop_local_writes(FileFacts& f, const Rows& rows);

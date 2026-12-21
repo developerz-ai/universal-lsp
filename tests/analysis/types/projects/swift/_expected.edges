@@ -63,13 +63,13 @@ Sources/Shop/Data/Repo+Spare.swift -references[resolved]-> Sources/Shop/Data/Rep
 Sources/Shop/Data/Repo+Spare.swift:Repo.spareStore -references[resolved]-> Sources/Shop/Data/Store.swift:Store
 Sources/Shop/Data/Repo.swift:Finder.find -references[resolved]-> Sources/Shop/Data/Store.swift:Store
 Sources/Shop/Data/Repo.swift:Repo -extends[resolved]-> Sources/Shop/Data/Repo.swift:Finder
+Sources/Shop/Data/Repo.swift:Repo.cache -calls[resolved]-> Sources/Shop/Data/Cache.swift:Cache
 Sources/Shop/Data/Repo.swift:Repo.find -references[resolved]-> Sources/Shop/Data/Store.swift:Store
 Sources/Shop/Data/Repo.swift:Repo.init -references[resolved]-> Sources/Shop/Data/Store.swift:Store
 Sources/Shop/Data/Repo.swift:Repo.init -writes[resolved]-> Sources/Shop/Data/Repo.swift:Repo.primary
 Sources/Shop/Data/Repo.swift:Repo.pick -references[resolved]-> Sources/Shop/Data/Cache.swift:Cache
 Sources/Shop/Data/Repo.swift:Repo.pick -references[resolved]-> Sources/Shop/Data/Store.swift:Store
 Sources/Shop/Data/Repo.swift:Repo.primary -references[resolved]-> Sources/Shop/Data/Store.swift:Store
-Sources/Shop/Data/Repo.swift:Repo.spare -calls[resolved]-> Sources/Shop/Data/Cache.swift:Cache
 Sources/Shop/Data/Repo.swift:Repo.spare -references[resolved]-> Sources/Shop/Data/Store.swift:Store
 Sources/Shop/Data/Repo.swift:makeRepo -calls[resolved]-> Sources/Shop/Data/Repo.swift:Repo
 Sources/Shop/Data/Repo.swift:makeRepo -reads[resolved]-> Sources/Shop/Data/Store.swift:Store.shared

@@ -3,6 +3,7 @@
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 #include "def_attributes.hpp"
+#include "engine/core/error.hpp"
 #include "interner.hpp"
 #include "java_switch.hpp"
 #include "keyword_owner.hpp"
@@ -97,6 +98,54 @@ std::uint32_t Collector::extended_type(const FileFacts& f, TSNode owner, TSNode 
     return kNone;
 }
 
+// `var a = f(), b = g()` (Swift): one node, a row of one kind per name. What
+// follows a name, up to the next, is that name's; what precedes every name (a
+// type, an attribute), each name's.
+Collector::Owning Collector::name_owning(const Rows& rows, std::span<const std::uint32_t> stack,
+                                         std::uint32_t at) {
+    const auto whole = [&](std::uint32_t k) {
+        return Owning{.row = k, .first = rows.emitted[k], .count = rows.emitted_count[k]};
+    };
+    const auto& top = *rows.kept[stack.back()];
+    const auto alike = [&](const RawDef& d) {
+        return !ts_node_is_null(d.node) && ts_node_eq(d.node, top.node) && d.kind == top.kind &&
+               !ts_node_is_null(d.name);
+    };
+    if (!alike(top)) {
+        return whole(stack.back());
+    }
+    auto first = stack.size() - 1;
+    while (first > 0 && alike(*rows.kept[stack[first - 1]])) {
+        --first;
+    }
+    auto owner = kNone;
+    std::uint32_t owner_at = 0;
+    for (auto k = first; k < stack.size(); ++k) {
+        const auto name_at = ts_node_start_byte(rows.kept[stack[k]]->name);
+        if (name_at <= at && (owner == kNone || name_at > owner_at)) {
+            owner = stack[k];
+            owner_at = name_at;
+        }
+    }
+    if (owner != kNone) {
+        return whole(owner);
+    }
+    // Before every name: all of them, their rows one run.
+    const auto begin = rows.emitted[stack[first]];
+    const auto end = rows.emitted[stack.back()] + rows.emitted_count[stack.back()];
+    std::uint32_t each = 0;
+    for (auto k = first; k < stack.size(); ++k) {
+        each += rows.emitted_count[stack[k]];
+    }
+    if (end - begin != each) {
+        throw core::InvariantError("extract::Collector::name_owning",
+                                   "the rows of one declaration's " + std::to_string(each) +
+                                       " names span " + std::to_string(end - begin),
+                                   "emit the rows of one node's names one after another");
+    }
+    return {.row = stack.back(), .first = begin, .count = each};
+}
+
 void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers,
                          Rows& rows) {
     // Document order, then the most specific context of a name first. The
@@ -177,6 +226,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         while (!stack.empty() && !contains(rows.ranges[stack.back()].bytes, r.name)) {
             stack.pop_back();
         }
+        const auto owning = stack.empty() ? Owning{} : name_owning(rows, stack, at);
+        const auto around = owning.row;
         const auto name = intern(parse::node_text(r.name, source_));
         const auto range = range_of(r.name);
         // `T::new()` in `fn f<T>()`: a receiver that names nothing.
@@ -190,24 +241,24 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         // around it; one in a method, or in a block whose `self` is another
         // (`Class.new { include M if x }`, `x.instance_eval { ... }`), is no class's.
         const bool in_method =
-            r.guarded && !stack.empty() && !owns_members(rows.kept[stack.back()]->kind);
+            r.guarded && !stack.empty() && !owns_members(rows.kept[around]->kind);
         const auto block = r.guarded && !stack.empty()
                                ? other_self.innermost(at, ts_node_end_byte(r.name))
                                : std::nullopt;
-        const bool elsewhere = block && block->begin >= rows.ranges[stack.back()].bytes.begin;
+        const bool elsewhere = block && block->begin >= rows.ranges[around].bytes.begin;
         const bool owned = !stack.empty() && !r.unnamed && !r.singleton && !in_method && !elsewhere;
         // In a method, or outside any class, no singleton class is the one around;
         // nor in a block whose `self` is something else (`Class.new { extend M }`).
-        const bool singleton = r.singleton && !stack.empty() && !elsewhere &&
-                               owns_members(rows.kept[stack.back()]->kind);
+        const bool singleton =
+            r.singleton && !stack.empty() && !elsewhere && owns_members(rows.kept[around]->kind);
         // There M is named, and that is all: no definition has it.
         const auto context =
             (r.unnamed || r.singleton) && elsewhere ? RefContext::constant : r.context;
-        auto owner = owned ? rows.emitted[stack.back()] : kNone;
+        auto owner = owned ? owning.first : kNone;
         if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner)) {
             owner = extended_type(f, r.owner, r.owner_more);
         }
-        const auto count = owned ? rows.emitted_count[stack.back()] : 1U;
+        const auto count = owned ? owning.count : 1U;
         for (std::uint32_t i = 0; i < count; ++i) {
             f.refs.context.push_back(context);
             f.refs.name.push_back(name);

@@ -28,6 +28,7 @@ Data/Repo.cs:Shop.Data.Repo.Repo -references[resolved]-> Data/Store.cs:Shop.Data
 Data/Repo.cs:Shop.Data.Repo.Repo -writes[resolved]-> Data/Repo.cs:Shop.Data.Repo._store
 Data/Repo.cs:Shop.Data.Repo.Spare -reads[resolved]-> Data/Repo.cs:Shop.Data.Repo._spare
 Data/Repo.cs:Shop.Data.Repo.Spare -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
+Data/Repo.cs:Shop.Data.Repo._cache -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
 Data/Repo.cs:Shop.Data.Repo._spare -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
 Data/Repo.cs:Shop.Data.Repo._store -references[resolved]-> Data/Store.cs:Shop.Data.Store
 Data/RepoExtras.cs:Shop.Data.RepoBase.Shared -references[resolved]-> Data/Store.cs:Shop.Data.Store

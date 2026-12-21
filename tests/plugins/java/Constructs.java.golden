@@ -94,7 +94,9 @@ ref import List @4:18-4:22 recv=java.util
 ref import abs @6:30-6:33 recv=java.lang.Math
 ref import Repo @8:26-8:30 recv=com.example.store
 ref type Repo @13:21-13:25 in=Constructs.repo
+ref type List @14:13-14:17 in=Constructs.shapes
 ref type List @14:13-14:17 in=Constructs.extras
+ref type Shape @14:18-14:23 in=Constructs.shapes
 ref type Shape @14:18-14:23 in=Constructs.extras
 ref write counter @17:9-17:16 in=Constructs
 ref write shapes @21:9-21:15 in=Constructs
@@ -227,6 +229,7 @@ Constructs.java:Constructs.main -calls[resolved]-> Constructs.java:Constructs.na
 Constructs.java:Constructs.name -reads_candidate[heuristic of 1]-> Constructs.java:Constructs.Circle.radius
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Circle
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Square
+Constructs.java:Constructs.shapes -references[resolved]-> Constructs.java:Constructs.Shape
 Constructs.java:Constructs.tone -reads[heuristic]-> Constructs.java:Constructs.Color.RED
 Constructs.java:Constructs.tone -references[resolved]-> Constructs.java:Constructs.Color
 Constructs.java:Constructs.total -calls[heuristic]-> Constructs.java:Constructs.Shape.area

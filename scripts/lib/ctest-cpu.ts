@@ -10,8 +10,12 @@
  * `<build>/Testing/cpu/<suite>` (tests/CMakeLists.txt), and publishes it whole (a temporary
  * file, renamed). ctest run any other way records nothing.
  *
+ * When ctest passes, scripts/ctest.ts keeps its LastTest.log beside the run's records, in
+ * `<build>/Testing/cpu/<run>/`: a later plain `ctest` rewrites the tree's LastTest.log and
+ * leaves the run id and records as they were, so the budget reads the log the run kept.
+ *
  * A record is matched to its test by what ctest ran: the suite (the command's program) and
- * its `--gtest_filter`, both from LastTest.log. Only the records of the tests in that log are
+ * its `--gtest_filter`, both from the run's log. Only the records of the tests in that log are
  * read, and only from the run the gate started: another run's, whole or cut short, is never
  * read.
  *
@@ -22,7 +26,7 @@
  * Children are counted with getrusage(RUSAGE_CHILDREN), which Windows lacks: there the
  * recorder writes nothing and the budget refuses to run (test-cpu.ts `assertCpuAccounting`).
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 /** Where the records are, under the build tree. */
@@ -31,6 +35,10 @@ export const CTEST_CPU_DIR = 'Testing/cpu';
 export const CTEST_CPU_RUN_FILE = `${CTEST_CPU_DIR}/run`;
 /** The variable that hands the run id to every test (cpu_record.cpp reads it). */
 export const CTEST_CPU_RUN_ENV = 'ULSP_TEST_CPU_RUN';
+/** Where ctest writes the log of its last run, under the build tree. */
+export const CTEST_LAST_LOG = 'Testing/Temporary/LastTest.log';
+/** Where scripts/ctest.ts keeps the log of `run`, under the build tree. */
+const runLog = (run: string) => `${CTEST_CPU_DIR}/${run}/LastTest.log`;
 
 export class CtestCpuError extends Error {
   constructor(message: string) {
@@ -73,6 +81,39 @@ export function currentRun(build: string): string {
         'the gate does: bun run scripts/ctest.ts --preset dev',
     );
   }
+}
+
+/**
+ * Keeps the LastTest.log of `run`, just finished, beside its records: published whole (a
+ * temporary file, renamed), so a run cut short while keeping it kept none.
+ */
+export function finishRun(build: string, run: string): void {
+  const kept = join(build, runLog(run));
+  mkdirSync(join(build, CTEST_CPU_DIR, run), { recursive: true });
+  copyFileSync(join(build, CTEST_LAST_LOG), `${kept}.tmp`);
+  renameSync(`${kept}.tmp`, kept);
+}
+
+/** The run the gate last started in a build tree: the log it kept, and its records. */
+export interface RecordedRun {
+  log: string;
+  read: RecordReader;
+}
+
+/** The run the gate last started in `build`. Throws when it kept no log: it did not pass. */
+export function recordedRun(build: string): RecordedRun {
+  const run = currentRun(build);
+  let log: string;
+  try {
+    log = readFileSync(join(build, runLog(run)), 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    throw new CtestCpuError(
+      `run ${run} of ${build} kept no log (${runLog(run)}): it was cut short, or a test ` +
+        'failed. Run the tests again as the gate does: bun run scripts/ctest.ts --preset dev',
+    );
+  }
+  return { log, read: readCtestCpu(join(build, CTEST_CPU_DIR), run) };
 }
 
 /** suite, filter → its record of `run`, read from under `dir`; undefined when it wrote none. */

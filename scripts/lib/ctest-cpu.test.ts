@@ -5,11 +5,14 @@ import { join } from 'node:path';
 import {
   CTEST_CPU_DIR,
   CTEST_CPU_RUN_FILE,
+  CTEST_LAST_LOG,
   CtestCpuError,
   type CtestCpuRecord,
   currentRun,
+  finishRun,
   parseLastTestCommands,
   readCtestCpu,
+  recordedRun,
   recordFile,
   startRun,
   suiteCpu,
@@ -181,5 +184,19 @@ describe('ctest CPU', () => {
     expect(currentRun(scratch.dir)).toBe(
       readFileSync(join(scratch.dir, CTEST_CPU_RUN_FILE), 'utf8').trim(),
     );
+  });
+
+  it('reads the log a run kept, and refuses a run that kept none', async () => {
+    using scratch = scratchDir('ulsp-ctest-cpu-');
+    const run = startRun(scratch.dir);
+    // Cut short, or its tests failed: scripts/ctest.ts kept no log of it.
+    expect(() => recordedRun(scratch.dir)).toThrow(/kept no log.*scripts\/ctest\.ts/);
+    await Bun.write(join(scratch.dir, CTEST_LAST_LOG), 'the run\n');
+    finishRun(scratch.dir, run);
+    await Bun.write(join(scratch.dir, CTEST_LAST_LOG), 'a plain ctest run\n');
+    expect(recordedRun(scratch.dir).log).toBe('the run\n');
+    // The next run starts with no log of its own.
+    startRun(scratch.dir);
+    expect(() => recordedRun(scratch.dir)).toThrow(CtestCpuError);
   });
 });

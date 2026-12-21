@@ -99,13 +99,37 @@ TEST(CSharpRecords, AnAliasedBaseIsNotTheRecordOfThatSpelling) {
                {"a.cs", "record Base(int Id);\nnamespace App {\n  using Base = Lib.RealBase;\n"
                         "  record Item(int Id) : Base(Id) " +
                             kGet + "\n}\n"}});
+    expect(found, "a.cs:App.Item.Get -reads[resolved]-> a.cs:App.Item.Id");
     expect_no(found, "-> a.cs:Base.Id");
+    // With the property on Lib's record, it is that one.
+    const auto real =
+        edges({{"lib.cs", "namespace Lib { public record RealBase(int Id); }\n"},
+               {"a.cs", "record Base(int Id);\nnamespace App {\n  using Base = Lib.RealBase;\n"
+                        "  record Item(int Id) : Base(Id) " +
+                            kGet + "\n}\n"}});
+    expect(real, "a.cs:App.Item.Get -reads[resolved]-> lib.cs:Lib.RealBase.Id");
+    expect_no(real, "-> a.cs:Base.Id");
+    expect_no(real, "-> a.cs:App.Item.Id");
     const auto facts = test::extract("csharp", "record Base(int Id);\nnamespace App {\n"
                                                "  using Base = Lib.RealBase;\n"
                                                "  record Item(int Id) : Base(Id);\n}\n");
     const auto id = test::find_def(facts, "App.Item.Id");
     ASSERT_NE(id, extract::kNone);
     EXPECT_NE(facts.defs.modifiers[id] & extract::modifier::handed, 0U);
+}
+
+// A qualified base (`Lib.Base(0)`) is bound as C# binds it: its namespace's.
+TEST(CSharpRecords, AQualifiedBaseIsAskedLikeABareOne) {
+    const std::string lib = "namespace Lib { public record Base(int Key); }\n"
+                            "namespace Other { public record Base(int Id); }\n";
+    const auto own =
+        edges({{"lib.cs", lib}, {"a.cs", "record D(int Id) : Lib.Base(0) " + kGet + "\n"}});
+    expect(own, "a.cs:D.Get -reads[resolved]-> a.cs:D.Id");
+    expect_no(own, "-> lib.cs:Other.Base.Id");
+    const auto inherited =
+        edges({{"lib.cs", lib}, {"a.cs", "record D(int Id) : Other.Base(Id) " + kGet + "\n"}});
+    expect(inherited, "a.cs:D.Get -reads[resolved]-> lib.cs:Other.Base.Id");
+    expect_no(inherited, "-> a.cs:D.Id");
 }
 
 // A base's private or static member supplies no positional property.

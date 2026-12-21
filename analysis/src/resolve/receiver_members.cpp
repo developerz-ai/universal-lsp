@@ -1,4 +1,5 @@
 #include "cpp_paths.hpp"
+#include "imports.hpp"
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -339,6 +340,16 @@ std::optional<SymRef> Lookup::named_base(std::uint32_t ref) {
         return type_named(cpp_join(qualifier, name),
                           enclosing == extract::kNone ? enclosing : facts.defs.parent[enclosing],
                           provenance);
+    }
+    if (self_.language == "csharp") {
+        // `Lib.Base(0)`: each enclosing namespace outward, as a short name is.
+        at_ = refs.range[ref].bytes.begin;
+        const auto o = detail::csharp_visible_type(ws_, self_,
+                                                   std::string(qualifier) + "." + std::string(name),
+                                                   extract::RefContext::type, enclosing);
+        return o.certain() && o.provenance == graph::Provenance::resolved
+                   ? std::optional(o.targets.front())
+                   : std::nullopt;
     }
     if (self_.language != "python") {
         return std::nullopt;

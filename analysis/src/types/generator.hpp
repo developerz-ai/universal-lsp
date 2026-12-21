@@ -113,6 +113,9 @@ private:
     /// A `declares` row with `present` (conditions.cpp): each name of `name`
     /// has the `present` child after it, not null (Swift `if let a = x`).
     void condition_bindings(TSNode n, const NodeRule& r, int depth);
+    /// A `declares` row with `alternatives` (C `#ifdef X`): an include guard read, else its
+    /// declarations unknown.
+    bool preprocessed(TSNode n, const NodeRule& r, int depth);
 
     /// assigned_names() of a block, read when a name of it is first asked for.
     struct Assigned {
@@ -361,6 +364,7 @@ private:
         /// (*f(void))(int)`), and the type it gives; null, kNoId: none.
         TSNode parameters{};
         TermId result = kNoId;
+        bool function = false; // not a variable holding one, `(*cb)(void)`
     };
 
     /// `d` read down to its name, `type` made into what that name has.

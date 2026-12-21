@@ -27,6 +27,11 @@ Generator::Declared Generator::declared(TSNode d, TermId type) {
             out.parameters = params;
             out.result = type;
             type = store_.function(given, type);
+            // `int f(void)`, `int (*f(void))(int)`: the name itself is what is
+            // called. `int (*cb)(void)`: a variable holding a function.
+            const auto name = raw_field(d, r->name);
+            const auto* inner = ts_node_is_null(name) ? nullptr : rule(name);
+            out.function = inner == nullptr || inner->role != Role::declarator;
         } else if (r->form == AnnotationForm::array && !rules_.array_type.empty()) {
             const std::vector<TermId> element{type};
             type = store_.nominal(store_.intern(rules_.array_type), element);
@@ -59,7 +64,7 @@ void Generator::declarations(TSNode n, const NodeRule& r, int depth) {
             (void)expr(got.value, depth + 1);
             continue; // `int (*)(void)`: no name
         }
-        if (!ts_node_is_null(got.parameters)) {
+        if (got.function) {
             // `Store *open(char *path);`: a function; what calling it gives is
             // what the definition column holds, as for one with a body.
             declare(text(got.name),

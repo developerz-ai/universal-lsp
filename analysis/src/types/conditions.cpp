@@ -1,29 +1,52 @@
 // Names a condition binds: Swift's `if let a = x, let b = y { ... }`, `guard
 // let a = x else { ... }`, `while let a = it.next()`. Each name has what
-// follows its `=`, never null; `if let a` alone is the `a` around it.
+// follows its `=`, never null; `if let a` alone is the `a` around it. A name
+// is in force from the condition after it, through the body; never in `else`,
+// and after a `guard`, in the scope around. And C's preprocessor
+// conditionals with one branch.
 #include "generator.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace ulsp::analysis::types::detail {
 
 void Generator::condition_bindings(TSNode n, const NodeRule& r, int depth) {
-    const auto body = field(n, r.body);
-    std::vector<std::pair<TSNode, TermId>> bound;
+    auto body = field(n, r.body);
+    const bool scoped = !r.body.empty(); // `guard`: no body, its names live on after it
+    push_scope({});
+    std::vector<std::pair<std::string, Binding>> bound;
+    const auto bind = [&](TSNode name, TermId type) {
+        (void)bind_target(name, type, kNoId, true, false, depth + 1);
+        // What it declared; a name that is no identifier (half-typed code) declares nothing.
+        const auto key = std::string(text(name));
+        if (const auto it = scopes_.back().names.find(key); it != scopes_.back().names.end()) {
+            bound.emplace_back(key, it->second);
+        }
+    };
     TSNode pending{};
-    // `if let a`: the outer `a`, unwrapped; read before any name here exists.
+    // `if let a`: the outer `a`, unwrapped; read before this name exists.
     const auto settle = [&] {
         if (ts_node_is_null(pending)) {
             return;
         }
         const auto* outer = lookup(text(pending));
         const auto type = outer == nullptr ? store_.unknown() : outer->type;
-        bound.emplace_back(std::exchange(pending, TSNode{}),
-                           narrowed(type, Narrow::present, n, "present"));
+        bind(std::exchange(pending, TSNode{}), narrowed(type, Narrow::present, n, "present"));
     };
-    bool given = false; // the token before a name's value (`=`) was read
+    bool given = false;       // the token before a name's value (`=`) was read
+    bool otherwise = false;   // past `else`: the names are out of force
+    std::vector<TSNode> rest; // `else` and what follows it
     for (const auto& c : all(n)) {
         const bool present = c.field != nullptr && c.field == r.present;
+        otherwise = otherwise || std::string_view(ts_node_type(c.node)) == "else";
+        if (otherwise) { // `if let a = x { } else { ... }`: no body, `else`'s is no body
+            if (ts_node_is_named(c.node)) {
+                rest.push_back(c.node);
+            }
+            body = ts_node_eq(c.node, body) ? TSNode{} : body;
+            continue;
+        }
         if (ts_node_eq(c.node, body)) {
             continue;
         }
@@ -37,27 +60,53 @@ void Generator::condition_bindings(TSNode n, const NodeRule& r, int depth) {
             given = false;
         } else if (present && given) {
             const auto value = expr(c.node, depth + 1);
-            bound.emplace_back(std::exchange(pending, TSNode{}),
-                               narrowed(value, Narrow::present, c.node, "present"));
+            bind(std::exchange(pending, TSNode{}),
+                 narrowed(value, Narrow::present, c.node, "present"));
             given = false;
         } else {
             settle();                 // `if let a, a.ok`: no value of its own
-            visit(c.node, depth + 1); // other conditions; `guard`'s `else`
+            visit(c.node, depth + 1); // other conditions
         }
     }
     settle();
-    const bool scoped = !r.body.empty(); // `if let a = x { }`: no body node, `a` ends here
-
-    if (scoped) {
-        push_scope({});
-    }
-    for (const auto& [name, type] : bound) {
-        (void)bind_target(name, type, kNoId, true, false, depth + 1);
-    }
-    if (scoped) {
+    if (scoped && !ts_node_is_null(body)) {
         visit(body, depth + 1);
-        pop_scope();
     }
+    pop_scope();
+    for (const auto c : rest) {
+        visit(c, depth + 1);
+    }
+    if (!scoped) {
+        for (auto& [name, b] : bound) {
+            declare(name, std::move(b));
+        }
+    }
+}
+
+bool Generator::preprocessed(TSNode n, const NodeRule& r, int depth) {
+    if (r.alternatives.empty()) {
+        return false;
+    }
+    // An include guard is the way the build goes: `#ifndef STORE_H` with no
+    // `#else`, whose first child defines the name it tests, under that field.
+    const bool one_branch = std::ranges::none_of(
+        r.alternatives, [&](const auto& a) { return !ts_node_is_null(field(n, a)); });
+    const auto tested = field(n, r.name);
+    const auto first = ts_node_is_null(tested) ? TSNode{} : ts_node_next_named_sibling(tested);
+    const auto defined = ts_node_is_null(first) ? TSNode{} : raw_field(first, r.name);
+    if (one_branch && !ts_node_is_null(defined) && text(defined) == text(tested)) {
+        children(n, depth);
+        return true;
+    }
+    // Any other may not be, `#ifdef FEATURE` alone included: what it declares is unknown.
+    for (const auto c : named(n)) {
+        if (ts_node_type(c) == r.names) {
+            declare_unknown(c);
+        } else if (!ts_node_eq(c, tested)) {
+            visit(c, depth + 1);
+        }
+    }
+    return true;
 }
 
 } // namespace ulsp::analysis::types::detail

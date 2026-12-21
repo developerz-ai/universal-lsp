@@ -90,6 +90,19 @@ TEST(TypesSwift, IfLetAndGuardLetUnwrapWhatTheyAreGiven) {
     EXPECT_EQ(in_method("if let spare { let x = spare }", "x ="), "Cache") << "`if let a`: a's";
     EXPECT_EQ(in_method("if let spare, spare.get(\"k\") == \"\" { let x = spare }", "x ="),
               "Cache");
+    EXPECT_EQ(in_method("if let store = spare, store.get(\"k\") == \"\" { }", "store.get"), "Cache")
+        << "a later condition sees the name an earlier one bound, not the member";
+    EXPECT_EQ(in_method("if let store = spare, let x = store.get(\"k\") { }", "store.get"),
+              "Cache");
+    EXPECT_EQ(
+        in_method("guard let store = spare, store.get(\"k\") == \"\" else { return }", "store.get"),
+        "Cache");
+    EXPECT_EQ(in_method("if let store = spare { } else { let x = store }", "x ="), "Store")
+        << "`else` sees the member, not the name the condition bound";
+    EXPECT_EQ(in_method("if let store = spare, true { } else if true { let x = store }", "x ="),
+              "Store");
+    EXPECT_EQ(in_method("guard let store = spare else { return }\nlet x = store", "x ="), "Cache")
+        << "`guard`'s name lives on after it";
     EXPECT_EQ(in_method("guard let s = spare, let cache = find(id: \"a\") else { return }\n"
                         "let x = cache",
                         "x ="),

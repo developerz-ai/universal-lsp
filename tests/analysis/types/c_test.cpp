@@ -51,6 +51,15 @@ TEST(TypesC, AMemberIsReadThroughDotAndArrow) {
     EXPECT_EQ(in_function("void *x = (&c)->backing;", "backing;"), "store");
 }
 
+TEST(TypesC, ACallbackVariableReadsItsInitializer) {
+    // `int (*cb)(void) = s->run;` declares a variable, not a prototype.
+    EXPECT_EQ(in_function("int (*x)(struct store *, const char *) = given->ops->get;", "ops->"),
+              "store_ops");
+    EXPECT_EQ(in_function("int (*x)(struct store *, const char *) = given->ops->get;", "x)"),
+              "int (unknown, unknown)");
+    EXPECT_EQ(in_function("int (*x[2])(int) = { cb, cb };", "cb,"), "int (unknown)");
+}
+
 TEST(TypesC, ATypedefNamesItsType) {
     EXPECT_EQ(in_function("void *x = c.backing;", "c."), "cache");
     EXPECT_EQ(in_function("void *x = r->hits;", "r->"), "store");
@@ -81,6 +90,25 @@ TEST(TypesC, ANameUnderAConditionalIsUnknown) {
                           "  cache_t *x = 0;\n#endif\n  struct store *y = x;",
                           "x;", 0),
               "<none>");
+}
+
+TEST(TypesC, ANameAOneBranchConditionalDeclaresIsUnknown) {
+    // Without FEATURE, `given` is still the parameter: neither type is proven.
+    EXPECT_EQ(in_function("#ifdef FEATURE\n  cache_t *given = 0;\n#endif\n"
+                          "  void *x = given->next;",
+                          "given->", 0),
+              "<none>");
+    EXPECT_EQ(in_function("#if FEATURE\n  cache_t *given = 0;\n#endif\n"
+                          "  void *x = given->next;",
+                          "given->", 0),
+              "<none>");
+}
+
+TEST(TypesC, AnIncludeGuardIsRead) {
+    const std::string text = "#ifndef STORE_H\n#define STORE_H\n" + kStore +
+                             "struct store *shared;\n#endif\n"
+                             "void f(void) { void *x = shared->next; }\n";
+    EXPECT_EQ(test::type_at(test::infer_text("c", text), text, "shared->"), "store");
 }
 
 TEST(TypesC, ADeclarationInABlockEndsWithIt) {

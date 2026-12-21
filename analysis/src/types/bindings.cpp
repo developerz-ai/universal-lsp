@@ -416,10 +416,7 @@ void Generator::scope(TSNode n, const NodeRule& r, int depth) {
 }
 
 void Generator::declares(TSNode n, const NodeRule& r, int depth) {
-    if (!r.alternatives.empty() && std::ranges::none_of(r.alternatives, [&](const auto& a) {
-            return !ts_node_is_null(field(n, a));
-        })) {
-        children(n, depth); // C `#ifndef GUARD` without `#else`: one way the build goes
+    if (preprocessed(n, r, depth)) {
         return;
     }
     if (!r.present.empty()) {

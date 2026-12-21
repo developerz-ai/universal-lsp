@@ -91,17 +91,17 @@ std::vector<SymRef>& bucket_of(StringPool& strings, Extensions& extensions,
 /// import_namespaces of a file, worked out at the first extension that asks.
 class FileScopes {
 public:
-    explicit FileScopes(const extract::FileFacts& facts) : facts_(facts) {}
+    explicit FileScopes(const extract::FileFacts& facts) : facts_(&facts) {}
 
     std::string_view receiver(std::uint32_t def) {
         if (!scopes_) {
-            scopes_ = import_namespaces(facts_);
+            scopes_ = import_namespaces(*facts_);
         }
-        return extension_receiver(facts_, *scopes_, def);
+        return extension_receiver(*facts_, *scopes_, def);
     }
 
 private:
-    const extract::FileFacts& facts_;
+    const extract::FileFacts* facts_;
     std::optional<std::vector<std::uint32_t>> scopes_;
 };
 

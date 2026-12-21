@@ -140,7 +140,7 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
     // the name included: stopped early, one in scope may be among the rest, no answer.
     std::vector<SymRef> proven; // written on a class of the hierarchy
     std::vector<SymRef> maybe;  // written on one no lookup proves: generic, unresolved
-    constexpr std::size_t kBudget = 4 * (kCandidateCap + 1);
+    constexpr std::size_t kBudget = std::size_t{4} * (kCandidateCap + 1);
     std::size_t examined = 0;
     const auto full = [&] {
         return proven.size() + maybe.size() > kCandidateCap || examined >= kBudget;

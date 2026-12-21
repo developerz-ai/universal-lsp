@@ -40,9 +40,23 @@ TEST(EngineDefShape, ErasesAMemberAccessOnlyThroughTheDefinitionsOwnReceiver) {
     }
     for (const std::string_view other :
          {"client.m", "client?.m", "obj->m", "Type::m", "::m", "super.m", "f().m", "xs[0].m",
-          "client\n    .m", "conn:m"}) {
+          "client\n    .m", "conn:m", "client.self.m", "client.this->m", "this.client.m",
+          "T<U>::m"}) {
         EXPECT_EQ(indexer::erase_own_name(other, "m"), other) << other;
     }
+    // Its owners name it too: the declaring class, a path to it, and `::m` for
+    // a free function at file scope. Another class or a chain through
+    // something else still does not.
+    const indexer::Owner c{{"ns", "C"}, false};
+    for (const std::string_view own : {"C.m", "C::m", "ns::C::m", "::ns::C::m", "C.this.m"}) {
+        EXPECT_EQ(indexer::erase_own_name(own, "m", c).back(), marker) << own;
+    }
+    for (const std::string_view other : {"D.m", "::m", "x.C.m", "C.x.m", "D::C::m"}) {
+        EXPECT_EQ(indexer::erase_own_name(other, "m", c), other) << other;
+    }
+    const indexer::Owner global{{}, true};
+    EXPECT_EQ(indexer::erase_own_name("::m()", "m", global), std::string("::") + marker + "()");
+    EXPECT_EQ(indexer::erase_own_name("f()::m", "m", global), "f()::m");
     // Not member accesses: a Ruby symbol, a keyword argument, a ternary's arm.
     EXPECT_EQ(indexer::erase_own_name("send(:m) m: 1 a ? b : m", "m"),
               std::string("send(:") + marker + ") " + marker + ": 1 a ? b : " + marker);
@@ -79,6 +93,17 @@ struct OneDef {
         facts.defs.signature = {{0, split}};
         const auto at = static_cast<std::uint32_t>(text.find(name)); // the declared name
         facts.defs.name_range = {{{at, at + static_cast<std::uint32_t>(name.size())}, 0, 0, 0, 0}};
+        facts.defs.parent = {analysis::extract::kNone};
+    }
+
+    /// The same, a member of class `owner` (a definition of its own, row 1).
+    OneDef(std::string_view name, std::string text_, std::string_view owner)
+        : OneDef(name, std::move(text_)) {
+        facts.strings += owner;
+        facts.defs.kind.push_back(analysis::extract::DefKind::class_);
+        facts.defs.name.push_back(
+            {static_cast<std::uint32_t>(name.size()), static_cast<std::uint32_t>(owner.size())});
+        facts.defs.parent = {1, analysis::extract::kNone};
     }
 
     std::uint64_t shape() const { return indexer::def_shape(facts, 0, text); }
@@ -115,6 +140,25 @@ TEST(EngineDefShape, ARenameOntoANameTheBodyAlreadyUsedPairs) {
     const std::string call = "\n    return client.fetch(first_argument, second_argument)\n";
     EXPECT_EQ(OneDef("old", "def old(first_argument, second_argument):" + call).shape(),
               OneDef("fetch", "def fetch(first_argument, second_argument):" + call).shape());
+    // Through a chain whose head is another object, on both sides.
+    const std::string chained = "\n    return client.self.fetch(first_argument, second_argument)\n";
+    EXPECT_EQ(OneDef("old", "def old(first_argument, second_argument):" + chained).shape(),
+              OneDef("fetch", "def fetch(first_argument, second_argument):" + chained).shape());
+    // A static method calling itself through its class.
+    const auto recursive = [](std::string_view name) {
+        const std::string n(name);
+        return "static int " + n + "(int n) {\n    return n <= 1 ? 1 : n * C." + n +
+               "(n - 1) + weigh(n);\n}";
+    };
+    EXPECT_EQ(OneDef("Old", recursive("Old"), "C").shape(),
+              OneDef("New", recursive("New"), "C").shape());
+    // A C++ free function calling itself through the global qualifier.
+    const auto global = [](std::string_view name) {
+        const std::string n(name);
+        return "int " + n + "(int n) {\n    return n <= 1 ? 1 : n * ::" + n +
+               "(n - 1) + weigh(n);\n}";
+    };
+    EXPECT_EQ(OneDef("old", global("old")).shape(), OneDef("fresh", global("fresh")).shape());
     // A header qualified by its owner: only the declared name is left out.
     for (const std::string_view owner : {"void Store::", "fun Store."}) {
         EXPECT_EQ(OneDef("load", std::string(owner) + "load() {" + std::string(body)).shape(),

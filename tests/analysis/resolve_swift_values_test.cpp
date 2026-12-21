@@ -78,6 +78,35 @@ TEST(SwiftValues, AMutatingCallOnAValueTypedPropertyWritesIt) {
     expect_no(found, "a.swift:Order.look -writes");
 }
 
+// A comment between the property and the call or subscript is no part of
+// the access: the write, and the class's read, stand as without it.
+TEST(SwiftValues, ACommentBeforeTheAccessChangesNothing) {
+    const auto found =
+        edges({{"a.swift", "final class Cache {\n  subscript(k: String) -> Int {\n"
+                           "    get { 0 }\n    set {}\n  }\n}\n"
+                           "struct Order {\n  var lines: [Int] = []\n  let cache = Cache()\n"
+                           "  mutating func add(_ l: Int) {\n    self.lines /* note */ .append(l)\n"
+                           "  }\n  func go() {\n    self.cache /* note */ [\"a\"] = 1\n  }\n}\n"}});
+    expect(found, "a.swift:Order.add -writes[resolved]-> a.swift:Order.lines");
+    expect(found, "a.swift:Order.go -reads[resolved]-> a.swift:Order.cache");
+    expect_no(found, "a.swift:Order.go -writes");
+}
+
+// `[Int]` is Swift's array whatever the file declares, but the type engine
+// names it `Array` as it does a class `Array` of the file: which one a
+// property holds is not proven, so neither rule changes what its access is.
+// A subscript set stays a write, a mutating call's receiver a read.
+TEST(SwiftValues, AFileClassNamedLikeAValueTypeProvesNothing) {
+    const auto found = edges({{"a.swift", "final class Array {}\n"
+                                          "struct Order {\n  var lines: [Int] = []\n"
+                                          "  mutating func set() {\n    self.lines[0] = 1\n  }\n"
+                                          "  mutating func add() {\n    self.lines.append(1)\n"
+                                          "  }\n}\n"}});
+    expect(found, "a.swift:Order.set -writes[resolved]-> a.swift:Order.lines");
+    expect(found, "a.swift:Order.add -reads[resolved]-> a.swift:Order.lines");
+    expect_no(found, "a.swift:Order.add -writes");
+}
+
 // Unproven, a read stays a read: a copy in a variable, a method of a class, a
 // name no `mutating` row lists.
 TEST(SwiftValues, AnUnprovenCallLeavesTheRead) {

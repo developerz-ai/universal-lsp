@@ -9,6 +9,52 @@ std::uint64_t key(extract::Span s) {
     return (std::uint64_t{s.begin} << 32U) | s.end;
 }
 
+/// The first byte from `from` on that is no blank, none of `skip` and in no
+/// comment (an extra of the grammar), or the end of `source`.
+std::size_t next_token(TSNode root, std::string_view source, std::size_t from,
+                       std::string_view skip) {
+    std::size_t at = from;
+    while (at < source.size()) {
+        const char c = source[at];
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n' ||
+            skip.find(c) != std::string_view::npos) {
+            ++at;
+            continue;
+        }
+        const auto i = static_cast<std::uint32_t>(at);
+        const TSNode leaf = ts_node_descendant_for_byte_range(root, i, i + 1);
+        if (ts_node_is_null(leaf) || !ts_node_is_extra(leaf) || ts_node_end_byte(leaf) <= i) {
+            return at;
+        }
+        at = ts_node_end_byte(leaf);
+    }
+    return at;
+}
+
+/// A type this file declares under the name the rules give a value type
+/// (`class Array`): the type engine names `[Int]` and that class alike, so a
+/// site of the name is proven neither.
+StringMap<bool> shadowed_values(const TypeRules& rules, const extract::FileFacts& facts) {
+    StringMap<bool> values;
+    if (!rules.array_type.empty()) {
+        values.emplace(rules.array_type, true);
+    }
+    for (const auto& m : rules.mutating) {
+        values.emplace(m.type, true);
+    }
+    StringMap<bool> shadowed;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        const auto kind = facts.defs.kind[d];
+        const auto name = facts.str(facts.defs.name[d]);
+        if ((kind == extract::DefKind::class_ || kind == extract::DefKind::interface ||
+             kind == extract::DefKind::type) &&
+            values.contains(name)) {
+            shadowed.emplace(std::string(name), true);
+        }
+    }
+    return shadowed;
+}
+
 /// The `TypeRules::mutating` row of `type` lists `method`.
 bool changes_in_place(const TypeRules& rules, std::string_view type, std::string_view method) {
     return std::ranges::any_of(rules.mutating, [&](const MutatingRule& m) {
@@ -19,9 +65,10 @@ bool changes_in_place(const TypeRules& rules, std::string_view type, std::string
 /// `self.lines.append(l)` with `lines` of a value type whose `append` changes it in
 /// place: the read of `lines` is a write. Proven three ways, or left a read: the
 /// call's receiver has that type, the receiver is that very member read (the same
-/// term, not a copy of it in a variable), and only `.`, `?` or `!` stand between
-/// the two names.
-void mutations(const FileTypes& types, extract::FileFacts& facts, std::string_view source) {
+/// term, not a copy of it in a variable), and only `.`, `?`, `!` or comments
+/// stand between the two names. No type of the file shares the value type's name.
+void mutations(const FileTypes& types, extract::FileFacts& facts, TSNode root,
+               std::string_view source, const StringMap<bool>& shadowed) {
     if (types.rules().mutating.empty()) {
         return;
     }
@@ -42,10 +89,10 @@ void mutations(const FileTypes& types, extract::FileFacts& facts, std::string_vi
         }
     }
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        const auto type = facts.str(refs.receiver_type[r]);
         if (refs.context[r] != extract::RefContext::call ||
-            refs.receiver_via[r] != extract::TypeVia::type ||
-            !changes_in_place(types.rules(), facts.str(refs.receiver_type[r]),
-                              facts.str(refs.name[r]))) {
+            refs.receiver_via[r] != extract::TypeVia::type || shadowed.contains(type) ||
+            !changes_in_place(types.rules(), type, facts.str(refs.name[r]))) {
             continue;
         }
         const auto call = refs.range[r].bytes;
@@ -57,9 +104,7 @@ void mutations(const FileTypes& types, extract::FileFacts& facts, std::string_vi
         if (member == members.end() || member->second->span.end > call.begin) {
             continue;
         }
-        const auto between =
-            source.substr(member->second->span.end, call.begin - member->second->span.end);
-        if (between.find_first_not_of(".?! \t\r\n") != std::string_view::npos) {
+        if (next_token(root, source, member->second->span.end, ".?!") != call.begin) {
             continue;
         }
         if (const auto read = reads.find(key(member->second->span)); read != reads.end()) {
@@ -71,12 +116,14 @@ void mutations(const FileTypes& types, extract::FileFacts& facts, std::string_vi
 /// `self.cache["a"] = 1` with `cache` proven of a class this file declares: the
 /// subscript's setter runs on the object the property holds, which is read, not
 /// written. A class of another file is no type this file tells from a struct, so
-/// that write stays (facts.scm: arrays and dictionaries are values).
-void reference_subscripts(const FileTypes& types, extract::FileFacts& facts,
-                          std::string_view source) {
+/// that write stays (facts.scm: arrays and dictionaries are values), and so does
+/// one of a class named as a value type is (`class Array` beside `[Int]`).
+void reference_subscripts(const FileTypes& types, extract::FileFacts& facts, TSNode root,
+                          std::string_view source, const StringMap<bool>& shadowed) {
     StringMap<bool> classes;
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-        if (facts.defs.kind[d] == extract::DefKind::class_) {
+        if (facts.defs.kind[d] == extract::DefKind::class_ &&
+            !shadowed.contains(facts.str(facts.defs.name[d]))) {
             classes.emplace(std::string(facts.str(facts.defs.name[d])), true);
             classes.emplace(std::string(facts.str(facts.defs.qualified_name[d])), true);
         }
@@ -96,8 +143,8 @@ void reference_subscripts(const FileTypes& types, extract::FileFacts& facts,
         if (refs.context[r] != extract::RefContext::write) {
             continue;
         }
-        const auto after = source.find_first_not_of("?! \t\r\n", span.end);
-        if (after == std::string_view::npos || source[after] != '[') {
+        const auto after = next_token(root, source, span.end, "?!");
+        if (after == source.size() || source[after] != '[') {
             continue;
         }
         const auto site = values.find(key(span));
@@ -109,7 +156,8 @@ void reference_subscripts(const FileTypes& types, extract::FileFacts& facts,
 
 } // namespace
 
-void annotate(const FileTypes& types, extract::FileFacts& facts, std::string_view source) {
+void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
+              std::string_view source) {
     if (types.exhausted()) {
         return; // nothing is trusted: the columns stay empty
     }
@@ -176,8 +224,9 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, std::string_vie
             d.type[i] = add(path); // another file's members: the resolver walks them
         }
     }
-    mutations(types, facts, source);
-    reference_subscripts(types, facts, source);
+    const auto shadowed = shadowed_values(types.rules(), facts);
+    mutations(types, facts, root, source, shadowed);
+    reference_subscripts(types, facts, root, source, shadowed);
 }
 
 } // namespace ulsp::analysis::types

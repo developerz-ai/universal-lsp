@@ -10,10 +10,13 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/types/infer.hpp"
 
+#include <tree_sitter/api.h>
+
 namespace ulsp::analysis::types {
 
-/// `source` is the text `types` and `facts` were made from.
-void annotate(const FileTypes& types, extract::FileFacts& facts, std::string_view source);
+/// `root` and `source` are the tree and text `types` and `facts` were made from.
+void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
+              std::string_view source);
 
 } // namespace ulsp::analysis::types
 

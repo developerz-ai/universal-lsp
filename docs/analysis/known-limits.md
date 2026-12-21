@@ -60,6 +60,11 @@ the behaviour changes, so that change updates it and this page.
   (`NSMutableDictionary`), is no type extraction can tell from a struct, since
   each file is extracted alone: that subscript set stays a write. Pinned:
   `ASubscriptOfAnUnprovenTypeIsAWrite`.
+- **Swift: a file type named as a standard value type proves neither.** Tier 3
+  names `[Int]` `Array`, as it does a `class Array` of the same file: beside
+  such a type no `Array` site is proven either, so `self.lines[0] = l` stays a
+  write and `self.lines.append(l)` a read. Pinned:
+  `AFileClassNamedLikeAValueTypeProvesNothing`.
 - **No value-type element writes elsewhere.** PHP's are writes (arrays are
   values). Go, Rust, C and C++ record no field reads or writes at all; in C#,
   Java, Kotlin, JavaScript, Python and Ruby an element write goes through a

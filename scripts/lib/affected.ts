@@ -154,6 +154,7 @@ export const BUILD_LANE_SCRIPTS = [
   'scripts/lib/gate.ts',
   'scripts/lib/git.ts',
   'scripts/lib/log.ts',
+  'scripts/lib/mem-budget.ts',
   'scripts/lib/release-only.ts',
   'scripts/lib/sanitizer-commands.ts',
   'scripts/lib/scratch.ts',

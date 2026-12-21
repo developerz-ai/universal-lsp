@@ -16,6 +16,8 @@ const MIB = 1024 * 1024;
 /** A heavy debug+sanitizer translation unit, with ccache's copy beside it. */
 export const MIB_PER_BUILD_WORKER = 1536;
 export const MIB_PER_CTEST_WORKER = 1024;
+/** One clang-format, clang-tidy or callgrind process: a heavyweight memory user. */
+export const MIB_PER_AUX_WORKER = 1536;
 /** Left to the shell, the editor and the gate's own processes on an uncapped box. */
 export const HEADROOM_MIB = 1024;
 export const BUDGET_ENV = 'ULSP_MEMORY_BUDGET_MIB';
@@ -124,6 +126,8 @@ export interface Plan {
   source: string;
   build: number;
   ctest: number;
+  /** The gate's other process pools: clang-format, clang-tidy and callgrind. */
+  aux: number;
 }
 
 export function planWorkers(box: Partial<Box> = {}): Plan {
@@ -157,6 +161,7 @@ export function planWorkers(box: Partial<Box> = {}): Plan {
     source,
     build: workers(MIB_PER_BUILD_WORKER),
     ctest: workers(MIB_PER_CTEST_WORKER),
+    aux: workers(MIB_PER_AUX_WORKER),
   };
 }
 
@@ -180,4 +185,4 @@ export function planEnv(
 /** What will run, overrides included: `env` is the environment after planEnv. */
 export const budgetLine = (plan: Plan, env: Record<string, string | undefined>): string =>
   `memory budget ${plan.memoryMiB} MiB (${plan.source}), workers ` +
-  `build=${env.CMAKE_BUILD_PARALLEL_LEVEL} ctest=${env.CTEST_PARALLEL_LEVEL}`;
+  `build=${env.CMAKE_BUILD_PARALLEL_LEVEL} ctest=${env.CTEST_PARALLEL_LEVEL} aux=${plan.aux}`;

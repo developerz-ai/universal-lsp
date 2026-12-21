@@ -124,7 +124,17 @@ describe('planWorkers', () => {
       source: 'cgroup cap',
       build: 6,
       ctest: 10,
+      aux: 6,
     });
+  });
+
+  it('shrinks every pool when the cap tightens and the core count stays put', () => {
+    const wide = planWorkers({ ...box, read: capped(10) });
+    const tight = planWorkers({ ...box, read: capped(4) });
+    expect(wide.aux).toBeGreaterThan(tight.aux);
+    expect(wide.build).toBeGreaterThan(tight.build);
+    expect(wide.ctest).toBeGreaterThan(tight.ctest);
+    expect(tight.aux).toBe(2); // 4096 MiB / 1536 MiB per heavy process.
   });
 
   it('uses physical memory less headroom when nothing caps it', () => {
@@ -163,7 +173,7 @@ describe('planWorkers', () => {
     const chosen = planEnv(plan, caller);
     expect(chosen).toEqual({ ULSP_MEMORY_BUDGET_MIB: '10240', CMAKE_BUILD_PARALLEL_LEVEL: '6' });
     expect(budgetLine(plan, { ...caller, ...chosen })).toBe(
-      'memory budget 10240 MiB (cgroup cap), workers build=6 ctest=1',
+      'memory budget 10240 MiB (cgroup cap), workers build=6 ctest=1 aux=6',
     );
   });
 });

@@ -127,16 +127,21 @@ follow, and when the old daemon leaves writes from the index it built
 (`unreadable_writer_test.cpp`). Before, it held what its requests had pulled in, 47 of
 2,737 files in the soak, for as long as an old session lived.
 
-## Scheduling: FIFO, deliberately
+## Scheduling: FIFO, per workspace
 
-Request scheduling within each worker pool is plain first-in-first-out, with no
+Today request scheduling within each worker pool is plain first-in-first-out: MCP
+requests go round-robin onto the interactive pool's lanes, one FIFO each, with no
 cross-session priority or fairness logic.
 
-**This is a documented, accepted simplification, not an oversight.** A large burst
-from one aggressive agent session _can_ measurably delay another session's
-interactive request, including a human's. The cheap refinement, if real usage
-demands it, is a two-queue split — currently-focused-document requests versus
-everything else — not a multi-level fairness scheduler.
+The daemon soak measured what that costs ([results](../research/2026-12-daemon-soak.md#fairness-one-workspaces-waits-are-every-workspaces-tail)).
+An aggressive session on a warm workspace doubles its neighbours' median and leaves
+their tail alone. A workspace whose requests wait for indexing is another matter: each
+wait holds a worker up to the 8 s answer deadline, twelve of them fill eight lanes, and
+a 1 ms question about another repository waited 7.6 s (p90). Decided in
+[ADR 0023](../architecture/decisions/0023-per-workspace-fair-queueing.md), not built
+yet: requests queue per workspace, workspaces take turns for a free worker, one holds
+at most half the workers. FIFO within a workspace; still no priorities and no
+per-session shares.
 
 ## Federation
 

@@ -1,0 +1,65 @@
+# 0023 — Interactive requests queue per workspace; FIFO within one, no priorities
+
+**Status:** Accepted (not built yet: the interactive pool still takes requests round-robin)
+**Date:** 2026-12-21
+
+## Context
+
+- Spec §6.3 and CLAUDE.md chose FIFO per worker pool with no cross-session fairness, as
+  an accepted v1 trade: one aggressive session may delay another's request. #363 asked
+  for the decision again, from a soak of the real thing.
+- The daemon already isolates workspaces where they do background work: each has its own
+  host thread, background pool and index, and at most two index in bulk at once
+  (`session::IndexSlots`). What they share is the interactive pool: one FIFO lane per
+  core, and each MCP session's requests go to the lanes in turn (`rpc::Dispatcher::lane_for`).
+- A request that must wait for its workspace (demand indexing, a reload after offload or
+  a kill, `settle`) waits on its worker, up to the 8 s answer deadline.
+- The soak ([results](../../research/2026-12-daemon-soak.md#fairness-one-workspaces-waits-are-every-workspaces-tail)):
+  - An aggressive agent on a warm workspace (8 calls/s, no think time) took the other
+    nine workspaces' median from 12–21 ms to 30–40 ms and left their p99 where it was
+    (1.3–1.8 s without it, 1.7–2.1 s with it).
+  - Every workspace had the same tail: in the calm half hour a 127-file repository's
+    p99 was 1.30 s, a 15,000-file one's 2.1 s, though the small one's own work is a few
+    milliseconds.
+  - Isolated: a small warm workspace's `search` answered in 1.3 ms (p50) alone, 8.6 ms
+    beside twelve clients flooding another warm workspace, and 116 ms p50, 7.6 s p90,
+    18.8 s max beside twelve clients of a 15,000-file workspace being indexed. Twelve
+    waiting requests filled the eight lanes; a 1 ms question queued behind them.
+
+## Decision
+
+- **Interactive requests queue per workspace.** A worker that comes free takes the next
+  request of the next workspace with one waiting, in turn: a free worker serves another
+  workspace before it serves this one twice.
+- **One workspace holds at most half the workers.** Its further requests wait in its own
+  queue, not on a worker, however many sessions ask.
+- **FIFO within a workspace, no priorities.** No priority classes, no per-session
+  shares, no focused-document queue: the soak found no case they would fix, and every
+  one is a state nobody has run.
+- LSP document lanes keep their stickiness inside the document's workspace.
+
+## Consequences
+
+- A workspace that loads, reloads, settles or indexes on demand delays its own requests,
+  and no other workspace's beyond the half of the workers it may hold.
+- An aggressive session still slows its neighbours' median through the CPU it uses:
+  measured at about 2× on a warm workspace, and accepted.
+- The thread pool's "FIFO per pool, deliberately" comment and daemon.md's "Scheduling"
+  section describe today's pool until this is built.
+- Pinned when built: an in-process test of the soak's probe — a warm workspace's p99
+  beside a cold one's waiting requests stays within a fixed factor of its p99 alone —
+  and `bin/qa daemon-soak`'s calm-window p99 per workspace.
+
+## Alternatives rejected
+
+- **Keep round-robin lanes (no change).** The tail of every workspace is the slowest
+  workspace's waits; at ten repositories on one daemon, the 1 ms question waits seconds.
+- **Release the worker while a request waits for its workspace** (a continuation when
+  the host has integrated what it needs). Removes the cause at its root, and rewrites
+  every tool handler around a callback; the cap above bounds the same harm with one
+  queue.
+- **Least-loaded lane instead of round-robin.** Helps until every lane holds a waiter,
+  which is exactly the case measured.
+- **Priority for the focused document or for humans** (the spec's "cheap refinement").
+  Agents, the primary client, have no focused document; and the delay measured is
+  between workspaces, not between kinds of client.

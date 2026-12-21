@@ -4,8 +4,11 @@
  * local of its file, so another file reads it as a local of its own that it never defines.
  * That read is the target only when SCIP itself ties the two: the read is a member read on
  * a receiver SCIP declares as `x: T`, T is the declaration the target sits under, and the
- * target is a member of T's own literal, not of one nested in it. A shared name alone is no
- * evidence: two type literals may both have a `fetch`.
+ * target is a member of the one literal `type T = {` or `interface T {` opens, read by
+ * tokens (comments and strings aside), not of a literal nested in it, after it or beside it
+ * (`{ … } & { m`). A shared name alone is no evidence: two type literals may both have a
+ * `fetch`. A member this cannot place gets no credit: a missed credit lowers `adjusted`,
+ * a wrong one is the bug.
  */
 import type { CxxEdge } from './scip-cxx.ts';
 import { names, type Occ, type ScipText } from './scip-text.ts';
@@ -43,27 +46,79 @@ function declaredUnder(scip: ScipText, def: Occ): Occ | undefined {
 }
 
 /**
- * Whether the source from a type's name to its member opens the type's literal and stays in
- * it, one `{` deep and inside no `<…>`: `type O<T> = { m` and `{ a: 1 } & { m` are; `{ n: { m`,
- * `Array<{ m`, and `{ a: 1 }\nf({ m` are not.
+ * The tokens of TypeScript source: words, `=>`, and single punctuation characters, with
+ * comments and string literals left out. Undefined for a template literal holding `${`,
+ * whose nesting this does not follow: no tokens, no credit.
  */
-function directMember(text: string): boolean {
-  let [braces, angles, opened] = [0, 0, false];
-  for (const [c] of text.replaceAll('=>', '').matchAll(/[{}<>]/g)) {
-    if (c === '<' || c === '>') angles += c === '<' ? 1 : -1;
-    else {
-      braces += c === '{' ? 1 : -1;
-      if (opened && braces === 0) return false;
-      opened = true;
-    }
+export function tokens(text: string): string[] | undefined {
+  const out: string[] = [];
+  const lexeme =
+    /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|[\p{L}\p{N}_$]+|=>|\/\*[\s\S]*|[\s\S]/uy;
+  for (let at = 0; at < text.length; ) {
+    lexeme.lastIndex = at;
+    const [t] = lexeme.exec(text) as RegExpExecArray;
+    at += t.length;
+    // An unclosed string or comment, or a template that nests code: past here, unknown.
+    if (/^['"`]$/.test(t) || (t.startsWith('/*') && !t.endsWith('*/')) || /^`.*\$\{/s.test(t))
+      return;
+    if (/^\s|^\/[/*]|^['"`]/.test(t)) continue;
+    out.push(t);
   }
-  return braces === 1 && angles === 0;
+  return out;
+}
+
+/** The index after the `<…>` that opens at `at`, brackets balanced; `at` when none opens. */
+function afterAngles(ts: readonly string[], at: number): number | undefined {
+  if (ts[at] !== '<') return at;
+  for (let depth = 0, i = at; i < ts.length; i++) {
+    if (ts[i] === '<') depth++;
+    if (ts[i] === '>' && --depth === 0) return i + 1;
+  }
+  return undefined;
+}
+
+/**
+ * Whether `text`, from a type's name to its member, is `Name<…> = {` (a `type`) or
+ * `Name<…> extends A, B<…> {` (an `interface`) and then the member's place in that one
+ * literal: never out of it, inside no literal nested in it. Comments and strings aside.
+ * Anything else, `= Other;`, `= { a: 1 } & { m`, `= Wrap<{ m`, gives no credit.
+ */
+export function directMember(kind: 'type' | 'interface', text: string): boolean {
+  const ts = tokens(text);
+  if (!ts) return false;
+  let at = afterAngles(ts, 1);
+  if (at === undefined) return false;
+  if (kind === 'type') {
+    if (ts[at] !== '=' || ts[at + 1] !== '{') return false;
+    at += 2;
+  } else {
+    if (ts[at] === 'extends') {
+      for (at++; at < ts.length && ts[at] !== '{'; ) {
+        const next = afterAngles(ts, at);
+        if (next === undefined) return false;
+        if (next === at && !/^([\p{L}_$][\p{L}\p{N}_$]*|[.,])$/u.test(ts[at] as string))
+          return false;
+        at = next === at ? at + 1 : next;
+      }
+    }
+    if (ts[at] !== '{') return false;
+    at += 1;
+  }
+  let depth = 1;
+  for (const t of ts.slice(at)) {
+    if (t === '{') depth++;
+    if (t === '}' && --depth === 0) return false;
+  }
+  return depth === 1;
 }
 
 /** `owner` and its symbol, when `def` is a direct member of the type SCIP declares it under. */
 function ownerOf(scip: ScipText, def: Occ): string | undefined {
   const owner = declaredUnder(scip, def);
-  if (!owner?.symbol.endsWith('#') || !directMember(sourceBetween(scip, owner, def))) return;
+  if (!owner?.symbol.endsWith('#')) return;
+  const before = (scip.lines(owner.path)[owner.line] ?? '').slice(0, startOf(scip, owner));
+  const kind = /(?:^|[\s;])(?:export\s+)?(?:declare\s+)?(type|interface)\s+$/.exec(before)?.[1];
+  if (!kind || !directMember(kind as 'type' | 'interface', sourceBetween(scip, owner, def))) return;
   return owner.symbol;
 }
 

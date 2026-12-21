@@ -3,6 +3,7 @@ import { expect, it } from 'bun:test';
 import type { ScipIndex } from './scip-decode.ts';
 import { scoreEdges } from './scip-edges.ts';
 import { ScipText } from './scip-text.ts';
+import { directMember, tokens } from './scip-ts.ts';
 
 const occ = (line: number, character: number, symbol: string, roles: number, end: number) => ({
   line,
@@ -40,7 +41,7 @@ it('credits a type literal member SCIP keeps local only when read on a receiver 
   const source = new Map([
     [
       'types.ts',
-      'export type Opts<T> = {\n  fetch?: F\n  init?: I\n  nested: {\n    fetch: string\n  }\n} & X\n' +
+      'export type Opts<T> = {\n  fetch?: F\n  init?: I\n  nested: { /* } */\n    fetch: string\n  }\n} & X\n' +
         'call({\n  fetch: g,\n})\nconst later = {\n  init: h,\n}\n',
     ],
     ['other.ts', 'export type OtherOpts = {\n  fetch?: F\n}\n'],
@@ -135,4 +136,24 @@ it('credits a type literal member SCIP keeps local only when read on a receiver 
     expect.stringContaining('bare -> Opts.fetch'),
     expect.stringContaining('two -> later.init'),
   ]);
+});
+
+it('places a member by tokens, comments and strings aside, in the one literal its type opens', () => {
+  expect(tokens('a /* } */ \'b}\' "c" // }\n`d` => {')).toEqual(['a', '=>', '{']);
+  expect(tokens('a `${b}`')).toBeUndefined();
+  expect(tokens("a 'b")).toBeUndefined();
+  expect(tokens('a /* b')).toBeUndefined();
+  const type = (text: string) => directMember('type', text);
+  expect(type('Opts = {\n  ')).toBe(true);
+  expect(type('Opts<T = Map<K, V>> = {\n  a: 1 // }\n  ')).toBe(true);
+  expect(type('Opts = { a: { /* } */\n    ')).toBe(false);
+  expect(type("Opts = { a: '{'\n  b: {\n  }\n  ")).toBe(true);
+  expect(type('Opts = Other;\nconsume({ ')).toBe(false);
+  expect(type('Opts = { a: 1 } & { ')).toBe(false);
+  expect(type('Opts = Wrap<{ ')).toBe(false);
+  expect(type('Opts = { a: 1 }\nconsume({ ')).toBe(false);
+  const iface = (text: string) => directMember('interface', text);
+  expect(iface('Opts extends A, B.C<{ x: 1 }> {\n  ')).toBe(true);
+  expect(iface('Opts { a: { ')).toBe(false);
+  expect(iface('Opts = { ')).toBe(false);
 });

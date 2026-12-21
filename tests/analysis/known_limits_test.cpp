@@ -116,11 +116,10 @@ TEST(KnownLimits, AModulesAnswerIsNotDoubtedForTheSuperclasses) {
 
 // #256: a record parameter handed to a base in another file is the record's
 // property unless that base has one of its name: extraction keeps it, marked,
-// and the resolver, which sees both files, asks the base. (C# reads of a
-// property are no references; a write through `this` is.)
+// and the resolver, which sees both files, asks the base.
 TEST(KnownLimits, ARecordParameterHandedToABaseInAnotherFileIsAskedOfThatBase) {
-    const std::string item = "record Item(int Id) : Base(Id) { void Set() { this.Id = 2; } }\n";
-    const std::string set = "a.cs:Item.Set -writes[resolved]-> ";
+    const std::string item = "record Item(int Id) : Base(Id) { int Get() { return this.Id; } }\n";
+    const std::string set = "a.cs:Item.Get -reads[resolved]-> ";
     const auto lacking = edges({{"b.cs", "record Base(int Key);\n"}, {"a.cs", item}});
     EXPECT_NE(lacking.find(set + "a.cs:Item.Id\n"), std::string::npos) << lacking;
     for (const std::string having :

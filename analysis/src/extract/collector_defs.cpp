@@ -225,7 +225,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.name_range.push_back(range_of(d.name, d.name_at));
             defs.signature.push_back(signature_span(d.node, d.name, source_));
             defs.doc.push_back(d.doc);
-            defs.visibility.push_back(head.visibility);
+            defs.visibility.push_back(d.positional ? Visibility::public_ : head.visibility);
             defs.modifiers.push_back(head.modifiers);
             defs.parent.push_back(parent);
             defs.ordinal.push_back(ordinals[key]++);

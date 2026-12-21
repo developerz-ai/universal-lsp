@@ -171,9 +171,9 @@ inline constexpr std::uint16_t receiver = 1U << (count + 2U);
 /// A `relocated` Rust module whose `#[path]` names the file of its name
 /// (`a.rs`, `a/mod.rs`): that file, where the path is read from the module's directory.
 inline constexpr std::uint16_t beside = 1U << (count + 3U);
-/// A C# record parameter handed to a base this file does not show whole
-/// (`record Item(int Id) : Base(Id)`, `Base` elsewhere): the record's property
-/// unless a base has a member of its name. The resolver decides; extraction sets it.
+/// A parameter of a C# record with a base class (`record Item(int Id) : Base(Id)`):
+/// the record's property unless a base has an accessible instance member of its
+/// name. The resolver decides, binding `Base` as C# does; extraction sets it.
 inline constexpr std::uint16_t handed = 1U << (count + 4U);
 } // namespace modifier
 

@@ -8,22 +8,21 @@ the behaviour changes, so that change updates it and this page.
 
 ## Answers that are right, with a definition too many
 
-- **C#: a record parameter handed to a base in another file is a definition of
-  the record even when that base has the property.** `record Item(int Id) :
-  Base(Id)` has an `Id`: its own, or `Base`'s when `Base` has one. Extraction
-  reads one file, so with `Base` elsewhere (or not shown whole: a base of its
-  own, another `partial` part) it keeps `Item.Id`, marked `handed`
-  (`extract/csharp_records.cpp`); the resolver asks the bases first and answers
-  with theirs when they have it (`Lookup::find_member`), so an edge goes to
-  `Base.Id` and never to `Item.Id`. The definition itself stays: the outline,
-  `search` and `relations Item` list `Item.Id` beside the base's. Dropping it
-  would need the facts of one file to change with another's, which per-file
-  caching rules out. A base this file shows whole is decided during extraction,
-  with no extra definition. Pinned: `ARecordParameterHandedToABaseInAnotherFileIsAskedOfThatBase`
-  (the `handed` mark on the facts).
-- C# reads of a property (`item.Id`) are no references at all, in any file:
-  the plugin captures calls, writes through `this` and types. That is the
-  plugin's coverage, not this limit; the test above uses a write.
+- **C#: a record parameter with a base class is a definition of the record
+  even when a base has the property.** `record Item(int Id) : Base(Id)` has an
+  `Id`: its own, or `Base`'s when `Base` (or a base of it) has an accessible
+  instance one. Which `Base` that is depends on namespaces, `using` aliases and
+  other files, so extraction never decides it: any parameter of a record with a
+  base class (`: Base(...)`) keeps `Item.Id`, marked `handed`
+  (`extract/csharp_records.cpp`); the resolver binds `Base` as C# does and asks
+  it first (`Lookup::find_member`), so an edge goes to `Base.Id` when that is
+  public, protected or internal, and to `Item.Id` otherwise. The definition
+  itself stays: the outline, `search` and `relations Item` list `Item.Id` beside
+  the base's. Dropping it would need the facts of one file to change with
+  another's, which per-file caching rules out. A bare `: Base` (no arguments) may
+  name an interface, so it is not read as a base class. Pinned:
+  `ARecordParameterHandedToABaseInAnotherFileIsAskedOfThatBase`,
+  `resolve_csharp_records_test.cpp`.
 
 - **Java, Kotlin: a field an unindexed base may declare is not seen.**
   `Repo.create()` names the class `Repo` only where no variable `Repo` is in scope.

@@ -215,6 +215,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
                              def_role.label == ".member", false, name_at,
                              def_role.label == ".setter", name_arguments, qualifier_at});
             defs_.back().handed = parameter == RecordParameter::handed;
+            defs_.back().positional = parameter != RecordParameter::none;
             defs_.back().extension = extension;
             defs_.back().receiver = receiver;
         }

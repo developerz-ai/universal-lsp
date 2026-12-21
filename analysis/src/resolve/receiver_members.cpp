@@ -36,6 +36,16 @@ bool inherits_jvm(const FileRecord& derived, const FileRecord& declaring, std::u
             (from_interface || derived.package == declaring.package));
 }
 
+// C# record parameters: an inherited member stands for the positional property
+// only when the derived record sees it as an instance member; a private one, a
+// static one or an interface's leaves the property to the record.
+bool supplies_property(const FileRecord& declaring, std::uint32_t member) {
+    const auto visibility = declaring.surface().defs.visibility[member];
+    return (visibility == Visibility::public_ || visibility == Visibility::protected_ ||
+            visibility == Visibility::internal) &&
+           !declaring.is_static(member) && !interface_member(declaring, member);
+}
+
 bool class_like(DefKind kind) {
     return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
            kind == DefKind::module;
@@ -413,6 +423,11 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
         if (o.language == "java" || o.language == "kotlin") {
             std::erase_if(*inherited, [&](SymRef member) {
                 return !inherits_jvm(o, rec(member.file), member.def);
+            });
+        }
+        if (handed) {
+            std::erase_if(*inherited, [&](SymRef member) {
+                return !supplies_property(rec(member.file), member.def);
             });
         }
         if (inherited->empty()) {

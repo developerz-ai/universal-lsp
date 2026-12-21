@@ -330,6 +330,8 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
             continue;
         }
         if (!visible_from(parent, enclosing) ||
+            (self_.language == "csharp" &&
+             detail::csharp_outside_namespace(facts_, d, enclosing)) ||
             (self_.language == "python" &&
              python_class_skipped(defs, enclosing, [&](std::uint32_t p) { return p == parent; }))) {
             continue;

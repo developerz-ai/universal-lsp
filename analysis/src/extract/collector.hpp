@@ -166,6 +166,7 @@ private:
         bool extension = false;          // @receiver[.unnamed]: called on a value
         TSNode receiver{};               // @receiver: the one name of that value's type
         bool handed = false;             // a C# record parameter: modifier::handed
+        bool positional = false;         // a C# record parameter: its public property
     };
 
     struct RawRef {

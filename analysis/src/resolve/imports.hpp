@@ -100,6 +100,11 @@ std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& i
 /// `using Acme.Shapes;`: the files declaring in that namespace.
 ImportResolution resolve_csharp_namespace(Workspace& ws, const FileRecord& importer,
                                           std::uint32_t row);
+/// `def`, this file's, is declared outside the namespace block holding
+/// `enclosing`: the block's namespace (in every file), its usings and aliases
+/// come first, so csharp_visible_type decides, not the lexical scope.
+bool csharp_outside_namespace(const extract::FileFacts& facts, std::uint32_t def,
+                              std::uint32_t enclosing);
 /// A type by its short name: each enclosing namespace outward, its own types
 /// first, then those of the namespaces its using-directives name.
 Outcome csharp_visible_type(Workspace& ws, const FileRecord& importer, std::string_view name,

@@ -65,10 +65,13 @@ TEST(ScopeWalksWork, ManyCSharpRecordsHandingToOneBaseFindItWithoutAWalkEach) {
         return out;
     };
     // The last record finds its base too: a walk that stopped short would be cheap.
+    // Its `Id` is defined either way (docs/analysis/known-limits.md); only `handed`
+    // says it was found.
     const auto records = [&](int count) {
         return steps("csharp", text(count), [count](const extract::FileFacts& facts) {
-            EXPECT_NE(test::find_def(facts, "R" + std::to_string(count - 1) + ".Id"),
-                      extract::kNone);
+            const auto id = test::find_def(facts, "R" + std::to_string(count - 1) + ".Id");
+            ASSERT_NE(id, extract::kNone);
+            EXPECT_NE(facts.defs.modifiers[id] & extract::modifier::handed, 0U);
         });
     };
     constexpr int kFew = 1'000;

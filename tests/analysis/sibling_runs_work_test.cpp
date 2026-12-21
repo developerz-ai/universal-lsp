@@ -4,9 +4,9 @@
 // ways at N and at 4N lines:
 //
 // - child steps: ts_node_child / ts_node_named_child / ts_node_field_name_for_child
-//   walk from the first child to index i, i + 1 steps each call (this suite is
-//   linked with --wrap, so every call from analysis is counted). A loop over i
-//   is quadratic; parse::children steps with a cursor.
+//   walk from the first child to index i, i + 1 steps each call (tree_reads.hpp:
+//   every call from analysis is counted). A loop over i is quadratic;
+//   parse::children steps with a cursor.
 // - the widest match tree-sitter itself holds: every node it enters copies and
 //   compares the capture lists of the matches in progress, so a match that
 //   captures the whole run (`(comment)* @doc . (function ...)` as written)
@@ -18,6 +18,7 @@
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "support.hpp"
+#include "tree_reads.hpp"
 
 #include <gtest/gtest.h>
 
@@ -26,47 +27,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-namespace {
-
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the wrappers below count into
-// it
-std::uint64_t g_child_steps = 0;
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): counted into below
-std::uint64_t g_start_reads = 0;
-
-} // namespace
-
-// NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp):
-// the linker's names
-extern "C" {
-TSNode __real_ts_node_child(TSNode node, std::uint32_t index);
-TSNode __real_ts_node_named_child(TSNode node, std::uint32_t index);
-const char* __real_ts_node_field_name_for_child(TSNode node, std::uint32_t index);
-std::uint32_t __real_ts_node_start_byte(TSNode node);
-
-std::uint32_t __wrap_ts_node_start_byte(TSNode node) {
-    ++g_start_reads;
-    return __real_ts_node_start_byte(node);
-}
-
-TSNode __wrap_ts_node_child(TSNode node, std::uint32_t index) {
-    g_child_steps += std::uint64_t{index} + 1;
-    return __real_ts_node_child(node, index);
-}
-
-TSNode __wrap_ts_node_named_child(TSNode node, std::uint32_t index) {
-    g_child_steps += std::uint64_t{index} + 1;
-    return __real_ts_node_named_child(node, index);
-}
-
-const char* __wrap_ts_node_field_name_for_child(TSNode node, std::uint32_t index) {
-    g_child_steps += std::uint64_t{index} + 1;
-    return __real_ts_node_field_name_for_child(node, index);
-}
-}
-
-// NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp)
 
 namespace {
 
@@ -124,10 +84,10 @@ struct Work {
 Work work(const Shape& shape, int lines) {
     const auto text = source(shape, lines);
     const auto& language = test::language(shape.language);
-    g_child_steps = 0;
+    test::reset_tree_reads();
     const auto facts = test::extract(shape.language, text);
     EXPECT_FALSE(facts.partial) << shape.language << " at " << lines << " lines";
-    Work out{.child_steps = g_child_steps, .widest_match = 0};
+    Work out{.child_steps = test::tree_reads().index_steps, .widest_match = 0};
 
     const auto tree = parse::parse({.language = language.ts_language(),
                                     .bytes = text,
@@ -170,11 +130,11 @@ TEST(SiblingRunsWork, NamesOfOneDeclarationCostTheirNumberNotItsSquare) {
             text += ",\n    a" + std::to_string(i) + " = make()"; // a long line reads as minified
         }
         text += "\n}\n";
-        g_start_reads = 0;
+        test::reset_tree_reads();
         const auto facts = test::extract("swift", text);
         EXPECT_FALSE(facts.partial) << names << " names";
         EXPECT_EQ(facts.defs.size(), static_cast<std::size_t>(names) + 1) << "S and its names";
-        return g_start_reads;
+        return test::tree_reads().start_reads;
     };
     constexpr int kNames = 250;
     const auto small = reads(kNames);

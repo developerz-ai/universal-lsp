@@ -2,6 +2,7 @@
 
 #include "analysis/parse/leading_runs.hpp"
 #include "analysis/parse/locals.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "engine/core/error.hpp"
 
@@ -136,8 +137,11 @@ bool text_test(const Predicate& p, std::string_view text) {
     }
 }
 
+// Through the extraction's ParentCache: ts_node_parent walks from the root,
+// along each level's children from the first, so a capture in each of a
+// file's thousands of top-level declarations cost their square.
 bool has_ancestor(TSNode node, const TextSet& types) {
-    for (TSNode up = ts_node_parent(node); !ts_node_is_null(up); up = ts_node_parent(up)) {
+    for (TSNode up = parent_of(node); !ts_node_is_null(up); up = parent_of(up)) {
         if (types.contains(std::string_view(ts_node_type(up)))) {
             return true;
         }

@@ -208,17 +208,23 @@ ulsp_add_test(analysis_rooted_patterns_test
     SOURCES rooted_patterns_test.cpp leading_runs_test.cpp parent_cache_test.cpp
             type_parameter_lists_test.cpp
     LINK    ulsp::analysis)
-# Extraction work grows with a run of comment lines, not with its square:
-# tree-sitter's child reads counted through the linker (GNU ld's --wrap).
+# Work, not time: extraction grows with a run of comment lines, a scope's
+# imports or a file's records, and the type walk with a node's children, not
+# with their square. What analysis asks
+# tree-sitter for is counted through the linker (GNU ld's --wrap, tree_reads.cpp),
+# and what it allocates through the suite's own operator new (allocations.cpp).
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    ulsp_add_test(analysis_sibling_runs_work_test
-        SOURCES sibling_runs_work_test.cpp
+    ulsp_add_test(analysis_work_test
+        SOURCES sibling_runs_work_test.cpp scope_walks_work_test.cpp types/work_test.cpp
+                tree_reads.cpp allocations.cpp
         LINK    ulsp::analysis)
-    target_link_options(analysis_sibling_runs_work_test PRIVATE
-        -Wl,--wrap=ts_node_child
-        -Wl,--wrap=ts_node_named_child
-        -Wl,--wrap=ts_node_field_name_for_child
-        -Wl,--wrap=ts_node_start_byte)
+    foreach(_read ts_node_child ts_node_named_child ts_node_field_name_for_child
+            ts_node_field_name_for_named_child ts_node_start_byte ts_node_child_by_field_id
+            ts_node_child_by_field_name ts_node_parent ts_node_next_sibling ts_node_prev_sibling
+            ts_node_next_named_sibling ts_node_prev_named_sibling
+            ts_tree_cursor_goto_first_child ts_tree_cursor_goto_next_sibling)
+        target_link_options(analysis_work_test PRIVATE -Wl,--wrap=${_read})
+    endforeach()
 endif()
 foreach(_suite analysis_incremental_facts_test analysis_robustness_test
         analysis_rooted_patterns_test)

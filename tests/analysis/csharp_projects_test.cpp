@@ -5,6 +5,7 @@
 // guess either way.
 #include "../../analysis/src/resolve/csharp_projects.hpp"
 #include "../../analysis/src/resolve/xml.hpp"
+#include "process_cpu.hpp"
 
 #include <gtest/gtest.h>
 
@@ -213,6 +214,83 @@ TEST(CSharpProjects, UsingItemMetadataAndExclusions) {
     EXPECT_EQ(p.scope("A/App.cs", "Up", {}), Tri::maybe) << "an Update may make it an alias";
     EXPECT_EQ(p.scope("W/App.cs", "Exact", {}), Tri::maybe) << "a wildcard is a file glob";
     EXPECT_EQ(p.scope("D/App.cs", "Ext", {}), Tri::maybe) << "every Using item has an alias";
+}
+
+TEST(CSharpProjects, AnUpdateMayTurnOnAnItemAnAliasLeftOut) {
+    // `Alias=""` on an Update clears the alias the Include gave: MSBuild emits
+    // `global using Ext;`. Which items the Update reaches is not modelled: maybe.
+    const auto scope_of = [](const std::string& items, const std::string& space) {
+        auto p = with({{"A/A.csproj", sdk("<ItemGroup>" + items + "</ItemGroup>")}});
+        return p.scope("A/App.cs", space, {});
+    };
+    EXPECT_EQ(
+        scope_of("<Using Include=\"Ext\" Alias=\"E\" /><Using Update=\"Ext\" Alias=\"\" />", "Ext"),
+        Tri::maybe);
+    EXPECT_EQ(scope_of("<Using Include=\"Ext\" Alias=\"E\" />"
+                       "<Using Update=\"Ext\"><Alias>$(A)</Alias></Using>",
+                       "Ext"),
+              Tri::maybe)
+        << "an alias computed";
+    EXPECT_EQ(scope_of("<Using Include=\"Ext\" Alias=\"E\" /><Using Update=\"Other\" Alias=\"\" />",
+                       "Ext"),
+              Tri::no)
+        << "an Update of another item";
+    // Across documents: the Include in Directory.Build.props, the Update in the project.
+    auto p = with({{"Directory.Build.props", "<Project><ItemGroup><Using Include=\"Ext\" "
+                                             "Alias=\"E\" /></ItemGroup></Project>"},
+                   {"A/A.csproj", sdk("<ItemGroup><Using Update=\"Ext\" Alias=\"\" />"
+                                      "</ItemGroup>")}});
+    EXPECT_EQ(p.scope("A/App.cs", "Ext", {}), Tri::maybe);
+    // A ProjectReference left out as a build order, turned back into a reference.
+    auto r = with({{"Lib/Lib.csproj", sdk("")},
+                   {"A/A.csproj", sdk("<ItemGroup><ProjectReference Include=\"../Lib/Lib.csproj\" "
+                                      "ReferenceOutputAssembly=\"false\" />"
+                                      "<ProjectReference Update=\"../Lib/Lib.csproj\" "
+                                      "ReferenceOutputAssembly=\"true\" /></ItemGroup>")}});
+    EXPECT_EQ(r.visible("A/App.cs", "Lib/X.cs", false), Tri::maybe);
+}
+
+TEST(CSharpProjects, ATargetsPropertyIsSetAfterTheImports) {
+    // A target runs at build time: its properties decide no import and no item.
+    auto p =
+        with({{"Directory.Build.targets",
+               "<Project><ItemGroup><Using Include=\"Ext\" /></ItemGroup></Project>"},
+              {"A/A.csproj", sdk("<Target Name=\"T\"><PropertyGroup>"
+                                 "<ImportDirectoryBuildTargets>false</ImportDirectoryBuildTargets>"
+                                 "<ImplicitUsings>disable</ImplicitUsings>"
+                                 "<EnableDefaultCompileItems>false</EnableDefaultCompileItems>"
+                                 "</PropertyGroup></Target>")}});
+    EXPECT_EQ(p.scope("A/App.cs", "Ext", {}), Tri::yes);
+    EXPECT_EQ(p.member("A/A.csproj", "A/App.cs"), Tri::yes);
+}
+
+// Whether a compilation sees another project's declaration is asked of the project's
+// references, indexed by path: the work does not grow with the projects that are not
+// referenced. N projects compile one linked file and reference the same library,
+// the last project in order: scanning every project for each of them was N*N. Measured in CPU time.
+TEST(CSharpProjects, SeeingThroughAReferenceDoesNotScanEveryProject) {
+    const auto cpu_seconds = [](int projects) {
+        CSharpProjects p;
+        EXPECT_TRUE(p.set("Z/Lib.csproj", sdk("")));
+        for (int i = 0; i < projects; ++i) {
+            const auto n = "P" + std::to_string(i);
+            EXPECT_TRUE(p.set(n + "/" + n + ".csproj",
+                              sdk("<ItemGroup><Compile Include=\"../Shared/Caller.cs\" />"
+                                  "<ProjectReference Include=\"../Z/Lib.csproj\" />"
+                                  "</ItemGroup>")));
+        }
+        EXPECT_EQ(p.visible("Shared/Caller.cs", "Z/X.cs", false), Tri::yes); // links
+        const auto start = ulsp::test::process_cpu_seconds();
+        for (int i = 0; i < 5; ++i) {
+            EXPECT_EQ(p.visible("Shared/Caller.cs", "Z/X.cs", false), Tri::yes);
+        }
+        return ulsp::test::process_cpu_seconds() - start;
+    };
+    const double few = cpu_seconds(50);
+    const double many = cpu_seconds(400);
+    // Linear, 8x the projects cost 8x; the scan this replaced measured 64x.
+    EXPECT_LE(many, (16 * few) + 0.05)
+        << "400 projects cost " << many << " s of CPU, 50 cost " << few << " s";
 }
 
 TEST(MsBuildGlob, ALongPatternOrPathIsBoundedNotRecursedInto) {

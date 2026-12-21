@@ -93,7 +93,9 @@ public:
     void body(const XmlElement& e, bool certain, bool in_target) {
         for (const auto& c : e.children) {
             const bool here = certain && !c.has_attr("Condition");
-            if (same_name(c.name, "PropertyGroup")) {
+            if (same_name(c.name, "PropertyGroup") && !in_target) {
+                // A target's is set at build time, after evaluation: it decides no
+                // import and no item, so it is not read.
                 for (const auto& p : c.children) {
                     doc_.properties.push_back({.name = p.name,
                                                .value = std::string(trim(p.text)),
@@ -170,11 +172,13 @@ private:
         op.certain = certain && !in_target;
         if (!item.has_attr("Include") && !item.has_attr("Remove")) {
             // Update: changes metadata, not which items there are, but a Using's or a
-            // ProjectReference's may change what the item does.
+            // ProjectReference's may change what the item does: off (an alias set), or
+            // on too (an alias cleared, on an item an Include's alias left out).
             if (into == &doc_.compile || !item.has_attr("Update") || !shapes(item, is_using)) {
                 return;
             }
-            op.remove = true;
+            op.toggle = plain(item, is_using) != Tri::no;
+            op.remove = !op.toggle;
             op.certain = false;
             op.values = msbuild_list(item.attr("Update"));
             op.evaluable = !in_target && msbuild_literal(item.attr("Update"));

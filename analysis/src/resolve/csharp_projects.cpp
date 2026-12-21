@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <numeric>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -38,6 +39,9 @@ Tri apply(Tri state, const ItemOp& op, Tri names) {
     }
     if (!op.certain) {
         names = tri_min(names, Tri::maybe);
+    }
+    if (op.toggle) {
+        return names == Tri::no ? state : Tri::maybe;
     }
     return op.remove ? tri_min(state, tri_not(names)) : tri_max(state, names);
 }
@@ -254,6 +258,46 @@ void CSharpProjects::link() {
         }
         projects_.push_back(std::move(p));
     }
+    index_references();
+}
+
+void CSharpProjects::index_references() {
+    std::map<std::string_view, std::size_t, std::less<>> by_path;
+    for (std::size_t i = 0; i < projects_.size(); ++i) {
+        by_path.emplace(projects_[i].path, i);
+    }
+    for (std::size_t i = 0; i < projects_.size(); ++i) {
+        auto& p = projects_[i];
+        // The projects an Include may name for certain: a literal path is one, looked up;
+        // a glob may be any.
+        std::vector<std::size_t> named;
+        for (const auto* doc : p.docs) {
+            for (const auto& op : or_none(doc).references) {
+                if (op.remove || op.toggle || !op.certain || !op.evaluable) {
+                    continue; // names no project for certain
+                }
+                for (const auto& v : op.values) {
+                    if (v.find_first_of("*?") != std::string::npos) {
+                        named.resize(projects_.size());
+                        std::iota(named.begin(), named.end(), std::size_t{0});
+                        break;
+                    }
+                    const auto joined = paths::join(p.dir, v);
+                    if (const auto it = joined ? by_path.find(*joined) : by_path.end();
+                        it != by_path.end()) {
+                        named.push_back(it->second);
+                    }
+                }
+            }
+        }
+        std::ranges::sort(named);
+        named.erase(std::ranges::unique(named).begin(), named.end());
+        for (const auto q : named) {
+            if (q != i && references(p, projects_[q].path) == Tri::yes) {
+                p.referenced.push_back(q);
+            }
+        }
+    }
 }
 
 Tri CSharpProjects::member(std::string_view project, std::string_view file) {
@@ -372,8 +416,8 @@ bool CSharpProjects::sees(const Project& p, std::string_view declared_in, bool i
     if (member(p, declared_in) == Tri::yes) {
         return true;
     }
-    return !internal && std::ranges::any_of(projects_, [&](const Project& q) {
-        return &q != &p && references(p, q.path) == Tri::yes && member(q, declared_in) == Tri::yes;
+    return !internal && std::ranges::any_of(p.referenced, [&](std::size_t q) {
+        return member(projects_[q], declared_in) == Tri::yes;
     });
 }
 

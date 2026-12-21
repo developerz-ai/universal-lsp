@@ -45,6 +45,9 @@ struct ItemOp {
     /// Acts after every evaluated item, in any document: a target's (it runs at build
     /// time), an item definition's (it holds for every item of the type).
     bool late = false;
+    /// An Update that may turn on, not only off, what it names (it may clear an alias
+    /// an Include set): which items it reaches is not modelled, so they are maybe.
+    bool toggle = false;
 };
 
 struct PropertySet {
@@ -62,8 +65,9 @@ struct MsBuildDoc {
     std::vector<ItemOp> compile;
     /// Using items that put a namespace in scope: an alias's are left out, one whose
     /// Alias is not known is not certain, a static one's (not modelled, or not known
-    /// to be static) is not evaluable; an Update that may set either is an uncertain
-    /// Remove of what it names, an item definition that may an unevaluable one.
+    /// to be static) is not evaluable; an Update that sets an alias is an uncertain
+    /// Remove of what it names, one that may clear it a toggle, an item definition
+    /// that may set either an unevaluable Remove.
     std::vector<ItemOp> usings;
     /// ProjectReference items that reference the project's assembly: one that may not
     /// (ReferenceOutputAssembly, Aliases set) is not certain, as a Using's above.

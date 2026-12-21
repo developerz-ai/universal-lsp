@@ -68,12 +68,17 @@ private:
         std::string dir;
         /// Directory.Build.props, the .csproj, Directory.Build.targets: null when absent.
         const MsBuildDoc* docs[3] = {nullptr, nullptr, nullptr};
+        /// The projects (indexes in projects_) it references for certain.
+        std::vector<std::size_t> referenced = {};
     };
 
     /// The projects and the Directory.Build files each reads, once after documents
     /// changed.
     void link();
     void link_if_stale();
+    /// Each project's `referenced`, from its ProjectReference items: a literal path is
+    /// looked up, not matched against every project.
+    void index_references();
     Tri member(const Project& p, std::string_view file) const;
     Tri default_item(const Project& p, std::string_view file) const;
     Tri usings(const Project& p, std::string_view space) const;

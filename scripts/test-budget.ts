@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from './lib/cmd.ts';
-import { parseLastTestCommands, recordedRun, suiteCpu } from './lib/ctest-cpu.ts';
+import { recordedRun, suiteCpu } from './lib/ctest-cpu.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
 import { scratchDir } from './lib/scratch.ts';
@@ -14,7 +14,6 @@ import {
   measureCommand,
   overBudget,
   overBudgetAlone,
-  parseLastTestLog,
   registeredCommand,
   type TestCommand,
   WALL_GUARD_SECONDS,
@@ -70,12 +69,11 @@ async function alone(name: string): Promise<Measurement> {
 async function main(): Promise<number> {
   // Windows records no test's CPU (tests/support/cpu_record.cpp): refused, never half-judged.
   assertCpuAccounting();
-  // The run scripts/ctest.ts started: the log it kept and its records, never the tree's
-  // LastTest.log, which a later plain ctest rewrites.
-  const { log, read } = recordedRun(build);
-  const wall = parseLastTestLog(log);
+  // The run scripts/ctest.ts started: what it ran, its report and its records, never the
+  // tree's LastTest.log, which any plain ctest rewrites.
+  const { wall, commands, read } = recordedRun(build);
   // CPU, not wall: wall time bounds no CPU, as a test may run a pool on every core.
-  const { cpu, unrecorded } = suiteCpu(wall, parseLastTestCommands(log), read);
+  const { cpu, unrecorded } = suiteCpu(wall, commands, read);
   const unmeasured = new Map(unrecorded.map((name) => [name, wall.get(name) ?? 0]));
   const over = await overBudgetAlone(cpu, alone, undefined, undefined, unmeasured);
   if (over.length === 0) {

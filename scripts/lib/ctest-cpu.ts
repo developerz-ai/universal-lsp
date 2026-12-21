@@ -10,14 +10,17 @@
  * `<build>/Testing/cpu/<suite>` (tests/CMakeLists.txt), and publishes it whole (a temporary
  * file, renamed). ctest run any other way records nothing.
  *
- * When ctest passes, scripts/ctest.ts keeps its LastTest.log beside the run's records, in
- * `<build>/Testing/cpu/<run>/`: a later plain `ctest` rewrites the tree's LastTest.log and
- * leaves the run id and records as they were, so the budget reads the log the run kept.
+ * The run writes what it ran to files of its own, in `<build>/Testing/cpu/<run>/`, never to the
+ * tree's LastTest.log, which any plain `ctest -R` rewrites, before the run's ctest exits or
+ * after: `tests.json`, ctest's `--show-only=json-v1` of the run's arguments (each test's
+ * command), and `report.xml`, its `--output-junit` report (each test's wall time), kept only
+ * when ctest passes. ctest's `--output-log` is no substitute: it is the console's summary,
+ * without the commands.
  *
  * A record is matched to its test by what ctest ran: the suite (the command's program) and
- * its `--gtest_filter`, both from the run's log. Only the records of the tests in that log are
- * read, and only from the run the gate started: another run's, whole or cut short, is never
- * read.
+ * its `--gtest_filter`, both from `tests.json`. Only the records of the tests in the run's
+ * report are read, and only from the run the gate started: another run's, whole or cut short,
+ * is never read.
  *
  * A test with no filter is not a gtest (`add_test` by hand): it records nothing, and the
  * budget runs it alone to measure it. A gtest with no record of this run is an error, never
@@ -26,8 +29,10 @@
  * Children are counted with getrusage(RUSAGE_CHILDREN), which Windows lacks: there the
  * recorder writes nothing and the budget refuses to run (test-cpu.ts `assertCpuAccounting`).
  */
-import { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+
+import { attr } from './junit.ts';
 
 /** Where the records are, under the build tree. */
 export const CTEST_CPU_DIR = 'Testing/cpu';
@@ -35,10 +40,11 @@ export const CTEST_CPU_DIR = 'Testing/cpu';
 export const CTEST_CPU_RUN_FILE = `${CTEST_CPU_DIR}/run`;
 /** The variable that hands the run id to every test (cpu_record.cpp reads it). */
 export const CTEST_CPU_RUN_ENV = 'ULSP_TEST_CPU_RUN';
-/** Where ctest writes the log of its last run, under the build tree. */
-export const CTEST_LAST_LOG = 'Testing/Temporary/LastTest.log';
-/** Where scripts/ctest.ts keeps the log of `run`, under the build tree. */
-const runLog = (run: string) => `${CTEST_CPU_DIR}/${run}/LastTest.log`;
+/** What the run ran, ctest's `--show-only=json-v1`, under the build tree. */
+const runTests = (run: string) => `${CTEST_CPU_DIR}/${run}/tests.json`;
+/** The run's JUnit report, under the build tree: kept by finishRun only when ctest passed. */
+const runReport = (run: string) => `${CTEST_CPU_DIR}/${run}/report.xml`;
+const pendingReport = (run: string) => `${runReport(run)}.pending`;
 
 export class CtestCpuError extends Error {
   constructor(message: string) {
@@ -83,37 +89,49 @@ export function currentRun(build: string): string {
   }
 }
 
-/**
- * Keeps the LastTest.log of `run`, just finished, beside its records: published whole (a
- * temporary file, renamed), so a run cut short while keeping it kept none.
- */
-export function finishRun(build: string, run: string): void {
-  const kept = join(build, runLog(run));
+/** Keeps what `run` is about to run: `listed`, ctest's `--show-only=json-v1` of its arguments. */
+export function keepTests(build: string, run: string, listed: string): void {
+  parseShowOnlyCommands(listed);
   mkdirSync(join(build, CTEST_CPU_DIR, run), { recursive: true });
-  copyFileSync(join(build, CTEST_LAST_LOG), `${kept}.tmp`);
-  renameSync(`${kept}.tmp`, kept);
+  writeFileSync(join(build, runTests(run)), listed);
 }
 
-/** The run the gate last started in a build tree: the log it kept, and its records. */
+/** The ctest arguments that make `run` write its report to a file of its own. */
+export function reportArgs(build: string, run: string): string[] {
+  return ['--output-junit', join(build, pendingReport(run))];
+}
+
+/** Keeps the report of `run`, just passed: renamed whole, so a run cut short kept none. */
+export function finishRun(build: string, run: string): void {
+  renameSync(join(build, pendingReport(run)), join(build, runReport(run)));
+}
+
+/** The run the gate last started in a build tree: what it ran, and its records. */
 export interface RecordedRun {
-  log: string;
+  /** name → wall seconds, in run order. */
+  wall: Map<string, number>;
+  commands: Map<string, RanAs>;
   read: RecordReader;
 }
 
-/** The run the gate last started in `build`. Throws when it kept no log: it did not pass. */
+/** The run the gate last started in `build`. Throws when it kept no report: it did not pass. */
 export function recordedRun(build: string): RecordedRun {
   const run = currentRun(build);
-  let log: string;
+  let report: string;
   try {
-    log = readFileSync(join(build, runLog(run)), 'utf8');
+    report = readFileSync(join(build, runReport(run)), 'utf8');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     throw new CtestCpuError(
-      `run ${run} of ${build} kept no log (${runLog(run)}): it was cut short, or a test ` +
-        'failed. Run the tests again as the gate does: bun run scripts/ctest.ts --preset dev',
+      `run ${run} of ${build} kept no report (${runReport(run)}): it was cut short, or a ` +
+        'test failed. Run the tests again as the gate does: bun run scripts/ctest.ts --preset dev',
     );
   }
-  return { log, read: readCtestCpu(join(build, CTEST_CPU_DIR), run) };
+  return {
+    wall: parseCtestJunit(report),
+    commands: parseShowOnlyCommands(readFileSync(join(build, runTests(run)), 'utf8')),
+    read: readCtestCpu(join(build, CTEST_CPU_DIR), run),
+  };
 }
 
 /** suite, filter → its record of `run`, read from under `dir`; undefined when it wrote none. */
@@ -153,29 +171,55 @@ export interface RanAs {
 }
 
 /**
- * name → what ctest ran, from LastTest.log: the first `Command:` line of each test's block,
- * which ctest writes before the test's output (a look-alike line the test prints comes after).
+ * name → seconds, in run order, from ctest's `--output-junit` report. A test's output is
+ * escaped inside it, so a start tag it prints is never read as one. Throws on a report that
+ * holds no test: an empty run proves nothing about the budget.
  */
-export function parseLastTestCommands(text: string): Map<string, RanAs> {
+export function parseCtestJunit(xml: string): Map<string, number> {
+  const times = new Map<string, number>();
+  for (const [tag] of xml.matchAll(/<testcase\b[^>]*>/g)) {
+    const name = attr(tag, 'name');
+    const seconds = Number(attr(tag, 'time'));
+    if (name === undefined || !Number.isFinite(seconds))
+      throw new CtestCpuError(`a ctest JUnit testcase without name or time: ${tag}`);
+    times.set(name, seconds);
+  }
+  if (times.size === 0)
+    throw new CtestCpuError(
+      "the run's JUnit report holds no test: run them as the gate does: " +
+        'bun run scripts/ctest.ts --preset dev. An empty run proves nothing about the budget.',
+    );
+  return times;
+}
+
+/** name → what ctest runs for it, from its `--show-only=json-v1` output. */
+export function parseShowOnlyCommands(json: string): Map<string, RanAs> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch (error) {
+    throw new CtestCpuError(
+      `ctest --show-only=json-v1 printed what is no JSON (${(error as Error).message}): ` +
+        json.slice(0, 200),
+    );
+  }
+  const tests = (parsed as { tests?: unknown })?.tests;
+  if (!Array.isArray(tests))
+    throw new CtestCpuError(
+      'ctest --show-only=json-v1 printed no `tests` array: is this a configured build?',
+    );
   const commands = new Map<string, RanAs>();
-  let current: string | undefined;
-  for (const line of text.split('\n')) {
-    const test = /^\d+\/\d+ Test: (.+)$/.exec(line);
-    if (test) {
-      current = test[1];
-      continue;
-    }
-    if (current === undefined || !line.startsWith('Command: ')) continue;
-    const argv = [...line.slice('Command: '.length).matchAll(/"([^"]*)"/g)].map((m) => m[1] ?? '');
-    const program = argv[0];
-    if (program === undefined)
-      throw new CtestCpuError(`LastTest.log names no program for '${current}': ${line}`);
-    const filter = argv.find((a) => a.startsWith('--gtest_filter='));
-    commands.set(current, {
-      suite: basename(program).replace(/\.exe$/, ''),
+  for (const test of tests as Array<{ name?: unknown; command?: unknown }>) {
+    const argv = test.command;
+    if (typeof test.name !== 'string' || !Array.isArray(argv) || typeof argv[0] !== 'string')
+      throw new CtestCpuError(
+        `ctest lists a test with no name or command: ${JSON.stringify(test)}`,
+      );
+    const filter = (argv as string[]).find((a) => a.startsWith('--gtest_filter='));
+    commands.set(test.name, {
+      suite: basename(argv[0]).replace(/\.exe$/, ''),
       filter: filter?.slice('--gtest_filter='.length),
     });
-    current = undefined;
   }
   return commands;
 }
@@ -188,7 +232,7 @@ export interface SuiteCpu {
 }
 
 /**
- * Each test of the run (`times`, from LastTest.log) → the CPU it burned in it. Throws for a
+ * Each test of the run (`times`, from its report) → the CPU it burned in it. Throws for a
  * gtest with no record of this run: never judged by its wall time, which bounds no CPU.
  */
 export function suiteCpu(
@@ -202,7 +246,7 @@ export function suiteCpu(
   for (const name of times.keys()) {
     const ran = commands.get(name);
     if (ran === undefined)
-      throw new CtestCpuError(`LastTest.log has no Command line for '${name}'`);
+      throw new CtestCpuError(`the run's tests.json lists no command for '${name}'`);
     if (ran.filter === undefined) {
       unrecorded.push(name);
       continue;

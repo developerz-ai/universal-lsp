@@ -13,8 +13,8 @@ import { scratchDir } from './scratch.ts';
  * cores for most of it. A budget checked on every run is what stops the next
  * one landing unnoticed: green is green, and nobody reads the timings.
  *
- * Read from what ctest already writes: Testing/Temporary/LastTest.log, the
- * tests of the last run, and the CPU each burned in it (ctest-cpu.ts).
+ * Read from the gate's own ctest run (scripts/ctest.ts): its tests, their
+ * wall times, and the CPU each burned in it (ctest-cpu.ts).
  *
  * JUDGED ON CPU TIME: a suite run's wall time is the test's own work plus
  * whatever it waited on — cores its siblings held at -j nproc, another
@@ -46,34 +46,6 @@ export const EXEMPT: Record<string, string> = {
     'measures whether the idle daemon wakes at all, over two real 2.5 s quiet windows',
 };
 
-/**
- * name → seconds, in run order. Throws on a log that holds no timings.
- *
- * ctest writes a test's `Test time` line after its output, so within one
- * test's block the LAST such line is ctest's: one the test printed itself
- * comes earlier and is overwritten.
- */
-export function parseLastTestLog(text: string): Map<string, number> {
-  const times = new Map<string, number>();
-  let current: string | undefined;
-  for (const line of text.split('\n')) {
-    const test = /^\d+\/\d+ Test: (.+)$/.exec(line);
-    if (test) {
-      current = test[1];
-      continue;
-    }
-    const time = /^Test time =\s*([\d.]+) sec$/.exec(line);
-    if (time && current !== undefined) times.set(current, Number(time[1]));
-  }
-  if (times.size === 0) {
-    throw new Error(
-      'LastTest.log holds no test timings: run `ctest --preset dev` first. ' +
-        'An empty run proves nothing about the budget.',
-    );
-  }
-  return times;
-}
-
 export interface TestCommand {
   argv: string[];
   cwd: string;
@@ -82,7 +54,7 @@ export interface TestCommand {
 /**
  * The command and directory ctest has REGISTERED for `name`, from the output
  * of `ctest --show-only=json-v1`: what the build defined, never what a test's
- * output in LastTest.log could imitate. Undefined when ctest lists no such test.
+ * output could imitate. Undefined when ctest lists no such test.
  *
  * A test with no directory of its own gets the one of the CTestTestfile.cmake that
  * names it. Listed from a `copy` of those files, that is mapped back to `build`.

@@ -5,39 +5,49 @@ import { join } from 'node:path';
 import {
   CTEST_CPU_DIR,
   CTEST_CPU_RUN_FILE,
-  CTEST_LAST_LOG,
   CtestCpuError,
   type CtestCpuRecord,
   currentRun,
   finishRun,
-  parseLastTestCommands,
+  keepTests,
+  parseCtestJunit,
+  parseShowOnlyCommands,
   readCtestCpu,
   recordedRun,
   recordFile,
+  reportArgs,
   startRun,
   suiteCpu,
 } from './ctest-cpu.ts';
 import { scratchDir } from './scratch.ts';
-import { BUDGET_SECONDS, overBudgetAlone, parseLastTestLog } from './test-budget.ts';
+import { BUDGET_SECONDS, overBudgetAlone } from './test-budget.ts';
 
-/** LastTest.log as ctest writes it, trimmed: one block per [name, command, wall seconds]. */
-const log = (entries: Array<[string, string[], number]>) =>
-  'Start testing: Dec 21 12:57 CET\n' +
-  '----------------------------------------------------------\n' +
+type Entry = [name: string, argv: string[], wall: number];
+
+/** ctest's `--output-junit` report, trimmed: each test's output escaped, a look-alike included. */
+const junit = (entries: Entry[]) =>
+  `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="(empty)" tests="${entries.length}">\n` +
   entries
     .map(
-      ([name, argv, secs], i) =>
-        `${i + 1}/${entries.length} Testing: ${name}\n` +
-        `${i + 1}/${entries.length} Test: ${name}\n` +
-        `Command: ${argv.map((a) => `"${a}"`).join(' ')}\n` +
-        'Directory: /build/tests\n' +
-        'Output:\n----------------------------------------------------------\n' +
-        // A test may print anything, a look-alike Command line included.
-        'Command: "/elsewhere/liar" "--gtest_filter=Lie.Lie"\n' +
-        `<end of output>\nTest time = ${secs.toFixed(2).padStart(7)} sec\n` +
-        '----------------------------------------------------------\nTest Passed.\n',
+      ([name, , secs]) =>
+        `\t<testcase name="${name}" classname="${name}" time="${secs}" status="run">\n` +
+        '\t\t<properties/>\n' +
+        '\t\t<system-out>&lt;testcase name="Lie.Lie" time="99"&gt;\n</system-out>\n' +
+        '\t</testcase>\n',
     )
-    .join('\n');
+    .join('') +
+  '</testsuite>\n';
+
+/** ctest's `--show-only=json-v1`, trimmed to what is read. */
+const listed = (entries: Entry[]) =>
+  JSON.stringify({
+    kind: 'ctestInfo',
+    tests: entries.map(([name, command]) => ({ name, command })),
+  });
+
+/** The wall times and commands of a run of `entries`, as recordedRun reads them. */
+const ran = (entries: Entry[]) =>
+  [parseCtestJunit(junit(entries)), parseShowOnlyCommands(listed(entries))] as const;
 
 const gtest = (suite: string, filter: string) => [
   `/build/tests/engine/${suite}`,
@@ -51,22 +61,40 @@ const reader = (records: Map<string, CtestCpuRecord>) => (suite: string, filter:
   records.get(`${suite}\n${filter}`);
 
 describe('ctest CPU', () => {
-  it('reads what ctest ran for each test, never a line the test printed', () => {
-    const text = log([
+  it('reads what ctest ran for each test, and its time, never a line the test printed', () => {
+    const [wall, commands] = ran([
       ['engine_pool_test.Pool.Spins', gtest('engine_pool_test', 'Pool.Spins'), 3],
       ['engine_cli_smoke.version', ['/build/ulsp', '--version'], 0.1],
     ]);
-    expect([...parseLastTestCommands(text)]).toEqual([
+    expect([...commands]).toEqual([
       ['engine_pool_test.Pool.Spins', { suite: 'engine_pool_test', filter: 'Pool.Spins' }],
       ['engine_cli_smoke.version', { suite: 'ulsp', filter: undefined }],
     ]);
+    expect([...wall]).toEqual([
+      ['engine_pool_test.Pool.Spins', 3],
+      ['engine_cli_smoke.version', 0.1],
+    ]);
+  });
+
+  it('decodes a name the report escapes', () => {
+    const xml =
+      '<testsuite><testcase name="a&amp;&lt;b&gt;&quot;c" time="1"></testcase></testsuite>';
+    expect([...parseCtestJunit(xml)]).toEqual([['a&<b>"c', 1]]);
+  });
+
+  it('refuses a report with no test, and a test with no command', () => {
+    expect(() => parseCtestJunit('<testsuite tests="0">\n</testsuite>\n')).toThrow(
+      /holds no test.*empty run proves nothing/,
+    );
+    expect(() => parseShowOnlyCommands('{"tests":[{"name":"a.A.b"}]}')).toThrow(CtestCpuError);
+    expect(() => parseShowOnlyCommands('{}')).toThrow(/no `tests` array/);
   });
 
   // The reproducer of issue #393: N threads spinning for B/N + 1 s each passed a wall screen.
   it('screens a multithreaded test by the CPU it burned, not its wall time', async () => {
     const threads = 4;
     const wall = BUDGET_SECONDS / threads + 1;
-    const text = log([
+    const [times, commands] = ran([
       ['engine_pool_test.Pool.Spins', gtest('engine_pool_test', 'Pool.Spins'), wall],
       ['engine_pool_test.Pool.Idles', gtest('engine_pool_test', 'Pool.Idles'), 0.2],
     ]);
@@ -74,11 +102,7 @@ describe('ctest CPU', () => {
       ['engine_pool_test\nPool.Spins', record('Pool.Spins', threads * wall)],
       ['engine_pool_test\nPool.Idles', record('Pool.Idles', 0.1)],
     ]);
-    const { cpu, unrecorded } = suiteCpu(
-      parseLastTestLog(text),
-      parseLastTestCommands(text),
-      reader(records),
-    );
+    const { cpu, unrecorded } = suiteCpu(times, commands, reader(records));
     expect(unrecorded).toEqual([]);
     const measured: string[] = [];
     const over = await overBudgetAlone(cpu, async (name) => {
@@ -90,12 +114,10 @@ describe('ctest CPU', () => {
   });
 
   it('measures alone every test that is not a gtest, whatever its wall time', async () => {
-    const text = log([['engine_cli_smoke.version', ['/build/ulsp', '--version'], 0.1]]);
-    const { cpu, unrecorded } = suiteCpu(
-      parseLastTestLog(text),
-      parseLastTestCommands(text),
-      reader(new Map()),
-    );
+    const [times, commands] = ran([
+      ['engine_cli_smoke.version', ['/build/ulsp', '--version'], 0.1],
+    ]);
+    const { cpu, unrecorded } = suiteCpu(times, commands, reader(new Map()));
     expect(cpu.size).toBe(0);
     expect(unrecorded).toEqual(['engine_cli_smoke.version']);
     const measured: string[] = [];
@@ -114,9 +136,11 @@ describe('ctest CPU', () => {
   });
 
   it('refuses a gtest with no record of this run: its CPU is unknown', () => {
-    const text = log([['engine_pool_test.Pool.Spins', gtest('engine_pool_test', 'Pool.Spins'), 3]]);
+    const [times, commands] = ran([
+      ['engine_pool_test.Pool.Spins', gtest('engine_pool_test', 'Pool.Spins'), 3],
+    ]);
     const judge = (records: Map<string, CtestCpuRecord>) => () =>
-      suiteCpu(parseLastTestLog(text), parseLastTestCommands(text), reader(records));
+      suiteCpu(times, commands, reader(records));
     expect(judge(new Map())).toThrow(/left no CPU record of this run.*Pool\.Spins/);
     // Another suite's test of the same name is not this one's.
     const other = new Map([['engine_other_test\nPool.Spins', record('Pool.Spins', 1)]]);
@@ -186,17 +210,32 @@ describe('ctest CPU', () => {
     );
   });
 
-  it('reads the log a run kept, and refuses a run that kept none', async () => {
+  it('reads the report a run kept, and refuses a run that kept none', async () => {
     using scratch = scratchDir('ulsp-ctest-cpu-');
+    const entries: Entry[] = [
+      ['engine_pool_test.Pool.Spins', gtest('engine_pool_test', 'Pool.Spins'), 3],
+    ];
     const run = startRun(scratch.dir);
-    // Cut short, or its tests failed: scripts/ctest.ts kept no log of it.
-    expect(() => recordedRun(scratch.dir)).toThrow(/kept no log.*scripts\/ctest\.ts/);
-    await Bun.write(join(scratch.dir, CTEST_LAST_LOG), 'the run\n');
+    keepTests(scratch.dir, run, listed(entries));
+    const [flag, pending] = reportArgs(scratch.dir, run);
+    expect(flag).toBe('--output-junit');
+    await Bun.write(pending ?? '', junit(entries));
+    // Cut short, or its tests failed: scripts/ctest.ts kept no report of it.
+    expect(() => recordedRun(scratch.dir)).toThrow(/kept no report.*scripts\/ctest\.ts/);
     finishRun(scratch.dir, run);
-    await Bun.write(join(scratch.dir, CTEST_LAST_LOG), 'a plain ctest run\n');
-    expect(recordedRun(scratch.dir).log).toBe('the run\n');
-    // The next run starts with no log of its own.
+    const kept = recordedRun(scratch.dir);
+    expect([...kept.wall]).toEqual([['engine_pool_test.Pool.Spins', 3]]);
+    expect(kept.commands.get('engine_pool_test.Pool.Spins')?.filter).toBe('Pool.Spins');
+    // The next run starts with no report of its own.
     startRun(scratch.dir);
     expect(() => recordedRun(scratch.dir)).toThrow(CtestCpuError);
+  });
+
+  it('keeps no listing that is not one', () => {
+    using scratch = scratchDir('ulsp-ctest-cpu-');
+    const run = startRun(scratch.dir);
+    expect(() => keepTests(scratch.dir, run, 'ctest: no such preset')).toThrow(
+      /is no JSON.*ctest: no such preset/,
+    );
   });
 });

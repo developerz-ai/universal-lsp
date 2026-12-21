@@ -155,6 +155,7 @@ export const BUILD_LANE_SCRIPTS = [
   'scripts/lib/dz-cutover.ts',
   'scripts/lib/gate.ts',
   'scripts/lib/git.ts',
+  'scripts/lib/junit.ts',
   'scripts/lib/log.ts',
   'scripts/lib/mem-budget.ts',
   'scripts/lib/release-only.ts',

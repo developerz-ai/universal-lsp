@@ -10,6 +10,7 @@
  * alone, as in test-budget.ts.
  */
 import { SCRIPT_TESTS_REPORT } from './gate.ts';
+import { attr } from './junit.ts';
 import type { CpuRecord } from './test-cpu.ts';
 
 /** CPU seconds one script test may burn, run alone. Most take milliseconds. */
@@ -36,19 +37,6 @@ export interface ScriptTest {
 }
 
 export const keyOf = (t: ScriptTest) => [t.file, ...t.path, t.name].join(' > ');
-
-const unentity = (text: string) =>
-  text
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&apos;', "'")
-    .replaceAll('&amp;', '&');
-
-const attr = (tag: string, name: string) => {
-  const value = new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
-  return value === undefined ? undefined : unentity(value);
-};
 
 /** A test as the report has it: its wall seconds, and whether it was skipped. */
 export interface ReportedTest extends ScriptTest {

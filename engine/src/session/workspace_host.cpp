@@ -173,7 +173,8 @@ void WorkspaceHost::run(const std::stop_token& stop) {
 
 void WorkspaceHost::open_index() {
     indexer::IndexOptions o;
-    o.registry = languages_.current();
+    loaded_->languages = languages_.current();
+    o.registry = loaded_->languages;
     o.pool = loaded_->pool.get();
     o.clock = options_.clock;
     o.log = options_.log;
@@ -215,7 +216,6 @@ void WorkspaceHost::ensure_loaded() {
         loaded->lock = std::make_unique<CacheWriterLock>(cache_dir_);
         loaded->lock->try_acquire();
         loaded->watch = std::make_unique<CheckpointWatch>(cache_dir_);
-        languages_.refresh(); // ulsp.lock may have changed while nothing was loaded
         loaded_ = std::move(loaded);
         open_index();
         log(core::LogLevel::info, "loaded as the cache " + std::string(to_string(loaded_->role())));
@@ -229,7 +229,9 @@ void WorkspaceHost::ensure_loaded() {
 
 void WorkspaceHost::follow_lockfile() {
     try {
-        if (!languages_.refresh()) {
+        // Whoever asked last — this tick, or a document's detection — may have
+        // made the new registry current: what counts is the one the index has.
+        if (languages_.current() == loaded_->languages) {
             return;
         }
         log(core::LogLevel::info, "ulsp.lock changed: reopening the index with its languages");

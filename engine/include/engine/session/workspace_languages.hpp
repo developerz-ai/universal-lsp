@@ -4,9 +4,11 @@
 // lacks is the load's error, naming `ulsp plugin install` (ADR 0018).
 //
 // The registry is replaceable: `ulsp.lock` changes under a running daemon (an
-// agent runs `ulsp plugin install`). `refresh` notices, by the file's identity
-// and then its bytes, and makes a new registry current. Whoever took the old
-// one — an open document, a snapshot, an index — keeps it alive through its
+// agent runs `ulsp plugin install`, and sends no protocol signal). Every
+// `current` notices, by the file's identity and then its bytes, and makes a
+// registry built from exactly those bytes current: one seam, so document
+// detection and the index never see two answers. Whoever took the old one —
+// an open document, a snapshot, an index — keeps it alive through its
 // shared_ptr until it lets go: nothing is ever read through a dangling
 // `const Language*`.
 #ifndef ULSP_ENGINE_SESSION_WORKSPACE_LANGUAGES_HPP
@@ -41,26 +43,19 @@ public:
     /// Loads nothing yet, and builds no registry.
     WorkspaceLanguages(std::filesystem::path root, std::filesystem::path store, Base base);
 
-    /// The languages now, loaded on first use. Thread-safe. Throws what
-    /// load_workspace_languages throws; the next call tries again.
+    /// The languages `ulsp.lock` pins now: loaded on first use, and again
+    /// whenever its bytes moved since (one stat when its identity did not).
+    /// A new registry is a new pointer: compare to tell. Thread-safe. Throws
+    /// what load_workspace_languages throws, and then nothing is current: the
+    /// next call loads, and throws, again — never an answer from languages the
+    /// lockfile no longer names.
     std::shared_ptr<const analysis::parse::LanguageRegistry> current();
-
-    /// Loads the languages again when `ulsp.lock` holds other bytes than the
-    /// current ones were loaded from. True: current() is a new registry.
-    /// Thread-safe. When the new ones fail to load it throws, and nothing is
-    /// current: the next current() loads, and throws, again — never an answer
-    /// from languages the lockfile no longer names.
-    bool refresh();
 
     /// Releases the compiled queries of the languages `base` does not have:
     /// the base's are shared, and dropped by their own owner.
     void drop_queries() noexcept;
 
 private:
-    /// Loads under `mutex_`.
-    void load();
-
-    const std::filesystem::path root_;
     const std::filesystem::path lockfile_;
     const std::filesystem::path store_;
     const Base base_;
@@ -68,8 +63,8 @@ private:
     std::shared_ptr<const analysis::parse::LanguageRegistry> current_;
     /// What base_ gave, once current_ was first loaded.
     const analysis::parse::LanguageRegistry* official_ = nullptr;
-    /// The lockfile as current_ was loaded from: identity, then bytes (nullopt:
-    /// there was none).
+    /// The lockfile current_ was built from: its identity, and the bytes it
+    /// was parsed from (nullopt: there was none).
     std::optional<FileIdentity> seen_;
     std::optional<std::string> bytes_;
 };

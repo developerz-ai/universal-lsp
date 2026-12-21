@@ -3,9 +3,10 @@
 // whose `@x` imports resolve through a Lua callback) is installed into a scratch
 // workspace by `ulsp plugin install`'s own code from a fake forge, then asked
 // through a real LSP session. Then ulsp.lock moves to v2 under the running
-// session: an open document keeps answering from the languages it was parsed
-// with, a new one and the index use v2's, and a file only v2 claims, already
-// on disk and in the checkpoint with no language, is extracted.
+// session: a document opened before anything else follows it is v2's, an open
+// one keeps answering from the languages it was parsed with until reparsed, the
+// index moves to v2 too, and a file only v2 claims, already on disk and in the
+// checkpoint with no language, is extracted.
 #include "../install/plugin_archive_fixture.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/install/plugin_source.hpp"
@@ -144,27 +145,27 @@ TEST_F(LspInstalledPlugin, AnInstalledLanguageAnswersAndFollowsTheLockfile) {
     open(before, "function early() end\n");
     EXPECT_TRUE(symbols(before).empty());
 
-    // ulsp.lock moves to v2 under the running session.
+    // ulsp.lock moves to v2 under the running session, and the first thing to
+    // follow is a document: no settle, no background tick before it.
     ASSERT_NE(install("v2").find("toy-lang"), std::string::npos);
-    settle_index();
-
-    // The index is v2's: `@greet` is lib/greet.toy now, and shout.tl, on disk
-    // all along and in the checkpoint with no language, is extracted at last.
-    EXPECT_EQ(callers("lib/greet.toy"), (std::set<std::string>{main_toy, uri("second.toy")}));
-    EXPECT_TRUE(callers("pkg/greet.toy").empty());
-    EXPECT_EQ(workspace_symbol("shout"), std::set<std::string>{uri("shout.tl")});
-    // The open documents keep the languages they were parsed with until reparsed:
-    // v1's toy still answers for main.toy, and v1 never claimed before.tl.
-    EXPECT_EQ(symbols(main_toy), std::vector<std::string>{"main"});
-    EXPECT_EQ(definitions(main_toy, 1, 17), std::set<std::string>{uri("lib/greet.toy")});
-    EXPECT_TRUE(symbols(before).empty());
-    // A new document is v2's.
     const std::string after = uri("after.tl");
     open(after, "function late() end\n");
     EXPECT_EQ(symbols(after), std::vector<std::string>{"late"});
     // A save reparses with the folder's languages as they are now.
     notify("textDocument/didSave", R"({"textDocument":{"uri":")" + before + R"("}})");
     EXPECT_EQ(symbols(before), std::vector<std::string>{"early"});
+    // The open documents keep the languages they were parsed with until reparsed:
+    // v1's toy still answers for main.toy.
+    EXPECT_EQ(symbols(main_toy), std::vector<std::string>{"main"});
+    settle_index();
+
+    // The index is v2's although a document took v2 first: `@greet` is
+    // lib/greet.toy now, and shout.tl, on disk all along and in the checkpoint
+    // with no language, is extracted at last.
+    EXPECT_EQ(callers("lib/greet.toy"), (std::set<std::string>{main_toy, uri("second.toy")}));
+    EXPECT_TRUE(callers("pkg/greet.toy").empty());
+    EXPECT_EQ(workspace_symbol("shout"), std::set<std::string>{uri("shout.tl")});
+    EXPECT_EQ(definitions(main_toy, 1, 17), std::set<std::string>{uri("lib/greet.toy")});
     notify("textDocument/didSave", R"({"textDocument":{"uri":")" + main_toy + R"("}})");
     EXPECT_EQ(definitions(main_toy, 1, 17), std::set<std::string>{uri("lib/greet.toy")});
 }
@@ -194,27 +195,26 @@ TEST(EngineWorkspaceLanguages, AReplacedLockfileMakesANewRegistryOnlyWhenItsByte
         root, store, [&base]() -> const analysis::parse::LanguageRegistry& { return base; });
     const auto none = languages.current();
     EXPECT_EQ(none.get(), &base) << "no lockfile: the official languages themselves";
-    EXPECT_FALSE(languages.refresh());
+    EXPECT_EQ(languages.current(), none);
 
     FakeForge forge;
     forge.routes[toy_git + "/archive/v1.tar.gz"] =
         forge_archive(std::string(40, '1'), toy_files(false));
     const install::PluginEnv env{root, store, forge.fetch(), options()};
     (void)install::install_plugin(env, install::parse_plugin_source(toy_git + "@v1"));
-    EXPECT_TRUE(languages.refresh());
     const auto toy = languages.current();
+    ASSERT_NE(toy, none) << "the next call after the install sees it: no tick needed";
     ASSERT_NE(toy->find("toy"), nullptr);
     EXPECT_EQ(none->find("toy"), nullptr) << "the old registry is untouched, and alive";
 
     const std::string lock = slurp(root / "ulsp.lock");
     fs::remove(root / "ulsp.lock");
     spit(root / "ulsp.lock", lock); // another file, the same bytes
-    EXPECT_FALSE(languages.refresh());
     EXPECT_EQ(languages.current(), toy);
 
     fs::remove_all(store);
     spit(root / "ulsp.lock", lock + "\n");
-    EXPECT_THROW((void)languages.refresh(), core::PluginError);
+    EXPECT_THROW((void)languages.current(), core::PluginError);
     EXPECT_THROW((void)languages.current(), core::PluginError) << "no answer from stale languages";
 }
 

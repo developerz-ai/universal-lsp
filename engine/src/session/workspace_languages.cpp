@@ -10,59 +10,66 @@
 
 namespace ulsp::session {
 
+namespace {
+
+/// `base` and the plugins `lock_text`, the bytes of `lockfile`, pins: parsed
+/// from exactly those bytes, never from a second read of the disk.
 std::shared_ptr<const analysis::parse::LanguageRegistry>
-load_workspace_languages(const std::filesystem::path& root, const std::filesystem::path& store,
-                         const analysis::parse::LanguageRegistry& base) {
+languages_from(const std::filesystem::path& lockfile, const std::optional<std::string>& lock_text,
+               const std::filesystem::path& store, const analysis::parse::LanguageRegistry& base) {
+    if (!lock_text.has_value()) {
+        return analysis::parse::borrowed(base);
+    }
     plugin::LoadOptions options;
     for (const analysis::Grammar& grammar : analysis::grammars()) {
         options.official_grammars.emplace_back(grammar.id);
     }
-    std::vector<plugin::Plugin> installed = plugin::load_locked_plugins(root, store, options);
+    const std::string source = lockfile.generic_string();
+    std::vector<plugin::Plugin> installed;
+    for (const plugin::LockedPlugin& pin : plugin::parse_lockfile(*lock_text, source).plugins) {
+        installed.push_back(plugin::load_stored_plugin(store, pin, options, source));
+    }
     if (installed.empty()) {
         return analysis::parse::borrowed(base);
     }
     return analysis::parse::with_plugins(base, std::move(installed), options.budget);
 }
 
+} // namespace
+
+std::shared_ptr<const analysis::parse::LanguageRegistry>
+load_workspace_languages(const std::filesystem::path& root, const std::filesystem::path& store,
+                         const analysis::parse::LanguageRegistry& base) {
+    const std::filesystem::path lockfile = root / plugin::lockfile_name;
+    return languages_from(lockfile, workspace::read_text_if_exists(lockfile), store, base);
+}
+
 WorkspaceLanguages::WorkspaceLanguages(std::filesystem::path root, std::filesystem::path store,
                                        Base base)
-    : root_(std::move(root)), lockfile_(root_ / plugin::lockfile_name), store_(std::move(store)),
+    : lockfile_(std::move(root) / plugin::lockfile_name), store_(std::move(store)),
       base_(std::move(base)) {}
-
-void WorkspaceLanguages::load() {
-    current_.reset();
-    seen_ = identify(lockfile_);
-    bytes_ = workspace::read_text_if_exists(lockfile_);
-    if (official_ == nullptr) {
-        official_ = &base_();
-    }
-    current_ = load_workspace_languages(root_, store_, *official_);
-}
 
 std::shared_ptr<const analysis::parse::LanguageRegistry> WorkspaceLanguages::current() {
     const std::scoped_lock lock(mutex_);
-    if (current_ == nullptr) {
-        load();
-    }
-    return current_;
-}
-
-bool WorkspaceLanguages::refresh() {
-    const std::scoped_lock lock(mutex_);
-    if (current_ == nullptr) {
-        load();
-        return true;
-    }
+    // Identity first, then the bytes: a write after the stat moves the identity
+    // again, and the next call reads it.
     const auto now = identify(lockfile_);
-    if (now == seen_) {
-        return false; // the one stat a tick costs
+    if (current_ != nullptr && now == seen_) {
+        return current_; // the one stat a call costs
     }
-    if (workspace::read_text_if_exists(lockfile_) == bytes_) {
+    std::optional<std::string> bytes = workspace::read_text_if_exists(lockfile_);
+    if (current_ != nullptr && bytes == bytes_) {
         seen_ = now; // touched, or written again with the same pins
-        return false;
+        return current_;
     }
-    load();
-    return true;
+    current_.reset(); // never an answer from languages the lockfile no longer names
+    if (official_ == nullptr) {
+        official_ = &base_();
+    }
+    current_ = languages_from(lockfile_, bytes, store_, *official_);
+    seen_ = now;
+    bytes_ = std::move(bytes);
+    return current_;
 }
 
 void WorkspaceLanguages::drop_queries() noexcept {

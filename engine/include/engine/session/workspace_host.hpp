@@ -175,8 +175,9 @@ public:
     const std::filesystem::path& root() const noexcept { return root_; }
 
     /// This workspace's languages now: the official ones and what its ulsp.lock
-    /// installs (WorkspaceLanguages::current). Any thread; throws when the
-    /// installed plugins do not load, naming the fix.
+    /// installs, as it reads on disk at this call (WorkspaceLanguages::current:
+    /// the seam the index follows too). Any thread; throws when the installed
+    /// plugins do not load, naming the fix.
     std::shared_ptr<const analysis::parse::LanguageRegistry> languages();
 
     /// Loads if needed, integrates the files `demand` needs, and returns the

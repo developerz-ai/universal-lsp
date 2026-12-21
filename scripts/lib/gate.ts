@@ -17,6 +17,12 @@ export type Scope = 'always' | 'build' | 'full';
  * its JUnit report, the CPU records of its tests, and the run id both carry. Emptied by each run.
  */
 export const SCRIPT_TESTS_DIR = 'build/script-tests';
+/**
+ * The lock (tree-lock.ts) on SCRIPT_TESTS_DIR. bin/check holds it from the script-tests step
+ * through the budget that reads what it wrote, so a second run in the checkout waits instead
+ * of emptying the directory under the first one; each script takes it too when run alone.
+ */
+export const SCRIPT_TESTS_TREE = 'script-tests';
 export const SCRIPT_TESTS_REPORT = `${SCRIPT_TESTS_DIR}/report.xml`;
 
 export interface GateStep {
@@ -93,6 +99,7 @@ export const GATE_STEPS: GateStep[] = [
       '--timeout',
       '60000',
     ],
+    tree: SCRIPT_TESTS_TREE,
     scope: 'always',
   },
   {
@@ -100,6 +107,7 @@ export const GATE_STEPS: GateStep[] = [
     id: 'script-test-budget',
     label: 'per-test CPU budget (scripts/)',
     argv: ['bun', 'run', 'scripts/script-test-budget.ts'],
+    tree: SCRIPT_TESTS_TREE,
     scope: 'always',
   },
   {

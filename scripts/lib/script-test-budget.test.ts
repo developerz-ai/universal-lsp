@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { run } from './cmd.ts';
 import { fixture } from './fixture.ts';
+import { GATE_STEPS, SCRIPT_TESTS_TREE } from './gate.ts';
 import {
   aloneArgv,
   keyOf,
@@ -132,4 +133,12 @@ describe('the script test budget', () => {
       expect(why.length).toBeGreaterThan(40);
     }
   });
+});
+
+it('holds one lock from the script tests through the budget that reads what they wrote', () => {
+  // bin/check keeps a step's tree locked while consecutive steps name it: a second run in the
+  // checkout waits, instead of emptying build/script-tests under this one.
+  const at = GATE_STEPS.findIndex((s) => s.id === 'script-tests');
+  expect(GATE_STEPS[at]?.tree).toBe(SCRIPT_TESTS_TREE);
+  expect(GATE_STEPS[at + 1]).toMatchObject({ id: 'script-test-budget', tree: SCRIPT_TESTS_TREE });
 });

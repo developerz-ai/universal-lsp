@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { availableParallelism } from 'node:os';
 
-import { SCRIPT_TESTS_REPORT } from './lib/gate.ts';
+import { SCRIPT_TESTS_REPORT, SCRIPT_TESTS_TREE } from './lib/gate.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
 import {
@@ -21,8 +21,11 @@ import {
   WALL_GUARD_SECONDS,
 } from './lib/test-budget.ts';
 import { readRecords, SCRIPT_TESTS_CPU_DIR, SCRIPT_TESTS_RUN } from './lib/test-cpu.ts';
+import { lockTree } from './lib/tree-lock.ts';
 
 async function main(): Promise<number> {
+  // No script-tests run may empty the directory while this reads it (gate.ts).
+  using _lock = await lockTree(SCRIPT_TESTS_TREE, 'scripts/script-test-budget.ts');
   const tests = parseJunit(await Bun.file(`${REPO_ROOT}/${SCRIPT_TESTS_REPORT}`).text());
   const stale = staleExemptions(tests);
   if (stale.length > 0)

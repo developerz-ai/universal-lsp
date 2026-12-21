@@ -67,6 +67,11 @@ TEST(TypesSwift, AMemberIsReadWithAndWithoutSelf) {
         << "a local hides the member";
 }
 
+// `all[0] = given` writes an element: `all` keeps its type, nothing is declared.
+TEST(TypesSwift, AnElementWriteDeclaresNoName) {
+    EXPECT_EQ(in_method("var list = all\nlist[0] = given\nlet x = list", "x ="), "[Store]");
+}
+
 TEST(TypesSwift, EveryNameOfADeclarationHasItsOwnValue) {
     EXPECT_EQ(in_method("let a = given, b = Cache()\nlet x = b", "x ="), "Cache");
     EXPECT_EQ(in_method("let a = given, b = Cache()\nlet x = a", "x ="), "Store");

@@ -39,8 +39,11 @@ public:
     Resolver& operator=(Resolver&&) = delete;
 
     /// tsconfig.json, package.json, go.mod, compile_commands.json, composer.json,
-    /// and C#'s .csproj, Directory.Build.props and .targets, read as data. Every file re-resolves
-    /// on the next resolve(). A document that does not parse fails with ConfigError and is dropped.
+    /// and C#'s .csproj, Directory.Build.props and .targets, read as data. Every file
+    /// re-resolves on the next resolve(). A document that does not parse fails with
+    /// ConfigError and is dropped — but for C#'s: one is kept as a document of unknown
+    /// content (its projects compile any file perhaps, so what it decides answers
+    /// `maybe`), since dropping it would answer as if the project did not exist.
     core::Result<bool> set_config(std::string_view path, std::string_view content);
     void remove_config(std::string_view path);
     static bool is_config(std::string_view path) noexcept;

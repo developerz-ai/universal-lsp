@@ -98,7 +98,9 @@
 ; (`self.lines[0] = l`, `o.totals["a", default: 0] += l`, `self.cube[0][1][2] = l`).
 ; A subscript and a call are one node; only a subscript (`[`) can be assigned.
 ; The innermost subscript holds the name; past it, only subscripts stand up to
-; the assignment's target (one in an index argument is in a `call_suffix`).
+; the assignment's target (one in an index argument is in a `call_suffix`; the
+; predicate passes only nestings that close with `[` as it does, so a call
+; between, `self.make[0]()[0] = l`, sets what the call returns: a read).
 ((call_expression
    . (navigation_expression
        suffix: (navigation_suffix suffix: (simple_identifier) @name))

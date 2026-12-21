@@ -165,8 +165,9 @@ Extraction reads `tags`, `facts`, `locals` and `injections`. A plugin without
 `@reference.local`. The predicate tests `@name`, or the capture it names:
 `(#is-not? local @_req)` keeps a `require(...)` no parameter or local shadows.
 `(#has-ancestor-through? @c call_expression directly_assignable_expression)` holds when,
-past any ancestors of the first type, the next is of one of the rest: a nesting of any
-depth one pattern cannot spell (Swift's `self.cube[0][1][2] = l`). `injections`
+past any ancestors of the first type that close as `@c` does (their last child opens
+with the same token), the next is of one of the rest: a nesting of any depth one pattern
+cannot spell (Swift's `self.cube[0][1][2] = l`; `self.make[0]()[0] = l` stops at the `()`). `injections`
 are analysed, not only highlighted: inject a region only when it really is that
 language (Rust macro token trees are not Rust items, so plugins/rust injects
 nothing). `facts` speaks the capture vocabulary in

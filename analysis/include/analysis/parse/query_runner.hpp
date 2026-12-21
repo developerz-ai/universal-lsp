@@ -67,7 +67,8 @@ enum class PredicateOp : std::uint8_t {
     has_ancestor,
     not_has_ancestor,
     /// #has-ancestor-through? @c through a b: past the ancestors of type
-    /// `through`, the first other is of a type in `literals`.
+    /// `through` that close as @c does (their last child's first token), the
+    /// first other is of a type in `literals`.
     has_ancestor_through,
 };
 

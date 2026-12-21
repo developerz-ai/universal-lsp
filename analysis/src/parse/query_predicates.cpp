@@ -2,6 +2,7 @@
 
 #include "analysis/parse/locals.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "analysis/parse/ts_handles.hpp"
 
 #include <algorithm>
 #include <regex>
@@ -40,9 +41,30 @@ bool has_ancestor(TSNode node, const TextSet& types) {
     return false;
 }
 
+/// The first token of `node`'s last child: what tells a nesting apart where the
+/// grammar names two in one type (Swift's `a[0]` and `a()` are both a
+/// `call_expression`; `[` and `(` open their suffixes). Empty for a leaf.
+std::string_view closing_part(TSNode node) {
+    TreeCursor cursor(node);
+    if (!ts_tree_cursor_goto_first_child(cursor.get())) {
+        return {};
+    }
+    while (ts_tree_cursor_goto_next_sibling(cursor.get())) {
+    }
+    while (ts_tree_cursor_goto_first_child(cursor.get())) {
+    }
+    return ts_node_type(cursor.node());
+}
+
+/// Past only ancestors of type `through` that close as `node` does (`a[0][1]`
+/// passes the outer `[1]`, `a[0]()` stops at the `()`), the next is one of `types`.
 bool has_ancestor_through(TSNode node, std::string_view through, const TextSet& types) {
+    const auto shape = closing_part(node);
     TSNode up = parent_of(node);
     while (!ts_node_is_null(up) && std::string_view(ts_node_type(up)) == through) {
+        if (closing_part(up) != shape) {
+            return false;
+        }
         up = parent_of(up);
     }
     return !ts_node_is_null(up) && types.contains(std::string_view(ts_node_type(up)));

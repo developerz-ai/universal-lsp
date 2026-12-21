@@ -122,6 +122,26 @@ TEST(SwiftValues, AnUnprovenCallLeavesTheRead) {
     expect_no(found, "a.swift:Holder.go -writes");
 }
 
+// A call between the property and the subscript set hands back another value:
+// `self.factories[0]()[0] = 1` sets an element of what the closure returns, so
+// `factories` is read, not written, by index or by key. Without `self.` it is
+// no write either; a bare name is no read in Swift's queries (tags.scm), so
+// nothing stands there.
+TEST(SwiftValues, ASubscriptSetPastACallReadsTheProperty) {
+    const auto found =
+        edges({{"a.swift", "final class Cache {\n  subscript(k: String) -> Int {\n"
+                           "    get { 0 }\n    set {}\n  }\n  subscript(i: Int) -> Int {\n"
+                           "    get { 0 }\n    set {}\n  }\n}\n"
+                           "struct Holder {\n  var factories: [() -> Cache] = []\n"
+                           "  func index() {\n    self.factories[0]()[0] = 1\n  }\n"
+                           "  func key() {\n    self.factories[0]()[\"a\"] = 1\n  }\n"
+                           "  func bare() {\n    factories[0]()[0] = 1\n  }\n}\n"}});
+    for (const std::string method : {"index", "key"}) {
+        expect(found, "a.swift:Holder." + method + " -reads[resolved]-> a.swift:Holder.factories");
+    }
+    expect_no(found, "-writes");
+}
+
 // Known limit (docs/analysis/known-limits.md): a workspace struct's `mutating
 // func` is not told from another, so calling one on a property is a read of it.
 TEST(SwiftValues, AWorkspaceMutatingMethodIsARead) {

@@ -41,7 +41,7 @@ public:
     using Base = std::function<const analysis::parse::LanguageRegistry&()>;
 
     /// Loads nothing yet, and builds no registry.
-    WorkspaceLanguages(std::filesystem::path root, std::filesystem::path store, Base base);
+    WorkspaceLanguages(const std::filesystem::path& root, std::filesystem::path store, Base base);
 
     /// The languages `ulsp.lock` pins now: loaded on first use, and again
     /// whenever its bytes moved since (one stat when its identity did not).

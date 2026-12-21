@@ -44,10 +44,9 @@ load_workspace_languages(const std::filesystem::path& root, const std::filesyste
     return languages_from(lockfile, workspace::read_text_if_exists(lockfile), store, base);
 }
 
-WorkspaceLanguages::WorkspaceLanguages(std::filesystem::path root, std::filesystem::path store,
-                                       Base base)
-    : lockfile_(std::move(root) / plugin::lockfile_name), store_(std::move(store)),
-      base_(std::move(base)) {}
+WorkspaceLanguages::WorkspaceLanguages(const std::filesystem::path& root,
+                                       std::filesystem::path store, Base base)
+    : lockfile_(root / plugin::lockfile_name), store_(std::move(store)), base_(std::move(base)) {}
 
 std::shared_ptr<const analysis::parse::LanguageRegistry> WorkspaceLanguages::current() {
     const std::scoped_lock lock(mutex_);

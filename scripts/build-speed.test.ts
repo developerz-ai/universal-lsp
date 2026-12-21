@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'bun:test';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -18,10 +28,44 @@ const INHERITED = [
 ];
 
 /**
- * A throwaway project that includes cmake/BuildSpeed.cmake and writes down what
- * it settled on, configured with an environment of the fixture's own.
+ * The cache entries a fresh tree starts from: who the compilers are, and what the machine's
+ * `ULSP_HAS_*` try_compiles found. Detecting the compilers again in every tree is ~1 s of CPU
+ * and none of it is under test. Everything else, including every entry CMake initializes from
+ * the caller's flags or environment (LDFLAGS, the launcher), is left out: it is decided fresh
+ * by each configure, as on a first run.
  */
-async function fixture() {
+const SEEDED =
+  /^(CMAKE_(GENERATOR\w*|MAKE_PROGRAM|COMMAND|CPACK_COMMAND|CTEST_COMMAND|ROOT|EDIT_COMMAND|CACHE_\w+VERSION|PLATFORM_INFO_INITIALIZED|(C|CXX)_COMPILER(_AR|_RANLIB)?|AR|RANLIB|LINKER|NM|OBJCOPY|OBJDUMP|STRIP|ADDR2LINE|DLLTOOL|READELF|TAPI)|ULSP_HAS_\w+):/;
+
+/** A configured tree's compiler files and its seed cache (SEEDED), probed once per file. */
+interface Probed {
+  compilers: string;
+  cache: string;
+}
+let probed: Promise<Probed> | undefined;
+const probeOnce = (): Promise<Probed> => {
+  probed ??= (async () => {
+    const { root, configure } = await fixture(null);
+    const dir = `${root}/probe`;
+    await configure([], {}, dir);
+    const version = readdirSync(`${dir}/CMakeFiles`).find((name) => /^\d+\.\d+/.test(name));
+    if (version === undefined) throw new Error(`no CMakeFiles/<version> in ${dir}`);
+    const cache = readFileSync(`${dir}/CMakeCache.txt`, 'utf8')
+      .split('\n')
+      .filter((line) => SEEDED.test(line))
+      .join('\n');
+    // The probe tree is left for the process: every fresh tree copies from it.
+    return { compilers: `${dir}/CMakeFiles/${version}`, cache: `${cache}\n` };
+  })();
+  return probed;
+};
+
+/**
+ * A throwaway project that includes cmake/BuildSpeed.cmake and writes down what
+ * it settled on, configured with an environment of the fixture's own. A fresh tree
+ * starts from the machine's probe results (`probe`), unless it is the probe itself.
+ */
+async function fixture(probe: (() => Promise<Probed>) | null = probeOnce) {
   const root = mkdtempSync(join(tmpdir(), 'ulsp-build-speed-'));
   const ccache = `${root}/tools/ccache`;
   await Bun.write(
@@ -58,6 +102,11 @@ async function fixture() {
     extraEnv: Record<string, string> = {},
     dir = `${root}/build-${trees++}`,
   ) => {
+    if (probe !== null && !existsSync(`${dir}/CMakeCache.txt`)) {
+      const { compilers, cache } = await probe();
+      cpSync(compilers, `${dir}/CMakeFiles/${basename(compilers)}`, { recursive: true });
+      await Bun.write(`${dir}/CMakeCache.txt`, cache);
+    }
     const res = await run(
       ['cmake', '-S', `${root}/src`, '-B', dir, `-DCMAKE_PROGRAM_PATH=${root}/tools`, ...args],
       undefined,

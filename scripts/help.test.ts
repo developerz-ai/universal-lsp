@@ -89,21 +89,28 @@ describe('every command', () => {
     }
   };
 
-  it('answers --help, and refuses a flag it does not know, without acting', async () => {
+  it('covers the catalog', () => {
     expect(commands.length).toBeGreaterThan(25);
-    const probe = async (argv: string[]) => {
-      const help = await guarded([...argv, '--help']);
-      const answered = help.code === 0 && help.stdout.includes('usage: ') && help.acted === '';
-      // A raw command hands its flags to the program it starts: no flag is unknown to it.
-      if (RAW.has(argv.join(' '))) return answered ? [] : [{ argv, flag: '--help', ...help }];
+  });
+
+  // Eight commands a test, side by side within it: each is a couple of process starts, the
+  // whole catalog in one test was over the per-test CPU budget, and a failure names its group.
+  const probe = async (argv: string[]) => {
+    const help = await guarded([...argv, '--help']);
+    const answered = help.code === 0 && help.stdout.includes('usage: ') && help.acted === '';
+    const failures = answered ? [] : [{ argv, flag: '--help', ...help }];
+    // A raw command hands its flags to the program it starts: no flag is unknown to it.
+    if (!RAW.has(argv.join(' '))) {
       const odd = await guarded([...argv, '--no-such-flag']);
       const refused = odd.code === 2 && odd.stderr.includes('--no-such-flag') && odd.acted === '';
-      return [
-        ...(answered ? [] : [{ argv, flag: '--help', ...help }]),
-        ...(refused ? [] : [{ argv, flag: '--no-such-flag', ...odd }]),
-      ];
-    };
-    const failures = (await runPool(commands, 8, probe)).flat();
-    expect(failures).toEqual([]);
-  }, 120_000);
+      if (!refused) failures.push({ argv, flag: '--no-such-flag', ...odd });
+    }
+    return failures;
+  };
+  for (let at = 0; at < commands.length; at += 8) {
+    const group = commands.slice(at, at + 8);
+    it(`${group.map((argv) => argv.join(' ')).join(', ')}: each answers --help, and refuses a flag it does not know, without acting`, async () => {
+      expect((await runPool(group, 8, probe)).flat()).toEqual([]);
+    }, 60_000);
+  }
 });

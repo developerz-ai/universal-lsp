@@ -95,23 +95,37 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
     }
     // The class and its bases, proven. A base not proven may be the receiver of any
     // extension written on its name: those may be meant, none is certain.
-    constexpr std::size_t kMost = 16; // a hierarchy, not a cycle in broken source
+    // A hierarchy of kMost classes, not a cycle in broken source; past kRead base
+    // references read (a class of hundreds of interfaces) the receivers are not all
+    // known: no answer.
+    constexpr std::size_t kMost = 16;
+    constexpr std::size_t kRead = 4 * kMost;
+    const auto too_many = [] {
+        Outcome o;
+        o.kind = Outcome::Kind::over_cap;
+        return o;
+    };
     std::vector<SymRef> hierarchy{cls};
     std::vector<std::pair<Sid, bool>> buckets; // receiver name, written on an unproven base
-    const auto bucket = [&buckets](Sid receiver, bool open) {
-        const auto it = std::ranges::find(buckets, receiver, &std::pair<Sid, bool>::first);
-        if (it == buckets.end()) {
+    FlatMap<Sid, std::size_t> bucket_at;       // receiver name -> its row in buckets
+    const auto bucket = [&](Sid receiver, bool open) {
+        const auto [it, added] = bucket_at.try_emplace(receiver, buckets.size());
+        if (added) {
             buckets.emplace_back(receiver, open);
         } else {
-            it->second = it->second || open;
+            buckets[it->second].second = buckets[it->second].second || open;
         }
     };
     bool unproven = false;
+    std::size_t read = 0;
     for (std::size_t i = 0; i < hierarchy.size(); ++i) {
         const auto& o = rec(hierarchy[i].file);
         bucket(o.def_name[hierarchy[i].def], false);
         Lookup there(ws_, hierarchy[i].file, o.surface(), consulted_, stems_);
         for (const auto r : o.bases.find(hierarchy[i].def)) {
+            if (++read > kRead) {
+                return too_many();
+            }
             const auto base = hierarchy.size() < kMost ? there.proven_base(r) : std::nullopt;
             if (!base) {
                 unproven = true;
@@ -122,15 +136,29 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
         }
     }
     // Each bucket is scanned once and holds an extension once: no two lists share
-    // one. Past the cap the rest is unseen, one in scope maybe among it: no answer.
+    // one. One budget bounds the entries examined, those written on another class of
+    // the name included: stopped early, one in scope may be among the rest, no answer.
     std::vector<SymRef> proven; // written on a class of the hierarchy
     std::vector<SymRef> maybe;  // written on one no lookup proves: generic, unresolved
-    const auto full = [&] { return proven.size() + maybe.size() > kCandidateCap; };
+    constexpr std::size_t kBudget = 4 * (kCandidateCap + 1);
+    std::size_t examined = 0;
+    const auto full = [&] {
+        return proven.size() + maybe.size() > kCandidateCap || examined >= kBudget;
+    };
     const auto takes = [&](SymRef e) {
         ++ws_.candidates_examined;
+        ++examined;
         const auto& r = rec(e.file);
         return r.family == self_.family && accepts(context, r.surface().defs.kind[e.def]);
     };
+    // Every entry the scan could reach: one left unexamined means it stopped early.
+    std::size_t reachable = extensions->any.size();
+    for (const auto& [receiver, open] : buckets) {
+        if (const auto it = extensions->by_receiver.find(receiver);
+            it != extensions->by_receiver.end()) {
+            reachable += it->second.size();
+        }
+    }
     for (const auto& [receiver, open] : buckets) {
         const auto it = extensions->by_receiver.find(receiver);
         for (std::size_t k = 0;
@@ -153,9 +181,8 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
             maybe.push_back(extensions->any[k]);
         }
     }
-    if (full()) {
-        Outcome o;
-        o.kind = Outcome::Kind::over_cap;
+    if (proven.size() + maybe.size() > kCandidateCap || examined < reachable) {
+        auto o = too_many();
         o.count = static_cast<std::uint32_t>(proven.size() + maybe.size());
         return o;
     }
@@ -240,20 +267,21 @@ void Lookup::kotlin_unseen_extension(Outcome& o) {
     const auto& there = r.surface();
     if (r.language != "kotlin" ||
         (there.defs.modifiers[e.def] & extract::modifier::receiver) == 0 ||
-        there.defs.parent[e.def] != extract::kNone || e.file == file_ ||
-        r.package == self_.package) {
-        return; // a member extension, or one of this file's package: seen without an import
+        there.defs.parent[e.def] != extract::kNone) {
+        return; // a member extension: its class's scope, not an import, shows it
     }
-    // `import p.name` (not `as` another name), or `import p.*`.
+    // Seen: this file's package's, `import p.name` (not `as` another name), `import p.*`.
+    // An explicit import binding the name otherwise (`import ext.foo as name`) outranks
+    // the package and a star import: what it names may be meant instead.
     const auto package = std::string_view(there.package);
     const auto name = there.str(there.defs.name[e.def]);
+    bool seen = e.file == file_ || r.package == self_.package;
+    bool hidden = false;
     const auto& im = facts_.imports;
     for (std::uint32_t i = 0; i < im.size(); ++i) {
         const auto spec = facts_.str(im.spec[i]);
         if (im.bound_count[i] == 0) { // `import p.*`
-            if (spec.ends_with(".*") && spec.substr(0, spec.size() - 2) == package) {
-                return;
-            }
+            seen = seen || (spec.ends_with(".*") && spec.substr(0, spec.size() - 2) == package);
             continue;
         }
         const bool names_it = package.empty()
@@ -261,14 +289,15 @@ void Lookup::kotlin_unseen_extension(Outcome& o) {
                                   : spec.size() == package.size() + 1 + name.size() &&
                                         spec.starts_with(package) && spec[package.size()] == '.' &&
                                         spec.ends_with(name);
-        for (auto k = im.first_bound[i]; names_it && k < im.first_bound[i] + im.bound_count[i];
-             ++k) {
+        for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
             if (facts_.str(im.bound_names[k]) == name) {
-                return;
+                (names_it ? seen : hidden) = true;
             }
         }
     }
-    o.demote(); // the class's member table alone: no import shows it to this call
+    if (!seen || hidden) {
+        o.demote(); // no import shows it to this call, or one shows another by its name
+    }
 }
 
 } // namespace ulsp::analysis::resolve

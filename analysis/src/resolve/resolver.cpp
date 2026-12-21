@@ -218,6 +218,7 @@ void Resolver::remove(std::string_view path) {
         ws.reverse.dependents_of_name(name, dirty);
     }
     dependents_of_includes(ws, *id, dirty);
+    dependents_of_project_usings(ws, rec.surface(), dirty);
     ws.names.remove(ws.strings, *id, rec);
     ws.cpp_names.remove(ws.strings, *id, rec);
     ws.reverse.update(*id, rec.consulted, {});

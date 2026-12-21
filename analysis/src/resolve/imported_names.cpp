@@ -66,23 +66,7 @@ void index_namespace_import_scopes(FileRecord& record) {
     if (record.language != "csharp" && record.language != "php") {
         return;
     }
-    const auto& facts = record.surface();
-    // Both tables are in document order, and a namespace's range holds its own.
-    record.import_scopes.assign(facts.imports.size(), extract::kNone);
-    std::vector<std::uint32_t> open;
-    std::uint32_t next = 0;
-    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
-        const auto at = facts.imports.range[i].bytes.begin;
-        for (; next < facts.defs.size() && facts.defs.range[next].bytes.begin <= at; ++next) {
-            if (facts.defs.kind[next] == extract::DefKind::module) {
-                open.push_back(next);
-            }
-        }
-        while (!open.empty() && facts.defs.range[open.back()].bytes.end <= at) {
-            open.pop_back();
-        }
-        record.import_scopes[i] = open.empty() ? extract::kNone : open.back();
-    }
+    record.import_scopes = import_namespaces(record.surface());
 }
 
 void index_imports(Workspace& ws, FileRecord& rec) {

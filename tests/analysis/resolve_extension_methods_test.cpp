@@ -138,6 +138,13 @@ TEST(CSharpExtensionMethods, AGlobalUsingMadeAnAliasResolvesTheCallAgain) {
         test::load(fresh, files);
         EXPECT_EQ(g.dump_edges(), fresh.dump_edges()) << text;
     }
+    // Deleted, it puts nothing in scope: as a fresh index without it.
+    g.remove("GlobalUsings.cs");
+    g.settle();
+    files.erase("GlobalUsings.cs");
+    CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(fresh, files);
+    EXPECT_EQ(g.dump_edges(), fresh.dump_edges());
 }
 
 // Not shown to the call by anything read here: what it may mean, not what it does.
@@ -247,6 +254,44 @@ TEST(CSharpExtensionMethods, PastTheCapNothingIsCertain) {
     }
     const auto found = calls(files, "App/App.cs:App.A.F");
     EXPECT_EQ(found.find("-calls["), std::string::npos) << found;
+}
+
+// Extensions written on other classes of the same name are examined too, never
+// unbounded: past the budget the answer is none (counted), never a certain one.
+TEST(CSharpExtensionMethods, OtherClassesOfTheNameAreExaminedWithinABudget) {
+    auto files = app("using Shop;\nusing Ext;\n");
+    for (int i = 0; i < 400; ++i) {
+        const auto space = "Far" + std::to_string(i);
+        files.emplace(space + "/X.cs", "namespace " + space +
+                                           " { public class Store {}\n  public static class Y { "
+                                           "public static void Shout(this Store s) {} } }\n");
+    }
+    const auto found = calls(files, "App/App.cs:App.A.F");
+    EXPECT_EQ(found.find("-calls["), std::string::npos) << found;
+    const auto with = examined(files);
+    files["App/App.cs"] = app("using Shop;\nusing Ext;\n", kExt, "s.Get()")["App/App.cs"];
+    const auto without = examined(files);
+    // Each entry examined, and the lookup that proves where it is written: never 400.
+    EXPECT_LT(with - without, 12U * (resolve::kCandidateCap + 1)) << with << " vs " << without;
+}
+
+// A class of many bases is inspected within a bound, never quadratically.
+TEST(CSharpExtensionMethods, ManyBasesAreInspectedWithinABound) {
+    std::string store = "namespace Shop {\n";
+    std::string bases;
+    for (int i = 0; i < 300; ++i) {
+        store += "  public interface I" + std::to_string(i) + " {}\n";
+        bases += (i == 0 ? " : I" : ", I") + std::to_string(i);
+    }
+    store += "  public class Store" + bases + " { public void Get() {} } }\n";
+    auto files = app("using Shop;\nusing Ext;\n");
+    files["Shop/Store.cs"] = store;
+    const auto found = calls(files, "App/App.cs:App.A.F");
+    EXPECT_EQ(found.find("-calls["), std::string::npos) << found;
+    const auto with = examined(files);
+    files["App/App.cs"] = app("using Shop;\nusing Ext;\n", kExt, "s.Get()")["App/App.cs"];
+    const auto without = examined(files);
+    EXPECT_LT(with - without, 8U * (resolve::kCandidateCap + 1)) << with << " vs " << without;
 }
 
 // One call examines at most a cap's worth of extensions, however many share its name.

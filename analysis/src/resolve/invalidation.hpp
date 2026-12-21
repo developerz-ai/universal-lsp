@@ -40,6 +40,11 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before, b
 /// files an #include of its name could now reach it from.
 void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty);
 
+/// Whoever asked whether a namespace `facts` names in a C# `global using` is in
+/// scope (csharp_in_scope): those answers change when the file goes.
+void dependents_of_project_usings(Workspace& ws, const extract::FileFacts& facts,
+                                  FlatSet<FileId>& dirty);
+
 } // namespace ulsp::analysis::resolve
 
 #endif // ULSP_ANALYSIS_SRC_RESOLVE_INVALIDATION_HPP

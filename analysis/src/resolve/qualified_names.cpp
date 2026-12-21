@@ -1,6 +1,10 @@
 #include "qualified_names.hpp"
 
 #include <algorithm>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -44,23 +48,11 @@ bool encloses(const extract::FileFacts& facts, std::uint32_t outer, std::uint32_
     return false;
 }
 
-/// The innermost namespace import `row` is written in (C# `namespace A { using T = X; }`);
-/// kNone: the file's.
-std::uint32_t written_in(const extract::FileFacts& facts, std::uint32_t row) {
-    const auto at = facts.imports.range[row].bytes.begin;
-    auto in = extract::kNone;
-    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) { // in document order: inner last
-        const auto span = facts.defs.range[d].bytes;
-        if (facts.defs.kind[d] == extract::DefKind::module && span.begin <= at && at < span.end) {
-            in = d;
-        }
-    }
-    return in;
-}
-
 /// The last name of the class an extension is written on, as that class is called
 /// (through an import's alias); empty when no one name spells it (Defs::receiver).
-std::string_view extension_receiver(const extract::FileFacts& facts, std::uint32_t def) {
+/// `scopes`: import_namespaces(facts), worked out once per file.
+std::string_view extension_receiver(const extract::FileFacts& facts,
+                                    std::span<const std::uint32_t> scopes, std::uint32_t def) {
     const auto spelled = facts.receiver_of(def);
     if (spelled.empty()) {
         return {};
@@ -76,7 +68,7 @@ std::string_view extension_receiver(const extract::FileFacts& facts, std::uint32
             if (facts.str(im.bound_names[k]) != spelled) {
                 continue;
             }
-            const auto in = written_in(facts, i);
+            const auto in = scopes[i];
             if ((in == extract::kNone || encloses(facts, in, def)) &&
                 (!aliased || (in != extract::kNone &&
                               (found_in == extract::kNone || encloses(facts, found_in, in))))) {
@@ -90,12 +82,28 @@ std::string_view extension_receiver(const extract::FileFacts& facts, std::uint32
     return found;
 }
 
-/// The bucket of `extensions` the definition is in.
+/// The bucket of `extensions` an extension written on `receiver` is in.
 std::vector<SymRef>& bucket_of(StringPool& strings, Extensions& extensions,
-                               const extract::FileFacts& facts, std::uint32_t def) {
-    const auto receiver = extension_receiver(facts, def);
+                               std::string_view receiver) {
     return receiver.empty() ? extensions.any : extensions.by_receiver[strings.intern(receiver)];
 }
+
+/// import_namespaces of a file, worked out at the first extension that asks.
+class FileScopes {
+public:
+    explicit FileScopes(const extract::FileFacts& facts) : facts_(facts) {}
+
+    std::string_view receiver(std::uint32_t def) {
+        if (!scopes_) {
+            scopes_ = import_namespaces(facts_);
+        }
+        return extension_receiver(facts_, *scopes_, def);
+    }
+
+private:
+    const extract::FileFacts& facts_;
+    std::optional<std::vector<std::uint32_t>> scopes_;
+};
 
 std::uint64_t family_key(Sid family, Sid name) {
     return (std::uint64_t{family} << 32U) | name;
@@ -133,6 +141,26 @@ bool NameEntries::erase_file(FileId file) {
     return none;
 }
 
+std::vector<std::uint32_t> import_namespaces(const extract::FileFacts& facts) {
+    // Both tables are in document order, and a namespace's range holds its own.
+    std::vector<std::uint32_t> out(facts.imports.size(), extract::kNone);
+    std::vector<std::uint32_t> open;
+    std::uint32_t next = 0;
+    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
+        const auto at = facts.imports.range[i].bytes.begin;
+        for (; next < facts.defs.size() && facts.defs.range[next].bytes.begin <= at; ++next) {
+            if (facts.defs.kind[next] == extract::DefKind::module) {
+                open.push_back(next);
+            }
+        }
+        while (!open.empty() && facts.defs.range[open.back()].bytes.end <= at) {
+            open.pop_back();
+        }
+        out[i] = open.empty() ? extract::kNone : open.back();
+    }
+    return out;
+}
+
 std::string_view project_namespace(const extract::FileFacts& facts, std::uint32_t row) {
     // `global using E = Ext;` binds the name E: it brings no extension into scope.
     if (facts.imports.project_wide[row] == 0 || facts.imports.bound_count[row] != 0) {
@@ -165,6 +193,7 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
                          .family = record.family};
     };
     const auto& defs = record.surface().defs;
+    FileScopes scopes(record.surface());
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
         add_entry(names_, record.def_name[d], entry(d));
         add_entry(qnames_, record.def_qname[d], entry(d));
@@ -172,7 +201,7 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
             constants_[family_key(record.family, record.def_name[d])].push_back({file, d});
         }
         if ((defs.modifiers[d] & extract::modifier::receiver) != 0) {
-            bucket_of(strings, extensions_[record.def_name[d]], record.surface(), d)
+            bucket_of(strings, extensions_[record.def_name[d]], scopes.receiver(d))
                 .push_back({file, d});
         }
     }
@@ -207,6 +236,7 @@ void QualifiedNames::remove(StringPool& strings, FileId file, const FileRecord& 
             packages_.erase(it);
         }
     }
+    FileScopes scopes(record.surface());
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
         erase_file(names_, record.def_name[d], file);
         erase_file(qnames_, record.def_qname[d], file);
@@ -215,8 +245,8 @@ void QualifiedNames::remove(StringPool& strings, FileId file, const FileRecord& 
             it != extensions_.end() &&
             (record.surface().defs.modifiers[d] & extract::modifier::receiver) != 0) {
             auto& ext = it->second;
-            const auto receiver = extension_receiver(record.surface(), d);
-            std::erase_if(bucket_of(strings, ext, record.surface(), d),
+            const auto receiver = scopes.receiver(d);
+            std::erase_if(bucket_of(strings, ext, receiver),
                           [file](SymRef r) { return r.file == file; });
             if (const auto b = receiver.empty() ? ext.by_receiver.end()
                                                 : ext.by_receiver.find(strings.intern(receiver));

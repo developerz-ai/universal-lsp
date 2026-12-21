@@ -90,6 +90,10 @@ private:
     FlatMap<std::uint64_t, std::uint32_t> project_usings_; // family << 32 | spec: how many
 };
 
+/// Per import row, the innermost namespace it is written in (C# `namespace A { using
+/// T = X; }`, PHP); kNone: the file's.
+std::vector<std::uint32_t> import_namespaces(const extract::FileFacts& facts);
+
 /// The namespace import `row` puts in scope in every file of its project (C# `global
 /// using Ext;`); empty for any other import, an alias's (`global using E = Ext;`) too.
 std::string_view project_namespace(const extract::FileFacts& facts, std::uint32_t row);

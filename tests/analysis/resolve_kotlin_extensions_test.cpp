@@ -120,14 +120,21 @@ TEST(KotlinExtensionMembers, CertainOnlyWhereTheCallSeesIt) {
 
 // `import ext.foo as bar` names ext.foo `bar`; an unimported `fun Store.bar()` of
 // another package is no member the call sees.
+// An explicit import outranks the caller's own package: `bar` of the same package
+// is hidden by it too.
 TEST(KotlinExtensionMembers, AnAliasDoesNotShowAnotherPackagesExtension) {
-    const Files files{{"shop/Store.kt", kStore},
-                      {"ext/Ext.kt", "package ext\nimport shop.Store\nfun Store.foo() {}\n"},
-                      {"other/Other.kt", "package other\nimport shop.Store\nfun Store.bar() {}\n"},
-                      {"app/App.kt", "package app\nimport shop.Store\nimport ext.foo as bar\n"
-                                     "fun f(s: Store) { s.bar() }\n"}};
-    const auto found = calls(files, "app/App.kt:f");
-    EXPECT_EQ(found.find("-calls[resolved]-> other/"), std::string::npos) << found;
+    for (const auto* other : {"other/Other.kt", "app/Other.kt"}) {
+        const std::string package = std::string(other).substr(0, std::string(other).find('/'));
+        const Files files{
+            {"shop/Store.kt", kStore},
+            {"ext/Ext.kt", "package ext\nimport shop.Store\nfun Store.foo() {}\n"},
+            {other, "package " + package + "\nimport shop.Store\nfun Store.bar() {}\n"},
+            {"app/App.kt", "package app\nimport shop.Store\nimport ext.foo as bar\n"
+                           "fun f(s: Store) { s.bar() }\n"}};
+        const auto found = calls(files, "app/App.kt:f");
+        EXPECT_EQ(found.find("-calls[resolved]-> " + package + "/"), std::string::npos)
+            << other << found;
+    }
 }
 
 // `fun Store.shout()` in package b is b.Store's: a.Store's value never proves it.

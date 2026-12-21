@@ -100,6 +100,15 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record) {
             .project_usings = project_usings(facts)};
 }
 
+void dependents_of_project_usings(Workspace& ws, const extract::FileFacts& facts,
+                                  FlatSet<FileId>& dirty) {
+    for (const auto space : project_usings(facts)) {
+        if (const auto sid = ws.strings.find(space)) {
+            ws.reverse.dependents_of_name(*sid, dirty);
+        }
+    }
+}
+
 void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty) {
     if (!includes_headers(ws.records[id])) {
         return;

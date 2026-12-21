@@ -115,39 +115,64 @@ TEST_F(IncrementalTest, ADefinitionAddedAboveATargetKeepsTheEdgesIntoIt) {
 }
 
 // A .csproj is resolver config: one changed on disk, watched or found at the next
-// start, re-resolves the C# files it decides the global usings of.
+// start, re-resolves the C# files it decides the global usings of; one unchanged is
+// restored from the cache with the files.
 TEST_F(IncrementalTest, AChangedCsprojChangesWhatAGlobalUsingProves) {
     const std::string sdk = "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n";
+    const std::string sees = "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>"
+                             "<ProjectReference Include=\"../Lib/Lib.csproj\" />"
+                             "</ItemGroup></Project>\n";
     const std::string removed = "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>"
+                                "<ProjectReference Include=\"../Lib/Lib.csproj\" />"
                                 "<Compile Remove=\"GlobalUsings.cs\" /></ItemGroup></Project>\n";
     spit(repo() / "cs/Lib/Lib.csproj", sdk);
     spit(repo() / "cs/Lib/Store.cs",
          "namespace Shop { public class Store { public void Get() {} } }\n");
     spit(repo() / "cs/Lib/X.cs", "using Shop;\nnamespace Ext { public static class X {"
                                  " public static void Shout(this Store s) {} } }\n");
-    spit(repo() / "cs/A/A.csproj", sdk);
+    spit(repo() / "cs/A/A.csproj", sees);
     spit(repo() / "cs/A/GlobalUsings.cs", "global using Ext;\n");
-    spit(repo() / "cs/A/App.cs", "using Shop;\nnamespace App { class A {"
-                                 " void F(Store s) { s.Shout(); } } }\n");
-    const std::string certain = "cs/A/App.cs:App.A.F -calls-> cs/Lib/X.cs:Ext.X.Shout\n";
-    const std::string candidate =
-        "cs/A/App.cs:App.A.F -calls_candidate-> cs/Lib/X.cs:Ext.X.Shout\n";
+    const std::string app = "using Shop;\nnamespace App { class A {"
+                            " void F(Store s) { s.Shout(); } } }\n";
+    spit(repo() / "cs/A/App.cs", app);
+    const auto call = [](const char* from, bool certain) {
+        return std::string("cs/A/App.cs:App.A.") + from +
+               (certain ? " -calls-> " : " -calls_candidate-> ") + "cs/Lib/X.cs:Ext.X.Shout\n";
+    };
     {
         auto o = options();
         o.watcher = [](const fs::path& root) { return watch::make_native_watcher(root); };
         auto index = open(std::move(o));
-        EXPECT_NE(edges(*index->settle().snapshot).find(certain), std::string::npos);
+        EXPECT_NE(edges(*index->settle().snapshot).find(call("F", true)), std::string::npos);
         spit(repo() / "cs/A/A.csproj", removed);
         const auto report = index->settle();
-        EXPECT_NE(edges(*report.snapshot).find(candidate), std::string::npos)
+        EXPECT_NE(edges(*report.snapshot).find(call("F", false)), std::string::npos)
             << edges(*report.snapshot);
         EXPECT_EQ(edges(*report.snapshot), fresh().first);
+        spit(repo() / "cs/A/A.csproj", sees);
+        EXPECT_NE(edges(*index->settle().snapshot).find(call("F", true)), std::string::npos);
         ASSERT_TRUE(index->checkpoint().has_value());
     }
-    spit(repo() / "cs/A/A.csproj", sdk);
-    auto warm = open();
-    const auto report = warm->settle();
-    EXPECT_NE(edges(*report.snapshot).find(certain), std::string::npos);
+    // The project files unchanged, App.cs gains a call: resolved afresh, it is certain
+    // only through the restored A.csproj (with no project known, a global using is a
+    // candidate).
+    spit(repo() / "cs/A/App.cs", "using Shop;\nnamespace App { class A {"
+                                 " void F(Store s) { s.Shout(); }"
+                                 " void G(Store s) { s.Shout(); } } }\n");
+    {
+        auto warm = open();
+        const auto report = warm->settle();
+        EXPECT_TRUE(report.apply.restored);
+        EXPECT_NE(edges(*report.snapshot).find(call("G", true)), std::string::npos)
+            << edges(*report.snapshot);
+        EXPECT_EQ(edges(*report.snapshot), fresh().first);
+        ASSERT_TRUE(warm->checkpoint().has_value());
+    }
+    // Changed while nothing watched: found at the next start.
+    spit(repo() / "cs/A/A.csproj", removed);
+    auto again = open();
+    const auto report = again->settle();
+    EXPECT_NE(edges(*report.snapshot).find(call("G", false)), std::string::npos);
     EXPECT_EQ(edges(*report.snapshot), fresh().first);
 }
 

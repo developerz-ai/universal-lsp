@@ -10,8 +10,10 @@
 #include "engine/index/workspace_index.hpp"
 #include "engine/version.h"
 
+#include <filesystem>
 #include <set>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -230,6 +232,26 @@ std::optional<std::uint64_t> WorkspaceIndex::maybe_checkpoint() {
         return std::nullopt;
     }
     return checkpoint();
+}
+
+bool WorkspaceIndex::cache_readable() const {
+    std::error_code ec;
+    if (!options_.cache_dir ||
+        !std::filesystem::exists(*options_.cache_dir / cache::index_file, ec)) {
+        return false;
+    }
+    try {
+        const cache::CheckpointReader reader(*options_.cache_dir);
+        return reader.meta().root == root_.string();
+    } catch (const cache::CacheRejected&) {
+        return false;
+    }
+}
+
+void WorkspaceIndex::start_writing() {
+    options_.write_cache = true;
+    own_checkpoint_.reset(); // the file there is not this index's
+    dirty_ = true;
 }
 
 } // namespace ulsp::indexer

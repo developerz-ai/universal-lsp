@@ -204,6 +204,20 @@ public:
     /// pending again.
     std::uint64_t discards() const noexcept { return discards_; }
 
+    /// Built from source: the cache was refused at load or discarded later. A
+    /// writer's checkpoints were no use to this index, and may never be.
+    bool built_from_source() const noexcept { return discards_ > 0 || !load_.discarded.empty(); }
+
+    /// Whether the cache directory holds a checkpoint of this root that this
+    /// binary opens. False for another version's format: an older daemon's,
+    /// still serving its sessions after an upgrade.
+    bool cache_readable() const;
+
+    /// This process took the writer lock and keeps its own index rather than
+    /// reopening a cache it cannot read: it writes from now on, and its next
+    /// checkpoint replaces the unreadable one with all of its state.
+    void start_writing();
+
     /// What the last `checkpoint()` wrote (zeros before the first).
     const cache::Written& last_written() const noexcept { return last_written_; }
 

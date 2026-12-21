@@ -374,15 +374,15 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
         return;
     }
     if (const auto each = side_by_side(m, r); !each.empty()) {
-        for (const auto& d : each) { // `let a = x, b: T = y`: a member per name
+        const bool is_static = modified(m, r.modifier); // read once: it walks all of `m`
+        for (const auto& d : each) {                    // `let a = x, b: T = y`: a member per name
             const auto* nr = ts_node_is_null(d.name) ? nullptr : rule(d.name);
             if (nr == nullptr || nr->role != Role::identifier) {
                 declare_unknown(d.whole);
                 (void)expr(d.value, depth + 1);
                 continue;
             }
-            const auto s =
-                field_slot(solver_, klass, property_symbol(text(d.name)), modified(m, r.modifier));
+            const auto s = field_slot(solver_, klass, property_symbol(text(d.name)), is_static);
             with_header(d.value, [&] { member_value(s, d.note, d.value, depth); });
             site(d.name, SiteKind::name, s);
             site(d.name, SiteKind::def_type, s);

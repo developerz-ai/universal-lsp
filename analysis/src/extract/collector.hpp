@@ -19,6 +19,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::extract::detail {
@@ -129,9 +130,30 @@ private:
         std::uint32_t count = 0;
     };
 
-    /// Of `stack`'s innermost rows, those one node declares several names in:
-    /// which own what is at `at`.
-    static Owning name_owning(const Rows& rows, std::span<const std::uint32_t> stack,
+    /// Runs of `kept` rows one node declares several names in (`var a = f(), b
+    /// = g()`), each run's names by where they start: indexed once, so finding
+    /// a reference's owner is a binary search, not a scan of the run.
+    struct NameRuns {
+        struct Run {
+            std::uint32_t names_begin = 0; // in `names`
+            std::uint32_t names_end = 0;
+            std::uint32_t last = kNone;  // in `kept`
+            std::uint32_t first = kNone; // its first emitted row; the run's rows are one run
+            std::uint32_t count = 0;
+        };
+
+        explicit NameRuns(std::pmr::memory_resource* scratch)
+            : run(scratch), runs(scratch), names(scratch) {}
+
+        std::pmr::vector<std::uint32_t> run; // per `kept`: its run, or kNone
+        std::pmr::vector<Run> runs;
+        std::pmr::vector<std::pair<std::uint32_t, std::uint32_t>> names; // (start, `kept`)
+    };
+
+    NameRuns name_runs(const Rows& rows) const;
+    /// Which rows own what is at `at` inside `kept[around]`: its own, or in a
+    /// run the last name before `at`'s; before every name, all of the run's.
+    static Owning name_owning(const Rows& rows, const NameRuns& runs, std::uint32_t around,
                               std::uint32_t at);
     /// Once the bindings are read: the writes of a local (`@reference.local`)
     /// leave, so none resolves to an outer name the local hides.

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cctype>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -104,49 +105,60 @@ std::uint32_t Collector::extended_type(const FileFacts& f, TSNode owner, TSNode 
 // `var a = f(), b = g()` (Swift): one node, a row of one kind per name. What
 // follows a name, up to the next, is that name's; what precedes every name (a
 // type, an attribute), each name's.
-Collector::Owning Collector::name_owning(const Rows& rows, std::span<const std::uint32_t> stack,
-                                         std::uint32_t at) {
-    const auto whole = [&](std::uint32_t k) {
-        return Owning{.row = k, .first = rows.emitted[k], .count = rows.emitted_count[k]};
+Collector::NameRuns Collector::name_runs(const Rows& rows) const {
+    NameRuns out(scratch_);
+    out.run.assign(rows.kept.size(), kNone);
+    const auto alike = [&](const RawDef& d, const RawDef& head) {
+        return !ts_node_is_null(d.node) && !ts_node_is_null(d.name) &&
+               ts_node_eq(d.node, head.node) && d.kind == head.kind;
     };
-    const auto& top = *rows.kept[stack.back()];
-    const auto alike = [&](const RawDef& d) {
-        return !ts_node_is_null(d.node) && ts_node_eq(d.node, top.node) && d.kind == top.kind &&
-               !ts_node_is_null(d.name);
-    };
-    if (!alike(top)) {
-        return whole(stack.back());
-    }
-    auto first = stack.size() - 1;
-    while (first > 0 && alike(*rows.kept[stack[first - 1]])) {
-        --first;
-    }
-    auto owner = kNone;
-    std::uint32_t owner_at = 0;
-    for (auto k = first; k < stack.size(); ++k) {
-        const auto name_at = ts_node_start_byte(rows.kept[stack[k]]->name);
-        if (name_at <= at && (owner == kNone || name_at > owner_at)) {
-            owner = stack[k];
-            owner_at = name_at;
+    for (std::size_t i = 0; i < rows.kept.size();) {
+        const auto& head = *rows.kept[i];
+        auto j = i + 1;
+        while (j < rows.kept.size() && alike(head, head) && alike(*rows.kept[j], head)) {
+            ++j;
         }
+        if (j - i > 1) {
+            NameRuns::Run r{.names_begin = static_cast<std::uint32_t>(out.names.size()),
+                            .last = static_cast<std::uint32_t>(j - 1),
+                            .first = rows.emitted[i]};
+            for (auto k = i; k < j; ++k) {
+                out.run[k] = static_cast<std::uint32_t>(out.runs.size());
+                out.names.emplace_back(ts_node_start_byte(rows.kept[k]->name),
+                                       static_cast<std::uint32_t>(k));
+                r.count += rows.emitted_count[k];
+            }
+            r.names_end = static_cast<std::uint32_t>(out.names.size());
+            if (rows.emitted[j - 1] + rows.emitted_count[j - 1] - r.first != r.count) {
+                throw core::InvariantError("extract::Collector::name_runs",
+                                           "the rows of one declaration's " +
+                                               std::to_string(r.count) + " names are not one run",
+                                           "emit the rows of one node's names one after another");
+            }
+            std::sort(out.names.begin() + r.names_begin, out.names.end());
+            out.runs.push_back(r);
+        }
+        i = j;
     }
-    if (owner != kNone) {
-        return whole(owner);
+    return out;
+}
+
+Collector::Owning Collector::name_owning(const Rows& rows, const NameRuns& runs,
+                                         std::uint32_t around, std::uint32_t at) {
+    const auto in = runs.run[around];
+    if (in == kNone) {
+        return {.row = around, .first = rows.emitted[around], .count = rows.emitted_count[around]};
     }
-    // Before every name: all of them, their rows one run.
-    const auto begin = rows.emitted[stack[first]];
-    const auto end = rows.emitted[stack.back()] + rows.emitted_count[stack.back()];
-    std::uint32_t each = 0;
-    for (auto k = first; k < stack.size(); ++k) {
-        each += rows.emitted_count[stack[k]];
+    const auto& r = runs.runs[in];
+    const auto begin = runs.names.begin() + r.names_begin;
+    const auto end = runs.names.begin() + r.names_end;
+    const auto after = std::upper_bound(
+        begin, end, at, [](std::uint32_t a, const auto& name) { return a < name.first; });
+    if (after == begin) {
+        return {.row = r.last, .first = r.first, .count = r.count};
     }
-    if (end - begin != each) {
-        throw core::InvariantError("extract::Collector::name_owning",
-                                   "the rows of one declaration's " + std::to_string(each) +
-                                       " names span " + std::to_string(end - begin),
-                                   "emit the rows of one node's names one after another");
-    }
-    return {.row = stack.back(), .first = begin, .count = each};
+    const auto owner = std::prev(after)->second;
+    return {.row = owner, .first = rows.emitted[owner], .count = rows.emitted_count[owner]};
 }
 
 void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers,
@@ -188,6 +200,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     std::ranges::sort(skips_, {}, &Span::begin);
     auto skip = skips_.begin();
     std::uint32_t next_def = 0;
+    const auto runs = name_runs(rows);
     std::pair previous{~std::uint64_t{0}, false};
     std::pmr::unordered_map<std::uint64_t, std::uint32_t> call_refs(scratch_);
     NestedSpans other_self(other_self_); // asked in the order the references are walked
@@ -229,7 +242,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         while (!stack.empty() && !contains(rows.ranges[stack.back()].bytes, r.name)) {
             stack.pop_back();
         }
-        const auto owning = stack.empty() ? Owning{} : name_owning(rows, stack, at);
+        const auto owning = stack.empty() ? Owning{} : name_owning(rows, runs, stack.back(), at);
         const auto around = owning.row;
         const auto name = intern(parse::node_text(r.name, source_));
         const auto range = range_of(r.name);

@@ -12,6 +12,9 @@
 //   captures the whole run (`(comment)* @doc . (function ...)` as written)
 //   costs the run's length at each of its nodes. Lifted (parse/leading_runs.hpp),
 //   no match tree-sitter holds grows with the run.
+//
+// And one declaration of many names (`var a = f(), b = g(), ...`): the
+// ts_node_start_byte reads that find each reference's owning name.
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "support.hpp"
@@ -29,6 +32,8 @@ namespace {
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the wrappers below count into
 // it
 std::uint64_t g_child_steps = 0;
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): counted into below
+std::uint64_t g_start_reads = 0;
 
 } // namespace
 
@@ -38,6 +43,12 @@ extern "C" {
 TSNode __real_ts_node_child(TSNode node, std::uint32_t index);
 TSNode __real_ts_node_named_child(TSNode node, std::uint32_t index);
 const char* __real_ts_node_field_name_for_child(TSNode node, std::uint32_t index);
+std::uint32_t __real_ts_node_start_byte(TSNode node);
+
+std::uint32_t __wrap_ts_node_start_byte(TSNode node) {
+    ++g_start_reads;
+    return __real_ts_node_start_byte(node);
+}
 
 TSNode __wrap_ts_node_child(TSNode node, std::uint32_t index) {
     g_child_steps += std::uint64_t{index} + 1;
@@ -148,6 +159,28 @@ TEST(SiblingRunsWork, GrowsWithTheRunNotItsSquare) {
             << what << ": tree-sitter holds a match of " << large.widest_match << " captures at "
             << 4 * kLines << " lines";
     }
+}
+
+// `var a0 = make(), a1 = make(), ...`: one node declaring every name. Which
+// name owns each initializer is a search, not a scan of the names before it.
+TEST(SiblingRunsWork, NamesOfOneDeclarationCostTheirNumberNotItsSquare) {
+    const auto reads = [](int names) {
+        std::string text = "struct S {\n  var a0 = make()";
+        for (int i = 1; i < names; ++i) {
+            text += ",\n    a" + std::to_string(i) + " = make()"; // a long line reads as minified
+        }
+        text += "\n}\n";
+        g_start_reads = 0;
+        const auto facts = test::extract("swift", text);
+        EXPECT_FALSE(facts.partial) << names << " names";
+        EXPECT_EQ(facts.defs.size(), static_cast<std::size_t>(names) + 1) << "S and its names";
+        return g_start_reads;
+    };
+    constexpr int kNames = 250;
+    const auto small = reads(kNames);
+    const auto large = reads(4 * kNames);
+    EXPECT_LE(large, 5 * small + 100)
+        << small << " start reads at " << kNames << " names, " << large << " at " << 4 * kNames;
 }
 
 // What the lift keeps: the definition after the run is documented by all of it.

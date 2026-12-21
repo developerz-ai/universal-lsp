@@ -215,7 +215,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_options(analysis_sibling_runs_work_test PRIVATE
         -Wl,--wrap=ts_node_child
         -Wl,--wrap=ts_node_named_child
-        -Wl,--wrap=ts_node_field_name_for_child)
+        -Wl,--wrap=ts_node_field_name_for_child
+        -Wl,--wrap=ts_node_start_byte)
 endif()
 foreach(_suite analysis_incremental_facts_test analysis_robustness_test
         analysis_rooted_patterns_test)

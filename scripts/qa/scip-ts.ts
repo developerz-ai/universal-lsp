@@ -53,7 +53,7 @@ function declaredUnder(scip: ScipText, def: Occ): Occ | undefined {
 export function tokens(text: string): string[] | undefined {
   const out: string[] = [];
   const lexeme =
-    /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|[\p{L}\p{N}_$]+|=>|\/\*[\s\S]*|[\s\S]/uy;
+    /\s+|\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|[\p{L}\p{N}_$]+|=>|\/\*[\s\S]*|[\s\S]/uy;
   for (let at = 0; at < text.length; ) {
     lexeme.lastIndex = at;
     const [t] = lexeme.exec(text) as RegExpExecArray;
@@ -112,13 +112,31 @@ export function directMember(kind: 'type' | 'interface', text: string): boolean 
   return depth === 1;
 }
 
+/**
+ * `type` or `interface` when `before`, the source up to a type's name, ends in that keyword
+ * (`export`/`declare` allowed), lines and comments between included: `type /* x *\/\n T`.
+ */
+export function declarationKind(before: string): 'type' | 'interface' | undefined {
+  const code = before.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n\r\u2028\u2029]*/g, ' ');
+  const kind = /(?:^|[\s;])(?:export\s+)?(?:declare\s+)?(type|interface)\s+$/.exec(code)?.[1];
+  return kind as 'type' | 'interface' | undefined;
+}
+
+/** How many lines before its name a declaration's keyword may stand. */
+const DECLARATION_LINES = 4;
+
 /** `owner` and its symbol, when `def` is a direct member of the type SCIP declares it under. */
 function ownerOf(scip: ScipText, def: Occ): string | undefined {
   const owner = declaredUnder(scip, def);
   if (!owner?.symbol.endsWith('#')) return;
-  const before = (scip.lines(owner.path)[owner.line] ?? '').slice(0, startOf(scip, owner));
-  const kind = /(?:^|[\s;])(?:export\s+)?(?:declare\s+)?(type|interface)\s+$/.exec(before)?.[1];
-  if (!kind || !directMember(kind as 'type' | 'interface', sourceBetween(scip, owner, def))) return;
+  const lines = scip.lines(owner.path);
+  const kind = declarationKind(
+    [
+      ...lines.slice(Math.max(0, owner.line - DECLARATION_LINES), owner.line),
+      (lines[owner.line] ?? '').slice(0, startOf(scip, owner)),
+    ].join('\n'),
+  );
+  if (!kind || !directMember(kind, sourceBetween(scip, owner, def))) return;
   return owner.symbol;
 }
 

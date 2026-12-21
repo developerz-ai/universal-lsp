@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <ctime>
 #include <map>
 #include <string>
 
@@ -138,10 +139,15 @@ TEST(KotlinExtensionMembers, AnAliasDoesNotShowAnotherPackagesExtension) {
 }
 
 // Whether a call sees an extension is asked of the file's import indexes: the work
-// one more call adds does not grow with the imports the file holds.
+// one more call adds does not grow with the imports the file holds. Measured in the
+// process's CPU time, not a counter the code keeps: a scan reintroduced anywhere is
+// paid for whether or not it counts itself, and CPU time is not the machine's load.
+// The extension is of another package, seen through its star import, among
+// thousands. Linear, the 4000 imports cost the calls nothing (a ratio near 1);
+// the per-call scan this replaced measured 5x.
 TEST(KotlinExtensionMembers, SeeingAnExtensionDoesNotScanEveryImport) {
-    const auto work = [](int imports, int calls) {
-        std::string app = "package app\nimport shop.Store\n";
+    const auto cpu_seconds = [](int imports, int calls) {
+        std::string app = "package app\nimport shop.Store\nimport ext.*\n";
         for (int i = 0; i < imports; ++i) {
             const auto n = std::to_string(i);
             app += "import lib" + n + ".f" + n + "\nimport star" + n + ".*\n";
@@ -151,16 +157,29 @@ TEST(KotlinExtensionMembers, SeeingAnExtensionDoesNotScanEveryImport) {
             app += "  s.shout()\n";
         }
         app += "}\n";
+        const Files files{{"shop/Store.kt", kStore},
+                          {"ext/Ext.kt", "package ext\nimport shop.Store\nfun Store.shout() {}\n"},
+                          {"app/App.kt", app}};
         CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
-        test::load(g, {{"shop/Store.kt", kStore},
-                       {"app/Ext.kt", "package app\nimport shop.Store\nfun Store.shout() {}\n"},
-                       {"app/App.kt", app}});
-        return g.resolver().stats().candidates_examined;
+        const auto start = std::clock();
+        test::load(g, files);
+        const double spent = double(std::clock() - start) / CLOCKS_PER_SEC;
+        return spent;
     };
-    const auto few = work(0, 101) - work(0, 1);
-    const auto many = work(400, 101) - work(400, 1);
-    EXPECT_LE(many, few + 100U) << "100 calls cost " << many << " with 800 imports, " << few
-                                << " with none";
+    // The path measured runs only for a certain call: through the star import, it is one.
+    const Files small{{"shop/Store.kt", kStore},
+                      {"ext/Ext.kt", "package ext\nimport shop.Store\nfun Store.shout() {}\n"},
+                      {"app/App.kt", "package app\nimport shop.Store\nimport ext.*\n"
+                                     "fun f(s: Store) { s.shout() }\n"}};
+    ASSERT_NE(calls(small, "app/App.kt:f").find("-calls[resolved]-> ext/"), std::string::npos);
+    // What 2000 calls add, over the same file without them: with no imports, and with 4000.
+    const auto added = [&](int imports) {
+        return cpu_seconds(imports, 2000) - cpu_seconds(imports, 0);
+    };
+    const double few = added(0);
+    const double many = added(2000);
+    EXPECT_LE(many, 2 * few + 0.05)
+        << "2000 calls cost " << many << " s of CPU among 4000 imports, " << few << " s among none";
 }
 
 // `fun Store.shout()` in package b is b.Store's: a.Store's value never proves it.

@@ -3,7 +3,7 @@ import { expect, it } from 'bun:test';
 import type { ScipIndex } from './scip-decode.ts';
 import { scoreEdges } from './scip-edges.ts';
 import { ScipText } from './scip-text.ts';
-import { directMember, tokens } from './scip-ts.ts';
+import { declarationKind, directMember, tokens } from './scip-ts.ts';
 
 const occ = (line: number, character: number, symbol: string, roles: number, end: number) => ({
   line,
@@ -152,8 +152,21 @@ it('places a member by tokens, comments and strings aside, in the one literal it
   expect(type('Opts = { a: 1 } & { ')).toBe(false);
   expect(type('Opts = Wrap<{ ')).toBe(false);
   expect(type('Opts = { a: 1 }\nconsume({ ')).toBe(false);
+  // A line comment ends at every line terminator, U+2028 and U+2029 included.
+  expect(type('T = { // note\u2028 nested: {\n fetch')).toBe(false);
+  expect(type('T = { // note\u2029 nested: {\n fetch')).toBe(false);
   const iface = (text: string) => directMember('interface', text);
   expect(iface('Opts extends A, B.C<{ x: 1 }> {\n  ')).toBe(true);
   expect(iface('Opts { a: { ')).toBe(false);
   expect(iface('Opts = { ')).toBe(false);
+});
+
+it('finds the declaring keyword across comments and lines', () => {
+  expect(declarationKind('export type ')).toBe('type');
+  expect(declarationKind('export type /* note */ ')).toBe('type');
+  expect(declarationKind('export declare interface // note\n  ')).toBe('interface');
+  expect(declarationKind('type /* a\n b */\n')).toBe('type');
+  expect(declarationKind('const x = ')).toBeUndefined();
+  expect(declarationKind('// type ')).toBeUndefined();
+  expect(declarationKind('mytype ')).toBeUndefined();
 });

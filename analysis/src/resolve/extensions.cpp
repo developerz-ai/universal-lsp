@@ -275,25 +275,24 @@ void Lookup::kotlin_unseen_extension(Outcome& o) {
     // the package and a star import: what it names may be meant instead.
     const auto package = std::string_view(there.package);
     const auto name = there.str(there.defs.name[e.def]);
-    bool seen = e.file == file_ || r.package == self_.package;
+    // Asked of the file's indexes (imports_by_name, star_packages): the rows that bind
+    // this name, never every import per call.
+    ++ws_.candidates_examined;
+    bool seen = e.file == file_ || r.package == self_.package ||
+                std::ranges::binary_search(self_.star_packages, r.package);
     bool hidden = false;
-    const auto& im = facts_.imports;
-    for (std::uint32_t i = 0; i < im.size(); ++i) {
-        const auto spec = facts_.str(im.spec[i]);
-        if (im.bound_count[i] == 0) { // `import p.*`
-            seen = seen || (spec.ends_with(".*") && spec.substr(0, spec.size() - 2) == package);
-            continue;
+    for (const auto i : self_.imports_by_name.find(consult(name))) {
+        ++ws_.candidates_examined;
+        if (facts_.imports.bound_count[i] == 0) {
+            continue; // bound implicitly, not written: no explicit import of the name
         }
+        const auto spec = facts_.str(facts_.imports.spec[i]);
         const bool names_it = package.empty()
                                   ? spec == name
                                   : spec.size() == package.size() + 1 + name.size() &&
                                         spec.starts_with(package) && spec[package.size()] == '.' &&
                                         spec.ends_with(name);
-        for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
-            if (facts_.str(im.bound_names[k]) == name) {
-                (names_it ? seen : hidden) = true;
-            }
-        }
+        (names_it ? seen : hidden) = true;
     }
     if (!seen || hidden) {
         o.demote(); // no import shows it to this call, or one shows another by its name

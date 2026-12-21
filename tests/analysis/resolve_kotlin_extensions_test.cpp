@@ -137,6 +137,32 @@ TEST(KotlinExtensionMembers, AnAliasDoesNotShowAnotherPackagesExtension) {
     }
 }
 
+// Whether a call sees an extension is asked of the file's import indexes: the work
+// one more call adds does not grow with the imports the file holds.
+TEST(KotlinExtensionMembers, SeeingAnExtensionDoesNotScanEveryImport) {
+    const auto work = [](int imports, int calls) {
+        std::string app = "package app\nimport shop.Store\n";
+        for (int i = 0; i < imports; ++i) {
+            const auto n = std::to_string(i);
+            app += "import lib" + n + ".f" + n + "\nimport star" + n + ".*\n";
+        }
+        app += "fun f(s: Store) {\n";
+        for (int i = 0; i < calls; ++i) {
+            app += "  s.shout()\n";
+        }
+        app += "}\n";
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+        test::load(g, {{"shop/Store.kt", kStore},
+                       {"app/Ext.kt", "package app\nimport shop.Store\nfun Store.shout() {}\n"},
+                       {"app/App.kt", app}});
+        return g.resolver().stats().candidates_examined;
+    };
+    const auto few = work(0, 101) - work(0, 1);
+    const auto many = work(400, 101) - work(400, 1);
+    EXPECT_LE(many, few + 100U) << "100 calls cost " << many << " with 800 imports, " << few
+                                << " with none";
+}
+
 // `fun Store.shout()` in package b is b.Store's: a.Store's value never proves it.
 TEST(KotlinExtensionMembers, AnotherClassOfTheSameNameDoesNotTakeIt) {
     const Files files{{"a/Store.kt", "package a\nclass Store\n"},

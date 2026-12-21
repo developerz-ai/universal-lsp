@@ -72,6 +72,7 @@ void index_namespace_import_scopes(FileRecord& record) {
 void index_imports(Workspace& ws, FileRecord& rec) {
     const auto& facts = rec.surface();
     rec.wildcard_imports.clear();
+    rec.star_packages.clear();
     index_namespace_import_scopes(rec);
     std::vector<std::pair<Sid, std::uint32_t>> by_name;
     const auto& visible = facts.imports.bound_visible;
@@ -97,8 +98,13 @@ void index_imports(Workspace& ws, FileRecord& rec) {
         }
         if (res.wildcard) {
             rec.wildcard_imports.push_back(i);
+            if (const auto spec = facts.str(facts.imports.spec[i]);
+                rec.language == "kotlin" && spec.ends_with(".*")) {
+                rec.star_packages.push_back(ws.strings.intern(spec.substr(0, spec.size() - 2)));
+            }
         }
     }
+    std::ranges::sort(rec.star_packages);
     rec.imports_by_name = Index(std::move(by_name));
     rec.scoped_imports.index();
 }

@@ -4,10 +4,15 @@ src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme
 src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/Helper.kt:assist
 src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle
 src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.area
+src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/shapes/CircleExt.kt:Circle.doubled
 src/main/kotlin/com/acme/shapes/Circle.kt:Circle -extends[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
 src/main/kotlin/com/acme/shapes/Circle.kt:Circle.area -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.scale
+src/main/kotlin/com/acme/shapes/CircleExt.kt:Circle.doubled -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.area
+src/main/kotlin/com/acme/shapes/CircleExt.kt:Circle.doubled -references[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle
 src/main/kotlin/com/acme/store/ShapeStore.kt -imports[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt
 src/main/kotlin/com/acme/store/ShapeStore.kt -imports[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt
+src/main/kotlin/com/acme/store/ShapeStore.kt:Round.halved -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.scale
+src/main/kotlin/com/acme/store/ShapeStore.kt:Round.halved -references[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle
 src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore -extends[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
 src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore -extends[resolved]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore
 src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore -references[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
@@ -15,6 +20,7 @@ src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore.inner -references[resolv
 src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore.save -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle
 src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore.save -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.scale
 src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore.save -calls[resolved]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore.audit
+src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore.save -calls[resolved]-> src/main/kotlin/com/acme/store/ShapeStore.kt:Round.halved
 src/main/kotlin/com/acme/store/ShapeStore.kt:fill -calls[resolved]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore
 src/main/kotlin/com/acme/store/ShapeStore.kt:fill -calls[resolved]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore.audit
 src/main/kotlin/com/acme/store/ShapeStore.kt:fill -references[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape

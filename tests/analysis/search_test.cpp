@@ -208,7 +208,7 @@ TEST(PageRank, ConvergesAndFavoursTheCalledNode) {
 }
 
 TEST(PageRank, JobRecomputesOnlyPastOnePercentOfEdgesChanged) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     std::map<std::string, std::string> files;
     std::string calls = "def hub():\n    pass\n\n";
     for (int i = 0; i < 200; ++i) {

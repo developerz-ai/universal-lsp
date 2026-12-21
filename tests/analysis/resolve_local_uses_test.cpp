@@ -12,7 +12,7 @@ using namespace ulsp::analysis;
 
 /// What the body of `use` calls or constructs, in a file that defines `run` and `K`.
 std::vector<std::string> called(const std::string& path, const std::string& text) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{path, text}});
     std::vector<std::string> out;
     for (const auto& e : g.dump_edges()) {
@@ -97,7 +97,7 @@ TEST(LocalUsesJsx, AComponentIsAnyNameWithoutASmallFirstLetter) {
 
 TEST(LocalUsesModule, AFilesOwnNamesHideNothing) {
     EXPECT_EQ(called("a.js", "const run = () => 1\nfunction use() { run() }\n"), Names{"run"});
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.js", "import { run } from './b'\nfunction use() { run() }\n"},
                    {"b.js", "export function run() {}\n"}});
     EXPECT_NE(test::reference_edges(g).find("a.js:use -calls[resolved]-> b.js:run\n"),

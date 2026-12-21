@@ -14,6 +14,27 @@
 
 namespace ulsp::cache::detail {
 
+inline void check_rows(const ByteReader& in, std::size_t expected, std::size_t got,
+                       const char* column) {
+    if (expected != got) {
+        in.fail(std::string("column ") + column + " has " + std::to_string(got) + " rows, " +
+                std::to_string(expected) + " expected");
+    }
+}
+
+template <class T>
+void read_column(ByteReader& in, std::vector<T>& column, std::size_t rows, const char* name) {
+    columns::get_column(in, column);
+    check_rows(in, rows, column.size(), name);
+}
+
+/// One that a language without it leaves empty.
+template <class T>
+void read_optional(ByteReader& in, std::vector<T>& column, std::size_t rows, const char* name) {
+    columns::get_column(in, column);
+    check_rows(in, column.empty() ? 0 : rows, column.size(), name);
+}
+
 inline void check_definitions(const ByteReader& in, const std::vector<std::uint32_t>& column,
                               std::size_t defs, const char* what) {
     if (std::ranges::any_of(column, [defs](std::uint32_t def) {
@@ -58,6 +79,7 @@ inline auto string_columns(const analysis::extract::FileFacts& f) {
                       &f.defs.qualified_name,
                       &f.defs.type,
                       &f.defs.static_parameters,
+                      &f.defs.receiver,
                       &f.params.name,
                       &f.refs.name,
                       &f.refs.receiver,

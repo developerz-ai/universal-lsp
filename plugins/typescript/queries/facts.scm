@@ -41,6 +41,8 @@
        arguments: (arguments . (string) @import.source))))] @import
   (#eq? @_req "require") (#is-not? local @_req))
 (assignment_expression left: (identifier) @name) @reference.write
+; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
+(assignment_expression left: (identifier) @reference.local)
 ; A bare name that no parameter or local of a function declares.
 ([(identifier) (shorthand_property_identifier)] @name @reference.read (#is-not? local))
 
@@ -382,6 +384,16 @@
       (identifier) @route.handler
       (member_expression property: (property_identifier) @route.handler)
     ])) @route.part)
+
+; Property reads: `order.total`, `this.#total`, `order?.total`, and writes:
+; `order.total = 1`. A call of the name is the more specific reference.
+(member_expression property: [(property_identifier) (private_property_identifier)] @name) @reference.read
+(assignment_expression
+  left: (member_expression
+    property: [(property_identifier) (private_property_identifier)] @name)) @reference.write
+(augmented_assignment_expression
+  left: (member_expression
+    property: [(property_identifier) (private_property_identifier)] @name)) @reference.write
 
 ; TypeScript only (plugins/typescript, plugins/tsx).
 ; `import data = require("./data.json")`.

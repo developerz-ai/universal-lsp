@@ -1,5 +1,6 @@
 #include "engine/install/plugin_install.hpp"
 
+#include "analysis/parse/plugin_languages.hpp"
 #include "engine/core/private_dir.hpp"
 #include "engine/install/plugin_tree.hpp"
 #include "engine/plugin/lockfile.hpp"
@@ -152,18 +153,24 @@ using StagedList = std::vector<std::unique_ptr<Staged>>;
 
 /// Loads the whole set `lock` would pin — each staged tree as staged, every
 /// other pin from the store, verified against its hash — beside the official
-/// plugins, once each. Throws what a clash, a missing pin or an edited store throws.
+/// plugins, once each, then builds the languages `ulsp serve` would
+/// (parse::with_plugins), which also refuses a shebang or an alias two
+/// languages claim. Throws what a clash, a missing pin or an edited store throws.
 void check_together(const PluginEnv& env, const Lockfile& lock, const StagedList& staged) {
-    const std::string lockfile = (env.root / "ulsp.lock").generic_string();
-    std::vector<plugin::Plugin> all = plugin::load_official_plugins(env.options);
+    const std::string lockfile = (env.root / plugin::lockfile_name).generic_string();
+    std::vector<plugin::Plugin> pinned;
     for (const LockedPlugin& pin : lock.plugins) {
         const auto it = std::find_if(staged.begin(), staged.end(),
                                      [&](const auto& s) { return s->name() == pin.name; });
-        all.push_back(it != staged.end()
-                          ? (*it)->plugin()
-                          : plugin::load_stored_plugin(env.store, pin, env.options, lockfile));
+        pinned.push_back(it != staged.end()
+                             ? (*it)->plugin()
+                             : plugin::load_stored_plugin(env.store, pin, env.options, lockfile));
     }
+    std::vector<plugin::Plugin> all = plugin::load_official_plugins(env.options);
+    all.insert(all.end(), pinned.begin(), pinned.end());
     const plugin::Registry clash_check(std::move(all), env.options.budget);
+    static_cast<void>(analysis::parse::with_plugins(analysis::parse::LanguageRegistry::builtin(),
+                                                    std::move(pinned), env.options.budget));
 }
 
 /// Steps 4-6 of plugin_install.hpp: stage the lockfile, publish, rename.

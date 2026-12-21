@@ -1,4 +1,5 @@
 #include "cpp_paths.hpp"
+#include "imports.hpp"
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -34,6 +35,16 @@ bool inherits_jvm(const FileRecord& derived, const FileRecord& declaring, std::u
     return visibility == Visibility::public_ || visibility == Visibility::protected_ ||
            (visibility == Visibility::unspecified &&
             (from_interface || derived.package == declaring.package));
+}
+
+// C# record parameters: an inherited member stands for the positional property
+// only when the derived record sees it as an instance member; a private one, a
+// static one or an interface's leaves the property to the record.
+bool supplies_property(const FileRecord& declaring, std::uint32_t member) {
+    const auto visibility = declaring.surface().defs.visibility[member];
+    return (visibility == Visibility::public_ || visibility == Visibility::protected_ ||
+            visibility == Visibility::internal) &&
+           !declaring.is_static(member) && !interface_member(declaring, member);
 }
 
 bool class_like(DefKind kind) {
@@ -330,6 +341,16 @@ std::optional<SymRef> Lookup::named_base(std::uint32_t ref) {
                           enclosing == extract::kNone ? enclosing : facts.defs.parent[enclosing],
                           provenance);
     }
+    if (self_.language == "csharp") {
+        // `Lib.Base(0)`: each enclosing namespace outward, as a short name is.
+        at_ = refs.range[ref].bytes.begin;
+        const auto o = detail::csharp_visible_type(ws_, self_,
+                                                   std::string(qualifier) + "." + std::string(name),
+                                                   extract::RefContext::type, enclosing);
+        return o.certain() && o.provenance == graph::Provenance::resolved
+                   ? std::optional(o.targets.front())
+                   : std::nullopt;
+    }
     if (self_.language != "python") {
         return std::nullopt;
     }
@@ -369,11 +390,30 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
     }
     const auto& o = rec(owner.file);
     auto found = direct_members(owner, name, context, static_only);
+    // Kotlin: the extensions written on exactly this class are of its table too, beside
+    // the member it declares or inherits, which they never hide.
+    std::vector<SymRef> extended;
+    if (o.language == "kotlin" && !static_only) {
+        auto own = receiver_members(owner, name, context);
+        if (!own) {
+            return std::nullopt;
+        }
+        extended = std::move(*own);
+    }
+    const auto with_extended = [&extended](std::vector<SymRef> members) {
+        members.insert(members.end(), extended.begin(), extended.end());
+        return members;
+    };
     const std::size_t declared = found.size();
     const bool java_static = static_only && o.language == "java";
     const bool java_overloads = java_static && context == RefContext::call;
-    if (!found.empty() && !java_overloads) {
-        return found;
+    // A C# record parameter handed to its base is the base's member when one has it.
+    const bool handed = !found.empty() && std::ranges::all_of(found, [&](SymRef member) {
+        return (rec(member.file).surface().defs.modifiers[member.def] &
+                extract::modifier::handed) != 0;
+    });
+    if (!found.empty() && !java_overloads && !handed) {
+        return with_extended(std::move(found));
     }
     // Resolve bases in the owner's scope, including inherited static overloads.
     Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
@@ -396,6 +436,11 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
                 return !inherits_jvm(o, rec(member.file), member.def);
             });
         }
+        if (handed) {
+            std::erase_if(*inherited, [&](SymRef member) {
+                return !supplies_property(rec(member.file), member.def);
+            });
+        }
         if (inherited->empty()) {
             continue;
         }
@@ -411,10 +456,10 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
             if (!ordered_python_member(o.language, parents.size(), base, *inherited)) {
                 return std::nullopt;
             }
-            return inherited;
+            return with_extended(std::move(*inherited));
         }
     }
-    return found;
+    return with_extended(std::move(found));
 }
 
 } // namespace ulsp::analysis::resolve

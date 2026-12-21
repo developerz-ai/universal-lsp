@@ -152,6 +152,13 @@ bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
         // other can reallocate: intern from copies.
         const std::string n(name);
         const std::string t(type);
+        // One reference read once per name owning it (`List<T> a, b;`): one binding.
+        const auto last = f.bindings.size() - 1;
+        if (!made_by.empty() && f.refs.range[made_by.back()].bytes == f.refs.range[row].bytes &&
+            f.str(f.bindings.name[last]) == n && f.str(f.bindings.type[last]) == t &&
+            f.bindings.scope[last] == scope) {
+            return;
+        }
         f.bindings.name.push_back(intern(n));
         f.bindings.type.push_back(intern(t));
         f.bindings.scope.push_back(scope);

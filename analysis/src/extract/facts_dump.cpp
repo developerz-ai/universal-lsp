@@ -76,14 +76,20 @@ std::string dump(const FileFacts& f, std::string_view source) {
         if (d.modifiers[i] != 0) {
             out += " mods=";
             bool first = true;
-            // `conditional`, `relocated`, `receiver` and `beside` last
-            for (std::uint16_t b = 0; b <= modifier::count + 3; ++b) {
+            // Every bit, the ones extraction sets after the keywords' (a bit
+            // with no name shows as `bit<N>`, never silently dropped).
+            for (std::uint16_t b = 0; b < 16; ++b) {
                 const auto bit = static_cast<std::uint16_t>(1U << b);
                 if ((d.modifiers[i] & bit) != 0) {
-                    out += (first ? "" : ",") + std::string(modifier_name(bit));
+                    const auto name = modifier_name(bit);
+                    out += (first ? "" : ",") +
+                           (name.empty() ? "bit" + std::to_string(b) : std::string(name));
                     first = false;
                 }
             }
+        }
+        if (const auto on = f.receiver_of(static_cast<std::uint32_t>(i)); !on.empty()) {
+            out += " on=" + std::string(on);
         }
         if (d.type[i].length != 0) {
             out += " type=" + std::string(f.str(d.type[i]));
@@ -139,7 +145,9 @@ std::string dump(const FileFacts& f, std::string_view source) {
     };
     const auto& im = f.imports;
     for (std::size_t i = 0; i < im.size(); ++i) {
-        out += std::string(im.reexport[i] != 0 ? "reexport " : "import ") +
+        out += std::string(im.reexport[i] != 0       ? "reexport "
+                           : im.project_wide[i] != 0 ? "project import "
+                                                     : "import ") +
                quoted(f.str(im.spec[i])) + " @" + pos(im.range[i]);
         if (im.bound_count[i] != 0) {
             out += " names=";

@@ -23,7 +23,8 @@ return {
     outline = "queries/outline.scm",
   },
 
-  receivers = { unseen_names = "candidates" },
+  -- A bare `helper()` or `count` in a method is the class's own (implicit `self`).
+  receivers = { implicit_self = true, unseen_names = "candidates" },
 
   extraction = {
     keywords = { { token = "static", modifiers = { "static" } } },
@@ -32,7 +33,7 @@ return {
 
   -- A path relative to the script resolves. "res://weapons/bullet.gd" (the
   -- project root) is extracted and stays unresolved: no table can strip the
-  -- scheme, and callback resolvers do not run at resolution yet.
+  -- scheme, and an official plugin has no callbacks.
   imports = {
     calls = { "preload", "load" },
     nodes = { "extends_statement" },

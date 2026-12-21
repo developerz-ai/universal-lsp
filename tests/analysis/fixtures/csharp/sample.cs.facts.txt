@@ -8,16 +8,21 @@ def module Example.Shapes @4:1-46:2 name@4:11-4:25 sig="namespace Example.Shapes
     def method Example.Shapes.Circle.Area @20:9-20:61 name@20:23-20:27 vis=public sig="public double Area()"
     def method Example.Shapes.Circle.Many @22:9-27:10 name@22:36-22:40 vis=public mods=static type=List sig="public static List<IShape> Many()"
   def class Example.Shapes.Size @30:5-33:6 name@30:19-30:23 vis=public sig="public record Size(int Width, IShape Shape) : Base(Width)"
-    def field Example.Shapes.Size.Shape @30:35-30:47 name@30:42-30:47 type=IShape sig="IShape Shape"
+    def field Example.Shapes.Size.Width @30:24-30:33 name@30:28-30:33 vis=public mods=handed sig="int Width"
+    def field Example.Shapes.Size.Shape @30:35-30:47 name@30:42-30:47 vis=public mods=handed type=IShape sig="IShape Shape"
     def method Example.Shapes.Size.Twice @32:9-32:48 name@32:20-32:25 vis=public sig="public int Twice(int by)"
   def class Example.Shapes.Point @35:5-35:61 name@35:35-35:40 vis=public mods=readonly sig="public readonly record struct Point(double X, double Y);"
-    def field Example.Shapes.Point.X @35:41-35:49 name@35:48-35:49 sig="double X"
-    def field Example.Shapes.Point.Y @35:51-35:59 name@35:58-35:59 sig="double Y"
+    def field Example.Shapes.Point.X @35:41-35:49 name@35:48-35:49 vis=public sig="double X"
+    def field Example.Shapes.Point.Y @35:51-35:59 name@35:58-35:59 vis=public sig="double Y"
   def class Example.Shapes.CircleTests @37:5-45:6 name@37:18-37:29 vis=public sig="public class CircleTests"
     def method Example.Shapes.CircleTests.AreaIsPositive @39:9-44:10 name@40:21-40:35 vis=public sig="[Fact] public void AreaIsPositive()"
 ref inherit Base @11:27-11:31 in=Example.Shapes.Circle
 ref inherit IShape @11:33-11:39 in=Example.Shapes.Circle
 ref write _radius @17:13-17:20 in=Example.Shapes.Circle.Circle
+ref read Math @20:33-20:37 in=Example.Shapes.Circle.Area
+ref read PI @20:38-20:40 in=Example.Shapes.Circle.Area recv=Math
+ref read _radius @20:43-20:50 in=Example.Shapes.Circle.Area
+ref read _radius @20:53-20:60 in=Example.Shapes.Circle.Area
 ref type List @22:23-22:27 in=Example.Shapes.Circle.Many
 ref type IShape @22:28-22:34 in=Example.Shapes.Circle.Many
 ref type List @24:13-24:17 in=Example.Shapes.Circle.Many
@@ -30,6 +35,7 @@ ref type IShape @30:35-30:41 in=Example.Shapes.Size.Shape
 ref inherit Base @30:51-30:55 in=Example.Shapes.Size
 ref decorate Fact @39:10-39:14 in=Example.Shapes.CircleTests.AreaIsPositive
 ref instantiate Circle @42:25-42:31 in=Example.Shapes.CircleTests.AreaIsPositive
+ref read Assert @43:13-43:19 in=Example.Shapes.CircleTests.AreaIsPositive
 ref call True @43:20-43:24 in=Example.Shapes.CircleTests.AreaIsPositive recv=Assert
 ref call Area @43:27-43:31 in=Example.Shapes.CircleTests.AreaIsPositive recv=c rtype=Circle
 bind output: List in=Example.Shapes.Circle.Many

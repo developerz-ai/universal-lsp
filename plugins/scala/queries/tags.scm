@@ -3,7 +3,7 @@
 ; Adapted to the engine's vocabulary: enum -> type, enum case -> constant,
 ; object -> module, class parameter -> field. Members of a template body are
 ; methods and fields; val/var/def inside a block are locals and are left out.
-; Abstract `def`s, method calls and `given`s are added.
+; Abstract `def`s, method calls, `given`s and Scala 3 extension methods are added.
 
 ; Definitions
 
@@ -45,6 +45,13 @@
     (function_definition name: (identifier) @name)
     (function_declaration name: (identifier) @name)
   ] @definition.method)
+
+; Scala 3 `extension (s: Store) def shout()`: a function, called on a Store.
+(extension_definition
+  body: [
+    (function_definition name: (identifier) @name)
+    (function_declaration name: (identifier) @name)
+  ] @definition.function)
 
 (compilation_unit
   [

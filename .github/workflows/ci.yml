@@ -196,7 +196,11 @@ jobs:
           # repository's own runs, where the secret exists; forks and Dependabot get none.
           PUBLIC_TREE_PRIVATE_WORDS: ${{ secrets.PUBLIC_TREE_PRIVATE_WORDS }}
           PUBLIC_TREE_PRIVATE_WORDS_REQUIRED: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.actor != 'dependabot[bot]' && '1' || '' }}
-        run: bun test scripts/ --parallel=4 --timeout 60000
+        run: bun run scripts/script-tests.ts scripts/ --parallel=4 --timeout 60000
+      # No script test over its CPU budget: every gate pays for each one. Reads the run above
+      # (scripts/lib/script-test-budget.ts).
+      - name: Script test CPU budget
+        run: bun run scripts/script-test-budget.ts
 
   # One job per compiler, the whole suite in each: as two `ctest -I` shards it paid setup,
   # compile and 240 links twice to save 80 s of tests.

@@ -239,7 +239,7 @@ std::string render_lockfile(const Lockfile& lock) {
 }
 
 std::optional<Lockfile> load_lockfile(const std::filesystem::path& workspace_root) {
-    const auto path = workspace_root / "ulsp.lock";
+    const auto path = workspace_root / lockfile_name;
     const auto text = workspace::read_text_if_exists(path);
     if (!text.has_value()) {
         return std::nullopt;

@@ -14,7 +14,7 @@ using namespace ulsp::analysis;
 using Files = std::map<std::string, std::string>;
 
 std::string edges(const Files& files) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return test::reference_edges(g);
 }
@@ -77,9 +77,9 @@ TEST(KnownLimits, AValueTemplateArgumentAssociatesNoNamespace) {
     const std::string space = "namespace N { struct T {}; void g(Box<1>); void g(Box<4>); }\n";
     const std::string box = "template <int> struct Box {};\n";
     for (const std::string value : {"sizeof(N::T)", "alignof(N::T)", "sizeof(N::T) * 2"}) {
-        EXPECT_EQ(test::targets_in(box + space + "void g(Box<4>);\nvoid run() { Box<" + value +
-                                   "> b; g(b); }\n"),
-                  (test::Targets{"main.cpp:1", "main.cpp:2", "main.cpp:3"}))
+        auto text = box + space;
+        text.append("void g(Box<4>);\nvoid run() { Box<").append(value).append("> b; g(b); }\n");
+        EXPECT_EQ(test::targets_in(text), (test::Targets{"main.cpp:1", "main.cpp:2", "main.cpp:3"}))
             << value << ": `Box`, `N::T` and `::g`";
     }
     // A type argument does associate it.
@@ -114,32 +114,124 @@ TEST(KnownLimits, AModulesAnswerIsNotDoubtedForTheSuperclasses) {
         << root;
 }
 
-// ---- Known bad, pinned: each changes when its limit is fixed (docs/analysis/known-limits.md).
-
-// #256: whether a record's parameter is its own property is decided while one
-// file is extracted, so a base in another file cannot be asked: `item.Id` names
-// nothing, though `Item` has an `Id` either way (its own or the base's).
-TEST(KnownLimits, PinnedARecordParameterHandedToABaseInAnotherFileGivesNoProperty) {
-    const auto found = edges({{"b.cs", "record Base(int Key);\n"},
-                              {"a.cs", "record Item(int Id) : Base(Id);\n"
-                                       "class Use { int Go(Item item) { return item.Id; } }\n"}});
-    EXPECT_EQ(found.find("Id"), std::string::npos) << found;
+// #256: a record parameter handed to a base in another file is the record's
+// property unless that base has one of its name: extraction keeps it, marked,
+// and the resolver, which sees both files, asks the base.
+TEST(KnownLimits, ARecordParameterHandedToABaseInAnotherFileIsAskedOfThatBase) {
+    const std::string item = "record Item(int Id) : Base(Id) { int Get() { return this.Id; } }\n";
+    const std::string set = "a.cs:Item.Get -reads[resolved]-> ";
+    const auto lacking = edges({{"b.cs", "record Base(int Key);\n"}, {"a.cs", item}});
+    EXPECT_NE(lacking.find(set + "a.cs:Item.Id\n"), std::string::npos) << lacking;
+    for (const std::string having :
+         {"record Base(int Id);\n", "record Base(int Key) { public int Id { get; set; } }\n"}) {
+        const auto there = edges({{"b.cs", having}, {"a.cs", item}});
+        EXPECT_NE(there.find(set + "b.cs:Base.Id\n"), std::string::npos) << having << there;
+        EXPECT_EQ(there.find("-> a.cs:Item.Id"), std::string::npos) << having << there;
+    }
+    // Further up: the base's own base has it.
+    const auto root = edges({{"r.cs", "record Root(int Id);\n"},
+                             {"b.cs", "record Base(int Id) : Root(Id);\n"},
+                             {"a.cs", item}});
+    EXPECT_NE(root.find(set + "r.cs:Root.Id\n"), std::string::npos) << root;
+    // A base nobody declares may have it: no answer is certain.
+    const auto unknown = edges({{"a.cs", item}});
+    EXPECT_EQ(unknown.find("[resolved]-> a.cs:Item.Id"), std::string::npos) << unknown;
+    // The facts say the parameter waits on its base.
     const auto facts = test::extract("csharp", "record Item(int Id) : Base(Id);\n");
-    EXPECT_EQ(test::find_def(facts, "Item.Id"), extract::kNone);
+    const auto id = test::find_def(facts, "Item.Id");
+    ASSERT_NE(id, extract::kNone);
+    EXPECT_NE(facts.defs.modifiers[id] & extract::modifier::handed, 0U);
 }
 
-// #256: `package` is read as `public`, so another package's `package func` is
-// offered as a candidate; Swift lets no other package see it.
-TEST(KnownLimits, PinnedAnotherPackagesPackageFunctionIsACandidate) {
-    const auto found =
-        edges({{"Pkg/Package.swift", "let package = 1\n"},
-               {"Pkg/Sources/Geometry/Shapes.swift", "package func f() {}\n"},
-               {"App/Package.swift", "let package = 1\n"},
-               {"App/Sources/App/main.swift", "import Geometry\nfunc use() { f() }\n"}});
-    EXPECT_NE(found.find("App/Sources/App/main.swift:use -calls_candidate[heuristic of 1]-> "
-                         "Pkg/Sources/Geometry/Shapes.swift:f\n"),
+// #256: `package` reaches the targets of its own package and no other.
+TEST(KnownLimits, AnotherPackagesPackageFunctionIsNotSeen) {
+    const auto found = [](const std::string& app) {
+        return edges({{"Pkg/Package.swift", "let package = 1\n"},
+                      {"Pkg/Sources/Geometry/Shapes.swift", "package func f() {}\n"},
+                      {app + "/Sources/App/main.swift", "import Geometry\nfunc use() { f() }\n"},
+                      {"App/Package.swift", "let package = 1\n"}});
+    };
+    const auto other = found("App");
+    EXPECT_EQ(other.find("Shapes.swift:f"), std::string::npos) << other;
+    const auto same = found("Pkg");
+    EXPECT_NE(same.find("Pkg/Sources/App/main.swift:use -calls[resolved]-> "
+                        "Pkg/Sources/Geometry/Shapes.swift:f\n"),
+              std::string::npos)
+        << same;
+    const auto facts = test::extract("swift", "package func f() {}\n");
+    EXPECT_EQ(facts.defs.visibility[test::find_def(facts, "f")], extract::Visibility::package);
+}
+
+// `class App extends lib.Base`: a field `Repo` the unindexed base may declare is
+// not known, so `Repo.create()` is read as the class (JLS 6.5.2 would take the
+// field). Indexed bases and static imports are checked (static_receivers_test).
+TEST(KnownLimits, PinnedAFieldAnExternalBaseMayDeclareIsNotSeen) {
+    const auto found = edges(
+        {{"src/shop/Repo.java",
+          "package shop;\npublic class Repo { public static Repo create() { return null; } }\n"},
+         {"src/shop/App.java", "package shop;\nimport lib.Base;\nclass App extends Base {\n"
+                               "  void run() { Repo.create(); }\n}\n"}});
+    EXPECT_NE(found.find("src/shop/App.java:App.run -calls[resolved]-> "
+                         "src/shop/Repo.java:Repo.create\n"),
               std::string::npos)
         << found;
+}
+
+void expect(const std::string& found, const std::string& line) {
+    EXPECT_NE(found.find(line + "\n"), std::string::npos) << line << "\n in\n" << found;
+}
+
+void expect_no(const std::string& found, const std::string& part) {
+    EXPECT_EQ(found.find(part), std::string::npos) << part << "\n in\n" << found;
+}
+
+Files java_enums(std::string use) {
+    return {{"a/Color.java", "package a;\npublic enum Color { ON, OFF }\n"},
+            {"a/Mode.java", "package a;\npublic enum Mode { ON, OFF }\n"},
+            {"a/Lamp.java", "package a;\npublic class Lamp {\n  public enum State { ON, OFF }\n"
+                            "  public State state() { return State.OFF; }\n}\n"},
+            {"a/Use.java", std::move(use)}};
+}
+
+TEST(KnownLimits, PinnedJavaLabelsOverANestedEnumAMethodReturnsAreCandidates) {
+    // Known limit: Tier 3 does not carry a nested type's name (`State state()`,
+    // in another file or this one), so a switch over what such a method returns
+    // keeps its labels candidates; never a certain edge to the wrong enum.
+    const auto found =
+        edges(java_enums("package a;\nclass Use {\n"
+                         "  enum Level { LOW, ON }\n  Level level() { return null; }\n"
+                         "  int via(Lamp lamp) { return switch (lamp.state()) { "
+                         "case ON -> 1; default -> 0; }; }\n"
+                         "  int own() { return switch (level()) { case LOW -> 1; "
+                         "default -> 0; }; }\n}\n"));
+    expect(found,
+           "a/Use.java:Use.via -reads_candidate[heuristic of 4]-> a/Lamp.java:Lamp.State.ON");
+    expect(found, "a/Use.java:Use.own -reads_candidate[heuristic of 1]-> a/Use.java:Use.Level.LOW");
+    expect_no(found, "Use.via -reads[");
+    expect_no(found, "Use.own -reads[");
+}
+
+TEST(KnownLimits, PinnedAPythonClassmethodOfAnImportedClassTypesNothing) {
+    // Known limit: `Repo.create()` on an imported Python class types nothing
+    // yet (a classmethod's declared result is not carried to the variable):
+    // what is called on its result stays a candidate set, never a certain edge
+    // to the wrong class.
+    const auto found =
+        edges({{"shop/__init__.py", ""},
+               {"shop/repo.py", "class Cache:\n    def put(self): pass\n\n"
+                                "class Store:\n    def put(self): pass\n\n"
+                                "class Repo:\n    @classmethod\n"
+                                "    def create(cls) -> \"Repo\":\n        return cls()\n\n"
+                                "    def cached(self) -> Cache:\n        return Cache()\n"},
+               {"shop/app.py", "from shop.repo import Repo\n\n"
+                               "def run():\n    made = Repo.create()\n"
+                               "    made.cached().put()\n"}});
+    for (const auto* line : {"shop/app.py:run -calls[resolved]-> shop/repo.py:Repo.create\n",
+                             "shop/app.py:run -calls_candidate[heuristic of 2]-> "
+                             "shop/repo.py:Cache.put\n"}) {
+        EXPECT_NE(found.find(line), std::string::npos) << line << found;
+    }
+    EXPECT_EQ(found.find("-calls[resolved]-> shop/repo.py:Cache.put"), std::string::npos) << found;
 }
 
 } // namespace

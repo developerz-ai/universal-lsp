@@ -2,9 +2,11 @@
 // re-resolution limited to dependents (counter assertions), no orphaned
 // edges, and the ADR 0010 candidate cap holding in linear work.
 #include "project.hpp"
+#include "types/precision.hpp"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <map>
 #include <string>
 
@@ -61,7 +63,7 @@ protected:
         return delta;
     }
 
-    CodeGraph g_;
+    CodeGraph g_{ulsp::analysis::parse::LanguageRegistry::builtin()};
     std::map<std::string, GraphId> before_;
     std::uint64_t resolved_ = 0;
 };
@@ -119,7 +121,7 @@ TEST(Resolve, AmbiguousNamesBecomeCappedCandidateEdges) {
             "class K" + std::to_string(i) + ":\n    def run(self):\n        pass\n";
     }
     files["main.py"] = "def go(x):\n    x.run()\n";
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     int candidates = 0;
     for (const auto& line : g.dump_edges()) {
@@ -134,7 +136,7 @@ TEST(Resolve, AmbiguousNamesBecomeCappedCandidateEdges) {
 // A file that imported one stem twice and now imports it once still depends
 // on that stem: when the file it names appears, the importer re-resolves.
 TEST(Resolve, DroppingADuplicateImportKeepsTheStemsDependent) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.py", "import b\nimport b\n"}});
     test::feed(g, "a.py", "import b\n");
     g.settle();
@@ -153,7 +155,7 @@ TEST(Resolve, AnEdgeStoresNoPropertyForItsProvenanceOrCandidates) {
             "class K" + std::to_string(i) + ":\n    def run(self):\n        pass\n";
     }
     files["main.py"] = "from m0 import K0\n\n\ndef go(x):\n    x.run()\n    K0()\n";
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     const auto* raw = g.sink().raw();
     std::size_t candidate_edges = 0;
@@ -193,7 +195,7 @@ std::uint64_t adversarial(int classes, CodeGraph& g) {
 }
 
 TEST(Resolve, HundredSameNamedMethodsStayCappedAndLinear) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     const auto examined = adversarial(100, g);
     const auto stats = g.resolver().stats();
     EXPECT_EQ(stats.over_cap, 100U) << "every untyped x.run() is over the cap";
@@ -206,7 +208,7 @@ TEST(Resolve, HundredSameNamedMethodsStayCappedAndLinear) {
     // Work per reference is bounded by 4 x cap whatever the bucket size.
     EXPECT_LE(examined, 200U * 4 * resolve::kCandidateCap);
 
-    CodeGraph bigger;
+    CodeGraph bigger{ulsp::analysis::parse::LanguageRegistry::builtin()};
     const auto examined_400 = adversarial(400, bigger);
     EXPECT_LE(examined_400, 4 * examined + 400U * 4) << "4x the classes, at most ~4x the work";
 }
@@ -214,7 +216,7 @@ TEST(Resolve, HundredSameNamedMethodsStayCappedAndLinear) {
 // `T::m()` names T's m. An external or unresolved T, or a T without an m, is
 // unknown: never a candidate for some other type's same-name method.
 TEST(Resolve, QualifiedCallsNeverFanOutToOtherTypes) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.rs", "struct User { name: String }\n"
                                "struct Admin;\n"
                                "impl User {\n"
@@ -236,7 +238,7 @@ TEST(Resolve, QualifiedCallsNeverFanOutToOtherTypes) {
 // `Geo.Circle.area()` hangs off Geo.Circle, not off whatever `Circle` the
 // enclosing module can see: the tail of a chain is never the receiver alone.
 TEST(Resolve, AModulePathReceiverIsLookedUpWhole) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{"lib/shapes/circle.ex", "defmodule Shapes.Circle do\n  def area(c), do: c\nend\n"},
                 {"lib/shapes.ex", "defmodule Shapes do\n"
@@ -254,7 +256,7 @@ TEST(Resolve, AModulePathReceiverIsLookedUpWhole) {
 // `other.repo.find()` is not `repo.find()`: a local `repo` of another type
 // must not type the chain's tail. `this.repo` is the field, and stays typed.
 TEST(Resolve, AVariableChainsTailIsNotALocalBinding) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"A.java", "class Repo { void find() {} }\n"
                               "class Cache { void find() {} }\n"
                               "class A {\n"
@@ -273,32 +275,36 @@ TEST(Resolve, AVariableChainsTailIsNotALocalBinding) {
 
 // Two lambdas of one method bind `repo` to different types: a lambda is no
 // def, so both bindings share the method's scope and neither may type the
-// other's calls. Unknown, not the first one's type.
+// other's calls. Unknown, not the first one's type. Tier 2 alone: Swift's
+// Tier 3 reads the declared `Repo` (types/swift_test.cpp).
 TEST(Resolve, SameScopeBindingsThatDisagreeTypeNothing) {
-    CodeGraph g;
-    test::load(g, {{"a.swift", "class Repo { func find() {} }\n"
-                               "class Cache { func find() {} }\n"
-                               "class A {\n"
-                               "  func m() {\n"
-                               "    var repo: Repo = open()\n"
-                               "    repo = Cache()\n"
-                               "    repo.find()\n"
-                               "  }\n"
-                               "}\n"}});
+    const auto edges = test::resolve_edges({{"a.swift", "class Repo { func find() {} }\n"
+                                                        "class Cache { func find() {} }\n"
+                                                        "class A {\n"
+                                                        "  func m() {\n"
+                                                        "    var repo: Repo = open()\n"
+                                                        "    repo = Cache()\n"
+                                                        "    repo.find()\n"
+                                                        "  }\n"
+                                                        "}\n"}},
+                                           test::kFixtureRoot, false, nullptr);
+    const auto has = [&](std::string_view line) {
+        return std::ranges::find(edges, line) != edges.end();
+    };
     for (const auto* line : {"a.swift:A.m -calls[heuristic]-> a.swift:Repo.find",
                              "a.swift:A.m -calls[heuristic]-> a.swift:Cache.find"}) {
-        EXPECT_FALSE(has_edge(g, line)) << test::reference_edges(g);
+        EXPECT_FALSE(has(line)) << line;
     }
     // The calls survive, untyped: both finds stay candidates.
     for (const auto* line : {"a.swift:A.m -calls_candidate[heuristic of 2]-> a.swift:Repo.find",
                              "a.swift:A.m -calls_candidate[heuristic of 2]-> a.swift:Cache.find"}) {
-        EXPECT_TRUE(has_edge(g, line)) << test::reference_edges(g);
+        EXPECT_TRUE(has(line)) << line;
     }
 }
 
 // A declared type outranks what is assigned: C# would refuse the Cache.
 TEST(Resolve, ADeclaredTypeOutranksAnAssignedOne) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"A.cs", "class Repo { public void Find() {} }\n"
                             "class Cache { public void Find() {} }\n"
                             "class A {\n"
@@ -314,7 +320,7 @@ TEST(Resolve, ADeclaredTypeOutranksAnAssignedOne) {
 }
 
 TEST(Resolve, MalformedBuildFileIsAConfigErrorAndIsIgnored) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     const auto r = g.set_config("tsconfig.json", "{ not json");
     ASSERT_FALSE(r.has_value());
     EXPECT_EQ(r.error().code(), ulsp::core::ErrorCode::config);
@@ -322,7 +328,7 @@ TEST(Resolve, MalformedBuildFileIsAConfigErrorAndIsIgnored) {
 }
 
 TEST(Resolve, ExternalImportsAreNotParked) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.ts", "import { readFile } from \"fs\";\nreadFile(\"x\");\n"}});
     const auto stats = g.resolver().stats();
     EXPECT_EQ(stats.external, 1U);
@@ -331,7 +337,7 @@ TEST(Resolve, ExternalImportsAreNotParked) {
 
 // plugins/ruby and plugins/lua resolve through their `imports.resolvers` tables.
 TEST(Resolve, PluginResolversDoNotAppendASuffixTheSpecHas) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"lib/shapes.rb", "module Shapes\nend\n"},
                    {"app.rb", "require \"shapes.rb\"\nrequire \"shapes\"\n"}});
     EXPECT_TRUE(has_edge(g, "app.rb -imports[resolved]-> lib/shapes.rb"));
@@ -339,14 +345,14 @@ TEST(Resolve, PluginResolversDoNotAppendASuffixTheSpecHas) {
 }
 
 TEST(Resolve, PluginResolversFallBackToTheRequiringFilesDir) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"pkg/util.lua", "local M = {}\nfunction M.f() end\nreturn M\n"},
                    {"pkg/main.lua", "local util = require(\"util\")\nutil.f()\n"}});
     EXPECT_TRUE(has_edge(g, "pkg/main.lua -imports[resolved]-> pkg/util.lua"));
 }
 
 TEST(Resolve, ChangingConfigReResolvesImports) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/lib/x.ts", "export function x() {}\n"},
                    {"src/a.ts", "import { x } from \"@lib/x\";\nx();\n"}});
     EXPECT_FALSE(has_edge(g, "src/a.ts -calls[resolved]-> src/lib/x.ts:x"));
@@ -358,7 +364,7 @@ TEST(Resolve, ChangingConfigReResolvesImports) {
 }
 
 TEST(Resolve, ReExportsAreFollowedAndTheirEditsReResolveImporters) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/x.ts", "export function x() {}\n"},
                    {"src/index.ts", "export function other() {}\n"},
                    {"src/a.ts", "import { x } from \"./index\";\nx();\n"}});
@@ -375,7 +381,7 @@ TEST(Resolve, ReExportsAreFollowedAndTheirEditsReResolveImporters) {
 }
 
 TEST(Resolve, AReExportedFileThatAppearsLaterIsPickedUp) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/index.ts", "export * from \"./late\";\n"},
                    {"src/a.ts", "import { late } from \"./index\";\nlate();\n"}});
     EXPECT_FALSE(has_edge(g, "src/a.ts -calls[resolved]-> src/late.ts:late"));
@@ -385,7 +391,7 @@ TEST(Resolve, AReExportedFileThatAppearsLaterIsPickedUp) {
 }
 
 TEST(Resolve, ReExportCyclesEndWithoutAnEdge) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/p.ts", "export * from \"./q\";\n"},
                    {"src/q.ts", "export * from \"./p\";\n"},
                    {"src/a.ts", "import { nope } from \"./p\";\nnope();\n"}});
@@ -393,7 +399,7 @@ TEST(Resolve, ReExportCyclesEndWithoutAnEdge) {
 }
 
 TEST(Resolve, CppQualifiedCallsAreLookedUpFromTheEnclosingNamespaces) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.hpp", "namespace ulsp::cache {\nint dir();\n}\n"},
                    {"b.cpp", "#include \"a.hpp\"\nnamespace ulsp::cli {\n"
                              "int run() { return cache::dir(); }\n}\n"}});
@@ -401,7 +407,7 @@ TEST(Resolve, CppQualifiedCallsAreLookedUpFromTheEnclosingNamespaces) {
 }
 
 TEST(Resolve, QualifiedCppCallsSeeInternalHelpersInUpperCaseHeaders) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"internal.HPP", "namespace detail { static int helper() { return 1; } }\n"},
                    {"main.cpp", "#include \"internal.HPP\"\n"
                                 "int run() { return detail::helper(); }\n"}});
@@ -411,7 +417,7 @@ TEST(Resolve, QualifiedCppCallsSeeInternalHelpersInUpperCaseHeaders) {
 
 TEST(Resolve, HeaderLocalCppCallableReachOnlyFromIncludingTranslationUnit) {
     const std::string header = "namespace detail { static int helper() { return 1; } }\n";
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"box.hpp", header},
                    {"wrap.hpp", "#include \"box.hpp\"\n"},
                    {"use.cpp", "#include \"wrap.hpp\"\n"
@@ -432,7 +438,7 @@ TEST(Resolve, HeaderLocalCppCallableReachOnlyFromIncludingTranslationUnit) {
 // Internal linkage is part of a definition's surface: hiding one in an
 // anonymous namespace re-resolves its callers in other files.
 TEST(Resolve, MovingADefinitionIntoAnAnonymousNamespaceCutsOtherFilesEdges) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.cpp", "namespace n {\nint f() { return 1; }\n}\n"},
                    {"b.cpp", "int g() { return n::f(); }\n"}});
     const std::string edge = "b.cpp:g -calls_candidate[heuristic of 1]-> a.cpp:n::f";
@@ -444,7 +450,7 @@ TEST(Resolve, MovingADefinitionIntoAnAnonymousNamespaceCutsOtherFilesEdges) {
 }
 
 TEST(Resolve, ACppPrivateClassDoesNotUseTheMembersOfAPublicNamesake) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"public.hpp", "namespace net { struct Box { int f() { return 1; } }; }\n"},
                    {"local.cpp", "namespace net { namespace {\n"
                                  "struct Base { int f() { return 2; } };\n"
@@ -458,7 +464,7 @@ TEST(Resolve, ACppPrivateClassDoesNotUseTheMembersOfAPublicNamesake) {
 }
 
 TEST(Resolve, ABareCallUnderUsingStatementsUsesInnermostDeclaration) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "namespace a { int f(); }\n"
                                 "namespace b { int f(); }\n"
                                 "using a::f;\nint run() { using b::f; return f(); }\n"}});

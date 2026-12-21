@@ -27,6 +27,9 @@ struct DefDigest {
     std::string doc_head;
     std::uint64_t body = 0;
     std::uint64_t signature = 0;
+    /// The body hash with the definition's own name left out (def_shape.hpp);
+    /// 0 for a trivial body, which pairs no rename.
+    std::uint64_t shape = 0;
 
     friend bool operator==(const DefDigest&, const DefDigest&) = default;
 };

@@ -66,28 +66,13 @@ void index_namespace_import_scopes(FileRecord& record) {
     if (record.language != "csharp" && record.language != "php") {
         return;
     }
-    const auto& facts = record.surface();
-    // Both tables are in document order, and a namespace's range holds its own.
-    record.import_scopes.assign(facts.imports.size(), extract::kNone);
-    std::vector<std::uint32_t> open;
-    std::uint32_t next = 0;
-    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
-        const auto at = facts.imports.range[i].bytes.begin;
-        for (; next < facts.defs.size() && facts.defs.range[next].bytes.begin <= at; ++next) {
-            if (facts.defs.kind[next] == extract::DefKind::module) {
-                open.push_back(next);
-            }
-        }
-        while (!open.empty() && facts.defs.range[open.back()].bytes.end <= at) {
-            open.pop_back();
-        }
-        record.import_scopes[i] = open.empty() ? extract::kNone : open.back();
-    }
+    record.import_scopes = import_namespaces(record.surface());
 }
 
 void index_imports(Workspace& ws, FileRecord& rec) {
     const auto& facts = rec.surface();
     rec.wildcard_imports.clear();
+    rec.star_packages.clear();
     index_namespace_import_scopes(rec);
     std::vector<std::pair<Sid, std::uint32_t>> by_name;
     const auto& visible = facts.imports.bound_visible;
@@ -113,8 +98,13 @@ void index_imports(Workspace& ws, FileRecord& rec) {
         }
         if (res.wildcard) {
             rec.wildcard_imports.push_back(i);
+            if (const auto spec = facts.str(facts.imports.spec[i]);
+                rec.language == "kotlin" && spec.ends_with(".*")) {
+                rec.star_packages.push_back(ws.strings.intern(spec.substr(0, spec.size() - 2)));
+            }
         }
     }
+    std::ranges::sort(rec.star_packages);
     rec.imports_by_name = Index(std::move(by_name));
     rec.scoped_imports.index();
 }

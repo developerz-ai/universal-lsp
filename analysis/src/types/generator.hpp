@@ -16,44 +16,14 @@
 #include "analysis/types/infer.hpp"
 #include "analysis/types/rule_index.hpp"
 #include "checks.hpp"
+#include "walk_limits.hpp"
 
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
 
-#if defined(_MSC_VER) && !defined(__clang__)
-#include <intrin.h>
-#endif
-
 namespace ulsp::analysis::types::detail {
-
-inline constexpr int kMaxNodeDepth = 200;
-// Above what kMaxNodeDepth levels cost where frames are small (230 KiB, GCC
-// unoptimised), so the levels decide there as before; under what the smallest
-// thread stack leaves (512 KiB, macOS; 1 MiB, Windows).
-inline constexpr std::uintptr_t kMaxWalkStack = std::uintptr_t{256} * 1024;
-// How many aliases one name may lead through (`type A = B; type B = C; ...`):
-// counted in a loop, so the same on every compiler.
-inline constexpr std::size_t kMaxAliasHops = 200;
-
-/// Where the stack is now, as a number: the frame of the caller.
-inline std::uintptr_t stack_mark() noexcept {
-#if defined(_MSC_VER) && !defined(__clang__)
-    return reinterpret_cast<std::uintptr_t>(_AddressOfReturnAddress());
-#else
-    return reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0));
-#endif
-}
-
-// `expr` -> `call` -> `expr` costs two frames per tree node, with vectors and
-// strings live on them. At kMaxNodeDepth that chain segfaulted at depth ~110
-// on a 1 MiB Windows worker stack. 64 bounds the chain safely while staying
-// well past ordinary source nesting; other walks keep the 200-node budget.
-inline constexpr int kMaxExprDepth = 64;
-
-/// A node of this many children is read with a cursor (parse::kWideNode).
-inline constexpr std::uint32_t kWide = parse::kWideNode;
 
 /// The variable that is the type of `member` of `klass`.
 TermId slot(Solver& solver, Sym klass, Sym member, bool is_static);
@@ -140,6 +110,12 @@ private:
     /// A `declares` row: `value` read first; the names typed by `annotation`
     /// or not at all; with `body`, in force there only.
     void declares(TSNode n, const NodeRule& r, int depth);
+    /// A `declares` row with `present` (conditions.cpp): each name of `name`
+    /// has the `present` child after it, not null (Swift `if let a = x`).
+    void condition_bindings(TSNode n, const NodeRule& r, int depth);
+    /// A `declares` row with `alternatives` (C `#ifdef X`): an include guard read, else its
+    /// declarations unknown.
+    bool preprocessed(TSNode n, const NodeRule& r, int depth);
 
     /// assigned_names() of a block, read when a name of it is first asked for.
     struct Assigned {
@@ -190,6 +166,19 @@ private:
     /// The children of `n` of type `names` that a `binding` row reads: the
     /// declarators of a declaration, or none.
     std::vector<TSNode> declarators(TSNode n, const NodeRule& r);
+
+    /// One name of a declaration that holds several side by side.
+    struct Declarator {
+        TSNode whole{}; // the child in the `name` field
+        TSNode name{};  // what the rest of the `name` path selects in it
+        TSNode note{};
+        TSNode value{};
+    };
+
+    /// `let a = x, b: T = y` (Swift): `name` is a path through a field `n`
+    /// holds more than once; each starts a declarator, the annotation and
+    /// value after it its own. Fewer than two: none.
+    std::vector<Declarator> side_by_side(TSNode n, const NodeRule& r);
     /// `global`: a new name an assignment binds is a global, not a local.
     /// The type the target holds, with `agreeing_writes`; else kNoId.
     TermId bind_target(TSNode target, TermId value, TermId annotated, bool declare, bool global,
@@ -198,8 +187,14 @@ private:
     void named_function(TSNode n, const NodeRule& r, int depth);
     TermId function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result,
                     bool method = false);
-    /// Declares the parameters; returns how many arguments they take.
-    Arity parameters(TSNode list, std::vector<TermId>& out, int depth);
+    /// Declares the parameters; returns how many arguments they take. With
+    /// `own`, they are the children of that node type of `list` (the function
+    /// itself, Swift's), the rest of it no parameter.
+    Arity parameters(TSNode list, std::vector<TermId>& out, int depth, std::string_view own = {});
+    /// The node holding a function's parameters, and, when they are its own
+    /// children (`parameters` names the node type a `parameter` row
+    /// describes), that node type.
+    std::pair<TSNode, std::string_view> parameter_list(TSNode n, const NodeRule& r);
     /// One `class_member` read through a wrapper no row describes (Python's
     /// `decorated_definition`): a decorator may change it, so it is unknown.
     bool wrapped_member(TSNode m, Sym klass, TermId self, int depth);
@@ -257,6 +252,8 @@ private:
     TermId value(TSNode n, int depth);
     TermId sequence(TSNode n, const NodeRule& r, int depth);
     TermId branch(TSNode n, const NodeRule& r, int depth);
+    /// Its labels as members of the selector's type (switches.cpp).
+    TermId switch_(TSNode n, const NodeRule& r, int depth);
     /// The one type all of `values` have.
     TermId agreed(std::span<const TermId> values, TSNode at, std::string_view rule);
     TermId open_slot();
@@ -348,7 +345,37 @@ private:
     /// Every argument is one a row describes (no spread, no keyword).
     bool plain(std::span<const TSNode> args) const;
     std::string_view text(TSNode n) const;
+    /// What `name` (a field or a path) selects; a C declarator there, the
+    /// name inside it.
     TSNode field(TSNode n, const std::string& name) const;
+    /// What `name` selects, a declarator itself.
+    TSNode raw_field(TSNode n, const std::string& name) const;
+
+    // declarators.cpp: C's `*p`, `p[3]`, `(*p)(int)` around a name.
+    /// The name `d` declares, through every declarator row around it.
+    TSNode named_by(TSNode d) const;
+
+    struct Declared {
+        TSNode name{};
+        /// What the name has: the declaration's type, made what `d` says.
+        TermId type = kNoId;
+        TSNode value{};
+        /// The innermost function declarator's parameters (`f` in `int
+        /// (*f(void))(int)`), and the type it gives; null, kNoId: none.
+        TSNode parameters{};
+        TermId result = kNoId;
+        bool function = false; // not a variable holding one, `(*cb)(void)`
+    };
+
+    /// `d` read down to its name, `type` made into what that name has.
+    Declared declared(TSNode d, TermId type);
+    /// Every name a C declaration declares, each with its own type and value;
+    /// a prototype's name a function, its definition type what it returns.
+    void declarations(TSNode n, const NodeRule& r, int depth);
+    /// Every member a C field declaration declares (`int x, *next;`).
+    void declarator_members(TSNode m, const NodeRule& r, Sym klass, int depth);
+    /// `d` makes no array or function of the type: `*p`, `(p)`.
+    bool only_pointers(TSNode d) const;
     std::vector<TSNode> named(TSNode n);
 
     /// A child, with the field it is in (nullptr: none).

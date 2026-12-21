@@ -85,9 +85,15 @@ ref import res @11:24-11:27
 ref read require @11:32-11:39
 ref call helper @16:36-16:42 in=rest
 ref read Base @25:5-25:9 in=Base
+ref write count @25:10-25:15 in=Base recv=Base
+ref write repo @29:10-29:14 in=Base recv=this
+ref read #secret @33:17-33:24 in=Base.secret recv=this
+ref write #secret @37:10-37:17 in=Base.secret recv=this
 ref instantiate this @41:16-41:20 in=Base.create
+ref read repo @53:17-53:21 in=Base.rows recv=this
 ref call all @53:22-53:25 in=Base.rows recv=repo
 ref inherit Base @57:37-57:41 in=Square
+ref read side @59:18-59:22 in=Square.area recv=this
 ref call flat @68:17-68:21 in=total recv=shapes
 ref call reduce @68:24-68:30 in=total recv=?
 ref call add @68:43-68:46 in=total
@@ -100,13 +106,18 @@ ref read JSON @73:10-73:14 in=load.named
 ref call parse @73:15-73:20 in=load.named recv=JSON
 ref read fs @73:21-73:23 in=load.named
 ref call readFileSync @73:24-73:36 in=load.named recv=fs
+ref write name @81:8-81:12 in=Legacy recv=this
 ref read Legacy @84:1-84:7 in=greet
+ref read prototype @84:8-84:17 in=greet recv=Legacy
+ref read name @85:23-85:27 in=greet recv=this
 ref read Legacy @88:1-88:7 in=create
 ref instantiate Legacy @88:31-88:37 in=create
 ref read module @100:1-100:7
+ref write exports @100:8-100:15 recv=module
 ref read total @100:20-100:25
 ref read Legacy @100:27-100:33
 ref read module @101:1-101:7 in=extra
+ref read exports @101:8-101:15 in=extra recv=module
 ref read exports @102:1-102:8 in=other
 ref call res @102:23-102:26 in=other
 ref call join @102:27-102:31 in=other
@@ -130,9 +141,14 @@ import "./lazy.js" @90:20-90:39
 constructs.js -reads[resolved]-> constructs.js:Legacy
 constructs.js -reads[resolved]-> constructs.js:total
 constructs.js:Base -reads[resolved]-> constructs.js:Base
+constructs.js:Base -writes[resolved]-> constructs.js:Base.count
+constructs.js:Base.secret -reads[resolved]-> constructs.js:Base.#secret
+constructs.js:Base.secret -writes[resolved]-> constructs.js:Base.#secret
+constructs.js:Legacy -writes_candidate[heuristic of 1]-> constructs.js:Base.name
 constructs.js:Square -extends[resolved]-> constructs.js:Base
 constructs.js:create -reads[resolved]-> constructs.js:Legacy
 constructs.js:greet -reads[resolved]-> constructs.js:Legacy
+constructs.js:greet -reads_candidate[heuristic of 1]-> constructs.js:Base.name
 constructs.js:iife -writes[resolved]-> constructs.js:hoisted
 constructs.js:others -reads[resolved]-> constructs.js:object
 constructs.js:total -calls[resolved]-> constructs.js:total.add

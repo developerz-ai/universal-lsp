@@ -6,7 +6,6 @@
 // keywords and snippets — or the grammar's keyword tokens when the plugin
 // declares none; either list narrowed to what the grammar accepts at the
 // cursor, syntax.cpp).
-#include "analysis/official_languages.hpp"
 #include "analysis/parse/children.hpp"
 #include "engine/index/queries.hpp"
 #include "lsp/features.hpp"
@@ -114,7 +113,7 @@ rpc::MutVal hover(Service& service, rpc::RequestContext& context, const ViewPtr&
     // Tier 3: the type at the cursor, when the rules prove one.
     std::optional<analysis::types::TypeAt> typed;
     if (const auto types = infer_types(*view, context.stop())) {
-        typed = types->at(offset);
+        typed = types->at(offset, view->text());
     }
     const std::string_view doc_language =
         view->language() == nullptr ? std::string_view{} : view->language()->id();
@@ -301,13 +300,6 @@ std::int64_t completion_kind(DefKind kind) noexcept {
     return 1;
 }
 
-/// The `completion` table of the language's plugin.
-const plugin::CompletionRules& completion_rules(std::string_view language) {
-    static const plugin::CompletionRules none;
-    const auto* row = analysis::find_official_row(language);
-    return row == nullptr ? none : analysis::official_language(*row).completion;
-}
-
 bool starts_with_folded(std::string_view label, std::string_view prefix) {
     if (prefix.size() > label.size()) {
         return false;
@@ -420,7 +412,7 @@ rpc::MutVal completion(Service& service, rpc::RequestContext& context, const Vie
             }
         }
     }
-    const plugin::CompletionRules& rules = completion_rules(view->language()->id());
+    const plugin::CompletionRules& rules = view->language()->completion();
     // Only the keywords the grammar accepts here, where the tree can say.
     const auto here =
         keywords_accepted_at(*view->language(), ts_tree_root_node(tree.get()), text, begin);

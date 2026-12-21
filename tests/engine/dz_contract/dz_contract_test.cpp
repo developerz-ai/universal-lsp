@@ -89,7 +89,8 @@ TEST_F(DzContract, Item6SnapshotUnderALiveWriterThenFastSyncAnotherSha) {
             for (int i = 0; !stop.stop_requested(); ++i) {
                 spit(repo() / "src/churn.ts", "export const n" + std::to_string(i) + " = 1;\n");
                 indexer::IndexOptions o;
-                o.registry = &analysis::parse::LanguageRegistry::builtin();
+                o.registry =
+                    analysis::parse::borrowed(analysis::parse::LanguageRegistry::builtin());
                 o.pool = &pool;
                 o.clock = &clock;
                 o.cache_dir = cache_dir();

@@ -129,6 +129,8 @@
 (assignment
   target: (directly_assignable_expression
     (simple_identifier) @name (#not-eq? @name "_"))) @reference.write
+; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
+(assignment target: (directly_assignable_expression (simple_identifier) @reference.local))
 (assignment
   target: (directly_assignable_expression
     (navigation_expression

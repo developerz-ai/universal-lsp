@@ -29,6 +29,7 @@ add_library(ulsp_analysis STATIC
     src/extract/route_routers.cpp
     src/extract/routes.cpp
     src/extract/collector_routes.cpp
+    src/extract/csharp_records.cpp
     src/extract/def_attributes.cpp
     src/extract/facts_cache.cpp
     src/extract/facts_dump.cpp
@@ -58,6 +59,7 @@ add_library(ulsp_analysis STATIC
     src/parse/injections.cpp
     src/parse/interactive_tree.cpp
     src/parse/language_registry.cpp
+    src/parse/plugin_languages.cpp
     src/parse/leading_runs.cpp
     src/parse/locals.cpp
     src/parse/lua_pattern.cpp
@@ -85,12 +87,14 @@ add_library(ulsp_analysis STATIC
     src/resolve/imports.cpp
     src/resolve/imports_csharp.cpp
     src/resolve/imports_jvm_php.cpp
+    src/resolve/variable_receivers.cpp
     src/resolve/imports_elixir.cpp
     src/resolve/imports_native.cpp
     src/resolve/imports_swift.cpp
     src/resolve/invalidation.cpp
     src/resolve/keyword_args.cpp
     src/resolve/kotlin_members.cpp
+    src/resolve/extensions.cpp
     src/resolve/lookup.cpp
     src/resolve/paths.cpp
     src/resolve/project_config.cpp
@@ -126,8 +130,10 @@ add_library(ulsp_analysis STATIC
     src/types/annotations.cpp
     src/types/bindings.cpp
     src/types/calls.cpp
+    src/types/conditions.cpp
     src/types/conflicts.cpp
     src/types/declarations.cpp
+    src/types/declarators.cpp
     src/types/diagnostics.cpp
     src/types/expressions.cpp
     src/types/extensions.cpp
@@ -146,6 +152,7 @@ add_library(ulsp_analysis STATIC
     src/types/rules.cpp
     src/types/self_calls.cpp
     src/types/solver.cpp
+    src/types/switches.cpp
     src/types/term.cpp
     src/types/values.cpp
     src/types/wakeup.cpp)

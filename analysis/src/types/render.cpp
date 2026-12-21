@@ -4,6 +4,7 @@
 #include "analysis/types/infer.hpp"
 
 #include <algorithm>
+#include <optional>
 
 namespace ulsp::analysis::types {
 namespace {
@@ -23,6 +24,15 @@ struct Spelling {
     std::string_view arguments_open, arguments_close;
     /// After a type that may be null; empty: spelled like any union.
     std::string_view optional = "";
+    /// A function's result before its parameters, `function_result` after
+    /// them (C `Store (char)`).
+    bool result_first = false;
+    /// A function hovered at its name, the way the language declares one:
+    /// the keyword before the name (`func `) and what stands between its
+    /// parameters and its result (`) -> `); without the keyword, the result
+    /// comes first (`Store find(String)`). Both empty: spelled as a type.
+    std::string_view named_open = "";
+    std::string_view named_result = "";
 };
 
 constexpr Spelling spelling(Style style) {
@@ -37,17 +47,21 @@ constexpr Spelling spelling(Style style) {
         // RBS's "any arguments": a method's parameters have no type here.
         return {"singleton(", ")", "(?", ") -> ", "", "", "[", "]"};
     case Style::go:
-        return {"", "", "func(", ") ", "[]", "", "[", "]"};
+        return {"", "", "func(", ") ", "[]", "", "[", "]", "", false, "func ", ") "};
     case Style::java:
-        return {"Class<", ">", "(", ") -> ", "", "[]", "<", ">"};
+        return {"Class<", ">", "(", ") -> ", "", "[]", "<", ">", "", false, "", ")"};
     case Style::rust:
-        return {"", "", "fn(", ") -> ", "", "", "<", ">"};
+        return {"", "", "fn(", ") -> ", "", "", "<", ">", "", false, "fn ", ") -> "};
     case Style::csharp:
-        return {"", "", "(", ") => ", "", "[]", "<", ">", "?"};
+        return {"", "", "(", ") => ", "", "[]", "<", ">", "?", false, "", ")"};
     case Style::kotlin:
-        return {"", "", "(", ") -> ", "", "", "<", ">", "?"};
+        return {"", "", "(", ") -> ", "", "", "<", ">", "?", false, "fun ", "): "};
     case Style::php:
         return {"", "", "(", ") -> ", "", "", "<", ">"};
+    case Style::swift:
+        return {"", ".Type", "(", ") -> ", "[", "]", "<", ">", "?", false, "func ", ") -> "};
+    case Style::c:
+        return {"", "", "(", ")", "", "[]", "<", ">", "", true, "", ")"};
     }
     return {};
 }
@@ -62,6 +76,33 @@ public:
     std::string render(TermId type) {
         auto out = spell(type, 0);
         return exhausted_ ? "…" : std::move(out);
+    }
+
+    /// `type`, a function, as the declaration of `name`, a method of
+    /// `receiver` when that is known (Go `func (Repo) Find(string) Store`).
+    std::optional<std::string> declared(TermId type, std::string_view name, TermId receiver) {
+        type = store_.shallow_const(type);
+        if (how_.named_result.empty() || store_.term(type).kind != TermKind::function ||
+            !consume(name.size())) {
+            return std::nullopt;
+        }
+        const auto args = store_.args(type);
+        std::string params;
+        for (std::size_t i = 0; i + 1 < args.size() && !exhausted_; ++i) {
+            params += (i == 0 ? "" : ", ") + spell(args[i], 1);
+        }
+        const auto result = spell(args.back(), 1);
+        std::string out;
+        if (how_.named_open.empty()) {
+            out = result + " " + std::string(name) + "(" + params + std::string(how_.named_result);
+        } else {
+            out = std::string(how_.named_open);
+            if (receiver != kNoId && how_.named_open == "func ") { // Go: the receiver first
+                out += "(" + spell(receiver, 1) + ") ";
+            }
+            out += std::string(name) + "(" + params + std::string(how_.named_result) + result;
+        }
+        return exhausted_ ? std::nullopt : std::optional{std::move(out)};
     }
 
 private:
@@ -107,6 +148,10 @@ private:
             std::string out(how_.function_open);
             for (std::size_t i = 0; i + 1 < args.size() && !exhausted_ && !ruby_; ++i) {
                 out += (i == 0 ? "" : ", ") + spell(args[i], depth + 1);
+            }
+            if (how_.result_first) {
+                return spell(args.back(), depth + 1) + " " + out +
+                       std::string(how_.function_result);
             }
             return out + std::string(how_.function_result) + spell(args.back(), depth + 1);
         }
@@ -226,6 +271,24 @@ bool FileTypes::known(TermId type) const {
     const auto kind = store_.term(store_.shallow_const(type)).kind;
     return kind != TermKind::unknown && kind != TermKind::var && kind != TermKind::external &&
            kind != TermKind::foreign;
+}
+
+std::string FileTypes::render_at(const Site& site, std::string_view source) const {
+    const auto b = site.span.begin;
+    const auto e = std::min<std::size_t>(site.span.end, source.size());
+    if (b < e && !exhausted()) {
+        TermId receiver = kNoId; // the object a member is read of, where it is known
+        for (const auto& s : sites_) {
+            if (s.span == site.span && s.kind == SiteKind::receiver && known(s.type)) {
+                receiver = s.type;
+            }
+        }
+        if (auto out = Renderer(store_, solver_, rules_)
+                           .declared(site.type, source.substr(b, e - b), receiver)) {
+            return *std::move(out);
+        }
+    }
+    return render(site.type);
 }
 
 std::string FileTypes::render(TermId type) const {

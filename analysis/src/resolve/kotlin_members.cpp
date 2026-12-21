@@ -20,8 +20,8 @@ bool class_like(DefKind kind) {
 
 } // namespace
 
-Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view member,
-                                        RefContext context, std::uint32_t enclosing) {
+Outcome Lookup::nested_type_member(std::string_view type, std::string_view member,
+                                   RefContext context, std::uint32_t enclosing) {
     const auto first_dot = type.find('.');
     const auto first = type.substr(0, first_dot);
     const auto lexical = by_name(first, RefContext::type, enclosing);
@@ -46,6 +46,15 @@ Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view 
             result.kind = Outcome::Kind::parked;
         }
         return result;
+    }
+    return {};
+}
+
+Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view member,
+                                        RefContext context, std::uint32_t enclosing) {
+    if (auto o = nested_type_member(type, member, context, enclosing);
+        o.kind != Outcome::Kind::none) {
+        return o;
     }
     // Use the same source-root search and declaration check as Kotlin imports.
     // A qualified annotation cannot be satisfied by the bound short name.
@@ -118,6 +127,9 @@ bool Lookup::kotlin_extensions(std::string_view type, std::uint32_t enclosing,
             any = true;
             if (out == nullptr) {
                 return true;
+            }
+            if (std::ranges::find(*out, e) != out->end()) {
+                continue; // of the class's member table already (receiver_members)
             }
             out->push_back(e);
             if (out->size() >= full) {

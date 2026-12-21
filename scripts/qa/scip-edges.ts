@@ -22,133 +22,20 @@
  * scip-cxx.ts), which `raw` counts wrong, and reports their number. Pure.
  */
 import { type CxxEdge, CxxRules, isCxx } from './scip-cxx.ts';
-import type { Encoding, ScipIndex } from './scip-decode.ts';
 import { symbolKind } from './scip-score.ts';
+import {
+  type Graph,
+  type GraphEdge,
+  type GraphNode,
+  names,
+  push,
+  type ScipText,
+  shortName,
+} from './scip-text.ts';
+import { localMember } from './scip-ts.ts';
 
-const DEFINITION = 0x1;
 /** Structure, history and test synthesis: not references SCIP could confirm. */
 const NOT_REFERENCES = new Set(['contains', 'co_changes', 'defines', 'imports', 'tests']);
-
-export interface GraphNode {
-  id: number;
-  kind: string;
-  name: string;
-  path: string;
-  /** 1-based; 0 for a file node. */
-  line: number;
-  end_line: number;
-}
-export interface GraphEdge {
-  from: number;
-  to: number;
-  kind: string;
-  provenance: string;
-  certain: boolean;
-}
-export interface Graph {
-  nodes: Map<number, GraphNode>;
-  edges: GraphEdge[];
-}
-
-export function parseGraph(jsonl: string): Graph {
-  const graph: Graph = { nodes: new Map(), edges: [] };
-  for (const line of jsonl.split('\n')) {
-    if (!line) continue;
-    const row = JSON.parse(line) as { type: string };
-    if (row.type === 'node') {
-      const node = row as unknown as GraphNode;
-      graph.nodes.set(node.id, node);
-    } else if (row.type === 'edge') graph.edges.push(row as unknown as GraphEdge);
-  }
-  return graph;
-}
-
-export interface Occ {
-  path: string;
-  line: number;
-  symbol: string;
-  def: boolean;
-  /** The source from the occurrence's start to the end of its line. */
-  rest: string;
-  /** The source SCIP's range covers, as far as the end of its first line. */
-  text: string;
-}
-
-/** The SCIP index as occurrences with their text. Locals are scoped to their file. */
-export class ScipText {
-  /** Each document's occurrences by line. */
-  readonly byPath = new Map<string, Occ[]>();
-  readonly defs = new Map<string, Occ[]>();
-  private readonly defsAt = new Map<string, Occ[]>();
-  private readonly split = new Map<string, string[]>();
-
-  constructor(
-    idx: ScipIndex,
-    encoding: Encoding,
-    private readonly source: ReadonlyMap<string, string>,
-  ) {
-    for (const d of idx.documents) {
-      const lines = this.lines(d.path);
-      const occs = d.occurrences
-        .map((o) => {
-          const line = lines[o.line] ?? '';
-          return {
-            path: d.path,
-            line: o.line,
-            symbol: o.symbol.startsWith('local ') ? `${d.path} ${o.symbol}` : o.symbol,
-            def: (o.roles & DEFINITION) !== 0,
-            rest: slice(line, encoding, o.character),
-            text: slice(line, encoding, o.character, o.end ?? undefined),
-          };
-        })
-        .sort((a, b) => a.line - b.line);
-      this.byPath.set(d.path, occs);
-      for (const o of occs) {
-        if (!o.def) continue;
-        push(this.defs, o.symbol, o);
-        push(this.defsAt, `${o.path}:${o.line}`, o);
-      }
-    }
-  }
-
-  lines(path: string): string[] {
-    let lines = this.split.get(path);
-    if (!lines) {
-      lines = (this.source.get(path) ?? '').split('\n');
-      this.split.set(path, lines);
-    }
-    return lines;
-  }
-
-  /** The symbols SCIP defines at `node`'s name. */
-  symbolsOf(node: GraphNode): Set<string> {
-    const here = this.defsAt.get(`${node.path}:${node.line - 1}`) ?? [];
-    return new Set(here.filter((o) => names(o, shortName(node.name))).map((o) => o.symbol));
-  }
-
-  /** Every occurrence inside `node`'s lines; the whole file for a file node. */
-  inside(node: GraphNode): Occ[] {
-    const all = this.byPath.get(node.path) ?? [];
-    if (node.kind === 'file') return all;
-    return all.slice(firstAt(all, node.line - 1), firstAt(all, node.end_line));
-  }
-
-  onLine(path: string, line: number): Occ[] {
-    const all = this.byPath.get(path) ?? [];
-    return all.slice(firstAt(all, line), firstAt(all, line + 1));
-  }
-}
-
-/** The index of the first of `occs` (sorted) on `line` or later. */
-function firstAt(occs: readonly Occ[], line: number): number {
-  let [low, high] = [0, occs.length];
-  while (low < high) {
-    const mid = (low + high) >> 1;
-    if ((occs[mid] as Occ).line < line) low = mid + 1;
-    else high = mid;
-  }
-  return low;
-}
 
 /** Where `name` is written in `node` on a line SCIP recorded something else on. */
 function noAnswerAt(scip: ScipText, node: GraphNode, name: string): string | null {
@@ -164,34 +51,6 @@ function noAnswerAt(scip: ScipText, node: GraphNode, name: string): string | nul
   return line === undefined ? null : `${node.path}:${line + 1}`;
 }
 
-function push<V>(map: Map<string, V[]>, key: string, value: V): void {
-  const list = map.get(key);
-  if (list) list.push(value);
-  else map.set(key, [value]);
-}
-
-function slice(line: string, encoding: Encoding, start: number, end?: number): string {
-  if (encoding === 'utf-8') return Buffer.from(line).subarray(start, end).toString();
-  return encoding === 'utf-16' ? line.slice(start, end) : [...line].slice(start, end).join('');
-}
-
-/** `A::b`, `A.b` and `A#b` are all `b`. */
-export const shortName = (name: string) => name.split(/::|[.#]/).findLast((p) => p) ?? name;
-
-/**
- * Whether the occurrence spells `name`, sigils (`@x`, `:x`, `#x`, quotes) aside, and all
- * of it: Ruby's `ready?` is not `ready`, while TypeScript's optional `ready?` is, and only
- * the range tells them apart. A range may also cover less than the name (the `~` of a C++
- * destructor) or more (`@env = env`), so it is not compared whole.
- */
-function names(o: Occ, name: string): boolean {
-  const sigils = /^[@:#$'"`]+/;
-  const want = name.replace(/^[@:#$]+/, '');
-  const rest = o.rest.replace(sigils, '');
-  if (!rest.startsWith(want) || /^[\p{L}\p{N}_$]/u.test(rest.slice(want.length))) return false;
-  return !/^[?!=]/.test(o.text.replace(sigils, '').slice(want.length));
-}
-
 /** The symbol a constructor belongs to (`…/C#`), or null. */
 const constructed = (symbol: string) => /^(.*#)`<constructor>`\(\+?\d*\)\.$/.exec(symbol)?.[1];
 
@@ -199,6 +58,46 @@ const constructed = (symbol: string) => /^(.*#)`<constructor>`\(\+?\d*\)\.$/.exe
 function instanceMethod(symbol: string): string | null {
   const own = /^(.*)`<Class:([^`>]+)>`#([^#]+)$/.exec(symbol);
   return own && `${own[1]}${own[2]}#${own[3]}`;
+}
+
+/** `[class, name]` of an instance variable's symbol (`…C#\`@x\`.`), or null. */
+const ivar = (symbol: string) => /^(.*#)`(@[^`]+)`\.$/.exec(symbol)?.slice(1, 3) ?? null;
+
+/**
+ * The class `cls` (`…C#`) inherits from: the reference SCIP records at the last name of
+ * the constant path after its `<`. `< Rack::Response` records `Rack#` then
+ * `Rack#Response#`; the class is the one at `Response`. The path must be the whole
+ * expression, up to `;`, a comment or the line's end: any other (`< Struct.new(:a)`,
+ * `< Base && Other`, `< Factory[0]`) names no class here.
+ */
+function superclassOf(scip: ScipText, cls: string): string | null {
+  const def = scip.defs.get(cls)?.[0];
+  const line = def && scip.lines(def.path)[def.line];
+  const path =
+    line && /^\s*class\s[^<]*<\s*((?:::)?(?:[A-Z]\w*::)*)([A-Z]\w*)(?=\s*(?:[;#]|$))/.exec(line);
+  if (!def || !line || !path) return null;
+  // Where the last name starts, as `rest` (the line from the occurrence on) measures it.
+  const last = line.length - (path.index + path[0].length - (path[2] as string).length);
+  return (
+    scip
+      .onLine(def.path, def.line)
+      .find((o) => !o.def && o.symbol.endsWith('#') && o.rest.length === last)?.symbol ?? null
+  );
+}
+
+/**
+ * Whether the `@x` SCIP files under the reading class `cls`, which SCIP declares nowhere,
+ * is the `@x` of a class `cls` inherits from: one variable of the object, two names.
+ */
+function inheritedIvar(scip: ScipText, read: string, target: ReadonlySet<string>): boolean {
+  const [cls, name] = ivar(read) ?? [];
+  if (!cls || scip.defs.has(read)) return false;
+  const seen = new Set<string>();
+  for (let up = superclassOf(scip, cls); up && !seen.has(up); up = superclassOf(scip, up)) {
+    seen.add(up);
+    if (target.has(`${up}\`${name}\`.`)) return true;
+  }
+  return false;
 }
 
 /** One edge, as the rules below see it. */
@@ -262,6 +161,15 @@ export const ADJUSTMENTS = {
             ?.some((d) => /^\s*module_function\s+:/.test(scip.lines(d.path)[d.line] ?? '')),
       ),
   },
+  inherited_ivar: {
+    rule: "Ruby: SCIP files an inherited `@x` under the class that reads it, ulsp under the superclass's assignment",
+    accepts: ({ target, refs, scip }: Judged) =>
+      refs.some((r) => inheritedIvar(scip, r.symbol, target)),
+  },
+  local_member: {
+    rule: 'TypeScript: SCIP keeps a member of a type literal local to its file, so another file reads it as a local it never defines',
+    accepts: localMember,
+  },
   own_class: {
     rule: "C++: a class's own name inside its body, where SCIP records nothing",
     accepts: (e: Judged) => isCxx(e.target) && e.cxx.ownClass(e),
@@ -314,7 +222,10 @@ const scoreOf = (right: number, judged: number): EdgeScore => ({
 
 /** What SCIP says the target's name means in the source, for a wrong edge. */
 function wrongEdge(scip: ScipText, e: GraphEdge, from: GraphNode, to: GraphNode): WrongEdge {
-  const same = scip.inside(from).filter((o) => names(o, shortName(to.name)));
+  // The source's own definition (`def call` for a call to another `call`) and a write of
+  // the target say nothing about what the name means where the edge was read.
+  const own = new Set([...scip.symbolsOf(from), ...scip.symbolsOf(to)]);
+  const same = scip.inside(from).filter((o) => names(o, shortName(to.name)) && !own.has(o.symbol));
   const seen = same.find((o) => !o.def) ?? same[0];
   const def = seen && scip.defs.get(seen.symbol)?.[0];
   const means = !seen
@@ -342,6 +253,8 @@ export function scoreEdges(
   const adjustments: Record<Adjustment, number> = {
     constructor: 0,
     module_function: 0,
+    inherited_ivar: 0,
+    local_member: 0,
     own_class: 0,
     using: 0,
     impl: 0,

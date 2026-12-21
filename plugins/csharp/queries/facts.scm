@@ -8,6 +8,25 @@
 (using_directive
   name: (identifier) @import.name
   "=" [(identifier) (qualified_name) (alias_qualified_name)] @import.source) @import
+; `global using Shop;` holds in every file of the project.
+(using_directive "global") @import.project
+
+; An extension method, `static void Shout(this Store s)`, is called on a Store.
+; Its receiver is the one name of a method that is not generic (`Store`,
+; `Store?`); any other (`this T t`, `this Shop.Store s`) no one name spells.
+(method_declaration
+  !type_parameters
+  name: (identifier) @name
+  parameters: (parameter_list
+    .
+    (parameter
+      (modifier) @_this (#eq? @_this "this")
+      type: [(identifier) @receiver (nullable_type type: (identifier) @receiver)]))) @definition.method
+(method_declaration
+  name: (identifier) @name
+  parameters: (parameter_list
+    .
+    (parameter (modifier) @_this (#eq? @_this "this")))) @definition.method @receiver.unnamed
 
 ; xUnit / NUnit / MSTest: an attributed method is a test.
 (method_declaration
@@ -80,6 +99,86 @@
 ; `x is User` parses as a constant pattern; only a type of that name matches.
 (constant_pattern (identifier) @name) @reference.type
 (as_expression right: (identifier) @name) @reference.type
+
+; Member reads: `item.Id`, `Item.Limit`, `this.Id`, `maybe?.Next`, `nameof(item.Name)`,
+; and writes: `item.Id = 1`. A call of the name is the more specific reference.
+(member_access_expression name: (identifier) @name) @reference.read
+(member_binding_expression name: (identifier) @name) @reference.read
+(assignment_expression left: (member_access_expression name: (identifier) @name)) @reference.write
+; A bare name no parameter or local declares: `Id` in a method of its class.
+; A namespace's (`using System.Linq;`, `Shop.Catalog.Item`) is no value.
+((identifier) @name @reference.read
+  (#is-not? local)
+  (#not-has-ancestor? @name qualified_name using_directive type_parameter_list))
+
+; `new Item { Id = 1 }` writes Item's `Id`, `item with { Id = 1 }` item's. A
+; nested initializer (`Customer = { Name = x }`, `Lines = { a }`) sets nothing:
+; it reads the member and writes or adds into what it holds.
+(object_creation_expression
+  type: [(identifier) (qualified_name)] @qualifier
+  initializer: (initializer_expression
+    (assignment_expression
+      left: (identifier) @name
+      right: (_) @_value (#not-match? @_value "^[{]")))) @reference.write
+(object_creation_expression
+  type: [(identifier) (qualified_name)] @qualifier
+  initializer: (initializer_expression
+    (assignment_expression
+      left: (identifier) @name
+      right: (initializer_expression)))) @reference.read
+(object_creation_expression
+  type: (generic_name . (identifier) @qualifier)
+  initializer: (initializer_expression
+    (assignment_expression
+      left: (identifier) @name
+      right: (_) @_value (#not-match? @_value "^[{]")))) @reference.write
+(object_creation_expression
+  type: (generic_name . (identifier) @qualifier)
+  initializer: (initializer_expression
+    (assignment_expression
+      left: (identifier) @name
+      right: (initializer_expression)))) @reference.read
+(with_expression
+  . (_) @qualifier
+  (with_initializer . (identifier) @name)) @reference.write
+; Whose member no name says: `new() { Id = 1 }`, `Customer = { Name = x }`.
+(implicit_object_creation_expression
+  (initializer_expression
+    (assignment_expression
+      left: (identifier) @name
+      right: (_) @_value (#not-match? @_value "^[{]"))) @qualifier) @reference.write
+(implicit_object_creation_expression
+  (initializer_expression
+    (assignment_expression
+      left: (identifier) @name
+      right: (initializer_expression))) @qualifier) @reference.read
+(assignment_expression
+  right: (initializer_expression
+    (assignment_expression
+      left: (identifier) @name
+      right: (_) @_value (#not-match? @_value "^[{]"))) @qualifier) @reference.write
+(assignment_expression
+  right: (initializer_expression
+    (assignment_expression
+      left: (identifier) @name
+      right: (initializer_expression))) @qualifier) @reference.read
+; `item is Item { Id: 1 }` reads Item's `Id`; `item is { Id: 1 }` someone's.
+(recursive_pattern
+  type: (_) @qualifier
+  (property_pattern_clause (subpattern . (identifier) @name))) @reference.read
+(recursive_pattern
+  !type
+  (property_pattern_clause (subpattern . (identifier) @name)) @qualifier) @reference.read
+
+; Names that are no member's use: a named argument or tuple element, an
+; anonymous object's member, a label, a finalizer's `~Base`.
+(argument name: (identifier) @reference.skip)
+(tuple_element name: (identifier) @reference.skip)
+(tuple_expression (argument name: (identifier) @reference.skip))
+(anonymous_object_creation_expression (identifier) @reference.skip . "=")
+(labeled_statement . (identifier) @reference.skip)
+(goto_statement (identifier) @reference.skip)
+(destructor_declaration name: (identifier) @reference.skip)
 
 ; `side = this.side;` with a parameter or local `side` writes that, not the field.
 (assignment_expression left: (identifier) @reference.local)

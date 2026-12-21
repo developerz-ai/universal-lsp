@@ -61,7 +61,7 @@ render::Frame unfinished(const WriteRequest& request, const std::vector<std::str
 
 render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     const auto& snap = *env.snap;
-    const auto& registry = analysis::parse::LanguageRegistry::builtin();
+    const auto& registry = snap.languages();
     render::Frame f;
     std::string diff;
     std::vector<std::string> paths;

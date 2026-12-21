@@ -181,6 +181,9 @@ const FULL_GATE_PATHS = [
   'CMakePresets.json',
   'cmake/',
   'tests/CMakeLists.txt',
+  // Helpers any suite may include (tests/CMakeLists.txt puts them on every one's path),
+  // some with per-platform code: the whole suite, on every platform.
+  'tests/support/',
   '.github/workflows/ci.yml',
   // Third-party code is compiled into several subsystems (cmake/ThirdParty.cmake); a pin
   // bump is a build change of unknown reach.

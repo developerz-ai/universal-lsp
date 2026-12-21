@@ -155,7 +155,8 @@ TEST_F(DamagedCacheTest, AnOverlayBaseIsDroppedWithIt) {
 TEST_F(DamagedCacheTest, AnApplyThatThrowsLeavesTheLiveIndexAsItWas) {
     auto index = open();
     const auto records = index->settle().snapshot;
-    indexer::LiveIndex live(repo().string());
+    indexer::LiveIndex live(
+        repo().string(), analysis::parse::borrowed(analysis::parse::LanguageRegistry::builtin()));
     std::vector<std::shared_ptr<indexer::FileRecord>> all;
     for (const auto& record : records->files()) {
         all.push_back(std::make_shared<indexer::FileRecord>(*record));

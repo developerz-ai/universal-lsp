@@ -17,7 +17,7 @@ using test::targets_in;
 
 /// The call edges out of main.cpp's `run`, "target provenance" each.
 std::vector<std::string> calls(const Files& files, const std::string& from = "main.cpp:run") {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     std::vector<std::string> out;
     for (const auto& e : g.dump_edges()) {
@@ -248,7 +248,7 @@ TEST(CppOverloads, AHeadersOtherOverloadIsNotThisFilesDefinition) {
 
 // A default argument changes no name: only what the function takes.
 TEST(CppOverloads, ADefaultAddedInAHeaderReachesItsCallers) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"f.hpp", "#pragma once\nvoid f(int, int);\n"},
                    {"main.cpp", "#include \"f.hpp\"\nvoid run() { f(1); }\n"}});
     const std::string certain_edge = "main.cpp:run -calls[resolved]-> f.hpp:f";

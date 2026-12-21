@@ -161,6 +161,10 @@ private:
     Outcome imported(Sid name, std::string_view text, extract::RefContext context,
                      std::uint32_t enclosing);
     bool java_static_import_visible(SymRef member) const;
+    /// variable_receivers.cpp, Java and Kotlin: a variable named `text` may be in scope at
+    /// `enclosing` beside this file's own bindings (an inherited field, a Java static
+    /// import): the name is read as it, never as a class of that name.
+    bool variable_named(std::string_view text, std::uint32_t enclosing);
     std::vector<SymRef> java_static_members(std::span<const FileId> files, std::string_view type,
                                             std::string_view name, extract::RefContext context);
     Outcome same_module(Sid name, extract::RefContext context);
@@ -255,12 +259,37 @@ private:
     /// `receiver::name` in C++.
     Outcome cpp_path(std::string_view receiver, std::string_view name, extract::RefContext context,
                      std::uint32_t enclosing);
+    /// `Outer.Inner` whose first name this file resolves: `member` of the nested type
+    /// (parked when the path or the member is not there); none when `Outer` is unresolved.
+    Outcome nested_type_member(std::string_view type, std::string_view member,
+                               extract::RefContext context, std::uint32_t enclosing);
     Outcome kotlin_qualified_member(std::string_view type, std::string_view member,
                                     extract::RefContext context, std::uint32_t enclosing);
     /// Kotlin: whether an extension `name` may be what `x.name()` on a `type` calls; `out`, when
     /// given, gets them (a cap and one past it).
     bool kotlin_extensions(std::string_view type, std::uint32_t enclosing, std::string_view name,
                            std::vector<SymRef>* out);
+    /// The extensions `name` written on exactly `owner` (their receiver proven where
+    /// each is written); a Kotlin class's member table holds them beside its members.
+    /// nullopt: more of that receiver's name than one reference may look through.
+    std::optional<std::vector<SymRef>> receiver_members(SymRef owner, std::string_view name,
+                                                        extract::RefContext context);
+    /// The class extension `def` of this file is written on (Defs::receiver), proven.
+    std::optional<SymRef> extension_receiver(std::uint32_t def);
+    /// C#: `members`, what `x.name` reaches on `cls` (x's class, proven as `certain`
+    /// says), with the extension methods x may take instead. Certain: the one written on
+    /// cls or a base, its namespace in scope here. One in scope beside a member: both.
+    Outcome csharp_extensions(Outcome members, SymRef cls, graph::Provenance certain,
+                              std::string_view name, extract::RefContext context,
+                              std::uint32_t enclosing);
+    enum class InScope : std::uint8_t { no, maybe, yes };
+    /// C#: extension `e` may be called at `enclosing`: accessible there, its namespace
+    /// around it or under a using (yes), or named by a global using of some project
+    /// (maybe).
+    InScope csharp_in_scope(SymRef e, std::uint32_t enclosing);
+    /// Kotlin: a certain top-level extension no import or package shows to this file
+    /// (found through its receiver's member table) becomes a candidate.
+    void kotlin_unseen_extension(Outcome& o);
     /// The bindings of `name` in the scopes around `enclosing`.
     std::vector<std::uint32_t> bindings_around(Sid name, std::uint32_t enclosing) const;
 
@@ -283,6 +312,10 @@ private:
     std::optional<TypeIn> walk(TypeIn at, std::string_view path);
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
+    /// A C typedef as the struct it names: the one it defines (`typedef
+    /// struct S { ... } T;`), or the one its definition column holds (`typedef
+    /// struct S *T;`); itself otherwise (an anonymous struct's fields are its).
+    std::optional<SymRef> c_typedef_target(SymRef type, graph::Provenance& provenance);
     std::optional<SymRef> proven_base(std::uint32_t ref);
     std::optional<SymRef> named_base(std::uint32_t ref);
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,
@@ -315,11 +348,20 @@ private:
     /// ancestor, or the owner named by a qualified method (`impl Foo`, Go
     /// receivers: `Foo::m`, `Foo.m`).
     std::optional<SymRef> owner_of(std::uint32_t enclosing);
+    /// Whether a bare name inside `enclosing` reaches the members of `cls`, a
+    /// class-like def of this file: only through the language's implicit
+    /// receiver (`receivers.implicit_self`), and in Ruby only in the innermost
+    /// class. TypeScript's `name` in a method is never its class's `name`.
+    bool bare_reaches_members(std::uint32_t cls, std::uint32_t enclosing);
     /// `receiver<sep>name` by qualified name, looked up as C++ and Ruby do:
     /// inside each class-like scope enclosing `enclosing`, innermost first,
     /// then at the top level (`cache::f` in `ulsp::cli` finds `ulsp::cache::f`).
+    /// PHP `Shop\Store`: a namespace (`Shop\Store::f`), else the class `Store`
+    /// of `Shop` (`Shop::Store::m`).
     Outcome qualified(std::string_view receiver, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
+    Outcome qualified_path(std::string_view receiver, std::string_view name,
+                           extract::RefContext context, std::uint32_t enclosing);
 
     /// `o` without free functions where a value's member is never one
     /// (FileRecord::members_only).

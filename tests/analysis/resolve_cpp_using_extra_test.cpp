@@ -17,7 +17,7 @@ bool has_edge(const CodeGraph& g, const std::string& line) {
 }
 
 TEST(Resolve, CppCrossFileNamespaceDefinitionHasFunctionNodeKind) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"client.hpp", "namespace client { void notify(); }\n"},
                    {"impl.cpp", "#include \"client.hpp\"\nvoid client::notify() {}\n"}});
     const auto node = g.node("impl.cpp", "client::notify");
@@ -26,7 +26,7 @@ TEST(Resolve, CppCrossFileNamespaceDefinitionHasFunctionNodeKind) {
 }
 
 TEST(Resolve, CppUsingAcrossNestedSiblingPathsPreservesTranslationOrder) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"before.hpp", "namespace a { void f(); }\n"},
                    {"use.hpp", "using a::f;\n"},
                    {"later.hpp", "namespace a { void f(int) {} }\n"},
@@ -45,7 +45,7 @@ TEST(Resolve, CppUsingAcrossNestedSiblingPathsPreservesTranslationOrder) {
 }
 
 TEST(Resolve, CppUsingInBranchCannotSeeLaterParentInclude) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"use.hpp", "using a::f;\n"},
                    {"branch.hpp", "#include \"use.hpp\"\n"},
                    {"late.hpp", "namespace a { void f() {} }\n"},
@@ -58,7 +58,7 @@ TEST(Resolve, CppUsingInBranchCannotSeeLaterParentInclude) {
 }
 
 TEST(Resolve, CppUsingLongCycleDoesNotBindLaterAncestorOverload) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"first.hpp", "#pragma once\nnamespace a { void f(); }\n"
                                  "#include \"middle.hpp\"\nnamespace a { void f(int) {} }\n"},
                    {"middle.hpp", "#pragma once\n#include \"last.hpp\"\n"},
@@ -72,7 +72,7 @@ TEST(Resolve, CppUsingLongCycleDoesNotBindLaterAncestorOverload) {
 }
 
 TEST(Resolve, CppUsingDeclarationThroughCyclicIncludes) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"first.hpp", "#pragma once\nnamespace a { void f() {} }\n"
                                  "#include \"second.hpp\"\n"},
                    {"second.hpp", "#pragma once\n#include \"first.hpp\"\nusing a::f;\n"},
@@ -87,7 +87,7 @@ TEST(Resolve, CppUsingDeclarationThroughCyclicIncludes) {
 }
 
 TEST(Resolve, CppUsingCycleDoesNotBindLaterAncestorDeclaration) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"first.hpp", "#pragma once\nnamespace a { void f(); }\n"
                                  "#include \"second.hpp\"\nnamespace a { void f(int) {} }\n"},
                    {"second.hpp", "#pragma once\n#include \"first.hpp\"\nusing a::f;\n"},
@@ -100,7 +100,7 @@ TEST(Resolve, CppUsingCycleDoesNotBindLaterAncestorDeclaration) {
 }
 
 TEST(Resolve, CppUsingBindsEarlierSiblingInsideIntermediateHeader) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"before.hpp", "namespace a { void f() {} }\n"},
                    {"after.hpp", "namespace a { void f(int) {} }\n"},
                    {"use.hpp", "using a::f;\n"},
@@ -116,7 +116,7 @@ TEST(Resolve, CppUsingBindsEarlierSiblingInsideIntermediateHeader) {
 }
 
 TEST(Resolve, CppUsingDeclarationBindsEarlierSiblingIncludeOnly) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"before.hpp", "namespace a { void f() {} }\n"},
                    {"after.hpp", "namespace a { void f(int) {} }\n"},
                    {"use.hpp", "using a::f;\n"},
@@ -131,7 +131,7 @@ TEST(Resolve, CppUsingDeclarationBindsEarlierSiblingIncludeOnly) {
 }
 
 TEST(Resolve, CppUsingDeclarationRepeatedIncludeKeepsEarlierOverloads) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"use.hpp", "using a::f;\n"},
                    {"main.cpp", "namespace a { void f(long) {} }\n#include \"use.hpp\"\n"
                                 "namespace a { void f(int) {} }\n#include \"use.hpp\"\n"
@@ -141,7 +141,7 @@ TEST(Resolve, CppUsingDeclarationRepeatedIncludeKeepsEarlierOverloads) {
 }
 
 TEST(Resolve, CppTransitiveUsingBindsPriorIntermediateHeaderDeclarations) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"use.hpp", "using a::f;\n"},
                    {"wrap.hpp", "namespace a { void f() {} }\n#include \"use.hpp\"\n"
                                 "namespace a { void f(int) {} }\n"},
@@ -154,7 +154,7 @@ TEST(Resolve, CppTransitiveUsingBindsPriorIntermediateHeaderDeclarations) {
 }
 
 TEST(Resolve, CppTransitiveUsingDeclarationSeesPriorIncluderDeclarations) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"use.hpp", "using a::f;\n"},
                    {"wrap.hpp", "#include \"use.hpp\"\n"},
                    {"main.cpp", "namespace a { void f() {} }\n#include \"wrap.hpp\"\n"
@@ -167,7 +167,7 @@ TEST(Resolve, CppTransitiveUsingDeclarationSeesPriorIncluderDeclarations) {
 }
 
 TEST(Resolve, CppUsingDeclarationSeesIncluderDeclarationsBeforeHeader) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"use.hpp", "using a::f;\n"},
                    {"main.cpp", "namespace a { void f() {} }\n#include \"use.hpp\"\n"
                                 "namespace a { void f(int) {} }\nvoid run() { f(); }\n"}});
@@ -179,7 +179,7 @@ TEST(Resolve, CppUsingDeclarationSeesIncluderDeclarationsBeforeHeader) {
 }
 
 TEST(Resolve, CppUsingDeclarationBindsOverloadsAtDeclaration) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"use.hpp", "namespace a { void f() {} }\nusing a::f;\n"},
                    {"main.cpp", "#include \"use.hpp\"\nnamespace a { void f(int) {} }\n"
                                 "void run() { f(); }\n"}});
@@ -192,7 +192,7 @@ TEST(Resolve, CppUsingDeclarationBindsOverloadsAtDeclaration) {
 }
 
 TEST(Resolve, CppUsingDeclarationBindsBeforeNestedInclude) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"base.hpp", "namespace a { void f() {} }\n"},
                    {"use.hpp", "#include \"base.hpp\"\nusing a::f;\n"},
                    {"wrap.hpp", "#include \"use.hpp\"\nnamespace a { void f(int) {} }\n"},
@@ -203,7 +203,7 @@ TEST(Resolve, CppUsingDeclarationBindsBeforeNestedInclude) {
 }
 
 TEST(Resolve, CppBlockUsingDeclarationShadowsOuterUsing) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "namespace a { void f() {} }\nnamespace b { void f() {} }\n"
                                 "using a::f;\nvoid run() { using b::f; f(); }\n"}});
     EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:b::f"))
@@ -211,7 +211,7 @@ TEST(Resolve, CppBlockUsingDeclarationShadowsOuterUsing) {
 }
 
 TEST(Resolve, CppBlockUsingReachesLambdaAndNestedClass) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "namespace a { void f() {} }\nnamespace b { void f() {} }\n"
                                 "void run() { using a::f; auto l = [] { f(); };\n"
                                 "struct Local { void method() { f(); } }; }\n"}});
@@ -224,7 +224,7 @@ TEST(Resolve, CppBlockUsingReachesLambdaAndNestedClass) {
 }
 
 TEST(Resolve, CppBlockUsingShadowingAndScopeInNestedBodies) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "namespace a { void f() {} } namespace b { void f() {} }\n"
                                 "void run() { using a::f; { using b::f;\n"
                                 "auto l = [] { f(); }; struct Inner { void method() { f(); } }; }\n"
@@ -239,7 +239,7 @@ TEST(Resolve, CppBlockUsingShadowingAndScopeInNestedBodies) {
 }
 
 TEST(Resolve, CppBlockUsingCannotEscapeToNestedBodyOutsideBlock) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "namespace a { void f() {} } namespace b { void f() {} }\n"
                                 "void run() { { using a::f; auto inside = [] { f(); }; }\n"
                                 "auto outside = [] { f(); };\n"
@@ -256,7 +256,7 @@ TEST(Resolve, CppBlockUsingCannotEscapeToNestedBodyOutsideBlock) {
 }
 
 TEST(Resolve, CppNamespaceAliasInDirectiveAndQualifiedCall) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"lib.hpp", "namespace lib { class Store {}; void f() {} }\n"},
                    {"unseen.hpp", "namespace lib { class Store {}; void f() {} }\n"},
                    {"main.cpp", "#include \"lib.hpp\"\nnamespace fs = lib;\n"
@@ -268,7 +268,7 @@ TEST(Resolve, CppNamespaceAliasInDirectiveAndQualifiedCall) {
 }
 
 TEST(Resolve, CppNamespaceAliasFromIncludedHeaderAndNestedTarget) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{"lib.hpp", "namespace lib { namespace inner { class Store {}; void f() {} } }\n"},
                 {"alias.hpp", "#include \"lib.hpp\"\nnamespace fs = lib::inner;\n"},
@@ -282,7 +282,7 @@ TEST(Resolve, CppNamespaceAliasFromIncludedHeaderAndNestedTarget) {
 }
 
 TEST(Resolve, CppNamespaceAliasQualifiedPrefixAndScope) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"lib.hpp", "namespace lib { namespace inner { void f() {} } }\n"
                                "namespace other { namespace inner { void f() {} } }\n"},
                    {"main.cpp", "#include \"lib.hpp\"\nnamespace fs = lib;\n"
@@ -296,7 +296,7 @@ TEST(Resolve, CppNamespaceAliasQualifiedPrefixAndScope) {
 }
 
 TEST(Resolve, CppUsingDirectiveExpandsNamespaceAliasPrefix) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"lib.hpp", "namespace lib { namespace inner { class Store {}; } }\n"},
                    {"main.cpp", "#include \"lib.hpp\"\nnamespace fs = lib;\n"
                                 "using namespace fs::inner;\nvoid run(const Store&) {}\n"}});
@@ -305,7 +305,7 @@ TEST(Resolve, CppUsingDirectiveExpandsNamespaceAliasPrefix) {
 }
 
 TEST(Resolve, CppIncludedScopedNamespaceAliasDoesNotEscape) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"lib.hpp", "namespace lib { void f() {} }\n"
                                "namespace hidden { namespace fs = lib; }\n"},
                    {"main.cpp", "#include \"lib.hpp\"\nvoid run() { fs::f(); }\n"}});
@@ -316,7 +316,7 @@ TEST(Resolve, CppIncludedScopedNamespaceAliasDoesNotEscape) {
 }
 
 TEST(Resolve, CppNamespaceDefinitionIsNotAnInstanceMember) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "namespace client { void notify(); }\n"
                                 "void client::notify() {}\n"
                                 "struct Wrapper { int client; };\n"
@@ -329,7 +329,7 @@ TEST(Resolve, CppNamespaceDefinitionIsNotAnInstanceMember) {
 }
 
 TEST(Resolve, CppHeaderNamespaceOwnerIsNotAnInstanceMember) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"client.hpp", "namespace client { void notify(); }\n"},
                    {"main.cpp", "#include \"client.hpp\"\nvoid client::notify() {}\n"
                                 "struct Wrapper { int client; };\n"
@@ -342,7 +342,7 @@ TEST(Resolve, CppHeaderNamespaceOwnerIsNotAnInstanceMember) {
 }
 
 TEST(Resolve, CppNamespaceOwnerIsResolvedInDefinitionTranslationUnit) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"client.hpp", "namespace client { void notify(); }\n"},
                    {"impl.cpp", "#include \"client.hpp\"\nvoid client::notify() {}\n"},
                    {"caller.cpp", "struct Wrapper { int client; };\n"
@@ -355,7 +355,7 @@ TEST(Resolve, CppNamespaceOwnerIsResolvedInDefinitionTranslationUnit) {
 }
 
 TEST(Resolve, CppMemberUsingAndUsingEnumIntroduceNames) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "struct Base { void f() {} };\n"
                                 "struct Derived : Base { using Base::f; };\n"
                                 "enum class Color { red };\nusing enum Color;\n"
@@ -367,7 +367,7 @@ TEST(Resolve, CppMemberUsingAndUsingEnumIntroduceNames) {
 }
 
 TEST(Resolve, CppIncludedMemberUsingAndBlockUsingEnum) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"defs.hpp", "struct Base { void f() {} };\n"
                                 "struct Derived : Base { using Base::f; };\n"
                                 "enum class Color { red };\n"},
@@ -382,7 +382,7 @@ TEST(Resolve, CppIncludedMemberUsingAndBlockUsingEnum) {
 }
 
 TEST(Resolve, CppUsingEnumDoesNotEscapeItsBlock) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"defs.hpp", "enum class Color { red };\n"},
                    {"main.cpp", "#include \"defs.hpp\"\n"
                                 "void inside() { { using enum Color; auto x = red; } }\n"
@@ -397,7 +397,7 @@ TEST(Resolve, CppUsingEnumDoesNotEscapeItsBlock) {
 }
 
 TEST(Resolve, CppUsingEnumWorksInReturnExpression) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"defs.hpp", "enum class Color { red };\n"},
                    {"main.cpp", "#include \"defs.hpp\"\nusing enum Color;\n"
                                 "Color run() { return red; }\n"}});
@@ -406,7 +406,7 @@ TEST(Resolve, CppUsingEnumWorksInReturnExpression) {
 }
 
 TEST(Resolve, CppMemberUsingInsideNamespace) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"defs.hpp", "namespace lib { struct Base { void f() {} };\n"
                                 "struct Derived : Base { using Base::f; }; }\n"},
                    {"main.cpp", "#include \"defs.hpp\"\n"
@@ -416,7 +416,7 @@ TEST(Resolve, CppMemberUsingInsideNamespace) {
 }
 
 TEST(Resolve, CppConditionalStaticIsNotVisibleAcrossTranslationUnits) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"hidden.cpp", "#if 1\nstatic void hidden() {}\n"
                                   "void local() { hidden(); }\n#endif\n"},
                    {"caller.cpp", "void run() { hidden(); }\n"}});
@@ -428,7 +428,7 @@ TEST(Resolve, CppConditionalStaticIsNotVisibleAcrossTranslationUnits) {
 }
 
 TEST(Resolve, CppHeaderStaticRequiresPriorTransitiveInclude) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"box.hpp", "namespace detail { static void helper() {} }\n"},
                    {"wrap.hpp", "#include \"box.hpp\"\n"},
                    {"included.cpp", "#include \"wrap.hpp\"\nvoid run() { detail::helper(); }\n"},
@@ -441,7 +441,7 @@ TEST(Resolve, CppHeaderStaticRequiresPriorTransitiveInclude) {
 }
 
 TEST(Resolve, CppHeaderLinkageChangeInvalidatesReferences) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"box.hpp", "namespace detail { void helper() {} }\n"},
                    {"caller.cpp", "void run() { detail::helper(); }\n"}});
     const std::string edge =
@@ -456,7 +456,7 @@ TEST(Resolve, CppHeaderLinkageChangeInvalidatesReferences) {
 }
 
 TEST(Resolve, CppHeaderInternalOwnerMemberRequiresInclude) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"box.hpp", "namespace { struct Box { void run() {} }; }\n"},
                    {"wrap.hpp", "#include \"box.hpp\"\n"},
                    {"included.cpp", "#include \"wrap.hpp\"\nvoid use(Box b) { b.run(); }\n"},
@@ -482,7 +482,7 @@ TEST(Resolve, CppIncludeFindsTheOneHeaderEndingInItsPath) {
             {"lib/src/run.cpp", "#include \"lib/core/error.hpp\"\n"},
             {"lib/src/bare.cpp", "#include \"error.hpp\"\n"}};
         files.insert(extra.begin(), extra.end());
-        graph::CodeGraph g;
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, files);
         return test::reference_edges(g);
     };

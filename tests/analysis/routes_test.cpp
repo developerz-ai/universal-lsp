@@ -379,7 +379,7 @@ TEST(Routes, Sinatra) {
 }
 
 TEST(Routes, AHandlerMovedToAnotherFileIsFoundAgain) {
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     const std::string routes = "Rails.application.routes.draw do\n  get 'a', to: 'pages#a'\nend\n";
     const std::string pages = "class PagesController\n  def a; end\nend\n";
     test::load(g, {{"config/routes.rb", routes}, {"app/one.rb", pages}});

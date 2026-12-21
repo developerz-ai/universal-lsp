@@ -29,14 +29,14 @@ bool reaches(const CodeGraph& g, const std::string& from, const std::string& to)
 
 void expect_call(const std::string& source, const std::string& from, const std::string& to) {
     SCOPED_TRACE(source);
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", source}});
     EXPECT_TRUE(has_edge(g, "main.cpp:" + from + " -calls[resolved]-> main.cpp:" + to))
         << test::reference_edges(g);
 }
 
 TEST(Resolve, CppAliasIsVisibleAfterItsDeclarationInItsScope) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "namespace lib { void f() {} }\n"
                                 "void early() { fs::f(); }\n"
                                 "namespace outer { namespace fs = lib; void in() { fs::f(); } }\n"
@@ -73,7 +73,7 @@ TEST(Resolve, CppAliasForms) {
 }
 
 TEST(Resolve, CppConflictingAliasesAreNotCertain) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.hpp", "namespace one { void f(); }\nnamespace fs = one;\n"},
                    {"b.hpp", "namespace two { void f(); }\nnamespace fs = two;\n"},
                    {"main.cpp", "#include \"a.hpp\"\n#include \"b.hpp\"\n"
@@ -112,7 +112,7 @@ TEST(Resolve, CppArgumentDependentLookup) {
 }
 
 TEST(Resolve, CppArgumentDependentLookupOnlyWhereItApplies) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     const std::string ns = "namespace ns { struct X {}; void f(X); }\n";
     test::load(g,
                {{"member.cpp", ns + "struct S { void f(ns::X); void run(ns::X x) { f(x); } };\n"},
@@ -155,7 +155,7 @@ TEST(Resolve, CppNearestDeclarationWins) {
 }
 
 TEST(Resolve, CppLocalNamesHideDefinitions) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "void f() {}\nclass Store {};\n"
                                 "void call() { auto f = [] {}; f(); }\n"
                                 "template <class Store> void generic(Store s) {}\n"
@@ -183,7 +183,7 @@ TEST(Resolve, CppTemplateParameterHidesOuterDeclarations) {
           "struct Store { void each() { auto l = []<class Fn>(Fn fn) { fn.run(); }; } };"}) {
         for (const bool included : {false, true}) {
             SCOPED_TRACE(body + (included ? " (included)" : ""));
-            CodeGraph g;
+            CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
             const std::string prelude =
                 included ? "#include \"generator.hpp\"\nusing namespace app::types;\n" : "";
             test::load(g, {{"generator.hpp", fn},
@@ -196,7 +196,7 @@ TEST(Resolve, CppTemplateParameterHidesOuterDeclarations) {
 }
 
 TEST(Resolve, CppTemplateParameterHidesNothingElse) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{"main.cpp", "class Fn { public: void run(); };\nclass Other {};\n"
                              "template <class Fn> void first(Fn fn) {}\n"
@@ -216,7 +216,7 @@ TEST(Resolve, CppTemplateParameterHidesNothingElse) {
 }
 
 TEST(Resolve, CppClassScopeDirectiveIsRejected) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.hpp", "namespace a { void f() {} }\n"},
                    {"main.cpp", "#include \"a.hpp\"\n"
                                 "struct X { using namespace a; void run() { f(); } };\n"}});
@@ -225,7 +225,7 @@ TEST(Resolve, CppClassScopeDirectiveIsRejected) {
 }
 
 TEST(Resolve, CppDirectiveInAFunctionBodyDoesNotExtendItsNamespace) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.hpp", "namespace a { void f() {} }\n"
                              "namespace b { inline void g() { using namespace a; } }\n"},
                    {"main.cpp", "#include \"a.hpp\"\nusing namespace b;\nvoid run() { f(); }\n"}});
@@ -235,7 +235,7 @@ TEST(Resolve, CppDirectiveInAFunctionBodyDoesNotExtendItsNamespace) {
 TEST(Resolve, CppHeaderUsingInANamespaceReachesItsReopening) {
     for (const std::string form : {"using a::f;", "using namespace a;"}) {
         SCOPED_TRACE(form);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"a.hpp", "namespace a { void f() {} }\n"},
                        {"use.hpp", "#include \"a.hpp\"\nnamespace client { " + form + " }\n"},
                        {"wrap.hpp", "#include \"use.hpp\"\n"},
@@ -249,7 +249,7 @@ TEST(Resolve, CppHeaderUsingInANamespaceReachesItsReopening) {
 }
 
 TEST(Resolve, CppUsingEnumResolvesTheEnumWhereItIsNamed) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "namespace n { enum class E { value }; using  enum E;\n"
                                 "E run() { return value; } }\n"
                                 "enum Plain { one };\nPlain plain() { return one; }\n"
@@ -263,7 +263,7 @@ TEST(Resolve, CppUsingEnumResolvesTheEnumWhereItIsNamed) {
 TEST(Resolve, CppIncludeOnceBindsTheOverloadsOfItsFirstInclude) {
     for (const std::string guard : {"#pragma once\n", "#ifndef USE_H\n#define USE_H\n"}) {
         SCOPED_TRACE(guard);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         const std::string end = guard.starts_with("#pragma") ? "" : "#endif\n";
         test::load(g, {{"use.hpp", guard + "using a::f;\n" + end},
                        {"main.cpp", "namespace a { void f() {} }\n#include \"use.hpp\"\n"
@@ -275,7 +275,7 @@ TEST(Resolve, CppIncludeOnceBindsTheOverloadsOfItsFirstInclude) {
 }
 
 TEST(Resolve, CppStaticDeclarationInAHeaderNeedsAnInclude) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"box.hpp", "namespace detail { static int helper(); }\n"},
                    {"in.cpp", "#include \"box.hpp\"\nint run() { return detail::helper(); }\n"},
                    {"out.cpp", "int run() { return detail::helper(); }\n"}});
@@ -286,7 +286,7 @@ TEST(Resolve, CppStaticDeclarationInAHeaderNeedsAnInclude) {
 
 // #228: `other::Store s` was bound as `Store`, and borrowed lib::Store.
 TEST(Resolve, CppReceiverKeepsItsQualifiedType) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"lib.hpp", "namespace lib { class Store { public: int size(); }; }\n"},
                    {"other.hpp", "namespace other { class Store { public: int size(); }; }\n"},
                    {"main.cpp", "#include \"lib.hpp\"\n#include \"other.hpp\"\n"
@@ -301,7 +301,7 @@ TEST(Resolve, CppReceiverKeepsItsQualifiedType) {
 }
 
 TEST(Resolve, CppConditionalEvidenceIsNotCertain) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"lib.hpp", "#pragma once\nnamespace lib { class Store {}; void f(); }\n"},
                    {"on.hpp", "#pragma once\n#if ENABLE\nusing namespace lib;\n#endif\n"},
                    {"main.cpp", "#include \"lib.hpp\"\n#include \"on.hpp\"\n"
@@ -313,14 +313,14 @@ TEST(Resolve, CppConditionalEvidenceIsNotCertain) {
 }
 
 TEST(Resolve, CppUsingOfAnExternalNameHidesWorkspaceNamesakes) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "#include <vector>\nusing std::swap;\nvoid run() { swap(); }\n"},
                    {"other.cpp", "void swap() {}\n"}});
     EXPECT_FALSE(reaches(g, "main.cpp:run", "other.cpp:swap")) << test::reference_edges(g);
 }
 
 TEST(Resolve, CppUnseenNamesakesAreNeverCertain) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"unseen.hpp", "namespace lib { class Only {}; }\n"},
                    {"main.cpp", "using namespace lib;\nvoid run(const Only&) {}\n"}});
     EXPECT_TRUE(
@@ -331,7 +331,7 @@ TEST(Resolve, CppUnseenNamesakesAreNeverCertain) {
 /// An argument whose type is unknown takes nothing away from the function
 /// ordinary lookup found; it only leaves doubt about one it did not find.
 TEST(Resolve, CppArgumentLookupAddsNoDeclarationOfTheFunctionDefinedHere) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.hpp", "namespace n { struct P {}; bool good(const P& p); }\n"},
                    {"a.cpp", "#include \"a.hpp\"\nnamespace n {\n"
                              "bool good(const P& p) { return true; }\n"
@@ -343,7 +343,7 @@ TEST(Resolve, CppArgumentLookupAddsNoDeclarationOfTheFunctionDefinedHere) {
 }
 
 TEST(Resolve, CppUnknownArgumentKeepsAnOrdinaryResult) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.cpp", "namespace n {\nstruct P {};\nbool good(const P& p, int n);\n"
                              "bool run(const P& p) { return good(p, unknown.size()); }\n}\n"}});
     const auto edges = test::reference_edges(g);
@@ -356,7 +356,7 @@ TEST(Resolve, CppUnknownArgumentKeepsAnOrdinaryResult) {
 /// a branch around both, says that it is.
 TEST(Resolve, CppDeclarationInAnotherBranchIsNeverTheOneMeant) {
     const auto certain = [](const Files& files) {
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, files);
         const auto edges = test::reference_edges(g);
         return edges.find("main.cpp:run -calls[resolved]-> ") != std::string::npos;
@@ -386,7 +386,7 @@ TEST(Resolve, CppDeclarationInAnotherBranchIsNeverTheOneMeant) {
 TEST(Resolve, CppConditionalDeclarationHidesOnlyWithinItsBranch) {
     const std::string outer = "void f();\nnamespace n {\n";
     const auto edges = [](const std::string& source) {
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"main.cpp", source}});
         return test::reference_edges(g);
     };

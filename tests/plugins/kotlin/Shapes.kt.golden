@@ -116,6 +116,7 @@ ref type Int @73:34-73:37 in=Canvas.paint
 ref decorate GetMapping @75:6-75:16 in=GET /a
 ref decorate GetMapping @75:6-75:16 in=GET /b
 ref decorate RequestMapping @78:6-78:20 in=GET /c
+ref read GET @78:51-78:54 in=GET /c recv=RequestMethod
 ref type Shape @82:17-82:22 in=show
 bind sides: Int in=Shape
 bind rgb: Int in=Color

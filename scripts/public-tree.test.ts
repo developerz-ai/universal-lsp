@@ -282,7 +282,7 @@ test("CI passes the secret and the required flag to this guard's run", () => {
   const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
   const start = ci.indexOf('- name: Guard + detector unit tests\n');
   expect(start).toBeGreaterThanOrEqual(0);
-  const end = ci.indexOf('run: bun test scripts/', start);
+  const end = ci.indexOf('run: bun run scripts/script-tests.ts scripts/', start);
   expect(end).toBeGreaterThan(start);
   const live = ci
     .slice(start, end)

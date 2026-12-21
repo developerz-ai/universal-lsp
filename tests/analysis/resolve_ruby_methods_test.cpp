@@ -12,7 +12,7 @@ using namespace ulsp::analysis;
 using Files = std::map<std::string, std::string>;
 
 std::string edges(const Files& files) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return test::reference_edges(g);
 }
@@ -78,7 +78,7 @@ TEST(RubyMethods, AnIncluderMayOverrideTheModulesOwn) {
                   {"m.rb", "module More\n  include Helpers\nend\n"},
                   {"p.rb", "class Page\n  include More\n  def status\n  end\nend\n"}}),
            "h.rb:Helpers::ok -calls_candidate[heuristic of 2]-> p.rb:Page::status");
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"h.rb", own}, {"p.rb", "class Page\n  include Helpers\nend\n"}});
     test::feed(g, "p.rb", kPage);
     g.settle();
@@ -99,7 +99,7 @@ TEST(RubyMethods, ModulesIncludingEachOtherEnd) {
 }
 
 TEST(RubyMethods, IncludersComingAndGoingLeaveNothingStale) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"h.rb", kHelpers}, {"p.rb", kPage}});
     const Files all{{"h.rb", kHelpers}, {"p.rb", kPage}, {"r.rb", kRaw}};
     test::feed(g, "r.rb", kRaw);
@@ -161,7 +161,7 @@ TEST(RubyMethods, ANamedIncluderIsNamedWhereverItIsWritten) {
 TEST(RubyMethods, AnUnnamedIncluderComingAndGoingLeavesNothingStale) {
     for (const auto& [where, text] : unnamed_includers("Helpers")) {
         SCOPED_TRACE(where);
-        graph::CodeGraph g;
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"h.rb", kHelpers}, {"p.rb", kPage}, {"u.rb", "x = 1\n"}});
         test::feed(g, "u.rb", text);
         g.settle();
@@ -210,7 +210,7 @@ TEST(RubyMethods, EachModuleIsAskedOnce) {
     const auto examined = [](const std::string& call) {
         auto text = layered_modules(16);
         text.replace(text.find("missing"), 7, call);
-        graph::CodeGraph g;
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"a.rb", text + "module Odd\n  def missing\n  end\nend\n"}});
         return g.resolver().stats().candidates_examined;
     };
@@ -268,7 +268,7 @@ TEST(RubyMethods, AModuleAnswersToWhatItExposes) {
         SCOPED_TRACE(body);
         expect(found(body), candidate);
     }
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     const std::string use = "def go\n  Utils.escape\nend\n";
     test::load(g, {{"l.rb", "module Utils\n  def escape; end\nend\n"}, {"u.rb", use}});
     test::feed(g, "l.rb", "module Utils\n  extend self\n  def escape; end\nend\n");
@@ -327,7 +327,7 @@ TEST(RubyMethods, AnExtendedModulesNewIsTheClasses) {
         EXPECT_TRUE(sure_of_c(edges({{"l.rb", lib}, {"c.rb", c + use}}))) << c;
         EXPECT_TRUE(sure_of_c(edges({{"l.rb", lib}, {"c.rb", c}, {"u.rb", use}}))) << c;
     }
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"l.rb", lib}, {"c.rb", plain}, {"u.rb", use}});
     test::feed(g, "c.rb", "class C\n  extend Factory\n  def hit\n  end\nend\n");
     g.settle();
@@ -452,7 +452,7 @@ TEST(RubyMethods, EachClassReadsItsOwnExtendsAlone) {
                     "  def hit\n  end\nend\ndef go" + std::to_string(i) + "\n  " + c +
                     ".new.hit\nend\n";
         }
-        graph::CodeGraph g;
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"a.rb", text}});
         return g.resolver().stats().candidates_examined;
     };

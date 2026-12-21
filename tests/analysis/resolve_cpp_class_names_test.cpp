@@ -13,7 +13,7 @@ namespace {
 using namespace ulsp::analysis;
 
 std::string edges(const std::map<std::string, std::string>& files) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return test::reference_edges(g);
 }

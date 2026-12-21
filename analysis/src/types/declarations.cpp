@@ -182,7 +182,8 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         params.push_back(self);
         declare("self", {.type = self, .annotated = true, .scheme = std::nullopt, .arity = kNoId});
     }
-    const auto arity = parameters(field(n, r.parameters), params, depth);
+    const auto [list, own] = parameter_list(n, r);
+    const auto arity = parameters(list, params, depth, own);
     for (const auto c : r.parameters.empty() ? named(n) : std::vector<TSNode>{}) {
         if (const auto* cr = rule(c); cr != nullptr && cr->role == Role::declares) {
             visit(c, depth + 1); // a parameter proves nothing of what it is given (Ruby)
@@ -196,7 +197,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     for (const auto c : named(n)) {
         const auto* cr = rule(c);
         if (cr != nullptr && cr->role == Role::identifier && !ts_node_eq(c, field(n, r.name)) &&
-            !ts_node_eq(c, field(n, r.body)) && !ts_node_eq(c, field(n, r.parameters))) {
+            !ts_node_eq(c, field(n, r.body)) && !ts_node_eq(c, list)) {
             declare_unknown(c);
             ++counted.min;
             ++counted.max;
@@ -235,6 +236,10 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     const bool spelled_promise = adopt_promise || (wrap_async && rules_.style == Style::csharp);
     if (annotated) {
         auto declared = annotation(note, depth + 1);
+        if (index_.wrapping_declarators()) { // C `int (*f(void))(int)`: what `f` gives
+            const auto got = this->declared(raw_field(n, r.name), declared);
+            declared = got.result == kNoId ? store_.unknown() : got.result;
+        }
         // TypeScript and C# spell the promise (`Promise<T>`), Python and Rust the value.
         if (const auto& t = store_.term(declared);
             spelled_promise && t.kind == TermKind::nominal && t.name == promise && t.count == 1) {
@@ -293,10 +298,11 @@ bool Generator::alias(TSNode n, const NodeRule& r) {
     if (scope.aliases.contains(name) || scope.pending_aliases.contains(name)) {
         return true; // hoisted already
     }
-    if (ts_node_is_null(field(n, r.type_parameters))) {
+    // A generic alias is unknown: its parameters are not substituted. So is a
+    // C typedef of a function or an array (`typedef int (*f)(int);`).
+    if (ts_node_is_null(field(n, r.type_parameters)) && only_pointers(raw_field(n, r.name))) {
         scope.pending_aliases.emplace(name, body);
     } else {
-        // A generic alias is unknown: its parameters are not substituted.
         scope.aliases.emplace(name, store_.unknown());
     }
     return true;
@@ -340,6 +346,12 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         return;
     }
     if (alias(n, r)) {
+        if (index_.wrapping_declarators()) {
+            visit(field(n, r.body), depth + 1); // C `typedef struct S { ... } T;`: S too
+            if (const auto type = named_type(text(name), depth); type != kNoId) {
+                site(name, SiteKind::def_type, type); // what T names, for other files
+            }
+        }
         return;
     }
     const auto sym = declare_nominal(name, !ts_node_is_null(field(n, r.type_parameters)));
@@ -350,7 +362,8 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     if (const auto rebind = scopes_.back().rebinds.find(text(name));
         rebind != scopes_.back().rebinds.end() && rebind->second == ts_node_start_byte(n)) {
         scopes_.back().names.at(std::string(text(name))).type = store_.statics(sym);
-    } else if (!scopes_.back().names.contains(text(name))) {
+    } else if (rules_.style != Style::c && !scopes_.back().names.contains(text(name))) {
+        // A C struct's tag is no value: `stat()` is not `struct stat`.
         declare(text(name), {.type = store_.statics(sym),
                              .annotated = true,
                              .scheme = std::nullopt,

@@ -25,7 +25,7 @@ public:
         files_[path] = text;
         test::feed(graph_, path, text);
         graph_.settle();
-        CodeGraph fresh;
+        CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(fresh, files_);
         EXPECT_EQ(graph_.dump_edges(), fresh.dump_edges()) << path << ":\n" << text;
         return graph_.resolver().stats().files_resolved - before;
@@ -35,7 +35,7 @@ public:
 
 private:
     Files files_;
-    CodeGraph graph_;
+    CodeGraph graph_{ulsp::analysis::parse::LanguageRegistry::builtin()};
 };
 
 TEST(Saves, ACommentResolvesNothingAgain) {
@@ -136,14 +136,14 @@ TEST(Saves, AnEntryPointThatComesOrGoesResolvesItsImporters) {
          "defmodule Shop.Store do\n  def all, do: []\nend\n"}};
     for (const auto& c : cases) {
         SCOPED_TRACE(c.entry);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, c.files);
         const auto without = g.dump_edges();
         test::feed(g, c.entry, c.text);
         g.settle();
         auto all = c.files;
         all[c.entry] = c.text;
-        CodeGraph fresh;
+        CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(fresh, all);
         EXPECT_EQ(g.dump_edges(), fresh.dump_edges());
         const auto imports = std::ranges::count_if(g.dump_edges(), [&](const std::string& e) {
@@ -162,7 +162,7 @@ TEST(Saves, TheOrderFilesWereReadInDecidesNothing) {
     const std::string cls = "namespace geo { class Circle { double scale(); double area(); }; }\n";
     const std::string use = "double geo::Circle::area() { return scale(); }\n";
     const auto edges = [&](const std::vector<std::string>& order) {
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         for (const auto& header : order) {
             test::feed(g, header, cls);
         }
@@ -288,7 +288,7 @@ TEST(SharedAnswers, ALocalDeclaredBetweenTwoUsesParts) {
 // A local hides the name without an edge of its own: the later use is unresolved.
 TEST(SharedAnswers, AUseAfterTheLocalIsTheLocals) {
     const auto parked = [](const std::string& body) {
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"a.cpp", "int count();\nint use() {\n" + body + "}\n"}});
         return g.resolver().stats().parked;
     };

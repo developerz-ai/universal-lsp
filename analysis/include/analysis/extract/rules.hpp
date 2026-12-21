@@ -57,8 +57,17 @@
 //                                         that name when the `locals` query
 //                                         shows one in a function around it: no
 //                                         reference then (`const run = x; run()`)
+//   @definition.<kind> + @receiver        an extension (modifier::receiver), called
+//                                         on a value of the one type named there
+//                                         (Defs::receiver); @receiver.unnamed on
+//                                         any node: one no single name spells
+//                                         (generic, a path)
 //   @reference.inherit + @qualifier       the base belongs to the named type of
 //                                         this file (a Swift extension's)
+//   @reference.<context> + @qualifier     any other context: the receiver no
+//                                         `.` spells (C# `new Item { Id = 1 }`
+//                                         writes Item's `Id`); a qualifier that
+//                                         is no name is an expression's (`?`)
 //   @import.prefix + @import.source       a group's shared part: `A.{B, C}` is
 //                                         `A.B` and `A.C`, joined by the text
 //                                         before the brace; with no brace the
@@ -85,6 +94,9 @@
 //   @import.reexport                      in place of @import: the statement
 //                                         re-exports (`export * from`); its
 //                                         names are exported, not bound
+//   @import.project                       beside @import: the statement holds in
+//                                         every file of the project (C# `global
+//                                         using`): Imports::project_wide
 //   @test | @test.suite [+ @name]         a test or a test group
 //   @scope.file                           a region whose definitions are seen
 //                                         by this file alone (C++ anonymous
@@ -118,6 +130,7 @@
 
 namespace ulsp::analysis::extract {
 
+/// `package`: visible in the package it is declared in (Swift `package`).
 /// `file`: visible in its own file only (internal linkage), set by a
 /// `@scope.file` capture; `global`: in every file without an import, set by
 /// `@scope.global`. Neither comes from a keyword rule.
@@ -127,6 +140,7 @@ enum class Visibility : std::uint8_t {
     protected_,
     private_,
     internal,
+    package,
     file,
     global
 };
@@ -150,12 +164,17 @@ inline constexpr std::uint16_t conditional = 1U << count;
 /// A Rust module whose file a `#[path = ".."]` names (on it, or applied by a
 /// `cfg_attr`): not the file its name and place would make it.
 inline constexpr std::uint16_t relocated = 1U << (count + 1U);
-/// A Kotlin function or property declared with a receiver (`fun C.apply()`,
-/// `fun <T> Box<T>.size()`): an extension, called on a value; extraction sets it.
+/// An extension, called on a value of another type: Kotlin `fun C.apply()`, `fun <T>
+/// Box<T>.size()`, C# `static void M(this C c)`, a Dart `extension on C` or Scala 3
+/// `extension (c: C)` member. Set by @receiver; Defs::receiver names the type.
 inline constexpr std::uint16_t receiver = 1U << (count + 2U);
 /// A `relocated` Rust module whose `#[path]` names the file of its name
 /// (`a.rs`, `a/mod.rs`): that file, where the path is read from the module's directory.
 inline constexpr std::uint16_t beside = 1U << (count + 3U);
+/// A parameter of a C# record with a base class (`record Item(int Id) : Base(Id)`):
+/// the record's property unless a base has an accessible instance member of its
+/// name. The resolver decides, binding `Base` as C# does; extraction sets it.
+inline constexpr std::uint16_t handed = 1U << (count + 4U);
 } // namespace modifier
 
 /// A token in a definition's head (before its name) that sets visibility or modifiers.

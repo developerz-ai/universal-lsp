@@ -83,11 +83,27 @@ class Reader {
   }
 }
 
+/**
+ * SingleLineRange {line, start, end} or MultiLineRange {line, start, end line, end}: their
+ * first two fields are where the occurrence starts. proto3 omits a zero: absent reads 0.
+ */
+function typedRange(r: Reader): number[] {
+  const range = [0, 0, 0, 0];
+  while (r.more()) {
+    const key = r.varint();
+    const field = Math.floor(key / 8);
+    if (key % 8 === 0 && field >= 1 && field <= 4) range[field - 1] = r.varint();
+    else r.skip(key % 8);
+  }
+  return range;
+}
+
 // scip.proto: Index.documents = 2; Document.relative_path = 1,
 // occurrences = 2; Occurrence.range = 1 (packed int32), symbol = 2,
-// symbol_roles = 3 (bit 0x1: Definition).
+// symbol_roles = 3 (bit 0x1: Definition), single_line_range = 8 and
+// multi_line_range = 9 (v0.10, instead of `range`).
 function occurrence(r: Reader): Occurrence {
-  const range: number[] = [];
+  let range: number[] = [];
   let symbol = '';
   let roles = 0;
   while (r.more()) {
@@ -99,6 +115,8 @@ function occurrence(r: Reader): Occurrence {
       while (packed.more()) range.push(packed.varint());
     } else if (field === 1 && wire === 0) {
       range.push(r.varint());
+    } else if ((field === 8 || field === 9) && wire === 2) {
+      range = typedRange(r.sub());
     } else if (field === 2 && wire === 2) {
       symbol = r.string();
     } else if (field === 3 && wire === 0) {

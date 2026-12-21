@@ -13,7 +13,7 @@ using namespace ulsp::analysis;
 using Files = std::map<std::string, std::string>;
 
 std::string edges(const Files& files) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return test::reference_edges(g);
 }
@@ -140,7 +140,7 @@ TEST(ElixirNames, TheLastOfAliasAndNestedModuleIsMeant) {
 TEST(ElixirNames, ALineAddedAboveMovesTheEndOfAnAliasToo) {
     const std::string use = "defmodule A do\n  alias Shop.Repo\n  def a(), do: Repo.get()\nend\n"
                             "defmodule B do\n  def b(), do: Repo.get()\nend\n";
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"u.ex", use}});
     test::feed(g, "u.ex", "# note\n" + use);
     g.settle();
@@ -179,7 +179,7 @@ TEST(ElixirNames, AnAliasReadThroughAnotherGivesTheFileImportToo) {
     // `import` of an aliased name, and the module coming later.
     const std::string imported =
         "defmodule U do\n  alias Shop.Repo\n  import Repo\n  def go(), do: 1\nend\n";
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"u.ex", chain}, {"v.ex", imported}});
     test::feed(g, "repo.ex", kRepo);
     g.settle();
@@ -195,7 +195,7 @@ TEST(ElixirNames, APrivateFunctionHasNoRemoteCaller) {
     const std::string repo = "defmodule Shop.Repo do\n  def open(), do: secret()\n  def";
     const std::string rest = " secret(), do: 1\nend\n";
     const std::string use = "defmodule U do\n  def go(), do: Shop.Repo.secret()\nend\n";
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"repo.ex", repo + rest}, {"u.ex", use}});
     expect(test::reference_edges(g), "u.ex:U.go -calls[resolved]-> repo.ex:Shop.Repo.secret");
     test::feed(g, "repo.ex", repo + "p" + rest);
@@ -264,7 +264,7 @@ TEST(PhpNames, AMethodMadeFinalElsewhereIsKnown) {
     const std::string head = "<?php\nnamespace Lib;\nclass Model { ";
     const std::string open = head + "static function make() {} }\n";
     const std::string closed = head + "final static function make() {} }\n";
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"composer.json", R"({"autoload": {"psr-4": {"Lib\\": "lib/"}}})"},
                    {"lib/Model.php", open},
                    {"r.php", repo}});
@@ -287,10 +287,10 @@ TEST(JavaNames, ACaseLabelIsTheSelectorsEnumMember) {
                               "  int m(Light c) { return switch (c) { case RED, AMBER -> 1; }; }\n"
                               "  void n() { switch (next()) { case RED: } }\n"
                               "  void o(int i) { switch (i) { case MAX: } } }\n"}});
-    expect(found, "a/Use.java:Use.k -reads[heuristic]-> a/Color.java:Color.RED");
-    expect(found, "a/Use.java:Use.m -reads[heuristic]-> a/Light.java:Light.RED");
-    expect(found, "a/Use.java:Use.m -reads[heuristic]-> a/Light.java:Light.AMBER");
-    EXPECT_EQ(found.find("Use.k -reads[heuristic]-> a/Light.java"), std::string::npos);
+    expect(found, "a/Use.java:Use.k -reads[resolved]-> a/Color.java:Color.RED");
+    expect(found, "a/Use.java:Use.m -reads[resolved]-> a/Light.java:Light.RED");
+    expect(found, "a/Use.java:Use.m -reads[resolved]-> a/Light.java:Light.AMBER");
+    EXPECT_EQ(found.find("Use.k -reads[resolved]-> a/Light.java"), std::string::npos);
     EXPECT_EQ(found.find("Use.n -reads[resolved]"), std::string::npos) << found;
     EXPECT_EQ(found.find("Use.n -reads[heuristic]->"), std::string::npos) << found;
     expect(found, "a/Use.java:Use.o -reads[resolved]-> a/Use.java:Use.MAX");
@@ -314,7 +314,7 @@ TEST(JavaNames, ACaseLabelIsAnEnumsOnlyWhenTheSelectorIsOne) {
     for (const std::string from : {"v", "x"}) {
         expect(found, "a/Use.java:Use." + from + " -reads[resolved]-> a/Use.java:Use.MAX");
     }
-    expect(found, "a/Use.java:Use.w -reads[heuristic]-> a/Color.java:Color.RED");
+    expect(found, "a/Use.java:Use.w -reads[resolved]-> a/Color.java:Color.RED");
     expect_no(found, "Use.l -"); // its own MAX
     expect_no(found, "Color.MAX");
     expect_no(found, "Color.NAME");
@@ -434,34 +434,22 @@ TEST(CSharpNames, AParameterHandedToTheBaseIsTheBasesProperty) {
                                        "record Item(int Id, string Name) : Entity(Id) {\n"
                                        "  int Read() { return this.Id + this.Name.Length; }\n}\n"
                                        "class Use { int Go(Item item) { return item.Id; } }\n"}});
-    expect_no(found, "Item.Id");
+    expect_no(found, "-> a.cs:Item.Id");
+    expect(found, "a.cs:Item.Read -reads[resolved]-> a.cs:Entity.Id");
+    expect(found, "a.cs:Item.Read -reads[resolved]-> a.cs:Item.Name");
+    expect(found, "a.cs:Use.Go -reads[resolved]-> a.cs:Entity.Id");
     const auto facts =
         test::extract("csharp", "record Entity(int Id);\n"
                                 "record Item(int Id, string Name) : Entity(Id);\n"
                                 "record Own(int Id) { public int Id { get; } = Id; }\n");
     EXPECT_NE(test::find_def(facts, "Entity.Id"), extract::kNone);
-    EXPECT_EQ(test::find_def(facts, "Item.Id"), extract::kNone);
+    EXPECT_NE(test::find_def(facts, "Item.Id"), extract::kNone);
     EXPECT_NE(test::find_def(facts, "Item.Name"), extract::kNone);
     int own = 0;
     for (const auto q : facts.defs.qualified_name) {
         own += facts.str(q) == "Own.Id";
     }
     EXPECT_EQ(own, 1);
-}
-
-TEST(CSharpNames, ABaseSeenWithoutThePropertyLeavesItToTheRecord) {
-    const auto has = [](const std::string& base) {
-        const auto facts = test::extract("csharp", base + "\nrecord Item(int Id) : Base(Id);\n");
-        return test::find_def(facts, "Item.Id") != extract::kNone;
-    };
-    EXPECT_TRUE(has("record Base(int Key);"));
-    EXPECT_TRUE(has("record Base(int Key) { public int Other { get; } }"));
-    for (const std::string unproven :
-         {"", "record Base(int Id);", "record Base(int Key) { public int Id { get; } }",
-          "record Base(int Key) : Root(Key);", "partial record Base(int Key);",
-          "class Outer { record Base(int Key); }"}) {
-        EXPECT_FALSE(has(unproven)) << unproven;
-    }
 }
 
 TEST(CSharpNames, AQualifiedGenericTypeKeepsItsQualifier) {

@@ -12,6 +12,19 @@ import { PINNED_CLANG_TIDY } from './prereqs.ts';
 
 export type Scope = 'always' | 'build' | 'full';
 
+/**
+ * What the script-tests step (scripts/script-tests.ts) writes for scripts/script-test-budget.ts:
+ * its JUnit report, the CPU records of its tests, and the run id both carry. Emptied by each run.
+ */
+export const SCRIPT_TESTS_DIR = 'build/script-tests';
+/**
+ * The lock (tree-lock.ts) on SCRIPT_TESTS_DIR. bin/check holds it from the script-tests step
+ * through the budget that reads what it wrote, so a second run in the checkout waits instead
+ * of emptying the directory under the first one; each script takes it too when run alone.
+ */
+export const SCRIPT_TESTS_TREE = 'script-tests';
+export const SCRIPT_TESTS_REPORT = `${SCRIPT_TESTS_DIR}/report.xml`;
+
 export interface GateStep {
   id: string;
   label: string;
@@ -75,7 +88,26 @@ export const GATE_STEPS: GateStep[] = [
     // A hang limit, not a speed check: many of these start real processes, and bun's
     // default of 5 s is not enough for them with a build on every core.
     // Most of their time is waiting for those processes, so four files run at once.
-    argv: ['bun', 'test', 'scripts/', '--parallel=4', '--timeout', '60000'],
+    // scripts/script-tests.ts runs `bun test` with these, and writes the JUnit report and the
+    // CPU of each test that the budget below reads.
+    argv: [
+      'bun',
+      'run',
+      'scripts/script-tests.ts',
+      'scripts/',
+      '--parallel=4',
+      '--timeout',
+      '60000',
+    ],
+    tree: SCRIPT_TESTS_TREE,
+    scope: 'always',
+  },
+  {
+    // Every gate pays for every script test (scripts/lib/script-test-budget.ts).
+    id: 'script-test-budget',
+    label: 'per-test CPU budget (scripts/)',
+    argv: ['bun', 'run', 'scripts/script-test-budget.ts'],
+    tree: SCRIPT_TESTS_TREE,
     scope: 'always',
   },
   {

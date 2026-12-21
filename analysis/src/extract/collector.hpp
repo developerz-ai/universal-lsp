@@ -9,14 +9,17 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/locals.hpp"
 #include "analysis/support/scoped_rows.hpp"
+#include "csharp_records.hpp"
 #include "routes.hpp"
 
 #include <cstddef>
 #include <memory_resource>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::extract::detail {
@@ -35,6 +38,7 @@ enum class RoleKind : std::uint8_t {
     name_arguments,
     doc,
     qualifier,
+    receiver,
     def,
     ref,
     ref_class,
@@ -46,6 +50,7 @@ enum class RoleKind : std::uint8_t {
     package,
     import,
     import_reexport,
+    import_project,
     import_source,
     import_prefix,
     import_name,
@@ -117,6 +122,42 @@ private:
     void add_defs(FileFacts& f, Interner& intern, Rows& rows) const;
     // collector_refs.cpp
     void add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers, Rows& rows);
+
+    /// The definition rows a reference belongs to: `kept[row]`'s, or a run.
+    struct Owning {
+        std::uint32_t row = kNone; // in `kept`
+        std::uint32_t first = kNone;
+        std::uint32_t count = 0;
+    };
+
+    /// Runs of `kept` rows one node declares several names in (`var a = f(), b
+    /// = g()`), each run's names by where they start: indexed once, so finding
+    /// a reference's owner is a binary search, not a scan of the run.
+    struct NameRuns {
+        struct Run {
+            std::uint32_t names_begin = 0; // in `names`
+            std::uint32_t names_end = 0;
+            std::uint32_t last = kNone;  // in `kept`
+            std::uint32_t first = kNone; // its first emitted row; the run's rows are one run
+            std::uint32_t count = 0;
+        };
+
+        explicit NameRuns(std::pmr::memory_resource* scratch)
+            : run(scratch), runs(scratch), names(scratch) {}
+
+        std::pmr::vector<std::uint32_t> run; // per `kept`: its run, or kNone
+        std::pmr::vector<Run> runs;
+        std::pmr::vector<std::pair<std::uint32_t, std::uint32_t>> names; // (start, `kept`)
+    };
+
+    NameRuns name_runs(const Rows& rows) const;
+    /// Which rows own what is at `at` inside `kept[around]`: its own, or in a
+    /// run the last name before `at`'s; before every name, all of the run's.
+    static Owning name_owning(const Rows& rows, const NameRuns& runs, std::uint32_t around,
+                              std::uint32_t at);
+    /// Once the bindings are read: the writes of a local (`@reference.local`)
+    /// leave, so none resolves to an outer name the local hides.
+    static void drop_local_writes(FileFacts& f, const Rows& rows);
     /// `name` at `at` is a type parameter of a declaration around it.
     bool type_parameter(std::string_view name, TSNode at) const;
     std::uint32_t extended_type(const FileFacts& f, TSNode owner, TSNode more) const;
@@ -144,6 +185,10 @@ private:
         TSNode arguments{};              // @name.arguments: end the qualified name; may be null
         std::uint32_t qualifier_at = 0;  // where the qualifier starts (`#strip! @qualifier...`)
         const RawRoute* route = nullptr; // what a definition of kind `route` is made from
+        bool extension = false;          // @receiver[.unnamed]: called on a value
+        TSNode receiver{};               // @receiver: the one name of that value's type
+        bool handed = false;             // a C# record parameter: modifier::handed
+        bool positional = false;         // a C# record parameter: its public property
     };
 
     struct RawRef {
@@ -168,6 +213,7 @@ private:
         bool reexport = false;
         bool wildcard = false;     // `a.b.*`: the spec gets `.*`
         std::uint32_t name_at = 0; // where the bound name starts (`#strip! @import.name`)
+        bool project = false;      // @import.project: holds in every file of the project
     };
 
     struct RawTest {
@@ -186,8 +232,8 @@ private:
         explicit Rows(std::pmr::memory_resource* scratch)
             : by_name_span(scratch), by_node_span(scratch), kept(scratch), ranges(scratch),
               emitted(scratch), emitted_count(scratch), member_rows(scratch), def_nodes(scratch),
-              ref_nodes(scratch), receivers_at(scratch), ordinals(scratch), line_starts(scratch),
-              line_spans(scratch) {}
+              ref_nodes(scratch), receivers_at(scratch), local_writes(scratch), ordinals(scratch),
+              line_starts(scratch), line_spans(scratch) {}
 
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_name_span; // span_key -> `kept`
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_node_span;
@@ -203,6 +249,8 @@ private:
         // Per row: where its receiver is spelled, as read; the name's start when
         // the receiver is not text of the source (`?`, a type parameter's `?T`).
         std::pmr::vector<std::uint32_t> receivers_at;
+        // Rows writing a local: what they assign types it, then they leave.
+        std::pmr::vector<std::uint32_t> local_writes;
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> ordinals; // by definition_key
         std::pmr::vector<std::uint32_t> line_starts;             // of the source, once a route asks
         std::pmr::unordered_map<std::uint32_t, Span> line_spans; // by a line's start: trimmed
@@ -224,6 +272,7 @@ private:
     std::pmr::vector<Span> other_self_;    // `@scope.other_self`: `self` is not the class around
     std::pmr::vector<TSNode> maybe_local_; // `@reference.local`
     std::pmr::unordered_set<std::uint64_t> hidden_; // span_key of those that are one
+    CsharpRecords csharp_records_;                  // which record parameters are properties
 
     /// Name -> the declarations that have a type parameter of that name.
     ScopedRows<std::string_view> type_parameters_;

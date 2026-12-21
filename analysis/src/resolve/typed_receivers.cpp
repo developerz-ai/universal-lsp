@@ -1,4 +1,4 @@
-// Tier 3 receivers: members reached through a type the type engine proved.
+// Tier 3 receivers: members reached through a type, named or proven by the type engine.
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -23,6 +23,61 @@ bool marks_statics(std::string_view language) {
 }
 
 } // namespace
+
+std::optional<SymRef> Lookup::c_typedef_target(SymRef type, Provenance& provenance) {
+    constexpr int kMaxHops = 4; // `typedef A B; typedef B C;`, and cycles in broken source
+    for (int hop = 0; hop < kMaxHops; ++hop) {
+        const auto& defs = rec(type.file).surface().defs;
+        if (defs.kind[type.def] != DefKind::type) {
+            return type;
+        }
+        // Nested definitions follow their parent: the struct it defines is next.
+        if (const auto next = type.def + 1; next < defs.size() && defs.parent[next] == type.def &&
+                                            defs.kind[next] == DefKind::class_) {
+            return SymRef{type.file, next};
+        }
+        const auto& facts = rec(type.file).surface();
+        const auto target = facts.str(defs.type[type.def]);
+        if (target.empty()) {
+            return type;
+        }
+        Lookup there(ws_, type.file, facts, consulted_, stems_);
+        there.at_ = defs.range[type.def].bytes.end;
+        const auto next = there.type_named(target, defs.parent[type.def], provenance);
+        if (!next) {
+            return std::nullopt;
+        }
+        type = *next;
+    }
+    return std::nullopt;
+}
+
+Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
+                               std::uint32_t enclosing) {
+    Provenance p = Provenance::resolved;
+    if (auto cls = type_named(type, enclosing, p)) {
+        if (self_.language == "c") {
+            cls = c_typedef_target(*cls, p);
+        }
+        return cls ? Outcome::of(member_of(*cls, name, context, 0), p) : Outcome{};
+    }
+    // Rust shows a type a file can spell: one not found comes from a crate.
+    if (self_.language == "rust") {
+        return {};
+    }
+    // `import java.lang.Integer;` binds the name to a class outside the index: no
+    // `Integer` of this package is meant, whatever its qualified name.
+    if ((self_.language == "java" || self_.language == "kotlin") &&
+        imported(consult(type), type, RefContext::type, enclosing).kind ==
+            Outcome::Kind::external) {
+        return {};
+    }
+    // A Lua class table or a namespace: `Account.deposit` by qualified name.
+    if (auto o = qualified(type, name, context, enclosing); o.certain() && !unimported(o)) {
+        return o;
+    }
+    return {};
+}
 
 std::vector<std::uint32_t> Lookup::bindings_around(Sid name, std::uint32_t enclosing) const {
     const auto rows = self_.bindings.find(name);
@@ -168,8 +223,26 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
                       std::uint32_t enclosing) {
     // Kotlin: an extension the value may take (of `T?`, of a base) is meant as
     // much as the member: never certain then, both candidates.
+    // C has no methods: `s->ops->get(s)` calls through the field `get`, the
+    // function pointer, and that field is what Tier 3 proved is called.
+    const auto looked =
+        self_.language == "c" && context == RefContext::call ? RefContext::read : context;
     const auto or_extensions = [&](Lookup& at, std::string_view type, std::uint32_t scope) {
-        auto o = at.member_of_type(type, name, context, scope);
+        auto o = at.member_of_type(type, name, looked, scope);
+        if (looked != context) { // a field alone holds a function to call
+            std::erase_if(o.targets, [&](SymRef t) {
+                return rec(t.file).surface().defs.kind[t.def] != DefKind::field;
+            });
+            o = Outcome::of(std::move(o.targets), o.provenance);
+        }
+        // C#: an extension method in scope here, where the type has none or beside one.
+        auto p = Provenance::resolved;
+        if (const auto cls =
+                self_.language == "csharp" && ws_.names.extensions(consult(name)) != nullptr
+                    ? at.type_named(type, scope, p)
+                    : std::nullopt) {
+            return csharp_extensions(std::move(o), *cls, p, name, context, enclosing);
+        }
         if (auto all = o.targets; o.certain() && at.self_.language == "kotlin" &&
                                   at.kotlin_extensions(type, scope, name, &all)) {
             if (auto both = Outcome::of(std::move(all), Provenance::heuristic); !both.certain()) {
@@ -198,6 +271,8 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
             return {};
         }
         at = type_of(callee.targets.front());
+    } else if (path.starts_with(extract::kClassItself) && variable_named(base, enclosing)) {
+        return {}; // `Repo.create()` where a variable is called Repo: not the class
     } else {
         at = TypeIn{.type = base, .file = file_, .enclosing = enclosing, .at = at_};
     }

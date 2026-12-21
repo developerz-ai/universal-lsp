@@ -11,6 +11,7 @@ public static class Program
         c.Area();
         Helper.Assist();
         Describe(c);
+        c.Doubled();
     }
 
     static double Describe(IShape shape) => shape.Area();

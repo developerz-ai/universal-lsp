@@ -173,10 +173,18 @@ describe("the release PR's held runs", () => {
     expect(approved).toEqual([1, 2]);
   });
 
+  // #7 fails at its first poll (a run naming two PRs); #8 is whole at once. Polling out is
+  // 'names the workflow that never appeared': 30 polls of a fake gh are seconds of CPU.
   it('goes on to the next release PR when one fails, then fails', async () => {
-    const { code, approved } = await approve([[held(1, CI)]], [7, 8]);
+    const shared = { pull_requests: [{ number: 7 }, { number: 9 }] };
+    const { code, out, approved } = await approve(
+      { 7: [[held(1, CI, shared), held(2, TITLE)]], 8: [[held(3, CI), held(4, TITLE)]] },
+      [7, 8],
+    );
     expect(code).not.toBe(0);
-    expect(approved).toEqual([1, 1]);
+    expect(approved).toEqual([2, 3, 4]);
+    expect(out).toContain('::error::release PR #7:');
+    expect(out).not.toContain('release PR #8:');
   });
 
   it('retries a runs API that fails, within the five minutes', async () => {

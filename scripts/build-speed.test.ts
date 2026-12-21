@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'bun:test';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -18,10 +28,44 @@ const INHERITED = [
 ];
 
 /**
- * A throwaway project that includes cmake/BuildSpeed.cmake and writes down what
- * it settled on, configured with an environment of the fixture's own.
+ * The cache entries a fresh tree starts from: who the compilers are, and what the machine's
+ * `ULSP_HAS_*` try_compiles found. Detecting the compilers again in every tree is ~1 s of CPU
+ * and none of it is under test. Everything else, including every entry CMake initializes from
+ * the caller's flags or environment (LDFLAGS, the launcher), is left out: it is decided fresh
+ * by each configure, as on a first run.
  */
-async function fixture() {
+const SEEDED =
+  /^(CMAKE_(GENERATOR\w*|MAKE_PROGRAM|COMMAND|CPACK_COMMAND|CTEST_COMMAND|ROOT|EDIT_COMMAND|CACHE_\w+VERSION|PLATFORM_INFO_INITIALIZED|(C|CXX)_COMPILER(_AR|_RANLIB)?|AR|RANLIB|LINKER|NM|OBJCOPY|OBJDUMP|STRIP|ADDR2LINE|DLLTOOL|READELF|TAPI)|ULSP_HAS_\w+):/;
+
+/** A configured tree's compiler files and its seed cache (SEEDED), probed once per file. */
+interface Probed {
+  compilers: string;
+  cache: string;
+}
+let probed: Promise<Probed> | undefined;
+const probeOnce = (): Promise<Probed> => {
+  probed ??= (async () => {
+    const { root, configure } = await fixture(null);
+    const dir = `${root}/probe`;
+    await configure([], {}, dir);
+    const version = readdirSync(`${dir}/CMakeFiles`).find((name) => /^\d+\.\d+/.test(name));
+    if (version === undefined) throw new Error(`no CMakeFiles/<version> in ${dir}`);
+    const cache = readFileSync(`${dir}/CMakeCache.txt`, 'utf8')
+      .split('\n')
+      .filter((line) => SEEDED.test(line))
+      .join('\n');
+    // The probe tree is left for the process: every fresh tree copies from it.
+    return { compilers: `${dir}/CMakeFiles/${version}`, cache: `${cache}\n` };
+  })();
+  return probed;
+};
+
+/**
+ * A throwaway project that includes cmake/BuildSpeed.cmake and writes down what
+ * it settled on, configured with an environment of the fixture's own. A fresh tree
+ * starts from the machine's probe results (`probe`), unless it is the probe itself.
+ */
+async function fixture(probe: (() => Promise<Probed>) | null = probeOnce) {
   const root = mkdtempSync(join(tmpdir(), 'ulsp-build-speed-'));
   const ccache = `${root}/tools/ccache`;
   await Bun.write(
@@ -58,6 +102,11 @@ async function fixture() {
     extraEnv: Record<string, string> = {},
     dir = `${root}/build-${trees++}`,
   ) => {
+    if (probe !== null && !existsSync(`${dir}/CMakeCache.txt`)) {
+      const { compilers, cache } = await probe();
+      cpSync(compilers, `${dir}/CMakeFiles/${basename(compilers)}`, { recursive: true });
+      await Bun.write(`${dir}/CMakeCache.txt`, cache);
+    }
     const res = await run(
       ['cmake', '-S', `${root}/src`, '-B', dir, `-DCMAKE_PROGRAM_PATH=${root}/tools`, ...args],
       undefined,
@@ -91,18 +140,15 @@ describe.skipIf(tools.some((tool) => Bun.which(tool) === null))('a cached clang 
         mkdirSync(`${at}/cmake`, { recursive: true });
         copyFileSync(`${REPO_ROOT}/cmake/BuildSpeed.cmake`, `${at}/cmake/BuildSpeed.cmake`);
         // A source of its own: an unchanged one is a hit too, and nothing reads the PCH.
-        await Bun.write(
-          `${at}/main.cpp`,
-          `int main() { return std::string("${says}").empty() ? 1 : 0; }\n`,
-        );
+        await Bun.write(`${at}/main.cpp`, `int main() { return sizeof("${says}") > 1 ? 0 : 1; }\n`);
         await Bun.write(
           `${at}/CMakeLists.txt`,
           [
             'cmake_minimum_required(VERSION 3.24)',
-            'project(probe LANGUAGES C CXX)',
+            'project(probe LANGUAGES CXX)',
             'include(cmake/BuildSpeed.cmake)',
             'add_executable(probe main.cpp)',
-            'target_precompile_headers(probe PRIVATE <string>)',
+            'target_precompile_headers(probe PRIVATE <cstddef>)',
             'ulsp_cacheable_pch(probe)',
             '',
           ].join('\n'),
@@ -110,7 +156,7 @@ describe.skipIf(tools.some((tool) => Bun.which(tool) === null))('a cached clang 
         const env = Object.fromEntries(
           Object.entries(process.env).filter(([name]) => !INHERITED.includes(name)),
         );
-        const compilers = ['-DCMAKE_C_COMPILER=clang', '-DCMAKE_CXX_COMPILER=clang++'];
+        const compilers = ['-DCMAKE_CXX_COMPILER=clang++'];
         for (const command of [
           ['cmake', '-G', 'Ninja', '-S', at, '-B', `${at}/${tree}`, ...compilers],
           ['cmake', '--build', `${at}/${tree}`],
@@ -173,19 +219,36 @@ describe('cmake/BuildSpeed.cmake', () => {
     }
   }, 120_000);
 
+  // Link options follow CMAKE_*_LINKER_FLAGS on the command line and the last -fuse-ld
+  // wins: adding one here would overrule the caller. Independent trees: configured side by
+  // side, each probes its compiler once. Two tests, as seven configures burn 6 s of CPU.
   it("adds no linker flag when the caller's link flags already choose a linker", async () => {
     const { root, configure } = await fixture();
     try {
-      // Link options follow CMAKE_*_LINKER_FLAGS on the command line and the last
-      // -fuse-ld wins: adding one here would overrule the caller.
-      // Independent trees: configured side by side, each probes its compiler once.
       const [probed, ...chosen] = await Promise.all([
         // Left alone it reports what it added, or `default` on a box with neither.
         configure(),
         configure(['-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=bfd']),
         configure(['-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=bfd']),
         configure([], { LDFLAGS: '-fuse-ld=bfd' }),
-        // Per-configuration flags come later still on the link line.
+      ]);
+      for (const tree of chosen) {
+        expect(tree.linkOptions).toBe('');
+        expect(tree.linker).toBe('caller');
+      }
+      expect(probed.linkOptions).toBe(
+        probed.linker === 'default' ? '' : `-fuse-ld=${probed.linker}`,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("adds no linker flag when the caller's per-configuration link flags choose one", async () => {
+    const { root, configure } = await fixture();
+    try {
+      // Per-configuration flags come later still on the link line.
+      const chosen = await Promise.all([
         configure(['-DCMAKE_BUILD_TYPE=Debug', '-DCMAKE_EXE_LINKER_FLAGS_DEBUG=-fuse-ld=bfd']),
         // A configuration of the caller's own naming is a configuration too.
         configure(['-DCMAKE_BUILD_TYPE=Debug2', '-DCMAKE_EXE_LINKER_FLAGS_DEBUG2=-fuse-ld=bfd']),
@@ -198,9 +261,6 @@ describe('cmake/BuildSpeed.cmake', () => {
         expect(tree.linkOptions).toBe('');
         expect(tree.linker).toBe('caller');
       }
-      expect(probed.linkOptions).toBe(
-        probed.linker === 'default' ? '' : `-fuse-ld=${probed.linker}`,
-      );
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

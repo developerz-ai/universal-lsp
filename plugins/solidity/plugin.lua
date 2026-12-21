@@ -24,7 +24,8 @@ return {
     outline = "queries/outline.scm",
   },
 
-  receivers = { unseen_names = "candidates" },
+  -- A contract's functions and state variables are in scope bare in its functions.
+  receivers = { implicit_self = true, unseen_names = "candidates" },
 
   extraction = {
     keywords = {

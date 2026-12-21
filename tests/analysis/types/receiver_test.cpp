@@ -29,7 +29,7 @@ class TypedProject : public ::testing::TestWithParam<std::string> {};
 
 TEST_P(TypedProject, ResolvesToTheGoldenEdges) {
     const auto dir = project(GetParam());
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(g, test::read_tree(dir));
     const auto actual = test::reference_edges(g);
     const auto golden = (dir / "_expected.edges").string();
@@ -44,7 +44,7 @@ TEST_P(TypedProject, ResolvesToTheGoldenEdges) {
 
 INSTANTIATE_TEST_SUITE_P(Languages, TypedProject,
                          ::testing::Values("typescript", "lua", "python", "go", "java", "rust",
-                                           "ruby", "csharp", "kotlin", "php"),
+                                           "ruby", "csharp", "kotlin", "php", "swift", "c"),
                          [](const auto& param_info) { return param_info.param; });
 
 TEST(TypedReceivers, TypeScriptUpgradesCandidatesAndLosesNothing) {
@@ -56,8 +56,10 @@ TEST(TypedReceivers, TypeScriptUpgradesCandidatesAndLosesNothing) {
     // files (chain.ts, one function per case, and repo.find(..).get in app.ts)
     // follow a member path:
     // Shelf.top() -> Store, Shelf.cache -> Cache, makeRepo().find() -> Store.
+    // Two of the member reads (`this.store`, `shelf.cache`, `shelf.top`) were
+    // lexical `heuristic` edges and are `resolved` now.
     EXPECT_EQ(p.candidate_to_certain, 10U) << p.report();
-    EXPECT_EQ(p.heuristic_to_resolved, 3U) << p.report();
+    EXPECT_EQ(p.heuristic_to_resolved, 5U) << p.report();
     EXPECT_EQ(p.lost_certain, 0U) << p.report();
     EXPECT_GE(p.typed_receivers, 5U) << p.report();
 }
@@ -84,7 +86,7 @@ TEST(TypedReceivers, ATypeParameterNamedLikeARealClassTypesNoReceiver) {
     // the class `T`, and in Rust no edge at all.
     const auto certain_to = [](const std::map<std::string, std::string>& files,
                                std::string_view target) {
-        graph::CodeGraph g(test::kFixtureRoot);
+        graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
         test::load(g, files);
         const auto edges = test::reference_edges(g);
         std::string found;
@@ -138,23 +140,39 @@ TEST(TypedReceivers, ATypeParameterNamedLikeARealClassTypesNoReceiver) {
         "");
 }
 
-TEST(TypedReceivers, EveryTier3EdgeIsConfirmedBySCIP) {
-    // _scip.tsv: scip-typescript's reference -> definition pairs for this
-    // project (scripts/fixtures/scip-truth.ts). Every certain edge receiver
-    // typing adds is one the compiler agrees with, and precision never drops.
-    const auto dir = project("typescript");
+struct Truth {
+    std::string language;
+    /// Certain edges Tier 3 adds over Tier 2, every one SCIP-confirmed.
+    std::size_t gained;
+};
+
+class ScipChecked : public ::testing::TestWithParam<Truth> {};
+
+TEST_P(ScipChecked, EveryTier3EdgeIsConfirmedBySCIP) {
+    // _scip.tsv: a compiler-backed indexer's reference -> definition pairs for
+    // the project (scip-typescript, scip-java; scripts/fixtures/scip-truth.ts).
+    // Every certain edge receiver typing adds is one the compiler agrees with,
+    // and precision never drops.
+    const auto& truth = GetParam();
+    const auto dir = project(truth.language);
     const auto r =
         test::scip_measure(test::read_tree(dir), test::read_file((dir / "_scip.tsv").string()));
-    std::cout << "[ scip ] types/projects/typescript: " << r.report() << '\n';
+    std::cout << "[ scip ] types/projects/" << truth.language << ": " << r.report() << '\n';
     for (const auto& w : r.wrong) {
         ADD_FAILURE() << "not in SCIP: " << w;
     }
     EXPECT_EQ(r.gained_confirmed, r.gained) << r.report();
-    EXPECT_GE(r.gained, 9U) << r.report();
+    EXPECT_EQ(r.gained, truth.gained) << r.report();
     EXPECT_GE(r.tier3.precision(), r.tier2.precision()) << r.report();
     EXPECT_GE(r.tier3.precision(), 0.95) << r.report();
     EXPECT_GT(r.tier3.recall(), r.tier2.recall()) << r.report();
 }
+
+// Java: `Repo.create()` on a class of another file, then `made.cached().put()`
+// on what it returns (#360), and `repo.find("a").get()`.
+INSTANTIATE_TEST_SUITE_P(Projects, ScipChecked,
+                         ::testing::Values(Truth{"typescript", 10}, Truth{"java", 4}),
+                         [](const auto& param_info) { return param_info.param.language; });
 
 TEST(TypedReceivers, ScipTruthIsReadByTabsAndNeverScoresEmpty) {
     const auto row = test::parse_truth("src/my app.ts\t3\t4\tsrc/a b.ts\t1\t2");
@@ -171,7 +189,7 @@ TEST(TypedReceivers, RetargetingAnImportAlongAMemberPathReResolvesItsReaders) {
     // app.ts reads `repo.find().get()`: a path through repo.ts, whose `Store`
     // is imported. Pointing that import at another module changes no
     // definition of repo.ts, yet app.ts's edge must follow it.
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     const std::string store = "export class Store {\n  get(): void {}\n}\n";
     test::load(
         g, {{"src/a.ts", store},
@@ -196,7 +214,7 @@ TEST(TypedReceivers, RetargetingAnImportAlongAMemberPathReResolvesItsReaders) {
 TEST(TypedReceivers, AMemberPathStaysOnItsOwnClass) {
     // Two classes named Repo: a.ts's inherits find from Base; b.ts's
     // declares its own. A path through a.ts's Repo never lands on b.ts's.
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(
         g, {{"src/store.ts", "export class Store {\n  get(): void {}\n}\n"
                              "export class Cache {\n  get(): void {}\n}\n"},
@@ -223,7 +241,7 @@ TEST(TypedReceivers, AMemberPathStaysOnItsOwnClass) {
 }
 
 TEST(TypedReceivers, AQualifiedMemberPathDoesNotGuessThroughANamespaceImport) {
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(
         g, {{"src/store.ts", "export class Store { get(): void {} }\n"
                              "export class Cache { get(): void {} }\n"},
@@ -247,7 +265,7 @@ TEST(TypedReceivers, AQualifiedMemberPathDoesNotGuessThroughANamespaceImport) {
 }
 
 TEST(TypedReceivers, RemovingTheBaseImportCutsACertainForeignMemberPath) {
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(
         g, {{"src/store.ts", "export class Store { get(): void {} }\n"
                              "export class Cache { get(): void {} }\n"},
@@ -278,7 +296,7 @@ TEST(TypedReceivers, RemovingTheBaseImportCutsACertainForeignMemberPath) {
 }
 
 TEST(TypedReceivers, AQualifiedPythonBaseUsesItsImportedModule) {
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     const auto repo = [](std::string_view base) {
         return "import base\nfrom base import Base\nimport unrelated as providers\nclass Repo(" +
                std::string(base) + "): pass\n";
@@ -307,7 +325,7 @@ TEST(TypedReceivers, AQualifiedPythonBaseUsesItsImportedModule) {
 }
 
 TEST(TypedReceivers, ChangingABaseReResolvesPathsThroughIt) {
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(
         g,
         {{"src/store.ts", "export class Store {\n  get(): void {}\n}\n"
@@ -335,7 +353,7 @@ TEST(TypedReceivers, ChangingABaseReResolvesPathsThroughIt) {
 }
 
 TEST(TypedReceivers, ReorderingPythonBasesReResolvesTheirMembers) {
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(g, {{"base.py", "class A:\n    def run(self) -> None: pass\n"
                                "class B:\n    def run(self) -> None: pass\n"},
                    {"shelf.py", "from base import A, B\nclass Shelf(A, B): pass\n"},
@@ -354,7 +372,7 @@ TEST(TypedReceivers, ReorderingPythonBasesReResolvesTheirMembers) {
 }
 
 TEST(TypedReceivers, AnImportedPythonConstructorUsesItsNewResult) {
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(g, {{"base.py", "class Other:\n    def run(self): pass\n"
                                "class C:\n    def __new__(cls) -> Other: return Other()\n"
                                "    def run(self): pass\n"},
@@ -377,7 +395,7 @@ TEST(TypedReceivers, AnImportedPythonConstructorUsesItsNewResult) {
 }
 
 TEST(TypedReceivers, ADepthFirstPythonDiamondIsNotACertainMember) {
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(g, {{"base.py", "class O:\n    def run(self) -> None: pass\n"
                                "class A(O): pass\n"
                                "class B(O):\n    def run(self) -> None: pass\n"
@@ -389,7 +407,7 @@ TEST(TypedReceivers, ADepthFirstPythonDiamondIsNotACertainMember) {
 }
 
 TEST(TypedReceivers, SuperDoesNotUseDepthFirstOrderInAPythonDiamond) {
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     auto facts = test::extract("python", "class A:\n    def run(self): pass\n"
                                          "class B(A): pass\n"
                                          "class D(A):\n    def run(self): pass\n"
@@ -418,7 +436,7 @@ TEST(TypedReceivers, SuperDoesNotUseDepthFirstOrderInAPythonDiamond) {
 }
 
 TEST(TypedReceivers, AnUnresolvedEarlierAncestorDoesNotProveALaterBaseMember) {
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(g, {{"shelf.py", "class First(Missing): pass\n"
                                 "class Second:\n    def run(self) -> None: pass\n"
                                 "class Shelf(First, Second): pass\n"},

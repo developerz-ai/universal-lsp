@@ -65,6 +65,16 @@ TEST_F(EngineInstallPlugin, ARefusedPluginLeavesNoTrace) {
     EXPECT_NE(clash.find(".lua"), std::string::npos) << clash;
     EXPECT_NE(clash.find("plugins/lua"), std::string::npos) << clash;
 
+    // Claims the `python3` interpreter: refused as `ulsp serve` would refuse it.
+    forge.routes[by("shebang")] = test::forge_archive(
+        c2, {{"plugin.lua", "return { name = \"toy\", version = \"0.1.0\", engine = \">=0.0\",\n"
+                            "  languages = { { id = \"toy\", extensions = { \".toy\" },\n"
+                            "                  shebangs = { \"python3\" } } },\n"
+                            "  grammar = { official = \"lua\" } }\n"}});
+    const std::string shebang =
+        error_of<core::ConfigError>([&] { install_plugin(env, {git, "shebang"}); });
+    EXPECT_NE(shebang.find("python3"), std::string::npos) << shebang;
+
     EXPECT_FALSE(fs::exists(env.root / "ulsp.lock"));
     EXPECT_EQ(stored(), 0U);
 }

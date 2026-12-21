@@ -35,6 +35,19 @@ core::InvariantError not_live(const char* seam, FileId file) {
             "use an id from upsert()/find() that has not been removed"};
 }
 
+/// What a reference of kind `edge` to `to` is. A C# type is no value: a read
+/// of one (`Helper` in `Helper.Assist()`, `Item` in `Item.Limit`) references it.
+/// Elsewhere a class may be one (JavaScript, Python), and so is a SQL table.
+EdgeKind edge_to(const Workspace& ws, std::string_view language, EdgeKind edge, SymRef to) {
+    if (edge != EdgeKind::reads || to.def == kNone || language != "csharp") {
+        return edge;
+    }
+    const auto kind = ws.records[to.file].surface().defs.kind[to.def];
+    const bool type = kind == extract::DefKind::class_ || kind == extract::DefKind::interface ||
+                      kind == extract::DefKind::type;
+    return type ? EdgeKind::references : edge;
+}
+
 /// The order edges are kept in.
 constexpr auto edge_order = [](const ResolvedEdge& e) {
     return std::tuple{e.from_def, e.to.file, e.to.def, e.kind, e.provenance, e.candidates};
@@ -42,7 +55,8 @@ constexpr auto edge_order = [](const ResolvedEdge& e) {
 
 } // namespace
 
-Resolver::Resolver(std::string root) : ws_(std::make_unique<Workspace>(std::move(root))) {}
+Resolver::Resolver(const parse::LanguageRegistry& languages, std::string root)
+    : ws_(std::make_unique<Workspace>(languages, std::move(root))) {}
 
 Resolver::~Resolver() = default;
 
@@ -204,6 +218,7 @@ void Resolver::remove(std::string_view path) {
         ws.reverse.dependents_of_name(name, dirty);
     }
     dependents_of_includes(ws, *id, dirty);
+    dependents_of_project_usings(ws, rec.surface(), dirty);
     ws.names.remove(ws.strings, *id, rec);
     ws.cpp_names.remove(ws.strings, *id, rec);
     ws.reverse.update(*id, rec.consulted, {});
@@ -288,16 +303,16 @@ std::vector<std::string> Resolver::resolve_imports(FileId file) {
         const auto bound =
             rec.language == "python" ? python_members(facts, i) : bound_names(facts, i);
         const auto spec = facts.str(im.spec[i]);
-        auto res =
-            rec.language == "csharp"
-                ? (bound.empty() ? detail::resolve_csharp_namespace(ws, rec, i)
-                                 : detail::resolve_csharp_alias(ws, rec, i))
-                : resolve_import({.language = rec.language,
-                                  .importer = path,
-                                  .spec = spec,
-                                  .bound = bound,
-                                  .angled = std::ranges::binary_search(facts.cpp->angled, i)},
-                                 ws);
+        auto res = rec.language == "csharp"
+                       ? (bound.empty() ? detail::resolve_csharp_namespace(ws, rec, i)
+                                        : detail::resolve_csharp_alias(ws, rec, i))
+                       : resolve_import({.language = rec.language,
+                                         .importer = path,
+                                         .spec = spec,
+                                         .bound = bound,
+                                         .angled = std::ranges::binary_search(facts.cpp->angled, i),
+                                         .named_stems = &stems},
+                                        ws);
         for (auto& s : import_stems(spec)) {
             stems.push_back(std::move(s));
         }
@@ -379,12 +394,14 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
         const auto from = facts.refs.enclosing[r];
         switch (o.kind) {
         case Outcome::Kind::resolved:
-            edges.push_back({from, o.targets.front(), edge, o.provenance, 0});
+            edges.push_back({from, o.targets.front(),
+                             edge_to(ws, rec.language, edge, o.targets.front()), o.provenance, 0});
             break;
         case Outcome::Kind::candidates: {
             const auto count = candidate_count(o.count);
             for (const auto t : o.targets) {
-                edges.push_back({from, t, graph::candidate_of(edge), o.provenance, count});
+                edges.push_back({from, t, graph::candidate_of(edge_to(ws, rec.language, edge, t)),
+                                 o.provenance, count});
             }
             break;
         }

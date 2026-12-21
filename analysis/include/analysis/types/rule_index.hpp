@@ -38,7 +38,9 @@ public:
     RuleIndex& operator=(const RuleIndex&) = delete;
     RuleIndex(RuleIndex&&) = delete;
     RuleIndex& operator=(RuleIndex&&) = delete;
-    ~RuleIndex() = default;
+    // Out of line: a TU that drops the last shared_ptr to one inlines no hash
+    // table teardown (GCC -O3 then misreads another control block as this one).
+    ~RuleIndex();
 
     const TypeRules& rules() const noexcept { return rules_; }
 
@@ -70,6 +72,9 @@ public:
     /// Some `binding` row reads declarators (`names` without `values`).
     bool declarator_rows() const noexcept { return declarator_rows_; }
 
+    /// Some row is a `declarator` (C's `*p`, `p[3]`, `p(int)`).
+    bool wrapping_declarators() const noexcept { return wrapping_declarators_; }
+
     /// How many indexes this process has built: one per loaded plugin, never
     /// one per file (rule_index_test holds it).
     static std::uint64_t built() noexcept;
@@ -86,6 +91,7 @@ private:
     bool instance_parameters_ = false;
     bool property_parameters_ = false;
     bool declarator_rows_ = false;
+    bool wrapping_declarators_ = false;
 };
 
 /// The indexed rules for `language_id`, or null: the language has no Tier 3.

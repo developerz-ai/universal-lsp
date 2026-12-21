@@ -91,6 +91,10 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
             return;
         }
     }
+    if (r != nullptr && r->role == Role::field && index_.wrapping_declarators()) {
+        declarator_members(m, *r, klass, depth); // C `int x, *next;`
+        return;
+    }
     const auto name = r == nullptr ? TSNode{} : field(m, r->name);
     const auto spelled = member_name(text(name));
     if (r == nullptr || (r->role != Role::field && r->role != Role::function) || spelled.empty()) {
@@ -249,29 +253,6 @@ void Generator::member_value(TermId slot, TSNode note, TSNode value, int depth, 
     }
 }
 
-bool Generator::modified(TSNode m, const std::string& modifier) const {
-    if (modifier.empty()) {
-        return false;
-    }
-    for (const TSNode c : parse::children(m)) {
-        if (ts_node_is_named(c) && rule(c) != nullptr) {
-            continue; // PHP `function tag(): static`: a type
-        }
-        if (text(c) == modifier) {
-            return true;
-        }
-        if (!ts_node_is_named(c)) {
-            continue;
-        }
-        for (const TSNode token : parse::children(c)) {
-            if (!ts_node_is_named(token) && text(token) == modifier) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 bool Generator::takes_instance(TSNode m, const NodeRule& r) {
     return std::ranges::any_of(named(field(m, r.parameters)), [this](TSNode p) {
         const auto* pr = rule(p);
@@ -389,6 +370,22 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
             with_header(value, [&] { member_value(s, note, value, depth); });
             site(name, SiteKind::name, s);
             site(name, SiteKind::def_type, s);
+        }
+        return;
+    }
+    if (const auto each = side_by_side(m, r); !each.empty()) {
+        const bool is_static = modified(m, r.modifier); // read once: it walks all of `m`
+        for (const auto& d : each) {                    // `let a = x, b: T = y`: a member per name
+            const auto* nr = ts_node_is_null(d.name) ? nullptr : rule(d.name);
+            if (nr == nullptr || nr->role != Role::identifier) {
+                declare_unknown(d.whole);
+                (void)expr(d.value, depth + 1);
+                continue;
+            }
+            const auto s = field_slot(solver_, klass, property_symbol(text(d.name)), is_static);
+            with_header(d.value, [&] { member_value(s, d.note, d.value, depth); });
+            site(d.name, SiteKind::name, s);
+            site(d.name, SiteKind::def_type, s);
         }
         return;
     }

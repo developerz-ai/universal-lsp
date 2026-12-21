@@ -20,7 +20,7 @@ using Files = std::map<std::string, std::string>;
 /// What `from` (a qualified name) calls, reads or instantiates, as
 /// "path:name" for a certain edge and "path:name?" for a candidate.
 std::set<std::string> targets(const Files& files, const std::string& from) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     std::set<std::string> out;
     for (const auto& e : g.dump_edges()) {
@@ -396,7 +396,7 @@ TEST(CppScopes, ATransitiveDirectiveAfterTheCallAddsNothing) {
 /// and an array bound is a read.
 TEST(CppScopes, AnArmsDeclarationWritesNothingOutside) {
     const auto found = [](const std::string& body) {
-        graph::CodeGraph g;
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(
             g, {{"m.cpp", "int f();\nstruct S { int x; void run(bool b) { " + body + " } };\n"}});
         return test::reference_edges(g);

@@ -143,6 +143,10 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
                                  .scheme = std::nullopt,
                                  .arity = kNoId});
         } else if (r->role == Role::class_ && !alias(c, *r)) {
+            if (rules_.style == Style::c) {
+                (void)declare_nominal(name); // a tag, no value: `stat()` is not `struct stat`
+                continue;
+            }
             const bool function = known && !existing->second.constant;
             const auto type = store_.statics(
                 declare_nominal(name, !ts_node_is_null(field(c, r->type_parameters))));

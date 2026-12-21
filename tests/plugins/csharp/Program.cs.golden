@@ -5,7 +5,9 @@ L5 Print
 language csharp
 def function Print @5:1-5:60 name@5:13-5:18 vis=file mods=static sig="static void Print(string? text)"
 ref call Print @3:1-3:6
+ref read Environment @3:7-3:18
 ref call GetEnvironmentVariable @3:19-3:41 recv=Environment
+ref read Console @5:36-5:43 in=Print
 ref call WriteLine @5:44-5:53 in=Print recv=Console
 import "System" @1:1-1:14
 literal env_var "GREETING" @3:42-3:52

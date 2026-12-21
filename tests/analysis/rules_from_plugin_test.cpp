@@ -237,10 +237,10 @@ TEST(RulesFromPlugin, BuiltinQueriesAreTheBinarysOwnText) {
 
 TEST(RulesFromPlugin, LocalsRunOnlyWhenAPredicateReadsThem) {
     const auto& registry = parse::LanguageRegistry::builtin();
-    // Ruby's tags.scm says `#is-not? local`; Python's queries never ask.
+    // Ruby's tags.scm says `#is-not? local`; Elixir's queries never ask.
     EXPECT_NE(registry.find("ruby")->queries().locals(), nullptr);
-    EXPECT_FALSE(registry.find("python")->rules().locals_query.empty());
-    EXPECT_EQ(registry.find("python")->queries().locals(), nullptr);
+    EXPECT_FALSE(registry.find("elixir")->rules().locals_query.empty());
+    EXPECT_EQ(registry.find("elixir")->queries().locals(), nullptr);
 }
 
 } // namespace

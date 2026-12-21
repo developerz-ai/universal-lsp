@@ -34,6 +34,10 @@ struct ImportRequest {
     std::span<const std::string_view> bound;
     /// C/C++: `#include <...>`.
     bool angled = false;
+    /// Gets the stem of every path a plugin callback named, whether a file is
+    /// there or not: one appearing or leaving there changes the answer, and no
+    /// stem of the spec says so. Null: nobody watches.
+    std::vector<std::string>* named_stems = nullptr;
 };
 
 ImportResolution resolve_import(const ImportRequest& request, Workspace& ws);
@@ -96,6 +100,11 @@ std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& i
 /// `using Acme.Shapes;`: the files declaring in that namespace.
 ImportResolution resolve_csharp_namespace(Workspace& ws, const FileRecord& importer,
                                           std::uint32_t row);
+/// `def`, this file's, is declared outside the namespace block holding
+/// `enclosing`: the block's namespace (in every file), its usings and aliases
+/// come first, so csharp_visible_type decides, not the lexical scope.
+bool csharp_outside_namespace(const extract::FileFacts& facts, std::uint32_t def,
+                              std::uint32_t enclosing);
 /// A type by its short name: each enclosing namespace outward, its own types
 /// first, then those of the namespaces its using-directives name.
 Outcome csharp_visible_type(Workspace& ws, const FileRecord& importer, std::string_view name,

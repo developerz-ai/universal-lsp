@@ -2,6 +2,7 @@ function   parseConfig                  src/config.ts:2  #ca17fc
 incoming (2)
   calls                  function   main                         src/main.ts:4  #3fd5ab
   calls                  file       test/config.test.ts
-outgoing (2)
+outgoing (3)
   calls                  function   defaults                     src/config.ts:6  #4db975
   references             interface  Config                       src/config.ts:10  #6439e3
+  reads                  field      Config.verbose               src/config.ts:12  #ec0778

@@ -23,7 +23,6 @@ ref type str @10:31-10:34 in=Tagged.__init__
 ref type int @10:43-10:46 in=Tagged.__init__
 ref call upper @13:28-13:33 in=Tagged.__init__ recv=title
 ref call upper @16:22-16:27 in=Tagged.rename recv=title
-ref write title @19:9-19:14 in=Tagged.shout
 ref call load @19:22-19:26 in=Tagged.shout recv=self rtype=Tagged
 ref call upper @20:22-20:27 in=Tagged.shout recv=title
 bind title: str in=Tagged.__init__

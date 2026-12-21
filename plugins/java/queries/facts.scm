@@ -27,6 +27,8 @@
 (marker_annotation name: (identifier) @name) @reference.decorate
 (annotation name: (identifier) @name) @reference.decorate
 (assignment_expression left: (identifier) @name) @reference.write
+; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
+(assignment_expression left: (identifier) @reference.local)
 (assignment_expression
   left: (field_access object: (this) field: (identifier) @name)) @reference.write
 ; `var c = new Circle()`: `var` is no type.
@@ -69,8 +71,10 @@
 ; `this::show`, `Circle::area` name a method without calling it; `Circle::new`
 ; makes a Circle.
 (method_reference "::" . (identifier) @name) @reference.read
-; `case RED:`: a member of the type switched over (collector_refs.cpp).
+; `case RED:`: a member of the type switched over (collector_refs.cpp); `case
+; Color.RED` (Java 21) names its enum.
 (switch_label (identifier) @name) @reference.read
+(switch_label (field_access field: (identifier) @name)) @reference.read
 (method_reference . (identifier) @name "::" . "new") @reference.instantiate
 
 ; JUnit.
@@ -182,3 +186,8 @@
         (element_value_array_initializer (string_literal) @route.path)
             ])
         ])))) @route.prefix
+
+; Field reads: `p.x`, `this.x`, `Color.RED`, and writes: `p.x = 1`. A call of
+; the name is the more specific reference.
+(field_access field: (identifier) @name) @reference.read
+(assignment_expression left: (field_access field: (identifier) @name)) @reference.write

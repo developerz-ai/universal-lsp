@@ -18,7 +18,7 @@ using Files = std::map<std::string, std::string>;
 
 /// The edges out of `from`, as lines.
 std::string calls(const Files& files, const std::string& from) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     std::string out;
     for (const auto& line : g.dump_edges()) {
@@ -134,10 +134,10 @@ std::uint64_t caller_work(const Files& files, const std::string& extension, int 
     for (int i = 0; i < n; ++i) {
         all["e" + std::to_string(i) + ".kt"] = "package e" + std::to_string(i) + "\n" + extension;
     }
-    CodeGraph without;
+    CodeGraph without{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(without, all);
     all["App.kt"] = "fun f(c: C) { c.hit()\n  c.apply { }.hit() }\n";
-    CodeGraph with;
+    CodeGraph with{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(with, all);
     return with.resolver().stats().candidates_examined -
            without.resolver().stats().candidates_examined;

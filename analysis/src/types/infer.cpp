@@ -118,7 +118,7 @@ std::vector<Reason> FileTypes::explain(TermId origin) const {
     return out;
 }
 
-std::optional<TypeAt> FileTypes::at(std::uint32_t offset) const {
+std::optional<TypeAt> FileTypes::at(std::uint32_t offset, std::string_view source) const {
     if (exhausted()) {
         return std::nullopt;
     }
@@ -138,7 +138,8 @@ std::optional<TypeAt> FileTypes::at(std::uint32_t offset) const {
     if (best == nullptr) {
         return std::nullopt;
     }
-    return TypeAt{.span = best->span, .type = render(best->type), .why = explain(best->origin)};
+    return TypeAt{
+        .span = best->span, .type = render_at(*best, source), .why = explain(best->origin)};
 }
 
 std::vector<TypeHint> FileTypes::hints(std::uint32_t begin, std::uint32_t end) const {

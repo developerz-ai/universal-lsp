@@ -25,7 +25,7 @@ void WorkspaceIndex::discard_cache(const std::string& why, bool keep_base) {
     load_.source = LoadReport::Source::none;
     load_.discarded = why;
     const bool answered = !live_.records().empty();
-    on_committer([&] { live_ = LiveIndex(root_.string()); });
+    on_committer([&] { live_ = LiveIndex(root_.string(), options_.registry); });
     reuse_.clear();
     segments_.clear();
     packs_ = {};

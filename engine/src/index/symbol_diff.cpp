@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 #include <tuple>
+#include <unordered_map>
 
 namespace ulsp::indexer {
 namespace {
@@ -37,7 +38,7 @@ std::map<std::string, Row> rows_by_key(const IndexSnapshot& snap, std::uint32_t 
 SymbolState state(const IndexSnapshot& snap, Row r) {
     const DefDigest& digest =
         snap.files()[snap.row_file(r)]->extracted->digests().at(snap.row_def(r));
-    return {digest.signature, digest.body, snap.symbols().start_line[r] + 1};
+    return {digest.signature, digest.body, snap.symbols().start_line[r] + 1, digest.shape};
 }
 
 SymbolDelta describe(const IndexSnapshot& snap, Row r, const std::string& key) {
@@ -161,27 +162,72 @@ std::vector<SymbolDelta> compose(std::vector<SymbolDelta> earlier,
 }
 
 std::vector<MovedPair> pair_moves(const std::vector<SymbolDelta>& deltas) {
-    struct Sides {
-        std::vector<std::size_t> removed;
-        std::vector<std::size_t> added;
+    struct Key {
+        std::string_view kind;
+        std::uint64_t hash = 0;
+
+        bool operator==(const Key&) const = default;
     };
 
-    std::map<std::pair<std::string_view, std::uint64_t>, Sides> by_text;
+    struct KeyHash {
+        std::size_t operator()(const Key& k) const noexcept {
+            return std::hash<std::string_view>{}(k.kind) ^ (k.hash * 0x9E3779B97F4A7C15ULL);
+        }
+    };
+
+    // How many removed and added definitions have the hash, and the first of
+    // each: all a 1:1 match needs.
+    struct Side {
+        std::size_t count = 0;
+        std::size_t first = 0;
+
+        void add(std::size_t i) {
+            if (count++ == 0) {
+                first = i;
+            }
+        }
+    };
+
+    struct Sides {
+        Side removed;
+        Side added;
+
+        bool one_to_one() const { return removed.count == 1 && added.count == 1; }
+    };
+
+    using Join = std::unordered_map<Key, Sides, KeyHash>;
+
+    Join by_text(2 * deltas.size());
+    Join by_shape(2 * deltas.size());
     for (std::size_t i = 0; i < deltas.size(); ++i) {
         const auto& d = deltas[i];
         const auto change = d.change();
         // change() is removed only with a before and added only with an after;
         // the optionals are checked again so that is not taken on trust.
         if (change == SymbolChangeKind::removed && d.before.has_value()) {
-            by_text[{d.kind, d.before->body}].removed.push_back(i);
+            by_text[{d.kind, d.before->body}].removed.add(i);
+            if (d.before->shape != 0) {
+                by_shape[{d.kind, d.before->shape}].removed.add(i);
+            }
         } else if (change == SymbolChangeKind::added && d.after.has_value()) {
-            by_text[{d.kind, d.after->body}].added.push_back(i);
+            by_text[{d.kind, d.after->body}].added.add(i);
+            if (d.after->shape != 0) {
+                by_shape[{d.kind, d.after->shape}].added.add(i);
+            }
         }
     }
     std::vector<MovedPair> out;
+    std::vector<bool> paired(deltas.size(), false);
     for (const auto& [text, sides] : by_text) {
-        if (sides.removed.size() == 1 && sides.added.size() == 1) {
-            out.push_back({sides.removed.front(), sides.added.front()});
+        if (sides.one_to_one()) {
+            out.push_back({sides.removed.first, sides.added.first, false});
+            paired[sides.removed.first] = true;
+            paired[sides.added.first] = true;
+        }
+    }
+    for (const auto& [shape, sides] : by_shape) {
+        if (sides.one_to_one() && !paired[sides.removed.first] && !paired[sides.added.first]) {
+            out.push_back({sides.removed.first, sides.added.first, true});
         }
     }
     std::ranges::sort(out, {}, &MovedPair::added);

@@ -13,6 +13,8 @@ ref import ArrayObject @5:5-5:16 in=Example\Shapes
 ref inherit Base @12:22-12:26 in=Example\Shapes::Circle
 ref inherit Shape @12:38-12:43 in=Example\Shapes::Circle
 ref write radius @18:16-18:22 in=Example\Shapes::Circle::__construct recv=$this rtype=Circle
+ref read radius @23:30-23:36 in=Example\Shapes::Circle::area recv=$this rtype=Circle
+ref read radius @23:46-23:52 in=Example\Shapes::Circle::area recv=$this rtype=Circle
 ref write $out @28:9-28:13 in=Example\Shapes::Circle::many
 ref instantiate ArrayObject @28:20-28:31 in=Example\Shapes::Circle::many
 ref call append @29:15-29:21 in=Example\Shapes::Circle::many recv=$out rtype=ArrayObject

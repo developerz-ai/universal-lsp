@@ -35,7 +35,13 @@ HostOptions checked(HostOptions options) {
 
 WorkspaceHost::WorkspaceHost(fs::path root, HostOptions options)
     : root_(std::move(root)), options_(checked(std::move(options))),
-      cache_dir_(cache::cache_dir_for(root_, options_.cache_env)) {
+      cache_dir_(cache::cache_dir_for(root_, options_.cache_env)),
+      languages_(root_,
+                 options_.plugin_store.empty() ? cache::plugin_store(options_.cache_env)
+                                               : options_.plugin_store,
+                 [this]() -> const analysis::parse::LanguageRegistry& {
+                     return session::languages(options_);
+                 }) {
     status_.root = root_.string();
     status_.cache_dir = cache_dir_.string();
     touch();
@@ -77,10 +83,11 @@ void WorkspaceHost::log(core::LogLevel level, const std::string& message,
 WorkspaceHost::SettleStep WorkspaceHost::settle_step(bool first, bool has_slot) {
     ensure_loaded();
     background_failed_ = false; // a request retries what the background gave up on
-    auto& index = *loaded_->index;
     if (first) {
-        index.catch_up();
+        follow_lockfile();
+        loaded_->index->catch_up();
     }
+    auto& index = *loaded_->index;
     const auto is_bulk = [&] { return index.pending().size() > options_.integrate_all_below; };
     if (is_bulk()) {
         if (!has_slot && !slot_) {
@@ -166,7 +173,8 @@ void WorkspaceHost::run(const std::stop_token& stop) {
 
 void WorkspaceHost::open_index() {
     indexer::IndexOptions o;
-    o.registry = &languages(options_);
+    loaded_->languages = languages_.current();
+    o.registry = loaded_->languages;
     o.pool = loaded_->pool.get();
     o.clock = options_.clock;
     o.log = options_.log;
@@ -219,6 +227,23 @@ void WorkspaceHost::ensure_loaded() {
     }
 }
 
+void WorkspaceHost::follow_lockfile() {
+    try {
+        // Whoever asked last — this tick, or a document's detection — may have
+        // made the new registry current: what counts is the one the index has.
+        if (languages_.current() == loaded_->languages) {
+            return;
+        }
+        log(core::LogLevel::info, "ulsp.lock changed: reopening the index with its languages");
+        open_index();
+    } catch (const std::exception& e) {
+        unload(); // no index to answer from: the next request loads, and fails, anew
+        publish_status(e.what());
+        throw;
+    }
+    publish_status();
+}
+
 void WorkspaceHost::close_index() {
     if (!loaded_->index) {
         return;
@@ -241,6 +266,7 @@ void WorkspaceHost::unload() {
     }
     close_index();
     loaded_.reset();
+    languages_.drop_queries();
     slot_.reset();
     order_.focus({});
     if (sessions() == 0) {
@@ -281,6 +307,7 @@ const std::vector<std::string>& WorkspaceHost::live_paths() {
 indexer::SnapshotPtr WorkspaceHost::demand(const Demand& demand, const std::stop_token& stop) {
     ensure_loaded();
     background_failed_ = false; // a request retries what the background gave up on
+    follow_lockfile();
     auto& index = *loaded_->index;
     index.catch_up();
     for (;;) {
@@ -345,6 +372,7 @@ bool WorkspaceHost::background_step() {
         return false;
     }
     try {
+        follow_lockfile();
         auto& index = *loaded_->index;
         index.pump_events(0ms);
         if (watch_health() != status().watch) {

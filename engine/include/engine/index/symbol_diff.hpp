@@ -3,7 +3,8 @@
 // (ADR 0009) — so a moved definition is not a change, and a signature change
 // is told apart from a body change by each definition's signature and body
 // hashes (`DefDigest`). No git, no text diff. A definition that left one key for another
-// with its text intact (another file, another scope) is paired as a move.
+// with its text intact (another file, another scope) is paired as a move, and
+// one whose text is intact but for its own name as a rename (def_shape.hpp).
 #ifndef ULSP_ENGINE_INDEX_SYMBOL_DIFF_HPP
 #define ULSP_ENGINE_INDEX_SYMBOL_DIFF_HPP
 
@@ -25,7 +26,8 @@ std::string_view to_string(SymbolChangeKind kind) noexcept;
 struct SymbolState {
     std::uint64_t signature = 0;
     std::uint64_t body = 0;
-    std::uint32_t line = 0; // 1-based
+    std::uint32_t line = 0;  // 1-based
+    std::uint64_t shape = 0; // DefDigest::shape
 
     friend bool operator==(const SymbolState&, const SymbolState&) = default;
 };
@@ -68,15 +70,21 @@ std::vector<SymbolDelta> compose(std::vector<SymbolDelta> earlier,
 struct MovedPair {
     std::size_t removed = 0;
     std::size_t added = 0;
+    /// Paired on the shape, not the text: the name changed.
+    bool renamed = false;
 };
 
 /// Pairs each removed definition with the added one of the same kind whose
 /// text is byte-identical (`DefDigest::body`, which covers the whole definition,
-/// name included): a definition moved to another file or scope. A hash that
-/// two removed or two added definitions share pairs nothing — it cannot say
-/// which went where. Sorted by `added`. A report only: the two keys, node
-/// ids and handles stay distinct (ADR 0009). A rename is not paired: the new
-/// name changes the hashed text.
+/// name included): a definition moved to another file or scope. Then, among
+/// the rest, one whose text is identical but for its own name
+/// (`DefDigest::shape`, 0 for a trivial body, which never pairs): a rename,
+/// moved or not. A rename that also edited the text changes the shape and
+/// is not paired. A hash that two removed or two added definitions share pairs
+/// nothing — it cannot say which went where; for the shape, the definitions
+/// paired on their text count too. A hash join, linear in the list. Sorted by
+/// `added`. A report only: the two keys, node ids and handles stay distinct
+/// (ADR 0009).
 std::vector<MovedPair> pair_moves(const std::vector<SymbolDelta>& deltas);
 
 } // namespace ulsp::indexer

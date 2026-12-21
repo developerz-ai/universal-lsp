@@ -8,6 +8,7 @@
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/crash/activity.hpp"
+#include "engine/index/def_shape.hpp"
 #include "engine/workspace/defaults.hpp"
 
 #include <algorithm>
@@ -39,7 +40,8 @@ analysis::extract::SkipPolicy skip_policy_for(const analysis::parse::Language& l
 }
 
 /// What a definition's text says: its doc head as add_file reads it from a
-/// one-file table, and the hashes of its whole range and of its signature.
+/// one-file table, the hashes of its whole range and of its signature, and its
+/// shape (the range without its own name).
 std::vector<DefDigest> digest(const std::string& path, const FileFacts& facts,
                               std::string_view text) {
     analysis::index::SymbolTable table;
@@ -53,7 +55,7 @@ std::vector<DefDigest> digest(const std::string& path, const FileFacts& facts,
     out.reserve(table.size());
     for (analysis::index::Row r = 0; r < table.size(); ++r) {
         out.push_back({std::string(table.doc_head(r)), hash(facts.defs.range[r].bytes),
-                       hash(facts.defs.signature[r])});
+                       hash(facts.defs.signature[r]), def_shape(facts, r, text)});
     }
     return out;
 }

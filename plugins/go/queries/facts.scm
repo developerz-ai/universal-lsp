@@ -48,6 +48,8 @@
     (qualified_type name: (type_identifier) @name)
     (generic_type type: (type_identifier) @name)]) @reference.instantiate
 (assignment_statement left: (expression_list (identifier) @name)) @reference.write
+; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
+(assignment_statement left: (expression_list (identifier) @reference.local))
 
 ; go test: TestX, BenchmarkX, FuzzX, ExampleX.
 ((function_declaration name: (identifier) @name) @test

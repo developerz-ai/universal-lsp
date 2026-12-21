@@ -258,7 +258,7 @@ TEST(CppDoubt, AConfiguredIncludePathIsNotGuessedPast) {
     EXPECT_EQ(targets(files), Targets{"examples/archive/api/widget.hpp:1"});
     files["compile_commands.json"] =
         R"([{"directory": "/ws", "file": "main.cpp", "command": "c++ -Iout main.cpp"}])";
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(g, files);
     EXPECT_EQ(targets(g), Targets{"? examples/archive/api/widget.hpp:1"});
 }

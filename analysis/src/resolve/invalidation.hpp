@@ -25,6 +25,8 @@ struct FileSurface {
     std::vector<KeywordParameter> parameters;
     std::vector<CppNameEntry> cpp_names;
     std::uint64_t include_signature = 0;
+    /// The specs of its project-wide imports (C# `global using`), sorted.
+    std::vector<std::string_view> project_usings;
 };
 
 FileSurface surface_of(Workspace& ws, const FileRecord& record);
@@ -37,6 +39,11 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before, b
 /// Every file whose translation unit `id` is part of, `id` left out, and the
 /// files an #include of its name could now reach it from.
 void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty);
+
+/// Whoever asked whether a namespace `facts` names in a C# `global using` is in
+/// scope (csharp_in_scope): those answers change when the file goes.
+void dependents_of_project_usings(Workspace& ws, const extract::FileFacts& facts,
+                                  FlatSet<FileId>& dirty);
 
 } // namespace ulsp::analysis::resolve
 

@@ -27,7 +27,7 @@ std::optional<indexer::Row> enclosing(const indexer::IndexSnapshot& snap, std::u
 
 render::Frame structural_search(const ToolEnv& env, const StructuralParams& params) {
     const auto& snap = *env.snap;
-    const auto* language = analysis::parse::LanguageRegistry::builtin().find_by_name(params.lang);
+    const auto* language = snap.languages().find_by_name(params.lang);
     if (language == nullptr) {
         throw BadArgument("structural_search", "no language named \"" + params.lang + "\"",
                           "pass a language id such as typescript, python, go, rust, cpp");

@@ -1,6 +1,10 @@
 #include "qualified_names.hpp"
 
 #include <algorithm>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -35,27 +39,71 @@ std::span<const SymRef> refs_of(const FlatMap<Key, std::vector<SymRef>>& map, Ke
     return it == map.end() ? std::span<const SymRef>{} : std::span<const SymRef>(it->second);
 }
 
-/// The last name of the receiver `fun C.m()` is qualified by; empty when its
-/// qualified name says none (generic, a qualified path, written in a class).
-std::string_view extension_receiver(const extract::FileFacts& facts, std::uint32_t def) {
-    const auto q = facts.str(facts.defs.qualified_name[def]);
-    const auto parent = facts.defs.parent[def];
-    const auto parent_q = parent == extract::kNone ? std::string_view{}
-                                                   : facts.str(facts.defs.qualified_name[parent]);
-    const auto cut = q.rfind('.');
-    if (cut == std::string_view::npos || q.substr(0, cut) == parent_q) {
-        return {};
+bool encloses(const extract::FileFacts& facts, std::uint32_t outer, std::uint32_t inner) {
+    for (auto row = inner; row != extract::kNone; row = facts.defs.parent[row]) {
+        if (row == outer) {
+            return true;
+        }
     }
-    const auto receiver = q.substr(0, cut);
-    return receiver.substr(receiver.rfind('.') + 1);
+    return false;
 }
 
-/// The bucket of `extensions` the definition is in.
+/// The last name of the class an extension is written on, as that class is called
+/// (through an import's alias); empty when no one name spells it (Defs::receiver).
+/// `scopes`: import_namespaces(facts), worked out once per file.
+std::string_view extension_receiver(const extract::FileFacts& facts,
+                                    std::span<const std::uint32_t> scopes, std::uint32_t def) {
+    const auto spelled = facts.receiver_of(def);
+    if (spelled.empty()) {
+        return {};
+    }
+    // `import p.Store as S` then `fun S.m()`: an extension of the class called Store.
+    // An alias holds in the namespace it is written in; an inner one hides an outer.
+    const auto& im = facts.imports;
+    std::string_view found = spelled;
+    auto found_in = extract::kNone;
+    bool aliased = false;
+    for (std::uint32_t i = 0; i < im.spec.size(); ++i) {
+        for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
+            if (facts.str(im.bound_names[k]) != spelled) {
+                continue;
+            }
+            const auto in = scopes[i];
+            if ((in == extract::kNone || encloses(facts, in, def)) &&
+                (!aliased || (in != extract::kNone &&
+                              (found_in == extract::kNone || encloses(facts, found_in, in))))) {
+                const auto spec = facts.str(im.spec[i]);
+                found = spec.substr(spec.find_last_of(".:") + 1);
+                found_in = in;
+                aliased = true;
+            }
+        }
+    }
+    return found;
+}
+
+/// The bucket of `extensions` an extension written on `receiver` is in.
 std::vector<SymRef>& bucket_of(StringPool& strings, Extensions& extensions,
-                               const extract::FileFacts& facts, std::uint32_t def) {
-    const auto receiver = extension_receiver(facts, def);
+                               std::string_view receiver) {
     return receiver.empty() ? extensions.any : extensions.by_receiver[strings.intern(receiver)];
 }
+
+/// import_namespaces of a file, worked out at the first extension that asks.
+class FileScopes {
+public:
+    explicit FileScopes(const extract::FileFacts& facts) : facts_(&facts) {}
+
+    std::string_view receiver(std::uint32_t def) {
+        if (!scopes_) {
+            scopes_ = import_namespaces(*facts_);
+        }
+        return extension_receiver(*facts_, *scopes_, def);
+    }
+
+private:
+    const extract::FileFacts* facts_;
+    std::optional<std::vector<std::uint32_t>> scopes_;
+};
 
 std::uint64_t family_key(Sid family, Sid name) {
     return (std::uint64_t{family} << 32U) | name;
@@ -93,6 +141,35 @@ bool NameEntries::erase_file(FileId file) {
     return none;
 }
 
+std::vector<std::uint32_t> import_namespaces(const extract::FileFacts& facts) {
+    // Both tables are in document order, and a namespace's range holds its own.
+    std::vector<std::uint32_t> out(facts.imports.size(), extract::kNone);
+    std::vector<std::uint32_t> open;
+    std::uint32_t next = 0;
+    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
+        const auto at = facts.imports.range[i].bytes.begin;
+        for (; next < facts.defs.size() && facts.defs.range[next].bytes.begin <= at; ++next) {
+            if (facts.defs.kind[next] == extract::DefKind::module) {
+                open.push_back(next);
+            }
+        }
+        while (!open.empty() && facts.defs.range[open.back()].bytes.end <= at) {
+            open.pop_back();
+        }
+        out[i] = open.empty() ? extract::kNone : open.back();
+    }
+    return out;
+}
+
+std::string_view project_namespace(const extract::FileFacts& facts, std::uint32_t row) {
+    // `global using E = Ext;` binds the name E: it brings no extension into scope.
+    if (facts.imports.project_wide[row] == 0 || facts.imports.bound_count[row] != 0) {
+        return {};
+    }
+    auto spec = facts.str(facts.imports.spec[row]);
+    return spec.starts_with("global::") ? spec.substr(8) : spec;
+}
+
 bool nested_in_body(const extract::FileFacts& facts, std::uint32_t def) {
     for (auto p = facts.defs.parent[def]; p != extract::kNone; p = facts.defs.parent[p]) {
         const auto k = facts.defs.kind[p];
@@ -116,6 +193,7 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
                          .family = record.family};
     };
     const auto& defs = record.surface().defs;
+    FileScopes scopes(record.surface());
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
         add_entry(names_, record.def_name[d], entry(d));
         add_entry(qnames_, record.def_qname[d], entry(d));
@@ -123,7 +201,7 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
             constants_[family_key(record.family, record.def_name[d])].push_back({file, d});
         }
         if ((defs.modifiers[d] & extract::modifier::receiver) != 0) {
-            bucket_of(strings, extensions_[record.def_name[d]], record.surface(), d)
+            bucket_of(strings, extensions_[record.def_name[d]], scopes.receiver(d))
                 .push_back({file, d});
         }
     }
@@ -137,6 +215,11 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
     }
     for (const auto& [name, ref] : record.mixins) {
         included_[name].push_back({file, ref});
+    }
+    for (std::uint32_t i = 0; i < record.surface().imports.size(); ++i) {
+        if (const auto spec = project_namespace(record.surface(), i); !spec.empty()) {
+            ++project_usings_[family_key(record.family, strings.intern(spec))];
+        }
     }
 }
 
@@ -153,6 +236,7 @@ void QualifiedNames::remove(StringPool& strings, FileId file, const FileRecord& 
             packages_.erase(it);
         }
     }
+    FileScopes scopes(record.surface());
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
         erase_file(names_, record.def_name[d], file);
         erase_file(qnames_, record.def_qname[d], file);
@@ -161,8 +245,8 @@ void QualifiedNames::remove(StringPool& strings, FileId file, const FileRecord& 
             it != extensions_.end() &&
             (record.surface().defs.modifiers[d] & extract::modifier::receiver) != 0) {
             auto& ext = it->second;
-            const auto receiver = extension_receiver(record.surface(), d);
-            std::erase_if(bucket_of(strings, ext, record.surface(), d),
+            const auto receiver = scopes.receiver(d);
+            std::erase_if(bucket_of(strings, ext, receiver),
                           [file](SymRef r) { return r.file == file; });
             if (const auto b = receiver.empty() ? ext.by_receiver.end()
                                                 : ext.by_receiver.find(strings.intern(receiver));
@@ -186,6 +270,14 @@ void QualifiedNames::remove(StringPool& strings, FileId file, const FileRecord& 
             }
         }
     }
+    for (std::uint32_t i = 0; i < record.surface().imports.size(); ++i) {
+        if (const auto spec = project_namespace(record.surface(), i); !spec.empty()) {
+            const auto it = project_usings_.find(family_key(record.family, strings.intern(spec)));
+            if (it != project_usings_.end() && --it->second == 0) {
+                project_usings_.erase(it);
+            }
+        }
+    }
 }
 
 std::span<const NameEntry> QualifiedNames::by_name(Sid name) const {
@@ -202,6 +294,10 @@ bool QualifiedNames::is_namespace(Sid qname) const {
         module = module || e.kind == extract::DefKind::module;
     }
     return module;
+}
+
+bool QualifiedNames::project_using(Sid family, Sid spec) const {
+    return project_usings_.contains(family_key(family, spec));
 }
 
 std::span<const NameEntry> QualifiedNames::by_qname(Sid qname) const {

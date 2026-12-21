@@ -4,6 +4,7 @@
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/stdio.hpp"
 #include "engine/index/index_stats.hpp"
+#include "engine/session/workspace_languages.hpp"
 
 #include <ostream>
 #include <ranges>
@@ -99,6 +100,14 @@ std::optional<std::string> Session::workspace_source_path(fs::path path) const {
     return inside_root(relative) ? std::optional(core::path_to_utf8(relative)) : std::nullopt;
 }
 
+const std::shared_ptr<const analysis::parse::LanguageRegistry>& Session::languages() {
+    if (languages_ == nullptr) {
+        languages_ = session::load_workspace_languages(
+            root_, cache::plugin_store(env_.cache), analysis::parse::LanguageRegistry::builtin());
+    }
+    return languages_;
+}
+
 indexer::IndexOptions Session::options(bool load_cache) {
     cache::ensure_private_dir(cache_dir_);
     if (!log_) {
@@ -107,7 +116,7 @@ indexer::IndexOptions Session::options(bool load_cache) {
         log_ = std::make_unique<core::Logger>(config, env_.clock);
     }
     indexer::IndexOptions o;
-    o.registry = &analysis::parse::LanguageRegistry::builtin();
+    o.registry = languages();
     o.pool = pool_.get();
     o.clock = &env_.clock;
     o.log = log_.get();
@@ -237,7 +246,7 @@ void Session::attach_index(const indexer::IndexSnapshot& snap, bool counts, bool
         doc_.set(obj, "symbols", doc_.integer(static_cast<std::int64_t>(snap.symbol_count())));
     }
     if (stats) {
-        const auto st = indexer::index_stats(snap, analysis::parse::LanguageRegistry::builtin());
+        const auto st = indexer::index_stats(snap, snap.languages());
         doc_.set(obj, "edges", doc_.integer(to_int(st.edges)));
         doc_.set(obj, "parse_errors", doc_.integer(to_int(st.parse_errors)));
         doc_.set(obj, "unparsed", doc_.integer(to_int(st.unparsed)));

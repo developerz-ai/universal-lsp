@@ -294,6 +294,9 @@ void Generator::visit(TSNode n, int depth) {
     case Role::function:
         named_function(n, *r, depth);
         return;
+    case Role::switch_:
+        (void)switch_(n, *r, depth);
+        return;
     case Role::class_:
         klass(n, *r, depth);
         return;
@@ -342,6 +345,7 @@ void Generator::visit(TSNode n, int depth) {
     case Role::annotation:
     case Role::parameter:
     case Role::field:
+    case Role::declarator: // read by the declaration around it
         return;
     case Role::literal:
     case Role::member:

@@ -77,7 +77,8 @@ describe('narrowToFiles', () => {
       'bun run scripts/format.ts --check engine/src/core/error.cpp',
       'bunx --no-install biome check --no-errors-on-unmatched scripts/lib/pool.ts',
       'bun run scripts/lint/index.ts',
-      'bun test scripts/lib/pool.test.ts --parallel=4 --timeout 60000',
+      'bun run scripts/script-tests.ts scripts/lib/pool.test.ts --parallel=4 --timeout 60000',
+      'bun run scripts/script-test-budget.ts',
     ]);
   });
 
@@ -89,7 +90,7 @@ describe('narrowToFiles', () => {
 
   it('runs the triage tests for each differential report', () => {
     expect(ids(['tests/qa/differential/universal-lsp.json'])).toContain(
-      'bun test scripts/qa/triage.test.ts --parallel=4 --timeout 60000',
+      'bun run scripts/script-tests.ts scripts/qa/triage.test.ts --parallel=4 --timeout 60000',
     );
   });
 
@@ -97,7 +98,7 @@ describe('narrowToFiles', () => {
     expect(ids(['biome.json'])).toContain('bunx --no-install biome check .');
   });
 
-  it('drops the format, lint and script-test steps when nothing given is theirs', () => {
+  it('drops the format, lint, script-test and script-budget steps when nothing given is theirs', () => {
     expect(ids(['README.md'])).toEqual([
       'bun install --frozen-lockfile',
       'bun run scripts/lint/index.ts',

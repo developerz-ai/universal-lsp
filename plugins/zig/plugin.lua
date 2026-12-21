@@ -23,7 +23,8 @@ return {
     outline = "queries/outline.scm",
   },
 
-  receivers = { unseen_names = "module" },
+  -- A container's functions are in scope bare inside it (its fields are not, and are never read bare).
+  receivers = { implicit_self = true, unseen_names = "module" },
 
   extraction = {
     keywords = { { token = "pub", visibility = "public" } },

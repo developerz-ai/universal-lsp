@@ -22,6 +22,8 @@ struct WorkspaceHost::Loaded {
     std::unique_ptr<core::BackgroundPool> pool;
     std::unique_ptr<CacheWriterLock> lock;
     std::unique_ptr<CheckpointWatch> watch;
+    /// The languages `index` was opened with.
+    std::shared_ptr<const analysis::parse::LanguageRegistry> languages;
     std::unique_ptr<indexer::WorkspaceIndex> index;
     std::vector<std::string> live;
     std::uint64_t live_epoch = ~std::uint64_t{0};

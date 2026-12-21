@@ -7,15 +7,10 @@ Decision record: [ADR 0018](../architecture/decisions/0018-plugins-from-forge-ar
 
 Official plugins are compiled into the binary and are never installed or pinned.
 
-> Status, as of 2026-12-14: everything on this page is in builds that contain
-> this change; no release carries it yet, so a published `ulsp` binary has no
-> `ulsp plugin` command. In such a build install, update, remove, list, check,
-> the lockfile and the store work, and `plugin::load_locked_plugins` loads a
-> project's pins from the store, verified against their hashes. The daemon's
-> language registry is still built from the official plugins only
-> (`analysis::parse::LanguageRegistry::builtin`): a pinned plugin is fetched,
-> validated and loadable, and neither changes nor breaks an answer of
-> `ulsp serve`.
+> Status, as of 2026-12-20: everything on this page is in builds that contain
+> this change; no release carries it yet. `ulsp serve` (and the batch CLI)
+> serves what a project's `ulsp.lock` pins beside the official languages:
+> [How `ulsp serve` uses them](#how-ulsp-serve-uses-them).
 
 ## Commands
 
@@ -70,9 +65,10 @@ Only `install` and `update` use the network. `ulsp serve` never does.
 4. Load the plugin exactly as the daemon would — schema, rules, grammar, every
    callback.
 5. Check the project's whole new set of pins together with the official
-   plugins: two plugins may not claim one name, language id, file name or
-   extension. Every other pin must already be in the store and match its hash;
-   run `ulsp plugin install` first when one is missing.
+   plugins, building the languages `ulsp serve` would: two plugins may not
+   claim one name, language id, file name, extension, interpreter or alias.
+   Every other pin must already be in the store and match its hash; run
+   `ulsp plugin install` first when one is missing.
 6. Hash every store directory a new tree would land on, if one is already
    there: an edited one refuses the whole command.
 7. Stage the new `ulsp.lock`, move the files into the store, rename the
@@ -172,11 +168,13 @@ per content hash, shared by every project that pins the same bytes.
   `ulsp plugin install` in a step that has network access.
 - Loading hashes each stored plugin against its pin first and builds the plugin
   from the bytes it hashed. A pin the store lacks is a `plugin error` naming
-  `ulsp plugin install`; one whose files were edited is an `integrity error`.
-  Neither is fetched or repaired on demand. (These are errors of
-  `plugin::load_locked_plugins`; `ulsp serve` does not call it yet.)
+  `ulsp plugin install`, which fetches it. One whose files were edited is an
+  `integrity error`, and `ulsp plugin install` alone refuses it too: the store
+  entry is there, with the wrong bytes. Delete that entry first (next point).
+  Neither is fetched or repaired on demand.
 - `ulsp plugin list` re-hashes each stored plugin and prints `modified` for one
-  edited after install. Delete its directory and install again.
+  edited after install. Delete its directory and run `ulsp plugin install`
+  again.
 - The store is a cache only as long as each forge still serves each pinned
   commit with the pinned files. Before deleting the `plugins` directory, check
   that (`ulsp plugin install` in a scratch `XDG_CACHE_HOME` refetches and
@@ -184,34 +182,37 @@ per content hash, shared by every project that pins the same bytes.
   rewritten or made private, the stored tree is the only copy that still
   matches the lockfile.
 
-## What serving an installed plugin still needs
+## How `ulsp serve` uses them
 
-As of 2026-12-16 `ulsp serve` answers from the official plugins only. Loading is not what
-is missing (`plugin::load_locked_plugins`); these are, and they only work together — a
-part of them would give an answer that is wrong without saying so:
+Decision record: the 2026-12-20 amendment of
+[ADR 0018](../architecture/decisions/0018-plugins-from-forge-archives-pinned-by-content.md).
 
-1. **A language id of its own.** `parse::Language::id()` is its grammar's id, and the
-   build refuses an official plugin whose ids differ. A Starlark plugin on the Python
-   grammar would be registered, indexed and cached as `python`. The id must come from
-   the plugin, and both ids into the extractor version, with the bytes hashed for the
-   official languages unchanged (`parse/extractor_version.hpp`).
-2. **The workspace's registry everywhere a language is looked up.** The index takes one
-   as a parameter, but below and beside it code asks the process-wide
-   `LanguageRegistry::builtin()` by id: import resolution (`resolve/imports.cpp`,
-   `resolve/records.cpp`), type rules (`types::builtin_rule_index`), completion, the MCP
-   tools `map`, `structural_search` and the write tools, semantic tokens, the CLI. A
-   plugin's language missing there is not an error: its imports resolve to nothing.
-3. **Detection per folder in the LSP session.** `lsp::Documents` is built with one
-   registry before any folder is known, and one session may open two projects with
-   different `ulsp.lock` files.
-4. **A registry that can be replaced.** `ulsp.lock` changes under a running daemon, and
-   open documents and kept trees hold a bare `const Language*`. Reloading the workspace
-   with a new registry needs the old one to outlive them.
-5. **A cache that notices a new language.** A warm start compares the versions of the
-   languages the checkpoint recorded. Files a newly installed plugin claims are already
-   in the file table with an unchanged hash and no language: nothing extracts them.
-6. **Callbacks.** Nothing in the daemon calls `plugin::Registry::call`, so a plugin whose
-   resolvers are functions would load and resolve nothing.
+- **Per workspace.** Each workspace's languages are the official ones plus
+  what its own `ulsp.lock` pins, loaded from the store when the workspace is
+  first asked something. Two projects in one daemon, or two folders of one
+  editor session, may pin different plugins.
+- **A language id of its own.** A plugin's language is its `languages[].id`,
+  whatever grammar it borrows: a `starlark` plugin on the Python grammar is
+  indexed, cached and named `starlark`, and `.py` files stay Python.
+- **Callbacks run.** A `callback` import resolver runs in the daemon, within
+  the [budget](authoring.md#budgets); an error or an overrun makes that import
+  unknown, never a wrong file.
+- **`ulsp.lock` is followed.** After `ulsp plugin install`, `update` or
+  `remove`, the next request, document open or save, or background tick sees
+  the new lockfile; the index reopens with its languages. Files a newly installed plugin
+  claims are extracted then, even ones that never changed. An open editor
+  document keeps the languages it was parsed with until it is saved; a
+  document opened afterwards gets the new ones.
+- **Loud on a bad store.** A pin the store lacks, or whose files were edited,
+  makes every request that needs the workspace's index (definitions,
+  references, workspace symbols, `ulsp/settle`, the MCP tools that read the
+  graph) fail with that error. The syntax requests about an open document
+  (document symbols, semantic tokens, folding ranges) still answer, from the
+  official languages: that document's plugin language is plain text
+  meanwhile. The recovery is the one
+  [above](#the-store-and-working-offline): `ulsp plugin install` for a
+  missing pin, deleting the edited entry first for a modified one.
+  `ulsp doctor` shows it as a failing `plugins` row.
 
 ## Publishing a plugin
 

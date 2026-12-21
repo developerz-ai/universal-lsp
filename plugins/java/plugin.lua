@@ -198,6 +198,9 @@ return {
       { node = "object_creation_expression", role = "construct", callee = "type", arguments = "arguments" },
       { node = "cast_expression", role = "cast", annotation = "type", value = "value" },
       { node = "parenthesized_expression", role = "transparent" },
+      -- `case RED:` over a selector typed as an enum is that enum's RED.
+      { node = "switch_expression", role = "switch", value = "condition", names = "switch_label" },
+      { node = "switch_statement", role = "switch", value = "condition", names = "switch_label" },
       { node = "array_access", role = "index", object = "array" },
       {
         node = "binary_expression",

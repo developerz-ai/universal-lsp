@@ -6,7 +6,6 @@ import type { CompileCommand } from './compile-commands.ts';
 import { fixture } from './fixture.ts';
 import { PINNED_CLANG_TIDY } from './prereqs.ts';
 import { pchFree, writePchFreeDatabase } from './tidy-db.ts';
-import { gccArgs } from './tidy-gcc.ts';
 
 const PCH = '/b/tests/CMakeFiles/t.dir/cmake_pch.hxx';
 
@@ -73,49 +72,6 @@ describe('the compile database clang-tidy reads', () => {
       }),
     ).toEqual(['clang++', '-include', copy, '-c', '/s/a.cpp']);
   });
-});
-
-// A dev tree GCC compiled keeps GCC's .gch beside each cmake_pch.hxx. clang cannot read one,
-// and under the tree's `-Werror -Winvalid-pch` failed every file whose flags came from such a
-// target: headers, which borrow a stand-in's. CI's tidy tree builds none and reads the text.
-const tools = Bun.which('g++') !== null && Bun.which(PINNED_CLANG_TIDY) !== null;
-describe.skipIf(!tools)("a GCC-built tree's precompiled header", () => {
-  it('is read as the header it was built from, as in CI where none was built', async () => {
-    const fx = await fixture({
-      'my work/b/cmake_pch.hxx': '#include <string>\n',
-      'my work/a.cpp': 'int main() { std::string s; return static_cast<int>(s.size()); }\n',
-    });
-    // CMake quotes a path with a space in it: the checkout's own, here.
-    const root = `${fx.root}/my work`;
-    try {
-      const header = `${root}/b/cmake_pch.hxx`;
-      const built = await run([
-        'g++',
-        '-std=c++20',
-        '-x',
-        'c++-header',
-        header,
-        '-o',
-        `${header}.gch`,
-      ]);
-      expect(built.code).toBe(0);
-      const flags = `-std=c++20 -Werror -Winvalid-pch -include "${header}"`;
-      const entry = { directory: root, file: `${root}/a.cpp`, command: `g++ ${flags} -c a.cpp` };
-      await Bun.write(`${root}/b/compile_commands.json`, JSON.stringify([entry]));
-      const gcc = await gccArgs();
-      const tidy = (db: string) =>
-        run([PINNED_CLANG_TIDY, '-p', db, '--checks=-*,bugprone-*', ...gcc, `${root}/a.cpp`]);
-      const refused = await tidy(`${root}/b`);
-      expect(refused.code).not.toBe(0);
-      expect(refused.stdout + refused.stderr).toContain('is not a clang PCH file');
-      await writePchFreeDatabase(`${root}/b`, `${root}/b/tidy-db`);
-      expect(existsSync(`${root}/b/tidy-db/pch/0/cmake_pch.hxx.gch`)).toBe(false);
-      expect((await tidy(`${root}/b/tidy-db`)).code).toBe(0);
-    } finally {
-      fx.dispose();
-    }
-    // Two clang-tidy runs over <string>: past 5 s on a loaded machine.
-  }, 60_000);
 
   it('refuses a database naming a precompiled header that is not there', async () => {
     const fx = await fixture({
@@ -127,6 +83,43 @@ describe.skipIf(!tools)("a GCC-built tree's precompiled header", () => {
       await expect(writePchFreeDatabase(`${fx.root}/b`, `${fx.root}/b/tidy-db`)).rejects.toThrow(
         `${PCH} is missing`,
       );
+    } finally {
+      fx.dispose();
+    }
+  });
+});
+
+// A dev tree GCC compiled keeps GCC's .gch beside each cmake_pch.hxx. clang cannot read one,
+// and under the tree's `-Werror -Winvalid-pch` failed every file whose flags came from such a
+// target: headers, which borrow a stand-in's. CI's tidy tree builds none and reads the text.
+// The one test here that runs the real compilers, so it compiles the least that shows it: a
+// one-line header with no #include. clang refuses a .gch by its first bytes, whatever is in it,
+// and with no library header to parse clang-tidy needs no GCC install found for it (tidy-gcc.ts).
+// The project's own header (<string> and up) cost 10 s of CPU here, and timed out under load.
+const tools = Bun.which('g++') !== null && Bun.which(PINNED_CLANG_TIDY) !== null;
+describe.skipIf(!tools)("a GCC-built tree's precompiled header", () => {
+  it('is read as the header it was built from, as in CI where none was built', async () => {
+    const fx = await fixture({
+      'my work/b/cmake_pch.hxx': '#define ONE 1\n',
+      'my work/a.cpp': 'int main() { return ONE - 1; }\n',
+    });
+    // CMake quotes a path with a space in it: the checkout's own, here.
+    const root = `${fx.root}/my work`;
+    try {
+      const header = `${root}/b/cmake_pch.hxx`;
+      const built = await run(['g++', '-x', 'c++-header', header, '-o', `${header}.gch`]);
+      expect(built.code).toBe(0);
+      const flags = `-std=c++20 -Werror -Winvalid-pch -include "${header}"`;
+      const entry = { directory: root, file: `${root}/a.cpp`, command: `g++ ${flags} -c a.cpp` };
+      await Bun.write(`${root}/b/compile_commands.json`, JSON.stringify([entry]));
+      const tidy = (db: string) =>
+        run([PINNED_CLANG_TIDY, '-p', db, '--checks=-*,bugprone-*', `${root}/a.cpp`]);
+      const refused = await tidy(`${root}/b`);
+      expect(refused.code).not.toBe(0);
+      expect(refused.stdout + refused.stderr).toContain('is not a clang PCH file');
+      await writePchFreeDatabase(`${root}/b`, `${root}/b/tidy-db`);
+      expect(existsSync(`${root}/b/tidy-db/pch/0/cmake_pch.hxx.gch`)).toBe(false);
+      expect((await tidy(`${root}/b/tidy-db`)).code).toBe(0);
     } finally {
       fx.dispose();
     }

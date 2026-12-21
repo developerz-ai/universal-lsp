@@ -66,17 +66,20 @@ std::shared_ptr<const Index> shared_index(std::mutex& mutex, std::shared_ptr<con
 
 } // namespace
 
-std::shared_ptr<const IndexSnapshot> IndexSnapshot::make(std::shared_ptr<const ReadModel> model,
-                                                         IndexStatus status,
-                                                         const IndexSnapshot* previous) {
-    if (model == nullptr) {
-        throw core::InvariantError("indexer::IndexSnapshot::make", "no read model",
-                                   "publish a model, an empty one for an empty index");
+std::shared_ptr<const IndexSnapshot>
+IndexSnapshot::make(std::shared_ptr<const ReadModel> model, IndexStatus status,
+                    const IndexSnapshot* previous,
+                    std::shared_ptr<const analysis::parse::LanguageRegistry> languages) {
+    if (model == nullptr || languages == nullptr) {
+        throw core::InvariantError("indexer::IndexSnapshot::make", "no read model or no languages",
+                                   "publish a model, an empty one for an empty index, and the "
+                                   "languages it was extracted with");
     }
     auto snap = std::make_shared<IndexSnapshot>();
     snap->status_ = status;
     auto body = std::make_shared<Body>();
     body->model = std::move(model);
+    body->languages = std::move(languages);
     if (previous != nullptr && previous->model().lineage == body->model->lineage) {
         // Rows only grow within a lineage: indexes stay valid below their `upto`.
         {

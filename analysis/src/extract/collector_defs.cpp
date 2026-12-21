@@ -89,6 +89,10 @@ void Collector::keep_defs(Rows& rows) {
             if (k.doc.empty()) {
                 k.doc = d.doc;
             }
+            k.extension = k.extension || d.extension;
+            if (ts_node_is_null(k.receiver)) {
+                k.receiver = d.receiver;
+            }
             if (ts_node_is_null(k.qualifier)) {
                 k.qualifier = d.qualifier;
                 k.qualifier_more = d.qualifier_more;
@@ -221,7 +225,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.name_range.push_back(range_of(d.name, d.name_at));
             defs.signature.push_back(signature_span(d.node, d.name, source_));
             defs.doc.push_back(d.doc);
-            defs.visibility.push_back(head.visibility);
+            defs.visibility.push_back(d.positional ? Visibility::public_ : head.visibility);
             defs.modifiers.push_back(head.modifiers);
             defs.parent.push_back(parent);
             defs.ordinal.push_back(ordinals[key]++);
@@ -238,11 +242,21 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::relocated |
                                                (moved == RustPath::beside ? modifier::beside : 0U));
             }
-            if (f.language == "kotlin" &&
-                !ts_node_is_null(ts_node_child_by_field_name(d.node, "receiver", 8))) {
+            if (d.handed) {
+                defs.modifiers.back() =
+                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::handed);
+            }
+            // Kotlin: any `fun R.m()`, its receiver spelled by @receiver where one
+            // name says it (plugins/kotlin/queries/facts.scm).
+            if (d.extension ||
+                (f.language == "kotlin" &&
+                 !ts_node_is_null(ts_node_child_by_field_name(d.node, "receiver", 8)))) {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::receiver);
             }
+            defs.receiver.push_back(ts_node_is_null(d.receiver)
+                                        ? StrRef{}
+                                        : intern(parse::node_text(d.receiver, source_)));
             if (f.language == "rust") {
                 defs.block.push_back(
                     rust_item_block(d.node, parent == kNone ? TSNode{} : rows.def_nodes[parent]));

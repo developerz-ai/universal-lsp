@@ -84,3 +84,13 @@
       (value_argument !name value: (line_string_literal))
       . [(comment) (multiline_comment)]* . (value_argument !name value: (line_string_literal) @route.path.piece))) @route.part
   (#set! route.text "app|routes|router .get .post .put .patch .delete .head .options"))
+
+; Property reads: `order.total`, `self.total`, `order?.total`, and writes:
+; `order.total = 1`. A call of the name is the more specific reference. Which
+; initializer `self.init(...)` runs is not known (tags.scm): no read either.
+(navigation_expression
+  suffix: (navigation_suffix suffix: (simple_identifier) @name (#not-eq? @name "init"))) @reference.read
+(assignment
+  target: (directly_assignable_expression
+    (navigation_expression
+      suffix: (navigation_suffix suffix: (simple_identifier) @name)))) @reference.write

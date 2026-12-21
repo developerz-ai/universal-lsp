@@ -14,7 +14,7 @@ using namespace ulsp::analysis;
 using Files = std::map<std::string, std::string>;
 
 std::string edges(const Files& files) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return test::reference_edges(g);
 }
@@ -54,7 +54,7 @@ TEST(RustItemBlocks, AnExpiredItemLeavesThePreludesName) {
 
 // A save that moves a call into or out of the block moves the answer.
 TEST(RustItemBlocks, ASaveThatMovesTheBlockMovesTheAnswer) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/lib.rs", "fn f() {}\nfn run() { { fn f() {} f(); } }\n"}});
     expect(test::reference_edges(g), "src/lib.rs:run -calls[resolved]-> src/lib.rs:run::f");
     test::feed(g, "src/lib.rs", "fn f() {}\nfn run() { { fn f() {} } f(); }\n");
@@ -82,7 +82,7 @@ TEST(RustModuleFiles, ALibRsBelowTheRootIsAModule) {
 // What makes a file a module or a root is in another file: a save of that one
 // moves the answers.
 TEST(RustModuleFiles, ASaveOfTheDeclaringFileMovesTheAnswer) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/lib.rs", "pub fn f() {}\nmod tools { mod lib; }\n"},
                    {"src/tools/lib.rs", "fn f() {}\nfn run() { crate::f(); }\n"},
                    {"src/a.rs", kF},
@@ -122,7 +122,7 @@ TEST(RustModuleFiles, OwnershipReadsEachModuleOnce) {
             files["src/" + name + "/lib.rs"] = "fn run() { crate::f(); }\n";
         }
         files["src/lib.rs"] = root;
-        graph::CodeGraph g;
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, files);
         return g.resolver().stats().candidates_examined;
     };
@@ -285,7 +285,7 @@ TEST(RustMacroBlocks, AStandardMacroIsProvenBeforeItIsTrusted) {
 // every import of it, or every block a nested one ended in.
 TEST(RustMacroBlocks, FindingTheBlockReadsFewOfThem) {
     const auto work = [](const std::string& text) {
-        graph::CodeGraph g;
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"src/lib.rs", text}});
         return g.resolver().stats().candidates_examined;
     };

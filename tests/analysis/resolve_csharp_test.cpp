@@ -12,7 +12,7 @@ using namespace ulsp::analysis;
 using Files = std::map<std::string, std::string>;
 
 std::string edges(const Files& files) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return test::reference_edges(g);
 }
@@ -106,7 +106,7 @@ TEST(CSharpNamespaces, ATypeNothingShowsIsNotGuessed) {
 
 TEST(CSharpNamespaces, ANamespaceComingAndGoingLeavesNothingStale) {
     const auto user = use("using Acme.Shapes;\n", "App");
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"u.cs", user}});
     EXPECT_EQ(test::reference_edges(g), "");
     test::feed(g, "s.cs", kShapes);

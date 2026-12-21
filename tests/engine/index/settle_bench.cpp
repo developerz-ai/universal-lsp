@@ -89,7 +89,8 @@ int main(int argc, char** argv) {
     ulsp::core::SystemClock clock;
     ulsp::core::BackgroundPool pool(ulsp::core::default_thread_count());
     ulsp::indexer::IndexOptions options;
-    options.registry = &ulsp::analysis::parse::LanguageRegistry::builtin();
+    options.registry =
+        ulsp::analysis::parse::borrowed(ulsp::analysis::parse::LanguageRegistry::builtin());
     options.pool = &pool;
     options.clock = &clock;
     options.watcher = [](const std::filesystem::path& r) {

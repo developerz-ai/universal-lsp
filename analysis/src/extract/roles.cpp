@@ -22,6 +22,9 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
                    name == "qualifier.prefix" || name == "qualifier.targets") {
             r.kind = RoleKind::qualifier;
             r.label = name.substr(9); // ".absolute", ".prefix" or empty
+        } else if (name == "receiver" || name == "receiver.unnamed") {
+            r.kind = RoleKind::receiver;
+            r.label = name.substr(8); // ".unnamed" or empty
         } else if (name == "definition.module.section") {
             r = {.kind = RoleKind::def, .def_kind = DefKind::module, .label = ".section"};
         } else if (name == "definition.method.setter") {
@@ -61,6 +64,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::import;
         } else if (name == "import.reexport") {
             r.kind = RoleKind::import_reexport;
+        } else if (name == "import.project") {
+            r.kind = RoleKind::import_project;
         } else if (name == "import.source") {
             r.kind = RoleKind::import_source;
         } else if (name == "import.prefix") {

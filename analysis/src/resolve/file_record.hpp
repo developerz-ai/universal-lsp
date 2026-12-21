@@ -220,6 +220,8 @@ struct FileRecord {
     // C# and PHP aliases are scoped by their namespace declaration.
     std::vector<std::uint32_t> import_scopes;
     std::vector<std::uint32_t> wildcard_imports;
+    /// Kotlin: the packages a star import (`import p.*`) shows, sorted.
+    std::vector<Sid> star_packages;
     std::vector<std::string> import_stems;
 
     /// Names the last resolution consulted, sorted: the reverse index's input.

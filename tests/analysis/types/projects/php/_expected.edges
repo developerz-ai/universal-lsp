@@ -3,10 +3,13 @@ src/Data/Repo.php:Shop\Data::Repo::__construct -references[resolved]-> src/Data/
 src/Data/Repo.php:Shop\Data::Repo::__construct -references[resolved]-> src/Data/Store.php:Shop\Data::Store
 src/Data/Repo.php:Shop\Data::Repo::__construct -writes[resolved]-> src/Data/Repo.php:Shop\Data::Repo::cache
 src/Data/Repo.php:Shop\Data::Repo::cache -references[resolved]-> src/Data/Cache.php:Shop\Data::Cache
+src/Data/Repo.php:Shop\Data::Repo::find -reads[resolved]-> src/Data/Repo.php:Shop\Data::Repo::store
 src/Data/Repo.php:Shop\Data::Repo::find -references[resolved]-> src/Data/Store.php:Shop\Data::Store
 src/Data/Repo.php:Shop\Data::Repo::save -calls[resolved]-> src/Data/Cache.php:Shop\Data::Cache::put
 src/Data/Repo.php:Shop\Data::Repo::save -calls[resolved]-> src/Data/Repo.php:Shop\Data::Repo::find
 src/Data/Repo.php:Shop\Data::Repo::save -calls[resolved]-> src/Data/Store.php:Shop\Data::Store::put
+src/Data/Repo.php:Shop\Data::Repo::save -reads[resolved]-> src/Data/Repo.php:Shop\Data::Repo::cache
+src/Data/Repo.php:Shop\Data::Repo::save -reads[resolved]-> src/Data/Repo.php:Shop\Data::Repo::store
 src/Data/Repo.php:Shop\Data::Repo::spare -instantiates[resolved]-> src/Data/Cache.php:Shop\Data::Cache
 src/Data/Repo.php:Shop\Data::open -calls[resolved]-> src/Data/Store.php:Shop\Data::Store::shared
 src/Data/Repo.php:Shop\Data::open -instantiates[resolved]-> src/Data/Cache.php:Shop\Data::Cache
@@ -14,7 +17,10 @@ src/Data/Repo.php:Shop\Data::open -instantiates[resolved]-> src/Data/Repo.php:Sh
 src/Data/Repo.php:Shop\Data::open -references[resolved]-> src/Data/Repo.php:Shop\Data::Repo
 src/Data/Store.php:Shop\Data::Store -extends[resolved]-> src/Data/Base.php:Shop\Data::Base
 src/Data/Store.php:Shop\Data::Store::put -calls[resolved]-> src/Data/Store.php:Shop\Data::Store::get
+src/Data/Store.php:Shop\Data::Store::shared -reads_candidate[heuristic of 2]-> src/Data/Store.php:Shop\Data::Store::shared
+src/Data/Store.php:Shop\Data::Store::shared -reads_candidate[heuristic of 2]-> src/Data/Store.php:Shop\Data::Store::shared
 src/Data/Store.php:Shop\Data::Store::shared -references[resolved]-> src/Data/Store.php:Shop\Data::Store
+src/Data/Store.php:Shop\Data::Store::shared -writes[resolved]-> src/Data/Store.php:Shop\Data::Store::shared
 src/Reports/Report.php -imports[resolved]-> src/Data/Cache.php
 src/Reports/Report.php -imports[resolved]-> src/Data/Repo.php
 src/Reports/Report.php -imports[resolved]-> src/Data/Store.php
@@ -29,12 +35,18 @@ src/Reports/Report.php:Shop\Reports::Report::chained -calls[resolved]-> src/Data
 src/Reports/Report.php:Shop\Reports::Report::chained -calls[resolved]-> src/Data/Repo.php:Shop\Data::open
 src/Reports/Report.php:Shop\Reports::Report::chained -calls[resolved]-> src/Data/Store.php:Shop\Data::Store::get
 src/Reports/Report.php:Shop\Reports::Report::chained -calls[resolved]-> src/Data/Store.php:Shop\Data::Store::shared
+src/Reports/Report.php:Shop\Reports::Report::chained -reads[resolved]-> src/Data/Repo.php:Shop\Data::Repo::cache
+src/Reports/Report.php:Shop\Reports::Report::chained -reads[resolved]-> src/Reports/Report.php:Shop\Reports::Report::repo
+src/Reports/Report.php:Shop\Reports::Report::chained -reads[resolved]-> src/Reports/Report.php:Shop\Reports::Report::shelf
 src/Reports/Report.php:Shop\Reports::Report::declared -calls[resolved]-> src/Data/Cache.php:Shop\Data::Cache::get
 src/Reports/Report.php:Shop\Reports::Report::declared -calls[resolved]-> src/Data/Cache.php:Shop\Data::Cache::put
 src/Reports/Report.php:Shop\Reports::Report::declared -calls[resolved]-> src/Data/Repo.php:Shop\Data::Repo::find
 src/Reports/Report.php:Shop\Reports::Report::declared -calls[resolved]-> src/Data/Repo.php:Shop\Data::Repo::spare
 src/Reports/Report.php:Shop\Reports::Report::declared -calls[resolved]-> src/Data/Store.php:Shop\Data::Store::get
 src/Reports/Report.php:Shop\Reports::Report::declared -calls[resolved]-> src/Data/Store.php:Shop\Data::Store::put
+src/Reports/Report.php:Shop\Reports::Report::declared -reads[resolved]-> src/Data/Repo.php:Shop\Data::Repo::cache
+src/Reports/Report.php:Shop\Reports::Report::declared -reads[resolved]-> src/Reports/Report.php:Shop\Reports::Report::repo
+src/Reports/Report.php:Shop\Reports::Report::declared -reads[resolved]-> src/Reports/Report.php:Shop\Reports::Report::shelf
 src/Reports/Report.php:Shop\Reports::Report::local -calls[resolved]-> src/Data/Cache.php:Shop\Data::Cache::flush
 src/Reports/Report.php:Shop\Reports::Report::local -calls[resolved]-> src/Data/Cache.php:Shop\Data::Cache::put
 src/Reports/Report.php:Shop\Reports::Report::local -calls[resolved]-> src/Data/Repo.php:Shop\Data::Repo::find
@@ -44,11 +56,15 @@ src/Reports/Report.php:Shop\Reports::Report::local -calls[resolved]-> src/Data/S
 src/Reports/Report.php:Shop\Reports::Report::local -calls_candidate[heuristic of 2]-> src/Data/Cache.php:Shop\Data::Cache::put
 src/Reports/Report.php:Shop\Reports::Report::local -calls_candidate[heuristic of 2]-> src/Data/Store.php:Shop\Data::Store::put
 src/Reports/Report.php:Shop\Reports::Report::local -instantiates[resolved]-> src/Data/Cache.php:Shop\Data::Cache
+src/Reports/Report.php:Shop\Reports::Report::local -reads[resolved]-> src/Reports/Report.php:Shop\Reports::Report::repo
+src/Reports/Report.php:Shop\Reports::Report::local -reads[resolved]-> src/Reports/Report.php:Shop\Reports::Report::shelf
 src/Reports/Report.php:Shop\Reports::Report::local -references[resolved]-> src/Data/Cache.php:Shop\Data::Cache
 src/Reports/Report.php:Shop\Reports::Report::open -calls_candidate[heuristic of 2]-> src/Data/Cache.php:Shop\Data::Cache::get
 src/Reports/Report.php:Shop\Reports::Report::open -calls_candidate[heuristic of 2]-> src/Data/Cache.php:Shop\Data::Cache::put
 src/Reports/Report.php:Shop\Reports::Report::open -calls_candidate[heuristic of 2]-> src/Data/Store.php:Shop\Data::Store::get
 src/Reports/Report.php:Shop\Reports::Report::open -calls_candidate[heuristic of 2]-> src/Data/Store.php:Shop\Data::Store::put
 src/Reports/Report.php:Shop\Reports::Report::open -instantiates[resolved]-> src/Data/Cache.php:Shop\Data::Cache
+src/Reports/Report.php:Shop\Reports::Report::open -reads[resolved]-> src/Reports/Report.php:Shop\Reports::Report::loose
+src/Reports/Report.php:Shop\Reports::Report::open -reads[resolved]-> src/Reports/Report.php:Shop\Reports::Report::shelf
 src/Reports/Report.php:Shop\Reports::Report::repo -references[resolved]-> src/Data/Repo.php:Shop\Data::Repo
 src/Reports/Report.php:Shop\Reports::Report::shelf -references[resolved]-> src/Data/Store.php:Shop\Data::Store

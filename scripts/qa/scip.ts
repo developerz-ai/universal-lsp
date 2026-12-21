@@ -33,15 +33,7 @@ import { ulsp } from './lib/ulsp.ts';
 import { snapshotTree } from './lib/workspace.ts';
 import { ask } from './lsp/ask.ts';
 import { type Encoding, inside, type ScipIndex } from './scip-decode.ts';
-import {
-  ADJUSTMENTS,
-  type EdgeScores,
-  parseGraph,
-  ranked,
-  ScipText,
-  scoreEdges,
-  type WrongEdge,
-} from './scip-edges.ts';
+import { ADJUSTMENTS, type EdgeScores, ranked, scoreEdges, type WrongEdge } from './scip-edges.ts';
 import { explain } from './scip-explain.ts';
 import { runIndexer, scopedSources } from './scip-indexer.ts';
 import {
@@ -59,6 +51,7 @@ import {
   sampleRefs,
   score,
 } from './scip-score.ts';
+import { parseGraph, ScipText } from './scip-text.ts';
 
 /**
  * The index held against the pinned sources: `omitted` were never indexed, `extra`

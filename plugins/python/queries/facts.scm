@@ -43,6 +43,8 @@
 (decorator (call function: (identifier) @name)) @reference.decorate
 (decorator (call function: (attribute attribute: (identifier) @name))) @reference.decorate
 (assignment left: (identifier) @name) @reference.write
+; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
+(assignment left: (identifier) @reference.local)
 (type (identifier) @name) @reference.type
 
 ; pytest / unittest naming.

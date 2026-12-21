@@ -343,10 +343,10 @@ TEST(EngineSymbolDiff, PairsARemovedAndAnAddedDefinitionWithTheSameText) {
         d.key = std::move(key);
         d.kind = std::move(kind);
         if (before) {
-            d.before = indexer::SymbolState{1, *before, 1};
+            d.before = indexer::SymbolState{1, *before, 1, 0};
         }
         if (after) {
-            d.after = indexer::SymbolState{1, *after, 1};
+            d.after = indexer::SymbolState{1, *after, 1, 0};
         }
         return d;
     };
@@ -373,9 +373,9 @@ TEST(EngineSymbolDiff, PairsARemovedAndAnAddedDefinitionWithTheSameText) {
 }
 
 TEST(EngineSymbolDiff, ComposeKeepsTheFirstBeforeAndTheLastAfter) {
-    const indexer::SymbolState a{1, 1, 1};
-    const indexer::SymbolState b{1, 2, 1};
-    const indexer::SymbolState c{2, 2, 1};
+    const indexer::SymbolState a{1, 1, 1, 0};
+    const indexer::SymbolState b{1, 2, 1, 0};
+    const indexer::SymbolState c{2, 2, 1, 0};
     const auto delta = [](std::string key, std::optional<indexer::SymbolState> x,
                           std::optional<indexer::SymbolState> y) {
         return indexer::SymbolDelta{key, "#h", "p", key, "function", x, y};
@@ -392,10 +392,10 @@ TEST(EngineSymbolDiff, ComposeKeepsTheFirstBeforeAndTheLastAfter) {
     EXPECT_EQ(out[1].change(), SymbolChangeKind::added);
 
     // Moved 10 -> 20 -> 30, then its body changed: one body change, from line 10, at 30.
-    const indexer::SymbolState at10{1, 1, 10};
-    const indexer::SymbolState at20{1, 1, 20};
-    const indexer::SymbolState at30{1, 1, 30};
-    const indexer::SymbolState edited{1, 2, 30};
+    const indexer::SymbolState at10{1, 1, 10, 0};
+    const indexer::SymbolState at20{1, 1, 20, 0};
+    const indexer::SymbolState at30{1, 1, 30, 0};
+    const indexer::SymbolState edited{1, 2, 30, 0};
     const auto moves = indexer::compose({delta("m", at10, at20)}, {delta("m", at20, at30)});
     ASSERT_EQ(moves.size(), 1U) << "a move survives composition";
     EXPECT_FALSE(moves[0].change().has_value());

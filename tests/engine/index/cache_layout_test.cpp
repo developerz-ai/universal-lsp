@@ -53,6 +53,7 @@ FileFacts sample_facts() {
     f.defs.type = {label, {}};
     f.defs.static_parameters = {label, {}};
     f.defs.block = {scope, {}};
+    f.defs.receiver = {label, {}};
 
     f.params.owner = {0};
     f.params.name = {label};
@@ -83,6 +84,7 @@ FileFacts sample_facts() {
     f.imports.visible = {{66, 77}};
     f.imports.bound_visible = {{66, 78}};
     f.imports.exported_names = {label};
+    f.imports.project_wide = {1};
 
     f.namespace_directives = {{name}, {span}, {scope}, {CppScope::space}};
     f.namespace_aliases = {{name}, {label}, {span}, {scope}, {CppScope::type}};
@@ -120,7 +122,7 @@ cache::CheckpointState sample_state() {
     record->content = content;
     record->extracted = std::make_shared<const indexer::Extracted>(
         FactsKey{content, 13}, sample_facts(),
-        std::vector<indexer::DefDigest>{{"doc head", 14, 15}, {"", 22, 23}});
+        std::vector<indexer::DefDigest>{{"doc head", 14, 15, 24}, {"", 22, 23, 0}});
     record->file_node = 1;
     record->def_nodes = {2, 3};
     record->keyword_targets = {{1, 2, 0}};
@@ -190,6 +192,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
     const std::map<std::uint32_t, std::uint64_t> pinned = {
         {20, 9806613988901145648ULL},
         {21, 11209793132633523291ULL},
+        {22, 18347574728257924769ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

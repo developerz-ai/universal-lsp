@@ -24,7 +24,10 @@ ref read require @1:17-1:24
 ref import query @2:10-2:15
 ref call express @4:13-4:20 in=app
 ref read process @5:14-5:21 in=port
+ref read env @5:22-5:25 in=port recv=process
+ref read PORT @5:26-5:30 in=port recv=process.env
 ref read process @6:16-6:23 in=secret
+ref read env @6:24-6:27 in=secret recv=process
 ref call knex @10:10-10:14 in=loadUser
 ref call where @10:24-10:29 in=loadUser recv=?
 ref inherit Router @13:33-13:39 in=UserRoutes
@@ -34,6 +37,8 @@ ref read app @19:1-19:4
 ref call get @19:5-19:8 recv=app
 ref call json @19:47-19:51 in=GET /users/:id recv=res
 ref call loadUser @19:58-19:66 in=GET /users/:id
+ref read params @19:71-19:77 in=GET /users/:id recv=req
+ref read id @19:78-19:80 in=GET /users/:id recv=req.params
 ref read cache @20:1-20:6
 ref call get @20:7-20:10 recv=cache
 ref call describe @22:1-22:9

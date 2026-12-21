@@ -121,7 +121,7 @@ def module Registry @94:1-100:2 name@94:8-94:16 sig="object Registry : Iterable<
   def field Registry.shapes @95:5-95:48 name@95:17-95:23 vis=private sig="private val shapes = mutableListOf<Shape>()"
   def method Registry.add @97:5-97:46 name@97:9-97:12 type=mutableListOf() add() sig="fun add(shape: Shape) = shapes.add(shape)"
   def method Registry.iterator @99:5-99:48 name@99:18-99:26 mods=override type=mutableListOf() iterator() sig="override fun iterator() = shapes.iterator()"
-def function Shape.doubled @102:1-102:41 name@102:11-102:18 mods=receiver sig="fun Shape.doubled(): Double = area() * 2"
+def function Shape.doubled @102:1-102:41 name@102:11-102:18 mods=receiver on=Shape sig="fun Shape.doubled(): Double = area() * 2"
 def variable label @104:1-104:24 name@104:11-104:16 mods=receiver sig="val Shape.label: String"
 def function largest @107:1-107:60 name@107:33-107:40 mods=receiver sig="fun <T : Comparable<T>> List<T>.largest(): T? = maxOrNull()"
 def function load @109:1-112:2 name@109:13-109:17 mods=async type=Row sig="suspend fun load(repo: Repo, id: Id): Row? {"
@@ -157,6 +157,7 @@ ref type String @41:23-41:29 in=Color.label
 ref type String @44:25-44:31 in=Color.parse
 ref type Color @44:34-44:39 in=Color.parse
 ref call first @44:50-44:55 in=Color.parse recv=entries
+ref read code @44:61-44:65 in=Color.parse recv=it
 ref type String @48:37-48:43 in=Audited.value
 ref decorate JvmInline @50:2-50:11 in=Meters
 ref type Double @51:31-51:37 in=Meters.value
@@ -182,10 +183,13 @@ ref type Square @84:87-84:93 in=Square
 ref type Square @87:35-87:41 in=Square.compareTo
 ref type Int @87:44-87:47 in=Square.compareTo
 ref call compareTo @87:55-87:64 in=Square.compareTo recv=side
+ref read side @87:71-87:75 in=Square.compareTo recv=other rtype=Square
 ref type Square @89:30-89:36 in=Square.plus
 ref call Square @89:40-89:46 in=Square.plus
+ref read side @89:66-89:70 in=Square.plus recv=other rtype=Square
 ref type Square @91:27-91:33 in=Square.fits
 ref type Boolean @91:36-91:43 in=Square.fits
+ref read side @91:60-91:64 in=Square.fits recv=other rtype=Square
 ref inherit Iterable @94:19-94:27 in=Registry
 ref type Shape @94:28-94:33 in=Registry
 ref call mutableListOf @95:26-95:39 in=Registry.shapes
@@ -221,15 +225,14 @@ ref call area @118:38-118:42 in=total recv=shape rtype=Shape
 ref type Double @120:23-120:29 in=total
 ref inherit Runnable @121:25-121:33 in=total
 ref call withIndex @127:35-127:44 in=total recv=shapes rtype=List
-ref write sum @128:9-128:12 in=total
 ref call double @128:16-128:22 in=total
 ref call scaled @128:23-128:29 in=total
 ref call forEach @130:11-130:18 in=total recv=extra rtype=Array
-ref write sum @130:21-130:24 in=total
 ref call abs @130:28-130:31 in=total
 ref call doubled @130:35-130:42 in=total recv=it
 ref call firstOrNull @131:40-131:51 in=total recv=shapes rtype=List
 ref type Square @132:12-132:18 in=total
+ref read label @134:22-134:27 in=total recv=head rpath=List firstOrNull()
 ref call run @137:14-137:17 in=total recv=hook
 ref type IllegalStateException @138:21-138:42 in=total
 ref call println @139:9-139:16 in=total
@@ -288,6 +291,7 @@ import "kotlin.math.abs" @9:1-9:23 names=abs
 Constructs.kt:Base -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:Base.cache -references[resolved]-> Constructs.kt:Id
 Constructs.kt:Base.with -calls[resolved]-> Constructs.kt:Base.make
+Constructs.kt:Color.parse -reads_candidate[heuristic of 1]-> Constructs.kt:Color.code
 Constructs.kt:Color.parse -references[resolved]-> Constructs.kt:Color
 Constructs.kt:Event.Moved -extends[resolved]-> Constructs.kt:Event
 Constructs.kt:Event.Named -extends[resolved]-> Constructs.kt:Event
@@ -302,9 +306,12 @@ Constructs.kt:Shape.doubled -calls[resolved]-> Constructs.kt:Shape.area
 Constructs.kt:Shape.doubled -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:Square -extends[resolved]-> Constructs.kt:Shape
 Constructs.kt:Square -references[resolved]-> Constructs.kt:Square
+Constructs.kt:Square.compareTo -reads[resolved]-> Constructs.kt:Square.side
 Constructs.kt:Square.compareTo -references[resolved]-> Constructs.kt:Square
+Constructs.kt:Square.fits -reads[resolved]-> Constructs.kt:Square.side
 Constructs.kt:Square.fits -references[resolved]-> Constructs.kt:Square
 Constructs.kt:Square.plus -calls[resolved]-> Constructs.kt:Square
+Constructs.kt:Square.plus -reads[resolved]-> Constructs.kt:Square.side
 Constructs.kt:Square.plus -references[resolved]-> Constructs.kt:Square
 Constructs.kt:compute -calls[resolved]-> Constructs.kt:Base.create
 Constructs.kt:countdown -calls[resolved]-> Constructs.kt:countdown
@@ -318,5 +325,8 @@ Constructs.kt:total -calls[resolved]-> Constructs.kt:Shape.area
 Constructs.kt:total -calls_candidate[heuristic of 1]-> Constructs.kt:Shape.doubled
 Constructs.kt:total -decorates[resolved]-> Constructs.kt:Audited
 Constructs.kt:total -reads[resolved]-> Constructs.kt:Shape.area
+Constructs.kt:total -reads_candidate[heuristic of 3]-> Constructs.kt:Base.label
+Constructs.kt:total -reads_candidate[heuristic of 3]-> Constructs.kt:Color.GREEN.label
+Constructs.kt:total -reads_candidate[heuristic of 3]-> Constructs.kt:Color.label
 Constructs.kt:total -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:total -references[resolved]-> Constructs.kt:Square

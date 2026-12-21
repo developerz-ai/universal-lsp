@@ -23,19 +23,22 @@ constexpr bool sanitized = __has_feature(address_sanitizer) || __has_feature(thr
 constexpr bool sanitized = false;
 #endif
 
+// 30 ms is the spec's p99 (spec 6.4), held by the plain build. A sanitized build only proves
+// the interactive pool is not starved: a starved hover waits seconds behind the background
+// index, while a sanitized one on a box busy outside ctest measured p99 331 ms (issue #397).
 #if defined(NDEBUG)
-constexpr double budget_scale = sanitized ? 10.0 : 1.0;
+constexpr double budget_scale = sanitized ? 30.0 : 1.0;
 #else
-constexpr double budget_scale = sanitized ? 10.0 : 3.0;
+constexpr double budget_scale = sanitized ? 30.0 : 3.0;
 #endif
 
 constexpr double p99_budget_ms = 30.0 * budget_scale;
 
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
-static_assert(p99_budget_ms == 300.0);
+static_assert(p99_budget_ms == 900.0);
 #elif defined(__has_feature)
 #if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
-static_assert(p99_budget_ms == 300.0);
+static_assert(p99_budget_ms == 900.0);
 #elif defined(NDEBUG)
 static_assert(p99_budget_ms == 30.0);
 #else

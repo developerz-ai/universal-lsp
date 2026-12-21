@@ -23,7 +23,8 @@ return {
     outline = "queries/outline.scm",
   },
 
-  receivers = { unseen_names = "candidates" },
+  -- A bare `helper()` in a method is `this.helper()`.
+  receivers = { implicit_self = true, unseen_names = "candidates" },
 
   extraction = { name_visibility = "underscore_is_private" },
 

@@ -13,6 +13,10 @@
 // The override goes first because it is the user saying "this registry's
 // guess is wrong here".
 //
+// A language's id is its own, not its grammar's: an installed plugin may serve
+// `starlark` on the Python grammar (parse/plugin_languages.hpp). An official
+// plugin's id is its grammar's; the build refuses one whose ids differ.
+//
 // Queries compile on first use of a language and are shared read-only across
 // threads afterwards, through a handle (Queries) that keeps them alive. A
 // process with nothing to parse drops them (drop_queries: a daemon at rest);
@@ -26,9 +30,12 @@
 #include "analysis/parse/extractor_version.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/route_patterns.hpp"
+#include "analysis/types/rule_index.hpp"
+#include "engine/core/error.hpp"
 #include "engine/core/once.hpp"
 #include "engine/plugin/compile_rules.hpp"
 #include "engine/plugin/content_markers.hpp"
+#include "engine/plugin/registry.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -52,7 +59,31 @@ namespace ulsp::analysis::parse {
 /// Loads the plugin behind a row; official_language outside tests.
 using OfficialLoader = const OfficialLanguage& (*)(const OfficialRow&);
 
+/// Where a language's Lua callbacks run: the plugin::Registry its plugin was
+/// loaded into, within that registry's budget. Empty for a language whose
+/// plugin has none.
+class PluginCallbacks {
+public:
+    PluginCallbacks() = default;
+
+    /// `plugin` must be one of `registry`'s plugins.
+    PluginCallbacks(std::shared_ptr<const plugin::Registry> registry, const plugin::Plugin& plugin)
+        : registry_(std::move(registry)), plugin_(&plugin) {}
+
+    /// Runs `callback` on this thread's Lua state (plugin::Registry::call): a
+    /// Lua error or an overrun budget is the error, which the caller reads as
+    /// "unknown". Throws InvariantError when there is no plugin to call.
+    core::Result<plugin::Value> call(plugin::CallbackRef callback,
+                                     std::span<const plugin::Value> args) const;
+
+private:
+    std::shared_ptr<const plugin::Registry> registry_;
+    const plugin::Plugin* plugin_ = nullptr;
+};
+
 struct LanguageSpec {
+    /// The language's id; empty: its grammar's.
+    std::string id{};
     const Grammar* grammar = nullptr;
     extract::ExtractionRules rules;
     /// The plugin's highlights.scm (empty: no semantic tokens) and the plugin
@@ -76,6 +107,15 @@ struct LanguageSpec {
     /// The plugin's `entrypoints` table: where execution starts, so code only
     /// they reach is not reported as unreferenced.
     plugin::EntrypointRules entrypoints;
+    /// The plugin's `types` table indexed against the grammar; null: no Tier 3.
+    std::shared_ptr<const types::RuleIndex> types{};
+    plugin::CompletionRules completion{};
+    PluginCallbacks callbacks{};
+    /// Hashed into the extractor version beside the rules: an installed plugin's
+    /// plugin.lua, where its import resolvers, callbacks and claims live, so a new
+    /// version of it re-extracts and re-resolves its files. Empty for an official
+    /// language, whose version must not move with this field.
+    std::string identity{};
 };
 
 /// One language's compiled queries, alive as long as a handle to them is.
@@ -171,7 +211,7 @@ public:
     /// official_rows(): the language refers to it for as long as it lives.
     explicit Language(const OfficialRow& row, OfficialLoader load = official_language);
 
-    std::string_view id() const noexcept { return grammar_->id; }
+    std::string_view id() const noexcept { return id_; }
 
     const Grammar& grammar() const noexcept { return *grammar_; }
 
@@ -186,6 +226,17 @@ public:
     const LanguageSpec& spec() const;
 
     const extract::ExtractionRules& rules() const { return spec().rules; }
+
+    /// The type rules (Tier 3), or null. Loads a built-in language's plugin when
+    /// it has any, as spec() does.
+    const types::RuleIndex* type_rules() const;
+
+    /// Whether type_rules() is non-null. Loads no plugin.
+    bool has_type_rules() const noexcept;
+
+    const plugin::CompletionRules& completion() const { return spec().completion; }
+
+    const PluginCallbacks& callbacks() const { return spec().callbacks; }
 
     /// The compiled queries, compiled now if they are not (first use, or
     /// after drop_queries). Thread-safe.
@@ -217,6 +268,7 @@ private:
     OfficialLoader load_ = nullptr;
     std::optional<LanguageSpec> spec_;
     const Grammar* grammar_;
+    std::string id_;
     QuerySources sources_;
     /// The plugin, "plugins/go", to name in a query's errors.
     std::string origin_;
@@ -240,7 +292,18 @@ public:
 
     /// Every compiled-in grammar with its official plugin's rules and detection.
     /// Loads no plugin: each Language does that on its own first use.
+    ///
+    /// A workspace's languages are this plus what its ulsp.lock installs: code
+    /// that answers for a workspace reads ITS registry (the snapshot's, the
+    /// document's), never this one. scripts/lint/builtin-languages.ts holds the
+    /// few places that may call it.
     static const LanguageRegistry& builtin();
+
+    /// `base`'s languages, the very objects (their compiled queries are shared),
+    /// and the languages of `more` after them. Throws ConfigError as the
+    /// constructor does when one of `more` claims what another language does.
+    static std::shared_ptr<const LanguageRegistry> extend(const LanguageRegistry& base,
+                                                          std::vector<LanguageSpec> more);
 
     const Language* find(std::string_view id) const noexcept;
 
@@ -259,7 +322,9 @@ public:
     /// (`.h`), or one nobody claims (shebang, modeline).
     bool reads_text(std::string_view path) const;
 
-    std::span<const std::unique_ptr<Language>> languages() const noexcept { return languages_; }
+    std::span<const std::shared_ptr<const Language>> languages() const noexcept {
+        return languages_;
+    }
 
     /// Language::drop_queries for every language: a process with nothing to
     /// parse hands their heap back.
@@ -271,7 +336,7 @@ private:
 
     /// Enters `language` under every name `claims` (its LanguageSpec or OfficialRow) lists.
     template <class Claims>
-    void add(std::unique_ptr<Language> language, const Claims& claims);
+    void add(std::shared_ptr<const Language> language, const Claims& claims);
 
     /// The language a shared extension's file is in when its text says so.
     struct Claimant {
@@ -279,13 +344,17 @@ private:
         plugin::ContentMarkers markers;
     };
 
-    std::vector<std::unique_ptr<Language>> languages_;
+    std::vector<std::shared_ptr<const Language>> languages_;
     std::unordered_map<std::string, Claimant> by_marker_;
     std::unordered_map<std::string, const Language*> by_extension_;
     std::unordered_map<std::string, const Language*> by_file_name_;
     std::unordered_map<std::string, const Language*> by_interpreter_;
     std::unordered_map<std::string, const Language*> by_name_;
 };
+
+/// `registry` without ownership: for one that outlives every holder (builtin(),
+/// a test's own), where an owner is expected.
+std::shared_ptr<const LanguageRegistry> borrowed(const LanguageRegistry& registry);
 
 } // namespace ulsp::analysis::parse
 

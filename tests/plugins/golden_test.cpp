@@ -137,7 +137,7 @@ std::string outline(const parse::Language& language, std::string_view source) {
 
 // Every edge but `contains` (the FileFacts dump pins structure), with provenance.
 std::string edges(const std::string& path, extract::FileFacts facts) {
-    graph::CodeGraph g("/ws");
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), "/ws");
     g.upsert(path,
              resolve::in_memory(std::make_shared<const extract::FileFacts>(std::move(facts))));
     g.settle();

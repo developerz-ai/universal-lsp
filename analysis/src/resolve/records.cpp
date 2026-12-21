@@ -9,9 +9,9 @@ namespace ulsp::analysis::resolve {
 
 using extract::kNone;
 
-const extract::ExtractionRules& rules_of(std::string_view lang) {
+const extract::ExtractionRules& rules_of(const Workspace& ws, std::string_view lang) {
     static const extract::ExtractionRules none;
-    const auto* language = parse::LanguageRegistry::builtin().find(lang);
+    const auto* language = ws.languages.find(lang);
     return language == nullptr ? none : language->rules();
 }
 
@@ -43,7 +43,9 @@ std::vector<Entry> entries(const FileRecord& r) {
     const auto entry = [&](std::uint32_t d, Sid name, Sid qname) {
         out.emplace_back(name, qname, defs.kind[d], r.def_type[d], decides_lookups(r, d),
                          defs.visibility[d] == extract::Visibility::file,
-                         r.surface().static_parameters(d), defs.visibility[d], r.script, takes[d]);
+                         r.surface().static_parameters(d), defs.visibility[d], r.script, takes[d],
+                         (defs.modifiers[d] & extract::modifier::receiver) != 0,
+                         r.surface().receiver_of(d));
     };
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
         entry(d, r.def_name[d], r.def_qname[d]);
@@ -80,7 +82,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.live = true;
     r.language = facts->surface().language;
     r.family = ws.strings.intern(family(r.language));
-    const auto& rules = rules_of(r.language);
+    const auto& rules = rules_of(ws, r.language);
     r.sep = rules.qualifier;
     r.setter_suffix = rules.setter_suffix;
     r.implicit_self = rules.receivers.implicit_self;

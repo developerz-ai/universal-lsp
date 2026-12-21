@@ -22,7 +22,7 @@ bool has_edge(const CodeGraph& g, const std::string& line) {
 // PHP `use` names a class through composer's PSR-4 autoload map; the longest
 // prefix wins, and a class no rule maps is external, not a guess.
 TEST(Resolve, PhpUseResolvesThroughComposerPsr4) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{"composer.json", R"({"autoload": {"psr-4": {"Acme\\": "src/",
                                          "Acme\\Billing\\": "billing/src/", "": "lib/"}}})"},
@@ -52,7 +52,7 @@ TEST(Resolve, PhpClassAliasesBelongToTheirNamespaceSection) {
              "<?php namespace A { use Lib\\First as T; function first() { new T(); } }"
              "namespace A { use Lib\\Second as T; function second() { new T(); } }",
          }) {
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"composer.json", R"({"autoload":{"psr-4":{"Lib\\":"src/"}}})"},
                        {"src/First.php", "<?php namespace Lib; class First {}"},
                        {"src/Second.php", "<?php namespace Lib; class Second {}"},
@@ -71,7 +71,7 @@ TEST(Resolve, PhpClassAliasesBelongToTheirNamespaceSection) {
 }
 
 TEST(Resolve, PhpUseNoRuleMapsIsExternal) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"composer.json", R"({"autoload": {"psr-4": {"Acme\\": "src/"}}})"},
                    {"index.php", "<?php\nuse Vendor\\Lib\\Thing;\nnew Thing();\n"}});
     const auto stats = g.resolver().stats();
@@ -81,7 +81,7 @@ TEST(Resolve, PhpUseNoRuleMapsIsExternal) {
 
 // A rule whose directory is outside the workspace maps nothing, never the root.
 TEST(Resolve, PhpPsr4OutsideTheWorkspaceMapsNothing) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"composer.json", R"({"autoload": {"psr-4": {"Acme\\": "/elsewhere/src/"}}})"},
                    {"Circle.php", "<?php\nclass Circle {}\n"},
                    {"index.php", "<?php\nuse Acme\\Circle;\n"}});
@@ -91,7 +91,7 @@ TEST(Resolve, PhpPsr4OutsideTheWorkspaceMapsNothing) {
 
 // Sibling composer projects may map the same prefix: the importer's own wins.
 TEST(Resolve, PhpPsr4IsTheImportersComposerProject) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a/composer.json", R"({"autoload": {"psr-4": {"App\\": "src/"}}})"},
                    {"b/composer.json", R"({"autoload": {"psr-4": {"App\\": "src/"}}})"},
                    {"a/src/User.php", "<?php\nnamespace App;\nclass User {}\n"},
@@ -106,7 +106,7 @@ TEST(Resolve, PhpPsr4IsTheImportersComposerProject) {
 // `require 'lib\x.php'` is a path, even spelled with backslashes: never a
 // PSR-4 class name.
 TEST(Resolve, PhpRequireWithBackslashesIsAPath) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"composer.json", R"({"autoload": {"psr-4": {"": "src/"}}})"},
                    {"lib/x.php", "<?php\nfunction x() {}\n"},
                    {"index.php", "<?php\nrequire 'lib\\x.php';\n"}});
@@ -116,7 +116,7 @@ TEST(Resolve, PhpRequireWithBackslashesIsAPath) {
 
 // A path may start like a `use function`: binding no name, it is a path still.
 TEST(Resolve, PhpRequireOfAFileNamedFunctionIsAPath) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"function helpers.php", "<?php\nfunction helper() {}\n"},
                    {"index.php", "<?php\nrequire 'function helpers.php';\n"}});
     EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> function helpers.php"))
@@ -128,7 +128,7 @@ TEST(Resolve, PhpRequireOfAFileNamedFunctionIsAPath) {
 // none) to the file resolvers only: `use App\User` never takes `App/User.php`
 // when composer says `src/`, `require 'bootstrap'` never takes a PSR-4 class.
 TEST(Resolve, PhpRootMappingsAndImportForms) {
-    CodeGraph g(test::kFixtureRoot);
+    CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(g, {{"composer.json", R"({"autoload": {"psr-4": {"Acme\\": ")" +
                                          std::string(test::kFixtureRoot) + R"(", "": "src/"}}})"},
                    {"Circle.php", "<?php\nnamespace Acme;\nclass Circle {}\n"},
@@ -148,7 +148,7 @@ TEST(Resolve, PhpRootMappingsAndImportForms) {
 
 // `use A, B;` is two imports, each resolved on its own.
 TEST(Resolve, PhpUseListsImportEachClass) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"composer.json", R"({"autoload": {"psr-4": {"App\\": "src/"}}})"},
                    {"src/A.php", "<?php\nnamespace App;\nclass A {}\n"},
                    {"src/B.php", "<?php\nnamespace App;\nclass B {}\n"},
@@ -163,7 +163,7 @@ TEST(Resolve, PhpUseListsImportEachClass) {
 
 // A workspace rooted at `/`: an absolute PSR-4 directory is under it.
 TEST(Resolve, PhpPsr4UnderARootWorkspace) {
-    CodeGraph g("/");
+    CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), "/");
     test::load(g, {{"composer.json", R"({"autoload": {"psr-4": {"Acme\\": "/src"}}})"},
                    {"src/Circle.php", "<?php\nnamespace Acme;\nclass Circle {}\n"},
                    {"index.php", "<?php\nuse Acme\\Circle;\n"}});
@@ -174,7 +174,7 @@ TEST(Resolve, PhpPsr4UnderARootWorkspace) {
 // `import com.acme.assist` names a top-level function in some file of the
 // package, not a file named after it; `a.b.*` keeps its star.
 TEST(Resolve, KotlinImportsTopLevelDeclarationsAndWildcards) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/com/acme/Helper.kt", "package com.acme\n\nfun assist() {}\n"},
                    {"src/com/acme/shapes/Circle.kt", "package com.acme.shapes\n\nclass Circle\n"},
                    {"src/app/App.kt", "package app\n\nimport com.acme.assist\n"
@@ -189,7 +189,7 @@ TEST(Resolve, KotlinImportsTopLevelDeclarationsAndWildcards) {
 // A test source set sees its project's main sources: src/test/kotlin is not
 // under src/main/kotlin, yet `com.acme.assist` lives there.
 TEST(Resolve, KotlinTestSourcesSeeMainSources) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(
         g,
         {{"lib/src/main/kotlin/com/acme/Helper.kt", "package com.acme\n\nfun assist() {}\n"},
@@ -224,7 +224,7 @@ TEST(Resolve, KotlinTestSourcesNeverReachAboveTheProject) {
     // is the leftmost `src/<set>/<kotlin|java>`, not the last `src`.
     for (const std::string importer :
          {"lib/src/test/kotlin/app/AppTest.kt", "lib/src/test/kotlin/com/src/app/AppTest.kt"}) {
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"lib/src/main/kotlin/com/acme/shapes/Circle.kt",
                         "package com.acme.shapes\n\nclass Circle\n"},
                        {"com/acme/shapes/Foreign.kt", "package com.acme.shapes\n\nclass Foreign\n"},
@@ -243,7 +243,7 @@ TEST(Resolve, KotlinTestSourcesNeverReachAboveTheProject) {
 // helpers of its package. A named class comes from the importer's project
 // only, never a sibling project's same-named file.
 TEST(Resolve, JvmSourceSetsSpanBothLanguagesAndStayInTheirProject) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{"lib/src/main/kotlin/com/acme/Circle.kt", "package com.acme\n\nclass Circle\n"},
                 {"other/src/main/kotlin/com/acme/Circle.kt", "package com.acme\n\nclass Circle\n"},
@@ -262,7 +262,7 @@ TEST(Resolve, JvmSourceSetsSpanBothLanguagesAndStayInTheirProject) {
 
 // `a.b.*` is package a/b; a file `a/b.kt` (package a) is not it.
 TEST(Resolve, JvmPackageWildcardIsTheDirectoryNotASameNamedFile) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/main/kotlin/com/acme/shapes.kt", "package com.acme\n\nfun shapes() {}\n"},
                    {"src/main/kotlin/com/acme/shapes/Circle.kt",
                     "package com.acme.shapes\n\nclass Circle\n"},
@@ -277,7 +277,7 @@ TEST(Resolve, JvmPackageWildcardIsTheDirectoryNotASameNamedFile) {
 // Outside the importer's source roots (a Gradle dependency, a `tests/` tree),
 // a class with one copy in the workspace is found; two copies are none.
 TEST(Resolve, JvmClassOutsideTheVisibleRootsNeedsOneCopy) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(
         g, {{"lib/src/main/java/com/acme/Circle.java", "package com.acme;\n\nclass Circle {}\n"},
             {"app/src/main/java/app/Main.java",
@@ -299,7 +299,7 @@ TEST(Resolve, JvmClassOutsideTheVisibleRootsNeedsOneCopy) {
 // package is nearer; `Gear` comes from the file declaring it, and the import
 // edge goes there only, not to `Gear.kt`, which declares something else.
 TEST(Resolve, KotlinImportsReachJavaClassesAndTheDeclaringFile) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/com/acme/Parts.kt", "package com.acme\n\nclass Gear\n"},
                    {"src/com/acme/Gear.kt", "package com.acme\n\nclass Other\n"},
                    {"src/com/acme/helper.java", "package com.acme;\n\nclass helper {}\n"},
@@ -317,7 +317,7 @@ TEST(Resolve, KotlinImportsReachJavaClassesAndTheDeclaringFile) {
 // An UPPER_CASE `const val` is a declaration of its package, not a class file:
 // the importer has no other import from the package.
 TEST(Resolve, KotlinImportsAConstantFromItsDeclaringFile) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/com/acme/Limits.kt", "package com.acme\n\nconst val MAX = 1\n"},
                    {"src/com/acme/MAX.kt", "package com.acme\n\nconst val MIN = 0\n"},
                    {"src/app/Main.kt", "package app\n\nimport com.acme.MAX\n"}});
@@ -327,7 +327,7 @@ TEST(Resolve, KotlinImportsAConstantFromItsDeclaringFile) {
 }
 
 TEST(Resolve, KotlinNamedImportsRequireTheDeclaredPackage) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/com/acme/Wrong.kt", "package other\n\nclass Gear\n"},
                    {"src/app/Main.kt", "package app\nimport com.acme.Gear\n"}});
     const std::string edge = "src/app/Main.kt -imports[resolved]-> src/com/acme/Wrong.kt";
@@ -337,7 +337,7 @@ TEST(Resolve, KotlinNamedImportsRequireTheDeclaredPackage) {
 }
 
 TEST(Resolve, KotlinNestedImportSurvivesAnUnrelatedPackageCandidate) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/com/acme/Outer.kt", "package com.acme\n\nclass Outer { class Nested }\n"},
                    {"src/com/acme/Outer/Notes.kt", "package com.acme.Outer\n\nclass Notes\n"},
                    {"src/app/Main.kt",
@@ -354,7 +354,7 @@ TEST(Resolve, KotlinNestedImportSurvivesAnUnrelatedPackageCandidate) {
 // Incremental: the declaration moving into another file of the package moves
 // the import edge with it.
 TEST(Resolve, KotlinImportEdgeFollowsTheDeclaration) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/com/acme/A.kt", "package com.acme\n\nclass Gear\n"},
                    {"src/com/acme/B.kt", "package com.acme\n\nclass Other\n"},
                    {"src/app/Main.kt", "package app\n\nimport com.acme.Gear\n"}});
@@ -370,7 +370,7 @@ TEST(Resolve, KotlinImportEdgeFollowsTheDeclaration) {
 // `other` does not hide `Helper.kt` declaring `assist`. A script (`.kts`) is
 // Kotlin too.
 TEST(Resolve, KotlinNamedImportsFindTheDeclaringFile) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(
         g, {{"src/com/acme/assist.kt", "package com.acme\n\nfun other() {}\n"},
             {"src/com/acme/Helper.kt", "package com.acme\n\nfun assist() {}\n"},
@@ -386,7 +386,7 @@ TEST(Resolve, KotlinNamedImportsFindTheDeclaringFile) {
 }
 
 TEST(Resolve, KotlinDeclarationWinsOverANearerDirectoryWithoutTheName) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{"src/com/acme/Helper.kt", "package com.acme\nfun assist() {}"},
                 {"src/app/com/acme/Notes.kt", "package com.acme\nclass Notes"},
@@ -396,7 +396,7 @@ TEST(Resolve, KotlinDeclarationWinsOverANearerDirectoryWithoutTheName) {
 }
 
 TEST(Resolve, KotlinFindsADeclarationOutsideThePackageDirectory) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/main/kotlin/helpers/Helper.kt", "package com.acme\nfun assist() {}"},
                    {"src/main/kotlin/app/Main.kt",
                     "package app\nimport com.acme.assist\nfun go() { assist() }"}});
@@ -406,7 +406,7 @@ TEST(Resolve, KotlinFindsADeclarationOutsideThePackageDirectory) {
 }
 
 TEST(Resolve, JvmWildcardUsesTheDeclaredPackage) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/com/acme/Wrong.kt", "package other\nclass Wrong"},
                    {"src/com/acme/Right.kt", "package com.acme\nclass Right"},
                    {"src/app/Main.kt", "package app\nimport com.acme.*\nfun go() { Right() }"}});
@@ -420,7 +420,7 @@ TEST(Resolve, JvmWildcardUsesTheDeclaredPackage) {
 }
 
 TEST(Resolve, KotlinWildcardImportsOnlyJvmFiles) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/app/Alias.cs", "namespace acme; class Decoy {}"},
                    {"src/acme/Right.java", "package acme; public class Right {}"},
                    {"src/app/Main.kt", "package app\nimport acme.*\nfun go() { Right() }"}});
@@ -431,7 +431,7 @@ TEST(Resolve, KotlinWildcardImportsOnlyJvmFiles) {
 }
 
 TEST(Resolve, JavaStaticImportsReachTheOwnerMembers) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(
         g,
         {{"lib/src/main/java/com/acme/Tools.java", "package com.acme; public class Tools { public "
@@ -451,7 +451,7 @@ TEST(Resolve, JavaStaticImportsReachTheOwnerMembers) {
 }
 
 TEST(Resolve, PhpPsr4MatchesAClassInsideABracketedNamespace) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"composer.json", R"({"autoload":{"psr-4":{"App\\":"src/"}}})"},
                    {"src/User.php", "<?php namespace App { class User {} }"},
                    {"index.php", "<?php use App\\User; new User();"}});
@@ -460,7 +460,7 @@ TEST(Resolve, PhpPsr4MatchesAClassInsideABracketedNamespace) {
 }
 
 TEST(Resolve, PhpPsr4RequiresTheSemicolonNamespaceToMatch) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"composer.json", R"({"autoload":{"psr-4":{"App\\":"src/"}}})"},
                    {"src/User.php", "<?php namespace Other; class User {}"},
                    {"index.php", "<?php use App\\User; new User();"}});

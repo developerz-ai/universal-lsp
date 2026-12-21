@@ -44,6 +44,12 @@
 (declaration_pattern name: (identifier) @local.definition)
 (recursive_pattern name: (identifier) @local.definition)
 (from_clause name: (identifier) @local.definition)
+(let_clause . (identifier) @local.definition)
+(join_clause (identifier) @local.definition . "in")
+(join_into_clause (identifier) @local.definition)
+(query_expression "into" . (identifier) @local.definition)
+(var_pattern name: (identifier) @local.definition)
+(parenthesized_variable_designation name: (identifier) @local.definition)
 
 ; A name used as a value: never a member's (`user.Id`), a type's or a label's.
 (lvalue_expression) @local.reference

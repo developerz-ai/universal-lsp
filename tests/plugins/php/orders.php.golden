@@ -39,9 +39,11 @@ ref type Order @12:27-12:32 in=Shop\Orders::Pricer::price
 ref call error_log @19:9-19:18 in=Shop\Orders::Loggable::log
 ref inherit Pricer @23:24-23:30 in=Shop\Orders::Order
 ref inherit Loggable @25:9-25:17 in=Shop\Orders::Order
+ref write lines @37:16-37:21 in=Shop\Orders::Order::add recv=$this rtype=Order
 ref call log @38:16-38:19 in=Shop\Orders::Order::add recv=$this rtype=Order
 ref type Order @41:27-41:32 in=Shop\Orders::Order::price
 ref call count @43:16-43:21 in=Shop\Orders::Order::price
+ref read lines @43:29-43:34 in=Shop\Orders::Order::price recv=$this rtype=Order
 ref call region_rate @43:38-43:49 in=Shop\Orders::Order::price
 ref type Order @46:52-46:57 in=Shop\Orders::Order::open
 ref instantiate Order @48:20-48:25 in=Shop\Orders::Order::open
@@ -69,9 +71,11 @@ orders.php:Shop\Orders -calls[resolved]-> orders.php:Shop\Orders::Order::open
 orders.php:Shop\Orders::Order -extends[resolved]-> orders.php:Shop\Orders::Loggable
 orders.php:Shop\Orders::Order -extends[resolved]-> orders.php:Shop\Orders::Pricer
 orders.php:Shop\Orders::Order::add -calls[resolved]-> orders.php:Shop\Orders::Loggable::log
+orders.php:Shop\Orders::Order::add -writes[resolved]-> orders.php:Shop\Orders::Order::lines
 orders.php:Shop\Orders::Order::open -instantiates[resolved]-> orders.php:Shop\Orders::Order
 orders.php:Shop\Orders::Order::open -references[resolved]-> orders.php:Shop\Orders::Order
 orders.php:Shop\Orders::Order::price -calls[resolved]-> orders.php:Shop\Orders::region_rate
+orders.php:Shop\Orders::Order::price -reads[resolved]-> orders.php:Shop\Orders::Order::lines
 orders.php:Shop\Orders::Order::price -references[resolved]-> orders.php:Shop\Orders::Order
 orders.php:Shop\Orders::OrderTest::testAddKeepsTheLine -calls[resolved]-> orders.php:Shop\Orders::Order::open
 orders.php:Shop\Orders::OrderTest::testAddKeepsTheLine -calls[resolved]-> orders.php:Shop\Orders::Order::price

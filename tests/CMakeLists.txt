@@ -5,6 +5,12 @@
 #   tests/plugins/     per-language golden-file tests: feed a plugin a sample file,
 #                      assert the scope tree / highlights / diagnostics match.
 
+# Helpers any suite may use (tests/support). Compiled once, here, so a platform header one
+# needs (<windows.h>, with its `interface` and `small` macros) reaches no suite.
+add_library(ulsp_test_support STATIC support/process_cpu.cpp)
+target_include_directories(ulsp_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
+target_link_libraries(ulsp_test_support PRIVATE ulsp_warnings ulsp_sanitizers)
+
 # One helper so every suite is registered with CTest the same way. A suite added
 # by hand is a suite that eventually stops being run.
 function(ulsp_add_test name)
@@ -26,7 +32,9 @@ function(ulsp_add_test name)
         set(T_GTEST_MAIN GTest::gtest_main)
     endif()
     add_executable(${name} ${T_SOURCES})
-    target_link_libraries(${name} PRIVATE ${T_LINK} ${T_GTEST_MAIN} ulsp_warnings ulsp_sanitizers)
+    # ulsp_test_support: helpers every suite may use, whatever its subsystem.
+    target_link_libraries(${name} PRIVATE ${T_LINK} ${T_GTEST_MAIN} ulsp_test_support ulsp_warnings
+        ulsp_sanitizers)
     # gtest.h is most of every suite's compile time, so it is parsed once: the
     # first suite precompiles it and the rest reuse that file. Only headers
     # gtest.h already pulls in are listed — a suite still names what it uses.

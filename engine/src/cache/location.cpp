@@ -32,6 +32,10 @@ CacheEnv cache_env_from_environment() {
     return {env("XDG_CACHE_HOME"), env("HOME"), env("LOCALAPPDATA")};
 }
 
+fs::path plugin_store(const CacheEnv& env) {
+    return cache_base(env) / "plugins";
+}
+
 fs::path cache_base(const CacheEnv& e) {
 #if defined(_WIN32)
     if (e.local_app_data) {

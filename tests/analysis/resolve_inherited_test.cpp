@@ -72,7 +72,7 @@ TEST_P(InheritedCalls, ReachTheBaseInThisFileOrAnother) {
     const auto base = s.type("Base", "", s.method("audit", ""));
     const auto derived = s.type("Derived", "Base", s.method("save", "audit();"));
     {
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{s.file("Both"), base + derived}});
         EXPECT_TRUE(has_edge(g, s.file("Both") + ":Derived.save -calls[resolved]-> " +
                                     s.file("Both") + ":Base.audit"))
@@ -81,7 +81,7 @@ TEST_P(InheritedCalls, ReachTheBaseInThisFileOrAnother) {
     if (!s.directory_package) {
         return;
     }
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{s.file("Base"), base}, {s.file("Derived"), derived}});
     EXPECT_TRUE(test::reference_edges(g).find(s.file("Derived") + ":Derived.save -calls[") !=
                 std::string::npos)
@@ -90,7 +90,7 @@ TEST_P(InheritedCalls, ReachTheBaseInThisFileOrAnother) {
 
 TEST_P(InheritedCalls, PreferTheClassesOwnMember) {
     const auto& s = GetParam();
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(
         g, {{s.file("A"),
              s.type("Base", "", s.method("audit", "")) +
@@ -116,7 +116,7 @@ TEST_P(InheritedCalls, EndOnCyclicBases) {
     };
     for (const auto& files : projects) {
         SCOPED_TRACE(files.begin()->first);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, files);
         EXPECT_EQ(test::reference_edges(g).find("-calls"), std::string::npos)
             << test::reference_edges(g);
@@ -126,7 +126,7 @@ TEST_P(InheritedCalls, EndOnCyclicBases) {
 // The member is found through the cycle's first step, and only once.
 TEST_P(InheritedCalls, ResolveInsideACycle) {
     const auto& s = GetParam();
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{s.file("One"), s.type("A", "B", s.method("save", "audit();")) +
                                        s.type("B", "A", s.method("audit", ""))}});
     EXPECT_TRUE(
@@ -136,7 +136,7 @@ TEST_P(InheritedCalls, ResolveInsideACycle) {
 
 TEST_P(InheritedCalls, ABaseNamedLikeAMemberIsStillTheBase) {
     const auto& s = GetParam();
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{s.file("A"), s.type("Store", "", s.method("audit", "")) +
                                   s.type("Derived", "Store",
@@ -152,7 +152,7 @@ TEST_P(InheritedCalls, ABaseNamedLikeAMemberIsStillTheBase) {
 // A base nothing here declares could supply the member itself: unknown.
 TEST_P(InheritedCalls, AnUnknownBaseProvesNothing) {
     const auto& s = GetParam();
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{s.file("A"), s.type("Other", "", s.method("audit", "")) +
                                      s.type("Derived", "Vendor", s.method("save", "audit();"))}});
     EXPECT_EQ(test::reference_edges(g).find("-calls[resolved]"), std::string::npos)
@@ -164,7 +164,7 @@ TEST_P(InheritedCalls, FollowABaseThatChanges) {
     if (!s.directory_package) {
         return;
     }
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     const auto base = s.type("Base", "", s.method("audit", ""));
     test::load(g, {{s.file("A"), s.type("Middle", "", "")},
                    {s.file("B"), base},
@@ -188,7 +188,7 @@ INSTANTIATE_TEST_SUITE_P(Languages, InheritedCalls, ::testing::Values(kJava, kKo
 TEST(InheritedCalls, ASwiftExtensionCallsItsTypesMembers) {
     for (const auto* where : {"Circle.swift", "Extra.swift"}) {
         SCOPED_TRACE(where);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         const std::string type = "struct Circle { func scale() {} }\n";
         const std::string extension = "extension Circle { func grow() { scale() } }\n";
         test::load(g, std::string(where) == "Circle.swift"
@@ -201,7 +201,7 @@ TEST(InheritedCalls, ASwiftExtensionCallsItsTypesMembers) {
 }
 
 TEST(InheritedCalls, ASwiftExtensionsComputedPropertyCallsItsTypesMembers) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"Circle.swift", "struct Circle { func area() -> Double { 1 } }\n"
                                     "extension Circle { var double: Double { area() * 2 } }\n"}});
     EXPECT_TRUE(

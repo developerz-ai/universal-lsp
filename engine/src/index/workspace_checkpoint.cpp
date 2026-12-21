@@ -6,6 +6,7 @@
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/resolve_codec.hpp"
 #include "engine/core/heap.hpp"
+#include "engine/index/extract_job.hpp"
 #include "engine/index/workspace_index.hpp"
 #include "engine/version.h"
 
@@ -32,6 +33,38 @@ void WorkspaceIndex::queue_unfinished(const ReadModel& model) {
         }
     }
     pending_.merge(gone); // deleted before the checkpoint, its record not dropped yet
+}
+
+/// The checkpoint's languages are not this index's (a plugin installed, updated or
+/// removed; an engine upgrade): a file may be another language's now. Queues each
+/// file whose language is not known to be the one it had — no record, a name
+/// another language claims now, or a language its text decides — and nothing
+/// else, so an unchanged file is neither read nor counted as changed.
+void WorkspaceIndex::queue_redetected(const ReadModel& model) {
+    std::size_t queued = 0;
+    for (const auto& file : ws_ ? ws_->files().stored() : seed_.stored()) {
+        const auto at = model.file_index(file.path);
+        const RecordPtr record = at ? model.records[*at] : nullptr;
+        if (record != nullptr && record->is_config()) {
+            continue;
+        }
+        bool same = false;
+        if (record != nullptr && !options_.registry->reads_text(file.path)) {
+            try {
+                const auto* now = detect_language(*options_.registry, file.path, file.language, {});
+                same = now != nullptr && now->id() == record->extracted->summary().language;
+            } catch (const core::ConfigError&) {
+                same = false; // its integration reports the override
+            }
+        }
+        if (!same && pending_.insert(file.path).second) {
+            ++queued;
+        }
+    }
+    if (queued != 0) {
+        log(core::LogLevel::info, "the workspace's languages changed since the checkpoint: " +
+                                      std::to_string(queued) + " files' language detected again");
+    }
 }
 
 void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
@@ -77,11 +110,19 @@ void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
         segments_ = loaded.state.segments;
         packs_ = loaded.state.packs;
     }
-    LiveIndex live(root_.string());
-    live.adopt(loaded.state.model, std::move(loaded.resolutions), loaded.state.meta.node_end);
+    LiveIndex live(root_.string(), options_.registry);
+    // A language's import resolvers and callbacks shape resolutions, not facts: under
+    // other languages the saved ones may be wrong, so the graph resolves anew.
+    live.adopt(loaded.state.model,
+               languages_moved_ ? ResolutionLoader{} : std::move(loaded.resolutions),
+               loaded.state.meta.node_end);
     pending_.insert(stale.begin(), stale.end());
     if (!loaded.state.meta.complete) {
         queue_unfinished(*loaded.state.model);
+    }
+    if (languages_moved_) {
+        queue_redetected(*loaded.state.model);
+        load_.languages_moved = true;
     }
     absorb();
     auto first = live.publish(

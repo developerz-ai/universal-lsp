@@ -226,7 +226,7 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
         *ts, text, {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
     std::vector<indexer::DefDigest> digests;
     for (std::size_t i = 0; i < facts.value().defs.size(); ++i) {
-        digests.push_back({"doc " + std::to_string(i), i, i * 2});
+        digests.push_back({"doc " + std::to_string(i), i, i * 2, i * 3});
     }
     const indexer::Extracted ex(analysis::extract::facts_key(*ts, text), std::move(facts).value(),
                                 std::move(digests));

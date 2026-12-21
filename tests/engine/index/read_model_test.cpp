@@ -92,8 +92,9 @@ TEST_F(ReadModelTest, EditByEditVersionsEqualACompactedAndAFreshBuild) {
     const auto compacted = snap->model().compacted();
     EXPECT_EQ(compacted.table.size(), compacted.table.live_count());
     compacted.check();
-    auto compacted_snap = indexer::IndexSnapshot::make(
-        std::make_shared<const indexer::ReadModel>(compacted), {}, nullptr);
+    auto compacted_snap =
+        indexer::IndexSnapshot::make(std::make_shared<const indexer::ReadModel>(compacted), {},
+                                     nullptr, snap->shared_languages());
     EXPECT_EQ(answers(*compacted_snap), answers(*snap));
     EXPECT_EQ(answers(*snap), fresh_answers());
     EXPECT_EQ(indexer::resolve_symbol(*snap, "extra11").size(), 1U);

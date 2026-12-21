@@ -67,6 +67,15 @@ ulsp_add_test(analysis_parse_test
     SOURCES header_language_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
     LINK    ulsp::analysis)
 
+# Installed plugins as a workspace's languages (ADR 0018 amendment): their own ids,
+# type rules and callbacks; the official languages' cache keys unmoved.
+ulsp_add_test(analysis_plugin_languages_test
+    SOURCES plugin_languages_test.cpp
+    LINK    ulsp::analysis)
+target_compile_definitions(analysis_plugin_languages_test PRIVATE
+    ULSP_PLUGIN_FIXTURES="${PROJECT_SOURCE_DIR}/tests/engine/plugin/fixtures"
+    ULSP_PLUGIN_EXAMPLES="${PROJECT_SOURCE_DIR}/docs/plugins/examples")
+
 ulsp_add_test(analysis_symbol_key_test
     SOURCES symbol_key_test.cpp facts_cache_test.cpp skip_policy_test.cpp string_pool_test.cpp
     LINK    ulsp::analysis)
@@ -101,10 +110,13 @@ ulsp_add_test(analysis_resolve_test
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_ruby_constants_test.cpp
             resolve_inherited_test.cpp resolve_swift_test.cpp resolve_csharp_test.cpp
+            resolve_csharp_records_test.cpp resolve_member_access_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp locals_test.cpp
+            resolve_implicit_self_test.cpp
             language_names_test.cpp known_limits_test.cpp resolve_member_or_else_test.cpp
             scoped_rows_test.cpp import_bindings_test.cpp
-            resolve_type_parameters_test.cpp
+            resolve_type_parameters_test.cpp resolve_kotlin_extensions_test.cpp
+            resolve_extension_methods_test.cpp resolve_extension_candidates_test.cpp
             resolve_cpp_receivers_test.cpp resolve_cpp_receiver_doubt_test.cpp
     LINK    ulsp::analysis)
 
@@ -143,7 +155,8 @@ ulsp_add_test(analysis_types_solver_test
     SOURCES types/solver_test.cpp types/solver_conflict_test.cpp types/infer_test.cpp
             types/generics_test.cpp types/python_test.cpp types/diagnostics_test.cpp
             types/go_test.cpp types/java_test.cpp types/rust_test.cpp types/ruby_test.cpp
-            types/csharp_test.cpp types/kotlin_test.cpp types/php_test.cpp
+            types/csharp_test.cpp types/kotlin_test.cpp types/php_test.cpp types/swift_test.cpp
+            types/c_test.cpp types/hover_test.cpp
             types/limits_test.cpp types/proof_test.cpp types/paths_test.cpp types/parameters_test.cpp
             types/extensions_test.cpp types/scaling_test.cpp types/wakeup_test.cpp
             types/builtin_rules_test.cpp types/rule_index_test.cpp types_inference_test.cpp
@@ -158,7 +171,8 @@ target_compile_definitions(analysis_types_golden_test PRIVATE
 # Receiver typing in resolution: golden edges for types/projects/, and the
 # candidate -> certain gain over Tier 2 pinned (no certain edge lost).
 ulsp_add_test(analysis_types_receiver_test
-    SOURCES types/receiver_test.cpp types/gain_test.cpp
+    SOURCES types/receiver_test.cpp types/gain_test.cpp types/case_labels_test.cpp
+            types/static_receivers_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_types_receiver_test PRIVATE
     ULSP_TYPES_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/types/projects"
@@ -201,7 +215,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_options(analysis_sibling_runs_work_test PRIVATE
         -Wl,--wrap=ts_node_child
         -Wl,--wrap=ts_node_named_child
-        -Wl,--wrap=ts_node_field_name_for_child)
+        -Wl,--wrap=ts_node_field_name_for_child
+        -Wl,--wrap=ts_node_start_byte)
 endif()
 foreach(_suite analysis_incremental_facts_test analysis_robustness_test
         analysis_rooted_patterns_test)

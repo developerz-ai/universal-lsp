@@ -72,6 +72,12 @@ public:
                 "give each official grammar its own plugin dir, language id "
                 "= grammar id");
         }
+        if (!p.callbacks.empty()) {
+            // Loaded on first use, outside any plugin::Registry: nothing could run them.
+            throw core::PluginError(p.origin, "an official plugin has Lua callbacks",
+                                    "express it as a table rule; callbacks are for installed "
+                                    "plugins (docs/plugins/distribution.md)");
+        }
         const auto& lang = p.manifest.languages.front();
         const auto rules = analysis::extract::rules_from_plugin(p);
         const std::string types =

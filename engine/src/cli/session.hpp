@@ -73,6 +73,11 @@ public:
 
     core::BackgroundPool& pool() noexcept { return *pool_; }
 
+    /// The workspace's languages: the official ones and what its ulsp.lock
+    /// installs, loaded on first use (session::load_workspace_languages). Throws
+    /// when an installed plugin does not load, naming the fix.
+    const std::shared_ptr<const analysis::parse::LanguageRegistry>& languages();
+
     /// Opens the index for writing verbs (init/sync/index): loads the cache
     /// unless `rebuild`, uses `--base` when given.
     indexer::WorkspaceIndex& open_for_update(bool rebuild);
@@ -123,6 +128,7 @@ private:
     rpc::MutVal data_;
     std::unique_ptr<core::BackgroundPool> pool_;
     std::unique_ptr<core::Logger> log_;
+    std::shared_ptr<const analysis::parse::LanguageRegistry> languages_;
     std::unique_ptr<indexer::WorkspaceIndex> index_;
     std::size_t pending_ = 0;
 };

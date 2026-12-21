@@ -16,7 +16,7 @@ bool has_edge(const CodeGraph& g, const std::string& line) {
 }
 
 TEST(Resolve, CSharpTypeAliasUsesTheQualifiedDeclaration) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"program.cs", "using Alias = Shapes.Circle; class Program { "
                                   "Alias Build() => new Alias(); }"},
                    {"other.cs", "namespace Other; class Circle {}"},
@@ -38,7 +38,7 @@ TEST(Resolve, CSharpTypeAliasUsesTheQualifiedDeclaration) {
 }
 
 TEST(Resolve, CSharpAliasesBelongToTheirNamespace) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"shapes.cs", "namespace Shapes { class Circle {} class Square {} }"},
                    {"program.cs", "namespace One { using T = Shapes.Circle; "
                                   "class First { T Make() => new T(); } } "
@@ -56,7 +56,7 @@ TEST(Resolve, CSharpAliasesBelongToTheirNamespace) {
 }
 
 TEST(Resolve, CSharpAliasTargetSearchesFromItsNamespaceOutward) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"local.cs", "namespace A.B { class Circle {} }"},
                    {"root.cs", "namespace B { class Circle {} }"},
                    {"program.cs", "namespace A { using T = B.Circle; "
@@ -81,7 +81,7 @@ TEST(Resolve, CSharpAliasTargetSearchesFromItsNamespaceOutward) {
 }
 
 TEST(Resolve, CSharpStaticReceiverUsesTheAliasFromItsNamespace) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{"shapes.cs", "namespace Shapes { class Circle { public static void Run() {} } }"},
                 {"program.cs", "namespace First { using T = Missing.Type; class A {} } "
@@ -93,7 +93,7 @@ TEST(Resolve, CSharpStaticReceiverUsesTheAliasFromItsNamespace) {
 }
 
 TEST(Resolve, CSharpValueReceiverShadowsTypeAlias) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"shapes.cs", "namespace Shapes { class Circle { static void Run() {} } }"},
                    {"program.cs", "using T = Shapes.Circle; class Local { public void Run() {} } "
                                   "class Empty {} class Program { void Use(Local T) => T.Run(); "
@@ -108,7 +108,7 @@ TEST(Resolve, CSharpValueReceiverShadowsTypeAlias) {
 }
 
 TEST(Resolve, CSharpConflictingLocalReceiverTypesStillHideTheAlias) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{"shapes.cs", "namespace Shapes { class Circle { public static void Run() {} } }"},
                 {"program.cs", "using T = Shapes.Circle; "
@@ -129,7 +129,7 @@ TEST(Resolve, CSharpConflictingLocalReceiverTypesStillHideTheAlias) {
 }
 
 TEST(Resolve, CSharpAmbiguousAliasReturnsOnlyStaticMemberCandidates) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"first.cs", "namespace Shapes { class Circle { static void Run() {} } }"},
                    {"second.cs", "namespace Shapes { class Circle { void Run() {} } }"},
                    {"program.cs", "using T = Shapes.Circle; class Program { "
@@ -147,7 +147,7 @@ TEST(Resolve, CSharpAmbiguousAliasReturnsOnlyStaticMemberCandidates) {
 }
 
 TEST(Resolve, CSharpAliasCallsRefreshWhenStaticModifierChanges) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     const auto with_static = "namespace Shapes { class Circle { static void Run() {} } }";
     test::load(
         g, {{"shapes.cs", with_static},
@@ -161,7 +161,7 @@ TEST(Resolve, CSharpAliasCallsRefreshWhenStaticModifierChanges) {
 }
 
 TEST(Resolve, ElixirListImplementationsOwnTheSameBodyCalls) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"impl.ex", "defmodule Helper do\n  def value(), do: 1\nend\n"
                                "defimpl Proto, for: [Thing, Other] do\n"
                                "  def run(), do: Helper.value()\nend\n"}});
@@ -173,7 +173,7 @@ TEST(Resolve, ElixirListImplementationsOwnTheSameBodyCalls) {
 }
 
 TEST(Resolve, JavaOwnerWildcardImportsOnlyNestedTypes) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(
         g, {{"src/p/Outer.java", "package p; public class Outer { "
                                  "public static class Nested {} public void run() {} }"},
@@ -194,7 +194,7 @@ TEST(Resolve, JavaOwnerWildcardImportsOnlyNestedTypes) {
 TEST(Resolve, JavaStaticImportsFindInheritedMembers) {
     for (const auto* imported : {"run", "*"}) {
         SCOPED_TRACE(imported);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(
             g, {{"src/p/Base.java", "package p; public class Base { public static void run() {} }"},
                 {"src/p/Child.java", "package p; public class Child extends Base {}"},
@@ -212,7 +212,7 @@ TEST(Resolve, JavaStaticImportsFindInheritedMembers) {
 TEST(Resolve, JavaStaticImportIncludesInheritedOverloads) {
     for (const auto* imported : {"run", "*"}) {
         SCOPED_TRACE(imported);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(
             g, {{"src/p/Base.java", "package p; public class Base { public static void run() {} }"},
                 {"src/p/Child.java", "package p; public class Child extends Base { "
@@ -232,7 +232,7 @@ TEST(Resolve, JavaStaticImportIncludesInheritedOverloads) {
 TEST(Resolve, JavaStaticImportsHideOnlyMatchingInheritedSignatures) {
     for (const auto* imported : {"run", "*"}) {
         SCOPED_TRACE(imported);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         const auto caller = [imported](std::string_view args) {
             return std::string("package app; import static p.Child.") + imported +
                    "; class Main { void go() { run(" + std::string(args) + "); } }";
@@ -265,7 +265,7 @@ TEST(Resolve, JavaStaticImportsHideOnlyMatchingInheritedSignatures) {
 TEST(Resolve, JavaStaticImportsKeepDirectMethodsWithExternalBases) {
     for (const auto* imported : {"run", "*"}) {
         SCOPED_TRACE(imported);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g,
                    {{"src/p/Child.java", "package p; public class Child extends ExternalBase { "
                                          "public static void run() {} }"},
@@ -280,7 +280,7 @@ TEST(Resolve, JavaStaticImportsKeepDirectMethodsWithExternalBases) {
 TEST(Resolve, ChangingAJavaOwnersBaseRetargetsExistingStaticImports) {
     for (const auto* imported : {"run", "*"}) {
         SCOPED_TRACE(imported);
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(
             g, {{"src/p/Base.java", "package p; public class Base { public static void run() {} }"},
                 {"src/p/Peer.java", "package p; public class Peer { public static void run() {} }"},
@@ -300,7 +300,7 @@ TEST(Resolve, ChangingAJavaOwnersBaseRetargetsExistingStaticImports) {
 }
 
 TEST(Resolve, KotlinQualifiedReceiverFindsLexicalNestedType) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/p/Outer.kt", "package p\nclass Outer { class Nested { fun run() {} } }"},
                    {"src/p/Main.kt", "package p\nfun use(x: Outer.Nested) = x.run()"}});
     EXPECT_TRUE(
@@ -309,7 +309,7 @@ TEST(Resolve, KotlinQualifiedReceiverFindsLexicalNestedType) {
 }
 
 TEST(Resolve, KotlinQualifiedReceiverDoesNotUseTheImportedShortName) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/acme/Shape.kt", "package acme\nclass Shape { fun area() = 1 }\n"},
                    {"src/other/Shape.kt", "package other\nclass Shape { fun area() = 2 }\n"},
                    {"src/app/App.kt", "package app\nimport other.Shape\n"
@@ -347,7 +347,7 @@ TEST(Resolve, KotlinQualifiedReceiverDoesNotUseTheImportedShortName) {
 }
 
 TEST(Resolve, KotlinQualifiedReceiversFindJavaDeclarations) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(
         g,
         {{"src/main/java/acme/Base.java", "package acme; public class Base { "
@@ -369,7 +369,7 @@ TEST(Resolve, KotlinQualifiedReceiversFindJavaDeclarations) {
 // through the include chain is certain. Keep the alternatives when the
 // translation-unit lookup is incomplete or ambiguous.
 TEST(Resolve, CppUsingNamespaceTypeLookupsStayConservative) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"store.hpp", "namespace lib::detail { class Store {}; }\n"},
                    {"wrapper.hpp", "#include \"store.hpp\"\n"},
                    {"unrelated.hpp", "namespace app { class Store {}; }\n"},
@@ -406,7 +406,7 @@ TEST(Resolve, CppUsingNamespaceTypeLookupsStayConservative) {
 }
 
 TEST(Resolve, CppSameFileUsingDirectiveResolvesAVisibleSignatureType) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", "namespace lib { class Store {}; }\n"
                                 "namespace { using namespace lib;\n"
                                 "void run(const Store&) {} }\n"},
@@ -425,7 +425,7 @@ TEST(Resolve, CppSameFileUsingDirectiveResolvesAVisibleSignatureType) {
 }
 
 TEST(Resolve, CppSameFileUsingDirectiveRejectsIncompleteVisibility) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"late.cpp", "namespace lib { class Store {}; }\n"
                                 "namespace { void run(const Store&) {}\n"
                                 "using namespace lib; }\n"},
@@ -455,7 +455,7 @@ TEST(Resolve, CppSameFileUsingDirectiveRejectsIncompleteVisibility) {
 }
 
 TEST(Resolve, CppIncludedNamespaceVisibilityRegression) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"store.hpp", std::string(1024, '\n') +
                                      "\nnamespace lib { class Store { public: int size(); }; }\n"},
                    {"main.cpp", "#include \"store.hpp\"\nusing namespace lib;\n"
@@ -471,7 +471,7 @@ TEST(Resolve, CppIncludedNamespaceVisibilityRegression) {
 }
 
 TEST(Resolve, CppLocalDeclarationShadowsIncludedNamespaceType) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"store.hpp", "namespace lib { class Store {}; }\n"},
                    {"local.cpp", "#include \"store.hpp\"\nnamespace { using namespace lib;\n"
                                  "class Store {}; void run(const Store&) {} }\n"}});
@@ -480,7 +480,7 @@ TEST(Resolve, CppLocalDeclarationShadowsIncludedNamespaceType) {
 }
 
 TEST(Resolve, CppReceiverProofDoesNotEscapeItsSignatureScope) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"store.hpp", "namespace lib { class Store { public: int size(); }; }\n"},
                    {"other.hpp", "namespace other { class Store { public: int size(); }; }\n"},
                    {"main.cpp", "#include \"store.hpp\"\nnamespace in { using namespace lib;\n"

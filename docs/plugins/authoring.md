@@ -15,12 +15,11 @@ plugin declares for irregular cases.
 > registry ship, and the official plugins drive extraction: analysis builds every
 > language's `ExtractionRules` from its plugin (`rules_from_plugin`), with no
 > per-language C++ data. Which keys the engine reads at run time and which it
-> only validates: [What the engine reads](#what-the-engine-reads). The daemon
-> serves the official plugins only. A community plugin installs from its git
-> repository and is pinned in `ulsp.lock` ([distribution.md](distribution.md));
-> it loads through the library
-> ([A community plugin, end to end](#a-community-plugin-end-to-end)) and does
-> not yet change an answer of `ulsp serve`.
+> only validates: [What the engine reads](#what-the-engine-reads). A community
+> plugin installs from its git repository, is pinned in `ulsp.lock`
+> ([distribution.md](distribution.md)), and `ulsp serve` serves it to that
+> project beside the official plugins
+> ([A community plugin, end to end](#a-community-plugin-end-to-end)).
 
 ## What a plugin may never do
 
@@ -181,8 +180,9 @@ Seven more captures say what a shape alone does not:
   calls nothing; TypeScript's `ns.Store` is one name, not also a `Store`.
 - `@reference.local`: the use means a local variable when the plugin's `locals` query shows one of
   that name in a function around it: after `const run = pick()`, `run()` is no call of a `run`
-  elsewhere. Needs `queries.locals`, whose walk adds up to a third to the extraction time of a
-  language with no other use for it.
+  elsewhere. On an assignment's target it keeps `count = 2` after `let count = 1` from writing
+  an outer `count`; the write still types the local. Needs `queries.locals`, whose walk adds up
+  to a third to the extraction time of a language with no other use for it.
 - `@name.arguments`: text that ends the definition's qualified name, not its name: C++'s
   `struct formatter<int>` is a `formatter` named `formatter<int>`, beside the template it specializes.
 - `@import.prefix`: the part every entry of a grouped import shares. `alias Shop.{Item, Price}`
@@ -202,6 +202,16 @@ Seven more captures say what a shape alone does not:
   the root: the definitions around it are not part of the name.
 - `@reference.inherit` with a `@qualifier`: the base belongs to the type the qualifier names in this
   file: Swift's `extension Outer.Inner: Base`.
+- `@receiver` on a definition's type node: the definition is an extension, called on a value of the
+  one type that node names (C#'s `static void Shout(this Store s)`, Kotlin's `fun Store.shout()`).
+  The name is read in the extension's own file, so a class of the same name elsewhere never takes
+  it. `@receiver.unnamed` (on any node of the match) marks one no single name spells: a generic
+  `this T t`, a path. A value takes those as candidates.
+- `@import.project` beside `@import`: the statement holds in every file of the project, not only
+  its own: C#'s `global using Shop;`.
+- Any other `@reference.<context>` with a `@qualifier`: the qualifier is the receiver no `.` spells,
+  resolved like `Item.Id`: C#'s `new Item { Id = 1 }` writes `Item`'s `Id`. A qualifier that is
+  no name (`new() { Id = 1 }`, an initializer) is an expression's receiver, `?`: a candidate.
 - `@reference.inherit.unnamed`: something has the base, but nothing with a name: Ruby's
   `Class.new { include M }`, `base.extend(M)`, an `include` in a script. No definition gets the
   base, the file refers to `M`, and a call in `M` that depends on its includers is a candidate. A
@@ -323,10 +333,11 @@ imports = {
 
 A convention no table expresses gets a callback
 ([`tests/engine/plugin/fixtures/toy-lang`](../../tests/engine/plugin/fixtures/toy-lang/plugin.lua)).
-As of 2026-12 a callback loads, validates and runs through `Registry::call`, but
-import resolution refuses it (`analysis/src/resolve/imports.cpp`, "resolution runs
-no Lua yet"): a shipped plugin declares `relative`/`rooted`/`module` only, or no
-resolvers, leaving the import recorded and unresolved.
+Import resolution runs it through `Registry::call`, within the
+[budget](#budgets): what it returns is workspace-relative, and only a file that
+exists there is a target. A Lua error, an overrun, or a number or boolean makes the
+import unknown. Only an installed plugin may have callbacks: the build refuses an
+official plugin with one.
 
 ```lua
 { kind = "callback", fn = function(spec, importing_file)
@@ -348,7 +359,8 @@ receivers = {
                                    -- "literal" `Foo{...}`, "any_case_literal" `foo{...}`,
                                    -- "new_method" `Foo.new`
   declarations = "type_name",      -- `Foo x` (Java, C#); "name_type": `x Foo` (Go)
-  implicit_self = true,            -- a bare `m()` in a class may be `this.m()`
+  implicit_self = true,            -- a bare `m()` in a class may be `this.m()`; without it
+                                   -- no bare name reaches a member (TS, Python, Go)
   directory_package = true,        -- a directory's files share one namespace (Go, JVM)
   members_only = true,             -- `x.f()` is never a free function (C, C++)
   unseen_names = "module",         -- what a bare name the file never shows can mean
@@ -491,7 +503,7 @@ Snippet bodies use LSP snippet syntax.
 ## Callbacks
 
 A callback is a Lua function in a place [schema.md](schema.md) allows one (as of
-2026-12: `imports.resolvers[].fn`, which resolution does not run yet; see
+2026-12: `imports.resolvers[].fn`, which import resolution runs; see
 [`imports`](#imports)). Rules:
 
 - **Pure.** Same input, same output. No I/O, no globals carried between calls.
@@ -548,10 +560,9 @@ Start with the everyday subset and expand. An unsupported construct degrades to
 - **Community plugins** live in their own git repositories.
   `ulsp plugin install <git-url>[@<ref>]` fetches one, validates it and pins it;
   commands, lockfile and offline use: [distribution.md](distribution.md).
-  As of 2026-12-14 the daemon's language registry is still built from the
-  official plugins only (`analysis/src/parse/language_registry.cpp`,
-  `LanguageRegistry::builtin`): an installed plugin loads through
-  `plugin::load_locked_plugins` and does not yet change an answer.
+  The daemon serves each workspace the official plugins plus what its
+  `ulsp.lock` pins (`session::WorkspaceLanguages`,
+  [distribution.md](distribution.md#how-ulsp-serve-uses-them)).
 - **`ulsp.lock`** pins a project's community plugins, checked in beside
   `ulsp.toml` and written by `ulsp plugin install`:
 
@@ -637,7 +648,7 @@ Rules of thumb:
   and every base lack; `object_members` lists what every instance has).
 - `plugins/lua`, `plugins/typescript` (and `tsx`), `plugins/python`,
   `plugins/go`, `plugins/java`, `plugins/rust`, `plugins/ruby`, `plugins/csharp`,
-  `plugins/kotlin` and `plugins/php` are the worked examples. The
+  `plugins/kotlin`, `plugins/php`, `plugins/swift` and `plugins/c` are the worked examples. The
   golden dumps under `tests/analysis/types/fixtures/` show what each produces,
   and `tests/analysis/types/<language>_test.cpp` what each leaves unknown.
 
@@ -656,6 +667,7 @@ Shapes the statically typed languages needed, each spelled with the keys above:
 | `(Store) s`, `&mut T`: parts not in child order | A `cast` row with `annotation` and `value` fields; a `wrapper` annotation row with `annotation` = the field holding the type.                                                                                                 |
 | `Store{name: n}`, `Store { name }` (Go, Rust)   | The `construct` row's `arguments` names the literal body; give that body a `record` row and its keys are never read as variables.                                                                                             |
 | `for (Store each : all)` (Java)                 | A `declares` row with `annotation`: the name has the declared type instead of none, in a scope that ends with the node.                                                                                                       |
+| `case RED:` over an enum (Java)                 | A `switch` row: `value` = the selector field, `names` = the label node. A bare name in a label is a member of the selector's type where the type engine proves it; elsewhere the resolver keeps its own reading.              |
 | `&x` but not `<-ch` (Go `unary_expression`)     | A `transparent` row with `field` and `operators`: only those operators give the operand's type.                                                                                                                               |
 
 Where a grammar names no field (C# in places, Kotlin nearly everywhere), any key
@@ -701,6 +713,32 @@ write to it:
 | `__construct(private Repo $repo)` | `property` on the `parameter` row: a member too, of that name.                                                                                                        |
 | `$a ?: $b`                        | `value` on the `branch` row: the value when the first of `alternatives` is absent.                                                                                    |
 
+Swift's grammar puts the parts of a declaration side by side, with fields that
+repeat:
+
+| Shape                                       | Key                                                                                                                                                                                                         |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `func f(a: A, b: B)`: no parameter list     | `parameters` = the node type a `parameter` row describes: the function's own children of that type are its parameters.                                                                                      |
+| `let a = x, b: T = y`                       | `name` a path through a field the node holds more than once (`name/bound_identifier`): each starts a name of its own, with the annotation and the value that follow it.                                     |
+| `if let a = x, let b = y`                   | A `declares` row declares every child of its `name` field, not the first alone. With `present` = the field of the values, each name has the one after its `=`, not null; `if let a` alone, the outer `a`'s. |
+| `f(_ a: A)`, `{ (s: Store) in ... }`        | The `name` field holds the type too: what the annotation selects is no name.                                                                                                                                |
+| `try x`, `find(id: x)`                      | `value` on a `transparent` row: the operand, and the only part read. A label is no name.                                                                                                                    |
+| `static` in `modifiers > property_modifier` | `modifier` as usual: a child that holds only the token counts as the token.                                                                                                                                 |
+
+C declares a name inside nested declarators, each changing the type the
+declaration gives it, read from the outside in as C means them (`int *a[3]` is
+an array of pointers to int):
+
+| Shape                           | Key                                                                                                                                                                                                                         |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `*p`, `(p)`, `p[3]`, `p(int)`   | A `declarator` row: `name` = what it wraps. `form = "array"` makes an array of the type, `parameters` a function giving it (its parameters unknown), anything else keeps it. `value` on `init_declarator`: the value.       |
+| `Store *a = x, b[3];`           | A `binding` row with `name` = the field holding the declarators and no `value`: each name gets its own type and value. A prototype's name is a function; its definition column, what it returns.                            |
+| Any `name` through a declarator | Selects the name inside it: a function's, a parameter's, a field's or a typedef's.                                                                                                                                          |
+| `int (*f(void))(int)`           | A `function` row with `parameters` = the declarator: the innermost function declarator holds the parameters, and the result is what the declarators outside it make of the type.                                            |
+| `typedef struct S { ... } T;`   | A `class` row with `body` = the type: `T` is an alias of `S`, and `S` is declared too. A typedef of a function or an array is not read.                                                                                     |
+| `struct S` as a type, `stat()`  | A struct's tag is a type and never a value: a function of the same name is that function.                                                                                                                                   |
+| `#ifdef A ... #else ... #endif` | `declares` rows on the conditionals, `names` = `declaration`: which branch holds is the build's, so what any declares is unknown. `alternatives` = the `#else` field: a conditional without one (an include guard) is read. |
+
 A method that returns the instance it runs on is stored as `self`: the caller gets
 the type it called the method on, a subclass included. In Ruby that is a method
 ending in `self`, or in `new` in a class method; in PHP one that declares `static`
@@ -708,7 +746,7 @@ or returns `$this`. PHP's `self` is not that: it is the class it is written in, 
 with `Base::build(): self`, `Child::build()` is a `Base`, and `new self` makes one.
 
 What a typed language must leave unknown, because saying more would be a guess:
-a literal whose type follows its use (Rust `1`, a Go untyped constant), a
+a literal whose type follows its use (Rust `1`, a Go untyped constant, any Swift literal), a
 member a class of the file does not declare (a base, a trait or an `impl` in
 another file may), anything read through a container the rules do not model
 (maps, channels, `Option`, `Result`). Two deliberate approximations, both
@@ -758,7 +796,7 @@ As of 2026-12. Every key is validated at load; this is which ones change an answ
 | `queries.tags`, `facts`, `locals`, `injections`                     | extraction (`analysis/src/extract/rules_from_plugin.cpp`)                                       |
 | `queries.highlights`                                                | semantic tokens (`engine/src/lsp/highlight.cpp`)                                                |
 | `extraction`, `receivers`                                           | extraction and resolution (`rules_from_plugin.cpp`, `analysis/src/resolve/records.cpp`)         |
-| `imports.resolvers` (not `callback`), `imports.wildcard`            | import resolution (`analysis/src/resolve/imports.cpp`)                                          |
+| `imports.resolvers`, `imports.wildcard`                             | import resolution (`analysis/src/resolve/imports.cpp`)                                          |
 | `entrypoints`                                                       | `engine/src/index/architecture.cpp`                                                             |
 | `completion`                                                        | LSP completion (`engine/src/lsp/assist.cpp`)                                                    |
 | `types`                                                             | Tier 3 (`analysis/src/types/rules.cpp`)                                                         |
@@ -795,7 +833,7 @@ Two limits a community plugin meets, as of 2026-12:
   engine ships whose syntax covers your language (Starlark rides Python's).
   [Bringing your own grammar](#bringing-your-own-grammar) is refused at load.
 - **Imports.** A Bazel label (`//pkg:defs.bzl`) maps to a file by package layout,
-  which no `relative`/`rooted`/`module` resolver states, and callback resolvers do
-  not run at resolution ([`imports`](#imports)). The example declares no
-  resolvers: its imports are recorded, bound names and all, and left unresolved —
-  unknown, never guessed.
+  which no `relative`/`rooted`/`module` resolver states; a `callback` resolver
+  could ([`imports`](#imports)). The example declares no resolvers: its imports
+  are recorded, bound names and all, and left unresolved — unknown, never
+  guessed.

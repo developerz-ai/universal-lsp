@@ -17,6 +17,11 @@ std::string_view Generator::text(TSNode n) const {
 }
 
 TSNode Generator::field(TSNode n, const std::string& name) const {
+    const auto out = raw_field(n, name);
+    return index_.wrapping_declarators() ? named_by(out) : out;
+}
+
+TSNode Generator::raw_field(TSNode n, const std::string& name) const {
     if (name.empty() || ts_node_is_null(n)) {
         return TSNode{};
     }
@@ -59,6 +64,59 @@ std::vector<TSNode> Generator::fields(TSNode n, const std::string& name) {
         }
     });
     return out;
+}
+
+std::vector<Generator::Declarator> Generator::side_by_side(TSNode n, const NodeRule& r) {
+    std::vector<Declarator> out;
+    const auto cut = r.name.find('/');
+    if (cut == std::string::npos || index_.field_id(r.name.substr(0, cut)) == 0) {
+        return out;
+    }
+    const auto first = std::string_view(r.name).substr(0, cut);
+    const auto rest = std::string_view(r.name).substr(cut + 1);
+    const auto is = [](TSNode c, const char* held, const std::string& key) {
+        return !key.empty() && ((held != nullptr && held == key) || ts_node_type(c) == key);
+    };
+    each_child(n, [&](TSNode c, const char* held) {
+        if (!ts_node_is_named(c)) {
+            return;
+        }
+        if (held != nullptr && held == first) {
+            out.push_back({.whole = c, .name = part(c, rest), .note = {}, .value = {}});
+        } else if (!out.empty() && is(c, held, r.value)) {
+            out.back().value = c;
+        } else if (!out.empty() && is(c, held, r.annotation)) {
+            out.back().note = c;
+        }
+    });
+    if (out.size() < 2) {
+        out.clear();
+    }
+    return out;
+}
+
+bool Generator::modified(TSNode m, const std::string& modifier) const {
+    if (modifier.empty()) {
+        return false;
+    }
+    for (const TSNode c : parse::children(m)) {
+        if (ts_node_is_named(c) && rule(c) != nullptr) {
+            continue; // PHP `function tag(): static`: a type
+        }
+        if (text(c) == modifier) {
+            return true;
+        }
+        if (!ts_node_is_named(c)) {
+            continue;
+        }
+        for (const TSNode token : parse::children(c)) {
+            // A token, or a node holding only it (Swift's `property_modifier`).
+            if (ts_node_named_child_count(token) == 0 && text(token) == modifier) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 parse::TreeCursor& Generator::cursor() {

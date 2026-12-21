@@ -44,6 +44,8 @@ const LOCK = /^\s*(?:\(void\)\s*)?([\w.>-]+?)(?:\.|->)((?:un)?lock(?:_shared)?)\
 const LOCK_OWNER =
   /\bstd::(?:unique|shared)_lock(?:<[^;]*?>)?\s*[&(]?\s*(\w+)|\b(?:if|switch|while|for)\s*\(|\belse\b|[\n{}();]/g;
 
+const NO_NAMES: ReadonlySet<string> = new Set();
+
 /** A scope's lock names; a statement's are those its condition declares. */
 type Scope = { names: string[]; statement: boolean };
 
@@ -53,13 +55,17 @@ type Scope = { names: string[]; statement: boolean };
  * its `else` and an arm without braces included. Past the statement the name is out of scope,
  * so a use of it there is another object's of that name.
  */
-function lockOwners(text: string): Array<Set<string>> {
+function lockOwners(text: string): Array<ReadonlySet<string>> {
   const tokens = [...text.matchAll(LOCK_OWNER)];
   const scopes: Scope[] = [{ names: [], statement: false }];
   const around: boolean[][] = []; // the parentheses each scope stands in: a lambda's body
   // Each open parenthesis, true for a condition's; a parameter belongs to the body that follows.
   let [open, parameters, condition] = [[] as boolean[], [] as string[], [] as string[]];
-  const names = () => new Set(scopes.flatMap((scope) => scope.names));
+  // Read only: most lines are under no lock, and share one empty set.
+  const names = () =>
+    scopes.some((scope) => scope.names.length > 0)
+      ? new Set(scopes.flatMap((scope) => scope.names))
+      : NO_NAMES;
   // The statements that end here: all of them, unless an `else` follows.
   const endStatements = (at: number) => {
     let next = at + 1;
@@ -92,7 +98,8 @@ function lockOwners(text: string): Array<Set<string>> {
       endStatements(at);
     }
     // A declaration may span lines: each of them is a line all the same.
-    for (const _ of token.matchAll(/\n/g)) lines.push(names());
+    if (token === '\n') lines.push(names());
+    else if (token.includes('\n')) for (const _ of token.matchAll(/\n/g)) lines.push(names());
   }
   return lines;
 }

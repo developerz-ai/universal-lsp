@@ -10,6 +10,8 @@
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <memory>
+#include <span>
 #include <system_error>
 
 namespace ulsp::cli {
@@ -102,8 +104,15 @@ Answer verb_doctor(Session& s) {
                                         (marker.marker->complete ? " complete" : " incomplete")
                                   : marker.problem});
 
-    const auto& registry = analysis::parse::LanguageRegistry::builtin();
-    for (const auto& language : registry.languages()) {
+    std::shared_ptr<const analysis::parse::LanguageRegistry> languages;
+    try {
+        languages = s.languages();
+    } catch (const core::Error& e) {
+        rows.push_back({"plugins", false, e.what()}); // the problem `ulsp serve` would hit
+    }
+    for (const auto& language :
+         languages ? languages->languages()
+                   : std::span<const std::shared_ptr<const analysis::parse::Language>>{}) {
         const auto abi = ts_language_abi_version(language->ts_language());
         const bool abi_ok = abi >= TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION &&
                             abi <= TREE_SITTER_LANGUAGE_VERSION;

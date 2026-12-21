@@ -39,9 +39,13 @@ ref decorate Get @20:4-20:7 in=GET /users/:id
 ref type UserId @21:18-21:24 in=UsersController.show
 ref type Promise @21:27-21:34 in=UsersController.show
 ref type User @21:35-21:39 in=UsersController.show
+ref read repo @22:17-22:21 in=UsersController.show recv=this rtype=UsersController
 ref call find @22:22-22:26 in=UsersController.show recv=repo rtype=Repository
 ref read process @26:24-26:31 in=region
+ref read env @26:32-26:35 in=region recv=process
+ref read AWS_REGION @26:36-26:46 in=region recv=process.env rpath=process . env
 ref read Deno @27:15-27:19 in=token
+ref read env @27:20-27:23 in=token recv=Deno
 ref call get @27:24-27:27 in=token recv=Deno.env rpath=Deno . env
 ref read supabase @28:14-28:22 in=rows
 ref call from @28:23-28:27 in=rows recv=supabase
@@ -62,5 +66,6 @@ literal sql_table "profiles" @28:29-28:37
 users.controller.ts:GET /users/:id -calls[resolved]-> users.controller.ts:UsersController.show
 users.controller.ts:UserId -references[resolved]-> users.controller.ts:User
 users.controller.ts:UsersController -references[resolved]-> users.controller.ts:User
+users.controller.ts:UsersController.show -reads[resolved]-> users.controller.ts:UsersController.repo
 users.controller.ts:UsersController.show -references[resolved]-> users.controller.ts:User
 users.controller.ts:UsersController.show -references[resolved]-> users.controller.ts:UserId

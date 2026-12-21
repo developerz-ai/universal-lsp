@@ -84,8 +84,8 @@ TEST_F(EngineMcpAgent, ChangesSinceNextPageKeepsItsOriginalEpoch) {
 }
 
 // A definition cut from one file and pasted into another is one `moved` line,
-// not a removal and an addition; a rename is still both (the hashed text has
-// the name in it), and both keep their own handles (ADR 0009).
+// not a removal and an addition; a rename of a trivial body (`return 7`) is
+// still both, and both keep their own handles (ADR 0009).
 TEST_F(EngineMcpAgent, ChangesSincePairsADefinitionMovedToAnotherFile) {
     const std::string helper = "def carried(x):\n    return x + 41\n";
     write_file("pkg/old_home.py",
@@ -120,6 +120,38 @@ TEST_F(EngineMcpAgent, ChangesSincePairsADefinitionMovedToAnotherFile) {
                                 .size();
     const auto new_handle = r.text.substr(at, r.text.find('\n', at) - at);
     EXPECT_EQ(old_handle.find(new_handle), std::string::npos) << old_handle << "\n" << r.text;
+}
+
+// A rename is one `renamed` line, old name to new, old place to new, at the
+// new key's handle (issue #362); a rename that also edited the body is not.
+TEST_F(EngineMcpAgent, ChangesSincePairsARenamedDefinition) {
+    const std::string body = "(items):\n    total = 0\n    for item in items:\n"
+                             "        total += weigh(item)\n    return total\n";
+    const std::string other = "(rows):\n    seen = set()\n    for row in rows:\n"
+                              "        seen.add(row.key)\n    return sorted(seen)\n";
+    write_file("pkg/sums.py", "def weigh_all" + body + "\n\ndef unique_keys" + other);
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto before = epoch();
+
+    std::string edited = other;
+    edited.replace(edited.find("sorted"), 6, "list");
+    write_file("pkg/sums.py", "import os\n\n\ndef keys_of" + edited);
+    write_file("pkg/totals.py", "def sum_weights" + body);
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto r = call("changes_since", R"({"epoch":)" + std::to_string(before) + "}");
+    ASSERT_FALSE(r.is_error) << r.text;
+    EXPECT_NE(r.text.find("summary: 3 definitions changed since epoch " + std::to_string(before) +
+                          ": 1 added, 1 removed, 0 signature, 0 body, 1 renamed\n"),
+              std::string::npos)
+        << r.text;
+    EXPECT_NE(r.text.find("renamed  function weigh_all → sum_weights (pkg/sums.py:1 → "
+                          "pkg/totals.py:1) #"),
+              std::string::npos)
+        << r.text;
+    EXPECT_NE(r.text.find("removed  function unique_keys (pkg/sums.py:8)"), std::string::npos)
+        << r.text;
+    EXPECT_NE(r.text.find("added  function keys_of (pkg/sums.py:4) #"), std::string::npos)
+        << r.text;
 }
 
 TEST_F(EngineMcpAgent, TraceToSymbols) {

@@ -146,7 +146,7 @@ rolled back.
 | `settle`            | read  | `epoch`, `timeout_ms` ≤ 8000                                                                                       | new epoch, changed files, files that gained or lost parse errors                                                                                                                                                                                                                                                                              |
 | `edit_symbol`       | write | `handle`, `op` (replace_body / replace_signature / insert_before / insert_after / delete), `text`, `apply` (false) | preview diff; apply writes atomically. Refused: new parse errors, a drifted file, an ambiguous name                                                                                                                                                                                                                                           |
 | `rename`            | write | `handle`, `new_name`, `include_candidates` (false), `apply` (false)                                                | proven sites only; refuses and lists candidate sites unless `include_candidates`                                                                                                                                                                                                                                                              |
-| `changes_since`     | read  | `epoch` (from any answer's `index:` line)                                                                          | per definition: added / removed / signature / body since that epoch, keyed by symbol key, and `moved` (below); the host keeps the tail of complete epochs (restarts on reload); `not_found` past it                                                                                                                                           |
+| `changes_since`     | read  | `epoch` (from any answer's `index:` line)                                                                          | per definition: added / removed / signature / body since that epoch, keyed by symbol key, and `moved` / `renamed` (below); the host keeps the tail of complete epochs (restarts on reload); `not_found` past it                                                                                                                               |
 | `trace_to_symbols`  | read  | `trace` (≤ 200 000 bytes)                                                                                          | Python, JS/TS, Go, Rust, Java, sanitizer and compiler frames; each in-workspace frame's enclosing definition, handle and callers; library frames counted                                                                                                                                                                                      |
 
 The write tools are separate tools (`readOnlyHint: false`, `destructiveHint: true`);
@@ -307,7 +307,7 @@ sound — the query compares those leaves with `#eq?`, so a file without one can
 match (`EngineStructuralPrefilter.NeverDropsATrueMatch`). A pattern of metavariables
 only (`$A == $B`) has no literal and parses every file.
 
-### `changes_since` and moved definitions
+### `changes_since`: moved and renamed definitions
 
 A definition cut from one file or scope and pasted into another unchanged is one
 line, at its new place, with the new key's handle:
@@ -316,13 +316,41 @@ line, at its new place, with the new key's handle:
 moved  function carried (pkg/old_home.py:5 → pkg/new_home.py:4) #…
 ```
 
-and the summary ends `, N moved` (absent when N is 0; `added` and `removed` count the
-unpaired ones). The pairing is an equal `body_xxh3` — the hash of the whole
-definition's text — between one removed and one added definition of the same kind;
-a text that two removed or two added definitions share pairs nothing. It is a report
-only: the two keys, node ids and handles stay distinct (ADR 0009). A **rename is not
-paired**: the name is part of the hashed text, so it still reads as `removed` +
-`added`. A definition that moved within its file keeps its key and is no change.
+The pairing is an equal `body_xxh3` — the hash of the whole definition's text —
+between one removed and one added definition of the same kind. A definition moved
+within its file keeps its key and is no change.
+
+A definition renamed — in place or moved too — with its text otherwise intact is one
+line as well, old name to new, old place to new, at the new key's handle (#362):
+
+```text
+renamed  function weigh_all → sum_weights (pkg/sums.py:1 → pkg/totals.py:1) #…
+```
+
+It pairs on the definition's **shape** (`DefDigest::shape`,
+`engine/include/engine/index/def_shape.hpp`): the hash of its text with every
+whole-identifier occurrence of its own simple name replaced by one marker byte — in
+its header, a recursive call, `self.name` / `Type::name`, a constructor named after
+its class, a comment or string inside it. Everything else is hashed byte-exact, so:
+
+- a rename that also edited the body or the parameters is **not** a rename: it stays
+  `removed` + `added`;
+- a trivial body — fewer than `min_shape_bytes` (32) non-whitespace bytes after the
+  signature, the name not counted: `pass`, `{}`, `return 0`, a one-line getter — has
+  no shape and pairs nothing;
+- kinds must match: a function never pairs with a class.
+
+Both pairings are a hash join over the changed definitions, linear in their number.
+A hash that two removed or two added definitions share pairs nothing — it cannot say
+which went where — and for the shape, definitions already paired as `moved` count
+toward that. Pairs are a report only: the two keys, node ids and handles stay
+distinct (ADR 0009).
+
+The summary ends `, N moved` and `, N renamed`, each absent when 0; `added` and
+`removed` count the unpaired ones. These lines and counts are additive: every other
+line keeps its shape. The shape is stored with the facts, so adding it raised the
+cache format to 22; an older cache is rebuilt, never read
+(`CacheTest.ACacheOfThePreviousFormatIsRebuiltNotMisread`).
 
 ## CLI parity
 

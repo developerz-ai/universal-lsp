@@ -9,6 +9,7 @@
 #define ULSP_ANALYSIS_RESOLVE_RESOLVER_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/parse/language_registry.hpp"
 #include "analysis/resolve/facts_source.hpp"
 #include "analysis/resolve/types.hpp"
 #include "engine/core/error.hpp"
@@ -26,9 +27,11 @@ struct Workspace;
 
 class Resolver {
 public:
+    /// `languages`: the workspace's, whose plugins' rules and import resolvers
+    /// a file of their language is resolved with; it outlives the resolver.
     /// `root`: the workspace's absolute path (compile_commands.json is full
     /// of absolute paths); may be empty when no such file is used.
-    explicit Resolver(std::string root = {});
+    explicit Resolver(const parse::LanguageRegistry& languages, std::string root = {});
     ~Resolver();
     Resolver(const Resolver&) = delete;
     Resolver& operator=(const Resolver&) = delete;

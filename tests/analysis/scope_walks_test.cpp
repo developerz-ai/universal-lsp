@@ -6,8 +6,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <ctime>
 #include <string>
 #include <string_view>
 
@@ -62,6 +64,30 @@ TEST(ScopeWalks, ManyImportsInAPythonFunctionReadItsDeclarationsOnce) {
     const auto took = std::chrono::steady_clock::now() - start;
     EXPECT_EQ(facts.imports.size(), 6'000U);
     EXPECT_LT(took, std::chrono::seconds{5});
+}
+
+// C# records that hand a parameter to one base ask about that base once each,
+// not by a walk over every sibling record: that was N^2 visits, 8 000 records
+// in 25 s. Four times the records cost four times the CPU, not sixteen (the
+// least of two runs, as wall time under a loaded machine says nothing).
+TEST(ScopeWalks, ManyCSharpRecordsHandingToOneBaseFindItWithoutAWalkEach) {
+    const auto seconds = [](int records) {
+        std::string text = "record Base(int Key);\n";
+        for (int i = 0; i < records; ++i) {
+            text += "record R" + std::to_string(i) + "(int Id) : Base(Id);\n";
+        }
+        double least = 1e9;
+        for (int run = 0; run < 2; ++run) {
+            const auto begin = std::clock();
+            const auto facts = test::extract("csharp", text);
+            least = std::min(least, static_cast<double>(std::clock() - begin) / CLOCKS_PER_SEC);
+            EXPECT_NE(test::find_def(facts, "R" + std::to_string(records - 1) + ".Id"),
+                      extract::kNone);
+        }
+        return least;
+    };
+    const auto few = seconds(1'000);
+    EXPECT_LT(seconds(4'000) / few, 9) << few;
 }
 
 } // namespace

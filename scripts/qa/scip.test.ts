@@ -293,8 +293,8 @@ describe('the checked-in baseline', () => {
     expect(java).toEqual({
       refs: 2000,
       definitions: { recall: 0.982, precision: 0.97 },
-      references: { recall: 0.911, precision: 0.925 },
-      certain: { raw: 0.99, adjusted: 0.99 },
+      references: { recall: 0.949, precision: 0.963 },
+      certain: { raw: 0.992, adjusted: 0.992 },
     });
   });
 
@@ -350,7 +350,15 @@ describe('the checked-in baseline', () => {
       certain: {
         raw: of(4315, 4167),
         adjusted: of(4315, 4272),
-        adjustments: { constructor: 0, module_function: 0, own_class: 0, using: 0, impl: 105 },
+        adjustments: {
+          constructor: 0,
+          module_function: 0,
+          inherited_ivar: 0,
+          local_member: 0,
+          own_class: 0,
+          using: 0,
+          impl: 105,
+        },
         unseen: 0,
         silent: 8,
         noAnswer: 4,

@@ -13,7 +13,7 @@ namespace {
 // plugin::*_names list the values in the order of the analysis enums (after
 // their `unspecified`/`none`), so an index maps by arithmetic.
 static_assert(plugin::modifier_names.size() == modifier::count);
-static_assert(plugin::visibility_names.size() == static_cast<std::size_t>(Visibility::internal));
+static_assert(plugin::visibility_names.size() == static_cast<std::size_t>(Visibility::package));
 static_assert(plugin::name_visibility_names.size() ==
               static_cast<std::size_t>(NameVisibility::underscore_is_private));
 static_assert(plugin::declaration_order_names.size() ==

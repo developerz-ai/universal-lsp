@@ -79,4 +79,70 @@ return {
   string_literals = {
     { kind = "env_var", calls = { "getenv", "secure_getenv" } },
   },
+
+  -- Tier 3. The declared types of locals, globals, parameters, struct fields
+  -- and results, through nested declarators (`*p`, `p[3]`, `(*f)(int)`) and
+  -- typedefs; members through `.` and `->`. A pointer reads as what it points
+  -- to. Unknown: literals and casts (C converts between them), what is passed
+  -- to a function pointer, an anonymous struct, a typedef of a function or an
+  -- array, and a name a preprocessor conditional declares (which branch holds
+  -- is the build's).
+  types = {
+    style = "c",
+    array_type = "[]",
+    open_classes = true,
+    nodes = {
+      { node = "identifier", role = "identifier" },
+      { node = "primitive_type", role = "annotation", form = "primitive" },
+      { node = "sized_type_specifier", role = "annotation", form = "primitive" },
+      { node = "type_identifier", role = "annotation", form = "named" },
+      { node = "struct_specifier", role = "annotation", form = "wrapper", annotation = "name" },
+      { node = "union_specifier", role = "annotation", form = "wrapper", annotation = "name" },
+
+      -- `Store *a = x, b[3];`: one type, each declarator making its own of it.
+      { node = "declaration", role = "binding", name = "declarator", annotation = "type" },
+      { node = "init_declarator", role = "declarator", name = "declarator", value = "value" },
+      { node = "pointer_declarator", role = "declarator", name = "declarator" },
+      { node = "parenthesized_declarator", role = "declarator", name = "*" },
+      { node = "attributed_declarator", role = "declarator", name = "*" },
+      { node = "array_declarator", role = "declarator", name = "declarator", form = "array" },
+      { node = "function_declarator", role = "declarator", name = "declarator", parameters = "parameters" },
+      { node = "parameter_declaration", role = "parameter", name = "declarator", annotation = "type" },
+      { node = "assignment_expression", role = "binding", name = "left", value = "right", assign = true },
+      -- Which branch the build takes is not known: what any declares is
+      -- unknown, `#ifdef FEATURE` alone too. An include guard is read: one
+      -- `#ifndef` branch whose first child defines the `name` it tests.
+      { node = "preproc_if", role = "declares", names = "declaration", alternatives = { "alternative" } },
+      { node = "preproc_ifdef", role = "declares", name = "name", names = "declaration", alternatives = { "alternative" }, operators = { "#ifndef" } },
+      { node = "preproc_elif", role = "declares", names = "declaration" },
+      { node = "preproc_elifdef", role = "declares", names = "declaration" },
+      { node = "preproc_else", role = "declares", names = "declaration" },
+
+      {
+        node = "function_definition",
+        role = "function",
+        name = "declarator",
+        parameters = "declarator",
+        result = "type",
+        body = "body",
+      },
+      { node = "compound_statement", role = "scope" },
+      { node = "for_statement", role = "scope" },
+      { node = "return_statement", role = "return" },
+
+      -- `typedef struct S { ... } T;`: T is S, and S is declared too.
+      { node = "type_definition", role = "class", name = "declarator", body = "type" },
+      { node = "struct_specifier", role = "class", name = "name", body = "body" },
+      { node = "union_specifier", role = "class", name = "name", body = "body" },
+      { node = "field_declaration", role = "field", name = "declarator", annotation = "type" },
+
+      -- `a.b` and `a->b` alike.
+      { node = "field_expression", role = "member", object = "argument", property = "field" },
+      { node = "call_expression", role = "call", callee = "function", arguments = "arguments" },
+      { node = "subscript_expression", role = "index", object = "argument" },
+      { node = "pointer_expression", role = "transparent", value = "argument", field = "operator", operators = { "*", "&" } },
+      { node = "parenthesized_expression", role = "transparent" },
+      { node = "conditional_expression", role = "branch", alternatives = { "consequence", "alternative" } },
+    },
+  },
 }

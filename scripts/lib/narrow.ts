@@ -9,6 +9,7 @@
  *   script-tests  the given tests, the sibling test of a given script, and
  *                 every script test whose source names a given file — a
  *                 workflow, a doc, a manifest it reads (dropped when none)
+ *   script-test-budget  judges the tests that ran (dropped with script-tests)
  *
  * The repo guards stay whole-tree: their subject is the repo. `--changed` and the full gate
  * run every step unnarrowed, as CI does.
@@ -95,6 +96,9 @@ export function narrowToFiles(
       const picked = scriptTestsFor(files, tests, cutoverDoc);
       if (picked.length > 0)
         out.push({ ...s, argv: s.argv.flatMap((arg) => (arg === 'scripts/' ? picked : [arg])) });
+    } else if (s.id === 'script-test-budget') {
+      // It reads the report script-tests writes: with none run, it would judge a stale one.
+      if (out.some((o) => o.id === 'script-tests')) out.push(s);
     } else out.push(s);
   }
   return out;

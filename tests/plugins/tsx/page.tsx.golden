@@ -19,6 +19,8 @@ ref call useState @7:27-7:35 in=UserCard
 ref call Button @8:11-8:17 in=UserCard
 ref read Button @8:58-8:64 in=UserCard
 ref read process @12:15-12:22 in=Page
+ref read env @12:23-12:26 in=Page recv=process
+ref read NEXT_PUBLIC_API_URL @12:27-12:46 in=Page recv=process.env rpath=process . env
 ref call UserCard @13:11-13:19 in=Page
 ref call describe @16:1-16:9
 ref call it @17:3-17:5

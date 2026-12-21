@@ -1,7 +1,6 @@
 #include "analysis/official_languages.hpp"
 
-#include "analysis/extract/rules_from_plugin.hpp"
-#include "analysis/grammars.hpp"
+#include "analysis/parse/plugin_languages.hpp"
 #include "engine/core/error.hpp"
 #include "engine/plugin/official.hpp"
 
@@ -29,30 +28,10 @@ struct Slot {
 std::unique_ptr<const OfficialLanguage> load(const OfficialRow& row) {
     plugin::LoadOptions options;
     options.official_grammars.emplace_back(row.id);
-    plugin::Plugin plugin = plugin::load_official_plugin(row.dir, options);
-    plugin::LanguageSpec& named = plugin.manifest.languages.front();
-    auto out = std::make_unique<OfficialLanguage>();
-    out->spec = {.grammar = find_grammar(row.id),
-                 .rules = extract::rules_from_plugin(plugin),
-                 .highlights =
-                     extract::query_text(plugin.manifest.query(plugin::QueryKind::highlights)),
-                 .origin = std::move(plugin.origin),
-                 .extensions = std::move(named.extensions),
-                 .shared_extensions = std::move(named.shared_extensions),
-                 .content_markers = std::move(named.content_markers),
-                 .file_names = std::move(named.filenames),
-                 .interpreters = std::move(named.shebangs),
-                 .aliases = std::move(named.aliases),
-                 .imports = std::move(plugin.rules.imports),
-                 .entrypoints = std::move(plugin.rules.entrypoints)};
-    if (plugin.rules.types) {
-        // Indexed against the grammar once, here: every file of the language shares it.
-        const auto* grammar = out->spec.grammar;
-        out->types.emplace(types::from_plugin(*plugin.rules.types),
-                           grammar == nullptr ? nullptr : grammar->language);
-    }
-    out->completion = std::move(plugin.rules.completion);
-    return out;
+    const plugin::Plugin plugin = plugin::load_official_plugin(row.dir, options);
+    // An official plugin has no callbacks: the language table refuses one with any.
+    return std::make_unique<const OfficialLanguage>(OfficialLanguage{
+        .spec = parse::language_spec(plugin, plugin.manifest.languages.front(), {})});
 }
 
 } // namespace
@@ -100,8 +79,7 @@ const RuleIndex* builtin_rule_index(std::string_view language_id) {
     if (row == nullptr || !row->types) {
         return nullptr;
     }
-    const auto& types = official_language(*row).types;
-    return types ? &*types : nullptr;
+    return official_language(*row).spec.types.get();
 }
 
 const TypeRules* builtin_type_rules(std::string_view language_id) {

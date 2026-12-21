@@ -5,6 +5,8 @@
 (call_expression function: (field_expression field: (field_identifier) @name)) @reference.call
 (preproc_include path: (_) @import.source) @import
 (assignment_expression left: (identifier) @name) @reference.write
+; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
+(assignment_expression left: (identifier) @reference.local)
 (type_identifier) @name @reference.type
 
 (function_definition

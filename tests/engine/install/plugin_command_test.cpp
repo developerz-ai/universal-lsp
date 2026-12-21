@@ -72,7 +72,7 @@ TEST(EngineInstallPluginCommand, IsOnlyThePluginCommand) {
 TEST(EngineInstallPluginCommand, CheckValidatesADirectoryTheWayTheDaemonLoadsIt) {
     const PluginEnv env{{}, {}, {}, test::options()};
     EXPECT_EQ(run_plugin(parse({"plugin", "check", ULSP_PLUGIN_FIXTURES "/toy-lang"}), env),
-              "ok: toy-lang 1.2.3\n  languages: toy\n  queries: tags highlights\n"
+              "ok: toy-lang 1.2.3\n  languages: toy\n  queries: tags highlights facts\n"
               "  callbacks: 1\n");
     EXPECT_THROW(
         (void)run_plugin(parse({"plugin", "check", ULSP_PLUGIN_FIXTURES "/toy-lang/queries"}), env),

@@ -36,6 +36,7 @@
 #include "engine/session/change_log.hpp"
 #include "engine/session/demand.hpp"
 #include "engine/session/index_slots.hpp"
+#include "engine/session/workspace_languages.hpp"
 #include "engine/workspace/gitignore.hpp"
 
 #include <atomic>
@@ -68,9 +69,13 @@ enum class CacheRole : std::uint8_t { none, writer, reader };
 std::string_view to_string(CacheRole role) noexcept;
 
 struct HostOptions {
-    /// Null: LanguageRegistry::builtin(), built by the first workspace that loads
-    /// (`languages`): a process that only hosts cold workspaces never needs it.
+    /// The official languages, which what a workspace's ulsp.lock installs
+    /// extends (WorkspaceLanguages). Null: LanguageRegistry::builtin(), built
+    /// by the first workspace that loads (`languages`): a process that only
+    /// hosts cold workspaces never needs it.
     const analysis::parse::LanguageRegistry* registry = nullptr;
+    /// Where installed plugins are read from. Empty: cache::plugin_store(cache_env).
+    std::filesystem::path plugin_store;
     const core::Clock* clock = nullptr;
     /// Null: nothing is logged.
     core::Logger* log = nullptr;
@@ -135,9 +140,9 @@ struct HostStatus {
     WatchHealth watch;
 };
 
-/// The languages a host with `options` parses: the registry it names, else the
-/// builtin one, built now if this is its first use in the process. Loads no
-/// plugin: that is each language's own first use. Thread-safe.
+/// The official languages a host with `options` builds on: the registry it
+/// names, else the builtin one, built now if this is its first use in the
+/// process. Loads no plugin: that is each language's own first use. Thread-safe.
 const analysis::parse::LanguageRegistry& languages(const HostOptions& options);
 
 /// LanguageRegistry::drop_queries for those languages (a process going to rest).
@@ -168,6 +173,12 @@ public:
     WorkspaceHost& operator=(WorkspaceHost&&) = delete;
 
     const std::filesystem::path& root() const noexcept { return root_; }
+
+    /// This workspace's languages now: the official ones and what its ulsp.lock
+    /// installs, as it reads on disk at this call (WorkspaceLanguages::current:
+    /// the seam the index follows too). Any thread; throws when the installed
+    /// plugins do not load, naming the fix.
+    std::shared_ptr<const analysis::parse::LanguageRegistry> languages();
 
     /// Loads if needed, integrates the files `demand` needs, and returns the
     /// snapshot to answer from — or the latest one when `deadline` passes
@@ -311,6 +322,9 @@ private:
     /// One unit of background work; false when there was none.
     bool background_step();
     void ensure_loaded();
+    /// Reopens the index with the new languages when ulsp.lock changed; when
+    /// they do not load, unloads and throws: no answer from the old ones.
+    void follow_lockfile();
     void open_index();
     /// Queues an unload that happens if `still` holds when its turn comes.
     std::future<void> post_eviction(std::function<bool(const WorkspaceHost&)> still);
@@ -336,6 +350,7 @@ private:
     const std::filesystem::path root_;
     const HostOptions options_;
     const std::filesystem::path cache_dir_;
+    WorkspaceLanguages languages_;
 
     std::atomic<HostState> state_{HostState::cold};
     std::atomic<std::size_t> sessions_{0};

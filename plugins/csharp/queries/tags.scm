@@ -52,6 +52,9 @@
 (generic_name (identifier) @name) @reference.type
 (type_argument_list (identifier) @name) @reference.type
 (attribute name: (identifier) @name) @reference.decorate
-(assignment_expression left: (identifier) @name) @reference.write
+; A nested initializer (`Customer = { Name = x }`) is no write (facts.scm).
+(assignment_expression
+  left: (identifier) @name
+  right: (_) @_value (#not-match? @_value "^[{]")) @reference.write
 (assignment_expression
   left: (member_access_expression expression: "this" name: (identifier) @name)) @reference.write

@@ -18,7 +18,7 @@ def module Shop.Web @5:1-53:1 name@5:11-5:19 sig="namespace Shop.Web;"
   def class Shop.Web.UserRepo @7:1-10:2 name@7:14-7:22 vis=public sig="public class UserRepo"
     def method Shop.Web.UserRepo.Find @9:5-9:46 name@9:17-9:21 vis=public type=User sig="public User Find(int id)"
   def class Shop.Web.User @12:1-12:28 name@12:15-12:19 vis=public sig="public record User(int Id);"
-    def field Shop.Web.User.Id @12:20-12:26 name@12:24-12:26 sig="int Id"
+    def field Shop.Web.User.Id @12:20-12:26 name@12:24-12:26 vis=public sig="int Id"
   def class Shop.Web.UsersController @14:1-40:2 name@16:14-16:29 vis=public sig="[ApiController] [Route(\"api/users\")] public class UsersCon..."
     def field Shop.Web.UsersController._repo @18:5-18:37 name@18:31-18:36 vis=private mods=readonly type=UserRepo sig="private readonly UserRepo _repo;"
     def method Shop.Web.UsersController.UsersController @20:5-23:6 name@20:12-20:27 vis=public sig="public UsersController(UserRepo repo)"
@@ -44,10 +44,12 @@ ref decorate HttpGet @25:6-25:13 in=GET /api/users/{id}
 ref type User @26:12-26:16 in=Shop.Web.UsersController.Show
 ref instantiate UserRepo @28:25-28:33 in=Shop.Web.UsersController.Show
 ref call Find @29:15-29:19 in=Shop.Web.UsersController.Show recv=fresh rtype=UserRepo
+ref read _repo @30:16-30:21 in=Shop.Web.UsersController.Show
 ref call Find @30:22-30:26 in=Shop.Web.UsersController.Show recv=_repo rtype=UserRepo
 ref decorate HttpPost @33:6-33:14 in=POST /api/users
 ref type User @34:23-34:27 in=Shop.Web.UsersController.Audit
 ref call Show @38:9-38:13 in=Shop.Web.UsersController.Audit
+ref read Id @38:19-38:21 in=Shop.Web.UsersController.Audit recv=user rtype=User
 ref type WebApplication @44:28-44:42 in=Shop.Web.Endpoints.Map
 ref call MapGet @46:13-46:19 in=Shop.Web.Endpoints.Map recv=app rtype=WebApplication
 ref call MapPost @47:13-47:20 in=Shop.Web.Endpoints.Map recv=app rtype=WebApplication
@@ -74,9 +76,11 @@ UsersController.cs:Shop.Web.Endpoints.Map -calls[resolved]-> UsersController.cs:
 UsersController.cs:Shop.Web.UserRepo.Find -instantiates[resolved]-> UsersController.cs:Shop.Web.User
 UsersController.cs:Shop.Web.UserRepo.Find -references[resolved]-> UsersController.cs:Shop.Web.User
 UsersController.cs:Shop.Web.UsersController.Audit -calls[resolved]-> UsersController.cs:Shop.Web.UsersController.Show
+UsersController.cs:Shop.Web.UsersController.Audit -reads[resolved]-> UsersController.cs:Shop.Web.User.Id
 UsersController.cs:Shop.Web.UsersController.Audit -references[resolved]-> UsersController.cs:Shop.Web.User
 UsersController.cs:Shop.Web.UsersController.Show -calls[resolved]-> UsersController.cs:Shop.Web.UserRepo.Find
 UsersController.cs:Shop.Web.UsersController.Show -instantiates[resolved]-> UsersController.cs:Shop.Web.UserRepo
+UsersController.cs:Shop.Web.UsersController.Show -reads[resolved]-> UsersController.cs:Shop.Web.UsersController._repo
 UsersController.cs:Shop.Web.UsersController.Show -references[resolved]-> UsersController.cs:Shop.Web.User
 UsersController.cs:Shop.Web.UsersController.UsersController -references[resolved]-> UsersController.cs:Shop.Web.UserRepo
 UsersController.cs:Shop.Web.UsersController.UsersController -writes[resolved]-> UsersController.cs:Shop.Web.UsersController._repo

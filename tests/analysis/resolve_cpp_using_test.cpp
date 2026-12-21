@@ -16,7 +16,7 @@ bool has_edge(const CodeGraph& g, const std::string& line) {
 }
 
 TEST(Resolve, CppUsingDirectiveSeesIncludedHeadersOnly) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"lib.hpp", std::string(200, ' ') + "namespace lib { class Store {}; }\n"},
                    {"unseen.hpp", "namespace lib { class Store {}; }\n"},
                    {"main.cpp", "#include \"lib.hpp\"\n"
@@ -26,14 +26,14 @@ TEST(Resolve, CppUsingDirectiveSeesIncludedHeadersOnly) {
         << test::reference_edges(g);
     EXPECT_FALSE(has_edge(g, "main.cpp:run -references[resolved]-> unseen.hpp:lib::Store"));
 
-    CodeGraph late;
+    CodeGraph late{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(late, {{"lib.hpp", "namespace lib { class Store {}; }\n"},
                       {"main.cpp", "namespace { using namespace lib;\n"
                                    "void run(const Store&) {} }\n"
                                    "#include \"lib.hpp\"\n"}});
     EXPECT_FALSE(has_edge(late, "main.cpp:run -references[resolved]-> lib.hpp:lib::Store"));
 
-    CodeGraph transitive;
+    CodeGraph transitive{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(transitive,
                {{"lib.hpp", std::string(200, ' ') + "namespace lib { class Store {}; }\n"},
                 {"wrap.hpp", "#include \"lib.hpp\"\n"},
@@ -47,7 +47,7 @@ TEST(Resolve, CppUsingDirectiveSeesIncludedHeadersOnly) {
 }
 
 TEST(Resolve, CppUsingDirectiveWithoutIncludedHeaderStaysUnresolved) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"unseen.hpp", "namespace lib { class Store {}; }\n"},
                    {"nested.hpp", "namespace other::lib { class Store {}; }\n"},
                    {"nested.cpp", "#include \"nested.hpp\"\nusing namespace lib;\n"
@@ -61,7 +61,7 @@ TEST(Resolve, CppUsingDirectiveWithoutIncludedHeaderStaysUnresolved) {
         has_edge(g, "nested.cpp:run -references[resolved]-> nested.hpp:other::lib::Store"));
     EXPECT_FALSE(has_edge(g, "same.cpp:run -references[resolved]-> same.cpp:other::lib::Store"));
 
-    CodeGraph shadow;
+    CodeGraph shadow{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(shadow, {{"lib.hpp", "namespace lib {}\nnamespace other::lib { class Store {}; }\n"},
                         {"main.cpp", "#include \"lib.hpp\"\nusing namespace lib;\n"
                                      "void run(const Store&) {}\n"}});
@@ -70,7 +70,7 @@ TEST(Resolve, CppUsingDirectiveWithoutIncludedHeaderStaysUnresolved) {
 }
 
 TEST(Resolve, CppTransitiveNamespaceDirectivesInIncludedHeaders) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"base.hpp", "namespace a { class Store {}; }\n"},
                    {"bridge.hpp", "#include \"base.hpp\"\nnamespace b { using namespace a; }\n"},
                    {"cycle.hpp", "#include \"bridge.hpp\"\nnamespace a { using namespace b; }\n"},
@@ -83,7 +83,7 @@ TEST(Resolve, CppTransitiveNamespaceDirectivesInIncludedHeaders) {
 }
 
 TEST(Resolve, CppIncludedDirectiveCannotUseLaterSiblingAlias) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"base.hpp", "namespace lib { class Store {}; void f() {} }\n"},
                    {"alias.hpp", "namespace fs = lib;\n"},
                    {"use.hpp", "using namespace fs;\n"},
@@ -101,7 +101,7 @@ TEST(Resolve, CppIncludedDirectiveCannotUseLaterSiblingAlias) {
 }
 
 TEST(Resolve, CppIncludedDirectiveCannotUseNestedSiblingAlias) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"base.hpp", "namespace lib { void f() {} }\n"},
                    {"alias.hpp", "namespace hidden { namespace fs = lib; }\n"},
                    {"use.hpp", "using namespace fs;\n"},
@@ -116,7 +116,7 @@ TEST(Resolve, CppIncludedDirectiveCannotUseNestedSiblingAlias) {
 }
 
 TEST(Resolve, CppIncludedDirectiveUsesAliasFromEarlierSiblingHeader) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"base.hpp", "namespace lib { class Store {}; void f() {} }\n"},
                    {"alias.hpp", "#include \"base.hpp\"\nnamespace fs = lib;\n"},
                    {"use.hpp", "using namespace fs;\n"},
@@ -130,7 +130,7 @@ TEST(Resolve, CppIncludedDirectiveUsesAliasFromEarlierSiblingHeader) {
 }
 
 TEST(Resolve, CppIncludedDirectiveUsesHeaderNamespaceAlias) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"base.hpp", "namespace lib { class Store {}; void f() {} }\n"},
                    {"use.hpp", "#include \"base.hpp\"\nnamespace fs = lib;\nusing namespace fs;\n"},
                    {"wrap.hpp", "#include \"use.hpp\"\n"},
@@ -143,7 +143,7 @@ TEST(Resolve, CppIncludedDirectiveUsesHeaderNamespaceAlias) {
 }
 
 TEST(Resolve, CppIncludedHeaderUsingDirectiveExposesType) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"base.hpp", "namespace a { class Store {}; }\n"},
                    {"use.hpp", "#include \"base.hpp\"\nusing namespace a;\n"},
                    {"wrap.hpp", "#include \"use.hpp\"\n"},
@@ -159,7 +159,7 @@ TEST(Resolve, CppIncludedHeaderUsingDirectiveExposesType) {
 }
 
 TEST(Resolve, CppTransitiveNamespaceDirectiveCallsAcrossIncludes) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"base.hpp", "namespace a { void f() {} }\n"},
                    {"bridge.hpp", "#include \"base.hpp\"\nnamespace b { using namespace a; }\n"},
                    {"use.hpp", "#include \"bridge.hpp\"\nusing namespace b;\n"},
@@ -174,7 +174,7 @@ TEST(Resolve, CppTransitiveNamespaceDirectiveCallsAcrossIncludes) {
 }
 
 TEST(Resolve, CppTransitiveDirectiveRespectsIncludeOrdering) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"base.hpp", "namespace a { void f() {} }\n"},
                    {"bridge.hpp", "namespace b { using namespace a; }\n"},
                    {"use.hpp", "namespace b {}\nusing namespace b;\n"},
@@ -190,7 +190,7 @@ TEST(Resolve, CppTransitiveDirectiveRespectsIncludeOrdering) {
 }
 
 TEST(Resolve, CppTransitiveDirectiveDoesNotSeeLaterIncludedDefinition) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"bridge.hpp", "namespace a { void anchor(); }\n"
                                   "namespace b { using namespace a; }\nusing namespace b;\n"},
                    {"late.hpp", "namespace a { void f() {} }\n"},
@@ -205,7 +205,7 @@ TEST(Resolve, CppTransitiveDirectiveDoesNotSeeLaterIncludedDefinition) {
 }
 
 TEST(Resolve, CppNestedHeaderDirectiveDoesNotAffectEarlierHeaderReference) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"base.hpp", "namespace a { void f() {} }\n"},
                    {"directive.hpp", "using namespace a;\n"},
                    {"wrap.hpp", "#include \"base.hpp\"\nvoid before() { f(); }\n"
@@ -220,7 +220,7 @@ TEST(Resolve, CppNestedHeaderDirectiveDoesNotAffectEarlierHeaderReference) {
 }
 
 TEST(Resolve, CppTransitiveDirectiveSeesDeclarationBeforeDirectiveWithinHeader) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"base.hpp", "namespace a { void f() {} }\n"},
                    {"bridge.hpp", "#include \"base.hpp\"\nnamespace b { using namespace a; }\n"},
                    {"use.hpp", "namespace b {}\nusing namespace b;\n#include \"bridge.hpp\"\n"},
@@ -230,7 +230,7 @@ TEST(Resolve, CppTransitiveDirectiveSeesDeclarationBeforeDirectiveWithinHeader) 
 }
 
 TEST(Resolve, CppUsingStopsAtCyclicHeaderDeclaration) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"first.hpp", "#pragma once\nnamespace a { void f(); }\n"
                                  "#include \"wrap.hpp\"\nnamespace a { void f(int); }\n"},
                    {"use.hpp", "using a::f;\n"},
@@ -244,7 +244,7 @@ TEST(Resolve, CppUsingStopsAtCyclicHeaderDeclaration) {
 }
 
 TEST(Resolve, CppUsingSeesCyclicEarlierSiblingDeclaration) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g,
                {{"before.hpp", "#pragma once\n#include \"wrap.hpp\"\nnamespace a { void f(); }\n"},
                 {"use.hpp", "using a::f;\n"},
@@ -263,7 +263,7 @@ TEST(Resolve, CppUsingSeesCyclicEarlierSiblingDeclaration) {
 // the same-file proof rejects any source containing '#'. Competing or absent
 // includes keep every alternative, as above.
 TEST(Resolve, CppGlobalScopeUsingDirectiveResolvesThroughInclude) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"widget.hpp", "namespace app {\n"
                                   "class Widget { public: int size() const { return 0; } };\n"
                                   "}\n"},
@@ -282,7 +282,7 @@ TEST(Resolve, CppGlobalScopeUsingDirectiveResolvesThroughInclude) {
 }
 
 TEST(Resolve, CppIncludedNamespaceDoesNotOverrideLocalOrLateInclude) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"widget.hpp", "namespace app { class Widget {}; }\n"},
                    {"local.cpp", "#include \"widget.hpp\"\nusing namespace app;\n"
                                  "class Widget {}; void local(Widget&) {}\n"},
@@ -306,7 +306,7 @@ TEST(Resolve, CppIncludedNamespaceDoesNotOverrideLocalOrLateInclude) {
 // The two above without `namespace b {}`: the directive names nothing yet,
 // which is ill-formed, so it proves nothing either.
 TEST(Resolve, CppDirectiveBeforeItsNamespaceIsNotCertain) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"base.hpp", "namespace a { void f() {} }\n"},
                    {"bridge.hpp", "#include \"base.hpp\"\nnamespace b { using namespace a; }\n"},
                    {"use.hpp", "using namespace b;\n"},
@@ -321,7 +321,7 @@ TEST(Resolve, CppDirectiveBeforeItsNamespaceIsNotCertain) {
 
 // Only what is declared before the reference takes part in its lookup.
 TEST(Resolve, CppUsingDirectiveBindingIgnoresLaterDeclaration) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"early.hpp", "namespace lib { class Store {}; }\n"},
                    {"late.hpp", "namespace lib { class Store {}; }\n"},
                    {"main.cpp", "#include \"early.hpp\"\n"
@@ -335,7 +335,7 @@ TEST(Resolve, CppUsingDirectiveBindingIgnoresLaterDeclaration) {
 }
 
 TEST(Resolve, CppUsingDirectiveDoesNotEscapeItsScope) {
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"store.hpp", "namespace lib { class Store {}; }\n"},
                    {"main.cpp", "#include \"store.hpp\"\n"
                                 "namespace inner { using namespace lib;\n"

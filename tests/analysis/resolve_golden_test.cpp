@@ -26,7 +26,7 @@ class ResolveGolden : public ::testing::TestWithParam<std::string> {};
 
 TEST_P(ResolveGolden, MatchesExpectedEdges) {
     const fs::path dir = fs::path(ULSP_ANALYSIS_FIXTURES) / GetParam() / "resolve";
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(g, test::read_tree(dir));
     const auto actual = test::reference_edges(g);
     const auto golden = (dir / "_expected.edges").string();
@@ -43,7 +43,7 @@ TEST_P(ResolveGolden, MatchesExpectedEdges) {
 /// Each file's keyword labels as `callee.parameter`, resolved together.
 std::vector<std::string> keyword_bindings(const std::map<std::string, std::string>& files,
                                           const std::string& caller) {
-    resolve::Resolver resolver;
+    resolve::Resolver resolver(parse::LanguageRegistry::builtin());
     std::optional<resolve::FileId> id;
     for (const auto& [path, text] : files) {
         const auto file =
@@ -86,7 +86,7 @@ TEST(ResolveFixtures, PythonKeywordLabelBindsAcrossFilesOnlyThroughAProvenCallee
 }
 
 TEST(ResolveFixtures, PythonParameterReadsNeverResolveToAModuleName) {
-    graph::CodeGraph g(test::kFixtureRoot);
+    graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(g, {{"returns.py", "tags = 0\n"
                                   "def plain(tags):\n    return tags\n"
                                   "def typed(tags: str = 'default'):\n    return tags\n"

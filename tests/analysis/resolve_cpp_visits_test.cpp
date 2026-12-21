@@ -86,7 +86,7 @@ TEST(CppVisits, WhatAHeaderReadLaterIncludesIsReadToo) {
 
 /// `g` answers what a fresh graph of `files` would.
 void expect_fresh(const CodeGraph& g, const Files& files) {
-    CodeGraph fresh;
+    CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(fresh, files);
     EXPECT_EQ(test::reference_edges(g), test::reference_edges(fresh));
 }
@@ -98,7 +98,7 @@ TEST(CppVisits, AHeaderRemovedAfterAnIncluderWasSavedReachesTheRoot) {
                 {"outer.hpp", "#pragma once\n#include \"middle.hpp\"\n"},
                 {"app.cpp", "namespace lib { void f(); }\n#include \"outer.hpp\"\n"
                             "void run() { f(); }\n"}};
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     EXPECT_EQ(targets(g, "app.cpp:run"), Targets{"app.cpp:1"});
     files["outer.hpp"] += "int other;\n";
@@ -119,7 +119,7 @@ TEST(CppVisits, AStatementThatMovesToAnotherNamespaceReachesIncluders) {
                         "namespace c { " +
                             statement + " }\n}\n"},
             {"main.cpp", "#include \"use.hpp\"\nnamespace b { void run() { " + call + "(); } }\n"}};
-        CodeGraph g;
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, files);
         files["use.hpp"] = "#pragma once\nnamespace a { void f(); }\nnamespace b {\n"
                            "namespace c { } " +
@@ -136,7 +136,7 @@ TEST(CppVisits, ADefinitionThatEntersAnIfReachesIncluders) {
     const std::string head = "#pragma once\n#if A\n#if B\nint x;\n#endif\n";
     Files files{{"f.hpp", head + "#endif\nvoid f();\n"},
                 {"main.cpp", "#include \"f.hpp\"\nvoid run() { f(); }\n"}};
-    CodeGraph g;
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     EXPECT_EQ(targets(g), Targets{"f.hpp:7"});
     files["f.hpp"] = head + "void f();\n#endif\n";

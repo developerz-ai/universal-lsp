@@ -54,9 +54,12 @@ std::string repo_map(const ToolEnv& env, const std::vector<std::string>& focus, 
     std::vector<indexer::Row> rows(snap.symbols().size());
     std::iota(rows.begin(), rows.end(), 0U);
     std::erase_if(rows, [&](indexer::Row r) { return !snap.symbols().live(r); });
-    std::stable_sort(rows.begin(), rows.end(), [&](indexer::Row a, indexer::Row b) {
-        return rank[snap.row_node(a)] > rank[snap.row_node(b)];
-    });
+    // Ranked at float precision, ties in row order: symbols the graph ranks
+    // equally differ only by summation rounding, which FMA contraction changes
+    // per platform (arm64 macOS fused what x86-64 did not, and swapped them).
+    const auto score = [&](indexer::Row r) { return static_cast<float>(rank[snap.row_node(r)]); };
+    std::stable_sort(rows.begin(), rows.end(),
+                     [&](indexer::Row a, indexer::Row b) { return score(a) > score(b); });
     if (rows.size() > map_candidates) {
         rows.resize(map_candidates);
     }
@@ -200,8 +203,7 @@ std::string architecture(const ToolEnv& env, std::string& summary, bool& partial
 std::string unreferenced(const ToolEnv& env, const std::vector<std::string>& focus,
                          std::size_t budget, std::string& summary) {
     const auto& snap = *env.snap;
-    const auto rows =
-        indexer::unreferenced(snap, analysis::parse::LanguageRegistry::builtin(), {false, focus});
+    const auto rows = indexer::unreferenced(snap, snap.languages(), {false, focus});
     std::string out;
     std::size_t listed = 0;
     for (const auto r : rows) {

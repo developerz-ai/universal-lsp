@@ -110,8 +110,8 @@ protected:
         return out;
     }
 
-    const analysis::parse::LanguageRegistry* registry_ =
-        &analysis::parse::LanguageRegistry::builtin();
+    std::shared_ptr<const analysis::parse::LanguageRegistry> registry_ =
+        analysis::parse::borrowed(analysis::parse::LanguageRegistry::builtin());
     core::SystemClock clock_;
     TempDir scratch_;
     core::BackgroundPool pool_{2};

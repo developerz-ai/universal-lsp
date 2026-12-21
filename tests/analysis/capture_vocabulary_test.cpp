@@ -47,7 +47,7 @@ struct Source {
 };
 
 std::string edges(const std::vector<Source>& sources) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     for (const auto& s : sources) {
         g.upsert(s.path, resolve::in_memory(std::make_shared<const FileFacts>(
                              facts_with(s.language, s.query, s.text))));
@@ -163,7 +163,7 @@ TEST(CaptureVocabulary, ARubyInstanceVariableKeepsItsType) {
 }
 
 TEST(KotlinExtensions, AreOwnedByTheirReceiver) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a/Store.kt", "package a\nclass Store\nclass Cache\n"
                                   "fun Store.tidy(): Store = this\n"
                                   "fun Store.sweep() { tidy() }\n"
@@ -185,7 +185,7 @@ TEST(KotlinExtensions, AreOwnedByTheirReceiver) {
 }
 
 TEST(PhpReceivers, ABareCallIsNeverAMethod) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.php", "<?php\nnamespace A;\nfunction open() {}\n"},
                    {"b.php", "<?php\nnamespace B;\nuse function A\\open;\n"
                              "class Bag { function open() {} function count() {}\n"
@@ -202,7 +202,7 @@ TEST(PhpReceivers, ABareCallIsNeverAMethod) {
 // among them says nothing once something unknown is written too.
 TEST(AgreeingWrites, AnUntypedWriteLeavesTheNameUntyped) {
     const auto edges = [](const std::string& file, const std::string& text) {
-        graph::CodeGraph g;
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{file, text}});
         return test::reference_edges(g);
     };
@@ -226,7 +226,7 @@ TEST(AgreeingWrites, AnUntypedWriteLeavesTheNameUntyped) {
 // "unknown" here, and takes a path their `self.x = ...` and `f = lambda` have no
 // rules for yet.
 TEST(AgreeingWrites, PythonAndLuaStillTypeANameWithAnUntypedWrite) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.py", "class Store:\n    def get(self): ...\nclass Cache:\n"
                             "    def get(self): ...\ndef f(any):\n    s = Cache()\n"
                             "    s = any\n    s.get()\n"},
@@ -241,7 +241,7 @@ TEST(AgreeingWrites, PythonAndLuaStillTypeANameWithAnUntypedWrite) {
 }
 
 TEST(PhpReceivers, ATypedPropertyTypesThisArrow) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.php", "<?php\nclass Repo { public function find() {} }\n"
                              "class Other { public function find() {} }\n"
                              "class Orders {\n  private Repo $repo;\n"
@@ -311,7 +311,7 @@ TEST(ElixirModules, AreNamedWholeThroughAliasesAndNesting) {
 }
 
 TEST(ElixirModules, AModuleArrivingLaterIsFound) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     const std::string orders = "defmodule Shop.Orders do\n  alias Shop.Repo\n"
                                "  def one(x), do: Repo.get(x)\nend\n";
     const std::string repo = "defmodule Shop.Repo do\n  def get(x), do: x\nend\n";
@@ -319,7 +319,7 @@ TEST(ElixirModules, AModuleArrivingLaterIsFound) {
     EXPECT_EQ(test::reference_edges(g), "");
     test::feed(g, "lib/data.ex", repo);
     g.settle();
-    graph::CodeGraph fresh;
+    graph::CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(fresh, {{"lib/data.ex", repo}, {"lib/orders.ex", orders}});
     EXPECT_EQ(test::reference_edges(g), test::reference_edges(fresh));
     EXPECT_NE(test::reference_edges(g).find("calls[resolved]-> lib/data.ex:Shop.Repo.get"),
@@ -327,7 +327,7 @@ TEST(ElixirModules, AModuleArrivingLaterIsFound) {
 }
 
 TEST(PhpReceivers, StaticAndParentAreTheClassAndItsBase) {
-    graph::CodeGraph g;
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.php", "<?php\nclass Model {\n  static function make() {}\n"
                              "  function save() {}\n}\nclass Repo extends Model {\n"
                              "  function save() { parent::save(); static::make(); }\n}\n"

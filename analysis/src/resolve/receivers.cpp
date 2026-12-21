@@ -51,6 +51,9 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
         if (cut == std::string_view::npos || q.substr(0, cut) == parent_q) {
             continue;
         }
+        if (self_.language == "kotlin" && (defs.modifiers[p] & extract::modifier::receiver) != 0) {
+            return extension_receiver(p); // its receiver as an import or an alias names it
+        }
         const auto qsid = ws_.strings.find(q.substr(0, cut));
         if (!qsid) {
             continue;
@@ -118,6 +121,18 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
 
 Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefContext context,
                           std::uint32_t enclosing) {
+    auto o = qualified_path(receiver, name, context, enclosing);
+    if (const auto cut = receiver.rfind('\\');
+        o.kind == Outcome::Kind::none && self_.language == "php" && cut != std::string_view::npos) {
+        const auto type = std::string(receiver.substr(0, cut)) + std::string(self_.sep) +
+                          std::string(receiver.substr(cut + 1));
+        o = qualified_path(type, name, context, enclosing);
+    }
+    return o;
+}
+
+Outcome Lookup::qualified_path(std::string_view receiver, std::string_view name, RefContext context,
+                               std::uint32_t enclosing) {
     const auto& defs = facts_.defs;
     auto scope = enclosing;
     while (scope != extract::kNone && !class_like(defs.kind[scope])) {
@@ -184,23 +199,6 @@ bool Lookup::unimported(const Outcome& o) const {
            o.targets.front().file != file_;
 }
 
-Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
-                               std::uint32_t enclosing) {
-    Provenance p = Provenance::resolved;
-    if (const auto cls = type_named(type, enclosing, p)) {
-        return Outcome::of(member_of(*cls, name, context, 0), p);
-    }
-    // Rust shows a type a file can spell: one not found comes from a crate.
-    if (self_.language == "rust") {
-        return {};
-    }
-    // A Lua class table or a namespace: `Account.deposit` by qualified name.
-    if (auto o = qualified(type, name, context, enclosing); o.certain() && !unimported(o)) {
-        return o;
-    }
-    return {};
-}
-
 Outcome Lookup::cpp_path(std::string_view receiver, std::string_view name, RefContext context,
                          std::uint32_t enclosing) {
     if (cpp_unheard(consult(name))) {
@@ -263,7 +261,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         if (auto o = typed(hint, name, context, enclosing); o.certain()) {
             ++ws_.typed_receivers;
             return o;
-        } else if (o.found() && self_.language == "kotlin") {
+        } else if (o.found() && (self_.language == "kotlin" || self_.language == "csharp")) {
             return o; // the type's member, and the extensions the value may take
         }
     }
@@ -363,6 +361,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         return cpp_path(receiver, name, context, enclosing);
     }
     const auto receiver_sid = consult(receiver);
+    if (!path && variable_named(receiver, enclosing)) {
+        return global(name_sid, context, true); // a member of the variable's type, not the class's
+    }
     if (self_.language != "csharp" && !rust) { // a Rust value is no module of its name
         if (auto imported = imported_member(receiver_sid, name, context, enclosing);
             imported.kind != Outcome::Kind::none) {
@@ -381,7 +382,14 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             return kotlin_qualified_member(type, name, context, enclosing);
         }
         if (self_.language == "java") {
-            // Java's receiver heuristics still use the simple class name.
+            // `Lamp.State s`: the nested type of a class this file resolves. Else the
+            // receiver heuristics use the simple class name.
+            if (type.find('.') != std::string_view::npos) {
+                if (auto o = nested_type_member(type, name, context, enclosing);
+                    o.kind != Outcome::Kind::none) {
+                    return o;
+                }
+            }
             type = type.substr(type.rfind('.') + 1);
         }
         const auto here = at_;
@@ -396,9 +404,16 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                 }
                 // `using Base::f;` in the class names the member it means.
                 const bool named = self_.language == "cpp" && cpp().member_using(*cls, name);
-                return with(std::move(found), named ? Provenance::resolved : Provenance::heuristic);
+                auto o =
+                    with(std::move(found), named ? Provenance::resolved : Provenance::heuristic);
+                return self_.language == "csharp"
+                           ? csharp_extensions(std::move(o), *cls, Provenance::heuristic, name,
+                                               context, enclosing)
+                           : o;
             }
-            return self_.language == "csharp" ? Outcome{} : global(name_sid, context, true);
+            return self_.language == "csharp" ? csharp_extensions({}, *cls, Provenance::heuristic,
+                                                                  name, context, enclosing)
+                                              : global(name_sid, context, true);
         }
         if (self_.language == "cpp" && cpp().hides(type, facts_.bindings.at[*b], enclosing)) {
             Outcome o; // a template parameter or an alias: whatever it stands for

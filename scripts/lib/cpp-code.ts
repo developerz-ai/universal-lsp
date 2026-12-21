@@ -18,7 +18,15 @@ export function cppCodeLines(text: string, literals: 'keep' | 'blank' = 'keep'):
   };
   let i = 0;
   while (i < text.length) {
-    const c = text[i];
+    // Plain code up to the next character that may start something else, copied in one go.
+    SPECIAL.lastIndex = i;
+    const next = SPECIAL.exec(text)?.index ?? text.length;
+    if (next > i) {
+      line += text.slice(i, next);
+      i = next;
+      continue;
+    }
+    const c = text[i] as string;
     if (text.startsWith('//', i)) {
       // A splice (`\` ending the line) continues the comment on the next.
       while (i < text.length && text[i] !== '\n') {
@@ -40,14 +48,15 @@ export function cppCodeLines(text: string, literals: 'keep' | 'blank' = 'keep'):
       for (; i < stop; i += 1) if (text[i] === '\n') put('\n', false);
       continue;
     }
-    const raw = /^(?:u8|[uUL])?R"([^()\\\s]{0,16})\(/.exec(text.slice(i, i + 24));
-    if (raw && (i === 0 || !/\w/.test(text[i - 1]))) {
-      const close = `)${raw[1]}"`;
-      const end = text.indexOf(close, i + raw[0].length);
+    const opening = c === 'R' ? rawOpening(text, i) : undefined;
+    if (opening !== undefined) {
+      // Its prefix (`u8`, `u`, `U`, `L`) was copied as code already.
+      const close = `)${opening}"`;
+      const end = text.indexOf(close, i + opening.length + 3);
       const stop = end < 0 ? text.length : end + close.length;
-      for (const q of raw[0]) put(q, false);
-      for (i += raw[0].length; i < stop - close.length; i += 1) put(text[i], text[i] !== '\n');
-      for (const q of close) put(q, false);
+      line += `R"${opening}(`;
+      for (i += opening.length + 3; i < stop - close.length; i += 1) put(text[i], text[i] !== '\n');
+      line += close;
       i = stop;
       continue;
     }
@@ -77,6 +86,28 @@ export function cppCodeLines(text: string, literals: 'keep' | 'blank' = 'keep'):
   }
   out.push(line);
   return out;
+}
+
+/** Where something other than plain code may start: a comment, a literal, a line end. */
+const SPECIAL = /[\/"'R\n]/g;
+
+/**
+ * The delimiter of the raw string literal whose `R` is at `i` (`R"delim(`), or undefined when
+ * this `R` opens none. Its prefix, when it has one, stands right before and must not end a
+ * longer name: `u8R"(` opens one, `xR"(` and `x8R"(` do not.
+ */
+function rawOpening(text: string, i: number): string | undefined {
+  const raw = /^R"([^()\\\s]{0,16})\(/.exec(text.slice(i, i + 20));
+  if (!raw) return undefined;
+  const opens = ['u8', 'u', 'U', 'L', ''].some((prefix) => {
+    const start = i - prefix.length;
+    return (
+      start >= 0 &&
+      text.startsWith(prefix, start) &&
+      (start === 0 || !/\w/.test(text[start - 1] as string))
+    );
+  });
+  return opens ? raw[1] : undefined;
 }
 
 /** The length of a line splice (`\` then a line end) at `i`; 0 when there is none. */

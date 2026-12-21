@@ -26,11 +26,15 @@ import type { WatchLimitRecord } from './verdicts.ts';
 const USERNS_SH = `#!/usr/bin/env bash
 set -euo pipefail
 uid=$1 gid=$2 limit=$3; shift 4
-go=$(mktemp -u); mkfifo "$go"
+dir=$(mktemp -d); go=$dir/go; mkfifo "$go"
 unshare --user -- bash -c 'read -r _ < "$1"; rm -f "$1"; exec bash -c '"'"'echo "$1" > /proc/sys/user/max_inotify_watches; shift; exec "$@"'"'"' _ "\${@:2}"' _ "$go" "$limit" \\
   setpriv --reuid="$uid" --regid="$gid" --clear-groups --inh-caps=-all -- "$@" &
 child=$!
-until [ "$(readlink /proc/$child/ns/user)" != "$(readlink /proc/self/ns/user)" ]; do sleep 0.01; done
+# Whatever fails below, the child waiting on the fifo, root in its namespace, goes too.
+trap 'kill "$child" 2>/dev/null || true; rm -rf "$dir"' EXIT
+until [ "$(readlink /proc/$child/ns/user)" != "$(readlink /proc/self/ns/user)" ]; do
+  kill -0 "$child"; sleep 0.01
+done
 printf '0 0 1\\n%s %s 1\\n' "$uid" "$uid" | dd of=/proc/$child/uid_map bs=64 status=none
 printf '0 0 1\\n%s %s 1\\n' "$gid" "$gid" | dd of=/proc/$child/gid_map bs=64 status=none
 echo go > "$go"

@@ -1,29 +1,64 @@
 import { expect, it } from 'bun:test';
-import { existsSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from './cmd.ts';
+import { fixture } from './fixture.ts';
+import { REPO_ROOT } from './git.ts';
 import { scratchDir } from './scratch.ts';
-import { cpuSeconds, readRecords, writeRecord } from './test-cpu.ts';
+import {
+  assertCpuAccounting,
+  cpuSeconds,
+  RUN_ENV,
+  readRecords,
+  TestCpuError,
+  writeRecord,
+} from './test-cpu.ts';
 
 it("counts a reaped child's CPU, not only this process's", async () => {
   const before = cpuSeconds();
-  const child = await run(
-    ['bun', '-e', 'const t = Date.now(); while (Date.now() - t < 300) {}'],
-    '.',
-  );
+  // The child spins until it has burned 0.3 s of CPU itself, however long that takes.
+  const spin =
+    'const used = () => { const u = process.cpuUsage(); return u.user + u.system; };' +
+    'while (used() < 300_000) {}';
+  const child = await run(['bun', '-e', spin], '.');
   expect(child.code).toBe(0);
-  expect(cpuSeconds() - before).toBeGreaterThan(0.2);
+  expect(cpuSeconds() - before).toBeGreaterThanOrEqual(0.3);
 });
 
-it("reads this run's records, and deletes a file that holds only an earlier run's", () => {
+it('reads the records of one run, and no other', () => {
   using scratch = scratchDir('ulsp-test-cpu-');
-  const record = (at: number) => ({ file: 'scripts/a.test.ts', name: 'x', cpu: 1, at });
-  writeRecord(scratch.dir, record(5));
-  writeRecord(scratch.dir, record(20));
-  const old = join(scratch.dir, 'old.jsonl');
-  writeFileSync(old, `${JSON.stringify(record(1))}\n`);
-  expect(readRecords(scratch.dir, 10)).toEqual([record(20)]);
-  expect(existsSync(old)).toBe(false);
-  expect(readRecords(join(scratch.dir, 'none'), 0)).toEqual([]);
+  const record = (run: string) => ({ file: 'scripts/a.test.ts', name: 'x', cpu: 1, run });
+  writeRecord(scratch.dir, record('this'));
+  writeFileSync(join(scratch.dir, 'old.jsonl'), `${JSON.stringify(record('earlier'))}\n`);
+  expect(readRecords(scratch.dir, 'this')).toEqual([record('this')]);
+  expect(readRecords(join(scratch.dir, 'none'), 'this')).toEqual([]);
+});
+
+it('refuses a platform where it cannot count a child, rather than count part of a test', () => {
+  expect(() => assertCpuAccounting('win32')).toThrow(TestCpuError);
+  expect(() => assertCpuAccounting('linux')).not.toThrow();
+  expect(() => assertCpuAccounting('darwin')).not.toThrow();
+});
+
+it('fails a test that overlaps another (test.concurrent), whose CPU it cannot tell apart', async () => {
+  const fx = await fixture({
+    'c.test.ts': [
+      "import { test } from 'bun:test';",
+      "test.concurrent('one', async () => { await Bun.sleep(20); });",
+      "test.concurrent('two', async () => { await Bun.sleep(20); });",
+      '',
+    ].join('\n'),
+  });
+  try {
+    const preload = join(REPO_ROOT, 'scripts/lib/test-cpu-preload.ts');
+    const ran = await run(['bun', 'test', '--preload', preload, './c.test.ts'], fx.root, {
+      ...process.env,
+      [RUN_ENV]: 'a-test-of-the-preload',
+    });
+    expect(ran.code).not.toBe(0);
+    expect(ran.stdout + ran.stderr).toContain('test.concurrent');
+  } finally {
+    fx.dispose();
+  }
 });

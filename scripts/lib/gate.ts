@@ -12,14 +12,12 @@ import { PINNED_CLANG_TIDY } from './prereqs.ts';
 
 export type Scope = 'always' | 'build' | 'full';
 
-/** Where the script-tests step writes its JUnit report, for scripts/lib/script-test-budget.ts. */
-export const SCRIPT_TESTS_REPORT = 'build/script-tests.xml';
-const REPORT_FLAGS = [
-  '--preload',
-  './scripts/lib/test-cpu-preload.ts',
-  '--reporter=junit',
-  `--reporter-outfile=${SCRIPT_TESTS_REPORT}`,
-];
+/**
+ * What the script-tests step (scripts/script-tests.ts) writes for scripts/script-test-budget.ts:
+ * its JUnit report, the CPU records of its tests, and the run id both carry. Emptied by each run.
+ */
+export const SCRIPT_TESTS_DIR = 'build/script-tests';
+export const SCRIPT_TESTS_REPORT = `${SCRIPT_TESTS_DIR}/report.xml`;
 
 export interface GateStep {
   id: string;
@@ -84,9 +82,17 @@ export const GATE_STEPS: GateStep[] = [
     // A hang limit, not a speed check: many of these start real processes, and bun's
     // default of 5 s is not enough for them with a build on every core.
     // Most of their time is waiting for those processes, so four files run at once.
-    // The JUnit report, and the CPU of each test the preload records, are what the budget
-    // below reads.
-    argv: ['bun', 'test', 'scripts/', '--parallel=4', '--timeout', '60000', ...REPORT_FLAGS],
+    // scripts/script-tests.ts runs `bun test` with these, and writes the JUnit report and the
+    // CPU of each test that the budget below reads.
+    argv: [
+      'bun',
+      'run',
+      'scripts/script-tests.ts',
+      'scripts/',
+      '--parallel=4',
+      '--timeout',
+      '60000',
+    ],
     scope: 'always',
   },
   {

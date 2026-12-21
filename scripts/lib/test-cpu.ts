@@ -1,19 +1,30 @@
 /**
  * The CPU each script test burns in the gate's own run, for script-test-budget.ts. A test's
  * wall time is no bound on its CPU: one that runs ninja on four cores for 2 s burns 8 s. So
- * the gate's script-tests step preloads test-cpu-preload.ts, which records, around every
- * test, the CPU this process and the children it reaped used: user + system, every thread.
+ * the gate's script-tests step (scripts/script-tests.ts) preloads test-cpu-preload.ts, which
+ * records, around every test, the CPU its process and the children it reaped used: user +
+ * system, every thread.
  *
- * One file of records per test process (`bun test --parallel` runs several), each record a
- * JSON line stamped with when its test started, so a record from an earlier run is told
- * apart from this one's by when the JUnit report says its run began.
+ * One file of records per test process (`bun test --parallel` runs several), each record
+ * stamped with the run id script-tests.ts hands every process and writes beside the report:
+ * the budget reads the records of the report's own run, and no other.
+ *
+ * Children are counted with getrusage(RUSAGE_CHILDREN), which Linux and macOS have and
+ * Windows does not: there the step refuses to run (`assertCpuAccounting`), never judges a
+ * test by a part of its CPU.
  */
 import { dlopen, ptr } from 'bun:ffi';
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { SCRIPT_TESTS_DIR } from './gate.ts';
+
 /** Where the preload writes, from the repo root. */
-export const SCRIPT_TESTS_CPU_DIR = 'build/script-tests-cpu';
+export const SCRIPT_TESTS_CPU_DIR = `${SCRIPT_TESTS_DIR}/cpu`;
+/** The run id script-tests.ts writes, from the repo root. */
+export const SCRIPT_TESTS_RUN = `${SCRIPT_TESTS_DIR}/run`;
+/** The variable that hands the run id to every test process. */
+export const RUN_ENV = 'ULSP_SCRIPT_TESTS_RUN';
 
 export class TestCpuError extends Error {
   constructor(message: string) {
@@ -27,13 +38,23 @@ export interface CpuRecord {
   file: string;
   name: string;
   cpu: number;
-  /** When the test started, in ms since the epoch. */
-  at: number;
+  run: string;
+}
+
+/** Throws where a child's CPU cannot be counted. */
+export function assertCpuAccounting(platform: NodeJS.Platform = process.platform): void {
+  if (platform !== 'linux' && platform !== 'darwin')
+    throw new TestCpuError(
+      `per-test CPU needs getrusage(RUSAGE_CHILDREN), which ${platform} lacks: run the gate's ` +
+        'script-tests step on Linux or macOS (on Windows, in WSL). `bun test scripts/` runs ' +
+        'the tests anywhere, without judging their CPU.',
+    );
 }
 
 const RUSAGE_CHILDREN = -1;
 
 function getrusage() {
+  assertCpuAccounting();
   const fn = { args: ['i32', 'ptr'], returns: 'i32' } as const;
   const lib = process.platform === 'darwin' ? 'libSystem.B.dylib' : 'libc.so.6';
   return dlopen(lib, { getrusage: fn }).symbols.getrusage;
@@ -67,11 +88,8 @@ export function writeRecord(dir: string, record: CpuRecord): void {
   appendFileSync(join(dir, `${process.pid}.jsonl`), `${JSON.stringify(record)}\n`);
 }
 
-/**
- * Every record under `dir` from `since` (ms since the epoch) on. A file that holds only
- * older records is an earlier run's, and is deleted.
- */
-export function readRecords(dir: string, since: number): CpuRecord[] {
+/** Every record under `dir` of the run `run`. */
+export function readRecords(dir: string, run: string): CpuRecord[] {
   let files: string[];
   try {
     files = readdirSync(dir).filter((f) => f.endsWith('.jsonl'));
@@ -79,16 +97,11 @@ export function readRecords(dir: string, since: number): CpuRecord[] {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
   }
-  const records: CpuRecord[] = [];
-  for (const f of files) {
-    const path = join(dir, f);
-    const all = readFileSync(path, 'utf8')
+  return files.flatMap((f) =>
+    readFileSync(join(dir, f), 'utf8')
       .split('\n')
       .filter(Boolean)
-      .map((line) => JSON.parse(line) as CpuRecord);
-    const fresh = all.filter((r) => r.at >= since);
-    if (fresh.length === 0) rmSync(path, { force: true });
-    records.push(...fresh);
-  }
-  return records;
+      .map((line) => JSON.parse(line) as CpuRecord)
+      .filter((r) => r.run === run),
+  );
 }

@@ -6,7 +6,6 @@ import {
   aloneArgv,
   keyOf,
   parseJunit,
-  runStarted,
   SCRIPT_BUDGET_SECONDS,
   SCRIPT_EXEMPT,
   ScriptTestBudgetError,
@@ -82,11 +81,6 @@ describe('the script test budget', () => {
       ['scripts/t.test.ts > same', 8],
     ]);
     expect(() => suiteCpu(tests, [])).toThrow("no CPU record of 'scripts/t.test.ts > same'");
-  });
-
-  it('dates the run from the end of its report back by its wall time', () => {
-    expect(runStarted(TWINS, 20_000)).toBe(10_500);
-    expect(() => runStarted('<testsuites name="bun test">', 0)).toThrow('time=');
   });
 
   it('judges by CPU alone, against its own budget', async () => {

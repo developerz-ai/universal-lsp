@@ -77,7 +77,7 @@ describe('narrowToFiles', () => {
       'bun run scripts/format.ts --check engine/src/core/error.cpp',
       'bunx --no-install biome check --no-errors-on-unmatched scripts/lib/pool.ts',
       'bun run scripts/lint/index.ts',
-      'bun test scripts/lib/pool.test.ts --parallel=4 --timeout 60000 --preload ./scripts/lib/test-cpu-preload.ts --reporter=junit --reporter-outfile=build/script-tests.xml',
+      'bun run scripts/script-tests.ts scripts/lib/pool.test.ts --parallel=4 --timeout 60000',
       'bun run scripts/script-test-budget.ts',
     ]);
   });
@@ -90,7 +90,7 @@ describe('narrowToFiles', () => {
 
   it('runs the triage tests for each differential report', () => {
     expect(ids(['tests/qa/differential/universal-lsp.json'])).toContain(
-      'bun test scripts/qa/triage.test.ts --parallel=4 --timeout 60000 --preload ./scripts/lib/test-cpu-preload.ts --reporter=junit --reporter-outfile=build/script-tests.xml',
+      'bun run scripts/script-tests.ts scripts/qa/triage.test.ts --parallel=4 --timeout 60000',
     );
   });
 

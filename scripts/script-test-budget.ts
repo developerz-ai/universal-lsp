@@ -7,7 +7,6 @@ import { fail, ok, step } from './lib/log.ts';
 import {
   aloneArgv,
   parseJunit,
-  runStarted,
   SCRIPT_BUDGET_SECONDS,
   SCRIPT_EXEMPT,
   staleExemptions,
@@ -21,21 +20,20 @@ import {
   overBudgetAlone,
   WALL_GUARD_SECONDS,
 } from './lib/test-budget.ts';
-import { readRecords, SCRIPT_TESTS_CPU_DIR } from './lib/test-cpu.ts';
+import { readRecords, SCRIPT_TESTS_CPU_DIR, SCRIPT_TESTS_RUN } from './lib/test-cpu.ts';
 
 async function main(): Promise<number> {
-  const report = Bun.file(`${REPO_ROOT}/${SCRIPT_TESTS_REPORT}`);
-  const xml = await report.text();
-  const tests = parseJunit(xml);
+  const tests = parseJunit(await Bun.file(`${REPO_ROOT}/${SCRIPT_TESTS_REPORT}`).text());
   const stale = staleExemptions(tests);
   if (stale.length > 0)
     throw new Error(
       `SCRIPT_EXEMPT (scripts/lib/script-test-budget.ts) names tests its file no longer has: ` +
         `${stale.join('; ')}. Fix: drop or rename the entry.`,
     );
-  const since = runStarted(xml, report.lastModified);
+  // The run scripts/script-tests.ts stamped the report's directory with.
+  const run = (await Bun.file(`${REPO_ROOT}/${SCRIPT_TESTS_RUN}`).text()).trim();
   // CPU, not wall: wall time bounds no CPU, as a test may run a build on every core.
-  const times = suiteCpu(tests, readRecords(`${REPO_ROOT}/${SCRIPT_TESTS_CPU_DIR}`, since));
+  const times = suiteCpu(tests, readRecords(`${REPO_ROOT}/${SCRIPT_TESTS_CPU_DIR}`, run));
   /** One test run again by itself: wall and CPU time. It must pass. */
   const alone = async (key: string): Promise<Measurement> => {
     step(`re-running alone: ${key}`);

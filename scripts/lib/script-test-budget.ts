@@ -103,20 +103,6 @@ export function parseJunit(xml: string): Map<string, ReportedTest> {
 }
 
 /**
- * When the report's run started, in ms since the epoch: the report is written as the run
- * ends (`modified`), and its root element holds the run's wall seconds. A CPU record from
- * before this is an earlier run's. Bun's per-file timestamps are no bound: they can be
- * later than the file's first test.
- */
-export function runStarted(xml: string, modified: number): number {
-  const root = /<testsuites\b[^>]*>/.exec(xml)?.[0];
-  const seconds = Number(root && attr(root, 'time'));
-  if (!Number.isFinite(seconds))
-    throw new ScriptTestBudgetError(`${SCRIPT_TESTS_REPORT} has no <testsuites time="…">`);
-  return modified - seconds * 1000;
-}
-
-/**
  * key → the CPU seconds each test that ran burned in the report's run: the most any record of
  * its file and full name holds (two tests of one name are one key). Pass only that run's
  * records. A test that ran with no record is an error: the run was not the gate's, or the

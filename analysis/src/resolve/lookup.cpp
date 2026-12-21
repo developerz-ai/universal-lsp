@@ -157,6 +157,9 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     if (self_.language == "swift") {
         limit_to_seen(o);
     }
+    if (self_.language == "kotlin") {
+        kotlin_unseen_extension(o);
+    }
     return o;
 }
 

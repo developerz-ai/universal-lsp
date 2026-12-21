@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -35,12 +36,6 @@ bool encloses(const extract::FileFacts& facts, std::uint32_t outer, std::uint32_
         }
     }
     return false;
-}
-
-void add_once(std::vector<SymRef>& to, SymRef ref) {
-    if (std::ranges::find(to, ref) == to.end()) {
-        to.push_back(ref);
-    }
 }
 
 } // namespace
@@ -102,83 +97,92 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
     // extension written on its name: those may be meant, none is certain.
     constexpr std::size_t kMost = 16; // a hierarchy, not a cycle in broken source
     std::vector<SymRef> hierarchy{cls};
-    std::vector<Sid> unproven;
+    std::vector<std::pair<Sid, bool>> buckets; // receiver name, written on an unproven base
+    const auto bucket = [&buckets](Sid receiver, bool open) {
+        const auto it = std::ranges::find(buckets, receiver, &std::pair<Sid, bool>::first);
+        if (it == buckets.end()) {
+            buckets.emplace_back(receiver, open);
+        } else {
+            it->second = it->second || open;
+        }
+    };
+    bool unproven = false;
     for (std::size_t i = 0; i < hierarchy.size(); ++i) {
         const auto& o = rec(hierarchy[i].file);
+        bucket(o.def_name[hierarchy[i].def], false);
         Lookup there(ws_, hierarchy[i].file, o.surface(), consulted_, stems_);
         for (const auto r : o.bases.find(hierarchy[i].def)) {
             const auto base = hierarchy.size() < kMost ? there.proven_base(r) : std::nullopt;
             if (!base) {
-                unproven.push_back(consult(o.surface().str(o.surface().refs.name[r])));
+                unproven = true;
+                bucket(consult(o.surface().str(o.surface().refs.name[r])), true);
             } else if (std::ranges::find(hierarchy, *base) == hierarchy.end()) {
                 hierarchy.push_back(*base);
             }
         }
     }
+    // Each bucket is scanned once and holds an extension once: no two lists share
+    // one. Past the cap the rest is unseen, one in scope maybe among it: no answer.
     std::vector<SymRef> proven; // written on a class of the hierarchy
     std::vector<SymRef> maybe;  // written on one no lookup proves: generic, unresolved
+    const auto full = [&] { return proven.size() + maybe.size() > kCandidateCap; };
     const auto takes = [&](SymRef e) {
         ++ws_.candidates_examined;
         const auto& r = rec(e.file);
         return r.family == self_.family && accepts(context, r.surface().defs.kind[e.def]);
     };
-    for (const auto& h : hierarchy) {
-        const auto bucket = extensions->by_receiver.find(rec(h.file).def_name[h.def]);
-        if (bucket == extensions->by_receiver.end()) {
-            continue;
-        }
-        for (const auto e : bucket->second) {
-            if (!takes(e) || proven.size() + maybe.size() > kCandidateCap) {
+    for (const auto& [receiver, open] : buckets) {
+        const auto it = extensions->by_receiver.find(receiver);
+        for (std::size_t k = 0;
+             it != extensions->by_receiver.end() && k < it->second.size() && !full(); ++k) {
+            const auto e = it->second[k];
+            if (!takes(e)) {
                 continue;
             }
             Lookup there(ws_, e.file, rec(e.file).surface(), consulted_, stems_);
-            const auto receiver = there.extension_receiver(e.def);
-            if (!receiver) {
-                add_once(maybe, e);
-            } else if (std::ranges::find(hierarchy, *receiver) != hierarchy.end()) {
-                add_once(proven, e);
+            const auto written_on = there.extension_receiver(e.def);
+            if (written_on && std::ranges::find(hierarchy, *written_on) != hierarchy.end()) {
+                proven.push_back(e);
+            } else if (!written_on || open) {
+                maybe.push_back(e);
             } // else written on another class of that name: never this value's
         }
     }
-    for (const auto base : unproven) {
-        if (const auto bucket = extensions->by_receiver.find(base);
-            bucket != extensions->by_receiver.end()) {
-            for (const auto e : bucket->second) {
-                if (takes(e) && std::ranges::find(proven, e) == proven.end()) {
-                    add_once(maybe, e);
-                }
-            }
+    for (std::size_t k = 0; k < extensions->any.size() && !full(); ++k) {
+        if (takes(extensions->any[k])) {
+            maybe.push_back(extensions->any[k]);
         }
     }
-    for (const auto e : extensions->any) {
-        if (takes(e)) {
-            add_once(maybe, e);
-        }
+    if (full()) {
+        Outcome o;
+        o.kind = Outcome::Kind::over_cap;
+        o.count = static_cast<std::uint32_t>(proven.size() + maybe.size());
+        return o;
     }
-    std::vector<SymRef> in_scope;
+    std::vector<SymRef> may_apply; // in scope here, or perhaps (a global using)
+    std::size_t seen = 0;          // of those, in scope for certain
     for (const auto* group : {&proven, &maybe}) {
         for (const auto e : *group) {
-            if (csharp_in_scope(e, enclosing)) {
-                in_scope.push_back(e);
+            if (const auto scope = csharp_in_scope(e, enclosing); scope != InScope::no) {
+                may_apply.push_back(e);
+                seen += scope == InScope::yes ? 1 : 0;
             }
         }
     }
     if (members.found()) {
         // The member when it applies, the extension when it does not (an overload):
         // the arguments decide, unread.
-        if (in_scope.empty()) {
+        if (may_apply.empty()) {
             return members;
         }
         auto both = std::move(members.targets);
-        for (const auto e : in_scope) {
-            add_once(both, e);
-        }
+        both.insert(both.end(), may_apply.begin(), may_apply.end());
         return Outcome::of(std::move(both), Provenance::heuristic);
     }
     if (proven.empty() && maybe.empty()) {
         return members;
     }
-    if (proven.size() == 1 && maybe.empty() && unproven.empty() && in_scope.size() == 1) {
+    if (proven.size() == 1 && maybe.empty() && !unproven && seen == 1) {
         return Outcome::of(std::move(proven), certain);
     }
     // Not shown to the call by anything read here, or one of several: what it may mean.
@@ -188,10 +192,18 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
     return o;
 }
 
-bool Lookup::csharp_in_scope(SymRef e, std::uint32_t enclosing) {
+Lookup::InScope Lookup::csharp_in_scope(SymRef e, std::uint32_t enclosing) {
+    const auto& defs = rec(e.file).surface().defs;
+    // Private (a class member's default), protected or private protected in a static
+    // class: its class's own, never an extension of a call outside it.
+    if (const auto v = defs.visibility[e.def];
+        v != extract::Visibility::public_ && v != extract::Visibility::internal &&
+        (e.file != file_ || !encloses(facts_, defs.parent[e.def], enclosing))) {
+        return InScope::no;
+    }
     const auto space = namespace_of(rec(e.file).surface(), e.def);
     if (space.empty()) {
-        return true; // the global namespace's: in scope everywhere
+        return InScope::yes; // the global namespace's: in scope everywhere
     }
     // Recorded: a global using of it, added or removed anywhere, re-resolves this.
     const auto sid = consult(space);
@@ -202,7 +214,7 @@ bool Lookup::csharp_in_scope(SymRef e, std::uint32_t enclosing) {
         }
         const auto around = facts_.str(facts_.defs.qualified_name[p]);
         if (around == space || (around.starts_with(space) && around[space.size()] == '.')) {
-            return true;
+            return InScope::yes;
         }
     }
     // A using the call is under: at the top of the file, or in a namespace around it.
@@ -211,10 +223,52 @@ bool Lookup::csharp_in_scope(SymRef e, std::uint32_t enclosing) {
         const auto& imp = self_.imports[row];
         if ((in == extract::kNone || encloses(facts_, in, enclosing)) && !imp.external &&
             imp.original == space) {
-            return true;
+            return InScope::yes;
         }
     }
-    return ws_.names.project_using(self_.family, sid);
+    // A global using holds in its own project's files, and which project a file is
+    // of is read nowhere: one in another project proves nothing here.
+    return ws_.names.project_using(self_.family, sid) ? InScope::maybe : InScope::no;
+}
+
+void Lookup::kotlin_unseen_extension(Outcome& o) {
+    if (!o.certain()) {
+        return;
+    }
+    const auto e = o.targets.front();
+    const auto& r = rec(e.file);
+    const auto& there = r.surface();
+    if (r.language != "kotlin" ||
+        (there.defs.modifiers[e.def] & extract::modifier::receiver) == 0 ||
+        there.defs.parent[e.def] != extract::kNone || e.file == file_ ||
+        r.package == self_.package) {
+        return; // a member extension, or one of this file's package: seen without an import
+    }
+    // `import p.name` (not `as` another name), or `import p.*`.
+    const auto package = std::string_view(there.package);
+    const auto name = there.str(there.defs.name[e.def]);
+    const auto& im = facts_.imports;
+    for (std::uint32_t i = 0; i < im.size(); ++i) {
+        const auto spec = facts_.str(im.spec[i]);
+        if (im.bound_count[i] == 0) { // `import p.*`
+            if (spec.ends_with(".*") && spec.substr(0, spec.size() - 2) == package) {
+                return;
+            }
+            continue;
+        }
+        const bool names_it = package.empty()
+                                  ? spec == name
+                                  : spec.size() == package.size() + 1 + name.size() &&
+                                        spec.starts_with(package) && spec[package.size()] == '.' &&
+                                        spec.ends_with(name);
+        for (auto k = im.first_bound[i]; names_it && k < im.first_bound[i] + im.bound_count[i];
+             ++k) {
+            if (facts_.str(im.bound_names[k]) == name) {
+                return;
+            }
+        }
+    }
+    o.demote(); // the class's member table alone: no import shows it to this call
 }
 
 } // namespace ulsp::analysis::resolve

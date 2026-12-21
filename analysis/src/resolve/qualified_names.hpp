@@ -90,6 +90,10 @@ private:
     FlatMap<std::uint64_t, std::uint32_t> project_usings_; // family << 32 | spec: how many
 };
 
+/// The namespace import `row` puts in scope in every file of its project (C# `global
+/// using Ext;`); empty for any other import, an alias's (`global using E = Ext;`) too.
+std::string_view project_namespace(const extract::FileFacts& facts, std::uint32_t row);
+
 /// Whether `def` is nested in a function or method body.
 bool nested_in_body(const extract::FileFacts& facts, std::uint32_t def);
 

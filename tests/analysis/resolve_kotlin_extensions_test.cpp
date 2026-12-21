@@ -90,6 +90,46 @@ TEST(KotlinExtensionMembers, AnImportedOrAliasedReceiverIsTheClassItNames) {
     }
 }
 
+// An extension is called only where it is visible (Kotlin: its own package, an
+// import of its name, a star import of its package): the class's member table
+// alone never proves it, whichever path types the value.
+TEST(KotlinExtensionMembers, CertainOnlyWhereTheCallSeesIt) {
+    const auto with = [](const std::string& imports) {
+        return Files{{"shop/Store.kt", kStore + "fun make(): Store = Store()\n"},
+                     {"ext/Ext.kt", "package ext\nimport shop.Store\nfun Store.shout() {}\n"},
+                     {"app/App.kt", "package app\nimport shop.Store\nimport shop.make\n" + imports +
+                                        "fun f(s: Store) { s.shout() }\n"
+                                        "fun g() { make().shout() }\n"}};
+    };
+    for (const auto* from : {"app/App.kt:f", "app/App.kt:g"}) {
+        for (const auto* seen : {"import ext.shout\n", "import ext.*\n"}) {
+            EXPECT_NE(calls(with(seen), from).find("-calls[resolved]-> ext/Ext.kt:Store.shout\n"),
+                      std::string::npos)
+                << from << " " << seen << calls(with(seen), from);
+        }
+        for (const auto* unseen : {"", "import ext.shout as loud\n", "import ext.other\n"}) {
+            const auto found = calls(with(unseen), from);
+            EXPECT_EQ(found.find("-calls[resolved]-> ext/"), std::string::npos)
+                << from << " " << unseen << found;
+            EXPECT_NE(found.find("-calls_candidate[heuristic of 1]-> ext/Ext.kt:Store.shout\n"),
+                      std::string::npos)
+                << from << " " << unseen << found;
+        }
+    }
+}
+
+// `import ext.foo as bar` names ext.foo `bar`; an unimported `fun Store.bar()` of
+// another package is no member the call sees.
+TEST(KotlinExtensionMembers, AnAliasDoesNotShowAnotherPackagesExtension) {
+    const Files files{{"shop/Store.kt", kStore},
+                      {"ext/Ext.kt", "package ext\nimport shop.Store\nfun Store.foo() {}\n"},
+                      {"other/Other.kt", "package other\nimport shop.Store\nfun Store.bar() {}\n"},
+                      {"app/App.kt", "package app\nimport shop.Store\nimport ext.foo as bar\n"
+                                     "fun f(s: Store) { s.bar() }\n"}};
+    const auto found = calls(files, "app/App.kt:f");
+    EXPECT_EQ(found.find("-calls[resolved]-> other/"), std::string::npos) << found;
+}
+
 // `fun Store.shout()` in package b is b.Store's: a.Store's value never proves it.
 TEST(KotlinExtensionMembers, AnotherClassOfTheSameNameDoesNotTakeIt) {
     const Files files{{"a/Store.kt", "package a\nclass Store\n"},

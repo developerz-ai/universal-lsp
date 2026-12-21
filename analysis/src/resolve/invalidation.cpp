@@ -45,9 +45,8 @@ namespace {
 std::vector<std::string_view> project_usings(const extract::FileFacts& facts) {
     std::vector<std::string_view> out;
     for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
-        if (facts.imports.project_wide[i] != 0) {
-            const auto spec = facts.str(facts.imports.spec[i]);
-            out.push_back(spec.starts_with("global::") ? spec.substr(8) : spec);
+        if (const auto space = project_namespace(facts, i); !space.empty()) {
+            out.push_back(space);
         }
     }
     std::ranges::sort(out);

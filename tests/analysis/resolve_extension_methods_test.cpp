@@ -5,10 +5,12 @@
 // otherwise each one the value may take is a candidate. A class of the same name
 // in another namespace never takes it, and a member of the same name is never
 // hidden by one in scope: both are candidates then, the arguments decide.
+#include "analysis/resolve/types.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <map>
 #include <string>
 
@@ -37,12 +39,20 @@ const std::string kExt = "using Shop;\nnamespace Ext {\n"
                          "}\n";
 const char* const kShout = "-calls[resolved]-> Ext/X.cs:Ext.X.Shout\n";
 
-/// App/App.cs: `F(Store s)` calls `s.Shout()`, with `head` before its namespace.
-Files app(const std::string& head, const std::string& ext = kExt) {
+/// App/App.cs: `F(Store s)` makes `call` (`s.Shout()`), with `head` before its namespace.
+Files app(const std::string& head, const std::string& ext = kExt,
+          const std::string& call = "s.Shout()") {
     return {
         {"Shop/Store.cs", kStore},
         {"Ext/X.cs", ext},
-        {"App/App.cs", head + "namespace App { class A { void F(Store s) { s.Shout(); } } }\n"}};
+        {"App/App.cs", head + "namespace App { class A { void F(Store s) { " + call + "; } } }\n"}};
+}
+
+/// The candidates the whole index examined.
+std::uint64_t examined(const Files& files) {
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g, files);
+    return g.resolver().stats().candidates_examined;
 }
 
 TEST(CSharpExtensionMethods, OneDefinitionMarkedWithItsReceiver) {
@@ -88,9 +98,46 @@ TEST(CSharpExtensionMethods, CertainInItsOwnNamespaceAndWhereAGlobalUsingNamesIt
                        {"Ext/App.cs", "using Shop;\nnamespace Ext.Inner {\n"
                                       "  class A { void F(Store s) { s.Shout(); } } }\n"}};
     EXPECT_EQ(calls(within, "Ext/App.cs:Ext.Inner.A.F"), kShout);
+}
+
+// A `global using` holds in every file of its project, and nothing read here says
+// which project a file is of: one in another project may be what puts it in scope.
+// A candidate then; an alias (`global using E = Ext;`) imports no extension at all.
+TEST(CSharpExtensionMethods, AGlobalUsingIsNoProofOfScope) {
     auto global = app("using Shop;\n");
     global.emplace("GlobalUsings.cs", "global using Ext;\n");
-    EXPECT_EQ(calls(global, "App/App.cs:App.A.F"), kShout);
+    EXPECT_EQ(calls(global, "App/App.cs:App.A.F"),
+              "-calls_candidate[heuristic of 1]-> Ext/X.cs:Ext.X.Shout\n");
+    // Beside a member it may be what an overload means: neither is certain.
+    global["Shop/Store.cs"] =
+        "namespace Shop { public class Store { public void Shout(int n) {} } }\n";
+    EXPECT_EQ(calls(global, "App/App.cs:App.A.F").find("-calls["), std::string::npos)
+        << calls(global, "App/App.cs:App.A.F");
+    // `s.Shout(1)`: the member applies; only an extension in scope could stand beside it.
+    auto alias = app("using Shop;\n", kExt, "s.Shout(1)");
+    alias.emplace("GlobalUsings.cs", "global using E = Ext;\n");
+    alias["Shop/Store.cs"] = global["Shop/Store.cs"];
+    EXPECT_EQ(calls(alias, "App/App.cs:App.A.F"),
+              "-calls[resolved]-> Shop/Store.cs:Shop.Store.Shout\n");
+}
+
+// A global using turned into an alias of the same namespace (or back) takes it out
+// of scope: the call resolves again, as a fresh index would.
+TEST(CSharpExtensionMethods, AGlobalUsingMadeAnAliasResolvesTheCallAgain) {
+    auto files = app("using Shop;\n", kExt, "s.Shout(1)");
+    files["Shop/Store.cs"] =
+        "namespace Shop { public class Store { public void Shout(int n) {} } }\n";
+    files.emplace("GlobalUsings.cs", "global using Ext;\n");
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g, files);
+    for (const auto* text : {"global using E = Ext;\n", "global using Ext;\n"}) {
+        files["GlobalUsings.cs"] = text;
+        test::feed(g, "GlobalUsings.cs", text);
+        g.settle();
+        CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
+        test::load(fresh, files);
+        EXPECT_EQ(g.dump_edges(), fresh.dump_edges()) << text;
+    }
 }
 
 // Not shown to the call by anything read here: what it may mean, not what it does.
@@ -157,13 +204,78 @@ TEST(CSharpExtensionMethods, ARealMemberIsNeverHidden) {
         EXPECT_NE(found.find("-calls_candidate[heuristic of 2]-> Ext/X.cs:Ext.X.Shout\n"),
                   std::string::npos)
             << store << found;
-        auto out_of_scope = app("using Shop;\n");
+        // `s.Shout()` binds no `Shout(int)`: the control passes the argument.
+        auto out_of_scope = app("using Shop;\n", kExt, "s.Shout(1)");
         out_of_scope["Shop/Store.cs"] = store;
         const auto member = calls(out_of_scope, "App/App.cs:App.A.F");
         EXPECT_EQ(member.find("Ext/X.cs"), std::string::npos) << store << member;
         EXPECT_NE(member.find("-calls[resolved]-> Shop/Store.cs:Shop."), std::string::npos)
             << store << member;
     }
+}
+
+// C# binds only an extension method the call may access: a private one (a class
+// member's default) is its class's own, called from inside it alone.
+TEST(CSharpExtensionMethods, AnInaccessibleOneIsNeverCertain) {
+    const auto ext = [](const std::string& modifiers, const std::string& more = "") {
+        return "using Shop;\nnamespace Ext {\n  public static class X { " + modifiers +
+               " void Shout(this Store s) {}" + more + " }\n}\n";
+    };
+    for (const auto* modifiers : {"private static", "static", "private protected static"}) {
+        EXPECT_EQ(calls(app("using Shop;\nusing Ext;\n", ext(modifiers)), "App/App.cs:App.A.F"),
+                  "-calls_candidate[heuristic of 1]-> Ext/X.cs:Ext.X.Shout\n")
+            << modifiers;
+    }
+    EXPECT_EQ(calls(app("using Shop;\nusing Ext;\n", ext("internal static")), "App/App.cs:App.A.F"),
+              kShout);
+    const Files inside{{"Shop/Store.cs", kStore},
+                       {"Ext/X.cs", ext("static", " static void G(Store s) { s.Shout(); }")}};
+    EXPECT_EQ(calls(inside, "Ext/X.cs:Ext.X.G"), kShout);
+}
+
+// Past the cap the scan has not seen every extension: one in scope may be among
+// those left, so no answer is certain, the member's included.
+TEST(CSharpExtensionMethods, PastTheCapNothingIsCertain) {
+    auto files = app("using Shop;\nusing Ext;\n");
+    files["Shop/Store.cs"] =
+        "namespace Shop { public class Store { public void Shout(int n) {} } }\n";
+    for (std::uint32_t i = 0; i <= resolve::kCandidateCap; ++i) {
+        const auto space = "Dist" + std::to_string(i);
+        files.emplace(space + "/X.cs", "using Shop;\nnamespace " + space +
+                                           " { public static class Y { public static void "
+                                           "Shout(this Store s) {} } }\n");
+    }
+    const auto found = calls(files, "App/App.cs:App.A.F");
+    EXPECT_EQ(found.find("-calls["), std::string::npos) << found;
+}
+
+// One call examines at most a cap's worth of extensions, however many share its name.
+TEST(CSharpExtensionMethods, OneCallExaminesABoundedNumber) {
+    std::string many = "namespace Ext { public static class X {\n";
+    for (int i = 0; i < 400; ++i) {
+        many += "  public static void Shout<T>(this T s, int a" + std::to_string(i) + ") {}\n";
+    }
+    many += "} }\n";
+    const auto with = examined(app("using Shop;\nusing Ext;\n", many));
+    const auto without = examined(app("using Shop;\nusing Ext;\n", many, "s.Get()"));
+    EXPECT_LT(with - without, 4U * (resolve::kCandidateCap + 1)) << with << " vs " << without;
+}
+
+// `using T = ...;` holds in the namespace it is written in: each extension's `this T`
+// is the class its own namespace's alias names.
+TEST(CSharpExtensionMethods, AnAliasIsTheOneOfItsOwnNamespace) {
+    const Files files{
+        {"Shapes/Shapes.cs",
+         "namespace Shapes { public class Circle {} public class Square {} }\n"},
+        {"Ext/X.cs", "namespace A { using T = Shapes.Circle;\n"
+                     "  public static class X { public static void Shout(this T s) {} } }\n"
+                     "namespace B { using T = Shapes.Square;\n"
+                     "  public static class Y { public static void Shout(this T s) {} } }\n"},
+        {"App/App.cs",
+         "using Shapes;\nusing A;\nusing B;\nnamespace App { class C {\n"
+         "  void F(Circle c) { c.Shout(); }\n  void G(Square q) { q.Shout(); } } }\n"}};
+    EXPECT_EQ(calls(files, "App/App.cs:App.C.F"), "-calls[resolved]-> Ext/X.cs:A.X.Shout\n");
+    EXPECT_EQ(calls(files, "App/App.cs:App.C.G"), "-calls[resolved]-> Ext/X.cs:B.Y.Shout\n");
 }
 
 TEST(CSharpExtensionMethods, AStaticCallStaysOnTheClass) {
@@ -211,6 +323,7 @@ TEST(CSharpExtensionMethods, ASaveElsewhereResolvesTheCallAgain) {
     save("Ext/X.cs", "using Shop;\nnamespace Ext {\n"
                      "  public static class X { public static void Shout(Store s) {} }\n}\n");
     save("Ext/X.cs", kExt);
+    save("App/App.cs", "using Shop;\nusing Ext;\n" + files["App/App.cs"].substr(12));
     EXPECT_EQ(calls(files, "App/App.cs:App.A.F"), kShout);
 }
 

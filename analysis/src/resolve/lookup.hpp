@@ -282,9 +282,14 @@ private:
     Outcome csharp_extensions(Outcome members, SymRef cls, graph::Provenance certain,
                               std::string_view name, extract::RefContext context,
                               std::uint32_t enclosing);
-    /// C#: extension `e`'s namespace is in scope at `enclosing` (around it, a using, a
-    /// global using).
-    bool csharp_in_scope(SymRef e, std::uint32_t enclosing);
+    enum class InScope : std::uint8_t { no, maybe, yes };
+    /// C#: extension `e` may be called at `enclosing`: accessible there, its namespace
+    /// around it or under a using (yes), or named by a global using of some project
+    /// (maybe).
+    InScope csharp_in_scope(SymRef e, std::uint32_t enclosing);
+    /// Kotlin: a certain top-level extension no import or package shows to this file
+    /// (found through its receiver's member table) becomes a candidate.
+    void kotlin_unseen_extension(Outcome& o);
     /// The bindings of `name` in the scopes around `enclosing`.
     std::vector<std::uint32_t> bindings_around(Sid name, std::uint32_t enclosing) const;
 

@@ -31,7 +31,8 @@ constexpr Tri tri_not(Tri a) noexcept {
     return a == Tri::yes ? Tri::no : a == Tri::no ? Tri::yes : Tri::maybe;
 }
 
-/// `<Compile Include=... Exclude=...>`, `<Compile Remove=...>`, `<Using Include=...>`.
+/// `<Compile Include=... Exclude=...>`, `<Compile Remove=...>`, `<Using Include=...>`,
+/// `<ProjectReference Include=...>`.
 struct ItemOp {
     bool remove = false;
     /// The Include (or Remove) list split at ';', trimmed, `\` written as `/`.
@@ -41,6 +42,9 @@ struct ItemOp {
     bool certain = true;
     /// No property, item or metadata reference in it: what it names is known.
     bool evaluable = true;
+    /// Acts after every evaluated item, in any document: a target's (it runs at build
+    /// time), an item definition's (it holds for every item of the type).
+    bool late = false;
 };
 
 struct PropertySet {
@@ -56,9 +60,14 @@ struct MsBuildDoc {
     bool opaque = false;
     std::vector<PropertySet> properties;
     std::vector<ItemOp> compile;
-    /// Using items that put a namespace in scope: an alias's are left out, a static
-    /// one's (not modelled) is an op that is not evaluable.
+    /// Using items that put a namespace in scope: an alias's are left out, one whose
+    /// Alias is not known is not certain, a static one's (not modelled, or not known
+    /// to be static) is not evaluable; an Update that may set either is an uncertain
+    /// Remove of what it names, an item definition that may an unevaluable one.
     std::vector<ItemOp> usings;
+    /// ProjectReference items that reference the project's assembly: one that may not
+    /// (ReferenceOutputAssembly, Aliases set) is not certain, as a Using's above.
+    std::vector<ItemOp> references;
 };
 
 /// No property, item or metadata reference (or property function) in `s`: it means
@@ -73,8 +82,9 @@ MsBuildDoc read_msbuild(const XmlElement& project);
 
 /// Whether workspace-relative `path` matches the MSBuild glob `pattern`
 /// (workspace-relative, `/`-separated; `*`, `?` and `**` as a whole segment):
-/// maybe when it matches in another case only (Windows matches it, Linux does not)
-/// or the pattern is not one this reads.
+/// maybe when it matches in another case only (Windows matches it, Linux does not),
+/// the pattern is not one this reads, or past its leading fixed segments it or the
+/// path is longer than a fixed budget of segments (the match's cost is bounded).
 Tri glob_matches(std::string_view pattern, std::string_view path);
 
 } // namespace ulsp::analysis::resolve

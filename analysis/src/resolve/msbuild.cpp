@@ -1,7 +1,9 @@
 #include "msbuild.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <span>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -26,6 +28,63 @@ void add_sdks(MsBuildDoc& doc, std::string_view list) {
     }
 }
 
+/// An item's metadata, written as an attribute or a child element (the last wins).
+struct Metadata {
+    bool present = false;
+    bool known = true; // no condition on it, no reference in it
+    std::string value;
+};
+
+Metadata metadata(const XmlElement& item, std::string_view name) {
+    Metadata m;
+    if (item.has_attr(name)) {
+        m = {.present = true, .known = true, .value = std::string(trim(item.attr(name)))};
+        m.known = msbuild_literal(m.value);
+    }
+    for (const auto& c : item.children) {
+        if (same_name(c.name, name)) {
+            m = {.present = true, .known = true, .value = std::string(trim(c.text))};
+            // A conditional one may or may not replace the value before it.
+            m.known = !c.has_attr("Condition") && msbuild_literal(m.value);
+        }
+    }
+    return m;
+}
+
+/// The metadata that decides what a Using or ProjectReference item does: Alias and
+/// Static (`global using A = N;`, `global using static N.C;`), ReferenceOutputAssembly
+/// and Aliases (an assembly not referenced, or under an extern alias).
+constexpr std::array<std::string_view, 2> kUsingShape = {"Alias", "Static"};
+constexpr std::array<std::string_view, 2> kReferenceShape = {"ReferenceOutputAssembly", "Aliases"};
+
+/// Whether `item` (a Using or a ProjectReference) does what is modelled: puts its
+/// namespace in scope, references its project's assembly. no for an alias or a
+/// reference that is no assembly reference; maybe when its metadata is not known.
+Tri plain(const XmlElement& item, bool is_using) {
+    if (is_using) {
+        const auto alias = metadata(item, "Alias");
+        if (alias.present && alias.known && !alias.value.empty()) {
+            return Tri::no; // binds a name, brings no extension
+        }
+        return alias.present && !alias.known ? Tri::maybe : Tri::yes;
+    }
+    const auto out = metadata(item, "ReferenceOutputAssembly");
+    if (out.present && out.known && same_name(out.value, "false")) {
+        return Tri::no; // a build order, not a reference
+    }
+    const auto aliases = metadata(item, "Aliases");
+    return (out.present && !out.known) ||
+                   (aliases.present &&
+                    !(aliases.known && (aliases.value.empty() || aliases.value == "global")))
+               ? Tri::maybe
+               : Tri::yes;
+}
+
+bool shapes(const XmlElement& item, bool is_using) {
+    return std::ranges::any_of(is_using ? kUsingShape : kReferenceShape,
+                               [&](std::string_view m) { return metadata(item, m).present; });
+}
+
 class DocReader {
 public:
     explicit DocReader(MsBuildDoc& doc) : doc_(doc) {}
@@ -43,6 +102,10 @@ public:
             } else if (same_name(c.name, "ItemGroup")) {
                 for (const auto& item : c.children) {
                     this->item(item, here && !item.has_attr("Condition"), in_target);
+                }
+            } else if (same_name(c.name, "ItemDefinitionGroup")) {
+                for (const auto& d : c.children) {
+                    definition(d);
                 }
             } else if (same_name(c.name, "Choose")) {
                 for (const auto& branch : c.children) {
@@ -73,33 +136,69 @@ private:
         }
     }
 
+    /// The operations of items called `name`; null for an item type not read.
+    std::vector<ItemOp>* ops(std::string_view name) {
+        return same_name(name, "Compile")            ? &doc_.compile
+               : same_name(name, "Using")            ? &doc_.usings
+               : same_name(name, "ProjectReference") ? &doc_.references
+                                                     : nullptr;
+    }
+
+    /// `<ItemDefinitionGroup><Using><Alias>`: a default for every item of the type,
+    /// wherever it is written: what any of them does is not known.
+    void definition(const XmlElement& d) {
+        auto* into = ops(d.name);
+        if (into != nullptr && into != &doc_.compile && shapes(d, into == &doc_.usings)) {
+            ItemOp op;
+            op.remove = true;
+            op.certain = false;
+            op.evaluable = false;
+            op.late = true;
+            into->push_back(std::move(op));
+        }
+    }
+
     void item(const XmlElement& item, bool certain, bool in_target) {
-        const bool compile = same_name(item.name, "Compile");
-        if (!compile && !same_name(item.name, "Using")) {
+        auto* into = ops(item.name);
+        if (into == nullptr) {
             return;
         }
+        const bool is_using = into == &doc_.usings;
         ItemOp op;
-        op.remove = item.has_attr("Remove") && !item.has_attr("Include");
-        const auto list = op.remove ? item.attr("Remove") : item.attr("Include");
-        if (!op.remove && !item.has_attr("Include")) {
-            return; // Update: changes metadata, not which items there are
+        op.late = in_target;
+        // A target adds or removes whatever it likes once it runs.
+        op.certain = certain && !in_target;
+        if (!item.has_attr("Include") && !item.has_attr("Remove")) {
+            // Update: changes metadata, not which items there are, but a Using's or a
+            // ProjectReference's may change what the item does.
+            if (into == &doc_.compile || !item.has_attr("Update") || !shapes(item, is_using)) {
+                return;
+            }
+            op.remove = true;
+            op.certain = false;
+            op.values = msbuild_list(item.attr("Update"));
+            op.evaluable = !in_target && msbuild_literal(item.attr("Update"));
+            into->push_back(std::move(op));
+            return;
         }
+        op.remove = !item.has_attr("Include");
+        const auto list = op.remove ? item.attr("Remove") : item.attr("Include");
         op.values = msbuild_list(list);
         op.excludes = msbuild_list(item.attr("Exclude"));
-        op.certain = certain && !in_target;
-        // A target adds or removes whatever it likes once it runs.
         op.evaluable = !in_target && msbuild_literal(list) && msbuild_literal(item.attr("Exclude"));
-        if (compile) {
-            doc_.compile.push_back(std::move(op));
-            return;
+        if (!op.remove && into != &doc_.compile) {
+            const auto does = plain(item, is_using);
+            if (does == Tri::no) {
+                return;
+            }
+            op.certain = op.certain && does == Tri::yes;
+            // `global using static N.C;`: C's extensions, of N or not: not modelled.
+            const auto stat = metadata(item, "Static");
+            if (is_using && stat.present && (!stat.known || same_name(stat.value, "true"))) {
+                op.evaluable = false;
+            }
         }
-        if (item.has_attr("Alias")) {
-            return; // `global using X = N;`: binds a name, brings no extension
-        }
-        if (!item.attr("Static").empty() && !same_name(item.attr("Static"), "false")) {
-            op.evaluable = false; // `global using static N.C;`: not modelled
-        }
-        doc_.usings.push_back(std::move(op));
+        into->push_back(std::move(op));
     }
 
     MsBuildDoc& doc_;
@@ -146,10 +245,12 @@ bool segment_matches(std::string_view pattern, std::string_view text, bool any_c
     return p == pattern.size();
 }
 
+/// `**` against what it may stand for: memoised, so a pattern of P segments against
+/// a path of D costs (P + 1) * (D + 1) steps at most, both within kSegmentBudget.
 class GlobMatch {
 public:
-    GlobMatch(const std::vector<std::string_view>& pattern,
-              const std::vector<std::string_view>& path, bool any_case)
+    GlobMatch(std::span<const std::string_view> pattern, std::span<const std::string_view> path,
+              bool any_case)
         : pattern_(pattern), path_(path), any_case_(any_case),
           memo_((pattern.size() + 1) * (path.size() + 1), 0) {}
 
@@ -173,11 +274,15 @@ private:
                at(p + 1, s + 1);
     }
 
-    const std::vector<std::string_view>& pattern_;
-    const std::vector<std::string_view>& path_;
+    std::span<const std::string_view> pattern_;
+    std::span<const std::string_view> path_;
     bool any_case_;
     std::vector<std::uint8_t> memo_; // 0 unknown, 1 match, 2 none
 };
+
+/// Past the leading fixed segments, the most a pattern or a path may have: bounds the
+/// memo and the recursion of GlobMatch; more answers maybe.
+constexpr std::size_t kSegmentBudget = 128;
 
 } // namespace
 
@@ -220,10 +325,32 @@ Tri glob_matches(std::string_view pattern, std::string_view path) {
         return Tri::maybe;
     }
     const auto text = segments(path);
-    if (GlobMatch(pat, text, false).at(0, 0)) {
+    // The segments before the first `**` match one to one: decided before any memo.
+    std::size_t k = 0;
+    bool exact = true; // so far, in the same case
+    for (; k < pat.size() && pat[k] != "**"; ++k) {
+        if (k == text.size()) {
+            return Tri::no;
+        }
+        if (!segment_matches(pat[k], text[k], false)) {
+            if (!segment_matches(pat[k], text[k], true)) {
+                return Tri::no;
+            }
+            exact = false;
+        }
+    }
+    if (k == pat.size()) {
+        return k != text.size() ? Tri::no : exact ? Tri::yes : Tri::maybe;
+    }
+    const auto rest = std::span(pat).subspan(k);
+    const auto under = std::span(text).subspan(k);
+    if (rest.size() > kSegmentBudget || under.size() > kSegmentBudget) {
+        return Tri::maybe;
+    }
+    if (exact && GlobMatch(rest, under, false).at(0, 0)) {
         return Tri::yes;
     }
-    return GlobMatch(pat, text, true).at(0, 0) ? Tri::maybe : Tri::no;
+    return GlobMatch(rest, under, true).at(0, 0) ? Tri::maybe : Tri::no;
 }
 
 } // namespace ulsp::analysis::resolve

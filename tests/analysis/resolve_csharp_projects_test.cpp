@@ -35,6 +35,10 @@ std::string calls(const Files& files, const std::string& from) {
 }
 
 const char* const kSdk = "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n";
+/// A project that references Lib's: what Lib declares public is seen in it.
+const char* const kSeesLib = "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>"
+                             "<ProjectReference Include=\"..\\Lib\\Lib.csproj\" />"
+                             "</ItemGroup></Project>\n";
 const char* const kCertain = "-calls[resolved]-> Lib/Ext/X.cs:Ext.X.Shout\n";
 const char* const kCandidate = "-calls_candidate[heuristic of 1]-> Lib/Ext/X.cs:Ext.X.Shout\n";
 
@@ -42,7 +46,7 @@ std::string caller(const std::string& space) {
     return "using Shop;\nnamespace " + space + " { class A { void F(Store s) { s.Shout(); } } }\n";
 }
 
-/// Lib/ holds Store and the extension; A/ and B/ are two more projects.
+/// Lib/ holds Store and the extension; A/ and B/ are two more projects, both referencing Lib.
 Files two_projects() {
     return {
         {"Lib/Lib.csproj", kSdk},
@@ -50,10 +54,10 @@ Files two_projects() {
         {"Lib/Ext/X.cs",
          "using Shop;\nnamespace Ext {\n"
          "  public static class X { public static void Shout(this Store s) {} }\n}\n"},
-        {"A/A.csproj", kSdk},
+        {"A/A.csproj", kSeesLib},
         {"A/GlobalUsings.cs", "global using Ext;\n"},
         {"A/App.cs", caller("AppA")},
-        {"B/B.csproj", kSdk},
+        {"B/B.csproj", kSeesLib},
         {"B/App.cs", caller("AppB")}};
 }
 
@@ -97,6 +101,7 @@ TEST(CSharpProjectScope, ANestedProjectIsCompiledByTheOuterUnlessRemoved) {
     // A compiles A/Inner/App.cs too (with the using), Inner (without): it depends.
     EXPECT_EQ(calls(files, "A/Inner/App.cs:Inner.A.F"), kCandidate);
     files["A/A.csproj"] = "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>"
+                          "<ProjectReference Include=\"../Lib/Lib.csproj\" />"
                           "<Compile Remove=\"Inner/**\" /></ItemGroup></Project>\n";
     EXPECT_EQ(calls(files, "A/Inner/App.cs:Inner.A.F"), kCandidate) << "Inner's alone: no using";
     EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCertain);
@@ -116,6 +121,7 @@ TEST(CSharpProjectScope, AUsingItemOrImplicitUsingsOfTheProject) {
     auto files = two_projects();
     files.erase("A/GlobalUsings.cs");
     files["B/B.csproj"] = "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>"
+                          "<ProjectReference Include=\"../Lib/Lib.csproj\" />"
                           "<Using Include=\"Ext\" /></ItemGroup></Project>\n";
     EXPECT_EQ(calls(files, "B/App.cs:AppB.A.F"), kCertain);
     EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCandidate);
@@ -125,7 +131,9 @@ TEST(CSharpProjectScope, AUsingItemOrImplicitUsingsOfTheProject) {
         "  public static class X { public static void Shout(this Store s) {} }\n"
         "}\n";
     files["A/A.csproj"] = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup>"
-                          "<ImplicitUsings>enable</ImplicitUsings></PropertyGroup></Project>\n";
+                          "<ImplicitUsings>enable</ImplicitUsings></PropertyGroup><ItemGroup>"
+                          "<ProjectReference Include=\"../Lib/Lib.csproj\" /></ItemGroup>"
+                          "</Project>\n";
     EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"),
               "-calls[resolved]-> Lib/Ext/X.cs:System.Linq.X.Shout\n");
     EXPECT_EQ(calls(files, "B/App.cs:AppB.A.F"),
@@ -139,6 +147,54 @@ TEST(CSharpProjectScope, AProjectFileThatImportsMoreKeepsACandidate) {
     EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCandidate);
     EXPECT_EQ(calls(files, "B/App.cs:AppB.A.F"), kCandidate)
         << "what A imports may compile B's files too";
+}
+
+// C# sees another project's declarations only through a reference to it: one in
+// scope by its namespace but declared in a project the caller's does not reference
+// (or references in a way not modelled) is a candidate, never certain.
+TEST(CSharpProjectScope, AnExtensionInAProjectNotReferencedIsACandidate) {
+    auto files = two_projects();
+    files["A/A.csproj"] = kSdk;
+    EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCandidate) << "a global using, no reference";
+    files["A/App.cs"] = "using Ext;\n" + caller("AppA");
+    EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCandidate) << "a using, no reference";
+    files["A/A.csproj"] = "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>"
+                          "<ProjectReference Include=\"../Lib/Lib.csproj\""
+                          " ReferenceOutputAssembly=\"false\" /></ItemGroup></Project>\n";
+    EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCandidate) << "a build order, no reference";
+    files["A/A.csproj"] = kSeesLib;
+    EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCertain);
+    files["Lib/Ext/X.cs"] =
+        "using Shop;\nnamespace Ext {\n"
+        "  internal static class X { internal static void Shout(this Store s) {} }\n}\n";
+    EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCandidate)
+        << "internal: another assembly sees it only through InternalsVisibleTo";
+    files.emplace("Lib/Use.cs", "using Ext;\n" + caller("InLib"));
+    EXPECT_EQ(calls(files, "Lib/Use.cs:InLib.A.F"), kCertain) << "its own project's";
+}
+
+// Every call to an extension asks once per file and namespace whether a global
+// using holds: N calls under N holders in another project are not N * N checks.
+TEST(CSharpProjectScope, TheScopeOfAGlobalUsingIsAskedOncePerFile) {
+    const auto examined = [](std::size_t calls_made) {
+        auto files = two_projects();
+        files.erase("A/GlobalUsings.cs");
+        for (std::size_t i = 0; i < 40; ++i) {
+            files.emplace("B/G" + std::to_string(i) + ".cs", "global using Ext;\n");
+        }
+        std::string body;
+        for (std::size_t i = 0; i < calls_made; ++i) {
+            body += "s.Shout(); ";
+        }
+        files["A/App.cs"] =
+            "using Shop;\nnamespace AppA { class A { void F(Store s) { " + body + "} } }\n";
+        CodeGraph g{parse::LanguageRegistry::builtin()};
+        test::load(g, files);
+        return g.resolver().stats().candidates_examined;
+    };
+    const auto one = examined(1);
+    const auto many = examined(41);
+    EXPECT_LT(many - one, 40U * 40U / 4) << one << " then " << many;
 }
 
 // A project file added, changed or removed answers as a fresh index of the same
@@ -164,8 +220,8 @@ TEST(CSharpProjectScope, AChangedProjectFileChangesTheAnswer) {
     files.erase("A/A.csproj");
     EXPECT_EQ(calls_in(g, "A/App.cs:AppA.A.F"), kCandidate);
     same_as_fresh("removed");
-    files.emplace("A/A.csproj", kSdk);
-    test::feed(g, "A/A.csproj", kSdk);
+    files.emplace("A/A.csproj", kSeesLib);
+    test::feed(g, "A/A.csproj", kSeesLib);
     g.settle();
     EXPECT_EQ(calls_in(g, "A/App.cs:AppA.A.F"), kCertain);
     same_as_fresh("added");

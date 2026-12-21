@@ -62,7 +62,7 @@ TEST(CSharpProjects, KnowsItsDocuments) {
 }
 
 TEST(CSharpProjects, AnSdkProjectCompilesEveryCsFileUnderItsDirectory) {
-    const auto p = with({{"A/A.csproj", sdk("")}});
+    auto p = with({{"A/A.csproj", sdk("")}});
     EXPECT_EQ(p.member("A/A.csproj", "A/App.cs"), Tri::yes);
     EXPECT_EQ(p.member("A/A.csproj", "A/deep/er/App.cs"), Tri::yes);
     EXPECT_EQ(p.member("A/A.csproj", "A/bin/Debug/x.cs"), Tri::no);
@@ -85,13 +85,13 @@ TEST(CSharpProjects, ANestedProjectsFilesAreTheOuterOnesToo) {
 }
 
 TEST(CSharpProjects, CompileItemsIncludeAndRemoveInOrder) {
-    const auto p = with({{"A/A.csproj", sdk("<PropertyGroup><EnableDefaultCompileItems>false"
-                                            "</EnableDefaultCompileItems></PropertyGroup>\n"
-                                            "<ItemGroup>\n"
-                                            "  <Compile Include=\"src/**/*.cs;../Shared/Link.cs\""
-                                            " Exclude=\"src/gen/*.cs\" />\n"
-                                            "  <Compile Remove=\"src/Old?.cs\" />\n"
-                                            "</ItemGroup>")}});
+    auto p = with({{"A/A.csproj", sdk("<PropertyGroup><EnableDefaultCompileItems>false"
+                                      "</EnableDefaultCompileItems></PropertyGroup>\n"
+                                      "<ItemGroup>\n"
+                                      "  <Compile Include=\"src/**/*.cs;../Shared/Link.cs\""
+                                      " Exclude=\"src/gen/*.cs\" />\n"
+                                      "  <Compile Remove=\"src/Old?.cs\" />\n"
+                                      "</ItemGroup>")}});
     EXPECT_EQ(p.member("A/A.csproj", "A/App.cs"), Tri::no) << "defaults off";
     EXPECT_EQ(p.member("A/A.csproj", "A/src/x/App.cs"), Tri::yes);
     EXPECT_EQ(p.member("A/A.csproj", "A/src/App.cs"), Tri::yes) << "** matches no folder too";
@@ -104,7 +104,7 @@ TEST(CSharpProjects, CompileItemsIncludeAndRemoveInOrder) {
 }
 
 TEST(CSharpProjects, WhatItCannotEvaluateIsUnknown) {
-    const auto p = with({
+    auto p = with({
         {"C/C.csproj", sdk("<ItemGroup Condition=\"'$(X)'=='1'\">"
                            "<Compile Remove=\"Gen/**\" /></ItemGroup>")},
         {"P/P.csproj", sdk("<ItemGroup><Compile Remove=\"$(Out)/**\" /></ItemGroup>")},
@@ -125,14 +125,124 @@ TEST(CSharpProjects, WhatItCannotEvaluateIsUnknown) {
     EXPECT_EQ(p.member("N/N.csproj", "N/b.cs"), Tri::no);
 }
 
+TEST(CSharpProjects, ARelocatedOutputFolderIsNoLongerExcluded) {
+    // DefaultItemExcludes holds $(BaseOutputPath)/** and $(BaseIntermediateOutputPath)/**:
+    // moved, the project's bin/ and obj/ are globbed like any folder.
+    auto p = with({{"D/D.csproj", sdk("<PropertyGroup><BaseOutputPath>out/</BaseOutputPath>"
+                                      "<BaseIntermediateOutputPath>o/"
+                                      "</BaseIntermediateOutputPath></PropertyGroup>")},
+                   {"E/E.csproj", sdk("<PropertyGroup><BaseOutputPath>out/</BaseOutputPath>"
+                                      "</PropertyGroup>")}});
+    EXPECT_EQ(p.member("D/D.csproj", "D/bin/GlobalUsings.cs"), Tri::maybe);
+    EXPECT_EQ(p.member("D/D.csproj", "D/obj/GlobalUsings.cs"), Tri::maybe);
+    EXPECT_EQ(p.member("E/E.csproj", "E/bin/GlobalUsings.cs"), Tri::maybe);
+    EXPECT_EQ(p.member("E/E.csproj", "E/obj/GlobalUsings.cs"), Tri::no) << "obj/ not moved";
+}
+
+TEST(CSharpProjects, ATargetActsAfterEveryEvaluatedItem) {
+    // A target runs at build time: an include later in the document does not undo it.
+    auto p =
+        with({{"A/A.csproj", sdk("<Target Name=\"X\" BeforeTargets=\"CoreCompile\"><ItemGroup>"
+                                 "<Compile Remove=\"GlobalUsings.cs\" /><Using Remove=\"Ext\" />"
+                                 "</ItemGroup></Target>\n"
+                                 "<ItemGroup><Compile Include=\"GlobalUsings.cs\" />"
+                                 "<Using Include=\"Ext\" /></ItemGroup>")}});
+    EXPECT_EQ(p.member("A/A.csproj", "A/GlobalUsings.cs"), Tri::maybe);
+    EXPECT_EQ(p.scope("A/App.cs", "Ext", {}), Tri::maybe);
+}
+
+TEST(CSharpProjects, TheImportSwitchesOfTheDirectoryBuildFiles) {
+    // One workspace per project: a Directory.Build file of unknown content may compile
+    // any file, the other projects' too.
+    const auto scope_with = [](const std::string& project, std::string_view space) {
+        auto p = with({{"Directory.Build.targets",
+                        "<Project><ItemGroup><Using Include=\"Ext\" /></ItemGroup></Project>"},
+                       {"Directory.Build.props",
+                        "<Project><ItemGroup><Using Include=\"Props\" /></ItemGroup></Project>"},
+                       {"A/A.csproj", project}});
+        return p.scope("A/App.cs", space, {});
+    };
+    const auto set = [](const std::string& name, const std::string& value) {
+        return sdk("<PropertyGroup><" + name + ">" + value + "</" + name + "></PropertyGroup>");
+    };
+    EXPECT_EQ(scope_with(sdk(""), "Ext"), Tri::yes);
+    EXPECT_EQ(scope_with(sdk(""), "Props"), Tri::yes);
+    EXPECT_EQ(scope_with(set("ImportDirectoryBuildTargets", "false"), "Ext"), Tri::no)
+        << "not imported";
+    EXPECT_EQ(scope_with(set("ImportDirectoryBuildTargets", "false"), "Props"), Tri::yes);
+    EXPECT_EQ(scope_with(set("ImportDirectoryBuildTargets", "$(X)"), "Ext"), Tri::maybe)
+        << "a computed switch";
+    EXPECT_EQ(scope_with(set("ImportDirectoryBuildTargets", "True"), "Ext"), Tri::yes)
+        << "MSBuild compares in any case";
+    EXPECT_EQ(scope_with(set("DirectoryBuildTargetsPath", "x.targets"), "Ext"), Tri::maybe)
+        << "another file is imported";
+    EXPECT_EQ(scope_with(set("ImportDirectoryBuildProps", "false"), "Props"), Tri::maybe)
+        << "read only where Sdk.props is imported after it";
+    const auto none = "<Project><ItemGroup><Compile Include=\"App.cs\" /></ItemGroup></Project>";
+    EXPECT_EQ(scope_with(none, "Ext"), Tri::no) << "no SDK: nothing imports either file";
+    EXPECT_EQ(scope_with(none, "Props"), Tri::no);
+}
+
+TEST(CSharpProjects, UsingItemMetadataAndExclusions) {
+    auto p = with({
+        {"A/A.csproj",
+         sdk("<ItemGroup>"
+             "<Using Include=\"Ext;More\" Exclude=\"Ext\" />"
+             "<Using Include=\"Al\"><Alias>X</Alias></Using>"
+             "<Using Include=\"NoSt\"><Static>false</Static></Using>"
+             "<Using Include=\"Cond\"><Alias Condition=\"'$(X)'=='1'\">X</Alias></Using>"
+             "<Using Include=\"Computed\" Alias=\"$(A)\" />"
+             "<Using Include=\"Plain\" Alias=\"\" />"
+             "<Using Include=\"Up\" /><Using Update=\"Up\" Alias=\"U\" />"
+             "</ItemGroup>")},
+        {"W/W.csproj", sdk("<ItemGroup><Using Include=\"Ex*\" /></ItemGroup>")},
+        {"S/S.csproj", sdk("<ItemGroup><Using Include=\"St.C\"><Static>true</Static></Using>"
+                           "</ItemGroup>")},
+        {"D/D.csproj",
+         sdk("<ItemDefinitionGroup><Using><Alias>X</Alias></Using>"
+             "</ItemDefinitionGroup><ItemGroup><Using Include=\"Ext\" /></ItemGroup>")},
+    });
+    EXPECT_EQ(p.scope("A/App.cs", "Ext", {}), Tri::no) << "excluded";
+    EXPECT_EQ(p.scope("A/App.cs", "More", {}), Tri::yes);
+    EXPECT_EQ(p.scope("A/App.cs", "Al", {}), Tri::no) << "an alias, as a child element";
+    EXPECT_EQ(p.scope("S/App.cs", "St", {}), Tri::maybe) << "a static using: C's extensions";
+    EXPECT_EQ(p.scope("A/App.cs", "NoSt", {}), Tri::yes);
+    EXPECT_EQ(p.scope("A/App.cs", "Cond", {}), Tri::maybe) << "an alias perhaps";
+    EXPECT_EQ(p.scope("A/App.cs", "Computed", {}), Tri::maybe);
+    EXPECT_EQ(p.scope("A/App.cs", "Plain", {}), Tri::yes) << "an empty alias is none";
+    EXPECT_EQ(p.scope("A/App.cs", "Up", {}), Tri::maybe) << "an Update may make it an alias";
+    EXPECT_EQ(p.scope("W/App.cs", "Exact", {}), Tri::maybe) << "a wildcard is a file glob";
+    EXPECT_EQ(p.scope("D/App.cs", "Ext", {}), Tri::maybe) << "every Using item has an alias";
+}
+
+TEST(MsBuildGlob, ALongPatternOrPathIsBoundedNotRecursedInto) {
+    std::string pattern;
+    for (int i = 0; i < 5000; ++i) {
+        pattern += "**/";
+    }
+    pattern += "*.cs";
+    std::string path;
+    for (int i = 0; i < 2000; ++i) {
+        path += "d/";
+    }
+    path += "x.cs";
+    EXPECT_EQ(glob_matches(pattern, path), Tri::maybe) << "past the budget: not known";
+    EXPECT_EQ(glob_matches("**/" + path, path), Tri::maybe);
+    EXPECT_EQ(glob_matches(path, path), Tri::yes) << "a fixed prefix costs no budget";
+    EXPECT_EQ(glob_matches("e/" + pattern, path), Tri::no) << "the prefix decides first";
+    EXPECT_EQ(glob_matches("D/**/*.cs", "d/x/x.cs"), Tri::maybe) << "a prefix in another case";
+    EXPECT_EQ(glob_matches("d/**/*.cs", "d/x/y/x.cs"), Tri::yes);
+    EXPECT_EQ(glob_matches("d/*/*.cs", "d/x/y/x.cs"), Tri::no);
+}
+
 TEST(CSharpProjects, DirectoryBuildFilesApplyToTheProjectsBelowThem) {
-    const auto p = with({{"Directory.Build.props",
-                          "<Project><ItemGroup><Using Include=\"Ext\" /></ItemGroup></Project>"},
-                         {"src/Directory.Build.props",
-                          "<Project><PropertyGroup><ImplicitUsings>enable</ImplicitUsings>"
-                          "</PropertyGroup></Project>"},
-                         {"src/A/A.csproj", sdk("")},
-                         {"B/B.csproj", sdk("")}});
+    auto p = with({{"Directory.Build.props",
+                    "<Project><ItemGroup><Using Include=\"Ext\" /></ItemGroup></Project>"},
+                   {"src/Directory.Build.props",
+                    "<Project><PropertyGroup><ImplicitUsings>enable</ImplicitUsings>"
+                    "</PropertyGroup></Project>"},
+                   {"src/A/A.csproj", sdk("")},
+                   {"B/B.csproj", sdk("")}});
     // Only the nearest Directory.Build.props is imported.
     EXPECT_EQ(p.scope("src/A/App.cs", "Ext", {}), Tri::no);
     EXPECT_EQ(p.scope("src/A/App.cs", "System.Linq", {}), Tri::yes);
@@ -141,7 +251,7 @@ TEST(CSharpProjects, DirectoryBuildFilesApplyToTheProjectsBelowThem) {
 }
 
 TEST(CSharpProjects, UsingItemsAndImplicitUsings) {
-    const auto p = with({
+    auto p = with({
         {"A/A.csproj", sdk("<PropertyGroup><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>"
                            "<ItemGroup><Using Include=\"Ext;More\" /><Using Remove=\"System.IO\" />"
                            "<Using Include=\"Al\" Alias=\"X\" /></ItemGroup>")},
@@ -168,7 +278,7 @@ TEST(CSharpProjects, UsingItemsAndImplicitUsings) {
 
 TEST(CSharpProjects, AGlobalUsingInASourceFileHoldsInItsOwnProjects) {
     const std::vector<std::string_view> in_a{"A/GlobalUsings.cs"};
-    const auto p = with({{"A/A.csproj", sdk("")}, {"B/B.csproj", sdk("")}});
+    auto p = with({{"A/A.csproj", sdk("")}, {"B/B.csproj", sdk("")}});
     EXPECT_EQ(p.scope("A/App.cs", "Ext", in_a), Tri::yes);
     EXPECT_EQ(p.scope("B/App.cs", "Ext", in_a), Tri::no);
     EXPECT_EQ(p.scope("Tools/Script.cs", "Ext", in_a), Tri::maybe) << "in no project";
@@ -176,14 +286,41 @@ TEST(CSharpProjects, AGlobalUsingInASourceFileHoldsInItsOwnProjects) {
     const std::vector<std::string_view> outside{"Tools/GlobalUsings.cs"};
     EXPECT_EQ(p.scope("A/App.cs", "Ext", outside), Tri::no) << "compiled by no project";
     // Nested, no Remove: in both, and only the outer has it.
-    const auto n = with({{"O/O.csproj", sdk("")}, {"O/I/I.csproj", sdk("")}});
+    auto n = with({{"O/O.csproj", sdk("")}, {"O/I/I.csproj", sdk("")}});
     const std::vector<std::string_view> outer{"O/GlobalUsings.cs"};
     EXPECT_EQ(n.scope("O/I/App.cs", "Ext", outer), Tri::maybe);
     EXPECT_EQ(n.scope("O/App.cs", "Ext", outer), Tri::yes);
 }
 
+TEST(CSharpProjects, AnotherProjectsDeclarationIsSeenThroughAProjectReference) {
+    const std::string ref = "<ItemGroup><ProjectReference Include=\"..\\Lib\\Lib.csproj\"";
+    auto p = with({{"Lib/Lib.csproj", sdk("")},
+                   {"A/A.csproj", sdk(ref + " /></ItemGroup>")},
+                   {"B/B.csproj", sdk("")},
+                   {"C/C.csproj", sdk(ref + "><ReferenceOutputAssembly>false"
+                                            "</ReferenceOutputAssembly></ProjectReference>"
+                                            "</ItemGroup>")},
+                   {"D/D.csproj", sdk(ref + " Aliases=\"L\" /></ItemGroup>")},
+                   {"E/E.csproj", sdk(ref + " Condition=\"'$(X)'=='1'\" /></ItemGroup>")},
+                   {"F/F.csproj", sdk(ref + " /></ItemGroup><Target Name=\"T\"><ItemGroup>"
+                                            "<ProjectReference Remove=\"@(ProjectReference)\" />"
+                                            "</ItemGroup></Target>")}});
+    EXPECT_EQ(p.visible("A/App.cs", "Lib/X.cs", false), Tri::yes);
+    EXPECT_EQ(p.visible("A/App.cs", "Lib/X.cs", true), Tri::maybe) << "internal";
+    EXPECT_EQ(p.visible("A/App.cs", "A/Other.cs", true), Tri::yes) << "its own assembly";
+    EXPECT_EQ(p.visible("B/App.cs", "Lib/X.cs", false), Tri::maybe) << "no reference read";
+    EXPECT_EQ(p.visible("C/App.cs", "Lib/X.cs", false), Tri::maybe) << "a build order only";
+    EXPECT_EQ(p.visible("D/App.cs", "Lib/X.cs", false), Tri::maybe) << "an extern alias";
+    EXPECT_EQ(p.visible("E/App.cs", "Lib/X.cs", false), Tri::maybe) << "a condition";
+    EXPECT_EQ(p.visible("F/App.cs", "Lib/X.cs", false), Tri::maybe) << "a target";
+    EXPECT_EQ(p.visible("Tools/S.cs", "Lib/X.cs", false), Tri::maybe) << "in no project";
+    EXPECT_EQ(p.visible("Tools/S.cs", "Tools/S.cs", true), Tri::yes) << "the same file";
+    CSharpProjects none;
+    EXPECT_EQ(none.visible("A/App.cs", "Lib/X.cs", true), Tri::yes) << "one compilation";
+}
+
 TEST(CSharpProjects, NoProjectFileAnswersAsBefore) {
-    const CSharpProjects p;
+    CSharpProjects p;
     const std::vector<std::string_view> some{"GlobalUsings.cs"};
     EXPECT_EQ(p.scope("App.cs", "Ext", some), Tri::maybe);
     EXPECT_EQ(p.scope("App.cs", "Ext", {}), Tri::no);

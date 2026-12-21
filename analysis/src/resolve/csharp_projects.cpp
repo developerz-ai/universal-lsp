@@ -42,6 +42,62 @@ Tri apply(Tri state, const ItemOp& op, Tri names) {
     return op.remove ? tri_min(state, tri_not(names)) : tri_max(state, names);
 }
 
+/// What the operations `op` names, given what one of its values names.
+template <class Match>
+Tri names_of(const ItemOp& op, const Match& match) {
+    Tri names = Tri::no;
+    for (const auto& v : op.values) {
+        names = tri_max(names, match(v));
+    }
+    for (const auto& x : op.excludes) {
+        names = tri_min(names, tri_not(match(x)));
+    }
+    return names;
+}
+
+/// What a project's documents leave of one item type, in MSBuild's order: evaluated
+/// operations document by document (`defaults`, the SDK's default items, after
+/// Directory.Build.props), then the late ones (a target's, an item definition's).
+template <class Match>
+Tri items(std::span<const MsBuildDoc* const, 3> docs, std::vector<ItemOp> MsBuildDoc::*list,
+          Tri defaults, const Match& match) {
+    Tri state = Tri::no;
+    for (const bool late : {false, true}) {
+        for (std::size_t i = 0; i < docs.size(); ++i) {
+            if (i == 1 && !late) {
+                state = tri_max(state, defaults);
+            }
+            if (docs[i] == nullptr) {
+                continue;
+            }
+            for (const auto& op : (*docs[i]).*list) {
+                if (op.late == late) {
+                    state = apply(state, op, names_of(op, match));
+                }
+            }
+        }
+    }
+    return state;
+}
+
+/// A Using item's value against namespace `space`.
+Tri names_space(std::string_view value, std::string_view space) {
+    if (value.find_first_of("*?") != std::string_view::npos) {
+        return Tri::maybe; // a file glob to MSBuild, not a namespace
+    }
+    return (value.starts_with("global::") ? value.substr(8) : value) == space ? Tri::yes : Tri::no;
+}
+
+/// A document imported in place of a Directory.Build file, or perhaps: unknown content.
+const MsBuildDoc* unknown() {
+    static const MsBuildDoc kUnknown = [] {
+        MsBuildDoc d;
+        d.opaque = true;
+        return d;
+    }();
+    return &kUnknown;
+}
+
 /// The C# implicit usings of an SDK (`<ImplicitUsings>enable`); null for one not listed.
 const std::vector<std::string_view>* implicit_usings(std::string_view sdk) {
     static const std::vector<std::string_view> kBase = {"System",
@@ -126,24 +182,30 @@ bool CSharpProjects::is_config(std::string_view path) noexcept {
 core::Result<bool> CSharpProjects::set(std::string_view path, std::string_view content) {
     auto xml = read_xml(content);
     auto& doc = docs_[std::string(path)];
+    linked_ = false;
     if (!xml) {
         doc = MsBuildDoc{};
         doc.opaque = true;
-        link();
         return core::fail(core::ConfigError{"resolve::CSharpProjects::set",
                                             std::string(path) + ": " + xml.error().what(),
                                             "fix the file; until then what it decides is "
                                             "unknown, and its extensions are candidates"});
     }
     doc = read_msbuild(xml.value());
-    link();
     return true;
 }
 
 void CSharpProjects::remove(std::string_view path) {
     if (const auto it = docs_.find(path); it != docs_.end()) {
         docs_.erase(it);
+        linked_ = false;
+    }
+}
+
+void CSharpProjects::link_if_stale() {
+    if (!linked_) {
         link();
+        linked_ = true;
     }
 }
 
@@ -167,14 +229,35 @@ void CSharpProjects::link() {
             continue;
         }
         Project p{.path = path, .dir = std::string(paths::dirname(path))};
-        p.docs[0] = nearest(p.dir, kProps);
         p.docs[1] = &doc;
+        if (doc.sdks.empty()) {
+            projects_.push_back(std::move(p)); // the SDK imports them: none without one
+            continue;
+        }
+        // The project's body is read after Sdk.props imports Directory.Build.props: a
+        // switch set there counts only where Sdk.props is imported explicitly after it.
+        const std::array<const MsBuildDoc*, 1> body{&doc};
+        p.docs[0] = nearest(p.dir, kProps);
+        if (property(body, "DirectoryBuildPropsPath").set ||
+            (p.docs[0] != nullptr && property(body, "ImportDirectoryBuildProps").set)) {
+            p.docs[0] = unknown();
+        }
+        // Sdk.targets imports Directory.Build.targets after both.
+        const std::array<const MsBuildDoc*, 2> before{p.docs[0], &doc};
         p.docs[2] = nearest(p.dir, kTargets);
+        const auto import = property(before, "ImportDirectoryBuildTargets");
+        if (property(before, "DirectoryBuildTargetsPath").set ||
+            (p.docs[2] != nullptr && import.set && !import.known)) {
+            p.docs[2] = unknown();
+        } else if (import.set && !import.value.empty() && !same_name(import.value, "true")) {
+            p.docs[2] = nullptr; // `'$(ImportDirectoryBuildTargets)' == 'true'` fails
+        }
         projects_.push_back(std::move(p));
     }
 }
 
-Tri CSharpProjects::member(std::string_view project, std::string_view file) const {
+Tri CSharpProjects::member(std::string_view project, std::string_view file) {
+    link_if_stale();
     for (const auto& p : projects_) {
         if (p.path == project) {
             return member(p, file);
@@ -189,24 +272,8 @@ Tri CSharpProjects::member(const Project& p, std::string_view file) const {
     if (std::ranges::any_of(p.docs, [](const auto* d) { return d != nullptr && d->opaque; })) {
         return Tri::maybe; // an import may compile any file, or remove any
     }
-    Tri state = Tri::no;
-    const auto fold = [&](const MsBuildDoc* doc) {
-        for (const auto& op : or_none(doc).compile) {
-            Tri names = Tri::no;
-            for (const auto& v : op.values) {
-                names = tri_max(names, pattern_matches(p.dir, v, file));
-            }
-            for (const auto& x : op.excludes) {
-                names = tri_min(names, tri_not(pattern_matches(p.dir, x, file)));
-            }
-            state = apply(state, op, names);
-        }
-    };
-    fold(p.docs[0]);
-    state = tri_max(state, default_item(p, file));
-    fold(p.docs[1]);
-    fold(p.docs[2]);
-    return state;
+    return items(p.docs, &MsBuildDoc::compile, default_item(p, file),
+                 [&](std::string_view v) { return pattern_matches(p.dir, v, file); });
 }
 
 Tri CSharpProjects::default_item(const Project& p, std::string_view file) const {
@@ -214,14 +281,22 @@ Tri CSharpProjects::default_item(const Project& p, std::string_view file) const 
         return Tri::no; // a project of no SDK compiles only what it lists
     }
     const auto rel = p.dir.empty() ? file : file.substr(p.dir.size() + 1);
+    // Its own output, while $(BaseOutputPath) and $(BaseIntermediateOutputPath) are not
+    // moved: DefaultItemExcludes names them, not bin/ and obj/.
     const auto first = rel.substr(0, rel.find('/'));
-    if (first.size() < rel.size() && (first == "bin" || first == "obj")) {
-        return Tri::no; // its own output: $(BaseOutputPath), $(BaseIntermediateOutputPath)
+    const auto output = [&](std::string_view name, std::string_view property_name) {
+        return first.size() < rel.size() && same_name(first, name) &&
+               !property(p.docs, property_name).set;
+    };
+    const bool bin = output("bin", "BaseOutputPath");
+    const bool obj = output("obj", "BaseIntermediateOutputPath");
+    if ((bin && first == "bin") || (obj && first == "obj")) {
+        return Tri::no;
     }
     Tri r = tri_min(enabled(p.docs, "EnableDefaultItems"),
                     enabled(p.docs, "EnableDefaultCompileItems"));
-    if (first.size() < rel.size() && (same_name(first, "bin") || same_name(first, "obj"))) {
-        r = tri_min(r, Tri::maybe); // Windows excludes it in any case
+    if (bin || obj) {
+        r = tri_min(r, Tri::maybe); // in another case: Windows excludes it
     }
     // What moves the default globs, not modelled.
     for (const auto* name : {"BaseOutputPath", "BaseIntermediateOutputPath",
@@ -281,20 +356,43 @@ Tri CSharpProjects::usings(const Project& p, std::string_view space) const {
     if (std::ranges::any_of(p.docs, [](const auto* d) { return d != nullptr && d->opaque; })) {
         return Tri::maybe;
     }
-    Tri state = Tri::no;
-    const auto fold = [&](const MsBuildDoc* doc) {
-        for (const auto& op : or_none(doc).usings) {
-            const bool names = std::ranges::any_of(op.values, [&](std::string_view v) {
-                return (v.starts_with("global::") ? v.substr(8) : v) == space;
-            });
-            state = apply(state, op, names ? Tri::yes : Tri::no);
+    return items(p.docs, &MsBuildDoc::usings, implicit_using(p, space),
+                 [&](std::string_view v) { return names_space(v, space); });
+}
+
+Tri CSharpProjects::references(const Project& p, std::string_view path) const {
+    if (std::ranges::any_of(p.docs, [](const auto* d) { return d != nullptr && d->opaque; })) {
+        return Tri::maybe;
+    }
+    return items(p.docs, &MsBuildDoc::references, Tri::no,
+                 [&](std::string_view v) { return pattern_matches(p.dir, v, path); });
+}
+
+bool CSharpProjects::sees(const Project& p, std::string_view declared_in, bool internal) const {
+    if (member(p, declared_in) == Tri::yes) {
+        return true;
+    }
+    return !internal && std::ranges::any_of(projects_, [&](const Project& q) {
+        return &q != &p && references(p, q.path) == Tri::yes && member(q, declared_in) == Tri::yes;
+    });
+}
+
+Tri CSharpProjects::visible(std::string_view file, std::string_view declared_in, bool internal) {
+    link_if_stale();
+    if (projects_.empty() || file == declared_in) {
+        return Tri::yes;
+    }
+    bool compiled = false; // by some project for certain
+    bool all = true;       // every project that may compile it sees the declaration
+    for (const auto& p : projects_) {
+        const auto m = member(p, file);
+        if (m == Tri::no) {
+            continue;
         }
-    };
-    fold(p.docs[0]);
-    state = tri_max(state, implicit_using(p, space));
-    fold(p.docs[1]);
-    fold(p.docs[2]);
-    return state;
+        compiled = compiled || m == Tri::yes;
+        all = all && sees(p, declared_in, internal);
+    }
+    return compiled && all ? Tri::yes : Tri::maybe;
 }
 
 Tri CSharpProjects::scope_in(const Project& p, std::string_view space,
@@ -307,7 +405,8 @@ Tri CSharpProjects::scope_in(const Project& p, std::string_view space,
 }
 
 Tri CSharpProjects::scope(std::string_view file, std::string_view space,
-                          std::span<const std::string_view> holders) const {
+                          std::span<const std::string_view> holders) {
+    link_if_stale();
     const Tri anywhere = holders.empty() ? Tri::no : Tri::maybe;
     if (projects_.empty()) {
         return anywhere;

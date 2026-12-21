@@ -39,24 +39,17 @@ TEST(EngineDefShape, ErasesAMemberAccessOnlyThroughTheDefinitionsOwnReceiver) {
         EXPECT_EQ(erased.substr(0, erased.size() - 1), self.substr(0, self.size() - 1)) << self;
     }
     for (const std::string_view other :
-         {"client.m", "client?.m", "obj->m", "Type::m", "::m", "super.m", "f().m", "xs[0].m",
+         {"client.m", "client?.m", "obj->m", "Type::m", "super.m", "f().m", "xs[0].m",
           "client\n    .m", "conn:m", "client.self.m", "client.this->m", "this.client.m",
           "T<U>::m"}) {
         EXPECT_EQ(indexer::erase_own_name(other, "m"), other) << other;
     }
-    // Its owners name it too: the declaring class, a path to it, and `::m` for
-    // a free function at file scope. Another class or a chain through
-    // something else still does not.
-    const indexer::Owner c{{"ns", "C"}, false};
-    for (const std::string_view own : {"C.m", "C::m", "ns::C::m", "::ns::C::m", "C.this.m"}) {
-        EXPECT_EQ(indexer::erase_own_name(own, "m", c).back(), marker) << own;
+    // One access deep, on its own receiver only: a chain, a class name or the
+    // global qualifier is kept (a missed pairing at worst, the same on both sides).
+    for (const std::string_view other :
+         {"this.self.m", "self.self.m", "C.m", "C::m", "ns::C::m", "return ::m", "::m"}) {
+        EXPECT_EQ(indexer::erase_own_name(other, "m"), other) << other;
     }
-    for (const std::string_view other : {"D.m", "::m", "x.C.m", "C.x.m", "D::C::m"}) {
-        EXPECT_EQ(indexer::erase_own_name(other, "m", c), other) << other;
-    }
-    const indexer::Owner global{{}, true};
-    EXPECT_EQ(indexer::erase_own_name("::m()", "m", global), std::string("::") + marker + "()");
-    EXPECT_EQ(indexer::erase_own_name("f()::m", "m", global), "f()::m");
     // Not member accesses: a Ruby symbol, a keyword argument, a ternary's arm.
     EXPECT_EQ(indexer::erase_own_name("send(:m) m: 1 a ? b : m", "m"),
               std::string("send(:") + marker + ") " + marker + ": 1 a ? b : " + marker);
@@ -144,27 +137,49 @@ TEST(EngineDefShape, ARenameOntoANameTheBodyAlreadyUsedPairs) {
     const std::string chained = "\n    return client.self.fetch(first_argument, second_argument)\n";
     EXPECT_EQ(OneDef("old", "def old(first_argument, second_argument):" + chained).shape(),
               OneDef("fetch", "def fetch(first_argument, second_argument):" + chained).shape());
-    // A static method calling itself through its class.
-    const auto recursive = [](std::string_view name) {
+    // A parameter that shadows the class: `C.fetch` is kept on both sides.
+    const auto shadowed = [](std::string_view name) {
         const std::string n(name);
-        return "static int " + n + "(int n) {\n    return n <= 1 ? 1 : n * C." + n +
-               "(n - 1) + weigh(n);\n}";
+        return n + "(C: Client) {\n    return C.fetch(first_argument, second_argument);\n}";
     };
-    EXPECT_EQ(OneDef("Old", recursive("Old"), "C").shape(),
-              OneDef("New", recursive("New"), "C").shape());
-    // A C++ free function calling itself through the global qualifier.
-    const auto global = [](std::string_view name) {
-        const std::string n(name);
-        return "int " + n + "(int n) {\n    return n <= 1 ? 1 : n * ::" + n +
-               "(n - 1) + weigh(n);\n}";
-    };
-    EXPECT_EQ(OneDef("old", global("old")).shape(), OneDef("fresh", global("fresh")).shape());
+    EXPECT_EQ(OneDef("old", shadowed("old"), "C").shape(),
+              OneDef("fetch", shadowed("fetch"), "C").shape());
     // A header qualified by its owner: only the declared name is left out.
     for (const std::string_view owner : {"void Store::", "fun Store."}) {
         EXPECT_EQ(OneDef("load", std::string(owner) + "load() {" + std::string(body)).shape(),
                   OneDef("read", std::string(owner) + "read() {" + std::string(body)).shape())
             << owner;
     }
+}
+
+// The accepted trade-off: a self-call qualified by its class or by the global
+// qualifier is kept, so that rename is a removal and an addition. A missed
+// pairing, never a wrong one; telling which `C` or `::` it is needs scopes.
+TEST(EngineDefShape, AQualifiedSelfCallIsAMissedPairingNotAGuess) {
+    const auto through_class = [](std::string_view name) {
+        const std::string n(name);
+        return "static int " + n + "(int n) {\n    return n <= 1 ? 1 : n * C." + n +
+               "(n - 1) + weigh(n);\n}";
+    };
+    EXPECT_NE(OneDef("Old", through_class("Old"), "C").shape(),
+              OneDef("New", through_class("New"), "C").shape());
+    const auto global = [](std::string_view name) {
+        const std::string n(name);
+        return "int " + n + "(int n) {\n    return ::" + n + "(n - 1) + helper(n) + weigh(n);\n}";
+    };
+    EXPECT_NE(OneDef("old", global("old")).shape(), OneDef("fresh", global("fresh")).shape());
+}
+
+// Constant work per occurrence: a long `this.self.self...` chain under a
+// definition named `self` is linear (the per-test budget is the guard).
+TEST(EngineDefShape, ALongReceiverChainIsLinear) {
+    std::string chain = "this";
+    for (int i = 0; i < 200000; ++i) {
+        chain += ".self";
+    }
+    // `this.self` is the definition; every later `self` is a member of a member.
+    EXPECT_EQ(indexer::erase_own_name(chain, "self"),
+              std::string("this.") + marker + chain.substr(9));
 }
 
 TEST(EngineDefShape, TrivialBodiesHaveNoShape) {

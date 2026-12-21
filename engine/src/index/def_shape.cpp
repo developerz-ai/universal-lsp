@@ -3,7 +3,6 @@
 #include "engine/core/hash.hpp"
 
 #include <algorithm>
-#include <utility>
 
 namespace ulsp::indexer {
 namespace {
@@ -31,7 +30,7 @@ constexpr std::size_t none = std::string_view::npos;
 
 /// Where the member-access operator right before `at` starts (`.`, `?.`,
 /// `->`, `::`, spaces around it allowed; Lua's `obj:m` only written tight);
-/// `none` when `at` is not a member.
+/// `none` when there is none.
 std::size_t access_before(std::string_view text, std::size_t at) noexcept {
     if (at >= 2 && text[at - 1] == ':' && text[at - 2] != ':' && identifier_byte(text[at - 2])) {
         return at - 1; // a spaced `:` is a ternary's, a label's or a keyword argument's
@@ -49,8 +48,18 @@ std::size_t access_before(std::string_view text, std::size_t at) noexcept {
     return none;
 }
 
-/// The identifier ending at `end` (spaces before `end` skipped), as [begin, end).
-std::pair<std::size_t, std::size_t> word_before(std::string_view text, std::size_t end) noexcept {
+/// Whether the name at `at` can be the definition itself: bare, or behind
+/// exactly one access whose receiver is one of its own (`self.m`, `this->m`,
+/// `Self::m`) and is not itself a member (`client.self.m`). Constant work per
+/// occurrence. Everything else is kept: `client.m`, `C.m`, `::m`, `f().m`.
+/// Keeping one the definition did mean is a missed rename pairing, never a
+/// wrong one, and it is kept on both sides of a rename alike.
+bool self_reference(std::string_view text, std::size_t at) noexcept {
+    const std::size_t op = access_before(text, at);
+    if (op == none) {
+        return true;
+    }
+    std::size_t end = op;
     while (end > 0 && space_byte(text[end - 1])) {
         --end;
     }
@@ -58,41 +67,12 @@ std::pair<std::size_t, std::size_t> word_before(std::string_view text, std::size
     while (begin > 0 && identifier_byte(text[begin - 1])) {
         --begin;
     }
-    return {begin, end};
-}
-
-/// Whether the name at `at` names the definition itself: bare, or reached
-/// through a receiver chain made only of its own receivers and its owners'
-/// names, maybe from the global qualifier (`self.m`, `C.m`, `::ns::C::m`).
-/// Anything else in the chain (`client.self.m`, `D::m`, `f().m`, `super.m`)
-/// makes it another thing's member that merely shares the name.
-bool self_reference(std::string_view text, std::size_t at, const Owner& owner) {
-    bool qualified = false;
-    for (std::size_t i = at;;) {
-        const std::size_t op = access_before(text, i);
-        if (op == none) {
-            return true;
-        }
-        const auto [begin, end] = word_before(text, op);
-        const std::string_view word = text.substr(begin, end - begin);
-        if (word.empty()) {
-            // `::m`: the global qualifier, unless an expression ends there (`T<U>::m`).
-            const bool global = text.substr(op, 2) == "::" &&
-                                (end == 0 || (text[end - 1] != ')' && text[end - 1] != ']' &&
-                                              text[end - 1] != '>'));
-            return global && (owner.global || qualified);
-        }
-        if (!own_receiver(word) && std::ranges::find(owner.types, word) == owner.types.end()) {
-            return false;
-        }
-        qualified = true;
-        i = begin;
-    }
+    return own_receiver(text.substr(begin, end - begin)) && access_before(text, begin) == none;
 }
 
 } // namespace
 
-std::string erase_own_name(std::string_view text, std::string_view name, const Owner& owner) {
+std::string erase_own_name(std::string_view text, std::string_view name) {
     if (name.empty()) {
         return std::string(text);
     }
@@ -108,7 +88,7 @@ std::string erase_own_name(std::string_view text, std::string_view name, const O
         const std::size_t end = at + name.size();
         if (at < copied || (open_start && at > 0 && identifier_byte(text[at - 1])) ||
             (open_end && end < text.size() && identifier_byte(text[end])) ||
-            !self_reference(text, at, owner)) {
+            !self_reference(text, at)) {
             continue;
         }
         out.append(text.substr(copied, at - copied));
@@ -128,40 +108,17 @@ std::uint64_t def_shape(const analysis::extract::FileFacts& facts, std::uint32_t
         declared.end > range.end) {
         return 0;
     }
-    // Its owners: the definitions around it, and what its header qualifies the
-    // declared name by (`void Store::m`, `fun Store.m`, `def self.m`).
-    Owner owner;
-    for (std::uint32_t p = facts.defs.parent[def]; p != analysis::extract::kNone;
-         p = facts.defs.parent[p]) {
-        owner.types.push_back(facts.str(facts.defs.name[p]));
-    }
     const std::string_view header = text.substr(range.begin, declared.begin - range.begin);
-    bool qualified = false;
-    for (std::size_t at = header.size();;) {
-        const std::size_t op = access_before(header, at);
-        if (op == none) {
-            break;
-        }
-        const auto [begin, end] = word_before(header, op);
-        if (begin == end) {
-            break;
-        }
-        owner.types.push_back(header.substr(begin, end - begin));
-        qualified = true;
-        at = begin;
-    }
-    // `::m` names a free function at file scope, and nothing else.
-    owner.global = facts.defs.parent[def] == analysis::extract::kNone && !qualified;
     // The declared name goes by its span: no self-reference spells its header's
     // qualifier. The signature ends at a token boundary, so no name is split by it.
     const analysis::extract::Span signature = facts.defs.signature[def];
     const std::uint32_t split = std::max(
         declared.end,
         signature.empty() ? range.begin : std::clamp(signature.end, range.begin, range.end));
-    const std::string before = erase_own_name(header, name, owner);
+    const std::string before = erase_own_name(header, name);
     const std::string between =
-        erase_own_name(text.substr(declared.end, split - declared.end), name, owner);
-    const std::string body = erase_own_name(text.substr(split, range.end - split), name, owner);
+        erase_own_name(text.substr(declared.end, split - declared.end), name);
+    const std::string body = erase_own_name(text.substr(split, range.end - split), name);
     const auto counted =
         std::ranges::count_if(body, [](char c) { return !space_byte(c) && c != marker; });
     if (static_cast<std::size_t>(counted) < min_shape_bytes) {

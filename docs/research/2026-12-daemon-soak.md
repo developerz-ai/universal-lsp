@@ -46,18 +46,18 @@ was asked again, and its latency runs to the answer that was complete.
 
 The whole hour, then the calm half (30–60 min, host load 2–6):
 
-| repository        | calls  | p50    | p99    | max      | calm p50 | calm p99 |
-| ----------------- | ------ | ------ | ------ | -------- | -------- | -------- |
-| typescript-medium | 13,659 | 43 ms  | 3.45 s | 43.2 s   | 32 ms    | 1.45 s   |
-| typescript-large  | 1,797  | 189 ms | 3.53 s | 407 s    | 157 ms   | 2.13 s   |
-| ruby-large        | 5,216  | 121 ms | 5.46 s | 273 s    | 98 ms    | 2.14 s   |
-| ruby-small        | 2,601  | 22 ms  | 7.76 s | 25.3 s   | 18 ms    | 1.64 s   |
-| cpp-medium        | 7,010  | 51 ms  | 6.85 s | 71.9 s   | 40 ms    | 1.56 s   |
-| python-medium     | 2,587  | 41 ms  | 7.94 s | 25.3 s   | 21 ms    | 1.38 s   |
-| javascript-small  | 7,705  | 22 ms  | 6.80 s | 30.2 s   | 19 ms    | 1.45 s   |
-| elixir-medium     | 3,065  | 11 ms  | 7.70 s | 25.2 s   | 10 ms    | 1.20 s   |
-| rust-small        | 7,641  | 21 ms  | 6.94 s | 30.2 s   | 17 ms    | 1.48 s   |
-| markdown-small    | 3,107  | 17 ms  | 3.58 s | 24.7 s   | 15 ms    | 1.30 s   |
+| repository        | calls  | p50    | p99    | max    | calm p50 | calm p99 |
+| ----------------- | ------ | ------ | ------ | ------ | -------- | -------- |
+| typescript-medium | 13,659 | 43 ms  | 3.45 s | 43.2 s | 32 ms    | 1.45 s   |
+| typescript-large  | 1,797  | 189 ms | 3.53 s | 407 s  | 157 ms   | 2.13 s   |
+| ruby-large        | 5,216  | 121 ms | 5.46 s | 273 s  | 98 ms    | 2.14 s   |
+| ruby-small        | 2,601  | 22 ms  | 7.76 s | 25.3 s | 18 ms    | 1.64 s   |
+| cpp-medium        | 7,010  | 51 ms  | 6.85 s | 71.9 s | 40 ms    | 1.56 s   |
+| python-medium     | 2,587  | 41 ms  | 7.94 s | 25.3 s | 21 ms    | 1.38 s   |
+| javascript-small  | 7,705  | 22 ms  | 6.80 s | 30.2 s | 19 ms    | 1.45 s   |
+| elixir-medium     | 3,065  | 11 ms  | 7.70 s | 25.2 s | 10 ms    | 1.20 s   |
+| rust-small        | 7,641  | 21 ms  | 6.94 s | 30.2 s | 17 ms    | 1.48 s   |
+| markdown-small    | 3,107  | 17 ms  | 3.58 s | 24.7 s | 15 ms    | 1.30 s   |
 
 - **p50 follows the workspace; p99 does not.** A 127-file repository's own work is a few
   milliseconds, and its calm p99 (1.30 s) is within a factor of two of the 15,000-file
@@ -93,12 +93,12 @@ slice:
 
 ## Reload after offload, recovery after a kill
 
-| what                                         | n  | p50    | max    |
-| -------------------------------------------- | -- | ------ | ------ |
-| first answer after an idle offload           | 46 | 345 ms | 4.64 s |
-| ... typescript-large (14,398 files)          | 6  | 4.25 s | 4.64 s |
-| ... the small and medium ones                | 40 | 201 ms | 2.85 s |
-| session lost to SIGKILL → next answer        | 40 | 5.6 s  | 23.3 s |
+| what                                  | n   | p50    | max    |
+| ------------------------------------- | --- | ------ | ------ |
+| first answer after an idle offload    | 46  | 345 ms | 4.64 s |
+| ... typescript-large (14,398 files)   | 6   | 4.25 s | 4.64 s |
+| ... the small and medium ones         | 40  | 201 ms | 2.85 s |
+| session lost to SIGKILL → next answer | 40  | 5.6 s  | 23.3 s |
 
 A kill ends every session; each agent opens a new one, the first shim spawns a daemon
 (listening within a second of the kill), and every workspace loads from its checkpoint at
@@ -153,11 +153,11 @@ An aggressive neighbour on a warm workspace doubles the others' median and leave
 tail where it was. The tail comes from somewhere else, and an isolated probe shows where
 (`ULSP_MAX_THREADS=8`, the same loaded host, 45 s each):
 
-| a small warm workspace's `search`, beside            | n   | p50    | p90    | max    |
-| ---------------------------------------------------- | --- | ------ | ------ | ------ |
-| nothing                                              | 166 | 1.3 ms | 16 ms  | 211 ms |
-| 12 clients flooding another small, warm workspace    | 281 | 8.6 ms | 113 ms | 1.85 s |
-| 12 clients of a 15,000-file workspace being indexed  | 18  | 116 ms | 7.57 s | 18.8 s |
+| a small warm workspace's `search`, beside           | n   | p50    | p90    | max    |
+| --------------------------------------------------- | --- | ------ | ------ | ------ |
+| nothing                                             | 166 | 1.3 ms | 16 ms  | 211 ms |
+| 12 clients flooding another small, warm workspace   | 281 | 8.6 ms | 113 ms | 1.85 s |
+| 12 clients of a 15,000-file workspace being indexed | 18  | 116 ms | 7.57 s | 18.8 s |
 
 MCP requests go round-robin onto the interactive pool's lanes, each a FIFO, and a request
 waiting for its workspace (demand indexing, a reload, `settle`) holds its worker up to its
@@ -171,11 +171,11 @@ a warm workspace is not.
 settled, in-process, 40 saves a run), `engine_settle_bench` from the perf preset, three
 builds alternating on one ripgrep copy, 15 rounds each:
 
-| build                                | settle p50 (median of runs) | p50 range    | settle p99 (median) | live anon |
-| ------------------------------------ | --------------------------- | ------------ | ------------------- | --------- |
-| before #328 (`f270185d`)             | 14.3 ms                     | 8.9–18.9 ms  | 147 ms              | 6.0 MB    |
-| #328, the flush path (`ae1890ab`)    | 14.9 ms                     | 9.0–20.8 ms  | 126 ms              | 6.0 MB    |
-| `main` (`e6279c6e`)                  | 18.3 ms                     | 11.8–27.1 ms | 124 ms              | 6.8 MB    |
+| build                             | settle p50 (median of runs) | p50 range    | settle p99 (median) | live anon |
+| --------------------------------- | --------------------------- | ------------ | ------------------- | --------- |
+| before #328 (`f270185d`)          | 14.3 ms                     | 8.9–18.9 ms  | 147 ms              | 6.0 MB    |
+| #328, the flush path (`ae1890ab`) | 14.9 ms                     | 9.0–20.8 ms  | 126 ms              | 6.0 MB    |
+| `main` (`e6279c6e`)               | 18.3 ms                     | 11.8–27.1 ms | 124 ms              | 6.8 MB    |
 
 - **#328's flush path costs a save nothing measurable:** +0.5 ms on the median, inside the
   spread of either side.

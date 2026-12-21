@@ -2,13 +2,13 @@
 // read makes a type unknown, never a crash, and a node with thousands of
 // children is read once per child.
 #include "analysis/parse/language_registry.hpp"
+#include "process_cpu.hpp"
 #include "support.hpp"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cstddef>
-#include <ctime>
 #include <functional>
 #include <utility>
 
@@ -152,9 +152,9 @@ TEST(TypesLimits, ARowWhoseListsAreEmptyIsNoCrash) {
 double seconds(std::string_view language, const std::string& text) {
     double least = 1e9;
     for (int i = 0; i < 2; ++i) {
-        const auto begin = std::clock();
+        const auto begin = ulsp::test::process_cpu_seconds();
         (void)test::infer_text(language, text);
-        least = std::min(least, static_cast<double>(std::clock() - begin) / CLOCKS_PER_SEC);
+        least = std::min(least, ulsp::test::process_cpu_seconds() - begin);
     }
     return least;
 }

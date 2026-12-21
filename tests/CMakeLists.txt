@@ -27,6 +27,8 @@ function(ulsp_add_test name)
     endif()
     add_executable(${name} ${T_SOURCES})
     target_link_libraries(${name} PRIVATE ${T_LINK} ${T_GTEST_MAIN} ulsp_warnings ulsp_sanitizers)
+    # tests/support: helpers every suite may use, whatever its subsystem.
+    target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
     # gtest.h is most of every suite's compile time, so it is parsed once: the
     # first suite precompiles it and the rest reuse that file. Only headers
     # gtest.h already pulls in are listed — a suite still names what it uses.

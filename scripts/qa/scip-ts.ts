@@ -113,13 +113,16 @@ export function directMember(kind: 'type' | 'interface', text: string): boolean 
 }
 
 /**
- * `type` or `interface` when `before`, the source up to a type's name, ends in that keyword
- * (`export`/`declare` allowed), lines and comments between included: `type /* x *\/\n T`.
+ * `type` or `interface` when `before`, the source up to a type's name, ends in that keyword,
+ * read by tokens (comments and strings aside: `"https://x"; type` is a type), so lines and
+ * comments between are allowed: `type /* x *\/\n T`. A member named `type` (`a.type`) is
+ * not one, and source the tokens cannot read (an unclosed comment) gives no credit.
  */
 export function declarationKind(before: string): 'type' | 'interface' | undefined {
-  const code = before.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n\r\u2028\u2029]*/g, ' ');
-  const kind = /(?:^|[\s;])(?:export\s+)?(?:declare\s+)?(type|interface)\s+$/.exec(code)?.[1];
-  return kind as 'type' | 'interface' | undefined;
+  const ts = tokens(before);
+  const [kind, prior] = [ts?.at(-1), ts?.at(-2)];
+  if ((kind !== 'type' && kind !== 'interface') || prior === '.') return;
+  return kind;
 }
 
 /** How many lines before its name a declaration's keyword may stand. */

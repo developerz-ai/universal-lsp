@@ -3,11 +3,11 @@
 // file. Its receiver is resolved where the extension is written, so a class of
 // the same name elsewhere never takes it, and a member of that name the class
 // declares or inherits is never hidden by it.
+#include "process_cpu.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
 
-#include <ctime>
 #include <map>
 #include <string>
 
@@ -161,9 +161,9 @@ TEST(KotlinExtensionMembers, SeeingAnExtensionDoesNotScanEveryImport) {
                           {"ext/Ext.kt", "package ext\nimport shop.Store\nfun Store.shout() {}\n"},
                           {"app/App.kt", app}};
         CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
-        const auto start = std::clock();
+        const auto start = ulsp::test::process_cpu_seconds();
         test::load(g, files);
-        const double spent = double(std::clock() - start) / CLOCKS_PER_SEC;
+        const double spent = ulsp::test::process_cpu_seconds() - start;
         return spent;
     };
     // The path measured runs only for a certain call: through the star import, it is one.

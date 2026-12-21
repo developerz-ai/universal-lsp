@@ -169,4 +169,8 @@ it('finds the declaring keyword across comments and lines', () => {
   expect(declarationKind('const x = ')).toBeUndefined();
   expect(declarationKind('// type ')).toBeUndefined();
   expect(declarationKind('mytype ')).toBeUndefined();
+  // A `//` in a string is the string's: the keyword after it stands.
+  expect(declarationKind('const url = "https://example"; export type ')).toBe('type');
+  expect(declarationKind("const u = 'a/*'; interface ")).toBe('interface');
+  expect(declarationKind('a.type ')).toBeUndefined();
 });

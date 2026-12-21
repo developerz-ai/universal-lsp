@@ -4,10 +4,10 @@
 // trivial body, never a rename that also edited the text.
 #include "engine/index/def_shape.hpp"
 #include "engine/index/symbol_diff.hpp"
+#include "process_cpu.hpp"
 
 #include <gtest/gtest.h>
 
-#include <ctime>
 #include <optional>
 #include <string>
 #include <vector>
@@ -268,9 +268,9 @@ TEST(EngineSymbolDiff, PairingTenThousandRenamesIsLinear) {
         deltas.push_back(
             delta("new" + std::to_string(i), "function", std::nullopt, 2 * i + 1, i + 1));
     }
-    const std::clock_t start = std::clock(); // CPU time: load on the machine does not count
+    const double start = ulsp::test::process_cpu_seconds(); // load on the machine does not count
     const auto pairs = indexer::pair_moves(deltas);
-    const double cpu_ms = 1000.0 * static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC;
+    const double cpu_ms = 1000.0 * (ulsp::test::process_cpu_seconds() - start);
     ASSERT_EQ(pairs.size(), n);
     for (std::size_t i = 0; i < n; ++i) {
         ASSERT_EQ(pairs[i].removed, 2 * i);

@@ -22,8 +22,8 @@
  * `--enforced` leaves out the checks whose findings are only warnings: the verdict CI
  * needs, for a third less time.
  *
- * One clang-tidy process per file, `-j` at a time (default: every core). The
- * tool has no parallel mode of its own, and run-clang-tidy only visits files
+ * One clang-tidy process per file, `-j` at a time (default: sized from the
+ * memory budget). The tool has no parallel mode of its own, and run-clang-tidy only visits files
  * that are in the compile database — headers are not, and they are linted here.
  *
  * A file whose every input is byte-identical to a clean run's is not linted
@@ -35,12 +35,12 @@
  * does both first.
  */
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
 
 import { usageExit, wantsHelp } from './lib/cli.ts';
 import { run } from './lib/cmd.ts';
 import { changedFiles, REPO_ROOT, workingTreeFiles } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
+import { planWorkers } from './lib/mem-budget.ts';
 import { runPool } from './lib/pool.ts';
 import { PINNED_CLANG_TIDY } from './lib/prereqs.ts';
 import {
@@ -85,7 +85,7 @@ if (wantsHelp(process.argv.slice(2))) {
 }
 let args: TidyArgs;
 try {
-  args = parseTidyArgs(process.argv.slice(2), availableParallelism());
+  args = parseTidyArgs(process.argv.slice(2), planWorkers().aux);
 } catch (error) {
   if (!(error instanceof TidyUsageError)) throw error;
   usageExit(error.message, USAGE);

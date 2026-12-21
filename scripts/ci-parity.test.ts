@@ -346,9 +346,9 @@ describe('CI parity', () => {
       .filter((line) => /^\s*(run-)?clang-tidy/.test(line));
     expect(direct).toEqual([]);
 
-    // And the driver is the parallel one: every core unless told otherwise.
+    // And the driver is the parallel one: memory-sized workers unless told otherwise.
     const driver = await Bun.file(`${REPO_ROOT}/scripts/tidy.ts`).text();
-    expect(driver).toContain('parseTidyArgs(process.argv.slice(2), availableParallelism())');
+    expect(driver).toContain('parseTidyArgs(process.argv.slice(2), planWorkers().aux)');
     expect(driver).toContain('await runPool(files, jobs, ');
   });
 

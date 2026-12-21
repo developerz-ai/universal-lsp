@@ -42,8 +42,10 @@ each other's objects, and the failed link that follows is not a defect in your c
 
 **Workers follow memory, not cores.** Both commands size ninja, ctest and the link
 pool from the memory this process may use: the tightest cgroup cap, else the
-machine's RAM less 1 GiB (`scripts/lib/mem-budget.ts`). `bin/check` prints the plan
-first. It does not know about other builds on the machine. For four worktrees on
+machine's RAM less 1 GiB (`scripts/lib/mem-budget.ts`). The gate's other process
+pools (clang-format, clang-tidy and the query-cost callgrind run) use the same
+memory-derived `aux` count. `bin/check` prints the plan, including `aux`, first.
+It does not know about other builds on the machine. For four worktrees on
 32 GB, give each its share, or set one level by hand; what you set always wins:
 
 ```bash

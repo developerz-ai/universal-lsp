@@ -16,13 +16,13 @@
  *   bun run scripts/perf/query-growth.ts [ulsp binary]      (default build/release/ulsp)
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
 import { resolve } from 'node:path';
 
 import { cli } from '../lib/cli.ts';
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { fail, ok } from '../lib/log.ts';
+import { planWorkers } from '../lib/mem-budget.ts';
 import { runPool } from '../lib/pool.ts';
 import { scratchDir } from '../lib/scratch.ts';
 
@@ -144,7 +144,7 @@ async function measure(ulsp: string): Promise<Growth[]> {
   };
   const roots = [await project(FEW), await project(MANY)];
   const jobs = QUERIES.flatMap((query) => roots.map((root) => ({ query, root })));
-  const counts = await runPool(jobs, availableParallelism(), async ({ query, root }) => {
+  const counts = await runPool(jobs, planWorkers().aux, async ({ query, root }) => {
     const { args } = query;
     const callgrind = ['valgrind', '--tool=callgrind', '--callgrind-out-file=/dev/null'];
     const result = await run([...callgrind, ulsp, ...args, '--json'], root, env);

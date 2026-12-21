@@ -18,7 +18,6 @@
  * (`clang-format-18`, then `$CLANG_FORMAT`, then `clang-format`) or the gate fails.
  */
 import { existsSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
 
 import { Glob } from 'bun';
 
@@ -26,6 +25,7 @@ import { cli } from './lib/cli.ts';
 import { has, run, runOrThrow } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
+import { planWorkers } from './lib/mem-budget.ts';
 import { runPool } from './lib/pool.ts';
 import { PINNED_CLANG_FORMAT, resolveClangFormat } from './lib/prereqs.ts';
 
@@ -93,8 +93,9 @@ if (!check) {
   process.exit(0);
 }
 
-// clang-format reads its files one by one on one core: hand each core a share.
-const jobs = availableParallelism();
+// clang-format reads its files one by one: hand each worker a share, sized from
+// the memory budget rather than the core count.
+const jobs = planWorkers().aux;
 const shares = Array.from({ length: Math.min(jobs, formatted.length) }, (_, i) =>
   formatted.filter((_, at) => at % jobs === i),
 );

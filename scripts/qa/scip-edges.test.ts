@@ -364,83 +364,41 @@ describe('scoreEdges', () => {
     expect(wrong.map((w) => w.example)).toEqual([expect.stringContaining('-> Other::@app')]);
   });
 
-  // hono: `opt?.fetch` on `opt?: ClientRequestOptions`, `ClientRequestOptions = { fetch?: … }
-  // & (…)`. scip-typescript makes a member of a type literal a local of its own file, so the
-  // reading file names it with a local of its own that it never defines. Only a receiver
-  // declared as the type the member is declared under ties that read to this member.
-  it('accepts a type literal member SCIP keeps local to its file, read on a receiver of its type', () => {
+  it('takes no superclass from an expression that is more than a constant path', () => {
     const source = new Map([
-      ['types.ts', 'export type Opts<T> = {\n  fetch?: F\n  init?: I\n} & X\n'],
-      ['other.ts', 'export type OtherOpts = {\n  fetch?: F\n}\n'],
+      ['base.rb', 'class Base\n  def initialize(app); @app = app; end\nend\n'],
       [
-        'use.ts',
-        'function go(opt: Opts) {\n  opt.fetch\n}\n' +
-          'function own(init: I) {\n  init\n}\n' +
-          'function named(opt: Opts) {\n  opt.fetch\n}\n' +
-          'function bare(opt) {\n  opt.fetch\n}\n',
+        'sub.rb',
+        'class Either < Base && Other\n  def call; @app.call; end\nend\n' +
+          'class Made < Factory[0]\n  def call; @app.call; end\nend\n',
       ],
     ]);
     const idx: ScipIndex = {
       documents: [
-        doc('types.ts', [
-          occ(0, 12, 'ts p `types.ts`/Opts#', 1, 16),
-          occ(0, 17, 'ts p `types.ts`/Opts#[T]', 1, 18), // declared after the type's name
-          occ(1, 2, 'local 2', 1, 7),
-          occ(2, 2, 'local 3', 1, 6),
-        ]),
-        doc('other.ts', [
-          occ(0, 12, 'ts p `other.ts`/OtherOpts#', 1, 21),
-          occ(1, 2, 'local 1', 1, 7),
-        ]),
-        doc('use.ts', [
-          occ(0, 9, 'ts p `use.ts`/go().', 1, 11),
-          occ(0, 12, 'local 5', 1, 15), // the parameter `opt`
-          occ(0, 17, 'ts p `types.ts`/Opts#', 0, 21),
-          occ(1, 2, 'local 5', 0, 5),
-          occ(1, 6, 'local 7', 0, 11), // `fetch`: defined nowhere in use.ts
-          occ(3, 9, 'ts p `use.ts`/own().', 1, 12),
-          occ(3, 13, 'local 8', 1, 17), // the parameter `init`
-          occ(4, 2, 'local 8', 0, 6),
-          occ(6, 9, 'ts p `use.ts`/named().', 1, 14),
-          occ(6, 15, 'local 9', 1, 18),
-          occ(6, 20, 'ts p `types.ts`/Opts#', 0, 24),
-          occ(7, 2, 'local 9', 0, 5),
-          occ(7, 6, 'ts p `types.ts`/Opts#fetch.', 0, 11),
-          occ(9, 9, 'ts p `use.ts`/bare().', 1, 13),
-          occ(9, 14, 'local 10', 1, 17), // `opt`, of no type SCIP names
-          occ(10, 2, 'local 10', 0, 5),
-          occ(10, 6, 'local 11', 0, 11),
+        doc('base.rb', [occ(0, 6, 'rb p Base#', 1, 10), occ(1, 23, 'rb p Base#`@app`.', 1, 27)]),
+        doc('sub.rb', [
+          occ(0, 6, 'rb p Either#', 1, 12),
+          occ(0, 15, 'rb p Base#', 0, 19),
+          occ(0, 23, 'rb p Other#', 0, 28),
+          occ(1, 12, 'rb p Either#`@app`.', 0, 16),
+          occ(3, 6, 'rb p Made#', 1, 10),
+          occ(3, 13, 'rb p Base#', 0, 20), // as if `Factory` named Base
+          occ(4, 12, 'rb p Made#`@app`.', 0, 16),
         ]),
       ],
     };
     const g = {
       nodes: new Map(
         [
-          node(0, 'field', 'Opts.fetch', 'types.ts', 2),
-          node(1, 'field', 'Opts.init', 'types.ts', 3),
-          node(2, 'function', 'go', 'use.ts', 1, 3),
-          node(3, 'function', 'own', 'use.ts', 4, 6),
-          node(4, 'function', 'named', 'use.ts', 7, 9),
-          node(5, 'field', 'OtherOpts.fetch', 'other.ts', 2),
-          node(6, 'function', 'bare', 'use.ts', 10, 12),
+          node(0, 'field', 'Base::@app', 'base.rb', 2),
+          node(1, 'method', 'Either::call', 'sub.rb', 2),
+          node(2, 'method', 'Made::call', 'sub.rb', 5),
         ].map((n) => [n.id, n]),
       ),
-      edges: [
-        edge(2, 0, 'reads'),
-        edge(2, 5, 'reads'),
-        edge(3, 1, 'reads'),
-        edge(4, 0, 'reads'),
-        edge(6, 0, 'reads'),
-      ],
+      edges: [edge(1, 0, 'reads'), edge(2, 0, 'reads')],
     };
-    const { scores, wrong } = scoreEdges(g, new ScipText(idx, 'utf-16', source));
-    expect(scores.certain.adjustments.local_member).toBe(1);
-    expect(wrong.map((w) => w.example)).toEqual([
-      expect.stringContaining('go -> OtherOpts.fetch'),
-      expect.stringContaining('own -> Opts.init'),
-      expect.stringContaining('named -> Opts.fetch'),
-      expect.stringContaining('bare -> Opts.fetch'),
-    ]);
+    const { scores } = scoreEdges(g, new ScipText(idx, 'utf-8', source));
+    expect(scores.certain.adjustments.inherited_ivar).toBe(0);
   });
 
   it('confirms an edge only to the name the occurrence spells in full', () => {

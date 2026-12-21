@@ -28,11 +28,11 @@ import {
   type GraphEdge,
   type GraphNode,
   names,
-  type Occ,
   push,
   type ScipText,
   shortName,
 } from './scip-text.ts';
+import { localMember } from './scip-ts.ts';
 
 /** Structure, history and test synthesis: not references SCIP could confirm. */
 const NOT_REFERENCES = new Set(['contains', 'co_changes', 'defines', 'imports', 'tests']);
@@ -66,14 +66,15 @@ const ivar = (symbol: string) => /^(.*#)`(@[^`]+)`\.$/.exec(symbol)?.slice(1, 3)
 /**
  * The class `cls` (`…C#`) inherits from: the reference SCIP records at the last name of
  * the constant path after its `<`. `< Rack::Response` records `Rack#` then
- * `Rack#Response#`; the class is the one at `Response`. Any other superclass expression
- * (`< Struct.new(:a)`) names no class here, and nothing after the path counts.
+ * `Rack#Response#`; the class is the one at `Response`. The path must be the whole
+ * expression, up to `;`, a comment or the line's end: any other (`< Struct.new(:a)`,
+ * `< Base && Other`, `< Factory[0]`) names no class here.
  */
 function superclassOf(scip: ScipText, cls: string): string | null {
   const def = scip.defs.get(cls)?.[0];
   const line = def && scip.lines(def.path)[def.line];
   const path =
-    line && /^\s*class\s[^<]*<\s*((?:::)?(?:[A-Z]\w*::)*)([A-Z]\w*)(?![\w.(:])/.exec(line);
+    line && /^\s*class\s[^<]*<\s*((?:::)?(?:[A-Z]\w*::)*)([A-Z]\w*)(?=\s*(?:[;#]|$))/.exec(line);
   if (!def || !line || !path) return null;
   // Where the last name starts, as `rest` (the line from the occurrence on) measures it.
   const last = line.length - (path.index + path[0].length - (path[2] as string).length);
@@ -103,74 +104,6 @@ function inheritedIvar(scip: ScipText, read: string, target: ReadonlySet<string>
 interface Judged extends CxxEdge {
   scip: ScipText;
   cxx: CxxRules;
-}
-
-/**
- * The type (a symbol ending `#`) SCIP declares last before `def` in its file: the one a
- * member SCIP keeps local (one of a type literal) is declared under. Its type parameters
- * (`Opts#[T]`) come after its name and are no type. Undefined when there is none.
- */
-function declaredUnder(scip: ScipText, def: Occ): string | undefined {
-  const before = (scip.byPath.get(def.path) ?? []).filter(
-    (o) =>
-      o.def &&
-      o.symbol.endsWith('#') &&
-      !o.symbol.startsWith(`${def.path} local `) &&
-      (o.line < def.line || (o.line === def.line && o.rest.length > def.rest.length)),
-  );
-  return before.reduce<Occ | undefined>(
-    (last, o) =>
-      !last || o.line > last.line || (o.line === last.line && o.rest.length < last.rest.length)
-        ? o
-        : last,
-    undefined,
-  )?.symbol;
-}
-
-/**
- * Whether `read` is a member read (`x.m`, `x?.m`, `x!.m`) whose receiver SCIP declares as
- * `x: T` or `x?: T`, with `owner` the T it names there.
- */
-function onReceiverOf(scip: ScipText, read: Occ, owner: string): boolean {
-  return scip.onLine(read.path, read.line).some((receiver) => {
-    const between = receiver.rest.slice(receiver.text.length, -read.rest.length || undefined);
-    if (!receiver.rest.endsWith(read.rest) || !/^\s*[?!]?\.\s*$/.test(between)) return false;
-    return (scip.defs.get(receiver.symbol) ?? []).some((d) => {
-      const colon = /^\s*\??\s*:\s*/.exec(d.rest.slice(d.text.length));
-      if (!colon) return false;
-      const type = d.rest.slice(d.text.length + colon[0].length);
-      return scip
-        .onLine(d.path, d.line)
-        .some(
-          (o) =>
-            o.symbol === owner &&
-            o.rest === type &&
-            /^\s*([,)=;{<]|$)/.test(type.slice(o.text.length)),
-        );
-    });
-  });
-}
-
-/**
- * Whether SCIP keeps the target a local of its own file (scip-typescript: a member of a type
- * literal, `{ fetch?: F } & X`, or of a function type's return), and the source reads the
- * target's name as a local its own file never defines, on a receiver declared as the type
- * the target is declared under: the one member, named twice. A shared name alone is no
- * evidence: two type literals may both have a `fetch`.
- */
-function localMember({ from, to, name, target, refs, scip }: Judged): boolean {
-  if (from.path === to.path || ![...target].every((s) => s.startsWith(`${to.path} local `)))
-    return false;
-  const owners = new Set(
-    [...target].flatMap((s) => (scip.defs.get(s) ?? []).map((d) => declaredUnder(scip, d))),
-  );
-  return refs.some(
-    (r) =>
-      r.symbol.startsWith(`${from.path} local `) &&
-      !scip.defs.has(r.symbol) &&
-      names(r, name) &&
-      [...owners].some((owner) => owner !== undefined && onReceiverOf(scip, r, owner)),
-  );
 }
 
 /** `text` without the name it starts with and that name's own `<…>`, brackets balanced. */

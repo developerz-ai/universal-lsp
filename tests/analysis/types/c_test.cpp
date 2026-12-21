@@ -111,6 +111,14 @@ TEST(TypesC, AnIncludeGuardIsRead) {
     EXPECT_EQ(test::type_at(test::infer_text("c", text), text, "shared->"), "store");
 }
 
+TEST(TypesC, AnIfdefThatDefinesWhatItTestsIsNoGuard) {
+    // Its branch holds only where FEATURE is defined already: not the build's way.
+    const std::string text = kStore + "#ifdef FEATURE\n#define FEATURE\n"
+                                      "struct store *shared;\n#endif\n"
+                                      "void f(void) { void *x = shared->next; }\n";
+    EXPECT_EQ(test::type_at(test::infer_text("c", text), text, "shared->"), "<none>");
+}
+
 TEST(TypesC, ADeclarationInABlockEndsWithIt) {
     EXPECT_EQ(in_function("if (given) { cache_t given; }\n  struct store *x = given;", "x ="),
               "store");

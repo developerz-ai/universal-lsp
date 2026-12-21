@@ -111,9 +111,9 @@ return {
       { node = "assignment_expression", role = "binding", name = "left", value = "right", assign = true },
       -- Which branch the build takes is not known: what any declares is
       -- unknown, `#ifdef FEATURE` alone too. An include guard is read: one
-      -- branch whose first child defines the `name` it tests.
+      -- `#ifndef` branch whose first child defines the `name` it tests.
       { node = "preproc_if", role = "declares", names = "declaration", alternatives = { "alternative" } },
-      { node = "preproc_ifdef", role = "declares", name = "name", names = "declaration", alternatives = { "alternative" } },
+      { node = "preproc_ifdef", role = "declares", name = "name", names = "declaration", alternatives = { "alternative" }, operators = { "#ifndef" } },
       { node = "preproc_elif", role = "declares", names = "declaration" },
       { node = "preproc_elifdef", role = "declares", names = "declaration" },
       { node = "preproc_else", role = "declares", names = "declaration" },

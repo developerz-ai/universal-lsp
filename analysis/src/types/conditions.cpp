@@ -87,14 +87,19 @@ bool Generator::preprocessed(TSNode n, const NodeRule& r, int depth) {
     if (r.alternatives.empty()) {
         return false;
     }
-    // An include guard is the way the build goes: `#ifndef STORE_H` with no
-    // `#else`, whose first child defines the name it tests, under that field.
+    // An include guard is the way the build goes: `#ifndef STORE_H` (one of
+    // `operators`) with no `#else`, whose first child defines the name it
+    // tests, under that field. `#ifdef FEATURE` + `#define FEATURE` is none.
     const bool one_branch = std::ranges::none_of(
         r.alternatives, [&](const auto& a) { return !ts_node_is_null(field(n, a)); });
+    const bool negated = std::ranges::any_of(all(n), [&](const Child& c) {
+        return !ts_node_is_named(c.node) &&
+               std::ranges::find(r.operators, ts_node_type(c.node)) != r.operators.end();
+    });
     const auto tested = field(n, r.name);
     const auto first = ts_node_is_null(tested) ? TSNode{} : ts_node_next_named_sibling(tested);
     const auto defined = ts_node_is_null(first) ? TSNode{} : raw_field(first, r.name);
-    if (one_branch && !ts_node_is_null(defined) && text(defined) == text(tested)) {
+    if (one_branch && negated && !ts_node_is_null(defined) && text(defined) == text(tested)) {
         children(n, depth);
         return true;
     }

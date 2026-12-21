@@ -84,6 +84,34 @@ TEST(StaticReceivers, AVariableOfTheClassesNameIsNeverTheClass) {
     }
 }
 
+TEST(StaticReceivers, AStaticImportOfOnlyAMethodLeavesTheClass) {
+    // `import static shop.Methods.Repo;` brings in the method `Repo()`, no
+    // variable: `Repo.create()` is still the class's (JLS 6.5.2).
+    auto files = project("package shop;\nimport shop.Repo;\nimport static shop.Methods.Repo;\n"
+                         "class App {\n  void run() { " +
+                         kCall + "}\n");
+    files.emplace("src/shop/Methods.java", "package shop;\npublic class Methods {\n"
+                                           "  public static Other Repo() { return null; }\n}\n");
+    const auto found = edges(files);
+    for (const auto* line :
+         {"src/shop/App.java:App.run -calls[resolved]-> src/shop/Repo.java:Repo.create",
+          "src/shop/App.java:App.run -calls[resolved]-> src/shop/Cache.java:Cache.put"}) {
+        EXPECT_NE(found.find(std::string(line) + "\n"), std::string::npos) << line << "\n" << found;
+    }
+}
+
+TEST(StaticReceivers, AnUnindexedStaticImportMayBeAVariable) {
+    const auto found = edges(project("package shop;\nimport shop.Repo;\n"
+                                     "import static far.away.Holder.Repo;\nclass App {\n"
+                                     "  void run() { " +
+                                     kCall + "}\n"));
+    for (const auto* target : {"src/shop/Repo.java:Repo.create", "src/shop/Cache.java:Cache.put"}) {
+        EXPECT_EQ(found.find(std::string(" -calls[resolved]-> ") + target), std::string::npos)
+            << target << "\n"
+            << found;
+    }
+}
+
 // The same shape in the other languages that call a static member on a class's
 // name: a factory of another file's class, then a member of what it returns.
 struct Sibling {

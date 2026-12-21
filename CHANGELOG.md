@@ -10,6 +10,28 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0](https://github.com/developerz-ai/universal-lsp/compare/v0.6.0...v0.7.0) (2026-12-21)
+
+
+### Features
+
+* **index:** changes_since pairs a renamed definition by its name-free body shape ([02aaf4f](https://github.com/developerz-ai/universal-lsp/commit/02aaf4f2b322dcdb3121a4ff2c5849e408dfb7d3))
+* **plugins:** the daemon serves installed plugins, through the workspace's language registry everywhere ([#357](https://github.com/developerz-ai/universal-lsp/issues/357)) ([02aaf4f](https://github.com/developerz-ai/universal-lsp/commit/02aaf4f2b322dcdb3121a4ff2c5849e408dfb7d3))
+* **resolve:** extension functions are members of their receiver: Kotlin, C# (when provably in scope), Dart and Scala 3 as candidates ([02aaf4f](https://github.com/developerz-ai/universal-lsp/commit/02aaf4f2b322dcdb3121a4ff2c5849e408dfb7d3))
+* **resolve:** property reads are references in C# and its siblings; a qualifier capture is the receiver ([02aaf4f](https://github.com/developerz-ai/universal-lsp/commit/02aaf4f2b322dcdb3121a4ff2c5849e408dfb7d3))
+* **types:** Tier 3 inference for Swift and C, with per-language hover styles ([02aaf4f](https://github.com/developerz-ai/universal-lsp/commit/02aaf4f2b322dcdb3121a4ff2c5849e408dfb7d3))
+
+
+### Bug Fixes
+
+* **gate:** size every gate pool from the memory budget ([#396](https://github.com/developerz-ai/universal-lsp/issues/396)) ([1881beb](https://github.com/developerz-ai/universal-lsp/commit/1881beb054ecad95b316c9896f7cc035f7b736a1))
+* **resolve:** no wrong certain edges on hono; Java switch labels, shadowing variables and same-package imports resolve correctly ([#387](https://github.com/developerz-ai/universal-lsp/issues/387), [#389](https://github.com/developerz-ai/universal-lsp/issues/389)) ([02aaf4f](https://github.com/developerz-ai/universal-lsp/commit/02aaf4f2b322dcdb3121a4ff2c5849e408dfb7d3))
+
+
+### Performance
+
+* **scripts:** the script tests fit a per-test CPU budget, and the C++ guards read source 5x faster ([02aaf4f](https://github.com/developerz-ai/universal-lsp/commit/02aaf4f2b322dcdb3121a4ff2c5849e408dfb7d3))
+
 ## [0.6.0](https://github.com/developerz-ai/universal-lsp/compare/v0.5.0...v0.6.0) (2026-12-20)
 
 

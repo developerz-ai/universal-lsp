@@ -20,6 +20,8 @@ export class McpClient implements AsyncDisposable {
   private nextId = 1;
   private waiters = new Map<string, (r: Received | null) => void>();
   private pump: Promise<void>;
+  /** The server's stdout closed: no answer can come any more. */
+  private ended = false;
   stderr = '';
 
   constructor(argv: string[], cwd: string, env: Record<string, string>) {
@@ -32,10 +34,19 @@ export class McpClient implements AsyncDisposable {
       detached: OWN_GROUP,
     });
     void track(this.proc, this.proc.exited);
-    this.pump = this.readLines();
+    // A server that died answers nothing: its waiters resolve now, not at their timeout.
+    this.pump = this.readLines().finally(() => {
+      this.ended = true;
+      this.abandon();
+    });
     void new Response(this.proc.stderr).text().then((t) => {
       this.stderr = t;
     });
+  }
+
+  /** Whether the server can still answer: its stdout is open. */
+  get open(): boolean {
+    return !this.ended;
   }
 
   get pid(): number {
@@ -82,8 +93,13 @@ export class McpClient implements AsyncDisposable {
   }
 
   sendRaw(line: string): void {
-    this.proc.stdin.write(`${line}\n`);
-    this.proc.stdin.flush();
+    try {
+      this.proc.stdin.write(`${line}\n`);
+      this.proc.stdin.flush();
+    } catch (error) {
+      // The server is gone: what was sent gets no answer, and its waiter says so.
+      if ((error as NodeJS.ErrnoException).code !== 'EPIPE') throw error;
+    }
   }
 
   send(msg: Obj): void {
@@ -104,6 +120,7 @@ export class McpClient implements AsyncDisposable {
         (r) => JSON.stringify((r.msg as { id?: Json }).id ?? null) === key && isResponse(r.msg),
       );
       if (already) return resolve(already);
+      if (this.ended) return resolve(null);
       const settle = (r: Received | null) => {
         clearTimeout(timer);
         this.waiters.delete(key);
